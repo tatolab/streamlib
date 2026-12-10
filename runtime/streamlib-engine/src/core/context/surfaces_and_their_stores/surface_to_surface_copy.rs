@@ -36,10 +36,19 @@ impl<'a> SurfaceToSurfaceCopyEndpoint<'a> {
         Ok(source)
     }
 
-    /// Refuse a source texture never written, which holds no pixels to copy.
-    fn refuse_a_source_never_written(&self) -> Result<()> {
+    /// Refuse a source texture never written, which holds no pixels to copy:
+    /// neither before the recording nor, recorded in a draw batch, by what the
+    /// batch records ahead of the copy.
+    fn refuse_a_source_never_written(
+        &self,
+        during_the_recording: LayoutsDuringTheRecording<'_>,
+    ) -> Result<()> {
         if let ResolvedSurfaceBacking::RegisteredTexture(registration) = &self.backing
-            && registration.layout_a_reader_barriers_from() == VulkanLayout::UNDEFINED
+            && layout_of(
+                registration,
+                registration.layout_a_reader_barriers_from(),
+                during_the_recording,
+            ) == VulkanLayout::UNDEFINED
         {
             return Err(Error::GpuError(format!(
                 "surface {} has never been written, so it holds no pixels to copy",
@@ -334,7 +343,7 @@ impl GpuContext {
         // ties the registration check to the submit, and these are what keep
         // the two allocations alive while the GPU reads and writes them.
         let copy = self.resolve_a_surface_copy(source_surface_id, destination_surface_id)?;
-        copy.source.refuse_a_source_never_written()?;
+        copy.source.refuse_a_source_never_written(None)?;
 
         let mut surface_to_surface_copy_recorder_slot =
             self.surface_to_surface_copy_recorder.lock();
@@ -410,19 +419,8 @@ impl ResolvedSurfaceCopy<'_> {
         recorder: &mut RhiCommandRecorder,
         layout_so_far: &dyn Fn(&TextureRegistration) -> Option<VulkanLayout>,
     ) -> Result<Option<TextureLayoutSettledByThisCopy>> {
-        if let ResolvedSurfaceBacking::RegisteredTexture(registration) = &self.source.backing
-            && layout_of(
-                registration,
-                registration.layout_a_reader_barriers_from(),
-                Some(layout_so_far),
-            ) == VulkanLayout::UNDEFINED
-        {
-            return Err(Error::GpuError(format!(
-                "surface {} has never been written, before this batch or in it, so it holds no \
-                 pixels to copy",
-                self.source.surface_id
-            )));
-        }
+        self.source
+            .refuse_a_source_never_written(Some(layout_so_far))?;
         record_surface_to_surface_copy(
             recorder,
             &self.source,

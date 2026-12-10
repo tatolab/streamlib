@@ -14,10 +14,12 @@ from typing import Any
 import pytest
 import tatolab.scene.scene_render
 from scene_render_stand_ins import (
+    GpuStandIn,
     ValueInput,
     a_scene_render,
 )
 from tatolab.scene import SceneRender, SceneState
+from tatolab.scene.scene_render_card_images import CARD_VIDEO_FRAMES_HELD, CardImages
 from tatolab.scene.scene_render_card_slots import CARD_IMAGE_SLOTS, card_binding_names, pack_card_slots
 from tatolab.scene.scene_render_shaders import SCENE_RENDER_PUSH_CONSTANT_FORMAT
 
@@ -130,7 +132,10 @@ def test_a_cards_frames_are_copied_in_ahead_of_the_passes_in_the_frames_one_batc
     assert copied[-1] != "guest-video", "and the depth picture is copied out last"
 
 
-def test_a_refused_batch_leaves_no_card_frame_held_whose_texture_missed_its_copy(tmp_path: Path):
+@pytest.mark.parametrize("refusing", ["batch", "pool r32_float"], ids=["the batch", "the depth picture's texture"])
+def test_a_frame_that_fails_after_its_landing_leaves_no_card_frame_held_whose_texture_missed_its_copy(
+    tmp_path: Path, refusing: str
+):
     video = Frame("video-1")
     cards = ValueInput([CardElement("/World/Guest", video=video)])
     each_frame, ctx, states, _, _ = a_scene_render(cards=cards)
@@ -141,7 +146,7 @@ def test_a_refused_batch_leaves_no_card_frame_held_whose_texture_missed_its_copy
     assert shown_first.copied_from == "video-1"
 
     cards.value = [CardElement("/World/Guest", video=Frame("video-2"))]
-    ctx.gpu_limited_access.refusing = "batch"
+    ctx.gpu_limited_access.refusing = refusing
     with pytest.raises(RuntimeError):
         each_frame(ctx)
     cards.value = [CardElement("/World/Guest")]
@@ -149,7 +154,7 @@ def test_a_refused_batch_leaves_no_card_frame_held_whose_texture_missed_its_copy
 
     shown = colour_kernel.draws[-1]["bindings"]["card_video_0"]
     assert shown is shown_first and shown.copied_from == "video-1", (
-        "the frame whose batch was refused is not shown: its texture never received it"
+        "the frame that failed after its landing is not shown: its texture never received it"
     )
 
 
@@ -302,3 +307,19 @@ def test_an_element_naming_a_camera_background_maps_it_to_the_slot_it_draws_its_
         "the background's quad, the occluder, the grid of its live face and the glasses"
     )
     assert warnings == []
+
+
+def test_a_landing_put_back_keeps_one_held_frame_for_each_texture_the_video_ring_handed_out():
+    gpu = GpuStandIn()
+    card_images = CardImages()
+    for number in range(CARD_VIDEO_FRAMES_HELD + 3):
+        card_images.land(gpu, [CardElement("/World/Guest", video=Frame(f"video-{number}"))])
+        if number == 2:
+            card_images.undo_this_landing()
+        else:
+            card_images.landed()
+        held = [frame.texture for frame in card_images._held_videos[0] if frame is not None]
+        assert len({id(texture) for texture in held}) == len(held), (
+            f"after frame {number}, two held frames share one texture of the ring"
+        )
+

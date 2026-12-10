@@ -206,7 +206,8 @@ class GpuStandIn:
         self.pools: "dict[str, tuple[tuple[int, int, str], list[TextureStandIn], list[int]]]" = {}
         # A texture format the GPU refuses to allocate once, as when memory runs short, or
         # `"geometry"` for the next geometry buffer, `"index"` for the next index buffer, or
-        # `"copy"` for the next copy, or `"batch"` for the next batch of draws.
+        # `"copy"` for the next copy, `"batch"` for the next batch of draws, or `"pool <format>"`
+        # for the next pool texture of that format.
         self.refusing: "str | None" = None
         # Each batch of draws submitted, as the kernels it drew in order.
         self.batches: "list[list[Any]]" = []
@@ -260,6 +261,10 @@ class GpuStandIn:
     ) -> TextureStandIn:
         """The pool's textures in turn, oldest first, as the engine rotates through `depth` of
         them; a new size or format replaces them."""
+        if self.refusing == f"pool {texture_format}":
+            # As when every slot the pool may grow to is held by a reader.
+            self.refusing = None
+            raise RuntimeError(f"every {texture_format} slot of the pool is held")
         descriptor = (width, height, texture_format)
         if pool_key not in self.pools or self.pools[pool_key][0] != descriptor:
             self.pools[pool_key] = (descriptor, [TextureStandIn(width, height, texture_format, usage) for _ in range(depth)], [0])
