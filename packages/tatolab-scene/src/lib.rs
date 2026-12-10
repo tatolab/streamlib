@@ -271,24 +271,33 @@ impl PySceneStage {
     }
 
     /// Replace the objects nodes down the scene wire added with `objects`, each `(name, shape
-    /// file, placement as a `Transform`'s 16 numbers, visible)`, each a prim under `/Added`
-    /// referencing its file. Raises `ValueError` for a shape that does not open.
-    fn replace_added(&self, objects: Vec<(String, PathBuf, [f64; 16], bool)>) -> PyResult<()> {
-        let objects: Vec<scene_stage_layers::AddedObject> = objects
-            .into_iter()
-            .map(|(name, shape, numbers, visible)| {
-                let numbers = scene_stage::transposed(numbers);
-                scene_stage_layers::AddedObject {
+    /// file, placement as a `Transform`'s 16 numbers or `None`, visible, part or `None`)`: each
+    /// with no part a prim under `/Added` referencing its file, at the origin with no
+    /// placement, and each naming a part the object already in the scene it drives instead,
+    /// stronger than an edit, its placement kept with none. Raises `ValueError` for a shape
+    /// that does not open, or a part the scene defines no prim at or that an added object is.
+    fn replace_added(&self, objects: Vec<PackedAddedObject>) -> PyResult<()> {
+        let rows = |numbers: [f64; 16]| -> [[f64; 4]; 4] {
+            let numbers = scene_stage_layers::transposed(numbers);
+            std::array::from_fn(|row| std::array::from_fn(|column| numbers[row * 4 + column]))
+        };
+        let (mut added, mut parts) = (Vec::new(), Vec::new());
+        for (name, shape, placement, visible, part) in objects {
+            match part {
+                None => added.push(scene_stage_layers::AddedObject {
                     name,
                     shape,
-                    placement: std::array::from_fn(|row| {
-                        std::array::from_fn(|column| numbers[row * 4 + column])
-                    }),
+                    placement: rows(placement.unwrap_or(IDENTITY_NUMBERS)),
                     visible,
-                }
-            })
-            .collect();
-        Ok(self.stage.replace_added(&objects)?)
+                }),
+                Some(path) => parts.push(scene_stage_layers::DrivenPart {
+                    path,
+                    placement: placement.map(rows),
+                    visible,
+                }),
+            }
+        }
+        Ok(self.stage.replace_added(&added, &parts)?)
     }
 
     /// What a renderer draws of the stage, laid out as the vertices and textures the Scene
@@ -310,6 +319,15 @@ impl PySceneStage {
         })
     }
 }
+
+/// An object a node down the scene wire adds, as `SceneState` packs it: its name, its file, its
+/// placement as a `Transform`'s 16 numbers, whether it is drawn, and the part it drives.
+type PackedAddedObject = (String, PathBuf, Option<[f64; 16]>, bool, Option<String>);
+
+/// A `Transform`'s 16 numbers when it moves nothing.
+const IDENTITY_NUMBERS: [f64; 16] = [
+    1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+];
 
 /// Little-endian bytes of `floats`, as vertices and a float texture's texels are uploaded.
 fn float_bytes(floats: &[f32]) -> Vec<u8> {

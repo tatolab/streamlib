@@ -73,20 +73,23 @@ fn two_added_objects_are_drawn_with_the_scenes_own_each_where_its_node_puts_it()
     let stage = SceneStage::open(&floor, "", &folder.path().join("scratch")).unwrap();
 
     stage
-        .replace_added(&[
-            AddedObject {
-                name: "left shard".to_owned(),
-                shape: shard.clone(),
-                placement: moved_by(-2.0, 0.0, 0.0),
-                visible: true,
-            },
-            AddedObject {
-                name: "right shard".to_owned(),
-                shape: shard,
-                placement: moved_by(2.0, 1.0, 0.0),
-                visible: true,
-            },
-        ])
+        .replace_added(
+            &[
+                AddedObject {
+                    name: "left shard".to_owned(),
+                    shape: shard.clone(),
+                    placement: moved_by(-2.0, 0.0, 0.0),
+                    visible: true,
+                },
+                AddedObject {
+                    name: "right shard".to_owned(),
+                    shape: shard,
+                    placement: moved_by(2.0, 1.0, 0.0),
+                    visible: true,
+                },
+            ],
+            &[],
+        )
         .unwrap();
     let drawing = stage.drawing().unwrap();
 
@@ -119,12 +122,15 @@ fn a_hidden_object_is_not_drawn_and_replacing_the_added_objects_lets_go_of_the_e
     let stage = SceneStage::open(Path::new(""), "", &folder.path().join("scratch")).unwrap();
 
     stage
-        .replace_added(&[AddedObject {
-            name: "shard".to_owned(),
-            shape: shard.clone(),
-            placement: moved_by(0.0, 0.0, 0.0),
-            visible: false,
-        }])
+        .replace_added(
+            &[AddedObject {
+                name: "shard".to_owned(),
+                shape: shard.clone(),
+                placement: moved_by(0.0, 0.0, 0.0),
+                visible: false,
+            }],
+            &[],
+        )
         .unwrap();
     assert!(
         stage.drawing().unwrap().meshes.is_empty(),
@@ -132,12 +138,15 @@ fn a_hidden_object_is_not_drawn_and_replacing_the_added_objects_lets_go_of_the_e
     );
 
     stage
-        .replace_added(&[AddedObject {
-            name: "shard".to_owned(),
-            shape: shard,
-            placement: moved_by(0.0, 3.0, 0.0),
-            visible: true,
-        }])
+        .replace_added(
+            &[AddedObject {
+                name: "shard".to_owned(),
+                shape: shard,
+                placement: moved_by(0.0, 3.0, 0.0),
+                visible: true,
+            }],
+            &[],
+        )
         .unwrap();
     let drawing = stage.drawing().unwrap();
     assert_eq!(
@@ -147,7 +156,7 @@ fn a_hidden_object_is_not_drawn_and_replacing_the_added_objects_lets_go_of_the_e
     );
     assert_eq!(origin_under(drawing.meshes[0].world), [0.0, 3.0, 0.0]);
 
-    stage.replace_added(&[]).unwrap();
+    stage.replace_added(&[], &[]).unwrap();
     assert!(stage.drawing().unwrap().meshes.is_empty());
 }
 
@@ -177,12 +186,15 @@ fn a_gltf_object_is_read_into_usd_and_added_as_a_usd_object_is() {
     let stage = SceneStage::open(Path::new(""), "", &folder.path().join("scratch")).unwrap();
 
     stage
-        .replace_added(&[AddedObject {
-            name: "logo".to_owned(),
-            shape: gltf,
-            placement: moved_by(1.0, 0.0, 0.0),
-            visible: true,
-        }])
+        .replace_added(
+            &[AddedObject {
+                name: "logo".to_owned(),
+                shape: gltf,
+                placement: moved_by(1.0, 0.0, 0.0),
+                visible: true,
+            }],
+            &[],
+        )
         .unwrap();
     let drawing = stage.drawing().unwrap();
 
@@ -218,7 +230,7 @@ fn a_file_whose_default_prim_is_a_mesh_is_drawn_and_one_with_no_default_prim_is_
         visible: true,
     };
 
-    stage.replace_added(&[object("tri", &mesh)]).unwrap();
+    stage.replace_added(&[object("tri", &mesh)], &[]).unwrap();
     let drawing = stage.drawing().unwrap();
     assert_eq!(
         drawing.meshes.len(),
@@ -228,7 +240,7 @@ fn a_file_whose_default_prim_is_a_mesh_is_drawn_and_one_with_no_default_prim_is_
     assert_eq!(drawing.meshes[0].path, "/Added/tri");
     assert_eq!(origin_under(drawing.meshes[0].world), [0.0, 2.0, 0.0]);
 
-    let refused = stage.replace_added(&[object("nameless", &nameless)]);
+    let refused = stage.replace_added(&[object("nameless", &nameless)], &[]);
     assert!(
         format!("{refused:?}").contains("no default prim"),
         "{refused:?}"
@@ -236,7 +248,7 @@ fn a_file_whose_default_prim_is_a_mesh_is_drawn_and_one_with_no_default_prim_is_
 }
 
 #[test]
-fn moving_an_added_object_keeps_the_stages_geometry_and_adding_one_changes_it() {
+fn moving_an_added_object_keeps_the_stages_geometry_and_hiding_or_adding_one_changes_it() {
     let folder = tempfile::tempdir().unwrap();
     let shard = a_shard_in(folder.path());
     let stage = SceneStage::open(Path::new(""), "", &folder.path().join("scratch")).unwrap();
@@ -252,9 +264,13 @@ fn moving_an_added_object_keeps_the_stages_geometry_and_adding_one_changes_it() 
             .collect()
     };
 
-    stage.replace_added(&placed_at(0.0, &["shard"])).unwrap();
+    stage
+        .replace_added(&placed_at(0.0, &["shard"]), &[])
+        .unwrap();
     let first = stage.drawing().unwrap();
-    stage.replace_added(&placed_at(5.0, &["shard"])).unwrap();
+    stage
+        .replace_added(&placed_at(5.0, &["shard"]), &[])
+        .unwrap();
     let moved = stage.drawing().unwrap();
     assert_eq!(
         moved.geometry_generation, first.geometry_generation,
@@ -262,8 +278,17 @@ fn moving_an_added_object_keeps_the_stages_geometry_and_adding_one_changes_it() 
     );
     assert_eq!(origin_under(moved.meshes[0].world), [0.0, 5.0, 0.0]);
 
+    let mut hidden = placed_at(5.0, &["shard"]);
+    hidden[0].visible = false;
+    stage.replace_added(&hidden, &[]).unwrap();
+    let hidden = stage.drawing().unwrap();
+    assert_ne!(
+        hidden.geometry_generation, first.geometry_generation,
+        "hiding an object changes what is drawn, so its blend shapes are laid out again"
+    );
+
     stage
-        .replace_added(&placed_at(5.0, &["shard", "another"]))
+        .replace_added(&placed_at(5.0, &["shard", "another"]), &[])
         .unwrap();
     assert_ne!(
         stage.drawing().unwrap().geometry_generation,

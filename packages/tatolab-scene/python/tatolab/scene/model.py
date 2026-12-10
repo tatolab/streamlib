@@ -1,13 +1,15 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The Model node: adds a file's object to the scene on the scene wire and passes the scene on.
+"""The Model node: adds a file's object to the scene on the scene wire, or drives an object
+already in it, and passes the scene on.
 
 A Model takes the scene a Scene node, or another Model, sends, adds its Shape, a USD, USDZ,
 glTF or GLB file from the project's assets, placed by Place at and drawn while Visible, and sends
 the scene on, so Scene Render at the end of the chain draws every object the chain added with
 the scene's own, through the same draw path, lights and shadows. With nothing wired into its
-Scene, the scene starts at the Model.
+Scene, the scene starts at the Model. A Model whose Part names an object already in the scene
+places, shows or hides that object instead; a face anchor's Place at is its head transform.
 """
 
 from __future__ import annotations
@@ -53,7 +55,11 @@ def scene_with_the_object_added(
         "Link a Scene node's `stage`, or another Model's `stage`, to its `scene`, and its own "
         "`stage` to the next Model or to a Scene Render node, which draws every object the "
         "chain added with the scene's own, lit and shadowed as they are. With nothing linked "
-        "to `scene`, the scene starts here."
+        "to `scene`, the scene starts here.\n\n"
+        "To drive an object already in the scene instead, set `part` to its path, such as "
+        "`/World/Lamp`: `place_at` places it and `visible` shows or hides it, and with nothing "
+        "in `place_at` it keeps its own place. For a face anchor, link a Face landmarks node's "
+        "`head_transform` to `place_at` to keep what is under it on the face."
     ),
 )
 @node(execution="continuous", interval_ms=SCENE_INTERVAL_BETWEEN_DRIVES_MS)
@@ -67,9 +73,25 @@ def Model(
         ]
     ],
     shape: Input[Annotated[Asset, AssetMedia("scene")] | None] = Input(None),
+    part: Input[
+        Annotated[
+            str,
+            Description(
+                "An object already in the scene to drive in place of adding `shape`, by its "
+                "path, such as `/World/Lamp`"
+            ),
+        ]
+    ] = Input(""),
     place_at: Input[
-        Annotated[Transform, Description("Where the object is placed in the scene")]
-    ] = Input(Transform.identity()),
+        Annotated[
+            Transform | None,
+            Description(
+                "Where the object is placed in the scene; with none, an added object sits at "
+                "the origin and a part keeps its own place. A face anchor part takes it as its "
+                "head transform, as a Face landmarks node's head transform"
+            ),
+        ]
+    ] = Input(None),
     visible: Input[Annotated[bool, Description("Whether the object is drawn")]] = Input(True),
     stage: OutputPin[
         Annotated[
@@ -79,14 +101,19 @@ def Model(
     ],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Sends on as `stage`, at every look, the newest scene arrived on `scene` with `shape` added, placed
-    by `place_at` and drawn while `visible`; the scene arrived as it is while no shape is
-    picked. Until a scene arrives the scene starts here; after one has, the newest one
-    that arrived is kept, even once `scene` is unlinked."""
+    by `place_at` and drawn while `visible`, or with `part` driven by them in its place; the
+    scene arrived as it is while neither is picked. Until a scene arrives the scene starts
+    here; after one has, the newest one that arrived is kept, even once `scene` is unlinked."""
     newest: "SceneState | None" = None
     warned: "set[str]" = set()
 
     def the_object(ctx: RuntimeContextLimitedAccess) -> "AddedObject | None":
         name = ctx.node_name
+        placed = place_at.get()
+        placement = None if placed is None else tuple(placed.numbers)
+        driven = part.get().strip() or None
+        if driven is not None:
+            return AddedObject(name, "", placement, visible.get(), driven)
         picked = shape.get()
         if picked is None:
             return None
@@ -97,7 +124,7 @@ def Model(
                 warned.add(str(why))
                 log.warning(f"Model {name!r} adds nothing: {why}")
             return None
-        return AddedObject(name, path, tuple(place_at.get().numbers), visible.get())
+        return AddedObject(name, path, placement, visible.get())
 
     def each_look(ctx: RuntimeContextLimitedAccess) -> None:
         nonlocal newest

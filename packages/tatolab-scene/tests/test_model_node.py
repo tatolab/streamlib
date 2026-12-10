@@ -77,6 +77,7 @@ def test_a_model_sends_on_the_newest_scene_with_its_object_placed_where_place_at
     each_look: Any = Model.__wrapped__(
         scene=ArrivingScenes(the_set, None),
         shape=shape,
+        part=ValueInput(""),
         place_at=ValueInput(MOVED),
         visible=visible,
         stage=stage,
@@ -110,7 +111,8 @@ def test_each_model_adds_its_object_after_the_chain_before_it_and_a_scene_starts
 
 def test_the_added_objects_travel_on_the_wire_and_a_scene_without_them_reads_as_before():
     added = AddedObject("logo", "/shapes/logo.glb", tuple(MOVED.numbers), visible=False)
-    state = SceneState("/scenes/set.usda", "", (("/World/Light", "inputs:intensity", 2.0),), (added,))
+    part = AddedObject("lamp", "", None, part="/World/Lamp")
+    state = SceneState("/scenes/set.usda", "", (("/World/Light", "inputs:intensity", 2.0),), (added, part))
 
     assert SceneState.from_bytes(state.to_bytes()) == state
     assert b"added" not in SceneState("/scenes/set.usda").to_bytes()
@@ -140,3 +142,53 @@ def test_two_models_after_a_scene_reach_scene_render_with_all_three_objects(tmp_
     assert tuple(opened.stage.world_transform_at("/Added/right", 0.0)) == MOVED.numbers, "placed where place_at puts it"
     opened.follow(from_the_scene)
     assert meshes() == ["/World/Floor"], "a scene whose Models are gone draws its own object alone"
+
+
+LAMP_ONE_ALONG_X = """#usda 1.0
+(
+    defaultPrim = "World"
+)
+
+def Xform "World"
+{
+    def Mesh "Floor"
+    {
+        double3 xformOp:translate = (1, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+        int[] faceVertexCounts = [3]
+        int[] faceVertexIndices = [0, 1, 2]
+        point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+    }
+}
+"""
+ONE_ALONG_X = (1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0)
+
+
+def test_a_model_with_a_part_drives_that_object_and_keeps_its_place_with_nothing_in_place_at(tmp_path: Path):
+    floor = tmp_path / "floor.usda"
+    floor.write_text(LAMP_ONE_ALONG_X)
+    ctx = NamedProjectContext({}, "Floor mover")
+    place_at, visible, stage = ValueInput(None), ValueInput(True), RecordingOutputPin()
+    each_look: Any = Model.__wrapped__(
+        scene=ArrivingScenes(SceneState(str(floor))),
+        shape=ValueInput(SHARD_ASSET),
+        part=ValueInput("/World/Floor"),
+        place_at=place_at,
+        visible=visible,
+        stage=stage,
+    )
+    each_look(ctx)
+    place_at.value = MOVED
+    each_look(ctx)
+
+    assert stage.writes[0].added == (AddedObject("Floor mover", "", None, True, "/World/Floor"),)
+    opened = OpenedStage(stage.writes[0])
+    opened.follow(stage.writes[0])
+    assert tuple(opened.stage.world_transform_at("/World/Floor", 0.0)) == ONE_ALONG_X, "a part keeps its own place"
+    opened.follow(stage.writes[1])
+    assert tuple(opened.stage.world_transform_at("/World/Floor", 0.0)) == MOVED.numbers
+    assert sorted(path for path, type_name in opened.stage.prims() if type_name == "Mesh") == ["/World/Floor"]
+    visible.value = False
+    each_look(ctx)
+    opened.follow(stage.writes[2])
+    assert opened.stage.drawing_textures().corner_count == 0, "a hidden part is not drawn"

@@ -24,32 +24,15 @@ use crate::scene_drawing::{
 };
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage_layers::{
-    ADDED_LAYER_FILE_NAME, AN_EMPTY_ADDED_LAYER, AN_EMPTY_SCENE, AddedObject,
-    EMPTY_SCENE_FILE_NAME, GLTF_SCENE_LAYER_FILE_NAME, OVERRIDE_LAYER_FILE_NAME, layer_path,
-    refuse_a_shape_with_no_default_prim, refuse_an_unreadable_override_layer,
-    usda_of_the_added_objects, written_into,
+    ADDED_LAYER_FILE_NAME, AN_EMPTY_ADDED_LAYER, AN_EMPTY_OVERRIDE_LAYER, AN_EMPTY_SCENE,
+    AddedObject, DRIVEN_LAYER_FILE_NAME, DrivenPart, EMPTY_SCENE_FILE_NAME,
+    GLTF_SCENE_LAYER_FILE_NAME, OVERRIDE_LAYER_FILE_NAME, REPLACING_OVERRIDE_LAYER_FILE_NAME,
+    WIRED_LAYER_FILE_NAME, a_wired_layer_over_the_override_layer, defined_prim, layer_path,
+    refuse_an_unreadable_override_layer, reloaded, transposed, usda_of_the_added_objects,
+    usda_of_the_driven_parts, written_into,
 };
 
 pub use crate::scene_drawing::prim_pose::PrimPose;
-
-/// The wired layer's file in the stage's scratch folder: the session layer, over the override
-/// layer.
-const WIRED_LAYER_FILE_NAME: &str = "wired.usda";
-
-/// What the wired layer holds as it opens: the override layer beneath it, then the added
-/// layer, and no opinions.
-fn a_wired_layer_over_the_override_layer() -> String {
-    format!(
-        "#usda 1.0\n(\n    subLayers = [\n        @./{OVERRIDE_LAYER_FILE_NAME}@,\n        @./{ADDED_LAYER_FILE_NAME}@\n    ]\n)\n"
-    )
-}
-
-/// Where a replacing override layer is written and checked before it takes the override
-/// layer's place.
-const REPLACING_OVERRIDE_LAYER_FILE_NAME: &str = "overrides-replacing.usda";
-
-/// What an empty override layer holds: a USDA header and no opinions.
-const AN_EMPTY_OVERRIDE_LAYER: &str = "#usda 1.0\n";
 
 /// The file kinds a Scene node opens, by extension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,10 +77,12 @@ pub struct SceneStage {
     override_layer: String,
     /// The override layer's file, which a replaced override layer is written over.
     override_layer_file: PathBuf,
-    /// The USD layer each glTF or GLB file added as an object was read into, by its file.
+    /// The layer each file added as an object is referenced from, by its file: a USD file
+    /// itself, and the USD layer a glTF or GLB file was read into.
     added_gltf_layers: RefCell<std::collections::HashMap<PathBuf, PathBuf>>,
-    /// Each added object's prim and file, as the added layer last held them.
-    added_prims: RefCell<Vec<(String, PathBuf)>>,
+    /// Each added object's prim, file and whether it is drawn, then each driven part's, as the
+    /// added and driven layers last held them.
+    added_prims: RefCell<Vec<(String, PathBuf, bool)>>,
     /// The textures the stage's drawings have decoded, kept while it is open.
     decoded_textures: RefCell<DecodedTextures>,
     /// A number no other stage's geometry has, which a new one replaces whenever an edit or a
@@ -185,12 +170,6 @@ impl From<f64> for WiredValue {
     }
 }
 
-/// `numbers`, a matrix multiplying a column row by row, as USD's matrix multiplying a row: the
-/// same numbers, transposed. Its own inverse.
-pub(crate) fn transposed(numbers: [f64; 16]) -> [f64; 16] {
-    std::array::from_fn(|index| numbers[(index % 4) * 4 + index / 4])
-}
-
 impl SceneStage {
     /// Open the scene file at `source` under the override layer `overrides_usda`, writing what
     /// the stage reads from into `scratch_folder`. An empty override layer is one with no edits.
@@ -234,7 +213,9 @@ impl SceneStage {
         )?;
         let override_layer_path = layer_path(&override_layer)?;
         refuse_an_unreadable_override_layer(override_layer_path)?;
-        written_into(scratch_folder, ADDED_LAYER_FILE_NAME, AN_EMPTY_ADDED_LAYER)?;
+        for file_name in [ADDED_LAYER_FILE_NAME, DRIVEN_LAYER_FILE_NAME] {
+            written_into(scratch_folder, file_name, AN_EMPTY_ADDED_LAYER)?;
+        }
         let wired_layer = written_into(
             scratch_folder,
             WIRED_LAYER_FILE_NAME,
@@ -288,25 +269,34 @@ impl SceneStage {
     }
 
     /// Replace the objects nodes down the scene wire added with `objects`, each a prim under
-    /// `/Added` referencing its file, without reading the scene file again.
-    pub fn replace_added(&self, objects: &[AddedObject]) -> Result<(), SceneRefusal> {
+    /// `/Added` referencing its file, and the parts of the scene they drive with `parts`,
+    /// without reading the scene file again.
+    pub fn replace_added(
+        &self,
+        objects: &[AddedObject],
+        parts: &[DrivenPart],
+    ) -> Result<(), SceneRefusal> {
         let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
-        let added =
-            usda_of_the_added_objects(objects, folder, &mut self.added_gltf_layers.borrow_mut())?;
-        let added_layer = written_into(folder, ADDED_LAYER_FILE_NAME, &added.usda)?;
-        self.stage
-            .layer(layer_path(&added_layer)?)
-            .map_err(SceneRefusal::stage)?
-            .ok_or(SceneRefusal::NoAddedLayer)?
-            .reload(true)
-            .map_err(SceneRefusal::stage)?;
-        // An object moved or hidden keeps its meshes; one added, let go of or given another
-        // file changes them.
-        if *self.added_prims.borrow() != added.prims {
+        let added = {
+            let mut converted = self.added_gltf_layers.borrow_mut();
+            usda_of_the_added_objects(objects, folder, &mut converted)?
+        };
+        let driven = usda_of_the_driven_parts(parts, &self.stage)?;
+        reloaded(&self.stage, folder, DRIVEN_LAYER_FILE_NAME, &driven)?;
+        reloaded(&self.stage, folder, ADDED_LAYER_FILE_NAME, &added.usda)?;
+        // An object or part moved keeps the meshes drawn and their layout; one added, let go
+        // of, given another file, hidden or shown changes them.
+        let mut drawn = added.prims;
+        drawn.extend(
+            parts
+                .iter()
+                .map(|part| (part.path.clone(), PathBuf::new(), part.visible)),
+        );
+        if *self.added_prims.borrow() != drawn {
             self.geometry_generation.set(a_new_geometry_generation());
-            self.added_prims.replace(added.prims.clone());
+            self.added_prims.replace(drawn);
         }
-        refuse_a_shape_with_no_default_prim(&self.stage, &added.prims)
+        Ok(())
     }
 
     /// What a renderer draws of the stage: its meshes, materials, textures, lights and first
@@ -842,16 +832,25 @@ impl SceneStage {
         let wired_layer = self
             .stage
             .session_layer()
-            .ok_or(SceneRefusal::NoWiredLayer)?
-            .try_borrow()
-            .map_err(SceneRefusal::stage)?;
+            .ok_or(SceneRefusal::NoWiredLayer)?;
+        let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
+        let driven_layer = self
+            .stage
+            .layer(layer_path(&folder.join(DRIVEN_LAYER_FILE_NAME))?)
+            .map_err(SceneRefusal::stage)?
+            .ok_or(SceneRefusal::NoAddedLayer)?;
+        let layers = [wired_layer, driven_layer];
+        let layers = layers
+            .iter()
+            .map(|layer| layer.try_borrow().map_err(SceneRefusal::stage))
+            .collect::<Result<Vec<_>, _>>()?;
         for attribute in attributes {
-            let driven = prim
-                .path()
-                .append_property(attribute)
-                .ok()
-                .and_then(|path| wired_layer.attribute(path).ok().flatten())
-                .is_some();
+            let Ok(path) = prim.path().append_property(attribute) else {
+                continue;
+            };
+            let driven = layers
+                .iter()
+                .any(|layer| layer.attribute(path.clone()).ok().flatten().is_some());
             if driven {
                 return Err(SceneRefusal::PoseDrivenByAWire {
                     path: prim.path().as_str().to_owned(),
@@ -901,15 +900,7 @@ impl SceneStage {
     }
 
     fn defined_prim(&self, prim_path: &str) -> Result<usd::Prim, SceneRefusal> {
-        let no_such_prim = || SceneRefusal::NoSuchPrim {
-            path: prim_path.to_owned(),
-        };
-        let path = sdf::Path::new(prim_path).map_err(|_| no_such_prim())?;
-        let prim = self.stage.prim(path).map_err(SceneRefusal::stage)?;
-        prim.is_defined()
-            .map_err(SceneRefusal::stage)?
-            .then_some(prim)
-            .ok_or_else(no_such_prim)
+        defined_prim(&self.stage, prim_path)
     }
 }
 

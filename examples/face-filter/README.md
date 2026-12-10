@@ -7,7 +7,7 @@ the GPU.
 
 ## The stream
 
-`streams/main.graph.json` wires seven nodes:
+`streams/main.graph.json` wires eight nodes:
 
 | Node | Type | What it does here |
 | --- | --- | --- |
@@ -15,17 +15,18 @@ the GPU.
 | `face_landmarks` | `FaceLandmarks` (`tatolab-ai`) | Finds the face. Hands on where the head is (`head_transform`), how much each expression shows (`blendshapes`) and the face's 478 points (`face_points`). |
 | `smile` | `BreakBundle` (`tatolab-stream`) | Splits `blendshapes` into one pin per expression. |
 | `lens_tint` | `Remap` (core nodes) | Turns `mouth_smile_left`, 0 to 1, into a lens opacity of 0 to 0.45. |
-| `scene` | `Scene` (`tatolab-scene`) | Loads `scenes/face_filter.usda`. Its two wired prim inputs move `/World/Face` to the head and set the lens material's `inputs:opacity`. |
+| `scene` | `Scene` (`tatolab-scene`) | Loads `scenes/face_filter.usda`. Its wired prim input sets the lens material's `inputs:opacity`. |
+| `glasses` | `Model` (`tatolab-scene`) | Its `part` is `/World/Face`, the face anchor, so its `place_at` moves everything under it to the head. |
 | `scene_render` | `SceneRender` (`tatolab-scene`) | Draws the scene at 1280×720 over the camera, which `/World/Video` shows as the background. |
 | `preview` | Preview (core nodes' audio and video preview view) | Shows `scene_render`'s `render`. |
 
 The links:
 
 - `camera.video` goes to `face_landmarks.video`, and to `scene_render.cards.0.video` as the background.
-- `face_landmarks.head_transform` goes to `scene.prim_inputs.0.transform`.
-- `face_landmarks.blendshapes` goes to `smile.bundle`, `smile`'s `mouth_smile_left` member to `lens_tint.x`, and `lens_tint.result` to `scene.prim_inputs.1.value`.
+- `face_landmarks.head_transform` goes to `glasses.place_at`.
+- `face_landmarks.blendshapes` goes to `smile.bundle`, `smile`'s `mouth_smile_left` member to `lens_tint.x`, and `lens_tint.result` to `scene.prim_inputs.0.value`.
 - `face_landmarks.face_points` goes to `scene_render.face_points`.
-- `scene.stage` goes to `scene_render.scene`, and `scene_render.render` to `preview.video`.
+- `scene.stage` goes to `glasses.scene`, `glasses.stage` to `scene_render.scene`, and `scene_render.render` to `preview.video`.
 
 ## The scene
 
@@ -33,7 +34,7 @@ The links:
 
 - `/World/Shot` is the camera the scene is drawn through. Its 63-degree vertical field of view is the one Face landmarks sees through, so the glasses land on the face in the camera picture.
 - `/World/Video` is a `CameraBackground`: the camera feed fills the frame behind everything.
-- `/World/Face` is a `FaceAnchor` attached at the nose bridge. Its `headTransform`, driven by the wire, puts everything under it on your face.
+- `/World/Face` is a `FaceAnchor` attached at the nose bridge. Its `headTransform`, driven by `glasses`, puts everything under it on your face.
 - `/World/Face/Glasses` holds the `Frame` and `Lenses` meshes. They're bound to the `Frame` and `Lens` materials under `/World/Looks`.
 - `/World/Face/Head` is a `HeadOccluder`. Scene Render draws it into depth only, so the head hides what is behind it. With `face_points` wired, the live face's own surface does that job across the face, and the occluder covers the rest of the head.
 - `/World/Room` is a dome light that shows `scenes/textures/lebombo_1k.hdr`, a living room with bright windows, all around. The glasses are lit by it and reflect it, so their highlights move as your head turns. `Key`, a distant light, adds a highlight from above. `CREDITS.md` lists where the picture comes from and its licence.
