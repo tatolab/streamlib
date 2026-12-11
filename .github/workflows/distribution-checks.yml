@@ -226,7 +226,7 @@ jobs:
       # The stream `tatolab new` scaffolds imports `tatolab.testpattern`, a wheel
       # the tarball carries.
       - name: The tarball starts a stream on machines with no Vulkan driver
-        if: ${{ !canceled() }}
+        if: ${{ !cancelled() }}
         run: >-
           bash scripts/check_linux_runtime_tarball_on_a_machine_with_no_vulkan_driver.sh
           "$RUNNER_TEMP"/linux-runtime-tarball/tatolab-runtime-*-x86_64-linux.tar.gz
@@ -258,7 +258,7 @@ jobs:
   check-the-module-wheels:
     name: Module wheels (${{ matrix.wheel_platform }})
     needs: [check-the-core-module-distributions, build-the-module-distributions]
-    if: ${{ !canceled() && needs.check-the-core-module-distributions.result == 'success' }}
+    if: ${{ !cancelled() && needs.check-the-core-module-distributions.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:

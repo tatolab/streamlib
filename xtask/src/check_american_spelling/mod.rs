@@ -66,11 +66,17 @@ const NAMES_OTHERS_OWN: &[&str] = &[
     "mastering_display_colour_volume",
     "colour_plane_id",
     "residual_adaptive_colour_transform_enabled_flag",
+    // GitHub Actions' status function.
+    "!cancelled()",
+    "${{ cancelled()",
     // tokio-util's `CancellationToken`, tokio's `JoinError` and Python's asyncio.
     ".cancelled(",
     ".cancelled_owned(",
     "is_cancelled",
     "CancelledError",
+    // The WAI-ARIA attribute, and its DOM property.
+    "aria-labelledby",
+    "ariaLabelledBy",
     // The Web Audio API.
     "createAnalyser",
     "AnalyserNode",
