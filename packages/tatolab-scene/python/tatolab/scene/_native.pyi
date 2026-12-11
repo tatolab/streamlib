@@ -17,6 +17,7 @@ __all__ = [
     "JOINT_POSE_NAMESPACE",
     "DrawingTextures",
     "SceneStage",
+    "default_prim_of",
     "editable_material_inputs",
 ]
 
