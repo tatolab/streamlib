@@ -89,7 +89,7 @@ from .scene_render_frame_passes import (
 )
 from .scene_render_opened_stage import OpenedStage
 from .scene_render_uploaded_drawing import UploadedDrawing
-from .scene_render_occlusion import AmbientOcclusion
+from .scene_render_occlusion import AmbientOcclusion, occlusion_radius
 from .scene_render_reflections import SceneReflections
 from .scene_render_materialx import MaterialXMaterials
 from .scene_render_shadows import SHADOW_ATLAS_BINDING, SHADOW_ATLAS_FORMAT, SHADOW_ATLAS_SAMPLER, Shadows
@@ -888,7 +888,7 @@ def SceneRender(
         # once: the shadows first, only in the frame after a change was taken up. The color
         # pass clears the depth attachment the depth and normals pass drew, since a surface
         # partly see-through is drawn there and hides nothing behind it.
-        occlusion_passes = occlusion.passes(gpu, frame_targets, extent, view) if occluded else []
+        occlusion_passes = occlusion.passes(gpu, frame_targets, extent, view, occlusion_radius(opened.framed)) if occluded else []
         # The finish after the color pass: its light anti-aliased, the color pass drawing with
         # the anti-aliasing's jitter, then bloom's chain from that.
         if anti_aliasing.get():
