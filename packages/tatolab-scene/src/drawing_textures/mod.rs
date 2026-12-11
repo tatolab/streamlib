@@ -484,11 +484,12 @@ fn mesh_record_count(drawing: &SceneDrawing) -> usize {
         + card_grid_count(drawing)
 }
 
-/// The faces `mesh` is laid out to draw, once for each layout: a double-sided see-through mesh
-/// is laid out twice, its faces turned away from the eye first, so its faces turned toward the
-/// eye are laid over them.
-fn faces_drawn(mesh: &DrawnMesh, see_through: bool) -> &'static [f32] {
-    if see_through && mesh.double_sided {
+/// The faces `mesh`, a grid of `kind`, is laid out to draw, once for each layout: a double-sided
+/// mesh `drawn_see_through` is laid out twice, its faces turned away from the eye first, so its
+/// faces turned toward the eye are laid over them. A camera card is laid out once: it shows its
+/// video from either side.
+fn faces_drawn(mesh: &DrawnMesh, kind: DrawnGridKind, drawn_see_through: bool) -> &'static [f32] {
+    if drawn_see_through && mesh.double_sided && matches!(kind, DrawnGridKind::Mesh) {
         &[FACES_TURNED_AWAY, FACES_TURNED_TOWARD]
     } else {
         &[FACES_OF_THE_MESH]
@@ -501,7 +502,10 @@ fn corner_count(drawing: &SceneDrawing) -> usize {
     drawing
         .meshes
         .iter()
-        .map(|mesh| mesh.positions.len() * faces_drawn(mesh, is_see_through(drawing, mesh)).len())
+        .map(|mesh| {
+            mesh.positions.len()
+                * faces_drawn(mesh, DrawnGridKind::Mesh, is_see_through(drawing, mesh)).len()
+        })
         .chain(
             drawing
                 .occluders
@@ -753,7 +757,7 @@ impl DrawingTextures {
             deformations_at.push([blend_shapes_at, skin_at]);
         }
         let is_drawn_see_through = |(mesh, grid_kind): &(&DrawnMesh, DrawnGridKind)| {
-            matches!(grid_kind, DrawnGridKind::Mesh) && is_see_through(drawing, mesh)
+            grid_kind.is_drawn_see_through(is_see_through(drawing, mesh))
         };
         let (last, first): (Vec<_>, Vec<_>) = in_stage_order
             .iter()

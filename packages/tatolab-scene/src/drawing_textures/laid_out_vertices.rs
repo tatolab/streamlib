@@ -28,7 +28,7 @@ pub(super) struct VertexLayout {
 }
 
 /// One drawn grid as its corners are laid out: its prim's path, its kind, and whether it is
-/// drawn see-through, which lays out a double-sided mesh's corners twice.
+/// drawn see-through, which lays out a double-sided mesh's corners twice and a card's once.
 #[derive(Debug, Clone, PartialEq)]
 struct LaidOutGrid {
     path: String,
@@ -113,11 +113,12 @@ impl Vertices {
         }
         let mut floats = Vec::with_capacity(corner_count(drawing) * FLOATS_PER_CORNER);
         let mut grids = Vec::with_capacity(drawn.len());
-        for (mesh_index, (mesh, _)) in drawn.iter().enumerate() {
+        for (mesh_index, &&(mesh, kind)) in drawn.iter().enumerate() {
             let first_corner = floats.len() / FLOATS_PER_CORNER;
             let local_bounds = lay_out_corners(
                 &mut floats,
                 mesh,
+                kind,
                 mesh_index,
                 mesh_index >= first_see_through,
             );
@@ -139,16 +140,21 @@ impl Vertices {
     }
 }
 
-/// Lay out `mesh`'s corners onto `floats` as the mesh at `mesh_index`, each double-sided
-/// see-through mesh's twice, and say the box its corners fill in its own space.
+/// Lay out `mesh`'s corners, a grid of `kind`, onto `floats` as the mesh at `mesh_index`, as
+/// `faces_drawn` lays out a grid `drawn_see_through`, and say the box its corners fill in its own
+/// space.
 fn lay_out_corners(
     floats: &mut Vec<f32>,
     mesh: &DrawnMesh,
+    kind: DrawnGridKind,
     mesh_index: usize,
-    see_through: bool,
+    drawn_see_through: bool,
 ) -> Range3d {
     let mut local_bounds = Range3d::EMPTY;
-    for (layout, &faces) in faces_drawn(mesh, see_through).iter().enumerate() {
+    for (layout, &faces) in faces_drawn(mesh, kind, drawn_see_through)
+        .iter()
+        .enumerate()
+    {
         let mut corner_points = mesh.corner_points.iter();
         // Each triangle's corners wind counter-clockwise around its front in the mesh's own
         // space, so the normal of that front is the same for all three.

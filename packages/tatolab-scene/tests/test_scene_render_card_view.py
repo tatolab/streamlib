@@ -65,7 +65,7 @@ def test_the_scene_linear_tone_map_takes_a_covered_pixel_whole_from_the_inverse_
     create_tone_map_kernel(Gpu(), "rgba8_unorm")
     linear, mapped = (arguments["fragment_source"] for arguments in made)
 
-    blend = linear.index("float3 mapped = lerp(pbr_neutral(exposed), video, shown_as_it_arrives);")
+    blend = linear.index("float3 mapped = set_and_video_mapped(")
     taken_whole = linear.index("if (card.a > 0.0) mapped = card.rgb / card.a;")
     assert blend < taken_whole, "the inverse replaces the blended pixel, so the set is not mixed in twice"
     assert "Sampler2D card_light;" in linear and "Sampler2D card_light;" not in mapped

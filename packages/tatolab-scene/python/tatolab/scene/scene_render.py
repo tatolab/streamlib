@@ -76,6 +76,9 @@ from .scene_render_frame_passes import (
     NORMALS_FORMAT,
     SHOWN_AS_IT_ARRIVES,
     SHOWN_AS_IT_ARRIVES_FORMAT,
+    VIDEO_LIGHT,
+    VIDEO_LIGHT_FORMAT,
+    FinishedLight,
     FramePass,
     PassTargets,
     create_tone_map_kernel,
@@ -424,7 +427,7 @@ def SceneRender(
         "samplers": IMAGE_SAMPLERS,
     }
     color_kernel = ctx.gpu_full_access.create_graphics_kernel(
-        color_attachment_formats=[HDR_COLOR_FORMAT, SHOWN_AS_IT_ARRIVES_FORMAT],
+        color_attachment_formats=[HDR_COLOR_FORMAT, SHOWN_AS_IT_ARRIVES_FORMAT, VIDEO_LIGHT_FORMAT],
         fragment_source=SCENE_RENDER_COLOR_FRAGMENT_SLANG,
         color_blend=COLOR_BLEND,
         label="scene-render-color",
@@ -473,12 +476,13 @@ def SceneRender(
     scene_linear_ring = NodeOutputTextureRing(SCENE_LINEAR_FORMAT, DRAWN_AND_SAMPLED_USAGE)
     depth_ring = NodeOutputTextureRing(DEPTH_TEXTURE_FORMAT, DEPTH_HANDED_ON_USAGE)
     editor_ring = NodeOutputTextureRing(RENDER_TEXTURE_FORMAT, DRAWN_AND_SAMPLED_USAGE)
-    # What a picture's light is drawn into before the tone map: its depth attachment, the light
-    # and the share of it shown as it arrives.
+    # What a picture's light is drawn into before the tone map: its depth attachment, the light,
+    # the share of it shown as it arrives and that video's light.
     light_targets = {
         DEPTH_ATTACHMENT: (DEPTH_ATTACHMENT_FORMAT, DEPTH_ATTACHMENT_USAGE),
         HDR_COLOR: (HDR_COLOR_FORMAT, DRAWN_AND_READ_USAGE),
         SHOWN_AS_IT_ARRIVES: (SHOWN_AS_IT_ARRIVES_FORMAT, DRAWN_AND_READ_USAGE),
+        VIDEO_LIGHT: (VIDEO_LIGHT_FORMAT, DRAWN_AND_READ_USAGE),
     }
     editor_targets = PassTargets(light_targets)
     # The stage camera's picture adds the depth and normals pass's targets, its nearness copied
@@ -490,6 +494,7 @@ def SceneRender(
             NORMALS: (NORMALS_FORMAT, DRAWN_AND_READ_USAGE),
             HDR_COLOR: light_targets[HDR_COLOR],
             SHOWN_AS_IT_ARRIVES: light_targets[SHOWN_AS_IT_ARRIVES],
+            VIDEO_LIGHT: light_targets[VIDEO_LIGHT],
             CARD_LIGHT: (CARD_LIGHT_FORMAT, DRAWN_AND_READ_USAGE),
         }
     )
@@ -676,11 +681,10 @@ def SceneRender(
                 ),
                 tone_map_pass(
                     tone_map_kernel,
-                    editor_targets,
                     target,
                     view_size,
                     exposure.get(),
-                    (editor_targets[HDR_COLOR], editor_targets[HDR_COLOR], 0.0, editor_targets[HDR_COLOR], 0.0),
+                    (FinishedLight.drawn_into(editor_targets), editor_targets[HDR_COLOR], 0.0, editor_targets[HDR_COLOR], 0.0),
                     environment_light.backdrop(gpu, view),
                 ),
             ],
@@ -729,7 +733,7 @@ def SceneRender(
             {
                 **draw_arguments,
                 "bindings": {**draw_arguments["bindings"], **lit_by, **occluded_and_reflected_by},
-                "color_targets": [targets[HDR_COLOR], targets[SHOWN_AS_IT_ARRIVES]],
+                "color_targets": [targets[HDR_COLOR], targets[SHOWN_AS_IT_ARRIVES], targets[VIDEO_LIGHT]],
                 "extent": extent,
                 "push_constants": constants,
                 "depth_target": targets[DEPTH_ATTACHMENT],
@@ -891,9 +895,9 @@ def SceneRender(
             )
         else:
             finish.turned_off_anti_aliasing()
-            anti_aliasing_passes, finished_light = [], frame_targets[HDR_COLOR]
+            anti_aliasing_passes, finished_light = [], FinishedLight.drawn_into(frame_targets)
         reflection_passes, light_kept = (
-            scene_reflections.passes(gpu, frame_targets, view, finish, finished_light) if reflected else ([], [])
+            scene_reflections.passes(gpu, frame_targets, view, finish, finished_light.light) if reflected else ([], [])
         )
         through_materialx = materialx.preview_surfaces_ready(gpu, drawing_textures, view)
         color_constants = push_constants(
@@ -901,13 +905,13 @@ def SceneRender(
         )
         if bloom.get():
             bloom_passes, glow = finish.bloom_passes(
-                gpu, finished_light, extent, exposure.get(), bloom_threshold.get()
+                gpu, finished_light.light, extent, exposure.get(), bloom_threshold.get()
             )
         else:
             finish.turned_off_bloom()
-            bloom_passes, glow = [], finished_light
+            bloom_passes, glow = [], finished_light.light
         # Strength 0 let its pictures go before the fit; a refused picture lets them go too.
-        wrap_passes, around = wrap.passes(gpu, finished_light, frame_targets, extent) if light_wrap.get() > 0 else ([], None)
+        wrap_passes, around = wrap.passes(gpu, finished_light, extent) if light_wrap.get() > 0 else ([], None)
         card_pass = cards_through_the_view.pass_for(
             gpu, shown_on_display.get(), shown_through_view.get(), render_texture, frame_targets[CARD_LIGHT], extent
         )
@@ -952,7 +956,6 @@ def SceneRender(
             *wrap_passes,
             tone_mapped := tone_map_pass(
                 tone_map_kernel,
-                frame_targets,
                 render_texture,
                 extent,
                 exposure.get(),
@@ -960,7 +963,7 @@ def SceneRender(
                     finished_light,
                     glow,
                     bloom_strength.get() / BLOOM_LEVELS if bloom_passes else 0.0,
-                    around if wrap_passes else finished_light,
+                    around if wrap_passes else finished_light.light,
                     light_wrap.get() if wrap_passes else 0.0,
                 ),
                 environment_light.backdrop(gpu, view),

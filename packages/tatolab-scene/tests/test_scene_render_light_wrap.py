@@ -21,7 +21,9 @@ from tatolab.scene.scene_render_frame_passes import (
 from tatolab.scene.scene_render_light_wrap import (
     LIGHT_WRAP_ABOVE_BINDING,
     LIGHT_WRAP_LIGHT_BINDING,
+    LIGHT_WRAP_PUSH_CONSTANT_FORMAT,
     LIGHT_WRAP_SHOWN_BINDING,
+    LIGHT_WRAP_VIDEO_BINDING,
     light_wrap_down_slang,
     light_wrap_sizes,
 )
@@ -39,10 +41,16 @@ def test_the_light_wrap_halves_the_set_s_light_twice_for_the_tone_map(tmp_path: 
     each_frame(ctx)
 
     color_kernel, _, _, tone_map_kernel = ctx.gpu_full_access.kernels[:4]
-    light, shown = color_kernel.draws[-1]["color_targets"]
+    light, shown, video = color_kernel.draws[-1]["color_targets"]
     (first,) = kernel_labeled(ctx, "scene-render-light-wrap-0").draws
     (second,) = kernel_labeled(ctx, "scene-render-light-wrap-1").draws
-    assert first["bindings"] == {LIGHT_WRAP_LIGHT_BINDING: light, LIGHT_WRAP_SHOWN_BINDING: shown}
+    assert first["bindings"] == {
+        LIGHT_WRAP_LIGHT_BINDING: light,
+        LIGHT_WRAP_SHOWN_BINDING: shown,
+        LIGHT_WRAP_VIDEO_BINDING: video,
+    }, "the set's light is the light less the video's"
+    assert struct.unpack(LIGHT_WRAP_PUSH_CONSTANT_FORMAT, first["push_constants"]) == (0.0,)
+    assert "push_constants" not in second
     (half,) = first["color_targets"]
     assert second["bindings"] == {LIGHT_WRAP_ABOVE_BINDING: half}
     (quarter,) = second["color_targets"]

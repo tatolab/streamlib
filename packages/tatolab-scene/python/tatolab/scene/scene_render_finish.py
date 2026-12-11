@@ -13,7 +13,9 @@ bright pixel does not flicker. This is the method Karis lays out ("High Quality 
 Supersampling", 2014), with the variance clipping of Salvi ("An Excursion in Temporal
 Supersampling", 2016) and the five-tap Catmull-Rom read of the history Jimenez's SMAA T2x uses.
 A camera card's or background's video takes nothing from the frames before, since it is live and
-the camera's motion says nothing of how it moves.
+the camera's motion says nothing of how it moves. The set's light and the video are anti-aliased
+apart, each clipped against its own frames before and blended with the same weights, so the video
+taken out of the finished light leaves the set's light alone.
 
 Bloom halves the light the camera sees down four times and adds each level back up the chain,
 blurring each with a tent as it goes up, as Jimenez lays out ("Next Generation Post Processing in
@@ -41,17 +43,22 @@ from .scene_render_frame_passes import (
     HDR_COLOR_FORMAT,
     NEARNESS,
     SHOWN_AS_IT_ARRIVES,
+    VIDEO_LIGHT,
+    VIDEO_LIGHT_FORMAT,
+    FinishedLight,
     FramePass,
     PassTargets,
 )
 from .scene_render_occlusion import rays_of
 
 #: The bindings the anti-aliasing reads this frame's light, the frames before, this frame's
-#: depth and its share shown as it arrives through.
+#: depth, its share shown as it arrives, its video's light and the frames before's video through.
 FINISH_LIGHT_BINDING = "finish_light"
 FINISH_HISTORY_BINDING = "finish_history"
 FINISH_NEARNESS_BINDING = "finish_nearness"
 FINISH_SHOWN_BINDING = "finish_shown"
+FINISH_VIDEO_BINDING = "finish_video"
+FINISH_VIDEO_HISTORY_BINDING = "finish_video_history"
 #: The bindings the bloom chain reads through: a level going down, and going up the level below
 #: and the one it adds to.
 BLOOM_SOURCE_BINDING = "bloom_source"
@@ -68,11 +75,14 @@ CURRENT_SHARE = 0.1
 #: stray from them where the point drawn there has not moved.
 STILL_WIDENING = 2.0
 
-#: The names the anti-aliasing's `PassTargets` hold its two pictures under: one is drawn into
-#: each frame while the other, drawn the frame before, is read.
+#: The names the anti-aliasing's `PassTargets` hold its pictures under, the light's two and the
+#: video's two, its share in alpha: one of each pair is drawn into each frame while the other,
+#: drawn the frame before, is read.
 HISTORY_TARGETS = {
     "history 0": (HDR_COLOR_FORMAT, DRAWN_AND_READ_USAGE),
     "history 1": (HDR_COLOR_FORMAT, DRAWN_AND_READ_USAGE),
+    "video history 0": (VIDEO_LIGHT_FORMAT, DRAWN_AND_READ_USAGE),
+    "video history 1": (VIDEO_LIGHT_FORMAT, DRAWN_AND_READ_USAGE),
 }
 #: The name the finished light of a frame that is not anti-aliased is kept under, copied in after
 #: its passes, for a pass of the next frame to read as the anti-aliasing's history is read.
@@ -159,6 +169,8 @@ static const float STILL_WIDENING = {STILL_WIDENING};
 [[vk::binding(1, 0)]] Sampler2D {FINISH_HISTORY_BINDING};
 [[vk::binding(2, 0)]] Sampler2D {FINISH_NEARNESS_BINDING};
 [[vk::binding(3, 0)]] Sampler2D {FINISH_SHOWN_BINDING};
+[[vk::binding(4, 0)]] Sampler2D {FINISH_VIDEO_BINDING};
+[[vk::binding(5, 0)]] Sampler2D {FINISH_VIDEO_HISTORY_BINDING};
 
 float3 to_ycocg(float3 c) {{
     return float3(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b,
@@ -172,7 +184,7 @@ float3 from_ycocg(float3 c) {{
 
 // The frames before at `uv`, read through a Catmull-Rom filter in five bilinear reads, so the
 // history stays sharp as it is read again each frame.
-float4 history_at(float2 uv, float2 size) {{
+float4 history_at(Sampler2D history, float2 uv, float2 size) {{
     float2 position = uv * size;
     float2 center = floor(position - 0.5) + 0.5;
     float2 f = position - center;
@@ -184,11 +196,11 @@ float4 history_at(float2 uv, float2 size) {{
     float2 at0 = (center - 1.0) / size;
     float2 at3 = (center + 2.0) / size;
     float2 at12 = (center + w2 / w12) / size;
-    float4 sum = {FINISH_HISTORY_BINDING}.SampleLevel(float2(at12.x, at0.y), 0) * (w12.x * w0.y)
-        + {FINISH_HISTORY_BINDING}.SampleLevel(float2(at0.x, at12.y), 0) * (w0.x * w12.y)
-        + {FINISH_HISTORY_BINDING}.SampleLevel(at12, 0) * (w12.x * w12.y)
-        + {FINISH_HISTORY_BINDING}.SampleLevel(float2(at3.x, at12.y), 0) * (w3.x * w12.y)
-        + {FINISH_HISTORY_BINDING}.SampleLevel(float2(at12.x, at3.y), 0) * (w12.x * w3.y);
+    float4 sum = history.SampleLevel(float2(at12.x, at0.y), 0) * (w12.x * w0.y)
+        + history.SampleLevel(float2(at0.x, at12.y), 0) * (w0.x * w12.y)
+        + history.SampleLevel(at12, 0) * (w12.x * w12.y)
+        + history.SampleLevel(float2(at3.x, at12.y), 0) * (w3.x * w12.y)
+        + history.SampleLevel(float2(at12.x, at3.y), 0) * (w12.x * w3.y);
     float weight = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
     return max(sum / weight, 0.0);
 }}
@@ -197,43 +209,128 @@ float brightness(float3 c) {{
     return dot(c, float3(0.2126, 0.7152, 0.0722));
 }}
 
-float4 main(float4 position : SV_Position) : SV_Target0 {{
+// The light drawn at a pixel taken apart: the set's light, with the share of the pixel the set
+// covers in alpha, and a camera card's video, with its share in alpha, which add up to the light.
+struct SetAndVideo {{
+    float4 set;
+    float4 video;
+}};
+
+SetAndVideo taken_apart(float4 light, float4 video) {{
+    SetAndVideo apart;
+    apart.video = max(video, 0.0);
+    apart.set = max(light - apart.video, 0.0);
+    return apart;
+}}
+
+// The light drawn at `at` taken apart, where `video_share` of it is a card's video: none read
+// where no card is drawn around the pixel, which is most of a picture.
+SetAndVideo drawn_at(int2 at, float video_share, bool any_video_around) {{
+    float4 video = any_video_around
+        ? float4({FINISH_VIDEO_BINDING}.Load(int3(at, 0)).rgb, video_share)
+        : float4(0.0, 0.0, 0.0, 0.0);
+    return taken_apart({FINISH_LIGHT_BINDING}.Load(int3(at, 0)), video);
+}}
+
+// The spread of one picture's colors around a pixel, which its history is clipped to.
+struct Spread {{
+    float4 sum;
+    float4 squares;
+    float4 lowest;
+    float4 highest;
+}};
+
+Spread no_spread() {{
+    Spread spread;
+    spread.sum = 0.0;
+    spread.squares = 0.0;
+    spread.lowest = float4(1e30, 1e30, 1e30, 1e30);
+    spread.highest = float4(-1e30, -1e30, -1e30, -1e30);
+    return spread;
+}}
+
+void spread_over(inout Spread spread, float4 there) {{
+    float4 seen = float4(to_ycocg(there.rgb), there.a);
+    spread.sum += seen;
+    spread.squares += seen * seen;
+    spread.lowest = min(spread.lowest, seen);
+    spread.highest = max(spread.highest, seen);
+}}
+
+// `kept` clipped to `spread`, as far from its mean as `widening` times the spread of the colors
+// around the pixel allows, and never past the darkest and brightest around it: the Catmull-Rom
+// read rings past a sharp edge, and that ring would otherwise be kept as a dark fringe along the
+// edge as it moves.
+float4 clipped(float4 kept, Spread spread, float widening) {{
+    float4 mean = spread.sum / 9.0;
+    float4 deviation = sqrt(max(spread.squares / 9.0 - mean * mean, 0.0));
+    float4 seen_kept = float4(to_ycocg(kept.rgb), kept.a);
+    float4 apart = seen_kept - mean;
+    float4 units = abs(apart / max(deviation * widening, 1e-5));
+    float most = max(max(units.x, units.y), max(units.z, units.w));
+    if (most > 1.0) seen_kept = mean + apart / most;
+    seen_kept = clamp(seen_kept, spread.lowest, spread.highest);
+    return float4(from_ycocg(seen_kept.xyz), seen_kept.w);
+}}
+
+struct Finished {{
+    float4 light : SV_Target0;
+    float4 video : SV_Target1;
+}};
+
+Finished finished(SetAndVideo apart) {{
+    Finished result;
+    result.light = apart.set + apart.video;
+    result.video = apart.video;
+    return result;
+}}
+
+// The set's light and a card's video are each anti-aliased against their own frames before, with
+// the same weights, so the video taken out of the finished light leaves the set's light alone.
+Finished main(float4 position : SV_Position) {{
     int2 pixel = int2(position.xy);
     uint width, height;
     {FINISH_LIGHT_BINDING}.GetDimensions(width, height);
     float2 size = float2(float(width), float(height));
-    float4 current = {FINISH_LIGHT_BINDING}.Load(int3(pixel, 0));
+    // The share of each pixel around this one that is a card's video, and whether any is.
+    float video_share_around[9];
+    bool any_video_around = false;
+    for (int around = 0; around < 9; around++) {{
+        int2 at = clamp(pixel + int2(around % 3 - 1, around / 3 - 1), int2(0, 0), int2(width, height) - 1);
+        video_share_around[around] = saturate({FINISH_SHOWN_BINDING}.Load(int3(at, 0)).r);
+        any_video_around = any_video_around || video_share_around[around] > 0.0;
+    }}
+    SetAndVideo here = drawn_at(pixel, video_share_around[4], any_video_around);
     float kept_share = before.settings.z;
-    if (kept_share <= 0.0) return current;
+    if (kept_share <= 0.0) return finished(here);
     float exposure = before.settings.w;
     // The spread of the colors around the pixel this frame, the history is clipped to; and this
     // frame's light at the pixel's own center, its neighbors each weighed by how near the point
     // it drew, moved by the jitter, lies to that center, as a Blackman-Harris filter fitted by a
     // Gaussian weighs it, and by its brightness, so a bright edge is smoothed as it is seen.
-    float4 sum = 0.0;
-    float4 lowest = float4(1e30, 1e30, 1e30, 1e30);
-    float4 highest = float4(-1e30, -1e30, -1e30, -1e30);
-    float4 squares = 0.0;
-    float4 filtered = 0.0;
+    Spread set_spread = no_spread();
+    Spread video_spread = no_spread();
+    SetAndVideo filtered;
+    filtered.set = 0.0;
+    filtered.video = 0.0;
     float filtered_weight = 0.0;
     for (int y = -1; y <= 1; y++) {{
         for (int x = -1; x <= 1; x++) {{
             int2 at = clamp(pixel + int2(x, y), int2(0, 0), int2(width, height) - 1);
-            float4 there = {FINISH_LIGHT_BINDING}.Load(int3(at, 0));
-            float4 seen = float4(to_ycocg(there.rgb), there.a);
-            sum += seen;
-            squares += seen * seen;
-            lowest = min(lowest, seen);
-            highest = max(highest, seen);
+            SetAndVideo there = drawn_at(at, video_share_around[(y + 1) * 3 + x + 1], any_video_around);
+            spread_over(set_spread, there.set);
+            if (any_video_around) spread_over(video_spread, there.video);
             float2 apart_here = float2(float(x), float(y)) - before.jitter.xy;
-            float weight = exp(-2.29 * dot(apart_here, apart_here)) / (1.0 + brightness(there.rgb) * exposure);
-            filtered += there * weight;
+            float weight = exp(-2.29 * dot(apart_here, apart_here))
+                / (1.0 + brightness(there.set.rgb + there.video.rgb) * exposure);
+            filtered.set += there.set * weight;
+            filtered.video += there.video * weight;
             filtered_weight += weight;
         }}
     }}
-    current = filtered / max(filtered_weight, 1e-6);
-    float4 mean = sum / 9.0;
-    float4 spread = sqrt(max(squares / 9.0 - mean * mean, 0.0));
+    SetAndVideo current;
+    current.set = filtered.set / max(filtered_weight, 1e-6);
+    current.video = filtered.video / max(filtered_weight, 1e-6);
     // Where the point drawn here was the frame before: the far depth for the sky.
     float nearness_here = {FINISH_NEARNESS_BINDING}.Load(int3(pixel, 0)).r;
     float near = before.settings.x;
@@ -244,30 +341,29 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     float2 place = (float2(pixel) + 0.5) / size * 2.0 - 1.0;
     float4 landed = before.at + place.x * before.at_x + place.y * before.at_y
         + depth * (before.along + place.x * before.along_x + place.y * before.along_y);
-    if (landed.w <= 1e-6) return current;
+    if (landed.w <= 1e-6) return finished(current);
     float2 uv = landed.xy / landed.w * 0.5 + 0.5;
-    if (any(uv < 0.0) || any(uv > 1.0)) return current;
-    float4 kept = history_at(uv, size);
-    float4 seen_kept = float4(to_ycocg(kept.rgb), kept.a);
-    float4 apart = seen_kept - mean;
+    if (any(uv < 0.0) || any(uv > 1.0)) return finished(current);
+    // Video the frames before left where no card is drawn around the pixel now is clipped to
+    // none, so it is not read.
+    float4 kept_video = any_video_around ? history_at({FINISH_VIDEO_HISTORY_BINDING}, uv, size) : 0.0;
+    SetAndVideo kept = taken_apart(history_at({FINISH_HISTORY_BINDING}, uv, size), kept_video);
     // The box is widened where the point barely moved, so a gap thinner than a pixel, which the
     // jitter hits in some frames and misses in others, settles instead of flickering; it is at
     // its tightest from two pixels of motion.
     float moved = length(uv * size - (float2(pixel) + 0.5));
     float widening = lerp(STILL_WIDENING, 1.0, saturate(moved / 2.0));
-    float4 units = abs(apart / max(spread * widening, 1e-5));
-    float most = max(max(units.x, units.y), max(units.z, units.w));
-    if (most > 1.0) seen_kept = mean + apart / most;
-    // Nor past the darkest and brightest around it: the Catmull-Rom read rings past a sharp
-    // edge, and that ring would otherwise be kept as a dark fringe along the edge as it moves.
-    seen_kept = clamp(seen_kept, lowest, highest);
-    kept = float4(from_ycocg(seen_kept.xyz), seen_kept.w);
+    kept.set = clipped(kept.set, set_spread, widening);
+    if (any_video_around) kept.video = clipped(kept.video, video_spread, widening);
     // A camera card's video, live, takes none of the frames before.
-    float shown = saturate({FINISH_SHOWN_BINDING}.Load(int3(pixel, 0)).r);
-    float current_share = lerp(1.0 - kept_share, 1.0, shown);
-    float current_weight = current_share / (1.0 + brightness(current.rgb) * exposure);
-    float kept_weight = (1.0 - current_share) / (1.0 + brightness(kept.rgb) * exposure);
-    return (current * current_weight + kept * kept_weight) / max(current_weight + kept_weight, 1e-6);
+    float current_share = lerp(1.0 - kept_share, 1.0, here.video.a);
+    float current_weight = current_share / (1.0 + brightness(current.set.rgb + current.video.rgb) * exposure);
+    float kept_weight = (1.0 - current_share) / (1.0 + brightness(kept.set.rgb + kept.video.rgb) * exposure);
+    float total_weight = max(current_weight + kept_weight, 1e-6);
+    SetAndVideo blended;
+    blended.set = (current.set * current_weight + kept.set * kept_weight) / total_weight;
+    blended.video = (current.video * current_weight + kept.video * kept_weight) / total_weight;
+    return finished(blended);
 }}
 """
 
@@ -379,9 +475,11 @@ class PictureFinish:
     only while each is drawn."""
 
     def __init__(self, gpu: Any) -> None:
-        def kernel(label: str, fragment: str, push_format: "str | None") -> Any:
+        def kernel(
+            label: str, fragment: str, push_format: "str | None", formats: "tuple[str, ...]" = (HDR_COLOR_FORMAT,)
+        ) -> Any:
             return gpu.create_graphics_kernel(
-                color_attachment_formats=[HDR_COLOR_FORMAT],
+                color_attachment_formats=list(formats),
                 vertex_source=FULL_SCREEN_TRIANGLE_SLANG,
                 fragment_source=fragment,
                 push_constant_size=struct.calcsize(push_format) if push_format else 0,
@@ -389,7 +487,10 @@ class PictureFinish:
             )
 
         self.anti_aliasing_kernel = kernel(
-            "scene-render-anti-aliasing", ANTI_ALIASING_FRAGMENT_SLANG, ANTI_ALIASING_PUSH_CONSTANT_FORMAT
+            "scene-render-anti-aliasing",
+            ANTI_ALIASING_FRAGMENT_SLANG,
+            ANTI_ALIASING_PUSH_CONSTANT_FORMAT,
+            (HDR_COLOR_FORMAT, VIDEO_LIGHT_FORMAT),
         )
         self.down_kernels = [
             # Only the first level reads the settings, and a kernel whose shaders read no push
@@ -448,27 +549,27 @@ class PictureFinish:
 
     def anti_aliasing_passes(
         self, gpu: Any, drawn: PassTargets, extent: "tuple[int, int]", view: Any, exposure: float
-    ) -> "tuple[list[FramePass], Any]":
+    ) -> "tuple[list[FramePass], FinishedLight]":
         """The anti-aliasing of the light the color pass draws into `drawn` through
-        `color_view(view, …)`, and the picture of light it leaves for the passes after; none,
-        and the color pass's light, where the GPU refuses its pictures."""
+        `color_view(view, …)`, and the light and video it leaves for the passes after; none, and
+        the color pass's own, where the GPU refuses its pictures."""
         self._jitter = None
         held_at = self.history.size
         if not self._held("anti-aliasing", extent, lambda: self.history.fit(gpu, *extent)):
             self.turned_off_anti_aliasing()
-            return [], drawn[HDR_COLOR]
+            return [], FinishedLight.drawn_into(drawn)
         if held_at != extent:
             # Pictures acquired afresh hold nothing of the frames before.
             self._viewed_before = None
         before = self._viewed_before
         self._jitter = jitter_of(self._frame)
-        reading = self.history[f"history {self._drawn_last}"]
-        drawing = self.history[f"history {1 - self._drawn_last}"]
+        reading, drawing = self._drawn_last, 1 - self._drawn_last
         if before is None:
             constants = anti_aliasing_push_constants(view, view, 0.0, exposure, self._jitter)
         else:
             constants = anti_aliasing_push_constants(view, before, 1.0 - CURRENT_SHARE, exposure, self._jitter)
-        self._planned = (1 - self._drawn_last, view)
+        self._planned = (drawing, view)
+        light, video = self.history[f"history {drawing}"], self.history[f"video history {drawing}"]
         return [
             FramePass(
                 "anti-aliasing",
@@ -476,17 +577,19 @@ class PictureFinish:
                 {
                     "bindings": {
                         FINISH_LIGHT_BINDING: drawn[HDR_COLOR],
-                        FINISH_HISTORY_BINDING: reading,
+                        FINISH_HISTORY_BINDING: self.history[f"history {reading}"],
                         FINISH_NEARNESS_BINDING: drawn[NEARNESS],
                         FINISH_SHOWN_BINDING: drawn[SHOWN_AS_IT_ARRIVES],
+                        FINISH_VIDEO_BINDING: drawn[VIDEO_LIGHT],
+                        FINISH_VIDEO_HISTORY_BINDING: self.history[f"video history {reading}"],
                     },
-                    "color_targets": [drawing],
+                    "color_targets": [light, video],
                     "extent": extent,
                     "vertex_count": 3,
                     "push_constants": constants,
                 },
             )
-        ], drawing
+        ], FinishedLight(light, video, video, video_share_in_alpha=True)
 
     @property
     def anti_aliases_this_frame(self) -> bool:

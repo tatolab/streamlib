@@ -74,7 +74,7 @@ def test_a_card_s_shadow_is_drawn_every_frame_through_each_tile_from_its_caster_
     assert draw["instance_count"] == 6, "the bulb's six views"
     assert draw["extent"] == (CARD_SHADOW_ATLAS_SIZE, CARD_SHADOW_ATLAS_SIZE)
     assert draw["index_count"] > 0
-    assert draw["first_index"] == FLOOR_CORNERS + draw["index_count"], "after the floor and the card"
+    assert draw["first_index"] == FLOOR_CORNERS, "after the floor, ahead of the card drawn see-through after it"
     assert SHADOW_VIEWS_BINDING in draw["bindings"]
     assert set(draw["bindings"]) <= set(card_shadow_kernel.binding_names)
     (atlas,) = draw["color_targets"]

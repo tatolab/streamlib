@@ -529,7 +529,7 @@ fn mesh_record(textures: &DrawingTextures, record: usize, texel_within: usize) -
 }
 
 #[test]
-fn each_camera_card_is_a_grid_after_the_meshes_and_each_shadow_is_drawn_last() {
+fn each_camera_card_is_a_grid_drawn_last_after_the_meshes_and_each_shadow() {
     let textures = DrawingTextures::of(&a_drawing_with_cards(), EarlierLayout::default());
 
     assert_eq!(textures.corner_count, 3 + 3 * CORNERS_PER_CARD);
@@ -539,48 +539,48 @@ fn each_camera_card_is_a_grid_after_the_meshes_and_each_shadow_is_drawn_last() {
         [
             "/World/Shard",
             "/World/Presenter",
-            "/World/Guest",
-            "/World/Presenter"
+            "/World/Presenter",
+            "/World/Guest"
         ],
         "the shadow names the card it falls from"
     );
-    assert_eq!(mesh_record(&textures, 1, 7), [-1.0, 1.0, 1.0, 0.25]);
-    assert_eq!(mesh_record(&textures, 2, 7), [-1.0, 1.0, 2.0, 0.25]);
+    assert_eq!(mesh_record(&textures, 2, 7), [-1.0, 1.0, 1.0, 0.25]);
+    assert_eq!(mesh_record(&textures, 3, 7), [-1.0, 1.0, 2.0, 0.25]);
     assert_eq!(
-        mesh_record(&textures, 2, 8),
+        mesh_record(&textures, 3, 8),
         [0.5, 1.0, 2.0, 0.0],
         "a card's color is what its video is multiplied by"
     );
     assert_eq!(
-        mesh_record(&textures, 3, 7),
+        mesh_record(&textures, 1, 7),
         [-1.0, 1.0, -1.0, 0.25],
         "the only shadow is the first card's, as its negated number"
     );
     assert_eq!(
-        mesh_record(&textures, 3, 8),
+        mesh_record(&textures, 1, 8),
         [0.75, 0.0, 0.0, 0.0],
         "a shadow's color is its strength"
     );
     assert_eq!(
         textures.card_shadow_casters,
-        3 + 2 * CORNERS_PER_CARD..3 + 3 * CORNERS_PER_CARD,
-        "the shadow's caster is laid out after both cards"
+        3..3 + CORNERS_PER_CARD,
+        "the shadow's caster is laid out before both cards, which are drawn see-through"
     );
-    assert_eq!(mesh_record(&textures, 1, 3), [0.0, 0.0, 1.0, 1.0]);
+    assert_eq!(mesh_record(&textures, 2, 3), [0.0, 0.0, 1.0, 1.0]);
     assert_eq!(textures.first_material_texel, 4 * TEXELS_PER_MESH);
 }
 
 #[test]
 fn a_card_stands_on_its_origin_as_tall_as_its_height_with_its_video_upright() {
     let textures = DrawingTextures::of(&a_drawing_with_cards(), EarlierLayout::default());
-    let first_corner_of_the_card = 3;
+    let first_corner_of_the_card = textures.see_through[0].first_corner;
     let corners = || {
         (first_corner_of_the_card..first_corner_of_the_card + CORNERS_PER_CARD)
             .map(|index| corner(&textures, index))
     };
 
     for corner in corners() {
-        assert_eq!(corner[3], 1.0, "every corner is the card's");
+        assert_eq!(corner[3], 2.0, "every corner is the card's");
         assert_eq!(corner[4..7], [0.0, 0.0, 1.0], "it faces +Z in a Y-up stage");
         let front = &corner[9..12];
         assert!(
@@ -612,7 +612,9 @@ fn a_card_in_a_z_up_stage_stands_along_z_and_faces_minus_y() {
     };
     let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
 
-    let corners: Vec<&[f32]> = (3..3 + CORNERS_PER_CARD)
+    let first_corner_of_the_card = textures.see_through[0].first_corner;
+    let corners: Vec<&[f32]> = (first_corner_of_the_card
+        ..first_corner_of_the_card + CORNERS_PER_CARD)
         .map(|index| corner(&textures, index))
         .collect();
     assert!(
@@ -697,8 +699,8 @@ fn a_background_is_drawn_first_then_each_occluder_then_the_meshes_and_cards() {
             "/World/Face/Head",
             "/World/Shard",
             "/World/Presenter",
-            "/World/Guest",
-            "/World/Presenter"
+            "/World/Presenter",
+            "/World/Guest"
         ]
     );
     assert_eq!(

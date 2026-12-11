@@ -153,8 +153,9 @@ def test_a_gpu_refusing_the_occlusion_draws_the_picture_without_it_warning_once(
     # The reflections, whose pictures are of the format too, are left out.
     each_frame, ctx, states, render, _ = a_scene_render(reflections=ValueInput(False))
     acquire_texture = ctx.gpu_limited_access.acquire_texture
-    # The frame's normals, light and card light are the first three of the format at its size.
-    granted = [3]
+    # The frame's normals, light, video light and card light are the first four of the format at
+    # its size.
+    granted = [4]
 
     def refusing_the_occlusion(width: int, height: int, texture_format: str, *rest: Any, **keywords: Any) -> Any:
         if (width, height, texture_format) == (64, 32, OCCLUSION_FORMAT):

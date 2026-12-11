@@ -66,6 +66,17 @@ impl DrawnGridKind {
         }
     }
 
+    /// Whether it is drawn after the rest, farthest first, over what stands behind it: a mesh
+    /// whose material is `mesh_is_see_through`, and a camera card, see-through along its soft
+    /// edge, so a card behind another shows through that edge.
+    pub(super) fn is_drawn_see_through(self, mesh_is_see_through: bool) -> bool {
+        match self {
+            Self::Mesh => mesh_is_see_through,
+            Self::Card { .. } => true,
+            _ => false,
+        }
+    }
+
     /// The instanced object its mesh record names for the shaders, from 1, in its skin texel's
     /// fourth number: 0 for a grid drawn once.
     pub(super) fn instanced_number(self) -> f32 {
