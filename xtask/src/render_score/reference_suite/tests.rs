@@ -91,7 +91,7 @@ fn a_scene_is_found_by_name_and_an_unknown_name_lists_the_suites() {
     assert!(refusal.contains("virtual-set"), "{refusal}");
 }
 
-fn graded_report(median_ms: Option<f64>) -> RenderScoreReport {
+fn graded_report(frame_times_ms: Option<&[f64]>) -> RenderScoreReport {
     let still = |shot: &str, against: &str, flip: f64| StillScore {
         shot: shot.to_owned(),
         against: against.to_owned(),
@@ -110,12 +110,7 @@ fn graded_report(median_ms: Option<f64>) -> RenderScoreReport {
             still("kings", "eevee", 0.9),
         ],
         moving_clip: None,
-        frame_times: median_ms.map(|median_ms| FrameTimeSpread {
-            frame_count: 300,
-            median_ms,
-            ninety_ninth_percentile_ms: median_ms,
-            worst_ms: median_ms,
-        }),
+        frame_times: frame_times_ms.map(|times| FrameTimeSpread::of(times).unwrap()),
         node_timings: Vec::new(),
     }
 }
@@ -125,8 +120,8 @@ fn a_graded_scene_reports_its_means_against_cycles_and_says_when_it_misses_sixty
     let suite = repository_suite();
     let scene = &suite.scenes[0];
 
-    let slow = SuiteRow::graded(scene, &graded_report(Some(65.0)));
-    let fast = SuiteRow::graded(scene, &graded_report(Some(14.0)));
+    let slow = SuiteRow::graded(scene, &graded_report(Some(&[65.0; 300])));
+    let fast = SuiteRow::graded(scene, &graded_report(Some(&[14.0; 300])));
 
     assert_eq!(slow.outcome, SceneOutcome::Graded);
     assert!((slow.flip_against_cycles.unwrap() - 0.3).abs() < 1e-9);
@@ -134,7 +129,10 @@ fn a_graded_scene_reports_its_means_against_cycles_and_says_when_it_misses_sixty
     assert_eq!(slow.stills_graded, 4);
     assert_eq!(slow.holds_sixty_fps, Some(false));
     assert!(
-        slow.reason.as_deref().unwrap().contains("65.00 ms"),
+        slow.reason
+            .as_deref()
+            .unwrap()
+            .contains("15.4 fps on screen"),
         "{:?}",
         slow.reason
     );
@@ -143,10 +141,43 @@ fn a_graded_scene_reports_its_means_against_cycles_and_says_when_it_misses_sixty
 }
 
 #[test]
+fn a_scene_whose_median_frame_fits_but_whose_slow_frames_drag_the_screen_below_sixty_fps_misses_it()
+{
+    let suite = repository_suite();
+    let half_fast_half_slow: Vec<f64> = [14.0; 150].into_iter().chain([30.0; 150]).collect();
+
+    let row = SuiteRow::graded(&suite.scenes[0], &graded_report(Some(&half_fast_half_slow)));
+
+    assert_eq!(row.frame_times.unwrap().median_ms, 14.0);
+    assert_eq!(row.holds_sixty_fps, Some(false));
+    assert!(
+        row.reason
+            .as_deref()
+            .unwrap()
+            .contains("43.5 fps on screen"),
+        "{:?}",
+        row.reason
+    );
+}
+
+#[test]
+fn a_scene_whose_frames_run_just_past_the_interval_still_holds_sixty_fps() {
+    let suite = repository_suite();
+    let mostly_on_the_interval: Vec<f64> = [15.0; 270].into_iter().chain([20.0; 30]).collect();
+
+    let row = SuiteRow::graded(
+        &suite.scenes[0],
+        &graded_report(Some(&mostly_on_the_interval)),
+    );
+
+    assert_eq!(row.holds_sixty_fps, Some(true));
+}
+
+#[test]
 fn the_suite_summary_keeps_a_refused_scene_with_its_reason() {
     let suite = repository_suite();
     let rows = vec![
-        SuiteRow::graded(&suite.scenes[0], &graded_report(Some(14.0))),
+        SuiteRow::graded(&suite.scenes[0], &graded_report(Some(&[14.0; 300]))),
         SuiteRow::without_grades(
             &suite.scenes[1],
             SceneOutcome::Refused,

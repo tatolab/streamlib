@@ -72,7 +72,8 @@ pub struct RenderScoreArguments {
     #[arg(long)]
     clip: Option<PathBuf>,
     /// JSON array of the run's frame times in milliseconds, one per frame, reported as their
-    /// median, 99th percentile and worst.
+    /// median, 99th percentile and worst, and as the frames a second they reach the screen at,
+    /// which the suite's 60 fps grade checks.
     #[arg(long)]
     frame_times: Option<PathBuf>,
     /// JSON array of the run's node timings, as `tatolab graph` shows a node's `metrics.timings`:
@@ -542,11 +543,12 @@ fn report_summary(report: &RenderScoreReport) -> String {
     }
     if let Some(frame_times) = &report.frame_times {
         summary.push_str(&format!(
-            "  frame time: median {:.2} ms, p99 {:.2} ms, worst {:.2} ms over {} frames\n",
+            "  frame time: median {:.2} ms, p99 {:.2} ms, worst {:.2} ms over {} frames, {:.1} fps on screen\n",
             frame_times.median_ms,
             frame_times.ninety_ninth_percentile_ms,
             frame_times.worst_ms,
-            frame_times.frame_count
+            frame_times.frame_count,
+            frame_times.on_screen_fps()
         ));
     }
     for timing in &report.node_timings {

@@ -174,6 +174,11 @@ pub fn luma_thumbnail(frame: &Rgba8Image, shrink_factor: u32) -> Vec<f64> {
         .collect()
 }
 
+/// Scene Render's interval, `SCENE_RENDER_INTERVAL_MS` in
+/// `packages/tatolab-scene/python/tatolab/scene/scene_render.py`: no frame reaches the screen
+/// sooner than this after the one before it.
+pub const SCENE_RENDER_INTERVAL_MS: f64 = 16.0;
+
 /// How a run's frame times spread, in milliseconds.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct FrameTimeSpread {
@@ -181,9 +186,18 @@ pub struct FrameTimeSpread {
     pub median_ms: f64,
     pub ninety_ninth_percentile_ms: f64,
     pub worst_ms: f64,
+    /// The mean time between frames on screen: each frame takes its own time or Scene Render's
+    /// interval, whichever is longer, since the scheduler starts the next frame at once after
+    /// one that overran and on the interval after one that did not.
+    pub mean_on_screen_frame_ms: f64,
 }
 
 impl FrameTimeSpread {
+    /// Frames a second on screen, from the mean time between them.
+    pub fn on_screen_fps(&self) -> f64 {
+        1000.0 / self.mean_on_screen_frame_ms
+    }
+
     /// The spread of `frame_times_ms`, its percentiles by nearest rank.
     pub fn of(frame_times_ms: &[f64]) -> Result<Self> {
         anyhow::ensure!(
@@ -207,6 +221,11 @@ impl FrameTimeSpread {
             median_ms: nearest_rank(50.0),
             ninety_ninth_percentile_ms: nearest_rank(99.0),
             worst_ms: sorted[sorted.len() - 1],
+            mean_on_screen_frame_ms: sorted
+                .iter()
+                .map(|time| time.max(SCENE_RENDER_INTERVAL_MS))
+                .sum::<f64>()
+                / sorted.len() as f64,
         })
     }
 }

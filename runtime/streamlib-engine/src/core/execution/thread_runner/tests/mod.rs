@@ -141,15 +141,19 @@ fn a_bag_that_does_not_complete_a_window_does_not_dispatch_the_reactive_runner()
     );
 }
 
+/// A node with one output port and no inputs.
+fn a_mock_output_only_node() -> NodeInstance {
+    NodeInstance::new(Box::new(
+        <crate::core::test_support::MockOutputOnlyNode::Node as crate::core::GeneratedNode>::from_config(
+            Default::default(),
+        )
+        .expect("the mock constructs from its default config"),
+    ))
+}
+
 #[test]
 fn a_node_with_no_input_mailboxes_is_not_gated_at_all() {
-    use crate::core::test_support::MockOutputOnlyNode;
-
-    let instance = NodeInstance::new(Box::new(
-        <MockOutputOnlyNode::Node as crate::core::GeneratedNode>::from_config(Default::default())
-            .expect("the mock constructs from its default config"),
-    ));
-    let node = Arc::new(Mutex::new(instance));
+    let node = Arc::new(Mutex::new(a_mock_output_only_node()));
 
     assert_eq!(
         ports_would_return_something(&node),
@@ -685,9 +689,90 @@ fn a_continuous_deadline_steps_one_interval_on_its_grid() {
 }
 
 #[test]
-fn an_overrun_skips_to_the_next_deadline_after_now_on_the_same_grid() {
-    assert_eq!(next_continuous_deadline_ns(1_000, 100, 1_350), 1_400);
-    assert_eq!(next_continuous_deadline_ns(1_000, 100, 1_400), 1_500);
+fn a_run_that_ends_on_its_next_deadline_keeps_the_grid() {
+    assert_eq!(next_continuous_deadline_ns(1_000, 100, 1_100), 1_100);
+}
+
+#[test]
+fn an_overrun_runs_again_at_once_instead_of_waiting_for_the_next_grid_slot() {
+    assert_eq!(next_continuous_deadline_ns(1_000, 100, 1_117), 1_117);
+    assert_eq!(next_continuous_deadline_ns(1_000, 100, 1_350), 1_350);
+}
+
+/// How many runs of `run_ns` each a continuous loop on `interval_ns` starts in one second.
+fn runs_in_one_second(interval_ns: i64, run_ns: i64) -> u32 {
+    let (mut deadline_ns, mut runs) = (0_i64, 0);
+    while deadline_ns < 1_000_000_000 {
+        runs += 1;
+        deadline_ns = next_continuous_deadline_ns(deadline_ns, interval_ns, deadline_ns + run_ns);
+    }
+    runs
+}
+
+#[test]
+fn a_frame_a_little_over_its_16_ms_interval_runs_near_60_a_second() {
+    assert_eq!(runs_in_one_second(16_000_000, 17_000_000), 59);
+    assert_eq!(runs_in_one_second(16_000_000, 20_000_000), 50);
+}
+
+#[test]
+fn a_frame_inside_its_16_ms_interval_keeps_the_grid_cadence() {
+    assert_eq!(runs_in_one_second(16_000_000, 12_000_000), 63);
+}
+
+/// A continuous loop on real time whose every run takes 17 ms of its 16 ms interval runs close
+/// to 59 times a second, measured over its first 60 runs or more.
+///
+/// Fail-without-fix: wait for the next grid slot after an overrun, and the loop runs every 32 ms,
+/// about 31 times a second.
+#[test]
+fn a_real_time_loop_whose_runs_take_17_ms_of_a_16_ms_interval_runs_near_59_a_second() {
+    let (mut shutdown_channel, shutdown_wake_fd) = shutdown_channel_and_its_wake_fd();
+    let shutdown_receiver = shutdown_channel
+        .take_receiver()
+        .expect("a fresh shutdown channel holds its receiver");
+    let run_starts = Arc::new(Mutex::new(Vec::new()));
+    let run_starts_noted_by_the_loop = Arc::clone(&run_starts);
+    let loop_thread = std::thread::spawn(move || {
+        let node = Arc::new(Mutex::new(a_mock_output_only_node()));
+        let stream_clock = StreamClock::starting_now(crate::core::context::StreamClockSpec::Real);
+        let step_progress = StepProgressOfOneNode::default();
+        let mut host = NodeSchedulingLoopHostOnAnEngineThread {
+            node: &node,
+            shutdown_rx: &shutdown_receiver,
+            shutdown_wake_fd: Some(shutdown_wake_fd),
+            stream_clock: &stream_clock,
+            step_progress: &step_progress,
+            process: |_| {
+                run_starts_noted_by_the_loop.lock().push(Instant::now());
+                std::thread::sleep(Duration::from_millis(17));
+            },
+        };
+        run_continuous_scheduling_loop_on_real_time(&mut host, 16);
+    });
+
+    let given_up_at = Instant::now() + Duration::from_secs(10);
+    while run_starts.lock().len() < 60 && Instant::now() < given_up_at {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    shutdown_channel.signal_shutdown();
+    loop_thread
+        .join()
+        .expect("the scheduling loop must not panic");
+
+    let run_starts = run_starts.lock();
+    assert!(
+        run_starts.len() >= 60,
+        "ran only {} times in 10 s",
+        run_starts.len()
+    );
+    let (first, last) = (run_starts[0], run_starts[run_starts.len() - 1]);
+    let runs_a_second = (run_starts.len() - 1) as f64 / (last - first).as_secs_f64();
+    assert!(
+        (40.0..=62.5).contains(&runs_a_second),
+        "ran {runs_a_second:.1} times a second over {} runs",
+        run_starts.len()
+    );
 }
 
 fn a_scaled_stream_clock(scale: f64) -> StreamClock {
@@ -755,13 +840,9 @@ fn a_node_that_wrote_a_kept_message_before_any_link() -> (
     Arc<Mutex<NodeInstance>>,
     Arc<crate::iceoryx2::OutputWriterInner>,
 ) {
-    use crate::core::test_support::MockOutputOnlyNode;
     use crate::iceoryx2::MessageGroupBoundary;
 
-    let mut instance = NodeInstance::new(Box::new(
-        <MockOutputOnlyNode::Node as crate::core::GeneratedNode>::from_config(Default::default())
-            .expect("the mock constructs from its default config"),
-    ));
+    let mut instance = a_mock_output_only_node();
     instance
         .install_iceoryx2_resources()
         .expect("the mock accepts its iceoryx2 resources");

@@ -367,17 +367,14 @@ pub fn continuous_interval_ns(interval_ms: u32) -> i64 {
     }
 }
 
+/// The deadline of a continuous node's next run, from the deadline of the run that just finished
+/// and the time it finished at: one interval on, or now when the run went past that.
 pub fn next_continuous_deadline_ns(
     previous_deadline_ns: i64,
     interval_ns: i64,
     now_ns: i64,
 ) -> i64 {
-    let intervals_passed = now_ns.saturating_sub(previous_deadline_ns).max(0) / interval_ns;
-    previous_deadline_ns.saturating_add(
-        intervals_passed
-            .saturating_add(1)
-            .saturating_mul(interval_ns),
-    )
+    previous_deadline_ns.saturating_add(interval_ns).max(now_ns)
 }
 
 /// Wait until `clock` reaches `deadline_ns`, a control stops the loop, or
