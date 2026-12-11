@@ -170,6 +170,7 @@ fn refill_geometry_buffer(
             destination.copy_in_from_host_bytes_on_the_gpu(byte_offset, &staged)?;
             if let Some(host_copy) = host_copy {
                 host_copy.copy_from_slice(&staged);
+                index_bytes_kept_on_the_host.refilled(&req.surface_id);
             }
         }
         _ => destination.copy_in_from_buffer_on_the_gpu(byte_offset, &staging, 0, byte_count)?,

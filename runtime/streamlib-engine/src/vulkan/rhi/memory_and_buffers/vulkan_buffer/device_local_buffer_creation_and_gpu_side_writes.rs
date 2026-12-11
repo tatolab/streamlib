@@ -232,7 +232,21 @@ impl HostVulkanBuffer {
         )?;
         record_the_writes(&mut recorder)?;
         recorder.record_buffer_barrier_publishing_a_transfer_write(self)?;
-        recorder.submit_and_wait()
+        recorder.submit_and_wait()?;
+        #[cfg(test)]
+        if super::gpu_write_failing_after_submission::taken_for(self.buffer()) {
+            return Err(Error::GpuError(format!(
+                "{label}: the write was submitted and then failed, as a test asked"
+            )));
+        }
+        Ok(())
+    }
+
+    /// Make this buffer's next GPU write fail once its commands were submitted
+    /// and waited on, so the bytes land while the write reports a failure.
+    #[cfg(test)]
+    pub(crate) fn fail_the_next_gpu_write_after_submission(&self) {
+        super::gpu_write_failing_after_submission::arm_for(self.buffer());
     }
 
     /// A private host-visible buffer a GPU copy reads `bytes` from.

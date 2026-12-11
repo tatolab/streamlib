@@ -274,7 +274,7 @@ fn a_kept_depth_target_tests_a_later_draw_against_an_earlier_draws_depth() {
 
 /// A `side`² texture of `format` a draw renders into and a readback reads,
 /// registered as `surface_id`.
-fn registered_colour_target(
+fn registered_color_target(
     sandbox: &GpuContextLimitedAccess,
     surface_id: &str,
     format: TextureFormat,
@@ -305,9 +305,8 @@ fn one_draw_writes_two_colour_targets_each_with_its_own_format() {
     req.pipeline_state.attachment_color_formats =
         vec!["rgba8_unorm".to_string(), "r32_float".to_string()];
     let two_outputs = register_graphics_kernel_or_panic(&sandbox, &registry, req).handle_id;
-    let colour =
-        registered_colour_target(&sandbox, "two-outputs-colour", TextureFormat::Rgba8Unorm);
-    let value = registered_colour_target(&sandbox, "two-outputs-value", TextureFormat::R32Float);
+    let colour = registered_color_target(&sandbox, "two-outputs-colour", TextureFormat::Rgba8Unorm);
+    let value = registered_color_target(&sandbox, "two-outputs-value", TextureFormat::R32Float);
 
     let two_targets = |first: &str, second: &str| {
         let mut run = draw_req(&two_outputs, first, Covering::Whole, false);

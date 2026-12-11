@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 mod device_local_buffer_creation_and_gpu_side_writes;
+#[cfg(test)]
+mod gpu_write_failing_after_submission;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod host_pointer_import;
 mod host_visible_buffer_creation_and_accessors;
