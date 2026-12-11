@@ -15,7 +15,7 @@ use vulkanalia::vk::{
 
 use super::vk_parser_video_picture_parameters::VkParserVideoPictureParameters;
 use crate::VulkanVideoDecodeContext;
-use crate::decode::{DecodeSubmitInfo, DecodedFrame};
+use crate::decode::{DecodeSubmitInfo, DecodedFrame, DecodedPictureSampleFormat};
 use crate::{
     VideoBitstreamBufferDescriptor, VideoBitstreamDirection, VideoDpbDirection,
     VideoDpbImageDescriptor, VulkanVideoBitstreamBuffer, VulkanVideoDpbImage, VulkanVideoSession,
@@ -34,12 +34,12 @@ const LONG_TIMEOUT: u64 = 1000 * 1000 * 1000;
 
 /// GPU alignment helper — round up to 256-byte boundary.
 #[inline]
-fn gpu_align(x: u64) -> u64 {
+pub(super) fn gpu_align(x: u64) -> u64 {
     (x + 0xFF) & !0xFF
 }
 
 /// Invalid image-type sentinel (matches C++ `InvalidImageTypeIdx`).
-const INVALID_IMAGE_TYPE_IDX: u8 = u8::MAX;
+pub(super) const INVALID_IMAGE_TYPE_IDX: u8 = u8::MAX;
 
 // ---------------------------------------------------------------------------
 // Small structs mirroring C++ header declarations
@@ -346,6 +346,8 @@ pub struct VkVideoDecoder {
 
     // Video profile (kept alive for DPB image creation)
     video_profile: vk::VideoProfileInfoKHR,
+    /// The samples the session, its DPB and every readback copy hold.
+    decoded_picture_sample_format: DecodedPictureSampleFormat,
 
     // Config
     dpb_and_output_coincide: bool,
@@ -371,15 +373,65 @@ impl VkVideoDecoder {
     // Construction
     // ------------------------------------------------------------------
 
-    /// Create a new VkVideoDecoder with real Vulkan device context.
+    /// Create a new VkVideoDecoder with real Vulkan device context, for
+    /// pictures of `decoded_picture_sample_format`.
+    ///
+    /// # Errors
+    ///
+    /// [`VideoError::DecodeProfileNotSupportedByTheDevice`] when the device
+    /// decodes no such profile — a 10-bit H.265 stream on a device without
+    /// Main10 decode.
     pub fn new(
         ctx: Arc<VulkanVideoDecodeContext>,
         queue_family_index: u32,
         queue: vk::Queue,
         codec_operation: vk::VideoCodecOperationFlagsKHR,
+        decoded_picture_sample_format: DecodedPictureSampleFormat,
     ) -> VideoResult<Self> {
         let codec_device = ctx.codec_device().clone();
         let device = ctx.device();
+
+        // Build video profile with codec-specific pNext; boxed so the
+        // pointer the profile chains stays put for the session's lifetime.
+        let h264_profile = Box::new(
+            vk::VideoDecodeH264ProfileInfoKHR::builder()
+                .std_profile_idc(vk::video::STD_VIDEO_H264_PROFILE_IDC_HIGH)
+                .picture_layout(vk::VideoDecodeH264PictureLayoutFlagsKHR::PROGRESSIVE)
+                .build(),
+        );
+        let h265_profile = Box::new(
+            vk::VideoDecodeH265ProfileInfoKHR::builder()
+                .std_profile_idc(decoded_picture_sample_format.h265_profile_idc())
+                .build(),
+        );
+        let component_bit_depth = decoded_picture_sample_format.vk_component_bit_depth();
+        let mut video_profile = vk::VideoProfileInfoKHR::builder()
+            .video_codec_operation(codec_operation)
+            .chroma_subsampling(vk::VideoChromaSubsamplingFlagsKHR::_420)
+            .luma_bit_depth(component_bit_depth)
+            .chroma_bit_depth(component_bit_depth)
+            .build();
+        if codec_operation == vk::VideoCodecOperationFlagsKHR::DECODE_H264 {
+            video_profile.next = &*h264_profile as *const vk::VideoDecodeH264ProfileInfoKHR
+                as *const std::ffi::c_void;
+        } else if codec_operation == vk::VideoCodecOperationFlagsKHR::DECODE_H265 {
+            video_profile.next = &*h265_profile as *const vk::VideoDecodeH265ProfileInfoKHR
+                as *const std::ffi::c_void;
+        }
+        // Asked before any resource is created, so a profile the device does
+        // not decode is refused by name instead of failing a session create.
+        // SAFETY: the profile and the codec profile it chains are alive.
+        unsafe {
+            crate::codec_utils::vulkan_video_capabilities::get_video_decode_capabilities(
+                ctx.instance(),
+                ctx.physical_device(),
+                &video_profile,
+            )
+        }
+        .map_err(|answer| VideoError::DecodeProfileNotSupportedByTheDevice {
+            profile: decoded_picture_sample_format.decode_profile_name(codec_operation),
+            answer: vk::Result::from(answer),
+        })?;
 
         // Create command pool for the decode queue family
         let pool_info = vk::CommandPoolCreateInfo::builder()
@@ -412,35 +464,6 @@ impl VkVideoDecoder {
                 .map_err(VideoError::from)?
         };
 
-        // Build video profile with codec-specific pNext.
-        let h264_profile = Box::new(
-            vk::VideoDecodeH264ProfileInfoKHR::builder()
-                .std_profile_idc(vk::video::STD_VIDEO_H264_PROFILE_IDC_HIGH)
-                .picture_layout(vk::VideoDecodeH264PictureLayoutFlagsKHR::PROGRESSIVE)
-                .build(),
-        );
-        let h265_profile = Box::new(
-            vk::VideoDecodeH265ProfileInfoKHR::builder()
-                .std_profile_idc(vk::video::STD_VIDEO_H265_PROFILE_IDC_MAIN)
-                .build(),
-        );
-
-        let mut video_profile = vk::VideoProfileInfoKHR::builder()
-            .video_codec_operation(codec_operation)
-            .chroma_subsampling(vk::VideoChromaSubsamplingFlagsKHR::_420)
-            .luma_bit_depth(vk::VideoComponentBitDepthFlagsKHR::_8)
-            .chroma_bit_depth(vk::VideoComponentBitDepthFlagsKHR::_8)
-            .build();
-
-        // Attach codec-specific pNext (must remain alive for session lifetime)
-        if codec_operation == vk::VideoCodecOperationFlagsKHR::DECODE_H264 {
-            video_profile.next = &*h264_profile as *const vk::VideoDecodeH264ProfileInfoKHR
-                as *const std::ffi::c_void;
-        } else if codec_operation == vk::VideoCodecOperationFlagsKHR::DECODE_H265 {
-            video_profile.next = &*h265_profile as *const vk::VideoDecodeH265ProfileInfoKHR
-                as *const std::ffi::c_void;
-        }
-
         Ok(Self {
             ctx,
             queue,
@@ -470,6 +493,7 @@ impl VkVideoDecoder {
             bitstream_buffer_owner: None,
             bitstream_size: 0,
             video_profile,
+            decoded_picture_sample_format,
             dpb_and_output_coincide: true,
             reset_decoder: true,
             use_image_array: true,
@@ -488,6 +512,11 @@ impl VkVideoDecoder {
     /// post-processing) without queue family ownership transfers.
     pub fn set_sharing_queue_families(&mut self, families: Vec<u32>) {
         self.sharing_queue_families = families;
+    }
+
+    /// The samples this decoder's session and DPB hold.
+    pub fn decoded_picture_sample_format(&self) -> DecodedPictureSampleFormat {
+        self.decoded_picture_sample_format
     }
 
     // ------------------------------------------------------------------
@@ -593,15 +622,21 @@ impl VkVideoDecoder {
 
         // --- Create video session ---
         let max_dpb_slots = video_format.max_num_dpb_slots.max(4);
+        let picture_format = self.decoded_picture_sample_format.vk_format();
+        // An 8-bit DPB is sampled by the NV12 → RGBA converter; a 10-bit one
+        // is only copied out, so its views need no sampler conversion
+        // (`VUID-VkImageViewCreateInfo-format-06415` binds only SAMPLED).
+        let dpb_is_sampled =
+            self.decoded_picture_sample_format == DecodedPictureSampleFormat::EightBitNv12;
         let session_descriptor = crate::VideoSessionDescriptor {
             label: "vk_video_decoder/session",
             session_create_flags: vk::VideoSessionCreateFlagsKHR::empty(),
             video_queue_family: self.queue_family_index,
             video_profile: self.video_profile,
             codec_operation: self.video_profile.video_codec_operation,
-            picture_format: vk::Format::G8_B8R8_2PLANE_420_UNORM,
+            picture_format,
             max_coded_extent: self.coded_extent,
-            reference_pictures_format: vk::Format::G8_B8R8_2PLANE_420_UNORM,
+            reference_pictures_format: picture_format,
             max_dpb_slots,
             max_active_reference_pictures: max_dpb_slots.saturating_sub(1).min(16),
         };
@@ -624,12 +659,16 @@ impl VkVideoDecoder {
             label: "vk_video_decoder/dpb-shared-layered",
             width: self.coded_extent.width,
             height: self.coded_extent.height,
-            format: vk::Format::G8_B8R8_2PLANE_420_UNORM,
+            format: picture_format,
             array_layers: dpb_count as u32,
             direction: VideoDpbDirection::Decode,
             additional_usage: vk::ImageUsageFlags::VIDEO_DECODE_DST_KHR
                 | vk::ImageUsageFlags::TRANSFER_SRC
-                | vk::ImageUsageFlags::SAMPLED,
+                | if dpb_is_sampled {
+                    vk::ImageUsageFlags::SAMPLED
+                } else {
+                    vk::ImageUsageFlags::empty()
+                },
             sharing_queue_families: &self.sharing_queue_families[..],
             video_profile: &self.video_profile,
         };
@@ -654,18 +693,20 @@ impl VkVideoDecoder {
             vk::SamplerYcbcrConversionInfo::builder().conversion(self.ctx.nv12_ycbcr_conversion());
 
         for i in 0..dpb_count {
-            let view_info = vk::ImageViewCreateInfo::builder()
+            let mut view_info = vk::ImageViewCreateInfo::builder()
                 .image(dpb_image_handle)
                 .view_type(vk::ImageViewType::_2D)
-                .format(vk::Format::G8_B8R8_2PLANE_420_UNORM)
+                .format(picture_format)
                 .subresource_range(vk::ImageSubresourceRange {
                     aspect_mask: vk::ImageAspectFlags::COLOR,
                     base_mip_level: 0,
                     level_count: 1,
                     base_array_layer: i as u32,
                     layer_count: 1,
-                })
-                .push_next(&mut ycbcr_info);
+                });
+            if dpb_is_sampled {
+                view_info = view_info.push_next(&mut ycbcr_info);
+            }
 
             match unsafe { device.create_image_view(&view_info, None) } {
                 Ok(view) => self.dpb_image_views.push(view),
@@ -1321,7 +1362,9 @@ impl VkVideoDecoder {
                     },
                 };
                 let uv_region = vk::BufferImageCopy {
-                    buffer_offset: (w * h) as u64,
+                    buffer_offset: u64::from(w)
+                        * u64::from(h)
+                        * self.decoded_picture_sample_format.bytes_per_sample(),
                     buffer_row_length: 0,
                     buffer_image_height: 0,
                     image_subresource: vk::ImageSubresourceLayers {
@@ -1385,7 +1428,7 @@ impl VkVideoDecoder {
             if setup_idx < self.dpb_image_views.len() {
                 output.image_view = self.dpb_image_views[setup_idx];
             }
-            output.format = vk::Format::G8_B8R8_2PLANE_420_UNORM;
+            output.format = self.decoded_picture_sample_format.vk_format();
             output.extent = self.coded_extent;
             output.dpb_slot = submit.setup_slot_index;
             output.decode_order = self.decode_pic_count;
@@ -1557,96 +1600,5 @@ impl VkVideoDecoder {
 impl Drop for VkVideoDecoder {
     fn drop(&mut self) {
         self.deinitialize();
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Unit tests
-// ---------------------------------------------------------------------------
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_gpu_align() {
-        assert_eq!(gpu_align(0), 0);
-        assert_eq!(gpu_align(1), 256);
-        assert_eq!(gpu_align(256), 256);
-        assert_eq!(gpu_align(257), 512);
-        assert_eq!(gpu_align(511), 512);
-        assert_eq!(gpu_align(512), 512);
-    }
-
-    #[test]
-    fn test_get_video_codec_string() {
-        assert_eq!(
-            VkVideoDecoder::get_video_codec_string(vk::VideoCodecOperationFlagsKHR::NONE),
-            "None"
-        );
-        assert_eq!(
-            VkVideoDecoder::get_video_codec_string(vk::VideoCodecOperationFlagsKHR::DECODE_H264),
-            "AVC/H.264"
-        );
-        assert_eq!(
-            VkVideoDecoder::get_video_codec_string(vk::VideoCodecOperationFlagsKHR::DECODE_H265),
-            "H.265/HEVC"
-        );
-        assert_eq!(
-            VkVideoDecoder::get_video_codec_string(vk::VideoCodecOperationFlagsKHR::DECODE_AV1),
-            "AV1"
-        );
-    }
-
-    #[test]
-    fn test_get_video_chroma_format_string() {
-        assert_eq!(
-            VkVideoDecoder::get_video_chroma_format_string(
-                vk::VideoChromaSubsamplingFlagsKHR::MONOCHROME
-            ),
-            "YCbCr 400 (Monochrome)"
-        );
-        assert_eq!(
-            VkVideoDecoder::get_video_chroma_format_string(
-                vk::VideoChromaSubsamplingFlagsKHR::_420
-            ),
-            "YCbCr 420"
-        );
-    }
-
-    #[test]
-    fn test_image_specs_index_default() {
-        let idx = ImageSpecsIndex::default();
-        assert_eq!(idx.decode_dpb, INVALID_IMAGE_TYPE_IDX);
-        assert_eq!(idx.decode_out, INVALID_IMAGE_TYPE_IDX);
-        assert_eq!(idx.filter_out, INVALID_IMAGE_TYPE_IDX);
-    }
-
-    #[test]
-    fn test_decoder_features_flags() {
-        let features =
-            DecoderFeatures::ENABLE_LINEAR_OUTPUT | DecoderFeatures::ENABLE_HW_LOAD_BALANCING;
-        assert!(features.contains(DecoderFeatures::ENABLE_LINEAR_OUTPUT));
-        assert!(features.contains(DecoderFeatures::ENABLE_HW_LOAD_BALANCING));
-        assert!(!features.contains(DecoderFeatures::ENABLE_POST_PROCESS_FILTER));
-    }
-
-    // test_set_export_preferences removed — set_export_preferences method was removed.
-
-    #[test]
-    fn test_nv_vk_decode_frame_data_resize() {
-        let mut data = NvVkDecodeFrameData::new(std::ptr::null());
-        let allocated = data.resize(16);
-        assert_eq!(allocated, 16);
-        assert_eq!(data.size(), 16);
-    }
-
-    #[test]
-    fn test_rect_default() {
-        let r = Rect::default();
-        assert_eq!(r.l, 0);
-        assert_eq!(r.t, 0);
-        assert_eq!(r.r, 0);
-        assert_eq!(r.b, 0);
     }
 }

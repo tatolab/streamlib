@@ -150,7 +150,8 @@ def test_a_gpu_refusing_the_occlusion_draws_the_picture_without_it_warning_once(
 ):
     warned: "list[str]" = []
     monkeypatch.setattr(scene_render_occlusion.log, "warning", lambda message, **attrs: warned.append(message))
-    each_frame, ctx, states, render, _ = a_scene_render()
+    # The reflections, whose pictures are of the format too, are left out.
+    each_frame, ctx, states, render, _ = a_scene_render(reflections=ValueInput(False))
     acquire_texture = ctx.gpu_limited_access.acquire_texture
     # The frame's normals, light and card light are the first three of the format at its size.
     granted = [3]

@@ -11,14 +11,14 @@ use std::path::{Path, PathBuf};
 use crate::encode::Codec;
 use crate::hardware_test_codec_device::owned_video_decode_device_on_the_first_gpu;
 use crate::{
-    DecodedPictureDelivery, ExportedNv12DmaBufPicture, SimpleDecodedFrame, SimpleDecoder,
+    DecodedPictureDelivery, ExportedDecodedPictureDmaBuf, SimpleDecodedFrame, SimpleDecoder,
     SimpleDecoderConfig,
 };
 
 const CLIP_WIDTH: u32 = 320;
 const CLIP_HEIGHT: u32 = 180;
 
-fn checked_in_clip_path(file_name: &str) -> PathBuf {
+pub(super) fn checked_in_clip_path(file_name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../streamlib-engine/tests/fixtures/cross_floor_codec_clips")
         .join(file_name)
@@ -26,7 +26,7 @@ fn checked_in_clip_path(file_name: &str) -> PathBuf {
 
 /// Each access unit is stored as its byte count, a big-endian `u32`, then
 /// its bytes.
-fn read_access_unit_clip(path: &Path) -> Vec<Vec<u8>> {
+pub(super) fn read_access_unit_clip(path: &Path) -> Vec<Vec<u8>> {
     let clip = std::fs::read(path).expect("the checked-in clip reads");
     let mut access_units = Vec::new();
     let mut remaining = clip.as_slice();
@@ -42,7 +42,7 @@ fn read_access_unit_clip(path: &Path) -> Vec<Vec<u8>> {
 /// Every picture the clip decodes to on the first GPU's owned decode device,
 /// handed back by `decoded_picture_delivery`, each passed to `inspect` before
 /// the next access unit is fed; `None` with no such device.
-fn decode_the_clip_on_an_owned_device_inspecting_each_picture(
+pub(super) fn decode_the_clip_on_an_owned_device_inspecting_each_picture(
     codec: Codec,
     clip_file_name: &str,
     decoded_picture_delivery: DecodedPictureDelivery,
@@ -120,7 +120,7 @@ fn an_owned_device_decodes_the_h265_clip_videotoolbox_encoded() {
 /// CPU mapping of its DMA-BUF — the way an importer that cannot import the
 /// buffer into its own device reads it.
 fn luma_rows_mapped_from_the_exported_dma_buf(
-    exported: &ExportedNv12DmaBufPicture,
+    exported: &ExportedDecodedPictureDmaBuf,
     width: u32,
     height: u32,
 ) -> Vec<u8> {
@@ -162,10 +162,10 @@ fn the_exported_pictures_match_the_read_back_ones(codec: Codec, clip_file_name: 
     let Some(exported_pictures) = decode_the_clip_on_an_owned_device_inspecting_each_picture(
         codec,
         clip_file_name,
-        DecodedPictureDelivery::Nv12InAnExportedDmaBuf,
+        DecodedPictureDelivery::TwoPlane420InAnExportedDmaBuf,
         |picture| {
             let exported = picture
-                .exported_nv12
+                .exported_dma_buf
                 .as_ref()
                 .expect("an exported picture names its DMA-BUF");
             assert!(picture.data.is_empty(), "nothing is read back");
@@ -182,13 +182,13 @@ fn the_exported_pictures_match_the_read_back_ones(codec: Codec, clip_file_name: 
     let read_back_pictures = decode_the_clip_on_an_owned_device_inspecting_each_picture(
         codec,
         clip_file_name,
-        DecodedPictureDelivery::ReadBackNv12,
+        DecodedPictureDelivery::ReadBackTwoPlane420,
         |_| {},
     )
     .expect("the device decoded the clip a moment ago");
     let ring_slots_used: std::collections::BTreeSet<usize> = exported_pictures
         .iter()
-        .filter_map(|picture| picture.exported_nv12.as_ref())
+        .filter_map(|picture| picture.exported_dma_buf.as_ref())
         .map(|exported| exported.ring_slot_index)
         .collect();
     assert!(
@@ -243,7 +243,7 @@ fn pictures_held_across_the_whole_clip_keep_their_own_buffers(codec: Codec, clip
     let Some(exported_pictures) = decode_the_clip_on_an_owned_device_inspecting_each_picture(
         codec,
         clip_file_name,
-        DecodedPictureDelivery::Nv12InAnExportedDmaBuf,
+        DecodedPictureDelivery::TwoPlane420InAnExportedDmaBuf,
         |_| {},
     ) else {
         return;
@@ -251,13 +251,13 @@ fn pictures_held_across_the_whole_clip_keep_their_own_buffers(codec: Codec, clip
     let read_back_pictures = decode_the_clip_on_an_owned_device_inspecting_each_picture(
         codec,
         clip_file_name,
-        DecodedPictureDelivery::ReadBackNv12,
+        DecodedPictureDelivery::ReadBackTwoPlane420,
         |_| {},
     )
     .expect("the device decoded the clip a moment ago");
     let ring_slots_used: std::collections::BTreeSet<usize> = exported_pictures
         .iter()
-        .filter_map(|picture| picture.exported_nv12.as_ref())
+        .filter_map(|picture| picture.exported_dma_buf.as_ref())
         .map(|exported| exported.ring_slot_index)
         .collect();
     assert_eq!(
@@ -272,7 +272,7 @@ fn pictures_held_across_the_whole_clip_keep_their_own_buffers(codec: Codec, clip
     {
         let exported_luma = luma_rows_mapped_from_the_exported_dma_buf(
             exported
-                .exported_nv12
+                .exported_dma_buf
                 .as_ref()
                 .expect("an exported picture"),
             exported.width,

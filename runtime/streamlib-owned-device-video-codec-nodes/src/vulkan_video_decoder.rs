@@ -3,10 +3,11 @@
 
 //! H.264 or H.265 decode with Vulkan Video: each access unit is decoded in
 //! the machine's video codec host, on the one decode device it shares among
-//! every decoder on the GPU. Each picture lands in one of the host's NV12
-//! picture buffers, whose DMA-BUF the host sends once; the runtime adopts
-//! the buffer, converts the picture into a texture of the node's output pool,
-//! and that texture is what the published `VideoFrame` names.
+//! every decoder on the GPU. Each picture lands in one of the host's NV12 or
+//! P010 picture buffers, whose DMA-BUF the host sends once; the runtime adopts the buffer, converts the picture into a texture
+//! of the node's output pool — `rgba8_unorm` for an 8-bit stream,
+//! `rgba16_float` for a 10-bit one — and that texture is what the published
+//! `VideoFrame` names.
 
 use std::collections::HashMap;
 use std::os::fd::{AsRawFd as _, OwnedFd};
@@ -26,7 +27,7 @@ use crate::image_frame_on_the_video_port::{
     H273ColorVuiWireNames, image_frame_payload_descriptor_of_a_decoded_picture,
 };
 use crate::video_codec_host_protocol::{
-    DecodedPictureBufferInTheHost, MOST_PICTURE_BUFFERS_A_DECODE_SENDS,
+    DecodedPictureBufferInTheHost, DecodedPictureOutputPool, MOST_PICTURE_BUFFERS_A_DECODE_SENDS,
     VIDEO_CODEC_HOST_PROTOCOL_VERSION, VideoAccessUnitToDecode, VideoCodecHostRequest,
     VideoDecodeGroupStart, VideoDecodeSessionRequest, VideoPictureDecodedInTheHost,
 };
@@ -36,9 +37,6 @@ use crate::video_codec_host_session_of_the_node::{
 use crate::video_codec_retry_gate::VideoCodecRefusal;
 use crate::video_decoder_settings::VideoDecoderSettings;
 
-/// The node output pool decoded pictures are converted into.
-const DECODED_PICTURE_POOL_KEY: &str = "decoded_pictures";
-const DECODED_PICTURE_TEXTURE_FORMAT: &str = "rgba8_unorm";
 const DECODED_PICTURE_TEXTURE_USAGE: [&str; 2] = ["storage_binding", "texture_binding"];
 /// Textures the pool rotates before reusing one a reader released.
 const DECODED_PICTURE_POOL_ROTATION_DEPTH: u32 = 4;
@@ -51,12 +49,39 @@ const DECODE_PROGRESS_LOG_INTERVAL_FRAMES: u64 = 300;
 /// The layout a picture occupies in its buffer; the runtime adopts a buffer
 /// once per layout it carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct DecodedPictureLayout {
-    width: u32,
-    height: u32,
-    plane_offsets_bytes: [u64; 2],
-    plane_strides_bytes: [u64; 2],
-    pixel_format_wire_name: &'static str,
+pub struct DecodedPictureLayout {
+    pub width: u32,
+    pub height: u32,
+    pub plane_offsets_bytes: [u64; 2],
+    pub plane_strides_bytes: [u64; 2],
+    pub pixel_format_wire_name: &'static str,
+}
+
+/// How the runtime takes in one decoded picture: the layout it adopts the
+/// picture's buffer for, and the pool whose texture it converts the picture
+/// into — the texture the `video` port then carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DecodedPictureIntake {
+    pub layout: DecodedPictureLayout,
+    pub output_pool: DecodedPictureOutputPool,
+}
+
+/// The intake of `picture`: its buffer adopted as the two-plane 4:2:0 format
+/// its samples and range name, converted into the pool its samples name.
+pub fn decoded_picture_intake(picture: &VideoPictureDecodedInTheHost) -> DecodedPictureIntake {
+    DecodedPictureIntake {
+        layout: DecodedPictureLayout {
+            width: picture.width,
+            height: picture.height,
+            plane_offsets_bytes: picture.plane_offsets_bytes,
+            plane_strides_bytes: picture.plane_strides_bytes,
+            pixel_format_wire_name: picture
+                .samples
+                .pixel_format_at_the_range_of(&picture.color_vui)
+                .wire_name(),
+        },
+        output_pool: picture.samples.decoded_picture_output_pool(),
+    }
 }
 
 /// One of the host's picture buffers: its DMA-BUF, and the runtime's
@@ -230,16 +255,14 @@ impl VulkanVideoDecoder {
     ) -> Result<(), String> {
         let node_type_name = self.node.node_type_name;
         let color_info = H273ColorVuiWireNames::of_h273_color_vui(&picture.color_vui);
-        let layout = DecodedPictureLayout {
-            width: picture.width,
-            height: picture.height,
-            plane_offsets_bytes: picture.plane_offsets_bytes,
-            plane_strides_bytes: picture.plane_strides_bytes,
-            pixel_format_wire_name: match color_info.range {
-                Some("full") => "nv12_full_range",
-                _ => "nv12_video_range",
-            },
-        };
+        let DecodedPictureIntake {
+            layout,
+            output_pool:
+                DecodedPictureOutputPool {
+                    pool_key: decoded_picture_pool_key,
+                    texture_format: decoded_picture_texture_format,
+                },
+        } = decoded_picture_intake(picture);
         let adopted_surface = adopted_for_its_layout(
             node_type_name,
             &self.module_host,
@@ -250,11 +273,11 @@ impl VulkanVideoDecoder {
         let decoded_picture_texture = self
             .module_host
             .acquire_texture_from_node_output_pool(&ModuleHostNodeOutputTextureRequest {
-                pool_key: DECODED_PICTURE_POOL_KEY,
+                pool_key: decoded_picture_pool_key,
                 rotation_depth: DECODED_PICTURE_POOL_ROTATION_DEPTH,
                 width: picture.width,
                 height: picture.height,
-                texture_format: DECODED_PICTURE_TEXTURE_FORMAT,
+                texture_format: decoded_picture_texture_format,
                 usage: &DECODED_PICTURE_TEXTURE_USAGE,
             })
             .map_err(|refusal| format!("{node_type_name}: {refusal}"))?;
@@ -272,7 +295,7 @@ impl VulkanVideoDecoder {
             .map_err(|refusal| format!("{node_type_name}: {refusal}"))?;
         let image_frame = image_frame_payload_descriptor_of_a_decoded_picture(
             &decoded_picture_texture,
-            DECODED_PICTURE_TEXTURE_FORMAT,
+            decoded_picture_texture_format,
             picture.width,
             picture.height,
             &picture.color_vui,
@@ -289,6 +312,8 @@ impl VulkanVideoDecoder {
                 width = picture.width,
                 height = picture.height,
                 ?color_info,
+                samples = ?picture.samples,
+                texture_format = decoded_picture_texture_format,
                 "{node_type_name}: first frame decoded"
             );
         } else if self

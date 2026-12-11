@@ -5699,6 +5699,7 @@ dependencies = [
  "streamlib-ipc-types",
  "streamlib-macros",
  "streamlib-node-schema",
+ "streamlib-owned-device-video-codec-nodes",
  "streamlib-project-repository",
  "streamlib-runtime-client-contract",
  "streamlib-scope",

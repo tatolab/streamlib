@@ -14,7 +14,7 @@ use crate::core::rhi::{
 use crate::host_rhi::HostTextureExt;
 use crate::vulkan::rhi::{HostVulkanBuffer, HostVulkanTexture, VulkanTextureReadback};
 
-fn try_device() -> Option<Arc<HostVulkanDevice>> {
+pub(super) fn try_device() -> Option<Arc<HostVulkanDevice>> {
     HostVulkanDevice::new().ok()
 }
 
@@ -162,10 +162,19 @@ fn allocate_storage_target_in_general(
     width: u32,
     height: u32,
 ) -> Texture {
+    allocate_storage_target_of_format_in_general(device, width, height, TextureFormat::Rgba8Unorm)
+}
+
+pub(super) fn allocate_storage_target_of_format_in_general(
+    device: &Arc<HostVulkanDevice>,
+    width: u32,
+    height: u32,
+    format: TextureFormat,
+) -> Texture {
     let desc = TextureDescriptor {
         width,
         height,
-        format: TextureFormat::Rgba8Unorm,
+        format,
         usage: TextureUsages::COPY_SRC | TextureUsages::COPY_DST | TextureUsages::STORAGE_BINDING,
         label: Some("color-converter-test-output"),
         mip_level_count: 1,
@@ -477,7 +486,7 @@ fn nv12_bt709_to_srgb_transfer_path_matches_cpu_reference() {
     );
 }
 
-fn host_visible_storage_buffer_holding(
+pub(super) fn host_visible_storage_buffer_holding(
     device: &Arc<HostVulkanDevice>,
     byte_len: usize,
     bytes_at: &[(usize, &[u8])],
@@ -692,7 +701,12 @@ fn nv12_starting_past_byte_0_converts_identically_to_the_same_bytes_at_byte_0() 
         &device,
         &converter,
         &past_byte_0,
-        SourceLayoutInfo::nv12_starting_at(plane0_offset as u32, width, width, width * height),
+        SourceLayoutInfo::two_plane_420_starting_at(
+            plane0_offset as u32,
+            width,
+            width,
+            width * height,
+        ),
         &info,
         width,
         height,
@@ -734,7 +748,7 @@ fn a_plane0_offset_off_the_storage_buffer_offset_alignment_is_refused_naming_bot
     let refusal = converter
         .prepare_buffer_to_image(
             &source,
-            SourceLayoutInfo::nv12_starting_at(misaligned_offset, 16, 16, 256),
+            SourceLayoutInfo::two_plane_420_starting_at(misaligned_offset, 16, 16, 256),
             &output_texture,
             &ResolvedColorInfo {
                 primaries: PrimariesId::Bt709,

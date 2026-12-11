@@ -11,7 +11,8 @@ mod annex_b_bitstream_feed;
 pub(crate) mod decoded_picture_display_window;
 mod decoded_picture_geometry_and_color;
 mod decoded_picture_readback;
-pub mod exported_nv12_dma_buf_ring;
+mod decoded_picture_sample_format;
+pub mod exported_decoded_picture_dma_buf_ring;
 mod h264;
 mod h265;
 mod session;
@@ -19,10 +20,15 @@ mod simple_decoder_construction;
 mod types;
 
 #[cfg(test)]
+mod decoded_picture_sample_format_tests;
+#[cfg(test)]
 mod owned_device_decode_tests;
+#[cfg(test)]
+mod owned_device_ten_bit_decode_tests;
 #[cfg(test)]
 mod tests;
 
+pub use decoded_picture_sample_format::DecodedPictureSampleFormat;
 pub use types::{
     DecodeSubmitInfo, DecodedFrame, DecodedPictureDelivery, DpbOutputMode, H264DecodeInfo,
     H264RefPicInfo, H265DecodeInfo, H265RefPicInfo, ReferenceSlot, SimpleDecodedFrame,
@@ -83,6 +89,10 @@ pub struct SimpleDecoder {
     // been parsed.
     decoded_picture_display_window: Option<DecodedPictureDisplayWindow>,
 
+    // The samples the active SPS states, which the next session is created
+    // for.
+    decoded_picture_sample_format: DecodedPictureSampleFormat,
+
     // Session state
     session_configured: bool,
     frame_counter: u64,
@@ -114,8 +124,9 @@ pub struct SimpleDecoder {
     readback_staging: Option<(vk::Buffer, vma::Allocation, u64, *mut u8)>,
 
     // The exported buffers pictures are copied into under
-    // `DecodedPictureDelivery::Nv12InAnExportedDmaBuf`.
-    exported_nv12_dma_buf_ring: exported_nv12_dma_buf_ring::ExportedNv12DmaBufRing,
+    // `DecodedPictureDelivery::TwoPlane420InAnExportedDmaBuf`.
+    exported_decoded_picture_dma_buf_ring:
+        exported_decoded_picture_dma_buf_ring::ExportedDecodedPictureDmaBufRing,
 
     // Deferred readback: metadata for the frame whose GPU decode is in flight.
     // Drained at the start of the next handle_h265_slice call (or flush).
@@ -144,12 +155,14 @@ struct PendingFrame {
     /// The colour the SPS this picture was decoded under signals, matrix and
     /// range filled for its display window.
     decoded_picture_color_vui: streamlib_consumer_rhi::h273_color_vui::H273ColorVui,
+    /// The samples the picture was decoded into.
+    sample_format: DecodedPictureSampleFormat,
     decode_order: u64,
     poc: i32,
     setup_slot: usize,
     _setup_image: vk::Image,
     /// The exported buffer the picture was copied into, when it was.
-    exported_nv12_ring_slot_index: Option<usize>,
+    exported_ring_slot_index: Option<usize>,
 }
 
 // SAFETY: Vulkan handles are only accessed through &mut self methods.

@@ -29,7 +29,7 @@
       "shot": "frame-0060",
       "width": 1920,
       "height": 1080,
-      "sha256": "dfb940a0b120253dd6e725b24adff77dfdff77f349dec12e271d5e6463d40b8e",
+      "sha256": "f2d25c06de4703853b417d7e72dc192171f8f6d0bce9f8d50812b328fbb719cf",
       "url": "unpublished: make it with `uv run --with colour-science==0.4.7 --with opencolorio==2.6.0 --with numpy==2.5.5 --with pillow==13.0.0 scripts/render_slog3_reference.py`, ffmpeg 8.0 on the PATH"
     },
     {
@@ -38,7 +38,7 @@
       "shot": "frame-0150",
       "width": 1920,
       "height": 1080,
-      "sha256": "8503eb42ee604f091458d94334717eccf06081ec3069f3045592f092e57bbaf7",
+      "sha256": "32d507e50043d44bfe33de250ce67d72790d241d7b245e1d0cf35341a3555c39",
       "url": "unpublished: make it with `uv run --with colour-science==0.4.7 --with opencolorio==2.6.0 --with numpy==2.5.5 --with pillow==13.0.0 scripts/render_slog3_reference.py`, ffmpeg 8.0 on the PATH"
     },
     {
@@ -47,7 +47,7 @@
       "shot": "frame-0270",
       "width": 1920,
       "height": 1080,
-      "sha256": "21ecf82d134727ad2ab2406adba529256f6aca79831c3aa17d4d18a974db1221",
+      "sha256": "65317d863352e125906820d60beaff220481e1b02e2c1c1e7de47c79c893f864",
       "url": "unpublished: make it with `uv run --with colour-science==0.4.7 --with opencolorio==2.6.0 --with numpy==2.5.5 --with pillow==13.0.0 scripts/render_slog3_reference.py`, ffmpeg 8.0 on the PATH"
     }
   ],

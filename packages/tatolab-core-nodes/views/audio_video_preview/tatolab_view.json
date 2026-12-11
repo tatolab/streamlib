@@ -9,7 +9,7 @@
     {
       "name": "video",
       "pin_type": { "type": "texture" },
-      "description": "The picture to watch, letterboxed to the area, with its size, frame rate and timecode."
+      "description": "The picture to watch, letterboxed to the area, with its size, frame rate, timecode and the frames dropped before they reached the preview."
     },
     {
       "name": "audio",

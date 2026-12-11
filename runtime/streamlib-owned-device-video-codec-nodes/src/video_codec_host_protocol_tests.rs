@@ -3,15 +3,16 @@
 
 use std::io::{Cursor, Read, Write};
 
-use streamlib_consumer_rhi::H273ColorVui;
+use streamlib_consumer_rhi::{H273ColorVui, PixelFormat};
+use streamlib_vulkan_video::DecodedPictureSampleFormat;
 
 use crate::VideoCodecNodeIdentity;
 use crate::encoded_video_publication::EncodedVideoAccessUnit;
 use crate::video_codec_host_protocol::{
-    DecodedPictureBufferInTheHost, VIDEO_CODEC_HOST_PROTOCOL_VERSION, VideoAccessUnitDecoded,
-    VideoAccessUnitToDecode, VideoCodecHostConnection, VideoCodecHostReply, VideoCodecHostRequest,
-    VideoDecodeGroupStart, VideoDecodeSessionRequest, VideoEncodeSessionRequest,
-    VideoPictureDecodedInTheHost,
+    DecodedPictureBufferInTheHost, DecodedPictureSamplesInTheHost,
+    VIDEO_CODEC_HOST_PROTOCOL_VERSION, VideoAccessUnitDecoded, VideoAccessUnitToDecode,
+    VideoCodecHostConnection, VideoCodecHostReply, VideoCodecHostRequest, VideoDecodeGroupStart,
+    VideoDecodeSessionRequest, VideoEncodeSessionRequest, VideoPictureDecodedInTheHost,
 };
 use crate::video_decoder_settings::VideoDecoderSettings;
 use crate::video_encode_on_a_device::{
@@ -185,6 +186,7 @@ fn a_decoded_picture(slot_index: usize, sent_with_it: bool) -> VideoPictureDecod
         height: 1080,
         plane_offsets_bytes: [0, 2_088_960],
         plane_strides_bytes: [1920, 1920],
+        samples: DecodedPictureSamplesInTheHost::EightBitNv12,
         color_vui: H273ColorVui {
             primaries: Some(1),
             transfer: Some(1),
@@ -192,6 +194,102 @@ fn a_decoded_picture(slot_index: usize, sent_with_it: bool) -> VideoPictureDecod
             full_range: Some(false),
         },
     }
+}
+
+/// A 10-bit picture: a 1920x1080 window inside a 1920x1088 P010 picture.
+fn a_ten_bit_decoded_picture() -> VideoPictureDecodedInTheHost {
+    VideoPictureDecodedInTheHost {
+        picture_buffer: DecodedPictureBufferInTheHost {
+            generation: 3,
+            slot_index: 0,
+            allocation_byte_size: 1920 * 1088 * 3,
+        },
+        plane_offsets_bytes: [0, 1920 * 2 * 1088],
+        plane_strides_bytes: [1920 * 2, 1920 * 2],
+        samples: DecodedPictureSamplesInTheHost::TenBitP010,
+        ..a_decoded_picture(0, true)
+    }
+}
+
+#[test]
+fn a_ten_bit_picture_crosses_with_its_samples_named() {
+    let decoded = VideoAccessUnitDecoded {
+        pictures: vec![a_ten_bit_decoded_picture(), a_decoded_picture(1, true)],
+    };
+    let replies = vec![VideoCodecHostReply::Decode(decoded.clone())];
+    let read: Vec<_> = read_back(&replies).into_iter().flatten().collect();
+    assert_eq!(read, replies);
+    let VideoCodecHostReply::Decode(read_decoded) = &read[0] else {
+        panic!("a decode reply reads back as one");
+    };
+    assert_eq!(
+        read_decoded.pictures[0].samples,
+        DecodedPictureSamplesInTheHost::TenBitP010
+    );
+    assert_eq!(
+        read_decoded.pictures[1].samples,
+        DecodedPictureSamplesInTheHost::EightBitNv12
+    );
+}
+
+#[test]
+fn ten_bit_samples_are_adopted_as_p010_and_converted_into_rgba16_float() {
+    let limited = H273ColorVui {
+        full_range: Some(false),
+        ..H273ColorVui::default()
+    };
+    let full = H273ColorVui {
+        full_range: Some(true),
+        ..H273ColorVui::default()
+    };
+    let unstated = H273ColorVui::default();
+    let ten_bit = DecodedPictureSamplesInTheHost::TenBitP010;
+    assert_eq!(
+        ten_bit.pixel_format_at_the_range_of(&limited),
+        PixelFormat::P010VideoRange
+    );
+    assert_eq!(
+        ten_bit.pixel_format_at_the_range_of(&unstated),
+        PixelFormat::P010VideoRange
+    );
+    assert_eq!(
+        ten_bit.pixel_format_at_the_range_of(&full),
+        PixelFormat::P010FullRange
+    );
+    assert_eq!(
+        ten_bit.decoded_picture_output_pool().texture_format,
+        "rgba16_float"
+    );
+    let eight_bit = DecodedPictureSamplesInTheHost::EightBitNv12;
+    assert_eq!(
+        eight_bit.pixel_format_at_the_range_of(&limited),
+        PixelFormat::Nv12VideoRange
+    );
+    assert_eq!(
+        eight_bit.pixel_format_at_the_range_of(&full),
+        PixelFormat::Nv12FullRange
+    );
+    assert_eq!(
+        eight_bit.decoded_picture_output_pool().texture_format,
+        "rgba8_unorm"
+    );
+    assert_ne!(
+        eight_bit.decoded_picture_output_pool().pool_key,
+        ten_bit.decoded_picture_output_pool().pool_key,
+        "a pool holds textures of one format"
+    );
+}
+
+#[test]
+fn the_decoders_sample_formats_cross_as_the_samples_they_name() {
+    assert_eq!(
+        DecodedPictureSamplesInTheHost::from(DecodedPictureSampleFormat::EightBitNv12),
+        DecodedPictureSamplesInTheHost::EightBitNv12
+    );
+    assert_eq!(
+        DecodedPictureSamplesInTheHost::from(DecodedPictureSampleFormat::TenBitP010),
+        DecodedPictureSamplesInTheHost::TenBitP010
+    );
 }
 
 #[test]

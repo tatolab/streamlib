@@ -55,7 +55,11 @@ fn single_plane_shape(format: PixelFormat) -> Option<(u32, DataType, Option<i64>
         // axis naming the pair; interpreting it as colour is the
         // consumer's job.
         PixelFormat::Yuyv422 | PixelFormat::Uyvy422 => (DataType::U8, Some(2)),
-        PixelFormat::Nv12VideoRange | PixelFormat::Nv12FullRange | PixelFormat::Unknown => {
+        PixelFormat::Nv12VideoRange
+        | PixelFormat::Nv12FullRange
+        | PixelFormat::P010VideoRange
+        | PixelFormat::P010FullRange
+        | PixelFormat::Unknown => {
             return None;
         }
     };

@@ -403,6 +403,16 @@ impl VulkanColorConverter {
     ) -> Result<()> {
         let width = dst.width();
         let height = dst.height();
+        let kernel_writes = buffer_to_image_destination_texture_format(self.dst_format)?;
+        if dst.format() != kernel_writes {
+            return Err(Error::Configuration(format!(
+                "color converter {:?} → {:?}: destination is a {:?} texture; the kernel writes \
+                 {kernel_writes:?}",
+                self.src_format,
+                self.dst_format,
+                dst.format()
+            )));
+        }
         kernel.set_storage_image(1, dst)?;
         let push = ColorConverterPushConstants::from_resolved(
             info,
@@ -411,6 +421,11 @@ impl VulkanColorConverter {
             height,
             src_layout,
         );
+        let push = if self.src_format.is_p010() {
+            push.for_ten_bit_code_value_samples(info.range)
+        } else {
+            push
+        };
         kernel.set_push_constants_value(&push)?;
         Ok(())
     }
@@ -433,6 +448,20 @@ impl VulkanColorConverter {
                 include_bytes!(concat!(
                     env!("OUT_DIR"),
                     "/color_convert_nv12_buffer_to_rgba.spv"
+                ))
+            }
+            PixelFormat::P010VideoRange | PixelFormat::P010FullRange
+                if self.dst_format == PixelFormat::Rgba16Float =>
+            {
+                include_bytes!(concat!(
+                    env!("OUT_DIR"),
+                    "/color_convert_p010_buffer_to_rgba16f.spv"
+                ))
+            }
+            PixelFormat::P010VideoRange | PixelFormat::P010FullRange => {
+                include_bytes!(concat!(
+                    env!("OUT_DIR"),
+                    "/color_convert_p010_buffer_to_rgba.spv"
                 ))
             }
             PixelFormat::Yuyv422 => {
@@ -514,25 +543,119 @@ fn refuse_an_nv12_destination_the_kernel_cannot_write(
     Ok(())
 }
 
+/// A destination the converter decodes into: the pixel format naming it,
+/// the texture the kernel writes for it, and the sources it decodes from.
+pub(crate) struct ColorConverterDecodeDestination {
+    pub(crate) pixel_format: PixelFormat,
+    pub(crate) texture_format: TextureFormat,
+    pub(crate) sources: &'static [PixelFormat],
+}
+
+/// Every destination the converter decodes into — the one list the
+/// destination lookups, the format-pair check and their refusals read.
+pub(crate) const COLOR_CONVERTER_DECODE_DESTINATIONS: &[ColorConverterDecodeDestination] = &[
+    ColorConverterDecodeDestination {
+        pixel_format: PixelFormat::Rgba32,
+        texture_format: TextureFormat::Rgba8Unorm,
+        sources: &[
+            PixelFormat::Nv12VideoRange,
+            PixelFormat::Nv12FullRange,
+            PixelFormat::P010VideoRange,
+            PixelFormat::P010FullRange,
+            PixelFormat::Yuyv422,
+            PixelFormat::Rgba32,
+            PixelFormat::Bgra32,
+        ],
+    },
+    ColorConverterDecodeDestination {
+        pixel_format: PixelFormat::Rgba16Float,
+        texture_format: TextureFormat::Rgba16Float,
+        sources: &[PixelFormat::P010VideoRange, PixelFormat::P010FullRange],
+    },
+];
+
+/// The sources each pixel format the converter encodes into is encoded from.
+const COLOR_CONVERTER_ENCODE_DESTINATIONS: &[(PixelFormat, &[PixelFormat])] = &[
+    (
+        PixelFormat::Yuyv422,
+        &[PixelFormat::Rgba32, PixelFormat::Bgra32],
+    ),
+    (
+        PixelFormat::Nv12VideoRange,
+        &[PixelFormat::Rgba32, PixelFormat::Bgra32],
+    ),
+    (
+        PixelFormat::Nv12FullRange,
+        &[PixelFormat::Rgba32, PixelFormat::Bgra32],
+    ),
+];
+
+/// The decode destinations, as `Rgba32 (rgba8_unorm), Rgba16Float (rgba16_float)`.
+fn decode_destinations_named() -> String {
+    COLOR_CONVERTER_DECODE_DESTINATIONS
+        .iter()
+        .map(|destination| {
+            format!(
+                "{:?} ({})",
+                destination.pixel_format,
+                destination.texture_format.wire_name()
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The texture format the buffer→image kernel for destination `dst` writes.
+pub(crate) fn buffer_to_image_destination_texture_format(
+    dst: PixelFormat,
+) -> Result<TextureFormat> {
+    COLOR_CONVERTER_DECODE_DESTINATIONS
+        .iter()
+        .find(|destination| destination.pixel_format == dst)
+        .map(|destination| destination.texture_format)
+        .ok_or_else(|| {
+            Error::NotSupported(format!(
+                "color converter buffer→image: destination {dst:?} is no texture the kernel \
+                 writes ({})",
+                decode_destinations_named()
+            ))
+        })
+}
+
+/// The decode destination a texture of `texture_format` is.
+pub(crate) fn buffer_to_image_destination_pixel_format(
+    texture_format: TextureFormat,
+) -> Result<PixelFormat> {
+    COLOR_CONVERTER_DECODE_DESTINATIONS
+        .iter()
+        .find(|destination| destination.texture_format == texture_format)
+        .map(|destination| destination.pixel_format)
+        .ok_or_else(|| {
+            Error::NotSupported(format!(
+                "a {} texture is no conversion destination; the conversion writes {}",
+                texture_format.wire_name(),
+                decode_destinations_named()
+            ))
+        })
+}
+
 fn validate_format_pair(src: PixelFormat, dst: PixelFormat) -> Result<()> {
-    let decode_pair = matches!(
-        src,
-        PixelFormat::Nv12VideoRange
-            | PixelFormat::Nv12FullRange
-            | PixelFormat::Yuyv422
-            | PixelFormat::Rgba32
-            | PixelFormat::Bgra32
-    ) && matches!(dst, PixelFormat::Rgba32);
-    let encode_pair = matches!(src, PixelFormat::Rgba32 | PixelFormat::Bgra32)
-        && matches!(
-            dst,
-            PixelFormat::Yuyv422 | PixelFormat::Nv12VideoRange | PixelFormat::Nv12FullRange
-        );
+    let decode_pair = COLOR_CONVERTER_DECODE_DESTINATIONS
+        .iter()
+        .any(|destination| destination.pixel_format == dst && destination.sources.contains(&src));
+    let encode_pair = COLOR_CONVERTER_ENCODE_DESTINATIONS
+        .iter()
+        .any(|(destination, sources)| *destination == dst && sources.contains(&src));
     if !decode_pair && !encode_pair {
+        let pairs = COLOR_CONVERTER_DECODE_DESTINATIONS
+            .iter()
+            .map(|destination| (destination.pixel_format, destination.sources))
+            .chain(COLOR_CONVERTER_ENCODE_DESTINATIONS.iter().copied())
+            .map(|(destination, sources)| format!("{sources:?} → {destination:?}"))
+            .collect::<Vec<_>>()
+            .join("; ");
         return Err(Error::NotSupported(format!(
-            "color converter: unsupported format pair {:?} → {:?} (today: \
-             {{NV12, YUYV, RGBA, BGRA}} → RGBA, and {{RGBA, BGRA}} → {{YUYV, NV12}})",
-            src, dst
+            "color converter: unsupported format pair {src:?} → {dst:?} (today: {pairs})"
         )));
     }
     Ok(())
@@ -546,3 +669,9 @@ mod image_to_yuyv_buffer_tests;
 
 #[cfg(test)]
 mod image_to_nv12_buffer_tests;
+
+#[cfg(test)]
+mod p010_buffer_to_image_tests;
+
+#[cfg(test)]
+mod decode_destinations_tests;

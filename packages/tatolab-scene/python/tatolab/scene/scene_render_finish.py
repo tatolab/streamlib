@@ -74,6 +74,10 @@ HISTORY_TARGETS = {
     "history 0": (HDR_COLOUR_FORMAT, DRAWN_AND_READ_USAGE),
     "history 1": (HDR_COLOUR_FORMAT, DRAWN_AND_READ_USAGE),
 }
+#: The name the finished light of a frame that is not anti-aliased is kept under, copied in after
+#: its passes, for a pass of the next frame to read as the anti-aliasing's history is read.
+LIGHT_KEPT = "light kept"
+LIGHT_KEPT_TARGETS = {LIGHT_KEPT: (HDR_COLOUR_FORMAT, DRAWN_AND_READ_USAGE)}
 
 #: `float4 at, at_x, at_y, along, along_x, along_y, settings, jitter;`: where the point drawn at a
 #: pixel lands in the frame before's clip space, `at + depth * along`, each affine in the pixel's
@@ -370,7 +374,8 @@ def bloom_sizes(extent: "tuple[int, int]") -> "list[tuple[int, int]]":
 
 class PictureFinish:
     """The anti-aliasing's and bloom's kernels, and the pictures each keeps: the two the
-    anti-aliasing draws into in turn, and each level of the bloom chain going down and up, held
+    anti-aliasing draws into in turn, each level of the bloom chain going down and up, and the
+    frame before's finished light while the picture is not anti-aliased and a pass reads it, held
     only while each is drawn."""
 
     def __init__(self, gpu: Any) -> None:
@@ -412,6 +417,11 @@ class PictureFinish:
         # What this frame's anti-aliasing leaves as the frame before once it is drawn: the
         # history picture it draws and the view; nothing changes for a frame never drawn.
         self._planned: "tuple[int, Any] | None" = None
+        self.light_kept = PassTargets(LIGHT_KEPT_TARGETS)
+        # The view the light kept was drawn through, `None` while it holds no frame before, and
+        # this frame's, which it is from the frame this frame's light is copied in.
+        self._light_kept_viewed_before: Any = None
+        self._light_kept_planned_view: Any = None
         self.bloom_down: "list[Any]" = []
         self.bloom_up: "list[Any]" = []
         self._refused: "set[tuple[str, tuple[int, int]]]" = set()
@@ -478,6 +488,48 @@ class PictureFinish:
             )
         ], drawing
 
+    @property
+    def anti_aliases_this_frame(self) -> bool:
+        """Whether this frame's `anti_aliasing_passes` blend it into the frames before."""
+        return self._jitter is not None
+
+    def light_the_frame_before(self, extent: "tuple[int, int]") -> "tuple[Any, Any] | None":
+        """The frame before's finished light at `extent` and the view it was drawn through, for a
+        pass of this frame to read: the anti-aliasing's history where this frame is anti-aliased,
+        the light `keep_this_frames_light` kept otherwise; `None` where neither holds one."""
+        if self.anti_aliases_this_frame:
+            if self._viewed_before is None:
+                return None
+            return self.history[f"history {self._drawn_last}"], self._viewed_before
+        if self._light_kept_viewed_before is None or self.light_kept.size != extent:
+            return None
+        return self.light_kept[LIGHT_KEPT], self._light_kept_viewed_before
+
+    def keep_this_frames_light(
+        self, gpu: Any, finished_light: Any, extent: "tuple[int, int]", view: Any
+    ) -> "list[tuple[Any, Any]]":
+        """The copy keeping `finished_light`, drawn through `view`, for the next frame's
+        `light_the_frame_before`: none where this frame is anti-aliased, whose history is kept
+        already, or where the GPU refuses the picture, warning once for the size."""
+        if self.anti_aliases_this_frame:
+            self.let_go_of_the_light_kept()
+            return []
+        held_at = self.light_kept.size
+        kept_for = "reflections, which read the frame before's light,"
+        if not self._held(kept_for, extent, lambda: self.light_kept.fit(gpu, *extent)):
+            self.let_go_of_the_light_kept()
+            return []
+        if held_at != extent:
+            self._light_kept_viewed_before = None
+        self._light_kept_planned_view = view
+        return [(finished_light.surface_id, self.light_kept[LIGHT_KEPT])]
+
+    def let_go_of_the_light_kept(self) -> None:
+        """Let go of the light kept from the frame before, while no pass reads it."""
+        self.light_kept.close()
+        self._light_kept_viewed_before = None
+        self._light_kept_planned_view = None
+
     def turned_off_anti_aliasing(self) -> None:
         """Let go of the anti-aliasing's pictures, so it starts afresh when it is next drawn."""
         self.history.close()
@@ -486,13 +538,16 @@ class PictureFinish:
         self._jitter = None
 
     def drawn(self) -> None:
-        """This frame's passes were drawn: what its anti-aliasing drew is the frame before from
-        now on, and the jitter moves on. A frame planned but never drawn changes nothing, so the
-        next reads the last history picture that was drawn."""
+        """This frame's passes were drawn: what its anti-aliasing drew, or the light it kept, is
+        the frame before from now on, and the jitter moves on. A frame planned but never drawn
+        changes nothing, so the next reads the last frame before that was drawn."""
         if self._planned is not None:
             self._drawn_last, self._viewed_before = self._planned
             self._planned = None
             self._frame += 1
+        if self._light_kept_planned_view is not None:
+            self._light_kept_viewed_before = self._light_kept_planned_view
+            self._light_kept_planned_view = None
 
     def bloom_passes(
         self, gpu: Any, light: Any, extent: "tuple[int, int]", exposure: float, threshold: float

@@ -77,16 +77,18 @@ def test_a_gpu_refusing_the_light_wrap_draws_the_picture_without_it_warning_once
     monkeypatch.setattr(scene_render_light_wrap.log, "warning", lambda message, **attrs: warned.append(message))
     each_frame, ctx, light_wrap = wrapped_render(tmp_path, strength=0.0)
     each_frame(ctx)
-    # Every other texture of the frame is held by now, so the next one is the light wrap's.
+    each_frame(ctx)
+    # Every other texture of the frame, the reflections' from the second on, is held by now, so
+    # the next one is the light wrap's.
     light_wrap.value = 0.5
     ctx.gpu_limited_access.refusing = "rgba16_float"
     each_frame(ctx)
     each_frame(ctx)
 
     tone_maps = ctx.gpu_full_access.kernels[3].draws
-    assert len(tone_maps) == 3, "the picture is still drawn"
-    assert struct.unpack(TONE_MAP_PUSH_CONSTANT_FORMAT, tone_maps[1]["push_constants"])[2] == 0.0
-    assert struct.unpack(TONE_MAP_PUSH_CONSTANT_FORMAT, tone_maps[2]["push_constants"])[2] == 0.5
+    assert len(tone_maps) == 4, "the picture is still drawn"
+    assert struct.unpack(TONE_MAP_PUSH_CONSTANT_FORMAT, tone_maps[2]["push_constants"])[2] == 0.0
+    assert struct.unpack(TONE_MAP_PUSH_CONSTANT_FORMAT, tone_maps[3]["push_constants"])[2] == 0.5
     assert warned == ["Scene Render draws without light wrap at 64x32: the GPU refused a rgba16_float texture"]
 
 
