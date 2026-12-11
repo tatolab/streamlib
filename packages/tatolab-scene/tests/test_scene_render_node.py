@@ -76,7 +76,7 @@ def test_a_stage_is_drawn_into_colour_and_depth_from_its_corners_vertex_and_inde
         assert draw["extent"] == (64, 32)
         assert draw["depth_target"].format == "depth32_float"
         lit_by = (
-            {"environment_specular", "environment_irradiance", "environment_dfg", "shadow_views", "shadow_atlas", "card_shadow_atlas", "ambient_occlusion", "scene_reflections", "scene_reflections_nearness", "area_light_table"}
+            {"environment_specular", "environment_irradiance", "environment_dfg", "shadow_views", "shadow_atlas", "card_shadow_atlas", "ambient_occlusion", "scene_reflections", "scene_reflections_nearness", "bounced_light", "area_light_table"}
             if kernel is colour_kernel
             else set()
         )
@@ -124,7 +124,7 @@ def test_each_frame_reports_its_whole_time_and_each_drawn_parts_time(tmp_path: P
     first = [name for name, _ in ctx.timings]
     assert first == [
         "take_up", "cards", "view and index buffer", "frame passes", "depth and normals",
-        "occlusion", "colour", "tone map", "whole frame",
+        "occlusion and bounce", "colour", "tone map", "whole frame",
     ], "a first frame has no frame before to reflect"
     assert set(first) - {"whole frame"} <= set(SCENE_RENDER_TIMED_PARTS)
     assert all(milliseconds >= 0.0 for _, milliseconds in ctx.timings)
@@ -132,7 +132,7 @@ def test_each_frame_reports_its_whole_time_and_each_drawn_parts_time(tmp_path: P
     ctx.timings.clear()
     each_frame(ctx)
     assert [name for name, _ in ctx.timings] == [
-        "cards", "view and index buffer", "frame passes", "depth and normals", "occlusion",
+        "cards", "view and index buffer", "frame passes", "depth and normals", "occlusion and bounce",
         "reflections", "colour", "tone map", "whole frame",
     ], "the scene is taken up once, so later frames report no take_up"
 
@@ -157,13 +157,15 @@ def test_each_frame_draws_its_passes_in_one_batch(tmp_path: Path):
             smoothing_kernel,
             trace_kernel,
             reflections_smoothing_kernel,
+            kernel_labelled(ctx, "scene-render-bounce"),
+            kernel_labelled(ctx, "scene-render-bounce-smoothing"),
             colour_kernel,
             tone_map_kernel,
             scene_linear_kernel,
         ],
     ], (
-        "each frame hands the engine its depth and normals, occlusion, reflections from the "
-        "second on, colour and tone map passes as one batch"
+        "each frame hands the engine its depth and normals, occlusion, reflections and bounce "
+        "from the second on, colour and tone map passes as one batch"
     )
 
 
@@ -823,6 +825,7 @@ def test_the_finish_inputs_mark_the_value_that_turns_each_off():
     assert {name: value for name, value in off.items() if value is not None} == {
         "ambient_occlusion": False,
         "reflections": False,
+        "bounce_light": False,
         "anti_aliasing": False,
         "bloom": False,
         "light_wrap": 0.0,

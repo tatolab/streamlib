@@ -23,6 +23,7 @@ from .scene_render_card_slots import (
 )
 from .scene_render_frame_passes import HDR_BRIGHTEST
 from .scene_render_area_lights import AREA_LIGHT_SLANG
+from .scene_render_bounce import BOUNCED_LIGHT_READ_SLANG
 from .scene_render_occlusion import AMBIENT_OCCLUSION_READ_SLANG
 from .scene_render_reflections import SCENE_REFLECTIONS_READ_SLANG
 from .scene_render_shadows import SHADOW_READ_SLANG
@@ -70,6 +71,9 @@ CLAMPED_IMAGES_BINDING_NUMBER = CARD_SHADOW_ATLAS_BINDING_NUMBER + 1
 #: nearness they were traced for, past the one a MaterialX pass binds its own values at.
 SCENE_REFLECTIONS_BINDING_NUMBER = CLAMPED_IMAGES_BINDING_NUMBER + 2
 SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER = SCENE_REFLECTIONS_BINDING_NUMBER + 1
+#: The binding of the light the scene's surfaces bounce onto each other, which the colour pass
+#: scatters by each surface's colour.
+BOUNCED_LIGHT_BINDING_NUMBER = SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER + 1
 
 #: The textures' layout, as the wheel's Rust writes them.
 _LAYOUT_SLANG = "\n".join(
@@ -708,6 +712,7 @@ static const float SPECULAR_LEVELS = THE_SPECULAR_LEVELS;
 THE_SHADOW_READ
 THE_AMBIENT_OCCLUSION_READ
 THE_SCENE_REFLECTIONS_READ
+THE_BOUNCED_LIGHT_READ
 THE_AREA_LIGHT_READ
 
 // The light a dome reflects towards the eye and scatters off the surface, by the split sum
@@ -904,6 +909,8 @@ Drawn main(VertexToFragment fragment) {
         }
     }
     colour += scene_reflected(n, v, f0, roughness, reflection);
+    // The light the room's surfaces bounce onto it, scattered as the dome's is.
+    colour += diffuse * bounced_light_reaching(fragment.clip_position, fragment.camera_depth);
     // A blended material is laid over what is drawn behind it, which the drawing orders before it.
     if (fades_all) return drawn(colour + emissive, 0.0, opacity);
     return drawn_over(colour + emissive, 0.0, opacity);
@@ -932,60 +939,9 @@ Drawn main(VertexToFragment fragment) {
         "THE_SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER", str(SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER)
     ).replace("THE_SCENE_REFLECTIONS_BINDING_NUMBER", str(SCENE_REFLECTIONS_BINDING_NUMBER)),
 ).replace(
+    "THE_BOUNCED_LIGHT_READ",
+    BOUNCED_LIGHT_READ_SLANG.replace("THE_BOUNCED_LIGHT_BINDING_NUMBER", str(BOUNCED_LIGHT_BINDING_NUMBER)),
+).replace(
     "THE_AREA_LIGHT_READ",
     AREA_LIGHT_SLANG.replace("THE_AREA_LIGHT_TABLE_NUMBER", str(AREA_LIGHT_TABLE_BINDING_NUMBER)),
 )
-
-SCENE_RENDER_DEPTH_FRAGMENT_SLANG = _SHARED_SLANG + """
-// The roughness the reflections read a surface's reflection by, as the colour pass shades it:
-// -1 for a glowing surface, which lights nothing and so is not reflected, and 1 for a camera
-// card, whose video reflects nothing.
-float reflected_roughness(VertexToFragment fragment) {
-    if (fragment.card != 0) return 1.0;
-    if (fragment.material < 0) return 0.5;
-    uint record = material_record(fragment.material);
-    float2 st = fragment.texture_coordinates;
-    float3 glow = material_input(input_texel(record, 4), st).rgb;
-    if (max(glow.r, max(glow.g, glow.b)) > 0.0) return -1.0;
-    return saturate(material_input(input_texel(record, 3), st).x);
-}
-
-// What the depth and normals pass draws: each pixel's nearness, and its surface's normal with
-// the roughness it reflects by in alpha.
-struct DepthAndNormal {
-    float nearness : SV_Target0;
-    float4 normal : SV_Target1;
-};
-
-DepthAndNormal main(VertexToFragment fragment) {
-    st_slopes = float4(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
-    discard_what_is_not_drawn(fragment);
-    // A card's shadow is how light falls, a background is behind everything, and an occluder
-    // is not seen: none is something drawn at a depth.
-    if (!stands_in_the_scene(fragment)) discard;
-    // A surface mostly see-through is the depth of what shows through it.
-    if (blended_opacity(fragment) < 0.5) discard;
-    float ahead = max(fragment.camera_depth, 1e-6);
-    DepthAndNormal result;
-    // Nearness, 1 at near and 0 at far, linear in inverse distance as a depth model's, for
-    // either projection.
-    result.nearness = saturate((1.0 / ahead - 1.0 / view.far) / (1.0 / view.near - 1.0 / view.far));
-    // In world space, turned to the side the eye sees, as the colour pass lights it.
-    float3 n = normalize(fragment.world_normal);
-    if (dot(n, towards_the_eye(fragment)) < 0.0) n = -n;
-    result.normal = float4(n, reflected_roughness(fragment));
-    return result;
-}
-"""
-
-SCENE_RENDER_PICK_FRAGMENT_SLANG = _SHARED_SLANG + """
-// Which mesh is drawn at each pixel, as the colour pass draws it: its index in the drawing plus
-// one, and 0 where none is; then which copy of an instanced object it is of, plus one, and 0
-// for a mesh drawn once.
-float4 main(VertexToFragment fragment) : SV_Target0 {
-    st_slopes = float4(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
-    discard_what_is_not_drawn(fragment);
-    if (!stands_in_the_scene(fragment)) discard;
-    return float4(fragment.mesh, fragment.copy, 0.0, 0.0);
-}
-"""

@@ -20,7 +20,7 @@ SCENE_RENDER_TIMED_PARTS = (
     "shadows",
     "card shadows",
     "depth and normals",
-    "occlusion",
+    "occlusion and bounce",
     "reflections",
     "colour",
     "anti-aliasing",

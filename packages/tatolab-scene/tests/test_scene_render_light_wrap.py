@@ -78,8 +78,8 @@ def test_a_gpu_refusing_the_light_wrap_draws_the_picture_without_it_warning_once
     each_frame, ctx, light_wrap = wrapped_render(tmp_path, strength=0.0)
     each_frame(ctx)
     each_frame(ctx)
-    # Every other texture of the frame, the reflections' from the second on, is held by now, so
-    # the next one is the light wrap's.
+    # Every other texture of the frame, the reflections' and bounce's from the second on, is held
+    # by now, so the next one is the light wrap's.
     light_wrap.value = 0.5
     ctx.gpu_limited_access.refusing = "rgba16_float"
     each_frame(ctx)

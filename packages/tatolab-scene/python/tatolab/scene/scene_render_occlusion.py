@@ -334,7 +334,7 @@ class AmbientOcclusion:
         constants = occlusion_push_constants(view, extent)
         return [
             FramePass(
-                "occlusion",
+                "occlusion and bounce",
                 self.scan_kernel,
                 {
                     "bindings": {NEARNESS_BINDING: drawn[NEARNESS], NORMALS_BINDING: drawn[NORMALS]},
@@ -344,9 +344,9 @@ class AmbientOcclusion:
                     "push_constants": constants,
                 },
             ),
-            # Timed with the scan, under one name: a node reports at most 16 named timings.
+            # Timed with the scan and the bounce, under one name: a node reports at most 16 named timings.
             FramePass(
-                "occlusion",
+                "occlusion and bounce",
                 self.smoothing_kernel,
                 {
                     "bindings": {SCANNED_BINDING: self.targets[OCCLUSION_SCANNED]},

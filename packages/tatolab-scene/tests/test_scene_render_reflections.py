@@ -40,10 +40,8 @@ from tatolab.scene.scene_render_reflections import (
     SCENE_REFLECTIONS_NEARNESS_BINDING,
     reflections_view,
 )
-from tatolab.scene.scene_render_shaders import (
-    SCENE_RENDER_COLOUR_FRAGMENT_SLANG,
-    SCENE_RENDER_DEPTH_FRAGMENT_SLANG,
-)
+from tatolab.scene.scene_render_depth_and_pick_shaders import SCENE_RENDER_DEPTH_FRAGMENT_SLANG
+from tatolab.scene.scene_render_shaders import SCENE_RENDER_COLOUR_FRAGMENT_SLANG
 
 NEAR, FAR = 0.5, 40.0
 TRACE = "scene-render-reflections"
@@ -160,7 +158,8 @@ def test_a_new_size_starts_without_a_frame_before(tmp_path: Path):
 
 def test_turned_off_the_reflections_are_not_drawn_their_pictures_let_go_and_the_dome_left_whole(tmp_path: Path):
     turned_on = ValueInput(True)
-    each_frame, ctx, states, _, _ = a_scene_render(reflections=turned_on)
+    # The bounce, which reads the light kept too, is off, so nothing else holds it.
+    each_frame, ctx, states, _, _ = a_scene_render(reflections=turned_on, bounce_light=ValueInput(False))
     states.waiting.append(SceneState(str(the_room(tmp_path))))
     each_frame(ctx)
     each_frame(ctx)
@@ -186,7 +185,8 @@ def test_a_gpu_refusing_the_reflections_draws_the_picture_without_them_warning_o
 ):
     warned: "list[str]" = []
     monkeypatch.setattr(scene_render_reflections.log, "warning", lambda message, **attrs: warned.append(message))
-    each_frame, ctx, states, render, _ = a_scene_render(ambient_occlusion=ValueInput(False))
+    # The bounce, whose pictures are of the format too and which warns through the same log, is off.
+    each_frame, ctx, states, render, _ = a_scene_render(ambient_occlusion=ValueInput(False), bounce_light=ValueInput(False))
     acquire_texture = ctx.gpu_limited_access.acquire_texture
     # The frame's normals, light and card light, then the light kept from the first frame, are
     # the first four of the format at its size.

@@ -1,0 +1,351 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""Scene Render's bounced light: the light the surfaces around a pixel send it, so a lit wall
+brightens and tints the floor beside it and a corner no light reaches is lit by the room.
+
+Two passes after the depth and normals pass find it. The first scans the picture around each
+pixel along slices of the hemisphere above its surface, as the ambient occlusion does, but out to
+a room's reach: each point the scan meets sends the light the frame before shows of it, and the
+directions of each slice it hides are marked in a bitmask of sectors, so light from behind a
+nearer surface is not counted twice (Therrien, Levesque and Gilet, "Screen Space Indirect
+Lighting with Visibility Bitmask", 2023). The light of the frame before already holds the bounce
+found then, so the light bounces once more with each frame. A glowing surface, which lights
+nothing in Scene Render, sends none. The slices turn by a fixed 4x4 pattern of the pixel's place
+on the picture, never by the frame, so a still scene bounces the same light every frame, and the
+second pass averages each 4x4 block of pixels at about the same depth, so the pattern does not
+show. The colour pass adds the result, scattered by each surface's colour.
+"""
+
+from __future__ import annotations
+
+import struct
+from typing import Any
+
+import numpy
+
+from tatolab.stream import log
+
+from .scene_render_frame_passes import DRAWN_AND_READ_USAGE, HDR_BRIGHTEST, NEARNESS, NORMALS, FramePass, PassTargets
+from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
+from .scene_render_occlusion import rays_of
+
+#: Each pixel's bounced light, linear and unscaled by exposure, in rgb, and the depth along the
+#: view it was found at in alpha.
+BOUNCE_FORMAT = "rgba16_float"
+#: The names the bounce's `PassTargets` hold it under: as the scan gathers it, and averaged over
+#: each block.
+BOUNCE_GATHERED = "bounce gathered"
+BOUNCE = "bounce"
+BOUNCE_TARGETS = {
+    BOUNCE_GATHERED: (BOUNCE_FORMAT, DRAWN_AND_READ_USAGE),
+    BOUNCE: (BOUNCE_FORMAT, DRAWN_AND_READ_USAGE),
+}
+
+#: The binding the colour pass reads the bounced light through.
+BOUNCED_LIGHT_BINDING = "bounced_light"
+#: The bindings the passes read the depth and normals pass's targets, the frame before's light,
+#: the gathered light and their block of numbers through.
+BOUNCE_NEARNESS_BINDING = "bounce_nearness"
+BOUNCE_NORMALS_BINDING = "bounce_normals"
+BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING = "bounce_light_the_frame_before"
+BOUNCE_GATHERED_BINDING = "bounce_gathered"
+BOUNCE_VIEW_BINDING = "bounce_view"
+
+#: How far, in the scene's units, the light of a surface is gathered from: a room's reach.
+BOUNCE_RADIUS = 2.5
+#: The most pixels the scan reaches, as a share of the picture's height.
+WIDEST_BOUNCE_SHARE = 0.25
+#: How many slices of the hemisphere one pixel scans, and how many steps along each side.
+BOUNCE_SLICES = 2
+BOUNCE_STEPS = 10
+
+#: `float4 origin, origin_x, origin_y, direction, direction_x, direction_y; float4 before_row[4];
+#: float2 picture_size; float radius; float widest_reach;`, std140: where each pixel's ray starts
+#: and which way it runs, each affine in the pixel's place on the picture from -1 to 1, as the
+#: occlusion reads them, with the near and far depths in the fourth numbers of `origin_x` and
+#: `origin_y` and whether the view is a perspective one in `direction`'s; the frame before's
+#: clip matrix, row by row, its light is read through; the picture's width and height; how far
+#: light is gathered from, in the scene's units; and the most pixels the scan reaches.
+BOUNCE_VIEW_FORMAT = "<44f"
+
+
+def bounce_view(view: Any, before: Any, extent: "tuple[int, int]") -> bytes:
+    """The block both bounce passes read for a picture `extent` pixels drawn through `view`,
+    after one drawn through `before`."""
+    origins, directions = rays_of(view)
+    _, _, _, near, far, orthographic = view
+    fourths = ((0.0, near, far), (0.0 if orthographic else 1.0, 0.0, 0.0))
+    numbers: "list[float]" = []
+    for row, fourth in zip(origins, fourths[0]):
+        numbers += [*row, fourth]
+    for row, fourth in zip(directions, fourths[1]):
+        numbers += [*row, fourth]
+    numbers += [float(number) for number in numpy.array(before[0], numpy.float64).reshape(16)]
+    numbers += [float(extent[0]), float(extent[1]), BOUNCE_RADIUS, WIDEST_BOUNCE_SHARE * extent[1]]
+    return struct.pack(BOUNCE_VIEW_FORMAT, *numbers)
+
+
+_BOUNCE_SHARED_SLANG = f"""
+[[vk::binding(0, 0)]] cbuffer {BOUNCE_VIEW_BINDING} {{
+    float4 origin;
+    float4 origin_x;
+    float4 origin_y;
+    float4 direction;
+    float4 direction_x;
+    float4 direction_y;
+    float4 before_row[4];
+    float2 picture_size;
+    float radius;
+    float widest_reach;
+}};
+
+// The depth along the view a nearness stands for, as the depth and normals pass wrote it.
+float depth_of(float nearness) {{
+    return 1.0 / (nearness * (1.0 / origin_x.w - 1.0 / origin_y.w) + 1.0 / origin_y.w);
+}}
+"""
+
+#: The scan, gathering each pixel's bounced light from its slices of the hemisphere.
+BOUNCE_GATHER_FRAGMENT_SLANG = (
+    _BOUNCE_SHARED_SLANG
+    + f"""
+[[vk::binding(1, 0)]] Sampler2D {BOUNCE_NEARNESS_BINDING};
+[[vk::binding(2, 0)]] Sampler2D {BOUNCE_NORMALS_BINDING};
+[[vk::binding(3, 0)]] Sampler2D {BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING};
+
+static const float PI = 3.14159265;
+static const float HALF_PI = 1.57079633;
+static const uint SLICES = {BOUNCE_SLICES}u;
+static const uint STEPS = {BOUNCE_STEPS}u;
+static const uint SECTORS = 32u;
+static const float BRIGHTEST = {HDR_BRIGHTEST!r};
+// The order a 4x4 block of pixels takes its slices' turn in, so neighbours differ the most.
+static const uint BLOCK_ORDER[16] = {{0u, 8u, 2u, 10u, 12u, 4u, 14u, 6u, 3u, 11u, 1u, 9u, 15u, 7u, 13u, 5u}};
+
+float2 place_of(float2 pixel) {{
+    return (pixel + 0.5) / picture_size * 2.0 - 1.0;
+}}
+
+float3 point_at(float2 pixel, float depth) {{
+    float2 at = place_of(pixel);
+    float3 starts = origin.xyz + at.x * origin_x.xyz + at.y * origin_y.xyz;
+    float3 runs = direction.xyz + at.x * direction_x.xyz + at.y * direction_y.xyz;
+    return starts + depth * runs;
+}}
+
+float4 clipped_before(float3 p) {{
+    float4 p1 = float4(p, 1.0);
+    return float4(dot(before_row[0], p1), dot(before_row[1], p1), dot(before_row[2], p1), dot(before_row[3], p1));
+}}
+
+// The sectors from `low` to `high`, each a share of the slice's half circle from 0 to 1.
+uint sectors_between(float low, float high) {{
+    uint first = uint(clamp(floor(low * float(SECTORS)), 0.0, float(SECTORS)));
+    uint count = uint(clamp(ceil((high - low) * float(SECTORS)), 0.0, float(SECTORS - first)));
+    return count == 0u ? 0u : (count >= 32u ? 0xFFFFFFFFu : ((1u << count) - 1u) << first);
+}}
+
+float4 main(float4 position : SV_Position) : SV_Target0 {{
+    int2 pixel = int2(position.xy);
+    float nearness_here = {BOUNCE_NEARNESS_BINDING}.Load(int3(pixel, 0)).r;
+    if (nearness_here <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);
+    float depth = depth_of(nearness_here);
+    float3 p = point_at(float2(pixel), depth);
+    float3 n = normalize({BOUNCE_NORMALS_BINDING}.Load(int3(pixel, 0)).xyz);
+    bool perspective = direction.w > 0.5;
+    float3 v = perspective ? normalize(origin.xyz - p) : -normalize(direction.xyz);
+    float3 step_x = (origin_x.xyz + depth * direction_x.xyz) * (2.0 / picture_size.x);
+    float3 step_y = (origin_y.xyz + depth * direction_y.xyz) * (2.0 / picture_size.y);
+    float reach = min(radius / max(length(step_x), 1e-8), widest_reach);
+    if (reach < 2.0) return float4(0.0, 0.0, 0.0, depth);
+    // How thick a surface the scan meets is taken to be, behind its face.
+    float thickness = 0.1 + 0.02 * depth;
+    uint order = BLOCK_ORDER[(uint(pixel.y) & 3u) * 4u + (uint(pixel.x) & 3u)];
+    float shift = float((order * 7u) & 15u) / 16.0 + 1.0 / 32.0;
+    float3 gathered = float3(0.0, 0.0, 0.0);
+    for (uint slice = 0u; slice < SLICES; slice++) {{
+        float angle = (float(order) + 16.0 * float(slice)) / (16.0 * float(SLICES)) * PI;
+        float2 across = float2(cos(angle), sin(angle));
+        float3 t = across.x * step_x + across.y * step_y;
+        float3 along = normalize(t - dot(t, v) * v);
+        float3 axis = normalize(cross(along, v));
+        float3 projected = n - axis * dot(n, axis);
+        float projected_length = length(projected);
+        if (projected_length < 1e-4) continue;
+        float cos_n = saturate(dot(projected, v) / projected_length);
+        float n_angle = (dot(along, projected) >= 0.0 ? 1.0 : -1.0) * acos(cos_n);
+        uint hidden = 0u;
+        float3 slice_light = float3(0.0, 0.0, 0.0);
+        for (uint index = 0u; index < STEPS; index++) {{
+            float s = (float(index) + shift) / float(STEPS);
+            float2 offset = round(across * max(s * s * reach, float(index) + 1.0));
+            for (uint side = 0u; side < 2u; side++) {{
+                float2 at = float2(pixel) + (side == 0u ? offset : -offset);
+                if (any(at < 0.0) || any(at >= picture_size)) continue;
+                float nearness_there = {BOUNCE_NEARNESS_BINDING}.Load(int3(int2(at), 0)).r;
+                if (nearness_there <= 0.0) continue;
+                float3 met = point_at(at, depth_of(nearness_there));
+                float3 towards = met - p;
+                float apart = length(towards);
+                if (apart < 1e-4 || apart > radius) continue;
+                float3 behind = met - v * thickness - p;
+                // The angles from the view, in the slice, of the met surface's face and back,
+                // taken to the slice's half circle about the projected normal, 0 to 1.
+                float sign = side == 0u ? 1.0 : -1.0;
+                float front_angle = sign * acos(clamp(dot(towards / apart, v), -1.0, 1.0));
+                float back_angle = sign * acos(clamp(dot(normalize(behind), v), -1.0, 1.0));
+                float front = saturate((front_angle - n_angle + HALF_PI) / PI);
+                float back = saturate((back_angle - n_angle + HALF_PI) / PI);
+                uint covered = sectors_between(min(front, back), max(front, back));
+                uint newly = covered & ~hidden;
+                hidden |= covered;
+                if (newly == 0u) continue;
+                float4 normal_and_roughness = {BOUNCE_NORMALS_BINDING}.Load(int3(int2(at), 0));
+                // A glowing surface lights nothing, nor does the back of a surface.
+                if (normal_and_roughness.w < 0.0) continue;
+                float3 to_it = towards / apart;
+                float facing_it = saturate(dot(n, to_it));
+                if (dot(normal_and_roughness.xyz, -to_it) <= 0.0 || facing_it <= 0.0) continue;
+                float4 met_before = clipped_before(met);
+                if (met_before.w <= 1e-6) continue;
+                float2 uv_before = met_before.xy / met_before.w * 0.5 + 0.5;
+                if (any(uv_before < 0.0) || any(uv_before > 1.0)) continue;
+                float3 sent = min({BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING}.SampleLevel(uv_before, 0.0).rgb, BRIGHTEST);
+                // The light a surface sends is the same every way it is seen from. Each sector is a
+                // share of the half circle, and a hemisphere sending L all round sums, weighed by
+                // its cosine, to 2 / PI of L, which HALF_PI takes back to L.
+                slice_light += sent * (float(countbits(newly)) / float(SECTORS)) * facing_it * HALF_PI;
+            }}
+        }}
+        gathered += slice_light * projected_length;
+    }}
+    return float4(min(gathered / float(SLICES), BRIGHTEST), depth);
+}}
+"""
+)
+
+#: The average over each 4x4 block, of the pixels at about the depth of the one drawn.
+BOUNCE_SMOOTHING_FRAGMENT_SLANG = (
+    _BOUNCE_SHARED_SLANG
+    + f"""
+[[vk::binding(1, 0)]] Sampler2D {BOUNCE_GATHERED_BINDING};
+
+float4 main(float4 position : SV_Position) : SV_Target0 {{
+    int2 pixel = int2(position.xy);
+    float4 here = {BOUNCE_GATHERED_BINDING}.Load(int3(pixel, 0));
+    if (here.a <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);
+    float3 sum = float3(0.0, 0.0, 0.0);
+    float weights = 0.0;
+    int2 size = int2(picture_size);
+    for (int y = -2; y < 2; y++) {{
+        for (int x = -2; x < 2; x++) {{
+            int2 at = clamp(pixel + int2(x, y), int2(0, 0), size - 1);
+            float4 there = {BOUNCE_GATHERED_BINDING}.Load(int3(at, 0));
+            float weight = there.a > 0.0 ? saturate(1.0 - abs(there.a - here.a) / (0.03 * here.a)) : 0.0;
+            sum += there.rgb * weight;
+            weights += weight;
+        }}
+    }}
+    return float4(weights > 0.0 ? sum / weights : here.rgb, here.a);
+}}
+"""
+)
+
+#: The colour pass's reading of the bounced light at its pixel, inserted with its binding's number
+#: in place of `THE_BOUNCED_LIGHT_BINDING_NUMBER`.
+BOUNCED_LIGHT_READ_SLANG = f"""
+[[vk::binding(THE_BOUNCED_LIGHT_BINDING_NUMBER, 0)]] Sampler2D {BOUNCED_LIGHT_BINDING};
+
+// The light bounced onto a surface at `position` of the picture, `depth` ahead along the view:
+// none where it was not found for the picture, or was found for another surface at the pixel.
+float3 bounced_light_reaching(float4 position, float depth) {{
+    uint width, height;
+    {BOUNCED_LIGHT_BINDING}.GetDimensions(width, height);
+    if (width <= 1u) return float3(0.0, 0.0, 0.0);
+    float4 found = {BOUNCED_LIGHT_BINDING}.Load(int3(int2(position.xy), 0));
+    if (abs(found.a - depth) > 0.02 * depth + 1e-3) return float3(0.0, 0.0, 0.0);
+    return found.rgb;
+}}
+"""
+
+
+class BouncedLight:
+    """The bounce's kernels and their targets, held only while the bounce is drawn, and the
+    one-texel stand-in a picture without it binds in their place."""
+
+    def __init__(self, gpu: Any) -> None:
+        def kernel(label: str, fragment: str) -> Any:
+            return gpu.create_graphics_kernel(
+                color_attachment_formats=[BOUNCE_FORMAT],
+                vertex_source=FULL_SCREEN_TRIANGLE_SLANG,
+                fragment_source=fragment,
+                label=label,
+            )
+
+        self.gather_kernel = kernel("scene-render-bounce", BOUNCE_GATHER_FRAGMENT_SLANG)
+        self.smoothing_kernel = kernel("scene-render-bounce-smoothing", BOUNCE_SMOOTHING_FRAGMENT_SLANG)
+        self.targets = PassTargets(BOUNCE_TARGETS)
+        self._nothing_bounced: Any = None
+        self._refused_at: "tuple[int, int] | None" = None
+
+    def passes(self, gpu: Any, drawn: PassTargets, view: Any, before: "tuple[Any, Any] | None") -> "list[FramePass]":
+        """The gathering and its smoothing for a picture drawn through `view`, from the depth and
+        normals pass's targets in `drawn` and the frame before's light and view `before`; none on
+        a first frame, nor, warning once for the size, where the GPU refuses their targets."""
+        extent = drawn.size
+        assert extent is not None
+        if before is None:
+            return []
+        try:
+            self.targets.fit(gpu, *extent)
+        except RuntimeError as refusal:
+            if self._refused_at != extent:
+                self._refused_at = extent
+                log.warning(f"Scene Render draws without bounced light at {extent[0]}x{extent[1]}: {refusal}")
+            self.targets.close()
+            return []
+        self._refused_at = None
+        light_before, viewed_before = before
+        block = bounce_view(view, viewed_before, extent)
+        return [
+            FramePass(
+                "occlusion and bounce",
+                self.gather_kernel,
+                {
+                    "bindings": {
+                        BOUNCE_VIEW_BINDING: block,
+                        BOUNCE_NEARNESS_BINDING: drawn[NEARNESS],
+                        BOUNCE_NORMALS_BINDING: drawn[NORMALS],
+                        BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING: light_before,
+                    },
+                    "color_targets": [self.targets[BOUNCE_GATHERED]],
+                    "extent": extent,
+                    "vertex_count": 3,
+                },
+            ),
+            # Timed with the occlusion, under one name: a node reports at most 16 named timings.
+            FramePass(
+                "occlusion and bounce",
+                self.smoothing_kernel,
+                {
+                    "bindings": {BOUNCE_VIEW_BINDING: block, BOUNCE_GATHERED_BINDING: self.targets[BOUNCE_GATHERED]},
+                    "color_targets": [self.targets[BOUNCE]],
+                    "extent": extent,
+                    "vertex_count": 3,
+                },
+            ),
+        ]
+
+    def turned_off(self) -> None:
+        """Let go of the bounce's targets."""
+        self.targets.close()
+
+    def binding(self, gpu: Any, drawn: bool) -> "dict[str, Any]":
+        """What the colour pass binds: the bounced light when its passes are `drawn` this frame;
+        otherwise the stand-in that adds none."""
+        if drawn:
+            return {BOUNCED_LIGHT_BINDING: self.targets[BOUNCE]}
+        if self._nothing_bounced is None:
+            self._nothing_bounced = gpu.acquire_texture(1, 1, BOUNCE_FORMAT, DRAWN_AND_READ_USAGE)
+        return {BOUNCED_LIGHT_BINDING: self._nothing_bounced}

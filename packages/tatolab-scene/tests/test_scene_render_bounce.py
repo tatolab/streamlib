@@ -1,0 +1,202 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""Scene Render gathers the light the surfaces in the picture bounce onto each other after its
+depth and normals pass, from the frame before's light its finish keeps, in two passes the same
+every frame, and the colour pass scatters it by each surface's colour; turned off, in the editor
+view, or on a first frame, nothing is bounced."""
+
+from __future__ import annotations
+
+import math
+import shutil
+import struct
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import numpy
+import pytest
+from scene_render_stand_ins import (
+    EditorViewInputs,
+    ValueInput,
+    a_camera_at,
+    a_scene_render,
+    kernel_labelled,
+    the_room,
+)
+from tatolab.scene import SceneState, scene_render_bounce
+from tatolab.scene.scene_render_bounce import (
+    BOUNCE_FORMAT,
+    BOUNCE_GATHER_FRAGMENT_SLANG,
+    BOUNCE_GATHERED_BINDING,
+    BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING,
+    BOUNCE_NEARNESS_BINDING,
+    BOUNCE_NORMALS_BINDING,
+    BOUNCE_RADIUS,
+    BOUNCE_SMOOTHING_FRAGMENT_SLANG,
+    BOUNCE_VIEW_BINDING,
+    BOUNCE_VIEW_FORMAT,
+    BOUNCED_LIGHT_BINDING,
+    WIDEST_BOUNCE_SHARE,
+    bounce_view,
+)
+from tatolab.scene.scene_render_reflections import REFLECTIONS_LIGHT_THE_FRAME_BEFORE_BINDING
+
+NEAR, FAR = 0.5, 40.0
+GATHER = "scene-render-bounce"
+SMOOTHING = "scene-render-bounce-smoothing"
+
+
+def a_perspective_view(eye: "numpy.ndarray") -> tuple:
+    """A view from `eye` looking along -Z, 60 degrees tall and 16:9, as `DrawingTextures.view`
+    hands it back."""
+    focal = 1.0 / math.tan(math.radians(30.0))
+    clip = numpy.array(
+        [
+            [focal * 9 / 16, 0.0, 0.0, 0.0],
+            [0.0, focal, 0.0, 0.0],
+            [0.0, 0.0, FAR / (NEAR - FAR), NEAR * FAR / (NEAR - FAR)],
+            [0.0, 0.0, -1.0, 0.0],
+        ]
+    ) @ numpy.vstack([numpy.hstack([numpy.eye(3), -eye.reshape(3, 1)]), [0.0, 0.0, 0.0, 1.0]])
+    return (list(clip.reshape(-1)), tuple(eye), (0.0, 0.0, -1.0), NEAR, FAR, False)
+
+
+def test_both_passes_read_the_view_the_frame_befores_clip_matrix_and_the_reach_in_one_block():
+    view = a_perspective_view(numpy.zeros(3))
+    before = a_perspective_view(numpy.array([0.5, 0.0, 0.0]))
+
+    block = struct.unpack(BOUNCE_VIEW_FORMAT, bounce_view(view, before, (1920, 1080)))
+
+    assert block[4 + 3] == NEAR and block[8 + 3] == FAR and block[12 + 3] == 1.0
+    assert block[24:40] == pytest.approx(tuple(before[0]))
+    assert block[40:] == pytest.approx((1920.0, 1080.0, BOUNCE_RADIUS, WIDEST_BOUNCE_SHARE * 1080))
+
+
+def test_a_first_frame_has_no_frame_before_and_bounces_nothing(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+
+    assert kernel_labelled(ctx, GATHER).draws == []
+    assert ctx.gpu_full_access.kernels[0].draws[-1]["bindings"][BOUNCED_LIGHT_BINDING].width == 1
+
+
+def test_each_frame_gathers_from_its_depth_and_normals_and_the_frame_befores_light_and_the_colour_pass_reads_it(
+    tmp_path: Path,
+):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    for _ in range(3):
+        each_frame(ctx)
+    colour_kernel, depth_kernel = ctx.gpu_full_access.kernels[:2]
+
+    nearness, normals = depth_kernel.draws[-1]["color_targets"]
+    gather = kernel_labelled(ctx, GATHER).draws[-1]
+    assert gather["bindings"][BOUNCE_NEARNESS_BINDING] is nearness
+    assert gather["bindings"][BOUNCE_NORMALS_BINDING] is normals
+    assert gather["vertex_count"] == 3 and gather["extent"] == (64, 32)
+    (gathered,) = gather["color_targets"]
+    assert gathered.format == BOUNCE_FORMAT
+    smoothing = kernel_labelled(ctx, SMOOTHING).draws[-1]
+    assert smoothing["bindings"] == {BOUNCE_VIEW_BINDING: gather["bindings"][BOUNCE_VIEW_BINDING], BOUNCE_GATHERED_BINDING: gathered}
+    (smoothed,) = smoothing["color_targets"]
+    assert colour_kernel.draws[-1]["bindings"][BOUNCED_LIGHT_BINDING] is smoothed
+    trace = kernel_labelled(ctx, "scene-render-reflections").draws[-1]
+    assert gather["bindings"][BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING] is trace["bindings"][
+        REFLECTIONS_LIGHT_THE_FRAME_BEFORE_BINDING
+    ], "the reflections and the bounce read the one frame before the finish keeps"
+    assert kernel_labelled(ctx, GATHER).draws[0]["bindings"][BOUNCE_VIEW_BINDING] == gather["bindings"][
+        BOUNCE_VIEW_BINDING
+    ], "a still view gathers the same"
+
+
+def test_alone_the_bounce_still_has_the_finish_keep_the_frame_befores_light(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render(reflections=ValueInput(False))
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+    each_frame(ctx)
+
+    (gather,) = kernel_labelled(ctx, GATHER).draws
+    colour_light = ctx.gpu_full_access.kernels[0].draws[-1]["color_targets"][0]
+    assert gather["bindings"][BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING].copied_from == colour_light.surface_id
+
+
+def test_turned_off_the_bounce_is_not_drawn_its_targets_are_let_go_and_nothing_is_bounced(tmp_path: Path):
+    turned_on = ValueInput(True)
+    each_frame, ctx, states, _, _ = a_scene_render(bounce_light=turned_on, reflections=ValueInput(False))
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+    each_frame(ctx)
+    gather = kernel_labelled(ctx, GATHER).draws[-1]
+    (gathered,) = gather["color_targets"]
+    (smoothed,) = kernel_labelled(ctx, SMOOTHING).draws[-1]["color_targets"]
+    kept = gather["bindings"][BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING]
+
+    turned_on.value = False
+    each_frame(ctx)
+
+    assert len(kernel_labelled(ctx, GATHER).draws) == 1
+    assert gathered.closed and smoothed.closed
+    assert kept.closed, "with the reflections off too, nothing reads the light kept"
+    assert ctx.gpu_full_access.kernels[0].draws[-1]["bindings"][BOUNCED_LIGHT_BINDING].width == 1
+
+
+def test_a_gpu_refusing_the_bounce_draws_the_picture_without_it_warning_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    warned: "list[str]" = []
+    monkeypatch.setattr(scene_render_bounce.log, "warning", lambda message, **attrs: warned.append(message))
+    each_frame, ctx, states, render, _ = a_scene_render(ambient_occlusion=ValueInput(False), reflections=ValueInput(False))
+    acquire_texture = ctx.gpu_limited_access.acquire_texture
+    # The frame's normals, light and card light, then the light kept from the first frame, are
+    # the first four of the format at its size.
+    granted = [4]
+
+    def refusing_the_bounce(width: int, height: int, texture_format: str, *rest: Any, **keywords: Any) -> Any:
+        if (width, height, texture_format) == (64, 32, BOUNCE_FORMAT):
+            if granted[0] == 0:
+                raise RuntimeError(f"the GPU refused a {texture_format} texture")
+            granted[0] -= 1
+        return acquire_texture(width, height, texture_format, *rest, **keywords)
+
+    monkeypatch.setattr(ctx.gpu_limited_access, "acquire_texture", refusing_the_bounce)
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    for _ in range(3):
+        each_frame(ctx)
+
+    assert len(render.writes) == 3, "the picture is still drawn"
+    assert kernel_labelled(ctx, GATHER).draws == []
+    assert ctx.gpu_full_access.kernels[0].draws[-1]["bindings"][BOUNCED_LIGHT_BINDING].width == 1
+    assert warned == ["Scene Render draws without bounced light at 64x32: the GPU refused a rgba16_float texture"]
+
+
+def test_the_editor_view_bounces_nothing(tmp_path: Path):
+    editor = EditorViewInputs()
+    each_frame, ctx, states, _, _ = a_scene_render(editor=editor)
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    editor.camera.value = a_camera_at((0.0, 2.0, 4.0), (0.0, 0.0, 0.0))
+    each_frame(ctx)
+    each_frame(ctx)
+
+    *_, frame_draw, editor_draw = ctx.gpu_full_access.kernels[0].draws
+    assert frame_draw["bindings"][BOUNCED_LIGHT_BINDING].width == 64
+    assert editor_draw["bindings"][BOUNCED_LIGHT_BINDING].width == 1
+
+
+@pytest.mark.parametrize(
+    "fragment", [BOUNCE_GATHER_FRAGMENT_SLANG, BOUNCE_SMOOTHING_FRAGMENT_SLANG], ids=["gather", "smoothing"]
+)
+def test_the_bounce_fragments_compile(tmp_path: Path, fragment: str):
+    slangc = shutil.which("slangc")
+    if slangc is None:
+        pytest.skip("slangc is not on PATH to compile the fragment with")
+    (tmp_path / "fragment.slang").write_text(fragment)
+    compiled = subprocess.run(
+        [slangc, "fragment.slang", "-entry", "main", "-stage", "fragment", "-target", "spirv", "-o", "fragment.spv"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert compiled.returncode == 0, compiled.stderr
