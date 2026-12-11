@@ -25,6 +25,7 @@ from tatolab.stream import log
 
 from .materialx_shaders import PIXEL_UNIFORM_BUFFER, GeneratedMaterialShader, SceneRenderBindings, scene_render_fragment
 from .preview_surface_materialx import (
+    DOME_REFLECTION_OCCLUSION,
     OCCLUSION_DECLARATIONS,
     OCCLUSION_ENTRY_LINES,
     generated_preview_surface_shader,
@@ -348,6 +349,7 @@ def preview_surface_fragment(shader: GeneratedMaterialShader, bindings: SceneRen
         None,
         _OCCLUSION_READ,
         OCCLUSION_ENTRY_LINES,
+        DOME_REFLECTION_OCCLUSION,
     )
 
 

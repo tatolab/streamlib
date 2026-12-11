@@ -503,16 +503,18 @@ def scene_render_fragment(
     material: "int | None",
     declarations: str = "",
     entry_lines: str = "",
+    dome_reflection_occlusion: str = "1.0",
 ) -> str:
     """`shader`'s pixel shader as a Scene Render fragment stage after the color pass's shared
     `prelude` and `declarations`: each texture read from the drawing's images at the index
     `image_of_texture` gives it, a number or a value of the shader's own, the environment read
     from Scene Render's prefiltered cubes in place of MaterialX's two images and lit by the dome
-    light's radiance, its reflected light giving way to the scene's own by the share the color
-    pass's reflections found at the fragment, as the color pass's does, the light loop reading
-    the scene's lights and their shadows as the color pass reads them in place of MaterialX's
-    light list, and an entry point taking the prelude's
-    `VertexToFragment` that drops what the color pass drops and, but for a `material` of `None`,
+    light's radiance, the dome's reflected light dimmed by `dome_reflection_occlusion`, Slang in
+    the terms of MaterialX's prefiltered reflection, and giving way to the scene's own, left whole,
+    by the share the color pass's reflections found at the fragment, as the color pass's does, the
+    light loop reading the scene's lights and their shadows as the color pass reads them in place
+    of MaterialX's light list, and an entry point taking the prelude's `VertexToFragment` that
+    drops what the color pass drops and, but for a `material` of `None`,
     every fragment of a mesh not bound to the drawing's `material`, runs `entry_lines` and keeps
     light below the brightest the pass keeps. Raises `MaterialXShaderNotGenerated` where the
     generator wrote its environment lighting, its light loop or its entry point otherwise than
@@ -532,7 +534,8 @@ def scene_render_fragment(
     for lookup, read in (
         (
             _RADIANCE_LOOKUP,
-            f"scene_reflected_over(fd.refraction, {bindings.specular}.SampleLevel(L, {level}).rgb * dome_radiance())",
+            f"scene_reflected_over(fd.refraction, {bindings.specular}.SampleLevel(L, {level}).rgb * dome_radiance()"
+            f" * ({dome_reflection_occlusion}))",
         ),
         (_IRRADIANCE_LOOKUP, f"{bindings.irradiance}.SampleLevel(N, 0.0).rgb * dome_radiance()"),
     ):

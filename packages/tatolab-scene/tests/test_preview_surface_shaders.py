@@ -85,7 +85,7 @@ def test_clear_glass_lays_the_light_passing_through_it_into_its_coverage():
     assert not re.search(r"\w+\.color \+= \w+\.response;", passing[: passing.index("// Compute and apply surface opacity")])
 
 
-def test_the_dome_s_scattered_light_is_dimmed_by_the_sky_the_surface_sees_and_its_reflection_by_its_specular_occlusion():
+def test_the_dome_s_scattered_light_is_dimmed_by_the_sky_the_surface_sees_and_not_its_whole_environment():
     source = generated_preview_surface_shader(TEXTURED, False).pixel_source
 
     assert "u_ambOccMap" not in source, "no occlusion map of MaterialX's own is read"
@@ -97,8 +97,100 @@ def test_the_dome_s_scattered_light_is_dimmed_by_the_sky_the_surface_sees_and_it
     )
     irradiance = source[source.index("float3 mx_environment_irradiance(") :]
     assert "return Li * u_envLightIntensity * sky_visible;" in irradiance[: irradiance.index("\n}\n")]
-    radiance = source[source.index("float3 mx_environment_radiance(") :]
-    assert "specular_occlusion(NdotV, sky_visible, avgAlpha)" in radiance[: radiance.index("\n}\n")]
+
+
+#: The reflected light of a Preview Surface's fragment, its own `mx_environment_radiance` lines
+#: evaluated on the CPU: a dome sending 1 from every direction, the split sum's scale 1, and the
+#: scene's reflected light and share and the sky the surface sees given for each case.
+REFLECTED_HARNESS = """
+struct FresnelData { bool refraction; };
+struct WhiteCube { float4 SampleLevel(float3 direction, float level) { return float4(1.0, 1.0, 1.0, 1.0); } };
+static WhiteCube environment_specular;
+float3 dome_radiance() { return float3(1.0, 1.0, 1.0); }
+static float sky_visible;
+static float4 scene_reflection;
+THE_FUNCTIONS
+float3 reflected(float NdotV, float avgAlpha) {
+    FresnelData fd;
+    fd.refraction = false;
+    float3 L = float3(0.0, 0.0, 1.0);
+    float3 FG = float3(1.0, 1.0, 1.0);
+    float u_envLightIntensity = 1.0;
+THE_LINES
+}
+RWStructuredBuffer<float4> cases;
+RWStructuredBuffer<float> results;
+[numthreads(1, 1, 1)]
+void evaluate(uint3 id : SV_DispatchThreadID) {
+    for (int at = 0; at < THE_COUNT; at++) {
+        float4 one = cases[at];
+        sky_visible = one.x;
+        scene_reflection = float4(one.y, one.y, one.y, one.z);
+        results[at] = reflected(0.9, 0.04).x;
+    }
+}
+"""
+
+REFLECTED_MAIN = """
+#include <cstdio>
+int main() {
+    float given[] = { THE_CASES };
+    Vector<float, 4> cases[THE_COUNT];
+    float results[THE_COUNT];
+    for (int at = 0; at < THE_COUNT; at++) cases[at] = Vector<float, 4>(given[3 * at], given[3 * at + 1], given[3 * at + 2], 0.0f);
+    GlobalParams_0 globals;
+    globals.cases_0.data = cases;
+    globals.cases_0.count = THE_COUNT;
+    globals.results_0.data = results;
+    globals.results_0.count = THE_COUNT;
+    _evaluate(nullptr, nullptr, &globals);
+    for (int at = 0; at < THE_COUNT; at++) std::printf("%g\\n", results[at]);
+    return 0;
+}
+"""
+
+
+def function_named(source: str, signature: str) -> str:
+    start = source.index(signature)
+    return source[start : source.index("\n}\n", start) + 3]
+
+
+def test_the_dome_s_reflected_light_is_dimmed_by_the_specular_occlusion_and_the_scene_s_own_is_left_whole(tmp_path: Path):
+    slangc = shutil.which("slangc")
+    compiler = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
+    if slangc is None or compiler is None:
+        pytest.skip("slangc and a C++ compiler evaluate the reflected light on the CPU")
+    fragment = preview_surface_fragment(generated_preview_surface_shader(TEXTURED, False), BINDINGS)
+    radiance = function_named(fragment, "float3 mx_environment_radiance(")
+    lines = "\n".join(line for line in radiance.splitlines() if line.startswith(("    float3 Li =", "    return Li")))
+    functions = function_named(fragment, "float specular_occlusion(") + function_named(fragment, "float3 scene_reflected_over(")
+    # (sky visible, the scene's reflected light, its share): wholly the scene's, wholly the dome's,
+    # and half of each, under a sky a fifth seen.
+    cases = [(0.2, 0.7, 1.0), (0.2, 0.7, 0.0), (0.2, 0.7, 0.5), (1.0, 0.7, 0.0)]
+    count = str(len(cases))
+    (tmp_path / "reflected.slang").write_text(
+        REFLECTED_HARNESS.replace("THE_FUNCTIONS", functions).replace("THE_LINES", lines).replace("THE_COUNT", count)
+    )
+    translated = subprocess.run(
+        [slangc, "reflected.slang", "-entry", "evaluate", "-stage", "compute", "-target", "cpp", "-o", "reflected.cpp"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert translated.returncode == 0, translated.stderr
+    cpp = tmp_path / "reflected.cpp"
+    numbers = ", ".join(f"{number}f" for case in cases for number in case)
+    cpp.write_text(cpp.read_text() + REFLECTED_MAIN.replace("THE_CASES", numbers).replace("THE_COUNT", count))
+    built = subprocess.run([compiler, "-std=c++17", "-w", "-o", "reflected", "reflected.cpp"], cwd=tmp_path, capture_output=True, text=True)
+    assert built.returncode == 0, built.stderr[-4000:]
+    scene_s, dome_s, half, open_sky = (
+        float(value) for value in subprocess.run([str(tmp_path / "reflected")], capture_output=True, text=True, check=True).stdout.split()
+    )
+
+    assert scene_s == pytest.approx(0.7, abs=1e-5), "the light the scene's reflections traced is not dimmed by the occlusion"
+    assert 0.2 <= dome_s < 0.5, "the dome's reflected light is dimmed by the specular occlusion, never more than the sky"
+    assert half == pytest.approx(0.5 * dome_s + 0.5 * 0.7, abs=1e-5)
+    assert open_sky == pytest.approx(1.0, abs=1e-5), "a surface that sees its whole sky reflects the whole dome"
 
 
 def test_a_light_that_sends_nothing_is_skipped_before_the_surface_is_lit_by_it():
