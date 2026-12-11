@@ -21,6 +21,7 @@ from .scene_render_card_slots import (
     CARD_IMAGE_SLOTS,
     CARD_READS_SLANG,
 )
+from .scene_render_color_pass_outputs import COLOR_PASS_OUTPUTS_SLANG
 from .scene_render_frame_passes import HDR_BRIGHTEST
 from .scene_render_area_lights import AREA_LIGHT_SLANG
 from .scene_render_occlusion import AMBIENT_OCCLUSION_READ_SLANG
@@ -766,27 +767,7 @@ float3 reflected(float3 n, float3 v, float3 l, float3 radiance, float3 diffuse, 
 
 THE_CARD_EDGE_READ
 
-// What the color pass draws: the light reaching the eye, linear and unscaled by exposure, and
-// how much of it is video shown as it arrives, each premultiplied by the coverage the blend
-// lays it over by, which hides that share of what is behind.
-struct Drawn {
-    float4 light : SV_Target0;
-    float4 shown_as_it_arrives : SV_Target1;
-};
-
-// `light` already scaled by what of it shows, which may be more than `coverage`: clear glass
-// covers nothing and still reflects.
-Drawn drawn_over(float3 light, float shown_as_it_arrives, float coverage) {
-    Drawn result;
-    result.light = float4(min(light, THE_HDR_BRIGHTEST), coverage);
-    result.shown_as_it_arrives = float4(shown_as_it_arrives * coverage, 0.0, 0.0, coverage);
-    return result;
-}
-
-// `light` faded with the share of the pixel it covers.
-Drawn drawn(float3 light, float shown_as_it_arrives, float coverage) {
-    return drawn_over(min(light, THE_HDR_BRIGHTEST) * coverage, shown_as_it_arrives, coverage);
-}
+THE_COLOR_PASS_OUTPUTS
 
 Drawn main(VertexToFragment fragment) {
     st_slopes = float4(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
@@ -795,7 +776,7 @@ Drawn main(VertexToFragment fragment) {
     if (fragment.kind == GRID_KIND_OCCLUDER) {
         // Nothing of it shows: the blend keeps what is drawn, and its depth hides what is
         // behind it.
-        return drawn(float3(0.0, 0.0, 0.0), 0.0, 0.0);
+        return drawn(float3(0.0, 0.0, 0.0), 0.0);
     }
     if (fragment.card != 0) {
         uint slot = uint(abs(fragment.card));
@@ -809,7 +790,7 @@ Drawn main(VertexToFragment fragment) {
         float3 video = card_video_within_its_mask(slot, st, mask);
         float3 light = float3(srgb_to_linear(video.r), srgb_to_linear(video.g), srgb_to_linear(video.b))
                      * fragment.display_color;
-        return drawn(light, 1.0, coverage);
+        return drawn_as_it_arrives(light, coverage);
     }
     float2 st = fragment.texture_coordinates;
     float3 base = fragment.display_color;
@@ -915,10 +896,10 @@ Drawn main(VertexToFragment fragment) {
     }
     color += scene_reflected(n, v, f0, roughness, reflection);
     // A blended material is laid over what is drawn behind it, which the drawing orders before it.
-    if (fades_all) return drawn(color + emissive, 0.0, opacity);
-    return drawn_over(color + emissive, 0.0, opacity);
+    if (fades_all) return drawn(color + emissive, opacity);
+    return drawn_over(color + emissive, opacity);
 }
-""".replace("THE_CARD_EDGE_READ", CARD_EDGE_READ_SLANG).replace(
+""".replace("THE_CARD_EDGE_READ", CARD_EDGE_READ_SLANG).replace("THE_COLOR_PASS_OUTPUTS", COLOR_PASS_OUTPUTS_SLANG).replace(
     "THE_HDR_BRIGHTEST", repr(HDR_BRIGHTEST)
 ).replace(
     "THE_SPECULAR_BINDING_NUMBER", str(ENVIRONMENT_FIRST_BINDING)
