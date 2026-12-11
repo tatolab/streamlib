@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "tatolab-scene"
-version = "0.68.82"
+version = "0.72.139"
 description = "A Scene node for Tatolab streams: USD, USDZ, glTF and GLB files as a USD stage."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -24,7 +24,7 @@ classifiers = [
 # interpreter, which borrows `tatolab.runtime` from the runtime that starts it.
 # A minimum, never an exact pin, as a third party's package depends on it.
 dependencies = [
-    "tatolab-stream>=0.68.82",  # x-release-version
+    "tatolab-stream>=0.72.139",  # x-release-version
     "numpy>=2.1",
     # MaterialX writes the shader of each material drawn through it.
     "materialx>=1.39.6",
