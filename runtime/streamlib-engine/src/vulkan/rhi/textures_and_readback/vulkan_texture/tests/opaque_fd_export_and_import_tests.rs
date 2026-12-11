@@ -73,7 +73,7 @@ fn opaque_fd_image_export_round_trip_and_cross_flavor_rejection() {
 
 /// Record `record` into a one-shot command buffer on `queue`, submit it and
 /// wait for its fence.
-pub(super) fn submit_one_shot_commands_and_wait(
+pub(crate) fn submit_one_shot_commands_and_wait(
     device: &vulkanalia::Device,
     queue: vk::Queue,
     queue_family_index: u32,
@@ -126,7 +126,7 @@ pub(super) fn submit_one_shot_commands_and_wait(
 }
 
 /// A barrier of the whole color image from `old_layout` to `new_layout`.
-pub(super) fn whole_color_image_barrier(
+pub(crate) fn whole_color_image_barrier(
     image: vk::Image,
     old_layout: vk::ImageLayout,
     new_layout: vk::ImageLayout,

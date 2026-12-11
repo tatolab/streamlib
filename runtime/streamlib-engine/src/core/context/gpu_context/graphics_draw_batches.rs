@@ -314,6 +314,15 @@ impl GpuContext {
             copied_layouts,
             ..
         } = recorded;
+        #[cfg(all(test, target_os = "linux"))]
+        if let Some((timeline, value)) = self.graphics_batch_held_back_until.lock().take() {
+            recorder
+                .host_inner_mut()
+                .submit_waiting_and_signaling_timeline(Some((&timeline, value)), None)?;
+        } else {
+            recorder.submit()?;
+        }
+        #[cfg(not(all(test, target_os = "linux")))]
         recorder.submit()?;
         for settled in &copied_layouts {
             settled.registration.update_layout(settled.settled_layout);
@@ -369,6 +378,18 @@ impl GpuContext {
             "GpuContext::draw_graphics_kernel_batch — one submission, one wait"
         );
         Ok(times)
+    }
+
+    /// Hold the next batch of graphics draws back on the GPU until `timeline`
+    /// reaches `value`: it is submitted as any batch is, and runs once the
+    /// test signals the timeline.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn hold_the_next_graphics_batch_back_until(
+        &self,
+        timeline: Arc<crate::vulkan::rhi::HostVulkanTimelineSemaphore>,
+        value: u64,
+    ) {
+        *self.graphics_batch_held_back_until.lock() = Some((timeline, value));
     }
 
     /// The draw recorder, held: no batch stages a binding or records while the

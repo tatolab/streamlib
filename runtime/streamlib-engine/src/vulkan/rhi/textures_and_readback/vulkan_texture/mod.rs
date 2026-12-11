@@ -331,4 +331,4 @@ impl crate::vulkan::rhi::VulkanTextureLike for HostVulkanTexture {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

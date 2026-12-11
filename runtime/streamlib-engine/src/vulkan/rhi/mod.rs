@@ -41,6 +41,10 @@ pub(crate) use memory_and_buffers::vulkan_upload_resources::HostVulkanUploadReso
     reason = "the re-exports are the module's surface; not every one is used inside the crate"
 )]
 pub use textures_and_readback::vulkan_texture::HostVulkanTexture;
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) use textures_and_readback::vulkan_texture::tests::opaque_fd_export_and_import_tests::{
+    submit_one_shot_commands_and_wait, whole_color_image_barrier,
+};
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use streamlib_consumer_rhi::{
