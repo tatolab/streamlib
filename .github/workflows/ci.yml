@@ -649,12 +649,14 @@ jobs:
       # The wheel's own suite on the unit's own wheel: the casts, a node
       # interpreter's bootstrap and helper process, and the
       # conformance gate that holds the binary to `tatolab.stream`'s Protocols.
+      # The gate imports every module of `tatolab.stream`, so the venv carries
+      # what each one imports: `ocio_gpu` imports OpenColorIO.
       # stubtest compares the rest of `_engine.pyi` to the binary.
       - name: Wheel stubs and Python suite (GPU-free half)
         working-directory: sdk/streamlib-python-wheel
         run: |
           uv venv --python 3.12 .venv
-          VIRTUAL_ENV="$PWD/.venv" uv pip install pytest mypy numpy numba pydantic typing_extensions
+          VIRTUAL_ENV="$PWD/.venv" uv pip install pytest mypy numpy numba pydantic typing_extensions opencolorio
           VIRTUAL_ENV="$PWD/.venv" uv pip install -e ../tatolab-stream
           VIRTUAL_ENV="$PWD/.venv" uv pip install "$GITHUB_WORKSPACE"/target/tatolab-runtime/wheel/*.whl
           .venv/bin/python tests/runtime_backed_protocol_conformance.py --print-stubtest-allowlist > "$RUNNER_TEMP/engine-stubtest-allowlist.txt"
@@ -1235,12 +1237,14 @@ jobs:
       # The wheel's own suite on the unit's own wheel: the casts, a node
       # interpreter's bootstrap and helper process, and the
       # conformance gate that holds the binary to `tatolab.stream`'s Protocols.
+      # The gate imports every module of `tatolab.stream`, so the venv carries
+      # what each one imports: `ocio_gpu` imports OpenColorIO.
       # stubtest compares the rest of `_engine.pyi` to the binary.
       - name: Wheel stubs and Python suite (GPU-free half)
         working-directory: sdk/streamlib-python-wheel
         run: |
           uv venv --python 3.12 .venv
-          VIRTUAL_ENV="$PWD/.venv" uv pip install pytest mypy numpy numba pydantic typing_extensions
+          VIRTUAL_ENV="$PWD/.venv" uv pip install pytest mypy numpy numba pydantic typing_extensions opencolorio
           VIRTUAL_ENV="$PWD/.venv" uv pip install -e ../tatolab-stream
           VIRTUAL_ENV="$PWD/.venv" uv pip install "$GITHUB_WORKSPACE"/target/tatolab-runtime/wheel/*.whl
           .venv/bin/python tests/runtime_backed_protocol_conformance.py --print-stubtest-allowlist > "$RUNNER_TEMP/engine-stubtest-allowlist.txt"
