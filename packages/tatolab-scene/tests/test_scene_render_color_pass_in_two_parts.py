@@ -17,7 +17,7 @@ import pytest
 
 import tatolab.scene.scene_render_materialx as materialx_module
 from scene_render_stand_ins import a_scene_render
-from tatolab.scene import SceneState
+from test_scene_render_instances import with_dots
 from tatolab.scene.preview_surface_materialx import FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX, FLAG_WHAT_IS_LAID_OVER
 
 DOME = Path(__file__).resolve().parents[3] / "examples/virtual-set/scenes/textures/studio_small_09_2k.hdr"
@@ -26,7 +26,8 @@ DOME = Path(__file__).resolve().parents[3] / "examples/virtual-set/scenes/textur
 #: forward axis, the first material and light texels, and the clip range.
 FLAGS_OFFSET = 4 * (16 + 3 + 1 + 3 + 2 + 2)
 
-#: A floor of an opaque Preview Surface and a pane of a see-through one, under a dome light.
+#: A floor of an opaque Preview Surface and a pane of a see-through one, under a dome light; the
+#: test adds copies of an instanced object beside them.
 A_FLOOR_AND_A_PANE_USDA = f"""#usda 1.0
 (
     upAxis = "Y"
@@ -97,13 +98,13 @@ def test_the_color_pass_draws_in_two_parts_around_the_materialx_pass_once_every_
     scene = tmp_path / "floor_and_pane.usda"
     scene.write_text(A_FLOOR_AND_A_PANE_USDA)
     each_frame, ctx, states, _, _ = a_scene_render()
-    states.waiting.append(SceneState(str(scene)))
+    states.waiting.append(with_dots(str(scene), tmp_path, [[0, 0, 0], [1, 0, 0]]))
     gpu = ctx.gpu_limited_access
     color_kernel = ctx.gpu_full_access.kernels[0]
 
     each_frame(ctx)
     (first_frame,) = [batch for batch in gpu.batches if color_kernel in batch][-1:]
-    assert first_frame.count(color_kernel) == 1, "until the kernels are ready the color pass draws once"
+    assert first_frame.count(color_kernel) == 2, "until the kernels are ready the color pass draws once, then its copies"
     assert not flags_of(color_kernel.draws[-1]) & FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX
     deadline = time.monotonic() + 30.0
     def preview_surface_requests() -> "list[Any]":
@@ -122,8 +123,16 @@ def test_the_color_pass_draws_in_two_parts_around_the_materialx_pass_once_every_
 
     frame = [batch for batch in gpu.batches if color_kernel in batch][-1]
     order = [kernel for kernel in frame if kernel in (color_kernel, opaque, see_through)]
-    assert order == [color_kernel, opaque, color_kernel, see_through]
-    first_part, second_part = color_kernel.draws[drawn_before:]
+    assert order == [color_kernel, color_kernel, opaque, color_kernel, color_kernel, see_through], (
+        "each part of the color pass, then its copies"
+    )
+    scene_draws = [draw for draw in color_kernel.draws[drawn_before:] if "first_instance" not in draw]
+    copy_draws = [draw for draw in color_kernel.draws[drawn_before:] if "first_instance" in draw]
+    first_part, second_part = scene_draws
+    assert [flags_of(draw) for draw in copy_draws] == [flags_of(first_part), flags_of(second_part)], (
+        "each part draws the copies after it, so a see-through copy is laid over in the second"
+    )
+    assert all(draw["instance_count"] == 2 for draw in copy_draws)
     assert flags_of(first_part) & FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX
     assert not flags_of(first_part) & FLAG_WHAT_IS_LAID_OVER
     assert flags_of(second_part) & FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX and flags_of(second_part) & FLAG_WHAT_IS_LAID_OVER
