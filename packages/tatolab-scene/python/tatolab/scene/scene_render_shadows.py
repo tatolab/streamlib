@@ -424,6 +424,9 @@ static const uint BLOCKER_SAMPLES = 12u;
 static const uint FILTER_SAMPLES = 16u;
 // The widest the search or the filter reaches, as a share of a tile.
 static const float WIDEST_SHADOW_REACH = 0.03;
+// A dome's sun is seen far wider than a light, its softbox or its sky's sun's glow, so its
+// shadow's soft edge reaches farther.
+static const float WIDEST_DOME_SUN_REACH = 0.12;
 static const float GOLDEN_ANGLE = 2.39996323;
 
 // Sample `index` of `count` on a spiral filling the unit disk.
@@ -484,7 +487,7 @@ float caster_at(bool cards, int2 texel) {{
 // finds how far the casters lie, which sets how wide the filter reads.
 float soft_shadow_over(bool cards, uint tile, float2 st, float depth, float search, float bias,
                        float texel_span, float slope, float span, float softness,
-                       bool perspective) {{
+                       bool perspective, float widest) {{
     float tile_size = cards ? CARD_SHADOW_TILE_SIZE : SHADOW_TILE_SIZE;
     float2 origin = float2(float(tile % SHADOW_ATLAS_TILES), float(tile / SHADOW_ATLAS_TILES))
                   * tile_size;
@@ -507,7 +510,7 @@ float soft_shadow_over(bool cards, uint tile, float2 st, float depth, float sear
     // from each: similar triangles for a light of a size, its angle for a distant one.
     float penumbra = perspective ? softness * (depth - caster) / max(caster, 1e-3)
                                  : 2.0 * softness * (depth - caster);
-    float reach = clamp(penumbra * span * 0.5, 1.5 / tile_size, WIDEST_SHADOW_REACH);
+    float reach = clamp(penumbra * span * 0.5, 1.5 / tile_size, widest);
     // A wider filter reads farther along a slope, so its bias grows with how far each sample
     // reads.
     float lit = 0.0;
@@ -571,10 +574,12 @@ float shadow_reaching(uint entry_texel, float3 world, float3 n, float3 towards_t
     // the receiver, as far as the view's nearest depth.
     float search = perspective ? softness * span * (depth - nearest) / max(nearest, 1e-3)
                                : 2.0 * softness * depth * span;
-    search = clamp(search, 2.0 / SHADOW_TILE_SIZE, WIDEST_SHADOW_REACH);
+    // A dome sun's entry holds 1 in its last place, a light's 0.
+    float widest = entry.w > 0.5 ? WIDEST_DOME_SUN_REACH : WIDEST_SHADOW_REACH;
+    search = clamp(search, 2.0 / SHADOW_TILE_SIZE, widest);
     float bias = texel_span * (1.0 + slope);
     float lit = soft_shadow_over(false, tile, st, depth, search, bias, texel_span, slope, span,
-                                 softness, perspective);
+                                 softness, perspective, widest);
     uint card_atlas_width, card_atlas_height;
     {CARD_SHADOW_ATLAS_BINDING}.GetDimensions(card_atlas_width, card_atlas_height);
     if (card_atlas_width > 1u) {{
@@ -582,7 +587,7 @@ float shadow_reaching(uint entry_texel, float3 world, float3 n, float3 towards_t
         float widened = SHADOW_TILE_SIZE / CARD_SHADOW_TILE_SIZE;
         lit *= soft_shadow_over(true, tile, st, depth, max(search, 2.0 / CARD_SHADOW_TILE_SIZE),
                                 2.0 * bias * widened, texel_span * widened, slope, span,
-                                softness, perspective);
+                                softness, perspective, widest);
     }}
     return lit;
 }}
