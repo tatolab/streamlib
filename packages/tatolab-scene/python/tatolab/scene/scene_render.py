@@ -58,7 +58,7 @@ from tatolab.stream.colour_config import DEFAULT_DISPLAY, DEFAULT_VIEW
 from . import _native
 from .scene_render_area_lights import AreaLightTable
 from .scene_render_images import IMAGE_SAMPLERS, ImageKernels, textures_drawn_without
-from .scene_render_dome_suns import DomeSuns
+from .scene_render_dome_suns import SUNS_SPECULAR_BINDING, DomeSuns
 from .scene_render_environment import SPECULAR_BINDING, TRILINEAR, EnvironmentKernels, EnvironmentLight
 from .scene_render_face_points import FacePoints
 from .scene_render_finish import BLOOM_LEVELS, PictureFinish
@@ -434,6 +434,7 @@ def SceneRender(
             "samplers": {
                 **kernel_arguments["samplers"],
                 SPECULAR_BINDING: TRILINEAR,
+                SUNS_SPECULAR_BINDING: TRILINEAR,
                 SHADOW_ATLAS_BINDING: SHADOW_ATLAS_SAMPLER,
             },
         },

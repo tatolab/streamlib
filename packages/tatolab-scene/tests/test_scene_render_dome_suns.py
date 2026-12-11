@@ -3,28 +3,30 @@
 
 """Scene Render pulls each bright patch of its dome's image out as a sun: a distant light that
 casts a soft shadow from a tile of the shadow atlas the lights leave, shining from the way the
-patch's light comes, as wide as the patch is seen. Its light leaves what the dome is prefiltered
-from, and the backdrop keeps the whole image."""
+patch's light comes, as wide as the patch is seen. The dome is prefiltered from its whole image
+as before, and the suns' light again into cubes of its own, a sun to each channel."""
 
 from __future__ import annotations
 
 import math
-import struct
 from pathlib import Path
 
 import numpy
 import pytest
 from scene_render_stand_ins import THE_FLOOR_RAISED, a_scene_render
-from test_scene_render_environment import THE_SKY_TURNED, kernel_labelled
+from test_scene_render_environment import THE_SKY_TURNED, a_room_lit_by_a_sky, kernel_labelled
 from tatolab.scene import SceneState
 from tatolab.scene.scene_render_dome_suns import (
     DOME_SUN_THRESHOLD_TIMES_MEAN,
     MOST_DOME_SUNS,
+    SUNS_IRRADIANCE_BINDING,
+    SUNS_SPECULAR_BINDING,
     DomeSun,
     suns_of,
     suns_of_an_image,
     turned_into_the_stage,
 )
+from tatolab.scene.scene_render_environment import CUBE_FACES, PLACEHOLDER_SIDE, SPECULAR_LEVELS
 from tatolab.scene.scene_render_frame_passes import BACKDROP_BINDING
 from tatolab.scene.scene_render_shadows import SHADOW_VIEWS_BINDING, TEXELS_PER_DOME_SUN
 
@@ -104,16 +106,17 @@ def a_floor_under_a_studio_dome(tmp_path: Path, bulb: bool = False) -> str:
 def test_a_bright_patch_is_pulled_out_of_the_image_as_a_sun_shining_from_it():
     light = a_dim_sky_with_patches((PATCH_ROWS, PATCH_COLUMNS, 256.0))
 
-    (sun,), without = suns_of_an_image(light)
+    (sun,), taken_by_sun = suns_of_an_image(light)
 
     solid_angle = solid_angles(HEIGHT, WIDTH)
     threshold = DOME_SUN_THRESHOLD_TIMES_MEAN * (light[..., 0] * solid_angle).sum() / (4.0 * math.pi)
-    assert numpy.allclose(without[PATCH_ROWS, PATCH_COLUMNS], threshold), "the patch keeps the threshold's light"
+    assert taken_by_sun.shape == (HEIGHT, WIDTH, MOST_DOME_SUNS)
+    assert numpy.allclose(taken_by_sun[PATCH_ROWS, PATCH_COLUMNS, 0], 256.0 - threshold)
     outside = numpy.ones((HEIGHT, WIDTH), bool)
     outside[PATCH_ROWS, PATCH_COLUMNS] = False
-    assert numpy.array_equal(without[outside], light[outside])
-    whole = (light * solid_angle[..., None]).sum(axis=(0, 1))
-    assert sun.irradiance + (without * solid_angle[..., None]).sum(axis=(0, 1)) == pytest.approx(whole)
+    assert not taken_by_sun[outside].any() and not taken_by_sun[..., 1:].any()
+    taken = (taken_by_sun[..., 0] * solid_angle).sum()
+    assert sun.irradiance == pytest.approx([taken] * 3), "a white patch sends white light"
     assert numpy.dot(sun.towards, direction_of(11.5, 9.5)) == pytest.approx(1.0, abs=1e-3)
     seen_across = solid_angle[PATCH_ROWS, PATCH_COLUMNS].sum()
     assert sun.half_angle == pytest.approx(math.acos(1.0 - seen_across / (2.0 * math.pi)))
@@ -122,9 +125,9 @@ def test_a_bright_patch_is_pulled_out_of_the_image_as_a_sun_shining_from_it():
 def test_an_image_without_a_bright_patch_stays_whole():
     light = a_dim_sky_with_patches((PATCH_ROWS, PATCH_COLUMNS, 2.0))
 
-    suns, without = suns_of_an_image(light)
+    suns, taken_by_sun = suns_of_an_image(light)
 
-    assert suns == [] and without is light
+    assert suns == [] and not taken_by_sun.any()
 
 
 def test_only_the_brightest_patches_carrying_enough_of_the_light_are_suns():
@@ -132,14 +135,15 @@ def test_only_the_brightest_patches_carrying_enough_of_the_light_are_suns():
     faint = (slice(26, 27), slice(30, 31), 6.0)
     light = a_dim_sky_with_patches(*patches, faint)
 
-    suns, without = suns_of_an_image(light)
+    suns, taken_by_sun = suns_of_an_image(light)
 
     assert len(suns) == MOST_DOME_SUNS
     expected = [direction_of(4.5, column + 0.5) for column in (50, 40, 30, 20)]
     for sun, towards in zip(suns, expected):
         assert numpy.dot(sun.towards, towards) == pytest.approx(1.0, abs=1e-3)
-    assert numpy.array_equal(without[4:6, 0:2], light[4:6, 0:2]), "a patch left over stays in the dome"
-    assert numpy.array_equal(without[26, 30], light[26, 30])
+    assert [bool(taken_by_sun[4:6, column, number].all()) for number, column in enumerate((50, 40, 30, 20))] == [True] * 4
+    assert not taken_by_sun[4:6, 0:2].any(), "a patch left over stays in the dome alone"
+    assert not taken_by_sun[26, 30].any()
 
 
 def test_a_turned_dome_turns_its_suns():
@@ -159,7 +163,7 @@ def test_an_8_bit_image_keeps_its_light_in_the_dome():
 
     pulled_out = suns_of(("sky.png", WIDTH, HEIGHT, "rgba8_unorm", [1, 0, 0, 0, 1, 0, 0, 0, 1]), texels)
 
-    assert pulled_out.suns == () and pulled_out.texels_without_the_suns is None
+    assert pulled_out.suns == () and pulled_out.suns_texels is None
 
 
 def a_sun_entry(ctx, light_count: int) -> "numpy.ndarray":
@@ -180,7 +184,6 @@ def test_a_sun_casts_its_shadow_from_a_tile_and_lights_the_color_pass(tmp_path: 
     (sun,), _ = suns_of_an_image(a_dim_sky_with_patches((PATCH_ROWS, PATCH_COLUMNS, 256.0)))
     assert entry.tolist() == pytest.approx([0.0, 1.0, math.tan(sun.half_angle), 1.0])
     assert towards[:3] == pytest.approx(sun.towards, abs=1e-3)
-    assert (towards[3], irradiance[3]) == pytest.approx((math.cos(sun.half_angle), math.sin(sun.half_angle)))
     assert irradiance[:3] == pytest.approx(sun.irradiance, rel=1e-3)
 
     states.waiting.append(SceneState(room, THE_SKY_TURNED))
@@ -191,28 +194,42 @@ def test_a_sun_casts_its_shadow_from_a_tile_and_lights_the_color_pass(tmp_path: 
     assert len(ctx.gpu_full_access.kernels[4].draws) == 2, "the turned sun's shadow is drawn again"
 
 
-def test_the_dome_is_prefiltered_without_its_suns_and_shows_its_whole_image_behind(tmp_path: Path):
+def test_the_dome_is_prefiltered_whole_and_its_suns_light_again_a_sun_to_a_channel(tmp_path: Path):
     each_frame, ctx, states, _, _ = a_scene_render()
     states.waiting.append(SceneState(a_floor_under_a_studio_dome(tmp_path)))
     each_frame(ctx)
 
     image_to_cube = kernel_labelled(ctx, "image-to-cube")
-    drawn_into = {id(draw["color_targets"][0]): draw for draw in image_to_cube.draws}
-    (source, backdrop) = (draw["color_targets"][0] for draw in drawn_into.values())
-    prefiltered_from = image_to_cube.draws[0]["bindings"]["image"].pixels
-    whole = image_to_cube.draws[-1]["bindings"]["image"].pixels
-    assert float(prefiltered_from[11, 9, 0]) < 256.0 and float(whole[11, 9, 0]) == 256.0
-    assert kernel_labelled(ctx, "specular").draws[0]["bindings"]["source"] is source
-    assert source.closed and not backdrop.closed
-    assert backdrop.mip_level_count == 1
+    whole, suns = (image_to_cube.draws[face]["bindings"]["image"] for face in (0, CUBE_FACES))
+    assert float(whole.pixels[11, 9, 0]) == 256.0, "the dome's own image, whole"
+    assert float(suns.pixels[11, 9, 0]) > 200.0 and not suns.pixels[11, 9, 1:].any()
+    assert not suns.pixels[0, 0].any()
+    specular_draws = kernel_labelled(ctx, "specular").draws
+    assert len(specular_draws) == 2 * SPECULAR_LEVELS * CUBE_FACES
+    sources = [specular_draws[0]["bindings"]["source"], specular_draws[-1]["bindings"]["source"]]
+    bound = ctx.gpu_full_access.kernels[0].draws[-1]["bindings"]
+    assert bound[SUNS_SPECULAR_BINDING] is specular_draws[-1]["color_targets"][0]
+    assert bound[SUNS_IRRADIANCE_BINDING] is kernel_labelled(ctx, "irradiance").draws[-1]["color_targets"][0]
+    assert bound["environment_specular"] is specular_draws[0]["color_targets"][0]
     (tone_map,) = [
         draw
         for kernel in ctx.gpu_full_access.kernels
         if kernel.arguments["label"] == "scene-render-tone-map"
         for draw in kernel.draws
     ]
-    assert tone_map["bindings"][BACKDROP_BINDING] is backdrop
-    assert struct.unpack("<12f2I", image_to_cube.draws[-1]["push_constants"])[12] == 5
+    assert tone_map["bindings"][BACKDROP_BINDING] is sources[0], "the backdrop is the whole image"
+    assert sources[1].closed and not sources[0].closed
+
+
+def test_a_dome_without_suns_binds_placeholders_for_their_cubes(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    states.waiting.append(SceneState(str(a_room_lit_by_a_sky(tmp_path))))
+    each_frame(ctx)
+
+    bound = ctx.gpu_full_access.kernels[0].draws[-1]["bindings"]
+    assert bound[SUNS_SPECULAR_BINDING].width == PLACEHOLDER_SIDE
+    assert bound[SUNS_IRRADIANCE_BINDING] is bound[SUNS_SPECULAR_BINDING]
+    assert len(kernel_labelled(ctx, "image-to-cube").draws) == CUBE_FACES
 
 
 def test_the_lights_take_their_tiles_first_and_a_sun_the_ones_they_leave(tmp_path: Path):

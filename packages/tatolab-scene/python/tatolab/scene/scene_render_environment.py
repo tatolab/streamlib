@@ -11,9 +11,9 @@ make the split-sum approximation Filament lights with: "Image based lights" in F
 "Physically Based Rendering in Filament" (https://google.github.io/filament/Filament.html),
 prefiltered by importance sampling each level from the mip levels of the cube (Křivánek and
 Colbert, "Real-time Shading with Filtered Importance Sampling", 2008), as Filament's own cmgen
-does. The suns of the image (`scene_render_dome_suns`) are taken out of what is prefiltered, as
-the color pass lights them as lights of their own, and the cube the whole image is drawn into is
-kept as the backdrop the camera sees where no surface covers the picture. The cubes are made when the image or the dome's turn changes, never
+does. The cube the image is drawn into is kept too, as the backdrop the camera sees where no
+surface covers the picture. The light of the image's suns (`scene_render_dome_suns`) is
+prefiltered again into cubes of its own, a sun to each channel. The cubes are made when the image or the dome's turn changes, never
 per frame; the dome's colour and intensity scale them as the colour pass and the tone map read
 them.
 """
@@ -28,7 +28,12 @@ import numpy
 
 from tatolab.stream import log
 
-from .scene_render_dome_suns import DomeSuns
+from .scene_render_dome_suns import (
+    SUNS_IMAGE_FORMAT,
+    SUNS_IRRADIANCE_BINDING,
+    SUNS_SPECULAR_BINDING,
+    DomeSuns,
+)
 from .scene_render_frame_passes import Backdrop
 from .scene_render_occlusion import rays_of
 
@@ -156,11 +161,13 @@ float4 main(ToFragment fragment) : SV_Target0 {
     float latitude = asin(clamp(turned.y, -1.0, 1.0));
     float longitude = atan2(turned.x, turned.z);
     float2 st = float2(0.5 - longitude / (2.0 * PI), 0.5 - latitude / PI);
-    float3 light = image.SampleLevel(st, 0.0).rgb;
+    float4 texel = image.SampleLevel(st, 0.0);
+    float3 light = texel.rgb;
     if (drawing.srgb != 0u) {
         light = float3(srgb_to_linear(light.r), srgb_to_linear(light.g), srgb_to_linear(light.b));
     }
-    return float4(light, 1.0);
+    // Alpha is carried through, as the image of the suns' light holds a sun in it too.
+    return float4(light, drawing.srgb != 0u ? 1.0 : texel.a);
 }
 """
 
@@ -182,10 +189,10 @@ struct Prefilter {
 
 float4 main(ToFragment fragment) : SV_Target0 {
     float3 n = face_direction(drawing.face, fragment.across);
-    if (drawing.roughness <= 0.0) return float4(source.SampleLevel(n, 0.0).rgb, 1.0);
+    if (drawing.roughness <= 0.0) return source.SampleLevel(n, 0.0);
     float alpha = drawing.roughness * drawing.roughness;
     float texel_solid_angle = 4.0 * PI / (6.0 * drawing.source_side * drawing.source_side);
-    float3 light = float3(0.0, 0.0, 0.0);
+    float4 light = float4(0.0, 0.0, 0.0, 0.0);
     float weight = 0.0;
     for (uint index = 0u; index < drawing.sample_count; index++) {
         float3 h_local = ggx_half_vector(hammersley(index, drawing.sample_count), alpha);
@@ -197,10 +204,10 @@ float4 main(ToFragment fragment) : SV_Target0 {
         float pdf = distribution_ggx(h_local.z, alpha) * 0.25;
         float sample_solid_angle = 1.0 / (float(drawing.sample_count) * pdf + 1e-6);
         float level = max(0.5 * log2(sample_solid_angle / texel_solid_angle) + 1.0, 0.0);
-        light += source.SampleLevel(l, level).rgb * n_dot_l;
+        light += source.SampleLevel(l, level) * n_dot_l;
         weight += n_dot_l;
     }
-    return float4(light / max(weight, 1e-6), 1.0);
+    return light / max(weight, 1e-6);
 }
 """
 
@@ -219,7 +226,7 @@ struct Prefilter {
 float4 main(ToFragment fragment) : SV_Target0 {
     float3 n = face_direction(drawing.face, fragment.across);
     float texel_solid_angle = 4.0 * PI / (6.0 * drawing.source_side * drawing.source_side);
-    float3 light = float3(0.0, 0.0, 0.0);
+    float4 light = float4(0.0, 0.0, 0.0, 0.0);
     for (uint index = 0u; index < drawing.sample_count; index++) {
         float2 xi = hammersley(index, drawing.sample_count);
         float phi = 2.0 * PI * xi.x;
@@ -229,9 +236,9 @@ float4 main(ToFragment fragment) : SV_Target0 {
         float pdf = max(cos_theta, 1e-4) / PI;
         float sample_solid_angle = 1.0 / (float(drawing.sample_count) * pdf);
         float level = max(0.5 * log2(sample_solid_angle / texel_solid_angle) + 1.0, 0.0);
-        light += source.SampleLevel(l, level).rgb;
+        light += source.SampleLevel(l, level);
     }
-    return float4(light / float(drawing.sample_count), 1.0);
+    return light / float(drawing.sample_count);
 }
 """
 
@@ -374,7 +381,9 @@ class EnvironmentLight:
         # The image and turn the cubes held were made from, and the cubes: the reflections,
         # the irradiance and the backdrop.
         self._made_from: Any = None
-        self._cubes: "tuple[Any, Any, Any] | None" = None
+        # The reflections, irradiance and backdrop cubes, then the suns' reflections and
+        # irradiance cubes where the image has suns.
+        self._cubes: "tuple[Any, ...] | None" = None
         self._radiance: "tuple[float, float, float]" = (0.0, 0.0, 0.0)
         self._warned: "set[str]" = set()
 
@@ -401,8 +410,16 @@ class EnvironmentLight:
         self._radiance = (0.0, 0.0, 0.0)
         if self._cubes is not None and textures.environment_radiance is not None:
             self._radiance = textures.environment_radiance
-        specular, irradiance, _ = self._cubes or (self._placeholder_cube(gpu),) * 3
-        return {SPECULAR_BINDING: specular, IRRADIANCE_BINDING: irradiance, DFG_BINDING: self._dfg}
+        placeholder = self._placeholder_cube(gpu)
+        cubes = self._cubes or (placeholder,) * 3
+        suns_specular, suns_irradiance = cubes[3:] or (placeholder, placeholder)
+        return {
+            SPECULAR_BINDING: cubes[0],
+            IRRADIANCE_BINDING: cubes[1],
+            DFG_BINDING: self._dfg,
+            SUNS_SPECULAR_BINDING: suns_specular,
+            SUNS_IRRADIANCE_BINDING: suns_irradiance,
+        }
 
     def backdrop(self, gpu: Any, view: Any) -> Backdrop:
         """The dome's image the camera sees behind the scene through `view`, as
@@ -441,9 +458,9 @@ class EnvironmentLight:
             self._placeholder = cube
         return self._placeholder
 
-    def _image_of(self, gpu: Any, environment: Any, texels: bytes) -> Any:
-        """A texture of `environment`'s image holding `texels`."""
-        _, width, height, texture_format, _ = environment
+    def _image_of(self, gpu: Any, size: "tuple[int, int]", texture_format: str, texels: bytes) -> Any:
+        """A texture of a latitude-longitude image `size` wide and high holding `texels`."""
+        width, height = size
         image = gpu.acquire_texture(width, height, texture_format, SAMPLED_USAGE)
         channel = numpy.uint8 if texture_format == "rgba8_unorm" else numpy.float16
         image.lock(read_only=False)
@@ -453,38 +470,36 @@ class EnvironmentLight:
             image.unlock()
         return image
 
-    def _cube_of(self, gpu: Any, environment: Any, image: Any, side: int, mip_level_count: int) -> Any:
-        """A cube `side` texels wide with `mip_level_count` levels, its first drawn from
-        `image`, turned as `environment`'s dome is."""
-        _, _, _, texture_format, into_the_image = environment
-        cube = gpu.acquire_texture(
-            side, side, ENVIRONMENT_FORMAT, DRAWN_AND_SAMPLED_USAGE, mip_level_count=mip_level_count, cube=True
-        )
-        rows = [into_the_image[row * 3 : row * 3 + 3] + [0.0] for row in range(3)]
-        srgb = 1 if texture_format == "rgba8_unorm" else 0
-        _draw_faces(
-            self._kernels.image_to_cube,
-            cube,
-            side,
-            0,
-            {"image": image},
-            lambda face: struct.pack(_IMAGE_TO_CUBE_PUSH_CONSTANT_FORMAT, *rows[0], *rows[1], *rows[2], face, srgb),
-        )
-        return cube
-
-    def _cubes_of(self, gpu: Any, textures: Any, environment: Any) -> "tuple[Any, Any, Any]":
-        """The reflections, irradiance and backdrop cubes of the image `environment` names, drawn
-        from `textures`' texels of it: the first two without the light of its suns, which the
-        color pass lights as lights of their own, and the backdrop the whole image."""
-        source_side = source_side_for(environment[1])
-        without_the_suns = self._suns.of_the_image(textures).texels_without_the_suns
-        whole_image = textures.environment_texels()
+    def _prefiltered(self, gpu: Any, environment: Any, texture_format: str, texels: bytes) -> "tuple[Any, Any, Any]":
+        """The reflections and irradiance cubes of the latitude-longitude image `texels` holds,
+        turned as `environment`'s dome is, and the cube it was drawn into first."""
+        _, width, height, _, into_the_image = environment
+        source_side = source_side_for(width)
         made: "list[Any]" = []
         try:
-            image = self._image_of(gpu, environment, whole_image if without_the_suns is None else without_the_suns)
+            image = self._image_of(gpu, (width, height), texture_format, texels)
             made.append(image)
-            source = self._cube_of(gpu, environment, image, source_side, full_chain(source_side))
+            source = gpu.acquire_texture(
+                source_side,
+                source_side,
+                ENVIRONMENT_FORMAT,
+                DRAWN_AND_SAMPLED_USAGE,
+                mip_level_count=full_chain(source_side),
+                cube=True,
+            )
             made.append(source)
+            rows = [into_the_image[row * 3 : row * 3 + 3] + [0.0] for row in range(3)]
+            srgb = 1 if texture_format == "rgba8_unorm" else 0
+            _draw_faces(
+                self._kernels.image_to_cube,
+                source,
+                source_side,
+                0,
+                {"image": image},
+                lambda face: struct.pack(
+                    _IMAGE_TO_CUBE_PUSH_CONSTANT_FORMAT, *rows[0], *rows[1], *rows[2], face, srgb
+                ),
+            )
             gpu.fill_mip_chain(source)
             specular = gpu.acquire_texture(
                 SPECULAR_SIDE,
@@ -521,17 +536,30 @@ class EnvironmentLight:
                     _PREFILTER_PUSH_CONSTANT_FORMAT, face, 1.0, float(source_side), PREFILTER_SAMPLES
                 ),
             )
-            backdrop = source
-            if without_the_suns is not None:
-                whole = self._image_of(gpu, environment, whole_image)
-                made.append(whole)
-                backdrop = self._cube_of(gpu, environment, whole, source_side, 1)
-                made.append(backdrop)
         except BaseException:
             for texture in made:
                 texture.close()
             raise
-        for texture in made:
-            if texture not in (specular, irradiance, backdrop):
-                texture.close()
-        return specular, irradiance, backdrop
+        image.close()
+        return specular, irradiance, source
+
+    def _cubes_of(self, gpu: Any, textures: Any, environment: Any) -> "tuple[Any, ...]":
+        """The reflections, irradiance and backdrop cubes of the image `environment` names, drawn
+        from `textures`' texels of it, then the reflections and irradiance cubes of its suns'
+        light where it has suns."""
+        specular, irradiance, backdrop = self._prefiltered(
+            gpu, environment, environment[3], textures.environment_texels()
+        )
+        suns_texels = self._suns.of_the_image(textures).suns_texels
+        if suns_texels is None:
+            return specular, irradiance, backdrop
+        try:
+            suns_specular, suns_irradiance, suns_source = self._prefiltered(
+                gpu, environment, SUNS_IMAGE_FORMAT, suns_texels
+            )
+        except BaseException:
+            for cube in (specular, irradiance, backdrop):
+                cube.close()
+            raise
+        suns_source.close()
+        return specular, irradiance, backdrop, suns_specular, suns_irradiance

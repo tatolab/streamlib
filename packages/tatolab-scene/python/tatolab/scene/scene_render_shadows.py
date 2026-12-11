@@ -81,8 +81,8 @@ SHADOW_ATLAS_SAMPLER = {"filter": "nearest"}
 #: orthographic view) and whether the view is a perspective one.
 TEXELS_PER_SHADOW_TILE = 6
 #: How many texels each of the dome's suns takes after the lights' entries: its entry, as a
-#: light's, with 1 in its last place; the way to it, with the cosine of the half angle it is seen
-#: across; and the light it sends, with that angle's sine.
+#: light's, with 1 in its last place; the way to it; and the light it sends onto a surface
+#: facing it.
 TEXELS_PER_DOME_SUN = 3
 
 #: The light kinds a light record names.
@@ -303,8 +303,8 @@ def shadow_views_of(textures: Any, suns: "Sequence[DomeSun]" = (), casting: bool
             tile_texels.extend(orthographic_tile(-sun.towards, sphere))
         else:
             sun_texels[at] = (-1.0, 0.0, softness, 1.0)
-        sun_texels[at + 1] = (*sun.towards, math.cos(sun.half_angle))
-        sun_texels[at + 2] = (*sun.irradiance, math.sin(sun.half_angle))
+        sun_texels[at + 1, :3] = sun.towards
+        sun_texels[at + 2, :3] = sun.irradiance
     width = _native.DrawingTextures.DATA_TEXTURE_WIDTH
     texels = numpy.concatenate([entries, sun_texels, numpy.array(tile_texels, numpy.float32).reshape(-1, 4)])
     rows = max(math.ceil(len(texels) / width), 1)
