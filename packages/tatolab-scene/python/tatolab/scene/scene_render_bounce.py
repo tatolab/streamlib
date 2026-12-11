@@ -218,7 +218,8 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
                 slice_light += sent * (float(countbits(newly)) / float(SECTORS)) * facing_it * HALF_PI;
             }}
         }}
-        gathered += slice_light * projected_length;
+        // `facing_it` already holds the projected normal's length.
+        gathered += slice_light;
     }}
     return float4(min(gathered / float(SLICES), BRIGHTEST), depth);
 }}
