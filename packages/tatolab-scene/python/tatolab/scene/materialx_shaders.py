@@ -333,6 +333,19 @@ int material_of(VertexToFragment fragment) {
 }
 """
 
+#: The scene's light the color pass's reflections found at the fragment, which its entry point
+#: reads, and the reflected light of the dome giving way to it by the share found.
+_SCENE_REFLECTED_SLANG = """
+static float4 scene_reflection;
+
+// `dome`, the dome's light around the reflected direction, with the scene's own light the
+// reflections found in its place by their share; the dome's alone for light bent through the
+// surface, which the reflections do not trace.
+float3 scene_reflected_over(bool refraction, float3 dome) {
+    return refraction ? dome : lerp(dome, scene_reflection.rgb, scene_reflection.a);
+}
+"""
+
 #: The light list the generator's light loop reads from its `cbuffer`, and its count of the lights
 #: in it, which `_SCENE_LIGHTS_SLANG` takes the place of.
 _LIGHT_LIST = "    uniform LightData u_lightData[MAX_LIGHT_SOURCES];\n"
@@ -465,9 +478,10 @@ class SceneRenderBindings:
     """Where a Scene Render's color pass binds what a MaterialX material's pixel shader reads
     beyond what its shared prelude declares: the images array the prelude declares, its two
     prefiltered environment cubes, its shadows' Slang, which declares the shadow views and atlases
-    at the pass's own bindings and reads them in `shadow_reaching`, and the slot the material's
-    own values go in, after every binding the pass's vertex stage takes; and the brightest light
-    the pass keeps."""
+    at the pass's own bindings and reads them in `shadow_reaching`, its reflections' Slang, which
+    declares the scene's reflections at the pass's own bindings and reads them in
+    `scene_reflection_reaching`, and the slot the material's own values go in, after every binding
+    the pass's vertex stage takes; and the brightest light the pass keeps."""
 
     images: str
     specular: str
@@ -476,6 +490,7 @@ class SceneRenderBindings:
     irradiance: str
     irradiance_binding: int
     shadow_read: str
+    reflections_read: str
     uniforms_binding: int
     brightest: float
 
@@ -493,8 +508,10 @@ def scene_render_fragment(
     `prelude` and `declarations`: each texture read from the drawing's images at the index
     `image_of_texture` gives it, a number or a value of the shader's own, the environment read
     from Scene Render's prefiltered cubes in place of MaterialX's two images and lit by the dome
-    light's radiance, the light loop reading the scene's lights and their shadows as the color
-    pass reads them in place of MaterialX's light list, and an entry point taking the prelude's
+    light's radiance, its reflected light giving way to the scene's own by the share the color
+    pass's reflections found at the fragment, as the color pass's does, the light loop reading
+    the scene's lights and their shadows as the color pass reads them in place of MaterialX's
+    light list, and an entry point taking the prelude's
     `VertexToFragment` that drops what the color pass drops and, but for a `material` of `None`,
     every fragment of a mesh not bound to the drawing's `material`, runs `entry_lines` and keeps
     light below the brightest the pass keeps. Raises `MaterialXShaderNotGenerated` where the
@@ -513,7 +530,10 @@ def scene_render_fragment(
         )
     level = f"{bindings.specular_levels - 1}.0 * sqrt(avgAlpha) * (2.0 - sqrt(avgAlpha))"
     for lookup, read in (
-        (_RADIANCE_LOOKUP, f"{bindings.specular}.SampleLevel(L, {level}).rgb * dome_radiance()"),
+        (
+            _RADIANCE_LOOKUP,
+            f"scene_reflected_over(fd.refraction, {bindings.specular}.SampleLevel(L, {level}).rgb * dome_radiance())",
+        ),
         (_IRRADIANCE_LOOKUP, f"{bindings.irradiance}.SampleLevel(N, 0.0).rgb * dome_radiance()"),
     ):
         if source.count(lookup) != 1:
@@ -543,6 +563,8 @@ def scene_render_fragment(
         f"[[vk::binding({bindings.specular_binding}, 0)]] SamplerCube {bindings.specular};\n"
         f"[[vk::binding({bindings.irradiance_binding}, 0)]] SamplerCube {bindings.irradiance};\n"
         f"{bindings.shadow_read}\n"
+        f"{bindings.reflections_read}\n"
+        f"{_SCENE_REFLECTED_SLANG}\n"
         f"{_LIGHT_TEXEL_SLANG}\n"
         f"{_DOME_RADIANCE_SLANG}\n"
         f"{declarations}\n"
@@ -562,6 +584,7 @@ def scene_render_fragment(
         "float4 main(VertexToFragment fragment) : SV_Target\n{\n"
         + ("" if material is None else f"    if (material_of(fragment) != {material}) discard;\n")
         + "    discard_what_is_not_drawn(fragment);\n"
+        + "    scene_reflection = scene_reflection_reaching(fragment.clip_position, fragment.camera_depth);\n"
         + entry_lines
         + f"    VertexData _vd;\n{filled}",
         1,
