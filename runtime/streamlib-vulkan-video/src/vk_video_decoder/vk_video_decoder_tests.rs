@@ -67,8 +67,6 @@ fn test_decoder_features_flags() {
     assert!(!features.contains(DecoderFeatures::ENABLE_POST_PROCESS_FILTER));
 }
 
-// test_set_export_preferences removed — set_export_preferences method was removed.
-
 #[test]
 fn test_nv_vk_decode_frame_data_resize() {
     let mut data = NvVkDecodeFrameData::new(std::ptr::null());

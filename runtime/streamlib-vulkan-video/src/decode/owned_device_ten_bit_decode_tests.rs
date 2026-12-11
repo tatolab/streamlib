@@ -18,8 +18,8 @@ use super::owned_device_decode_tests::{
 use crate::encode::Codec;
 use crate::hardware_test_codec_device::owned_video_decode_device_on_the_first_gpu;
 use crate::{
-    DecodedPictureDelivery, DecodedPictureSampleFormat, ExportedNv12DmaBufPicture, SimpleDecoder,
-    SimpleDecoderConfig, VideoError,
+    DecodedPictureDelivery, DecodedPictureSampleFormat, ExportedDecodedPictureDmaBuf,
+    SimpleDecoder, SimpleDecoderConfig, VideoError,
 };
 
 const MAIN10_CLIP: &str = "vulkan_hevc_main10_320x180.access_units";
@@ -30,7 +30,7 @@ const BAND_ROW: u64 = 32;
 /// The 10-bit luma codes of `row` an exported P010 picture holds, read
 /// through a CPU mapping of its DMA-BUF.
 fn p010_luma_codes_mapped_from_the_exported_dma_buf(
-    exported: &ExportedNv12DmaBufPicture,
+    exported: &ExportedDecodedPictureDmaBuf,
     width: u32,
     row: u64,
 ) -> Vec<u16> {
@@ -85,14 +85,14 @@ fn a_main10_clip_decodes_into_exported_p010_holding_its_ten_bit_codes() {
     let Some(exported_pictures) = decode_the_clip_on_an_owned_device_inspecting_each_picture(
         Codec::H265,
         MAIN10_CLIP,
-        DecodedPictureDelivery::Nv12InAnExportedDmaBuf,
+        DecodedPictureDelivery::TwoPlane420InAnExportedDmaBuf,
         |picture| {
             assert_eq!(
                 picture.sample_format,
                 DecodedPictureSampleFormat::TenBitP010
             );
             let exported = picture
-                .exported_nv12
+                .exported_dma_buf
                 .as_ref()
                 .expect("an exported picture names its DMA-BUF");
             assert_eq!(
@@ -119,7 +119,7 @@ fn a_main10_clip_decodes_into_exported_p010_holding_its_ten_bit_codes() {
     let read_back_pictures = decode_the_clip_on_an_owned_device_inspecting_each_picture(
         Codec::H265,
         MAIN10_CLIP,
-        DecodedPictureDelivery::ReadBackNv12,
+        DecodedPictureDelivery::ReadBackTwoPlane420,
         |_| {},
     )
     .expect("the device decoded the clip a moment ago");
@@ -205,7 +205,7 @@ fn an_eight_bit_session_gives_way_to_a_main10_one_when_the_stream_turns_ten_bit(
             codec: Codec::H265,
             max_width: 320,
             max_height: 192,
-            decoded_picture_delivery: DecodedPictureDelivery::Nv12InAnExportedDmaBuf,
+            decoded_picture_delivery: DecodedPictureDelivery::TwoPlane420InAnExportedDmaBuf,
             ..SimpleDecoderConfig::default()
         },
     )
@@ -230,11 +230,12 @@ fn an_eight_bit_session_gives_way_to_a_main10_one_when_the_stream_turns_ten_bit(
     let mut ten_bit_pictures = 0;
     for access_unit in read_access_unit_clip(&checked_in_clip_path(MAIN10_CLIP)) {
         for picture in decoder.feed(&access_unit).expect("the Main10 clip decodes") {
-            if picture.sample_format == DecodedPictureSampleFormat::EightBitNv12 {
-                // The last 8-bit picture, drained by the first 10-bit slice.
-                continue;
-            }
-            let exported = picture.exported_nv12.as_ref().expect("exported");
+            assert_eq!(
+                picture.sample_format,
+                DecodedPictureSampleFormat::TenBitP010,
+                "every picture after the switch is 10-bit"
+            );
+            let exported = picture.exported_dma_buf.as_ref().expect("exported");
             let codes =
                 p010_luma_codes_mapped_from_the_exported_dma_buf(exported, picture.width, BAND_ROW);
             assert_the_bands_hold_their_ten_bit_codes(&codes, "after the switch");

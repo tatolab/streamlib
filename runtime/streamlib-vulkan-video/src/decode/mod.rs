@@ -12,7 +12,7 @@ pub(crate) mod decoded_picture_display_window;
 mod decoded_picture_geometry_and_color;
 mod decoded_picture_readback;
 mod decoded_picture_sample_format;
-pub mod exported_nv12_dma_buf_ring;
+pub mod exported_decoded_picture_dma_buf_ring;
 mod h264;
 mod h265;
 mod session;
@@ -124,8 +124,9 @@ pub struct SimpleDecoder {
     readback_staging: Option<(vk::Buffer, vma::Allocation, u64, *mut u8)>,
 
     // The exported buffers pictures are copied into under
-    // `DecodedPictureDelivery::Nv12InAnExportedDmaBuf`.
-    exported_nv12_dma_buf_ring: exported_nv12_dma_buf_ring::ExportedNv12DmaBufRing,
+    // `DecodedPictureDelivery::TwoPlane420InAnExportedDmaBuf`.
+    exported_decoded_picture_dma_buf_ring:
+        exported_decoded_picture_dma_buf_ring::ExportedDecodedPictureDmaBufRing,
 
     // Deferred readback: metadata for the frame whose GPU decode is in flight.
     // Drained at the start of the next handle_h265_slice call (or flush).
@@ -161,7 +162,7 @@ struct PendingFrame {
     setup_slot: usize,
     _setup_image: vk::Image,
     /// The exported buffer the picture was copied into, when it was.
-    exported_nv12_ring_slot_index: Option<usize>,
+    exported_ring_slot_index: Option<usize>,
 }
 
 // SAFETY: Vulkan handles are only accessed through &mut self methods.

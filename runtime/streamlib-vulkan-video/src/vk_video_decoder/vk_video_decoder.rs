@@ -429,7 +429,7 @@ impl VkVideoDecoder {
             )
         }
         .map_err(|answer| VideoError::DecodeProfileNotSupportedByTheDevice {
-            profile: decode_profile_name(codec_operation, decoded_picture_sample_format),
+            profile: decoded_picture_sample_format.decode_profile_name(codec_operation),
             answer: vk::Result::from(answer),
         })?;
 
@@ -1594,23 +1594,6 @@ impl VkVideoDecoder {
         self.decode_frames_data.deinit();
         self.current_picture_parameters = None;
         self.video_session = None;
-    }
-}
-
-/// The decode profile a session for `codec_operation` and
-/// `sample_format` is created with, for a refusal to name.
-fn decode_profile_name(
-    codec_operation: vk::VideoCodecOperationFlagsKHR,
-    sample_format: DecodedPictureSampleFormat,
-) -> &'static str {
-    match (
-        codec_operation == vk::VideoCodecOperationFlagsKHR::DECODE_H265,
-        sample_format,
-    ) {
-        (true, DecodedPictureSampleFormat::TenBitP010) => "H.265 Main10 4:2:0 10-bit decode",
-        (true, DecodedPictureSampleFormat::EightBitNv12) => "H.265 Main 4:2:0 8-bit decode",
-        (false, DecodedPictureSampleFormat::TenBitP010) => "H.264 4:2:0 10-bit decode",
-        (false, DecodedPictureSampleFormat::EightBitNv12) => "H.264 High 4:2:0 8-bit decode",
     }
 }
 

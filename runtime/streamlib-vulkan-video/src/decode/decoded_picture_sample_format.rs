@@ -18,6 +18,10 @@ use crate::vk_video_decoder::vk_video_decoder::{VkParserDetectedVideoFormat, VkV
 const DECODED_SAMPLE_FORMATS: &str = "this decoder decodes 4:2:0 at 8 bits (H.264, H.265) or 10 bits (H.265), with luma and \
      chroma at one bit depth";
 
+/// The `chroma_format_idc` an SPS states 4:2:0 with, the one chroma format
+/// this decoder decodes.
+const CHROMA_FORMAT_IDC_420: u32 = 1;
+
 /// A decoded picture's samples: two-plane 4:2:0, at the bit depth its SPS
 /// states.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -40,13 +44,12 @@ impl DecodedPictureSampleFormat {
         bit_depth_chroma_minus8: u32,
     ) -> Result<Self, VideoError> {
         let refusal = || VideoError::StreamSampleFormatNotDecoded {
-            codec: codec_name(codec),
+            codec: codec.name(),
             chroma_format_idc,
             bit_depth_luma: bit_depth_luma_minus8.saturating_add(8),
             bit_depth_chroma: bit_depth_chroma_minus8.saturating_add(8),
             decoded_here: DECODED_SAMPLE_FORMATS,
         };
-        const CHROMA_FORMAT_IDC_420: u32 = 1;
         if chroma_format_idc != CHROMA_FORMAT_IDC_420
             || bit_depth_luma_minus8 != bit_depth_chroma_minus8
         {
@@ -99,6 +102,25 @@ impl DecodedPictureSampleFormat {
         }
     }
 
+    /// The decode profile a session for `codec_operation` decoding these
+    /// samples is created with, for a refusal to name.
+    pub fn decode_profile_name(
+        self,
+        codec_operation: vk::VideoCodecOperationFlagsKHR,
+    ) -> &'static str {
+        const DECODE_H264: vk::VideoCodecOperationFlagsKHR =
+            vk::VideoCodecOperationFlagsKHR::DECODE_H264;
+        const DECODE_H265: vk::VideoCodecOperationFlagsKHR =
+            vk::VideoCodecOperationFlagsKHR::DECODE_H265;
+        match (codec_operation, self) {
+            (DECODE_H265, Self::TenBitP010) => "H.265 Main10 4:2:0 10-bit decode",
+            (DECODE_H265, Self::EightBitNv12) => "H.265 Main 4:2:0 8-bit decode",
+            (DECODE_H264, Self::TenBitP010) => "H.264 4:2:0 10-bit decode",
+            (DECODE_H264, Self::EightBitNv12) => "H.264 High 4:2:0 8-bit decode",
+            _ => "a decode profile of another codec",
+        }
+    }
+
     /// The bytes a tightly packed picture of the coded extent fills: the Y
     /// plane then the CbCr plane, each row `coded_width` samples.
     pub fn picture_byte_size(self, coded_width: u32, coded_height: u32) -> u64 {
@@ -133,13 +155,6 @@ impl DecodedPictureSampleFormat {
     }
 }
 
-fn codec_name(codec: crate::encode::Codec) -> &'static str {
-    match codec {
-        crate::encode::Codec::H264 => "H.264",
-        crate::encode::Codec::H265 => "H.265",
-    }
-}
-
 impl SimpleDecoder {
     /// Take on the sample format the SPS just parsed states. A session that
     /// decodes another bit depth — one pre-created at setup before any SPS,
@@ -153,8 +168,8 @@ impl SimpleDecoder {
             && self.config.decoded_picture_delivery == DecodedPictureDelivery::ReadBackRgba
         {
             return Err(VideoError::StreamSampleFormatNotDecoded {
-                codec: codec_name(self.config.codec),
-                chroma_format_idc: 1,
+                codec: self.config.codec.name(),
+                chroma_format_idc: CHROMA_FORMAT_IDC_420,
                 bit_depth_luma: sample_format.bit_depth(),
                 bit_depth_chroma: sample_format.bit_depth(),
                 decoded_here: "the RGBA readback converts 8-bit pictures; a 10-bit stream is \

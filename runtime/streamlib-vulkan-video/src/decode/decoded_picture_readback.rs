@@ -14,7 +14,7 @@ use super::types::*;
 use crate::VideoError;
 
 impl SimpleDecoder {
-    /// The buffer the next decode copies its NV12 picture into and, when it is
+    /// The buffer the next decode copies its picture into and, when it is
     /// an exported one, its ring slot — or no buffer when the RGBA converter
     /// samples the DPB slot itself.
     pub(super) fn staging_buffer_for_the_next_picture(
@@ -24,24 +24,25 @@ impl SimpleDecoder {
     ) -> Result<(Option<StagingBuffer>, Option<usize>), VideoError> {
         match self.config.decoded_picture_delivery {
             DecodedPictureDelivery::ReadBackRgba => Ok((None, None)),
-            DecodedPictureDelivery::ReadBackNv12 => {
+            DecodedPictureDelivery::ReadBackTwoPlane420 => {
                 self.ensure_readback_staging(coded_width, coded_height)?;
                 let &(buffer, _, _, _) = self.readback_staging.as_ref().ok_or_else(|| {
                     VideoError::BitstreamError("No readback staging buffer available".into())
                 })?;
                 Ok((Some(StagingBuffer { buffer }), None))
             }
-            DecodedPictureDelivery::Nv12InAnExportedDmaBuf => {
+            DecodedPictureDelivery::TwoPlane420InAnExportedDmaBuf => {
                 // SAFETY: the decode before this one was waited for when it
                 // was drained, so no decode writes the ring.
                 let (buffer, slot_index) = unsafe {
-                    self.exported_nv12_dma_buf_ring.next_buffer_for_a_picture(
-                        self.codec_device.instance(),
-                        self.codec_device.physical_device(),
-                        coded_width,
-                        coded_height,
-                        self.decoded_picture_sample_format,
-                    )?
+                    self.exported_decoded_picture_dma_buf_ring
+                        .next_buffer_for_a_picture(
+                            self.codec_device.instance(),
+                            self.codec_device.physical_device(),
+                            coded_width,
+                            coded_height,
+                            self.decoded_picture_sample_format,
+                        )?
                 };
                 Ok((Some(StagingBuffer { buffer }), Some(slot_index)))
             }
@@ -270,18 +271,18 @@ impl SimpleDecoder {
                 is_rgba: true,
                 decoded_picture_color_vui: pending.decoded_picture_color_vui,
                 sample_format: pending.sample_format,
-                exported_nv12: None,
+                exported_dma_buf: None,
             }));
         }
 
-        if let Some(slot_index) = pending.exported_nv12_ring_slot_index {
+        if let Some(slot_index) = pending.exported_ring_slot_index {
             let display_window = pending.display_window;
-            let exported_nv12 = self
-                .exported_nv12_dma_buf_ring
+            let exported_dma_buf = self
+                .exported_decoded_picture_dma_buf_ring
                 .picture_in_slot(slot_index, display_window.origin_x, display_window.origin_y)
                 .ok_or_else(|| {
                     VideoError::BitstreamError(format!(
-                        "exported NV12 ring slot {slot_index} was reallocated before its picture \
+                        "exported picture ring slot {slot_index} was reallocated before its picture \
                          was handed out"
                     ))
                 })?;
@@ -294,11 +295,11 @@ impl SimpleDecoder {
                 is_rgba: false,
                 decoded_picture_color_vui: pending.decoded_picture_color_vui,
                 sample_format: pending.sample_format,
-                exported_nv12: Some(exported_nv12),
+                exported_dma_buf: Some(exported_dma_buf),
             }));
         }
 
-        // NV12 path: read decoded NV12 data from the persistent staging buffer
+        // Raw path: read the decoded picture from the persistent staging buffer
         let &(_, _, size, ptr) = self.readback_staging.as_ref().ok_or_else(|| {
             VideoError::BitstreamError("No readback staging buffer available".into())
         })?;
@@ -320,7 +321,7 @@ impl SimpleDecoder {
             is_rgba: false,
             decoded_picture_color_vui: pending.decoded_picture_color_vui,
             sample_format: pending.sample_format,
-            exported_nv12: None,
+            exported_dma_buf: None,
         }))
     }
 }

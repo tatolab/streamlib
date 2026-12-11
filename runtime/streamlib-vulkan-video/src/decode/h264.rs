@@ -481,7 +481,7 @@ impl SimpleDecoder {
         let height = self.coded_picture_height;
         let display_window = self.decoded_picture_display_window_or_whole_picture();
 
-        let (staging_buffer, exported_nv12_ring_slot_index) =
+        let (staging_buffer, exported_ring_slot_index) =
             self.staging_buffer_for_the_next_picture(width, height)?;
         let mut output = DecodedFrame {
             staging_buffer,
@@ -544,7 +544,7 @@ impl SimpleDecoder {
             poc: poc[0],
             setup_slot,
             _setup_image: setup_image,
-            exported_nv12_ring_slot_index,
+            exported_ring_slot_index,
         });
 
         self.frame_counter += 1;

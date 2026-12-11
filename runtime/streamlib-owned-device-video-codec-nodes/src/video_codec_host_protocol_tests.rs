@@ -4,6 +4,7 @@
 use std::io::{Cursor, Read, Write};
 
 use streamlib_consumer_rhi::{H273ColorVui, PixelFormat};
+use streamlib_vulkan_video::DecodedPictureSampleFormat;
 
 use crate::VideoCodecNodeIdentity;
 use crate::encoded_video_publication::EncodedVideoAccessUnit;
@@ -233,14 +234,62 @@ fn a_ten_bit_picture_crosses_with_its_samples_named() {
 
 #[test]
 fn ten_bit_samples_are_adopted_as_p010_and_converted_into_rgba16_float() {
+    let limited = H273ColorVui {
+        full_range: Some(false),
+        ..H273ColorVui::default()
+    };
+    let full = H273ColorVui {
+        full_range: Some(true),
+        ..H273ColorVui::default()
+    };
+    let unstated = H273ColorVui::default();
     let ten_bit = DecodedPictureSamplesInTheHost::TenBitP010;
-    assert_eq!(ten_bit.pixel_format(false), PixelFormat::P010VideoRange);
-    assert_eq!(ten_bit.pixel_format(true), PixelFormat::P010FullRange);
-    assert_eq!(ten_bit.decoded_picture_texture_format(), "rgba16_float");
+    assert_eq!(
+        ten_bit.pixel_format_at_the_range_of(&limited),
+        PixelFormat::P010VideoRange
+    );
+    assert_eq!(
+        ten_bit.pixel_format_at_the_range_of(&unstated),
+        PixelFormat::P010VideoRange
+    );
+    assert_eq!(
+        ten_bit.pixel_format_at_the_range_of(&full),
+        PixelFormat::P010FullRange
+    );
+    assert_eq!(
+        ten_bit.decoded_picture_output_pool().texture_format,
+        "rgba16_float"
+    );
     let eight_bit = DecodedPictureSamplesInTheHost::EightBitNv12;
-    assert_eq!(eight_bit.pixel_format(false), PixelFormat::Nv12VideoRange);
-    assert_eq!(eight_bit.pixel_format(true), PixelFormat::Nv12FullRange);
-    assert_eq!(eight_bit.decoded_picture_texture_format(), "rgba8_unorm");
+    assert_eq!(
+        eight_bit.pixel_format_at_the_range_of(&limited),
+        PixelFormat::Nv12VideoRange
+    );
+    assert_eq!(
+        eight_bit.pixel_format_at_the_range_of(&full),
+        PixelFormat::Nv12FullRange
+    );
+    assert_eq!(
+        eight_bit.decoded_picture_output_pool().texture_format,
+        "rgba8_unorm"
+    );
+    assert_ne!(
+        eight_bit.decoded_picture_output_pool().pool_key,
+        ten_bit.decoded_picture_output_pool().pool_key,
+        "a pool holds textures of one format"
+    );
+}
+
+#[test]
+fn the_decoders_sample_formats_cross_as_the_samples_they_name() {
+    assert_eq!(
+        DecodedPictureSamplesInTheHost::from(DecodedPictureSampleFormat::EightBitNv12),
+        DecodedPictureSamplesInTheHost::EightBitNv12
+    );
+    assert_eq!(
+        DecodedPictureSamplesInTheHost::from(DecodedPictureSampleFormat::TenBitP010),
+        DecodedPictureSamplesInTheHost::TenBitP010
+    );
 }
 
 #[test]

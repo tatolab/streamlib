@@ -92,3 +92,22 @@ fn an_nv12_display_window_keeps_one_byte_a_sample() {
     assert_eq!(strides, [1920, 1920]);
     assert_eq!(offsets, [4 * 1920 + 2, 1920 * 1088 + 2 * 1920 + 2]);
 }
+
+#[test]
+fn a_decode_profile_is_named_by_its_codec_and_bit_depth() {
+    assert_eq!(
+        DecodedPictureSampleFormat::TenBitP010
+            .decode_profile_name(vk::VideoCodecOperationFlagsKHR::DECODE_H265),
+        "H.265 Main10 4:2:0 10-bit decode"
+    );
+    assert_eq!(
+        DecodedPictureSampleFormat::EightBitNv12
+            .decode_profile_name(vk::VideoCodecOperationFlagsKHR::DECODE_H264),
+        "H.264 High 4:2:0 8-bit decode"
+    );
+    assert_eq!(
+        DecodedPictureSampleFormat::EightBitNv12
+            .decode_profile_name(vk::VideoCodecOperationFlagsKHR::DECODE_AV1),
+        "a decode profile of another codec"
+    );
+}

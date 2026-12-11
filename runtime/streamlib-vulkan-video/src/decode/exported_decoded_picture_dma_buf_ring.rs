@@ -1,9 +1,9 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Linear NV12 (P010 for a 10-bit stream) buffers whose memory is exported as
-//! DMA-BUFs, rotated so the picture handed out stays intact while the next one
-//! decodes into another.
+//! Linear two-plane 4:2:0 buffers — NV12 or P010, at the stream's bit depth —
+//! whose memory is exported as DMA-BUFs, rotated so the picture handed out
+//! stays intact while the next one decodes into another.
 
 use std::os::fd::{FromRawFd as _, OwnedFd};
 use std::sync::Arc;
@@ -18,13 +18,13 @@ use crate::VideoError;
 /// Buffers a ring starts with: one being read by its consumer, one decoding,
 /// and one spare so a consumer that lags a picture behind never sees a write.
 /// The ring grows past this when every buffer is still held by a consumer.
-pub(crate) const EXPORTED_NV12_DMA_BUF_RING_DEPTH: usize = 3;
+pub(crate) const EXPORTED_DECODED_PICTURE_DMA_BUF_RING_DEPTH: usize = 3;
 
 /// A decoded picture's NV12 or P010 planes in a DMA-BUF this decoder
 /// exported: the Y plane then the interleaved CbCr plane, linear, each at its
 /// offset and row stride inside `allocation_byte_size` bytes.
 #[derive(Debug, Clone)]
-pub struct ExportedNv12DmaBufPicture {
+pub struct ExportedDecodedPictureDmaBuf {
     /// The exported memory; it stays this decoder's, valid while any clone
     /// of it is held.
     pub dma_buf_fd: Arc<OwnedFd>,
@@ -43,26 +43,26 @@ pub struct ExportedNv12DmaBufPicture {
     pub plane_strides_bytes: [u64; 2],
 }
 
-struct ExportedNv12DmaBufSlot {
+struct ExportedDecodedPictureDmaBufSlot {
     buffer: vk::Buffer,
     memory: vk::DeviceMemory,
     dma_buf_fd: Arc<OwnedFd>,
     allocation_byte_size: u64,
 }
 
-impl ExportedNv12DmaBufSlot {
+impl ExportedDecodedPictureDmaBufSlot {
     fn is_held_by_a_consumer(&self) -> bool {
         Arc::strong_count(&self.dma_buf_fd) > 1
     }
 }
 
 /// The ring of exported buffers a decoder copies each picture into.
-pub(crate) struct ExportedNv12DmaBufRing {
+pub(crate) struct ExportedDecodedPictureDmaBufRing {
     device: vulkanalia::Device,
-    slots: Vec<ExportedNv12DmaBufSlot>,
+    slots: Vec<ExportedDecodedPictureDmaBufSlot>,
     /// Buffers of an earlier coded extent a consumer still holds, freed once
     /// it lets go.
-    retired_slots_held_by_a_consumer: Vec<ExportedNv12DmaBufSlot>,
+    retired_slots_held_by_a_consumer: Vec<ExportedDecodedPictureDmaBufSlot>,
     next_slot_index: usize,
     coded_width: u32,
     coded_height: u32,
@@ -70,7 +70,7 @@ pub(crate) struct ExportedNv12DmaBufRing {
     generation: u64,
 }
 
-impl ExportedNv12DmaBufRing {
+impl ExportedDecodedPictureDmaBufRing {
     /// An empty ring on `device`; buffers are allocated at the first picture.
     pub(crate) fn new(device: vulkanalia::Device) -> Self {
         Self {
@@ -114,7 +114,7 @@ impl ExportedNv12DmaBufRing {
             self.sample_format = sample_format;
             self.generation += 1;
             self.next_slot_index = 0;
-            for _ in 0..EXPORTED_NV12_DMA_BUF_RING_DEPTH {
+            for _ in 0..EXPORTED_DECODED_PICTURE_DMA_BUF_RING_DEPTH {
                 if let Err(allocation_failure) = unsafe {
                     self.allocate_one_more_slot(instance, physical_device, picture_byte_size)
                 } {
@@ -160,7 +160,7 @@ impl ExportedNv12DmaBufRing {
         slot_index: usize,
         display_origin_x: u32,
         display_origin_y: u32,
-    ) -> Option<ExportedNv12DmaBufPicture> {
+    ) -> Option<ExportedDecodedPictureDmaBuf> {
         let slot = self.slots.get(slot_index)?;
         let (plane_offsets_bytes, plane_strides_bytes) =
             self.sample_format.display_window_plane_offsets_and_strides(
@@ -169,7 +169,7 @@ impl ExportedNv12DmaBufRing {
                 display_origin_x,
                 display_origin_y,
             );
-        Some(ExportedNv12DmaBufPicture {
+        Some(ExportedDecodedPictureDmaBuf {
             dma_buf_fd: Arc::clone(&slot.dma_buf_fd),
             ring_slot_index: slot_index,
             ring_generation: self.generation,
@@ -191,7 +191,7 @@ impl ExportedNv12DmaBufRing {
         let (still_held, released): (Vec<_>, Vec<_>) = self
             .retired_slots_held_by_a_consumer
             .drain(..)
-            .partition(ExportedNv12DmaBufSlot::is_held_by_a_consumer);
+            .partition(ExportedDecodedPictureDmaBufSlot::is_held_by_a_consumer);
         self.retired_slots_held_by_a_consumer = still_held;
         for slot in released {
             unsafe { destroy_slot(&self.device, slot) };
@@ -199,14 +199,14 @@ impl ExportedNv12DmaBufRing {
     }
 }
 
-unsafe fn destroy_slot(device: &vulkanalia::Device, slot: ExportedNv12DmaBufSlot) {
+unsafe fn destroy_slot(device: &vulkanalia::Device, slot: ExportedDecodedPictureDmaBufSlot) {
     unsafe {
         device.destroy_buffer(slot.buffer, None);
         device.free_memory(slot.memory, None);
     }
 }
 
-impl Drop for ExportedNv12DmaBufRing {
+impl Drop for ExportedDecodedPictureDmaBufRing {
     fn drop(&mut self) {
         let all_slots = self
             .slots
@@ -228,7 +228,7 @@ unsafe fn allocate_exported_slot(
     instance: &vulkanalia::Instance,
     physical_device: vk::PhysicalDevice,
     picture_byte_size: u64,
-) -> Result<ExportedNv12DmaBufSlot, VideoError> {
+) -> Result<ExportedDecodedPictureDmaBufSlot, VideoError> {
     let mut external_memory_buffer_info = vk::ExternalMemoryBufferCreateInfo::builder()
         .handle_types(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
     let buffer_info = vk::BufferCreateInfo::builder()
@@ -287,7 +287,7 @@ unsafe fn allocate_exported_slot(
             )));
         }
     };
-    Ok(ExportedNv12DmaBufSlot {
+    Ok(ExportedDecodedPictureDmaBufSlot {
         buffer,
         memory,
         // SAFETY: vkGetMemoryFdKHR hands the caller a new fd it alone owns.
