@@ -370,10 +370,11 @@ float3 point_on_the_face(float3 center, float3 facing, float3 across, float3 up,
 // cone's softness as the color pass fades it; a rect or disk light sending its radiance times its
 // area, times the cosine its face is seen at from `position` and over its center's distance
 // squared, from its point `point_on_the_face` finds for the ray reflected about the surface's
-// own normal. A rect or disk light's face is neither clipped by the horizon nor colored by a
-// rect light's image, as the color pass's table does. A dome sends nothing here: it lights
-// through the environment. Nor does a light wholly behind the side of the surface the eye sees,
-// which is never read in its shadow.
+// own normal, and never more than a face filling the sky above the surface sends, pi times its
+// radiance, however near its center is. A rect or disk light's face is neither clipped by the
+// horizon nor colored by a rect light's image, as the color pass's table does. A dome sends
+// nothing here: it lights through the environment. Nor does a light wholly behind the side of
+// the surface the eye sees, which is never read in its shadow.
 void scene_light(int index, float3 position, float3 surface_normal, float3 eye, out lightshader result)
 {
     result.intensity = float3(0.0, 0.0, 0.0);
@@ -406,6 +407,9 @@ void scene_light(int index, float3 position, float3 surface_normal, float3 eye, 
             from = normalize(point_on_the_face(center, facing, across, up, disk, position, reflected) - position);
         }
         radiance /= distance_squared;
+        if (kind_intensity_cone_size.x > 1.5) {
+            radiance = min(radiance, light_texel(light, 1u).rgb * kind_intensity_cone_size.y * M_PI);
+        }
         if (kind_intensity_cone_size.z > -1.5) {
             float fade = max((1.0 - kind_intensity_cone_size.z) * position_and_softness.w, 1e-4);
             radiance *= smoothstep(kind_intensity_cone_size.z, kind_intensity_cone_size.z + fade, dot(-l, facing));

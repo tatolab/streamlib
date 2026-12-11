@@ -38,7 +38,9 @@ DOME = [(4.0, 1.0, -2.0, 0.0), (1.0, 1.0, 1.0, 1.0), (0.0, 5.0, 0.0, 0.0), (0.0,
 # A sphere and a rect light under the floor, which the eye sees from above.
 SPHERE_BELOW = [(1.0, 40.0, -2.0, 0.0), (1.0, 1.0, 1.0, 0.0), (0.0, -2.0, 0.0, 0.0), (0.0, 1.0, 0.0, 0.0), (0, 0, 0, 0), (0, 0, 0, 0)]
 RECT_BELOW = [(2.0, 10.0, -2.0, 0.0), (1.0, 1.0, 1.0, 0.0), (0.0, -2.0, 0.0, 0.0), (0.0, 1.0, 0.0, 0.0), (0.5, 0.0, 0.0, 0.0), (0.0, 0.0, 0.25, 0.0)]
-LIGHTS = [SPHERE, SPOT, RECT, DOME, SPHERE_BELOW, RECT_BELOW]
+# A rect light 5 cm over the floor, nearer than its own size.
+RECT_NEAR = [(2.0, 10.0, -2.0, 0.0), (1.0, 1.0, 1.0, 0.0), (0.0, 0.05, 0.0, 0.0), (0.0, -1.0, 0.0, 0.0), (0.5, 0.0, 0.0, 0.0), (0.0, 0.0, 0.25, 0.0)]
+LIGHTS = [SPHERE, SPOT, RECT, DOME, SPHERE_BELOW, RECT_BELOW, RECT_NEAR]
 
 HARNESS = """struct lightshader { float3 intensity; float3 direction; };
 #define M_PI 3.1415926535897932
@@ -171,3 +173,9 @@ def test_a_light_wholly_behind_the_side_the_eye_sees_sends_nothing(sent):
     for light, what in ((4, "sphere below"), (5, "rect below")):
         intensity, _direction = sent[light]
         assert intensity == (0.0, 0.0, 0.0), what
+
+
+def test_a_rect_light_near_the_surface_sends_no_more_than_a_face_filling_its_sky(sent):
+    intensity, _direction = sent[6]
+    wanted = 10.0 * math.pi * SHADOW
+    assert_close(intensity, (wanted, wanted, wanted), "near rect")
