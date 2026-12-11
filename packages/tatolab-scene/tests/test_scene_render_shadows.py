@@ -16,7 +16,7 @@ from scene_render_stand_ins import THE_FLOOR_RAISED, a_scene_render
 from tatolab.scene import SceneState, scene_render_shadows
 from tatolab.scene.scene_render_shadows import (
     DISTANT,
-    MOST_SHADOWED_LIGHTS,
+    MOST_SHADOW_TILES,
     RECT,
     SHADOW_ATLAS_BINDING,
     SHADOW_ATLAS_FORMAT,
@@ -91,13 +91,13 @@ def test_the_most_powerful_lights_cast_a_shadow_while_their_tiles_fit_in_the_atl
     assert sum(light.tiles for light in chosen) == 6 + 6 + 1 + 1
 
 
-def test_no_more_than_the_most_shadowed_lights_cast_a_shadow():
-    spots = [a_light(index, SPHERE, 1.0 + index, cone_cosine=0.8) for index in range(12)]
+def test_every_light_casts_a_shadow_while_the_atlas_has_a_tile_for_it():
+    spots = [a_light(index, SPHERE, 1.0 + index, cone_cosine=0.8) for index in range(MOST_SHADOW_TILES + 4)]
 
     chosen = shadowed(spots)
 
-    assert len(chosen) == MOST_SHADOWED_LIGHTS
-    assert [light.index for light in chosen] == list(range(11, 11 - MOST_SHADOWED_LIGHTS, -1))
+    assert len(chosen) == MOST_SHADOW_TILES, "a light behind a desk lights the floor through it unshadowed"
+    assert [light.index for light in chosen] == list(range(MOST_SHADOW_TILES + 3, 3, -1))
 
 
 def test_a_distant_light_outshines_every_other():
