@@ -13,7 +13,9 @@ the whole scene in one draw for each pass of a picture, its passes submitted tog
 `scene_render_frame_passes` lays them out. Its most powerful lights cast soft shadows, read from
 an atlas `scene_render_shadows` draws ahead of those passes once for each drawing taken up. The light
 a dome sends is dimmed where the scene hides the sky, by the ambient occlusion
-`scene_render_occlusion` finds after the depth and normals pass. A rect or disk light lights
+`scene_render_occlusion` finds after the depth and normals pass, and a shiny surface reflects the
+rest of the scene in place of the dome where `scene_render_reflections` finds it in the picture.
+A rect or disk light lights
 from its whole face, through the table `scene_render_area_lights` holds. The stage camera's
 picture is anti-aliased and blooms between its colour pass and its tone map, as
 `scene_render_finish` draws it.
@@ -85,6 +87,7 @@ from .scene_render_frame_passes import (
 from .scene_render_opened_stage import OpenedStage
 from .scene_render_uploaded_drawing import UploadedDrawing
 from .scene_render_occlusion import AmbientOcclusion
+from .scene_render_reflections import SceneReflections
 from .scene_render_materialx import MaterialXMaterials
 from .scene_render_shadows import SHADOW_ATLAS_BINDING, SHADOW_ATLAS_FORMAT, SHADOW_ATLAS_SAMPLER, Shadows
 from .scene_render_time_samples import CameraTimeSamplesPlayed
@@ -223,6 +226,16 @@ def SceneRender(
                 "around a surface hides the sky from it, as in creases and under furniture."
             ),
             Label("Ambient occlusion"),
+        ]
+    ] = Input(True),
+    reflections: Input[
+        Annotated[
+            bool, FinishOff(False),
+            Description(
+                "Let shiny surfaces reflect the rest of the scene the picture shows, sharp when "
+                "smooth and blurred when rough, and the dome where it shows nothing to reflect."
+            ),
+            Label("Reflections"),
         ]
     ] = Input(True),
     anti_aliasing: Input[
@@ -450,6 +463,7 @@ def SceneRender(
     image_kernels = ImageKernels(ctx.gpu_full_access)
     area_light_table = AreaLightTable(ctx.gpu_full_access)
     occlusion = AmbientOcclusion(ctx.gpu_full_access)
+    scene_reflections = SceneReflections(ctx.gpu_full_access)
     finish = PictureFinish(ctx.gpu_full_access)
     wrap = LightWrap(ctx.gpu_full_access)
     environment_light = EnvironmentLight(EnvironmentKernels(ctx.gpu_full_access))
@@ -657,7 +671,8 @@ def SceneRender(
             gpu,
             [
                 *instanced_copies.with_the_copies(
-                    colour_pass(editor_targets, view_size, constants, draw_arguments, occlusion.binding(gpu, False))
+                    colour_pass(editor_targets, view_size, constants, draw_arguments,
+                                {**occlusion.binding(gpu, False), **scene_reflections.binding(gpu, False)})
                 ),
                 tone_map_pass(
                     tone_map_kernel,
@@ -703,17 +718,17 @@ def SceneRender(
         extent: "tuple[int, int]",
         constants: bytes,
         draw_arguments: "dict[str, Any]",
-        occluded_by: "dict[str, Any]",
+        occluded_and_reflected_by: "dict[str, Any]",
     ) -> FramePass:
         """The pass drawing the scene's light into `targets`, with the dome light's light, the
-        shadows, the area lights' table and the ambient occlusion `occluded_by` holds bound
-        beside `draw_arguments`."""
+        shadows, the area lights' table, and the ambient occlusion and reflections
+        `occluded_and_reflected_by` holds bound beside `draw_arguments`."""
         return FramePass(
             "colour",
             colour_kernel,
             {
                 **draw_arguments,
-                "bindings": {**draw_arguments["bindings"], **lit_by, **occluded_by},
+                "bindings": {**draw_arguments["bindings"], **lit_by, **occluded_and_reflected_by},
                 "color_targets": [targets[HDR_COLOUR], targets[SHOWN_AS_IT_ARRIVES]],
                 "extent": extent,
                 "push_constants": constants,
@@ -818,11 +833,14 @@ def SceneRender(
         frame_width, frame_height = width.get(), height.get()
         gpu = ctx.gpu_limited_access
         # Every target is acquired before any is replaced: a refusal leaves them all and skips a
-        # frame. The occlusion's and the light wrap's are let go first when they are off, so their
-        # memory is free for these.
+        # frame. The occlusion's, the reflections' and the light wrap's are let go first when they
+        # are off, so their memory is free for these.
         occluded = ambient_occlusion.get()
         if not occluded:
             occlusion.turned_off()
+        reflected = reflections.get()
+        if not reflected:
+            scene_reflections.turned_off(finish)
         if light_wrap.get() <= 0:
             wrap.turned_off()
         try:
@@ -874,6 +892,9 @@ def SceneRender(
         else:
             finish.turned_off_anti_aliasing()
             anti_aliasing_passes, finished_light = [], frame_targets[HDR_COLOUR]
+        reflection_passes, light_kept = (
+            scene_reflections.passes(gpu, frame_targets, view, finish, finished_light) if reflected else ([], [])
+        )
         colour_constants = push_constants(
             drawing_textures, finish.colour_view(view, extent), card_slots, held_face_points.count
         )
@@ -911,13 +932,15 @@ def SceneRender(
                 )
             ),
             *occlusion_passes,
+            *reflection_passes,
             *instanced_copies.with_the_copies(
                 colour_pass(
                     frame_targets,
                     extent,
                     colour_constants,
                     draw_arguments,
-                    occlusion.binding(gpu, bool(occlusion_passes)),
+                    {**occlusion.binding(gpu, bool(occlusion_passes)),
+                     **scene_reflections.binding(gpu, bool(reflection_passes))},
                 )
             ),
             *materialx.passes(gpu, drawing_textures, draw_arguments, frame_targets, extent, colour_constants, lit_by, view[1]),
@@ -947,9 +970,10 @@ def SceneRender(
                 scene_linear_kernel, tone_mapped, linear_texture, frame_targets[CARD_LIGHT] if card_pass is not None else None
             ),
         ]
-        depth_out = [(frame_targets[NEARNESS].surface_id, depth_texture)]  # copied: other processes read it
+        # Copied out: the next frame's reflections read the light, and other processes the depth.
+        copies_out = [*light_kept, (frame_targets[NEARNESS].surface_id, depth_texture)]
         with timed(ctx, "frame passes"):
-            timed_passes = draw_the_passes(gpu, passes, card_images.copies, depth_out)
+            timed_passes = draw_the_passes(gpu, passes, card_images.copies, copies_out)
         card_images.landed()
         shadows.drawn()
         finish.drawn()

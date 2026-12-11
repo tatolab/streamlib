@@ -127,7 +127,14 @@ def test_the_editor_view_is_tone_mapped_into_its_own_picture_and_reports_no_pass
     scan_kernel = kernel_labelled(ctx, "scene-render-occlusion-scan")
     smoothing_kernel = kernel_labelled(ctx, "scene-render-occlusion-smoothing")
     assert ctx.gpu_limited_access.batches == [
-        [depth_kernel, scan_kernel, smoothing_kernel, colour_kernel, tone_map_kernel, kernel_labelled(ctx, "scene-render-scene-linear")],
+        [
+            depth_kernel,
+            scan_kernel,
+            smoothing_kernel,
+            colour_kernel,
+            tone_map_kernel,
+            kernel_labelled(ctx, "scene-render-scene-linear"),
+        ],
         [colour_kernel, tone_map_kernel],
     ]
     editor_light, _ = colour_kernel.draws[-1]["color_targets"]

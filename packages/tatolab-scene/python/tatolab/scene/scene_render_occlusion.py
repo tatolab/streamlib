@@ -344,8 +344,9 @@ class AmbientOcclusion:
                     "push_constants": constants,
                 },
             ),
+            # Timed with the scan, under one name: a node reports at most 16 named timings.
             FramePass(
-                "occlusion smoothing",
+                "occlusion",
                 self.smoothing_kernel,
                 {
                     "bindings": {SCANNED_BINDING: self.targets[OCCLUSION_SCANNED]},
