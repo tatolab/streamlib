@@ -67,7 +67,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           prune-cache: true
           version: ${{ env.PINNED_UV_VERSION }}
@@ -223,7 +223,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           prune-cache: true
           version: ${{ env.PINNED_UV_VERSION }}
@@ -283,7 +283,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           prune-cache: true
 
@@ -385,7 +385,7 @@ jobs:
             sdk/tatolab-stream
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           prune-cache: true
           version: ${{ env.PINNED_UV_VERSION }}
