@@ -726,9 +726,10 @@ THE_AREA_LIGHT_READ
 // hemisphere for the diffuse part. A dome lit from its image reads it from the cubes in the
 // stage's space; one without an image, or the soft light a scene without lights is lit by,
 // sends `radiance` from every direction. Its reflected light gives way by `scene_share` to the
-// scene's own, which `scene_reflected` adds once.
+// scene's own, which `scene_reflected` adds once. A surface `visible` of the sky scatters that
+// share of the light and reflects what `specular_occlusion` leaves of it.
 float3 dome_reflected(float3 n, float3 v, float3 radiance, bool from_the_image, float3 diffuse,
-                      float3 f0, float roughness, float scene_share) {
+                      float3 f0, float roughness, float scene_share, float visible) {
     float n_dot_v = saturate(dot(n, v));
     float2 dfg = THE_DFG_BINDING.SampleLevel(float2(n_dot_v, roughness), 0.0).xy;
     float3 reflected_light = radiance;
@@ -742,8 +743,9 @@ float3 dome_reflected(float3 n, float3 v, float3 radiance, bool from_the_image, 
     // The light the single-scattering lobe loses comes back as Filament's multiple-scattering
     // compensation does.
     float3 compensation = 1.0 + f0 * (1.0 / max(dfg.x + dfg.y, 1e-4) - 1.0);
-    return diffuse * scattered_light
-         + reflected_light * (1.0 - scene_share) * (f0 * dfg.x + dfg.y) * compensation;
+    return diffuse * scattered_light * visible
+         + reflected_light * (1.0 - scene_share) * (f0 * dfg.x + dfg.y) * compensation
+           * specular_occlusion(n_dot_v, visible, roughness * roughness);
 }
 
 // The scene's own light `reflection` holds, reflected towards the eye by the split sum's same
@@ -851,7 +853,7 @@ Drawn main(VertexToFragment fragment) {
         // a key light from above the camera.
         float3 up = (view.flags & FLAG_Z_UP) != 0u ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0);
         color += dome_reflected(n, v, float3(0.6, 0.6, 0.6), false, diffuse, f0, roughness,
-                                 reflection.a) * occlusion;
+                                 reflection.a, occlusion);
         color += reflected(n, v, normalize(-view.forward + up * 0.6), float3(2.4, 2.4, 2.4),
                             diffuse, f0, alpha);
     }
@@ -865,7 +867,7 @@ Drawn main(VertexToFragment fragment) {
         float3 facing = texel_of(records, at + 3).xyz;
         if (kind_intensity_cone_size.x > 3.5) {
             color += dome_reflected(n, v, radiance, color_from_the_image.w > 0.5, diffuse, f0,
-                                     roughness, reflection.a) * occlusion;
+                                     roughness, reflection.a, occlusion);
             continue;
         }
         float3 l = -facing;
