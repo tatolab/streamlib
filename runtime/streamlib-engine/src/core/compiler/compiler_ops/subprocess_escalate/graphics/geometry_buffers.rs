@@ -5,7 +5,8 @@
 //!
 //! A helper creates a geometry buffer, every byte zero, and fills it, whole or
 //! in part and as often as it likes, through a pixel buffer it acquired and
-//! wrote: the parent copies from its own mapping of that pixel buffer, so the
+//! wrote: the parent copies from that pixel buffer on the GPU into the
+//! geometry buffer's DEVICE_LOCAL memory, which no host mapping reaches, so the
 //! helper never reaches the geometry buffer's memory. A draw resolves every
 //! buffer it names among those the drawing helper holds and checks each
 //! against the kernel's vertex input before anything binds, so an index past
@@ -31,8 +32,8 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 use crate::core::context::{GpuContextLimitedAccess, OneOffAcquisitionShape};
 use crate::core::error::{Error, Result};
 use crate::core::rhi::{
-    Buffer, BufferUsages, IndexType, VertexInputAttribute, VertexInputBinding, VertexInputRate,
-    VertexInputState,
+    Buffer, BufferUsages, IndexType, PixelBuffer, VertexInputAttribute, VertexInputBinding,
+    VertexInputRate, VertexInputState,
 };
 use crate::vulkan::rhi::VulkanBufferLike as _;
 
@@ -83,7 +84,7 @@ fn create_geometry_buffer(
             let buffer = host.acquire_geometry_buffer(byte_size, usages)?;
             // Zeroed before anything can reach it, so a draw never reads what
             // the memory last held for somebody else.
-            buffer.write_zeros()?;
+            buffer.zero_every_byte_on_the_gpu()?;
             let handle_id = uuid::Uuid::new_v4().to_string();
             host.register_buffer_in_the_parent_wide_map(&handle_id, buffer.clone());
             Ok((handle_id, RegisteredHandle::Buffer { buffer }))
@@ -142,12 +143,6 @@ fn refill_geometry_buffer(
              buffer holds"
         )));
     }
-    let source = staging.plane_base_address(0);
-    if source.is_null() {
-        return Err(Error::GpuError(
-            "the staging pixel buffer has no host mapping to copy from".to_string(),
-        ));
-    }
     if byte_offset
         .checked_add(byte_count)
         .is_none_or(|end| end > destination.byte_size())
@@ -159,35 +154,51 @@ fn refill_geometry_buffer(
         )));
     }
     let mut index_bytes_kept_on_the_host = registry.hold_the_geometry_buffers();
-    let landing = destination.mapped_range(byte_offset, byte_count)?;
-    let byte_count = byte_count as usize;
-    // An index buffer's staging is read once, into its host copy, and the
-    // buffer is filled from the copy, so both hold the same bytes even while
-    // the helper still writes the staging's pages.
-    let filled_from = match index_bytes_kept_on_the_host
+    let host_copy = index_bytes_kept_on_the_host
         .host_copy_range_to_refill_forgetting_the_last_check(
             &req.surface_id,
             byte_offset as usize,
-            byte_count,
-        )? {
-        Some(copy) => {
-            // SAFETY: `source` maps at least `staging_size >= byte_count`
-            // bytes, checked above, and `copy` is `byte_count` bytes of a
-            // separate host allocation. The copy is a raw one because the
-            // helper may still be writing the staging's pages: what it copies
-            // is whatever they hold.
-            unsafe {
-                std::ptr::copy_nonoverlapping(source.cast_const(), copy.as_mut_ptr(), byte_count)
-            };
-            copy.as_ptr()
+            byte_count as usize,
+        )?;
+    let staging_is_a_copy_source = staging.buffer_usages().contains(BufferUsages::COPY_SRC);
+    match host_copy {
+        // An index buffer's staging is read once, and the buffer and then its
+        // host copy are filled from what was read, so both hold the same bytes
+        // even while the helper still writes the staging's pages.
+        host_copy if host_copy.is_some() || !staging_is_a_copy_source => {
+            let staged = bytes_read_from_the_staging(&staging, byte_count as usize)?;
+            destination.copy_in_from_host_bytes_on_the_gpu(byte_offset, &staged)?;
+            if let Some(host_copy) = host_copy {
+                host_copy.copy_from_slice(&staged);
+                index_bytes_kept_on_the_host.refilled(&req.surface_id);
+            }
         }
-        None => source.cast_const(),
-    };
-    // SAFETY: `filled_from` holds at least `byte_count` bytes (the staging or
-    // the host copy, as above) and `landing` maps `byte_count`, checked by
-    // `mapped_range`; the buffer's memory is a third allocation.
-    unsafe { std::ptr::copy_nonoverlapping(filled_from, landing, byte_count) };
+        _ => destination.copy_in_from_buffer_on_the_gpu(byte_offset, &staging, 0, byte_count)?,
+    }
     Ok(())
+}
+
+/// The first `byte_count` bytes of `staging`'s host mapping, read once.
+fn bytes_read_from_the_staging(staging: &PixelBuffer, byte_count: usize) -> Result<Vec<u8>> {
+    let staging_size = staging.plane_size(0);
+    if byte_count as u64 > staging_size {
+        return Err(Error::Configuration(format!(
+            "{byte_count} byte(s) are more than the {staging_size} the staging pixel buffer holds"
+        )));
+    }
+    let source = staging.plane_base_address(0);
+    if source.is_null() {
+        return Err(Error::GpuError(
+            "the staging pixel buffer has no host mapping to copy from".to_string(),
+        ));
+    }
+    let mut staged = vec![0; byte_count];
+    // SAFETY: `source` maps `plane_size(0)` bytes, at least `byte_count` as
+    // checked above, and `staged` is a separate host allocation of
+    // `byte_count` bytes. The copy is a raw one because the helper may still
+    // be writing the staging's pages: what it copies is whatever they hold.
+    unsafe { std::ptr::copy_nonoverlapping(source.cast_const(), staged.as_mut_ptr(), byte_count) };
+    Ok(staged)
 }
 
 fn parse_byte_count(what: &str, count: &str) -> Result<u64> {

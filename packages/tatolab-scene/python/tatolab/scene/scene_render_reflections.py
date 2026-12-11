@@ -4,8 +4,10 @@
 """Scene Render's screen-space reflections: the rest of the scene seen in a shiny surface, in
 place of the dome's light where the picture holds what the surface reflects.
 
-One pass after the depth and normals pass finds them. Each pixel's ray is mirrored about its
-surface's normal and marched across the picture through this frame's depth until it passes behind
+One pass after the depth and normals pass finds them. Each pixel's ray is drawn from its
+surface's GGX lobe, a different way each frame while the picture is anti-aliased, so the scene
+takes the share of the dome's highlight it fills of the lobe and no more; it is marched across
+the picture through this frame's depth until it passes behind
 a surface, as McGuire and Mara march it ("Efficient GPU Screen-Space Ray Tracing", 2014). The
 point it meets is found again in the frame before's light, as EEVEE reads its reflections from the
 frame before (Hoarau, "Screen Space Reflections in EEVEE", 2017), and read there blurred by the
@@ -77,6 +79,12 @@ FARTHEST_REFLECTED = 30.0
 #: the room than the picture around the point met holds.
 ROUGHNESS_FADING_FROM = 0.25
 ROUGHNESS_FADED_BY = 0.45
+#: The roughness below which a surface reflects along its mirror direction alone.
+MIRROR_ROUGHNESS = 0.05
+#: About how many rays each pixel's reflection averages: the smoothing's pixels around it and
+#: the anti-aliasing's frames. Each ray reads the frame before's light over its own share of the
+#: lobe, the cone this many rays split.
+RAYS_AVERAGED = 16.0
 #: The widest blur, in pixels, a rough surface reads the frame before's light with.
 WIDEST_BLUR_PIXELS = 48.0
 #: How many taps the blur reads the frame before's light with.
@@ -146,6 +154,8 @@ static const float FADED_BY = {ROUGHNESS_FADED_BY};
 static const float WIDEST_BLUR = {WIDEST_BLUR_PIXELS};
 static const uint BLUR_TAPS = {BLUR_TAP_COUNT}u;
 static const float LOBE_TANGENT_PER_ALPHA = {LOBE_TANGENT_PER_ALPHA};
+static const float MIRROR_ROUGHNESS = {MIRROR_ROUGHNESS};
+static const float RAYS_AVERAGED = {RAYS_AVERAGED};
 static const float BRIGHTEST = {HDR_BRIGHTEST!r};
 static const float GOLDEN_ANGLE = 2.39996323;
 static const float PI = 3.14159265;
@@ -194,6 +204,35 @@ float march_offset(float2 pixel) {{
     return frac(52.9829189 * frac(dot(moved, float2(0.06711056, 0.00583715))));
 }}
 
+// The way a pixel's ray leaves a surface of GGX alpha `alpha` about `n`, seen from `v`: drawn
+// from the normals the eye sees (Heitz, "Sampling the GGX Distribution of Visible Normals",
+// 2018) by the pixel's own two numbers, which move with the march's phase. A ray meets the scene
+// for the share of the lobe the scene fills and the dome for the rest, so a thin piece in a rough
+// surface's reflection takes as little of its highlight as it covers of its lobe. The drawn way
+// may still dip below the surface at a grazing view; the trace takes the dome for that ray.
+float3 drawn_from_the_lobe(float2 pixel, float3 n, float3 v, float alpha) {{
+    float3 up = abs(n.z) < 0.999 ? float3(0.0, 0.0, 1.0) : float3(1.0, 0.0, 0.0);
+    float3 tangent = normalize(cross(up, n));
+    float3 bitangent = cross(n, tangent);
+    float3 seen = float3(dot(v, tangent), dot(v, bitangent), max(dot(v, n), 1e-4));
+    float3 stretched = normalize(float3(alpha * seen.x, alpha * seen.y, seen.z));
+    float across = stretched.x * stretched.x + stretched.y * stretched.y;
+    float3 first = across > 0.0 ? float3(-stretched.y, stretched.x, 0.0) * rsqrt(across) : float3(1.0, 0.0, 0.0);
+    float3 second = cross(stretched, first);
+    // The march's noise read across a swapped and a turned grid: neither number is a shift of
+    // the march's offsets, nor of the other.
+    float radius = sqrt(march_offset(pixel.yx + float2(13.0, 7.0)));
+    float phi = 2.0 * PI * march_offset(float2(pixel.x + pixel.y + 29.0, pixel.y - pixel.x + 4137.0));
+    float t1 = radius * cos(phi);
+    float t2 = radius * sin(phi);
+    float lean = 0.5 * (1.0 + stretched.z);
+    t2 = (1.0 - lean) * sqrt(max(1.0 - t1 * t1, 0.0)) + lean * t2;
+    float3 visible = t1 * first + t2 * second + sqrt(max(1.0 - t1 * t1 - t2 * t2, 0.0)) * stretched;
+    float3 h_local = normalize(float3(alpha * visible.x, alpha * visible.y, max(visible.z, 0.0)));
+    float3 h = tangent * h_local.x + bitangent * h_local.y + n * h_local.z;
+    return reflect(-v, h);
+}}
+
 float fade_at_the_edge(float2 uv) {{
     float2 inside = min(uv, 1.0 - uv);
     return saturate(min(inside.x, inside.y) / 0.08);
@@ -212,7 +251,10 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     float3 p = point_at(pixel, depth);
     float3 n = normalize(normal_and_roughness.xyz);
     float3 v = perspective() ? normalize(origin.xyz - p) : -normalize(direction.xyz);
-    float3 r = reflect(-v, n);
+    float alpha = roughness * roughness;
+    float3 r = roughness < MIRROR_ROUGHNESS ? reflect(-v, n) : drawn_from_the_lobe(pixel, n, v, alpha);
+    // A way drawn below the surface leaves nothing the surface can see: the dome stands for it.
+    if (dot(r, n) <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);
     // A ray running back towards the camera soon leaves what the picture holds.
     float facing_away = 1.0 - smoothstep(0.55, 0.9, dot(r, v));
     if (facing_away <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);
@@ -295,9 +337,10 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
                 * (1.0 - smoothstep(0.75, 1.0, behind_at * length_followed / farthest_reflected))
                 * (1.0 - smoothstep(FADING_FROM, FADED_BY, roughness));
     if (share <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);
-    // The lobe's cone widens over the ray's length, as wide as GGX's alpha makes it.
+    // The ray's share of the lobe's cone, which widens over the ray's length as wide as GGX's
+    // alpha makes it, split between the rays the pixel's reflection averages.
     float traveled = length(hit - start);
-    float blur_pixels = min(traveled * LOBE_TANGENT_PER_ALPHA * roughness * roughness, WIDEST_BLUR);
+    float blur_pixels = min(traveled * LOBE_TANGENT_PER_ALPHA * alpha / sqrt(RAYS_AVERAGED), WIDEST_BLUR);
     // Taps on a golden-angle spiral filling the blur's disc, turned by the pixel's march offset so
     // neighbors' taps fall between each other's. The light kept is premultiplied by how much of
     // each pixel the scene covers: where a tap falls on the dome behind the scene, which the
@@ -336,15 +379,15 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     float4 normal_and_roughness = {REFLECTIONS_NORMALS_BINDING}.Load(int3(pixel, 0));
     if (nearness_here <= 0.0 || normal_and_roughness.w < 0.0) return float4(0.0, 0.0, 0.0, 0.0);
     float3 n = normalize(normal_and_roughness.xyz);
-    float spread = 1.0 + 3.0 * normal_and_roughness.w;
+    float spread = 1.0 + 6.0 * normal_and_roughness.w;
     uint width, height;
     {REFLECTIONS_TRACED_BINDING}.GetDimensions(width, height);
     int2 size = int2(int(width), int(height));
     float3 light = float3(0.0, 0.0, 0.0);
     float shares = 0.0;
     float weights = 0.0;
-    for (int y = -2; y <= 2; y++) {{
-        for (int x = -2; x <= 2; x++) {{
+    for (int y = -3; y <= 3; y++) {{
+        for (int x = -3; x <= 3; x++) {{
             int2 at = clamp(pixel + int2(x, y), int2(0, 0), size - 1);
             float nearness_there = {REFLECTIONS_NEARNESS_BINDING}.Load(int3(at, 0)).r;
             if (nearness_there <= 0.0) continue;

@@ -330,10 +330,11 @@ impl TextureExportCapabilitiesOfTheDevice {
 /// OPAQUE_FD is offered only for a request the device reports exportable
 /// that way. Where the device exports no DMA-BUF, it is the one flavor that
 /// crosses a process, and every such single-plane request takes it. Where
-/// it does, a render-attachment request takes the explicit-modifier DMA-BUF
-/// flavor, or OPAQUE_FD for a format EGL offers no render-target modifier
-/// for; any other request takes OPAQUE_FD only for the CUDA-mappable formats
-/// within its fixed usage set. Only single-plane formats cross either way — a
+/// it does, a render-attachment request of 8-bit color takes the
+/// explicit-modifier DMA-BUF flavor where EGL offers a render-target
+/// modifier for its format, and OPAQUE_FD otherwise; any other request
+/// takes OPAQUE_FD only for the CUDA-mappable formats within its fixed
+/// usage set. Only single-plane formats cross either way — a
 /// multi-plane registration ships one fd against N plane offsets, which
 /// every consumer import rejects. A depth texture never crosses: only the
 /// draw that attaches it reads it, and a mip chain or a cube never crosses:
@@ -362,12 +363,14 @@ pub(super) fn derive_texture_cross_process_importability(
     if usage.contains(TextureUsages::RENDER_ATTACHMENT) {
         return if !format_is_single_plane {
             TextureCrossProcessImportability::NotImportable
-        } else if device.has_a_render_target_modifier_for_the_format {
+        } else if device.has_a_render_target_modifier_for_the_format
+            && format.is_8_bit_per_channel()
+        {
             TextureCrossProcessImportability::RenderTargetDmaBuf
         } else if device.allocates_the_request_as_an_opaque_fd_image() {
-            // A format EGL offers no render-target modifier for, as
-            // `rgba16_float` on NVIDIA, still crosses as the optimal image
-            // the device exports as OPAQUE_FD.
+            // CUDA and a Python node map OPAQUE_FD, so a picture that is not
+            // 8-bit color crosses that way even where EGL offers a modifier
+            // for it; only a viewer's display is handed a DMA-BUF copy.
             TextureCrossProcessImportability::OpaqueFd
         } else {
             TextureCrossProcessImportability::NotImportable

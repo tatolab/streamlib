@@ -14,6 +14,7 @@ import pytest
 
 from tatolab.scene.scene_render_area_lights import (
     AREA_LIGHT_TABLE_BINDING,
+    DISK_POLYGON_REACH,
     AREA_LIGHT_TABLE_SIDE,
     DISK_CORNERS,
     AreaLightTable,
@@ -228,3 +229,36 @@ def test_a_refused_table_leaves_nothing_held_and_is_drawn_on_the_next_try() -> N
     assert all(texture.closed for texture in gpu.acquired)
     held = table.binding(gpu)[AREA_LIGHT_TABLE_BINDING]
     assert not held.closed
+
+
+def face_cannot_land(center, across, up, disk: bool) -> bool:
+    """`face_cannot_land` as the color pass reads it, for a surface at the origin facing +Z lit
+    by a face shining toward the origin."""
+    center, across, up = (numpy.asarray(value, numpy.float64) for value in (center, across, up))
+    facing = numpy.cross(across, up)
+    facing *= -1.0 if facing @ center > 0.0 else 1.0
+    if -center @ facing <= 0.0:
+        return True
+    reach = DISK_POLYGON_REACH * math.hypot(across[2], up[2]) if disk else abs(across[2]) + abs(up[2])
+    return center[2] + reach <= 0.0
+
+
+@pytest.mark.parametrize("face", FACES, ids=list(FACES))
+@pytest.mark.parametrize("disk", [False, True], ids=["rect", "disk"])
+def test_a_face_that_lands_is_never_left_out(face: str, disk: bool) -> None:
+    center, across, up = FACES[face]
+    corners = (disk_corners if disk else rect_corners)(center, across, up)
+    assert horizon_clipped(transformed_form_factor(corners, (1.0, 0.0, 0.0, 1.0))) > 0.0
+    assert not face_cannot_land(center, across, up, disk)
+
+
+@pytest.mark.parametrize("disk", [False, True], ids=["rect", "disk"])
+def test_a_face_wholly_below_the_horizon_is_left_out(disk: bool) -> None:
+    assert face_cannot_land((1.2, 0.0, -0.9), (0.0, 0.0, 0.5), (0.0, -0.7, 0.0), disk)
+
+
+def test_a_disk_whose_polygon_reaches_past_its_radius_over_the_horizon_is_not_left_out() -> None:
+    # The disk itself stays below the horizon, its polygon's corners do not.
+    center, across, up = (1.2, 0.0, -0.51), (0.0, 0.0, 0.5), (0.0, -0.7, 0.0)
+    assert horizon_clipped(transformed_form_factor(disk_corners(center, across, up), (1.0, 0.0, 0.0, 1.0))) > 0.0
+    assert not face_cannot_land(center, across, up, disk=True)

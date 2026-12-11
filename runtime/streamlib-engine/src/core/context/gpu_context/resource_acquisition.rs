@@ -113,9 +113,10 @@ impl GpuContext {
         crate::core::rhi::Buffer::new_host_visible(&self.device.inner, byte_size, usages)
     }
 
-    /// Acquire a geometry buffer of `byte_size` bytes for `usages`: host
-    /// visible so the CPU fills it, placed in GPU memory where the device has
-    /// a host-visible type of it with room, and otherwise in system memory.
+    /// Acquire a geometry buffer of `byte_size` bytes for `usages`, in
+    /// DEVICE_LOCAL memory with no host mapping; fill it with
+    /// [`crate::core::rhi::Buffer::zero_every_byte_on_the_gpu`] and the
+    /// buffer's other GPU copies.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn acquire_geometry_buffer(
         &self,

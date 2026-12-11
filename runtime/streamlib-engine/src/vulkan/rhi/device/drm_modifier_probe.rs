@@ -52,11 +52,15 @@ pub mod fourcc {
     pub const DRM_FORMAT_ABGR8888: u32 = 0x3432_4241;
     /// `'N'|'V'<<8|'1'<<16|'2'<<24` — NV12 (Y plane + interleaved UV).
     pub const DRM_FORMAT_NV12: u32 = 0x3231_564E;
+    /// `'A'|'B'<<8|'4'<<16|'H'<<24` — `ABGR16161616F`, four half floats
+    /// red first, the layout of `VK_FORMAT_R16G16B16A16_SFLOAT` and of
+    /// Chromium's `rgbaf16` shared texture.
+    pub const DRM_FORMAT_ABGR16161616F: u32 = 0x4834_4241;
 
     /// The DRM FOURCC an engine [`TextureFormat`] maps to, or `None` for
-    /// formats the runtime never crosses as DMA-BUF (the float formats and
-    /// the one- and two-channel formats cross processes as OPAQUE_FD, and a
-    /// depth texture never crosses).
+    /// formats no DMA-BUF image carries here (the one- and two-channel
+    /// formats and `rgba32_float` cross processes as OPAQUE_FD, and a depth
+    /// texture never crosses).
     ///
     /// [`TextureFormat`]: crate::core::rhi::TextureFormat
     pub fn drm_fourcc_for_texture_format(format: crate::core::rhi::TextureFormat) -> Option<u32> {
@@ -65,8 +69,8 @@ pub mod fourcc {
             TextureFormat::Bgra8Unorm | TextureFormat::Bgra8UnormSrgb => Some(DRM_FORMAT_ARGB8888),
             TextureFormat::Rgba8Unorm | TextureFormat::Rgba8UnormSrgb => Some(DRM_FORMAT_ABGR8888),
             TextureFormat::Nv12 => Some(DRM_FORMAT_NV12),
-            TextureFormat::Rgba16Float
-            | TextureFormat::Rgba32Float
+            TextureFormat::Rgba16Float => Some(DRM_FORMAT_ABGR16161616F),
+            TextureFormat::Rgba32Float
             | TextureFormat::R8Unorm
             | TextureFormat::R16Float
             | TextureFormat::R32Float
@@ -447,13 +451,13 @@ fn initialized_egl_device_display_on_the_render_node(
         })
 }
 
-/// FOURCC formats the probe interrogates by default. Mirrors the
-/// `SurfaceFormat` set carried over the surface-adapter ABI (BGRA, RGBA,
-/// NV12).
+/// FOURCC formats the probe interrogates by default: every FOURCC
+/// [`fourcc::drm_fourcc_for_texture_format`] answers.
 const DEFAULT_PROBE_FORMATS: &[u32] = &[
     fourcc::DRM_FORMAT_ABGR8888,
     fourcc::DRM_FORMAT_ARGB8888,
     fourcc::DRM_FORMAT_NV12,
+    fourcc::DRM_FORMAT_ABGR16161616F,
 ];
 
 /// Partition the EGL `eglQueryDmaBufModifiersEXT` output into render-target
@@ -842,5 +846,21 @@ mod tests {
         assert_eq!(&fourcc::DRM_FORMAT_ARGB8888.to_le_bytes(), b"AR24",);
         assert_eq!(&fourcc::DRM_FORMAT_ABGR8888.to_le_bytes(), b"AB24",);
         assert_eq!(&fourcc::DRM_FORMAT_NV12.to_le_bytes(), b"NV12");
+        assert_eq!(&fourcc::DRM_FORMAT_ABGR16161616F.to_le_bytes(), b"AB4H");
+    }
+
+    /// Every FOURCC a texture format maps to is one the probe asks EGL
+    /// about, so a format with a FOURCC never finds an empty modifier list
+    /// only because it was never probed.
+    #[test]
+    fn every_fourcc_a_texture_format_maps_to_is_probed() {
+        for format in crate::core::rhi::TextureFormat::EVERY_FORMAT {
+            if let Some(fourcc) = fourcc::drm_fourcc_for_texture_format(format) {
+                assert!(
+                    DEFAULT_PROBE_FORMATS.contains(&fourcc),
+                    "{format:?} maps to fourcc 0x{fourcc:08x}, which the probe never asks about"
+                );
+            }
+        }
     }
 }

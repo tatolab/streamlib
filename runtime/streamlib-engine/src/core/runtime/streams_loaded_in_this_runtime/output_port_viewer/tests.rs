@@ -92,7 +92,7 @@ impl ARunningCameraWithNoLinks {
         }
     }
 
-    fn open_a_viewer(&self, port_name: &str) -> Result<OutputPortViewerHeldOpen> {
+    pub(super) fn open_a_viewer(&self, port_name: &str) -> Result<OutputPortViewerHeldOpen> {
         self.async_runtime
             .block_on(self.stream.open_a_viewer_of_an_output_port(
                 self.camera_node_uuid.clone(),

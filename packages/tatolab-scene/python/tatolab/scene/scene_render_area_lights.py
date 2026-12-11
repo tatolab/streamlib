@@ -109,6 +109,10 @@ class AreaLightTable:
 #: The color pass's reading of a rect or disk light, with `THE_AREA_LIGHT_TABLE_NUMBER` for the
 #: table's binding. It reads the records, the images and the DFG table the color pass declares
 #: before it.
+#: How far past its radius a disk light's polygon reaches, at most: its corners are stretched
+#: out so the polygon's area is the disk's.
+DISK_POLYGON_REACH = 1.1
+
 AREA_LIGHT_SLANG = (
     """
 [[vk::binding(THE_AREA_LIGHT_TABLE_BINDING_NUMBER, 0)]] Sampler2D THE_AREA_LIGHT_TABLE_BINDING;
@@ -219,13 +223,10 @@ float3 in_frame(float3 d, float3 t1, float3 t2, float3 n) {
 
 // The light reflected towards the eye from the rect or disk light whose record starts at `at`,
 // sending `radiance` from every point of its face, at `p` facing `n` seen along `v`. A disk is
-// what `disk` says.
+// what `disk` says. Read only where `face_cannot_land` says the face can.
 float3 area_light_reflected(uint at, bool disk, float3 p, float3 n, float3 v, float3 radiance,
                             float3 diffuse, float3 f0, float roughness) {
     float3 center = texel_of(records, at + 2).xyz;
-    float3 facing = texel_of(records, at + 3).xyz;
-    // A light shines from its front only.
-    if (dot(p - center, facing) <= 0.0) return float3(0.0, 0.0, 0.0);
     float4 across_and_srgb = texel_of(records, at + 4);
     float3 up = texel_of(records, at + 5).xyz;
     // The frame the table is fitted in: z the normal, and the eye in the xz plane.
@@ -239,10 +240,6 @@ float3 area_light_reflected(uint at, bool disk, float3 p, float3 n, float3 v, fl
     float3 c = in_frame(center - p, t1, t2, n);
     float3 a = in_frame(across_and_srgb.xyz, t1, t2, n);
     float3 u = in_frame(up, t1, t2, n);
-    // Nothing of a face wholly below the horizon lands; a disk's polygon reaches a little past
-    // its radius.
-    float highest = disk ? c.z + 1.1 * sqrt(a.z * a.z + u.z * u.z) : c.z + abs(a.z) + abs(u.z);
-    if (highest <= 0.0) return float3(0.0, 0.0, 0.0);
     float2 table_at = float2(roughness, sqrt(1.0 - n_dot_v));
     table_at = table_at * ((THE_AREA_LIGHT_TABLE_SIDE - 1.0) / THE_AREA_LIGHT_TABLE_SIDE)
              + 0.5 / THE_AREA_LIGHT_TABLE_SIDE;
@@ -268,7 +265,21 @@ float3 area_light_reflected(uint at, bool disk, float3 p, float3 n, float3 v, fl
     return diffuse * scattered_light * scattered
          + reflected_light * reflected_share * (f0 * dfg.x + dfg.y) * compensation;
 }
+
+// Whether nothing of the face of the rect or disk light whose record is at `at`, a disk where
+// `disk` says, lands on a surface at `p` facing `n`: the surface lies behind the face, or the
+// face lies wholly below the surface's horizon, past every corner of a rect, or of a disk's
+// polygon, which reaches up to DISK_POLYGON_REACH times its radius.
+bool face_cannot_land(uint at, bool disk, float3 p, float3 n) {
+    float3 center = texel_of(records, at + 2).xyz;
+    if (dot(p - center, texel_of(records, at + 3).xyz) <= 0.0) return true;
+    float a = dot(texel_of(records, at + 4).xyz, n);
+    float u = dot(texel_of(records, at + 5).xyz, n);
+    float reach = disk ? DISK_POLYGON_REACH * sqrt(a * a + u * u) : abs(a) + abs(u);
+    return dot(center - p, n) + reach <= 0.0;
+}
 """
+    .replace("DISK_POLYGON_REACH", f"{DISK_POLYGON_REACH!r}")
     .replace("THE_AREA_LIGHT_TABLE_SIDE", f"{AREA_LIGHT_TABLE_SIDE}.0")
     .replace("THE_AREA_LIGHT_TABLE_BINDING_NUMBER", "THE_AREA_LIGHT_TABLE_NUMBER")
     .replace("THE_AREA_LIGHT_TABLE_BINDING", AREA_LIGHT_TABLE_BINDING)
