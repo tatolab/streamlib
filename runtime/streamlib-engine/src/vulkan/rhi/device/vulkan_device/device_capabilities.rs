@@ -34,6 +34,12 @@ impl HostVulkanDevice {
         self.supports_dma_buf_export
     }
 
+    /// Whether `VK_EXT_external_memory_dma_buf` was enabled at device
+    /// creation, so a DMA-BUF may be imported.
+    pub fn supports_dma_buf_memory_import(&self) -> bool {
+        self.supports_dma_buf_memory_import
+    }
+
     /// Whether a timeline semaphore can be exported as an OPAQUE_FD.
     pub fn supports_semaphore_export(&self) -> bool {
         self.supports_semaphore_export

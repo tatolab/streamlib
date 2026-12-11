@@ -707,21 +707,41 @@ mod rig_only_capability_skip_closed_list_tests {
     }
 
     #[test]
-    fn the_lanes_skip_line_check_accepts_exactly_the_helpers_line_and_reasons() {
-        let workflow = std::fs::read_to_string(repository_root().join(".github/workflows/ci.yml"))
-            .expect("the CI workflow reads");
+    fn each_lanes_skip_line_check_accepts_exactly_the_helpers_line_and_reasons() {
+        for workflow_path in [
+            ".github/workflows/ci.yml",
+            ".github/workflows/examples-on-the-gpu-rig.yml",
+        ] {
+            let workflow = std::fs::read_to_string(repository_root().join(workflow_path))
+                .unwrap_or_else(|failure| panic!("{workflow_path} reads: {failure}"));
+            assert_eq!(
+                workflow_environment_value(&workflow, "HARDWARE_TEST_SKIP_LINE_PREFIX"),
+                HARDWARE_TEST_SKIP_LINE_PREFIX,
+                "{workflow_path}"
+            );
+            let reasons_the_lane_accepts: BTreeSet<String> =
+                workflow_environment_value(&workflow, "HARDWARE_TEST_SKIP_LINE_REASONS")
+                    .split('|')
+                    .map(str::to_owned)
+                    .collect();
+            assert_eq!(
+                reasons_the_lane_accepts,
+                every_closed_list_reason_the_helper_names(),
+                "{workflow_path}"
+            );
+        }
+    }
+
+    #[test]
+    fn both_workflows_install_one_cargo_nextest() {
+        let version_in = |workflow_path: &str| {
+            let workflow = std::fs::read_to_string(repository_root().join(workflow_path))
+                .unwrap_or_else(|failure| panic!("{workflow_path} reads: {failure}"));
+            workflow_environment_value(&workflow, "NEXTEST_VERSION")
+        };
         assert_eq!(
-            workflow_environment_value(&workflow, "HARDWARE_TEST_SKIP_LINE_PREFIX"),
-            HARDWARE_TEST_SKIP_LINE_PREFIX,
-        );
-        let reasons_the_lane_accepts: BTreeSet<String> =
-            workflow_environment_value(&workflow, "HARDWARE_TEST_SKIP_LINE_REASONS")
-                .split('|')
-                .map(str::to_owned)
-                .collect();
-        assert_eq!(
-            reasons_the_lane_accepts,
-            every_closed_list_reason_the_helper_names()
+            version_in(".github/workflows/ci.yml"),
+            version_in(".github/workflows/examples-on-the-gpu-rig.yml")
         );
     }
 
