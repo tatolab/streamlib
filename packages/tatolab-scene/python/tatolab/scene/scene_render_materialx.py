@@ -8,8 +8,9 @@ document, the generator writes the pixel shader off the frame, the engine builds
 the frame, and once it is ready a pass after the colour pass draws that material's meshes again
 through it, at the depth the colour pass left, over the colour the colour pass wrote. Until
 then, and for good where generating or building it fails, the material keeps the colour pass's
-shading, and the failure is named once in the log. The light is the dome light's, from the same
-prefiltered cubes the colour pass reads.
+shading, and the failure is named once in the log. The light is the scene's, as the color pass
+reads it: the dome light's from the same prefiltered cubes, and every other light's from the same
+records, in the same shadows.
 """
 
 from __future__ import annotations
@@ -35,8 +36,10 @@ from .scene_render_images import IMAGES_BINDING
 from .scene_render_shaders import (
     CLAMPED_IMAGES_BINDING_NUMBER,
     ENVIRONMENT_FIRST_BINDING,
+    SCENE_RENDER_SHADOW_READ_SLANG,
     SCENE_RENDER_SHARED_SLANG,
 )
+from .scene_render_shadows import SHADOW_ATLAS_BINDING, SHADOW_ATLAS_SAMPLER
 
 #: Where the colour pass binds what a MaterialX pixel shader reads, its own values after every
 #: binding the vertex stage takes.
@@ -47,6 +50,7 @@ BINDINGS = SceneRenderBindings(
     specular_levels=SPECULAR_LEVELS,
     irradiance=IRRADIANCE_BINDING,
     irradiance_binding=ENVIRONMENT_FIRST_BINDING + 1,
+    shadow_read=SCENE_RENDER_SHADOW_READ_SLANG,
     uniforms_binding=CLAMPED_IMAGES_BINDING_NUMBER + 1,
     brightest=HDR_BRIGHTEST,
 )
@@ -77,7 +81,11 @@ class MaterialXMaterials:
             "depth_test": "less_or_equal",
             "depth_write": False,
             # Only what the stages read: a sampler for a binding neither declares is refused.
-            "samplers": {IMAGES_BINDING: kernel_arguments["samplers"][IMAGES_BINDING], SPECULAR_BINDING: TRILINEAR},
+            "samplers": {
+                IMAGES_BINDING: kernel_arguments["samplers"][IMAGES_BINDING],
+                SPECULAR_BINDING: TRILINEAR,
+                SHADOW_ATLAS_BINDING: SHADOW_ATLAS_SAMPLER,
+            },
         }
         self._generating = ThreadPoolExecutor(max_workers=1, thread_name_prefix="materialx")
         # By (document, material): the shader being generated, then the kernel asked for.

@@ -1,0 +1,237 @@
+{
+  "base_url": "https://gh-artifact.tatolab.com/streamlib/tat-959/references/materialx-4ed03ae2b25a/",
+  "reference_json_url": "https://gh-artifact.tatolab.com/streamlib/tat-959/references/materialx-4ed03ae2b25a/reference.json",
+  "blender": {
+    "version": "5.2.2 LTS",
+    "build_hash": "d13f752e3b9c",
+    "build_date": "2026-09-15",
+    "usd": "0.26.3"
+  },
+  "suite_scene": {
+    "name": "materialx",
+    "credit": {
+      "title": "Tatolab MaterialX balls",
+      "notice": "Tatolab LLC, built by scripts/build_materialx_reference_scene.py; materials from Poly Haven in MaterialX: Herringbone Parquet (Jenelle van Heerden, Sergej Majboroda), Painted Plaster Wall (Amal Kumar), Marble 01, Rusty Metal 02 and Metal Plate (Rob Tuytel); HDRI Studio Small 09 (Sergej Majboroda)",
+      "source": "https://polyhaven.com",
+      "licence": "GPL-3.0-only, with CC0 1.0 materials and HDRI from Poly Haven",
+      "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+    }
+  },
+  "scene": {
+    "file": "target/reference-scenes/materialx/materialx.usda",
+    "sha256": "ac1b357a9a4f23965372f4490078982f9012f67d20024cd06487ec1d31dc4c1d",
+    "import": {
+      "import_lights": true,
+      "light_intensity_scale": 1.0,
+      "scale": 1.0
+    }
+  },
+  "script": {
+    "file": "scripts/render_reference_pictures.py",
+    "sha256": "0d8098f4826e27a2552463053f5366a6d5bc415e2965d0a888f6ab7ff2e477cb"
+  },
+  "camera": {
+    "prim": "/Set/Shot",
+    "focal_length_mm": 35.0,
+    "sensor_width_mm": 36.0,
+    "sensor_height_mm": 20.25,
+    "clipping_range": [
+      0.05000000074505806,
+      100.0
+    ]
+  },
+  "shots": {
+    "balls": {
+      "pose": {
+        "translate": [
+          0.0,
+          1.0,
+          3.2
+        ],
+        "rotateXYZ": [
+          -10.0,
+          0.0,
+          0.0
+        ]
+      },
+      "overrides": "#usda 1.0\n\nover \"Set\"\n{\n    over \"Shot\"\n    {\n        double3 xformOp:translate = (0, 1, 3.2)\n        float3 xformOp:rotateXYZ = (-10, 0, 0)\n    }\n}\n"
+    },
+    "close": {
+      "pose": {
+        "translate": [
+          0.55,
+          0.45,
+          1.25
+        ],
+        "rotateXYZ": [
+          -6.0,
+          14.0,
+          0.0
+        ],
+        "focalLength": 50.0
+      },
+      "overrides": "#usda 1.0\n\nover \"Set\"\n{\n    over \"Shot\"\n    {\n        float focalLength = 50\n        double3 xformOp:translate = (0.55, 0.45, 1.25)\n        float3 xformOp:rotateXYZ = (-6, 14, 0)\n    }\n}\n"
+    }
+  },
+  "clip": null,
+  "presenter_card": null,
+  "restored_after_import": {
+    "dome": {
+      "prim": "/Set/Environment",
+      "texture": "studio_small_09_2k.hdr",
+      "texture_sha256": "36724313c0fc66dab126ff90f081b85a0b1ef47be65eda1417bd20b033f0573f",
+      "strength": 1.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "rotation_z_degrees": 90.0
+    },
+    "notes": [
+      "/Set/Environment is rebuilt as the world: studio_small_09_2k.hdr at strength 1, tinted (1.0, 1.0, 1.0), turned 90 degrees about Z to UsdLux's orientation",
+      "each SphereLight with shaping:cone:angle is a spot of size twice the cone angle and blend the cone softness, with the import's power and radius",
+      "each RectLight and DiskLight has the power pi times its radiance times its area, its radiance its intensity over its area where it normalizes: 0 lights",
+      "Blender renders the universal surface of each material with a MaterialX source, its MaterialX import being partial: ['/Set/Scene/Looks/herringbone_parquet', '/Set/Scene/Looks/marble_01', '/Set/Scene/Looks/metal_plate', '/Set/Scene/Looks/painted_plaster_wall', '/Set/Scene/Looks/rusty_metal_02']",
+      "0 blended materials drawn dithered in EEVEE"
+    ]
+  },
+  "lights": {
+    "Key": {
+      "type": "POINT",
+      "energy": 3769.9111,
+      "color": [
+        1.0,
+        0.95,
+        0.88
+      ],
+      "radius": 0.1
+    }
+  },
+  "colour_management": {
+    "display_device": "sRGB",
+    "view_transform": "Khronos PBR Neutral",
+    "look": "None",
+    "exposure": 0.0,
+    "gamma": 1.0,
+    "dither": 0.0,
+    "file": "PNG, RGB, 8 bit, sRGB"
+  },
+  "engines": {
+    "cycles": {
+      "engine": "CYCLES",
+      "device": "OptiX NVIDIA GeForce RTX 3090",
+      "samples": 1024,
+      "adaptive_sampling": false,
+      "seed": 0,
+      "denoiser": "OPTIX, RGB + albedo + normal",
+      "bounces": {
+        "total": 12,
+        "diffuse": 4,
+        "glossy": 4,
+        "transmission": 12,
+        "transparent": 8
+      },
+      "clamp": {
+        "direct": 0.0,
+        "indirect": 10.0
+      },
+      "caustics": false,
+      "filter_glossy": 1.0,
+      "pixel_filter_width": 1.5
+    },
+    "eevee": {
+      "engine": "BLENDER_EEVEE",
+      "samples": 64,
+      "shadows": {
+        "rays": 2,
+        "steps": 8
+      },
+      "raytracing": "screen, full resolution, denoised",
+      "fast_gi": "global illumination",
+      "pixel_filter_width": 1.5
+    }
+  },
+  "pictures": [
+    {
+      "file": "cycles-balls-1280x720.png",
+      "kind": "cycles",
+      "shot": "balls",
+      "width": 1280,
+      "height": 720,
+      "render_seconds": 14.93,
+      "sha256": "c835b1c42142705e682e190a3c0bcbc420ed408d1d4917132feae87c8116b260",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-959/references/materialx-4ed03ae2b25a/cycles-balls-1280x720.png"
+    },
+    {
+      "file": "cycles-balls-1920x1080.png",
+      "kind": "cycles",
+      "shot": "balls",
+      "width": 1920,
+      "height": 1080,
+      "render_seconds": 42.72,
+      "sha256": "269a47d0a443fe5bccc53a729218075d5faf1fa8f3a9e07c74f904a2e19108b4",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-959/references/materialx-4ed03ae2b25a/cycles-balls-1920x1080.png"
+    },
+    {
+      "file": "cycles-close-1280x720.png",
+      "kind": "cycles",
+      "shot": "close",
+      "width": 1280,
+      "height": 720,
+      "render_seconds": 15.42,
+      "sha256": "a99a747a4df7bb9f13e82729371cf5e2565796d564ff7e7129a25901211b4b9b",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-959/references/materialx-4ed03ae2b25a/cycles-close-1280x720.png"
+    },
+    {
+      "file": "cycles-close-1920x1080.png",
+      "kind": "cycles",
+      "shot": "close",
+      "width": 1920,
+      "height": 1080,
+      "render_seconds": 52.88,
+      "sha256": "33a92915cadc92f9a0c612dec738d22b879193048469ef6b4c35f453df825b3c",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-959/references/materialx-4ed03ae2b25a/cycles-close-1920x1080.png"
+    },
+    {
+      "file": "eevee-balls-1280x720.png",
+      "kind": "eevee",
+      "shot": "balls",
+      "width": 1280,
+      "height": 720,
+      "render_seconds": 1.3,
+      "sha256": "5b91e411038f99843566341963bb6710688fa2f78451fc10b64c57a9dc54b12d",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-959/references/materialx-4ed03ae2b25a/eevee-balls-1280x720.png"
+    },
+    {
+      "file": "eevee-balls-1920x1080.png",
+      "kind": "eevee",
+      "shot": "balls",
+      "width": 1920,
+      "height": 1080,
+      "render_seconds": 0.68,
+      "sha256": "2e5f0323f3dd0e6018e4a4ae391b42d36cd756c83a2fcef80048eb5fa16e7fcc",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-959/references/materialx-4ed03ae2b25a/eevee-balls-1920x1080.png"
+    },
+    {
+      "file": "eevee-close-1280x720.png",
+      "kind": "eevee",
+      "shot": "close",
+      "width": 1280,
+      "height": 720,
+      "render_seconds": 0.39,
+      "sha256": "4c237d0c27b84c9b79a017acc10733fd21308c683dc47b9df3c0615423eb1d26",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-959/references/materialx-4ed03ae2b25a/eevee-close-1280x720.png"
+    },
+    {
+      "file": "eevee-close-1920x1080.png",
+      "kind": "eevee",
+      "shot": "close",
+      "width": 1920,
+      "height": 1080,
+      "render_seconds": 0.71,
+      "sha256": "5f197ef54221de3874223651e90a2e6eff9fe30c64c192ce8cbc5f97df88ed7d",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-959/references/materialx-4ed03ae2b25a/eevee-close-1920x1080.png"
+    }
+  ]
+}
