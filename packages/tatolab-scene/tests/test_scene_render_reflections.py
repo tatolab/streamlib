@@ -134,7 +134,7 @@ def test_anti_aliased_the_trace_reads_the_history_the_anti_aliasing_drew_the_fra
     each_frame(ctx)
     anti_aliasing = kernel_labeled(ctx, "scene-render-anti-aliasing")
 
-    (drawn_the_frame_before,) = anti_aliasing.draws[0]["color_targets"]
+    drawn_the_frame_before, _ = anti_aliasing.draws[0]["color_targets"]
     (trace,) = kernel_labeled(ctx, TRACE).draws
     assert trace["bindings"][REFLECTIONS_LIGHT_THE_FRAME_BEFORE_BINDING] is drawn_the_frame_before
     assert all(
@@ -188,9 +188,9 @@ def test_a_gpu_refusing_the_reflections_draws_the_picture_without_them_warning_o
     monkeypatch.setattr(scene_render_reflections.log, "warning", lambda message, **attrs: warned.append(message))
     each_frame, ctx, states, render, _ = a_scene_render(ambient_occlusion=ValueInput(False))
     acquire_texture = ctx.gpu_limited_access.acquire_texture
-    # The frame's normals, light and card light, then the light kept from the first frame, are
-    # the first four of the format at its size.
-    granted = [4]
+    # The frame's normals, light, video light and card light, then the light kept from the first
+    # frame, are the first five of the format at its size.
+    granted = [5]
 
     def refusing_the_reflections(width: int, height: int, texture_format: str, *rest: Any, **keywords: Any) -> Any:
         if (width, height, texture_format) == (64, 32, REFLECTIONS_FORMAT):

@@ -36,6 +36,8 @@ from tatolab.scene.scene_render_finish import (
     FINISH_LIGHT_BINDING,
     FINISH_NEARNESS_BINDING,
     FINISH_SHOWN_BINDING,
+    FINISH_VIDEO_BINDING,
+    FINISH_VIDEO_HISTORY_BINDING,
     JITTER_PHASES,
     anti_aliasing_push_constants,
     bloom_down_slang,
@@ -48,7 +50,9 @@ from tatolab.scene.scene_render_frame_passes import (
     BLOOM_BINDING,
     FLOAT32_LARGEST,
     HDR_COLOR_BINDING,
+    SHOWN_AS_IT_ARRIVES_BINDING,
     TONE_MAP_PUSH_CONSTANT_FORMAT,
+    VIDEO_LIGHT_BINDING,
 )
 from tatolab.scene.scene_render_occlusion import rays_of
 from tatolab.scene.scene_render_shaders import SCENE_RENDER_PUSH_CONSTANT_FORMAT
@@ -80,12 +84,20 @@ def test_the_finish_draws_between_the_color_pass_and_the_tone_map(tmp_path: Path
     assert batch[at + 1 :] == [anti_aliasing, *downs, *reversed(ups), tone_map_kernel, scene_linear]
 
     (resolved,) = anti_aliasing.draws
-    light, shown = color_kernel.draws[0]["color_targets"]
+    light, shown, video = color_kernel.draws[0]["color_targets"]
     assert resolved["bindings"][FINISH_LIGHT_BINDING] is light
     assert resolved["bindings"][FINISH_SHOWN_BINDING] is shown
+    assert resolved["bindings"][FINISH_VIDEO_BINDING] is video
     assert resolved["bindings"][FINISH_NEARNESS_BINDING].format == "r32_float"
-    (finished,) = resolved["color_targets"]
+    finished, finished_video = resolved["color_targets"]
+    assert anti_aliasing.arguments["color_attachment_formats"] == ["rgba16_float", "rgba16_float"]
     assert resolved["bindings"][FINISH_HISTORY_BINDING] is not finished
+    assert resolved["bindings"][FINISH_VIDEO_HISTORY_BINDING] is not finished_video
+    (tone_map,) = tone_map_kernel.draws
+    assert tone_map["bindings"][HDR_COLOR_BINDING] is finished
+    assert tone_map["bindings"][VIDEO_LIGHT_BINDING] is finished_video, "the video anti-aliased beside the light"
+    assert tone_map["bindings"][SHOWN_AS_IT_ARRIVES_BINDING] is finished_video, "its share in alpha"
+    assert struct.unpack(TONE_MAP_PUSH_CONSTANT_FORMAT, tone_map["push_constants"])[20] == 1.0
 
     assert downs[0].draws[0]["bindings"][BLOOM_SOURCE_BINDING] is finished, "bloom glows from the finished light"
     sizes = bloom_sizes((64, 32))
@@ -158,10 +170,14 @@ def test_turned_off_the_tone_map_reads_the_color_pass_unmoved_and_without_glow(t
     assert kernel_labeled(ctx, "scene-render-bloom-down-0").draws == []
     assert clip_columns_of(color_kernel.draws[0]) == clip_columns_of(depth_kernel.draws[0])
     (tone_map,) = tone_map_kernel.draws
-    light, _ = color_kernel.draws[0]["color_targets"]
+    light, shown, video = color_kernel.draws[0]["color_targets"]
     assert tone_map["bindings"][HDR_COLOR_BINDING] is light
     assert tone_map["bindings"][BLOOM_BINDING] is light
-    assert struct.unpack(TONE_MAP_PUSH_CONSTANT_FORMAT, tone_map["push_constants"])[1] == 0.0
+    assert tone_map["bindings"][SHOWN_AS_IT_ARRIVES_BINDING] is shown
+    assert tone_map["bindings"][VIDEO_LIGHT_BINDING] is video
+    unpacked = struct.unpack(TONE_MAP_PUSH_CONSTANT_FORMAT, tone_map["push_constants"])
+    assert unpacked[1] == 0.0
+    assert unpacked[20] == 0.0, "the share in the red of the share shown as it arrives"
 
 
 def test_turning_anti_aliasing_off_lets_go_of_its_pictures_and_on_again_starts_afresh(tmp_path: Path):
@@ -196,7 +212,7 @@ def test_a_gpu_refusing_the_anti_aliasing_draws_the_picture_without_it_warning_o
 
     assert len(render.writes) == 3, "the picture is still drawn"
     color_kernel, _, _, tone_map_kernel = ctx.gpu_full_access.kernels[:4]
-    light, _ = color_kernel.draws[-1]["color_targets"]
+    light, _, _ = color_kernel.draws[-1]["color_targets"]
     assert tone_map_kernel.draws[1]["bindings"][HDR_COLOR_BINDING] is light
     assert warned == ["Scene Render draws without anti-aliasing at 64x32: the GPU refused a rgba16_float texture"]
 
