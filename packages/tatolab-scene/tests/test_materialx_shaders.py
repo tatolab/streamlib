@@ -155,9 +155,9 @@ def test_the_fragment_lights_the_material_with_the_scene_s_lights_in_their_shado
 
     assert not re.search(r"\bu_lightData\b", fragment), "MaterialX's light list is neither read nor bound"
     assert "return int(view.light_count);" in fragment, "the loop runs over the scene's lights"
-    assert "scene_light(activeLightIndex, vd.positionWorld, normalize(vd.normalWorld), lightShader);" in fragment
-    assert "texel_of(records, at)" in fragment, "each read from the records the color pass reads"
-    assert "radiance *= shadow_reaching(light, position, surface_normal, l, position_and_softness.xyz);" in fragment
+    assert "scene_light(activeLightIndex, vd.positionWorld, normalize(vd.normalWorld), u_viewPosition, lightShader);" in fragment
+    assert "texel_of(records, view.first_light_texel + light * TEXELS_PER_LIGHT + texel)" in fragment, "each read from the records the color pass reads"
+    assert "radiance *= shadow_reaching(light, position, surface_normal, l, center);" in fragment
     assert "Sampler2D shadow_atlas;" in fragment, "in the color pass's shadows"
     assert fragment.index("float shadow_reaching(") < fragment.index("void scene_light("), "declared before it is read"
 
