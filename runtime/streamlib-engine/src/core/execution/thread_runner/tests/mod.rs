@@ -721,7 +721,7 @@ fn a_frame_inside_its_16_ms_interval_keeps_the_grid_cadence() {
 }
 
 /// A continuous loop on real time whose every run takes 17 ms of its 16 ms interval runs close
-/// to 59 times a second, measured between its first and last run.
+/// to 59 times a second, measured over its first 60 runs or more.
 ///
 /// Fail-without-fix: wait for the next grid slot after an overrun, and the loop runs every 32 ms,
 /// about 31 times a second.
@@ -751,13 +751,21 @@ fn a_real_time_loop_whose_runs_take_17_ms_of_a_16_ms_interval_runs_near_59_a_sec
         run_continuous_scheduling_loop_on_real_time(&mut host, 16);
     });
 
-    std::thread::sleep(Duration::from_secs(1));
+    let given_up_at = Instant::now() + Duration::from_secs(10);
+    while run_starts.lock().len() < 60 && Instant::now() < given_up_at {
+        std::thread::sleep(Duration::from_millis(10));
+    }
     shutdown_channel.signal_shutdown();
     loop_thread
         .join()
         .expect("the scheduling loop must not panic");
 
     let run_starts = run_starts.lock();
+    assert!(
+        run_starts.len() >= 60,
+        "ran only {} times in 10 s",
+        run_starts.len()
+    );
     let (first, last) = (run_starts[0], run_starts[run_starts.len() - 1]);
     let runs_a_second = (run_starts.len() - 1) as f64 / (last - first).as_secs_f64();
     assert!(
