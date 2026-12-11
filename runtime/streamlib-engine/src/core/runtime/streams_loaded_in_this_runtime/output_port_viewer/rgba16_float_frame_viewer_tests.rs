@@ -21,6 +21,9 @@ use streamlib_surface_client::ViewedFrameReadBy;
 use super::tests::{ARunningCameraWithNoLinks, the_next_message_read};
 use crate::core::context::{GpuContext, GpuPoolClaimTablesOfOnePool};
 use crate::core::rhi::{Texture, TextureDescriptor, TextureUsages};
+use crate::core::test_support::rig_only_capability_skip::{
+    RigOnlyCapability, skip_unless_this_machine_has,
+};
 use crate::host_rhi::HostTextureExt as _;
 use crate::host_rhi::{VulkanAccess, VulkanStage};
 use crate::iceoryx2::MessageGroupBoundary;
@@ -184,8 +187,10 @@ fn a_viewer_of_an_rgba16_float_output_reads_its_frames_by_cpu_and_by_display_imp
             return;
         }
     };
-    if !gpu.device().inner.supports_dma_buf_export() {
-        tracing::warn!("skipping: this device exports no DMA-BUF image a display imports");
+    if skip_unless_this_machine_has(
+        RigOnlyCapability::DmaBufModifiers,
+        gpu.device().inner.supports_dma_buf_export(),
+    ) {
         return;
     }
     let _output_frame = an_rgba16_float_output_frame(&gpu);
