@@ -45,7 +45,7 @@ def Xform "Set"
         color3f inputs:color = (1, 0.93, 0.82)
         float inputs:shaping:cone:angle = 38
         float inputs:shaping:cone:softness = 0.4
-        double3 xformOp:translate = (-3.2, 2.39, -1.84)
+        double3 xformOp:translate = (-3.2, 2.31, -1.84)
         float3 xformOp:rotateXYZ = (-33.7, 207, 0)
         uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
     }
@@ -59,7 +59,7 @@ def Xform "Set"
         color3f inputs:color = (1, 0.93, 0.82)
         float inputs:shaping:cone:angle = 38
         float inputs:shaping:cone:softness = 0.4
-        double3 xformOp:translate = (-1.6, 2.39, -1.84)
+        double3 xformOp:translate = (-1.6, 2.31, -1.84)
         float3 xformOp:rotateXYZ = (-33.7, 194.3, 0)
         uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
     }
@@ -73,7 +73,7 @@ def Xform "Set"
         color3f inputs:color = (1, 0.93, 0.82)
         float inputs:shaping:cone:angle = 38
         float inputs:shaping:cone:softness = 0.4
-        double3 xformOp:translate = (0, 2.39, -1.84)
+        double3 xformOp:translate = (0, 2.31, -1.84)
         float3 xformOp:rotateXYZ = (-33.7, 180, 0)
         uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
     }
@@ -87,7 +87,7 @@ def Xform "Set"
         color3f inputs:color = (1, 0.93, 0.82)
         float inputs:shaping:cone:angle = 38
         float inputs:shaping:cone:softness = 0.4
-        double3 xformOp:translate = (1.6, 2.39, -1.84)
+        double3 xformOp:translate = (1.6, 2.31, -1.84)
         float3 xformOp:rotateXYZ = (-33.7, 165.7, 0)
         uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
     }
@@ -101,7 +101,7 @@ def Xform "Set"
         color3f inputs:color = (1, 0.93, 0.82)
         float inputs:shaping:cone:angle = 38
         float inputs:shaping:cone:softness = 0.4
-        double3 xformOp:translate = (3.2, 2.39, -1.84)
+        double3 xformOp:translate = (3.2, 2.31, -1.84)
         float3 xformOp:rotateXYZ = (-33.7, 153, 0)
         uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
     }

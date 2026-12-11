@@ -5,11 +5,11 @@
 tiles of one shadow atlas, read by the colour pass with soft edges that widen with distance from
 the caster.
 
-Up to `MOST_SHADOWED_LIGHTS` lights cast a shadow, the most powerful first, while the atlas has
-tiles for them: a distant light takes one tile, looking along it over the whole scene; a spot
-light one, as wide as its cone; a rect or disk light one, `FACING_LIGHT_FIELD_OF_VIEW_DEGREES`
-wide about the way it faces; and a sphere light without a cone six, one for each face of a cube
-around it. The rest light without a shadow.
+Every light casts a shadow, the most powerful first, while the atlas has tiles for them: a
+distant light takes one tile, looking along it over the whole scene; a spot light one, as wide as
+its cone; a rect or disk light one, `FACING_LIGHT_FIELD_OF_VIEW_DEGREES` wide about the way it
+faces; and a sphere light without a cone six, one for each face of a cube around it. The rest
+light without a shadow.
 
 The views are laid out from the drawing alone, never from the camera, so a moving camera sees
 the same shadows, and the atlas is drawn again only when a new drawing is taken up: when a light
@@ -47,8 +47,6 @@ SHADOW_ATLAS_TILES = 4
 SHADOW_ATLAS_SIZE = SHADOW_TILE_SIZE * SHADOW_ATLAS_TILES
 #: The most tiles one drawing's lights take.
 MOST_SHADOW_TILES = SHADOW_ATLAS_TILES * SHADOW_ATLAS_TILES
-#: The most lights that cast a shadow; the rest light without one.
-MOST_SHADOWED_LIGHTS = 8
 
 #: Each texel of the atlas holds `1 / (1 + d)`, `d` the depth along the light's view of the
 #: nearest caster, so a texel nothing was drawn into, cleared to 0, is as far as can be.
@@ -160,13 +158,11 @@ def lights_of(textures: Any) -> "list[ShadowedLight]":
 
 
 def shadowed(lights: "Sequence[ShadowedLight]") -> "list[ShadowedLight]":
-    """The lights that cast a shadow: the most powerful first, up to `MOST_SHADOWED_LIGHTS`,
-    while their tiles fit in the atlas."""
+    """The lights that cast a shadow: the most powerful first, while their tiles fit in the
+    atlas."""
     chosen: "list[ShadowedLight]" = []
     tiles = 0
     for light in sorted(lights, key=lambda light: (-light.power, light.index)):
-        if len(chosen) == MOST_SHADOWED_LIGHTS:
-            break
         if tiles + light.tiles > MOST_SHADOW_TILES:
             continue
         chosen.append(light)
