@@ -311,17 +311,15 @@ def test_a_refused_draw_leaves_the_kernel_drawable(start_tatolabd_running_stream
 def test_a_uniform_buffer_binding_is_refused_naming_its_kind(
     start_tatolabd_running_stream,
 ):
-    """No escalate op mints a uniform buffer, so a uniform-buffer binding is
-    refused by name rather than pointed at whatever the descriptor last held."""
+    """A draw fills a uniform buffer with the bytes it is handed, so a surface
+    handed for one is refused by name, saying to pass the bytes it holds."""
     observed = run_probe(start_tatolabd_running_stream, "GraphicsBufferBindingRefusalProbe")
 
     refusal = observed["buffer_kind_binding"]
     assert observed["buffer_binding"] in refusal, (
         f"must name the binding it cannot resolve: {refusal}"
     )
-    assert "is uniform_buffer, which a draw cannot bind by surface id" in refusal, (
-        refusal
-    )
+    assert "is a uniform buffer; pass the bytes it holds" in refusal, refusal
 
 
 @pytest.mark.requires_gpu
