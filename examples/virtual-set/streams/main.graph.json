@@ -73,12 +73,22 @@
     },
     {
       "source": {
-        "node": "9314ca7e-d57a-4fe3-ad8d-66bbf20f873e",
-        "port": "render"
+        "node": "4454e830-0b60-4e5f-9308-b47d7e719c06",
+        "port": "displayed"
       },
       "target": {
         "node": "5a27f99a-8f58-456b-8b67-5bcf3195d04c",
         "port": "video"
+      }
+    },
+    {
+      "source": {
+        "node": "9314ca7e-d57a-4fe3-ad8d-66bbf20f873e",
+        "port": "scene_linear"
+      },
+      "target": {
+        "node": "4454e830-0b60-4e5f-9308-b47d7e719c06",
+        "port": "picture"
       }
     }
   ],
@@ -166,6 +176,18 @@
       "type": "tatolab.scene.scene_render:SceneRender"
     },
     {
+      "id": "4454e830-0b60-4e5f-9308-b47d7e719c06",
+      "name": "output_transform",
+      "studio": {
+        "contract": 1,
+        "position": [
+          1000,
+          150
+        ]
+      },
+      "type": "imports/core-nodes/core_nodes.output_transform:OutputTransform"
+    },
+    {
       "id": "5a27f99a-8f58-456b-8b67-5bcf3195d04c",
       "input_values": {
         "look": {
@@ -176,7 +198,7 @@
       "studio": {
         "contract": 1,
         "position": [
-          1000,
+          1250,
           150
         ]
       },
@@ -188,7 +210,7 @@
       "studio": {
         "contract": 1,
         "position": [
-          1250,
+          1500,
           150
         ]
       },

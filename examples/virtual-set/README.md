@@ -7,7 +7,7 @@ set's lights and casting a shadow. Nothing leaves the GPU.
 
 ## The stream
 
-`streams/main.graph.json` wires seven nodes:
+`streams/main.graph.json` wires eight nodes:
 
 | Node | Type | What it does here |
 | --- | --- | --- |
@@ -16,7 +16,8 @@ set's lights and casting a shadow. Nothing leaves the GPU.
 | `estimate_depth` | `EstimateDepth` (`tatolab-ai`) | How far each pixel is (`depth`), from the small model at 518. |
 | `scene` | `Scene` (`tatolab-scene`) | Loads `scenes/virtual_set.usda`. |
 | `scene_render` | `SceneRender` (`tatolab-scene`) | Draws the set at 1280×720, with you on the card at `/Set/Presenter`. |
-| `colour_grade` | `ColourGrade` (core nodes) | Gives the render its look: `looks/evening_news.cube`. |
+| `output_transform` | `OutputTransform` (core nodes) | Takes the render's light to the screen through the project's OCIO config: `sRGB - Display` through `ACES 2.0 - SDR 100 nits (Rec.709)`, the view the Blender references are rendered through. |
+| `colour_grade` | `ColourGrade` (core nodes) | Gives the picture its look: `looks/evening_news.cube`. |
 | `preview` | Preview (core nodes' audio and video preview view) | Shows `colour_grade`'s `graded`. |
 
 The links:
@@ -24,7 +25,8 @@ The links:
 - `camera.video` goes to `segment_body_parts.video`, `estimate_depth.video` and `scene_render.cards.0.video`.
 - `segment_body_parts.person` goes to `scene_render.cards.0.mask`: only you show on the card.
 - `estimate_depth.depth` goes to `scene_render.cards.0.depth`: the card takes your relief.
-- `scene.stage` goes to `scene_render.scene`, `scene_render.render` to `colour_grade.video`, and
+- `scene.stage` goes to `scene_render.scene`, `scene_render.scene_linear` to
+  `output_transform.picture`, `output_transform.displayed` to `colour_grade.video`, and
   `colour_grade.graded` to `preview.video`.
 
 ## The scene
@@ -111,7 +113,7 @@ tatolab logs -f                  # the project's records, Rust and Python alike
 ```
 
 The nodes are `camera`, `segment_body_parts`, `estimate_depth`, `scene`,
-`scene_render` and `preview`.
+`scene_render`, `output_transform`, `colour_grade` and `preview`.
 
 ## Knobs
 
