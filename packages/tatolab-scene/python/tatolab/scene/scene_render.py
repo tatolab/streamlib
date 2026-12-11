@@ -94,7 +94,7 @@ from .scene_render_reflections import SceneReflections
 from .scene_render_materialx import MaterialXMaterials
 from .scene_render_shadows import SHADOW_ATLAS_BINDING, SHADOW_ATLAS_FORMAT, SHADOW_ATLAS_SAMPLER, Shadows
 from .scene_render_time_samples import CameraTimeSamplesPlayed
-from .scene_render_timings import timed
+from .scene_render_timings import RECORD_EACH_FRAME_DESCRIPTION, EachFrameRecorded, timed
 from .scene_render_card_slots import CARD_IMAGE_SLOTS, MOST_CARDS_MAPPED
 from .scene_render_shaders import SCENE_RENDER_COLOR_FRAGMENT_SLANG, SCENE_RENDER_DEPTH_FRAGMENT_SLANG
 from .scene_render_shaders import SCENE_RENDER_PICK_FRAGMENT_SLANG, SCENE_RENDER_PUSH_CONSTANT_SIZE, SCENE_RENDER_VERTEX_SLANG
@@ -216,6 +216,7 @@ def SceneRender(
             Label("Play camera time samples"),
         ]
     ] = Input(False),
+    record_each_frame: Input[Annotated[bool, Description(RECORD_EACH_FRAME_DESCRIPTION), Label("Record each frame")]] = Input(False),
     ambient_occlusion: Input[
         Annotated[
             bool, FinishOff(False),
@@ -517,6 +518,7 @@ def SceneRender(
     card_slots: "tuple[int, int]" = (0, 0)
     held_face_points = FacePoints()
     played_camera = CameraTimeSamplesPlayed()
+    frames_recorded = EachFrameRecorded()
     warned_cards: "set[str]" = set()
     # Whether the GPU refused the frame's targets at its size, which the node reported.
     frame_targets_refused = False
@@ -797,7 +799,8 @@ def SceneRender(
                 card_images.undo_this_landing()
                 raise
             if published:
-                played_camera.the_frame_was_published(began)
+                frames_recorded.published(began, played_camera.time_code, record_each_frame.get())
+                played_camera.the_frame_was_published()
 
     def draw_one_frame(ctx: RuntimeContextLimitedAccess) -> bool:
         """Draw this frame, reporting the time each part of it takes; whether it was published."""
@@ -976,11 +979,12 @@ def SceneRender(
         # Copied out: the next frame's reflections read the light, and other processes the depth.
         copies_out = [*light_kept, (frame_targets[NEARNESS].surface_id, depth_texture)]
         with timed(ctx, "frame passes"):
-            timed_passes = draw_the_passes(gpu, passes, card_images.copies, copies_out)
+            passes_drawn = draw_the_passes(gpu, passes, card_images.copies, copies_out)
         card_images.landed()
         shadows.drawn()
         finish.drawn()
-        report_the_passes(ctx, timed_passes)
+        report_the_passes(ctx, passes_drawn)
+        frames_recorded.drawn(passes_drawn)
         render.write(TextureToWrite.of_texture(render_texture, SCENE_RENDER_COLOR), timestamp_ns=ctx.time)
         scene_linear.write(TextureToWrite.of_texture(linear_texture, SCENE_LINEAR_COLOR), timestamp_ns=ctx.time)
         depth.write(TextureToWrite.of_texture(depth_texture, ColorInfo()), timestamp_ns=ctx.time)

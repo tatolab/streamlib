@@ -9,7 +9,7 @@ use super::{
     HelperProcessGpuExchangeClient, escalate_round_trip_to_parent,
     hand_a_release_handle_to_the_release_worker, response_field,
 };
-use crate::python_node_context::ReflectedKernelBinding;
+use crate::python_node_context::{GraphicsBatchTimesTheParentReplied, ReflectedKernelBinding};
 
 /// The binding shape a `register_*_kernel` response carries, in slot order.
 ///
@@ -341,15 +341,15 @@ impl HelperProcessGpuExchangeClient {
     /// Returns when the parent's draws have retired: the batch is synchronous
     /// host-side, so every color target's pixels are visible on return and no
     /// timeline value crosses back for this side to wait on. Hands back how
-    /// long the GPU spent on each draw, in milliseconds and the batch's order,
-    /// or `None` when the parent's queue writes no timestamps.
+    /// long the parent's CPU took up to the submission, how long it waited on
+    /// the GPU, and how long the GPU spent on each draw, in the batch's order.
     pub(crate) fn run_graphics_draw_batch(
         &self,
         python: Python<'_>,
         draws: &Bound<'_, PyAny>,
         copies_before_the_draws: Option<&Bound<'_, PyList>>,
         copies_after_the_draws: Option<&Bound<'_, PyList>>,
-    ) -> PyResult<Option<Vec<f64>>> {
+    ) -> PyResult<GraphicsBatchTimesTheParentReplied> {
         let op = PyDict::new(python);
         op.set_item("op", "run_graphics_draw_batch")?;
         op.set_item("draws", draws)?;
@@ -362,10 +362,14 @@ impl HelperProcessGpuExchangeClient {
         let run_response =
             escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, &op)?;
         self.note_the_texture_layouts_a_run_left(&run_response);
-        Ok(run_response
-            .get_item("gpu_time_of_each_draw_ms")
-            .ok()
-            .and_then(|times| times.extract::<Vec<f64>>().ok()))
+        let field = |name: &str| run_response.get_item(name).ok();
+        Ok(GraphicsBatchTimesTheParentReplied {
+            gpu_time_of_each_draw_ms: field("gpu_time_of_each_draw_ms")
+                .and_then(|times| times.extract::<Vec<f64>>().ok()),
+            cpu_ms_through_the_submit: field("cpu_ms_through_the_submit")
+                .and_then(|ms| ms.extract::<f64>().ok()),
+            gpu_wait_ms: field("gpu_wait_ms").and_then(|ms| ms.extract::<f64>().ok()),
+        })
     }
 
     /// Build a ray-tracing kernel in the parent and take back its id plus the

@@ -207,6 +207,17 @@ pub(crate) struct EscalateResponseOk {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) gpu_time_of_each_draw_ms: Option<Vec<f64>>,
 
+    /// How long the CPU spent on a `run_graphics_draw_batch` up to its
+    /// submission, recording included, in milliseconds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) cpu_ms_through_the_submit: Option<f64>,
+
+    /// How long a `run_graphics_draw_batch` waited on the GPU after its
+    /// submission, in milliseconds: the GPU's own execution and whatever was
+    /// queued ahead of it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) gpu_wait_ms: Option<f64>,
+
     /// Resolved usage tokens (set on acquire_texture responses). Array reflects
     /// the exact flags the host honored.
     #[serde(skip_serializing_if = "Option::is_none")]

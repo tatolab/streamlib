@@ -344,7 +344,7 @@ class AmbientOcclusion:
                     "push_constants": constants,
                 },
             ),
-            # Timed with the scan, under one name: a node reports at most 16 named timings.
+            # Timed with the scan, under one name: a node reports at most 24 named timings.
             FramePass(
                 "occlusion",
                 self.smoothing_kernel,

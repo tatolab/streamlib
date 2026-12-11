@@ -183,7 +183,7 @@ class CopiesDrawn:
         return [
             drawn,
             *(
-                # Timed with the pass it adds to: a node reports at most 16 named timings.
+                # Timed with the pass it adds to: a node reports at most 24 named timings.
                 FramePass(
                     drawn.name,
                     drawn.kernel,

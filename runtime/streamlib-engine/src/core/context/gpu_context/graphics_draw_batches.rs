@@ -170,6 +170,24 @@ impl BatchedGraphicsKernelDraw {
     }
 }
 
+/// How long one batch of draws took, on the CPU and on the GPU.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[derive(Debug, Clone, PartialEq)]
+pub struct GraphicsBatchTimes {
+    /// The CPU's time from the start of the batch's recording through its
+    /// submission.
+    pub cpu_time_through_the_submit: std::time::Duration,
+    /// The CPU's wait on the GPU after the submission: the GPU's own execution
+    /// and whatever the queue held ahead of it.
+    pub gpu_wait: std::time::Duration,
+    /// How long the GPU spent on each draw, in the batch's order, read from a
+    /// timestamp the recording writes after each: from the previous draw
+    /// finishing, or the recording starting, to this one finishing, so a
+    /// draw's barriers count as its own. `None` when the queue writes no
+    /// timestamps, or the batch holds more draws than a recording marks.
+    pub gpu_time_of_each_draw: Option<Vec<std::time::Duration>>,
+}
+
 impl GpuContext {
     /// Record every draw in `batch` into one command buffer, submit once, and
     /// return when that submission has retired.
@@ -197,16 +215,14 @@ impl GpuContext {
     /// bindings before either had run, and a slot past the kernel's ring has no
     /// descriptor set. Both are refused by name.
     ///
-    /// Returns how long the GPU spent on each draw, in the batch's order, read
-    /// from a timestamp the recording writes after each: from the previous
-    /// draw finishing, or the recording starting, to this one finishing, so a
-    /// draw's barriers count as its own. `None` when the queue writes no
-    /// timestamps, or the batch holds more draws than a recording marks.
+    /// Returns how long the CPU took up to the submission, how long it then
+    /// waited on the GPU, and how long the GPU spent on each draw, as
+    /// [`GraphicsBatchTimes`] says.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn draw_graphics_kernel_batch(
         &self,
         batch: &[BatchedGraphicsKernelDraw],
-    ) -> Result<Option<Vec<std::time::Duration>>> {
+    ) -> Result<GraphicsBatchTimes> {
         self.draw_graphics_kernel_batch_with_copies(&[], batch, &[])
     }
 
@@ -222,9 +238,13 @@ impl GpuContext {
         copies_before: &[ResolvedSurfaceCopy<'_>],
         batch: &[BatchedGraphicsKernelDraw],
         copies_after: &[ResolvedSurfaceCopy<'_>],
-    ) -> Result<Option<Vec<std::time::Duration>>> {
+    ) -> Result<GraphicsBatchTimes> {
         if copies_before.is_empty() && batch.is_empty() && copies_after.is_empty() {
-            return Ok(Some(Vec::new()));
+            return Ok(GraphicsBatchTimes {
+                cpu_time_through_the_submit: std::time::Duration::ZERO,
+                gpu_wait: std::time::Duration::ZERO,
+                gpu_time_of_each_draw: Some(Vec::new()),
+            });
         }
         for (index, draw) in batch.iter().enumerate() {
             let descriptor_sets = draw.kernel.descriptor_sets_in_flight();
@@ -325,27 +345,30 @@ impl GpuContext {
         // down, so a short batch's execution stretches with the clock and not
         // with what it draws; a wait close to its execution is that, not a
         // stall.
-        let waited = submitted.elapsed();
-        let gpu_time_of_each_draw = recorder
-            .gpu_times_between_the_latest_submissions_marks()
-            .map(|mut times| {
-                if copies_before_are_timed_apart && !times.is_empty() {
-                    times.remove(0);
-                }
-                times
-            })
-            .filter(|times| times.len() == batch.len());
+        let times = GraphicsBatchTimes {
+            cpu_time_through_the_submit: submitted.duration_since(started),
+            gpu_wait: submitted.elapsed(),
+            gpu_time_of_each_draw: recorder
+                .gpu_times_between_the_latest_submissions_marks()
+                .map(|mut times| {
+                    if copies_before_are_timed_apart && !times.is_empty() {
+                        times.remove(0);
+                    }
+                    times
+                })
+                .filter(|times| times.len() == batch.len()),
+        };
         tracing::debug!(
             rhi_op = "draw_graphics_kernel_batch",
             draws = batch.len(),
-            before_the_wait_ms = submitted.duration_since(started).as_secs_f64() * 1000.0,
-            waited_ms = waited.as_secs_f64() * 1000.0,
+            before_the_wait_ms = times.cpu_time_through_the_submit.as_secs_f64() * 1000.0,
+            waited_ms = times.gpu_wait.as_secs_f64() * 1000.0,
             gpu_execution_ms = recorder
                 .gpu_time_of_the_latest_submission()
                 .map(|gpu| gpu.as_secs_f64() * 1000.0),
             "GpuContext::draw_graphics_kernel_batch — one submission, one wait"
         );
-        Ok(gpu_time_of_each_draw)
+        Ok(times)
     }
 
     /// The draw recorder, held: no batch stages a binding or records while the
