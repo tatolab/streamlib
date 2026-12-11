@@ -50,6 +50,13 @@ def test_the_fragment_compiles(shape, see_through, tmp_path: Path):
     compiled(preview_surface_fragment(generated_preview_surface_shader(shape, see_through), BINDINGS), tmp_path)
 
 
+def test_the_color_pass_fragment_with_its_hand_off_compiles(tmp_path: Path):
+    from tatolab.scene.scene_render_shaders import SCENE_RENDER_COLOR_FRAGMENT_SLANG
+
+    assert "bool left_to_materialx(VertexToFragment fragment)" in SCENE_RENDER_COLOR_FRAGMENT_SLANG
+    compiled(SCENE_RENDER_COLOR_FRAGMENT_SLANG, tmp_path)
+
+
 def test_each_texture_is_read_as_varying_from_one_fragment_to_the_next(tmp_path: Path):
     fragment = preview_surface_fragment(generated_preview_surface_shader(TEXTURED, False), BINDINGS)
 
@@ -104,7 +111,8 @@ struct View { uint flags; };
 static View view;
 static bool dropped;
 static const uint TEXELS_PER_MATERIAL = 2u;
-static const int FRAGMENTS = 8;
+static const int FRAGMENTS = 9;
+static const uint GRID_KIND_BACKGROUND = 1u;
 static const float4 RECORDS[8] = {
     float4(0.0, 0.0, 1.0, 0.0), float4(1.0, 1.0, 1.0, 0.0),
     float4(0.0, 0.0, 1.0, 0.0), float4(0.3, 0.3, 0.3, 0.0),
@@ -122,7 +130,7 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
     // card, material, copy, kind, for each flag setting.
     int4 fragments[FRAGMENTS] = {
         int4(0, 0, 0, 0), int4(0, 1, 0, 0), int4(0, 2, 0, 0), int4(1, -1, 0, 0), int4(0, 0, 1, 0),
-        int4(0, 3, 0, 0), int4(0, 3, 1, 0), int4(0, 1, 1, 0),
+        int4(0, 3, 0, 0), int4(0, 3, 1, 0), int4(0, 1, 1, 0), int4(1, -1, 0, 1),
     };
     uint settings[3] = { 0u, THE_THROUGH, THE_THROUGH | THE_LAID_OVER };
     for (int setting = 0; setting < 3; setting++) {
@@ -144,12 +152,12 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
 HAND_OFF_MAIN = """
 #include <cstdio>
 int main() {
-    Vector<float, 4> written[24];
+    Vector<float, 4> written[27];
     GlobalParams_0 globals;
     globals.results_0.data = written;
-    globals.results_0.count = 24;
+    globals.results_0.count = 27;
     _evaluate(nullptr, nullptr, &globals);
-    for (int index = 0; index < 24; index++) std::printf("%g %g\\n", written[index].x, written[index].y);
+    for (int index = 0; index < 27; index++) std::printf("%g %g\\n", written[index].x, written[index].y);
     return 0;
 }
 """
@@ -181,14 +189,15 @@ def test_the_color_pass_leaves_to_materialx_what_it_draws_in_the_part_it_belongs
     rows = subprocess.run([str(tmp_path / "hand_off")], capture_output=True, text=True, check=True).stdout.split("\n")
     # (dropped, left to MaterialX) for: translated opaque, translated see-through, opaque shaded
     # here, a camera card, a copy bound to the translated opaque material, glass shaded here, a
-    # copy bound to that glass, a copy bound to the translated see-through material.
+    # copy bound to that glass, a copy bound to the translated see-through material, a camera
+    # background.
     got = [tuple(int(float(value)) for value in row.split()) for row in rows if row]
-    assert got[0:8] == [(0, 0)] * 8, "with the flag off the color pass draws everything"
-    assert got[8:16] == [(0, 1), (1, 0), (0, 0), (1, 0), (0, 0), (1, 0), (1, 0), (1, 0)], (
-        "its first part: the opaque translated surface black at its depth, the opaque surface and "
-        "copy shaded here drawn, everything laid over dropped"
+    assert got[0:9] == [(0, 0)] * 9, "with the flag off the color pass draws everything"
+    assert got[9:18] == [(0, 1), (1, 0), (0, 0), (1, 0), (0, 0), (1, 0), (1, 0), (1, 0), (0, 0)], (
+        "its first part: the opaque translated surface black at its depth, the opaque surface, the "
+        "copy shaded here and the background drawn, everything laid over dropped"
     )
-    assert got[16:24] == [(1, 0), (1, 0), (1, 0), (0, 0), (1, 0), (0, 0), (0, 0), (0, 0)], (
+    assert got[18:27] == [(1, 0), (1, 0), (1, 0), (0, 0), (1, 0), (0, 0), (0, 0), (0, 0), (1, 0)], (
         "its second part: the card, the glass and the see-through copies, which the MaterialX "
         "passes draw none of"
     )
