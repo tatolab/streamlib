@@ -367,10 +367,10 @@ class _GraphicsBufferBindingRefusalProbe(_GraphicsKernelProbeBase):
 @node.meta(description="A uniform-buffer binding a draw cannot name a surface for")
 @node(execution="manual")
 def GraphicsBufferBindingRefusalProbe(*, ctx: RuntimeContextFullAccess) -> None:
-    """A uniform-buffer binding is reflected, declared and refused at the draw.
+    """A uniform-buffer binding handed a surface is refused at the draw.
 
-    No escalate op mints a uniform buffer, so a draw that accepted a surface
-    here would bind whatever the descriptor last held. The name is read back
+    A draw fills a uniform buffer with the bytes it is handed, laid out as the
+    shaders lay it out, so a surface is no value for one. The name is read back
     off the kernel rather than spelled here — how reflection names a uniform
     block is the shader's business, and the refusal has to name whatever it
     named.

@@ -25,7 +25,15 @@ from tatolab.runtime._function_node_compilation import (
     compile_function_node_to_its_evaluate_entry,
     prepare_function_node_to_evaluate,
 )
-from tatolab.stream import NumberRange, NumberUnit, PinMeaning, State, Stateful, node
+from tatolab.stream import (
+    NodeDeclarationRefusal,
+    NumberRange,
+    NumberUnit,
+    PinMeaning,
+    State,
+    Stateful,
+    node,
+)
 from tatolab.stream import _function_node_declaration
 
 from function_node_test_nodes import (
@@ -91,9 +99,20 @@ def square_root(x: float = 0.0) -> float:
     return math.sqrt(x)
 
 
-@node
 def count_from(start: int = 2**53 + 1) -> int:
     return start
+
+
+@dataclass(frozen=True)
+class CountPastAnF64:
+    count: int = 2**53 + 1
+
+
+@node
+def count_from_past_an_f64(
+    step: float = 1.0, *, previous: State[CountPastAnF64]
+) -> Stateful[int, CountPastAnF64]:
+    return previous.count, CountPastAnF64(previous.count)
 
 
 def call_the_evaluate_entry(
@@ -212,9 +231,15 @@ def test_a_body_that_raises_answers_the_refused_status():
     assert the_evaluate_entry_status(square_root_compiled, [-1.0]) == -1
 
 
-def test_an_int_default_an_f64_cannot_hold_exactly_is_refused():
+def test_an_int_state_default_an_f64_cannot_hold_exactly_is_refused():
     with pytest.raises(FunctionNodeDoesNotCompile, match="only up to 2\\*\\*53"):
-        compiled(count_from)
+        compiled(count_from_past_an_f64)
+
+
+def test_an_int_pin_default_an_f64_cannot_hold_exactly_is_refused_where_it_is_declared():
+    with pytest.raises(NodeDeclarationRefusal) as refused:
+        node(count_from)
+    assert refused.value.finding_code == "pin_default_outside_its_range"
 
 
 def test_what_is_not_a_function_node_is_refused():
