@@ -29,11 +29,11 @@ const OPAQUE_RED_RGBA: [u8; 4] = [255, 0, 0, 255];
 
 /// A quad over the left half of the target: four corners, two triangles.
 const LEFT_HALF_QUAD_CORNERS: [[f32; 2]; 4] = [[-1.0, -1.0], [0.0, -1.0], [0.0, 1.0], [-1.0, 1.0]];
-const LEFT_HALF_QUAD_INDICES: [u16; 6] = [0, 1, 2, 0, 2, 3];
+pub(super) const LEFT_HALF_QUAD_INDICES: [u16; 6] = [0, 1, 2, 0, 2, 3];
 
 const TARGET_SIDE: u32 = 64;
 
-fn corner_bytes() -> Vec<u8> {
+pub(super) fn corner_bytes() -> Vec<u8> {
     LEFT_HALF_QUAD_CORNERS
         .iter()
         .flatten()
@@ -42,13 +42,13 @@ fn corner_bytes() -> Vec<u8> {
 }
 
 /// Panic naming `what` unless `response` is an `Ok`.
-fn expect_ok(response: EscalateResponse, what: &str) {
+pub(super) fn expect_ok(response: EscalateResponse, what: &str) {
     if !matches!(response, EscalateResponse::Ok(_)) {
         panic!("{what} failed: {response:?}");
     }
 }
 
-fn index_bytes(indices: &[u16]) -> Vec<u8> {
+pub(super) fn index_bytes(indices: &[u16]) -> Vec<u8> {
     indices
         .iter()
         .flat_map(|index| index.to_le_bytes())
@@ -56,7 +56,7 @@ fn index_bytes(indices: &[u16]) -> Vec<u8> {
 }
 
 /// A kernel whose vertex stage reads `float2` positions from binding 0.
-fn register_position_attribute_kernel(
+pub(super) fn register_position_attribute_kernel(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
 ) -> String {
@@ -81,7 +81,7 @@ fn register_position_attribute_kernel(
     register_graphics_kernel_or_panic(sandbox, registry, req).handle_id
 }
 
-fn registered_colour_target(
+pub(super) fn registered_color_target(
     sandbox: &GpuContextLimitedAccess,
     surface_id: &str,
 ) -> crate::core::context::PooledTextureHandle {
@@ -99,7 +99,7 @@ fn registered_colour_target(
 
 /// An indexed draw of the left-half quad from `vertex_buffer` and
 /// `index_buffer` into `target_surface_id`.
-fn indexed_quad_draw_req(
+pub(super) fn indexed_quad_draw_req(
     kernel_id: &str,
     target_surface_id: &str,
     vertex_buffer: &str,
@@ -133,7 +133,7 @@ fn an_indexed_draw_paints_the_triangles_its_geometry_buffers_describe() {
         &index_bytes(&LEFT_HALF_QUAD_INDICES),
         vec![EscalateGeometryBufferUsage::Index],
     );
-    let target = registered_colour_target(&sandbox, "geometry-target");
+    let target = registered_color_target(&sandbox, "geometry-target");
 
     match draw(
         &sandbox,
@@ -185,7 +185,7 @@ fn an_index_past_the_end_of_the_vertex_buffer_is_refused_before_submission() {
         &index_bytes(&[0, 1, 2, 0, 2, 4]),
         vec![EscalateGeometryBufferUsage::Index],
     );
-    let _target = registered_colour_target(&sandbox, "overrun-target");
+    let _target = registered_color_target(&sandbox, "overrun-target");
 
     let message = refusal_message(draw(
         &sandbox,
@@ -241,7 +241,7 @@ fn a_refill_after_a_passing_draw_has_its_new_indices_checked_by_the_next_draw() 
         &index_bytes(&LEFT_HALF_QUAD_INDICES),
         vec![EscalateGeometryBufferUsage::Index],
     );
-    let _target = registered_colour_target(&sandbox, "refilled-target");
+    let _target = registered_color_target(&sandbox, "refilled-target");
     let draw_the_quad = || {
         draw(
             &sandbox,
@@ -296,7 +296,7 @@ fn a_draw_binds_each_geometry_buffer_only_in_a_role_it_was_created_for() {
         &corner_bytes(),
         vec![EscalateGeometryBufferUsage::Vertex],
     );
-    let _target = registered_colour_target(&sandbox, "roles-target");
+    let _target = registered_color_target(&sandbox, "roles-target");
 
     // A buffer created for vertices only, named as the index buffer.
     let mut vertices_as_indices =
@@ -368,7 +368,7 @@ fn a_draw_binds_only_the_geometry_buffers_its_own_helper_holds() {
     );
     let another_helper = EscalateHandleRegistry::new();
     let kernel_id = register_position_attribute_kernel(&sandbox, &another_helper);
-    let _target = registered_colour_target(&sandbox, "foreign-geometry-target");
+    let _target = registered_color_target(&sandbox, "foreign-geometry-target");
     let message = refusal_message(draw(
         &sandbox,
         &another_helper,
@@ -442,7 +442,7 @@ fn a_geometry_buffer_holds_the_helpers_bytes_until_its_handle_is_released() {
 
 /// The bytes the geometry buffer `surface_id` holds now, read back through a
 /// GPU copy, since no host mapping reaches its memory.
-fn bytes_held_by(sandbox: &GpuContextLimitedAccess, surface_id: &str) -> Vec<u8> {
+pub(super) fn bytes_held_by(sandbox: &GpuContextLimitedAccess, surface_id: &str) -> Vec<u8> {
     let buffer = sandbox
         .host_inner()
         .resolve_buffer_from_the_parent_wide_map_by_surface_id(surface_id)
@@ -529,8 +529,8 @@ fn a_vertex_buffer_refilled_after_a_draw_moves_what_the_next_draw_paints() {
         &index_bytes(&LEFT_HALF_QUAD_INDICES),
         vec![EscalateGeometryBufferUsage::Index],
     );
-    let left_target = registered_colour_target(&sandbox, "left-half-target");
-    let right_target = registered_colour_target(&sandbox, "right-half-target");
+    let left_target = registered_color_target(&sandbox, "left-half-target");
+    let right_target = registered_color_target(&sandbox, "right-half-target");
     let draw_into = |target_surface_id: &str| {
         expect_ok(
             draw(
@@ -788,7 +788,7 @@ fn an_offset_outside_its_buffer_or_off_the_index_size_is_refused_and_an_inside_o
         &index_bytes(&LEFT_HALF_QUAD_INDICES),
         vec![EscalateGeometryBufferUsage::Index],
     );
-    let _target = registered_colour_target(&sandbox, "offset-target");
+    let _target = registered_color_target(&sandbox, "offset-target");
     let with_index_offset = |offset: &str, index_count: u32| {
         let mut run = indexed_quad_draw_req(
             &kernel_id,
@@ -904,7 +904,7 @@ fn an_instance_rate_binding_refuses_a_draw_reading_instances_past_its_end() {
         &corner_bytes(),
         vec![EscalateGeometryBufferUsage::Vertex],
     );
-    let _target = registered_colour_target(&sandbox, "instanced-target");
+    let _target = registered_color_target(&sandbox, "instanced-target");
 
     let mut run = make_run_req("run-instanced", &kernel_id, "instanced-target");
     run.extent_width = TARGET_SIDE;
