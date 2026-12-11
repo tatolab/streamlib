@@ -236,6 +236,72 @@
         }
       ],
       "references": "scripts/reference_suite/alab.json"
+    },
+    {
+      "name": "materialx",
+      "kind": "MaterialX materials",
+      "credit": {
+        "title": "Tatolab MaterialX balls",
+        "notice": "Tatolab LLC, built by scripts/build_materialx_reference_scene.py; materials from Poly Haven in MaterialX: Herringbone Parquet (Jenelle van Heerden, Sergej Majboroda), Painted Plaster Wall (Amal Kumar), Marble 01, Rusty Metal 02 and Metal Plate (Rob Tuytel); HDRI Studio Small 09 (Sergej Majboroda)",
+        "source": "https://polyhaven.com",
+        "license": "GPL-3.0-only, with CC0 1.0 materials and HDRI from Poly Haven",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "fetch": [
+        {
+          "url": "https://gh-artifact.tatolab.com/streamlib/tat-959/scenes/materialx-4ed03ae2b25a.zip",
+          "sha256": "4ed03ae2b25a005daebb9b34c76f7d7ed2c87829f3ba5f18be6eb074d8084cb8"
+        }
+      ],
+      "wrap": {
+        "entry": "scene.usda",
+        "prim": "/root",
+        "up_axis": "Y",
+        "meters_per_unit": 1.0,
+        "environment": {
+          "texture": "examples/virtual-set/scenes/textures/studio_small_09_2k.hdr",
+          "intensity": 1.0
+        },
+        "camera": {
+          "focal_length": 35.0,
+          "horizontal_aperture": 36.0,
+          "vertical_aperture": 20.25,
+          "clipping_range": [
+            0.05,
+            100.0
+          ]
+        }
+      },
+      "shots": [
+        {
+          "name": "balls",
+          "translate": [
+            0.0,
+            1.0,
+            3.2
+          ],
+          "rotateXYZ": [
+            -10.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "name": "close",
+          "translate": [
+            0.55,
+            0.45,
+            1.25
+          ],
+          "rotateXYZ": [
+            -6.0,
+            14.0,
+            0.0
+          ],
+          "focalLength": 50.0
+        }
+      ],
+      "references": "scripts/reference_suite/materialx.json"
     }
   ]
 }

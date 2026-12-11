@@ -15,8 +15,8 @@ fn the_repositorys_suite_credits_every_scene_and_frames_every_fetched_one() {
     let suite = repository_suite();
 
     assert!(
-        suite.scenes.len() >= 4,
-        "the suite holds the virtual set and at least three more scenes"
+        suite.scenes.len() >= 5,
+        "the suite holds the virtual set, the MaterialX scene and at least three more scenes"
     );
     for scene in &suite.scenes {
         let credit = &scene.credit;

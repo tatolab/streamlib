@@ -144,3 +144,29 @@ def test_a_shader_whose_environment_lighting_is_written_otherwise_is_refused_wit
     changed = dataclasses.replace(shader, pixel_source=shader.pixel_source.replace("mx_latlong_alpha_to_lod(avgAlpha)", "0.0"))
     with pytest.raises(MaterialXShaderNotGenerated, match="reads its environment otherwise"):
         scene_render_fragment(changed, {"parquet_color_file": 0, "parquet_normal_file": 1}, SCENE_RENDER_SHARED_SLANG, BINDINGS, 4)
+
+
+def test_the_fragment_lights_the_material_with_the_scene_s_lights_in_their_shadows(tmp_path: Path):
+    from tatolab.scene.scene_render_materialx import BINDINGS
+    from tatolab.scene.scene_render_shaders import SCENE_RENDER_SHARED_SLANG
+
+    shader = generated_material_shader(the_parquet(tmp_path), "parquet")
+    fragment = scene_render_fragment(shader, {"parquet_color_file": 0, "parquet_normal_file": 1}, SCENE_RENDER_SHARED_SLANG, BINDINGS, 4)
+
+    assert not re.search(r"\bu_lightData\b", fragment), "MaterialX's light list is neither read nor bound"
+    assert "return int(view.light_count);" in fragment, "the loop runs over the scene's lights"
+    assert "scene_light(activeLightIndex, vd.positionWorld, normalize(vd.normalWorld), u_viewPosition, lightShader);" in fragment
+    assert "texel_of(records, view.first_light_texel + light * TEXELS_PER_LIGHT + texel)" in fragment, "each read from the records the color pass reads"
+    assert "radiance *= shadow_reaching(light, position, surface_normal, l, center);" in fragment
+    assert "Sampler2D shadow_atlas;" in fragment, "in the color pass's shadows"
+    assert fragment.index("float shadow_reaching(") < fragment.index("void scene_light("), "declared before it is read"
+
+
+def test_a_shader_whose_light_loop_is_written_otherwise_is_refused_with_why(tmp_path: Path):
+    from tatolab.scene.scene_render_materialx import BINDINGS
+    from tatolab.scene.scene_render_shaders import SCENE_RENDER_SHARED_SLANG
+
+    shader = generated_material_shader(the_parquet(tmp_path), "parquet")
+    changed = dataclasses.replace(shader, pixel_source=shader.pixel_source.replace("u_lightData[activeLightIndex]", "u_lightData[0]"))
+    with pytest.raises(MaterialXShaderNotGenerated, match="reads its lights otherwise"):
+        scene_render_fragment(changed, {"parquet_color_file": 0, "parquet_normal_file": 1}, SCENE_RENDER_SHARED_SLANG, BINDINGS, 4)

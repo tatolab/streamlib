@@ -357,6 +357,22 @@ def keep_the_glowing_surfaces_from_lighting(stage, notes):
     notes.append(f"the glowing meshes {kept} show to the camera and cast shadows but light nothing")
 
 
+def note_the_materialx_materials(stage, notes):
+    """Name each material whose `mtlx` render context names a MaterialX document. Blender's
+    MaterialX import is partial, so it renders the material's universal surface; the suite's
+    MaterialX scene gives each one a Preview Surface reading the document's own images."""
+    sourced = sorted(
+        str(prim.GetPath())
+        for prim in stage.Traverse()
+        if prim.IsA(UsdShade.Material) and UsdShade.Material(prim).GetSurfaceOutput("mtlx").HasConnectedSource()
+    )
+    if sourced:
+        notes.append(
+            "Blender renders the universal surface of each material with a MaterialX source, its "
+            f"MaterialX import being partial: {sourced}"
+        )
+
+
 def dither_the_blended_surfaces(notes):
     """Draw every blended material dithered. The import blends each material whose opacity is
     connected, opaque or not, and EEVEE draws a blended surface in a pass of its own, unsorted
@@ -767,6 +783,7 @@ def main():
     power_the_area_lights(stage, notes)
     if to_render.glowing_surfaces_light_nothing:
         keep_the_glowing_surfaces_from_lighting(stage, notes)
+    note_the_materialx_materials(stage, notes)
     dither_the_blended_surfaces(notes)
     lights = the_lights_as_rendered()
     card = add_the_card(stage, to_render.card_prim) if to_render.card_prim else None
