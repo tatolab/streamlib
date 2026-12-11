@@ -78,7 +78,13 @@ FARTHEST_REFLECTED = 30.0
 ROUGHNESS_FADING_FROM = 0.25
 ROUGHNESS_FADED_BY = 0.45
 #: The widest blur, in pixels, a rough surface reads the frame before's light with.
-WIDEST_BLUR_PIXELS = 24.0
+WIDEST_BLUR_PIXELS = 48.0
+#: How many taps the blur reads the frame before's light with.
+BLUR_TAP_COUNT = 16
+#: The tangent of the half-angle of a GGX lobe's reflected cone, per unit of its alpha (the
+#: roughness squared): EEVEE's cone from roughness, `exp2(-3.32193 * alpha * alpha)` as its cosine,
+#: is about this across the roughness the reflections reach.
+LOBE_TANGENT_PER_ALPHA = 2.1
 
 #: How many frames the march's starting offsets run through before they repeat, while they move
 #: from frame to frame.
@@ -138,13 +144,11 @@ static const uint HALVINGS = {CLOSING_IN_HALVINGS}u;
 static const float FADING_FROM = {ROUGHNESS_FADING_FROM};
 static const float FADED_BY = {ROUGHNESS_FADED_BY};
 static const float WIDEST_BLUR = {WIDEST_BLUR_PIXELS};
+static const uint BLUR_TAPS = {BLUR_TAP_COUNT}u;
+static const float LOBE_TANGENT_PER_ALPHA = {LOBE_TANGENT_PER_ALPHA};
 static const float BRIGHTEST = {HDR_BRIGHTEST!r};
-// A fixed ring of taps around the point read, at 0.5 and 1 of the blur's radius, so a still
-// camera reads the same blur every frame.
-static const float2 BLUR_TAPS[8] = {{
-    float2(0.5, 0.0), float2(0.0, 0.5), float2(-0.5, 0.0), float2(0.0, -0.5),
-    float2(0.7071, 0.7071), float2(-0.7071, 0.7071), float2(-0.7071, -0.7071), float2(0.7071, -0.7071)
-}};
+static const float GOLDEN_ANGLE = 2.39996323;
+static const float PI = 3.14159265;
 
 float depth_of(float nearness) {{
     float near = origin_x.w;
@@ -291,22 +295,29 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
                 * (1.0 - smoothstep(0.75, 1.0, behind_at * length_followed / farthest_reflected))
                 * (1.0 - smoothstep(FADING_FROM, FADED_BY, roughness));
     if (share <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);
-    // The lobe's width grows with roughness squared, as GGX's alpha does, over the ray's length.
+    // The lobe's cone widens over the ray's length, as wide as GGX's alpha makes it.
     float travelled = length(hit - start);
-    float blur = min(travelled * roughness * roughness * 0.6, WIDEST_BLUR) / picture_size.y;
-    float2 aspect = float2(picture_size.y / picture_size.x, 1.0);
-    float3 light = {REFLECTIONS_LIGHT_THE_FRAME_BEFORE_BINDING}.SampleLevel(uv_before, 0.0).rgb;
-    float weights = 1.0;
-    if (blur * picture_size.y >= 0.75) {{
-        for (uint tap = 0u; tap < 8u; tap++) {{
-            float2 offset = BLUR_TAPS[tap] * (tap < 4u ? 1.0 : 2.0) * blur * aspect;
-            float weight = tap < 4u ? 0.8 : 0.5;
-            light += {REFLECTIONS_LIGHT_THE_FRAME_BEFORE_BINDING}.SampleLevel(uv_before + offset, 0.0).rgb * weight;
-            weights += weight;
-        }}
+    float blur_pixels = min(travelled * LOBE_TANGENT_PER_ALPHA * roughness * roughness, WIDEST_BLUR);
+    // Taps on a golden-angle spiral filling the blur's disc, turned by the pixel's march offset so
+    // neighbours' taps fall between each other's. The light kept is premultiplied by how much of
+    // each pixel the scene covers: where a tap falls on the dome behind the scene, which the
+    // light holds none of, the share thins and the colour pass takes the dome there instead, as
+    // it does over clear glass that covers nothing.
+    float turn = offset * 2.0 * PI;
+    float4 light = float4(0.0, 0.0, 0.0, 0.0);
+    float weights = 0.0;
+    uint taps = blur_pixels >= 0.75 ? BLUR_TAPS : 1u;
+    for (uint tap = 0u; tap < taps; tap++) {{
+        float from_centre = taps == 1u ? 0.0 : sqrt((float(tap) + 0.5) / float(taps));
+        float angle = float(tap) * GOLDEN_ANGLE + turn;
+        float2 offset = float2(cos(angle), sin(angle)) * from_centre * blur_pixels / picture_size;
+        float weight = exp(-2.0 * from_centre * from_centre);
+        light += {REFLECTIONS_LIGHT_THE_FRAME_BEFORE_BINDING}.SampleLevel(uv_before + offset, 0.0) * weight;
+        weights += weight;
     }}
-    light = min(max(light / weights, 0.0), BRIGHTEST);
-    return float4(light, share);
+    float covered = saturate(light.a / weights);
+    if (covered <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);
+    return float4(min(max(light.rgb / light.a, 0.0), BRIGHTEST), share * covered);
 }}
 """
 
