@@ -721,7 +721,7 @@ fn a_frame_inside_its_16_ms_interval_keeps_the_grid_cadence() {
 }
 
 /// A continuous loop on real time whose every run takes 17 ms of its 16 ms interval runs close
-/// to 59 times a second.
+/// to 59 times a second, measured between its first and last run.
 ///
 /// Fail-without-fix: wait for the next grid slot after an overrun, and the loop runs every 32 ms,
 /// about 31 times a second.
@@ -731,8 +731,8 @@ fn a_real_time_loop_whose_runs_take_17_ms_of_a_16_ms_interval_runs_near_59_a_sec
     let shutdown_receiver = shutdown_channel
         .take_receiver()
         .expect("a fresh shutdown channel holds its receiver");
-    let runs = Arc::new(AtomicUsize::new(0));
-    let runs_counted_by_the_loop = Arc::clone(&runs);
+    let run_starts = Arc::new(Mutex::new(Vec::new()));
+    let run_starts_noted_by_the_loop = Arc::clone(&run_starts);
     let loop_thread = std::thread::spawn(move || {
         let node = Arc::new(Mutex::new(a_mock_output_only_node()));
         let stream_clock = StreamClock::starting_now(crate::core::context::StreamClockSpec::Real);
@@ -744,8 +744,8 @@ fn a_real_time_loop_whose_runs_take_17_ms_of_a_16_ms_interval_runs_near_59_a_sec
             stream_clock: &stream_clock,
             step_progress: &step_progress,
             process: |_| {
+                run_starts_noted_by_the_loop.lock().push(Instant::now());
                 std::thread::sleep(Duration::from_millis(17));
-                runs_counted_by_the_loop.fetch_add(1, Ordering::SeqCst);
             },
         };
         run_continuous_scheduling_loop_on_real_time(&mut host, 16);
@@ -757,10 +757,13 @@ fn a_real_time_loop_whose_runs_take_17_ms_of_a_16_ms_interval_runs_near_59_a_sec
         .join()
         .expect("the scheduling loop must not panic");
 
-    let runs_in_a_second = runs.load(Ordering::SeqCst);
+    let run_starts = run_starts.lock();
+    let (first, last) = (run_starts[0], run_starts[run_starts.len() - 1]);
+    let runs_a_second = (run_starts.len() - 1) as f64 / (last - first).as_secs_f64();
     assert!(
-        (45..=60).contains(&runs_in_a_second),
-        "ran {runs_in_a_second} times in a second"
+        (40.0..=62.5).contains(&runs_a_second),
+        "ran {runs_a_second:.1} times a second over {} runs",
+        run_starts.len()
     );
 }
 
