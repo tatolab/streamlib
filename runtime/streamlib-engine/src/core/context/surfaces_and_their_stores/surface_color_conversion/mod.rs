@@ -12,18 +12,16 @@ use std::collections::HashMap;
 use crate::core::color::{ColorSpaceKind, H273ColorVui};
 use crate::core::context::{GpuContext, TextureRegistration};
 use crate::core::rhi::{
-    PixelBuffer, PixelFormat, PixelPlanesWithinOneAllocation, RhiColorConverter, TextureFormat,
-    VulkanLayout,
+    PixelBuffer, PixelFormat, PixelPlanesWithinOneAllocation, RhiColorConverter, VulkanLayout,
 };
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::{
     COLOR_CONVERTER_WORKGROUP_SIZE, RhiCommandRecorder, VulkanAccess, VulkanStage,
+    buffer_to_image_destination_pixel_format,
 };
 
 #[cfg(target_os = "macos")]
 mod adopted_nv12_iosurface_conversion_recording;
-#[cfg(test)]
-mod destination_pixel_format_tests;
 mod rgba_texture_conversion_recording;
 mod session_resolved_surfaces;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -212,7 +210,7 @@ impl SurfaceColorConversionSession {
             ColorSpaceKind::Yuv,
         );
         let destination_pixel_format =
-            color_conversion_destination_pixel_format(destination_texture.format())?;
+            buffer_to_image_destination_pixel_format(destination_texture.format())?;
         let converter_key = (source.pixel_format, destination_pixel_format);
         let color_converter = match self
             .color_converters_by_source_and_destination_format
@@ -626,22 +624,6 @@ fn iosurface_planes_within_its_allocation(
     )
 }
 
-/// The converter destination a texture of `texture_format` is: `Rgba32` for
-/// `rgba8_unorm`, `Rgba16Float` for `rgba16_float`, the two a YCbCr source
-/// converts into.
-pub(crate) fn color_conversion_destination_pixel_format(
-    texture_format: TextureFormat,
-) -> Result<PixelFormat> {
-    match texture_format {
-        TextureFormat::Rgba8Unorm => Ok(PixelFormat::Rgba32),
-        TextureFormat::Rgba16Float => Ok(PixelFormat::Rgba16Float),
-        other => Err(Error::GpuError(format!(
-            "a {other:?} texture is no conversion destination; the conversion writes rgba8_unorm \
-             or rgba16_float"
-        ))),
-    }
-}
-
 /// The texture `surface_id` names, refused unless the converter can write it:
 /// an `rgba8_unorm` or `rgba16_float` texture allocated with `storage_binding`
 /// usage.
@@ -652,7 +634,7 @@ fn resolve_color_conversion_destination(
     gpu.refuse_a_retired_frame_id(surface_id)?;
     let registration = gpu.resolve_texture_registration_by_surface_id(surface_id, None, 0, 0)?;
     let texture = registration.texture();
-    color_conversion_destination_pixel_format(texture.format())
+    buffer_to_image_destination_pixel_format(texture.format())
         .map_err(|refusal| Error::GpuError(format!("surface {surface_id}: {refusal}")))?;
     if !texture.supports_storage_write() {
         return Err(Error::GpuError(format!(

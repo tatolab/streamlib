@@ -232,13 +232,15 @@ impl SourceLayoutInfo {
     /// `v4l2_pix_format.bytesperline` for the stride; UV plane stride
     /// matches Y stride by V4L2 convention.
     pub fn nv12(y_stride_bytes: u32, uv_stride_bytes: u32, uv_offset_bytes: u32) -> Self {
-        Self::nv12_starting_at(0, y_stride_bytes, uv_stride_bytes, uv_offset_bytes)
+        Self::two_plane_420_starting_at(0, y_stride_bytes, uv_stride_bytes, uv_offset_bytes)
     }
 
-    /// NV12 whose Y plane begins `plane0_offset_bytes` into the source
-    /// buffer — an imported IOSurface, whose planes sit past a header — with
-    /// the UV plane `uv_offset_from_plane0_bytes` past the Y plane's start.
-    pub fn nv12_starting_at(
+    /// A two-plane 4:2:0 layout — NV12 or P010 — whose Y plane begins
+    /// `plane0_offset_bytes` into the source buffer (an imported IOSurface,
+    /// whose planes sit past a header; a decoded picture's display window)
+    /// with the UV plane `uv_offset_from_plane0_bytes` past the Y plane's
+    /// start. Strides and offsets are in bytes.
+    pub fn two_plane_420_starting_at(
         plane0_offset_bytes: u32,
         y_stride_bytes: u32,
         uv_stride_bytes: u32,

@@ -701,7 +701,12 @@ fn nv12_starting_past_byte_0_converts_identically_to_the_same_bytes_at_byte_0() 
         &device,
         &converter,
         &past_byte_0,
-        SourceLayoutInfo::nv12_starting_at(plane0_offset as u32, width, width, width * height),
+        SourceLayoutInfo::two_plane_420_starting_at(
+            plane0_offset as u32,
+            width,
+            width,
+            width * height,
+        ),
         &info,
         width,
         height,
@@ -743,7 +748,7 @@ fn a_plane0_offset_off_the_storage_buffer_offset_alignment_is_refused_naming_bot
     let refusal = converter
         .prepare_buffer_to_image(
             &source,
-            SourceLayoutInfo::nv12_starting_at(misaligned_offset, 16, 16, 256),
+            SourceLayoutInfo::two_plane_420_starting_at(misaligned_offset, 16, 16, 256),
             &output_texture,
             &ResolvedColorInfo {
                 primaries: PrimariesId::Bt709,

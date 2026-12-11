@@ -97,6 +97,16 @@ float3 retransferred(float3 rgb, uint transfer_in, uint transfer_out) {
         transfer_from_linear(transfer_out, transfer_to_linear(transfer_in, rgb.b)));
 }
 
+// Steps 1 and 2 of `convert_color`, divided by 255 and unclamped.
+float3 decoded_rgb(float3 ycbcr_byte, ColorConverterPushConstants conversion) {
+    float3 c = ycbcr_byte - conversion.range_offset.xyz;
+    float3 rgb_byte = float3(
+        dot(conversion.matrix_row0.xyz, c),
+        dot(conversion.matrix_row1.xyz, c),
+        dot(conversion.matrix_row2.xyz, c));
+    return rgb_byte / 255.0;
+}
+
 // Closed-form `ycbcr_byte → rgba_normalized` pipeline:
 //   1. Subtract `range_offset` from raw byte-domain YCbCr.
 //   2. Multiply by the (row-major) 3×3 matrix; the matrix bakes in
@@ -106,16 +116,22 @@ float3 retransferred(float3 rgb, uint transfer_in, uint transfer_out) {
 //   4. If `FLAG_APPLY_TRANSFER` is set, run the transfer-in EOTF then
 //      transfer-out OETF closed-form on each channel.
 float3 convert_color(float3 ycbcr_byte, ColorConverterPushConstants conversion) {
-    float3 c = ycbcr_byte - conversion.range_offset.xyz;
-    float3 rgb_byte = float3(
-        dot(conversion.matrix_row0.xyz, c),
-        dot(conversion.matrix_row1.xyz, c),
-        dot(conversion.matrix_row2.xyz, c));
-    float3 rgb = clamp(rgb_byte / 255.0, 0.0, 1.0);
+    float3 rgb = clamp(decoded_rgb(ycbcr_byte, conversion), 0.0, 1.0);
     if ((conversion.flags & FLAG_APPLY_TRANSFER) != 0u) {
         rgb = retransferred(rgb, conversion.transfer_in, conversion.transfer_out);
     }
     return rgb;
+}
+
+// `convert_color` for a float destination: a code above white or below
+// black stays above 1 or below 0, so the destination keeps every code the
+// source carries. A transfer conversion is defined on `[0, 1]` only, so
+// with `FLAG_APPLY_TRANSFER` set this is `convert_color`.
+float3 convert_color_keeping_out_of_range(float3 ycbcr_byte, ColorConverterPushConstants conversion) {
+    if ((conversion.flags & FLAG_APPLY_TRANSFER) != 0u) {
+        return convert_color(ycbcr_byte, conversion);
+    }
+    return decoded_rgb(ycbcr_byte, conversion);
 }
 
 // Closed-form `rgb_normalized → ycbcr_byte` pipeline, the inverse of

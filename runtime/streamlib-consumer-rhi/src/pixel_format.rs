@@ -181,6 +181,12 @@ impl PixelFormat {
         )
     }
 
+    /// Whether this is P010, video or full range: 10-bit samples in 16-bit
+    /// words.
+    pub const fn is_p010(&self) -> bool {
+        matches!(self, Self::P010VideoRange | Self::P010FullRange)
+    }
+
     /// Whether this is an RGB format.
     pub const fn is_rgb(&self) -> bool {
         matches!(

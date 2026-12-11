@@ -280,25 +280,18 @@ fn compile_shaders() {
 
     // The NV12 converter's source, compiled again for P010 samples into an
     // RGBA8 image and into an RGBA16F one.
+    const P010_SAMPLES: SlangPreprocessorMacro<'static> = SlangPreprocessorMacro {
+        name: "P010_SAMPLES",
+        value: "1",
+    };
+    const RGBA16F_OUTPUT: SlangPreprocessorMacro<'static> = SlangPreprocessorMacro {
+        name: "RGBA16F_OUTPUT",
+        value: "1",
+    };
     for (preprocessor_macros, compiled_file_name) in [
+        (&[P010_SAMPLES][..], "color_convert_p010_buffer_to_rgba.spv"),
         (
-            &[SlangPreprocessorMacro {
-                name: "P010_SAMPLES",
-                value: "1",
-            }][..],
-            "color_convert_p010_buffer_to_rgba.spv",
-        ),
-        (
-            &[
-                SlangPreprocessorMacro {
-                    name: "P010_SAMPLES",
-                    value: "1",
-                },
-                SlangPreprocessorMacro {
-                    name: "RGBA16F_OUTPUT",
-                    value: "1",
-                },
-            ][..],
+            &[P010_SAMPLES, RGBA16F_OUTPUT][..],
             "color_convert_p010_buffer_to_rgba16f.spv",
         ),
     ] {

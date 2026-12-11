@@ -38,9 +38,22 @@ fn p010_wire_names_name_their_range_and_p010_alone_is_video_range() {
 fn p010_is_two_planes_of_sixteen_bit_yuv_words() {
     for format in [PixelFormat::P010VideoRange, PixelFormat::P010FullRange] {
         assert!(format.is_yuv());
+        assert!(format.is_p010());
         assert!(!format.is_rgb());
         assert_eq!(format.plane_count(), 2);
         assert_eq!(format.bits_per_component(), 16);
         assert_eq!(format.bits_per_pixel(), 24);
     }
+}
+
+#[test]
+fn only_the_two_p010_formats_are_p010() {
+    let p010_formats: Vec<_> = PixelFormat::EVERY_FORMAT
+        .into_iter()
+        .filter(PixelFormat::is_p010)
+        .collect();
+    assert_eq!(
+        p010_formats,
+        [PixelFormat::P010VideoRange, PixelFormat::P010FullRange]
+    );
 }

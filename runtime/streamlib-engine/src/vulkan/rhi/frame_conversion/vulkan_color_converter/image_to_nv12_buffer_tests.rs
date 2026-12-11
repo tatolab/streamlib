@@ -17,7 +17,7 @@ struct Nv12DestinationShape {
 fn nv12_destination_shape(width: u32, height: u32) -> Nv12DestinationShape {
     let stride = width.next_multiple_of(64);
     let luma_plane_bytes = stride * height;
-    let layout = SourceLayoutInfo::nv12_starting_at(0, stride, stride, luma_plane_bytes);
+    let layout = SourceLayoutInfo::two_plane_420_starting_at(0, stride, stride, luma_plane_bytes);
     Nv12DestinationShape {
         layout,
         byte_len: (luma_plane_bytes + stride * height.div_ceil(2)) as usize,

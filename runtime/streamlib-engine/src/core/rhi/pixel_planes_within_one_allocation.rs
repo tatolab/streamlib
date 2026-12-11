@@ -220,25 +220,22 @@ impl PixelPlanesWithinOneAllocation {
                             pixel_format.wire_name()
                         ))
                     })?;
-                let sixteen_bit_words = matches!(
-                    pixel_format,
-                    PixelFormat::P010VideoRange | PixelFormat::P010FullRange
-                );
-                let a_layout_value_off_a_word = [
-                    chroma_offset_from_luma,
-                    self.plane_strides_bytes[0],
-                    self.plane_strides_bytes[1],
-                ]
-                .into_iter()
-                .find(|value| !value.is_multiple_of(2));
-                if sixteen_bit_words && let Some(odd) = a_layout_value_off_a_word {
+                if pixel_format.is_p010()
+                    && let Some(odd) = [
+                        chroma_offset_from_luma,
+                        self.plane_strides_bytes[0],
+                        self.plane_strides_bytes[1],
+                    ]
+                    .into_iter()
+                    .find(|value| !value.is_multiple_of(2))
+                {
                     return Err(Error::NotSupported(format!(
                         "the colour converter reads {} a 16-bit sample at a time, and this \
                          layout states an odd {odd}-byte row pitch or chroma offset",
                         pixel_format.wire_name()
                     )));
                 }
-                Ok(SourceLayoutInfo::nv12_starting_at(
+                Ok(SourceLayoutInfo::two_plane_420_starting_at(
                     narrowed("luma plane offset", luma_offset)?,
                     narrowed("luma row pitch", self.plane_strides_bytes[0])?,
                     narrowed("chroma row pitch", self.plane_strides_bytes[1])?,

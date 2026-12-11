@@ -11,7 +11,8 @@
 //     for 10-bit codes (`ColorConverterPushConstants::
 //     for_ten_bit_code_value_samples`), so the maths is the NV12 path's.
 //   - `RGBA16F_OUTPUT`: into an RGBA16F image instead, keeping the
-//     fractions a 10-bit source carries past 8 bits.
+//     fractions a 10-bit source carries past 8 bits, and a code above
+//     white or below black as a value above 1 or below 0.
 //
 // Bindings:
 //   0 — `ycbcr_input`: the Y plane then the UV plane, packed in a uint32
@@ -66,5 +67,9 @@ void main(uint3 invocation : SV_DispatchThreadID) {
     float U = read_sample(uv_offset);
     float V = read_sample(uv_offset + SAMPLE_BYTES);
 
+#ifdef RGBA16F_OUTPUT
+    rgba_output.Store(pos, float4(convert_color_keeping_out_of_range(float3(Y, U, V), pc), 1.0));
+#else
     rgba_output.Store(pos, float4(convert_color(float3(Y, U, V), pc), 1.0));
+#endif
 }
