@@ -6,6 +6,8 @@
 pub mod blitter;
 mod buffer;
 mod color_converter;
+#[cfg(test)]
+mod color_converter_ten_bit_tests;
 pub(crate) mod command_buffer;
 pub(crate) mod command_queue;
 mod compute_kernel;
@@ -21,6 +23,8 @@ mod pixel_buffer;
 mod pixel_buffer_pool;
 mod pixel_buffer_ref;
 mod pixel_planes_within_one_allocation;
+#[cfg(test)]
+mod pixel_planes_within_one_allocation_p010_tests;
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) mod plane_fd_under_test;
 mod ray_tracing_kernel;

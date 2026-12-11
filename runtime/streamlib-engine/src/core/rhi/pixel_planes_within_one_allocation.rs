@@ -205,17 +205,39 @@ impl PixelPlanesWithinOneAllocation {
             })
         };
         match pixel_format {
-            PixelFormat::Nv12VideoRange | PixelFormat::Nv12FullRange => {
+            PixelFormat::Nv12VideoRange
+            | PixelFormat::Nv12FullRange
+            | PixelFormat::P010VideoRange
+            | PixelFormat::P010FullRange => {
                 let luma_offset = self.plane_offsets_bytes[0];
                 let chroma_offset = self.plane_offsets_bytes[1];
                 let chroma_offset_from_luma =
                     chroma_offset.checked_sub(luma_offset).ok_or_else(|| {
                         Error::NotSupported(format!(
-                            "the colour converter reads NV12 whose chroma plane follows its luma \
+                            "the colour converter reads {} whose chroma plane follows its luma \
                          plane; this layout puts chroma at {chroma_offset} before luma at \
-                         {luma_offset}"
+                         {luma_offset}",
+                            pixel_format.wire_name()
                         ))
                     })?;
+                let sixteen_bit_words = matches!(
+                    pixel_format,
+                    PixelFormat::P010VideoRange | PixelFormat::P010FullRange
+                );
+                let a_layout_value_off_a_word = [
+                    chroma_offset_from_luma,
+                    self.plane_strides_bytes[0],
+                    self.plane_strides_bytes[1],
+                ]
+                .into_iter()
+                .find(|value| !value.is_multiple_of(2));
+                if sixteen_bit_words && let Some(odd) = a_layout_value_off_a_word {
+                    return Err(Error::NotSupported(format!(
+                        "the colour converter reads {} a 16-bit sample at a time, and this \
+                         layout states an odd {odd}-byte row pitch or chroma offset",
+                        pixel_format.wire_name()
+                    )));
+                }
                 Ok(SourceLayoutInfo::nv12_starting_at(
                     narrowed("luma plane offset", luma_offset)?,
                     narrowed("luma row pitch", self.plane_strides_bytes[0])?,
@@ -236,8 +258,8 @@ impl PixelPlanesWithinOneAllocation {
                 Ok(layout)
             }
             other => Err(Error::NotSupported(format!(
-                "the colour converter reads nv12_video_range, nv12_full_range and yuyv422 \
-                 sources; {} is none of them",
+                "the colour converter reads nv12_video_range, nv12_full_range, \
+                 p010_video_range, p010_full_range and yuyv422 sources; {} is none of them",
                 other.wire_name()
             ))),
         }
@@ -263,6 +285,10 @@ fn plane_row_bytes_and_row_count(
         (PixelFormat::Nv12VideoRange | PixelFormat::Nv12FullRange, 0) => Ok((width, height)),
         (PixelFormat::Nv12VideoRange | PixelFormat::Nv12FullRange, 1) => {
             Ok((width.next_multiple_of(2), height.div_ceil(2)))
+        }
+        (PixelFormat::P010VideoRange | PixelFormat::P010FullRange, 0) => Ok((width * 2, height)),
+        (PixelFormat::P010VideoRange | PixelFormat::P010FullRange, 1) => {
+            Ok((width.next_multiple_of(2) * 2, height.div_ceil(2)))
         }
         (PixelFormat::Unknown, _) => Err(Error::Configuration(
             "a surface of unknown format has no plane layout".to_string(),

@@ -403,6 +403,16 @@ impl VulkanColorConverter {
     ) -> Result<()> {
         let width = dst.width();
         let height = dst.height();
+        let kernel_writes = buffer_to_image_destination_texture_format(self.dst_format)?;
+        if dst.format() != kernel_writes {
+            return Err(Error::Configuration(format!(
+                "color converter {:?} → {:?}: destination is a {:?} texture; the kernel writes \
+                 {kernel_writes:?}",
+                self.src_format,
+                self.dst_format,
+                dst.format()
+            )));
+        }
         kernel.set_storage_image(1, dst)?;
         let push = ColorConverterPushConstants::from_resolved(
             info,
@@ -411,6 +421,11 @@ impl VulkanColorConverter {
             height,
             src_layout,
         );
+        let push = if source_samples_are_ten_bit_words(self.src_format) {
+            push.for_ten_bit_code_value_samples(info.range)
+        } else {
+            push
+        };
         kernel.set_push_constants_value(&push)?;
         Ok(())
     }
@@ -433,6 +448,20 @@ impl VulkanColorConverter {
                 include_bytes!(concat!(
                     env!("OUT_DIR"),
                     "/color_convert_nv12_buffer_to_rgba.spv"
+                ))
+            }
+            PixelFormat::P010VideoRange | PixelFormat::P010FullRange
+                if self.dst_format == PixelFormat::Rgba16Float =>
+            {
+                include_bytes!(concat!(
+                    env!("OUT_DIR"),
+                    "/color_convert_p010_buffer_to_rgba16f.spv"
+                ))
+            }
+            PixelFormat::P010VideoRange | PixelFormat::P010FullRange => {
+                include_bytes!(concat!(
+                    env!("OUT_DIR"),
+                    "/color_convert_p010_buffer_to_rgba.spv"
                 ))
             }
             PixelFormat::Yuyv422 => {
@@ -514,6 +543,29 @@ fn refuse_an_nv12_destination_the_kernel_cannot_write(
     Ok(())
 }
 
+/// Whether `src`'s samples are 16-bit words holding a 10-bit code each,
+/// which the buffer→image kernel reads as code values and the push
+/// constants address in 10-bit codes.
+fn source_samples_are_ten_bit_words(src: PixelFormat) -> bool {
+    matches!(
+        src,
+        PixelFormat::P010VideoRange | PixelFormat::P010FullRange
+    )
+}
+
+/// The texture format the buffer→image kernel for destination `dst`
+/// writes: RGBA8 for `Rgba32`, RGBA16F for `Rgba16Float`.
+fn buffer_to_image_destination_texture_format(dst: PixelFormat) -> Result<TextureFormat> {
+    match dst {
+        PixelFormat::Rgba32 => Ok(TextureFormat::Rgba8Unorm),
+        PixelFormat::Rgba16Float => Ok(TextureFormat::Rgba16Float),
+        other => Err(Error::NotSupported(format!(
+            "color converter buffer→image: destination {other:?} is no texture the kernel writes \
+             (Rgba32 or Rgba16Float)"
+        ))),
+    }
+}
+
 fn validate_format_pair(src: PixelFormat, dst: PixelFormat) -> Result<()> {
     let decode_pair = matches!(
         src,
@@ -523,15 +575,18 @@ fn validate_format_pair(src: PixelFormat, dst: PixelFormat) -> Result<()> {
             | PixelFormat::Rgba32
             | PixelFormat::Bgra32
     ) && matches!(dst, PixelFormat::Rgba32);
+    let ten_bit_decode_pair = source_samples_are_ten_bit_words(src)
+        && matches!(dst, PixelFormat::Rgba32 | PixelFormat::Rgba16Float);
     let encode_pair = matches!(src, PixelFormat::Rgba32 | PixelFormat::Bgra32)
         && matches!(
             dst,
             PixelFormat::Yuyv422 | PixelFormat::Nv12VideoRange | PixelFormat::Nv12FullRange
         );
-    if !decode_pair && !encode_pair {
+    if !decode_pair && !ten_bit_decode_pair && !encode_pair {
         return Err(Error::NotSupported(format!(
             "color converter: unsupported format pair {:?} → {:?} (today: \
-             {{NV12, YUYV, RGBA, BGRA}} → RGBA, and {{RGBA, BGRA}} → {{YUYV, NV12}})",
+             {{NV12, YUYV, RGBA, BGRA}} → RGBA, P010 → {{RGBA, RGBA16F}}, and {{RGBA, BGRA}} → \
+             {{YUYV, NV12}})",
             src, dst
         )));
     }
@@ -546,3 +601,6 @@ mod image_to_yuyv_buffer_tests;
 
 #[cfg(test)]
 mod image_to_nv12_buffer_tests;
+
+#[cfg(test)]
+mod p010_buffer_to_image_tests;

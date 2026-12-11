@@ -51,6 +51,14 @@ pub enum PixelFormat {
     Nv12VideoRange = 0x34323076,
     /// NV12 YUV 4:2:0 bi-planar, full range. kCVPixelFormatType_420YpCbCr8BiPlanarFullRange = '420f'
     Nv12FullRange = 0x34323066,
+    /// P010 YUV 4:2:0 bi-planar, 10 bits a sample in the high bits of each
+    /// little-endian 16-bit word, video range.
+    /// kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange = 'x420'
+    P010VideoRange = 0x78343230,
+    /// P010 YUV 4:2:0 bi-planar, 10 bits a sample in the high bits of each
+    /// little-endian 16-bit word, full range.
+    /// kCVPixelFormatType_420YpCbCr10BiPlanarFullRange = 'xf20'
+    P010FullRange = 0x78663230,
     /// UYVY packed YUV 4:2:2. kCVPixelFormatType_422YpCbCr8 = '2vuy'
     Uyvy422 = 0x32767579,
     /// YUYV packed YUV 4:2:2. kCVPixelFormatType_422YpCbCr8_yuvs = 'yuvs'
@@ -74,7 +82,7 @@ pub enum PixelFormat {
 
 impl PixelFormat {
     /// Every known format, `Unknown` last.
-    pub const EVERY_FORMAT: [Self; 15] = [
+    pub const EVERY_FORMAT: [Self; 17] = [
         Self::Bgra32,
         Self::Rgba32,
         Self::Argb32,
@@ -83,6 +91,8 @@ impl PixelFormat {
         Self::Rgba32Float,
         Self::Nv12VideoRange,
         Self::Nv12FullRange,
+        Self::P010VideoRange,
+        Self::P010FullRange,
         Self::Uyvy422,
         Self::Yuyv422,
         Self::Gray8,
@@ -107,6 +117,8 @@ impl PixelFormat {
                 | Self::Rgba32Float
                 | Self::Nv12VideoRange
                 | Self::Nv12FullRange
+                | Self::P010VideoRange
+                | Self::P010FullRange
                 | Self::Uyvy422
                 | Self::Yuyv422
                 | Self::Gray8
@@ -160,7 +172,12 @@ impl PixelFormat {
     pub const fn is_yuv(&self) -> bool {
         matches!(
             self,
-            Self::Nv12VideoRange | Self::Nv12FullRange | Self::Uyvy422 | Self::Yuyv422
+            Self::Nv12VideoRange
+                | Self::Nv12FullRange
+                | Self::P010VideoRange
+                | Self::P010FullRange
+                | Self::Uyvy422
+                | Self::Yuyv422
         )
     }
 
@@ -184,6 +201,7 @@ impl PixelFormat {
             Self::Rgba64 | Self::Rgba16Float => 64,
             Self::Rgba32Float => 128,
             Self::Nv12VideoRange | Self::Nv12FullRange => 12, // Average for 4:2:0
+            Self::P010VideoRange | Self::P010FullRange => 24, // Average for 4:2:0
             Self::Uyvy422 | Self::Yuyv422 => 16,
             Self::Gray8 => 8,
             Self::R16Float => 16,
@@ -199,6 +217,8 @@ impl PixelFormat {
             Self::Rgba64 | Self::Rgba16Float => 16,
             Self::Rgba32Float => 32,
             Self::Nv12VideoRange | Self::Nv12FullRange => 8,
+            // Each 10-bit sample sits in a 16-bit word.
+            Self::P010VideoRange | Self::P010FullRange => 16,
             Self::Uyvy422 | Self::Yuyv422 => 8,
             Self::Gray8 => 8,
             Self::R16Float | Self::Rg16Float => 16,
@@ -214,6 +234,7 @@ impl PixelFormat {
             Self::Rgba16Float | Self::Rgba32Float => 1,
             Self::Uyvy422 | Self::Yuyv422 => 1,
             Self::Nv12VideoRange | Self::Nv12FullRange => 2,
+            Self::P010VideoRange | Self::P010FullRange => 2,
             Self::Gray8 | Self::R16Float | Self::R32Float | Self::Rg16Float => 1,
             Self::Unknown => 1,
         }
@@ -234,6 +255,8 @@ impl PixelFormat {
             Self::Rgba32Float => "rgba32_float",
             Self::Nv12VideoRange => "nv12_video_range",
             Self::Nv12FullRange => "nv12_full_range",
+            Self::P010VideoRange => "p010_video_range",
+            Self::P010FullRange => "p010_full_range",
             Self::Uyvy422 => "uyvy422",
             Self::Yuyv422 => "yuyv422",
             Self::Gray8 => "gray8",
@@ -257,6 +280,8 @@ impl PixelFormat {
             "rgba32_float" => Ok(Self::Rgba32Float),
             "nv12" | "nv12_video_range" => Ok(Self::Nv12VideoRange),
             "nv12_full_range" => Ok(Self::Nv12FullRange),
+            "p010" | "p010_video_range" => Ok(Self::P010VideoRange),
+            "p010_full_range" => Ok(Self::P010FullRange),
             "uyvy" | "uyvy422" => Ok(Self::Uyvy422),
             "yuyv" | "yuyv422" => Ok(Self::Yuyv422),
             "gray" | "gray8" => Ok(Self::Gray8),
@@ -316,6 +341,8 @@ mod layout_tests {
         assert_eq!(PixelFormat::Rgba32Float as u32, 0x52476641);
         assert_eq!(PixelFormat::Nv12VideoRange as u32, 0x34323076);
         assert_eq!(PixelFormat::Nv12FullRange as u32, 0x34323066);
+        assert_eq!(PixelFormat::P010VideoRange as u32, 0x78343230);
+        assert_eq!(PixelFormat::P010FullRange as u32, 0x78663230);
         assert_eq!(PixelFormat::Uyvy422 as u32, 0x32767579);
         assert_eq!(PixelFormat::Yuyv422 as u32, 0x79757673);
         assert_eq!(PixelFormat::Gray8 as u32, 0x4C303038);

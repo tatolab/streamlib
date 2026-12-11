@@ -12,7 +12,7 @@
 //! `set_push_constants_value` call rather than a pipeline rebuild.
 
 use crate::core::color::{
-    ColorSpaceKind, ResolvedColorInfo, TransferId, rgb_to_yuv_matrix, yuv_to_rgb_matrix,
+    ColorSpaceKind, RangeId, ResolvedColorInfo, TransferId, rgb_to_yuv_matrix, yuv_to_rgb_matrix,
 };
 use crate::core::rhi::PixelFormat;
 
@@ -120,6 +120,38 @@ impl ColorConverterPushConstants {
             plane0_stride_bytes: layout.plane0_stride_bytes,
             plane1_stride_bytes: layout.plane1_stride_bytes,
             plane1_offset_bytes: layout.plane1_offset_bytes,
+        }
+    }
+
+    /// These decode push-constants re-expressed for a source whose samples
+    /// are 10-bit code values — a P010 word shifted down by its 6 padding
+    /// bits — so `convert_color` lands on the RGB the 8-bit path computes
+    /// for the same signal, with the two extra bits kept as fractions. The
+    /// offsets move to 10-bit codes (×4: luma 16 → 64, chroma 128 → 512),
+    /// and the matrix scales back by how 10-bit codes relate to 8-bit ones
+    /// in `range`: limited-range codes are the 8-bit ones ×4 (BT.709 /
+    /// BT.2020 code mapping), so luma `(code − 64) / 876`; full-range codes
+    /// span `0..=1023`, so luma `code / 1023`.
+    pub fn for_ten_bit_code_value_samples(self, range: RangeId) -> Self {
+        let matrix_scale = match range {
+            RangeId::Limited => 0.25,
+            RangeId::Full => 255.0 / 1023.0,
+        };
+        let scaled_row = |row: [f32; 4]| {
+            [
+                row[0] * matrix_scale,
+                row[1] * matrix_scale,
+                row[2] * matrix_scale,
+                row[3],
+            ]
+        };
+        let [y_offset, cb_offset, cr_offset, pad] = self.range_offset;
+        Self {
+            matrix_row0: scaled_row(self.matrix_row0),
+            matrix_row1: scaled_row(self.matrix_row1),
+            matrix_row2: scaled_row(self.matrix_row2),
+            range_offset: [y_offset * 4.0, cb_offset * 4.0, cr_offset * 4.0, pad],
+            ..self
         }
     }
 
@@ -270,6 +302,8 @@ pub fn pixel_format_color_kind(format: PixelFormat) -> ColorSpaceKind {
         | PixelFormat::Unknown => ColorSpaceKind::Rgb,
         PixelFormat::Nv12VideoRange
         | PixelFormat::Nv12FullRange
+        | PixelFormat::P010VideoRange
+        | PixelFormat::P010FullRange
         | PixelFormat::Uyvy422
         | PixelFormat::Yuyv422 => ColorSpaceKind::Yuv,
     }

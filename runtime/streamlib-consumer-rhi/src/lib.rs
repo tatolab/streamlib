@@ -60,6 +60,8 @@ mod error;
 mod formats;
 pub mod h273_color_vui;
 mod pixel_format;
+#[cfg(test)]
+mod pixel_format_p010_tests;
 pub mod runtime_unit_layout;
 mod runtime_vulkan_device_named_at_spawn;
 
