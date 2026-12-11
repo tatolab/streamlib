@@ -4,9 +4,11 @@
 //! H.264 or H.265 decode with Vulkan Video: each access unit is decoded in
 //! the machine's video codec host, on the one decode device it shares among
 //! every decoder on the GPU. Each picture lands in one of the host's NV12
-//! picture buffers, whose DMA-BUF the host sends once; the runtime adopts
-//! the buffer, converts the picture into a texture of the node's output pool,
-//! and that texture is what the published `VideoFrame` names.
+//! (P010 for a 10-bit stream) picture buffers, whose DMA-BUF the host sends
+//! once; the runtime adopts the buffer, converts the picture into a texture
+//! of the node's output pool — `rgba8_unorm` for an 8-bit stream,
+//! `rgba16_float` for a 10-bit one — and that texture is what the published
+//! `VideoFrame` names.
 
 use std::collections::HashMap;
 use std::os::fd::{AsRawFd as _, OwnedFd};
@@ -26,9 +28,10 @@ use crate::image_frame_on_the_video_port::{
     H273ColorVuiWireNames, image_frame_payload_descriptor_of_a_decoded_picture,
 };
 use crate::video_codec_host_protocol::{
-    DecodedPictureBufferInTheHost, MOST_PICTURE_BUFFERS_A_DECODE_SENDS,
-    VIDEO_CODEC_HOST_PROTOCOL_VERSION, VideoAccessUnitToDecode, VideoCodecHostRequest,
-    VideoDecodeGroupStart, VideoDecodeSessionRequest, VideoPictureDecodedInTheHost,
+    DecodedPictureBufferInTheHost, DecodedPictureSamplesInTheHost,
+    MOST_PICTURE_BUFFERS_A_DECODE_SENDS, VIDEO_CODEC_HOST_PROTOCOL_VERSION,
+    VideoAccessUnitToDecode, VideoCodecHostRequest, VideoDecodeGroupStart,
+    VideoDecodeSessionRequest, VideoPictureDecodedInTheHost,
 };
 use crate::video_codec_host_session_of_the_node::{
     VideoCodecHostSessionConnection, VideoCodecHostSessionOfTheNode, VideoCodecHostSessionOpening,
@@ -36,9 +39,11 @@ use crate::video_codec_host_session_of_the_node::{
 use crate::video_codec_retry_gate::VideoCodecRefusal;
 use crate::video_decoder_settings::VideoDecoderSettings;
 
-/// The node output pool decoded pictures are converted into.
+/// The node output pools decoded pictures are converted into, one per
+/// texture format: 8-bit pictures into `rgba8_unorm`, 10-bit ones into
+/// `rgba16_float`.
 const DECODED_PICTURE_POOL_KEY: &str = "decoded_pictures";
-const DECODED_PICTURE_TEXTURE_FORMAT: &str = "rgba8_unorm";
+const TEN_BIT_DECODED_PICTURE_POOL_KEY: &str = "decoded_pictures_rgba16_float";
 const DECODED_PICTURE_TEXTURE_USAGE: [&str; 2] = ["storage_binding", "texture_binding"];
 /// Textures the pool rotates before reusing one a reader released.
 const DECODED_PICTURE_POOL_ROTATION_DEPTH: u32 = 4;
@@ -235,10 +240,15 @@ impl VulkanVideoDecoder {
             height: picture.height,
             plane_offsets_bytes: picture.plane_offsets_bytes,
             plane_strides_bytes: picture.plane_strides_bytes,
-            pixel_format_wire_name: match color_info.range {
-                Some("full") => "nv12_full_range",
-                _ => "nv12_video_range",
-            },
+            pixel_format_wire_name: picture
+                .samples
+                .pixel_format(color_info.range == Some("full"))
+                .wire_name(),
+        };
+        let decoded_picture_texture_format = picture.samples.decoded_picture_texture_format();
+        let decoded_picture_pool_key = match picture.samples {
+            DecodedPictureSamplesInTheHost::EightBitNv12 => DECODED_PICTURE_POOL_KEY,
+            DecodedPictureSamplesInTheHost::TenBitP010 => TEN_BIT_DECODED_PICTURE_POOL_KEY,
         };
         let adopted_surface = adopted_for_its_layout(
             node_type_name,
@@ -250,11 +260,11 @@ impl VulkanVideoDecoder {
         let decoded_picture_texture = self
             .module_host
             .acquire_texture_from_node_output_pool(&ModuleHostNodeOutputTextureRequest {
-                pool_key: DECODED_PICTURE_POOL_KEY,
+                pool_key: decoded_picture_pool_key,
                 rotation_depth: DECODED_PICTURE_POOL_ROTATION_DEPTH,
                 width: picture.width,
                 height: picture.height,
-                texture_format: DECODED_PICTURE_TEXTURE_FORMAT,
+                texture_format: decoded_picture_texture_format,
                 usage: &DECODED_PICTURE_TEXTURE_USAGE,
             })
             .map_err(|refusal| format!("{node_type_name}: {refusal}"))?;
@@ -272,7 +282,7 @@ impl VulkanVideoDecoder {
             .map_err(|refusal| format!("{node_type_name}: {refusal}"))?;
         let image_frame = image_frame_payload_descriptor_of_a_decoded_picture(
             &decoded_picture_texture,
-            DECODED_PICTURE_TEXTURE_FORMAT,
+            decoded_picture_texture_format,
             picture.width,
             picture.height,
             &picture.color_vui,
@@ -289,6 +299,8 @@ impl VulkanVideoDecoder {
                 width = picture.width,
                 height = picture.height,
                 ?color_info,
+                samples = ?picture.samples,
+                texture_format = decoded_picture_texture_format,
                 "{node_type_name}: first frame decoded"
             );
         } else if self

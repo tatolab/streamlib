@@ -3,10 +3,10 @@
 
 //! One decoder node's session on a Vulkan Video decode device the machine's
 //! video codec host shares among every session on that GPU: each access unit
-//! decoded into an NV12 picture buffer the decoder exports, each buffer sent
-//! to the node once, and the pictures of the last decode held until the
-//! node's next request, so no picture is written into a buffer the node may
-//! still be reading.
+//! decoded into an NV12 (P010 for a 10-bit stream) picture buffer the decoder
+//! exports, each buffer sent to the node once, and the pictures of the last
+//! decode held until the node's next request, so no picture is written into a
+//! buffer the node may still be reading.
 
 use std::collections::HashSet;
 use std::os::fd::OwnedFd;
@@ -17,14 +17,15 @@ use streamlib_video_bitstream::annex_b_access_unit::{
     ParameterSetsFromAnnexBAccessUnit, parameter_sets_of_annex_b_access_unit,
 };
 use streamlib_vulkan_video::{
-    DecodedPictureDelivery, SimpleDecodedFrame, SimpleDecoder, SimpleDecoderConfig,
-    VulkanVideoCodecDevice,
+    DecodedPictureDelivery, DecodedPictureSampleFormat, SimpleDecodedFrame, SimpleDecoder,
+    SimpleDecoderConfig, VulkanVideoCodecDevice,
 };
 
 use crate::VideoCodecNodeIdentity;
 use crate::video_codec_host_protocol::{
-    DecodedPictureBufferInTheHost, MOST_PICTURE_BUFFERS_A_DECODE_SENDS, VideoAccessUnitDecoded,
-    VideoAccessUnitToDecode, VideoDecodeGroupStart, VideoPictureDecodedInTheHost,
+    DecodedPictureBufferInTheHost, DecodedPictureSamplesInTheHost,
+    MOST_PICTURE_BUFFERS_A_DECODE_SENDS, VideoAccessUnitDecoded, VideoAccessUnitToDecode,
+    VideoDecodeGroupStart, VideoPictureDecodedInTheHost,
 };
 use crate::video_codec_retry_gate::VideoCodecRefusal;
 use crate::video_decoder_settings::VideoDecoderSettings;
@@ -199,6 +200,14 @@ impl VideoDecodeOnADevice {
                 height: picture.height,
                 plane_offsets_bytes: exported.plane_offsets_bytes,
                 plane_strides_bytes: exported.plane_strides_bytes,
+                samples: match exported.sample_format {
+                    DecodedPictureSampleFormat::EightBitNv12 => {
+                        DecodedPictureSamplesInTheHost::EightBitNv12
+                    }
+                    DecodedPictureSampleFormat::TenBitP010 => {
+                        DecodedPictureSamplesInTheHost::TenBitP010
+                    }
+                },
                 color_vui: picture.decoded_picture_color_vui,
             });
         }
