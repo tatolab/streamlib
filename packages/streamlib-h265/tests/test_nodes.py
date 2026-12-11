@@ -451,6 +451,11 @@ def test_the_input_color_space_is_unset_unless_named_and_takes_a_wire_or_a_value
     assert port["pin_default"] == ""
 
 
+def test_the_input_color_space_says_it_names_a_pictures_color_space_so_studio_offers_a_menu():
+    port = the_port(H265Decoder, "input_color_space")
+    assert port["pin_declaration"].get("annotations", {}).get("control") == "picture_color_space"
+
+
 def test_an_input_color_space_set_live_opens_a_session_naming_it(decoder_wired, monkeypatch):
     """Mental-revert: leave `input_color_space` out of the session it opens, and the thread is
     never asked for the new color space."""
