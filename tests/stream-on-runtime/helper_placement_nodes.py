@@ -56,7 +56,7 @@ class ProducedIn:
 @node(execution="continuous", interval_ms=10)
 def ReportsItsOwnProcessSource(
     *,
-    label: Input[str] = Input("unlabelled"),
+    label: Input[str] = Input("unlabeled"),
     frames_to_downstream: OutputPin[ProducedIn],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Stamps every message with the pid it was produced in."""

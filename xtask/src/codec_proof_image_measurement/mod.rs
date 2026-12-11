@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The image measurements the codec proof scores with: per-plane PSNR against
-//! a reference frame, and the per-bar colours the test pattern's drift lock
+//! a reference frame, and the per-bar colors the test pattern's drift lock
 //! compares to its baseline.
 //!
 //! Every conversion is BT.709 full-range, applied identically to both sides of
-//! a comparison. That is the colour the rig's fixture source declares on every
+//! a comparison. That is the color the rig's fixture source declares on every
 //! frame it publishes (`ColorInfo { Bt709, Srgb, Full }`), so a score measures
 //! the codec round trip rather than a matrix disagreement between the scorer
 //! and the pipeline.
@@ -33,9 +33,9 @@ pub const LUMA_PSNR_WARN_FLOOR_DB: f64 = 30.0;
 /// 33.5 dB; `complex_pattern` still carries the minimum and the floor is unchanged.
 /// A warn band
 /// would be dead space, because a clean chroma figure here is not a quality
-/// continuum like luma but a constant of the colour-conversion cascade.
+/// continuum like luma but a constant of the color-conversion cascade.
 ///
-/// Which is also the caveat: these are round-trip colour figures, not
+/// Which is also the caveat: these are round-trip color figures, not
 /// codec-quality ones. A lossless codec through the same two converters scores
 /// within 0.2 dB of a real one.
 pub const CHROMA_PSNR_PASS_FLOOR_DB: f64 = 30.0;
@@ -45,13 +45,13 @@ pub const CHROMA_PSNR_PASS_FLOOR_DB: f64 = 30.0;
 const EIGHT_BIT_SAMPLE_PEAK: f64 = 255.0;
 
 impl Rgba8Image {
-    /// The median colour of each SMPTE bar, left to right, on the `[0, 1]` scale.
+    /// The median color of each SMPTE bar, left to right, on the `[0, 1]` scale.
     ///
     /// Read over each bar's middle three quarters of columns, clear of the
     /// chroma a codec bleeds across a bar edge, and the rows from a sixteenth of
     /// the way down to three quarters, above the test pattern's caption panel.
     /// The potato covers less than half of any bar's band, so the median is the
-    /// bar's own colour wherever the potato is.
+    /// bar's own color wherever the potato is.
     pub fn smpte_bar_median_colors(&self) -> Result<[RgbOnTheUnitScale; SMPTE_BAR_COUNT]> {
         let first_band_row = self.pixel_height / 16;
         let end_band_row = self.pixel_height * 3 / 4;
@@ -122,7 +122,7 @@ impl Rgba8Image {
         }
     }
 
-    /// A copy carrying one deliberate colour-management regression.
+    /// A copy carrying one deliberate color-management regression.
     ///
     /// The rig injects these to prove the gate is live: each mode must drop the
     /// Y PSNR of at least one reference below the fail floor, or the gate is
@@ -166,7 +166,7 @@ impl Rgba8Image {
 }
 
 /// The SMPTE bars the test pattern draws, left to right, by the names the bar
-/// colour baseline keys its rows by.
+/// color baseline keys its rows by.
 pub const SMPTE_BAR_NAMES: [&str; SMPTE_BAR_COUNT] = [
     "white", "yellow", "cyan", "green", "magenta", "red", "blue", "black",
 ];
@@ -174,7 +174,7 @@ pub const SMPTE_BAR_NAMES: [&str; SMPTE_BAR_COUNT] = [
 /// How many bars the test pattern draws across the frame.
 pub const SMPTE_BAR_COUNT: usize = 8;
 
-/// The colour the test pattern draws each bar in, left to right, as 8-bit RGB.
+/// The color the test pattern draws each bar in, left to right, as 8-bit RGB.
 pub const SMPTE_BAR_NOMINAL_RGB: [[u8; 3]; SMPTE_BAR_COUNT] = [
     [255, 255, 255],
     [255, 255, 0],
@@ -200,7 +200,7 @@ fn median_sample(sample_counts: &[u32; 256]) -> f64 {
     0.0
 }
 
-/// An RGB colour with each channel on the `[0, 1]` scale.
+/// An RGB color with each channel on the `[0, 1]` scale.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct RgbOnTheUnitScale {
     pub red: f64,
@@ -215,7 +215,7 @@ impl RgbOnTheUnitScale {
         [("r", self.red), ("g", self.green), ("b", self.blue)]
     }
 
-    /// The arithmetic mean of a set of per-frame colours — the rig-wide figure
+    /// The arithmetic mean of a set of per-frame colors — the rig-wide figure
     /// the drift lock compares, so one outlier frame cannot decide a run.
     pub fn averaged(per_frame_colors: &[RgbOnTheUnitScale]) -> Option<RgbOnTheUnitScale> {
         if per_frame_colors.is_empty() {
@@ -336,7 +336,7 @@ impl Yuv420PlanePeakSignalToNoiseRatios {
 
     /// How the frame classifies.
     ///
-    /// Luma carries the three-band judgement, and either chroma plane below
+    /// Luma carries the three-band judgment, and either chroma plane below
     /// [`CHROMA_PSNR_PASS_FLOOR_DB`] fails the frame outright — a chroma
     /// transposition or a plane-offset slip leaves Y at a passing ratio, so a
     /// luma-only verdict would report it as a clean round trip.
@@ -362,13 +362,13 @@ pub enum ReferenceComparisonVerdict {
     /// Chroma has no warn band, so it never lands here.
     Warn,
     /// Y below [`LUMA_PSNR_WARN_FLOOR_DB`], or either chroma plane below
-    /// [`CHROMA_PSNR_PASS_FLOOR_DB`]: a colour-matrix, range, or plane-layout
+    /// [`CHROMA_PSNR_PASS_FLOOR_DB`]: a color-matrix, range, or plane-layout
     /// regression.
     Fail,
 }
 
 impl ReferenceComparisonVerdict {
-    /// The three-band luma judgement, which chroma can only worsen. Private so
+    /// The three-band luma judgment, which chroma can only worsen. Private so
     /// that a frame is never classified on luma alone.
     fn for_luma_ratio(luma_ratio: PlanePeakSignalToNoiseRatio) -> Self {
         if luma_ratio.reaches_floor_db(LUMA_PSNR_PASS_FLOOR_DB) {
@@ -390,23 +390,23 @@ impl ReferenceComparisonVerdict {
     }
 }
 
-/// A deliberate colour-management regression the rig injects to prove its gate
+/// A deliberate color-management regression the rig injects to prove its gate
 /// is not vacuous. Each is a real mis-interpretation class the codec path has
 /// shipped before, not a synthetic corruption.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum InjectedColorRegression {
     /// R and B exchanged — the plane-order and texture-format-binding class.
-    /// Leaves the greyscale references untouched, which is what makes it a
+    /// Leaves the grayscale references untouched, which is what makes it a
     /// chroma test rather than a smoke test.
     #[value(name = "swap-channels")]
     SwapRedAndBlueChannels,
     /// Encoded through the BT.601 matrix and decoded through BT.709 — the
-    /// green/magenta tint class. Also greyscale-invariant.
+    /// green/magenta tint class. Also grayscale-invariant.
     #[value(name = "bt601-bt709")]
     Bt601EncodedDecodedAsBt709,
     /// Encoded at full range and decoded as if limited, so the decoder expands
     /// 16-235 to fill 0-255 and clips both ends. Invisible on saturated
-    /// colours and on black and white, which is why the gradients carry this
+    /// colors and on black and white, which is why the gradients carry this
     /// one.
     #[value(name = "range-swap")]
     FullRangeEncodedDecodedAsLimitedRange,
@@ -416,7 +416,7 @@ pub enum InjectedColorRegression {
     /// leaves Y untouched only where the result stays in gamut, so clamping
     /// drags Y under its own floor on `complex_pattern` and `solid_blue` —
     /// narrow a run to the first two to exercise the chroma floor specifically.
-    /// Greyscale-invariant like the other two chroma modes.
+    /// Grayscale-invariant like the other two chroma modes.
     #[value(name = "swap-chroma")]
     ChromaPlanesTransposed,
 }
@@ -441,7 +441,7 @@ impl InjectedColorRegression {
     }
 }
 
-/// Luma weights of one colour matrix, which is the whole difference between
+/// Luma weights of one color matrix, which is the whole difference between
 /// BT.601 and BT.709 for these conversions.
 ///
 /// Green is derived, never stored: the inverse below divides by it on the
@@ -473,10 +473,10 @@ const BT601_LUMA_COEFFICIENTS: LumaCoefficients = LumaCoefficients::from_red_and
 const CHROMA_ZERO_LEVEL: f32 = 128.0;
 
 impl LumaCoefficients {
-    /// RGB in `[0, 255]` to full-range Y/Cb/Cr, chroma centred on 128.
+    /// RGB in `[0, 255]` to full-range Y/Cb/Cr, chroma centered on 128.
     ///
     /// Unrounded and unclamped: the 4:2:0 chroma path averages a 2x2 box before
-    /// it rounds, and rounding here first would quantise twice.
+    /// it rounds, and rounding here first would quantize twice.
     fn rgb_to_yuv_full_range(&self, [red, green, blue]: [f32; 3]) -> [f32; 3] {
         let luma = self.red * red + self.green() * green + self.blue * blue;
         [
@@ -504,7 +504,7 @@ fn round_to_eight_bit_sample(sample: f32) -> u8 {
     sample.round().clamp(0.0, EIGHT_BIT_SAMPLE_PEAK as f32) as u8
 }
 
-/// Send a YUV triple through the 8-bit quantisation a real bitstream imposes.
+/// Send a YUV triple through the 8-bit quantization a real bitstream imposes.
 ///
 /// The injected regressions are round trips through a wire, so the intermediate
 /// has to be 8-bit: `solid_red` clips its Cr at 255 there, and a float-only
@@ -513,7 +513,7 @@ fn quantized_to_eight_bit_wire_samples(yuv: [f32; 3]) -> [f32; 3] {
     yuv.map(|sample| f32::from(round_to_eight_bit_sample(sample)))
 }
 
-/// One RGBA pixel's colour taken through `encoding_coefficients` to the 8-bit
+/// One RGBA pixel's color taken through `encoding_coefficients` to the 8-bit
 /// YUV a bitstream would carry it as. The shared half of every injection mode
 /// that models a round trip through a wire; each mode differs only in what it
 /// does with the triple afterwards.

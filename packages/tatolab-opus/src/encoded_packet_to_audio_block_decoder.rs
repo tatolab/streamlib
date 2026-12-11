@@ -367,7 +367,7 @@ impl EncodedPacketToAudioBlockDecoder {
                 "{OPUS_DECODER_NODE_NAME}: the OpusHead declares a `pre_skip` of {} samples, \
                  past the {HIGHEST_CREDIBLE_PRE_SKIP_SAMPLES} one whole Opus packet spans — an \
                  encoder's lookahead at 48 kHz is 312. Refused rather than trimmed, because \
-                 honouring it would emit nothing for the rest of the run without saying why",
+                 honoring it would emit nothing for the rest of the run without saying why",
                 stream_format.pre_skip
             )));
         }

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A Scene node's stage moves what is under a face anchor with the head transform a wire drives
-//! it with, under the stage's camera, holds a head occluder just behind the head's centre, and hands on
+//! it with, under the stage's camera, holds a head occluder just behind the head's center, and hands on
 //! a camera background for Scene Render to draw behind everything.
 
 use std::path::Path;
@@ -11,7 +11,7 @@ use _native::scene_refusal::SceneRefusal;
 use _native::scene_stage::{DrivenValue, SceneStage, WiredValue};
 use openusd::gf;
 
-/// A stage in metres, its camera 1 along X and 2 up, holding glasses under a face anchor on the
+/// A stage in meters, its camera 1 along X and 2 up, holding glasses under a face anchor on the
 /// nose bridge, a head occluder under the same anchor, and a camera background.
 const A_FACE_FILTER_USDA: &str = r#"#usda 1.0
 (
@@ -75,22 +75,22 @@ fn assert_near(actual: [f64; 3], expected: [f64; 3]) {
 }
 
 /// A head transform, as Face landmarks writes one: a turn of `degrees` about the head's up
-/// axis, then moved to `centimetres` in front of the camera, multiplying a column row by row.
-fn a_head_transform(degrees: f64, centimetres: [f64; 3]) -> WiredValue {
+/// axis, then moved to `centimeters` in front of the camera, multiplying a column row by row.
+fn a_head_transform(degrees: f64, centimeters: [f64; 3]) -> WiredValue {
     let (sin, cos) = degrees.to_radians().sin_cos();
     WiredValue::Transform([
         cos,
         0.0,
         sin,
-        centimetres[0],
+        centimeters[0],
         0.0,
         1.0,
         0.0,
-        centimetres[1],
+        centimeters[1],
         -sin,
         0.0,
         cos,
-        centimetres[2],
+        centimeters[2],
         0.0,
         0.0,
         0.0,
@@ -98,11 +98,11 @@ fn a_head_transform(degrees: f64, centimetres: [f64; 3]) -> WiredValue {
     ])
 }
 
-/// The nose bridge of MediaPipe's canonical face, in centimetres.
+/// The nose bridge of MediaPipe's canonical face, in centimeters.
 const NOSE_BRIDGE: [f64; 3] = [0.0, 3.271027, 5.236015];
 
 #[test]
-fn before_a_face_is_seen_the_anchor_is_half_a_metre_in_front_of_the_camera() {
+fn before_a_face_is_seen_the_anchor_is_half_a_meter_in_front_of_the_camera() {
     let folder = tempfile::tempdir().unwrap();
     let stage = opened(folder.path());
 
@@ -171,7 +171,7 @@ fn a_wired_transform_is_read_back_as_it_was_driven_and_refused_by_an_attribute_o
 }
 
 #[test]
-fn a_head_occluder_under_an_anchor_sits_behind_the_heads_centre_wherever_the_anchor_is_attached() {
+fn a_head_occluder_under_an_anchor_sits_behind_the_heads_center_wherever_the_anchor_is_attached() {
     let folder = tempfile::tempdir().unwrap();
     let stage = opened(folder.path());
 
@@ -181,15 +181,15 @@ fn a_head_occluder_under_an_anchor_sits_behind_the_heads_centre_wherever_the_anc
         panic!("one occluder: {:?}", drawing.occluders.len());
     };
     let count = head.positions.len() as f64;
-    let centre: [f64; 3] = std::array::from_fn(|axis| {
+    let center: [f64; 3] = std::array::from_fn(|axis| {
         head.positions
             .iter()
             .map(|position| f64::from(position[axis]))
             .sum::<f64>()
             / count
     });
-    let in_world = head.world.transform(gf::Vec3d::from(centre));
-    // Behind the head's centre, 0.7 cm up and 3.5 cm back in the canonical face, half a metre
+    let in_world = head.world.transform(gf::Vec3d::from(center));
+    // Behind the head's center, 0.7 cm up and 3.5 cm back in the canonical face, half a meter
     // ahead.
     assert!((in_world.x - 1.0).abs() < 1e-3, "{in_world:?}");
     assert!((in_world.y - (2.0 + 0.007)).abs() < 2e-3, "{in_world:?}");
@@ -261,7 +261,7 @@ fn a_head_occluder_under_an_anchor_hands_on_its_live_face_where_the_head_is() {
     let plane_point = [1.0 + 4.0 * sin, 2.0, -45.0 + 4.0 * cos];
     let expected_offset = x * plane_point[0] + y * plane_point[1] + z * plane_point[2];
     assert!((offset - expected_offset).abs() < 1e-9, "{offset}");
-    // Half a metre ahead of the camera, which stands 1 along X and 2 up in a stage in metres.
+    // Half a meter ahead of the camera, which stands 1 along X and 2 up in a stage in meters.
     let ahead = face.world.transform(gf::Vec3d::from([0.0, 0.0, -50.0]));
     assert!(
         (ahead - gf::Vec3d::from([1.0, 2.0, -0.5])).length() < 1e-9,

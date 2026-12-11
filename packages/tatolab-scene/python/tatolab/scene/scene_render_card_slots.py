@@ -64,7 +64,7 @@ CARD_READS_SLANG = "\n\n".join(
     )
 )
 
-#: The mask values a camera card fades in over in the colour pass, from nothing shown to wholly
+#: The mask values a camera card fades in over in the color pass, from nothing shown to wholly
 #: shown. A segmentation mask is the model's likelihood, soft across a few of the video's
 #: pixels. The band sits above its middle: lower, the likelihood still holds the wall behind the
 #: person, which shows as a pale halo around the hair.
@@ -74,7 +74,7 @@ CARD_EDGE_TO = 0.7
 #: the band where the background the person stood against still shows through.
 CARD_FRINGE_TEXELS = 4.0
 
-#: The colour pass's read of a camera card's video near its mask's edge.
+#: The color pass's read of a camera card's video near its mask's edge.
 CARD_EDGE_READ_SLANG = f"""
 // The mask values a camera card fades in over, from nothing shown to wholly shown.
 static const float CARD_EDGE_FROM = {CARD_EDGE_FROM!r};

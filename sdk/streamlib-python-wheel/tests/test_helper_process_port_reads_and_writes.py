@@ -279,7 +279,7 @@ def test_unwiring_a_link_in_an_unknown_direction_touches_neither_plane():
 
     source.write_to_output_port("frames_to_downstream", frame_index_payload(14))
     assert payload_bytes_read_from(destination, "frames_from_upstream") == frame_index_payload(14), (
-        "an unrecognised direction must leave both ends of the link wired"
+        "an unrecognized direction must leave both ends of the link wired"
     )
 
 

@@ -106,8 +106,8 @@ def test_a_card_element_with_a_video_binds_its_frames_and_maps_the_card_it_names
     states.waiting.append(SceneState(str(the_room_with_cards(tmp_path))))
     each_frame(ctx)
 
-    colour_kernel, depth_kernel, _ = ctx.gpu_full_access.kernels[:3]
-    (draw,) = colour_kernel.draws
+    color_kernel, depth_kernel, _ = ctx.gpu_full_access.kernels[:3]
+    (draw,) = color_kernel.draws
     copied = dict(ctx.gpu_limited_access.copies)
     assert draw["bindings"]["card_video_0"] is copied["guest-video"]
     assert draw["bindings"]["card_mask_0"] is copied["guest-mask"]
@@ -116,8 +116,8 @@ def test_a_card_element_with_a_video_binds_its_frames_and_maps_the_card_it_names
     assert card_slots_drawn(depth_kernel.draws[0]) == card_slots_drawn(draw)
 
     each_frame(ctx)
-    assert card_slots_drawn(colour_kernel.draws[-1]) == (1 << 8, 0), "the last video stays bound"
-    assert colour_kernel.draws[-1]["bindings"]["card_video_0"] is copied["guest-video"]
+    assert card_slots_drawn(color_kernel.draws[-1]) == (1 << 8, 0), "the last video stays bound"
+    assert color_kernel.draws[-1]["bindings"]["card_video_0"] is copied["guest-video"]
 
 
 def test_a_cards_frames_are_copied_in_ahead_of_the_passes_in_the_frames_one_batch(tmp_path: Path):
@@ -141,8 +141,8 @@ def test_a_frame_that_fails_after_its_landing_leaves_no_card_frame_held_whose_te
     each_frame, ctx, states, _, _ = a_scene_render(cards=cards)
     states.waiting.append(SceneState(str(the_room_with_cards(tmp_path))))
     each_frame(ctx)
-    colour_kernel = ctx.gpu_full_access.kernels[0]
-    shown_first = colour_kernel.draws[-1]["bindings"]["card_video_0"]
+    color_kernel = ctx.gpu_full_access.kernels[0]
+    shown_first = color_kernel.draws[-1]["bindings"]["card_video_0"]
     assert shown_first.copied_from == "video-1"
 
     cards.value = [CardElement("/World/Guest", video=Frame("video-2"))]
@@ -152,7 +152,7 @@ def test_a_frame_that_fails_after_its_landing_leaves_no_card_frame_held_whose_te
     cards.value = [CardElement("/World/Guest")]
     each_frame(ctx)
 
-    shown = colour_kernel.draws[-1]["bindings"]["card_video_0"]
+    shown = color_kernel.draws[-1]["bindings"]["card_video_0"]
     assert shown is shown_first and shown.copied_from == "video-1", (
         "the frame that failed after its landing is not shown: its texture never received it"
     )
@@ -192,11 +192,11 @@ def test_an_element_past_the_image_slots_is_warned_of_and_not_drawn(
     assert warnings == [f"Scene Render draws the first {CARD_IMAGE_SLOTS} elements of `cards`, not '/World/Presenter'"]
 
 
-def test_the_colour_pass_blends_a_shadow_over_what_it_falls_on_and_the_others_do_not_blend():
+def test_the_color_pass_blends_a_shadow_over_what_it_falls_on_and_the_others_do_not_blend():
     _, ctx, _, _, _ = a_scene_render()
-    colour_kernel, depth_kernel, pick_kernel = ctx.gpu_full_access.kernels[:3]
+    color_kernel, depth_kernel, pick_kernel = ctx.gpu_full_access.kernels[:3]
 
-    assert colour_kernel.arguments["color_blend"] == {
+    assert color_kernel.arguments["color_blend"] == {
         "src_color_factor": "one",
         "dst_color_factor": "one_minus_src_alpha",
         "src_alpha_factor": "one",

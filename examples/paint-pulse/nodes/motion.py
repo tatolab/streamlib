@@ -4,7 +4,7 @@
 """The bundles Paint Pulse's nodes pass, and the function nodes that turn them into pins.
 
 `MotionReadout` unpacks the listener's `MusicMotion` into Float pins, so built-ins such as Lag,
-Remap, RgbSplit and Colour Grade can follow the music. `OrbitCamera` folds the stage view's drag
+Remap, RgbSplit and Color Grade can follow the music. `OrbitCamera` folds the stage view's drag
 and zoom into one `BallCamera`, adding the slow spin a Speed node accumulates.
 """
 

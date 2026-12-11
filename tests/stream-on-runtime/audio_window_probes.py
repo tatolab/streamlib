@@ -6,7 +6,7 @@
 The consumer the contract exists for: a model that wants exact-size blocks at
 its own rate gets them as ordinary user code, with no private buffering. Every
 one of these runs in its own child process, so what they report is the child's
-own stage — the same Rust code the parent's mailboxes run — honouring a contract
+own stage — the same Rust code the parent's mailboxes run — honoring a contract
 that crossed the wiring envelope.
 
 The source-following probes take their samples from a Python source in this

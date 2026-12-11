@@ -419,15 +419,15 @@ class StreamBuilder:
         nodes: Sequence[NodeReference],
         *,
         description: str = "",
-        colour: str = "",
+        color: str = "",
     ) -> None:
-        """Record a labelled group of `nodes`, nodes of this fragment, under `title`; it changes nothing that runs, and a refresh keeps its UUID while its title stands."""
+        """Record a labeled group of `nodes`, nodes of this fragment, under `title`; it changes nothing that runs, and a refresh keeps its UUID while its title stands."""
         if not self._placed_as_a_fragment:
             raise ValueError(
                 f"stream `{self._name}` is no fragment: a generator groups nodes of the "
                 f"fragment it builds, and a stream's own groups are made with `add_group`"
             )
-        for text, what_it_is in ((title, "title"), (description, "description"), (colour, "colour")):
+        for text, what_it_is in ((title, "title"), (description, "description"), (color, "color")):
             if not isinstance(text, str):
                 raise TypeError(
                     f"a group's {what_it_is} is a str; got {text!r}, of type "
@@ -459,8 +459,8 @@ class StreamBuilder:
         recorded_group: dict[str, Any] = {"title": title, "nodes": node_names}
         if description:
             recorded_group["description"] = description
-        if colour:
-            recorded_group["colour"] = colour
+        if color:
+            recorded_group["color"] = color
         self._recorded_groups_by_title[title] = recorded_group
 
     def run_on_clock(self, stream_clock: StreamClock) -> None:
@@ -613,7 +613,7 @@ def _node_class_import_path(node_class: type | FunctionNode[..., Any] | NodeFunc
             f"class that exists only for the duration of a call. Every Python node runs "
             f"in its own child process, which reaches the class by importing this "
             f"name.\n\n"
-            f"Move the class to module scope. If it was parameterised by the enclosing "
+            f"Move the class to module scope. If it was parameterized by the enclosing "
             f"function's arguments, declare those as its inputs and pass them through "
             f"`stream_builder.add(..., input_values={{...}})` instead — input values reach the "
             f"child, a closure cannot."

@@ -63,7 +63,7 @@ struct StreamClockBoardWriteHandles {
 // iceoryx2's `SingleThreaded` `Rc`, the entry handle a clone of it, and both
 // are made on one thread and dropped together in one `Drop`. A write,
 // `EntryHandleMut::update_with_copy`, stores through the entry's single
-// producer, which the surrounding `Mutex` serialises, and never touches the
+// producer, which the surrounding `Mutex` serializes, and never touches the
 // `Rc`. The notifier holds the same kind of `Rc`, made here and dropped here,
 // and is only ever used under that `Mutex`. Re-check this against the source on
 // any iceoryx2 upgrade.

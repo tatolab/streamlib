@@ -83,10 +83,10 @@ class H264DecoderThread:
         *,
         max_width: int | None = None,
         max_height: int | None = None,
-        colour_space: str | None = None,
+        color_space: str | None = None,
     ) -> H264DecodeSession:
         """Open a session of these settings beside the ones open; the thread moves to it at
-        the next group start. Its pictures name `colour_space`, by its name in OCIO's ACES
+        the next group start. Its pictures name `color_space`, by its name in OCIO's ACES
         studio config; `ValueError` for a name the runtime cannot carry."""
 
 @final

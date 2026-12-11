@@ -59,10 +59,10 @@ pub(crate) fn the_newest_module_archive_up_to(
 /// of; one that cannot be read leaves every module to its releases.
 pub(crate) fn the_newest_module_archives_up_to_this_runtime()
 -> impl Fn(&str) -> Result<Option<String>, String> {
-    let catalogued = std::cell::OnceCell::new();
+    let cataloged = std::cell::OnceCell::new();
     move |distribution: &str| {
         if is_left_out_by_the_catalog(
-            catalogued.get_or_init(the_modules_tatolab_catalogs),
+            cataloged.get_or_init(the_modules_tatolab_catalogs),
             distribution,
         ) {
             return Ok(None);
@@ -71,13 +71,10 @@ pub(crate) fn the_newest_module_archives_up_to_this_runtime()
     }
 }
 
-/// Whether `catalogued`, the modules Tatolab's catalog lists or why it was not read, leaves
+/// Whether `cataloged`, the modules Tatolab's catalog lists or why it was not read, leaves
 /// `distribution` out: never when it was not read.
-fn is_left_out_by_the_catalog(
-    catalogued: &Result<Vec<String>, String>,
-    distribution: &str,
-) -> bool {
-    catalogued
+fn is_left_out_by_the_catalog(cataloged: &Result<Vec<String>, String>, distribution: &str) -> bool {
+    cataloged
         .as_ref()
         .is_ok_and(|names| !names.iter().any(|name| name == distribution))
 }

@@ -65,7 +65,7 @@ def test_each_type_is_taken_narrowed_as_it_is_written_and_streams():
     }
 
 
-def test_types_travelling_as_several_kinds_of_message_are_each_taken_and_may_be_unset():
+def test_types_traveling_as_several_kinds_of_message_are_each_taken_and_may_be_unset():
     port = the_port("pictures_or_sound")
     assert port["pin_declaration"] == {
         "pin_type": {"kind": "one_of", "pin_types": [{"type": "texture"}, {"type": "audio"}]},

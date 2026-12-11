@@ -18,11 +18,11 @@ from __future__ import annotations
 from typing import Any
 
 from tatolab.stream import log
-from tatolab.stream.colour_config import FollowedColourConfig
+from tatolab.stream.color_config import FollowedColorConfig
 from tatolab.stream.ocio_gpu import OCIO, TransformsDrawnFromTheFrame
 
 from .scene_render_frame_passes import CARD_LIGHT_FORMAT, FramePass
-from .scene_render_targets import SCENE_LINEAR_COLOUR
+from .scene_render_targets import SCENE_LINEAR_COLOR
 
 __all__ = ["CardsThroughTheView", "inverse_of_the_view"]
 
@@ -35,9 +35,9 @@ _MOST_KEPT = 2
 
 def inverse_of_the_view(display: str, view: str) -> Any:
     """OCIO's transform from `display` through `view` back to the scene-linear picture's
-    colour space."""
+    color space."""
     return OCIO.DisplayViewTransform(
-        src=SCENE_LINEAR_COLOUR.space, display=display, view=view, direction=OCIO.TRANSFORM_DIR_INVERSE
+        src=SCENE_LINEAR_COLOR.space, display=display, view=view, direction=OCIO.TRANSFORM_DIR_INVERSE
     )
 
 
@@ -66,7 +66,7 @@ class CardsThroughTheView:
     is asked for, and again once any of them changes."""
 
     def __init__(self, project_directory: str) -> None:
-        self._followed = FollowedColourConfig(project_directory)
+        self._followed = FollowedColorConfig(project_directory)
         self._inverses = TransformsDrawnFromTheFrame("Scene Render", CARD_LIGHT_FORMAT, "scene-render-card-view", _MOST_KEPT)
         self._warned: "set[str]" = set()
 
@@ -85,7 +85,7 @@ class CardsThroughTheView:
             told,
             (config_known_by, display, view),
             config,
-            lambda: (inverse_of_the_view(display, view), SCENE_LINEAR_COLOUR.space),
+            lambda: (inverse_of_the_view(display, view), SCENE_LINEAR_COLOR.space),
             _WAITING,
         )
         if ready is None:

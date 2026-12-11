@@ -24,12 +24,12 @@ fn a_png_of(rgba: [u8; 4]) -> Vec<u8> {
 const PARQUET_MTLX: &str = r#"<?xml version="1.0"?>
 <materialx version="1.39" fileprefix="./">
   <standard_surface name="parquet_surface" type="surfaceshader">
-    <input name="base_color" type="color3" nodename="parquet_colour" />
+    <input name="base_color" type="color3" nodename="parquet_color" />
   </standard_surface>
   <surfacematerial name="parquet" type="material">
     <input name="surfaceshader" type="surfaceshader" nodename="parquet_surface" />
   </surfacematerial>
-  <image name="parquet_colour" type="color3">
+  <image name="parquet_color" type="color3">
     <input name="file" type="filename" value="parquet_diff.png" colorspace="srgb_texture" />
   </image>
   <image name="missing_detail" type="float">
@@ -106,12 +106,12 @@ fn a_material_drawn_through_materialx_names_its_document_material_and_decoded_im
         "{materialx:?}"
     );
     assert_eq!(materialx.material.as_deref(), Some("parquet"));
-    let [colour] = materialx.images.as_slice() else {
+    let [color] = materialx.images.as_slice() else {
         panic!("one image decodes: {materialx:?}");
     };
-    assert_eq!(colour.file, "./parquet_diff.png");
+    assert_eq!(color.file, "./parquet_diff.png");
     assert_eq!(
-        drawing.textures[colour.texture].texels.as_rgba8(),
+        drawing.textures[color.texture].texels.as_rgba8(),
         Some(&[200, 120, 60, 255][..])
     );
     assert!(

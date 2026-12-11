@@ -4,7 +4,7 @@
 //! The log level a routine control-plane request speaks at.
 //!
 //! At the engine's default `info` filter a node's control plane adds
-//! nothing to the app's own log. The trace is levelled, not deleted, so
+//! nothing to the app's own log. The trace is leveled, not deleted, so
 //! `RUST_LOG=tower_http=debug` brings all three records back.
 
 use super::router_surface_tests::control_plane_router_over_a_stub_runtime;

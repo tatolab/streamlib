@@ -44,7 +44,7 @@ struct PoolIOSurfaceAdoptedAsSurface {
 // IOSurface references may be released from any thread.
 unsafe impl Send for PoolIOSurfaceAdoptedAsSurface {}
 
-/// The session, the extent it was minted for, the colour its pool's pixels
+/// The session, the extent it was minted for, the color its pool's pixels
 /// are written in, and the adoptions of its pool's surfaces.
 struct CompressionSessionMintedFromAFrame {
     compression_session: VideoToolboxCompressionSession,
@@ -263,7 +263,7 @@ impl VideoToolboxVideoEncoder {
     }
 }
 
-/// Have the host convert `frame`'s texture into `pool_iosurface` in the colour
+/// Have the host convert `frame`'s texture into `pool_iosurface` in the color
 /// the session signals, adopting the pool surface on the first frame it
 /// carries.
 fn convert_the_frame_into_the_pool_surface(

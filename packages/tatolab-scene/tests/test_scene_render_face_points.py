@@ -49,7 +49,7 @@ def flags_drawn(draw: "dict[str, Any]") -> int:
 
 
 def drawn_with(tmp_path: Path, *arriving: "Tensor | None") -> "tuple[list[dict[str, Any]], Any]":
-    """Each colour draw of a room, a frame for each Tensor arriving, `None` for a frame with none."""
+    """Each color draw of a room, a frame for each Tensor arriving, `None` for a frame with none."""
     face_points = StatesArriving()
     each_frame, ctx, states, _, _ = a_scene_render(face_points=face_points)
     states.waiting.append(SceneState(str(the_room(tmp_path))))

@@ -59,7 +59,7 @@ pub struct GraphNodeComponentsOnTheWire {
     /// `true` on a node a removal is deleting.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_deletion: Option<bool>,
-    /// Whether the node's thread has signalled it is ready, and has been told to continue.
+    /// Whether the node's thread has signaled it is ready, and has been told to continue.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ready_barrier: Option<NodeReadyBarrierOnTheWire>,
     /// The channel the node's thread is told to shut down on.
@@ -216,11 +216,11 @@ pub struct FunctionNodePromotionOnTheWire {
     pub reason: String,
 }
 
-/// Whether a node's thread has signalled it is ready, and has been told to continue.
+/// Whether a node's thread has signaled it is ready, and has been told to continue.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct NodeReadyBarrierOnTheWire {
-    /// Whether the node's thread signalled it is ready.
+    /// Whether the node's thread signaled it is ready.
     pub ready_signaled: bool,
     /// Whether the node's thread was told to continue.
     pub continue_received: bool,

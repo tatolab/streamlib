@@ -115,7 +115,7 @@ class DatasetBeingRecorded:
             fps=settings.fps,
             camera_height=RECORDING_HEIGHT,
             camera_width=RECORDING_WIDTH,
-            # Labelled each frame, by `flush_completed_rows`, before any row is added.
+            # Labeled each frame, by `flush_completed_rows`, before any row is added.
             task="",
             record_stylized=settings.record_stylized,
         )
@@ -165,7 +165,7 @@ class DatasetBeingRecorded:
         task: str,
     ) -> None:
         """Write each joined row, saving an episode, and writing it to `episodes_to_downstream`,
-        each time one fills `episode_seconds`. An episode is labelled `task` as it holds when the
+        each time one fills `episode_seconds`. An episode is labeled `task` as it holds when the
         episode begins, so one episode never carries two labels."""
         frames_per_episode = max(int(episode_seconds * self.fps), 1)
         for row in self._completed_rows:
@@ -230,7 +230,7 @@ def LeRobotRecorder(
         ]
     ] = Input(10.0),
     task: Input[
-        Annotated[str, Description("The task every episode is labelled with.")]
+        Annotated[str, Description("The task every episode is labeled with.")]
     ] = Input("mirror the operator's pose"),
     record_stylized: Input[
         Annotated[bool, Description("Record the composited picture beside the camera's."), Label("Record stylized video")]

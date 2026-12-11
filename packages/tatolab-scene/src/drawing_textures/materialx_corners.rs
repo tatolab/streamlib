@@ -22,8 +22,8 @@ pub struct MaterialXCorners {
 }
 
 /// Note `corners`, `mesh`'s in the vertices, under its material in `gathered` where the material
-/// draws through MaterialX. A see-through mesh is left out: the colour pass blends it over what is
-/// behind it, which the MaterialX pass, drawing opaque over the colour pass, would undo.
+/// draws through MaterialX. A see-through mesh is left out: the color pass blends it over what is
+/// behind it, which the MaterialX pass, drawing opaque over the color pass, would undo.
 pub(super) fn note_the_materialx_corners(
     gathered: &mut BTreeMap<usize, MaterialXCorners>,
     drawing: &SceneDrawing,

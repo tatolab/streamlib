@@ -125,7 +125,7 @@ impl CapturedVideoFrameToPooledRgbaConversionStage {
     /// done unless that frame's own wait timed out — so whatever it read can
     /// be released or reused.
     pub(crate) fn wait_for_the_previous_submission(&self) -> Result<()> {
-        // The previous submission signalled one below the next value, and the
+        // The previous submission signaled one below the next value, and the
         // counter advances only on a successful submit, so this names a signal
         // genuinely in flight — or none, before the first frame.
         let previous_submission = self.next_timeline_signal_value - 1;
@@ -226,16 +226,16 @@ impl CapturedVideoFrameToPooledRgbaConversionStage {
             .record_buffer_barrier_before_a_host_read(&pooled_pixel_buffer)
             .map_err(|e| Error::GpuError(format!("pixel-buffer host-read barrier: {e}")))?;
 
-        // A timeline value must never be signalled twice, and this one is in
+        // A timeline value must never be signaled twice, and this one is in
         // flight the moment the submit lands — even if the wait below times
         // out — so the counter advances before the wait.
-        let signalled_value = self.next_timeline_signal_value;
+        let signaled_value = self.next_timeline_signal_value;
         recorder
-            .submit_signaling_timeline(&self.conversion_timeline, signalled_value)
+            .submit_signaling_timeline(&self.conversion_timeline, signaled_value)
             .map_err(|e| Error::GpuError(format!("submit compute dispatch: {e}")))?;
         self.next_timeline_signal_value += 1;
         self.conversion_timeline
-            .wait(signalled_value, HOST_READBACK_WAIT_TIMEOUT_NS)
+            .wait(signaled_value, HOST_READBACK_WAIT_TIMEOUT_NS)
             .map_err(|e| Error::GpuError(format!("host-readback timeline wait: {e}")))?;
 
         Ok((published_pixel_buffer_frame_id, pooled_pixel_buffer))

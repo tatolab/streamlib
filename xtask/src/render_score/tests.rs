@@ -73,10 +73,10 @@ fn footage_is_graded_against_its_aces_reference_with_no_cycles_picture() {
     for made in [&cache, &captures, &out] {
         std::fs::create_dir_all(made).unwrap();
     }
-    let grey = Rgba8Image::from_rgba_bytes(4, 4, [96u8, 128, 160, 255].repeat(16)).unwrap();
+    let gray = Rgba8Image::from_rgba_bytes(4, 4, [96u8, 128, 160, 255].repeat(16)).unwrap();
     let reference_path = cache.join("aces-frame-0060-4x4.png");
-    grey.write_png(&reference_path).unwrap();
-    grey.write_png(&captures.join("frame-0060.png")).unwrap();
+    gray.write_png(&reference_path).unwrap();
+    gray.write_png(&captures.join("frame-0060.png")).unwrap();
     let manifest: ReferenceSetManifest = serde_json::from_value(serde_json::json!({
         "shots": {"frame-0060": {"frame": 60}},
         "not_rendered": {"eevee": "footage is graded against the ACES reference alone"},

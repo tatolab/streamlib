@@ -256,13 +256,13 @@ impl ShaderNodeImageInputBacking {
         }
     }
 
-    /// The Slang function widening one channel to grey or two to red and green; `None` for four.
+    /// The Slang function widening one channel to gray or two to red and green; `None` for four.
     pub(crate) fn channel_widening_function(self) -> Option<&'static str> {
         match self {
             Self::SampledOneChannelTexture
             | Self::R8PixelBuffer
             | Self::R16FloatPixelBuffer
-            | Self::R32FloatPixelBuffer => Some("streamlib_shader_node_one_channel_as_grey"),
+            | Self::R32FloatPixelBuffer => Some("streamlib_shader_node_one_channel_as_gray"),
             Self::SampledTwoChannelTexture | Self::Rg16FloatPixelBuffer => {
                 Some("streamlib_shader_node_two_channels_as_red_and_green")
             }

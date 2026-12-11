@@ -53,7 +53,7 @@ def smooth(
     return halfway, SmoothedValue(halfway)
 
 
-@node.meta(category="Colour")
+@node.meta(category="Color")
 @node
 def brighten(level: float = 0.0) -> float:
     return level * 2.0
@@ -84,7 +84,7 @@ def test_a_function_node_stamps_no_config():
 
 def test_a_function_node_has_the_category_it_declares_and_none_when_it_declares_none():
     assert getattr(remap, NODE_DECLARATION_CATEGORY_STAMP) is None
-    assert getattr(brighten, NODE_DECLARATION_CATEGORY_STAMP) == "Colour"
+    assert getattr(brighten, NODE_DECLARATION_CATEGORY_STAMP) == "Color"
 
 
 def test_a_default_is_the_pin_value():

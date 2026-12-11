@@ -3,10 +3,10 @@
 
 """Probes for a mesh drawn from a Python node the way a scene renderer draws one.
 
-A cube of six coloured faces, out of vertex and index buffers the node made,
+A cube of six colored faces, out of vertex and index buffers the node made,
 placed by a model, view and projection transform in push constants, into a
-colour and a depth target it acquired. One probe draws it culled and depth
-tested, then with neither, and reports the colours each draw left. The other
+color and a depth target it acquired. One probe draws it culled and depth
+tested, then with neither, and reports the colors each draw left. The other
 deforms the cube each frame the GPU way: the node writes an offset into a
 tensor, and the vertex stage reads it as a storage buffer while the cube's own
 geometry buffers stay as they were made.
@@ -38,7 +38,7 @@ TRANSPARENT_BLACK_RGBA = [0, 0, 0, 0]
 NATURAL_TORCH_DEVICE_TYPE = "mps" if sys.platform == "darwin" else "cuda"
 
 # Each face of the cube: its outward normal, its corners wound counter-clockwise
-# seen from outside, and its colour.
+# seen from outside, and its color.
 CUBE_FACES = [
     ([1, 0, 0], [[1, -1, 1], [1, -1, -1], [1, 1, -1], [1, 1, 1]], [255, 0, 0, 255]),
     ([-1, 0, 0], [[-1, -1, -1], [-1, -1, 1], [-1, 1, 1], [-1, 1, -1]], [0, 255, 255, 255]),
@@ -52,7 +52,7 @@ CUBE_INDEX_COUNT = 36
 # The camera stands on +Z, looking down -Z at the cube.
 EYE_DISTANCE = 5.0
 
-# Position (three floats) then colour (four floats), 28 bytes a vertex.
+# Position (three floats) then color (four floats), 28 bytes a vertex.
 CUBE_VERTEX_INPUT = [
     {
         "stride": 28,
@@ -77,13 +77,13 @@ struct Transform {
 [[vk::push_constant]] ConstantBuffer<Transform> transform;
 struct VertexInput {
     [[vk::location(0)]] float3 position : POSITION;
-    [[vk::location(1)]] float4 colour : COLOR0;
+    [[vk::location(1)]] float4 color : COLOR0;
 };
 struct Shaded {
     float4 position : SV_Position;
-    float4 colour : COLOR0;
+    float4 color : COLOR0;
 };
-Shaded placed(float3 model_position, float4 colour) {
+Shaded placed(float3 model_position, float4 color) {
     float4 position = float4(model_position, 1.0);
     Shaded shaded;
     shaded.position = float4(
@@ -91,14 +91,14 @@ Shaded placed(float3 model_position, float4 colour) {
         dot(transform.row1, position),
         dot(transform.row2, position),
         dot(transform.row3, position));
-    shaded.colour = colour;
+    shaded.color = color;
     return shaded;
 }
 """
 
 TRANSFORMED_CUBE_VERTEX_SLANG = _TRANSFORM_AND_VERTEX_SLANG + """\
 Shaded main(VertexInput input) {
-    return placed(input.position, input.colour);
+    return placed(input.position, input.color);
 }
 """
 
@@ -110,13 +110,13 @@ DEFORMED_CUBE_VERTEX_SLANG = _TRANSFORM_AND_VERTEX_SLANG + """\
 [[vk::binding(0, 0)]] StructuredBuffer<float> deformation;
 Shaded main(VertexInput input) {
     float3 offset = float3(deformation[0], deformation[1], deformation[2]);
-    return placed(input.position + offset, input.colour);
+    return placed(input.position + offset, input.color);
 }
 """
 
-PASS_THE_COLOUR_THROUGH_FRAGMENT_SLANG = """\
-float4 main(float4 position : SV_Position, float4 colour : COLOR0) : SV_Target {
-    return colour;
+PASS_THE_COLOR_THROUGH_FRAGMENT_SLANG = """\
+float4 main(float4 position : SV_Position, float4 color : COLOR0) : SV_Target {
+    return color;
 }
 """
 
@@ -171,18 +171,18 @@ def transform_push_constants() -> bytes:
     return struct.pack("<16f", *transform.astype(numpy.float32).flatten())
 
 
-def colours_of_the_faces(facing_the_eye: bool) -> "list[list[int]]":
-    """The colours of the faces that, turned by the model, point towards the
+def colors_of_the_faces(facing_the_eye: bool) -> "list[list[int]]":
+    """The colors of the faces that, turned by the model, point towards the
     eye, or away from it — sorted."""
     model = _model()
-    colours = []
+    colors = []
     for normal, _, rgba in CUBE_FACES:
         turned_normal = model[:3, :3] @ numpy.array(normal, dtype=float)
-        centre = turned_normal  # each face's centre is its normal on the unit cube
-        to_the_eye = numpy.array([0.0, 0.0, EYE_DISTANCE]) - centre
+        center = turned_normal  # each face's center is its normal on the unit cube
+        to_the_eye = numpy.array([0.0, 0.0, EYE_DISTANCE]) - center
         if (float(turned_normal @ to_the_eye) > 0.0) == facing_the_eye:
-            colours.append(rgba)
-    return sorted(colours)
+            colors.append(rgba)
+    return sorted(colors)
 
 
 def cube_vertex_bytes() -> bytes:
@@ -204,10 +204,10 @@ def cube_index_bytes() -> bytes:
 
 
 class _CubeTargets:
-    """A colour and a depth target the cube is drawn into, and what a draw left."""
+    """A color and a depth target the cube is drawn into, and what a draw left."""
 
     def __init__(self, gpu: GpuContextFullAccess) -> None:
-        self.colour = gpu.acquire_texture(
+        self.color = gpu.acquire_texture(
             TARGET_SIDE, TARGET_SIDE, COLOR_ATTACHMENT_FORMAT, COLOR_TARGET_TEXTURE_USAGE
         )
         self.depth = gpu.acquire_texture(
@@ -215,16 +215,16 @@ class _CubeTargets:
         )
 
     def pixels(self) -> numpy.ndarray:
-        self.colour.lock(read_only=True)
+        self.color.lock(read_only=True)
         try:
-            return numpy.array(self.colour.as_numpy(), copy=True).reshape(
+            return numpy.array(self.color.as_numpy(), copy=True).reshape(
                 TARGET_SIDE, TARGET_SIDE, 4
             )
         finally:
-            self.colour.unlock()
+            self.color.unlock()
 
 
-def distinct_colours(pixels: numpy.ndarray) -> "list[list[int]]":
+def distinct_colors(pixels: numpy.ndarray) -> "list[list[int]]":
     return sorted({tuple(int(channel) for channel in pixel) for pixel in pixels.reshape(-1, 4)})
 
 
@@ -232,7 +232,7 @@ def distinct_colours(pixels: numpy.ndarray) -> "list[list[int]]":
 @node(execution="manual")
 def DepthTestedCubeDrawProbe(*, ctx: RuntimeContextFullAccess) -> None:
     """Draws the cube out of geometry buffers it made, culled and depth
-    tested, and reports the colours left; then draws it with neither, whose
+    tested, and reports the colors left; then draws it with neither, whose
     back faces drawn later paint over near ones, so the first result
     discriminates."""
     gpu = ctx.gpu_full_access
@@ -242,11 +242,11 @@ def DepthTestedCubeDrawProbe(*, ctx: RuntimeContextFullAccess) -> None:
         indices = gpu.create_geometry_buffer(cube_index_bytes(), ["index"])
         targets = _CubeTargets(gpu)
 
-        def colours_drawn(cull_mode: str, depth_test: "str | None") -> "list[list[int]]":
+        def colors_drawn(cull_mode: str, depth_test: "str | None") -> "list[list[int]]":
             kernel = gpu.create_graphics_kernel(
                 color_attachment_formats=[COLOR_ATTACHMENT_FORMAT],
                 vertex_source=TRANSFORMED_CUBE_VERTEX_SLANG,
-                fragment_source=PASS_THE_COLOUR_THROUGH_FRAGMENT_SLANG,
+                fragment_source=PASS_THE_COLOR_THROUGH_FRAGMENT_SLANG,
                 push_constant_size=TRANSFORM_PUSH_CONSTANT_SIZE,
                 label=f"python-cube-{cull_mode}-{depth_test}",
                 cull_mode=cull_mode,
@@ -256,7 +256,7 @@ def DepthTestedCubeDrawProbe(*, ctx: RuntimeContextFullAccess) -> None:
             )
             kernel.draw(
                 bindings={},
-                color_targets=[targets.colour],
+                color_targets=[targets.color],
                 extent=(TARGET_SIDE, TARGET_SIDE),
                 push_constants=transform_push_constants(),
                 vertex_buffers=[vertices],
@@ -264,15 +264,15 @@ def DepthTestedCubeDrawProbe(*, ctx: RuntimeContextFullAccess) -> None:
                 index_type="uint16",
                 depth_target=targets.depth if depth_test is not None else None,
             )
-            return distinct_colours(targets.pixels())
+            return distinct_colors(targets.pixels())
 
         return {
-            "near_faces": colours_of_the_faces(True),
-            "back_faces": colours_of_the_faces(False),
-            "culled_and_depth_tested": colours_drawn("back", "less"),
-            "culled": colours_drawn("back", None),
-            "depth_tested": colours_drawn("none", "less"),
-            "neither": colours_drawn("none", None),
+            "near_faces": colors_of_the_faces(True),
+            "back_faces": colors_of_the_faces(False),
+            "culled_and_depth_tested": colors_drawn("back", "less"),
+            "culled": colors_drawn("back", None),
+            "depth_tested": colors_drawn("none", "less"),
+            "neither": colors_drawn("none", None),
         }
 
     _report("DepthTestedCubeDrawProbe", observe)
@@ -320,7 +320,7 @@ def TensorDeformedCubeDrawProbe(*, ctx: RuntimeContextFullAccess) -> None:
         kernel = gpu.create_graphics_kernel(
             color_attachment_formats=[COLOR_ATTACHMENT_FORMAT],
             vertex_source=DEFORMED_CUBE_VERTEX_SLANG,
-            fragment_source=PASS_THE_COLOUR_THROUGH_FRAGMENT_SLANG,
+            fragment_source=PASS_THE_COLOR_THROUGH_FRAGMENT_SLANG,
             push_constant_size=TRANSFORM_PUSH_CONSTANT_SIZE,
             label="python-tensor-deformed-cube",
             cull_mode="back",
@@ -340,7 +340,7 @@ def TensorDeformedCubeDrawProbe(*, ctx: RuntimeContextFullAccess) -> None:
                 _synchronize_the_torch_device(torch)
                 kernel.draw(
                     bindings={DEFORMATION_BINDING: deformation},
-                    color_targets=[targets.colour],
+                    color_targets=[targets.color],
                     extent=(TARGET_SIDE, TARGET_SIDE),
                     push_constants=transform_push_constants(),
                     vertex_buffers=[vertices],
@@ -353,12 +353,12 @@ def TensorDeformedCubeDrawProbe(*, ctx: RuntimeContextFullAccess) -> None:
                     {
                         "offset": offset,
                         "mean_column": _mean_column_of_the_cube(pixels),
-                        "colours": distinct_colours(pixels),
+                        "colors": distinct_colors(pixels),
                     }
                 )
         return {
             "binding_names": list(kernel.binding_names),
-            "near_faces": colours_of_the_faces(True),
+            "near_faces": colors_of_the_faces(True),
             "tensor_device": str(written.device),
             "frames": frames,
         }

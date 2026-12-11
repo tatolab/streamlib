@@ -5,7 +5,7 @@
 //! an image a .glb carries in its binary chunk is read back from the scratch folder, a normal
 //! map's scale and an occlusion map's strength reach the texture's scale and bias, an opaque
 //! material stays opaque whatever its alpha, a blended one takes its opacity from the base
-//! colour's alpha and fades all of its light by it, a sampler's wrap modes reach each read, and an image beside a .gltf is found by its escaped name.
+//! color's alpha and fades all of its light by it, a sampler's wrap modes reach each read, and an image beside a .gltf is found by its escaped name.
 
 use std::io::Cursor;
 use std::path::Path;
@@ -56,9 +56,9 @@ fn glb(json: &str, binary: &[u8]) -> Vec<u8> {
     glb
 }
 
-/// A .glb of two triangles: the first with an opaque material whose base colour factor's alpha
+/// A .glb of two triangles: the first with an opaque material whose base color factor's alpha
 /// is a half, a normal map scaled by a half and an occlusion map at a quarter strength; the
-/// second with a blended material whose base colour is textured. Every texture reads the one
+/// second with a blended material whose base color is textured. Every texture reads the one
 /// image, which lives in the binary chunk.
 fn two_materials_glb() -> Vec<u8> {
     let positions = little_endian(&[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
@@ -206,7 +206,7 @@ fn an_image_beside_a_gltf_is_found_by_its_escaped_name_and_a_missing_one_is_repo
 
     let material = material_of(&drawing, "/Scene/Shard/Mesh_0");
     let MaterialInput::Texture(base_color) = &material.base_color else {
-        panic!("the base colour is not textured: {material:?}");
+        panic!("the base color is not textured: {material:?}");
     };
     assert!(
         drawing.textures[base_color.texture]

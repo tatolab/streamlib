@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A one-connection-at-a-time HTTP responder for tests, so a signalling round
+//! A one-connection-at-a-time HTTP responder for tests, so a signaling round
 //! trip can be driven with no network and no relay.
 
 #![cfg(test)]

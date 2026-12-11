@@ -57,7 +57,7 @@ struct DeviceExportStagingDescription {
 struct CheckedOutExportStaging {
     /// The memory type index the exporter allocated from, off the
     /// registration. Validated here rather than per arm: it is mandatory
-    /// on exactly the OPAQUE_FD flavour this checkout already insisted on,
+    /// on exactly the OPAQUE_FD flavor this checkout already insisted on,
     /// so one wire contract is checked in one place.
     stated_memory_type_index: u32,
     /// Handed to the memory import, which adopts it; never closed here.
@@ -189,7 +189,7 @@ pub(super) fn device_tensor_refused_on_a_software_device(
     )
 }
 
-/// Bound on the wait for a refill the parent said it signalled. The copy
+/// Bound on the wait for a refill the parent said it signaled. The copy
 /// is VRAM→VRAM; reaching this bound means the parent's queue is wedged,
 /// not that the copy is slow.
 const DEVICE_EXPORT_REFILL_WAIT_TIMEOUT_NS: u64 = 2_000_000_000;
@@ -406,7 +406,7 @@ impl HelperProcessGpuExchangeClient {
     }
 
     /// The round trip both staging-copy arms share: send the op, then wait
-    /// on this child's imported timeline for the value the parent signalled.
+    /// on this child's imported timeline for the value the parent signaled.
     ///
     /// The parent retires every copy on the host before it replies. Where
     /// the device exports a timeline the child still waits on its imported
@@ -424,13 +424,13 @@ impl HelperProcessGpuExchangeClient {
     ) -> PyResult<()> {
         let response = escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, op)?;
         let answered = optional_decimal_string_field(&response, "timeline_value")?;
-        let (copy_done, signalled) = match (copy_done, answered) {
+        let (copy_done, signaled) = match (copy_done, answered) {
             (None, None) => return Ok(()),
-            (Some(copy_done), Some(signalled)) => (copy_done, signalled),
-            (None, Some(signalled)) => {
+            (Some(copy_done), Some(signaled)) => (copy_done, signaled),
+            (None, Some(signaled)) => {
                 return Err(crate::python_node_context::gpu_operation_error(format!(
                     "{escalate_op} of surface {surface_id:?} answered timeline value \
-                         {signalled}, but its staging was checked out with no timeline to wait \
+                         {signaled}, but its staging was checked out with no timeline to wait \
                          on"
                 )));
             }
@@ -438,17 +438,17 @@ impl HelperProcessGpuExchangeClient {
                 return Err(crate::python_node_context::gpu_operation_error(format!(
                     "{escalate_op} of surface {surface_id:?} answered no timeline value, but \
                          its staging was checked out with a timeline the copy should have \
-                         signalled"
+                         signaled"
                 )));
             }
         };
         python.detach(|| {
             copy_done
-                .wait(signalled, DEVICE_EXPORT_REFILL_WAIT_TIMEOUT_NS)
+                .wait(signaled, DEVICE_EXPORT_REFILL_WAIT_TIMEOUT_NS)
                 .map_err(|wait_failure| {
                     crate::python_node_context::gpu_operation_error(format!(
                         "waiting for {escalate_op} of surface {surface_id:?} to reach timeline \
-                         value {signalled} failed: {wait_failure}"
+                         value {signaled} failed: {wait_failure}"
                     ))
                 })
         })
@@ -591,7 +591,7 @@ impl HelperProcessGpuExchangeClient {
     }
 
     /// The checkout both export arms share: take the published staging,
-    /// refuse what the service declined, insist on the OPAQUE_FD flavour,
+    /// refuse what the service declined, insist on the OPAQUE_FD flavor,
     /// and import the copy timeline where the registration carries one —
     /// leaving each arm only the memory import its own consumer needs.
     fn check_out_the_published_export_staging(
@@ -618,7 +618,7 @@ impl HelperProcessGpuExchangeClient {
             return Err(crate::python_node_context::gpu_operation_error(format!(
                 "the {staging_kind} staging {staging_share_id:?} is registered as \
                  {handle_type:?}; an export staging imports OPAQUE_FD, and importing one \
-                 flavour through the other hands the driver a handle of the wrong type"
+                 flavor through the other hands the driver a handle of the wrong type"
             )));
         }
         let stated_memory_type_index = memory_type_index_stated_by_an_opaque_fd_registration(
@@ -744,22 +744,22 @@ impl HelperProcessGpuExchangeClient {
         let answered = optional_decimal_string_of_a_native_answer(&answer, "timeline_value")?;
         match (export.copy_done.as_ref(), answered) {
             (None, None) => Ok(()),
-            (Some(copy_done), Some(signalled)) => copy_done
-                .wait(signalled, DEVICE_EXPORT_REFILL_WAIT_TIMEOUT_NS)
+            (Some(copy_done), Some(signaled)) => copy_done
+                .wait(signaled, DEVICE_EXPORT_REFILL_WAIT_TIMEOUT_NS)
                 .map_err(|wait_failure| {
                     format!(
                         "waiting for run_cpu_readback_copy of surface {surface_id:?} to reach \
-                         timeline value {signalled} failed: {wait_failure}"
+                         timeline value {signaled} failed: {wait_failure}"
                     )
                 }),
-            (None, Some(signalled)) => Err(format!(
+            (None, Some(signaled)) => Err(format!(
                 "run_cpu_readback_copy of surface {surface_id:?} answered timeline value \
-                 {signalled}, but its staging was checked out with no timeline to wait on"
+                 {signaled}, but its staging was checked out with no timeline to wait on"
             )),
             (Some(_), None) => Err(format!(
                 "run_cpu_readback_copy of surface {surface_id:?} answered no timeline value, \
                  but its staging was checked out with a timeline the copy should have \
-                 signalled"
+                 signaled"
             )),
         }
     }

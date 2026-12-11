@@ -81,7 +81,7 @@ fn register_position_attribute_kernel(
     register_graphics_kernel_or_panic(sandbox, registry, req).handle_id
 }
 
-fn registered_colour_target(
+fn registered_color_target(
     sandbox: &GpuContextLimitedAccess,
     surface_id: &str,
 ) -> crate::core::context::PooledTextureHandle {
@@ -94,7 +94,7 @@ fn registered_colour_target(
             full.register_texture(surface_id, target.texture().clone());
             Ok(target)
         })
-        .expect("a colour target")
+        .expect("a color target")
 }
 
 /// An indexed draw of the left-half quad from `vertex_buffer` and
@@ -133,7 +133,7 @@ fn an_indexed_draw_paints_the_triangles_its_geometry_buffers_describe() {
         &index_bytes(&LEFT_HALF_QUAD_INDICES),
         vec![EscalateGeometryBufferUsage::Index],
     );
-    let target = registered_colour_target(&sandbox, "geometry-target");
+    let target = registered_color_target(&sandbox, "geometry-target");
 
     match draw(
         &sandbox,
@@ -185,7 +185,7 @@ fn an_index_past_the_end_of_the_vertex_buffer_is_refused_before_submission() {
         &index_bytes(&[0, 1, 2, 0, 2, 4]),
         vec![EscalateGeometryBufferUsage::Index],
     );
-    let _target = registered_colour_target(&sandbox, "overrun-target");
+    let _target = registered_color_target(&sandbox, "overrun-target");
 
     let message = refusal_message(draw(
         &sandbox,
@@ -241,7 +241,7 @@ fn a_refill_after_a_passing_draw_has_its_new_indices_checked_by_the_next_draw() 
         &index_bytes(&LEFT_HALF_QUAD_INDICES),
         vec![EscalateGeometryBufferUsage::Index],
     );
-    let _target = registered_colour_target(&sandbox, "refilled-target");
+    let _target = registered_color_target(&sandbox, "refilled-target");
     let draw_the_quad = || {
         draw(
             &sandbox,
@@ -296,7 +296,7 @@ fn a_draw_binds_each_geometry_buffer_only_in_a_role_it_was_created_for() {
         &corner_bytes(),
         vec![EscalateGeometryBufferUsage::Vertex],
     );
-    let _target = registered_colour_target(&sandbox, "roles-target");
+    let _target = registered_color_target(&sandbox, "roles-target");
 
     // A buffer created for vertices only, named as the index buffer.
     let mut vertices_as_indices =
@@ -368,7 +368,7 @@ fn a_draw_binds_only_the_geometry_buffers_its_own_helper_holds() {
     );
     let another_helper = EscalateHandleRegistry::new();
     let kernel_id = register_position_attribute_kernel(&sandbox, &another_helper);
-    let _target = registered_colour_target(&sandbox, "foreign-geometry-target");
+    let _target = registered_color_target(&sandbox, "foreign-geometry-target");
     let message = refusal_message(draw(
         &sandbox,
         &another_helper,
@@ -657,7 +657,7 @@ fn an_offset_outside_its_buffer_or_off_the_index_size_is_refused_and_an_inside_o
         &index_bytes(&LEFT_HALF_QUAD_INDICES),
         vec![EscalateGeometryBufferUsage::Index],
     );
-    let _target = registered_colour_target(&sandbox, "offset-target");
+    let _target = registered_color_target(&sandbox, "offset-target");
     let with_index_offset = |offset: &str, index_count: u32| {
         let mut run = indexed_quad_draw_req(
             &kernel_id,
@@ -773,7 +773,7 @@ fn an_instance_rate_binding_refuses_a_draw_reading_instances_past_its_end() {
         &corner_bytes(),
         vec![EscalateGeometryBufferUsage::Vertex],
     );
-    let _target = registered_colour_target(&sandbox, "instanced-target");
+    let _target = registered_color_target(&sandbox, "instanced-target");
 
     let mut run = make_run_req("run-instanced", &kernel_id, "instanced-target");
     run.extent_width = TARGET_SIDE;

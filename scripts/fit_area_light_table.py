@@ -30,7 +30,7 @@ TABLE = REPOSITORY / "packages" / "tatolab-scene" / "python" / "tatolab" / "scen
 
 #: Texels along each side of the table.
 SIDE = 64
-#: The narrowest lobe fitted, as the colour pass clamps a surface's alpha.
+#: The narrowest lobe fitted, as the color pass clamps a surface's alpha.
 NARROWEST_ALPHA = 0.002
 
 
@@ -137,13 +137,13 @@ def nelder_mead(misfit_of, start, steps, iterations: int):
         order = numpy.argsort(values, 1)
         simplex = numpy.take_along_axis(simplex, order[..., None], 1)
         values = numpy.take_along_axis(values, order, 1)
-        centre = simplex[:, :count].mean(1)
+        center = simplex[:, :count].mean(1)
         worst = simplex[:, count]
-        reflected = 2.0 * centre - worst
+        reflected = 2.0 * center - worst
         reflected_value = misfit_of(reflected)
-        expanded = 3.0 * centre - 2.0 * worst
+        expanded = 3.0 * center - 2.0 * worst
         expanded_value = misfit_of(expanded)
-        contracted = 0.5 * (centre + worst)
+        contracted = 0.5 * (center + worst)
         contracted_value = misfit_of(contracted)
         replacement = worst.copy()
         replacement_value = values[:, count].copy()

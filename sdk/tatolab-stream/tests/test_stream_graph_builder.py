@@ -64,8 +64,8 @@ from stream_graph_builder_streams import (
 FRAME_DARKENER_TYPE = "stream_graph_builder_nodes:FrameFilters.FrameDarkener"
 
 
-class FrameColour(str, Enum):
-    """A `str` enum, whose `str()` is `FrameColour.RED` rather than its value."""
+class FrameColor(str, Enum):
+    """A `str` enum, whose `str()` is `FrameColor.RED` rather than its value."""
 
     RED = "red"
 
@@ -454,7 +454,7 @@ def test_an_add_refused_for_its_input_values_records_nothing(input_values: Any) 
     assert stream_builder.add(BrightnessReader, name="Front Camera").name == "front-camera"
 
 
-def test_input_values_is_normalised_to_plain_json() -> None:
+def test_input_values_is_normalized_to_plain_json() -> None:
     input_values = run_graph_generator(a_stream_setting_input_values)["nodes"][0]["input_values"]
 
     assert input_values == {
@@ -537,16 +537,16 @@ def test_input_values_values_subclassing_str_int_or_float_are_recorded_as_the_ba
 ):
     input_values = input_values_compiled_for(
         {
-            "colour": FrameColour.RED,
+            "color": FrameColor.RED,
             "frame_rate": FrameRate.SIXTY,
             "gain": numpy.float64(0.5),
-            "palette": [FrameColour.RED, FrameRate.SIXTY, numpy.float64(0.25)],
+            "palette": [FrameColor.RED, FrameRate.SIXTY, numpy.float64(0.25)],
             "enabled": True,
         }
     )
 
     assert input_values == {
-        "colour": "red",
+        "color": "red",
         "frame_rate": 60,
         "gain": 0.5,
         "palette": ["red", 60, 0.25],
@@ -557,7 +557,7 @@ def test_input_values_values_subclassing_str_int_or_float_are_recorded_as_the_ba
 
 
 def test_input_values_keys_subclassing_str_are_recorded_as_plain_strings() -> None:
-    input_values = input_values_compiled_for({FrameColour.RED: {FrameColour.RED: 1}})
+    input_values = input_values_compiled_for({FrameColor.RED: {FrameColor.RED: 1}})
 
     assert input_values == {"red": {"red": 1}}
     assert type(next(iter(input_values))) is str

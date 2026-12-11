@@ -288,7 +288,7 @@ impl SimpleEncoder {
             // --- Allocate DPB images ---
             // Use separate images when the driver supports it. Shared array-layer
             // DPB images cause progressive quality degradation on NVIDIA drivers
-            // (P→P reconstruction corrupts neighbouring layers).
+            // (P→P reconstruction corrupts neighboring layers).
             let use_separate = caps
                 .flags
                 .contains(vk::VideoCapabilityFlagsKHR::SEPARATE_REFERENCE_IMAGES);

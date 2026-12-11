@@ -18,7 +18,7 @@ use crate::vulkan::rhi::{
     HostVulkanTexture, RhiCommandRecorder, VulkanAccess, VulkanComputeKernel, VulkanStage,
 };
 
-/// Writes one constant colour into every texel of the bound storage image.
+/// Writes one constant color into every texel of the bound storage image.
 const WRITE_A_CONSTANT_COMPUTE_SLANG: &str = "\
 [[vk::binding(0, 0)]] [format(\"rgba8\")] RWTexture2D<float4> written_level;
 [numthreads(8, 8, 1)]
@@ -32,8 +32,8 @@ void main(uint3 invocation : SV_DispatchThreadID) {
 }
 ";
 
-/// The colour [`WRITE_A_CONSTANT_COMPUTE_SLANG`] writes, in RGBA8.
-const WRITTEN_COLOUR: [u8; 4] = [51, 153, 255, 255];
+/// The color [`WRITE_A_CONSTANT_COMPUTE_SLANG`] writes, in RGBA8.
+const WRITTEN_COLOR: [u8; 4] = [51, 153, 255, 255];
 
 /// Move every level of `texture` from `from` to `to`, and wait for it.
 fn move_every_level(
@@ -63,19 +63,19 @@ fn move_every_level(
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
 )]
 #[test]
-fn a_compute_dispatch_writes_one_chosen_level_and_the_neighbouring_levels_keep_theirs() {
+fn a_compute_dispatch_writes_one_chosen_level_and_the_neighboring_levels_keep_theirs() {
     let Some(device) = try_vulkan_device() else {
         return;
     };
     const SIDE: u32 = 32;
-    const STARTING_COLOUR: [u8; 4] = [10, 200, 30, 255];
+    const STARTING_COLOR: [u8; 4] = [10, 200, 30, 255];
     let texture = chained_texture_with_level_zero(
         &device,
         SIDE,
         sampled_usage() | TextureUsages::STORAGE_BINDING,
-        |_, _| STARTING_COLOUR,
+        |_, _| STARTING_COLOR,
     );
-    // A uniform level 0 fills every level with its colour; the chain rests
+    // A uniform level 0 fills every level with its color; the chain rests
     // in GENERAL, the layout a storage write takes.
     let mut recorder = RhiCommandRecorder::new(&device, "fill-to-general").expect("a recorder");
     recorder.begin().expect("the recording begins");
@@ -128,9 +128,9 @@ fn a_compute_dispatch_writes_one_chosen_level_and_the_neighbouring_levels_keep_t
     let sampler = chosen_level_kernel(&device);
     for level in 0..texture.mip_level_count() {
         let expected = if level == written_level {
-            WRITTEN_COLOUR
+            WRITTEN_COLOR
         } else {
-            STARTING_COLOUR
+            STARTING_COLOR
         };
         assert_close(
             sampled_at_level(&device, &sampler, &texture, level, [0.5, 0.5]),
@@ -181,9 +181,9 @@ fn a_whole_image_copy_carries_every_level_of_a_chain_onto_its_twin() {
     assert_eq!(twin_resting_layout, VulkanLayout::SHADER_READ_ONLY_OPTIMAL);
 
     let sampler = chosen_level_kernel(&device);
-    let texel_centre = 0.5 / SIDE as f32;
+    let texel_center = 0.5 / SIDE as f32;
     assert_close(
-        sampled_at_level(&device, &sampler, &twin, 0, [texel_centre, texel_centre]),
+        sampled_at_level(&device, &sampler, &twin, 0, [texel_center, texel_center]),
         FIRST,
         1,
         "the twin's level 0 is the source's",
@@ -252,7 +252,7 @@ fn a_mip_fill_of_a_depth_texture_is_refused_by_name() {
             VulkanLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
             VulkanLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
         )
-        .expect_err("a depth texture's chain is not filled by a colour blit")
+        .expect_err("a depth texture's chain is not filled by a color blit")
         .to_string();
     recorder.abort_recording();
     assert!(refusal.contains("depth32_float"), "{refusal}");

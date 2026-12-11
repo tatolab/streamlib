@@ -5,7 +5,7 @@
     "download_url": "https://www.pexels.com/download/video/16270533/",
     "file": "pexels-16270533-uhd-60fps.mp4",
     "sha256": "39eb21afcfe0050e0bb1d1636b6dcf670b117ccd2265bf9b2576e3eaf2b2b699",
-    "licence": "Pexels licence (https://www.pexels.com/license/): used for testing only, never redistributed; neither the clip nor any frame of it is in this repository or published",
+    "license": "Pexels license (https://www.pexels.com/license/): used for testing only, never redistributed; neither the clip nor any frame of it is in this repository or published",
     "camera": "Sony, S-Log3 / S-Gamut3.Cine as published; Pexels re-encodes it as 8-bit 4:2:0 H.264, 3840x2160 at 60 fps, 5.16 s, tagged Rec.709"
   },
   "shots": {

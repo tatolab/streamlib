@@ -11,10 +11,10 @@ use std::path::Path;
 use _native::scene_drawing::{MaterialInput, SceneDrawing, TextureTexels};
 use _native::scene_stage::SceneStage;
 
-/// A quad bound to a Preview Surface whose base colour reads `texture` beside the layer, with
-/// `inputs:sourceColorSpace` set to `colour_space` where one is given.
-fn a_quad_reading(texture: &str, colour_space: Option<&str>) -> String {
-    let colour_space = colour_space
+/// A quad bound to a Preview Surface whose base color reads `texture` beside the layer, with
+/// `inputs:sourceColorSpace` set to `color_space` where one is given.
+fn a_quad_reading(texture: &str, color_space: Option<&str>) -> String {
+    let color_space = color_space
         .map(|space| format!("token inputs:sourceColorSpace = \"{space}\""))
         .unwrap_or_default();
     format!(
@@ -55,7 +55,7 @@ def Xform "World"
             {{
                 uniform token info:id = "UsdUVTexture"
                 asset inputs:file = @{texture}@
-                {colour_space}
+                {color_space}
                 float3 outputs:rgb
             }}
         }}
@@ -65,17 +65,17 @@ def Xform "World"
     )
 }
 
-/// The drawing of a quad whose base colour reads `texture_name`, written beside it as
+/// The drawing of a quad whose base color reads `texture_name`, written beside it as
 /// `texture_bytes`.
 fn drawing_of_a_quad_reading(
     folder: &Path,
     texture_name: &str,
     texture_bytes: &[u8],
-    colour_space: Option<&str>,
+    color_space: Option<&str>,
 ) -> SceneDrawing {
     std::fs::write(folder.join(texture_name), texture_bytes).unwrap();
     let layer = folder.join("quad.usda");
-    std::fs::write(&layer, a_quad_reading(texture_name, colour_space)).unwrap();
+    std::fs::write(&layer, a_quad_reading(texture_name, color_space)).unwrap();
     SceneStage::open(&layer, "", &folder.join("scratch"))
         .unwrap()
         .drawing()
@@ -123,9 +123,9 @@ fn a_bright_and_a_dim_openexr() -> Vec<u8> {
     an_openexr_of(&[("R", [6.0, 0.25]), ("G", [0.5, 0.125]), ("B", [40.0, 1.0])])
 }
 
-/// The base colour's texture of the drawing's only material, as floats, and whether it is read
+/// The base color's texture of the drawing's only material, as floats, and whether it is read
 /// as sRGB.
-fn the_base_colour_texels(drawing: &SceneDrawing) -> (Vec<f32>, bool) {
+fn the_base_color_texels(drawing: &SceneDrawing) -> (Vec<f32>, bool) {
     assert!(
         drawing.unreadable_textures.is_empty(),
         "{:?}",
@@ -133,7 +133,7 @@ fn the_base_colour_texels(drawing: &SceneDrawing) -> (Vec<f32>, bool) {
     );
     let MaterialInput::Texture(base_color) = &drawing.materials[0].base_color else {
         panic!(
-            "the base colour is not textured: {:?}",
+            "the base color is not textured: {:?}",
             drawing.materials[0]
         );
     };
@@ -161,11 +161,11 @@ fn an_openexr_texture_decodes_to_linear_floats_that_keep_values_above_one() {
         None,
     );
 
-    let (texels, srgb) = the_base_colour_texels(&drawing);
+    let (texels, srgb) = the_base_color_texels(&drawing);
     assert_eq!(texels, [6.0, 0.5, 40.0, 1.0, 0.25, 0.125, 1.0, 1.0]);
     assert!(
         !srgb,
-        "an OpenEXR texture that names no colour space is linear"
+        "an OpenEXR texture that names no color space is linear"
     );
 }
 
@@ -180,7 +180,7 @@ fn an_openexr_texture_of_one_luminance_channel_reads_it_in_red_green_and_blue() 
         None,
     );
 
-    let (texels, _) = the_base_colour_texels(&drawing);
+    let (texels, _) = the_base_color_texels(&drawing);
     assert_eq!(texels, [0.75, 0.75, 0.75, 1.0, 2.5, 2.5, 2.5, 1.0]);
 }
 
@@ -212,7 +212,7 @@ fn a_radiance_hdr_texture_decodes_to_linear_floats_that_keep_values_above_one() 
         None,
     );
 
-    let (texels, srgb) = the_base_colour_texels(&drawing);
+    let (texels, srgb) = the_base_color_texels(&drawing);
     // RGBE shares one exponent per texel, so each channel keeps eight bits of mantissa below
     // the brightest.
     for (got, want) in texels
@@ -223,7 +223,7 @@ fn a_radiance_hdr_texture_decodes_to_linear_floats_that_keep_values_above_one() 
     }
     assert!(
         !srgb,
-        "a Radiance HDR texture that names no colour space is linear"
+        "a Radiance HDR texture that names no color space is linear"
     );
 }
 
@@ -237,7 +237,7 @@ fn a_float_texture_a_material_says_is_srgb_is_read_as_srgb() {
         Some("sRGB"),
     );
 
-    let (_, srgb) = the_base_colour_texels(&drawing);
+    let (_, srgb) = the_base_color_texels(&drawing);
     assert!(srgb);
 }
 

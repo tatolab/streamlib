@@ -187,7 +187,7 @@ fn a_typed_value_a_process_nodes_read_cannot_carry_is_refused_and_a_function_or_
 /// is.
 ///
 /// Mental-revert: judging the field by a process node's Channels read alone refuses both, as
-/// Solid Color's colour and Image File's asset were on the rig.
+/// Solid Color's color and Image File's asset were on the rig.
 #[test]
 fn a_process_nodes_input_stating_it_takes_a_wire_or_a_value_takes_any_value_of_its_pin_type() {
     use crate::core::descriptors::{NodeInputMode, PinType};
@@ -195,11 +195,11 @@ fn a_process_nodes_input_stating_it_takes_a_wire_or_a_value_takes_any_value_of_i
         input_mode: Some(NodeInputMode::WireOrValue),
         ..a_channels_input_typed(pin_type)
     };
-    let colour = a_field(PinType::Color {});
+    let color = a_field(PinType::Color {});
     let asset = a_field(PinType::Asset { media: Vec::new() });
     for (field, value) in [
         (
-            &colour,
+            &color,
             json!({"red": 1.0, "green": 0.5, "blue": 0.0, "alpha": 1.0}),
         ),
         (
@@ -223,7 +223,7 @@ fn a_process_nodes_input_stating_it_takes_a_wire_or_a_value_takes_any_value_of_i
         refuse_a_value_the_input_port_does_not_take(
             "solidcolor",
             Some(NodeKind::Process),
-            &colour,
+            &color,
             &json!("orange"),
         )
         .expect_err("a Color is no text")

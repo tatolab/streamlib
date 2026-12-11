@@ -7,7 +7,7 @@
 #   scripts/stage_slang_compiler_libraries.sh [<directory>...]
 #   scripts/stage_slang_compiler_libraries.sh --fill-the-cache-only
 #
-# writes `libslang-compiler` (under its unversioned name) and the optimiser
+# writes `libslang-compiler` (under its unversioned name) and the optimizer
 # `libslang-glslang` into
 # `sdk/streamlib-python-wheel/python/tatolab/runtime/_slang_compiler/`, where
 # the wheel carries them beside `_engine`, and into `target/slang_compiler/`,
@@ -62,7 +62,7 @@ case "$(uname -s)-$(uname -m)" in
     ;;
 esac
 slang_compiler_library_file_name="libslang-compiler.$shared_library_suffix"
-slang_spirv_optimiser_library_file_name="libslang-glslang-$SLANG_VERSION.$shared_library_suffix"
+slang_spirv_optimizer_library_file_name="libslang-glslang-$SLANG_VERSION.$shared_library_suffix"
 
 fill_the_cache_only=false
 if [ "${1:-}" = "--fill-the-cache-only" ]; then
@@ -103,7 +103,7 @@ running_inside_the_pinned_image() {
 # carry the entry's directory with nothing in it.
 cache_entry_holds_both_libraries() {
   [ -f "$cache_entry/$slang_compiler_library_file_name" ] &&
-    [ -f "$cache_entry/$slang_spirv_optimiser_library_file_name" ]
+    [ -f "$cache_entry/$slang_spirv_optimizer_library_file_name" ]
 }
 
 newest_symbol_version_of() {
@@ -155,7 +155,7 @@ refuse_unless_portable_to_every_macos_floor_host() {
 
 refuse_unless_both_libraries_are_portable_in() {
   local directory="$1" library portable=true
-  for library in "$slang_compiler_library_file_name" "$slang_spirv_optimiser_library_file_name"; do
+  for library in "$slang_compiler_library_file_name" "$slang_spirv_optimizer_library_file_name"; do
     if [ "$shared_library_suffix" = "so" ]; then
       refuse_unless_portable_to_every_linux_floor_host "$directory/$library" || portable=false
     else
@@ -172,7 +172,7 @@ build_both_libraries_from_source_into() {
   # shellcheck disable=SC2064
   trap "rm -rf '$scratch_directory'" EXIT
 
-  echo "Slang $SLANG_VERSION: the compiler and its optimiser, from source at $SLANG_SOURCE_COMMIT"
+  echo "Slang $SLANG_VERSION: the compiler and its optimizer, from source at $SLANG_SOURCE_COMMIT"
   git -c advice.detachedHead=false clone --quiet --depth 1 --branch "v$SLANG_VERSION" \
     "$SLANG_SOURCE_REPOSITORY" "$scratch_directory/slang"
   if [ "$(git -C "$scratch_directory/slang" rev-parse HEAD)" != "$SLANG_SOURCE_COMMIT" ]; then
@@ -211,14 +211,14 @@ build_both_libraries_from_source_into() {
     -D SLANG_EXCLUDE_TINT=ON >/dev/null
   ninja -C "$scratch_directory/build" \
     "Release/lib/libslang-compiler.so.0.$SLANG_VERSION" \
-    "Release/lib/$slang_spirv_optimiser_library_file_name"
+    "Release/lib/$slang_spirv_optimizer_library_file_name"
 
   mkdir -p "$built_directory"
   cp "$scratch_directory/build/Release/lib/libslang-compiler.so.0.$SLANG_VERSION" \
     "$built_directory/$slang_compiler_library_file_name"
-  cp "$scratch_directory/build/Release/lib/$slang_spirv_optimiser_library_file_name" "$built_directory/"
+  cp "$scratch_directory/build/Release/lib/$slang_spirv_optimizer_library_file_name" "$built_directory/"
   strip --strip-unneeded "$built_directory/$slang_compiler_library_file_name" \
-    "$built_directory/$slang_spirv_optimiser_library_file_name"
+    "$built_directory/$slang_spirv_optimizer_library_file_name"
   refuse_unless_both_libraries_are_portable_in "$built_directory"
 }
 
@@ -244,15 +244,15 @@ fetch_both_libraries_from_the_macos_release_into() {
   # names to it; the runtime opens it by the unversioned name.
   local pattern matches
   mkdir -p "$released_directory"
-  for pattern in "libslang-compiler*.dylib" "$slang_spirv_optimiser_library_file_name"; do
+  for pattern in "libslang-compiler*.dylib" "$slang_spirv_optimizer_library_file_name"; do
     matches="$(find "$scratch_directory/extracted" -type f -name "$pattern")"
     if [ "$(printf '%s\n' "$matches" | grep -c .)" != "1" ]; then
       echo "error: the Slang $SLANG_VERSION archive holds no single regular file named $pattern:" >&2
       printf '%s\n' "$matches" >&2
       return 1
     fi
-    if [ "$pattern" = "$slang_spirv_optimiser_library_file_name" ]; then
-      cp "$matches" "$released_directory/$slang_spirv_optimiser_library_file_name"
+    if [ "$pattern" = "$slang_spirv_optimizer_library_file_name" ]; then
+      cp "$matches" "$released_directory/$slang_spirv_optimizer_library_file_name"
     else
       cp "$matches" "$released_directory/$slang_compiler_library_file_name"
     fi
@@ -310,7 +310,7 @@ fi
 for staging_directory in "${staging_directories[@]}"; do
   rm -rf "$staging_directory"
   mkdir -p "$staging_directory"
-  cp "$cache_entry/$slang_compiler_library_file_name" "$cache_entry/$slang_spirv_optimiser_library_file_name" \
+  cp "$cache_entry/$slang_compiler_library_file_name" "$cache_entry/$slang_spirv_optimizer_library_file_name" \
     "$staging_directory/"
   echo "staged Slang $SLANG_VERSION into $staging_directory"
 done

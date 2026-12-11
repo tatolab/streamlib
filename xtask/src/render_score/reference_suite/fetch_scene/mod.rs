@@ -6,7 +6,7 @@
 //!
 //! It downloads each archive the suite lists for the scene, checks its SHA-256, unpacks it into
 //! `target/reference-scenes/<name>/` and writes the wrapper `<name>.usda` there: a stage Y up in
-//! metres whose `/Set` references the scene, turned and scaled into that frame, beside a dome
+//! meters whose `/Set` references the scene, turned and scaled into that frame, beside a dome
 //! light and the camera `/Set/Shot` at the scene's first shot. The scene is never committed.
 
 use std::fmt::Write as _;
@@ -69,7 +69,7 @@ pub struct SceneWrap {
     pub prim: Option<String>,
     /// The scene's own up axis, `Y` or `Z`; a `Z` scene is turned a quarter about X.
     pub up_axis: String,
-    /// The scene's own metres per unit, which the wrapper scales it by.
+    /// The scene's own meters per unit, which the wrapper scales it by.
     pub meters_per_unit: f64,
     #[serde(default)]
     pub environment: Option<WrapEnvironment>,
@@ -98,7 +98,7 @@ impl WrapEnvironment {
     }
 }
 
-/// The wrapper camera's lens, in millimetres, and its clipping range in metres.
+/// The wrapper camera's lens, in millimeters, and its clipping range in meters.
 #[derive(Debug, Clone, Deserialize)]
 pub struct WrapCamera {
     pub focal_length: f64,
@@ -118,7 +118,7 @@ pub fn run(arguments: RenderScoreFetchSceneArguments) -> Result<()> {
     println!("{}: {}", scene.name, wrapper.display());
     println!(
         "{} — {}. {} ({})",
-        scene.credit.title, scene.credit.notice, scene.credit.licence, scene.credit.source
+        scene.credit.title, scene.credit.notice, scene.credit.license, scene.credit.source
     );
     Ok(())
 }
@@ -305,7 +305,7 @@ pub fn member_path(enclosed: &Path, strip_leading_directory: bool) -> Option<Pat
     (!relative.as_os_str().is_empty()).then_some(relative)
 }
 
-/// The wrapper layer for `scene`: `/Set` in a stage Y up in metres, referencing the scene turned
+/// The wrapper layer for `scene`: `/Set` in a stage Y up in meters, referencing the scene turned
 /// and scaled into it, with its dome light and the camera at its first shot.
 pub fn wrapper_layer(scene: &SuiteScene, wrap: &SceneWrap) -> Result<String> {
     let first_shot = scene
@@ -319,7 +319,7 @@ pub fn wrapper_layer(scene: &SuiteScene, wrap: &SceneWrap) -> Result<String> {
     };
     anyhow::ensure!(
         wrap.meters_per_unit > 0.0,
-        "{}'s metres per unit is {}, which scales nothing",
+        "{}'s meters per unit is {}, which scales nothing",
         scene.name,
         wrap.meters_per_unit
     );
@@ -338,7 +338,7 @@ pub fn wrapper_layer(scene: &SuiteScene, wrap: &SceneWrap) -> Result<String> {
         usd_string(&scene.credit.title),
         usd_string(&scene.kind),
         usd_string(&scene.credit.notice),
-        usd_string(&scene.credit.licence),
+        usd_string(&scene.credit.license),
         scene.name
     )?;
     writeln!(layer, "    metersPerUnit = 1")?;

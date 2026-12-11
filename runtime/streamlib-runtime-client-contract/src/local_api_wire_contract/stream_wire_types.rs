@@ -173,7 +173,7 @@ pub enum StreamActionStateOnTheWire {
     Failed,
     /// Ended early by `cancel_stream_action`: dropped from its queue, or stopped at the step it
     /// was on.
-    Cancelled,
+    Canceled,
 }
 
 impl StreamActionStateOnTheWire {
@@ -184,7 +184,7 @@ impl StreamActionStateOnTheWire {
             StreamActionStateOnTheWire::InProgress => "in_progress",
             StreamActionStateOnTheWire::Done => "done",
             StreamActionStateOnTheWire::Failed => "failed",
-            StreamActionStateOnTheWire::Cancelled => "cancelled",
+            StreamActionStateOnTheWire::Canceled => "canceled",
         }
     }
 }
@@ -342,8 +342,8 @@ pub struct StreamActionsUnderWayResourceContents {
 pub struct CancelStreamActionToolResult {
     /// The action's id.
     pub action: String,
-    /// `cancelled` for an action dropped from its queue; `in_progress` for a running one, which
-    /// ends `cancelled` once it stops at the step it is on.
+    /// `canceled` for an action dropped from its queue; `in_progress` for a running one, which
+    /// ends `canceled` once it stops at the step it is on.
     pub state: StreamActionStateOnTheWire,
 }
 
@@ -426,7 +426,7 @@ pub struct DisplayViewAViewerAsksFor {
 }
 
 /// The display and view of the project's OpenColorIO setup a viewer's frames are taken through,
-/// and the colour space a frame drawn through the view names.
+/// and the color space a frame drawn through the view names.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct DisplayViewOfAViewer {
@@ -434,11 +434,11 @@ pub struct DisplayViewOfAViewer {
     pub display: String,
     /// The view onto the display, by its name in the setup.
     pub view: String,
-    /// The colour space a frame drawn through the view names, such as `sRGB - Display`. A frame
-    /// naming no colour space, or another display colour space, was handed on unchanged; one
+    /// The color space a frame drawn through the view names, such as `sRGB - Display`. A frame
+    /// naming no color space, or another display color space, was handed on unchanged; one
     /// naming this was drawn through the view, or was already in it, as an 8-bit picture that
     /// names none is read.
-    pub colour_space: String,
+    pub color_space: String,
 }
 
 /// The `close_viewer` tool's result.

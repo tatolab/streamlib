@@ -48,10 +48,10 @@ use crate::camera_frame_publication::{
 };
 use crate::camera_image_frame::image_frame_payload_descriptor_of_a_converted_frame;
 use crate::capture_timestamp::{monotonic_now_ns, resolve_a_monotonic_device_stamp};
-use crate::captured_frame_colour_description::{
-    CapturedFrameColourDescription, matrix_name_or_the_players_fallback,
+use crate::captured_frame_color_description::{
+    CapturedFrameColorDescription, matrix_name_or_the_players_fallback,
 };
-use crate::core_video_colour_description::colour_description_of_core_video_pixel_buffer;
+use crate::core_video_color_description::color_description_of_core_video_pixel_buffer;
 
 /// `'420v'`: biplanar 4:2:0 8-bit, video range.
 const CORE_VIDEO_NV12_VIDEO_RANGE: u32 = u32::from_be_bytes(*b"420v");
@@ -672,7 +672,7 @@ impl AvFoundationFrameDelivery {
         )?;
         let iosurface = CVPixelBufferGetIOSurface(Some(&pixel_buffer))
             .ok_or("AVFoundation delivered a pixel buffer with no IOSurface")?;
-        let colour = colour_description_of_core_video_pixel_buffer(&pixel_buffer);
+        let color = color_description_of_core_video_pixel_buffer(&pixel_buffer);
         let adopted_surface =
             self.adopted_surface_of(capture_progress, iosurface, width, height)?;
         let converted_frame_texture = self
@@ -686,19 +686,19 @@ impl AvFoundationFrameDelivery {
                 usage: &CONVERTED_FRAME_TEXTURE_USAGE,
             })
             .map_err(|refusal| refusal.to_string())?;
-        let conversion_colour = CapturedFrameColourDescription {
-            matrix: Some(matrix_name_or_the_players_fallback(colour.matrix, height)),
-            ..colour
+        let conversion_color = CapturedFrameColorDescription {
+            matrix: Some(matrix_name_or_the_players_fallback(color.matrix, height)),
+            ..color
         };
         self.module_host
             .convert_surface_into(
                 adopted_surface,
                 &converted_frame_texture,
                 &ModuleHostColorInfo {
-                    primaries: conversion_colour.primaries,
-                    transfer: conversion_colour.transfer,
-                    matrix: conversion_colour.matrix,
-                    range: conversion_colour.range,
+                    primaries: conversion_color.primaries,
+                    transfer: conversion_color.transfer,
+                    matrix: conversion_color.matrix,
+                    range: conversion_color.range,
                 },
             )
             .map_err(|refusal| refusal.to_string())?;
@@ -712,8 +712,8 @@ impl AvFoundationFrameDelivery {
             &converted_frame_texture,
             width,
             height,
-            &colour,
-            self.settings.input_colour_space,
+            &color,
+            self.settings.input_color_space,
         )?;
         self.video_output_port
             .write_described(&[], Some(timestamp_ns), true, &image_frame)

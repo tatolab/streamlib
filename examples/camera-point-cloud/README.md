@@ -2,7 +2,7 @@
 
 Your webcam turned into a glowing 3D point cloud of you. Estimate depth says
 how far each pixel is, Segment body parts keeps only you, and Depth to points
-lifts each pixel to its depth, in its colour, and shows the cloud from a
+lifts each pixel to its depth, in its color, and shows the cloud from a
 virtual camera turned 31 degrees to the side and tipped 8 degrees, over black.
 A blur added back on top makes it glow. Nothing leaves the GPU.
 
@@ -15,7 +15,7 @@ A blur added back on top makes it glow. Nothing leaves the GPU.
 | `camera` | `CameraSource` (`tatolab-camera`) | Your webcam. |
 | `estimate_depth` | `EstimateDepth` (`tatolab-ai`) | How far each pixel is (`depth`), from the small model at 518. |
 | `segment_body_parts` | `SegmentBodyParts` (`tatolab-ai`) | A mask of you (`person`). |
-| `depth_to_points` | `DepthToPoints` (core nodes) | Draws a point for each pixel inside the mask, at its depth and in the camera's colour (`points`), up to 400,000 points a frame: a 1080p picture gets one point for every 3×3 pixels. It leaves out points on a sharp depth edge (`edge_cut` 0.05), and looks at the cloud from a virtual camera turned by `orbit` and `tilt`. |
+| `depth_to_points` | `DepthToPoints` (core nodes) | Draws a point for each pixel inside the mask, at its depth and in the camera's color (`points`), up to 400,000 points a frame: a 1080p picture gets one point for every 3×3 pixels. It leaves out points on a sharp depth edge (`edge_cut` 0.05), and looks at the cloud from a virtual camera turned by `orbit` and `tilt`. |
 | `black_backdrop` | `SolidColor` (core nodes) | A black frame at 1920×1080, the size the camera sends unless set. |
 | `points_on_black` | `Over` (core nodes) | The points over the black frame. |
 | `blur` | `Blur` (core nodes) | Blurs that by `radius` 0.03. |
@@ -24,7 +24,7 @@ A blur added back on top makes it glow. Nothing leaves the GPU.
 
 The links:
 
-- `camera.video` goes to `estimate_depth.video`, `segment_body_parts.video` and `depth_to_points.colour`.
+- `camera.video` goes to `estimate_depth.video`, `segment_body_parts.video` and `depth_to_points.color`.
 - `estimate_depth.depth` goes to `depth_to_points.depth`, and `segment_body_parts.person` to `depth_to_points.mask`.
 - `depth_to_points.points` goes to `points_on_black.foreground` and `glow.a`, and `black_backdrop.image` to `points_on_black.background`.
 - `points_on_black.result` goes to `blur.image`, `blur.result` to `glow.b`, and `glow.result` to `preview.video`.
@@ -75,7 +75,7 @@ running stream.
 | `size` / `model_input_size` | `estimate_depth` | Which depth model runs, and at what size. |
 | `orbit` / `tilt` | `depth_to_points` | How far the virtual camera turns around the cloud and tips over it, in degrees (-31 and 8). |
 | `point_size` | `depth_to_points` | How big each point is drawn (4.2). |
-| `near` / `far` | `depth_to_points` | The depth range, in metres, the points are placed across (0.5 to 3.0). |
+| `near` / `far` | `depth_to_points` | The depth range, in meters, the points are placed across (0.5 to 3.0). |
 | `edge_cut` | `depth_to_points` | How steep a depth jump has to be for its points to be left out (0.05). |
 | `radius` | `blur` | How far the glow spreads. |
 | `amount` | `glow` | How bright the glow is added back. |

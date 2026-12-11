@@ -103,7 +103,7 @@ def download_checked(archive: dict[str, str], into: Path) -> Path:
 
 
 def lay_out(archive_path: Path, archive: dict[str, str], cef_directory: Path) -> None:
-    """Unpack the archive's `Release/` and any `Resources/` into `cef_directory`, with the build inputs and licence.
+    """Unpack the archive's `Release/` and any `Resources/` into `cef_directory`, with the build inputs and license.
 
     A macOS archive has no `Resources/`: its resources sit inside the framework in `Release/`.
     """

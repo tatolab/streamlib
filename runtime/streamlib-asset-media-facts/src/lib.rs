@@ -17,7 +17,7 @@ mod video_poster_frame;
 use std::path::Path;
 
 pub use video_poster_frame::{
-    Nv12PictureColour, RgbaPictureFromThePosterFrameHelper,
+    Nv12PictureColor, RgbaPictureFromThePosterFrameHelper,
     VIDEO_POSTER_FRAME_HELPER_CODEC_ARGUMENT, VIDEO_POSTER_FRAME_HELPER_EXECUTABLE_FILE_NAME,
     VideoPosterFrameHelper, rgba_of_an_nv12_picture,
 };

@@ -1,10 +1,10 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""`ColourTransform`: a picture converted from one colour space to another, taken through a
+"""`ColorTransform`: a picture converted from one color space to another, taken through a
 display and view, or given a look, from an OCIO config, with the shader OpenColorIO writes for it.
 
-It reads the colour space the picture names unless told otherwise, and names the one it hands on,
+It reads the color space the picture names unless told otherwise, and names the one it hands on,
 so a node after it knows what it holds. The transform depends on the frame's name, so its kernel
 is asked for from the frame and built off it; until it is ready, nothing is handed on.
 """
@@ -33,15 +33,15 @@ from tatolab.stream import (
 )
 
 from tatolab.stream import ocio_gpu
-from tatolab.stream.colour_config import FollowedColourConfig
+from tatolab.stream.color_config import FollowedColorConfig
 
-from .output_transform import DEFAULT_DISPLAY, DEFAULT_VIEW, UNNAMED_PICTURE_SPACE, display_colour
+from .output_transform import DEFAULT_DISPLAY, DEFAULT_VIEW, UNNAMED_PICTURE_SPACE, display_color
 
-__all__ = ["ColourTransform", "colour_transform_of"]
+__all__ = ["ColorTransform", "color_transform_of"]
 
-#: What the node does: convert between two colour spaces, take the picture to a display through a
+#: What the node does: convert between two color spaces, take the picture to a display through a
 #: view, or give it a look.
-Change = Literal["colour space", "display and view", "look"]
+Change = Literal["color space", "display and view", "look"]
 
 PICTURE_FORMATS = ("rgba16_float", "rgba8_unorm")
 OUTPUT_FORMAT = "rgba16_float"
@@ -56,20 +56,20 @@ def _raise_unless_the_config_holds(kind: str, name: str, names: "list[str]") -> 
         raise ValueError(f"the config has no {kind} {name!r}; it has {shown}")
 
 
-def colour_transform_of(
+def color_transform_of(
     config: Any, change: Change, source: str, destination: str, display: str, view: str, look: str
 ) -> "tuple[Any, str]":
-    """OCIO's transform in `config` doing `change` to a picture in `source`, and the colour space
+    """OCIO's transform in `config` doing `change` to a picture in `source`, and the color space
     it hands on: to `destination`; to `display` through `view`; or through `look`, ending in
     `destination`. Raises `ValueError` naming what the config holds for a name it does not."""
     spaces = list(config.getColorSpaceNames())
-    _raise_unless_the_config_holds("colour space", source, spaces)
+    _raise_unless_the_config_holds("color space", source, spaces)
     if change == "display and view":
         _raise_unless_the_config_holds("display", display, list(config.getDisplays()))
         _raise_unless_the_config_holds("view", view, list(config.getViews(display)))
-        named = display_colour(config, display, view).space or display
+        named = display_color(config, display, view).space or display
         return OCIO.DisplayViewTransform(src=source, display=display, view=view), named
-    _raise_unless_the_config_holds("colour space", destination, spaces)
+    _raise_unless_the_config_holds("color space", destination, spaces)
     if change == "look":
         _raise_unless_the_config_holds("look", look, list(config.getLookNames()))
         return OCIO.LookTransform(src=source, dst=destination, looks=look), destination
@@ -79,30 +79,30 @@ def colour_transform_of(
 @node.meta(
     category="Color",
     description=(
-        "Change a picture's colour the way a colourist does, with OpenColorIO: convert it from "
-        "one colour space to another, take it to a display through a view, or give it a look, "
+        "Change a picture's color the way a colorist does, with OpenColorIO: convert it from "
+        "one color space to another, take it to a display through a view, or give it a look, "
         "each named as the config names it. OpenColorIO writes the shader, and it runs on the "
         "GPU every frame.\n\n"
-        "`change` picks which. `colour space` converts to `destination` (ACEScg unless set); "
+        "`change` picks which. `color space` converts to `destination` (ACEScg unless set); "
         "`display and view` takes the picture to `display` through `view`; `look` applies "
-        "`look` and ends in `destination`. The picture is read as in the colour space it names, "
+        "`look` and ends in `destination`. The picture is read as in the color space it names, "
         "or Linear Rec.709 for a float picture that names none, unless `source` names another; "
-        "the picture handed on names the colour space it is in. A picture in a camera's log "
+        "the picture handed on names the color space it is in. A picture in a camera's log "
         "space decoded from video levels, as a decoder naming S-Log3 hands it on, is first taken "
         "back to the code values the camera recorded, on which its curve is defined.\n\n"
         "The config is the project's, OCIO's ACES studio config unless the project names "
         "another, followed as soon as the project names a new one. `config` names this node's "
         "own instead: another built-in config by its `ocio://` name, or a config file by its "
-        "path in the project, such as `colour/config.ocio`. A config file is read again "
+        "path in the project, such as `color/config.ocio`. A config file is read again "
         "whenever it changes.\n\n"
         "The picture handed on is 16-bit float, so nothing is clipped or rounded between "
-        "transforms; take it to an 8-bit node through an Output transform. Its colour is read as "
+        "transforms; take it to an 8-bit node through an Output transform. Its color is read as "
         "premultiplied by its alpha, as Scene Render writes it. A new transform builds off the "
         "frame, and nothing is handed on until it is ready."
     ),
 )
 @node(execution="reactive")
-def ColourTransform(
+def ColorTransform(
     *,
     ctx: RuntimeContextFullAccess,
     picture: InputPin[
@@ -114,21 +114,21 @@ def ColourTransform(
             Label("Picture"),
         ]
     ],
-    change: Input[Annotated[Change, Description("What to do to the picture"), Label("Change")]] = Input("colour space"),
+    change: Input[Annotated[Change, Description("What to do to the picture"), Label("Change")]] = Input("color space"),
     source: Input[
         Annotated[
             str,
-            Description("The colour space the picture is in; with none, the one the picture names"),
+            Description("The color space the picture is in; with none, the one the picture names"),
             Label("Source"),
-            PinControl("ocio_colour_space"),
+            PinControl("ocio_color_space"),
         ]
     ] = Input(""),
     destination: Input[
         Annotated[
             str,
-            Description("The colour space to convert to, or a look ends in"),
+            Description("The color space to convert to, or a look ends in"),
             Label("Destination"),
-            PinControl("ocio_colour_space"),
+            PinControl("ocio_color_space"),
         ]
     ] = Input(DEFAULT_DESTINATION),
     display: Input[
@@ -169,15 +169,15 @@ def ColourTransform(
         Annotated[
             Texture,
             TexturePixelFormats(OUTPUT_FORMAT),
-            Description("The picture changed, in 16-bit float, naming its colour space"),
+            Description("The picture changed, in 16-bit float, naming its color space"),
             Label("Changed"),
         ]
     ],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Changes each frame of `picture` as the inputs say into `changed`, once the transform from
-    the colour space the frame is in is built."""
-    followed = FollowedColourConfig(ctx.stream_project_directory)
-    transforms = ocio_gpu.TransformsDrawnFromTheFrame("Colour transform", OUTPUT_FORMAT, "colour-transform")
+    the color space the frame is in is built."""
+    followed = FollowedColorConfig(ctx.stream_project_directory)
+    transforms = ocio_gpu.TransformsDrawnFromTheFrame("Color transform", OUTPUT_FORMAT, "color-transform")
     output_ring = NodeOutputTextureRing(OUTPUT_FORMAT, _DRAWN_AND_SAMPLED_USAGE)
 
     def each_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
@@ -189,17 +189,17 @@ def ColourTransform(
         except ValueError as why:
             transforms.report_why_nothing_is_handed_on(frame_ctx, str(why))
             return
-        space = source.get() or frame.colour.space or UNNAMED_PICTURE_SPACE
+        space = source.get() or frame.color.space or UNNAMED_PICTURE_SPACE
         change_asked = (change.get(), space, destination.get(), display.get(), view.get(), look.get())
-        frame_colour = frame.colour
+        frame_color = frame.color
 
         def transform_of() -> "tuple[Any, str]":
-            transform, named = colour_transform_of(wanted_config, *change_asked)
-            return ocio_gpu.from_the_recorded_code_values(wanted_config, space, frame_colour, transform), named
+            transform, named = color_transform_of(wanted_config, *change_asked)
+            return ocio_gpu.from_the_recorded_code_values(wanted_config, space, frame_color, transform), named
 
         ready = transforms.ready_transform(
             frame_ctx,
-            (config_known_by, getattr(frame_colour, "range", None), *change_asked),
+            (config_known_by, getattr(frame_color, "range", None), *change_asked),
             wanted_config,
             transform_of,
             f"its {change.get()} transform is still being built",
@@ -208,7 +208,7 @@ def ColourTransform(
             return
         transform, named = ready
         output = output_ring.next_texture_for_this_frame(frame_ctx.gpu_limited_access, frame.width, frame.height)
-        transforms.draw(frame_ctx, transform, frame, output, "colour transform")
+        transforms.draw(frame_ctx, transform, frame, output, "color transform")
         transforms.hand_on(changed, output, ColorInfo(space=named), frame.timestamp_ns)
 
     return each_frame

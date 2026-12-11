@@ -131,7 +131,7 @@ def test_a_child_refuses_a_bool_where_a_channel_count_belongs():
     )
 
 
-def test_a_child_refuses_a_window_contract_the_stage_could_not_honour():
+def test_a_child_refuses_a_window_contract_the_stage_could_not_honor():
     """The same validator both languages' declaration paths call, applied again
     where the child receives the contract: a hop above the window would silently
     discard the samples between windows."""

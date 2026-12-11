@@ -71,10 +71,10 @@ impl ViewModelPropertyAssignment {
                 .as_u64()
                 .and_then(|argb| u32::try_from(argb).ok())
                 .map(|argb| Some(Self::Color(argb)))
-                .ok_or_else(|| "a colour is an unsigned 0xAARRGGBB".to_owned()),
-            (ViewModelPropertyType::Color, JsonValue::String(text)) => argb_of_a_hex_colour(text)
+                .ok_or_else(|| "a color is an unsigned 0xAARRGGBB".to_owned()),
+            (ViewModelPropertyType::Color, JsonValue::String(text)) => argb_of_a_hex_color(text)
                 .map(|argb| Some(Self::Color(argb)))
-                .ok_or_else(|| "a colour is written #RRGGBB or #AARRGGBB".to_owned()),
+                .ok_or_else(|| "a color is written #RRGGBB or #AARRGGBB".to_owned()),
             (ViewModelPropertyType::Enum, JsonValue::String(text)) => {
                 Ok(Some(Self::Enum(text.clone())))
             }
@@ -91,7 +91,7 @@ impl ViewModelPropertyAssignment {
 }
 
 /// `#RRGGBB` (opaque) or `#AARRGGBB` as `0xAARRGGBB`.
-fn argb_of_a_hex_colour(text: &str) -> Option<u32> {
+fn argb_of_a_hex_color(text: &str) -> Option<u32> {
     let hex_digits = text.strip_prefix('#')?;
     let value = u32::from_str_radix(hex_digits, 16).ok()?;
     match hex_digits.len() {
@@ -294,7 +294,7 @@ mod tests {
     }
 
     #[test]
-    fn an_integer_sets_a_number_and_a_colour_takes_argb() {
+    fn an_integer_sets_a_number_and_a_color_takes_argb() {
         let mut view_model = lower_third_view_model();
         ViewModelDataMessageApplier::default().apply(
             &data_message(serde_json::json!({

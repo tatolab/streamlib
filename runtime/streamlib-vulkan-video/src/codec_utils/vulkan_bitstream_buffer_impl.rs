@@ -120,7 +120,7 @@ pub struct VulkanBitstreamBufferImpl {
 // SAFETY: The raw pointer `device_memory_ptr` points to a persistently mapped
 // Vulkan allocation whose lifetime is tied to `self`.  We do not hand out
 // references that outlive `self`, so Send/Sync is safe as long as the caller
-// upholds normal Vulkan external-synchronisation rules (which is the same
+// upholds normal Vulkan external-synchronization rules (which is the same
 // contract the C++ code has).
 unsafe impl Send for VulkanBitstreamBufferImpl {}
 unsafe impl Sync for VulkanBitstreamBufferImpl {}
@@ -185,7 +185,7 @@ impl VulkanBitstreamBufferImpl {
     /// Port of `VulkanBitstreamBufferImpl::CreateBuffer`.
     ///
     /// Creates the `vk::Buffer`, allocates + binds device memory, maps it, and
-    /// optionally copies initialisation data.  Uses VMA to handle memory type
+    /// optionally copies initialization data.  Uses VMA to handle memory type
     /// selection (with HOST_CACHED as preferred, falling back automatically),
     /// allocation, binding, and persistent mapping in a single call.
     fn create_buffer(

@@ -34,9 +34,9 @@ def a_room_seen_through(tmp_path: Path, camera: str) -> Path:
     return room
 
 
-def push_constants_of_each_colour_draw(ctx: Any) -> "list[bytes]":
-    colour_kernel, _, _ = ctx.gpu_full_access.kernels[:3]
-    return [draw["push_constants"] for draw in colour_kernel.draws]
+def push_constants_of_each_color_draw(ctx: Any) -> "list[bytes]":
+    color_kernel, _, _ = ctx.gpu_full_access.kernels[:3]
+    return [draw["push_constants"] for draw in color_kernel.draws]
 
 
 @pytest.fixture
@@ -58,7 +58,7 @@ def test_a_playing_camera_moves_one_time_code_a_frame_and_starts_again_after_its
     for _ in range(4):
         each_frame(ctx)
 
-    at_0, at_1, at_2, at_0_again = push_constants_of_each_colour_draw(ctx)
+    at_0, at_1, at_2, at_0_again = push_constants_of_each_color_draw(ctx)
     assert len({at_0, at_1, at_2}) == 3, "each time code stands the camera somewhere else"
     assert at_0_again == at_0, "after its last time code it plays from the first again"
     assert [record["time_code"] for record in frames_logged] == [0.0, 1.0, 2.0, 0.0]
@@ -80,7 +80,7 @@ def test_a_camera_that_does_not_play_stands_at_its_default_values_and_logs_no_fr
     playing.value = True
     each_frame(ctx)
 
-    standing, at_0, at_1, standing_again, at_0_once_more = push_constants_of_each_colour_draw(ctx)
+    standing, at_0, at_1, standing_again, at_0_once_more = push_constants_of_each_color_draw(ctx)
     assert standing_again == standing and standing not in (at_0, at_1)
     assert at_0_once_more == at_0, "playing again starts from the first time code"
     assert [record["time_code"] for record in frames_logged] == [0.0, 1.0, 0.0]
@@ -95,7 +95,7 @@ def test_a_camera_without_time_samples_stands_still_while_playing(
     each_frame(ctx)
     each_frame(ctx)
 
-    first, second = push_constants_of_each_colour_draw(ctx)
+    first, second = push_constants_of_each_color_draw(ctx)
     assert first == second
     assert frames_logged == []
 

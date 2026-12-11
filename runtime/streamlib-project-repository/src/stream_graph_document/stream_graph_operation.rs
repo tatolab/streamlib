@@ -64,19 +64,19 @@ pub enum StreamGraphOperation {
         from: StreamGraphFragmentPlacement,
         to: StreamGraphFragmentPlacement,
     },
-    /// The labelled group was made, each of `nodes` joining it.
+    /// The labeled group was made, each of `nodes` joining it.
     AddGroup {
         group: StreamGraphDocumentGroup,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         nodes: Vec<Uuid>,
     },
-    /// The labelled group's title, description and colour were replaced whole.
+    /// The labeled group's title, description and color were replaced whole.
     SetGroupFields {
         group: Uuid,
         from: StreamGraphGroupFields,
         to: StreamGraphGroupFields,
     },
-    /// The labelled group was taken out, each of `nodes`, every node it held, left ungrouped.
+    /// The labeled group was taken out, each of `nodes`, every node it held, left ungrouped.
     RemoveGroup {
         group: StreamGraphDocumentGroup,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -256,7 +256,7 @@ impl StreamGraphOperation {
         }
     }
 
-    /// The node the operation acts on; none for an operation on a labelled group.
+    /// The node the operation acts on; none for an operation on a labeled group.
     pub fn node(&self) -> Option<Uuid> {
         match self {
             Self::AddNode { node, .. } | Self::RemoveNode { node, .. } => Some(node.id),

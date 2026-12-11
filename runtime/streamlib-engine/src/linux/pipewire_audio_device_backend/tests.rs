@@ -220,7 +220,7 @@ fn composed_stream_properties(
     )
 }
 
-/// The commit's actual behaviour, not just its string parsing: a
+/// The commit's actual behavior, not just its string parsing: a
 /// `<sink>.monitor` id has to reach PipeWire as the bare sink name *plus*
 /// `stream.capture.sink`, because a sink named without that property is
 /// answered with the session's default source.

@@ -377,7 +377,7 @@ fn a_core_duotone_saved_with_no_numbers_is_left_as_written() {
 }
 
 #[test]
-fn a_core_circle_in_its_own_project_keeps_a_wired_centre_through_a_combine_vector_it_names_alike() {
+fn a_core_circle_in_its_own_project_keeps_a_wired_center_through_a_combine_vector_it_names_alike() {
     let mut circle = a_core_node(CORE_CIRCLE, json!({"center_y": 0.4, "green": 0.9}));
     circle["studio"] = json!({"contract": 1, "position": [520, 0]});
     let document = json!({

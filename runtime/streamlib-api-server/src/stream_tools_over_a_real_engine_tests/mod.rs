@@ -416,13 +416,13 @@ async fn the_listing_of(
 }
 
 /// `describe_stream_action`'s answer for `action` once its `state` is `done`, `failed` or
-/// `cancelled`.
+/// `canceled`.
 async fn the_stream_action_once_finished(
     operations_on_the_loaded_streams: &Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
     action: &str,
 ) -> Value {
     the_stream_action_once(operations_on_the_loaded_streams, action, |described| {
-        ["done", "failed", "cancelled"].contains(&described["state"].as_str().unwrap_or_default())
+        ["done", "failed", "canceled"].contains(&described["state"].as_str().unwrap_or_default())
     })
     .await
 }

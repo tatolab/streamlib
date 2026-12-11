@@ -133,7 +133,7 @@ impl PythonGraphicsKernel {
         let mut color_target_surface_ids = Vec::new();
         for (index, target) in call.color_targets.try_iter()?.enumerate() {
             color_target_surface_ids.push(bound_surface_id(
-                &format!("colour target {index}"),
+                &format!("color target {index}"),
                 &target?,
             )?);
         }
@@ -142,7 +142,7 @@ impl PythonGraphicsKernel {
             && color_target_mip_levels.len() != color_target_surface_ids.len()
         {
             return Err(PyValueError::new_err(format!(
-                "color_target_mip_levels names {} levels for {} colour targets; it names one \
+                "color_target_mip_levels names {} levels for {} color targets; it names one \
                  per target, in order",
                 color_target_mip_levels.len(),
                 color_target_surface_ids.len()
@@ -156,7 +156,7 @@ impl PythonGraphicsKernel {
             && color_target_array_layers.len() != color_target_surface_ids.len()
         {
             return Err(PyValueError::new_err(format!(
-                "color_target_array_layers names {} faces for {} colour targets; it names one \
+                "color_target_array_layers names {} faces for {} color targets; it names one \
                  per target, in order",
                 color_target_array_layers.len(),
                 color_target_surface_ids.len()
@@ -225,7 +225,7 @@ impl PythonGraphicsKernel {
     }
 }
 
-/// The surface ids `keep` names, each one of this draw's colour targets or its
+/// The surface ids `keep` names, each one of this draw's color targets or its
 /// depth target: a kept surface the draw does not render into would keep
 /// nothing, which is a mistake to name rather than ignore.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -237,7 +237,7 @@ fn kept_target_surface_ids(
     // A string is iterable too, and would be read one character at a time.
     if keep.is_instance_of::<pyo3::types::PyString>() {
         return Err(pyo3::exceptions::PyTypeError::new_err(
-            "keep is a list of targets, such as `keep=[colour_target]`, not one surface id",
+            "keep is a list of targets, such as `keep=[color_target]`, not one surface id",
         ));
     }
     let mut kept = Vec::new();
@@ -247,7 +247,7 @@ fn kept_target_surface_ids(
             || depth_target_surface_id == Some(surface_id.as_str());
         if !one_of_the_targets {
             return Err(PyValueError::new_err(format!(
-                "keep names {surface_id:?}, which is neither a colour target nor the depth \
+                "keep names {surface_id:?}, which is neither a color target nor the depth \
                  target of this draw; keep lists the targets whose pixels the draw draws over"
             )));
         }

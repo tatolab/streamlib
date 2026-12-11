@@ -78,7 +78,7 @@ pub(crate) fn accepted_stream_action_subscriptions(requested: &SubscriptionFilte
 }
 
 /// Send `context` an update for each stream action resource it subscribed to as the actions
-/// it covers change, until it is cancelled or the local API stops.
+/// it covers change, until it is canceled or the local API stops.
 pub(crate) async fn announce_stream_action_changes_until_the_listen_ends(
     operations_on_the_loaded_streams: &Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
     context: &SubscriptionContext,

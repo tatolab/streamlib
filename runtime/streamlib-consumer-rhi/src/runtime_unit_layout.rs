@@ -110,7 +110,7 @@ pub const BUNDLED_SLANG_COMPILER_VERSION: &str =
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub use streamlib_slang_shader_compiler::{
-    SLANG_COMPILER_LIBRARY_FILE_NAME, SLANG_SPIRV_OPTIMISER_LIBRARY_FILE_NAME,
+    SLANG_COMPILER_LIBRARY_FILE_NAME, SLANG_SPIRV_OPTIMIZER_LIBRARY_FILE_NAME,
 };
 
 /// Every file `scripts/stage_slang_compiler_libraries.sh` writes into the
@@ -118,7 +118,7 @@ pub use streamlib_slang_shader_compiler::{
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub const BUNDLED_SLANG_COMPILER_FILE_NAMES: [&str; 2] = [
     SLANG_COMPILER_LIBRARY_FILE_NAME,
-    SLANG_SPIRV_OPTIMISER_LIBRARY_FILE_NAME,
+    SLANG_SPIRV_OPTIMIZER_LIBRARY_FILE_NAME,
 ];
 
 /// The directory name of a macOS app bundle's `Contents/`.
@@ -419,11 +419,11 @@ mod tests {
 
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     #[test]
-    fn the_bundled_optimiser_file_name_names_the_bundled_slang_version() {
+    fn the_bundled_optimizer_file_name_names_the_bundled_slang_version() {
         assert!(
-            SLANG_SPIRV_OPTIMISER_LIBRARY_FILE_NAME
+            SLANG_SPIRV_OPTIMIZER_LIBRARY_FILE_NAME
                 .contains(&format!("-{BUNDLED_SLANG_COMPILER_VERSION}.")),
-            "Slang loads its optimiser by a versioned name, so the two must move together"
+            "Slang loads its optimizer by a versioned name, so the two must move together"
         );
     }
 

@@ -18,7 +18,7 @@ const OP_DECORATE: u32 = 71;
 const DECORATION_BINDING: u32 = 33;
 const DECORATION_DESCRIPTOR_SET: u32 = 34;
 
-/// Drop every `OpName` from a module, reproducing an optimised compile without
+/// Drop every `OpName` from a module, reproducing an optimized compile without
 /// debug info.
 pub(crate) fn strip_every_debug_name_from_spirv_module(spirv: &[u8]) -> Vec<u8> {
     let (stripped, stripped_count) =

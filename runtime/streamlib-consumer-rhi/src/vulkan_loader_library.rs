@@ -25,7 +25,7 @@ use vulkanalia::loader::{LIBRARY, LibloadingLoader};
 /// that already resolves it loads exactly that. Apple needs more: dyld's default
 /// search path does not include Homebrew's prefix on Apple Silicon, so a bare
 /// `libvulkan.dylib` resolves nothing on a stock machine even with the loader
-/// installed. `VULKAN_SDK` is the LunarG SDK's own variable, read to honour that
+/// installed. `VULKAN_SDK` is the LunarG SDK's own variable, read to honor that
 /// convention rather than as a StreamLib dial — there is no setting for which
 /// loader to use, and the order is fixed.
 ///
@@ -277,7 +277,7 @@ pub fn open_the_first_vulkan_loader_library_that_opens()
 -> std::result::Result<LibloadingLoader, VulkanLoaderLibraryNotFound> {
     let mut refusal_per_candidate: Vec<String> = Vec::new();
     for candidate_path in vulkan_loader_library_candidate_paths() {
-        // SAFETY: loading the Vulkan loader runs only its own initialisers.
+        // SAFETY: loading the Vulkan loader runs only its own initializers.
         match unsafe { LibloadingLoader::new(&candidate_path) } {
             Ok(loader) => {
                 tracing::info!(

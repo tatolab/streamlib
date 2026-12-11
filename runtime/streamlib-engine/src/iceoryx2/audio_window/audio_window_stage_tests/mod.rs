@@ -63,7 +63,7 @@ fn a_contract_stating(
         window_size,
         hop,
     })
-    .expect("a contract the stage can honour")
+    .expect("a contract the stage can honor")
 }
 
 /// A stage on a port nothing has queued a bag into yet — every test drives it

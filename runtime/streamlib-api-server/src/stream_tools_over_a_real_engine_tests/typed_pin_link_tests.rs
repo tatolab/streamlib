@@ -276,7 +276,7 @@ async fn a_link_inside_a_placed_stream_is_judged_by_its_pin_types() {
 /// no node of its own, is saved without being judged, and its entry under `connected_links`
 /// says why; the same `connect` sent again under its key says why again.
 ///
-/// Mental-revert: discarding what the judgement of a link at a placed level answers leaves the
+/// Mental-revert: discarding what the judgment of a link at a placed level answers leaves the
 /// entry with no `not_judged_because`; answering the retry without the reasons the transaction
 /// keeps leaves the retry's entry with none.
 #[tokio::test(flavor = "multi_thread")]

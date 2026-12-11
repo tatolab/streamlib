@@ -105,13 +105,13 @@ pub fn deregister_a_helper_process_group(process_group_id: i32) {
 }
 
 /// `SIGKILL` every registered helper process group, returning how many were
-/// signalled.
+/// signaled.
 pub(crate) fn kill_every_registered_helper_process_group() -> usize {
     kill_every_registered_helper_process_group_whose_slot(|_| true)
 }
 
 /// `SIGKILL` every registered helper process group tagged with `stream_tag`,
-/// returning how many were signalled.
+/// returning how many were signaled.
 pub(crate) fn kill_every_registered_helper_process_group_of_one_stream(
     stream_tag: LoadedStreamTag,
 ) -> usize {
@@ -121,7 +121,7 @@ pub(crate) fn kill_every_registered_helper_process_group_of_one_stream(
 }
 
 fn kill_every_registered_helper_process_group_whose_slot(is_killed: impl Fn(u64) -> bool) -> usize {
-    let mut signalled = 0usize;
+    let mut signaled = 0usize;
     for slot in &REGISTERED_HELPER_PROCESS_GROUPS_TAGGED_WITH_THEIR_STREAM {
         let slot_value = slot.load(Ordering::SeqCst);
         if slot_value == FREE_HELPER_PROCESS_GROUP_SLOT || !is_killed(slot_value) {
@@ -130,9 +130,9 @@ fn kill_every_registered_helper_process_group_whose_slot(is_killed: impl Fn(u64)
         // SAFETY: a scalar syscall. The id was registered as a helper's own
         // group and is taken out before that group's leader is reaped.
         unsafe { libc::killpg(the_process_group_id_in(slot_value), libc::SIGKILL) };
-        signalled += 1;
+        signaled += 1;
     }
-    signalled
+    signaled
 }
 
 #[cfg(test)]
@@ -220,7 +220,7 @@ mod tests {
     #[test]
     #[serial]
     fn a_full_registry_refuses_rather_than_overwriting_a_group() {
-        // Ids far above any live pid, never signalled here.
+        // Ids far above any live pid, never signaled here.
         let first_fake_id = 1_000_000_000;
         let fake_ids: Vec<i32> = (0..HELPER_PROCESS_GROUP_REGISTRY_CAPACITY as i32)
             .map(|offset| first_fake_id + offset)

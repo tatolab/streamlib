@@ -9,7 +9,7 @@ its own and reports one `MARKER:PROBE_RESULT` JSON line.
 
 What is worth breaking a build over is that a Python node can render a
 pass — a fullscreen triangle sampling an acquired texture into an acquired
-colour target, with no application-supplied bridge, and indexed geometry out of
+color target, with no application-supplied bridge, and indexed geometry out of
 vertex and index buffers it made — and that every way of getting the bindings
 or the geometry wrong is refused by name: the stage ones before a kernel
 exists, the rest before any GPU work is submitted.
@@ -43,7 +43,7 @@ SURFACE_HEIGHT = 64
 
 COLOR_ATTACHMENT_FORMAT = "rgba8_unorm"
 
-# A colour target must carry RENDER_ATTACHMENT; a sampled input must not have
+# A color target must carry RENDER_ATTACHMENT; a sampled input must not have
 # to, which is the whole difference between the two acquires.
 SAMPLED_INPUT_TEXTURE_USAGE = [
     "texture_binding",
@@ -136,7 +136,7 @@ def _invert_sampled_input_graphics_kernel(
     bindings: dict[str, str | tuple[str, Sequence[str]]],
 ):
     """The conformance pass: a fullscreen triangle sampling one texture into
-    one colour target."""
+    one color target."""
     return gpu.create_graphics_kernel(
         color_attachment_formats=[COLOR_ATTACHMENT_FORMAT],
         vertex_source=FULL_SCREEN_TRIANGLE_VERTEX_SLANG,
@@ -150,7 +150,7 @@ class _GraphicsKernelProbeBase:
     """Builds the conformance kernel and reports, from the node's body.
 
     Nothing upstream is needed: the probe acquires both surfaces itself, which
-    is the point — a draw's colour target is an engine-owned texture the
+    is the point — a draw's color target is an engine-owned texture the
     node names, not something handed to it.
     """
 
@@ -215,7 +215,7 @@ class _FullscreenTriangleDrawProbe(_GraphicsKernelProbeBase):
 def FullscreenTriangleDrawProbe(*, ctx: RuntimeContextFullAccess) -> None:
     """The demo: a Python node renders a pass with named bindings.
 
-    No bridge is installed anywhere, no vertex buffer exists, and the colour
+    No bridge is installed anywhere, no vertex buffer exists, and the color
     target is a texture this node acquired rather than one an application
     handed it.
     """
@@ -435,7 +435,7 @@ class _GraphicsPassShapeRefusalProbe(_GraphicsKernelProbeBase):
                     depth_write=True,
                 )
             ),
-            "colour_texture_as_depth_attachment": _refusal_of(
+            "color_texture_as_depth_attachment": _refusal_of(
                 lambda: gpu.acquire_texture(
                     SURFACE_WIDTH,
                     SURFACE_HEIGHT,
@@ -453,20 +453,20 @@ class _GraphicsPassShapeRefusalProbe(_GraphicsKernelProbeBase):
 @node.meta(description="Pass shapes a Python draw cannot ask for")
 @node(execution="manual")
 def GraphicsPassShapeRefusalProbe(*, ctx: RuntimeContextFullAccess) -> None:
-    """One colour target per colour format the kernel declares, one to four
+    """One color target per color format the kernel declares, one to four
     of those, a depth target only with a depth-tested kernel, and only a
     draw's own targets kept.
 
-    Colour targets other than the kernel's count, a fifth colour format, a
+    Color targets other than the kernel's count, a fifth color format, a
     depth target handed to a kernel with no depth test, a depth write with no
-    test, a colour texture asked for as a depth attachment, and a kept surface
+    test, a color texture asked for as a depth attachment, and a kept surface
     the draw does not render into are each refused rather than dropped, before
     anything is submitted.
     """
     _GraphicsPassShapeRefusalProbe().report_from(ctx)
 
 
-# Two halves of exactly representable colours, so the frame read downstream
+# Two halves of exactly representable colors, so the frame read downstream
 # either matches every pixel or names where it does not.
 LEFT_HALF_RGBA = [255, 0, 0, 255]
 RIGHT_HALF_RGBA = [0, 0, 255, 255]
@@ -533,9 +533,9 @@ def RenderedTextureFrameProducer(
     return _send_the_rendered_frame_each_tick(video_to_downstream, _color_target)
 
 
-# Two quads, each a flat colour carried per vertex: position (two floats) then
-# colour (four floats), 24 bytes a vertex. The left quad is the left half's
-# colour and the right quad the right half's, so the frame the reader checks
+# Two quads, each a flat color carried per vertex: position (two floats) then
+# color (four floats), 24 bytes a vertex. The left quad is the left half's
+# color and the right quad the right half's, so the frame the reader checks
 # is painted only if the indices, both attributes and the stride all landed.
 INDEXED_QUADS_VERTEX_STRIDE = 24
 INDEXED_QUADS_VERTEX_INPUT = [
@@ -706,8 +706,8 @@ DEPTH_TARGET_FORMAT = "depth32_float"
 DEPTH_TARGET_USAGE = ["depth_attachment"]
 
 # Two quads from one instanced draw of six fabricated vertices each, drawn in
-# this order: the left half's colour over the left half, near, then the right
-# half's colour over the whole frame, far. Only a depth test keeps the left
+# this order: the left half's color over the left half, near, then the right
+# half's color over the whole frame, far. Only a depth test keeps the left
 # half; without one the far quad, drawn last, paints the whole frame.
 NEAR_LEFT_HALF_THEN_FAR_WHOLE_FRAME_VERTEX_SLANG = """\
 static const float2 QUAD_CORNERS[6] = {
@@ -880,10 +880,10 @@ def RenderedFrameCpuReader(
             right_half = pixels[:, SURFACE_WIDTH // 2 :]
             return {
                 "shape": list(pixels.shape),
-                "every_left_pixel_is_the_left_colour": bool(
+                "every_left_pixel_is_the_left_color": bool(
                     (left_half == LEFT_HALF_RGBA).all()
                 ),
-                "every_right_pixel_is_the_right_colour": bool(
+                "every_right_pixel_is_the_right_color": bool(
                     (right_half == RIGHT_HALF_RGBA).all()
                 ),
                 "top_left_pixel": pixels[0, 0].tolist(),

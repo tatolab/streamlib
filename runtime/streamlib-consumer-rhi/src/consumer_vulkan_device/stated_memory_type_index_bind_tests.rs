@@ -8,7 +8,7 @@ use super::*;
 /// The bind check is a pure bit test over the imported resource's own
 /// `memoryTypeBits`, so it locks with no device: OPAQUE_FD carries no
 /// `vkGetMemoryFdPropertiesKHR`, and binding an index the resource
-/// cannot take is undefined behaviour rather than a Vulkan error.
+/// cannot take is undefined behavior rather than a Vulkan error.
 #[test]
 fn an_index_the_resource_can_bind_is_accepted_and_one_it_cannot_is_refused() {
     // types 0, 2 and 31 allowed.

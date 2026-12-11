@@ -300,7 +300,7 @@ void main(uint3 invocation : SV_DispatchThreadID) {
     }
 
     /// By-name binding needs the shader's own spelling of each binding in the
-    /// module, with optimisation on and debug information off.
+    /// module, with optimization on and debug information off.
     #[test]
     fn an_engine_compiled_module_keeps_its_binding_names() {
         let spirv = compile(

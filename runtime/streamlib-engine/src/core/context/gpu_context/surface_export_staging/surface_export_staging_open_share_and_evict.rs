@@ -179,7 +179,7 @@ impl GpuContext {
         Ok(staging)
     }
 
-    /// A DMA-BUF image at the source's extent, in the colour format of its
+    /// A DMA-BUF image at the source's extent, in the color format of its
     /// byte order, allocated through the render-target probe — refused where
     /// the probe settles on LINEAR, which a display on NVIDIA shows as black.
     #[cfg(target_os = "linux")]
@@ -196,7 +196,7 @@ impl GpuContext {
         };
         let image_format = shape.display_importable_image_format.ok_or_else(|| {
             Error::GpuError(format!(
-                "surface {surface_id} is {:?}, which no single-plane colour image carries, so a \
+                "surface {surface_id} is {:?}, which no single-plane color image carries, so a \
                  display cannot be handed a copy of it",
                 pixel_extent.pixel_format
             ))

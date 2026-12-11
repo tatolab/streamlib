@@ -348,7 +348,7 @@ fn a_helper_that_opened_its_board_mirrors_its_losses_as_its_reads_and_writes_cou
 }
 
 /// The window contract crosses the parent→child envelope and the child's
-/// own stage honours it: a 48 kHz stereo source published on the wired
+/// own stage honors it: a 48 kHz stereo source published on the wired
 /// output as Channels blocks reaches the wired input as exactly-512-sample
 /// 16 kHz mono Channels blocks, in this process, through the same engine
 /// code the parent's mailboxes run.

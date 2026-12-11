@@ -12,7 +12,7 @@ speaks LeRobot: their loaders, their visualizers, their training scripts.
 The schema, per frame:
 - `observation.images.camera` — the raw camera view, video-encoded
 - `observation.images.stylized` — the composited pipeline output (optional)
-- `observation.state` — the solved pose: xyz per joint, scene space, metres
+- `observation.state` — the solved pose: xyz per joint, scene space, meters
 - `observation.pose_visibility` — how much of each joint was actually seen
 - `observation.capture_timestamp_ns` — the camera's monotonic stamp, so the
   true capture cadence survives even though the dataset's own timestamps are

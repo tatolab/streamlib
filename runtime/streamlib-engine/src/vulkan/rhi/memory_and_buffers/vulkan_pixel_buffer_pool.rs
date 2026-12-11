@@ -37,8 +37,8 @@ fn linux_pixel_buffer_pool_slot_memory_for_device(
     }
 }
 
-/// One pool slot's memory in the flavour the surface-share wire carries: on
-/// Linux the flavour [`linux_pixel_buffer_pool_slot_memory_for_device`] picks,
+/// One pool slot's memory in the flavor the surface-share wire carries: on
+/// Linux the flavor [`linux_pixel_buffer_pool_slot_memory_for_device`] picks,
 /// a private IOSurface on macOS.
 fn allocate_pool_slot_buffer(
     device: &Arc<HostVulkanDevice>,

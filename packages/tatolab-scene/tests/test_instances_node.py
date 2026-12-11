@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """An Instances node adds many copies of one shape to the scene on the scene wire: the shape once,
-marked to be drawn as copies, and the copies' places, sizes and colours beside it, one value per
+marked to be drawn as copies, and the copies' places, sizes and colors beside it, one value per
 copy or one for all, the count following the positions unless it is set."""
 
 from __future__ import annotations
@@ -53,7 +53,7 @@ def an_instances_node(
         shape=ValueInput(SHARD_ASSET),
         positions=positions,
         sizes=sizes or ArrivingValues(),
-        colours=ArrivingValues(),
+        colors=ArrivingValues(),
         count=counted,
         visible=ValueInput(True),
         stage=stage,
@@ -64,13 +64,13 @@ def an_instances_node(
 def test_each_copy_takes_its_own_value_or_the_one_for_all_and_a_default_with_nothing_wired():
     positions = numpy.array([[0, 0, 0], [1, 2, 3], [4, 5, 6]], dtype=numpy.float32)
     one_size = numpy.array([[2]], dtype=numpy.float32)
-    colours = numpy.array([[1, 0, 0, 0.5], [0, 1, 0, 1], [0, 0, 1, 1]], dtype=numpy.float32)
+    colors = numpy.array([[1, 0, 0, 0.5], [0, 1, 0, 1], [0, 0, 1, 1]], dtype=numpy.float32)
 
-    numbers, count, why = copies_numbers(3, positions, one_size, colours)
+    numbers, count, why = copies_numbers(3, positions, one_size, colors)
 
     assert (count, why) == (3, None)
     laid_out = numpy.frombuffer(numbers, dtype="<f4").reshape(3, NUMBERS_PER_COPY)
-    assert laid_out[1].tolist() == [1, 2, 3, 2, 2, 2, 0, 1, 0], "a size for every axis, the colour's alpha ignored"
+    assert laid_out[1].tolist() == [1, 2, 3, 2, 2, 2, 0, 1, 0], "a size for every axis, the color's alpha ignored"
     numbers, count, _ = copies_numbers(2, None, None, None)
     assert numpy.frombuffer(numbers, dtype="<f4").tolist() == [0, 0, 0, 1, 1, 1, 1, 1, 1] * 2
 

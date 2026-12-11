@@ -66,11 +66,11 @@ pub(crate) fn parse_sequence_parameter_set(nal_unit: &[u8]) -> Result<SequencePa
 
     // Absent means 4:2:0 — H.264 §7.4.2.1.1.
     let mut chroma_format_idc = 1;
-    let mut separate_colour_plane = false;
+    let mut separate_color_plane = false;
     if PROFILES_CARRYING_CHROMA_FORMAT.contains(&profile_idc) {
         chroma_format_idc = bits.read_unsigned_exp_golomb()?;
         if chroma_format_idc == 3 {
-            separate_colour_plane = bits.read_flag()?;
+            separate_color_plane = bits.read_flag()?;
         }
         bits.read_unsigned_exp_golomb()?; // bit_depth_luma_minus8
         bits.read_unsigned_exp_golomb()?; // bit_depth_chroma_minus8
@@ -135,7 +135,7 @@ pub(crate) fn parse_sequence_parameter_set(nal_unit: &[u8]) -> Result<SequencePa
     let coded_width = macroblocks_to_luma_samples(width_in_macroblocks, 1)?;
     let coded_height = macroblocks_to_luma_samples(height_in_map_units, field_multiplier)?;
 
-    let chroma_array_type = if separate_colour_plane {
+    let chroma_array_type = if separate_color_plane {
         0
     } else {
         chroma_format_idc
@@ -333,7 +333,7 @@ mod tests {
     }
 
     #[test]
-    fn an_sps_carrying_a_vui_colour_description_parses_to_its_coded_extent() {
+    fn an_sps_carrying_a_vui_color_description_parses_to_its_coded_extent() {
         let mut writer = RawBitstreamWriter::default();
         writer
             .bits(66, 8)

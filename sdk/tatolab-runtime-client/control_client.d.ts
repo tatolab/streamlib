@@ -100,15 +100,15 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   rename_node(params: ControlOperations["rename_node"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["rename_node"]["result"]>;
   /**
-   * Replace what Tato Studio draws a node with — canvas position, group, comment, colour, collapsed, and a client's own `metadata` — as one transaction, the old fields replaced whole.
+   * Replace what Tato Studio draws a node with — canvas position, group, comment, color, collapsed, and a client's own `metadata` — as one transaction, the old fields replaced whole.
    */
   set_studio_fields(params: ControlOperations["set_studio_fields"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["set_studio_fields"]["result"]>;
   /**
-   * Make a labelled group of nodes of one level of a loaded stream, its own or the subgraph `level` names, as one transaction.
+   * Make a labeled group of nodes of one level of a loaded stream, its own or the subgraph `level` names, as one transaction.
    */
   add_group(params: ControlOperations["add_group"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["add_group"]["result"]>;
   /**
-   * Set a labelled group's title, description or colour, as one transaction.
+   * Set a labeled group's title, description or color, as one transaction.
    */
   set_group_fields(params: ControlOperations["set_group_fields"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["set_group_fields"]["result"]>;
   /**
@@ -132,7 +132,7 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   remove_note(params: ControlOperations["remove_note"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["remove_note"]["result"]>;
   /**
-   * Take out a labelled group, as one transaction.
+   * Take out a labeled group, as one transaction.
    */
   remove_group(params: ControlOperations["remove_group"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["remove_group"]["result"]>;
   /**
@@ -172,13 +172,13 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   set_project_cover(params: ControlOperations["set_project_cover"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["set_project_cover"]["result"]>;
   /**
-   * Name the OpenColorIO setup a project takes its colour from, or take OCIO's ACES studio setup again, as one transaction on its history.
+   * Name the OpenColorIO setup a project takes its color from, or take OCIO's ACES studio setup again, as one transaction on its history.
    */
   set_project_ocio(params: ControlOperations["set_project_ocio"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["set_project_ocio"]["result"]>;
   /**
-   * List the colour spaces, displays, views and looks of the OpenColorIO setup a project takes its colour from.
+   * List the color spaces, displays, views and looks of the OpenColorIO setup a project takes its color from.
    */
-  list_colour_spaces(params: ControlOperations["list_colour_spaces"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["list_colour_spaces"]["result"]>;
+  list_color_spaces(params: ControlOperations["list_color_spaces"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["list_color_spaces"]["result"]>;
   /**
    * Duplicate a project into a folder that does not exist yet, as a project of its own.
    */

@@ -7,7 +7,7 @@
 //! channel, imports its IOSurface as an image and its timeline pair as shared
 //! events in its own Vulkan device, waits for the engine's `produce_done` at
 //! 1, reads the pixels back through the surface at its stride, and releases
-//! the texture by signalling `consume_done` at 1.
+//! the texture by signaling `consume_done` at 1.
 //!
 //! Reports to the parent on stdout, one line per event.
 

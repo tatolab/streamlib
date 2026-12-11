@@ -18,7 +18,7 @@ __all__ = [
     "ImageStreamContentLightLevel",
     "ImageStreamFacts",
     "ImageStreamFrameRate",
-    "ImageStreamMasteringDisplayColourVolume",
+    "ImageStreamMasteringDisplayColorVolume",
     "PacketsStreamFacts",
     "PortStreamFacts",
     "stream_facts_from_wire",
@@ -42,7 +42,7 @@ class ImageStreamContentLightLevel:
 
 
 @dataclasses.dataclass(frozen=True)
-class ImageStreamMasteringDisplayColourVolume:
+class ImageStreamMasteringDisplayColorVolume:
     """The mastering display an HDR stream was graded on (SMPTE ST 2086), in the H.265 SEI's units.
 
     Primaries are in green, blue, red order; chromaticity is in steps of
@@ -57,13 +57,18 @@ class ImageStreamMasteringDisplayColourVolume:
     min_display_mastering_luminance: int
 
 
+#: The name `ImageStreamMasteringDisplayColorVolume` was released under, kept for node code that
+#: imports it.
+ImageStreamMasteringDisplayColourVolume = ImageStreamMasteringDisplayColorVolume
+
+
 @dataclasses.dataclass(frozen=True)
 class ImageStreamFacts:
     """What an Image output states about its stream; every field optional."""
 
     frame_rate: "ImageStreamFrameRate | None" = None
     content_light_level: "ImageStreamContentLightLevel | None" = None
-    mastering_display_colour_volume: "ImageStreamMasteringDisplayColourVolume | None" = None
+    mastering_display_colour_volume: "ImageStreamMasteringDisplayColorVolume | None" = None
 
     def to_wire(self) -> "dict[str, Any]":
         """The facts in the runtime's wire form, tagged `family: image`."""
@@ -122,7 +127,7 @@ def stream_facts_from_wire(wire: "dict[str, Any]") -> PortStreamFacts:
                 ImageStreamContentLightLevel(**content_light_level) if content_light_level else None
             ),
             mastering_display_colour_volume=(
-                ImageStreamMasteringDisplayColourVolume(
+                ImageStreamMasteringDisplayColorVolume(
                     **{
                         **mastering,
                         "display_primaries_x": tuple(mastering["display_primaries_x"]),

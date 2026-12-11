@@ -3,7 +3,7 @@
 
 //! A mesh drawn the way a scene renderer draws one: an indexed triangle cube
 //! out of vertex and index buffers, placed by a model, view and projection
-//! transform in push constants, into a colour and a depth target. Its back
+//! transform in push constants, into a color and a depth target. Its back
 //! faces are hidden, by culling and by the depth test each on its own.
 
 use std::collections::BTreeSet;
@@ -11,8 +11,8 @@ use std::collections::BTreeSet;
 use super::*;
 
 /// Places each vertex by the four rows of its model-view-projection
-/// transform, carried in push constants, and hands its colour on.
-const TRANSFORMED_POSITION_AND_COLOUR_VERTEX_SLANG: &str = "\
+/// transform, carried in push constants, and hands its color on.
+const TRANSFORMED_POSITION_AND_COLOR_VERTEX_SLANG: &str = "\
 struct Transform {
     float4 row0;
     float4 row1;
@@ -22,11 +22,11 @@ struct Transform {
 [[vk::push_constant]] ConstantBuffer<Transform> transform;
 struct VertexInput {
     [[vk::location(0)]] float3 position : POSITION;
-    [[vk::location(1)]] float4 colour : COLOR0;
+    [[vk::location(1)]] float4 color : COLOR0;
 };
 struct Shaded {
     float4 position : SV_Position;
-    float4 colour : COLOR0;
+    float4 color : COLOR0;
 };
 Shaded main(VertexInput input) {
     float4 position = float4(input.position, 1.0);
@@ -36,19 +36,19 @@ Shaded main(VertexInput input) {
         dot(transform.row1, position),
         dot(transform.row2, position),
         dot(transform.row3, position));
-    shaded.colour = input.colour;
+    shaded.color = input.color;
     return shaded;
 }
 ";
 
 const TARGET_SIDE: u32 = 64;
 
-/// Position (three floats) then colour (four floats).
+/// Position (three floats) then color (four floats).
 const VERTEX_STRIDE: u32 = size_of::<[f32; 7]>() as u32;
-const COLOUR_OFFSET: u32 = size_of::<[f32; 3]>() as u32;
+const COLOR_OFFSET: u32 = size_of::<[f32; 3]>() as u32;
 
 /// Each face of the unit cube: its outward normal, its four corners wound
-/// counter-clockwise seen from outside, and its colour.
+/// counter-clockwise seen from outside, and its color.
 struct CubeFace {
     normal: [f32; 3],
     corners: [[f32; 3]; 4],
@@ -183,10 +183,10 @@ fn cube_vertex_bytes() -> Vec<u8> {
     CUBE_FACES
         .iter()
         .flat_map(|face| {
-            let colour = face.rgba.map(|channel| f32::from(channel) / 255.0);
+            let color = face.rgba.map(|channel| f32::from(channel) / 255.0);
             face.corners
                 .into_iter()
-                .flat_map(move |corner| corner.into_iter().chain(colour))
+                .flat_map(move |corner| corner.into_iter().chain(color))
         })
         .flat_map(f32::to_le_bytes)
         .collect()
@@ -214,8 +214,8 @@ fn faces_the_eye(model: &Matrix, face: &CubeFace) -> bool {
         })
     };
     let normal = turned(face.normal, 0.0);
-    let centre = turned(face.normal, 1.0);
-    let to_the_eye = [-centre[0], -centre[1], EYE_DISTANCE - centre[2]];
+    let center = turned(face.normal, 1.0);
+    let to_the_eye = [-center[0], -center[1], EYE_DISTANCE - center[2]];
     (0..3).map(|k| normal[k] * to_the_eye[k]).sum::<f32>() > 0.0
 }
 
@@ -228,8 +228,8 @@ fn register_cube_kernel(
     depth_test: Option<EscalateRequestRegisterGraphicsKernelPipelineStateDepthCompareOp>,
 ) -> String {
     let mut req = make_register_req("reg-cube", "", "");
-    req.vertex_source = TRANSFORMED_POSITION_AND_COLOUR_VERTEX_SLANG.to_string();
-    req.fragment_source = PASS_THE_COLOUR_THROUGH_FRAGMENT_SLANG.to_string();
+    req.vertex_source = TRANSFORMED_POSITION_AND_COLOR_VERTEX_SLANG.to_string();
+    req.fragment_source = PASS_THE_COLOR_THROUGH_FRAGMENT_SLANG.to_string();
     req.push_constant_size = size_of::<Matrix>() as u32;
     req.push_constant_stages = 1;
     req.pipeline_state.rasterization_cull_mode = cull_mode;
@@ -255,7 +255,7 @@ fn register_cube_kernel(
             binding: 0,
             format:
                 EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputAttributeFormat::Rgba32Float,
-            offset: COLOUR_OFFSET,
+            offset: COLOR_OFFSET,
         },
     ];
     if let Some(depth_test) = depth_test {
@@ -264,9 +264,9 @@ fn register_cube_kernel(
     register_graphics_kernel_or_panic(sandbox, registry, req).handle_id
 }
 
-/// The colours a draw of the cube by a kernel culling `cull_mode` and depth
+/// The colors a draw of the cube by a kernel culling `cull_mode` and depth
 /// testing with `depth_test` leaves in a fresh 64×64 target.
-fn colours_of_a_cube_drawn(
+fn colors_of_a_cube_drawn(
     sandbox: &GpuContextLimitedAccess,
     cull_mode: EscalateRequestRegisterGraphicsKernelPipelineStateRasterizationCullMode,
     depth_test: Option<EscalateRequestRegisterGraphicsKernelPipelineStateDepthCompareOp>,
@@ -286,15 +286,15 @@ fn colours_of_a_cube_drawn(
         &cube_index_bytes(),
         vec![EscalateGeometryBufferUsage::Index],
     );
-    let (colour, depth) = registered_colour_and_depth_targets(
+    let (color, depth) = registered_color_and_depth_targets(
         sandbox,
-        "cube-colour",
+        "cube-color",
         "cube-depth",
         TARGET_SIDE,
         TARGET_SIDE,
     );
 
-    let mut run = make_run_req("run-cube", &kernel_id, "cube-colour");
+    let mut run = make_run_req("run-cube", &kernel_id, "cube-color");
     run.extent_width = TARGET_SIDE;
     run.extent_height = TARGET_SIDE;
     run.push_constants_hex = push_constants_hex(&multiplied(&view_projection(), &model()));
@@ -305,20 +305,20 @@ fn colours_of_a_cube_drawn(
         other => panic!("the cube's draw failed: {other:?}"),
     }
 
-    let pixels = every_pixel_of(sandbox, colour.texture(), TARGET_SIDE);
+    let pixels = every_pixel_of(sandbox, color.texture(), TARGET_SIDE);
     drop(depth);
     pixels.as_chunks::<4>().0.iter().copied().collect()
 }
 
-/// The colours of the cube's faces that face the eye, and of those that face
+/// The colors of the cube's faces that face the eye, and of those that face
 /// away.
-fn near_and_back_face_colours() -> (BTreeSet<[u8; 4]>, BTreeSet<[u8; 4]>) {
+fn near_and_back_face_colors() -> (BTreeSet<[u8; 4]>, BTreeSet<[u8; 4]>) {
     let model = model();
     let (near, back): (Vec<&CubeFace>, Vec<&CubeFace>) = CUBE_FACES
         .iter()
         .partition(|face| faces_the_eye(&model, face));
-    let colours = |faces: Vec<&CubeFace>| faces.into_iter().map(|face| face.rgba).collect();
-    (colours(near), colours(back))
+    let colors = |faces: Vec<&CubeFace>| faces.into_iter().map(|face| face.rgba).collect();
+    (colors(near), colors(back))
 }
 
 #[test]
@@ -327,10 +327,10 @@ fn a_culled_and_depth_tested_cube_shows_its_three_near_faces_and_none_of_its_bac
         println!("a_culled_and_depth_tested_cube: no GPU — skipping");
         return;
     };
-    let (near_faces, _) = near_and_back_face_colours();
+    let (near_faces, _) = near_and_back_face_colors();
     assert_eq!(near_faces.len(), 3, "the turned cube shows three faces");
 
-    let drawn = colours_of_a_cube_drawn(
+    let drawn = colors_of_a_cube_drawn(
         &sandbox,
         EscalateRequestRegisterGraphicsKernelPipelineStateRasterizationCullMode::Back,
         LESS,
@@ -354,19 +354,19 @@ fn culling_alone_and_depth_testing_alone_each_hide_the_back_faces_and_neither_do
         println!("culling_alone_and_depth_testing_alone: no GPU — skipping");
         return;
     };
-    let (_, back_faces) = near_and_back_face_colours();
+    let (_, back_faces) = near_and_back_face_colors();
 
-    let culled = colours_of_a_cube_drawn(
+    let culled = colors_of_a_cube_drawn(
         &sandbox,
         EscalateRequestRegisterGraphicsKernelPipelineStateRasterizationCullMode::Back,
         None,
     );
-    let depth_tested = colours_of_a_cube_drawn(
+    let depth_tested = colors_of_a_cube_drawn(
         &sandbox,
         EscalateRequestRegisterGraphicsKernelPipelineStateRasterizationCullMode::None,
         LESS,
     );
-    let neither = colours_of_a_cube_drawn(
+    let neither = colors_of_a_cube_drawn(
         &sandbox,
         EscalateRequestRegisterGraphicsKernelPipelineStateRasterizationCullMode::None,
         None,

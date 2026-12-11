@@ -1,6 +1,6 @@
 {
   "dependencies": [],
-  "description": "One scene rendered twice side by side, rasterised on the left and ray traced on the right.",
+  "description": "One scene rendered twice side by side, rasterized on the left and ray traced on the right.",
   "name": "Ray tracing showcase",
   "project": "fec3efd2-99bd-489a-be04-0ebfe674aa7e"
 }

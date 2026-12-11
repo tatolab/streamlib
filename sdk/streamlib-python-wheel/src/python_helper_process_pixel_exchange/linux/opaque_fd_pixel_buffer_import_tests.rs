@@ -65,7 +65,7 @@ fn an_opaque_fd_pixel_buffer_imports_at_its_stated_memory_type_index_and_reads_t
     let surface_id = engine_surface_store
         .check_in(&engine_pixel_buffer)
         .expect("the engine checks the OPAQUE_FD pixel buffer in");
-    let exchange_client = share.exchange_client_labelled_importing_on(
+    let exchange_client = share.exchange_client_labeled_importing_on(
         "opaque-fd-pixel-buffer-under-test",
         Ok(host_device.physical_device_uuid()),
     );
@@ -110,7 +110,7 @@ fn an_opaque_fd_pixel_buffer_imports_at_its_stated_memory_type_index_and_reads_t
         dma_buf_refusal.contains("OPAQUE_FD")
             && dma_buf_refusal.contains(&surface_id)
             && dma_buf_refusal.contains("`export_opaque_fd`"),
-        "the refusal must name the flavour, the surface and the door that answers: \
+        "the refusal must name the flavor, the surface and the door that answers: \
          {dma_buf_refusal:?}"
     );
 
@@ -168,7 +168,7 @@ fn an_opaque_fd_pixel_buffer_imports_at_its_stated_memory_type_index_and_reads_t
 }
 
 /// A DMA-BUF pixel buffer's `export_opaque_fd` refusal points at the door
-/// its flavour has. Needs no device: the refusal is decided by flavour.
+/// its flavor has. Needs no device: the refusal is decided by flavor.
 #[test]
 fn a_dma_buf_pixel_buffer_refuses_export_opaque_fd_pointing_at_export_dma_buf() {
     Python::initialize();
@@ -177,6 +177,6 @@ fn a_dma_buf_pixel_buffer_refuses_export_opaque_fd_pointing_at_export_dma_buf() 
         refusal.contains("DMA-BUF pixel buffer")
             && refusal.contains("surface#1")
             && refusal.contains("`export_dma_buf`"),
-        "the refusal must name the flavour, the surface and the door that answers: {refusal:?}"
+        "the refusal must name the flavor, the surface and the door that answers: {refusal:?}"
     );
 }

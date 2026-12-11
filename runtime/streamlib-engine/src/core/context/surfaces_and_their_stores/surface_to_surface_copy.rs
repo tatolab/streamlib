@@ -139,7 +139,7 @@ fn refuse_a_pair_that_is_one_allocation(
 /// Format identity is the one-buffer pixel shape the engine's export doors
 /// present, so an `rgba` pixel buffer and an `rgba8_unorm` texture are one
 /// format. Two textures compare their own formats as well: a buffer carries
-/// no colour encoding, but a texture does, and copying unorm bytes into an
+/// no color encoding, but a texture does, and copying unorm bytes into an
 /// sRGB image changes what they mean.
 fn refuse_a_pair_whose_pixels_differ(
     source: &SurfaceToSurfaceCopyEndpoint<'_>,

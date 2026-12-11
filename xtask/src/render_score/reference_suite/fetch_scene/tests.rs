@@ -14,8 +14,8 @@ fn scene_wrapped_as(wrap: SceneWrap) -> (SuiteScene, SceneWrap) {
             title: "A Beautiful Game".to_owned(),
             notice: "© 2020, ASWF".to_owned(),
             source: "https://example.org/chess".to_owned(),
-            licence: "CC BY 4.0".to_owned(),
-            licence_url: None,
+            license: "CC BY 4.0".to_owned(),
+            license_url: None,
         },
         scene: None,
         fetch: Vec::new(),
@@ -89,7 +89,7 @@ fn a_z_up_scene_is_turned_into_the_wrappers_y_up_frame_beside_its_dome_and_camer
 }
 
 #[test]
-fn a_y_up_scene_in_centimetres_is_scaled_to_metres_and_not_turned() {
+fn a_y_up_scene_in_centimeters_is_scaled_to_meters_and_not_turned() {
     let (scene, wrap) = scene_wrapped_as(SceneWrap {
         prim: None,
         up_axis: "Y".to_owned(),

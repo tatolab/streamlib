@@ -35,7 +35,7 @@ use streamlib_video_bitstream::annex_b_access_unit::{
 
 use super::{
     adopt_created_core_foundation_object, cf_dictionary_of_booleans, core_media_codec_type_of,
-    ensure_core_video_pixel_format_dictionary_is_initialised, videotoolbox_call_failure,
+    ensure_core_video_pixel_format_dictionary_is_initialized, videotoolbox_call_failure,
 };
 
 /// A decoded picture: the pixel buffer VideoToolbox decoded it into, and the
@@ -338,7 +338,7 @@ fn open_decompression_session(
     elementary_stream: VideoCodecElementaryStream,
     format_description: CFRetained<CMFormatDescription>,
 ) -> Result<VideoToolboxDecompressionSessionForOneFormat, String> {
-    ensure_core_video_pixel_format_dictionary_is_initialised();
+    ensure_core_video_pixel_format_dictionary_is_initialized();
     let decoder_specification = cf_dictionary_of_booleans(&[(
         // SAFETY: a VideoToolbox-exported constant.
         unsafe { kVTVideoDecoderSpecification_RequireHardwareAcceleratedVideoDecoder },

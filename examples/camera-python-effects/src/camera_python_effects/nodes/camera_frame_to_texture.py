@@ -71,7 +71,7 @@ def CameraFrameToTexture(
         ctx.gpu_limited_access.copy_surface_to_surface(frame.surface_id, texture)
 
         video_to_downstream.write(
-            TextureToWrite.of_texture(texture, frame.colour),
+            TextureToWrite.of_texture(texture, frame.color),
             timestamp_ns=frame.timestamp_ns,
         )
 

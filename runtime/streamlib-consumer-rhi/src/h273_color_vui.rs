@@ -17,7 +17,7 @@
 /// is written as H.273 value `2` (Unspecified) per ISO/IEC 23091-2.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct H273ColorVui {
-    /// ColourPrimaries — ITU-T H.273 §8.1. `bt709 == 1`, `smpte170m == 6`,
+    /// ColorPrimaries — ITU-T H.273 §8.1. `bt709 == 1`, `smpte170m == 6`,
     /// `bt2020 == 9`, etc.
     pub primaries: Option<u8>,
     /// TransferCharacteristics — ITU-T H.273 §8.2. `bt709 == 1`,
@@ -49,7 +49,7 @@ impl H273ColorVui {
     /// `true` when at least one of primaries / transfer / matrix is set;
     /// signals that the SPS should emit `colour_description_present_flag = 1`
     /// inside the video signal type block.
-    pub fn is_colour_description_block_needed(&self) -> bool {
+    pub fn is_color_description_block_needed(&self) -> bool {
         self.primaries.is_some() || self.transfer.is_some() || self.matrix.is_some()
     }
 
@@ -80,11 +80,11 @@ impl H273ColorVui {
 
     /// This description as a decoder converts a `picture_width`×`picture_height`
     /// picture with: matrix and range always set, primaries and transfer as
-    /// signalled.
+    /// signaled.
     ///
-    /// H.264 / H.265 leave an unsignalled matrix to the application; the
+    /// H.264 / H.265 leave an unsignaled matrix to the application; the
     /// convention ffmpeg, libplacebo and Chromium share is BT.709 for HD and
-    /// BT.601 for SD, split at 1280 wide or taller than 576. An unsignalled
+    /// BT.601 for SD, split at 1280 wide or taller than 576. An unsignaled
     /// range is limited.
     pub fn with_decoded_picture_matrix_and_range_defaults(
         &self,
@@ -92,20 +92,20 @@ impl H273ColorVui {
         picture_height: u32,
     ) -> H273ColorVui {
         let picture_is_high_definition = picture_width >= 1280 || picture_height > 576;
-        let unsignalled_matrix_default = if picture_is_high_definition {
+        let unsignaled_matrix_default = if picture_is_high_definition {
             matrix::BT709
         } else {
             matrix::SMPTE170M
         };
         H273ColorVui {
-            matrix: Some(self.matrix.unwrap_or(unsignalled_matrix_default)),
+            matrix: Some(self.matrix.unwrap_or(unsignaled_matrix_default)),
             full_range: Some(self.full_range.unwrap_or(false)),
             ..*self
         }
     }
 }
 
-/// The colour every engine encoder writes and signals for frames described by
+/// The color every engine encoder writes and signals for frames described by
 /// `source_frame_color_vui`: the BT.709 matrix at limited range, whatever the
 /// source said, with the source's primaries and transfer, which the RGB →
 /// YCbCr conversion carries through unchanged.
@@ -127,7 +127,7 @@ pub fn color_vui_every_engine_encoder_writes(
 // magic byte. The set is the subset streamlib's `ColorInfo` schema
 // declares — full H.273 tables are larger.
 
-/// ColourPrimaries values — H.273 §8.1.
+/// ColorPrimaries values — H.273 §8.1.
 pub mod primaries {
     pub const BT709: u8 = 1;
     pub const UNSPECIFIED: u8 = 2;
@@ -190,17 +190,17 @@ mod tests {
     fn default_is_all_none() {
         let v = H273ColorVui::default();
         assert!(!v.is_video_signal_type_block_needed());
-        assert!(!v.is_colour_description_block_needed());
+        assert!(!v.is_color_description_block_needed());
     }
 
     #[test]
-    fn full_range_alone_triggers_video_signal_type_block_but_not_colour_description() {
+    fn full_range_alone_triggers_video_signal_type_block_but_not_color_description() {
         let v = H273ColorVui {
             full_range: Some(true),
             ..Default::default()
         };
         assert!(v.is_video_signal_type_block_needed());
-        assert!(!v.is_colour_description_block_needed());
+        assert!(!v.is_color_description_block_needed());
         assert_eq!(v.full_range_bit(), 1);
     }
 
@@ -211,7 +211,7 @@ mod tests {
             ..Default::default()
         };
         assert!(v.is_video_signal_type_block_needed());
-        assert!(v.is_colour_description_block_needed());
+        assert!(v.is_color_description_block_needed());
     }
 
     #[test]
@@ -249,7 +249,7 @@ mod tests {
     }
 
     #[test]
-    fn an_encoder_writes_bt709_limited_for_a_source_that_states_no_colour() {
+    fn an_encoder_writes_bt709_limited_for_a_source_that_states_no_color() {
         assert_eq!(
             color_vui_every_engine_encoder_writes(None),
             H273ColorVui {
@@ -262,7 +262,7 @@ mod tests {
     }
 
     #[test]
-    fn an_unsignalled_hd_picture_decodes_as_bt709_limited() {
+    fn an_unsignaled_hd_picture_decodes_as_bt709_limited() {
         for (picture_width, picture_height) in [(1280, 720), (1920, 1080), (960, 1080)] {
             let decoded = H273ColorVui::default()
                 .with_decoded_picture_matrix_and_range_defaults(picture_width, picture_height);
@@ -275,7 +275,7 @@ mod tests {
     }
 
     #[test]
-    fn an_unsignalled_sd_picture_decodes_as_bt601_limited() {
+    fn an_unsignaled_sd_picture_decodes_as_bt601_limited() {
         for (picture_width, picture_height) in [(720, 576), (640, 480), (320, 180), (1279, 576)] {
             let decoded = H273ColorVui::default()
                 .with_decoded_picture_matrix_and_range_defaults(picture_width, picture_height);
@@ -288,16 +288,16 @@ mod tests {
     }
 
     #[test]
-    fn a_signalled_matrix_and_range_survive_the_decoded_picture_defaults() {
-        let signalled = H273ColorVui {
+    fn a_signaled_matrix_and_range_survive_the_decoded_picture_defaults() {
+        let signaled = H273ColorVui {
             primaries: Some(primaries::BT470_BG),
             transfer: None,
             matrix: Some(matrix::BT470_BG),
             full_range: Some(true),
         };
         assert_eq!(
-            signalled.with_decoded_picture_matrix_and_range_defaults(1920, 1080),
-            signalled
+            signaled.with_decoded_picture_matrix_and_range_defaults(1920, 1080),
+            signaled
         );
     }
 

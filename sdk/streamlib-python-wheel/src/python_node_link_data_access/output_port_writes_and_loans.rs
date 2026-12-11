@@ -5,7 +5,7 @@ use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::pybacked::PyBackedStr;
 use pyo3::types::{PyBytes, PyMapping};
-use streamlib::sdk::color::colour_space_names::colour_space_named;
+use streamlib::sdk::color::color_space_names::color_space_named;
 use streamlib::sdk::color::h273_color_vui::{
     H273_UNSPECIFIED, h273_color_vui_from_color_info_axis_names,
 };
@@ -13,8 +13,8 @@ use streamlib::sdk::error::Error;
 use streamlib::sdk::iceoryx2::{
     ARRAY_FRAME_ATTRIBUTE_ROW_BYTES, ArrayFrameAttributeResidency, ArrayFrameAttributeRow,
     ArrayFrameDescriptorBody, ChannelsBlockDescriptorBody, ChannelsBlockSampleType,
-    DataChannelPayloadDescriptor, IMAGE_FRAME_NAMES_NO_COLOUR_SPACE, ImageFrameDescriptorBody,
-    ImageFrameH273Colour, MessageAFunctionNodeIslandHandsOnUnread, MessageGroupBoundary,
+    DataChannelPayloadDescriptor, IMAGE_FRAME_NAMES_NO_COLOR_SPACE, ImageFrameDescriptorBody,
+    ImageFrameH273Color, MessageAFunctionNodeIslandHandsOnUnread, MessageGroupBoundary,
     array_frame_cpu_data_offsets,
 };
 use streamlib::sdk::rhi::{TensorElementType, TensorStorageBufferLayout, TextureFormat};
@@ -451,7 +451,7 @@ impl PythonNodeLinkDataAccess {
 
 /// The Image frame descriptor of `image`, a `Texture` this node read or a GPU surface it
 /// acquired from a pool, as a write on `port_name` publishes it: its pool slot, size, format and
-/// colour; refused for anything else, a surface no pool slot of this node holds, or a format
+/// color; refused for anything else, a surface no pool slot of this node holds, or a format
 /// `declared_formats`, when it names any, does not list.
 pub(crate) fn image_frame_descriptor_of_the_image(
     port_name: &str,
@@ -492,34 +492,31 @@ pub(crate) fn image_frame_descriptor_of_the_image(
              the port declares formats={declared_formats:?}"
         )));
     }
-    let (colour, colour_space) = image_frame_colour_the_image_states(image)?;
+    let (color, color_space) = image_frame_color_the_image_states(image)?;
     Ok(ImageFrameDescriptorBody {
         slot,
         width: image.getattr("width")?.extract()?,
         height: image.getattr("height")?.extract()?,
         format: format as u32,
-        colour,
-        colour_space,
+        color,
+        color_space,
     })
 }
 
-/// The H.273 codes a `Texture`'s `colour` spells, and the id of the colour space it names in its
-/// `space`: unspecified and none where it states none, and refused for an axis or a colour space
+/// The H.273 codes a `Texture`'s `color` spells, and the id of the color space it names in its
+/// `space`: unspecified and none where it states none, and refused for an axis or a color space
 /// no picture can carry.
-fn image_frame_colour_the_image_states(
+fn image_frame_color_the_image_states(
     image: &Bound<'_, PyAny>,
-) -> PyResult<(ImageFrameH273Colour, u16)> {
-    let Some(colour) = image
-        .getattr_opt("colour")?
-        .filter(|colour| !colour.is_none())
-    else {
+) -> PyResult<(ImageFrameH273Color, u16)> {
+    let Some(color) = image.getattr_opt("color")?.filter(|color| !color.is_none()) else {
         return Ok((
-            ImageFrameH273Colour::UNSPECIFIED,
-            IMAGE_FRAME_NAMES_NO_COLOUR_SPACE,
+            ImageFrameH273Color::UNSPECIFIED,
+            IMAGE_FRAME_NAMES_NO_COLOR_SPACE,
         ));
     };
     let axis =
-        |axis_name: &str| -> PyResult<Option<String>> { colour.getattr(axis_name)?.extract() };
+        |axis_name: &str| -> PyResult<Option<String>> { color.getattr(axis_name)?.extract() };
     let (primaries, transfer, matrix, range) = (
         axis("primaries")?,
         axis("transfer")?,
@@ -533,27 +530,27 @@ fn image_frame_colour_the_image_states(
         range.as_deref(),
     )
     .map_err(|refusal| PyValueError::new_err(refusal.to_string()))?;
-    let colour_space = match colour
+    let color_space = match color
         .getattr_opt("space")?
         .map(|space| space.extract::<Option<PyBackedStr>>())
         .transpose()?
         .flatten()
     {
-        None => IMAGE_FRAME_NAMES_NO_COLOUR_SPACE,
+        None => IMAGE_FRAME_NAMES_NO_COLOR_SPACE,
         Some(name) => {
-            colour_space_named(&name)
+            color_space_named(&name)
                 .map_err(|refusal| PyValueError::new_err(refusal.to_string()))?
                 .id
         }
     };
     Ok((
-        ImageFrameH273Colour {
+        ImageFrameH273Color {
             primaries: vui.primaries.unwrap_or(H273_UNSPECIFIED),
             transfer: vui.transfer.unwrap_or(H273_UNSPECIFIED),
             matrix: vui.matrix.unwrap_or(H273_UNSPECIFIED),
             range: vui.full_range.map_or(H273_UNSPECIFIED, u8::from),
         },
-        colour_space,
+        color_space,
     ))
 }
 

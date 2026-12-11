@@ -465,7 +465,7 @@ mod tests {
 
     #[test]
     fn name_stripped_spirv_is_refused_at_construction() {
-        // An optimised compile without debug info can strip every OpName. Such a blob can reach
+        // An optimized compile without debug info can strip every OpName. Such a blob can reach
         // the engine only through the pre-compiled-SPIR-V escape hatch, and
         // it cannot be bound by name at all — so it fails here, at
         // construction, rather than confusingly at first dispatch.

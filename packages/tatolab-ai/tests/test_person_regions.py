@@ -51,7 +51,7 @@ def test_a_region_touching_the_person_at_a_corner_is_part_of_them():
     assert not regions_cut_out_of(person, 0.5).any()
 
 
-def test_a_long_winding_region_is_labelled_whole():
+def test_a_long_winding_region_is_labeled_whole():
     side = PERSON_REGION_GROWTH_STEPS_BETWEEN_CHECKS * 16
     person = a_person_mask(14, side + 8)
     person[2, 2 : side + 2] = 1.0  # a thin arm, one label from end to end

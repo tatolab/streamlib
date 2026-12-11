@@ -327,7 +327,7 @@ fn a_node_timings_entry_is_its_counts_and_time_then_its_names_then_its_averages_
 
 #[test]
 fn a_node_timings_entry_gives_back_the_timings_it_was_written_with_in_order() {
-    let timings = [("frame", 6.5), ("shadow", 1.25), ("colour", 3.0)];
+    let timings = [("frame", 6.5), ("shadow", 1.25), ("color", 3.0)];
     let entry = HelperProcessNodeTimingsBoardEntry::holding(timings.iter().copied(), 0, 1)
         .expect("three short names fit");
     assert_eq!(
@@ -335,7 +335,7 @@ fn a_node_timings_entry_gives_back_the_timings_it_was_written_with_in_order() {
         vec![
             ("frame".to_string(), 6.5),
             ("shadow".to_string(), 1.25),
-            ("colour".to_string(), 3.0)
+            ("color".to_string(), 3.0)
         ]
     );
     assert!(

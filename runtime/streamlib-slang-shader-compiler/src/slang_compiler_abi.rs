@@ -147,7 +147,7 @@ const fn integer_option(name: CompilerOptionName, value: i32) -> CompilerOptionE
     }
 }
 
-/// Optimisation at Slang's default level, no debug information, and the
+/// Optimization at Slang's default level, no debug information, and the
 /// entry point's own name in the module.
 ///
 /// Slang keeps binding names without debug information, and the engine's

@@ -293,18 +293,18 @@ fn a_chroma_transposition_is_caught_by_chroma_where_the_luma_gate_passes_it() {
 /// content class, and the reference set carries all of them.
 #[test]
 fn each_mode_leaves_the_content_class_it_cannot_see_untouched() {
-    let greyscale_ramp = horizontal_luma_ramp_image(256, 8);
+    let grayscale_ramp = horizontal_luma_ramp_image(256, 8);
     for chroma_only_mode in [
         InjectedColorRegression::SwapRedAndBlueChannels,
         InjectedColorRegression::Bt601EncodedDecodedAsBt709,
         InjectedColorRegression::ChromaPlanesTransposed,
     ] {
         assert_eq!(
-            greyscale_ramp
+            grayscale_ramp
                 .clone()
                 .with_injected_color_regression(chroma_only_mode),
-            greyscale_ramp,
-            "{} is a chroma regression and a greyscale frame carries no chroma",
+            grayscale_ramp,
+            "{} is a chroma regression and a grayscale frame carries no chroma",
             chroma_only_mode.as_command_line_value()
         );
     }
@@ -335,7 +335,7 @@ fn sorted_checked_in_references() -> Vec<(String, Rgba8Image)> {
     assert_eq!(
         reference_paths.len(),
         9,
-        "the reference set moved: six solids, two greyscale ramps, one detailed pattern. \
+        "the reference set moved: six solids, two grayscale ramps, one detailed pattern. \
              CHROMA_PSNR_PASS_FLOOR_DB was derived against this set — a reference carrying more \
              saturated chroma detail than `complex_pattern` needs the floor re-measured, not \
              this assertion relaxed"
@@ -379,7 +379,7 @@ fn every_injection_mode_trips_exactly_the_references_its_content_class_carries()
             InjectedColorRegression::Bt601EncodedDecodedAsBt709,
             vec!["complex_pattern", "solid_blue", "solid_green", "solid_red"],
         ),
-        // Only the ramps: saturated primaries and both extremes of grey sit
+        // Only the ramps: saturated primaries and both extremes of gray sit
         // at the ends of the coded range and clip straight back.
         (
             InjectedColorRegression::FullRangeEncodedDecodedAsLimitedRange,
@@ -511,11 +511,11 @@ fn an_odd_extent_subsamples_chroma_over_only_the_samples_that_exist() {
     assert_eq!(
         black_only_chroma, 128,
         "black is chroma-neutral, so an edge sample averaging in phantom \
-             neighbours would show here"
+             neighbors would show here"
     );
 }
 
-/// Eight vertical bars in the test pattern's colours, a dark square
+/// Eight vertical bars in the test pattern's colors, a dark square
 /// covering some of `covered_bar` the way the potato does.
 fn smpte_bars_image_with_a_square_over(
     pixel_width: u32,
@@ -543,7 +543,7 @@ fn smpte_bars_image_with_a_square_over(
 }
 
 #[test]
-fn each_bar_measures_its_own_colour_with_the_potato_over_it() {
+fn each_bar_measures_its_own_color_with_the_potato_over_it() {
     // A 1280x720 frame's bar is 160 px wide, as wide as the potato; the
     // square covers it whole for 160 of the band's 495 rows.
     let bar_colors = smpte_bars_image_with_a_square_over(1280, 720, 5, 160)
@@ -605,7 +605,7 @@ fn a_frame_too_small_for_eight_bars_is_refused_rather_than_measured_as_black() {
 }
 
 #[test]
-fn per_frame_colours_average_channel_by_channel() {
+fn per_frame_colors_average_channel_by_channel() {
     let averaged = RgbOnTheUnitScale::averaged(&[
         RgbOnTheUnitScale {
             red: 1.0,

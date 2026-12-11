@@ -120,8 +120,8 @@ def test_a_perspective_tile_takes_its_bounds_between_its_near_and_far_depths():
 
 
 def test_an_orthographic_tile_fits_the_whole_scene_in_view():
-    centre = numpy.array([1.0, 0.0, 0.0])
-    tile = orthographic_tile(numpy.array([0.0, -1.0, 0.0]), (centre, 2.0))
+    center = numpy.array([1.0, 0.0, 0.0])
+    tile = orthographic_tile(numpy.array([0.0, -1.0, 0.0]), (center, 2.0))
 
     assert numpy.allclose(projected(tile, (1.0, 0.0, 0.0)), [0.0, 0.0, 0.5])
     assert numpy.allclose(projected(tile, (1.0, 2.0, 0.0))[2], 0.0)
@@ -152,15 +152,15 @@ def test_the_shadows_are_drawn_once_for_each_drawing_taken_up_ahead_of_its_other
     each_frame(ctx)
     each_frame(ctx)
     shadow_kernel = ctx.gpu_full_access.kernels[4]
-    colour_kernel = ctx.gpu_full_access.kernels[0]
+    color_kernel = ctx.gpu_full_access.kernels[0]
 
     (draw,) = shadow_kernel.draws
     assert shadow_kernel.arguments["color_attachment_formats"] == ["r32_float"]
     assert draw["instance_count"] == 6, "the bulb's six views"
     assert draw["extent"] == (SHADOW_ATLAS_SIZE, SHADOW_ATLAS_SIZE)
     (atlas,) = draw["color_targets"]
-    assert set(draw["bindings"]) - set(colour_kernel.draws[0]["bindings"]) == set()
-    assert all(drawn["bindings"][SHADOW_ATLAS_BINDING] is atlas for drawn in colour_kernel.draws)
+    assert set(draw["bindings"]) - set(color_kernel.draws[0]["bindings"]) == set()
+    assert all(drawn["bindings"][SHADOW_ATLAS_BINDING] is atlas for drawn in color_kernel.draws)
     first_batch = ctx.gpu_limited_access.batches[0]
     assert first_batch[0] is shadow_kernel, "drawn before the passes that read it"
     assert shadow_kernel not in ctx.gpu_limited_access.batches[1], "the next frame keeps the atlas"

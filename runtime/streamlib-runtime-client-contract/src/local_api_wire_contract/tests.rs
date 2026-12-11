@@ -248,9 +248,9 @@ fn every_stream_action_result_serializes_its_keys_in_wire_order() {
     assert_eq!(
         wire_text(&CancelStreamActionToolResult {
             action: "Rabc-3".to_owned(),
-            state: StreamActionStateOnTheWire::Cancelled,
+            state: StreamActionStateOnTheWire::Canceled,
         }),
-        r#"{"action":"Rabc-3","state":"cancelled"}"#
+        r#"{"action":"Rabc-3","state":"canceled"}"#
     );
     assert_eq!(
         wire_text(&LogsToolResult {
@@ -932,11 +932,11 @@ fn an_open_viewer_answer_names_the_display_view_it_was_taken_through_and_one_wit
         display_view: Some(DisplayViewOfAViewer {
             display: "sRGB - Display".to_string(),
             view: "ACES 2.0 - SDR 100 nits (Rec.709)".to_string(),
-            colour_space: "sRGB - Display".to_string(),
+            color_space: "sRGB - Display".to_string(),
         }),
     };
     let rendered = serde_json::to_value(&through_the_view).unwrap();
-    assert_eq!(rendered["display_view"]["colour_space"], "sRGB - Display");
+    assert_eq!(rendered["display_view"]["color_space"], "sRGB - Display");
     assert_eq!(
         serde_json::from_value::<OpenViewerToolResult>(rendered).unwrap(),
         through_the_view
@@ -954,9 +954,9 @@ fn an_open_viewer_answer_names_the_display_view_it_was_taken_through_and_one_wit
 }
 
 #[test]
-fn a_display_listed_without_the_colour_space_of_each_view_reads_as_naming_none() {
+fn a_display_listed_without_the_color_space_of_each_view_reads_as_naming_none() {
     let listed: DisplayInAnOcio =
         serde_json::from_value(serde_json::json!({"name": "sRGB - Display", "views": ["Raw"]}))
             .unwrap();
-    assert!(listed.colour_space_of_each_view.is_empty());
+    assert!(listed.color_space_of_each_view.is_empty());
 }

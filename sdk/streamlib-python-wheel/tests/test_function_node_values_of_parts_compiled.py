@@ -38,14 +38,14 @@ def combine_a_vector(x: float = 0.0, y: float = 0.0, z: float = 0.0, w: float = 
     return Vector4(x, y, z, w)
 
 
-class ColourAndArea(NamedTuple):
-    colour: Color
+class ColorAndArea(NamedTuple):
+    color: Color
     size: float
 
 
 @node
-def colour_of_an_area(area: Rectangle = Rectangle(0.0, 0.0, 1.0, 1.0)) -> ColourAndArea:
-    return ColourAndArea(colour=Color(area.x, area.y, 0.0, 0.5), size=area.width * area.height)
+def color_of_an_area(area: Rectangle = Rectangle(0.0, 0.0, 1.0, 1.0)) -> ColorAndArea:
+    return ColorAndArea(color=Color(area.x, area.y, 0.0, 0.5), size=area.width * area.height)
 
 
 @node
@@ -54,7 +54,7 @@ def move_nothing(move: Transform = Transform.identity()) -> float:
 
 
 @node
-def a_colour_now_and_then(level: float = 0.0) -> Optional[Color]:
+def a_color_now_and_then(level: float = 0.0) -> Optional[Color]:
     return Color(level, level, level) if level > 0.0 else None
 
 
@@ -77,7 +77,7 @@ def the_slots_the_entry_writes(
     return list(output_values)
 
 
-def test_a_vector_input_and_a_colour_output_each_take_one_slot_per_part():
+def test_a_vector_input_and_a_color_output_each_take_one_slot_per_part():
     tint_compiled = compiled(tint_a_spot)
 
     assert tint_compiled.how_its_values_are_carried["inputs_carried_in_parts"] == [(0, "vector2")]
@@ -95,12 +95,12 @@ def test_a_node_combining_numbers_into_a_vector_compiles():
     ]
 
 
-def test_a_rectangle_input_and_several_outputs_one_a_colour_compile():
-    colour_compiled = compiled(colour_of_an_area)
+def test_a_rectangle_input_and_several_outputs_one_a_color_compile():
+    color_compiled = compiled(color_of_an_area)
 
-    assert colour_compiled.output_ports == ("colour", "size")
-    assert colour_compiled.how_its_values_are_carried["outputs_carried_in_parts"] == [(0, "color")]
-    assert the_slots_the_entry_writes(colour_compiled, [0.25, 0.75, 2.0, 3.0], 5) == [
+    assert color_compiled.output_ports == ("color", "size")
+    assert color_compiled.how_its_values_are_carried["outputs_carried_in_parts"] == [(0, "color")]
+    assert the_slots_the_entry_writes(color_compiled, [0.25, 0.75, 2.0, 3.0], 5) == [
         0.25,
         0.75,
         0.0,
@@ -118,4 +118,4 @@ def test_a_transform_is_refused_by_name_and_runs_as_python():
 
 def test_a_value_of_parts_a_node_may_hand_out_nothing_on_is_refused_by_name():
     with pytest.raises(FunctionNodeDoesNotCompile, match="output `result` is an optional color"):
-        compiled(a_colour_now_and_then)
+        compiled(a_color_now_and_then)

@@ -19,7 +19,7 @@ from tatolab.stream import log
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 from .scene_render_frame_passes import (
     DRAWN_AND_READ_USAGE,
-    HDR_COLOUR_FORMAT,
+    HDR_COLOR_FORMAT,
     SHOWN_AS_IT_ARRIVES,
     FramePass,
     PassTargets,
@@ -112,7 +112,7 @@ class LightWrap:
     def __init__(self, gpu: Any) -> None:
         self.kernels = [
             gpu.create_graphics_kernel(
-                color_attachment_formats=[HDR_COLOUR_FORMAT],
+                color_attachment_formats=[HDR_COLOR_FORMAT],
                 vertex_source=FULL_SCREEN_TRIANGLE_SLANG,
                 fragment_source=light_wrap_down_slang(level),
                 push_constant_size=0,
@@ -127,14 +127,14 @@ class LightWrap:
         self, gpu: Any, light: Any, drawn: PassTargets, extent: "tuple[int, int]"
     ) -> "tuple[list[FramePass], Any]":
         """The steps blurring the set's light around each pixel of `light`, leaving out the
-        video the colour pass drew into `drawn`, and the picture the tone map reads; none, and
+        video the color pass drew into `drawn`, and the picture the tone map reads; none, and
         `None`, where the GPU refuses a step's picture, warning once for that size."""
         sizes = light_wrap_sizes(extent)
         if [(step.width, step.height) for step in self.steps] != sizes:
             acquired: "list[Any]" = []
             try:
                 for size in sizes:
-                    acquired.append(gpu.acquire_texture(*size, HDR_COLOUR_FORMAT, DRAWN_AND_READ_USAGE))
+                    acquired.append(gpu.acquire_texture(*size, HDR_COLOR_FORMAT, DRAWN_AND_READ_USAGE))
             except BaseException as refusal:
                 for texture in acquired:
                     texture.close()

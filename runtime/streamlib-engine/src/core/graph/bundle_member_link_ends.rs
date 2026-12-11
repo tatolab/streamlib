@@ -85,7 +85,7 @@ pub(crate) fn the_bundle_member_a_link_ends_at(
 
 /// Refuse a link from `from` to `to` whose end names a member its port does not hold, or names
 /// one of a port carrying no bundle, naming the members the port has. An end at a whole port,
-/// or one that is no port of `graph`, is left for the rest of the judgement.
+/// or one that is no port of `graph`, is left for the rest of the judgment.
 pub(crate) fn refuse_a_member_its_port_does_not_hold(
     graph: &Graph,
     from: &OutputLinkPortRef,

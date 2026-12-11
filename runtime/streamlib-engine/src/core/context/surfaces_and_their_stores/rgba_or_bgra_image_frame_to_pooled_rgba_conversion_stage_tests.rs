@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use streamlib_ipc_types::{
-    GpuPoolSlotFrameDescriptorBody, ImageFrameDescriptorBody, ImageFrameH273Colour,
+    GpuPoolSlotFrameDescriptorBody, ImageFrameDescriptorBody, ImageFrameH273Color,
 };
 
 use super::rgba_or_bgra_image_frame_to_pooled_rgba_conversion_stage::RgbaOrBgraImageFrameToPooledRgbaConversionStage;
@@ -18,10 +18,10 @@ use crate::core::rhi::{
 use crate::core::test_support::LiveSurfaceShareServiceForATest;
 use crate::vulkan::rhi::ImageCopyRegion;
 
-/// The colour space the frames these tests convert name: sRGB - Display.
-const FRAME_COLOUR_SPACE: u16 = 1;
+/// The color space the frames these tests convert name: sRGB - Display.
+const FRAME_COLOR_SPACE: u16 = 1;
 
-const FRAME_COLOUR: ImageFrameH273Colour = ImageFrameH273Colour {
+const FRAME_COLOR: ImageFrameH273Color = ImageFrameH273Color {
     primaries: 1,
     transfer: 13,
     matrix: 0,
@@ -89,7 +89,7 @@ fn a_conversion_under_test(test_name: &str) -> Option<ConversionUnderTest> {
     })
 }
 
-/// Pixels of `width` by `height` in their stored byte order, no two neighbours alike.
+/// Pixels of `width` by `height` in their stored byte order, no two neighbors alike.
 fn stored_pixels_of(width: u32, height: u32) -> Vec<u8> {
     (0..width * height)
         .flat_map(|pixel| {
@@ -144,8 +144,8 @@ impl ConversionUnderTest {
             width,
             height,
             format: format as u32,
-            colour: FRAME_COLOUR,
-            colour_space: FRAME_COLOUR_SPACE,
+            color: FRAME_COLOR,
+            color_space: FRAME_COLOR_SPACE,
         }
     }
 
@@ -157,10 +157,10 @@ impl ConversionUnderTest {
             (converted.width, converted.height, converted.format),
             (image.width, image.height, TextureFormat::Rgba8Unorm as u32)
         );
-        assert_eq!(converted.colour, image.colour);
+        assert_eq!(converted.color, image.color);
         assert_eq!(
-            converted.colour_space, image.colour_space,
-            "the converted frame names the colour space the frame it converts names"
+            converted.color_space, image.color_space,
+            "the converted frame names the color space the frame it converts names"
         );
         let converted_surface_id = self
             .gpu
@@ -322,8 +322,8 @@ impl ConversionUnderTest {
                 width: frame_width,
                 height: frame_height,
                 format: to_register.format_the_frame_states as u32,
-                colour: FRAME_COLOUR,
-                colour_space: 0,
+                color: FRAME_COLOR,
+                color_space: 0,
             },
             pool_slot_key: to_register.pool_slot_key,
             _row_lease: row_lease,
@@ -383,7 +383,7 @@ fn a_surface_share_registration_of(
 
 /// A BGRA and an RGBA frame from a native node's output pool each convert into an
 /// `rgba8_unorm` frame, every pixel's channels in RGBA order, at an extent no workgroup divides,
-/// the frame keeping its colour; a frame of another extent after them converts as rightly.
+/// the frame keeping its color; a frame of another extent after them converts as rightly.
 ///
 /// GPU-gated: prints SKIPPED and passes when no device is present.
 #[test]

@@ -197,7 +197,7 @@ pub(crate) fn write_rows_at_the_iosurfaces_stride(iosurface: &IOSurfaceRef, rows
 ///
 /// Tagged with `pixel_format`'s CoreVideo code when it is a packed,
 /// single-plane format; otherwise the surface is described as elements
-/// alone. Refused when IOSurface would not honour the packed row pitch.
+/// alone. Refused when IOSurface would not honor the packed row pitch.
 pub fn create_private_iosurface_with_packed_rows(
     width: u32,
     height: u32,
@@ -401,7 +401,7 @@ mod tests {
     }
 
     /// Rows no misaligned read passes for: every byte differs from its
-    /// neighbours and from the same byte of the next row.
+    /// neighbors and from the same byte of the next row.
     fn distinct_rows(row_byte_len: usize, row_count: usize) -> Vec<Vec<u8>> {
         (0..row_count)
             .map(|row| {

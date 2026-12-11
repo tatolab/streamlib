@@ -218,15 +218,15 @@ impl ControlOperation for RenameNode {
     const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::RENAME_NODE);
 }
 
-/// `set_studio_fields`: replace what Tato Studio draws a node with — canvas position, group, comment, colour, collapsed, and a client's own `metadata` — as one transaction, the old fields replaced whole.
+/// `set_studio_fields`: replace what Tato Studio draws a node with — canvas position, group, comment, color, collapsed, and a client's own `metadata` — as one transaction, the old fields replaced whole.
 pub struct SetStudioFields;
 
 impl ControlOperation for SetStudioFields {
     type Request = SetStudioFieldsRequest;
     type Result = GraphTransactionToolResult;
     const METHOD_NAME: &'static str = "set_studio_fields";
-    const ONE_LINE_DOC: &'static str = "Replace what Tato Studio draws a node with — canvas position, group, comment, colour, collapsed, and a client's own `metadata` — as one transaction, the old fields replaced whole.";
-    const AGENT_USAGE_NOTE: &'static str = "Replace what Tato Studio draws a node with — canvas position, group, comment, colour, collapsed, and a client's own `metadata` — as one transaction, the old fields replaced whole. The fields are held to the studio contract: a key of the wrong shape, or any key outside it, is refused by name. It changes nothing that runs.";
+    const ONE_LINE_DOC: &'static str = "Replace what Tato Studio draws a node with — canvas position, group, comment, color, collapsed, and a client's own `metadata` — as one transaction, the old fields replaced whole.";
+    const AGENT_USAGE_NOTE: &'static str = "Replace what Tato Studio draws a node with — canvas position, group, comment, color, collapsed, and a client's own `metadata` — as one transaction, the old fields replaced whole. The fields are held to the studio contract: a key of the wrong shape, or any key outside it, is refused by name. It changes nothing that runs.";
     const SINCE_CONTRACT_VERSION: u32 = 1;
     const STABILITY: ControlOperationStability = ControlOperationStability::Stable;
     const GROUP: ControlOperationGroup = ControlOperationGroup::Graph;
@@ -237,15 +237,15 @@ impl ControlOperation for SetStudioFields {
     const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::SET_STUDIO_FIELDS);
 }
 
-/// `add_group`: make a labelled group of nodes of one level of a loaded stream, its own or the subgraph `level` names, as one transaction.
+/// `add_group`: make a labeled group of nodes of one level of a loaded stream, its own or the subgraph `level` names, as one transaction.
 pub struct AddGroup;
 
 impl ControlOperation for AddGroup {
     type Request = AddGroupRequest;
     type Result = GraphTransactionToolResult;
     const METHOD_NAME: &'static str = "add_group";
-    const ONE_LINE_DOC: &'static str = "Make a labelled group of nodes of one level of a loaded stream, its own or the subgraph `level` names, as one transaction.";
-    const AGENT_USAGE_NOTE: &'static str = "Make a labelled group of nodes of one level of a loaded stream, its own or the subgraph `level` names, as one transaction: a title, a description and a colour Tato Studio frames the nodes with, so the next reader knows what they do. It changes nothing that runs. Each node joins it by holding the group's UUID as its `studio.group`; a node of another group is refused, and a node leaves or joins later through `set_studio_fields`. Answers as `transact` does, the new group's UUID under `added_groups`.";
+    const ONE_LINE_DOC: &'static str = "Make a labeled group of nodes of one level of a loaded stream, its own or the subgraph `level` names, as one transaction.";
+    const AGENT_USAGE_NOTE: &'static str = "Make a labeled group of nodes of one level of a loaded stream, its own or the subgraph `level` names, as one transaction: a title, a description and a color Tato Studio frames the nodes with, so the next reader knows what they do. It changes nothing that runs. Each node joins it by holding the group's UUID as its `studio.group`; a node of another group is refused, and a node leaves or joins later through `set_studio_fields`. Answers as `transact` does, the new group's UUID under `added_groups`.";
     const SINCE_CONTRACT_VERSION: u32 = 1;
     const STABILITY: ControlOperationStability = ControlOperationStability::Stable;
     const GROUP: ControlOperationGroup = ControlOperationGroup::Graph;
@@ -256,7 +256,7 @@ impl ControlOperation for AddGroup {
     const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::ADD_GROUP);
 }
 
-/// `set_group_fields`: set a labelled group's title, description or colour, as one transaction.
+/// `set_group_fields`: set a labeled group's title, description or color, as one transaction.
 pub struct SetGroupFields;
 
 impl ControlOperation for SetGroupFields {
@@ -264,8 +264,8 @@ impl ControlOperation for SetGroupFields {
     type Result = GraphTransactionToolResult;
     const METHOD_NAME: &'static str = "set_group_fields";
     const ONE_LINE_DOC: &'static str =
-        "Set a labelled group's title, description or colour, as one transaction.";
-    const AGENT_USAGE_NOTE: &'static str = "Set a labelled group's title, description or colour, as one transaction; a field omitted is kept. Its nodes stay as they are.";
+        "Set a labeled group's title, description or color, as one transaction.";
+    const AGENT_USAGE_NOTE: &'static str = "Set a labeled group's title, description or color, as one transaction; a field omitted is kept. Its nodes stay as they are.";
     const SINCE_CONTRACT_VERSION: u32 = 1;
     const STABILITY: ControlOperationStability = ControlOperationStability::Stable;
     const GROUP: ControlOperationGroup = ControlOperationGroup::Graph;
@@ -376,15 +376,15 @@ impl ControlOperation for RemoveNote {
     const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::REMOVE_NOTE);
 }
 
-/// `remove_group`: take out a labelled group, as one transaction.
+/// `remove_group`: take out a labeled group, as one transaction.
 pub struct RemoveGroup;
 
 impl ControlOperation for RemoveGroup {
     type Request = RemoveGroupRequest;
     type Result = GraphTransactionToolResult;
     const METHOD_NAME: &'static str = "remove_group";
-    const ONE_LINE_DOC: &'static str = "Take out a labelled group, as one transaction.";
-    const AGENT_USAGE_NOTE: &'static str = "Take out a labelled group, as one transaction: its nodes stay, ungrouped. Undo brings the group back with every node that belonged to it.";
+    const ONE_LINE_DOC: &'static str = "Take out a labeled group, as one transaction.";
+    const AGENT_USAGE_NOTE: &'static str = "Take out a labeled group, as one transaction: its nodes stay, ungrouped. Undo brings the group back with every node that belonged to it.";
     const SINCE_CONTRACT_VERSION: u32 = 1;
     const STABILITY: ControlOperationStability = ControlOperationStability::Stable;
     const GROUP: ControlOperationGroup = ControlOperationGroup::Graph;

@@ -87,7 +87,7 @@ pub(super) fn allocate_registered_texture_for_helper(
     texture.note_a_surface_share_id_naming_its_pool_slot(&handle_id);
     // The parent answers its own binding resolutions from the texture cache —
     // without this entry it would re-import its own allocation through the
-    // surface-share socket, a path that cannot rebuild every flavour and
+    // surface-share socket, a path that cannot rebuild every flavor and
     // re-interprets the ones it can.
     full.register_texture(&handle_id, texture.texture_clone());
     Ok((

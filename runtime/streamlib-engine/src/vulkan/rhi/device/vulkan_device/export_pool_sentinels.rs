@@ -208,7 +208,7 @@ impl HostVulkanDevice {
     /// On NVIDIA Linux a post-swapchain allocation of an exportable handle
     /// type succeeds only while a live allocation of that type anchors the
     /// driver's per-handle-type state, and nothing outside the engine is
-    /// such an anchor: the shared pools free every frame of a flavour once
+    /// such an anchor: the shared pools free every frame of a flavor once
     /// it goes unused. The sentinels are that anchor, on every driver. They
     /// stay tiny because a consumer-sized OPAQUE_FD sentinel
     /// deterministically blocked the consumer's own allocation (#637).

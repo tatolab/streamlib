@@ -123,7 +123,7 @@ pub(super) fn capture_thread_loop(
         "V4L2 buffer layout"
     );
 
-    // Resolve the device's colour to the fully-resolved description the
+    // Resolve the device's color to the fully-resolved description the
     // color converter's push constants use. Held for the life of the capture
     // thread — V4L2 colorspace doesn't change mid-stream.
     let resolved_color = cached_color.resolve_defaults(ColorSpaceKind::Yuv);
@@ -268,7 +268,7 @@ fn query_whether_the_v4l2_capture_device_is_virtual(device_fd: RawFd) -> bool {
     }
 }
 
-/// The device's colour, `bytesperline` and `sizeimage`, or no colour and
+/// The device's color, `bytesperline` and `sizeimage`, or no color and
 /// tight-packed sizes when the driver will not say.
 fn query_the_v4l2_color_and_buffer_layout(
     device_fd: RawFd,

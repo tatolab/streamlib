@@ -46,4 +46,4 @@ uv run --group dev pytest
 ```
 
 `templates/station_bug.riv` is rive-runtime's `popsicle_loader.riv` test asset, under
-rive-runtime's MIT licence; see `THIRD-PARTY-NOTICES.md`.
+rive-runtime's MIT license; see `THIRD-PARTY-NOTICES.md`.

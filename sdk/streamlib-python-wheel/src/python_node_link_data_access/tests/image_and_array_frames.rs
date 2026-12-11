@@ -144,7 +144,7 @@ fn an_array_frame_of_cpu_attributes_reads_back_as_borrowed_tensors_by_name() {
 
 /// An Image frame over a claim-tabled pool slot reads back as an
 /// `Texture` naming the slot's published frame, its size, format and
-/// colour, holding the slot while it lives; written on, it publishes the
+/// color, holding the slot while it lives; written on, it publishes the
 /// same frame again. Needs a Vulkan device; skips where none comes up.
 #[cfg(target_os = "linux")]
 #[test]
@@ -191,7 +191,7 @@ fn an_image_frame_reads_back_claimed_and_writes_on_as_the_same_frame() {
         .expect("the pool leases its slot a row");
     row_lease.row().publish_generation(1);
     share.publish_frame_generation_over_a_registered_pool_slot(POOL_SLOT_KEY, 1);
-    let exchange_client = share.exchange_client_labelled_importing_on(
+    let exchange_client = share.exchange_client_labeled_importing_on(
         "image-frame-round-trip",
         Ok(host_device.physical_device_uuid()),
     );
@@ -216,13 +216,13 @@ fn an_image_frame_reads_back_claimed_and_writes_on_as_the_same_frame() {
             width: 64,
             height: 16,
             format: TextureFormat::Bgra8Unorm as u32,
-            colour: ImageFrameH273Colour {
+            color: ImageFrameH273Color {
                 primaries: 1,
                 transfer: 13,
                 matrix: 1,
                 range: 1,
             },
-            colour_space: 0,
+            color_space: 0,
         };
         let read_image_frame_on = |destination: &PythonNodeLinkDataAccess| {
             destination
@@ -258,7 +258,7 @@ fn an_image_frame_reads_back_claimed_and_writes_on_as_the_same_frame() {
         assert_eq!(field("height").extract::<u32>().unwrap(), 16);
         assert_eq!(field("format").extract::<String>().unwrap(), "bgra8_unorm");
         assert_eq!(field("timestamp_ns").extract::<i64>().unwrap(), 7);
-        let colour = field("colour");
+        let color = field("color");
         for (axis, name) in [
             ("primaries", "bt709"),
             ("transfer", "srgb"),
@@ -266,19 +266,15 @@ fn an_image_frame_reads_back_claimed_and_writes_on_as_the_same_frame() {
             ("range", "full"),
         ] {
             assert_eq!(
-                colour.getattr(axis).unwrap().extract::<String>().unwrap(),
+                color.getattr(axis).unwrap().extract::<String>().unwrap(),
                 name
             );
         }
         assert!(row_lease.row().is_claimed(), "a read frame holds its slot");
         assert_eq!(
-            colour
-                .getattr("space")
-                .unwrap()
-                .extract::<String>()
-                .unwrap(),
+            color.getattr("space").unwrap().extract::<String>().unwrap(),
             "sRGB - Display",
-            "an 8-bit picture that names no colour space is display-referred sRGB"
+            "an 8-bit picture that names no color space is display-referred sRGB"
         );
 
         let (source_on, destination_on) = one_wired_link(python, "image-frame-write-on");
@@ -313,7 +309,7 @@ fn an_image_frame_reads_back_claimed_and_writes_on_as_the_same_frame() {
             )
             .unwrap();
         let frame_written_on = read_image_frame_on(&destination_on);
-        for name in ["surface_id", "width", "height", "format", "colour"] {
+        for name in ["surface_id", "width", "height", "format", "color"] {
             assert!(
                 frame_written_on
                     .getattr(name)
@@ -329,8 +325,8 @@ fn an_image_frame_reads_back_claimed_and_writes_on_as_the_same_frame() {
         // input taking only 8-bit pictures refuses it as it arrives.
         let acescg = ImageFrameDescriptorBody {
             format: TextureFormat::Rgba16Float as u32,
-            colour: ImageFrameH273Colour::UNSPECIFIED,
-            colour_space: colour_space_named("ACEScg").unwrap().id,
+            color: ImageFrameH273Color::UNSPECIFIED,
+            color_space: color_space_named("ACEScg").unwrap().id,
             ..image_frame
         };
         let (float_source, float_destination) = one_wired_link(python, "float-frame-read");
@@ -347,7 +343,7 @@ fn an_image_frame_reads_back_claimed_and_writes_on_as_the_same_frame() {
         let float_frame = read_image_frame_on(&float_destination);
         let space_of = |frame: &Bound<'_, PyAny>| -> Option<String> {
             frame
-                .getattr("colour")
+                .getattr("color")
                 .unwrap()
                 .getattr("space")
                 .unwrap()
@@ -368,7 +364,7 @@ fn an_image_frame_reads_back_claimed_and_writes_on_as_the_same_frame() {
             )
             .unwrap();
         let float_frame_on = read_image_frame_on(&float_destination_on);
-        for name in ["surface_id", "width", "height", "format", "colour"] {
+        for name in ["surface_id", "width", "height", "format", "color"] {
             assert!(
                 float_frame_on
                     .getattr(name)
@@ -415,21 +411,21 @@ fn an_image_frame_reads_back_claimed_and_writes_on_as_the_same_frame() {
         );
         let linear_8_bit = ImageFrameDescriptorBody {
             format: TextureFormat::Rgba8Unorm as u32,
-            colour_space: colour_space_named("Linear Rec.709 (sRGB)").unwrap().id,
+            color_space: color_space_named("Linear Rec.709 (sRGB)").unwrap().id,
             ..acescg
         };
         assert!(
-            refusal_of("refuses-linear", linear_8_bit).contains("a linear colour space"),
-            "an 8-bit input refuses an 8-bit picture in a linear colour space"
+            refusal_of("refuses-linear", linear_8_bit).contains("a linear color space"),
+            "an 8-bit input refuses an 8-bit picture in a linear color space"
         );
         let unknown = ImageFrameDescriptorBody {
             format: TextureFormat::Rgba8Unorm as u32,
-            colour_space: u16::MAX,
+            color_space: u16::MAX,
             ..acescg
         };
         assert!(
-            refusal_of("refuses-unknown", unknown).contains("table of colour spaces lacks"),
-            "an 8-bit input refuses a colour space it cannot name"
+            refusal_of("refuses-unknown", unknown).contains("table of color spaces lacks"),
+            "an 8-bit input refuses a color space it cannot name"
         );
         for (label, pixel_formats) in [
             ("takes-any", &[][..]),
@@ -501,7 +497,7 @@ fn texture_to_tensor_borrows_the_frames_own_slot_with_no_copy() {
         .expect("the pool leases its slot a row");
     row_lease.row().publish_generation(1);
     share.publish_frame_generation_over_a_registered_pool_slot(POOL_SLOT_KEY, 1);
-    let exchange_client = share.exchange_client_labelled_importing_on(
+    let exchange_client = share.exchange_client_labeled_importing_on(
         "image-to-array",
         Ok(host_device.physical_device_uuid()),
     );
@@ -526,13 +522,13 @@ fn texture_to_tensor_borrows_the_frames_own_slot_with_no_copy() {
             width: 64,
             height: 16,
             format: TextureFormat::Bgra8Unorm as u32,
-            colour: ImageFrameH273Colour {
+            color: ImageFrameH273Color {
                 primaries: 1,
                 transfer: 13,
                 matrix: 1,
                 range: 1,
             },
-            colour_space: 0,
+            color_space: 0,
         });
         let (array_descriptor, array_payload) =
             array_frame_of_the_image_frame(image_frame).expect("a bgra8 frame converts");
@@ -699,7 +695,7 @@ fn tensor_to_texture_copies_a_cpu_attribute_into_a_pixel_buffer_read_back_as_the
         .expect("the pool leases its slot a row");
     row_lease.row().publish_generation(1);
     share.publish_frame_generation_over_a_registered_pool_slot(POOL_SLOT_KEY, 1);
-    let exchange_client = share.exchange_client_labelled_importing_on(
+    let exchange_client = share.exchange_client_labeled_importing_on(
         "array-to-image",
         Ok(host_device.physical_device_uuid()),
     );

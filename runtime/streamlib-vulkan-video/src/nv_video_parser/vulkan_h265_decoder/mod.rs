@@ -218,7 +218,7 @@ pub fn ceil_log2(n: i32) -> u32 {
 pub struct RepFormat {
     pub chroma_and_bit_depth_vps_present_flag: bool,
     pub chroma_format_vps_idc: u32,
-    pub separate_colour_plane_vps_flag: bool,
+    pub separate_color_plane_vps_flag: bool,
     pub pic_width_vps_in_luma_samples: u32,
     pub pic_height_vps_in_luma_samples: u32,
     pub bit_depth_vps_luma_minus8: u32,
@@ -644,12 +644,12 @@ pub struct HevcDpbEntry {
 }
 
 // ---------------------------------------------------------------------------
-// Mastering display colour volume SEI
+// Mastering display color volume SEI
 // ---------------------------------------------------------------------------
 
-/// Mastering display colour volume SEI message (H.265 Annex D.2.27).
+/// Mastering display color volume SEI message (H.265 Annex D.2.27).
 #[derive(Debug, Clone, Default)]
-pub struct MasteringDisplayColourVolume {
+pub struct MasteringDisplayColorVolume {
     pub display_primaries_x: [u16; 3],
     pub display_primaries_y: [u16; 3],
     pub white_point_x: u16,
@@ -668,7 +668,7 @@ pub struct H265ParserData {
     pub sps_client_update_count: [u64; MAX_NUM_SPS],
     pub pps_client_update_count: [u64; MAX_NUM_PPS],
     pub vps_client_update_count: [u64; MAX_NUM_VPS],
-    pub display: MasteringDisplayColourVolume,
+    pub display: MasteringDisplayColorVolume,
 }
 
 impl Default for H265ParserData {
@@ -677,7 +677,7 @@ impl Default for H265ParserData {
             sps_client_update_count: [0; MAX_NUM_SPS],
             pps_client_update_count: [0; MAX_NUM_PPS],
             vps_client_update_count: [0; MAX_NUM_VPS],
-            display: MasteringDisplayColourVolume::default(),
+            display: MasteringDisplayColorVolume::default(),
         }
     }
 }
@@ -735,7 +735,7 @@ pub struct VulkanH265Decoder {
     pub ppss: [Option<Box<HevcPicParam>>; MAX_NUM_PPS],
     pub vpss: [Option<Box<HevcVideoParam>>; MAX_NUM_VPS],
 
-    pub display: Option<MasteringDisplayColourVolume>,
+    pub display: Option<MasteringDisplayColorVolume>,
 }
 
 // Use const arrays for Default - avoids issues with array of Option<Box<T>>

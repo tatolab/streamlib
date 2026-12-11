@@ -115,11 +115,11 @@ V4L2LOOPBACK_CTL_REMOVE = 0x40047E02
 V4L2LOOPBACK_CONFIG_SIZE = 72
 V4L2LOOPBACK_CONFIG_LABEL_OFFSET = 8
 
-# Every label a test here can create, so teardown recognises its own devices.
+# Every label a test here can create, so teardown recognizes its own devices.
 THIS_SUITES_LABEL_PREFIXES = ("StreamLib test ", "StreamLib frames ", "Refused ")
 
 
-def remove_loopback_devices_labelled_by_this_suite() -> None:
+def remove_loopback_devices_labeled_by_this_suite() -> None:
     """A test that kills its `tatolabd` skips the sink's teardown, so the device it
     created would outlive the run; this puts the rig back the way it was."""
     if not control_node_is_writable():
@@ -157,7 +157,7 @@ def remove_loopback_devices_labelled_by_this_suite() -> None:
 @pytest.fixture(autouse=True)
 def leave_no_camera_behind():
     yield
-    remove_loopback_devices_labelled_by_this_suite()
+    remove_loopback_devices_labeled_by_this_suite()
 
 
 needs_the_loopback_permission = pytest.mark.skipif(
@@ -250,7 +250,7 @@ def read_yuyv_frames(video_node: Path, count: int):
         colorspace, _priv, _flags, ycbcr_enc, quantization, xfer_func = struct.unpack_from(
             "IIIIII", fmt, 32
         )
-        signalled_color = (colorspace, ycbcr_enc, quantization, xfer_func)
+        signaled_color = (colorspace, ycbcr_enc, quantization, xfer_func)
         assert pixelformat == YUYV, f"the device set {pixelformat:#x}, not YUYV"
 
         request = bytearray(struct.pack("IIII4s", 4, V4L2_BUF_TYPE_VIDEO_CAPTURE, V4L2_MEMORY_MMAP, 0, b""))
@@ -291,7 +291,7 @@ def read_yuyv_frames(video_node: Path, count: int):
             fcntl.ioctl(fd, VIDIOC_STREAMOFF, struct.pack("i", V4L2_BUF_TYPE_VIDEO_CAPTURE))
             for mapping in mappings:
                 mapping.close()
-        return width, height, sizeimage, signalled_color, frames
+        return width, height, sizeimage, signaled_color, frames
     finally:
         os.close(fd)
 
@@ -568,7 +568,7 @@ def test_frames_reach_the_loopback_device_and_read_back_as_yuyv(
     await_capture_capability(node, tatolabd)
 
     read_started_ns = time.monotonic_ns()
-    got_width, got_height, sizeimage, signalled_color, frames = read_yuyv_frames(
+    got_width, got_height, sizeimage, signaled_color, frames = read_yuyv_frames(
         node, FRAMES_TO_READ
     )
     read_finished_ns = time.monotonic_ns()
@@ -577,12 +577,12 @@ def test_frames_reach_the_loopback_device_and_read_back_as_yuyv(
     # kernel encodes with that resolved description and the device must say
     # so on every axis — a reader that derives limited range from the
     # colorspace would stretch the picture.
-    assert signalled_color == (
+    assert signaled_color == (
         V4L2_COLORSPACE_SRGB,
         V4L2_YCBCR_ENC_601,
         V4L2_QUANTIZATION_FULL_RANGE,
         V4L2_XFER_FUNC_SRGB,
-    ), f"the device signals {signalled_color}"
+    ), f"the device signals {signaled_color}"
 
     assert (got_width, got_height) == (width, height), "the device format is the frame's extent"
     assert sizeimage == width * height * 2, "YUYV: two bytes a pixel"

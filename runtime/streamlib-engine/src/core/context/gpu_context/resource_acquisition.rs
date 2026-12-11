@@ -46,29 +46,29 @@ impl GpuContext {
         &self,
         layout: &crate::core::rhi::TensorStorageBufferLayout,
     ) -> Result<crate::core::rhi::Buffer> {
-        self.acquire_storage_buffer_of_flavour(
+        self.acquire_storage_buffer_of_flavor(
             layout,
-            StorageBufferAllocationFlavour::CallerHeldHostVisible,
+            StorageBufferAllocationFlavor::CallerHeldHostVisible,
         )
     }
 
-    /// Acquire a storage buffer for `layout` in the flavour its destination
+    /// Acquire a storage buffer for `layout` in the flavor its destination
     /// needs — derived by the engine per acquisition, never a caller's dial.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(crate) fn acquire_storage_buffer_of_flavour(
+    pub(crate) fn acquire_storage_buffer_of_flavor(
         &self,
         layout: &crate::core::rhi::TensorStorageBufferLayout,
-        flavour: StorageBufferAllocationFlavour,
+        flavor: StorageBufferAllocationFlavor,
     ) -> Result<crate::core::rhi::Buffer> {
         let byte_size = layout.byte_size();
         tracing::debug!(
             rhi_op = "acquire_storage_buffer",
             byte_size,
-            ?flavour,
+            ?flavor,
             "GpuContext::acquire_storage_buffer"
         );
-        match flavour {
-            StorageBufferAllocationFlavour::CallerHeldHostVisible => {
+        match flavor {
+            StorageBufferAllocationFlavor::CallerHeldHostVisible => {
                 let buffer = crate::vulkan::rhi::HostVulkanBuffer::new_storage_buffer_host_visible(
                     &self.device.inner,
                     byte_size,
@@ -78,11 +78,11 @@ impl GpuContext {
                 )))
             }
             #[cfg(target_os = "linux")]
-            StorageBufferAllocationFlavour::CrossesToAHelperProcess => {
+            StorageBufferAllocationFlavor::CrossesToAHelperProcess => {
                 self.create_opaque_fd_export_buffer(byte_size, true)
             }
             #[cfg(target_os = "macos")]
-            StorageBufferAllocationFlavour::CrossesToAHelperProcess => {
+            StorageBufferAllocationFlavor::CrossesToAHelperProcess => {
                 let buffer =
                     crate::vulkan::rhi::HostVulkanBuffer::new_iosurface_backed_storage_buffer(
                         &self.device.inner,

@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Durations collected over one reporting window, summarised as percentiles in milliseconds."""
+"""Durations collected over one reporting window, summarized as percentiles in milliseconds."""
 
 from __future__ import annotations
 

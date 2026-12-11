@@ -52,7 +52,7 @@ fn single_plane_shape(format: PixelFormat) -> Option<(u32, DataType, Option<i64>
         PixelFormat::Rg16Float => (DataType::F16, Some(2)),
         // Packed 4:2:2 — two bytes per pixel, but the byte pair is not a
         // per-pixel channel tuple. Exported as raw bytes with the trailing
-        // axis naming the pair; interpreting it as colour is the
+        // axis naming the pair; interpreting it as color is the
         // consumer's job.
         PixelFormat::Yuyv422 | PixelFormat::Uyvy422 => (DataType::U8, Some(2)),
         PixelFormat::Nv12VideoRange

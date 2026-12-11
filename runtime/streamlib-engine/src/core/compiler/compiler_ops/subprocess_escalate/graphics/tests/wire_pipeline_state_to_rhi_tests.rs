@@ -308,10 +308,10 @@ fn a_depth_attachment_carries_its_compare_op_and_write_flag() {
     }
 }
 
-/// Up to four colour attachments, each format kept at its position: a
+/// Up to four color attachments, each format kept at its position: a
 /// fragment output at location N lands in attachment N.
 #[test]
-fn several_colour_attachments_keep_their_formats_in_order() {
+fn several_color_attachments_keep_their_formats_in_order() {
     let mut wire = baseline_pipeline_state();
     wire.attachment_color_formats = vec![
         "rgba16_float".to_string(),
@@ -319,7 +319,7 @@ fn several_colour_attachments_keep_their_formats_in_order() {
         "r32_float".to_string(),
         "rg16_float".to_string(),
     ];
-    let state = graphics_pipeline_state_from_wire(wire).expect("four colour attachments");
+    let state = graphics_pipeline_state_from_wire(wire).expect("four color attachments");
     assert_eq!(
         state.attachment_formats.color,
         vec![
@@ -332,9 +332,9 @@ fn several_colour_attachments_keep_their_formats_in_order() {
 }
 
 /// The wire promises these refusals and nothing downstream enforces
-/// them: an MSAA pipeline, one with no colour attachment or more than four,
+/// them: an MSAA pipeline, one with no color attachment or more than four,
 /// half of a depth attachment, a depth attachment
-/// in a colour format, and either half of a vertex input are shapes a draw
+/// in a color format, and either half of a vertex input are shapes a draw
 /// over this op has no path for.
 #[test]
 fn a_pipeline_state_the_kernel_cannot_build_is_refused() {
@@ -347,13 +347,13 @@ fn a_pipeline_state_the_kernel_cannot_build_is_refused() {
     let mut no_attachment = baseline_pipeline_state();
     no_attachment.attachment_color_formats = Vec::new();
     let message = graphics_pipeline_state_from_wire(no_attachment)
-        .expect_err("no colour attachment must be refused");
-    assert!(message.contains("1 to 4 colour attachments"), "{message}");
+        .expect_err("no color attachment must be refused");
+    assert!(message.contains("1 to 4 color attachments"), "{message}");
 
     let mut five_attachments = baseline_pipeline_state();
     five_attachments.attachment_color_formats = vec!["rgba8_unorm".to_string(); 5];
     let message = graphics_pipeline_state_from_wire(five_attachments)
-        .expect_err("five colour attachments must be refused");
+        .expect_err("five color attachments must be refused");
     assert!(message.contains("names 5 formats"), "{message}");
 
     let mut test_without_attachment = baseline_pipeline_state();
@@ -368,12 +368,12 @@ fn a_pipeline_state_the_kernel_cannot_build_is_refused() {
         .expect_err("a depth attachment no test reads must be refused");
     assert!(message.contains("depth_stencil_enabled false"), "{message}");
 
-    let mut colour_as_depth = baseline_pipeline_state();
-    colour_as_depth.depth_stencil_enabled = true;
-    colour_as_depth.attachment_depth_format = Some("rgba8_unorm".to_string());
-    let message = graphics_pipeline_state_from_wire(colour_as_depth)
-        .expect_err("a colour format as the depth attachment must be refused");
-    assert!(message.contains("a colour format"), "{message}");
+    let mut color_as_depth = baseline_pipeline_state();
+    color_as_depth.depth_stencil_enabled = true;
+    color_as_depth.attachment_depth_format = Some("rgba8_unorm".to_string());
+    let message = graphics_pipeline_state_from_wire(color_as_depth)
+        .expect_err("a color format as the depth attachment must be refused");
+    assert!(message.contains("a color format"), "{message}");
 
     let mut unnamed_depth_format = baseline_pipeline_state();
     unnamed_depth_format.depth_stencil_enabled = true;
@@ -386,7 +386,7 @@ fn a_pipeline_state_the_kernel_cannot_build_is_refused() {
     unowned_write_mask.color_write_mask = 0b1_0000;
     let message = graphics_pipeline_state_from_wire(unowned_write_mask)
         .expect_err("a bit no channel owns must be refused");
-    assert!(message.contains("no colour channel owns"), "{message}");
+    assert!(message.contains("no color channel owns"), "{message}");
 }
 
 fn vertex_binding(

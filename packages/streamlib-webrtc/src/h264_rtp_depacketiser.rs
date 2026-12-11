@@ -22,7 +22,7 @@ const NAL_TYPES_THIS_DOES_NOT_READ: [u8; 7] = [0, 25, 26, 27, 29, 30, 31];
 /// enter a stream at.
 pub(crate) const NAL_TYPE_IDR_SLICE: u8 = 5;
 /// The sequence parameter set, which is the only place a stream states its
-/// extent and its colour.
+/// extent and its color.
 pub(crate) const NAL_TYPE_SEQUENCE_PARAMETER_SET: u8 = 7;
 
 /// How far apart two RTP timestamps must be before a half-reassembled FU-A is

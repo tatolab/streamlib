@@ -757,7 +757,7 @@ fn read_the_window_contract_the_parent_wired(
     ResolvedAudioWindowContract::from_declared_values(&values).map_err(|refusal| {
         PyValueError::new_err(format!(
             "input port {port_name:?} was wired with an `audio_window` the stage cannot \
-             honour: {refusal}"
+             honor: {refusal}"
         ))
     })
 }

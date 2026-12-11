@@ -258,7 +258,7 @@ fn test_register_texture_with_layout_round_trip() {
 #[test]
 fn a_pixel_buffer_registers_as_opaque_fd_with_its_memory_type_index_where_dma_buf_is_absent() {
     let Ok(gpu) = GpuContext::init_for_platform() else {
-        tracing::warn!("no GPU device, so the pixel-buffer registration flavour test skips");
+        tracing::warn!("no GPU device, so the pixel-buffer registration flavor test skips");
         return;
     };
     let live_service = crate::core::test_support::LiveSurfaceShareServiceForATest::wired_into(&gpu);
@@ -370,7 +370,7 @@ fn a_pooled_pixel_buffer_reads_back_through_lookup_buffer_with_its_bytes_intact(
 /// registration — follow the destination's create-time usage.
 /// `SHADER_READ_ONLY_OPTIMAL` requires `SAMPLED` or `INPUT_ATTACHMENT`
 /// (VUID-VkImageMemoryBarrier2-oldLayout-01211), so a storage-only or
-/// colour-attachment-only destination ends in `GENERAL` instead.
+/// color-attachment-only destination ends in `GENERAL` instead.
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -394,7 +394,7 @@ fn an_upload_publishes_the_terminal_layout_its_destinations_usage_allows() {
             VulkanLayout::GENERAL,
         ),
         (
-            "colour-attachment-only — a scissored-draw target being seeded",
+            "color-attachment-only — a scissored-draw target being seeded",
             TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_DST | TextureUsages::COPY_SRC,
             VulkanLayout::GENERAL,
         ),

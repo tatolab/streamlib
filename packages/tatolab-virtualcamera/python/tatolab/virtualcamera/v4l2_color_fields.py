@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""A frame's colour as the YUYV picture carries it, and the `v4l2_pix_format` fields that announce it."""
+"""A frame's color as the YUYV picture carries it, and the `v4l2_pix_format` fields that announce it."""
 
 from __future__ import annotations
 
@@ -66,7 +66,7 @@ _V4L2_YCBCR_ENC_BY_MATRIX = {
 
 @dataclasses.dataclass(frozen=True)
 class V4l2PixFormatColorFields:
-    """The four colour fields of a `v4l2_pix_format`."""
+    """The four color fields of a `v4l2_pix_format`."""
 
     colorspace: int
     xfer_func: int
@@ -75,7 +75,7 @@ class V4l2PixFormatColorFields:
 
 
 def yuyv_picture_color_of(frame_color_info: "ColorInfo | None") -> ColorInfo:
-    """The frame's colour with every absent axis given the engine's YCbCr default: BT.709, SMPTE 170M matrix, limited range.
+    """The frame's color with every absent axis given the engine's YCbCr default: BT.709, SMPTE 170M matrix, limited range.
 
     An RGB frame's identity matrix names no YCbCr encoding, so it takes the default matrix too.
     """
@@ -90,7 +90,7 @@ def yuyv_picture_color_of(frame_color_info: "ColorInfo | None") -> ColorInfo:
 
 
 def v4l2_color_fields_of(yuyv_picture_color: ColorInfo) -> V4l2PixFormatColorFields:
-    """The `v4l2_pix_format` colour fields announcing a picture of this resolved colour."""
+    """The `v4l2_pix_format` color fields announcing a picture of this resolved color."""
     transfer = yuyv_picture_color.transfer
     if yuyv_picture_color.primaries == "bt709":
         colorspace = (

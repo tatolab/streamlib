@@ -152,7 +152,7 @@ struct PendingFrame {
     coded_height: u32,
     /// The sub-region the RGBA path converts and publishes.
     display_window: DecodedPictureDisplayWindow,
-    /// The colour the SPS this picture was decoded under signals, matrix and
+    /// The color the SPS this picture was decoded under signals, matrix and
     /// range filled for its display window.
     decoded_picture_color_vui: streamlib_consumer_rhi::h273_color_vui::H273ColorVui,
     /// The samples the picture was decoded into.

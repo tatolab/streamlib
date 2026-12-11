@@ -40,7 +40,7 @@ pub type ClaimOfThePooledGpuFrameAMessageNames = Box<
 >;
 
 /// The newest of each member the links into one bundle input have carried: each small member's
-/// value, and each Texture, Audio or encoded member's message as it travelled, by member name. A
+/// value, and each Texture, Audio or encoded member's message as it traveled, by member name. A
 /// newer message of a member replaces the one held, and a member whose link is removed is
 /// forgotten. A Texture held here keeps a claim on its frame, so every bundle re-sent with it
 /// names a frame its producer has not handed out again, however long its link is quiet; its
@@ -203,7 +203,7 @@ impl MemberPutAtTheRead {
     }
 
     /// Hold `payload`, the member's message whose header is `header`, in `newest` over the one
-    /// held before: a small member's value, or a heavy member's message as it travelled, its
+    /// held before: a small member's value, or a heavy member's message as it traveled, its
     /// bytes moved in when owned, else copied into the buffer held before, and the frame it names
     /// claimed through `claim_of_a_pooled_gpu_frame` before the one held before is let go. Fails
     /// saying why the message carries no value of the member, holding nothing new.

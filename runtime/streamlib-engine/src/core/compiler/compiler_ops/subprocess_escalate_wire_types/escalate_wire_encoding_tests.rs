@@ -39,7 +39,7 @@ use super::{EscalateRequest, EscalateResponse};
 /// Decode each golden, require it to land in the variant it names, and require
 /// the bytes back unchanged.
 ///
-/// The variant is asserted, not merely labelled: variants whose payloads carry
+/// The variant is asserted, not merely labeled: variants whose payloads carry
 /// identical fields — the four staging ops taking `{request_id, surface_id}`
 /// alone — round-trip symmetrically, so re-encoding cannot tell them apart if
 /// their wire tags are ever swapped. That swap is a dispatch break, not a wire
@@ -65,7 +65,7 @@ macro_rules! assert_golden_vectors_round_trip {
     };
 }
 
-/// Assert each named variant serialises to its wire spelling.
+/// Assert each named variant serializes to its wire spelling.
 macro_rules! assert_wire_spellings {
     ($($enum_type:ident { $($variant:ident => $wire:literal),+ $(,)? })+) => {
         $($(

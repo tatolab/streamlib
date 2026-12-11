@@ -6,7 +6,7 @@
     python write_reveal_overlay.py WIDTH HEIGHT FOV OUT.json
 
 For each of the take's 720 frames: the take's reveal level, the frame
-position of each labelled place (projected through the same camera the
+position of each labeled place (projected through the same camera the
 renderer flies), and the NoaaStationFeed reading of that frame, replayed from
 the logged snapshot exactly as the node plays it. The edit draws the labels
 and the ticking readout from this, so they sit on the real map and show the

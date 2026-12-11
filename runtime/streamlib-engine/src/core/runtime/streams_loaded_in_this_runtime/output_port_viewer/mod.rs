@@ -506,7 +506,7 @@ fn refuse_a_viewer_of_a_port_writing_bundle_frames(
     };
     let heavy_members = pin_type
         .its_heavy_members_in_words()
-        .expect("a type travelling as Bundle frames holds a heavy member");
+        .expect("a type traveling as Bundle frames holds a heavy member");
     Err(Error::Link(format!(
         "port `{port_name}` of node `{}` ({}) of the stream `{stream_id}` opens no viewer: it \
          may carry a {pin_type}, and {heavy_members}, so its messages travel as Bundle frames, \

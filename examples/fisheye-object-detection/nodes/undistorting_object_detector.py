@@ -46,7 +46,7 @@ from nodes.radial_distortion_model import (
     FRAME_TEXTURE_FORMAT,
     RADIAL_DISTORTION_MODEL_SLANG,
     STORAGE_AND_SAMPLED_TEXTURE_USAGE,
-    largest_recoverable_normalised_radius,
+    largest_recoverable_normalized_radius,
     workgroups_covering,
 )
 
@@ -76,7 +76,7 @@ DETECTOR_INPUT_STRIDE = 32
 DETECTION_REPORT_INTERVAL_NS = 1_000_000_000
 
 # Cycled by class index; RGBA, the texture's own channel order.
-BOX_COLOUR_PALETTE_RGBA = (
+BOX_COLOR_PALETTE_RGBA = (
     (0, 255, 128, 255),
     (255, 96, 0, 255),
     (64, 160, 255, 255),
@@ -107,7 +107,7 @@ void main(uint3 invocation : SV_DispatchThreadID) {
         return;
     }
 
-    float recovered_radius = normalised_radius(at, extent);
+    float recovered_radius = normalized_radius(at, extent);
 
     // Nothing was carried across beyond this radius. Newton would still find a
     // root, and sampling at it paints the corners with a mirrored, stretched
@@ -134,13 +134,13 @@ void main(uint3 invocation : SV_DispatchThreadID) {
         distorted_radius -= residual / derivative;
     }
 
-    float2 centre = frame_centre(extent);
+    float2 center = frame_center(extent);
     float radius_correction =
         recovered_radius > 1e-6 ? distorted_radius / recovered_radius : 1.0;
-    float2 source_texel = centre + (float2(at) - centre) * radius_correction;
+    float2 source_texel = center + (float2(at) - center) * radius_correction;
 
     // The radius test asks whether a circle holds anything; the frame is a
-    // rectangle. A texel straight above the centre can reach past the top edge,
+    // rectangle. A texel straight above the center can reach past the top edge,
     // where the sampler would clamp it into a smeared band.
     float2 last_texel = float2(extent) - 1.0;
     if (any(source_texel < float2(0.0)) || any(source_texel > last_texel)) {
@@ -183,17 +183,17 @@ def lens_coefficient_push_constants(
         LENS_COEFFICIENT_AND_RECOVERY_LIMIT_FORMAT,
         radial_distortion_k1,
         radial_distortion_k2,
-        largest_recoverable_normalised_radius(radial_distortion_k1, radial_distortion_k2),
+        largest_recoverable_normalized_radius(radial_distortion_k1, radial_distortion_k2),
     )
 
 
 class LoadedDetector:
-    """A detection model loaded onto the accelerator, and the colours its boxes are drawn in."""
+    """A detection model loaded onto the accelerator, and the colors its boxes are drawn in."""
 
     def __init__(self, detection_model_weights: str) -> None:
         weights_path = PROJECT_DIRECTORY / detection_model_weights
         # A frame's DLPack capsule imports onto the accelerator this torch
-        # build drives, so the model and the box colours go there too.
+        # build drives, so the model and the box colors go there too.
         detection_device = torch.accelerator.current_accelerator(check_available=True)
         if detection_device is None:
             raise RuntimeError(
@@ -203,9 +203,9 @@ class LoadedDetector:
             )
         self.model = YOLO(str(weights_path))
         self.model.to(detection_device)
-        self.box_colours = [
-            torch.tensor(colour, dtype=torch.uint8, device=detection_device)
-            for colour in BOX_COLOUR_PALETTE_RGBA
+        self.box_colors = [
+            torch.tensor(color, dtype=torch.uint8, device=detection_device)
+            for color in BOX_COLOR_PALETTE_RGBA
         ]
         log.info("detector ready", detection_model_weights=str(weights_path))
 
@@ -348,12 +348,12 @@ def UndistortingObjectDetector(
             right, bottom = detection.right, detection.bottom
             if right - left < edge or bottom - top < edge:
                 continue
-            box_colours = loaded_detector.get().box_colours
-            colour = box_colours[detection.class_index % len(box_colours)]
-            rectified_frame[top : top + edge, left:right] = colour
-            rectified_frame[bottom - edge : bottom, left:right] = colour
-            rectified_frame[top:bottom, left : left + edge] = colour
-            rectified_frame[top:bottom, right - edge : right] = colour
+            box_colors = loaded_detector.get().box_colors
+            color = box_colors[detection.class_index % len(box_colors)]
+            rectified_frame[top : top + edge, left:right] = color
+            rectified_frame[bottom - edge : bottom, left:right] = color
+            rectified_frame[top:bottom, left : left + edge] = color
+            rectified_frame[top:bottom, right - edge : right] = color
 
     def report_detections(monotonic_now_ns: int, detections: list[DetectedObject]) -> None:
         """Log a summary of the detections, at most once a second."""
@@ -409,7 +409,7 @@ def UndistortingObjectDetector(
         report_detections(ctx.time, detections)
         # Stamped with the capture's timestamp: downstream orders by it.
         annotated_frame_to_downstream.write(
-            TextureToWrite.of_texture(undistorted_frame_texture, frame.colour),
+            TextureToWrite.of_texture(undistorted_frame_texture, frame.color),
             timestamp_ns=frame.timestamp_ns,
         )
         detections_to_downstream.write(detections)

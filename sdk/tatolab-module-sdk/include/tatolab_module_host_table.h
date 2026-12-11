@@ -400,7 +400,7 @@ typedef struct ModuleHostTableNodeOutputTextureRequest {
 } ModuleHostTableNodeOutputTextureRequest;
 
 /**
- * A surface's H.273 colour description by axis name, as `VideoFrame`'s
+ * A surface's H.273 color description by axis name, as `VideoFrame`'s
  * `ColorInfo` spells it; an empty name leaves that axis to its default.
  */
 typedef struct ModuleHostTableColorInfo {
@@ -765,7 +765,7 @@ typedef struct ModuleHostTable {
     ModuleHostTableStatus (*output_texture_acquire_from_node_output_pool)(void *node_host, const ModuleHostTableNodeOutputTextureRequest *request, ModuleHostTableSurfaceHandle *acquired_surface, ModuleHostTableErrorMessage *error_message);
     /**
      * Minor 2: convert between a YCbCr surface and an RGBA texture of the
-     * same extent with the engine's colour converter, returning once the
+     * same extent with the engine's color converter, returning once the
      * destination's next reader sees the result. `ycbcr_side_color`
      * describes whichever side is YCbCr. Minor 2 converts a YCbCr pixel
      * buffer into an RGBA texture; from minor 5 a macOS host also converts

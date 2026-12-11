@@ -62,13 +62,13 @@ pub(crate) struct HelperProcessGraphicsDraw<'a, 'py> {
     pub(crate) kernel_id: &'a str,
     pub(crate) bindings: &'a Bound<'py, PyList>,
     pub(crate) color_target_surface_ids: &'a Bound<'py, PyList>,
-    /// One per colour target, in order: whether the draw keeps the pixels the
+    /// One per color target, in order: whether the draw keeps the pixels the
     /// target holds rather than clearing it.
     pub(crate) keep_color_targets: &'a [bool],
-    /// One per colour target, in order: the mip level the draw renders into.
+    /// One per color target, in order: the mip level the draw renders into.
     /// Empty when every target is drawn at level 0.
     pub(crate) color_target_mip_levels: &'a [u32],
-    /// One per colour target, in order: the array layer the draw renders
+    /// One per color target, in order: the array layer the draw renders
     /// into, a cube's face. Empty when every target is drawn at layer 0.
     pub(crate) color_target_array_layers: &'a [u32],
     /// The depth target a depth-tested kernel draws against; `None` for a
@@ -339,7 +339,7 @@ impl HelperProcessGpuExchangeClient {
     /// wait for the lot, a single draw being a batch of one.
     ///
     /// Returns when the parent's draws have retired: the batch is synchronous
-    /// host-side, so every colour target's pixels are visible on return and no
+    /// host-side, so every color target's pixels are visible on return and no
     /// timeline value crosses back for this side to wait on. Hands back how
     /// long the GPU spent on each draw, in milliseconds and the batch's order,
     /// or `None` when the parent's queue writes no timestamps.

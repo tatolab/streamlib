@@ -166,8 +166,8 @@ export class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverATranspor
     return this.call("set_project_ocio", params, callOptions);
   }
 
-  list_colour_spaces(params, callOptions) {
-    return this.call("list_colour_spaces", params, callOptions);
+  list_color_spaces(params, callOptions) {
+    return this.call("list_color_spaces", params, callOptions);
   }
 
   duplicate_project(params, callOptions) {

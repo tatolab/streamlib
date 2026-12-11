@@ -89,7 +89,7 @@ fn a_node_whose_process_was_killed_is_reclaimed_by_the_sweep() {
             "streamlib-test/killed-where-it-stood",
         )
         .expect("a node opens in the engine-owned domain");
-        // SAFETY: this process signalling itself, which is what leaves the
+        // SAFETY: this process signaling itself, which is what leaves the
         // node registered with no process behind it.
         unsafe { libc::kill(std::process::id() as libc::pid_t, libc::SIGKILL) };
         unreachable!("SIGKILL to self does not return");
@@ -194,7 +194,7 @@ fn a_deeper_open_survives_a_shallow_service_a_dead_holder_left_behind() {
                 STALE_HOLDER_SHALLOW_DEPTH,
             )
             .expect("the holder creates the channel at its own shallow depth");
-        // SAFETY: this process signalling itself, which is what leaves the
+        // SAFETY: this process signaling itself, which is what leaves the
         // service held by a node with no process behind it.
         unsafe { libc::kill(std::process::id() as libc::pid_t, libc::SIGKILL) };
         unreachable!("SIGKILL to self does not return");

@@ -484,7 +484,7 @@ impl PythonGraphicsKernel {
     /// shaders' declared resources by name.
     ///
     /// Bindings never persist on the kernel, so every draw supplies all of
-    /// them. One colour target per colour attachment format the kernel was
+    /// them. One color target per color attachment format the kernel was
     /// created with, in that order: the fragment output at location N lands in
     /// target N. Each target listed in `keep` is drawn over, keeping what an
     /// earlier draw left in it; every other target starts from transparent
@@ -501,17 +501,17 @@ impl PythonGraphicsKernel {
     /// or 0.0 for `greater` and `greater_or_equal`. Listed in `keep`, it is
     /// not cleared, so the draw is tested against an earlier draw's depth.
     /// With an ordering test (`less`, `less_or_equal`, `greater`,
-    /// `greater_or_equal`), `depth_write` on, opaque colour and shapes at
+    /// `greater_or_equal`), `depth_write` on, opaque color and shapes at
     /// distinct depths, the shape the test keeps at each pixel wins whatever
     /// order the shapes are drawn in. A kernel created without one takes no
     /// `depth_target`.
     ///
-    /// `color_target_mip_levels` names, one per colour target, the mip level
+    /// `color_target_mip_levels` names, one per color target, the mip level
     /// of a chained target the draw renders into, with `extent` that level's
     /// size; without it every target is drawn at level 0. The draw leaves the
     /// chain's other levels as they were.
     ///
-    /// `color_target_array_layers` names, one per colour target, the face of
+    /// `color_target_array_layers` names, one per color target, the face of
     /// a cube target the draw renders into, 0 to 5 in the order +X, -X, +Y,
     /// -Y, +Z, -Z; without it every target is drawn at layer 0. A target
     /// not in `keep` has only that face cleared, and the draw leaves the

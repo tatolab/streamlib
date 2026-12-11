@@ -31,7 +31,7 @@ __all__ = [
 FACE_POINT_COUNT = 478
 
 #: Each point's x and y, as fractions of the frame's width and height from its top-left
-#: corner, and its z, depth on the scale of x with the head's centre near 0.
+#: corner, and its z, depth on the scale of x with the head's center near 0.
 FACE_POINT_VALUES_PER_POINT = 3
 
 
@@ -140,7 +140,7 @@ def blendshapes_of(categories: Iterable[Category]) -> Blendshapes:
 
 def head_transform_of(matrix: numpy.ndarray) -> Transform | None:
     """The head's Transform from Face Landmarker's facial transformation matrix, the 4 by 4
-    that moves its canonical face, in centimetres, to where the head is in front of the camera;
+    that moves its canonical face, in centimeters, to where the head is in front of the camera;
     `None` for a matrix of another shape or holding a value that is not finite."""
     numbers = numpy.asarray(matrix, dtype=numpy.float64)
     if numbers.shape != (4, 4) or not numpy.isfinite(numbers).all():

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """ElevenLabs take 3 for the reel: lift the quiet intro with gain automation (no compression),
-keep the drop at 16.0 s hitting, trim to 28.0 s, and normalise to -14 LUFS with true peak <= -1 dBTP."""
+keep the drop at 16.0 s hitting, trim to 28.0 s, and normalize to -14 LUFS with true peak <= -1 dBTP."""
 import sys
 import numpy as np
 import soundfile as sf

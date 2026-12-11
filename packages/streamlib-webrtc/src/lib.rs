@@ -18,7 +18,7 @@ pub mod error;
 pub mod h264_rtp_depacketiser;
 pub mod h264_sequence_parameter_set;
 mod h264_test_bitstreams;
-pub mod http_signalling;
+pub mod http_signaling;
 mod http_test_responder;
 pub mod monotonic_clock;
 pub mod opus_identification_header;
@@ -50,7 +50,7 @@ create_exception!(
 );
 create_exception!(
     _native,
-    WhipSignallingFailed,
+    WhipSignalingFailed,
     WhipSessionNotOpened,
     "The WHIP endpoint refused the offer or did not answer it."
 );
@@ -68,7 +68,7 @@ create_exception!(
 );
 create_exception!(
     _native,
-    WhepSignallingFailed,
+    WhepSignalingFailed,
     WhepSessionNotOpened,
     "The WHEP endpoint refused the offer or did not answer it."
 );
@@ -157,8 +157,8 @@ impl WhipSession {
             })
             .map_err(|refusal| match refusal {
                 WebRtcExtensionError::Refused { .. } => PyErr::from(refusal),
-                WebRtcExtensionError::Signalling { .. } => {
-                    WhipSignallingFailed::new_err(refusal.to_string())
+                WebRtcExtensionError::Signaling { .. } => {
+                    WhipSignalingFailed::new_err(refusal.to_string())
                 }
                 not_connected => WhipPeerConnectionFailed::new_err(not_connected.to_string()),
             })
@@ -574,7 +574,7 @@ fn whep_session_not_opened(refusal: WebRtcExtensionError) -> PyErr {
         "WhepPlayer: the session did not open, and the one playing keeps playing: {refusal}"
     );
     match refusal {
-        WebRtcExtensionError::Signalling { .. } => WhepSignallingFailed::new_err(words),
+        WebRtcExtensionError::Signaling { .. } => WhepSignalingFailed::new_err(words),
         _ => WhepPeerConnectionFailed::new_err(words),
     }
 }
@@ -598,8 +598,8 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         python.get_type::<WhipSessionNotOpened>(),
     )?;
     module.add(
-        "WhipSignallingFailed",
-        python.get_type::<WhipSignallingFailed>(),
+        "WhipSignalingFailed",
+        python.get_type::<WhipSignalingFailed>(),
     )?;
     module.add(
         "WhipPeerConnectionFailed",
@@ -610,8 +610,8 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         python.get_type::<WhepSessionNotOpened>(),
     )?;
     module.add(
-        "WhepSignallingFailed",
-        python.get_type::<WhepSignallingFailed>(),
+        "WhepSignalingFailed",
+        python.get_type::<WhepSignalingFailed>(),
     )?;
     module.add(
         "WhepPeerConnectionFailed",

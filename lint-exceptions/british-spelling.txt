@@ -1,0 +1,26 @@
+# <path> <spelling>: a British spelling one file keeps, because the name is someone else's or a
+# saved project still holds it. `cargo xtask check-american-spelling` checks every other file,
+# and this list only goes down.
+
+# Saved graph documents, the record that a document saved before the American spelling still
+# opens; a golden is never edited.
+runtime/streamlib-media-builtins/tests/golden_graph_documents/0001-every-media-module-with-node-uuids-links-by-uuid-and-studio-fields.graph.json colour
+runtime/streamlib-media-builtins/tests/golden_graph_documents/0002-a-labelled-group-of-nodes.graph.json colour
+runtime/streamlib-media-builtins/tests/golden_graph_documents/0002-a-labelled-group-of-nodes.graph.json labelled
+runtime/streamlib-media-builtins/tests/golden_graph_documents/0003-every-value-of-a-node-in-its-input-values.graph.json colour
+runtime/streamlib-media-builtins/tests/every_golden_graph_document_loads.rs labelled
+
+# The upgrade that opens those documents' `colour` keys and node types under their American names.
+runtime/streamlib-project-repository/src/stream_document_upgrade/mod.rs colour
+runtime/streamlib-project-repository/src/stream_document_upgrade/color_keys_spelled_in_american/mod.rs colour
+runtime/streamlib-project-repository/src/stream_document_upgrade/color_keys_spelled_in_american/tests.rs colour
+runtime/streamlib-project-repository/src/stream_graph_document/mod.rs colour
+runtime/streamlib-project-repository/src/stream_graph_studio_contract.rs colour
+runtime/streamlib-project-repository/tests/the_studio_contract_holds_node_fields_and_canvas_notes.rs colour
+
+# The colour-science Python package, which the S-Log3 reference is rendered with.
+scripts/render_slog3_reference.py colour
+scripts/render_slog3_clip_reference.json colour
+
+# The name the Python SDK released the mastering display's class under, kept for node code.
+sdk/tatolab-stream/tatolab/stream/stream_facts.py colour

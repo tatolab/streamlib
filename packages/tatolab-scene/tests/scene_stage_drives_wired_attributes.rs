@@ -41,7 +41,7 @@ fn a_lens(folder: &Path) -> PathBuf {
 }
 
 #[test]
-fn a_wired_number_drives_a_colour_over_the_override_layer_and_letting_go_restores_it() {
+fn a_wired_number_drives_a_color_over_the_override_layer_and_letting_go_restores_it() {
     let folder = tempfile::tempdir().unwrap();
     let stage = SceneStage::open(
         &a_lens(folder.path()),

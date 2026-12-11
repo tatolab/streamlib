@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! `set_project_ocio` saves the OpenColorIO setup a project names with it, and
-//! `list_colour_spaces` answers what that setup offers as the project's interpreter reads it.
+//! `list_color_spaces` answers what that setup offers as the project's interpreter reads it.
 
 use std::os::unix::fs::PermissionsExt;
 
@@ -27,11 +27,10 @@ fn the_projects_interpreter_prints(project_directory: &Path, document: &Value) {
 async fn an_ocio_file_in_the_project_is_saved_with_it_and_one_missing_or_outside_it_is_refused() {
     let served = AssetToolsServedOverAProject::over_a_new_project().await;
     let missing = served
-        .tool_call("set_project_ocio", json!({ "ocio": "colour/studio.ocio" }))
+        .tool_call("set_project_ocio", json!({ "ocio": "color/studio.ocio" }))
         .await;
     assert!(
-        the_error_text_of(&missing)
-            .contains("there is no OpenColorIO file at `colour/studio.ocio`"),
+        the_error_text_of(&missing).contains("there is no OpenColorIO file at `color/studio.ocio`"),
         "{missing}"
     );
     let elsewhere =
@@ -46,22 +45,22 @@ async fn an_ocio_file_in_the_project_is_saved_with_it_and_one_missing_or_outside
         );
     }
 
-    let colour_folder = served.project_directory().join("colour");
-    create_directory_and_its_missing_parents_at_the_process_umask(&colour_folder).unwrap();
+    let color_folder = served.project_directory().join("color");
+    create_directory_and_its_missing_parents_at_the_process_umask(&color_folder).unwrap();
     std::fs::write(
-        colour_folder.join("studio.ocio"),
+        color_folder.join("studio.ocio"),
         "ocio_profile_version: 2\n",
     )
     .unwrap();
     let named = served
-        .answered("set_project_ocio", json!({ "ocio": "colour/studio.ocio" }))
+        .answered("set_project_ocio", json!({ "ocio": "color/studio.ocio" }))
         .await;
-    assert_eq!(named["project_ocio"], "colour/studio.ocio");
+    assert_eq!(named["project_ocio"], "color/studio.ocio");
     let project_file: Value = serde_json::from_slice(
         &std::fs::read(served.project_directory().join("tatolab-project.json")).unwrap(),
     )
     .unwrap();
-    assert_eq!(project_file["ocio"], "colour/studio.ocio");
+    assert_eq!(project_file["ocio"], "color/studio.ocio");
 
     let built_in = served
         .answered(
@@ -93,7 +92,7 @@ async fn the_listing_answers_what_the_projects_interpreter_reads_by_name_and_cat
             "listing": {
                 "default_display": "sRGB - Display",
                 "default_view": "ACES 2.0 - SDR 100 nits (Rec.709)",
-                "colour_spaces": [
+                "color_spaces": [
                     { "name": "ACEScg", "category": "ACES", "encoding": "scene-linear", "aliases": ["aces2065-1"] }
                 ],
                 "displays": [{ "name": "sRGB - Display", "views": ["ACES 2.0 - SDR 100 nits (Rec.709)", "Un-tone-mapped"] }],
@@ -102,14 +101,14 @@ async fn the_listing_answers_what_the_projects_interpreter_reads_by_name_and_cat
         }),
     );
 
-    let listed = served.answered("list_colour_spaces", json!({})).await;
+    let listed = served.answered("list_color_spaces", json!({})).await;
 
     assert_eq!(
         listed["ocio"],
         "ocio://studio-config-v5.0.0_aces-v2.1_ocio-v2.6"
     );
-    assert_eq!(listed["colour_spaces"][0]["name"], "ACEScg");
-    assert_eq!(listed["colour_spaces"][0]["category"], "ACES");
+    assert_eq!(listed["color_spaces"][0]["name"], "ACEScg");
+    assert_eq!(listed["color_spaces"][0]["category"], "ACES");
     assert_eq!(listed["displays"][0]["views"][1], "Un-tone-mapped");
     assert_eq!(listed["looks"][0]["process_space"], "ACES2065-1");
     assert_eq!(listed["default_view"], "ACES 2.0 - SDR 100 nits (Rec.709)");
@@ -121,14 +120,14 @@ async fn a_setup_that_does_not_open_is_refused_in_the_interpreters_words() {
     the_projects_interpreter_prints(
         &served.project_directory(),
         &json!({
-            "ocio": "colour/studio.ocio",
-            "failed_because": "the OCIO config colour/studio.ocio does not open: not a config"
+            "ocio": "color/studio.ocio",
+            "failed_because": "the OCIO config color/studio.ocio does not open: not a config"
         }),
     );
 
-    let refused = served.tool_call("list_colour_spaces", json!({})).await;
+    let refused = served.tool_call("list_color_spaces", json!({})).await;
 
     let words = the_error_text_of(&refused);
-    assert!(words.contains("list_colour_spaces failed"), "{words}");
+    assert!(words.contains("list_color_spaces failed"), "{words}");
     assert!(words.contains("does not open: not a config"), "{words}");
 }

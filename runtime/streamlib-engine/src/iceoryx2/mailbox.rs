@@ -27,7 +27,7 @@ pub type PortMailboxQueuedFrameMeasure =
 
 /// A notice a port may install to explain a loss the per-link count cannot.
 ///
-/// Signalled once per evicted frame — it is handed nothing, because the count
+/// Signaled once per evicted frame — it is handed nothing, because the count
 /// already names the link — and it runs at the eviction site, under whatever
 /// lock the pushing caller holds, so a notice does cheap work or defers it.
 /// How often it actually speaks is its own business. A port without one pays
@@ -502,7 +502,7 @@ mod tests {
     /// it signals the port's notice once for each bag it evicts, and never for
     /// one it had room for.
     #[test]
-    fn an_installed_notice_is_signalled_for_every_evicted_bag_and_never_with_room() {
+    fn an_installed_notice_is_signaled_for_every_evicted_bag_and_never_with_room() {
         let counts = DroppedBagCountsByInboundLink::default();
         let counter = counts.counter_for_inbound_link("L-noticed");
         let evictions_heard = Arc::new(AtomicU64::new(0));

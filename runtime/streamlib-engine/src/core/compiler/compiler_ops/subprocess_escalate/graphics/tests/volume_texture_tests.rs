@@ -3,7 +3,7 @@
 
 //! A volume texture: acquired with its depth, each slice drawn into through
 //! its own view, and sampled in three dimensions as a `Sampler3D`, the way a
-//! colour transform's 3D lookup table is filled and read.
+//! color transform's 3D lookup table is filled and read.
 
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
@@ -98,7 +98,7 @@ fn each_slice_of_a_volume_is_drawn_into_and_read_back_in_three_dimensions() {
     )
     .handle_id;
     let (target, _depth_target) =
-        registered_colour_and_depth_targets(&sandbox, "volume-read", "volume-read-depth", DEPTH, 1);
+        registered_color_and_depth_targets(&sandbox, "volume-read", "volume-read-depth", DEPTH, 1);
     let mut run = make_run_req("read-volume", &read_id, "volume-read");
     run.bindings = vec![EscalateRequestRunGraphicsDrawBinding {
         element: 0,

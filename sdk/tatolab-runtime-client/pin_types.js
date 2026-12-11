@@ -67,7 +67,7 @@ export const BUILT_IN_PIN_TYPES = Object.freeze([
   Object.freeze({
     name: "color",
     label: "Color",
-    documentation: "An sRGB colour with alpha, four numbers from 0 to 1.",
+    documentation: "An sRGB color with alpha, four numbers from 0 to 1.",
     flows: Object.freeze(["value", "stream"]),
     annotations: Object.freeze(["meaning", "control"]),
     python_forms: Object.freeze(["Color"]),

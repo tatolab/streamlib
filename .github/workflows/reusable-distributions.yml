@@ -199,7 +199,7 @@ jobs:
   publish-to-pypi:
     name: Publish tatolab-stream to PyPI
     # A dry run skips the credentials check, and runs this regardless.
-    if: ${{ !cancelled() && !failure() }}
+    if: ${{ !canceled() && !failure() }}
     needs:
       - build-tatolab-stream-distribution
       - build-tatolab-testpattern-distribution
@@ -270,7 +270,7 @@ jobs:
   # list an earlier run's wheels.
   publish-to-the-tatolab-package-index:
     name: Publish the core modules to get.tatolab.com/simple/
-    if: ${{ !cancelled() && !failure() }}
+    if: ${{ !canceled() && !failure() }}
     needs:
       - build-tatolab-stream-distribution
       - build-tatolab-testpattern-distribution
@@ -428,7 +428,7 @@ jobs:
   # Studio of the same version has shipped.
   publish-linux-runtime:
     name: Publish the Linux runtime
-    if: ${{ !cancelled() && !failure() }}
+    if: ${{ !canceled() && !failure() }}
     needs:
       - publish-to-pypi
       - publish-to-the-tatolab-package-index

@@ -544,7 +544,7 @@ unsafe extern "C" fn surface_convert_into(
     // SAFETY: as in `surface_import_dma_buf`.
     let node_host = unsafe { node_host_of(node_host) };
     let Some(ycbcr_side_color) = (unsafe { ycbcr_side_color.as_ref() }) else {
-        return unsafe { refuse(error_message, "no YCbCr colour description was handed") };
+        return unsafe { refuse(error_message, "no YCbCr color description was handed") };
     };
     match node_host.surfaces_lent_to_native_code.convert_surface_into(
         source,

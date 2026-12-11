@@ -6,7 +6,7 @@
 Every node here is a `@node.shader`, Slang the runtime compiles, fuses and
 runs on the GPU once per picture, and every number is a pin a number node can
 drive. A shader node's Image is 8-bit, so the one that carries light brighter
-than white, GodRays, packs it as RGBM (colour over a shared multiplier in
+than white, GodRays, packs it as RGBM (color over a shared multiplier in
 alpha), the encoding games use to keep HDR in an 8-bit target; LensComposite
 unpacks it, adds bloom, streaks, rays and ghosts, and tone-maps with ACES.
 """
@@ -82,35 +82,35 @@ float4 LensComposite(ImageInput scene, ImageInput bloom, ImageInput streak, Imag
                      float exposure, float bloom_strength, float streak_strength, float rays_strength,
                      float ghost_strength, float sun_x, float sun_y)
 {
-    float3 colour = scene.pixel.rgb;
+    float3 color = scene.pixel.rgb;
     float3 glow = bloom.sample(scene.uv).rgb;
-    colour += glow * bloom_strength;
+    color += glow * bloom_strength;
     // The anamorphic streak, cooled toward cyan the way a coated anamorphic lens draws it.
     float3 streak_light = streak.sample(scene.uv).rgb;
-    colour += streak_light * float3(0.55, 0.85, 1.25) * streak_strength;
+    color += streak_light * float3(0.55, 0.85, 1.25) * streak_strength;
     float4 packed = rays.sample(scene.uv);
     float3 shafts = packed.rgb * packed.a * 8.0;
-    colour += shafts * float3(1.0, 0.55, 0.62) * rays_strength;
-    // Lens ghosts: the bloom mirrored through the centre, each a little bigger and split in colour.
+    color += shafts * float3(1.0, 0.55, 0.62) * rays_strength;
+    // Lens ghosts: the bloom mirrored through the center, each a little bigger and split in color.
     float2 mirrored = 1.0 - scene.uv;
-    float2 toward_centre = 0.5 - mirrored;
+    float2 toward_center = 0.5 - mirrored;
     for (int ghost = 0; ghost < 4; ghost++)
     {
         float scale = 0.35 + 0.42 * float(ghost);
-        float2 at = 0.5 - toward_centre * scale;
+        float2 at = 0.5 - toward_center * scale;
         float fade = pow(saturate(1.0 - length(at - 0.5) * 1.7), 2.0);
-        float3 g = float3(bloom.sample(at + toward_centre * 0.012).r,
+        float3 g = float3(bloom.sample(at + toward_center * 0.012).r,
                           bloom.sample(at).g,
-                          bloom.sample(at - toward_centre * 0.012).b);
+                          bloom.sample(at - toward_center * 0.012).b);
         float3 tint = ghost == 0 ? float3(1.0, 0.24, 0.55) : (ghost == 1 ? float3(0.18, 0.84, 0.63) : (ghost == 2 ? float3(0.36, 0.18, 0.9) : float3(1.0, 0.84, 0.04)));
-        colour += g * tint * fade * ghost_strength;
+        color += g * tint * fade * ghost_strength;
     }
     // A halo ring around the sun's position on the glass.
     float2 sun = float2(sun_x, sun_y);
     float ring = exp(-pow((length((scene.uv - sun) * float2(0.5625, 1.0)) - 0.16) / 0.012, 2.0));
-    colour += float3(0.9, 0.5, 1.0) * ring * ghost_strength * 0.08 * saturate(bloom.sample(sun).g);
-    colour = LensComposite_aces(colour * exposure);
-    return float4(LensComposite_srgb(colour), 1.0);
+    color += float3(0.9, 0.5, 1.0) * ring * ghost_strength * 0.08 * saturate(bloom.sample(sun).g);
+    color = LensComposite_aces(color * exposure);
+    return float4(LensComposite_srgb(color), 1.0);
 }
 """,
 )
@@ -142,18 +142,18 @@ float DepthOfField_coc(float distance, float focus, float aperture)
 
 float4 DepthOfField(ImageInput image, ImageInput depth, float focus_distance, float aperture, float aspect)
 {
-    float centre_coc = DepthOfField_coc(min(depth.pixel.a, 50.0), focus_distance, aperture);
+    float center_coc = DepthOfField_coc(min(depth.pixel.a, 50.0), focus_distance, aperture);
     float3 sum = image.pixel.rgb;
     float total = 1.0;
     for (int tap = 1; tap < 40; tap++)
     {
         float angle = 2.3999632 * float(tap);
         float radius = sqrt(float(tap) / 40.0);
-        float2 offset = float2(cos(angle) * aspect, sin(angle)) * radius * centre_coc;
+        float2 offset = float2(cos(angle) * aspect, sin(angle)) * radius * center_coc;
         float2 at = image.uv + offset;
         float tap_coc = DepthOfField_coc(min(depth.sample(at).a, 50.0), focus_distance, aperture);
         // A tap only spreads into this pixel as far as its own blur reaches.
-        float reach = saturate((tap_coc - radius * centre_coc) / max(centre_coc * 0.15, 1e-4) + 0.5);
+        float reach = saturate((tap_coc - radius * center_coc) / max(center_coc * 0.15, 1e-4) + 0.5);
         float3 c = image.sample(at).rgb;
         float bright = 1.0 + 2.5 * smoothstep(0.7, 1.0, max(c.r, max(c.g, c.b)));
         float w = reach * bright;
@@ -218,8 +218,8 @@ def HeatHaze(  # noqa: N802
     """
 float4 ChromaticAberration(ImageInput image, float amount, float aspect)
 {
-    float2 from_centre = (image.uv - 0.5) * float2(aspect, 1.0);
-    float reach = dot(from_centre, from_centre);
+    float2 from_center = (image.uv - 0.5) * float2(aspect, 1.0);
+    float reach = dot(from_center, from_center);
     float2 shift = (image.uv - 0.5) * reach * amount;
     float3 sum = float3(0.0, 0.0, 0.0);
     float3 weights = float3(0.0, 0.0, 0.0);
@@ -254,8 +254,8 @@ float4 NeonGrade(ImageInput image, float shadow_magenta, float highlight_peach, 
     c = lerp(c, c * highlights * 1.25, highlight_peach * smoothstep(0.55, 1.0, luma));
     c = saturate(lerp(float3(0.5, 0.5, 0.5), c, contrast));
     c = c * c * (3.0 - 2.0 * c) * 0.35 + c * 0.65;
-    float grey = dot(c, float3(0.2126, 0.7152, 0.0722));
-    c = lerp(float3(grey, grey, grey), c, saturation);
+    float gray = dot(c, float3(0.2126, 0.7152, 0.0722));
+    c = lerp(float3(gray, gray, gray), c, saturation);
     return float4(saturate(c), 1.0);
 }
 """,
@@ -284,14 +284,14 @@ float FilmFinish_hash(float2 p)
 
 float4 FilmFinish(ImageInput image, float seconds, float grain, float scanlines, float lines_across)
 {
-    float3 colour = image.pixel.rgb;
+    float3 color = image.pixel.rgb;
     float row = image.uv.y * lines_across;
-    colour *= 1.0 - scanlines * (0.5 + 0.5 * cos(row * 6.2831853));
+    color *= 1.0 - scanlines * (0.5 + 0.5 * cos(row * 6.2831853));
     float2 cell = floor(image.uv * float2(lines_across * 0.5625, lines_across));
     float noise = FilmFinish_hash(cell + frac(seconds * 7.13) * 917.0) - 0.5;
-    float luma = dot(colour, float3(0.2126, 0.7152, 0.0722));
-    colour += noise * grain * (0.6 + 0.8 * (1.0 - luma));
-    return float4(saturate(colour), 1.0);
+    float luma = dot(color, float3(0.2126, 0.7152, 0.0722));
+    color += noise * grain * (0.6 + 0.8 * (1.0 - luma));
+    return float4(saturate(color), 1.0);
 }
 """,
 )

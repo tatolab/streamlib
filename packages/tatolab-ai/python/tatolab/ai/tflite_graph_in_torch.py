@@ -407,6 +407,6 @@ def _options_of(tflite: Any, name: str, table: Any) -> TfliteOperatorOptions:
         )
         if options.AlignCorners() or not options.HalfPixelCenters():
             raise TfliteModelNotRunInTorch(
-                f"{name} without half-pixel centres, or with aligned corners"
+                f"{name} without half-pixel centers, or with aligned corners"
             )
     return None

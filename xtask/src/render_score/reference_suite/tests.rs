@@ -24,20 +24,20 @@ fn the_repositorys_suite_credits_every_scene_and_frames_every_fetched_one() {
             ("title", &credit.title),
             ("notice", &credit.notice),
             ("source", &credit.source),
-            ("licence", &credit.licence),
+            ("license", &credit.license),
         ] {
             assert!(!text.trim().is_empty(), "{} has no {what}", scene.name);
         }
-        let licence = credit.licence.to_ascii_lowercase();
-        let non_commercial = licence.contains("noncommercial")
-            || licence.contains("non-commercial")
-            || licence
+        let license = credit.license.to_ascii_lowercase();
+        let non_commercial = license.contains("noncommercial")
+            || license.contains("non-commercial")
+            || license
                 .split(|c: char| !c.is_ascii_alphanumeric())
                 .any(|word| word == "nc");
         assert!(
             !non_commercial,
-            "{} is under a non-commercial licence: {}",
-            scene.name, credit.licence
+            "{} is under a non-commercial license: {}",
+            scene.name, credit.license
         );
         assert!(
             root.join(&scene.references).is_file(),

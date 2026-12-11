@@ -5,7 +5,7 @@
 
 Graphics dispatch is an always-present capability of `GpuContext`: there is no
 installation step and no runtime-absent case, so the pass here — a fullscreen
-triangle sampling an acquired texture into an acquired colour target — needs
+triangle sampling an acquired texture into an acquired color target — needs
 nothing from the application but the node itself.
 
 A kernel is an object: built in `setup()` from Slang text the engine compiles,
@@ -19,8 +19,8 @@ A node also draws indexed geometry out of vertex and index buffers it made,
 and a draw that would read past either, or bind one in a role it was not made
 for, is refused before submission. A depth-tested kernel draws against a depth
 target the node acquired, and keeps the nearer of two overlapping quads whatever
-order they are drawn in. A draw keeps the colour and depth an earlier draw left
-in the targets it names in `keep`, and one pass writes two colour targets.
+order they are drawn in. A draw keeps the color and depth an earlier draw left
+in the targets it names in `keep`, and one pass writes two color targets.
 
 Every probe runs in its own node interpreter and reports one
 `MARKER:PROBE_RESULT` JSON line; each test starts the probe's stream on
@@ -67,8 +67,8 @@ PROBE_STREAMS = {
     "KeptTargetsFrameReader": (
         graphics_kernel_streams.kept_targets_frame_read_through_cpu_downstream
     ),
-    "TwoColourTargetsFrameReader": (
-        graphics_kernel_streams.two_colour_targets_frame_read_through_cpu_downstream
+    "TwoColorTargetsFrameReader": (
+        graphics_kernel_streams.two_color_targets_frame_read_through_cpu_downstream
     ),
 }
 
@@ -102,7 +102,7 @@ def test_a_python_node_draws_through_a_graphics_kernel(start_tatolabd_running_st
 
     assert observed["drew"] is True
     assert observed["surfaces_are_distinct"], (
-        "the sampled input and the colour target must be different surfaces — "
+        "the sampled input and the color target must be different surfaces — "
         "a pass cannot sample a texture it is drawing into"
     )
     assert observed["binding_names"] == [SOURCE_BINDING], (
@@ -117,16 +117,16 @@ def test_a_rendered_texture_is_read_through_cpu_in_a_downstream_interpreter(
 ):
     """A render target a Python node drew into crosses to another node
     interpreter, whose `cpu()` reads exactly the pixels the pass painted — on
-    whatever flavour the device carries a render target across with."""
+    whatever flavor the device carries a render target across with."""
     assert_the_two_halves(run_probe(start_tatolabd_running_stream, "RenderedFrameCpuReader"))
 
 
 def assert_the_two_halves(observed: dict) -> None:
     assert observed["shape"] == [SURFACE_HEIGHT, SURFACE_WIDTH, 4]
-    assert observed["every_left_pixel_is_the_left_colour"], (
+    assert observed["every_left_pixel_is_the_left_color"], (
         f"left half reads {observed['top_left_pixel']} at (0, 0), expected {LEFT_HALF_RGBA}"
     )
-    assert observed["every_right_pixel_is_the_right_colour"], (
+    assert observed["every_right_pixel_is_the_right_color"], (
         f"right half reads {observed['bottom_right_pixel']} at the last pixel, "
         f"expected {RIGHT_HALF_RGBA}"
     )
@@ -136,7 +136,7 @@ def assert_the_two_halves(observed: dict) -> None:
 def test_a_python_node_draws_indexed_quads_out_of_its_own_geometry_buffers(
     start_tatolabd_running_stream,
 ):
-    """Two quads, eight vertices of position and colour, twelve 16-bit indices:
+    """Two quads, eight vertices of position and color, twelve 16-bit indices:
     the halves read back exactly only if the indices, both attributes and the
     stride all reached the pipeline."""
     assert_the_two_halves(run_probe(start_tatolabd_running_stream, "IndexedQuadsFrameReader"))
@@ -325,39 +325,39 @@ def test_a_uniform_buffer_binding_is_refused_naming_its_kind(
 
 
 @pytest.mark.requires_gpu
-def test_a_draw_naming_other_than_its_kernels_colour_targets_is_refused(
+def test_a_draw_naming_other_than_its_kernels_color_targets_is_refused(
     start_tatolabd_running_stream,
 ):
     observed = run_probe(start_tatolabd_running_stream, "GraphicsPassShapeRefusalProbe")
 
     for observation_key, count in (("two_color_targets", 2), ("no_color_target", 0)):
         refusal = observed[observation_key]
-        assert f"names {count} colour targets" in refusal, f"{observation_key}: {refusal}"
-        assert "declares 1 colour attachments" in refusal, f"{observation_key}: {refusal}"
+        assert f"names {count} color targets" in refusal, f"{observation_key}: {refusal}"
+        assert "declares 1 color attachments" in refusal, f"{observation_key}: {refusal}"
 
     five_formats = observed["five_attachment_formats"]
     assert "attachment_color_formats names 5 formats" in five_formats, five_formats
-    assert "1 to 4 colour attachments" in five_formats, five_formats
+    assert "1 to 4 color attachments" in five_formats, five_formats
 
     kept_elsewhere = observed["kept_surface_not_a_target"]
     assert "keep names" in kept_elsewhere, kept_elsewhere
 
 
 @pytest.mark.requires_gpu
-def test_a_python_node_keeps_its_colour_and_depth_targets_across_draws(
+def test_a_python_node_keeps_its_color_and_depth_targets_across_draws(
     start_tatolabd_running_stream,
 ):
     """The near left-half quad in one draw, then the far whole-frame quad in a
     second that keeps both targets: the halves read back exactly only if the
-    second draw kept the first's colour and was tested against its depth."""
+    second draw kept the first's color and was tested against its depth."""
     assert_the_two_halves(run_probe(start_tatolabd_running_stream, "KeptTargetsFrameReader"))
 
 
 @pytest.mark.requires_gpu
-def test_a_python_node_writes_two_colour_targets_in_one_pass(start_tatolabd_running_stream):
+def test_a_python_node_writes_two_color_targets_in_one_pass(start_tatolabd_running_stream):
     """The fragment stage's second output paints the halves into the second
     target, which is the frame read downstream."""
-    assert_the_two_halves(run_probe(start_tatolabd_running_stream, "TwoColourTargetsFrameReader"))
+    assert_the_two_halves(run_probe(start_tatolabd_running_stream, "TwoColorTargetsFrameReader"))
 
 
 @pytest.mark.requires_gpu
@@ -375,11 +375,11 @@ def test_a_depth_target_that_disagrees_with_its_kernel_or_format_is_refused(
     start_tatolabd_running_stream,
 ):
     """A depth target handed to a kernel with no depth test, a depth write with
-    no test, and a colour texture asked for as a depth attachment each raise
+    no test, and a color texture asked for as a depth attachment each raise
     rather than draw something the caller did not ask for."""
     observed = run_probe(start_tatolabd_running_stream, "GraphicsPassShapeRefusalProbe")
 
     assert "declares no depth attachment" in observed["depth_target"], observed["depth_target"]
     assert "no depth_test" in observed["depth_write_alone"], observed["depth_write_alone"]
-    refusal = observed["colour_texture_as_depth_attachment"]
+    refusal = observed["color_texture_as_depth_attachment"]
     assert "cannot be a depth attachment" in refusal, refusal

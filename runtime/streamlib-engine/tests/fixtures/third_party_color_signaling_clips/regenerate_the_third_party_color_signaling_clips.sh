@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Regenerates the one-access-unit clips `vulkan_video_decodes_with_the_colour_a_stream_signals`
+# Regenerates the one-access-unit clips `vulkan_video_decodes_with_the_color_a_stream_signals`
 # decodes: five RGB bars encoded by ffmpeg's Vulkan Video encoders, each clip's samples
-# in one matrix and range and its VUI signalling that colour, or none at all.
+# in one matrix and range and its VUI signaling that color, or none at all.
 #
-# Usage: regenerate_the_third_party_colour_signalling_clips.sh
+# Usage: regenerate_the_third_party_color_signaling_clips.sh
 # Needs an ffmpeg with h264_vulkan and hevc_vulkan, on a device that encodes Vulkan Video.
 set -euo pipefail
 
@@ -12,7 +12,7 @@ bar_picture_directory=$(mktemp -d)
 trap 'rm -rf "$bar_picture_directory"' EXIT
 
 # The bars the test holds each decoded picture to, in order: red, green, blue, light
-# grey, near black. None of them clips under either range.
+# gray, near black. None of them clips under either range.
 write_bar_picture() {
   local width=$1 height=$2 bar_width=$(($1 / 5))
   local bar
@@ -28,14 +28,14 @@ write_bar_picture() {
     -frames:v 1 "$bar_picture_directory/bars_${width}x${height}.png"
 }
 
-# The VUI ffmpeg writes is the frames' own colour properties, so `setparams` sets what
+# The VUI ffmpeg writes is the frames' own color properties, so `setparams` sets what
 # the clip signals independently of the matrix and range `scale` writes the samples in.
 write_clip() {
-  local clip_name=$1 codec=$2 extent=$3 sample_matrix=$4 sample_range=$5 signalled_colour=$6
+  local clip_name=$1 codec=$2 extent=$3 sample_matrix=$4 sample_range=$5 signaled_color=$6
   ffmpeg -hide_banner -loglevel error -y -init_hw_device vulkan=vulkan_device:0 \
     -filter_hw_device vulkan_device \
     -i "$bar_picture_directory/bars_${extent}.png" \
-    -vf "scale=out_color_matrix=${sample_matrix}:out_range=${sample_range},format=nv12,setparams=${signalled_colour},hwupload" \
+    -vf "scale=out_color_matrix=${sample_matrix}:out_range=${sample_range},format=nv12,setparams=${signaled_color},hwupload" \
     -frames:v 1 -c:v "${codec}_vulkan" -f "$codec" "$clip_directory/${clip_name}.annexb"
 }
 
@@ -48,7 +48,7 @@ write_bar_picture 640 480
 
 write_clip h264_bt709_full_range_1280x720 h264 1280x720 bt709 pc "$signals_bt709_full_range"
 write_clip h264_bt601_limited_range_1280x720 h264 1280x720 bt601 tv "$signals_bt601_limited_range"
-write_clip h264_unsignalled_1280x720 h264 1280x720 bt709 tv "$signals_nothing"
-write_clip h264_unsignalled_640x480 h264 640x480 bt601 tv "$signals_nothing"
+write_clip h264_unsignaled_1280x720 h264 1280x720 bt709 tv "$signals_nothing"
+write_clip h264_unsignaled_640x480 h264 640x480 bt601 tv "$signals_nothing"
 write_clip h265_bt709_full_range_1280x720 hevc 1280x720 bt709 pc "$signals_bt709_full_range"
 write_clip h265_bt601_limited_range_1280x720 hevc 1280x720 bt601 tv "$signals_bt601_limited_range"

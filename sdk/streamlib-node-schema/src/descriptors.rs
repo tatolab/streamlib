@@ -130,7 +130,7 @@ impl PortDescriptor {
             .is_some_and(|pin| pin.flow == PinFlow::Value)
     }
 
-    /// The port, labelled `label` as its author sets it.
+    /// The port, labeled `label` as its author sets it.
     pub fn with_label(mut self, label: impl Into<String>) -> Self {
         self.label = Some(label.into());
         self

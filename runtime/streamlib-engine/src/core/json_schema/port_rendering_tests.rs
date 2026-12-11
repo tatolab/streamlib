@@ -690,17 +690,17 @@ fn a_contract_bearing_descriptor_renders_its_contract_too() {
 /// where none is set.
 ///
 /// Mental-revert: dropping the label off `PortInfo` or off the descriptor's rendering leaves a
-/// labelled port named by its code name in the open graph.
+/// labeled port named by its code name in the open graph.
 #[test]
-fn a_labelled_port_renders_its_label_in_the_graph_and_the_registry_and_an_unlabelled_one_none() {
-    let labelled = crate::core::PortDescriptor::new(
+fn a_labeled_port_renders_its_label_in_the_graph_and_the_registry_and_an_unlabeled_one_none() {
+    let labeled = crate::core::PortDescriptor::new(
         "output_pool_rotation_depth",
         "",
         true,
         PinDeclaration::exactly(PinType::Integer { exact_size: None }),
     )
     .with_label("Frame pool size");
-    let unlabelled = crate::core::PortDescriptor::new(
+    let unlabeled = crate::core::PortDescriptor::new(
         "video",
         "",
         true,
@@ -719,8 +719,8 @@ fn a_labelled_port_renders_its_label_in_the_graph_and_the_registry_and_an_unlabe
         serde_json::to_value(PortDescriptorOutput::from(port)).unwrap()
     };
 
-    assert_eq!(in_the_graph(&labelled)["label"], "Frame pool size");
-    assert_eq!(in_the_registry(&labelled)["label"], "Frame pool size");
-    assert!(in_the_graph(&unlabelled).get("label").is_none());
-    assert!(in_the_registry(&unlabelled).get("label").is_none());
+    assert_eq!(in_the_graph(&labeled)["label"], "Frame pool size");
+    assert_eq!(in_the_registry(&labeled)["label"], "Frame pool size");
+    assert!(in_the_graph(&unlabeled).get("label").is_none());
+    assert!(in_the_registry(&unlabeled).get("label").is_none());
 }

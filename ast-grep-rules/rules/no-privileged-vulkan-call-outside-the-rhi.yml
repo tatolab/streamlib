@@ -16,7 +16,7 @@ ignores:
   # Calls allocate_memory only with an ImportMemoryFdInfoKHR chained: the import-side
   # carve-out, which no pattern can tell from raw allocation.
   - runtime/streamlib-consumer-rhi/**
-  # Builds its own colour-conversion pipelines on whichever device it codes on.
+  # Builds its own color-conversion pipelines on whichever device it codes on.
   - runtime/streamlib-vulkan-video/**
   # Tests bring up real Vulkan devices for end-to-end validation.
   - "**/tests/**"

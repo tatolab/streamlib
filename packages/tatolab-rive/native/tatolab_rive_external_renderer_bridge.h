@@ -100,7 +100,7 @@ const char *tatolab_rive_scene_state_machine_name(const TatolabRiveScene *scene)
 TatolabRiveViewModelPropertyType tatolab_rive_scene_view_model_property_type(
     const TatolabRiveScene *scene, const char *property_path);
 
-/* Set a number, string, boolean, ARGB colour or enum property, or fire a
+/* Set a number, string, boolean, ARGB color or enum property, or fire a
  * trigger, at `property_path`. Refused when the path names no property of
  * that type. */
 TatolabRiveStatus tatolab_rive_scene_set_number(TatolabRiveScene *scene,
@@ -124,7 +124,7 @@ TatolabRiveStatus tatolab_rive_scene_fire_trigger(TatolabRiveScene *scene,
                                                   const char *property_path);
 
 /* Advance the state machine by `elapsed_seconds` and record the artboard,
- * fit inside the target and centred over a transparent clear, into the
+ * fit inside the target and centered over a transparent clear, into the
  * frame's command buffer. Writes the `VkImageLayout` the recorded commands
  * leave the target in. */
 TatolabRiveStatus tatolab_rive_scene_advance_and_record(TatolabRiveScene *scene,

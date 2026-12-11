@@ -99,7 +99,7 @@ fn five_frames_over_a_two_slot_pool_import_each_slot_once() {
             .register_buffer(slot_id, pixel_buffer)
             .expect("the engine registers the pool slot");
     }
-    let exchange_client = share.exchange_client_labelled_importing_on(
+    let exchange_client = share.exchange_client_labeled_importing_on(
         "pool-slot-import-once-under-test",
         Ok(host_device.physical_device_uuid()),
     );
@@ -269,7 +269,7 @@ fn five_texture_frames_over_a_two_slot_pool_import_each_slot_once() {
             .register_texture(slot_id, texture, None, None, VulkanLayout::UNDEFINED)
             .expect("the engine registers the texture pool slot");
     }
-    let exchange_client = share.exchange_client_labelled_importing_on(
+    let exchange_client = share.exchange_client_labeled_importing_on(
         "texture-import-once-under-test",
         Ok(host_device.physical_device_uuid()),
     );
@@ -343,7 +343,7 @@ fn five_storage_buffer_frames_over_a_two_slot_pool_import_each_slot_once() {
             .register_storage_buffer(slot_id, storage_buffer, &tensor_layout)
             .expect("the engine registers the storage buffer pool slot");
     }
-    let exchange_client = share.exchange_client_labelled_importing_on(
+    let exchange_client = share.exchange_client_labeled_importing_on(
         "storage-buffer-import-once-under-test",
         Ok(host_device.physical_device_uuid()),
     );

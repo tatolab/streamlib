@@ -17,6 +17,13 @@ const STUDIO_CONTRACT_KEY: &str = "contract";
 /// The `studio` key holding what a client keeps beside the fixed keys, kept as given.
 const STUDIO_METADATA_KEY: &str = "metadata";
 
+/// The `studio` key the node's color is read under.
+const STUDIO_COLOR_KEY: &str = "color";
+
+/// The British spelling of [`STUDIO_COLOR_KEY`] a document saved before the American spelling
+/// holds the node's color under; read as `color`, and never written.
+const STUDIO_COLOR_KEY_SAVED_IN_BRITISH_SPELLING: &str = "colour";
+
 /// A point or a size on the canvas, `[x, y]` or `[width, height]`.
 pub type StudioCanvasPair = [Number; 2];
 
@@ -27,12 +34,12 @@ pub type StudioCanvasPair = [Number; 2];
 pub struct StreamGraphNodeStudioFields {
     /// Where the node sits on the canvas, `[x, y]`.
     pub position: Option<StudioCanvasPair>,
-    /// The labelled group the node belongs to, by its UUID.
+    /// The labeled group the node belongs to, by its UUID.
     pub group: Option<Uuid>,
     /// A note the canvas shows on the node.
     pub comment: Option<String>,
-    /// The colour the canvas draws the node with.
-    pub colour: Option<String>,
+    /// The color the canvas draws the node with.
+    pub color: Option<String>,
     /// Whether the canvas draws the node collapsed.
     pub collapsed: Option<bool>,
     /// What a client keeps beside the fixed keys, kept as given.
@@ -73,7 +80,7 @@ impl StudioFieldShape {
         match key {
             "position" => Some(Self::CanvasPair),
             "group" => Some(Self::Uuid),
-            "comment" | "colour" => Some(Self::Text),
+            "comment" | STUDIO_COLOR_KEY => Some(Self::Text),
             "collapsed" => Some(Self::Flag),
             _ => None,
         }
@@ -124,6 +131,9 @@ impl TryFrom<Map<String, Value>> for StreamGraphNodeStudioFields {
     fn try_from(mut studio: Map<String, Value>) -> Result<Self, Self::Error> {
         let under_a_contract = the_contract_version_of(&studio)?.is_some();
         studio.remove(STUDIO_CONTRACT_KEY);
+        if let Some(color) = studio.remove(STUDIO_COLOR_KEY_SAVED_IN_BRITISH_SPELLING) {
+            studio.entry(STUDIO_COLOR_KEY).or_insert(color);
+        }
         let mut metadata = match studio.remove(STUDIO_METADATA_KEY) {
             None => Map::new(),
             Some(Value::Object(metadata)) => metadata,
@@ -140,7 +150,7 @@ impl TryFrom<Map<String, Value>> for StreamGraphNodeStudioFields {
                 if under_a_contract {
                     return Err(format!(
                         "`studio.{key}` is not a key of the studio contract, which takes \
-                         `position`, `group`, `comment`, `colour`, `collapsed` and `metadata`; \
+                         `position`, `group`, `comment`, `color`, `collapsed` and `metadata`; \
                          put anything else under `metadata`"
                     ));
                 }
@@ -163,7 +173,7 @@ impl TryFrom<Map<String, Value>> for StreamGraphNodeStudioFields {
                     fields.group = value.as_str().and_then(|text| Uuid::parse_str(text).ok())
                 }
                 "comment" => fields.comment = value.as_str().map(str::to_owned),
-                "colour" => fields.colour = value.as_str().map(str::to_owned),
+                STUDIO_COLOR_KEY => fields.color = value.as_str().map(str::to_owned),
                 _ => fields.collapsed = value.as_bool(),
             }
         }
@@ -186,7 +196,7 @@ impl From<StreamGraphNodeStudioFields> for Map<String, Value> {
             position,
             group,
             comment,
-            colour,
+            color,
             collapsed,
             metadata,
         } = fields;
@@ -202,8 +212,8 @@ impl From<StreamGraphNodeStudioFields> for Map<String, Value> {
         if let Some(comment) = comment {
             studio.insert("comment".to_owned(), Value::String(comment));
         }
-        if let Some(colour) = colour {
-            studio.insert("colour".to_owned(), Value::String(colour));
+        if let Some(color) = color {
+            studio.insert(STUDIO_COLOR_KEY.to_owned(), Value::String(color));
         }
         if let Some(collapsed) = collapsed {
             studio.insert("collapsed".to_owned(), Value::Bool(collapsed));

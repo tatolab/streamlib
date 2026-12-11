@@ -77,6 +77,6 @@ export function seaPointAt(frame: CameraFrame, across: number, down: number, asp
   const ray = [0, 1, 2].map((axis) => (frame.forward[axis] ?? 0) * frame.focal + (frame.right[axis] ?? 0) * x + (frame.up[axis] ?? 0) * y);
   const [rayAcross = 0, rayAlong = 0, rayUp = 0] = ray;
   if (rayUp >= -1e-6) return null;
-  const travelled = frame.position[2] / -rayUp;
-  return [frame.position[0] + rayAcross * travelled, frame.position[1] + rayAlong * travelled];
+  const traveled = frame.position[2] / -rayUp;
+  return [frame.position[0] + rayAcross * traveled, frame.position[1] + rayAlong * traveled];
 }

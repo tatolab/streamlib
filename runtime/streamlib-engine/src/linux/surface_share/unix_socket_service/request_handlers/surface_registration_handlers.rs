@@ -135,7 +135,7 @@ pub(in crate::linux::surface_share::unix_socket_service) fn handle_register(
         .unwrap_or("dma_buf");
     // Producer's declared layout (i32 per `VkImageLayout`). Absent or
     // unparseable defaults to `VK_IMAGE_LAYOUT_UNDEFINED` (0) — the
-    // back-compat behaviour for clients that haven't been updated to
+    // back-compat behavior for clients that haven't been updated to
     // publish layout state through the surface-share wire format.
     let current_image_layout = request
         .get("current_image_layout")

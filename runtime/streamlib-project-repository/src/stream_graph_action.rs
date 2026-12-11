@@ -23,16 +23,16 @@ pub const IMPORT_GRAPH_GENERATOR_GENERATOR_ARGUMENT_DESCRIPTION: &str = "The gra
 pub const IMPORT_GRAPH_GENERATOR_NAME_ARGUMENT_DESCRIPTION: &str = "The fragment node's name, cast to lowercase URL-safe; the generator's own name when omitted. A top-level fragment of that name is refreshed, and any other node of that name refuses the import.";
 /// How a group action's `group` is described to its caller.
 pub const GROUP_ARGUMENT_DESCRIPTION: &str =
-    "The labelled group, by the UUID `graph` lists under `groups` and `add_group` answers.";
+    "The labeled group, by the UUID `graph` lists under `groups` and `add_group` answers.";
 /// How a group's `title` is described to its caller.
 pub const GROUP_TITLE_ARGUMENT_DESCRIPTION: &str =
     "The group's title, which Tato Studio draws on its frame.";
 /// How a group's `description` is described to its caller.
 pub const GROUP_DESCRIPTION_ARGUMENT_DESCRIPTION: &str =
     "What the group's nodes do, for the next person who reads the graph.";
-/// How a group's `colour` is described to its caller.
-pub const GROUP_COLOUR_ARGUMENT_DESCRIPTION: &str =
-    "The colour Tato Studio draws the group's frame with, e.g. `#3b82f6`.";
+/// How a group's `color` is described to its caller.
+pub const GROUP_COLOR_ARGUMENT_DESCRIPTION: &str =
+    "The color Tato Studio draws the group's frame with, e.g. `#3b82f6`.";
 /// How `use_dependency_stream`'s `project` is described to its caller.
 pub const DEPENDENCY_PROJECT_ARGUMENT_DESCRIPTION: &str = "The imported project, by the UUID `add_dependency` answers and `tatolab-project.json` lists under `dependencies`.";
 /// How `use_dependency_stream`'s `dependency_stream` is described to its caller.
@@ -45,7 +45,7 @@ pub const NODE_INPUT_ARGUMENT_DESCRIPTION: &str = "The input's name, as `graph` 
 /// How `set_node_input_value`'s `value` is described to its caller.
 pub const NODE_INPUT_VALUE_ARGUMENT_DESCRIPTION: &str = "The value the input holds while no link feeds it, in its pin type's stored form; a link into the input wins over it. Omit it, or send `null`, to take the value off, so the input reads its declared default. A value the input does not take is refused with `input_value_not_valid`, never clamped.";
 /// How a node's `studio` is described to its caller.
-pub const NODE_STUDIO_FIELDS_ARGUMENT_DESCRIPTION: &str = "What Tato Studio draws the node with, under the studio contract: `position` an `[x, y]` pair of numbers, `group` a labelled group's UUID, `comment` and `colour` strings, `collapsed` a bool, and anything else a client keeps under `metadata`, an object kept as given. A key of the wrong shape, or any other key, is refused by name.";
+pub const NODE_STUDIO_FIELDS_ARGUMENT_DESCRIPTION: &str = "What Tato Studio draws the node with, under the studio contract: `position` an `[x, y]` pair of numbers, `group` a labeled group's UUID, `comment` and `color` strings, `collapsed` a bool, and anything else a client keeps under `metadata`, an object kept as given. A key of the wrong shape, or any other key, is refused by name.";
 /// How a note action's `note` is described to its caller.
 pub const NOTE_ARGUMENT_DESCRIPTION: &str =
     "The canvas note, by the UUID `graph` lists under `notes` and `add_note` answers.";
@@ -298,7 +298,7 @@ pub enum StreamGraphAction<Stream = Uuid> {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         label: Option<String>,
     },
-    /// Make a labelled group of nodes of one level of the stream.
+    /// Make a labeled group of nodes of one level of the stream.
     AddGroup {
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
         stream: Stream,
@@ -310,9 +310,9 @@ pub enum StreamGraphAction<Stream = Uuid> {
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GROUP_DESCRIPTION_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         description: Option<String>,
-        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GROUP_COLOUR_ARGUMENT_DESCRIPTION))]
+        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GROUP_COLOR_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        colour: Option<String>,
+        color: Option<String>,
         #[cfg_attr(
             feature = "mcp-tool-json-schema",
             schemars(
@@ -321,7 +321,7 @@ pub enum StreamGraphAction<Stream = Uuid> {
         )]
         nodes: Vec<String>,
     },
-    /// Set a labelled group's title, description or colour.
+    /// Set a labeled group's title, description or color.
     SetGroupFields {
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
         stream: Stream,
@@ -336,9 +336,9 @@ pub enum StreamGraphAction<Stream = Uuid> {
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GROUP_DESCRIPTION_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         description: Option<String>,
-        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GROUP_COLOUR_ARGUMENT_DESCRIPTION))]
+        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GROUP_COLOR_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        colour: Option<String>,
+        color: Option<String>,
     },
     /// Place a stream of an imported project as a fragment node referencing it.
     UseDependencyStream {
@@ -444,7 +444,7 @@ pub enum StreamGraphAction<Stream = Uuid> {
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = NOTE_ARGUMENT_DESCRIPTION))]
         note: String,
     },
-    /// Take out a labelled group, its nodes left ungrouped.
+    /// Take out a labeled group, its nodes left ungrouped.
     RemoveGroup {
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
         stream: Stream,
@@ -689,14 +689,14 @@ impl<Stream> StreamGraphAction<Stream> {
                 level,
                 title,
                 description,
-                colour,
+                color,
                 nodes,
             } => StreamGraphAction::AddGroup {
                 stream: name_the_stream(stream),
                 level,
                 title,
                 description,
-                colour,
+                color,
                 nodes,
             },
             Self::SetGroupFields {
@@ -705,14 +705,14 @@ impl<Stream> StreamGraphAction<Stream> {
                 group,
                 title,
                 description,
-                colour,
+                color,
             } => StreamGraphAction::SetGroupFields {
                 stream: name_the_stream(stream),
                 level,
                 group,
                 title,
                 description,
-                colour,
+                color,
             },
             Self::UseDependencyStream {
                 stream,

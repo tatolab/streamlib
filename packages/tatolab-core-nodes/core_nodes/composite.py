@@ -3,8 +3,8 @@
 
 """Picture nodes that combine two pictures into one.
 
-The blends that light a up (Add, Screen and Difference) work on a's colour as it shows over
-black, so where a is see-through they lay b's light on nothing rather than on a's hidden colour,
+The blends that light a up (Add, Screen and Difference) work on a's color as it shows over
+black, so where a is see-through they lay b's light on nothing rather than on a's hidden color,
 and the result turns as opaque as the light they lay there: a glow added over transparent black
 shows around each dot, not only on it. Multiply only darkens what a shows, so it keeps a's
 alpha.
@@ -42,8 +42,8 @@ float4 Over(ImageInput background, ImageInput foreground, float opacity)
     float cover = top.a * saturate(opacity);
     float background_shown = background.pixel.a * (1.0 - cover);
     float alpha = cover + background_shown;
-    float3 colour = top.rgb * cover + background.pixel.rgb * background_shown;
-    return float4(alpha > 0.0 ? colour / alpha : float3(0.0, 0.0, 0.0), alpha);
+    float3 color = top.rgb * cover + background.pixel.rgb * background_shown;
+    return float4(alpha > 0.0 ? color / alpha : float3(0.0, 0.0, 0.0), alpha);
 }
 """,
 )

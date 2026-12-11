@@ -167,7 +167,7 @@ fn run_playback_writer_thread(inputs: PlaybackWriterThreadInputs) {
         vec![0u8; playback_stream_format.interleaved_byte_count_for(period_sample_count)];
     let mut consecutive_silent_waits = 0;
 
-    // Labelled because the write loop below it has to leave both: a stream
+    // Labeled because the write loop below it has to leave both: a stream
     // that recovery could not put back together has nothing left to write into.
     // Named for what this loop iterates, so the `break` inside that inner loop
     // reads unambiguously from where it sits.

@@ -48,7 +48,7 @@ use crate::core::graph::{
     refuse_a_reference_to_a_node_of_the_wrong_type,
     refuse_a_second_referrer_of_a_node_that_takes_one,
 };
-use crate::core::json_schema::{LabelledNodeGroup, LinkPortRefOutput};
+use crate::core::json_schema::{LabeledNodeGroup, LinkPortRefOutput};
 use crate::core::nodes::NodeTypesOneStreamResolves;
 use crate::core::{Error, PortDirection, Result};
 
@@ -82,9 +82,9 @@ pub struct GraphSnapshot {
     /// Every link, each end a node's port.
     pub links: Vec<GraphSnapshotLink>,
 
-    /// Every labelled group of the stream's own level, which nothing that runs reads.
+    /// Every labeled group of the stream's own level, which nothing that runs reads.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub groups: Vec<LabelledNodeGroup>,
+    pub groups: Vec<LabeledNodeGroup>,
 
     /// What Tato Studio draws beside the nodes, its canvas notes, under the studio contract;
     /// nothing that runs reads it.
@@ -107,7 +107,7 @@ struct GraphSnapshotAsWritten {
     #[serde(default)]
     links: Vec<GraphSnapshotLink>,
     #[serde(default)]
-    groups: Vec<LabelledNodeGroup>,
+    groups: Vec<LabeledNodeGroup>,
     #[serde(default)]
     studio: Option<serde_json::Value>,
 }
@@ -232,7 +232,7 @@ pub struct GraphSnapshotNode {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exposed_config_fields: Vec<String>,
 
-    /// What the studio draws the node with: canvas position, group, comment, colour.
+    /// What the studio draws the node with: canvas position, group, comment, color.
     #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub studio: serde_json::Map<String, serde_json::Value>,
 
@@ -269,9 +269,9 @@ pub struct GraphFragment {
     #[serde(default)]
     pub links: Vec<GraphSnapshotLink>,
 
-    /// Every labelled group the generator made of those nodes.
+    /// Every labeled group the generator made of those nodes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub groups: Vec<LabelledNodeGroup>,
+    pub groups: Vec<LabeledNodeGroup>,
 
     /// Each setting the generator promotes, as its run declared it: an input of the fragment
     /// node, in the form a node type's described input takes.

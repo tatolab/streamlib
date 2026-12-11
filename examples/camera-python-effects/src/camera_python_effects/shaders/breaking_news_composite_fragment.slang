@@ -228,8 +228,8 @@ float4 main(FullscreenTriangleVertexToFragment fragment) : SV_Target0 {
     // screen, and a light vignette pulling the corners down under the HUD.
     float interlace = lerp(0.955, 1.0, step(1.0, fmod(fragment.clip_position.y, 2.0)));
     result.rgb *= interlace;
-    float2 uv_from_centre = fragment.screen_uv * 2.0 - 1.0;
-    result.rgb *= clamp(1.0 - dot(uv_from_centre, uv_from_centre) * 0.16, 0.78, 1.0);
+    float2 uv_from_center = fragment.screen_uv * 2.0 - 1.0;
+    result.rgb *= clamp(1.0 - dot(uv_from_center, uv_from_center) * 0.16, 0.78, 1.0);
 
     return result;
 }

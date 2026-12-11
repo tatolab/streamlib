@@ -663,7 +663,7 @@ pub fn parse_h265_sequence_parameter_set(reader: &mut RbspBitstreamReader) -> Op
     sps.flags.strong_intra_smoothing_enabled_flag = reader.u(1)? != 0;
 
     // VUI parameters — parse only the color-relevant subset
-    // (aspect-ratio + video_signal_type → colour_description).
+    // (aspect-ratio + video_signal_type → color_description).
     // The rest of the VUI is left unparsed; full H.265 VUI parsing
     // is huge and not needed for decode correctness.
     sps.flags.vui_parameters_present_flag = reader.u(1)? != 0;

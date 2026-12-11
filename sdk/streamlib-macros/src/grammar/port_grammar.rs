@@ -636,7 +636,7 @@ fn parse_pin_type(pin_type_ident: &Ident, port_name: &str) -> syn::Result<PinTyp
 /// `= match_device`, the whole-contract sentinel.
 ///
 /// The values are validated here rather than at the read seam so a contract
-/// the stage could not honour never compiles. `channels` may be omitted and
+/// the stage could not honor never compiles. `channels` may be omitted and
 /// then means the source's own count, whatever it is.
 fn parse_audio_window_contract(
     content: ParseStream<'_>,
@@ -743,7 +743,7 @@ fn parse_audio_window_contract(
         hop: hop.unwrap_or(window_size),
     };
     values
-        .refuse_if_unhonourable()
+        .refuse_if_unhonorable()
         .map_err(|refusal| syn::Error::new(key_span, format!("port `{port_name}`: {refusal}")))?;
 
     Ok(AudioWindowContract::Declaration(values))

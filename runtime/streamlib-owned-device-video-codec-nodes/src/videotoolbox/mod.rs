@@ -4,7 +4,7 @@
 //! The codec nodes on macOS: hardware H.264 and H.265 on Apple's media engine
 //! through VideoToolbox, with every frame crossing the host on an IOSurface.
 
-pub mod core_video_picture_colour;
+pub mod core_video_picture_color;
 pub mod videotoolbox_compression_session;
 pub mod videotoolbox_decompression_session;
 pub mod videotoolbox_video_decoder;
@@ -84,13 +84,13 @@ fn cf_dictionary_of_booleans(
 
 /// Build CoreVideo's pixel-format dictionary once, before a session's pools
 /// reach it: CoreVideo builds it lazily and not thread-safely.
-fn ensure_core_video_pixel_format_dictionary_is_initialised() {
-    static INITIALISED: Once = Once::new();
-    INITIALISED.call_once(|| {
+fn ensure_core_video_pixel_format_dictionary_is_initialized() {
+    static INITIALIZED: Once = Once::new();
+    INITIALIZED.call_once(|| {
         let every_pixel_format_description =
             CVPixelFormatDescriptionArrayCreateWithAllPixelFormatTypes(None);
         tracing::debug!(
-            initialised = every_pixel_format_description.is_some(),
+            initialized = every_pixel_format_description.is_some(),
             "CoreVideo's pixel-format dictionary built"
         );
     });

@@ -54,9 +54,9 @@ mod depth_tested_draw_tests;
 mod depth_tested_mesh_draw_tests;
 mod geometry_buffer_draw_tests;
 mod graphics_draw_batch_tests;
-mod graphics_draw_rendering_and_synchronisation_tests;
+mod graphics_draw_rendering_and_synchronization_tests;
 mod graphics_kernel_registration_and_refusal_tests;
-mod kept_and_several_colour_target_tests;
+mod kept_and_several_color_target_tests;
 mod mip_chain_draw_fill_and_sampler_tests;
 mod texture_array_draw_tests;
 mod uniform_buffer_draw_tests;
@@ -88,7 +88,7 @@ float4 main(uint vertex_index : SV_VulkanVertexID) : SV_Position {
 }
 ";
 
-/// Inverts the sampled input's colour and keeps its alpha, so the
+/// Inverts the sampled input's color and keeps its alpha, so the
 /// rendered pixels prove which surface the named binding resolved to.
 const INVERT_SAMPLED_INPUT_FRAGMENT_SLANG: &str = "\
 [[vk::binding(0, 0)]] Sampler2D source_image;
@@ -113,12 +113,12 @@ float4 main(float4 fragment_position : SV_Position) : SV_Target {
 const SEED_RGBA: [u8; 4] = [10, 20, 30, 255];
 const INVERTED_RGBA: [u8; 4] = [245, 235, 225, 255];
 
-/// Seeded into a colour target no draw fully covers: neither stage of
+/// Seeded into a color target no draw fully covers: neither stage of
 /// the kernel writes it, so a pixel still carrying it was loaded rather
 /// than cleared.
 const UNCOVERED_SENTINEL_RGBA: [u8; 4] = [3, 5, 7, 255];
 
-/// What the handler's clear colour leaves in a pixel the draw missed.
+/// What the handler's clear color leaves in a pixel the draw missed.
 const TRANSPARENT_BLACK_RGBA: [u8; 4] = [0, 0, 0, 0];
 
 /// The baseline pipeline state every register request starts from —
@@ -241,7 +241,7 @@ fn batch_of(request_id: &str, draws: Vec<DrawRequest>) -> EscalateRequest {
 }
 
 /// Baseline draw — vertex-fabricating (no vertex buffers, no index buffer),
-/// one colour target, a simple Draw of the full-screen triangle's three
+/// one color target, a simple Draw of the full-screen triangle's three
 /// vertices.
 fn make_run_req(request_id: &str, kernel_id: &str, surface_uuid: &str) -> DrawRequest {
     DrawRequest {
@@ -311,10 +311,10 @@ fn register_graphics_kernel_or_panic(
     }
 }
 
-/// Hands each fragment the colour its vertex stage passed on.
-const PASS_THE_COLOUR_THROUGH_FRAGMENT_SLANG: &str = "\
-float4 main(float4 position : SV_Position, float4 colour : COLOR0) : SV_Target {
-    return colour;
+/// Hands each fragment the color its vertex stage passed on.
+const PASS_THE_COLOR_THROUGH_FRAGMENT_SLANG: &str = "\
+float4 main(float4 position : SV_Position, float4 color : COLOR0) : SV_Target {
+    return color;
 }
 ";
 
@@ -449,14 +449,14 @@ fn create_geometry_buffer_or_panic(
     }
 }
 
-/// A `colour_side`² colour target and a `depth_side`² depth target
+/// A `color_side`² color target and a `depth_side`² depth target
 /// registered under the given ids, returned held so neither slot is recycled
 /// under its registration.
-fn registered_colour_and_depth_targets(
+fn registered_color_and_depth_targets(
     sandbox: &GpuContextLimitedAccess,
-    colour_surface_id: &str,
+    color_surface_id: &str,
     depth_surface_id: &str,
-    colour_side: u32,
+    color_side: u32,
     depth_side: u32,
 ) -> (
     crate::core::context::PooledTextureHandle,
@@ -464,42 +464,42 @@ fn registered_colour_and_depth_targets(
 ) {
     sandbox
         .escalate(|full| {
-            let colour = full.host_inner().acquire_texture(
-                &TexturePoolDescriptor::new(colour_side, colour_side, TextureFormat::Rgba8Unorm)
+            let color = full.host_inner().acquire_texture(
+                &TexturePoolDescriptor::new(color_side, color_side, TextureFormat::Rgba8Unorm)
                     .with_usage(TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC),
             )?;
             let depth = full.host_inner().acquire_texture(
                 &TexturePoolDescriptor::new(depth_side, depth_side, TextureFormat::Depth32Float)
                     .with_usage(TextureUsages::DEPTH_ATTACHMENT),
             )?;
-            full.register_texture(colour_surface_id, colour.texture().clone());
+            full.register_texture(color_surface_id, color.texture().clone());
             full.register_texture(depth_surface_id, depth.texture().clone());
-            Ok((colour, depth))
+            Ok((color, depth))
         })
-        .expect("a colour target and a depth target")
+        .expect("a color target and a depth target")
 }
 
-/// Every RGBA8 pixel of the `side`² colour target `colour`, read back.
+/// Every RGBA8 pixel of the `side`² color target `color`, read back.
 fn every_pixel_of(
     sandbox: &GpuContextLimitedAccess,
-    colour: &crate::core::rhi::Texture,
+    color: &crate::core::rhi::Texture,
     side: u32,
 ) -> Vec<u8> {
     sandbox
         .escalate(|full| {
             let readback = full.create_texture_readback(
-                "colour-readback",
+                "color-readback",
                 side,
                 side,
                 TextureFormat::Rgba8Unorm,
             )?;
             let ticket = readback.submit(
-                colour,
+                color,
                 crate::core::rhi::TextureSourceLayout::ColorAttachment,
             )?;
             Ok(readback.wait_and_read(ticket, 2_000_000_000)?.to_vec())
         })
-        .expect("the colour target reads back")
+        .expect("the color target reads back")
 }
 
 /// Makes `run` an indexed draw of `index_count` `u16` indices from

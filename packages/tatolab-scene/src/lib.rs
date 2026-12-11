@@ -631,7 +631,7 @@ impl PyDrawingTextures {
         })
     }
 
-    /// The light the environment's dome sends where its image is white, its colour times its
+    /// The light the environment's dome sends where its image is white, its color times its
     /// intensity, as red, green and blue; `None` for a stage with no environment.
     #[getter]
     fn environment_radiance(&self) -> Option<(f32, f32, f32)> {
@@ -788,7 +788,7 @@ fn tuple_of(point: gf::Vec3d) -> (f64, f64, f64) {
     (point.x, point.y, point.z)
 }
 
-/// Three numbers, as Python passes a position, rotation, scale or colour.
+/// Three numbers, as Python passes a position, rotation, scale or color.
 type PyTriple = (f64, f64, f64);
 
 /// A pose as `SceneStage.pose_of` hands it over: its translate, rotate and scale.

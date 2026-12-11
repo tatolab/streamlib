@@ -43,7 +43,7 @@ struct HalftoneLensDials {
 static const float LENS_RADIUS = 0.3;
 // How many pixels apart the dots sit under the lens.
 static const float DOT_CELL_SIZE = 8.0;
-// How far the gaps between the dots fade toward grey.
+// How far the gaps between the dots fade toward gray.
 static const float GAP_FADE = 0.35;
 
 [numthreads(8, 8, 1)]
@@ -53,19 +53,19 @@ void main(uint3 invocation : SV_DispatchThreadID) {
     }
     float4 source = source_frame.Load(int3(invocation.xy, 0));
     float2 pixel = float2(invocation.xy) + 0.5;
-    float2 lens_centre = dials.frame_size * float2(
+    float2 lens_center = dials.frame_size * float2(
         0.5 + 0.3 * sin(dials.seconds * 0.4),
         0.5 + 0.25 * sin(dials.seconds * 0.55)
     );
-    float distance_from_lens_centre = length(pixel - lens_centre) / dials.frame_size.y;
+    float distance_from_lens_center = length(pixel - lens_center) / dials.frame_size.y;
     float under_the_lens =
-        1.0 - smoothstep(LENS_RADIUS * 0.92, LENS_RADIUS, distance_from_lens_centre);
+        1.0 - smoothstep(LENS_RADIUS * 0.92, LENS_RADIUS, distance_from_lens_center);
 
     // Each cell keeps a round dot of the picture and fades the gap around it
-    // toward grey, so the dots show on every colour, black included.
-    float2 cell_centre = (floor(pixel / DOT_CELL_SIZE) + 0.5) * DOT_CELL_SIZE;
+    // toward gray, so the dots show on every color, black included.
+    float2 cell_center = (floor(pixel / DOT_CELL_SIZE) + 0.5) * DOT_CELL_SIZE;
     float dot_radius = DOT_CELL_SIZE * 0.42;
-    float in_the_dot = 1.0 - smoothstep(dot_radius - 1.0, dot_radius, length(pixel - cell_centre));
+    float in_the_dot = 1.0 - smoothstep(dot_radius - 1.0, dot_radius, length(pixel - cell_center));
     float3 gap = lerp(source.rgb, float3(0.5), GAP_FADE);
     float3 dotted = lerp(gap, source.rgb, in_the_dot);
 
@@ -153,7 +153,7 @@ def HalftoneLensEffect(
             push_constants=HALFTONE_LENS_DIALS.pack(frame.width, frame.height, seconds),
         )
         video_to_downstream.write(
-            TextureToWrite.of_texture(halftone_frame, frame.colour),
+            TextureToWrite.of_texture(halftone_frame, frame.color),
             timestamp_ns=frame.timestamp_ns,
         )
 

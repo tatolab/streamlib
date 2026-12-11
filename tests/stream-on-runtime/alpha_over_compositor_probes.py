@@ -39,7 +39,7 @@ RESULT_MARKER = "MARKER:PROBE_RESULT "
 CANVAS_WIDTH = 32
 CANVAS_HEIGHT = 24
 
-#: How often each colour source publishes.
+#: How often each color source publishes.
 SOURCE_INTERVAL_MS = 20
 
 #: How long after its first composite the probe reports, so every source that
@@ -51,8 +51,8 @@ FIRST_COMPOSITE_DEADLINE_SECONDS = 8.0
 
 _FILL_KERNEL_SLANG = """\
 [[vk::binding(0, 0)]] [format("rgba8")] RWTexture2D<float4> filled_frame;
-struct FillColour { float4 premultiplied_rgba; };
-[[vk::push_constant]] ConstantBuffer<FillColour> fill;
+struct FillColor { float4 premultiplied_rgba; };
+[[vk::push_constant]] ConstantBuffer<FillColor> fill;
 [numthreads(8, 8, 1)]
 void main(uint3 invocation : SV_DispatchThreadID) {
     uint width;
@@ -64,9 +64,9 @@ void main(uint3 invocation : SV_DispatchThreadID) {
 """
 
 
-@node.meta(description="Publishes frames of one premultiplied RGBA colour")
+@node.meta(description="Publishes frames of one premultiplied RGBA color")
 @node(execution="continuous", interval_ms=SOURCE_INTERVAL_MS)
-def SolidPremultipliedColourSource(
+def SolidPremultipliedColorSource(
     *,
     video: OutputPin[Annotated[Texture, TexturePixelFormats("rgba8_unorm")]],
     width: Input[int] = Input(64),

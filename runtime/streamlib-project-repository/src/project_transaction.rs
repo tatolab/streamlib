@@ -130,7 +130,7 @@ pub enum ProjectSettingsAction {
         node_type: String,
         group: Option<String>,
     },
-    /// Take the project's colour spaces, displays, views and looks from the OpenColorIO config
+    /// Take the project's color spaces, displays, views and looks from the OpenColorIO config
     /// `config`, a built-in one by its `ocio://` name or a file by its path inside the project,
     /// or with `None` from OCIO's ACES studio config.
     SetProjectOcio { ocio: Option<String> },
@@ -556,7 +556,7 @@ pub enum ProjectSettingsOperation {
         from: Option<String>,
         to: Option<String>,
     },
-    /// The OpenColorIO config the project takes its colour from went from `from` to `to`,
+    /// The OpenColorIO config the project takes its color from went from `from` to `to`,
     /// `None` for OCIO's ACES studio config.
     SetProjectOcio {
         from: Option<String>,

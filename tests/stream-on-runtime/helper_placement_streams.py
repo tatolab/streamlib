@@ -51,7 +51,7 @@ from helper_placement_nodes import (
 )
 
 
-def _labelled_source_into_sink(
+def _labeled_source_into_sink(
     stream_builder: StreamBuilder, label: str, *, sink_name: "str | None" = None
 ) -> None:
     source = stream_builder.add(ReportsItsOwnProcessSource, input_values={"label": label})
@@ -60,40 +60,40 @@ def _labelled_source_into_sink(
 
 
 @graph_generator
-def first_labelled_source_into_sink(stream_builder: StreamBuilder) -> None:
-    """A source labelled `first` into a sink reporting where its bags came from."""
-    _labelled_source_into_sink(stream_builder, "first")
+def first_labeled_source_into_sink(stream_builder: StreamBuilder) -> None:
+    """A source labeled `first` into a sink reporting where its bags came from."""
+    _labeled_source_into_sink(stream_builder, "first")
 
 
 @graph_generator
-def only_labelled_source_into_sink(stream_builder: StreamBuilder) -> None:
-    """A source labelled `only` into a sink reporting where its bags came from."""
-    _labelled_source_into_sink(stream_builder, "only")
+def only_labeled_source_into_sink(stream_builder: StreamBuilder) -> None:
+    """A source labeled `only` into a sink reporting where its bags came from."""
+    _labeled_source_into_sink(stream_builder, "only")
 
 
 @graph_generator
-def reaped_labelled_source_into_sink(stream_builder: StreamBuilder) -> None:
-    """A source labelled `reaped` into a sink reporting where its bags came from."""
-    _labelled_source_into_sink(stream_builder, "reaped")
+def reaped_labeled_source_into_sink(stream_builder: StreamBuilder) -> None:
+    """A source labeled `reaped` into a sink reporting where its bags came from."""
+    _labeled_source_into_sink(stream_builder, "reaped")
 
 
 @graph_generator
-def two_labelled_sources_each_into_its_own_sink(stream_builder: StreamBuilder) -> None:
+def two_labeled_sources_each_into_its_own_sink(stream_builder: StreamBuilder) -> None:
     """Two instances of one source class, each into a sink named for its label."""
     for label in ("first", "second"):
-        _labelled_source_into_sink(stream_builder, label, sink_name=f"{label}Sink")
+        _labeled_source_into_sink(stream_builder, label, sink_name=f"{label}Sink")
 
 
 @graph_generator
 def dies_abruptly_beside_a_survivor_pair(stream_builder: StreamBuilder) -> None:
     """A node that takes its own process down, beside a source-sink pair."""
     stream_builder.add(DiesAbruptlyProbe)
-    _labelled_source_into_sink(stream_builder, "survivor")
+    _labeled_source_into_sink(stream_builder, "survivor")
 
 
 @graph_generator
-def stale_build_labelled_source(stream_builder: StreamBuilder) -> None:
-    """A lone source labelled `stale`, for a helper made to see another build."""
+def stale_build_labeled_source(stream_builder: StreamBuilder) -> None:
+    """A lone source labeled `stale`, for a helper made to see another build."""
     stream_builder.add(ReportsItsOwnProcessSource, input_values={"label": "stale"})
 
 

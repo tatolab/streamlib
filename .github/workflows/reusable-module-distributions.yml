@@ -332,7 +332,7 @@ jobs:
 
       # Every wheel that built, also when another did not.
       - name: Keep the wheels for the upload
-        if: ${{ !cancelled() }}
+        if: ${{ !canceled() }}
         uses: actions/upload-artifact@v7
         with:
           name: module-distribution-aarch64-apple-darwin
@@ -345,7 +345,7 @@ jobs:
   # later run's pages always list an earlier run's wheels.
   publish-the-modules-to-the-tatolab-package-index:
     name: Publish the modules that built to get.tatolab.com/simple/
-    if: ${{ !cancelled() }}
+    if: ${{ !canceled() }}
     needs:
       - build-the-tatolab-stream-the-catalog-describes-with
       - build-tatolab-webrtc-distribution

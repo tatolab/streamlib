@@ -138,7 +138,7 @@ pub mod sdk {
         #[cfg(target_os = "macos")]
         pub use streamlib_engine::apple_surface_share;
 
-        /// The resolved colour → V4L2 map, for a built-in that signals a V4L2
+        /// The resolved color → V4L2 map, for a built-in that signals a V4L2
         /// output device at `S_FMT`.
         #[cfg(target_os = "linux")]
         pub use streamlib_engine::linux_v4l2_color;

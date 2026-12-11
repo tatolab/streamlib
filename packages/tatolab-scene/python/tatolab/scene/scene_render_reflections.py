@@ -15,7 +15,7 @@ grain over the pixels around each one that lie on its surface, more widely the r
 and the anti-aliasing averages the rest as the offsets move from frame to frame. Its share fades
 out where the ray leaves the picture, runs back towards the camera, reaches past the scene drawn
 or meets a glowing surface, which lights nothing in Scene Render and so is not reflected either;
-the colour pass takes the dome's light for the rest. A first frame, with no frame before, takes
+the color pass takes the dome's light for the rest. A first frame, with no frame before, takes
 the dome's light alone.
 """
 
@@ -53,7 +53,7 @@ REFLECTIONS_TARGETS = {
     REFLECTIONS: (REFLECTIONS_FORMAT, DRAWN_AND_READ_USAGE),
 }
 
-#: The bindings the colour pass reads the reflections through, and the nearness of the surface
+#: The bindings the color pass reads the reflections through, and the nearness of the surface
 #: each pixel's reflections were traced for.
 SCENE_REFLECTIONS_BINDING = "scene_reflections"
 SCENE_REFLECTIONS_NEARNESS_BINDING = "scene_reflections_nearness"
@@ -187,7 +187,7 @@ float scene_depth_at(float2 pixel) {{
 
 // Where between its first two steps a pixel's march starts, from 0 to 1: interleaved gradient
 // noise (Jimenez, "Next Generation Post Processing in Call of Duty: Advanced Warfare", 2014), so
-// neighbours' steps fall between each other's and the steps' bands break into noise the
+// neighbors' steps fall between each other's and the steps' bands break into noise the
 // anti-aliasing averages away as the phase moves.
 float march_offset(float2 pixel) {{
     float2 moved = pixel + 5.588238 * march_offset_phase;
@@ -296,22 +296,22 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
                 * (1.0 - smoothstep(FADING_FROM, FADED_BY, roughness));
     if (share <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);
     // The lobe's cone widens over the ray's length, as wide as GGX's alpha makes it.
-    float travelled = length(hit - start);
-    float blur_pixels = min(travelled * LOBE_TANGENT_PER_ALPHA * roughness * roughness, WIDEST_BLUR);
+    float traveled = length(hit - start);
+    float blur_pixels = min(traveled * LOBE_TANGENT_PER_ALPHA * roughness * roughness, WIDEST_BLUR);
     // Taps on a golden-angle spiral filling the blur's disc, turned by the pixel's march offset so
-    // neighbours' taps fall between each other's. The light kept is premultiplied by how much of
+    // neighbors' taps fall between each other's. The light kept is premultiplied by how much of
     // each pixel the scene covers: where a tap falls on the dome behind the scene, which the
-    // light holds none of, the share thins and the colour pass takes the dome there instead, as
+    // light holds none of, the share thins and the color pass takes the dome there instead, as
     // it does over clear glass that covers nothing.
     float turn = offset * 2.0 * PI;
     float4 light = float4(0.0, 0.0, 0.0, 0.0);
     float weights = 0.0;
     uint taps = blur_pixels >= 0.75 ? BLUR_TAPS : 1u;
     for (uint tap = 0u; tap < taps; tap++) {{
-        float from_centre = taps == 1u ? 0.0 : sqrt((float(tap) + 0.5) / float(taps));
+        float from_center = taps == 1u ? 0.0 : sqrt((float(tap) + 0.5) / float(taps));
         float angle = float(tap) * GOLDEN_ANGLE + turn;
-        float2 offset = float2(cos(angle), sin(angle)) * from_centre * blur_pixels / picture_size;
-        float weight = exp(-2.0 * from_centre * from_centre);
+        float2 offset = float2(cos(angle), sin(angle)) * from_center * blur_pixels / picture_size;
+        float weight = exp(-2.0 * from_center * from_center);
         light += {REFLECTIONS_LIGHT_THE_FRAME_BEFORE_BINDING}.SampleLevel(uv_before + offset, 0.0) * weight;
         weights += weight;
     }}
@@ -364,7 +364,7 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
 }}
 """
 
-#: The colour pass's reading of the reflections at its pixel, inserted with its bindings' first
+#: The color pass's reading of the reflections at its pixel, inserted with its bindings' first
 #: number in place of `THE_SCENE_REFLECTIONS_BINDING_NUMBER`.
 SCENE_REFLECTIONS_READ_SLANG = f"""
 [[vk::binding(THE_SCENE_REFLECTIONS_BINDING_NUMBER, 0)]] Sampler2D {SCENE_REFLECTIONS_BINDING};
@@ -374,7 +374,7 @@ SCENE_REFLECTIONS_READ_SLANG = f"""
 // reflects, and the share of the dome's reflected light it takes the place of: none where the
 // reflections were not found for the picture, or were traced for another surface at the pixel,
 // as one behind a see-through surface the depth and normals pass kept, or one beside an edge the
-// anti-aliasing's jitter moves the colour pass across.
+// anti-aliasing's jitter moves the color pass across.
 float4 scene_reflection_reaching(float4 position, float depth) {{
     uint width, height;
     {SCENE_REFLECTIONS_BINDING}.GetDimensions(width, height);
@@ -411,7 +411,7 @@ class SceneReflections:
         self._nothing_reflected: "dict[str, Any] | None" = None
         self._refused_at: "tuple[int, int] | None" = None
         self._frames_traced = 0
-        # The nearness this frame's passes trace for, which the colour pass compares with.
+        # The nearness this frame's passes trace for, which the color pass compares with.
         self._traced_for: Any = None
 
     def passes(
@@ -483,7 +483,7 @@ class SceneReflections:
         finish.let_go_of_the_light_kept()
 
     def binding(self, gpu: Any, traced: bool) -> "dict[str, Any]":
-        """What the colour pass binds: the reflections this frame's passes trace and the
+        """What the color pass binds: the reflections this frame's passes trace and the
         nearness they were traced for, where they are `traced`; otherwise the stand-ins that
         leave the dome's reflected light whole."""
         if traced:

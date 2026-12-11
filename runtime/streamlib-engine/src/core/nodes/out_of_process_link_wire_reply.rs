@@ -93,8 +93,8 @@ pub(crate) enum OutOfProcessLinkWireAnswerNoted {
     /// It settled the attempt it answers.
     SettledItsAttempt,
     /// It answers an attempt a newer one for the same link end, or the link's
-    /// unwiring, cancelled; it settles nothing.
-    DroppedAsTheAnswerToACancelledAttempt,
+    /// unwiring, canceled; it settles nothing.
+    DroppedAsTheAnswerToACanceledAttempt,
     /// It answers a command this far side was never sent, or one already
     /// answered.
     DroppedAsTheAnswerToNoCommandAwaited,
@@ -119,16 +119,16 @@ struct LinkWireAttemptsOfOneFarSide {
     awaiting_by_command_id: HashMap<OutOfProcessCommandId, LinkWireAttemptAwaitingItsAnswer>,
     /// The attempt each link end is waiting on, which a newer one replaces.
     latest_command_id_by_link_end: HashMap<(String, PortDirection), OutOfProcessCommandId>,
-    /// Each attempt cancelled before its answer arrived, held until that
+    /// Each attempt canceled before its answer arrived, held until that
     /// answer arrives so it is dropped by name. The far side answers every
     /// command it is sent, so each entry leaves with its answer.
-    cancelled_command_ids_still_owed_an_answer: HashSet<OutOfProcessCommandId>,
+    canceled_command_ids_still_owed_an_answer: HashSet<OutOfProcessCommandId>,
 }
 
 impl LinkWireAttemptsOfOneFarSide {
     fn cancel_the_attempt_awaiting(&mut self, command_id: OutOfProcessCommandId) {
         if self.awaiting_by_command_id.remove(&command_id).is_some() {
-            self.cancelled_command_ids_still_owed_an_answer
+            self.canceled_command_ids_still_owed_an_answer
                 .insert(command_id);
         }
     }
@@ -139,7 +139,7 @@ impl LinkWireAttemptsOfOneFarSide {
 ///
 /// The last attempt wins, per link end: a newer attempt for the same link in
 /// the same direction, or the link's unwiring, cancels the one before it, and
-/// an answer to a cancelled attempt settles nothing. A link whose two ends are
+/// an answer to a canceled attempt settles nothing. A link whose two ends are
 /// both this far side waits on one attempt per end.
 #[derive(Debug, Default)]
 pub(crate) struct LinksAwaitingTheirOutOfProcessWireReply {
@@ -148,7 +148,7 @@ pub(crate) struct LinksAwaitingTheirOutOfProcessWireReply {
 
 impl LinksAwaitingTheirOutOfProcessWireReply {
     /// Start waiting on the answer to the attempt `command_id` that wires
-    /// `link_id`'s end facing `port_direction`, cancelling that end's earlier
+    /// `link_id`'s end facing `port_direction`, canceling that end's earlier
     /// attempt.
     pub(crate) fn await_the_answer_to_a_link_wire_attempt(
         &self,
@@ -186,10 +186,10 @@ impl LinksAwaitingTheirOutOfProcessWireReply {
         let answered = {
             let mut attempts = self.attempts.lock();
             if attempts
-                .cancelled_command_ids_still_owed_an_answer
+                .canceled_command_ids_still_owed_an_answer
                 .remove(&command_id)
             {
-                return OutOfProcessLinkWireAnswerNoted::DroppedAsTheAnswerToACancelledAttempt;
+                return OutOfProcessLinkWireAnswerNoted::DroppedAsTheAnswerToACanceledAttempt;
             }
             let Entry::Occupied(awaiting) = attempts.awaiting_by_command_id.entry(command_id)
             else {
@@ -223,14 +223,14 @@ impl LinksAwaitingTheirOutOfProcessWireReply {
         let LinkWireAttemptsOfOneFarSide {
             awaiting_by_command_id,
             latest_command_id_by_link_end,
-            cancelled_command_ids_still_owed_an_answer,
+            canceled_command_ids_still_owed_an_answer,
         } = &mut *attempts;
         latest_command_id_by_link_end.retain(|(end_link_id, _), command_id| {
             if end_link_id != link_id {
                 return true;
             }
             if awaiting_by_command_id.remove(command_id).is_some() {
-                cancelled_command_ids_still_owed_an_answer.insert(*command_id);
+                canceled_command_ids_still_owed_an_answer.insert(*command_id);
             }
             false
         });
@@ -243,7 +243,7 @@ impl LinksAwaitingTheirOutOfProcessWireReply {
         let refused: Vec<Arc<OutOfProcessLinkWireReply>> = {
             let mut attempts = self.attempts.lock();
             attempts.latest_command_id_by_link_end.clear();
-            attempts.cancelled_command_ids_still_owed_an_answer.clear();
+            attempts.canceled_command_ids_still_owed_an_answer.clear();
             attempts
                 .awaiting_by_command_id
                 .drain()
@@ -355,7 +355,7 @@ mod tests {
                 "L-reconnected",
                 OutOfProcessLinkWireOutcome::OpenedByTheFarSide
             ),
-            OutOfProcessLinkWireAnswerNoted::DroppedAsTheAnswerToACancelledAttempt
+            OutOfProcessLinkWireAnswerNoted::DroppedAsTheAnswerToACanceledAttempt
         );
         assert_eq!(
             second_attempt.the_far_sides_answer(),
@@ -393,7 +393,7 @@ mod tests {
                 "L-retried",
                 refusal("the first attempt failed")
             ),
-            OutOfProcessLinkWireAnswerNoted::DroppedAsTheAnswerToACancelledAttempt
+            OutOfProcessLinkWireAnswerNoted::DroppedAsTheAnswerToACanceledAttempt
         );
         assert_eq!(
             awaiting.note_the_far_sides_answer_to(

@@ -91,7 +91,7 @@ impl<D: VulkanRhiDevice> VulkanSurfaceAdapter<D> {
         }
     }
 
-    /// Number of times the adapter has materialised its persistent
+    /// Number of times the adapter has materialized its persistent
     /// command pool. Stays at 0 before the first acquire, becomes 1
     /// after the first transition, and stays at 1 across every
     /// subsequent acquire.
@@ -172,7 +172,7 @@ impl<D: VulkanRhiDevice> VulkanSurfaceAdapter<D> {
     /// spec-correct. This is the right shape for the cross-process
     /// publishing seam: the cdylib's release path or the host setup
     /// hook calls this **after** the producer's framework-level
-    /// writes have drained, **before** signalling the timeline value
+    /// writes have drained, **before** signaling the timeline value
     /// the consumer waits on. The consumer's [`Path 2`] acquire (host
     /// side) or its own `acquire_from_foreign` (subprocess side) then
     /// pairs with this release.

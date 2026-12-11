@@ -12,7 +12,7 @@ if sys.platform == "linux":
         "V4l2ZeroCopyCameraCapture",
         "list_v4l2_capture_devices",
         "monotonic_now_ns",
-        "refuse_a_colour_space_the_table_lacks",
+        "refuse_a_color_space_the_table_lacks",
     ]
 
     @final
@@ -30,7 +30,7 @@ if sys.platform == "linux":
             max_width: int,
             max_height: int,
             output_pool_rotation_depth: int,
-            input_colour_space: str | None = None,
+            input_color_space: str | None = None,
         ) -> V4l2ZeroCopyCameraCapture:
             """Open the camera and adopt its buffers; publishing on `video_output_port` waits for `start`.
 
@@ -55,11 +55,11 @@ if sys.platform == "linux":
         @property
         def colour_primaries(self) -> str | None: ...
         @property
-        def colour_transfer(self) -> str | None: ...
+        def color_transfer(self) -> str | None: ...
         @property
-        def colour_matrix(self) -> str | None: ...
+        def color_matrix(self) -> str | None: ...
         @property
-        def colour_range(self) -> str | None: ...
+        def color_range(self) -> str | None: ...
         def start(self) -> None:
             """Stream on and publish every frame from the capture thread.
 
@@ -78,7 +78,7 @@ if sys.platform == "darwin":
         "CameraCaptureClosed",
         "list_avfoundation_capture_devices",
         "monotonic_now_ns",
-        "refuse_a_colour_space_the_table_lacks",
+        "refuse_a_color_space_the_table_lacks",
     ]
 
     @final
@@ -96,7 +96,7 @@ if sys.platform == "darwin":
             max_width: int,
             max_height: int,
             output_pool_rotation_depth: int,
-            input_colour_space: str | None = None,
+            input_color_space: str | None = None,
         ) -> AvFoundationZeroCopyCameraCapture:
             """Open the camera and settle camera access; publishing waits for `start`.
 
@@ -133,6 +133,6 @@ class CameraCaptureClosed(OSError):
 def monotonic_now_ns() -> int:
     """Nanoseconds on the clock capture timestamps are on."""
 
-def refuse_a_colour_space_the_table_lacks(name: str | None = None) -> None:
-    """Raises `ValueError` for a colour-space name the module SDK's table lacks; a blank name or
+def refuse_a_color_space_the_table_lacks(name: str | None = None) -> None:
+    """Raises `ValueError` for a color-space name the module SDK's table lacks; a blank name or
     `None` names none."""

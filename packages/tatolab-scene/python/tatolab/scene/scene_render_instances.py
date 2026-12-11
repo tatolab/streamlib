@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """The copies of each instanced object a Scene Render draws, such as an Instances node's: where
-each copy is, its size and its colour, as per-instance rows of a vertex buffer every draw of the
+each copy is, its size and its color, as per-instance rows of a vertex buffer every draw of the
 scene binds, and the draw that draws every copy of an object at once in each pass that draws the
 scene.
 
@@ -34,7 +34,7 @@ from .scene_render_shadows import MOST_SHADOW_TILES
 from .scene_state import NUMBERS_PER_COPY, AddedObject, ObjectCopies
 
 #: The floats of each instance's row: where its copy is and its tile, its size and which copy it
-#: is plus one, and its colour and a number unused.
+#: is plus one, and its color and a number unused.
 FLOATS_PER_ROW = 12
 
 #: How the vertex stage reads each instance's row, at locations 7 to 9.
@@ -60,15 +60,15 @@ _INDEXED = ("index_buffer", "index_type", "index_count")
 
 
 def rows_of(
-    tile: "numpy.ndarray", at: "numpy.ndarray", size: "numpy.ndarray", number: "numpy.ndarray", colour: "numpy.ndarray"
+    tile: "numpy.ndarray", at: "numpy.ndarray", size: "numpy.ndarray", number: "numpy.ndarray", color: "numpy.ndarray"
 ) -> "numpy.ndarray":
     """Instance rows, as `INSTANCE_INPUT` reads them, of copies `at` places, `size` sizes and
-    `colour` colours, drawn into shadow atlas tile `tile`, each copy `number` (0 for an instance
+    `color` colors, drawn into shadow atlas tile `tile`, each copy `number` (0 for an instance
     drawing the scene)."""
     rows = numpy.zeros((len(tile), FLOATS_PER_ROW), dtype="<f4")
     rows[:, 0:3], rows[:, 3] = at, tile
     rows[:, 4:7], rows[:, 7] = size, number
-    rows[:, 8:11] = colour
+    rows[:, 8:11] = color
     return rows
 
 

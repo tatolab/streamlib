@@ -4,7 +4,7 @@
 //! Port of VulkanVideoFrameBuffer.h + VulkanVideoFrameBuffer.cpp
 //!
 //! Frame buffer management for decoded video pictures. Allocates and releases
-//! frames, manages display order, and handles synchronisation between the
+//! frames, manages display order, and handles synchronization between the
 //! decode and display pipelines.
 //!
 //! Key divergences from C++:
@@ -110,7 +110,7 @@ pub fn get_semaphore_value(sync_type: SemSyncTypeIdx, frame_order: u64) -> u64 {
 }
 
 // ---------------------------------------------------------------------------
-// InitType — image pool initialisation mode
+// InitType — image pool initialization mode
 // ---------------------------------------------------------------------------
 
 /// Mirrors C++ `VulkanVideoFrameBuffer::InitType`.
@@ -129,7 +129,7 @@ pub enum InitType {
 // FrameSynchronizationInfo
 // ---------------------------------------------------------------------------
 
-/// Per-frame synchronisation primitives passed between the decoder and
+/// Per-frame synchronization primitives passed between the decoder and
 /// the frame buffer.  Mirrors C++ `VulkanVideoFrameBuffer::FrameSynchronizationInfo`.
 #[derive(Debug, Clone, Copy)]
 pub struct FrameSynchronizationInfo {
@@ -505,7 +505,7 @@ impl PerFrameDecodeResources {
         }
     }
 
-    /// De-initialise, releasing Vulkan objects.
+    /// De-initialize, releasing Vulkan objects.
     /// Mirrors C++ `NvPerFrameDecodeResources::Deinit`.
     pub fn deinit(&mut self, device: Option<&vulkanalia::Device>) {
         self.bitstream_data = None;
@@ -535,7 +535,7 @@ impl PerFrameDecodeResources {
         self.reset();
     }
 
-    /// Initialise fences for this frame.
+    /// Initialize fences for this frame.
     /// Mirrors C++ `NvPerFrameDecodeResources::init`.
     pub fn init(&mut self, device: &vulkanalia::Device) -> Result<(), vk::Result> {
         let fence_signaled_info =
@@ -556,7 +556,7 @@ impl PerFrameDecodeResources {
 // PerFrameDecodeImageSet (NvPerFrameDecodeImageSet)
 // ---------------------------------------------------------------------------
 
-/// Manages the set of per-frame images and associated synchronisation
+/// Manages the set of per-frame images and associated synchronization
 /// primitives.  Mirrors C++ `NvPerFrameDecodeImageSet`.
 pub struct PerFrameDecodeImageSet {
     queue_family_index: u32,
@@ -607,7 +607,7 @@ impl PerFrameDecodeImageSet {
         &mut self.per_frame[index as usize]
     }
 
-    /// Initialise (or reconfigure) the image set.
+    /// Initialize (or reconfigure) the image set.
     /// Mirrors C++ `NvPerFrameDecodeImageSet::init`.
     pub fn init(
         &mut self,
@@ -673,7 +673,7 @@ impl PerFrameDecodeImageSet {
         num_images as i32
     }
 
-    /// De-initialise the image set, destroying Vulkan objects.
+    /// De-initialize the image set, destroying Vulkan objects.
     /// Mirrors C++ `NvPerFrameDecodeImageSet::Deinit`.
     pub fn deinit(&mut self, device: &vulkanalia::Device) {
         unsafe {
@@ -776,7 +776,7 @@ impl VkVideoFrameBuffer {
         flushed
     }
 
-    /// Initialise the image pool.
+    /// Initialize the image pool.
     /// Mirrors C++ `VkVideoFrameBuffer::InitImagePool`.
     pub fn init_image_pool(
         &mut self,
@@ -1143,7 +1143,7 @@ impl VkVideoFrameBuffer {
         self.image_set.consumer_complete_semaphore
     }
 
-    /// De-initialise the entire frame buffer.
+    /// De-initialize the entire frame buffer.
     /// Mirrors C++ `VkVideoFrameBuffer::Deinitialize`.
     pub fn deinitialize(&mut self) {
         self.flush_display_queue();

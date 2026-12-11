@@ -265,7 +265,7 @@ pub(in crate::control_operations) const ADD_GROUP: ControlOperationExample =
         params: || {
             on_the_stream(json!({
                 "title": "Picture",
-                "colour": "#3b82f6",
+                "color": "#3b82f6",
                 "nodes": [SOURCE_NODE, COMPOSITOR_NODE],
             }))
         },

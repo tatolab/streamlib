@@ -3,11 +3,11 @@
 
 use super::*;
 
-/// How far out `point` is on the default head occluder, in the canonical face's centimetres:
+/// How far out `point` is on the default head occluder, in the canonical face's centimeters:
 /// less than 1 inside it, 1 on its surface.
 fn reach(point: [f64; 3]) -> f64 {
     let scaled: [f64; 3] = std::array::from_fn(|axis| {
-        ((point[axis] - OCCLUDER_CENTRE[axis]) / HEAD_RADII_DEFAULT[axis]).abs()
+        ((point[axis] - OCCLUDER_CENTER[axis]) / HEAD_RADII_DEFAULT[axis]).abs()
     });
     let level = (scaled[0].powf(OCCLUDER_SQUARENESS) + scaled[2].powf(OCCLUDER_SQUARENESS))
         .powf(2.0 / OCCLUDER_SQUARENESS);
@@ -28,7 +28,7 @@ fn hidden_from_a_camera_turned(point: [f64; 3], degrees: f64) -> bool {
 }
 
 /// A pair of glasses' right arm, as the canonical face wears it on its temple, from the hinge
-/// back over the ear, in its centimetres.
+/// back over the ear, in its centimeters.
 fn the_right_arm() -> impl Iterator<Item = [f64; 3]> {
     (0..=20).map(|step| {
         let back = f64::from(step) / 20.0;
@@ -37,14 +37,14 @@ fn the_right_arm() -> impl Iterator<Item = [f64; 3]> {
 }
 
 #[test]
-fn an_attachment_no_token_names_is_the_head_centre() {
+fn an_attachment_no_token_names_is_the_head_center() {
     assert_eq!(attachment_point(Some("noseBridge")), ATTACHMENTS[1].1);
     assert_eq!(attachment_point(Some("ear")), HEAD_CENTER);
     assert_eq!(attachment_point(None), HEAD_CENTER);
 }
 
 #[test]
-fn every_attached_point_but_the_head_centre_and_the_temples_stand_outside_the_default_occluder() {
+fn every_attached_point_but_the_head_center_and_the_temples_stand_outside_the_default_occluder() {
     // The canonical face's widest points, at its temples, level with the eyes.
     let temples = [
         ("left temple", [7.743095, 2.364999, -2.005167]),
@@ -56,7 +56,7 @@ fn every_attached_point_but_the_head_centre_and_the_temples_stand_outside_the_de
         .filter(|(token, _)| *token != "headCenter")
         .chain(temples)
     {
-        // The eyes come closest: the occluder's front passes a millimetre and a half behind them.
+        // The eyes come closest: the occluder's front passes a millimeter and a half behind them.
         let margin = if token.ends_with("Eye") { 1.03 } else { 1.1 };
         assert!(
             reach(point) > margin,
@@ -68,7 +68,7 @@ fn every_attached_point_but_the_head_centre_and_the_temples_stand_outside_the_de
 
 #[test]
 fn the_occluders_corners_lie_on_its_surface() {
-    let (positions, normals) = head_occluder_corners(OCCLUDER_CENTRE, HEAD_RADII_DEFAULT);
+    let (positions, normals) = head_occluder_corners(OCCLUDER_CENTER, HEAD_RADII_DEFAULT);
     for (position, normal) in positions.iter().zip(&normals) {
         let point = position.map(f64::from);
         assert!(

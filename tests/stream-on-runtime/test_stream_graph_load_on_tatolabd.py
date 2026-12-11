@@ -519,11 +519,11 @@ def test_a_ctrl_c_during_a_loads_describe_ends_tatolabd_at_once(
     interrupted_at = time.monotonic()
     tatolabd.send_signal(signal.SIGINT)
     exit_status = tatolabd.await_exit(timeout=15)
-    interrupt_honoured_within_seconds = time.monotonic() - interrupted_at
+    interrupt_honored_within_seconds = time.monotonic() - interrupted_at
 
     assert exit_status == 0, tatolabd.recent_stderr()
     assert STREAM_NEVER_STARTED_LOG_LINE_FRAGMENT in tatolabd.stderr_text, tatolabd.recent_stderr()
-    assert interrupt_honoured_within_seconds < HELD_DESCRIBE_DEADLINE_SECONDS / 2
+    assert interrupt_honored_within_seconds < HELD_DESCRIBE_DEADLINE_SECONDS / 2
     (stream_run,) = tatolabd.stream_runs
     assert stream_run.queued_action()
 

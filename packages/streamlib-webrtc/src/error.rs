@@ -21,9 +21,9 @@ pub(crate) enum WebRtcExtensionError {
     #[error("malformed Opus packet: {what}")]
     MalformedOpusPacket { what: String },
 
-    /// WHIP or WHEP signalling that did not complete.
-    #[error("{protocol} signalling failed: {what}")]
-    Signalling {
+    /// WHIP or WHEP signaling that did not complete.
+    #[error("{protocol} signaling failed: {what}")]
+    Signaling {
         protocol: &'static str,
         what: String,
     },

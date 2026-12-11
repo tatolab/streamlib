@@ -383,7 +383,7 @@ mod tests {
     }
 
     #[test]
-    fn every_file_is_rendered_without_the_licence_header_and_names_its_distribution() {
+    fn every_file_is_rendered_without_the_license_header_and_names_its_distribution() {
         let rendered_files =
             render_scaffold_template_files("probe-app", &a_scaffold_named("probe-app")).unwrap();
         for rendered_file in &rendered_files {
@@ -391,7 +391,7 @@ mod tests {
                 !rendered_file
                     .rendered_contents
                     .contains("SPDX-License-Identifier"),
-                "{} kept the licence header",
+                "{} kept the license header",
                 rendered_file.path_in_project
             );
             assert!(

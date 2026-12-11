@@ -38,7 +38,7 @@ pub struct HostVulkanTimelineSemaphore {
     /// [`Self::new_exportable`].
     ///
     /// What was asked for, not what the object can do: where the platform or
-    /// driver has no export mechanism the request is honoured without the
+    /// driver has no export mechanism the request is honored without the
     /// export declaration, and the export methods refuse.
     cross_process_export_was_requested: bool,
     /// Whether `VkExportMetalObjectCreateInfoEXT{METAL_SHARED_EVENT}` was

@@ -71,7 +71,7 @@ macro_rules! blend_op_from_wire {
     }};
 }
 
-/// The most colour attachments a graphics kernel declares: Vulkan's floor for
+/// The most color attachments a graphics kernel declares: Vulkan's floor for
 /// `maxColorAttachments`, so a kernel that builds on one device builds on all.
 const MOST_COLOR_ATTACHMENTS_A_KERNEL_DECLARES: usize = 4;
 
@@ -82,9 +82,9 @@ const MOST_COLOR_ATTACHMENTS_A_KERNEL_DECLARES: usize = 4;
 /// pipeline is actually built from, so the two shapes meet here.
 ///
 /// Refuses what a draw over this op has no path for — MSAA beyond one sample,
-/// no colour attachment or more than [`MOST_COLOR_ATTACHMENTS_A_KERNEL_DECLARES`],
-/// half of a depth attachment, an `attachment_depth_format` naming a colour
-/// format, a vertex input that disagrees with itself, a colour format the texture vocabulary
+/// no color attachment or more than [`MOST_COLOR_ATTACHMENTS_A_KERNEL_DECLARES`],
+/// half of a depth attachment, an `attachment_depth_format` naming a color
+/// format, a vertex input that disagrees with itself, a color format the texture vocabulary
 /// doesn't name, and a write mask naming a bit no channel owns.
 pub(super) fn graphics_pipeline_state_from_wire(
     p: EscalateRequestRegisterGraphicsKernelPipelineState,
@@ -106,7 +106,7 @@ pub(super) fn graphics_pipeline_state_from_wire(
     {
         return Err(format!(
             "attachment_color_formats names {} formats; a graphics kernel draws into 1 to \
-             {MOST_COLOR_ATTACHMENTS_A_KERNEL_DECLARES} colour attachments, the most every \
+             {MOST_COLOR_ATTACHMENTS_A_KERNEL_DECLARES} color attachments, the most every \
              Vulkan device attaches",
             p.attachment_color_formats.len()
         ));
@@ -121,7 +121,7 @@ pub(super) fn graphics_pipeline_state_from_wire(
                 .map_err(|e| format!("attachment_depth_format: {e}"))?;
             if !format.is_depth() {
                 return Err(format!(
-                    "attachment_depth_format is {:?}, a colour format; a depth attachment takes \
+                    "attachment_depth_format is {:?}, a color format; a depth attachment takes \
                      a depth format such as {}",
                     format.wire_name(),
                     crate::core::rhi::TextureFormat::Depth32Float.wire_name()
@@ -208,7 +208,7 @@ pub(super) fn graphics_pipeline_state_from_wire(
 
     let color_write_mask = ColorWriteMask::from_bits(p.color_write_mask).ok_or_else(|| {
         format!(
-            "color_write_mask {:#b} sets a bit no colour channel owns (1 = R, 2 = G, 4 = B, \
+            "color_write_mask {:#b} sets a bit no color channel owns (1 = R, 2 = G, 4 = B, \
              8 = A)",
             p.color_write_mask
         )

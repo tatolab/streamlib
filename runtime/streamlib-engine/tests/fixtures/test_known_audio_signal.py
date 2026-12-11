@@ -40,7 +40,7 @@ class KnownAudioSignalAnalysis(unittest.TestCase):
     def report_for(self, samples):
         captured = Path(self.workspace.name) / "captured.wav"
         fixture.write_wav(str(captured), samples)
-        return fixture.analyse(
+        return fixture.analyze(
             str(captured), str(Path(self.workspace.name) / "spectrogram.png")
         )
 
@@ -172,13 +172,13 @@ class KnownAudioSignalAnalysis(unittest.TestCase):
                 )
 
     def test_a_capture_at_the_wrong_sample_rate_is_refused(self):
-        """Every other measurement normalises by the file's own header rate, so
+        """Every other measurement normalizes by the file's own header rate, so
         a path that genuinely resampled cancels out of all of them — an 8 kHz
         capture of this signal reads as perfectly healthy until the rate itself
         is checked."""
         captured = Path(self.workspace.name) / "resampled.wav"
         fixture.write_wav(str(captured), self.clean, rate=44_100)
-        report = fixture.analyse(
+        report = fixture.analyze(
             str(captured), str(Path(self.workspace.name) / "spectrogram.png")
         )
         self.assertIn("captured_sample_rate", report["failed"], report)
@@ -248,7 +248,7 @@ class KnownAudioSignalAnalysis(unittest.TestCase):
 
         Asked in its own interpreter, because `sys.modules` is process-wide and
         any sibling suite that legitimately imports the wheel would otherwise
-        answer this question on the analyser's behalf.
+        answer this question on the analyzer's behalf.
         """
         proof = subprocess.run(
             [
@@ -262,7 +262,7 @@ class KnownAudioSignalAnalysis(unittest.TestCase):
             capture_output=True,
         )
         self.assertEqual(
-            proof.returncode, 0, "importing the analyser pulled in the engine"
+            proof.returncode, 0, "importing the analyzer pulled in the engine"
         )
 
     def test_the_spectrogram_is_a_readable_png(self):
@@ -298,7 +298,7 @@ def heard_through_a_room(
     rate = fixture.SAMPLE_RATE
     frequencies = numpy.fft.rfftfreq(len(played), 1.0 / rate)
     speaker_response = frequencies / numpy.sqrt(frequencies**2 + speaker_corner_hz**2)
-    coloured = numpy.fft.irfft(numpy.fft.rfft(played) * speaker_response, n=len(played))
+    colored = numpy.fft.irfft(numpy.fft.rfft(played) * speaker_response, n=len(played))
 
     tail_length = int(reverberation_time_seconds * rate)
     tail_time = numpy.arange(tail_length) / rate
@@ -308,10 +308,10 @@ def heard_through_a_room(
     )
     tail *= 10.0 ** (-direct_to_reverberant_db / 20.0) / numpy.sqrt(numpy.sum(tail**2))
     room_response = numpy.concatenate([[1.0], tail])
-    length = len(coloured) + len(room_response)
+    length = len(colored) + len(room_response)
     reverberant = numpy.fft.irfft(
-        numpy.fft.rfft(coloured, length) * numpy.fft.rfft(room_response, length), length
-    )[: len(coloured) + tail_length]
+        numpy.fft.rfft(colored, length) * numpy.fft.rfft(room_response, length), length
+    )[: len(colored) + tail_length]
 
     heard = numpy.concatenate(
         [numpy.zeros(int(latency_seconds * rate)), reverberant, numpy.zeros(rate // 2)]
@@ -320,7 +320,7 @@ def heard_through_a_room(
 
 
 class KnownAudioSignalThroughTheAir(unittest.TestCase):
-    """The acoustic path: normalised first, then held to what the air leaves.
+    """The acoustic path: normalized first, then held to what the air leaves.
 
     Each control passes the signal through a synthetic room, so what is proven
     is that the relaxed parameter set still goes red on the losses it claims to
@@ -336,7 +336,7 @@ class KnownAudioSignalThroughTheAir(unittest.TestCase):
     def report_for(self, samples, capture_path=fixture.ACOUSTIC_CAPTURE_PATH):
         captured = Path(self.workspace.name) / "captured.wav"
         fixture.write_wav(str(captured), samples)
-        return fixture.analyse(
+        return fixture.analyze(
             str(captured), str(Path(self.workspace.name) / "spectrogram.png"), capture_path
         )
 
@@ -374,7 +374,7 @@ class KnownAudioSignalThroughTheAir(unittest.TestCase):
 
     def test_a_capture_hole_is_still_caught(self):
         """The air never delivers exact zeros, so a hole the capture side left
-        stays visible however much the room colours everything else."""
+        stays visible however much the room colors everything else."""
         tone_body = fixture.LEAD_IN_SILENCE_SECONDS + 0.025 + 0.7
         digit_body = (
             fixture.LEAD_IN_SILENCE_SECONDS
@@ -468,11 +468,11 @@ class KnownAudioSignalCommandLine(unittest.TestCase):
         fixture.write_wav(str(path), samples)
         return str(path)
 
-    def test_analyse_takes_the_acoustic_path_by_name(self):
+    def test_analyze_takes_the_acoustic_path_by_name(self):
         heard = self.wav_of(heard_through_a_room(fixture.generate_signal()))
         spectrogram = str(self.workspace / "spectrogram.png")
         with contextlib.redirect_stdout(io.StringIO()) as printed:
-            status = fixture.main(["", "analyse", heard, spectrogram, "--path", "acoustic"])
+            status = fixture.main(["", "analyze", heard, spectrogram, "--path", "acoustic"])
         self.assertEqual(status, 0, printed.getvalue())
         self.assertEqual(json.loads(printed.getvalue())["capture_path"], "acoustic")
 
@@ -480,7 +480,7 @@ class KnownAudioSignalCommandLine(unittest.TestCase):
         heard = self.wav_of(fixture.generate_signal())
         with contextlib.redirect_stderr(io.StringIO()):
             status = fixture.main(
-                ["", "analyse", heard, str(self.workspace / "s.png"), "--path", "wired"]
+                ["", "analyze", heard, str(self.workspace / "s.png"), "--path", "wired"]
             )
         self.assertEqual(status, 2)
 

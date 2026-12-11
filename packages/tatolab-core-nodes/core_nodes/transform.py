@@ -112,7 +112,7 @@ def Mirror(image: Texture, horizontal: float = 1.0, vertical: float = 0.0) -> Te
 
 @node.meta(
     category="Transform",
-    description="Fold a picture into mirrored wedges around its centre. Wire a Ramp into rotate to make it spin.",
+    description="Fold a picture into mirrored wedges around its center. Wire a Ramp into rotate to make it spin.",
 )
 @node.shader(
     """

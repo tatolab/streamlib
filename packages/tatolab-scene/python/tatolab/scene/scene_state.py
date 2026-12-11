@@ -52,7 +52,7 @@ class AddedObject:
 
 
 #: The numbers each copy of an instanced object takes: where it is, its size along each axis,
-#: and its colour's red, green and blue.
+#: and its color's red, green and blue.
 NUMBERS_PER_COPY = 9
 
 
@@ -60,7 +60,7 @@ NUMBERS_PER_COPY = 9
 class ObjectCopies:
     """The copies of the instanced object `name`, as an Instances node places them this frame:
     `NUMBERS_PER_COPY` little-endian 32-bit floats for each, where it is, its size along each
-    axis and its colour."""
+    axis and its color."""
 
     name: str
     numbers: bytes
@@ -94,7 +94,7 @@ def _wired_value_of(packed: Any) -> "float | tuple[float, ...]":
 @dataclass(frozen=True)
 class SceneState:
     """A Scene node's stage as a node opens it again: the scene file's path, the override layer's
-    USDA text, and each prim attribute a wire drives with its number or transform, travelling as
+    USDA text, and each prim attribute a wire drives with its number or transform, traveling as
     UTF-8 JSON.
 
     `copies` places the copies of each instanced object this frame. Two states that differ in

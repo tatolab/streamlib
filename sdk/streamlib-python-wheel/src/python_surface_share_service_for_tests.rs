@@ -475,11 +475,11 @@ impl SurfaceShareUnderTest {
     /// loader enumerates — for a test whose surfaces no engine device
     /// exported. Its escalate callables are `None`: the paths under test speak
     /// only to the surface-share channel.
-    pub(crate) fn exchange_client_labelled(
+    pub(crate) fn exchange_client_labeled(
         &self,
         label: &str,
     ) -> Arc<crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient> {
-        self.exchange_client_labelled_importing_on(
+        self.exchange_client_labeled_importing_on(
             label,
             streamlib_consumer_rhi::vulkan_device_uuid_of_the_first_device_the_loader_enumerates(),
         )
@@ -488,7 +488,7 @@ impl SurfaceShareUnderTest {
     /// A helper's exchange client on this service importing on
     /// `vulkan_device_uuid_the_runtime_named` — the device that exported the
     /// surfaces the test checks out, as the runtime names it at spawn.
-    pub(crate) fn exchange_client_labelled_importing_on(
+    pub(crate) fn exchange_client_labeled_importing_on(
         &self,
         label: &str,
         vulkan_device_uuid_the_runtime_named: streamlib_consumer_rhi::Result<[u8; 16]>,
@@ -497,17 +497,17 @@ impl SurfaceShareUnderTest {
 
         Python::initialize();
         let no_parent = Python::attach(|python| python.None());
-        self.exchange_client_labelled_importing_on_answered_by(
+        self.exchange_client_labeled_importing_on_answered_by(
             label,
             vulkan_device_uuid_the_runtime_named,
             no_parent,
         )
     }
 
-    /// As [`Self::exchange_client_labelled_importing_on`], with
+    /// As [`Self::exchange_client_labeled_importing_on`], with
     /// `escalate_request_to_parent` standing in for the parent's escalate
     /// channel — for a path that asks the parent before it checks out.
-    pub(crate) fn exchange_client_labelled_importing_on_answered_by(
+    pub(crate) fn exchange_client_labeled_importing_on_answered_by(
         &self,
         label: &str,
         vulkan_device_uuid_the_runtime_named: streamlib_consumer_rhi::Result<[u8; 16]>,

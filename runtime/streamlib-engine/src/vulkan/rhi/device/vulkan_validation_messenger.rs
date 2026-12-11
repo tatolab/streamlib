@@ -53,7 +53,7 @@ const ABORT_ON_ERROR_ENV_VAR: &str = "STREAMLIB_VULKAN_VALIDATION_ABORT_ON_ERROR
 /// What the environment asked the Khronos validation layer to do.
 ///
 /// Any of the three env vars loads the layer: sync validation is a feature
-/// of the layer and abort-on-error is a behaviour of its messenger, so
+/// of the layer and abort-on-error is a behavior of its messenger, so
 /// neither can be meant without it.
 #[derive(Debug, Clone, Copy, Default, Eq, PartialEq)]
 pub(crate) struct VulkanValidationConfiguration {
@@ -460,7 +460,7 @@ mod tests {
     }
 
     #[test]
-    fn abort_on_error_on_its_own_loads_the_layer_it_is_a_behaviour_of() {
+    fn abort_on_error_on_its_own_loads_the_layer_it_is_a_behavior_of() {
         let configuration =
             VulkanValidationConfiguration::from_environment_variable_values(None, None, Some("1"));
         assert_eq!(

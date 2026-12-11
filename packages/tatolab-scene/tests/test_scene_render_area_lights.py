@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""A rect or disk light lights from its whole face: the fitted table and the colour pass's
+"""A rect or disk light lights from its whole face: the fitted table and the color pass's
 integration over a polygon, done here in numpy as the shader does it, against the light the
 face sends found by brute force over the hemisphere."""
 
@@ -21,7 +21,7 @@ from tatolab.scene.scene_render_area_lights import (
 )
 from tatolab.scene.scene_render_shaders import (
     AREA_LIGHT_TABLE_BINDING_NUMBER,
-    SCENE_RENDER_COLOUR_FRAGMENT_SLANG,
+    SCENE_RENDER_COLOR_FRAGMENT_SLANG,
 )
 
 from scene_render_stand_ins import FullGpuStandIn, GpuStandIn
@@ -84,16 +84,16 @@ def table_entries(roughness: float, n_dot_v: float) -> "tuple[float, float, floa
     return tuple(float(entry) for entry in entries)  # pyright: ignore[reportReturnType]
 
 
-def rect_corners(centre, across, up) -> "list[numpy.ndarray]":
-    centre, across, up = (numpy.asarray(value, numpy.float64) for value in (centre, across, up))
-    return [centre - across - up, centre + across - up, centre + across + up, centre - across + up]
+def rect_corners(center, across, up) -> "list[numpy.ndarray]":
+    center, across, up = (numpy.asarray(value, numpy.float64) for value in (center, across, up))
+    return [center - across - up, center + across - up, center + across + up, center - across + up]
 
 
-def disk_corners(centre, across, up) -> "list[numpy.ndarray]":
-    centre, across, up = (numpy.asarray(value, numpy.float64) for value in (centre, across, up))
+def disk_corners(center, across, up) -> "list[numpy.ndarray]":
+    center, across, up = (numpy.asarray(value, numpy.float64) for value in (center, across, up))
     stretch = math.sqrt(2.0 * math.pi / (DISK_CORNERS * math.sin(2.0 * math.pi / DISK_CORNERS)))
     return [
-        centre + stretch * (math.cos(angle) * across + math.sin(angle) * up)
+        center + stretch * (math.cos(angle) * across + math.sin(angle) * up)
         for angle in (2.0 * math.pi * corner / DISK_CORNERS for corner in range(DISK_CORNERS))
     ]
 
@@ -108,14 +108,14 @@ def hemisphere(count: int = 900) -> "tuple[numpy.ndarray, float]":
     return directions, 2.0 * math.pi / (2 * count * count)
 
 
-def seen_on_the_face(directions, centre, across, up, disk: bool) -> numpy.ndarray:
+def seen_on_the_face(directions, center, across, up, disk: bool) -> numpy.ndarray:
     """Which of `directions` from the origin meet the face."""
-    centre, across, up = (numpy.asarray(value, numpy.float64) for value in (centre, across, up))
+    center, across, up = (numpy.asarray(value, numpy.float64) for value in (center, across, up))
     normal = numpy.cross(across, up)
     towards = directions @ normal
     with numpy.errstate(all="ignore"):
-        reach = float(centre @ normal) / towards
-    hit = directions * reach[:, None] - centre
+        reach = float(center @ normal) / towards
+    hit = directions * reach[:, None] - center
     x = hit @ across / float(across @ across)
     y = hit @ up / float(up @ up)
     inside = (x * x + y * y <= 1.0) if disk else (numpy.abs(x) <= 1.0) & (numpy.abs(y) <= 1.0)
@@ -138,7 +138,7 @@ def ggx_lobe(eye: numpy.ndarray, directions: numpy.ndarray, alpha: float) -> num
     return numpy.where(directions[:, 2] > 0.0, distribution * masking / (4.0 * eye[2]), 0.0)
 
 
-#: Faces, each by its centre and the halves of its sides along the light's +X and +Y, lighting
+#: Faces, each by its center and the halves of its sides along the light's +X and +Y, lighting
 #: the origin, which faces +Z, from in front, along the light's -Z: square on, tilted, off to the
 #: side, and one reaching below the horizon.
 FACES = {
@@ -154,11 +154,11 @@ FACES = {
 def test_the_light_a_face_scatters_is_its_form_factor_with_what_is_below_the_horizon_left_out(
     face: str, disk: bool
 ) -> None:
-    centre, across, up = FACES[face]
-    corners = (disk_corners if disk else rect_corners)(centre, across, up)
+    center, across, up = FACES[face]
+    corners = (disk_corners if disk else rect_corners)(center, across, up)
     integrated = horizon_clipped(transformed_form_factor(corners, (1.0, 0.0, 0.0, 1.0)))
     directions, solid_angle = hemisphere()
-    seen = seen_on_the_face(directions, centre, across, up, disk)
+    seen = seen_on_the_face(directions, center, across, up, disk)
     brute_force = float(numpy.sum(directions[seen, 2]) * solid_angle / math.pi)
     assert brute_force > 0.005
     # Past the horizon the part left out is the sphere's, which is near the polygon's.
@@ -169,15 +169,15 @@ def test_the_light_a_face_scatters_is_its_form_factor_with_what_is_below_the_hor
 @pytest.mark.parametrize("roughness", [0.35, 0.6, 1.0])
 @pytest.mark.parametrize("n_dot_v", [1.0, 0.7, 0.35])
 def test_the_light_a_face_reflects_is_the_ggx_lobe_over_it(face: str, roughness: float, n_dot_v: float) -> None:
-    centre, across, up = FACES[face]
+    center, across, up = FACES[face]
     alpha = max(roughness * roughness, 0.002)
     eye = numpy.array([math.sqrt(1.0 - n_dot_v * n_dot_v), 0.0, n_dot_v])
     directions, solid_angle = hemisphere()
     lobe = ggx_lobe(eye, directions, alpha)
     albedo = float(numpy.sum(lobe) * solid_angle)
-    seen = seen_on_the_face(directions, centre, across, up, False)
+    seen = seen_on_the_face(directions, center, across, up, False)
     brute_force = float(numpy.sum(lobe[seen]) * solid_angle)
-    share = horizon_clipped(transformed_form_factor(rect_corners(centre, across, up), table_entries(roughness, n_dot_v)))
+    share = horizon_clipped(transformed_form_factor(rect_corners(center, across, up), table_entries(roughness, n_dot_v)))
     assert share * albedo == pytest.approx(brute_force, rel=0.2, abs=0.01 * albedo)
 
 
@@ -192,12 +192,12 @@ def test_the_table_holds_a_plain_widened_cosine_where_the_eye_looks_square_on() 
     assert m00 == pytest.approx(1.0, abs=1e-2)
 
 
-def test_the_colour_pass_reads_the_table_at_its_own_binding() -> None:
+def test_the_color_pass_reads_the_table_at_its_own_binding() -> None:
     assert (
         f"[[vk::binding({AREA_LIGHT_TABLE_BINDING_NUMBER}, 0)]] Sampler2D {AREA_LIGHT_TABLE_BINDING};"
-        in SCENE_RENDER_COLOUR_FRAGMENT_SLANG
+        in SCENE_RENDER_COLOR_FRAGMENT_SLANG
     )
-    assert "THE_AREA_LIGHT" not in SCENE_RENDER_COLOUR_FRAGMENT_SLANG
+    assert "THE_AREA_LIGHT" not in SCENE_RENDER_COLOR_FRAGMENT_SLANG
 
 
 def test_the_table_is_drawn_once_and_kept() -> None:

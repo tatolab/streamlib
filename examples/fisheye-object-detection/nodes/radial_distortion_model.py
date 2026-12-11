@@ -17,7 +17,7 @@ __all__ = [
     "RADIAL_DISTORTION_MODEL_SLANG",
     "STORAGE_AND_SAMPLED_TEXTURE_USAGE",
     "WORKGROUP_TILE_SIZE",
-    "largest_recoverable_normalised_radius",
+    "largest_recoverable_normalized_radius",
     "workgroups_covering",
 ]
 
@@ -46,25 +46,25 @@ int2 frame_extent_of(RWTexture2D<float4> written_frame) {
     return int2(extent);
 }
 
-float2 frame_centre(int2 extent) {
+float2 frame_center(int2 extent) {
     return (float2(extent) - 1.0) * 0.5;
 }
 
-// Normalised against the half-diagonal, so the corners of any aspect ratio sit
+// Normalized against the half-diagonal, so the corners of any aspect ratio sit
 // at r = 1, inside the range the coefficients describe.
-float normalised_radius(int2 at, int2 extent) {
-    float2 centre = frame_centre(extent);
-    return length(float2(at) - centre) / length(centre);
+float normalized_radius(int2 at, int2 extent) {
+    float2 center = frame_center(extent);
+    return length(float2(at) - center) / length(center);
 }
 
-// The factor a point's distance from the centre is multiplied by. Negative k1
+// The factor a point's distance from the center is multiplied by. Negative k1
 // is the barrel direction.
 float radial_scale(float radius, float k1, float k2) {
     float radius_squared = radius * radius;
     return 1.0 + k1 * radius_squared + k2 * radius_squared * radius_squared;
 }
 
-// Texel `i`'s centre is at (i + 0.5) / extent in sampler coordinates; the
+// Texel `i`'s center is at (i + 0.5) / extent in sampler coordinates; the
 // engine's sampler filters linearly between texels.
 float2 texel_to_sampler_coordinates(float2 texel, int2 extent) {
     return (texel + 0.5) / float2(extent);
@@ -83,8 +83,8 @@ def workgroups_covering(pixels: int) -> int:
 RECOVERABLE_RADIUS_SWEEP_STEPS = 1024
 
 
-def largest_recoverable_normalised_radius(k1: float, k2: float) -> float:
-    """The normalised radius past which the warp carried nothing across, so no inverse recovers it.
+def largest_recoverable_normalized_radius(k1: float, k2: float) -> float:
+    """The normalized radius past which the warp carried nothing across, so no inverse recovers it.
 
     The warp writes radius `r` from radius `r * radial_scale(r)`; under a
     barrel the whole frame is sampled from the disc this returns.

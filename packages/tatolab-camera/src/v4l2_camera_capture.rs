@@ -30,10 +30,10 @@ use crate::camera_frame_publication::{
 };
 use crate::camera_image_frame::image_frame_payload_descriptor_of_a_converted_frame;
 use crate::capture_timestamp::{monotonic_now_ns, resolve_capture_timestamp};
-use crate::captured_frame_colour_description::{
-    CapturedFrameColourDescription, matrix_name_or_the_players_fallback,
+use crate::captured_frame_color_description::{
+    CapturedFrameColorDescription, matrix_name_or_the_players_fallback,
 };
-use crate::v4l2_colour_description::V4l2CaptureFormatColourFields;
+use crate::v4l2_color_description::V4l2CaptureFormatColorFields;
 
 /// How many driver buffers rotate: one being filled, one being converted, and
 /// slack for the driver.
@@ -79,7 +79,7 @@ pub struct NegotiatedCaptureFormat {
     pub width: u32,
     pub height: u32,
     pub bytes_per_line: u32,
-    pub colour: CapturedFrameColourDescription,
+    pub color: CapturedFrameColorDescription,
     pub nominal_frames_per_second: Option<u32>,
 }
 
@@ -91,7 +91,7 @@ impl NegotiatedCaptureFormat {
 
     /// The engine's pixel format wire name for what the device delivers.
     pub fn pixel_format_wire_name(&self) -> &'static str {
-        match (self.pixel_layout, self.colour.range) {
+        match (self.pixel_layout, self.color.range) {
             (CapturedPixelLayout::Nv12, Some("full")) => "nv12_full_range",
             (CapturedPixelLayout::Nv12, _) => "nv12_video_range",
             (CapturedPixelLayout::Yuyv, _) => "yuyv422",
@@ -110,15 +110,15 @@ impl NegotiatedCaptureFormat {
         }
     }
 
-    /// The colour the converter decodes with: the driver's, its matrix
+    /// The color the converter decodes with: the driver's, its matrix
     /// falling back the way a player's does.
-    fn conversion_colour(&self) -> CapturedFrameColourDescription {
-        CapturedFrameColourDescription {
+    fn conversion_color(&self) -> CapturedFrameColorDescription {
+        CapturedFrameColorDescription {
             matrix: Some(matrix_name_or_the_players_fallback(
-                self.colour.matrix,
+                self.color.matrix,
                 self.height,
             )),
-            ..self.colour
+            ..self.color
         }
     }
 }
@@ -249,7 +249,7 @@ impl Drop for V4l2ZeroCopyCameraCapture {
 
 impl ZeroCopyCaptureLoop {
     fn run_until_stopped(self) {
-        let conversion_colour = self.format.conversion_colour();
+        let conversion_color = self.format.conversion_color();
         let mut reporting_window = CaptureLoopReportingWindow::default();
         let mut frames_published_in_total = 0u64;
         let mut first_refusal_logged = false;
@@ -282,7 +282,7 @@ impl ZeroCopyCaptureLoop {
                 monotonic_now_ns(),
             );
             let published =
-                self.publish_one_frame(filled.index, timestamp.timestamp_ns(), conversion_colour);
+                self.publish_one_frame(filled.index, timestamp.timestamp_ns(), conversion_color);
             if let Err(requeue_failure) = queue_a_driver_buffer(&self.device, filled.index) {
                 self.end_the_value_the_camera_ended(
                     why_the_camera_refused(&requeue_failure),
@@ -382,7 +382,7 @@ impl ZeroCopyCaptureLoop {
         &self,
         driver_buffer_index: u32,
         capture_instant_ns: i64,
-        conversion_colour: CapturedFrameColourDescription,
+        conversion_color: CapturedFrameColorDescription,
     ) -> Result<(), String> {
         let adopted = self
             .adopted_driver_buffers
@@ -406,10 +406,10 @@ impl ZeroCopyCaptureLoop {
                 &adopted.adopted_surface,
                 &converted_frame_texture,
                 &ModuleHostColorInfo {
-                    primaries: conversion_colour.primaries,
-                    transfer: conversion_colour.transfer,
-                    matrix: conversion_colour.matrix,
-                    range: conversion_colour.range,
+                    primaries: conversion_color.primaries,
+                    transfer: conversion_color.transfer,
+                    matrix: conversion_color.matrix,
+                    range: conversion_color.range,
                 },
             )
             .map_err(|refusal| refusal.to_string())?;
@@ -420,8 +420,8 @@ impl ZeroCopyCaptureLoop {
             &converted_frame_texture,
             self.format.width,
             self.format.height,
-            &self.format.colour,
-            self.settings.input_colour_space,
+            &self.format.color,
+            self.settings.input_color_space,
         )?;
         self.video_output_port
             .write_described(&[], Some(timestamp_ns), true, &image_frame)
@@ -791,7 +791,7 @@ fn negotiate_nv12_or_yuyv(
             width: negotiated.width,
             height: negotiated.height,
             bytes_per_line: negotiated.stride,
-            colour: query_colour_fields(device)?.colour_description(),
+            color: query_color_fields(device)?.color_description(),
             nominal_frames_per_second,
         });
     }
@@ -819,10 +819,10 @@ fn largest_frame_size_within(
         .max_by_key(|(width, height)| u64::from(*width) * u64::from(*height))
 }
 
-/// The colour fields `v4l::format::Format` leaves out: it carries no `ycbcr_enc`.
-fn query_colour_fields(
+/// The color fields `v4l::format::Format` leaves out: it carries no `ycbcr_enc`.
+fn query_color_fields(
     device: &v4l::Device,
-) -> Result<V4l2CaptureFormatColourFields, CameraCaptureRefusal> {
+) -> Result<V4l2CaptureFormatColorFields, CameraCaptureRefusal> {
     // SAFETY: an all-zero `v4l2_format` is a valid request once `type_` names
     // the capture queue, and the handle's fd is open for the device's life.
     unsafe {
@@ -840,7 +840,7 @@ fn query_colour_fields(
             )));
         }
         let pix = v4l2_format.fmt.pix;
-        Ok(V4l2CaptureFormatColourFields {
+        Ok(V4l2CaptureFormatColorFields {
             colorspace: pix.colorspace,
             xfer_func: pix.xfer_func,
             ycbcr_enc: pix.__bindgen_anon_1.ycbcr_enc,

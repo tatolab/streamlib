@@ -144,7 +144,7 @@ impl Capture {
                 true
             }
             "source" => {
-                // Recognised only for the documented enum values; anything
+                // Recognized only for the documented enum values; anything
                 // else (stray attribute named `source`) falls back into
                 // `attrs` so we don't silently drop it.
                 self.source = match value.as_str() {

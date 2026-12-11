@@ -204,7 +204,7 @@ fn a_channel_free_contract_still_resamples_to_the_rate_it_declared() {
         "40 blocks make several 512-sample windows"
     );
     for window in &windows {
-        assert_eq!(window.sample_rate, 16_000, "the declared rate is honoured");
+        assert_eq!(window.sample_rate, 16_000, "the declared rate is honored");
         assert_eq!(window.channels, 2, "the source's count rode through it");
         assert_eq!(window.scalars.len(), 1_024);
     }

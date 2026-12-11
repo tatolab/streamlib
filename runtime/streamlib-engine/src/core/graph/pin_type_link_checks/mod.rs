@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The judgement of a link by its two ends' pin types, by the one rule [`pin_link_verdict`]. A
+//! The judgment of a link by its two ends' pin types, by the one rule [`pin_link_verdict`]. A
 //! link with an end its graph does not type yet is judged once that end is typed; one from an
 //! output of any type, which nothing types, is made as it is, and its reader judges each message
 //! it reads.
@@ -345,7 +345,7 @@ pub(crate) fn the_ends_a_link_is_judged_by(
     })
 }
 
-/// The judgement of a link from `from` to `to` by its two ends' pin types, among
+/// The judgment of a link from `from` to `to` by its two ends' pin types, among
 /// `conversions`: a convert node's output judged by the type it gives under the settings it
 /// holds. `None` when either end is no node of `graph`, or either port is untyped.
 pub(crate) fn the_verdict_on_a_link_between_typed_ends(
@@ -458,7 +458,7 @@ fn refuse_a_link_its_pin_types_refuse_as_it_is(
             tracing::warn!(
                 from = %from,
                 to = %to,
-                "a saved link is kept, both its ends travelling as one kind of message, though \
+                "a saved link is kept, both its ends traveling as one kind of message, though \
                  its pin types refuse it: {refusal}"
             );
             return Ok(None);

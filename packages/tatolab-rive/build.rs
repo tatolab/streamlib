@@ -66,7 +66,7 @@ fn main() {
     {
         Some(named_checkout) => {
             let named_checkout = PathBuf::from(named_checkout);
-            stage_the_licence_of_a_named_checkout(&named_checkout, &out_dir.join("rive-runtime"));
+            stage_the_license_of_a_named_checkout(&named_checkout, &out_dir.join("rive-runtime"));
             named_checkout
         }
         None => fetch_the_pinned_rive_runtime_revision(&out_dir.join("rive-runtime")),
@@ -167,12 +167,12 @@ fn give_the_rive_renderer_its_own_vma_symbols(renderer_static_library: &Path) {
 
 /// Copy a named checkout's `LICENSE` to where a fetched checkout keeps it,
 /// so the notices appendix is copied from one location either way.
-fn stage_the_licence_of_a_named_checkout(named_checkout: &Path, staged_licence_directory: &Path) {
-    std::fs::create_dir_all(staged_licence_directory)
-        .expect("the staged rive-runtime licence directory is created");
-    let licence = named_checkout.join("LICENSE");
-    std::fs::copy(&licence, staged_licence_directory.join("LICENSE"))
-        .unwrap_or_else(|copy_failure| panic!("copying {}: {copy_failure}", licence.display()));
+fn stage_the_license_of_a_named_checkout(named_checkout: &Path, staged_license_directory: &Path) {
+    std::fs::create_dir_all(staged_license_directory)
+        .expect("the staged rive-runtime license directory is created");
+    let license = named_checkout.join("LICENSE");
+    std::fs::copy(&license, staged_license_directory.join("LICENSE"))
+        .unwrap_or_else(|copy_failure| panic!("copying {}: {copy_failure}", license.display()));
 }
 
 fn fetch_the_pinned_rive_runtime_revision(checkout: &Path) -> PathBuf {

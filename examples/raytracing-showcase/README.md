@@ -1,7 +1,7 @@
 # raytracing-showcase
 
 One scene, rendered twice, cut down the middle: **RTX OFF on the left, RTX ON
-on the right**, each half labelled across the top. Same camera, same geometry,
+on the right**, each half labeled across the top. Same camera, same geometry,
 same shading function — so everything you can see across the divider is what
 casting a ray buys, and nothing else.
 
@@ -93,7 +93,7 @@ rasterizer's vertex shader reads:
 ```python
 SHOWCASE_SCENE_SLANG = (
     _SHOWCASE_SCENE_CONSTANTS
-    + _slang_float3_array("SHOWCASE_BOX_CENTRES", [box.centre for box in SHOWCASE_BOXES])
+    + _slang_float3_array("SHOWCASE_BOX_CENTERS", [box.center for box in SHOWCASE_BOXES])
     + …
 )
 ```
@@ -101,7 +101,7 @@ SHOWCASE_SCENE_SLANG = (
 The two renderers therefore cannot drift into drawing different scenes, they
 share one camera function and one lighting function, and the sky runs
 continuously across the divider because both sides ask the same
-`sky_colour_towards` for the same view ray. None of that is possible with an
+`sky_color_towards` for the same view ray. None of that is possible with an
 ahead-of-time `slangc` step: it works because a kernel's shader is a Python
 string the runtime compiles in the node's body, and there is no toolchain to install.
 
@@ -129,19 +129,19 @@ workarounds hidden in a helper:
 - **No vertex or index buffer reaches a Python node.** The vertex stage
   fabricates its positions from `SV_VulkanVertexID` against the generated unit
   cube, and `SV_VulkanInstanceID` picks which box.
-- **The pass attaches colour targets only, so it has no depth test.** The
+- **The pass attaches color targets only, so it has no depth test.** The
   vertex shader collapses faces the camera cannot see (a test against the
-  face's own centre, which every vertex of that face agrees on, and which needs
+  face's own center, which every vertex of that face agrees on, and which needs
   no winding convention to be right), and the node packs a back-to-front
   instance order into a push constant. Sorting by the distance to each box's
-  centre is not exact for convex bodies in general; it is exact for *this*
+  center is not exact for convex bodies in general; it is exact for *this*
   ring — one radius, well separated. A box moved off the ring is what would
   need re-checking.
 
 ### And the parts that are just the engine
 
 Both renderers publish an Image frame with `TextureToWrite.of_texture` — a
-**surface id, an extent, a colour description and a timestamp**; no pixels ride
+**surface id, an extent, a color description and a timestamp**; no pixels ride
 a link. The compositor binds both upstream ids
 straight into its dispatch, with **no landing copy**: a kernel binding resolves
 texture-backed surfaces, and a kernel output is exactly that, whichever process
@@ -216,9 +216,9 @@ Everything is a Python string the runtime compiles as the node is set up; save a
 while `tatolab dev` runs and the stream loads again with it.
 
 - **The scene** is `SHOWCASE_BOXES` in `nodes/showcase_box_scene.py`. Add a
-  box, change a colour, move the ring — both halves follow, because both read
+  box, change a color, move the ring — both halves follow, because both read
   the same table. A new ring cube needs an entry in
-  `_RING_CUBE_SIZES_AND_COLOURS`; keep them on one radius and not touching,
+  `_RING_CUBE_SIZES_AND_COLORS`; keep them on one radius and not touching,
   which is what makes the rasterizer's back-to-front sort exact.
 - **The light** is `LIGHT_ORBIT_RADIUS`, `LIGHT_HEIGHT` and
   `LIGHT_ORBIT_RADIANS_PER_SECOND` in the same file. Lowering the light

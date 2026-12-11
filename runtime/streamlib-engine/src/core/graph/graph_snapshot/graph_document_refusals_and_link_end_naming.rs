@@ -11,7 +11,7 @@ use crate::core::graph::{
     GraphNodePorts, PortInfo, cast_exposed_name_to_url_safe, port_names_listed_for_a_refusal,
     refuse_a_link_into_a_port_taking_no_wire,
 };
-use crate::core::json_schema::LabelledNodeGroup;
+use crate::core::json_schema::LabeledNodeGroup;
 use crate::core::nodes::NodeTypesOneStreamResolves;
 use crate::core::{Error, PortDirection, Result};
 
@@ -29,11 +29,11 @@ use super::{
 /// machine or a stream is refused naming how a stream reads a port outside it.
 /// An object the walk expects and does not find is left for the read to
 /// refuse.
-/// Refuse a labelled group of `groups`, one level's, whose `id` is no UUID or names another
+/// Refuse a labeled group of `groups`, one level's, whose `id` is no UUID or names another
 /// group of the level too, and the same in every fragment `nodes` holds; `node_path` is the
 /// path of names down to the level, each followed by `/`.
 pub(super) fn refuse_a_group_of_no_uuid_or_one_uuid_twice(
-    groups: &[LabelledNodeGroup],
+    groups: &[LabeledNodeGroup],
     nodes: &[GraphSnapshotNode],
     node_path: &str,
 ) -> Result<()> {

@@ -12,7 +12,7 @@ use serde_json::{Map, Value};
 
 use crate::{LOCAL_API_MCP_SERVER_INSTRUCTIONS, control_contract_document};
 
-/// A family's name as a declaration spells it. Only the capitalised spelling is a family: in
+/// A family's name as a declaration spells it. Only the capitalized spelling is a family: in
 /// lower case each is an ordinary word ("log records", "an array of numbers").
 const FAMILY_NAMES: [&str; 5] = ["Image", "Array", "Channels", "Packets", "Records"];
 
@@ -274,7 +274,7 @@ fn nothing_an_agent_reads_says_config_family_or_a_family_name_outside_what_is_le
 }
 
 #[test]
-fn the_leaving_words_are_config_family_and_a_capitalised_family_name() {
+fn the_leaving_words_are_config_family_and_a_capitalized_family_name() {
     assert_eq!(
         the_leaving_word_in("the node's config").as_deref(),
         Some("config")

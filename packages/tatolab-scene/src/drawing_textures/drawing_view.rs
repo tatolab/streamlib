@@ -197,10 +197,10 @@ fn looked_through(
             // Far enough that the sphere about the scene fits the narrower of the two fields.
             let narrower = tan_half_angle.min(tan_half_angle * aspect).atan();
             let distance = FRAMING_MARGIN * framed_radius / narrower.sin();
-            let centre = framed.midpoint();
-            let eye = centre + Vec3d::from(direction).normalize() * distance;
+            let center = framed.midpoint();
+            let eye = center + Vec3d::from(direction).normalize() * distance;
             (
-                looking_at(eye, centre, up.into()),
+                looking_at(eye, center, up.into()),
                 tan_half_angle * aspect,
                 tan_half_angle,
                 false,

@@ -3,7 +3,7 @@
 
 """The cross-floor check: what binds an app's Python to one floor.
 
-Reads source, never behaviour. It names a floor-bound import, a device spelled
+Reads source, never behavior. It names a floor-bound import, a device spelled
 as a literal, a single-floor name from the stub, and a floor-bound dependency
 with no platform marker — each with the file, the line, and the portable
 spelling. A dynamic import, or a dependency's own device choice, is out of its

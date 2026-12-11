@@ -41,7 +41,7 @@ impl SlangCompilerGlobalSession {
     ) -> Result<Self, SlangShaderCompilerRefusal> {
         let mut refusal_per_candidate = Vec::new();
         for candidate_path in candidate_paths {
-            // SAFETY: opening the Slang compiler runs only its own initialisers.
+            // SAFETY: opening the Slang compiler runs only its own initializers.
             match unsafe { libloading::Library::new(candidate_path) } {
                 Ok(slang_compiler_library) => {
                     tracing::info!(

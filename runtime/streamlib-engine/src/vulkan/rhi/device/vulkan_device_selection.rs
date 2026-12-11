@@ -37,7 +37,7 @@ pub(crate) enum VulkanDevicePassOverReason {
     NoGraphicsQueueFamily,
     /// `vkCreateDevice` returned an error.
     LogicalDeviceCreationRefused { vulkan_error: vk::ErrorCode },
-    /// A sentinel allocation failed in an export flavour the device
+    /// A sentinel allocation failed in an export flavor the device
     /// advertises.
     #[cfg(any(target_os = "linux", test))]
     ExportPoolSentinelAllocationFailed { refusal: String },
@@ -65,7 +65,7 @@ impl std::fmt::Display for VulkanDevicePassOverReason {
             #[cfg(any(target_os = "linux", test))]
             Self::ExportPoolSentinelAllocationFailed { refusal } => write!(
                 formatter,
-                "a sentinel allocation failed in an export flavour the device advertises: {refusal}"
+                "a sentinel allocation failed in an export flavor the device advertises: {refusal}"
             ),
             Self::DeviceBringUpFailed { refusal } => {
                 write!(formatter, "bringing the device up failed: {refusal}")

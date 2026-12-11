@@ -81,7 +81,7 @@ pub struct InitializeRpsResult {
     /// The constructed short-term reference picture set.
     pub short_term_ref_pic_set: ShortTermRefPicSet,
     /// If true, the STRPS matches one in the SPS and short_term_ref_pic_set_idx
-    /// should be used instead of signalling the STRPS inline.
+    /// should be used instead of signaling the STRPS inline.
     pub short_term_ref_pic_set_sps_flag: bool,
     /// Index into the SPS STRPS array (valid only when sps_flag is true).
     pub short_term_ref_pic_set_idx: u8,
@@ -363,8 +363,8 @@ impl VkEncDpbH265 {
     /// Port of C++ InitializeRPS which delegates to InitializeShortTermRPSPFrame.
     ///
     /// Parameters:
-    /// - `sps_short_term_rps`: STRPS array from the SPS (for matching against SPS-signalled sets).
-    ///   Pass `&[]` if none are signalled in the SPS.
+    /// - `sps_short_term_rps`: STRPS array from the SPS (for matching against SPS-signaled sets).
+    ///   Pass `&[]` if none are signaled in the SPS.
     /// - `pic_type`: STD_VIDEO_H265_PICTURE_TYPE_* value
     /// - `pic_order_cnt_val`: current picture's POC
     /// - `temporal_id`: current picture's temporal ID
@@ -622,7 +622,7 @@ impl VkEncDpbH265 {
             }
         }
 
-        // Check if the STRPS matches one signalled in the SPS
+        // Check if the STRPS matches one signaled in the SPS
         let mut sps_strps_idx: i32 = -1;
         for (i, sps_rps) in sps_short_term_rps.iter().enumerate() {
             if sps_rps.num_negative_pics == tmp_strps.num_negative_pics

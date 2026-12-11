@@ -4,7 +4,7 @@
 use streamlib::sdk::descriptors::{PinType, TexturePixelFormat};
 use streamlib::sdk::iceoryx2::{
     ArrayFrameDescriptorBody, DataChannelPayloadDescriptor, GpuPoolSlotFrameDescriptorBody,
-    ImageFrameDescriptorBody, ImageFrameH273Colour,
+    ImageFrameDescriptorBody, ImageFrameH273Color,
 };
 use streamlib::sdk::nodes::GeneratedNode;
 use streamlib::sdk::rhi::{
@@ -67,8 +67,8 @@ fn an_image_frame_message_names_its_frame() {
         width: 640,
         height: 360,
         format: TextureFormat::Bgra8Unorm as u32,
-        colour: ImageFrameH273Colour::UNSPECIFIED,
-        colour_space: 0,
+        color: ImageFrameH273Color::UNSPECIFIED,
+        color_space: 0,
     };
 
     let read = the_image_frame_a_message_carries(DataChannelPayloadDescriptor::image_frame(image))
@@ -89,11 +89,11 @@ fn a_message_of_another_kind_is_refused_naming_the_input() {
     assert!(refusal.contains("`image`"), "{refusal}");
 }
 
-/// Fail-without-fix: read the frame without checking its colour space, and a picture in light
-/// is converted as display colour.
+/// Fail-without-fix: read the frame without checking its color space, and a picture in light
+/// is converted as display color.
 #[test]
-fn an_8_bit_picture_in_a_linear_colour_space_is_refused_in_the_words_a_python_input_uses() {
-    use streamlib::sdk::color::colour_space_names::colour_space_named;
+fn an_8_bit_picture_in_a_linear_color_space_is_refused_in_the_words_a_python_input_uses() {
+    use streamlib::sdk::color::color_space_names::color_space_named;
 
     let in_linear = ImageFrameDescriptorBody {
         slot: GpuPoolSlotFrameDescriptorBody {
@@ -106,8 +106,8 @@ fn an_8_bit_picture_in_a_linear_colour_space_is_refused_in_the_words_a_python_in
         width: 640,
         height: 360,
         format: TextureFormat::Rgba8Unorm as u32,
-        colour: ImageFrameH273Colour::UNSPECIFIED,
-        colour_space: colour_space_named("lin_rec709").unwrap().id,
+        color: ImageFrameH273Color::UNSPECIFIED,
+        color_space: color_space_named("lin_rec709").unwrap().id,
     };
 
     let refusal =
@@ -118,7 +118,7 @@ fn an_8_bit_picture_in_a_linear_colour_space_is_refused_in_the_words_a_python_in
     assert!(
         refusal.contains(
             "input port \"image\" takes 8-bit display pictures, and a frame arrived in \"Linear \
-             Rec.709 (sRGB)\", a linear colour space"
+             Rec.709 (sRGB)\", a linear color space"
         ),
         "{refusal}"
     );

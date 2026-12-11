@@ -79,7 +79,7 @@ def test_raft_finds_the_moved_patch_and_no_motion_on_the_still_background() -> N
     std = torch.tensor(OPTICAL_FLOW_MODEL_PIXEL_STD)[:, None, None]
 
     def model_input(picture: numpy.ndarray) -> torch.Tensor:
-        """`picture` normalised as the node's model input kernel does it."""
+        """`picture` normalized as the node's model input kernel does it."""
         pixels = torch.from_numpy(picture).permute(2, 0, 1).float() / 255.0
         return ((pixels - mean) / std)[None]
 

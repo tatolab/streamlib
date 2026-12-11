@@ -96,8 +96,8 @@ impl VulkanGraphicsKernelInner {
             let submit = vk::SubmitInfo2::builder()
                 .command_buffer_infos(&cmd_infos)
                 .build();
-            // Unsignalled only now, so a pass refused while it was being
-            // recorded leaves the fence signalled for the next one to pass.
+            // Unsignaled only now, so a pass refused while it was being
+            // recorded leaves the fence signaled for the next one to pass.
             self.device.reset_fences(&[fence]).map_err(|e| {
                 Error::GpuError(format!(
                     "Graphics kernel '{}': reset_fences failed: {e}",
@@ -131,7 +131,7 @@ impl VulkanGraphicsKernelInner {
     /// pixels. The targets are left in `COLOR_ATTACHMENT_OPTIMAL` and
     /// `DEPTH_STENCIL_ATTACHMENT_OPTIMAL`, which the caller tracks.
     ///
-    /// A colour target draws into one mip level, its `mip_level`, through a
+    /// A color target draws into one mip level, its `mip_level`, through a
     /// view of that level alone, but a texture keeps one layout across all
     /// its levels: the entry barrier covers every level, and every level
     /// leaves the pass in the attachment layout, so the one layout the caller
@@ -145,7 +145,7 @@ impl VulkanGraphicsKernelInner {
     ///
     /// The targets and the staged state are checked before anything is
     /// recorded, so a refused pass leaves the command buffer as it found it:
-    /// the colour targets [`Self::resolve_the_color_targets`] takes and the
+    /// the color targets [`Self::resolve_the_color_targets`] takes and the
     /// depth target [`Self::depth_attachment_of`] takes.
     pub(crate) fn record_offscreen_pass(
         &self,

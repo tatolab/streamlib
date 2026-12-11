@@ -8,7 +8,7 @@ scene is converted once by this script and the USD it writes is what both read. 
 Blender 5.2:
 
     blender -b --factory-startup --python scripts/convert_reference_scene.py -- SOURCE OUT_DIR \
-        [--sun-strength WATTS_PER_SQUARE_METRE]
+        [--sun-strength WATTS_PER_SQUARE_METER]
 
 It imports SOURCE (`.gltf`, `.glb` or `.fbx`) with the importer's defaults, re-saves every DDS
 image as a PNG beside it, since Scene Render reads PNG, JPEG, Radiance HDR and OpenEXR but not

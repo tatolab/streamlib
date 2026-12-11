@@ -104,7 +104,7 @@ fn the_port_to_judge(
 }
 
 /// The verdict on the link between `held` and port `port` of `node_type`, judged alone; the
-/// judgement logs nothing a commit reads.
+/// judgment logs nothing a commit reads.
 fn the_verdict_on_a_node_types_port(
     compiler: &Arc<Compiler>,
     held: ALinkEndTheGraphHolds,
@@ -122,7 +122,7 @@ fn the_verdict_on_a_node_types_port(
             .expect("the held end's port name casts");
     assert!(
         compiler.logged_pending_operations().is_empty(),
-        "the judgement logged {:?}",
+        "the judgment logged {:?}",
         compiler.logged_pending_operations()
     );
     assert_eq!(verdicts.len(), 1);
@@ -281,7 +281,7 @@ fn a_node_types_output_is_judged_into_a_placed_input() {
 /// A port the node type does not declare is refused as not found on the type, naming the type,
 /// and no node is left placed.
 ///
-/// Mental-revert: naming the node held for the judgement would name a node no caller placed.
+/// Mental-revert: naming the node held for the judgment would name a node no caller placed.
 #[test]
 fn a_port_the_node_type_does_not_declare_is_refused_as_not_found_on_the_type() {
     register_the_node_types_port_fixtures();

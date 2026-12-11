@@ -76,7 +76,7 @@ fn assert_the_clip_decodes(codec: &str, clip_file_name: &str) {
     let (pixels, _) = picture.rgba_bytes.as_chunks::<4>();
     assert!(
         pixels.iter().any(|pixel| *pixel != pixels[0]),
-        "the decoded picture is one flat colour"
+        "the decoded picture is one flat color"
     );
     let mut png_bytes = std::io::Cursor::new(Vec::new());
     image::RgbaImage::from_raw(

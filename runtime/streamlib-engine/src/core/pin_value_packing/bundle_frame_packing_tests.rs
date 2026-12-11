@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use streamlib_ipc_types::{
     BundleFrameDescriptorBody, BundleFrameRowHolds, DataChannelPayloadDescriptor,
     DataChannelPayloadDescriptorKind, GpuPoolSlotFrameDescriptorBody, ImageFrameDescriptorBody,
-    ImageFrameH273Colour, bundle_frame_row_table_of,
+    ImageFrameH273Color, bundle_frame_row_table_of,
 };
 use streamlib_node_schema::pin_type::BundleMember;
 
@@ -52,8 +52,8 @@ fn an_image_frame(slot: u32, generation: u64) -> DataChannelPayloadDescriptor {
         width: 64,
         height: 32,
         format: 2,
-        colour: ImageFrameH273Colour::UNSPECIFIED,
-        colour_space: 0,
+        color: ImageFrameH273Color::UNSPECIFIED,
+        color_space: 0,
     })
 }
 

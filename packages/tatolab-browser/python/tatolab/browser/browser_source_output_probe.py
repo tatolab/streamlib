@@ -52,7 +52,7 @@ def BrowserSourceOutputProbe(
         Annotated[
             int,
             NumberRange(minimum=2),
-            Description("How many frames one report summarises; a change starts the count again."),
+            Description("How many frames one report summarizes; a change starts the count again."),
         ]
     ] = Input(600),
     frames_between_data_messages: Input[

@@ -281,7 +281,7 @@ fn every_ray_tracing_wire_stage_compiles_for_the_stage_it_names() {
     const SPIRV_EXECUTION_MODEL_CLOSEST_HIT: u32 = 5316;
     const SPIRV_EXECUTION_MODEL_MISS: u32 = 5317;
     const SPIRV_EXECUTION_MODEL_CALLABLE: u32 = 5318;
-    let payload = "struct RayPayload { float3 colour; };\n";
+    let payload = "struct RayPayload { float3 color; };\n";
     let stages = [
         (
             EscalateRequestRegisterRayTracingKernelStageStage::RayGen,
@@ -294,14 +294,14 @@ fn every_ray_tracing_wire_stage_compiles_for_the_stage_it_names() {
             EscalateRequestRegisterRayTracingKernelStageStage::Miss,
             RayTracingShaderStage::Miss,
             SPIRV_EXECUTION_MODEL_MISS,
-            "void main(inout RayPayload payload) { payload.colour = float3(0.0); }",
+            "void main(inout RayPayload payload) { payload.color = float3(0.0); }",
         ),
         (
             EscalateRequestRegisterRayTracingKernelStageStage::ClosestHit,
             RayTracingShaderStage::ClosestHit,
             SPIRV_EXECUTION_MODEL_CLOSEST_HIT,
             "void main(inout RayPayload payload, BuiltInTriangleIntersectionAttributes hit) \
-             { payload.colour = float3(0.5); }",
+             { payload.color = float3(0.5); }",
         ),
         (
             EscalateRequestRegisterRayTracingKernelStageStage::AnyHit,
@@ -321,7 +321,7 @@ fn every_ray_tracing_wire_stage_compiles_for_the_stage_it_names() {
             EscalateRequestRegisterRayTracingKernelStageStage::Callable,
             RayTracingShaderStage::Callable,
             SPIRV_EXECUTION_MODEL_CALLABLE,
-            "void main(inout RayPayload callable_payload) { callable_payload.colour = float3(1.0); }",
+            "void main(inout RayPayload callable_payload) { callable_payload.color = float3(1.0); }",
         ),
     ];
     for (index, (wire_stage, expected_stage, expected_execution_model, body)) in

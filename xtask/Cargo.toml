@@ -36,6 +36,9 @@ streamlib-project-repository = { path = "../runtime/streamlib-project-repository
 # Error handling
 anyhow = "1.0"
 
+# Finds every British spelling `check-american-spelling` refuses in one pass over a line.
+aho-corasick = "1.1"
+
 # Scratch temp dirs for xtask check tests (compile-then-discard).
 tempfile = "3.15"
 

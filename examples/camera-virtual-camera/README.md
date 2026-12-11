@@ -3,7 +3,7 @@
 One capture device in, **two cameras out**. While this stream runs, Chrome, OBS,
 Zoom and `v4l2-ctl` all see two extra cameras on the machine — "Tatolab Camera"
 showing the capture device untouched, and "Tatolab Camera Inverted" showing the
-same picture after a Python node has inverted its colours. Stop the stream and
+same picture after a Python node has inverted its colors. Stop the stream and
 both are gone.
 
 ## The model this example teaches

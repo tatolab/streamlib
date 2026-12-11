@@ -66,20 +66,20 @@ fn refusal_message(response: EscalateResponse) -> String {
 const TRACE_ONE_RAY_PER_PIXEL_RAY_GEN_SLANG: &str = "\
 [[vk::binding(0, 0)]] RaytracingAccelerationStructure scene_geometry;
 [[vk::binding(1, 0)]] [format(\"rgba8\")] RWTexture2D<float4> traced_output;
-struct TracedColourPayload { float3 traced_colour; };
+struct TracedColorPayload { float3 traced_color; };
 void main() {
-    float2 pixel_centre = float2(DispatchRaysIndex().xy) + float2(0.5);
+    float2 pixel_center = float2(DispatchRaysIndex().xy) + float2(0.5);
     float2 normalized_device_coordinate =
-        pixel_centre / float2(DispatchRaysDimensions().xy) * 2.0 - 1.0;
+        pixel_center / float2(DispatchRaysDimensions().xy) * 2.0 - 1.0;
     RayDesc ray;
     ray.Origin = float3(normalized_device_coordinate.x, -normalized_device_coordinate.y, 1.0);
     ray.TMin = 0.001;
     ray.Direction = float3(0.0, 0.0, -1.0);
     ray.TMax = 100.0;
-    TracedColourPayload payload;
-    payload.traced_colour = float3(0.0);
+    TracedColorPayload payload;
+    payload.traced_color = float3(0.0);
     TraceRay(scene_geometry, RAY_FLAG_FORCE_OPAQUE, 0xff, 0, 0, 0, ray, payload);
-    traced_output[DispatchRaysIndex().xy] = float4(payload.traced_colour, 1.0);
+    traced_output[DispatchRaysIndex().xy] = float4(payload.traced_color, 1.0);
 }
 ";
 
@@ -89,37 +89,37 @@ void main() {
 const TRACE_AND_INVERT_RAY_GEN_SLANG: &str = "\
 [[vk::binding(0, 0)]] RaytracingAccelerationStructure scene_geometry;
 [[vk::binding(1, 0)]] [format(\"rgba8\")] RWTexture2D<float4> traced_output;
-struct TracedColourPayload { float3 traced_colour; };
+struct TracedColorPayload { float3 traced_color; };
 void main() {
-    float2 pixel_centre = float2(DispatchRaysIndex().xy) + float2(0.5);
+    float2 pixel_center = float2(DispatchRaysIndex().xy) + float2(0.5);
     float2 normalized_device_coordinate =
-        pixel_centre / float2(DispatchRaysDimensions().xy) * 2.0 - 1.0;
+        pixel_center / float2(DispatchRaysDimensions().xy) * 2.0 - 1.0;
     RayDesc ray;
     ray.Origin = float3(normalized_device_coordinate.x, -normalized_device_coordinate.y, 1.0);
     ray.TMin = 0.001;
     ray.Direction = float3(0.0, 0.0, -1.0);
     ray.TMax = 100.0;
-    TracedColourPayload payload;
-    payload.traced_colour = float3(0.0);
+    TracedColorPayload payload;
+    payload.traced_color = float3(0.0);
     TraceRay(scene_geometry, RAY_FLAG_FORCE_OPAQUE, 0xff, 0, 0, 0, ray, payload);
-    traced_output[DispatchRaysIndex().xy] = float4(float3(1.0) - payload.traced_colour, 1.0);
+    traced_output[DispatchRaysIndex().xy] = float4(float3(1.0) - payload.traced_color, 1.0);
 }
 ";
 
 /// A ray that hit nothing paints black.
 const MISS_PAINTS_BLACK_SLANG: &str = "\
-struct TracedColourPayload { float3 traced_colour; };
-void main(inout TracedColourPayload payload) {
-    payload.traced_colour = float3(0.0);
+struct TracedColorPayload { float3 traced_color; };
+void main(inout TracedColorPayload payload) {
+    payload.traced_color = float3(0.0);
 }
 ";
 
 /// A ray that hit the scene's one triangle paints white, so a traced
 /// pixel says which of the two stages ran for it.
 const CLOSEST_HIT_PAINTS_WHITE_SLANG: &str = "\
-struct TracedColourPayload { float3 traced_colour; };
-void main(inout TracedColourPayload payload, BuiltInTriangleIntersectionAttributes hit) {
-    payload.traced_colour = float3(1.0);
+struct TracedColorPayload { float3 traced_color; };
+void main(inout TracedColorPayload payload, BuiltInTriangleIntersectionAttributes hit) {
+    payload.traced_color = float3(1.0);
 }
 ";
 
@@ -130,7 +130,7 @@ const HIT_RGBA: [u8; 4] = [255, 255, 255, 255];
 const MISSED_RGBA: [u8; 4] = [0, 0, 0, 255];
 const UNTRACED_SENTINEL_RGBA: [u8; 4] = [255, 0, 255, 255];
 
-/// One triangle facing the launch grid, centred on the origin so a
+/// One triangle facing the launch grid, centered on the origin so a
 /// trace over the whole grid both hits and misses it.
 const A_SCENES_TRIANGLE_VERTICES: &[f32] = &[0.0, -0.5, 0.0, -0.5, 0.5, 0.0, 0.5, 0.5, 0.0];
 const A_SCENES_TRIANGLE_INDICES: &[u32] = &[0, 1, 2];

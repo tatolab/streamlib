@@ -178,10 +178,10 @@ fn signal_and_wait_for_a_prompt_exit(
     running_tatolab: RunningTatolab,
     signal: libc::c_int,
 ) -> (std::process::ExitStatus, Vec<String>) {
-    let signalled_at = Instant::now();
+    let signaled_at = Instant::now();
     running_tatolab.send_signal(signal);
     let (exit_status, standard_error_lines) = running_tatolab.wait_for_exit();
-    let took = signalled_at.elapsed();
+    let took = signaled_at.elapsed();
     assert!(
         took < STOP_SIGNAL_EXIT_BOUND,
         "exited {took:?} after the signal: {standard_error_lines:?}"
@@ -193,7 +193,7 @@ fn rendered_line(message: &str) -> String {
     format!("21:04:27.573 [ INFO] [Rabc/rust] tatolabd — {message}")
 }
 
-/// A record as `dev` prints it: labelled by its project's folder name.
+/// A record as `dev` prints it: labeled by its project's folder name.
 fn dev_rendered_line(scratch_project: &ScratchProject, message: &str) -> String {
     let projects_folder_name = scratch_project.canonical_path();
     format!(

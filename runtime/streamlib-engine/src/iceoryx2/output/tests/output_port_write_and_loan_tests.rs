@@ -537,7 +537,7 @@ fn a_frame_written_after_a_larger_one_carries_no_stale_bytes() {
     );
 
     // A large all-0xAA frame primes the publisher's chunk pool with
-    // recognisable filler, then goes back to the pool for reuse.
+    // recognizable filler, then goes back to the pool for reuse.
     let filler = vec![0xAAu8; 8 * 1024];
     inner
         .write_bytes_with_timestamp("out", &filler, 1, MessageGroupBoundary::StartsGroup)

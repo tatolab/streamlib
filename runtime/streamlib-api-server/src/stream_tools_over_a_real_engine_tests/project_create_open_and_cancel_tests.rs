@@ -235,11 +235,11 @@ async fn open_project_queues_an_open_followed_by_describe_stream_action() {
     );
 }
 
-/// A run cancelled while the runtime's uv makes its venv answers `in_progress`, has uv
-/// killed and ends `cancelled` with its stream never loaded; a second cancel is refused,
+/// A run canceled while the runtime's uv makes its venv answers `in_progress`, has uv
+/// killed and ends `canceled` with its stream never loaded; a second cancel is refused,
 /// the action finished.
 #[tokio::test(flavor = "multi_thread")]
-async fn cancel_stream_action_stops_a_running_venv_sync_and_the_action_ends_cancelled() {
+async fn cancel_stream_action_stops_a_running_venv_sync_and_the_action_ends_canceled() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let operations_on_the_loaded_streams = &engine.operations_on_the_loaded_streams();
     let project = ProjectWithGraphDocuments::with_no_venv();
@@ -296,7 +296,7 @@ exec sleep 30
             &finished["failed_because"]
         ),
         (
-            &json!("cancelled"),
+            &json!("canceled"),
             &Value::Null,
             &json!([{
                 "stream": project.stream_id_of("camera"),
@@ -320,7 +320,7 @@ exec sleep 30
         .await,
     )
     .unwrap_err();
-    assert!(again.contains("is already cancelled"), "{again}");
+    assert!(again.contains("is already canceled"), "{again}");
 }
 
 /// A graph document deleted while its project's load makes the venv is left out when the load

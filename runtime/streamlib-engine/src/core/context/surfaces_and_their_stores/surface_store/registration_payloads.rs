@@ -25,7 +25,7 @@ pub(super) const SURFACE_REPLY_HAS_PRODUCE_DONE_FD: &str = "has_produce_done_fd"
 pub(super) const SURFACE_REPLY_HAS_CONSUME_DONE_FD: &str = "has_consume_done_fd";
 
 /// Every plane of a pixel buffer exported for the surface-share wire: the
-/// fds to attach, the metadata arrays describing them, and the one flavour
+/// fds to attach, the metadata arrays describing them, and the one flavor
 /// the checkout importer dispatches on.
 ///
 /// The plane fds are owned, never observed: an exporter mints a fresh fd per
@@ -35,18 +35,18 @@ pub(super) struct ExportedPlaneWireHandles {
     pub(super) plane_fds: Vec<OwnedFd>,
     pub(super) plane_sizes: Vec<u64>,
     pub(super) plane_offsets: Vec<u64>,
-    pub(super) plane_flavour: ExportedPlaneFlavourOnTheWire,
+    pub(super) plane_flavor: ExportedPlaneFlavorOnTheWire,
 }
 
-/// The external-handle flavour every plane of one export shares.
+/// The external-handle flavor every plane of one export shares.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum ExportedPlaneFlavourOnTheWire {
+pub(super) enum ExportedPlaneFlavorOnTheWire {
     DmaBuf,
     OpaqueFd(OpaqueFdExportContract),
 }
 
-impl ExportedPlaneFlavourOnTheWire {
-    /// The `handle_type` wire value this flavour registers under.
+impl ExportedPlaneFlavorOnTheWire {
+    /// The `handle_type` wire value this flavor registers under.
     fn wire_handle_type(&self) -> &'static str {
         match self {
             Self::DmaBuf => SURFACE_HANDLE_TYPE_DMA_BUF,
@@ -92,8 +92,8 @@ fn state_the_opaque_fd_export_contract_of_the_planes(
     payload: &mut serde_json::Value,
     exported_planes: &ExportedPlaneWireHandles,
 ) {
-    if let ExportedPlaneFlavourOnTheWire::OpaqueFd(opaque_fd_export_contract) =
-        &exported_planes.plane_flavour
+    if let ExportedPlaneFlavorOnTheWire::OpaqueFd(opaque_fd_export_contract) =
+        &exported_planes.plane_flavor
     {
         payload[SURFACE_WIRE_FIELD_VK_MEMORY_TYPE_INDEX] =
             opaque_fd_export_contract.vk_memory_type_index.into();
@@ -117,7 +117,7 @@ pub(super) fn pixel_buffer_check_in_payload(
         "width": pixel_buffer_shape.width,
         "height": pixel_buffer_shape.height,
         "format": pixel_buffer_shape.format.wire_name(),
-        "handle_type": exported_planes.plane_flavour.wire_handle_type(),
+        "handle_type": exported_planes.plane_flavor.wire_handle_type(),
         "plane_sizes": exported_planes.plane_sizes,
         "plane_offsets": exported_planes.plane_offsets,
     });
@@ -168,7 +168,7 @@ pub(super) fn pixel_buffer_registration_payload(
         "height": pixel_buffer_shape.height,
         "format": pixel_buffer_shape.format.wire_name(),
         "resource_type": SURFACE_RESOURCE_TYPE_PIXEL_BUFFER,
-        "handle_type": exported_planes.plane_flavour.wire_handle_type(),
+        "handle_type": exported_planes.plane_flavor.wire_handle_type(),
         "plane_sizes": exported_planes.plane_sizes,
         "plane_offsets": exported_planes.plane_offsets,
     });
@@ -184,8 +184,8 @@ pub(super) fn pixel_buffer_registration_payload(
 
 /// Adopt one export's worth of plane handles into the wire shape.
 ///
-/// One registration carries one flavour — a buffer whose planes export under
-/// two is refused rather than published under whichever flavour happened to
+/// One registration carries one flavor — a buffer whose planes export under
+/// two is refused rather than published under whichever flavor happened to
 /// come last, which would import the other planes through the wrong Vulkan
 /// external-handle type. For the same reason OPAQUE_FD planes stating
 /// different memory type indices are refused: the registration states one.
@@ -193,7 +193,7 @@ pub(super) fn pixel_buffer_registration_payload(
 /// Every `exported_planes` fd must come from an export that minted it for
 /// this process: they are adopted, not borrowed. `RhiExternalHandle` also
 /// carries kernel-delivered fds on the import side (see
-/// [`external_plane_handles_for_flavour`]), and those must never reach here.
+/// [`external_plane_handles_for_flavor`]), and those must never reach here.
 /// `exporting_device_uuid` is the device the planes' memory lives on, stated
 /// on an OPAQUE_FD registration.
 pub(super) fn adopt_exported_planes_into_wire_handles(
@@ -207,12 +207,12 @@ pub(super) fn adopt_exported_planes_into_wire_handles(
     let mut plane_fds: Vec<OwnedFd> = Vec::with_capacity(exported_planes.len());
     let mut plane_sizes: Vec<u64> = Vec::with_capacity(exported_planes.len());
     let mut plane_offsets: Vec<u64> = Vec::with_capacity(exported_planes.len());
-    let mut plane_flavours: Vec<ExportedPlaneFlavourOnTheWire> =
+    let mut plane_flavors: Vec<ExportedPlaneFlavorOnTheWire> =
         Vec::with_capacity(exported_planes.len());
     for exported_plane in exported_planes {
-        let (exported_plane_fd, size, this_plane_flavour) = match exported_plane {
+        let (exported_plane_fd, size, this_plane_flavor) = match exported_plane {
             RhiExternalHandle::DmaBuf { fd, size } => {
-                (fd, size, ExportedPlaneFlavourOnTheWire::DmaBuf)
+                (fd, size, ExportedPlaneFlavorOnTheWire::DmaBuf)
             }
             RhiExternalHandle::OpaqueFd {
                 fd,
@@ -221,7 +221,7 @@ pub(super) fn adopt_exported_planes_into_wire_handles(
             } => (
                 fd,
                 size,
-                ExportedPlaneFlavourOnTheWire::OpaqueFd(OpaqueFdExportContract {
+                ExportedPlaneFlavorOnTheWire::OpaqueFd(OpaqueFdExportContract {
                     vk_memory_type_index: exporting_allocation_memory_type_index,
                     exporting_device_uuid: exporting_device_uuid.clone(),
                 }),
@@ -232,36 +232,36 @@ pub(super) fn adopt_exported_planes_into_wire_handles(
         plane_fds.push(unsafe { OwnedFd::from_raw_fd(exported_plane_fd) });
         plane_sizes.push(size as u64);
         plane_offsets.push(0);
-        plane_flavours.push(this_plane_flavour);
+        plane_flavors.push(this_plane_flavor);
     }
     // Validated after every fd is adopted, so a refusal closes all of them
     // rather than only the ones the loop reached.
-    let plane_flavour = plane_flavours
+    let plane_flavor = plane_flavors
         .first()
         .cloned()
-        .unwrap_or(ExportedPlaneFlavourOnTheWire::DmaBuf);
-    if plane_flavours.iter().any(|this_plane_flavour| {
-        this_plane_flavour.wire_handle_type() != plane_flavour.wire_handle_type()
+        .unwrap_or(ExportedPlaneFlavorOnTheWire::DmaBuf);
+    if plane_flavors.iter().any(|this_plane_flavor| {
+        this_plane_flavor.wire_handle_type() != plane_flavor.wire_handle_type()
     }) {
-        let plane_handle_types: Vec<&'static str> = plane_flavours
+        let plane_handle_types: Vec<&'static str> = plane_flavors
             .iter()
-            .map(ExportedPlaneFlavourOnTheWire::wire_handle_type)
+            .map(ExportedPlaneFlavorOnTheWire::wire_handle_type)
             .collect();
         return Err(Error::Configuration(format!(
-            "pixel buffer exports mixed external-handle flavours ({plane_handle_types:?})"
+            "pixel buffer exports mixed external-handle flavors ({plane_handle_types:?})"
         )));
     }
-    if plane_flavours
+    if plane_flavors
         .iter()
-        .any(|this_plane_flavour| *this_plane_flavour != plane_flavour)
+        .any(|this_plane_flavor| *this_plane_flavor != plane_flavor)
     {
-        let plane_memory_type_indices: Vec<u32> = plane_flavours
+        let plane_memory_type_indices: Vec<u32> = plane_flavors
             .iter()
-            .filter_map(|this_plane_flavour| match this_plane_flavour {
-                ExportedPlaneFlavourOnTheWire::OpaqueFd(contract) => {
+            .filter_map(|this_plane_flavor| match this_plane_flavor {
+                ExportedPlaneFlavorOnTheWire::OpaqueFd(contract) => {
                     Some(contract.vk_memory_type_index)
                 }
-                ExportedPlaneFlavourOnTheWire::DmaBuf => None,
+                ExportedPlaneFlavorOnTheWire::DmaBuf => None,
             })
             .collect();
         return Err(Error::Configuration(format!(
@@ -273,7 +273,7 @@ pub(super) fn adopt_exported_planes_into_wire_handles(
         plane_fds,
         plane_sizes,
         plane_offsets,
-        plane_flavour,
+        plane_flavor,
     })
 }
 
@@ -297,16 +297,16 @@ pub(super) fn exported_timeline_edge_opaque_fd(
     Ok(unsafe { OwnedFd::from_raw_fd(exported_fd) })
 }
 
-/// Wrap each received fd as the external-handle flavour the surface-share
+/// Wrap each received fd as the external-handle flavor the surface-share
 /// service registered it under.
 ///
-/// The two flavours are distinct Vulkan external-handle types. Importing an
+/// The two flavors are distinct Vulkan external-handle types. Importing an
 /// OPAQUE_FD fd through the DMA-BUF type does not fail cleanly — it hands the
-/// driver a handle of the wrong type — so the wire's discriminator is honoured
+/// driver a handle of the wrong type — so the wire's discriminator is honored
 /// rather than assumed. An OPAQUE_FD surface must state the exporter's
 /// `vk_memory_type_index`, the only index a conforming import may bind; one
 /// that does not is refused by name.
-pub(super) fn external_plane_handles_for_flavour(
+pub(super) fn external_plane_handles_for_flavor(
     operation: &str,
     handle_type: &str,
     received_fds: &[std::os::fd::RawFd],

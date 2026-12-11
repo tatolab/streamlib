@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Picture nodes that read a pixel's neighbours: blur, edges, keys and looks."""
+"""Picture nodes that read a pixel's neighbors: blur, edges, keys and looks."""
 
 from __future__ import annotations
 
@@ -216,7 +216,7 @@ def FilmFinish(  # noqa: N802
 
 @node.meta(
     category="Filters",
-    description="Make one colour see-through, such as a green screen. Layer the result over a background with Over.",
+    description="Make one color see-through, such as a green screen. Layer the result over a background with Over.",
 )
 @node.shader(
     """

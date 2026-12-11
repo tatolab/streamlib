@@ -12,24 +12,24 @@ set's lights and casting a shadow. Nothing leaves the GPU.
 | Node | Type | What it does here |
 | --- | --- | --- |
 | `camera` | `CameraSource` (`tatolab-camera`) | Your webcam, capped at 1280×720. |
-| `segment_body_parts` | `SegmentBodyParts` (`tatolab-ai`) | A mask of you (`person`). It cuts out small patches apart from you (`smallest_region_kept_share` 0.2), and takes back pixels that show the background it has seen there (`background_colour_tolerance` 0.06). |
+| `segment_body_parts` | `SegmentBodyParts` (`tatolab-ai`) | A mask of you (`person`). It cuts out small patches apart from you (`smallest_region_kept_share` 0.2), and takes back pixels that show the background it has seen there (`background_color_tolerance` 0.06). |
 | `estimate_depth` | `EstimateDepth` (`tatolab-ai`) | How far each pixel is (`depth`), from the small model at 518. |
 | `scene` | `Scene` (`tatolab-scene`) | Loads `scenes/virtual_set.usda`. |
 | `scene_render` | `SceneRender` (`tatolab-scene`) | Draws the set at 1280×720, with you on the card at `/Set/Presenter`. |
-| `colour_grade` | `ColourGrade` (core nodes) | Gives the render its look: `looks/evening_news.cube`. |
-| `preview` | Preview (core nodes' audio and video preview view) | Shows `colour_grade`'s `graded`. |
+| `color_grade` | `ColorGrade` (core nodes) | Gives the render its look: `looks/evening_news.cube`. |
+| `preview` | Preview (core nodes' audio and video preview view) | Shows `color_grade`'s `graded`. |
 
 The links:
 
 - `camera.video` goes to `segment_body_parts.video`, `estimate_depth.video` and `scene_render.cards.0.video`.
 - `segment_body_parts.person` goes to `scene_render.cards.0.mask`: only you show on the card.
 - `estimate_depth.depth` goes to `scene_render.cards.0.depth`: the card takes your relief.
-- `scene.stage` goes to `scene_render.scene`, `scene_render.render` to `colour_grade.video`, and
-  `colour_grade.graded` to `preview.video`.
+- `scene.stage` goes to `scene_render.scene`, `scene_render.render` to `color_grade.video`, and
+  `color_grade.graded` to `preview.video`.
 
 ## The scene
 
-`scenes/virtual_set.usda` is in metres with Y up.
+`scenes/virtual_set.usda` is in meters with Y up.
 
 - `/Set/Shot` is the camera the set is drawn through.
 - `/Set/Presenter` is a `CameraCard` 0.72 m tall, sized for a webcam's
@@ -54,10 +54,10 @@ The links:
 
 ## The looks
 
-`looks/` holds four looks for `colour_grade`'s `look`, each a 33-point `.cube` table:
+`looks/` holds four looks for `color_grade`'s `look`, each a 33-point `.cube` table:
 `evening_news` (golden and warm), `cool_broadcast` (cold blue with hard contrast),
 `teal_and_orange` (blue-green darks against warm highlights) and `bleach_bypass` (most of the
-colour drained, crushed blacks). `bake_looks.py` bakes them with OpenColorIO from its grading
+color drained, crushed blacks). `bake_looks.py` bakes them with OpenColorIO from its grading
 transforms. Set `look_strength` below 1 to show less of a look, or clear `look` for the set as it
 is rendered.
 
@@ -92,7 +92,7 @@ remembers is what lets it take back a wall it mistook for you.
   `relief` (0.12) in `scenes/virtual_set.usda`. At a relief of 0 you're a flat
   cut-out.
 - **Match yourself to the set.** Change the card's `exposure` (0, in stops),
-  `whiteBalance` (6504, the colour temperature your camera's picture was shot
+  `whiteBalance` (6504, the color temperature your camera's picture was shot
   under in kelvin; lower cools you, higher warms you) and `tint` (white). The
   set's light spills onto your outline by `scene_render`'s `light_wrap` (0.5);
   0 turns it off.
@@ -124,6 +124,6 @@ running stream.
 | `device_id` | `camera` | The capture device. Left out, it takes the first one found. |
 | `max_width` / `max_height` | `camera` | The capture size cap. |
 | `smallest_region_kept_share` | `segment_body_parts` | A patch of the mask smaller than this share of the largest, and apart from it, is cut out. |
-| `background_colour_tolerance` | `segment_body_parts` | How close to the remembered background a pixel's colour must be to be taken back. 0 turns it off. |
+| `background_color_tolerance` | `segment_body_parts` | How close to the remembered background a pixel's color must be to be taken back. 0 turns it off. |
 | `size` / `model_input_size` | `estimate_depth` | Which depth model runs, and at what size. |
 | `width` / `height` | `scene_render` | The size of the picture it draws. |

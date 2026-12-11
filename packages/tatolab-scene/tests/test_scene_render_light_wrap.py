@@ -11,10 +11,10 @@ import struct
 from pathlib import Path
 from typing import Any
 
-from scene_render_stand_ins import ValueInput, a_scene_render, kernel_labelled, the_room
+from scene_render_stand_ins import ValueInput, a_scene_render, kernel_labeled, the_room
 from tatolab.scene import SceneState, scene_render_light_wrap
 from tatolab.scene.scene_render_frame_passes import (
-    HDR_COLOUR_BINDING,
+    HDR_COLOR_BINDING,
     LIGHT_WRAP_BINDING,
     TONE_MAP_PUSH_CONSTANT_FORMAT,
 )
@@ -38,10 +38,10 @@ def test_the_light_wrap_halves_the_set_s_light_twice_for_the_tone_map(tmp_path: 
     each_frame, ctx, _ = wrapped_render(tmp_path)
     each_frame(ctx)
 
-    colour_kernel, _, _, tone_map_kernel = ctx.gpu_full_access.kernels[:4]
-    light, shown = colour_kernel.draws[-1]["color_targets"]
-    (first,) = kernel_labelled(ctx, "scene-render-light-wrap-0").draws
-    (second,) = kernel_labelled(ctx, "scene-render-light-wrap-1").draws
+    color_kernel, _, _, tone_map_kernel = ctx.gpu_full_access.kernels[:4]
+    light, shown = color_kernel.draws[-1]["color_targets"]
+    (first,) = kernel_labeled(ctx, "scene-render-light-wrap-0").draws
+    (second,) = kernel_labeled(ctx, "scene-render-light-wrap-1").draws
     assert first["bindings"] == {LIGHT_WRAP_LIGHT_BINDING: light, LIGHT_WRAP_SHOWN_BINDING: shown}
     (half,) = first["color_targets"]
     assert second["bindings"] == {LIGHT_WRAP_ABOVE_BINDING: half}
@@ -51,7 +51,7 @@ def test_the_light_wrap_halves_the_set_s_light_twice_for_the_tone_map(tmp_path: 
 
     (tone_map,) = tone_map_kernel.draws
     assert tone_map["bindings"][LIGHT_WRAP_BINDING] is quarter
-    assert tone_map["bindings"][HDR_COLOUR_BINDING] is light
+    assert tone_map["bindings"][HDR_COLOR_BINDING] is light
     assert struct.unpack(TONE_MAP_PUSH_CONSTANT_FORMAT, tone_map["push_constants"])[2] == 0.5
     assert dict(ctx.timings)["light wrap"] > 0.0
     assert [name for name, _ in ctx.timings].count("light wrap") == 1
@@ -60,13 +60,13 @@ def test_the_light_wrap_halves_the_set_s_light_twice_for_the_tone_map(tmp_path: 
 def test_a_strength_of_0_draws_no_light_wrap_and_lets_its_pictures_go(tmp_path: Path):
     each_frame, ctx, light_wrap = wrapped_render(tmp_path)
     each_frame(ctx)
-    (first,) = kernel_labelled(ctx, "scene-render-light-wrap-0").draws
+    (first,) = kernel_labeled(ctx, "scene-render-light-wrap-0").draws
     (half,) = first["color_targets"]
 
     light_wrap.value = 0.0
     each_frame(ctx)
 
-    assert len(kernel_labelled(ctx, "scene-render-light-wrap-0").draws) == 1, "not drawn again"
+    assert len(kernel_labeled(ctx, "scene-render-light-wrap-0").draws) == 1, "not drawn again"
     assert half.closed
     tone_map = ctx.gpu_full_access.kernels[3].draws[-1]
     assert struct.unpack(TONE_MAP_PUSH_CONSTANT_FORMAT, tone_map["push_constants"])[2] == 0.0

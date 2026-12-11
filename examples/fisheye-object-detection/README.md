@@ -140,7 +140,7 @@ what radius a pixel is at and what the polynomial does to it. Kept apart they
 drift silently — a rectifier a hair off its lens still produces a
 plausible-looking picture, and the only symptom is a detector that quietly
 does worse near the edges. So both kernels are built from one Slang prelude in
-`nodes/radial_distortion_model.py` — `frame_centre`, `normalised_radius`,
+`nodes/radial_distortion_model.py` — `frame_center`, `normalized_radius`,
 `radial_scale` and the texel-to-sampler coordinate convention, and nothing
 else — and each shader is that prelude plus its own bindings, push constants
 and `main()`.
@@ -152,9 +152,9 @@ cannot disagree.
 ## The lens, and why the corners go black
 
 The distortion is the ordinary polynomial radial model — a point at distance
-`r` from the centre is moved to `r · (1 + k1·r² + k2·r⁴)`. Negative `k1` is the
-barrel direction. `r` is normalised against the **half-diagonal**, so the
-corners of any aspect ratio sit at `r = 1`; normalising against the shorter
+`r` from the center is moved to `r · (1 + k1·r² + k2·r⁴)`. Negative `k1` is the
+barrel direction. `r` is normalized against the **half-diagonal**, so the
+corners of any aspect ratio sit at `r = 1`; normalizing against the shorter
 half-axis instead, which is the natural choice on a square image, puts the
 corners of a 16:9 frame past `r = 2`, well outside the range the coefficients
 mean anything over.
@@ -165,12 +165,12 @@ the picture outward. The consequence is that the whole distorted frame is
 sampled out of an inner disc, and at the stream's default `k1 = -0.25` that disc
 has radius `0.75`. Source content outside it was never carried across, so no
 inverse recovers it: there is nothing there to recover.
-`largest_recoverable_normalised_radius` sweeps the polynomial when the detector
+`largest_recoverable_normalized_radius` sweeps the polynomial when the detector
 is constructed to find that number.
 
 That radius is necessary and not sufficient, and the second condition is the
 one that is easy to miss: it asks whether a *circle* of that radius holds
-anything, and the frame is a *rectangle*. A pixel straight above the centre
+anything, and the frame is a *rectangle*. A pixel straight above the center
 reaches a source radius near the half-diagonal while the top edge is only the
 half-height away, so it lands off the frame entirely. So the rectifier makes
 both tests — radius, then whether the source texel is inside the frame at all
@@ -193,7 +193,7 @@ the approximation is worth knowing about because of *where* it fails.
 Rectifying the same captured frame both ways, measured on the uncompressed
 frames:
 
-| inverse | whole frame | centre, `r ≤ 0.35` | outer, `r > 0.55` |
+| inverse | whole frame | center, `r ≤ 0.35` | outer, `r > 0.55` |
 | --- | --- | --- | --- |
 | Newton, four steps | 36.3 dB | 44.4 dB | 32.8 dB |
 | `r_u / scale(r_u)` | 18.9 dB | 43.4 dB | 14.5 dB |

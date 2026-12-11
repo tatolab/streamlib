@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """The shadows Scene Render's lights cast: each shadowed light's view of the scene drawn into
-tiles of one shadow atlas, read by the colour pass with soft edges that widen with distance from
+tiles of one shadow atlas, read by the color pass with soft edges that widen with distance from
 the caster.
 
 Up to `MOST_SHADOWED_LIGHTS` lights cast a shadow, the most powerful first, while the atlas has
@@ -57,7 +57,7 @@ SHADOW_VIEWS_FORMAT = "rgba32_float"
 SHADOW_DEPTH_ATTACHMENT_FORMAT = "depth32_float"
 SHADOW_DEPTH_ATTACHMENT_USAGE = ["depth_attachment"]
 
-#: The bindings the shadow pass and the colour pass read the views and the atlas through.
+#: The bindings the shadow pass and the color pass read the views and the atlas through.
 SHADOW_VIEWS_BINDING = "shadow_views"
 SHADOW_ATLAS_BINDING = "shadow_atlas"
 
@@ -194,14 +194,14 @@ def perspective_tile(
     bounds: "tuple[numpy.ndarray, float]",
 ) -> "list[list[float]]":
     """The texels of a view from `position` along `forward`, `field_of_view_degrees` wide and
-    reaching over the sphere `bounds`, its centre and radius."""
+    reaching over the sphere `bounds`, its center and radius."""
     forward = forward / numpy.linalg.norm(forward)
     right, up = _axes_facing(forward)
     focal = 1.0 / math.tan(math.radians(field_of_view_degrees) / 2.0)
-    centre, radius = bounds
+    center, radius = bounds
     # The bounds' depths along the view, which a point off its axis lies nearer at than its
     # distance.
-    ahead = float(forward @ (centre - position))
+    ahead = float(forward @ (center - position))
     far = max(ahead + radius, NEAREST_SHADOW_DEPTH * 2.0)
     near = max(ahead - radius, NEAREST_SHADOW_DEPTH)
     if near >= far:
@@ -221,17 +221,17 @@ def perspective_tile(
 
 
 def orthographic_tile(forward: "numpy.ndarray", bounds: "tuple[numpy.ndarray, float]") -> "list[list[float]]":
-    """The texels of a view along `forward` over the whole sphere `bounds`, its centre and
+    """The texels of a view along `forward` over the whole sphere `bounds`, its center and
     radius, as a distant light sees the scene."""
     forward = forward / numpy.linalg.norm(forward)
     right, up = _axes_facing(forward)
-    centre, radius = bounds
+    center, radius = bounds
     radius = max(radius, 1e-3)
-    eye = centre - forward * radius
+    eye = center - forward * radius
     depth = _row(forward, eye)
     return [
-        _row(right, centre, 1.0 / radius),
-        _row(up, centre, 1.0 / radius),
+        _row(right, center, 1.0 / radius),
+        _row(up, center, 1.0 / radius),
         [value / (2.0 * radius) for value in depth],
         [0.0, 0.0, 0.0, 1.0],
         depth,
@@ -239,7 +239,7 @@ def orthographic_tile(forward: "numpy.ndarray", bounds: "tuple[numpy.ndarray, fl
     ]
 
 
-#: The ways a sphere light's six views look, in the order the colour pass picks them by: +X,
+#: The ways a sphere light's six views look, in the order the color pass picks them by: +X,
 #: -X, +Y, -Y, +Z, -Z.
 CUBE_FACES = [numpy.array(axis, float) for axis in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1))]
 
@@ -311,7 +311,7 @@ class Shadows:
 
     def take_up(self, gpu: Any, textures: Any) -> "dict[str, Any]":
         """Lay out `textures`' shadows, to be drawn by the next frame's `pass_if_stale`, and hand
-        back what the colour pass binds for them. A GPU refusing the atlas lights the scene
+        back what the color pass binds for them. A GPU refusing the atlas lights the scene
         without shadows, warning once."""
         views = shadow_views_of(textures)
         if views.tiles and self._atlas is None:
@@ -379,7 +379,7 @@ class Shadows:
         self.stale = False
 
 
-#: The colour pass's reading of the shadows, inserted after the slang every stage shares, with
+#: The color pass's reading of the shadows, inserted after the slang every stage shares, with
 #: its bindings' numbers in place of `THE_SHADOW_VIEWS_BINDING_NUMBER` and
 #: `THE_SHADOW_ATLAS_BINDING_NUMBER`.
 SHADOW_READ_SLANG = f"""

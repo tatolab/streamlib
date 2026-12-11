@@ -467,12 +467,12 @@ pub(crate) struct EscalateRequestRegisterGraphicsKernelPipelineStateVertexInputB
 
 /// Fixed-function pipeline state plus attachment formats for the graphics
 /// pipeline. Mirrors the host `GraphicsPipelineState` shape; unsupported
-/// combinations — MSAA samples > 1, no colour attachment or more than four,
+/// combinations — MSAA samples > 1, no color attachment or more than four,
 /// half of a depth attachment — are rejected with an `err` response.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EscalateRequestRegisterGraphicsKernelPipelineState {
-    /// Colour attachment texture formats (lowercase snake-case names matching
+    /// Color attachment texture formats (lowercase snake-case names matching
     /// `acquire_texture.format`), one per output of the fragment stage, in
     /// location order. One to four entries, the most every Vulkan device
     /// attaches; a depth format here is rejected when the pipeline is built.
@@ -599,7 +599,7 @@ pub(crate) struct EscalateRequestRegisterGraphicsKernel {
 
     /// Fixed-function pipeline state plus attachment formats for the graphics
     /// pipeline. Mirrors the host `GraphicsPipelineState` shape; a shape a draw
-    /// cannot run is an `err` response — MSAA, no colour attachment or more
+    /// cannot run is an `err` response — MSAA, no color attachment or more
     /// than four, half of a depth attachment, either half of a vertex input,
     /// or a write mask no channel owns.
     pub(crate) pipeline_state: EscalateRequestRegisterGraphicsKernelPipelineState,
@@ -839,7 +839,7 @@ pub(crate) struct EscalateRequestRunGraphicsDraw {
     /// persist between draws, so every draw supplies all of them.
     pub(crate) bindings: Vec<EscalateRequestRunGraphicsDrawBinding>,
 
-    /// UUIDs of the colour attachment textures, one per entry of the kernel's
+    /// UUIDs of the color attachment textures, one per entry of the kernel's
     /// `attachment_color_formats`, in its order and each of that format: the
     /// fragment stage's output at location N lands in entry N. Each UUID must
     /// resolve to a host-side `Texture` registered as a render target, and no

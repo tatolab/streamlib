@@ -57,7 +57,7 @@ use streamlib_video_bitstream::nal_unit_raw_byte_sequence_payload::{
 };
 
 /// The references' extent. 1080 is a multiple of neither codec's block, so
-/// every stream carries a conformance crop the decoder must honour.
+/// every stream carries a conformance crop the decoder must honor.
 const REFERENCE_WIDTH: u32 = 1920;
 const REFERENCE_HEIGHT: u32 = 1080;
 
@@ -518,7 +518,7 @@ fn assert_the_access_unit_is_the_linux_wire(
         );
         let sequence_parameter_set = nal_units[parameter_set_types.len() - 2];
         let (stated_coded_extent, stated_color_vui) =
-            coded_extent_and_colour_stated_by(elementary_stream, sequence_parameter_set);
+            coded_extent_and_color_stated_by(elementary_stream, sequence_parameter_set);
         assert_eq!(
             stated_coded_extent, coded_extent,
             "{reference_name}: the session reports the coded extent its own SPS states"
@@ -574,23 +574,23 @@ fn nal_unit_type(elementary_stream: VideoCodecElementaryStream, nal_unit: &[u8])
     }
 }
 
-/// The coded extent and the VUI colour a sequence parameter set states.
-fn coded_extent_and_colour_stated_by(
+/// The coded extent and the VUI color a sequence parameter set states.
+fn coded_extent_and_color_stated_by(
     elementary_stream: VideoCodecElementaryStream,
     sequence_parameter_set: &[u8],
 ) -> ((u32, u32), H273ColorVui) {
     match elementary_stream {
         VideoCodecElementaryStream::H264 => {
-            h264_coded_extent_and_colour_stated_by(sequence_parameter_set)
+            h264_coded_extent_and_color_stated_by(sequence_parameter_set)
                 .expect("the H.264 SPS reads through its VUI")
         }
         VideoCodecElementaryStream::H265 => {
-            h265_coded_extent_and_colour_stated_by(sequence_parameter_set)
+            h265_coded_extent_and_color_stated_by(sequence_parameter_set)
         }
     }
 }
 
-fn h265_coded_extent_and_colour_stated_by(
+fn h265_coded_extent_and_color_stated_by(
     sequence_parameter_set: &[u8],
 ) -> ((u32, u32), H273ColorVui) {
     let raw_byte_sequence_payload = remove_emulation_prevention_bytes(&sequence_parameter_set[2..]);
@@ -620,7 +620,7 @@ fn h265_coded_extent_and_colour_stated_by(
 }
 
 /// ITU-T H.264 §7.3.2.1.1 read through the VUI's `video_signal_type`.
-fn h264_coded_extent_and_colour_stated_by(
+fn h264_coded_extent_and_color_stated_by(
     sequence_parameter_set: &[u8],
 ) -> Option<((u32, u32), H273ColorVui)> {
     let raw_byte_sequence_payload = remove_emulation_prevention_bytes(&sequence_parameter_set[1..]);

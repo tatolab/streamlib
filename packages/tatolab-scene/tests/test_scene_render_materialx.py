@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """A Scene Render draws a MaterialX material through the shader MaterialX writes once its kernel,
-asked for off the frame, is ready, over the colour pass at its depth; a material whose shader
-cannot be generated or built keeps the colour pass's shading and is named once in the log."""
+asked for off the frame, is ready, over the color pass at its depth; a material whose shader
+cannot be generated or built keeps the color pass's shading and is named once in the log."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 import tatolab.scene.scene_render_materialx as materialx_module
-from tatolab.scene.scene_render_frame_passes import DEPTH_ATTACHMENT, HDR_COLOUR
+from tatolab.scene.scene_render_frame_passes import DEPTH_ATTACHMENT, HDR_COLOR
 from tatolab.scene.scene_render_materialx import MaterialXMaterials
 from test_materialx_shaders import PARQUET
 
@@ -59,7 +59,7 @@ DRAW_ARGUMENTS = {
     "index_type": "uint32",
     "index_count": 18,
 }
-TARGETS = {HDR_COLOUR: "hdr", DEPTH_ATTACHMENT: "depth"}
+TARGETS = {HDR_COLOR: "hdr", DEPTH_ATTACHMENT: "depth"}
 LIT_BY = {"environment_specular": "specular-cube", "environment_irradiance": "irradiance-cube", "shadow_atlas": "atlas"}
 
 
@@ -87,7 +87,7 @@ def a_scene_render_s_materials() -> MaterialXMaterials:
     )
 
 
-def test_a_material_is_drawn_through_its_materialx_kernel_once_ready_over_the_colour_pass(tmp_path: Path, warnings: "list[str]"):
+def test_a_material_is_drawn_through_its_materialx_kernel_once_ready_over_the_color_pass(tmp_path: Path, warnings: "list[str]"):
     document = tmp_path / "parquet.mtlx"
     document.write_text(PARQUET)
     gpu, textures, materials = StandInGpu(), StandInTextures(document), a_scene_render_s_materials()
@@ -96,7 +96,7 @@ def test_a_material_is_drawn_through_its_materialx_kernel_once_ready_over_the_co
     request = gpu.requests[0]
     assert request.arguments["depth_test"] == "less_or_equal" and request.arguments["depth_write"] is False
     assert set(request.arguments["samplers"]) == {"images", "environment_specular"}, "only what its stages read"
-    assert "#define parquet_colour_file images[2]" in request.arguments["fragment_source"]
+    assert "#define parquet_color_file images[2]" in request.arguments["fragment_source"]
     assert materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, (1.0, 2.0, 3.0)) == [], (
         "nothing is drawn through it while its kernel builds"
     )
@@ -116,7 +116,7 @@ def test_a_material_is_drawn_through_its_materialx_kernel_once_ready_over_the_co
     assert warnings == []
 
 
-def test_a_material_whose_kernel_is_refused_keeps_the_colour_pass_s_shading_and_is_named_once(tmp_path: Path, warnings: "list[str]"):
+def test_a_material_whose_kernel_is_refused_keeps_the_color_pass_s_shading_and_is_named_once(tmp_path: Path, warnings: "list[str]"):
     document = tmp_path / "parquet.mtlx"
     document.write_text(PARQUET)
     gpu, textures, materials = StandInGpu(), StandInTextures(document), a_scene_render_s_materials()
@@ -128,7 +128,7 @@ def test_a_material_whose_kernel_is_refused_keeps_the_colour_pass_s_shading_and_
     assert len(warnings) == 1 and "/World/Looks/Parquet" in warnings[0] and "no entry point `main`" in warnings[0]
 
 
-def test_a_document_that_does_not_read_keeps_the_colour_pass_s_shading_and_is_named_once(tmp_path: Path, warnings: "list[str]"):
+def test_a_document_that_does_not_read_keeps_the_color_pass_s_shading_and_is_named_once(tmp_path: Path, warnings: "list[str]"):
     document = tmp_path / "broken.mtlx"
     document.write_text("<materialx")
     gpu, textures, materials = StandInGpu(), StandInTextures(document), a_scene_render_s_materials()
@@ -139,7 +139,7 @@ def test_a_document_that_does_not_read_keeps_the_colour_pass_s_shading_and_is_na
     assert gpu.requests == []
 
 
-def test_without_a_dome_image_the_materials_keep_the_colour_pass_s_shading(tmp_path: Path, warnings: "list[str]"):
+def test_without_a_dome_image_the_materials_keep_the_color_pass_s_shading(tmp_path: Path, warnings: "list[str]"):
     document = tmp_path / "parquet.mtlx"
     document.write_text(PARQUET)
     gpu, materials = StandInGpu(), a_scene_render_s_materials()
