@@ -19,6 +19,7 @@ import tatolab.scene.scene_render_materialx as materialx_module
 from scene_render_stand_ins import a_scene_render
 from test_scene_render_instances import with_dots
 from tatolab.scene.preview_surface_materialx import FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX, FLAG_WHAT_IS_LAID_OVER
+from tatolab.scene.scene_render_reflections import SCENE_REFLECTIONS_BINDING, SCENE_REFLECTIONS_NEARNESS_BINDING
 
 DOME = Path(__file__).resolve().parents[3] / "examples/virtual-set/scenes/textures/studio_small_09_2k.hdr"
 
@@ -141,3 +142,31 @@ def test_the_color_pass_draws_in_two_parts_around_the_materialx_pass_once_every_
         "the second part keeps every target it draws over"
     )
     assert opaque.draws[-1]["keep"] == [first_part["color_targets"][0], first_part["depth_target"]]
+
+
+def test_the_materialx_passes_read_the_scene_s_reflections_the_color_pass_reads(tmp_path: Path):
+    scene = tmp_path / "floor_and_pane.usda"
+    scene.write_text(A_FLOOR_AND_A_PANE_USDA)
+    each_frame, ctx, states, _, _ = a_scene_render()
+    states.waiting.append(with_dots(str(scene), tmp_path, [[0, 0, 0]]))
+    gpu = ctx.gpu_limited_access
+    color_kernel = ctx.gpu_full_access.kernels[0]
+
+    def preview_surface_requests() -> "list[Any]":
+        return [request for request in gpu.requested if request.arguments["label"].startswith("materialx preview surface")]
+
+    deadline = time.monotonic() + 30.0
+    while len(preview_surface_requests()) < 2:
+        each_frame(ctx)
+        assert time.monotonic() < deadline, "the opaque and see-through shaders are asked for"
+        time.sleep(0.01)
+    built = [request.build() for request in preview_surface_requests()]
+    each_frame(ctx)
+    each_frame(ctx)
+
+    color = color_kernel.draws[-1]["bindings"]
+    assert color[SCENE_REFLECTIONS_BINDING].width == 64, "the reflections are traced this frame"
+    for kernel in built:
+        bindings = kernel.draws[-1]["bindings"]
+        assert bindings[SCENE_REFLECTIONS_BINDING] is color[SCENE_REFLECTIONS_BINDING]
+        assert bindings[SCENE_REFLECTIONS_NEARNESS_BINDING] is color[SCENE_REFLECTIONS_NEARNESS_BINDING]

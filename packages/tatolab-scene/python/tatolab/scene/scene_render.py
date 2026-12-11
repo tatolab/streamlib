@@ -922,7 +922,7 @@ def SceneRender(
         occluded_by = occlusion.binding(gpu, bool(occlusion_passes))
         color_bindings = {**occluded_by, **scene_reflections.binding(gpu, bool(reflection_passes))}
         materialx_under, materialx_over = materialx.passes(
-            gpu, drawing_textures, draw_arguments, frame_targets, extent, color_constants, {**lit_by, **occluded_by}, view
+            gpu, drawing_textures, draw_arguments, frame_targets, extent, color_constants, {**lit_by, **color_bindings}, view
         )
         # Each pass drawing the scene draws each instanced object's copies after it.
         passes = [

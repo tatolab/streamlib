@@ -136,6 +136,31 @@ def test_the_shader_as_a_scene_render_fragment_reads_the_drawings_images_and_the
     assert compiled.returncode == 0, compiled.stderr
 
 
+def test_the_fragment_s_reflected_dome_light_gives_way_to_the_scene_s_reflections_as_the_color_pass_s_does(tmp_path: Path):
+    from tatolab.scene.scene_render_materialx import BINDINGS, image_of_each_texture
+    from tatolab.scene.scene_render_reflections import SCENE_REFLECTIONS_BINDING, SCENE_REFLECTIONS_NEARNESS_BINDING
+    from tatolab.scene.scene_render_shaders import (
+        SCENE_REFLECTIONS_BINDING_NUMBER,
+        SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER,
+        SCENE_RENDER_SHARED_SLANG,
+    )
+
+    shader = generated_material_shader(the_parquet(tmp_path), "parquet")
+    images = image_of_each_texture(shader, [("./parquet_nor_gl.jpg", 7), ("./parquet_diff.jpg", 3)])
+    fragment = scene_render_fragment(shader, images, SCENE_RENDER_SHARED_SLANG, BINDINGS, 4)
+
+    assert f"[[vk::binding({SCENE_REFLECTIONS_BINDING_NUMBER}, 0)]] Sampler2D {SCENE_REFLECTIONS_BINDING};" in fragment
+    assert f"[[vk::binding({SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER}, 0)]] Sampler2D {SCENE_REFLECTIONS_NEARNESS_BINDING};" in fragment
+    assert SCENE_REFLECTIONS_BINDING_NUMBER > BINDINGS.uniforms_binding, "past the slot of the material's own values"
+    entry = fragment[fragment.index("float4 main(VertexToFragment fragment) : SV_Target") :]
+    assert "scene_reflection = scene_reflection_reaching(fragment.clip_position, fragment.camera_depth);" in entry
+    radiance = fragment[fragment.index("float3 mx_environment_radiance(") :]
+    radiance = radiance[: radiance.index("\n}\n")]
+    assert "scene_reflected_over(fd.refraction, environment_specular.SampleLevel(L," in radiance
+    irradiance = fragment[fragment.index("float3 mx_environment_irradiance(") :]
+    assert "scene_reflection" not in irradiance[: irradiance.index("\n}\n")], "the light it scatters is the dome's"
+
+
 def test_a_shader_whose_environment_lighting_is_written_otherwise_is_refused_with_why(tmp_path: Path):
     from tatolab.scene.scene_render_materialx import BINDINGS
     from tatolab.scene.scene_render_shaders import SCENE_RENDER_SHARED_SLANG
