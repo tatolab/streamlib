@@ -95,7 +95,7 @@ function AudioVideoPreview({ connection }: { connection: TatoAppViewConnection }
         "span",
         { key: "safe_areas", className: "preview-toolbar-field" },
         createElement("span", { id: "preview-safe-areas-label" }, "Safe areas"),
-        createElement(ToggleSwitch, { isOn: settings.safe_areas, onSwitched: (isOn: boolean) => keepSettings({ safe_areas: isOn }), labelledBy: "preview-safe-areas-label", "data-preview-safe-areas": "" }),
+        createElement(ToggleSwitch, { isOn: settings.safe_areas, onSwitched: (isOn: boolean) => keepSettings({ safe_areas: isOn }), labeledBy: "preview-safe-areas-label", "data-preview-safe-areas": "" }),
       ),
     ],
   });

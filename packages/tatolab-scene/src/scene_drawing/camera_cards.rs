@@ -11,18 +11,18 @@ use super::{DrawnCard, bool_of, number_of, triple_of, world_transform};
 use crate::scene_refusal::SceneRefusal;
 
 /// How tall a card stands where it has no `height` authored, in scene units: a person's
-/// height in metres.
+/// height in meters.
 const CARD_HEIGHT_DEFAULT: f32 = 1.7;
 
 /// How far the nearest part of a card's depth picture comes toward its front where it has no
 /// `relief` authored, in scene units.
 const CARD_RELIEF_DEFAULT: f32 = 0.15;
 
-/// The colour temperature a card's video is taken to be balanced for where it has no
+/// The color temperature a card's video is taken to be balanced for where it has no
 /// `whiteBalance` authored, in kelvin: about D65's, which leaves the video as it arrives.
 pub const WHITE_BALANCE_NEUTRAL: f32 = 6504.0;
 
-/// The colour temperatures the Planckian locus fit below holds over, in kelvin.
+/// The color temperatures the Planckian locus fit below holds over, in kelvin.
 const WHITE_BALANCE_RANGE: (f32, f32) = (1667.0, 25000.0);
 
 /// The card `prim`: where it stands, how tall, how much relief its depth gives it, and whether
@@ -65,7 +65,7 @@ pub fn video_gain(exposure: f32, kelvin: f32, tint: [f32; 3]) -> [f32; 3] {
     std::array::from_fn(|channel| (balance[channel] * brightness * tint[channel]).max(0.0))
 }
 
-/// The colour of a black body at `kelvin`, in linear sRGB: its chromaticity on the Planckian
+/// The color of a black body at `kelvin`, in linear sRGB: its chromaticity on the Planckian
 /// locus by Kim et al.'s cubic fit (2002), taken through CIE XYZ at a luminance of 1.
 fn planckian_linear_srgb(kelvin: f32) -> [f32; 3] {
     let t = f64::from(kelvin.clamp(WHITE_BALANCE_RANGE.0, WHITE_BALANCE_RANGE.1));

@@ -220,7 +220,7 @@ impl HostVulkanDevice {
         // Barrier: TRANSFER_DST → the destination's usage-legal terminal
         // layout. The destination scope covers every command stage
         // because a GENERAL-terminal image's next consumer is a storage
-        // descriptor, a colour attachment or a transfer read, none of
+        // descriptor, a color attachment or a transfer read, none of
         // which a sampled-read scope would cover.
         let barrier_to_read = vk::ImageMemoryBarrier2::builder()
             .src_stage_mask(vk::PipelineStageFlags2::COPY)

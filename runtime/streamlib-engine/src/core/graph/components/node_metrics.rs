@@ -363,7 +363,7 @@ mod tests {
         helper_placed.hold_the_board_of_this_spawn(board);
         let now = crate::core::media_clock::MediaClock::now().as_nanos() as u64;
         writer.note_a_node_timing_at("frame", 8.5, now).unwrap();
-        writer.note_a_node_timing_at("colour", 4.25, now).unwrap();
+        writer.note_a_node_timing_at("color", 4.25, now).unwrap();
         writer
             .note_a_node_timing_at(
                 "frame",
@@ -382,7 +382,7 @@ mod tests {
             rendered["timings"],
             serde_json::json!([
                 { "name": "frame", "average_ms": 8.5 },
-                { "name": "colour", "average_ms": 4.25 }
+                { "name": "color", "average_ms": 4.25 }
             ]),
         );
     }

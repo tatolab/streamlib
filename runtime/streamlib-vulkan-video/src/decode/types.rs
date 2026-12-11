@@ -292,8 +292,8 @@ pub struct SimpleDecodedFrame {
     /// True when `data` contains RGBA pixels (W*H*4 bytes).
     /// False when `data` contains the coded two-plane 4:2:0 picture.
     pub is_rgba: bool,
-    /// The colour the decoded samples are in, matrix and range always set —
-    /// on the RGBA path, the colour `data` was converted from.
+    /// The color the decoded samples are in, matrix and range always set —
+    /// on the RGBA path, the color `data` was converted from.
     pub decoded_picture_color_vui: streamlib_consumer_rhi::h273_color_vui::H273ColorVui,
     /// The samples the picture was decoded into: NV12 for an 8-bit stream,
     /// P010 for a 10-bit one — what `data` holds on the raw readback path

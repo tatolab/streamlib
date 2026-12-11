@@ -37,7 +37,7 @@ pub(super) fn hal_output_component() -> Option<objc2_audio_toolbox::AudioCompone
 }
 
 /// An AUHAL unit with I/O enabled in one direction. Dropping it stops,
-/// uninitialises and disposes the unit, after which no callback runs.
+/// uninitializes and disposes the unit, after which no callback runs.
 pub(super) struct CoreAudioHalOutputUnit {
     pub(super) audio_unit: AudioUnit,
     pub(super) is_running: bool,
@@ -86,7 +86,7 @@ impl CoreAudioHalOutputUnit {
         Ok(unit)
     }
 
-    /// Point this uninitialised unit at `device` with its client side in
+    /// Point this uninitialized unit at `device` with its client side in
     /// `unit_client_side_format`, and return the longest cycle, in frames, it
     /// will run there.
     pub(super) fn bind_to(
@@ -118,7 +118,7 @@ impl CoreAudioHalOutputUnit {
                 status,
             )
         })?;
-        // Raised to the device's own ceiling before initialising, because a
+        // Raised to the device's own ceiling before initializing, because a
         // device whose buffer size another process raises past the unit's
         // default would otherwise fail every render.
         let Some(largest_cycle_in_frames) = largest_io_cycle_in_frames_of(device, direction) else {
@@ -142,12 +142,12 @@ impl CoreAudioHalOutputUnit {
         Ok(largest_cycle_in_frames)
     }
 
-    pub(super) fn initialise(&self) -> std::result::Result<(), i32> {
+    pub(super) fn initialize(&self) -> std::result::Result<(), i32> {
         // SAFETY: a configured unit, whose callback context outlives it.
         osstatus_as_result(unsafe { AudioUnitInitialize(self.audio_unit) })
     }
 
-    pub(super) fn uninitialise(&self) -> std::result::Result<(), i32> {
+    pub(super) fn uninitialize(&self) -> std::result::Result<(), i32> {
         // SAFETY: a live, stopped unit.
         osstatus_as_result(unsafe { AudioUnitUninitialize(self.audio_unit) })
     }
@@ -198,7 +198,7 @@ impl CoreAudioHalOutputUnit {
         if self.is_running {
             return Ok(());
         }
-        // SAFETY: an initialised unit.
+        // SAFETY: an initialized unit.
         let status = unsafe { AudioOutputUnitStart(self.audio_unit) };
         if status != NO_ERR {
             return Err(status);
@@ -212,7 +212,7 @@ impl CoreAudioHalOutputUnit {
             return Ok(());
         }
         self.is_running = false;
-        // SAFETY: an initialised, running unit.
+        // SAFETY: an initialized, running unit.
         let status = unsafe { AudioOutputUnitStop(self.audio_unit) };
         if status == NO_ERR {
             Ok(())
@@ -225,7 +225,7 @@ impl CoreAudioHalOutputUnit {
 impl Drop for CoreAudioHalOutputUnit {
     fn drop(&mut self) {
         let _ = self.stop();
-        // SAFETY: the unit is stopped; uninitialising an uninitialised unit and
+        // SAFETY: the unit is stopped; uninitializing an uninitialized unit and
         // disposing are both valid on a live instance, which this is until here.
         unsafe {
             AudioUnitUninitialize(self.audio_unit);

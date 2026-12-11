@@ -72,17 +72,17 @@ class Label:
         return f"Label({self._words!r})"
 
 
-def label_and_annotation_without_it(annotation: Any, labelled: str) -> "tuple[Optional[str], Any]":
+def label_and_annotation_without_it(annotation: Any, labeled: str) -> "tuple[Optional[str], Any]":
     """The `Label` an `Annotated[...]` carries, and the annotation with it taken off.
 
-    `labelled` names what the annotation types, for the refusal of two labels.
+    `labeled` names what the annotation types, for the refusal of two labels.
     """
     if typing.get_origin(annotation) is not typing.Annotated:
         return None, annotation
     annotated, *metadata = typing.get_args(annotation)
     labels = [entry for entry in metadata if isinstance(entry, Label)]
     if len(labels) > 1:
-        raise TypeError(f"{labelled} carries {len(labels)} `Label`s; it takes one.")
+        raise TypeError(f"{labeled} carries {len(labels)} `Label`s; it takes one.")
     if not labels:
         return None, annotation
     other_metadata = [entry for entry in metadata if not isinstance(entry, Label)]

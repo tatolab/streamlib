@@ -369,20 +369,20 @@ pub(crate) fn cancel_stream_action(action: &str) -> Result<u8, TatolabCommandFai
         StreamActionTool::CancelStreamAction,
         cancel_stream_action_arguments,
     )?;
-    write_verb_standard_output(&rendered_cancelled_stream_action_line(
+    write_verb_standard_output(&rendered_canceled_stream_action_line(
         &cancel_stream_action_result,
     ))
 }
 
-/// The line `cancel` prints: `<action> cancelled`, or for a running action
-/// `<action> cancelling`, with what happens next.
-fn rendered_cancelled_stream_action_line(cancelled: &CancelStreamActionToolResult) -> String {
-    match cancelled.state {
+/// The line `cancel` prints: `<action> canceled`, or for a running action
+/// `<action> canceling`, with what happens next.
+fn rendered_canceled_stream_action_line(canceled: &CancelStreamActionToolResult) -> String {
+    match canceled.state {
         StreamActionStateOnTheWire::InProgress => format!(
-            "{} cancelling: it stops at the step it is on, then ends cancelled\n",
-            cancelled.action
+            "{} canceling: it stops at the step it is on, then ends canceled\n",
+            canceled.action
         ),
-        state => format!("{} {}\n", cancelled.action, state.wire_spelling()),
+        state => format!("{} {}\n", canceled.action, state.wire_spelling()),
     }
 }
 

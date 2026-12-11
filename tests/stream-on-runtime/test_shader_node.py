@@ -4,7 +4,7 @@
 """A `@node.shader` on `tatolabd`: its Slang runs on the GPU in the runtime, with no process of its own.
 
 A Python source publishes frames whose every pixel is known from its own
-texture ring, the `tint` shader node scales their colour, and a Python sink
+texture ring, the `tint` shader node scales their color, and a Python sink
 reports the pixels it wrote. The shader's input arrives from another process
 and its output leaves for another, so the frame crosses both ways through the
 GPU pools' claim tables.
@@ -81,7 +81,7 @@ def test_a_shader_node_tints_each_frame_on_the_gpu_with_no_process_of_its_own(
         ("rg16_float", shader_node_streams.rg16_float_source_into_tint_into_sink),
     ],
 )
-def test_a_shader_node_reads_one_channel_as_grey_and_two_as_red_and_green(
+def test_a_shader_node_reads_one_channel_as_gray_and_two_as_red_and_green(
     start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
     texture_format: str,
     stream: "Callable[..., None]",

@@ -84,7 +84,7 @@ CLIP_RESOLUTION = (1280, 720)
 VIEW_TRANSFORM = "Khronos PBR Neutral"
 
 #: With `--view aces`: the config, display and view an Output transform takes Scene Render's
-#: scene-linear picture to a display with, and the colour space Blender renders light in. The
+#: scene-linear picture to a display with, and the color space Blender renders light in. The
 #: runtime pins the same config at v5.0.0, whose ACES 2.0 view writes the same values; Blender's
 #: OCIO carries it up to v4.0.0.
 OCIO_CONFIG = "ocio://studio-config-v4.0.0_aces-v2.0_ocio-v2.5"
@@ -97,8 +97,8 @@ CYCLES_SAMPLES = 1024
 CYCLES_DRAFT_SAMPLES = 128
 EEVEE_SAMPLES = 64
 
-#: Blender's equirectangular lookup puts an image's centre column at +X of its Z-up world and
-#: its left quarter at +Y. UsdLux maps a dome's latlong image as OpenEXR does: the centre column
+#: Blender's equirectangular lookup puts an image's center column at +X of its Z-up world and
+#: its left quarter at +Y. UsdLux maps a dome's latlong image as OpenEXR does: the center column
 #: at +Z of the Y-up stage and the left quarter at +X, which the import turns into -Y and +X.
 #: The Mapping node turns the vector the image is looked up by, so the world turns the other way:
 #: a quarter turn anticlockwise about Z of the lookup lines the two up.
@@ -217,7 +217,7 @@ def light_the_world_from_the_dome(stage, notes):
         background.inputs["Strength"].default_value = intensity
         bpy.context.scene.world = world
         notes.append(
-            f"{domes[0].GetPath()} shows no picture, so the world is its colour {color} at "
+            f"{domes[0].GetPath()} shows no picture, so the world is its color {color} at "
             f"strength {intensity:g}"
         )
         return {"prim": str(domes[0].GetPath()), "strength": intensity, "color": color}
@@ -303,7 +303,7 @@ def power_the_area_lights(stage, notes):
     """Give each `RectLight` and `DiskLight` the power its radiance sends from its face. A USD
     light's radiance is its intensity times two to the power of its exposure, over its area where
     it normalizes its power; a Blender area light of power P sends P / (pi * A) from each point of
-    its area A, measured in the world, so a light in a scene scaled into metres keeps its
+    its area A, measured in the world, so a light in a scene scaled into meters keeps its
     radiance."""
     powered = []
     area_lights = [
@@ -376,7 +376,7 @@ def note_the_materialx_materials(stage, notes):
 def dither_the_blended_surfaces(notes):
     """Draw every blended material dithered. The import blends each material whose opacity is
     connected, opaque or not, and EEVEE draws a blended surface in a pass of its own, unsorted
-    against its neighbours and without shadows or indirect light: a hedge vanished behind the
+    against its neighbors and without shadows or indirect light: a hedge vanished behind the
     street. Dithered is depth-tested and lit like any surface; Cycles renders both alike."""
     dithered = sorted(
         material.name
@@ -474,7 +474,7 @@ def camera_pose(stage):
 
 
 def set_the_camera_lens(stage, camera_object):
-    """The lens in millimetres: the import reads USD's apertures as tenths of a scene unit."""
+    """The lens in millimeters: the import reads USD's apertures as tenths of a scene unit."""
     camera = UsdGeom.Camera(stage.GetPrimAtPath(CAMERA_PRIM))
     camera_object.data.lens = camera.GetFocalLengthAttr().Get()
     camera_object.data.sensor_fit = "HORIZONTAL"
@@ -491,7 +491,7 @@ def set_the_camera_lens(stage, camera_object):
     }
 
 
-def set_the_colour_management(scene, through_ocio):
+def set_the_color_management(scene, through_ocio):
     """`through_ocio`: each picture rendered scene-linear into OpenEXR, for `through_the_ocio_view`
     to write its PNG."""
     scene.display_settings.display_device = "sRGB"
@@ -642,7 +642,7 @@ def use_the_mask_pass(scene):
     """Workbench, flat and without anti-aliasing: the card white, everything in front of it or
     around it black."""
     scene.render.engine = "BLENDER_WORKBENCH"
-    # Written as PNG whatever the colour pictures were rendered into.
+    # Written as PNG whatever the color pictures were rendered into.
     scene.render.image_settings.file_format = "PNG"
     scene.render.image_settings.color_mode = "RGB"
     scene.render.image_settings.color_depth = "8"
@@ -792,7 +792,7 @@ def main():
     lens = set_the_camera_lens(stage, camera_object)
     default_pose = camera_pose(stage)
     through_ocio = options.view == "aces"
-    colour = set_the_colour_management(scene, through_ocio)
+    color = set_the_color_management(scene, through_ocio)
     scene.frame_set(1)
 
     engines = {}
@@ -895,7 +895,7 @@ def main():
         "presenter_card": card,
         "restored_after_import": {"dome": dome, "notes": notes},
         "lights": lights,
-        "colour_management": colour,
+        "color_management": color,
         "engines": {**engines, **({"mask": mask} if mask else {})},
         **({"not_rendered": dict(options.not_rendered)} if options.not_rendered else {}),
         "pictures": pictures,

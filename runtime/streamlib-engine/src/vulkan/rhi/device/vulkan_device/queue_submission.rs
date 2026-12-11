@@ -47,7 +47,7 @@ impl HostVulkanDevice {
     }
 
     /// Submit command buffers to a queue with per-queue mutex
-    /// synchronization, signalling that queue's completion timeline after
+    /// synchronization, signaling that queue's completion timeline after
     /// the last submit. A queue this device did not hand out is refused:
     /// no completion timeline would record its work, so the shared pools
     /// could free memory it still names.

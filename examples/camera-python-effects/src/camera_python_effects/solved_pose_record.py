@@ -62,7 +62,7 @@ def solved_pose_record_checked(message: dict[str, Any]) -> SolvedPoseRecord:
 )
 @dataclass(frozen=True)
 class SolvedPose:
-    """A `SolvedPoseRecord`, travelling between nodes as its JSON text."""
+    """A `SolvedPoseRecord`, traveling between nodes as its JSON text."""
 
     record: SolvedPoseRecord
 

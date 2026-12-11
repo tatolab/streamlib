@@ -1,13 +1,13 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Core Nodes' `ColourGrade` on `tatolabd`: a colour ramp graded on the GPU three ways and read
+"""Core Nodes' `ColorGrade` on `tatolabd`: a color ramp graded on the GPU three ways and read
 back. Left at neutral, the ramp comes back pixel for pixel. Graded with every primary and tone
 control moved, it matches OCIO's own CPU result for the same settings. With a `.cube` look from
 the project's assets at part strength, it matches OCIO's CPU result for the look mixed with the
 graded picture by that strength.
 
-The project places three `ColourGrade`s from the copy of Core Nodes the runtime unit carries,
+The project places three `ColorGrade`s from the copy of Core Nodes the runtime unit carries,
 beside nodes of its own that write the ramp and read each grade back.
 """
 
@@ -29,20 +29,20 @@ from stream_runs_on_tatolabd import TatolabRunOfAProject, write_the_project_file
 # The grade's own transforms and settings, from the Core Nodes project, make the CPU reference.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "packages" / "tatolab-core-nodes"))
 import PyOpenColorIO as OCIO  # noqa: E402
-from core_nodes import colour_grade  # noqa: E402
+from core_nodes import color_grade  # noqa: E402
 
 pytestmark = pytest.mark.requires_gpu
 
 CORE_NODES_IMPORT_FOLDER = "imports/core-nodes"
 PROJECT_LOAD_TIMEOUT_SECONDS = 900.0
 GRADES_READ_TIMEOUT_SECONDS = 180.0
-GRADES_READ_MARKER = "COLOUR_GRADES_READ"
+GRADES_READ_MARKER = "COLOR_GRADES_READ"
 
 WIDTH = 32
 HEIGHT = 24
 
 #: Every primary and tone control moved off neutral.
-GRADED = colour_grade.GradeControls(
+GRADED = color_grade.GradeControls(
     exposure=0.4,
     temperature=0.5,
     tint=-0.3,
@@ -56,15 +56,15 @@ GRADED = colour_grade.GradeControls(
     highlights=0.9,
 )
 #: A look at part strength, after a primary control.
-LOOKED = colour_grade.GradeControls(saturation=0.7, look_strength=0.6)
+LOOKED = color_grade.GradeControls(saturation=0.7, look_strength=0.6)
 
 #: How far a graded channel may be from OCIO's CPU result: the picture is held in 16-bit float
 #: between passes, and each pass rounds there.
 CHANNEL_TOLERANCE = 1
 
 
-def colour_ramp() -> numpy.ndarray:
-    """A `(HEIGHT, WIDTH, 4)` 8-bit picture whose pixels spread over the colour cube."""
+def color_ramp() -> numpy.ndarray:
+    """A `(HEIGHT, WIDTH, 4)` 8-bit picture whose pixels spread over the color cube."""
     y, x = numpy.mgrid[0:HEIGHT, 0:WIDTH]
     return numpy.stack(
         [(x * 8 + 3) % 256, (y * 11) % 256, ((x + y) * 5 + 40) % 256, numpy.full_like(x, 255)], axis=-1
@@ -114,20 +114,20 @@ HEIGHT = {HEIGHT}
 FRAMES_BEFORE_REPORTING = 5
 
 
-def colour_ramp():
+def color_ramp():
     y, x = numpy.mgrid[0:HEIGHT, 0:WIDTH]
     return numpy.stack(
         [(x * 8 + 3) % 256, (y * 11) % 256, ((x + y) * 5 + 40) % 256, numpy.full_like(x, 255)], axis=-1
     ).astype(numpy.uint8)
 
 
-@node.meta(description="Writes a colour ramp.")
+@node.meta(description="Writes a color ramp.")
 @node(execution="continuous", interval_ms=30)
 def WritesARamp(
     *, ramp: OutputPin[Annotated[Texture, TexturePixelFormats("rgba8_unorm")]]
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     ring = NodeOutputTextureRing("rgba8_unorm", ["texture_binding"], depth=2)
-    pixels = colour_ramp()
+    pixels = color_ramp()
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
         slot = ring.next_texture_for_this_frame(ctx.gpu_limited_access, WIDTH, HEIGHT)
@@ -188,12 +188,12 @@ def a_node(name: str, node_type: str, input_values: "dict[str, Any] | None" = No
     return placed
 
 
-def a_colour_grade(name: str, input_values: "dict[str, Any]") -> "dict[str, Any]":
-    return a_node(name, f"{CORE_NODES_IMPORT_FOLDER}/core_nodes.colour_grade:ColourGrade", input_values)
+def a_color_grade(name: str, input_values: "dict[str, Any]") -> "dict[str, Any]":
+    return a_node(name, f"{CORE_NODES_IMPORT_FOLDER}/core_nodes.color_grade:ColorGrade", input_values)
 
 
-def moved_controls(controls: colour_grade.GradeControls) -> "dict[str, float]":
-    neutral = colour_grade.GradeControls()
+def moved_controls(controls: color_grade.GradeControls) -> "dict[str, float]":
+    neutral = color_grade.GradeControls()
     return {
         name: value
         for name, value in vars(controls).items()
@@ -204,9 +204,9 @@ def moved_controls(controls: colour_grade.GradeControls) -> "dict[str, float]":
 def a_stream_of_a_ramp_graded_three_ways(look_asset: str) -> "dict[str, Any]":
     nodes = [
         a_node("ramp", "nodes.grades:WritesARamp"),
-        a_colour_grade("neutral", {}),
-        a_colour_grade("graded", moved_controls(GRADED)),
-        a_colour_grade("looked", {**moved_controls(LOOKED), "look": {"asset": look_asset}}),
+        a_color_grade("neutral", {}),
+        a_color_grade("graded", moved_controls(GRADED)),
+        a_color_grade("looked", {**moved_controls(LOOKED), "look": {"asset": look_asset}}),
         a_node("report", "nodes.grades:ReportsTheGrades"),
     ]
     id_of = {placed["name"]: placed["id"] for placed in nodes}
@@ -228,21 +228,21 @@ def a_stream_of_a_ramp_graded_three_ways(look_asset: str) -> "dict[str, Any]":
     }
 
 
-def cpu_graded(controls: colour_grade.GradeControls, look_path: "str | None") -> numpy.ndarray:
+def cpu_graded(controls: color_grade.GradeControls, look_path: "str | None") -> numpy.ndarray:
     """The ramp graded by OCIO's CPU processors, pass by pass, as the node draws it on the GPU."""
     raw = OCIO.Config.CreateRaw()
-    pixels = (colour_ramp().astype(numpy.float32) / 255.0).reshape(-1, 4).copy()
+    pixels = (color_ramp().astype(numpy.float32) / 255.0).reshape(-1, 4).copy()
     if not controls.primary_is_neutral:
-        processor = raw.getProcessor(colour_grade.primary_transform()).getDefaultCPUProcessor()
-        colour_grade.set_primary_values(SimpleNamespace(dynamic_property=processor.getDynamicProperty), controls)
+        processor = raw.getProcessor(color_grade.primary_transform()).getDefaultCPUProcessor()
+        color_grade.set_primary_values(SimpleNamespace(dynamic_property=processor.getDynamicProperty), controls)
         processor.applyRGBA(pixels)
     if not controls.tone_is_neutral:
-        processor = raw.getProcessor(colour_grade.tone_transform()).getDefaultCPUProcessor()
-        colour_grade.set_tone_values(SimpleNamespace(dynamic_property=processor.getDynamicProperty), controls)
+        processor = raw.getProcessor(color_grade.tone_transform()).getDefaultCPUProcessor()
+        color_grade.set_tone_values(SimpleNamespace(dynamic_property=processor.getDynamicProperty), controls)
         processor.applyRGBA(pixels)
     if look_path is not None:
         looked = pixels.copy()
-        raw.getProcessor(colour_grade.look_transform(look_path)).getDefaultCPUProcessor().applyRGBA(looked)
+        raw.getProcessor(color_grade.look_transform(look_path)).getDefaultCPUProcessor().applyRGBA(looked)
         pixels = pixels + (looked - pixels) * controls.look_strength
     return numpy.rint(numpy.clip(pixels, 0.0, 1.0) * 255.0).reshape(HEIGHT, WIDTH, 4).astype(numpy.int32)
 
@@ -304,14 +304,14 @@ def test_a_neutral_grade_is_the_ramp_and_a_grade_and_a_look_match_ocios_cpu_resu
     for picture in read.values():
         assert picture["extent"] == [WIDTH, HEIGHT], read
     neutral = numpy.asarray(read["neutral"]["pixels"], dtype=numpy.int32)
-    assert numpy.array_equal(neutral, colour_ramp().astype(numpy.int32)), "a neutral grade changes the picture"
+    assert numpy.array_equal(neutral, color_ramp().astype(numpy.int32)), "a neutral grade changes the picture"
 
     for name, controls, look_path in (("graded", GRADED, None), ("looked", LOOKED, str(look))):
         got = numpy.asarray(read[name]["pixels"], dtype=numpy.int32)[..., :3]
         want = cpu_graded(controls, look_path)[..., :3]
         largest = int(numpy.abs(got - want).max())
         assert largest <= CHANNEL_TOLERANCE, f"the {name} ramp strays {largest} from OCIO's CPU result"
-        assert int(numpy.abs(got - colour_ramp()[..., :3].astype(numpy.int32)).max()) > 10, f"{name} left the ramp"
+        assert int(numpy.abs(got - color_ramp()[..., :3].astype(numpy.int32)).max()) > 10, f"{name} left the ramp"
     looked = numpy.asarray(read["looked"]["pixels"], dtype=numpy.int32)[..., :3]
-    whole_look = cpu_graded(colour_grade.GradeControls(saturation=0.7, look_strength=1.0), str(look))[..., :3]
+    whole_look = cpu_graded(color_grade.GradeControls(saturation=0.7, look_strength=1.0), str(look))[..., :3]
     assert int(numpy.abs(looked - whole_look).max()) > 10, "the look shows at full strength"

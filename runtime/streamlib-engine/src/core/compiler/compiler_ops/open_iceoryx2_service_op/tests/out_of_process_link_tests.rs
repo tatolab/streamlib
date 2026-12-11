@@ -637,7 +637,7 @@ fn wiring_an_out_of_process_link_hands_each_endpoint_its_entry() {
 }
 
 #[test]
-fn a_host_with_an_out_of_process_transport_is_recognised_as_a_subprocess() {
+fn a_host_with_an_out_of_process_transport_is_recognized_as_a_subprocess() {
     let mut graph = Graph::new();
     let helper_hosted_id = add_mock_output_only(&mut graph);
     attach_node_instance(

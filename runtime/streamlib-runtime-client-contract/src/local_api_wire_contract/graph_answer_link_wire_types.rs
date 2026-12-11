@@ -31,7 +31,7 @@ pub struct GraphLinkOnTheWire {
     /// not start to: disconnect it and wire again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_reason: Option<String>,
-    /// What the link converts and warns of, as the judgement of its two typed ends says.
+    /// What the link converts and warns of, as the judgment of its two typed ends says.
     #[serde(flatten)]
     pub marks: PinLinkMarksOnTheWire,
     /// What the runtime keeps on the link, by what it is.

@@ -153,7 +153,7 @@ def test_a_frame_builds_where_nothing_is_lent_and_refuses_its_pixels_by_name() -
         width=20,
         height=12,
         format="rgba8_unorm",
-        colour=ColorInfo(primaries="bt709", range="full"),
+        color=ColorInfo(primaries="bt709", range="full"),
         timestamp_ns=123_456,
     )
     assert frame.surface_id == "camera#7"
@@ -256,6 +256,6 @@ def test_a_frame_built_where_the_runtime_fails_to_import_raises_rather_than_buil
             width=20,
             height=12,
             format="rgba8_unorm",
-            colour=ColorInfo(primaries="bt709", range="full"),
+            color=ColorInfo(primaries="bt709", range="full"),
             timestamp_ns=123_456,
         )

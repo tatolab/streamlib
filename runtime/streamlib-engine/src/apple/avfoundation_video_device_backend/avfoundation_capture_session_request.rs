@@ -25,7 +25,7 @@ use objc2_foundation::{
     NSObjectProtocol, NSString,
 };
 
-use crate::apple::core_video_pixel_format_dictionary::ensure_core_video_pixel_format_dictionary_is_initialised;
+use crate::apple::core_video_pixel_format_dictionary::ensure_core_video_pixel_format_dictionary_is_initialized;
 use crate::core::context::{
     DeviceStreamFailureReason, DeviceStreamFailureRecorder, VideoCaptureStreamFormat,
 };
@@ -76,7 +76,7 @@ impl AvFoundationCaptureSessionRequest {
             shortest_frame_duration,
         } = &self.capture_device;
 
-        ensure_core_video_pixel_format_dictionary_is_initialised();
+        ensure_core_video_pixel_format_dictionary_is_initialized();
         // SAFETY: AVFoundation's documented configuration sequence, on objects
         // this stream owns, on its serial control queue.
         let (session, output) = unsafe {

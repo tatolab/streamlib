@@ -232,7 +232,7 @@ pub fn built_in_pin_type(name: BuiltInPinTypeName) -> PinTypeDescription {
         ),
         BuiltInPinTypeName::Color => row(
             "Color",
-            "An sRGB colour with alpha, four numbers from 0 to 1.",
+            "An sRGB color with alpha, four numbers from 0 to 1.",
             VALUE_THEN_STREAM,
             VALUE_ANNOTATIONS,
             &["Color"],

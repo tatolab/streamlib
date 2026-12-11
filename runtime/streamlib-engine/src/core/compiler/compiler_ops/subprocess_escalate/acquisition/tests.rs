@@ -135,12 +135,12 @@ const THE_SOFTWARE_DEVICE: TextureExportCapabilitiesOfTheDevice =
         exports_the_request_as_an_opaque_fd_image: true,
     };
 
-/// Implying both copy bits must not move any request off the flavour it
+/// Implying both copy bits must not move any request off the flavor it
 /// takes today: the OPAQUE_FD fixed usage set already contains them, and
 /// the render-attachment branch answers before usage is weighed.
 #[cfg(target_os = "linux")]
 #[test]
-fn the_implied_copy_bits_leave_every_flavour_derivation_where_it_was() {
+fn the_implied_copy_bits_leave_every_flavor_derivation_where_it_was() {
     let implied = parse_texture_usages(&["texture_binding".to_string()]).expect("known tokens");
     assert_eq!(
         derive_texture_cross_process_importability(
@@ -388,7 +388,7 @@ fn a_format_cuda_cannot_map_stays_not_importable_without_render_attachment_where
     }
 }
 
-/// Where the device exports no DMA-BUF, OPAQUE_FD is the one flavour that
+/// Where the device exports no DMA-BUF, OPAQUE_FD is the one flavor that
 /// crosses a process, so every single-plane request takes it — a render
 /// target and a format CUDA cannot map alike. A multi-plane format ships
 /// one fd against N plane offsets, which no import rebuilds.
@@ -469,7 +469,7 @@ fn a_depth_texture_is_asked_for_by_its_format_and_depth_attachment_usage() {
 fn a_texture_whose_format_and_usage_disagree_about_depth_is_refused() {
     let depth_attachment = TextureUsages::DEPTH_ATTACHMENT | TextureUsages::COPY_SRC;
     let message = refuse_a_depth_mismatch(TextureFormat::Rgba8Unorm, depth_attachment, false)
-        .expect_err("a colour format as a depth attachment");
+        .expect_err("a color format as a depth attachment");
     assert!(
         message.contains("cannot be a depth attachment"),
         "{message}"
@@ -504,7 +504,7 @@ fn a_texture_whose_format_and_usage_disagree_about_depth_is_refused() {
             true
         ),
         Ok(()),
-        "a colour texture is not the depth rule's business"
+        "a color texture is not the depth rule's business"
     );
 }
 
@@ -645,7 +645,7 @@ fn a_cube_comes_from_acquire_texture_and_never_from_a_node_output_pool() {
 }
 
 /// A cube never crosses: only the parent's kernels render into its faces
-/// and sample it, so no device takes it as an exportable flavour.
+/// and sample it, so no device takes it as an exportable flavor.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_cube_stays_not_importable_on_every_device() {

@@ -4,7 +4,7 @@
 //! A batch of draws: one recording in which a later pass reads what an
 //! earlier one rendered, and the batches refused whole before anything runs.
 
-use super::graphics_draw_rendering_and_synchronisation_tests::{
+use super::graphics_draw_rendering_and_synchronization_tests::{
     registered_draw_source_and_target, sampled_pass_draw_req,
 };
 use super::*;
@@ -168,7 +168,7 @@ fn a_later_draw_in_a_batch_reads_what_an_earlier_draw_rendered() {
     assert_eq!(
         published_layout(&sandbox, "batch-target"),
         streamlib_consumer_rhi::VulkanLayout::COLOR_ATTACHMENT_OPTIMAL,
-        "the last pass's target ends the recording as its colour attachment"
+        "the last pass's target ends the recording as its color attachment"
     );
 
     let rendered = sandbox
@@ -503,9 +503,9 @@ fn a_draw_refused_while_recording_aborts_the_batch_and_the_next_batch_draws() {
     let (inverting, halving) = the_two_pass_kernels(&sandbox, &registry, "reg-aborted");
     let held = registered_draw_source_and_target(&sandbox, "aborted-source", "aborted-target");
     let intermediate = registered_intermediate(&sandbox, "aborted-intermediate");
-    let depth = registered_colour_and_depth_targets(
+    let depth = registered_color_and_depth_targets(
         &sandbox,
-        "aborted-unused-colour",
+        "aborted-unused-color",
         "aborted-depth",
         64,
         64,

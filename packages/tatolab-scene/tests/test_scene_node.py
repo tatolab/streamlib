@@ -829,7 +829,7 @@ def test_a_bound_prim_reports_its_materials_inputs_and_marks_the_one_a_texture_f
     assert prims.writes[-1][1] == "/World/Wall Mesh", "a prim's line leaves its material to its row"
 
 
-def test_one_edit_turns_scales_and_recolours_a_prim_and_is_answered_as_one_override_layer(
+def test_one_edit_turns_scales_and_recolors_a_prim_and_is_answered_as_one_override_layer(
     tmp_path: Path, logged: "list[str]"
 ):
     each_frame, ctx, overrides, prims = a_painted_room(tmp_path)
@@ -878,8 +878,8 @@ def Xform "World"
 FACE_ASSET = Asset("0c3f8a52-6d1e-4b7a-9e2c-5a8d1f4b3e60")
 
 
-def a_head_transform(centimetres_ahead: float) -> Transform:
-    return Transform.from_parts([1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, -centimetres_ahead, 0.0, 0.0, 0.0, 1.0])
+def a_head_transform(centimeters_ahead: float) -> Transform:
+    return Transform.from_parts([1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, -centimeters_ahead, 0.0, 0.0, 0.0, 1.0])
 
 
 def test_a_wired_transform_drives_a_face_anchors_head_transform_over_a_number_and_a_scene_render_reads_it(

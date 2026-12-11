@@ -139,7 +139,7 @@ pub struct StreamRecord {
     /// stream was implicated in.
     pub runtime_crashes_in_a_row_implicating_it: u32,
     /// The close and remove actions queued on the stream and not yet
-    /// finished, in queue order; each is finalised only by its own action.
+    /// finished, in queue order; each is finalized only by its own action.
     #[serde(default)]
     pub pending_stream_actions: Vec<PendingStreamActionOnTheRecord>,
     /// Whether its stream time is held, so every load of it, the runtime's next start's
@@ -248,7 +248,7 @@ impl StreamRecord {
     }
 
     /// Whether the stream waits for the runtime to start it again, a queued close or removal
-    /// aside, which may yet be cancelled: its start was refused, of a kind the runtime makes
+    /// aside, which may yet be canceled: its start was refused, of a kind the runtime makes
     /// again, and its project is open.
     pub fn waits_to_start_again(&self) -> bool {
         self.is_failed()

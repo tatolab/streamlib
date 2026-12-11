@@ -51,7 +51,7 @@ fn persistent_pool_count_stays_at_one_across_repeated_acquires() {
         "adapter should not have created its persistent pool before the first acquire"
     );
 
-    // First acquire materialises the pool exactly once. The first
+    // First acquire materializes the pool exactly once. The first
     // transition is UNDEFINED → SHADER_READ_ONLY_OPTIMAL, which is a
     // real (non-no-op) transition.
     {
@@ -63,7 +63,7 @@ fn persistent_pool_count_stays_at_one_across_repeated_acquires() {
     assert_eq!(
         fixture.adapter.submit_pool_create_count(),
         1,
-        "first transition must materialise the persistent pool exactly once"
+        "first transition must materialize the persistent pool exactly once"
     );
 
     // N additional alternating read/write acquires. Each transition is

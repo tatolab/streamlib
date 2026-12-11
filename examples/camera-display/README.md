@@ -62,7 +62,7 @@ tatolab logs -f                  # the project's records, Rust and Python alike
 
 The camera's `video` port is an `Image` port, and a frame on it names its
 picture rather than carrying it: `surface_id`, `width`, `height`, `format`,
-`colour` and `timestamp_ns`. The pixels
+`color` and `timestamp_ns`. The pixels
 stay in engine-owned GPU memory that the surface id names.
 
 ## Knobs

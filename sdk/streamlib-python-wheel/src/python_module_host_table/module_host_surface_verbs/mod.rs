@@ -3,7 +3,7 @@
 
 //! The surface verbs of the module host table: a foreign DMA-BUF or IOSurface
 //! import, a node output pool texture, a lend of a surface a message names, the
-//! engine's colour conversion between them, and a write of host-memory pixels
+//! engine's color conversion between them, and a write of host-memory pixels
 //! into a texture or a read of a surface's pixels into host memory, each a round trip on the helper's native escalate channel or
 //! its surface-share socket, with no Python on either end.
 
@@ -423,7 +423,7 @@ impl SurfacesLentToNativeCode {
         ))
     }
 
-    /// Convert `source` into `destination` with the engine's colour converter;
+    /// Convert `source` into `destination` with the engine's color converter;
     /// `ycbcr_side_color` describes whichever side is YCbCr.
     pub(super) fn convert_surface_into(
         &self,

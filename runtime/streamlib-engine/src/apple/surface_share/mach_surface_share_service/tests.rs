@@ -318,7 +318,7 @@ fn a_helpers_host_side_reports_move_the_engines_own_pair() {
     pair.produce_done()
         .signal_host(4)
         .expect("produce four frames");
-    let (signalled, _) = answer_surface_share_request(
+    let (signaled, _) = answer_surface_share_request(
         &state,
         &serde_json::json!({
             "op": SURFACE_SHARE_OP_SIGNAL_CONSUME_DONE,
@@ -328,7 +328,7 @@ fn a_helpers_host_side_reports_move_the_engines_own_pair() {
         Vec::new(),
         holder,
     );
-    assert_eq!(signalled, serde_json::json!({"success": true}));
+    assert_eq!(signaled, serde_json::json!({"success": true}));
     assert_eq!(pair.consume_done().current_value().unwrap(), 4);
 }
 

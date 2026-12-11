@@ -3,8 +3,8 @@
 
 //! A viewer's read of a Texture port through a display and view of the project's OCIO config:
 //! the runtime runs a display view linked from the port, which draws each frame through the
-//! view as Output transform does, or hands it on unchanged where it names no colour space or is
-//! already display colour, and the viewer reads the display view's output. The display view is
+//! view as Output transform does, or hands it on unchanged where it names no color space or is
+//! already display color, and the viewer reads the display view's output. The display view is
 //! the viewer's: `graph` lists neither it nor its link, and it leaves the stream once the
 //! viewer closes.
 
@@ -14,12 +14,12 @@ use std::time::Duration;
 
 use streamlib_node_schema::pin_type::PinType;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    DisplayViewAViewerAsksFor, DisplayViewOfAViewer, ListColourSpacesToolResult,
+    DisplayViewAViewerAsksFor, DisplayViewOfAViewer, ListColorSpacesToolResult,
 };
 use uuid::Uuid;
 
 use super::{OutputPortViewerHeldOpen, ThePortAViewerReads, the_port_a_viewer_reads};
-use crate::core::compiler::compiler_ops::project_ocio_listed_in_the_projects_interpreter::list_a_projects_colour_config;
+use crate::core::compiler::compiler_ops::project_ocio_listed_in_the_projects_interpreter::list_a_projects_color_config;
 use crate::core::descriptors::NodeClassImportPath;
 use crate::core::error::{Error, Result, WhyANodeOfAStreamIsNotRunning};
 use crate::core::graph::display_view_of_a_viewer::{
@@ -133,7 +133,7 @@ impl LoadedStreamInThisRuntime {
     /// Hold Texture output `port_name` of the node whose UUID is `node_id` open for a viewer that
     /// reads each of its frames through the view onto the display `asked` names, of the
     /// project's OCIO config, as an Output transform node on the port hands it on, or as written
-    /// where the frame names no colour space or is already display colour. The runtime runs a
+    /// where the frame names no color space or is already display color. The runtime runs a
     /// display view linked from the port for the viewer, which neither `graph` nor the stream's
     /// document holds, and the answer says how to subscribe to its output. Refused as a viewer
     /// of the port is, for a port carrying no Texture, a display or view the config does not
@@ -150,7 +150,7 @@ impl LoadedStreamInThisRuntime {
             port_name,
             process_id_of_the_viewer,
             asked,
-            self.the_projects_colour_config_listing(),
+            self.the_projects_color_config_listing(),
         )
         .await
     }
@@ -163,12 +163,12 @@ impl LoadedStreamInThisRuntime {
         port_name: &str,
         process_id_of_the_viewer: Option<u32>,
         asked: DisplayViewAViewerAsksFor,
-        listing: impl Future<Output = Result<ListColourSpacesToolResult>>,
+        listing: impl Future<Output = Result<ListColorSpacesToolResult>>,
     ) -> Result<OutputPortViewerHeldOpen> {
         let viewed = self
             .the_texture_port_a_display_view_reads(node_id, port_name)
             .await?;
-        let colour_space = the_colour_space_a_listed_view_writes(&listing.await?, &asked)?;
+        let color_space = the_color_space_a_listed_view_writes(&listing.await?, &asked)?;
         let display_view_drawn = self.run_a_display_view_from(&viewed, &asked).await?;
         let display_view_node_uuid = self
             .once_the_display_view_runs(&display_view_drawn.node_run_id)
@@ -190,7 +190,7 @@ impl LoadedStreamInThisRuntime {
             DisplayViewOfAViewer {
                 display: asked.display,
                 view: asked.view,
-                colour_space,
+                color_space,
             },
         ))
     }
@@ -237,13 +237,13 @@ impl LoadedStreamInThisRuntime {
     }
 
     /// What the project's OCIO config offers, as its interpreter lists it.
-    async fn the_projects_colour_config_listing(&self) -> Result<ListColourSpacesToolResult> {
+    async fn the_projects_color_config_listing(&self) -> Result<ListColorSpacesToolResult> {
         let project_directory = self.project_directory().to_path_buf();
-        tokio::task::spawn_blocking(move || list_a_projects_colour_config(&project_directory))
+        tokio::task::spawn_blocking(move || list_a_projects_color_config(&project_directory))
             .await
             .map_err(|join_failure| {
                 Error::Runtime(format!(
-                    "the colour config listing of a display view failed to join: {join_failure}"
+                    "the color config listing of a display view failed to join: {join_failure}"
                 ))
             })?
     }
@@ -372,10 +372,10 @@ fn refuse_a_display_view_of_a_port_carrying_no_texture(
     }
 }
 
-/// The colour space the view onto the display `asked` names writes, as `listing` lists the
+/// The color space the view onto the display `asked` names writes, as `listing` lists the
 /// config; refused, naming what the config holds, for a display or view it does not hold.
-pub(super) fn the_colour_space_a_listed_view_writes(
-    listing: &ListColourSpacesToolResult,
+pub(super) fn the_color_space_a_listed_view_writes(
+    listing: &ListColorSpacesToolResult,
     asked: &DisplayViewAViewerAsksFor,
 ) -> Result<String> {
     let (display, view) = (&asked.display, &asked.view);
@@ -401,12 +401,12 @@ pub(super) fn the_colour_space_a_listed_view_writes(
         )));
     }
     listed_display
-        .colour_space_of_each_view
+        .color_space_of_each_view
         .get(view)
         .cloned()
         .ok_or_else(|| {
             Error::Configuration(format!(
-                "the listing of the OCIO config {} names no colour space the view {view:?} onto \
+                "the listing of the OCIO config {} names no color space the view {view:?} onto \
                  {display:?} writes: the project's tatolab-stream predates it",
                 listing.ocio
             ))

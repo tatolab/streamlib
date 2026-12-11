@@ -84,7 +84,7 @@ impl MutedProcessTapOfThisProcessBehindAPrivateAggregateDevice {
     }
 }
 
-/// A private process tap of this process with mute behaviour `Muted`, which
+/// A private process tap of this process with mute behavior `Muted`, which
 /// Core Audio documents as keeping everything this process plays off the
 /// audio hardware from creation until the tap is destroyed.
 struct MutedPrivateProcessTapOfThisProcess {
@@ -98,8 +98,8 @@ impl MutedPrivateProcessTapOfThisProcess {
         let tapped_processes =
             NSArray::from_retained_slice(&[NSNumber::new_u32(this_process_audio_object_id)]);
         let tap_uuid = NSUUID::new();
-        // SAFETY: a freshly allocated description initialised with an array
-        // of process object IDs, as the initialiser requires.
+        // SAFETY: a freshly allocated description initialized with an array
+        // of process object IDs, as the initializer requires.
         let tap_description = unsafe {
             CATapDescription::initStereoMixdownOfProcesses(
                 CATapDescription::alloc(),

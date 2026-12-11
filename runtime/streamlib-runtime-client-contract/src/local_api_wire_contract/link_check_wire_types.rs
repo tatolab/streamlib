@@ -138,7 +138,7 @@ pub struct LinkCandidatesCheckResult {
     pub not_checked: Vec<LinkCandidateNotChecked>,
 }
 
-/// What a link made between two typed ends converts and warns of, as the judgement of those
+/// What a link made between two typed ends converts and warns of, as the judgment of those
 /// ends says: the marks a link carries in `graph` and in a transaction's answer.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
@@ -148,7 +148,7 @@ pub struct PinLinkMarksOnTheWire {
     /// Vector or a Color, or a Menu into a String. Absent on every other link.
     #[serde(default, skip_serializing_if = "is_false")]
     pub free_conversion: bool,
-    /// What the link does that a person may not expect, as the judgement of its two ends' pin
+    /// What the link does that a person may not expect, as the judgment of its two ends' pin
     /// types says; none of these blocks it. Absent when it warns of nothing.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<PinLinkWarningOnTheWire>,

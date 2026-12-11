@@ -644,7 +644,7 @@ impl InputMailboxesInner {
     }
 
     /// What one port would hand a reader, gathered under the `ports` lock so
-    /// the judgement itself is made with that lock released.
+    /// the judgment itself is made with that lock released.
     fn readiness_of_one_port(&self, port: &str) -> Option<PortReadiness> {
         self.ports.lock().get(port).map(PortReadiness::of)
     }

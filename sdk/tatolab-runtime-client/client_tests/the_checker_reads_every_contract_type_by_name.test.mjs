@@ -15,10 +15,10 @@ import {
 const STREAM = "6f1c2a4e-0b7d-4c3e-9a51-2d8e7f60b913";
 
 test("a key the contract does not name is an issue in what is sent and ignored in what is read", () => {
-  const request = { stream: STREAM, type: "nodes.grayscale_effect:GrayscaleEffect", colour: "red" };
+  const request = { stream: STREAM, type: "nodes.grayscale_effect:GrayscaleEffect", color: "red" };
   assert.deepEqual(
     controlContractIssues("AddNodeRequest", request, "sent").map((issue) => [issue.code, issue.path]),
-    [["unknown_key", ["colour"]]],
+    [["unknown_key", ["color"]]],
   );
   assert.deepEqual(controlContractIssues("AddNodeRequest", request, "read"), []);
   const answer = { version: "0.68.82", build_id: "stand-in", up_for_ms: 3, machine: "rig", added_after_this_client: true };
@@ -118,10 +118,10 @@ test("a representative valid value of each kind of component reads clean both wa
     assert.deepEqual(controlContractIssues(name, value, "read"), [], `${name} read`);
     assert.equal(isControlContractValue(name, value), true, name);
   }
-  const unknownBesideOneOf = { ...VALID_VALUES_BY_COMPONENT.NodeTypeOfOneProjectSource, colour: "red" };
-  assert.deepEqual(controlContractIssues("NodeTypeOfOneProjectSource", unknownBesideOneOf, "sent").map((issue) => [issue.code, issue.path]), [["unknown_key", ["colour"]]]);
-  const unknownInAFeedEntry = { ...VALID_VALUES_BY_COMPONENT.ProjectChangeFeedEntryOnTheWire, colour: "red" };
-  assert.deepEqual(controlContractIssues("ProjectChangeFeedEntryOnTheWire", unknownInAFeedEntry, "sent").map((issue) => [issue.code, issue.path]), [["unknown_key", ["colour"]]]);
+  const unknownBesideOneOf = { ...VALID_VALUES_BY_COMPONENT.NodeTypeOfOneProjectSource, color: "red" };
+  assert.deepEqual(controlContractIssues("NodeTypeOfOneProjectSource", unknownBesideOneOf, "sent").map((issue) => [issue.code, issue.path]), [["unknown_key", ["color"]]]);
+  const unknownInAFeedEntry = { ...VALID_VALUES_BY_COMPONENT.ProjectChangeFeedEntryOnTheWire, color: "red" };
+  assert.deepEqual(controlContractIssues("ProjectChangeFeedEntryOnTheWire", unknownInAFeedEntry, "sent").map((issue) => [issue.code, issue.path]), [["unknown_key", ["color"]]]);
   assert.deepEqual(controlContractIssues("ProjectChangeFeedEntryOnTheWire", unknownInAFeedEntry, "read"), []);
 });
 

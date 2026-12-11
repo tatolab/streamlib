@@ -1,4 +1,4 @@
-# Licence policy for the whole dependency closure.
+# License policy for the whole dependency closure.
 #
 # The wheel is a binary distribution: BSD-3 and MIT require reproducing each
 # copyright notice, and Apache-2.0 §4(d) requires propagating upstream NOTICE
@@ -6,25 +6,25 @@
 # at its last regeneration.
 #
 # What this file keeps true is narrower than that, and the difference matters:
-# it refuses a licence the notices could not cover, and nothing else. A crate
-# arriving under a licence already on the list — one more MIT dependency —
+# it refuses a license the notices could not cover, and nothing else. A crate
+# arriving under a license already on the list — one more MIT dependency —
 # leaves this gate green while its copyright line is absent from the notices,
 # until someone runs `scripts/generate-third-party-notices.sh`. Closing that
 # gap needs a name-level drift check against the notices, which does not exist
 # yet; regenerate on a dependency bump until it does.
 #
 # So the allowlist is deliberately exhaustive rather than categorical: there is
-# no "permissive licences are fine" rule here, only thirteen named identifiers.
-# A new licence in the graph reds the gate and forces a decision, which is the
+# no "permissive licenses are fine" rule here, only thirteen named identifiers.
+# A new license in the graph reds the gate and forces a decision, which is the
 # whole mechanism. Widening the list is that decision, made in a PR.
 #
 # Run by `cargo xtask run-local-ci-gates` and by the `source-gates` workflow.
 # `cargo install cargo-deny` if `cargo deny` is not on PATH.
 
 [graph]
-# No `targets`, so every platform's crates are in scope — a licence must not be
+# No `targets`, so every platform's crates are in scope — a license must not be
 # able to enter the tree behind a `cfg` the CI host does not build for. Same
-# reasoning for `all-features`: an optional feature is not a place a licence
+# reasoning for `all-features`: an optional feature is not a place a license
 # gets to hide, and turning it on adds five crates here.
 #
 # `--all-features` is banned for *builds* in this repo because it regenerates
@@ -48,10 +48,10 @@ allow = [
     "BSL-1.0",
     # `notify`, reached through `moq-tokio`'s file watch, which its QUIC
     # backend turns on. CC0-1.0 is a public-domain dedication with a
-    # permissive fallback licence; it asks nothing of a redistributor.
+    # permissive fallback license; it asks nothing of a redistributor.
     "CC0-1.0",
     # Mozilla's CA bundle as data (`webpki-roots`, `webpki-root-certs`),
-    # reached through `moq-tokio`. A permissive data licence whose one
+    # reached through `moq-tokio`. A permissive data license whose one
     # condition on sharing is carrying its text, which the notices do.
     "CDLA-Permissive-2.0",
     # Our own crates (the clarifications below).
@@ -69,10 +69,10 @@ allow = [
     "Zlib",
 ]
 
-# askalono's match score below which a licence file is not accepted as evidence
-# of the licence it claims to be. Stricter than cargo-deny's 0.8 default: at 0.8
-# a substantially edited licence file still passes as the licence it resembles,
-# and an edited licence is exactly the case where reading the text matters.
+# askalono's match score below which a license file is not accepted as evidence
+# of the license it claims to be. Stricter than cargo-deny's 0.8 default: at 0.8
+# a substantially edited license file still passes as the license it resembles,
+# and an edited license is exactly the case where reading the text matters.
 # Named here rather than left implicit because the clarifications below only
 # make sense against a threshold this file states.
 confidence-threshold = 0.93
@@ -93,7 +93,7 @@ license-files = []
 # as unlicensed or as the wrong arm. Declaring `license = "GPL-3.0-only"` alongside
 # `license-file` is not the fix: cargo then warns `only one of 'license' or
 # 'license-file' is necessary` on every build, and dropping `license-file`
-# would stop cargo copying the licence text into each published `.crate`.
+# would stop cargo copying the license text into each published `.crate`.
 # `licenses.private.ignore` is no shortcut either: it reaches only the crates
 # that set `publish = false`, and every published crate still needs an entry
 # apiece.

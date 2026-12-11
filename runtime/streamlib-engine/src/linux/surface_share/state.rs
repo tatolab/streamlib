@@ -139,7 +139,7 @@ pub struct SurfaceMetadata {
     /// `vmaGetAllocationInfo().memoryType` of the exporting allocation —
     /// what a conforming consumer-side
     /// `vkAllocateMemory(VkImportMemoryFdInfoKHR)` states. `None` when the
-    /// registration did not carry one (DMA-BUF flavours, whose contract is
+    /// registration did not carry one (DMA-BUF flavors, whose contract is
     /// the modifier + plane layout, and pre-contract producers). Optional
     /// rather than defaulted: every valid index including `0` is a real
     /// value, so absence must stay representable.

@@ -21,7 +21,7 @@ pub struct StartCodeSearchResult {
 /// Persistent state for start code scanning, corresponding to `m_BitBfr` in
 /// the C++ `VulkanVideoDecoder`.
 ///
-/// The C++ code initialises `m_BitBfr` to `~0u` (all ones) so that no
+/// The C++ code initializes `m_BitBfr` to `~0u` (all ones) so that no
 /// accidental start code is detected at the very beginning.
 #[derive(Debug, Clone)]
 pub struct StartCodeFinder {

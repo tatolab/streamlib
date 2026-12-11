@@ -5,7 +5,7 @@
 //! in, the state directory and the machine runtime lock, all under one short root, so no test
 //! sees or drives a real runtime. A build with `machine-directories-under-a-test-root` keeps them
 //! under `TATOLAB_TEST_MACHINE_ROOT`; one without it is isolated through `XDG_RUNTIME_DIR` and
-//! `XDG_STATE_HOME`, which only Linux honours. Integration tests only: it runs the `tatolab`
+//! `XDG_STATE_HOME`, which only Linux honors. Integration tests only: it runs the `tatolab`
 //! binary, whose path is known to them alone.
 
 #![allow(

@@ -97,7 +97,7 @@ fn run_with_invalid_push_constants_hex_returns_err() {
     }
 }
 
-/// Whether each colour target is kept is said once per target, and a depth
+/// Whether each color target is kept is said once per target, and a depth
 /// target is kept only where the draw names one; anything else is refused
 /// before the kernel is looked up.
 #[test]
@@ -111,7 +111,7 @@ fn a_draw_whose_keep_flags_do_not_match_its_targets_is_refused() {
     two_targets_one_flag.color_target_uuids = vec!["a".to_string(), "b".to_string()];
     let message = refusal_message(draw(&sandbox, &registry, two_targets_one_flag));
     assert!(
-        message.contains("keep_color_targets has 1 entries for 2 colour targets"),
+        message.contains("keep_color_targets has 1 entries for 2 color targets"),
         "got: {message}"
     );
 
@@ -328,12 +328,12 @@ fn a_wrong_declaration_is_refused_even_when_the_kernel_is_cached() {
     );
 }
 
-/// A draw whose binding and colour target are one texture is refused: a
+/// A draw whose binding and color target are one texture is refused: a
 /// pass cannot sample a texture it is drawing into.
 #[test]
-fn a_draw_binding_its_own_colour_target_is_refused() {
+fn a_draw_binding_its_own_color_target_is_refused() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
-        println!("a_draw_binding_its_own_colour_target: no GPU — skipping");
+        println!("a_draw_binding_its_own_color_target: no GPU — skipping");
         return;
     };
     let registry = EscalateHandleRegistry::new();

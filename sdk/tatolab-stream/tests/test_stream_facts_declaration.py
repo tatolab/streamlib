@@ -12,7 +12,7 @@ from tatolab.stream.stream_facts import (
     ImageStreamContentLightLevel,
     ImageStreamFacts,
     ImageStreamFrameRate,
-    ImageStreamMasteringDisplayColourVolume,
+    ImageStreamMasteringDisplayColorVolume,
     PacketsStreamFacts,
     stream_facts_from_wire,
 )
@@ -32,7 +32,7 @@ def test_image_facts_round_trip_through_their_wire_form():
     facts = ImageStreamFacts(
         frame_rate=ImageStreamFrameRate(30000, 1001),
         content_light_level=ImageStreamContentLightLevel(1000, 400),
-        mastering_display_colour_volume=ImageStreamMasteringDisplayColourVolume(
+        mastering_display_colour_volume=ImageStreamMasteringDisplayColorVolume(
             display_primaries_x=(8500, 6550, 35400),
             display_primaries_y=(39850, 2300, 14600),
             white_point_x=15635,

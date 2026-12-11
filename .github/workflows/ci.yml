@@ -7,7 +7,7 @@ name: CI
 # publishes the distributables, and distribution-checks.yml checks them nightly.
 #
 #   Lint                       formatting, clippy, the source gates, the
-#                              structure lints, licences, Python types
+#                              structure lints, licenses, Python types
 #   Unit Test (Linux)          every Rust test suite, the hardware tests on a
 #                              software GPU (the lavapipe the runtime carries);
 #                              skipped on a pull request that changes no path the

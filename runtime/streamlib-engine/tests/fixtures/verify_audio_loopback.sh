@@ -26,7 +26,7 @@
 #   tap-audible  the same tap unmuted, so the signal also plays out of the
 #                built-in speakers while it is scored strictly.
 #   acoustic     the built-in speakers into the built-in microphone, through
-#                the air, scored with the analyser's acoustic parameter set.
+#                the air, scored with the analyzer's acoustic parameter set.
 #
 # The two audible paths run attended only: they refuse with 77 unless
 # STREAMLIB_RUN_ATTENDED_AUDIBLE_TESTS=1 says someone is listening.
@@ -177,11 +177,11 @@ if [ "$PLATFORM" = Darwin ]; then
                 SHARED_TAP_CLOCK_DEVICE_ID="$("$FIXTURE_PYTHON" "$HERE/coreaudio_process_tap.py" default-output-uid)" \
                     || { echo "ERROR: this Mac has no output device for the speaker to play into" >&2; exit 1; }
             fi
-            PROCESS_TAP_MUTE_BEHAVIOUR=muted
-            [ "$LOOPBACK_PATH" = tap-audible ] && PROCESS_TAP_MUTE_BEHAVIOUR=unmuted
+            PROCESS_TAP_MUTE_BEHAVIOR=muted
+            [ "$LOOPBACK_PATH" = tap-audible ] && PROCESS_TAP_MUTE_BEHAVIOR=unmuted
             CAPTURE_DEVICE_ID="streamlib-fixture-shared-tap-$$"
             "$FIXTURE_PYTHON" "$HERE/coreaudio_process_tap.py" hold-a-shared-tap-of-all-output \
-                "$CAPTURE_DEVICE_ID" "$PROCESS_TAP_MUTE_BEHAVIOUR" "$SHARED_TAP_CLOCK_DEVICE_ID" \
+                "$CAPTURE_DEVICE_ID" "$PROCESS_TAP_MUTE_BEHAVIOR" "$SHARED_TAP_CLOCK_DEVICE_ID" \
                 >"$OUTPUT_DIR/shared_tap.log" 2>&1 &
             SHARED_TAP_HOLDER_PID=$!
             SHARED_TAP_READY=0
@@ -294,7 +294,7 @@ if [ "$PLATFORM" = Darwin ]; then
     fi
     echo "probed: $PROBE_LINE" >&2
 
-    # The macOS analogue of the rig fixture's link check: a capture that opened
+    # The macOS analog of the rig fixture's link check: a capture that opened
     # anything but the device named here — the real microphone, most likely —
     # would still close a loop and could pass.
     if ! MICROPHONE_OPENED="$(first_node_log_line_matching "MicrophoneSource: capture stream opened")"; then
@@ -361,7 +361,7 @@ if [ "$PLATFORM" = Darwin ] && [ "$ANALYSIS_PATH" = digital ] \
     exit 1
 fi
 
-"$FIXTURE_PYTHON" "$HERE/known_audio_signal.py" analyse \
+"$FIXTURE_PYTHON" "$HERE/known_audio_signal.py" analyze \
     "$CAPTURED_WAVEFORM" "$OUTPUT_DIR/spectrogram.png" --path "$ANALYSIS_PATH"
 VERDICT=$?
 

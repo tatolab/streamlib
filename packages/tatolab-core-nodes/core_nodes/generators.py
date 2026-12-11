@@ -14,7 +14,7 @@ from tatolab.stream import Color, Texture, Vector2, node
 
 @node.meta(
     category="Generators",
-    description="A smooth fade from one colour to another across the frame. Angle is in turns: 0 runs left to right, 0.25 top to bottom.",
+    description="A smooth fade from one color to another across the frame. Angle is in turns: 0 runs left to right, 0.25 top to bottom.",
 )
 @node.shader(
     """
@@ -36,7 +36,7 @@ def Gradient(  # noqa: N802
 
 @node.meta(
     category="Generators",
-    description="A round fade from an inner colour at the centre to an outer colour at the radius.",
+    description="A round fade from an inner color at the center to an outer color at the radius.",
 )
 @node.shader(
     """
@@ -59,7 +59,7 @@ def RadialGradient(  # noqa: N802
 
 @node.meta(
     category="Generators",
-    description="Soft grey clouds. Wire a Timer or a Speed into time to make them drift. A good map for Displace and a good mask.",
+    description="Soft gray clouds. Wire a Timer or a Speed into time to make them drift. A good map for Displace and a good mask.",
 )
 @node.shader(
     """

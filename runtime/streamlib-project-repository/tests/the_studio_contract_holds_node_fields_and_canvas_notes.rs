@@ -45,7 +45,7 @@ fn a_document_written_with_a_free_studio_map_still_loads_its_unread_keys_under_m
 
     let camera = document.node(uuid(CAMERA_NODE_UUID)).unwrap();
     assert_eq!(camera.studio.position, Some([120.into(), 40.into()]));
-    assert_eq!(camera.studio.colour.as_deref(), Some("#3b82f6"));
+    assert_eq!(camera.studio.color.as_deref(), Some("#3b82f6"));
     assert_eq!(camera.studio.group, None, "`sources` is no group's UUID");
     assert_eq!(
         Value::Object(camera.studio.metadata.clone()),
@@ -72,7 +72,7 @@ fn a_document_under_studio_contract_1_reads_every_fixed_key_and_writes_back_as_i
             position: Some([120.into(), 40.into()]),
             group: Some(uuid("2c6a1f7e-93b4-4d0a-8e15-b6f0c3a9d421")),
             comment: Some("the rig's front camera".to_owned()),
-            colour: Some("#3b82f6".to_owned()),
+            color: Some("#3b82f6".to_owned()),
             collapsed: Some(false),
             metadata: json!({ "zoom": 1.5 }).as_object().unwrap().clone(),
         }
@@ -111,7 +111,7 @@ fn a_fixed_studio_key_of_the_wrong_shape_is_refused_by_name() {
         (json!({ "position": ["a", "b"] }), "`studio.position`"),
         (json!({ "group": "sources" }), "`studio.group`"),
         (json!({ "comment": 3 }), "`studio.comment`"),
-        (json!({ "colour": false }), "`studio.colour`"),
+        (json!({ "color": false }), "`studio.color`"),
         (json!({ "collapsed": "yes" }), "`studio.collapsed`"),
         (json!({ "metadata": [1, 2] }), "`studio.metadata`"),
     ] {
@@ -163,12 +163,12 @@ fn a_graphs_studio_holding_a_key_other_than_notes_is_refused_by_name() {
 #[test]
 fn a_note_carrying_a_key_a_note_does_not_take_is_refused_by_name() {
     let mut document: Value = serde_json::from_str(A_STUDIO_CONTRACT_1_DOCUMENT).unwrap();
-    document["studio"]["notes"][0]["colour"] = json!("amber");
+    document["studio"]["notes"][0]["color"] = json!("amber");
     let refusal = StreamGraphDocument::from_value(document)
         .unwrap()
         .notes()
         .unwrap_err();
-    assert!(refusal.contains("`colour`"), "{refusal}");
+    assert!(refusal.contains("`color`"), "{refusal}");
 }
 
 struct ProjectHoldingOneStream {
@@ -348,5 +348,16 @@ fn an_edit_of_a_note_the_graph_does_not_hold_is_refused_naming_it() {
     assert!(
         refusal.to_string().contains(&missing.to_string()),
         "{refusal}"
+    );
+}
+
+#[test]
+fn a_studio_saved_with_the_british_color_key_reads_it_as_the_color() {
+    let saved = json!({ "contract": 1, "colour": "#3b82f6" });
+    let fields = StreamGraphNodeStudioFields::try_from(saved.as_object().unwrap().clone()).unwrap();
+    assert_eq!(fields.color.as_deref(), Some("#3b82f6"));
+    assert_eq!(
+        Value::Object(fields.to_map()),
+        json!({ "contract": STUDIO_CONTRACT_VERSION, "color": "#3b82f6" })
     );
 }

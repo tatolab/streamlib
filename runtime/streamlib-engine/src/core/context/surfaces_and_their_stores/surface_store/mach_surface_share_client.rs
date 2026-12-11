@@ -199,7 +199,7 @@ impl SurfaceStoreInner {
     /// Register an IOSurface-backed texture under `surface_id` whole: its
     /// surface, its image recipe, the layout it is in, and its timeline pair.
     /// Refused when the pair will not export: a helper imports a texture only
-    /// with both edges, since a reader outside the pair is unsynchronised.
+    /// with both edges, since a reader outside the pair is unsynchronized.
     pub(crate) fn register_texture_with_timeline_pair(
         &self,
         surface_id: &str,

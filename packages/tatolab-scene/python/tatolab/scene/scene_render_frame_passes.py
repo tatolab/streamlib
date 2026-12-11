@@ -24,9 +24,9 @@ from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 
 #: The light reaching the camera, linear and unscaled by exposure: values past 1 are kept for the
 #: tone map to roll off.
-HDR_COLOUR_FORMAT = "rgba16_float"
+HDR_COLOR_FORMAT = "rgba16_float"
 #: How much of each pixel is a camera card's or background's video, shown as it arrives rather
-#: than tone mapped, in red, with the coverage the colour pass blends by in alpha.
+#: than tone mapped, in red, with the coverage the color pass blends by in alpha.
 SHOWN_AS_IT_ARRIVES_FORMAT = "rgba8_unorm"
 #: Each pixel's surface normal in world space, facing the eye, with the roughness its reflection
 #: is read by in alpha, -1 for a glowing surface, for the passes that shade from the scene's shape.
@@ -40,7 +40,7 @@ DRAWN_AND_READ_USAGE = ["render_attachment", "texture_binding"]
 #: The bindings the tone map reads the light, the share of it shown as it arrives, bloom's glow,
 #: the set's light around each pixel for the light wrap, and the dome's image behind the scene
 #: through.
-HDR_COLOUR_BINDING = "hdr_colour"
+HDR_COLOR_BINDING = "hdr_color"
 SHOWN_AS_IT_ARRIVES_BINDING = "shown_as_it_arrives"
 BLOOM_BINDING = "bloom"
 LIGHT_WRAP_BINDING = "light_wrap"
@@ -51,7 +51,7 @@ CARD_LIGHT_BINDING = "card_light"
 
 #: `float exposure; float bloom_strength; float light_wrap_strength; float card_through_the_view;
 #: float4 backdrop_radiance; float4 ray[3];`, little-endian: the backdrop's radiance in rgb, and
-#: the way a pixel's ray runs at the picture's centre and for a step of 1 along clip x and along
+#: the way a pixel's ray runs at the picture's center and for a step of 1 along clip x and along
 #: clip y, each in xyz.
 TONE_MAP_PUSH_CONSTANT_FORMAT = "<20f"
 #: The brightest a 16-bit float holds, short of its largest: brighter light is drawn as this.
@@ -60,12 +60,12 @@ HDR_BRIGHTEST = 60000.0
 #: The largest finite 32-bit float.
 FLOAT32_LARGEST = float(numpy.finfo(numpy.float32).max)
 
-#: The tone map: the dome's image laid behind what the colour pass left uncovered, seen along each
-#: pixel's ray, then exposure, with bloom's glow added by its strength, then the Khronos PBR Neutral curve, which leaves colours up to 0.76
+#: The tone map: the dome's image laid behind what the color pass left uncovered, seen along each
+#: pixel's ray, then exposure, with bloom's glow added by its strength, then the Khronos PBR Neutral curve, which leaves colors up to 0.76
 #: as they are and rolls brighter ones off towards white, keeping their hue, then sRGB encoding.
 #: Video is shown as it arrives, with the set's light around it, tone mapped, screened over its
-#: edge by the light wrap's strength. Colour is unpremultiplied around the curve, so an edge the
-#: colour pass blended over transparent black keeps its coverage.
+#: edge by the light wrap's strength. Color is unpremultiplied around the curve, so an edge the
+#: color pass blended over transparent black keeps its coverage.
 TONE_MAP_FRAGMENT_SLANG = f"""
 struct ToneMapPushConstants {{
     float exposure;
@@ -77,7 +77,7 @@ struct ToneMapPushConstants {{
 }};
 [[vk::push_constant]] ConstantBuffer<ToneMapPushConstants> tone_map;
 
-[[vk::binding(0, 0)]] Sampler2D {HDR_COLOUR_BINDING};
+[[vk::binding(0, 0)]] Sampler2D {HDR_COLOR_BINDING};
 [[vk::binding(1, 0)]] Sampler2D {SHOWN_AS_IT_ARRIVES_BINDING};
 [[vk::binding(2, 0)]] Sampler2D {BLOOM_BINDING};
 [[vk::binding(3, 0)]] Sampler2D {LIGHT_WRAP_BINDING};
@@ -89,20 +89,20 @@ static const bool SCENE_LINEAR = THE_SCENE_LINEAR;
 
 THE_CARD_LIGHT_READ
 
-float3 pbr_neutral(float3 colour) {{
-    if (SCENE_LINEAR) return colour;
+float3 pbr_neutral(float3 color) {{
+    if (SCENE_LINEAR) return color;
     const float start_compression = 0.8 - 0.04;
     const float desaturation = 0.15;
-    float darkest = min(colour.r, min(colour.g, colour.b));
+    float darkest = min(color.r, min(color.g, color.b));
     float offset = darkest < 0.08 ? darkest - 6.25 * darkest * darkest : 0.04;
-    colour -= offset;
-    float peak = max(colour.r, max(colour.g, colour.b));
-    if (peak < start_compression) return colour;
+    color -= offset;
+    float peak = max(color.r, max(color.g, color.b));
+    if (peak < start_compression) return color;
     const float d = 1.0 - start_compression;
     float new_peak = 1.0 - d * d / (peak + d - start_compression);
-    colour *= new_peak / peak;
+    color *= new_peak / peak;
     float g = 1.0 - 1.0 / (desaturation * (peak - new_peak) + 1.0);
-    return lerp(colour, float3(new_peak, new_peak, new_peak), g);
+    return lerp(color, float3(new_peak, new_peak, new_peak), g);
 }}
 
 float linear_to_srgb(float c) {{
@@ -116,13 +116,13 @@ float linear_to_srgb(float c) {{
 
 float4 main(float4 position : SV_Position) : SV_Target0 {{
     int3 at = int3(int2(position.xy), 0);
-    float4 light = {HDR_COLOUR_BINDING}.Load(at);
+    float4 light = {HDR_COLOR_BINDING}.Load(at);
     float coverage = light.a;
     uint picture_width, picture_height;
-    {HDR_COLOUR_BINDING}.GetDimensions(picture_width, picture_height);
+    {HDR_COLOR_BINDING}.GetDimensions(picture_width, picture_height);
     float2 uv = position.xy / float2(float(picture_width), float(picture_height));
     if (coverage < 1.0 && any(tone_map.backdrop_radiance.rgb > 0.0)) {{
-        // The dome's image along this pixel's ray, behind what the colour pass drew over it.
+        // The dome's image along this pixel's ray, behind what the color pass drew over it.
         float2 across = uv * 2.0 - 1.0;
         float3 ray = normalize(tone_map.ray[0].xyz + across.x * tone_map.ray[1].xyz + across.y * tone_map.ray[2].xyz);
         float3 behind = {BACKDROP_BINDING}.SampleLevel(ray, 0.0).rgb * tone_map.backdrop_radiance.rgb;
@@ -173,7 +173,7 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
 @dataclass(frozen=True)
 class Backdrop:
     """The dome's image the tone map lays behind the scene: its cube, the radiance it is scaled
-    by, none where there is no image, and the way a pixel's ray runs at the picture's centre and
+    by, none where there is no image, and the way a pixel's ray runs at the picture's center and
     for a step of 1 along clip x and along clip y."""
 
     cube: Any
@@ -252,8 +252,8 @@ def tone_map_pass(
     finished: "tuple[Any, Any, float, Any, float]",
     backdrop: Backdrop,
 ) -> FramePass:
-    """The pass tone mapping the light the colour pass drew into `light` into `picture`, as
-    `finished` holds it: the light after anti-aliasing, or the colour pass's own, bloom's glow
+    """The pass tone mapping the light the color pass drew into `light` into `picture`, as
+    `finished` holds it: the light after anti-aliasing, or the color pass's own, bloom's glow
     and the strength it is added by, and the set's light around each pixel and the strength the
     light wrap screens it over a card's edge by, with `backdrop` laid behind what it leaves
     uncovered."""
@@ -263,7 +263,7 @@ def tone_map_pass(
         kernel,
         {
             "bindings": {
-                HDR_COLOUR_BINDING: finished_light,
+                HDR_COLOR_BINDING: finished_light,
                 SHOWN_AS_IT_ARRIVES_BINDING: light[SHOWN_AS_IT_ARRIVES],
                 BLOOM_BINDING: glow,
                 LIGHT_WRAP_BINDING: around,
@@ -294,7 +294,7 @@ def scene_linear_tone_map_pass(kernel: Any, tone_mapped: FramePass, picture: Any
             "bindings": {
                 **arguments["bindings"],
                 # Bound either way; read only when a card's light is drawn this frame.
-                CARD_LIGHT_BINDING: arguments["bindings"][HDR_COLOUR_BINDING] if card_light is None else card_light,
+                CARD_LIGHT_BINDING: arguments["bindings"][HDR_COLOR_BINDING] if card_light is None else card_light,
             },
             "color_targets": [picture],
             "push_constants": struct.pack(TONE_MAP_PUSH_CONSTANT_FORMAT, *values),
@@ -338,7 +338,7 @@ def report_the_passes(ctx: RuntimeContextLimitedAccess, timed: "list[tuple[str, 
 DEPTH_ATTACHMENT = "depth attachment"
 NEARNESS = "nearness"
 NORMALS = "normals"
-HDR_COLOUR = "hdr colour"
+HDR_COLOR = "hdr color"
 SHOWN_AS_IT_ARRIVES = "shown as it arrives"
 CARD_LIGHT = "card light"
 

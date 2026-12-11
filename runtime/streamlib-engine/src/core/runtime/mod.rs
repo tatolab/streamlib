@@ -42,7 +42,7 @@ mod runtime;
 mod streams_loaded_in_this_runtime;
 
 pub use crate::core::compiler::compiler_ops::project_ocio_listed_in_the_projects_interpreter::{
-    PROJECT_COLOUR_CONFIG_LISTING_ENTRY_MODULE, list_a_projects_colour_config,
+    PROJECT_COLOR_CONFIG_LISTING_ENTRY_MODULE, list_a_projects_color_config,
 };
 pub use crate::core::compiler::compiler_ops::project_node_types_listed_from_source::{
     ImportedProjectPythonSources, PROJECT_NODE_TYPE_LISTING_ENTRY_MODULE,

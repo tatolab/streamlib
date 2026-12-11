@@ -37,10 +37,10 @@ const CROSS_PROCESS_TIMELINE_WAIT_BOUND_NS: u64 =
 /// How a wait for a helper's release of a frame ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConsumerReleaseOutcome {
-    /// The helper signalled the value.
+    /// The helper signaled the value.
     Released,
     /// The helper did not signal within [`CROSS_PROCESS_TIMELINE_WAIT_BOUND`];
-    /// the engine signalled the value itself, and the frame the helper held is
+    /// the engine signaled the value itself, and the frame the helper held is
     /// stale.
     ForcedPastAStalledConsumer,
 }
@@ -50,7 +50,7 @@ pub struct CrossProcessTimelinePair {
     produce_done: Arc<HostVulkanTimelineSemaphore>,
     consume_done: Arc<HostVulkanTimelineSemaphore>,
     orders_host_side: AtomicBool,
-    /// Serialises the engine's host signals of `consume_done`: the service
+    /// Serializes the engine's host signals of `consume_done`: the service
     /// thread (a helper's report) and the producer (forcing past a stall)
     /// each read the counter and then signal, and a host signal at or below
     /// the counter is invalid.
@@ -171,7 +171,7 @@ impl CrossProcessTimelinePair {
             reached,
             bound_ms = CROSS_PROCESS_TIMELINE_WAIT_BOUND.as_millis() as u64,
             error = %wait_failure,
-            "a helper did not release a frame within the bound; the engine signalled \
+            "a helper did not release a frame within the bound; the engine signaled \
              consume_done itself and the frame is stale"
         );
         Ok(ConsumerReleaseOutcome::ForcedPastAStalledConsumer)
@@ -179,7 +179,7 @@ impl CrossProcessTimelinePair {
 
     /// A helper's host-side report that it released the frame at `value`.
     /// A value the counter already reached — the engine forced it past a
-    /// stall — is not signalled again; a value past what the engine has
+    /// stall — is not signaled again; a value past what the engine has
     /// produced is refused, since no frame can be released before it exists.
     pub fn record_consumer_release_reported_over_the_channel(&self, value: u64) -> Result<()> {
         let produced = self.produce_done.current_value()?;

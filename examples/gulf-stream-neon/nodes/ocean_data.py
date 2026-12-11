@@ -55,9 +55,9 @@ def _bilinear(grid: numpy.ndarray, rows: numpy.ndarray, columns: numpy.ndarray) 
 
 
 def _texel_latitudes_and_longitudes(size: int) -> tuple[numpy.ndarray, numpy.ndarray]:
-    centres = (numpy.arange(size) + 0.5) / size
-    latitudes = LATITUDE_NORTH + (LATITUDE_SOUTH - LATITUDE_NORTH) * centres
-    longitudes = LONGITUDE_WEST + (LONGITUDE_EAST - LONGITUDE_WEST) * centres
+    centers = (numpy.arange(size) + 0.5) / size
+    latitudes = LATITUDE_NORTH + (LATITUDE_SOUTH - LATITUDE_NORTH) * centers
+    longitudes = LONGITUDE_WEST + (LONGITUDE_EAST - LONGITUDE_WEST) * centers
     return latitudes, longitudes
 
 

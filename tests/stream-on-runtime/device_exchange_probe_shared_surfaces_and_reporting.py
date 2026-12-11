@@ -84,8 +84,8 @@ FILL_CONSTANT_RGBA = [64, 128, 192, 255]
 
 
 # The usage set that picks the OPAQUE_FD cross-process-importable allocation
-# flavour: the OPAQUE_FD constructor's fixed set.
-OPAQUE_FD_FLAVOUR_USAGE = ["texture_binding", "storage_binding", "copy_src", "copy_dst"]
+# flavor: the OPAQUE_FD constructor's fixed set.
+OPAQUE_FD_FLAVOR_USAGE = ["texture_binding", "storage_binding", "copy_src", "copy_dst"]
 
 
 # Wide enough that a GPU image's IOSurface pads its rows past `width * 4`;

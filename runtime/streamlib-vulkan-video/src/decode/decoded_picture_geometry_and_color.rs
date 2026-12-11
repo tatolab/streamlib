@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What a decoded picture is published as: the display window an SPS states and the H.273 colour it
+//! What a decoded picture is published as: the display window an SPS states and the H.273 color it
 //! signals.
 
 use tracing::info;
@@ -62,14 +62,14 @@ impl SimpleDecoder {
         self.decoded_picture_display_window = Some(window);
     }
 
-    /// The colour a picture in `display_window` decoded under the active SPS
-    /// is in: the signalled axes, with matrix and range filled by the decoded
+    /// The color a picture in `display_window` decoded under the active SPS
+    /// is in: the signaled axes, with matrix and range filled by the decoded
     /// picture defaults.
     pub(super) fn decoded_picture_color_vui(
         &self,
         display_window: DecodedPictureDisplayWindow,
     ) -> streamlib_consumer_rhi::h273_color_vui::H273ColorVui {
-        self.signalled_color_vui()
+        self.signaled_color_vui()
             .unwrap_or_default()
             .with_decoded_picture_matrix_and_range_defaults(
                 display_window.width,
@@ -77,12 +77,12 @@ impl SimpleDecoder {
             )
     }
 
-    /// The H.273 colour the active SPS's VUI signals, or `None` if no SPS has
+    /// The H.273 color the active SPS's VUI signals, or `None` if no SPS has
     /// been parsed yet or it carried no VUI.
     ///
     /// Each axis is `Some(byte)` only if the bitstream actually carried it
     /// AND it isn't the H.273 "Unspecified" enumerant (value `2`).
-    fn signalled_color_vui(&self) -> Option<streamlib_consumer_rhi::h273_color_vui::H273ColorVui> {
+    fn signaled_color_vui(&self) -> Option<streamlib_consumer_rhi::h273_color_vui::H273ColorVui> {
         match self.config.codec {
             crate::encode::Codec::H264 => {
                 let parser = self.h264_parser.as_ref()?;
@@ -125,7 +125,7 @@ impl SimpleDecoder {
 /// Map an H.273 byte parsed from the bitstream to `Some(byte)` if it is a
 /// real value, or `None` if it is the H.273 "Unspecified" enumerant
 /// (value `2`) or out-of-range. Returning `None` for `Unspecified` means
-/// `signalled_color_vui()` axes match the on-wire ColorInfo semantics ("absent
+/// `signaled_color_vui()` axes match the on-wire ColorInfo semantics ("absent
 /// IS unknown").
 fn decoded_byte_to_option(value: i32) -> Option<u8> {
     if value <= 0 || value > 255 {

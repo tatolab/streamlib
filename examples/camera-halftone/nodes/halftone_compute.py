@@ -83,40 +83,40 @@ void main(uint3 invocation : SV_DispatchThreadID) {
         return;
     }
 
-    // The cell this texel sits in, and the texel at that cell's centre. Every
+    // The cell this texel sits in, and the texel at that cell's center. Every
     // invocation in a cell reads the same one, so the whole cell is drawn from
     // a single sample of the picture — that gather is the halftone. Clamped
-    // because a cell hanging off the right or bottom edge has its centre
+    // because a cell hanging off the right or bottom edge has its center
     // outside the frame.
     int2 cell = at / dial.cell_size;
-    int2 centre = min(cell * dial.cell_size + dial.cell_size / 2, extent - 1);
+    int2 center = min(cell * dial.cell_size + dial.cell_size / 2, extent - 1);
 
-    // Load rather than Sample: the centre is an exact texel index, so there is
+    // Load rather than Sample: the center is an exact texel index, so there is
     // nothing to filter.
-    float4 ink = camera_frame.Load(int3(centre, 0));
+    float4 ink = camera_frame.Load(int3(center, 0));
     // BT.709 luma.
     float luma = dot(ink.rgb, float3(0.2126, 0.7152, 0.0722));
 
     // Tone is carried by how much of the cell the ink covers, so it is the
     // dot's *area* that scales with luma and the radius that takes the square
     // root. A radius scaled by luma directly loses the shadows: at a quarter
-    // grey it inks a single texel of the sixty-four.
+    // gray it inks a single texel of the sixty-four.
     //
     // 0.55 of the cell rather than 0.5, so dots in adjacent cells just touch
     // at full luma instead of leaving a permanent grid of background between
     // them.
     float radius = float(dial.cell_size) * 0.55 * sqrt(luma);
-    float distance_from_centre = distance(float2(at), float2(centre));
+    float distance_from_center = distance(float2(at), float2(center));
     // One texel of feather on the dot's edge. A hard cutoff crawls on moving
     // video: a radius that grows by a fraction of a texel per frame lands on
     // an aliased edge that jumps a whole texel at a time.
-    float coverage = 1.0 - smoothstep(radius - 1.0, radius, distance_from_centre);
+    float coverage = 1.0 - smoothstep(radius - 1.0, radius, distance_from_center);
 
-    float3 dot_colour = min(ink.rgb * dial.dot_boost, float3(1.0));
+    float3 dot_color = min(ink.rgb * dial.dot_boost, float3(1.0));
     float3 paper = float3(dial.background_level);
-    // Opaque, and not the sampled alpha: that one belongs to the cell's centre
-    // texel, so carrying it would quantise transparency to the dot grid.
-    halftone_frame[invocation.xy] = float4(lerp(paper, dot_colour, coverage), 1.0);
+    // Opaque, and not the sampled alpha: that one belongs to the cell's center
+    // texel, so carrying it would quantize transparency to the dot grid.
+    halftone_frame[invocation.xy] = float4(lerp(paper, dot_color, coverage), 1.0);
 }
 """
 
@@ -141,7 +141,7 @@ def HalftoneCompute(
         Annotated[
             float,
             NumberRange(minimum=0.01, maximum=4.0),
-            Description("How far a dot's ink is lifted above the colour it sampled."),
+            Description("How far a dot's ink is lifted above the color it sampled."),
             Label("Ink lift"),
         ]
     ] = Input(DEFAULT_DOT_BOOST),
@@ -149,7 +149,7 @@ def HalftoneCompute(
         Annotated[
             float,
             NumberRange(minimum=0.0, maximum=1.0),
-            Description("The grey the paper is, from 0.0 (black) to 1.0 (white)."),
+            Description("The gray the paper is, from 0.0 (black) to 1.0 (white)."),
         ]
     ] = Input(DEFAULT_BACKGROUND_LEVEL),
     camera_frame_from_upstream: InputPin[
@@ -225,7 +225,7 @@ def HalftoneCompute(
         # The capture's timestamp, not the effect's: downstream orders frames by
         # when the camera captured them.
         halftone_frame_to_downstream.write(
-            TextureToWrite.of_texture(halftone_frame_texture, frame.colour),
+            TextureToWrite.of_texture(halftone_frame_texture, frame.color),
             timestamp_ns=frame.timestamp_ns,
         )
 

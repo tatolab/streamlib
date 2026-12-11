@@ -72,10 +72,10 @@ fn openexr_rgba(bytes: &[u8]) -> Result<(u32, u32, Vec<f32>), String> {
             .find(|channel| channel.name.eq(name))
             .map(|channel| &channel.sample_data)
     };
-    let colour = match (channel("R"), channel("G"), channel("B")) {
+    let color = match (channel("R"), channel("G"), channel("B")) {
         (Some(red), Some(green), Some(blue)) => [red, green, blue],
         _ => match channel("Y") {
-            Some(grey) => [grey; 3],
+            Some(gray) => [gray; 3],
             None => {
                 let names: Vec<String> = channels
                     .iter()
@@ -89,7 +89,7 @@ fn openexr_rgba(bytes: &[u8]) -> Result<(u32, u32, Vec<f32>), String> {
         },
     };
     let alpha = channel("A");
-    if colour
+    if color
         .iter()
         .chain(alpha.iter())
         .any(|samples| samples.len() != texel_count)
@@ -100,7 +100,7 @@ fn openexr_rgba(bytes: &[u8]) -> Result<(u32, u32, Vec<f32>), String> {
                 .to_owned(),
         );
     }
-    let [red, green, blue] = colour.map(|samples| samples.values_as_f32().collect::<Vec<_>>());
+    let [red, green, blue] = color.map(|samples| samples.values_as_f32().collect::<Vec<_>>());
     let alpha: Vec<f32> = alpha.map_or_else(
         || vec![1.0; texel_count],
         |samples| samples.values_as_f32().collect(),

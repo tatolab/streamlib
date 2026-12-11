@@ -57,7 +57,7 @@ pub struct NodeDisplayNameAndId {
     pub node_display_name: String,
 }
 
-struct SignalledNodeThread {
+struct SignaledNodeThread {
     node: NodeDisplayNameAndId,
     join_handle: JoinHandle<()>,
     kind: NodeThreadKind,
@@ -101,7 +101,7 @@ impl std::fmt::Display for DescriptionOfTheAbandonedNodeThreads<'_> {
     }
 }
 
-pub(crate) fn stop_node_threads_signalling_every_thread_before_joining_any(
+pub(crate) fn stop_node_threads_signaling_every_thread_before_joining_any(
     graph_arc: &Arc<RwLock<Graph>>,
     the_stream_the_nodes_belong_to: &LoadedStreamIdentity,
     node_run_ids: &[NodeRunId],
@@ -110,7 +110,7 @@ pub(crate) fn stop_node_threads_signalling_every_thread_before_joining_any(
     teardown_progress_note: &TeardownProgressNoteOfOneStream,
     abandoned_node_threads: &Mutex<Vec<AbandonedNodeThreadStillRunning>>,
 ) -> Vec<NodeDisplayNameAndId> {
-    let mut signalled_threads = Vec::with_capacity(node_run_ids.len());
+    let mut signaled_threads = Vec::with_capacity(node_run_ids.len());
     for node_run_id in node_run_ids {
         the_stream_the_nodes_belong_to.publish_on_this_streams_topic(
             RuntimeEvent::CompilerWillDestroyNode {
@@ -131,7 +131,7 @@ pub(crate) fn stop_node_threads_signalling_every_thread_before_joining_any(
         }
         let node_display_name = node.display_name.clone();
         if let Some(thread) = node.remove::<ThreadHandleComponent>() {
-            signalled_threads.push(SignalledNodeThread {
+            signaled_threads.push(SignaledNodeThread {
                 node: NodeDisplayNameAndId {
                     node_run_id: node_run_id.clone(),
                     node_display_name,
@@ -142,8 +142,8 @@ pub(crate) fn stop_node_threads_signalling_every_thread_before_joining_any(
         }
     }
 
-    let abandoned_by_this_removal = join_every_signalled_node_thread_within_its_budget(
-        signalled_threads,
+    let abandoned_by_this_removal = join_every_signaled_node_thread_within_its_budget(
+        signaled_threads,
         budgets,
         is_shutdown_forced,
         teardown_progress_note,
@@ -166,7 +166,7 @@ pub(crate) fn stop_node_threads_signalling_every_thread_before_joining_any(
     abandoned_nodes
 }
 
-pub(crate) fn remove_nodes_signalling_every_thread_before_joining_any(
+pub(crate) fn remove_nodes_signaling_every_thread_before_joining_any(
     graph_arc: &Arc<RwLock<Graph>>,
     the_stream_the_nodes_belong_to: &LoadedStreamIdentity,
     nodes_and_why_each_leaves: &[(NodeRunId, WhyTheNodeLeaves)],
@@ -179,7 +179,7 @@ pub(crate) fn remove_nodes_signalling_every_thread_before_joining_any(
         .iter()
         .map(|(node_run_id, _)| node_run_id.clone())
         .collect();
-    let abandoned_nodes = stop_node_threads_signalling_every_thread_before_joining_any(
+    let abandoned_nodes = stop_node_threads_signaling_every_thread_before_joining_any(
         graph_arc,
         the_stream_the_nodes_belong_to,
         &node_run_ids,
@@ -221,17 +221,17 @@ pub(crate) fn remove_nodes_signalling_every_thread_before_joining_any(
     Ok(abandoned_nodes)
 }
 
-/// Wait on every signalled thread at once, each within its own budget, and hand
-/// back the ones abandoned, in the order they were signalled.
-fn join_every_signalled_node_thread_within_its_budget(
-    signalled_threads: Vec<SignalledNodeThread>,
+/// Wait on every signaled thread at once, each within its own budget, and hand
+/// back the ones abandoned, in the order they were signaled.
+fn join_every_signaled_node_thread_within_its_budget(
+    signaled_threads: Vec<SignaledNodeThread>,
     budgets: NodeThreadJoinBudgets,
     is_shutdown_forced: impl Fn() -> bool,
     teardown_progress_note: &TeardownProgressNoteOfOneStream,
 ) -> Vec<AbandonedNodeThreadStillRunning> {
     let waiting_began = Instant::now();
     let mut shutdown_forced_at: Option<Instant> = None;
-    let mut still_waited_on = signalled_threads;
+    let mut still_waited_on = signaled_threads;
     let mut abandoned = Vec::new();
     let mut last_noted_waiting_count = None;
 
@@ -281,7 +281,7 @@ enum NodeThreadAbandonedBecause {
 }
 
 fn why_to_abandon(
-    thread: &SignalledNodeThread,
+    thread: &SignaledNodeThread,
     budgets: NodeThreadJoinBudgets,
     waiting_began: Instant,
     shutdown_forced_at: Option<Instant>,
@@ -297,7 +297,7 @@ fn why_to_abandon(
         .then_some(NodeThreadAbandonedBecause::ShutdownWasForcedWhileItWasInsideItsCallback)
 }
 
-fn join_a_returned_node_thread(thread: SignalledNodeThread) {
+fn join_a_returned_node_thread(thread: SignaledNodeThread) {
     let node_run_id = &thread.node.node_run_id;
     match thread.join_handle.join() {
         Ok(()) => tracing::info!("[{}] Node thread joined successfully", node_run_id),
@@ -312,7 +312,7 @@ fn join_a_returned_node_thread(thread: SignalledNodeThread) {
 }
 
 fn abandon_a_node_thread(
-    thread: SignalledNodeThread,
+    thread: SignaledNodeThread,
     reason: NodeThreadAbandonedBecause,
     budgets: NodeThreadJoinBudgets,
 ) -> AbandonedNodeThreadStillRunning {
@@ -366,7 +366,7 @@ mod tests {
     fn a_graph_node_running_a_thread(
         graph: &mut Graph,
         display_name: &str,
-        behaviour: ThreadOnceToldToStop,
+        behavior: ThreadOnceToldToStop,
         kind: NodeThreadKind,
         when_each_thread_was_told_to_stop: &WhenEachThreadWasToldToStop,
     ) -> NodeRunId {
@@ -396,7 +396,7 @@ mod tests {
             when_each_thread_was_told_to_stop
                 .lock()
                 .push(Instant::now());
-            match behaviour {
+            match behavior {
                 ThreadOnceToldToStop::ReturnsAfter(delay) => std::thread::sleep(delay),
                 ThreadOnceToldToStop::IgnoresShutdown => {
                     std::thread::sleep(Duration::from_secs(60))
@@ -415,7 +415,7 @@ mod tests {
     ) -> (Arc<RwLock<Graph>>, Vec<NodeDisplayNameAndId>) {
         let graph_arc = Arc::new(RwLock::new(graph));
         let abandoned_node_threads = Mutex::new(Vec::new());
-        let abandoned = remove_nodes_signalling_every_thread_before_joining_any(
+        let abandoned = remove_nodes_signaling_every_thread_before_joining_any(
             &graph_arc,
             &LoadedStreamIdentity {
                 runtime_id: "node-thread-shutdown-test".to_string(),

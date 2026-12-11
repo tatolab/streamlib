@@ -153,7 +153,7 @@ if ! [ -s "$CAPTURED_WAVEFORM" ]; then
     exit 1
 fi
 
-"$FIXTURE_PYTHON" "$HERE/known_audio_signal.py" analyse \
+"$FIXTURE_PYTHON" "$HERE/known_audio_signal.py" analyze \
     "$CAPTURED_WAVEFORM" "$OUTPUT_DIR/spectrogram.png"
 VERDICT=$?
 

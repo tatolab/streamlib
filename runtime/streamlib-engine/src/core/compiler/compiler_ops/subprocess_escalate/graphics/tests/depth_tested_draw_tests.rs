@@ -14,14 +14,14 @@ use super::*;
 const NEAR_GREEN_FAR_RED_VERTEX_SLANG: &str = "\
 struct Shaded {
     float4 position : SV_Position;
-    float4 colour : COLOR0;
+    float4 color : COLOR0;
 };
 Shaded main(uint vertex_index : SV_VulkanVertexID, uint instance_index : SV_VulkanInstanceID) {
     float2 corner = float2((vertex_index << 1) & 2, vertex_index & 2);
     bool near = (instance_index & 1) == 0;
     Shaded shaded;
     shaded.position = float4(corner * 2.0 - 1.0, near ? 0.25 : 0.75, 1.0);
-    shaded.colour = near ? float4(0.0, 1.0, 0.0, 1.0) : float4(1.0, 0.0, 0.0, 1.0);
+    shaded.color = near ? float4(0.0, 1.0, 0.0, 1.0) : float4(1.0, 0.0, 0.0, 1.0);
     return shaded;
 }
 ";
@@ -39,23 +39,23 @@ fn register_near_and_far_kernel(
 ) -> String {
     let mut req = make_register_req(request_id, "", "");
     req.vertex_source = NEAR_GREEN_FAR_RED_VERTEX_SLANG.to_string();
-    req.fragment_source = PASS_THE_COLOUR_THROUGH_FRAGMENT_SLANG.to_string();
+    req.fragment_source = PASS_THE_COLOR_THROUGH_FRAGMENT_SLANG.to_string();
     if let Some(depth_test) = depth_test {
         depth_tested_with(&mut req.pipeline_state, depth_test);
     }
     register_graphics_kernel_or_panic(sandbox, registry, req).handle_id
 }
 
-/// Both shapes in one 64×64 draw into `colour_surface_id`, the far one
+/// Both shapes in one 64×64 draw into `color_surface_id`, the far one
 /// first when `far_first`.
 fn near_and_far_draw_req(
     request_id: &str,
     kernel_id: &str,
-    colour_surface_id: &str,
+    color_surface_id: &str,
     depth_surface_id: Option<&str>,
     far_first: bool,
 ) -> DrawRequest {
-    let mut run = make_run_req(request_id, kernel_id, colour_surface_id);
+    let mut run = make_run_req(request_id, kernel_id, color_surface_id);
     run.extent_width = 64;
     run.extent_height = 64;
     run.draw.instance_count = 2;
@@ -87,13 +87,13 @@ fn a_depth_tested_draw_keeps_the_nearer_shape_whichever_is_drawn_first() {
     let registry = EscalateHandleRegistry::new();
     let depth_tested = register_near_and_far_kernel(&sandbox, &registry, "reg-depth", LESS);
     let untested = register_near_and_far_kernel(&sandbox, &registry, "reg-no-depth", None);
-    let held = registered_colour_and_depth_targets(&sandbox, "depth-colour", "depth-depth", 64, 64);
+    let held = registered_color_and_depth_targets(&sandbox, "depth-color", "depth-depth", 64, 64);
 
     for far_first in [false, true] {
         let run = near_and_far_draw_req(
             "run-depth",
             &depth_tested,
-            "depth-colour",
+            "depth-color",
             Some("depth-depth"),
             far_first,
         );
@@ -119,7 +119,7 @@ fn a_depth_tested_draw_keeps_the_nearer_shape_whichever_is_drawn_first() {
         );
     }
 
-    let run = near_and_far_draw_req("run-no-depth", &untested, "depth-colour", None, false);
+    let run = near_and_far_draw_req("run-no-depth", &untested, "depth-color", None, false);
     match draw(&sandbox, &registry, run) {
         EscalateResponse::Ok(_) => {}
         other => panic!("the untested draw failed: {other:?}"),
@@ -145,11 +145,11 @@ fn a_draw_without_the_depth_target_its_kernel_declares_is_refused() {
     let registry = EscalateHandleRegistry::new();
     let kernel_id = register_near_and_far_kernel(&sandbox, &registry, "reg-missing", LESS);
     let held =
-        registered_colour_and_depth_targets(&sandbox, "missing-colour", "missing-depth", 64, 64);
+        registered_color_and_depth_targets(&sandbox, "missing-color", "missing-depth", 64, 64);
     let message = refusal_message(draw(
         &sandbox,
         &registry,
-        near_and_far_draw_req("run-missing", &kernel_id, "missing-colour", None, false),
+        near_and_far_draw_req("run-missing", &kernel_id, "missing-color", None, false),
     ));
     assert!(
         message.contains("every pass draws with a depth target"),
@@ -172,14 +172,14 @@ fn a_draw_naming_a_depth_target_its_kernel_has_no_attachment_for_is_refused() {
     };
     let registry = EscalateHandleRegistry::new();
     let kernel_id = register_near_and_far_kernel(&sandbox, &registry, "reg-extra", None);
-    let held = registered_colour_and_depth_targets(&sandbox, "extra-colour", "extra-depth", 64, 64);
+    let held = registered_color_and_depth_targets(&sandbox, "extra-color", "extra-depth", 64, 64);
     let message = refusal_message(draw(
         &sandbox,
         &registry,
         near_and_far_draw_req(
             "run-extra",
             &kernel_id,
-            "extra-colour",
+            "extra-color",
             Some("extra-depth"),
             false,
         ),
@@ -205,14 +205,14 @@ fn a_depth_target_smaller_than_the_pass_is_refused() {
     };
     let registry = EscalateHandleRegistry::new();
     let kernel_id = register_near_and_far_kernel(&sandbox, &registry, "reg-small", LESS);
-    let held = registered_colour_and_depth_targets(&sandbox, "small-colour", "small-depth", 64, 32);
+    let held = registered_color_and_depth_targets(&sandbox, "small-color", "small-depth", 64, 32);
     let message = refusal_message(draw(
         &sandbox,
         &registry,
         near_and_far_draw_req(
             "run-small",
             &kernel_id,
-            "small-colour",
+            "small-color",
             Some("small-depth"),
             false,
         ),
@@ -225,7 +225,7 @@ fn a_depth_target_smaller_than_the_pass_is_refused() {
 }
 
 /// What a Rust node does with the capability it is handed: compile the two
-/// stages, build a depth-tested kernel, acquire a colour and a depth target,
+/// stages, build a depth-tested kernel, acquire a color and a depth target,
 /// and render through the host RHI with no escalate op in between. Drawn in
 /// both orders at 64×64, then again at 96×96 against targets acquired at the
 /// new size, which is what a resize is; at each size the two shapes are drawn
@@ -259,7 +259,7 @@ fn a_rust_node_keeps_the_nearer_shape_through_the_host_rhi_and_across_a_resize()
                 "near-and-far-vertex",
             )?;
             let fragment = full.host_inner().compile_slang_shader_source_to_spirv(
-                PASS_THE_COLOUR_THROUGH_FRAGMENT_SLANG,
+                PASS_THE_COLOR_THROUGH_FRAGMENT_SLANG,
                 ShaderCompilationTargetStage::Fragment,
                 "main",
                 "near-and-far-fragment",
@@ -303,7 +303,7 @@ fn a_rust_node_keeps_the_nearer_shape_through_the_host_rhi_and_across_a_resize()
             })?;
 
             for side in [64u32, 96] {
-                let colour = full.host_inner().acquire_texture(
+                let color = full.host_inner().acquire_texture(
                     &TexturePoolDescriptor::new(side, side, TextureFormat::Rgba8Unorm)
                         .with_usage(TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC),
                 )?;
@@ -321,7 +321,7 @@ fn a_rust_node_keeps_the_nearer_shape_through_the_host_rhi_and_across_a_resize()
                     kernel.offscreen_render(
                         0,
                         &[OffscreenColorTarget {
-                            texture: colour.texture(),
+                            texture: color.texture(),
                             mip_level: 0,
                             array_layer: 0,
                             start: OffscreenAttachmentStart::ClearTo([0.0, 0.0, 0.0, 0.0]),
@@ -341,7 +341,7 @@ fn a_rust_node_keeps_the_nearer_shape_through_the_host_rhi_and_across_a_resize()
                         }),
                     )?;
                     let ticket =
-                        readback.submit(colour.texture(), TextureSourceLayout::ColorAttachment)?;
+                        readback.submit(color.texture(), TextureSourceLayout::ColorAttachment)?;
                     let pixels = readback.wait_and_read(ticket, 2_000_000_000)?.to_vec();
                     assert_every_pixel_is(
                         &pixels,
@@ -352,7 +352,7 @@ fn a_rust_node_keeps_the_nearer_shape_through_the_host_rhi_and_across_a_resize()
 
                 // The near shape alone, then the far shape alone in a pass
                 // that keeps both targets: the near shape shows only if the
-                // second pass kept its colour and was tested against its depth.
+                // second pass kept its color and was tested against its depth.
                 let one_shape = |far: bool| {
                     OffscreenDraw::Draw(DrawCall {
                         vertex_count: 3,
@@ -366,7 +366,7 @@ fn a_rust_node_keeps_the_nearer_shape_through_the_host_rhi_and_across_a_resize()
                 kernel.offscreen_render(
                     0,
                     &[OffscreenColorTarget {
-                        texture: colour.texture(),
+                        texture: color.texture(),
                         mip_level: 0,
                         array_layer: 0,
                         start: OffscreenAttachmentStart::ClearTo([0.0, 0.0, 0.0, 0.0]),
@@ -381,7 +381,7 @@ fn a_rust_node_keeps_the_nearer_shape_through_the_host_rhi_and_across_a_resize()
                 kernel.offscreen_render(
                     0,
                     &[OffscreenColorTarget {
-                        texture: colour.texture(),
+                        texture: color.texture(),
                         mip_level: 0,
                         array_layer: 0,
                         start: OffscreenAttachmentStart::Keep {
@@ -399,7 +399,7 @@ fn a_rust_node_keeps_the_nearer_shape_through_the_host_rhi_and_across_a_resize()
                     one_shape(true),
                 )?;
                 let ticket =
-                    readback.submit(colour.texture(), TextureSourceLayout::ColorAttachment)?;
+                    readback.submit(color.texture(), TextureSourceLayout::ColorAttachment)?;
                 let pixels = readback.wait_and_read(ticket, 2_000_000_000)?.to_vec();
                 assert_every_pixel_is(
                     &pixels,
@@ -437,16 +437,16 @@ fn a_depth_target_from_the_acquire_op_draws_and_is_released_with_its_handle() {
     let sandbox = GpuContextLimitedAccess::new(gpu);
     let registry = EscalateHandleRegistry::new();
     let kernel_id = register_near_and_far_kernel(&sandbox, &registry, "reg-op-depth", LESS);
-    let colour = sandbox
+    let color = sandbox
         .escalate(|full| {
-            let colour = full.host_inner().acquire_texture(
+            let color = full.host_inner().acquire_texture(
                 &TexturePoolDescriptor::new(64, 64, TextureFormat::Rgba8Unorm)
                     .with_usage(TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC),
             )?;
-            full.register_texture("op-depth-colour", colour.texture().clone());
-            Ok(colour)
+            full.register_texture("op-depth-color", color.texture().clone());
+            Ok(color)
         })
-        .expect("a colour target");
+        .expect("a color target");
 
     let depth_in_use_before = texture_pool.stats().textures_in_use;
     let depth_surface_id = match handle_escalate_op(
@@ -479,7 +479,7 @@ fn a_depth_target_from_the_acquire_op_draws_and_is_released_with_its_handle() {
         let run = near_and_far_draw_req(
             "run-op-depth",
             &kernel_id,
-            "op-depth-colour",
+            "op-depth-color",
             Some(&depth_surface_id),
             far_first,
         );
@@ -488,7 +488,7 @@ fn a_depth_target_from_the_acquire_op_draws_and_is_released_with_its_handle() {
             other => panic!("the draw against the op's depth target failed: {other:?}"),
         }
         assert_every_pixel_is(
-            &every_pixel_of(&sandbox, colour.texture(), 64),
+            &every_pixel_of(&sandbox, color.texture(), 64),
             NEAR_GREEN_RGBA,
             &format!("far first: {far_first}, the near shape must win"),
         );
@@ -513,7 +513,7 @@ fn a_depth_target_from_the_acquire_op_draws_and_is_released_with_its_handle() {
         depth_in_use_before,
         "releasing the depth texture's handle hands its pool slot back"
     );
-    drop(colour);
+    drop(color);
     live_service.stop();
 }
 
@@ -538,12 +538,12 @@ fn a_greater_depth_test_keeps_the_greater_depth_whichever_is_drawn_first() {
         Some(EscalateRequestRegisterGraphicsKernelPipelineStateDepthCompareOp::Greater),
     );
     let held =
-        registered_colour_and_depth_targets(&sandbox, "greater-colour", "greater-depth", 64, 64);
+        registered_color_and_depth_targets(&sandbox, "greater-color", "greater-depth", 64, 64);
     for far_first in [false, true] {
         let run = near_and_far_draw_req(
             "run-greater",
             &kernel_id,
-            "greater-colour",
+            "greater-color",
             Some("greater-depth"),
             far_first,
         );

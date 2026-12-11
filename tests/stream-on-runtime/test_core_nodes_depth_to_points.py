@@ -1,12 +1,12 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Core Nodes' `DepthToPoints` on `tatolabd`: a colour picture, its depth and a mask drawn as a
+"""Core Nodes' `DepthToPoints` on `tatolabd`: a color picture, its depth and a mask drawn as a
 cloud of points, seen straight on, where every point lands back on its own pixel; turned by
 Orbit and Tilt; and straight on with its depth edges cut.
 
 The scene is a near red square in the upper right of a far blue background, with the mask's left
-strip black. Straight on, the points are drawn large, so each dot spills onto its neighbours:
+strip black. Straight on, the points are drawn large, so each dot spills onto its neighbors:
 past the square's lower and right edges a far blue dot is drawn after the near red one that
 spills there, and only the depth test keeps the red. Turned, only the square is drawn, and it
 lands where the same lift, turn and projection, worked here, put it. With the edges cut, the
@@ -55,8 +55,8 @@ TURNED_ORBIT_DEGREES = -60.0
 TURNED_TILT_DEGREES = 20.0
 TURNED_POINT_SIZE = 3.0
 
-#: Where the reader looks in the picture seen straight on, as (row, column), and the colour each
-#: pixel must hold. The square is off centre both ways, so a picture flipped either way fails.
+#: Where the reader looks in the picture seen straight on, as (row, column), and the color each
+#: pixel must hold. The square is off center both ways, so a picture flipped either way fails.
 PROBES = {
     "inside_the_square": ((20, 44), "red"),
     "below_the_square": ((SQUARE_ROWS[1] + 3, 44), "red"),
@@ -73,9 +73,9 @@ def where_a_pixel_at_nearness_lands(row: int, column: int, nearness: float) -> "
     node's vertex stage works it: lifted along its ray, turned about Near by Orbit then Tilt, and
     projected through the same field of view."""
     tan_half = math.tan(math.radians(FIELD_OF_VIEW_DEGREES) / 2.0)
-    metres = 1.0 / (1.0 / FAR + (1.0 / NEAR - 1.0 / FAR) * nearness)
+    meters = 1.0 / (1.0 / FAR + (1.0 / NEAR - 1.0 / FAR) * nearness)
     u, v = (column + 0.5) / SIDE, (row + 0.5) / SIDE
-    x, y, z = (u * 2 - 1) * tan_half * metres, (1 - v * 2) * tan_half * metres, -metres
+    x, y, z = (u * 2 - 1) * tan_half * meters, (1 - v * 2) * tan_half * meters, -meters
     z += NEAR
     orbit, tilt = math.radians(TURNED_ORBIT_DEGREES), math.radians(TURNED_TILT_DEGREES)
     x, z = x * math.cos(orbit) + z * math.sin(orbit), -x * math.sin(orbit) + z * math.cos(orbit)
@@ -162,7 +162,7 @@ PROBES_OF_EACH_PICTURE = {json.dumps({
 FRAMES_BEFORE_REPORTING = 5
 
 
-def colour_pixels():
+def color_pixels():
     pixels = numpy.zeros((SIDE, SIDE, 4), dtype=numpy.uint8)
     pixels[:, :] = (0, 0, 255, 255)
     pixels[SQUARE] = (255, 0, 0, 255)
@@ -201,18 +201,18 @@ def written(ctx, ring, pin, values):
 @node(execution="continuous", interval_ms=30)
 def WritesASceneWithItsDepthAndMask(
     *,
-    colour: OutputPin[Annotated[Texture, TexturePixelFormats("rgba8_unorm")]],
+    color: OutputPin[Annotated[Texture, TexturePixelFormats("rgba8_unorm")]],
     depth: OutputPin[Annotated[Texture, TexturePixelFormats("r32_float")]],
     mask: OutputPin[Annotated[Texture, TexturePixelFormats("r8_unorm")]],
     square_mask: OutputPin[Annotated[Texture, TexturePixelFormats("r8_unorm")]],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
-    colour_ring = NodeOutputTextureRing("rgba8_unorm", ["texture_binding"], depth=2)
+    color_ring = NodeOutputTextureRing("rgba8_unorm", ["texture_binding"], depth=2)
     depth_ring = NodeOutputTextureRing("r32_float", ["texture_binding"], depth=2)
     mask_ring = NodeOutputTextureRing("r8_unorm", ["texture_binding"], depth=2)
     square_mask_ring = NodeOutputTextureRing("r8_unorm", ["texture_binding"], depth=2)
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
-        written(ctx, colour_ring, colour, colour_pixels())
+        written(ctx, color_ring, color, color_pixels())
         written(ctx, mask_ring, mask, mask_values())
         written(ctx, square_mask_ring, square_mask, square_mask_values())
         written(ctx, depth_ring, depth, depth_values())
@@ -324,13 +324,13 @@ def a_stream_of_a_scene_drawn_as_points() -> "dict[str, Any]":
         "display_name": "Main",
         "nodes": nodes,
         "links": [
-            link("scene", "colour", "straight_on", "colour"),
+            link("scene", "color", "straight_on", "color"),
             link("scene", "depth", "straight_on", "depth"),
             link("scene", "mask", "straight_on", "mask"),
-            link("scene", "colour", "turned", "colour"),
+            link("scene", "color", "turned", "color"),
             link("scene", "depth", "turned", "depth"),
             link("scene", "square_mask", "turned", "mask"),
-            link("scene", "colour", "edges_cut", "colour"),
+            link("scene", "color", "edges_cut", "color"),
             link("scene", "depth", "edges_cut", "depth"),
             link("scene", "mask", "edges_cut", "mask"),
             link("straight_on", "points", "report", "straight_on"),
@@ -376,6 +376,6 @@ def test_near_points_hide_far_ones_a_black_mask_draws_none_orbit_turns_the_cloud
         picture = read[name]
         assert picture["extent"] == [SIDE, SIDE], read
         assert picture["probes"] == {
-            probe: EXPECTED_PIXEL[colour] for probe, (_, colour) in probes.items()
+            probe: EXPECTED_PIXEL[color] for probe, (_, color) in probes.items()
         }, (name, read)
         assert picture["drawn_in_the_mask_strip"] == 0, (name, read)

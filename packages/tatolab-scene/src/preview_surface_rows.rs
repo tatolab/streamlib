@@ -22,7 +22,7 @@ pub fn preview_surface_row<'py>(
     let material = &corners.drawn;
     let specular = &material.specular;
     let inputs = PyDict::new(python);
-    let colour = |input: &MaterialInput<[f32; 3]>| -> PyResult<Bound<'py, PyAny>> {
+    let color = |input: &MaterialInput<[f32; 3]>| -> PyResult<Bound<'py, PyAny>> {
         match input {
             MaterialInput::Value(value) => Ok(value.into_pyobject(python)?.into_any()),
             MaterialInput::Texture(read) => Ok(texture_read(python, read)?.into_any()),
@@ -40,9 +40,9 @@ pub fn preview_surface_row<'py>(
             None => Ok(value.into_pyobject(python)?.into_any()),
         }
     };
-    inputs.set_item("diffuseColor", colour(&material.base_color)?)?;
-    inputs.set_item("emissiveColor", colour(&material.emissive)?)?;
-    inputs.set_item("specularColor", colour(&specular.specular_color)?)?;
+    inputs.set_item("diffuseColor", color(&material.base_color)?)?;
+    inputs.set_item("emissiveColor", color(&material.emissive)?)?;
+    inputs.set_item("specularColor", color(&specular.specular_color)?)?;
     inputs.set_item("metallic", number(&material.metallic)?)?;
     inputs.set_item("roughness", number(&material.roughness)?)?;
     inputs.set_item("clearcoat", number(&specular.clearcoat)?)?;

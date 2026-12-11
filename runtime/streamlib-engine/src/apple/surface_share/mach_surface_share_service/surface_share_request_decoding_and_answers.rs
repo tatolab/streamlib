@@ -279,7 +279,7 @@ pub(super) fn handle_update_layout(
 }
 
 /// A helper's host-side report that it released the frame at `value`,
-/// signalled on the engine's own `consume_done`.
+/// signaled on the engine's own `consume_done`.
 pub(super) fn answer_signal_consume_done(
     state: &IOSurfaceShareState,
     request: &serde_json::Value,

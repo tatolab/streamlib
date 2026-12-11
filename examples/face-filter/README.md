@@ -30,15 +30,15 @@ The links:
 
 ## The scene
 
-`scenes/face_filter.usda` is in centimetres with Y up.
+`scenes/face_filter.usda` is in centimeters with Y up.
 
 - `/World/Shot` is the camera the scene is drawn through. Its 63-degree vertical field of view is the one Face landmarks sees through, so the glasses land on the face in the camera picture.
 - `/World/Video` is a `CameraBackground`: the camera feed fills the frame behind everything.
 - `/World/Face` is a `FaceAnchor` attached at the nose bridge. Its `headTransform`, driven by `glasses`, puts everything under it on your face.
 - `/World/Face/Glasses` holds the `Frame` and `Lenses` meshes. They're bound to the `Frame` and `Lens` materials under `/World/Looks`.
 - `/World/Face/Head` is a `HeadOccluder`. Scene Render draws it into depth only, so the head hides what is behind it. With `face_points` wired, the live face's own surface does that job across the face, and the occluder covers the rest of the head.
-- `/World/Room` is a dome light that shows `scenes/textures/lebombo_1k.hdr`, a living room with bright windows, all around. The glasses are lit by it and reflect it, so their highlights move as your head turns. `Key`, a distant light, adds a highlight from above. `CREDITS.md` lists where the picture comes from and its licence.
-- The `Frame` material is a smooth grey metal. The `Lens` material is clear glass: at opacity 0 it lets the face through and still reflects the room, as its `opacityMode` of `transparent` says, and the smile's tint adds rose on top.
+- `/World/Room` is a dome light that shows `scenes/textures/lebombo_1k.hdr`, a living room with bright windows, all around. The glasses are lit by it and reflect it, so their highlights move as your head turns. `Key`, a distant light, adds a highlight from above. `CREDITS.md` lists where the picture comes from and its license.
+- The `Frame` material is a smooth gray metal. The `Lens` material is clear glass: at opacity 0 it lets the face through and still reflects the room, as its `opacityMode` of `transparent` says, and the smile's tint adds rose on top.
 
 ## Run it
 
@@ -69,7 +69,7 @@ model the first time it runs.
   to `lens_tint.x`, such as `jaw_open` or `brow_inner_up`.
 - **Change the glasses.** Edit or replace the meshes under `/World/Face/Glasses`
   in `scenes/face_filter.usda`, or select them in Studio's Scene view to move,
-  turn or scale them, or change their material's colour, roughness, metallic,
+  turn or scale them, or change their material's color, roughness, metallic,
   opacity or emission. Studio saves those edits to the `scene` node's
   `overrides`, its override layer, not to the scene file.
 

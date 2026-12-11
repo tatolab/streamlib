@@ -34,7 +34,7 @@ pub struct BatchedGraphicsKernelDraw {
     pub push_constants: Vec<u8>,
     /// The bytes of each uniform buffer the kernel declares, by binding.
     pub uniform_buffers: Vec<BatchedGraphicsKernelDrawUniformBuffer>,
-    /// The colour attachments, one per colour format the kernel's pipeline
+    /// The color attachments, one per color format the kernel's pipeline
     /// declares, in its order. A cleared one starts from transparent black.
     pub color_targets: Vec<BatchedGraphicsKernelDrawTarget>,
     /// The depth attachment, present exactly when the kernel's pipeline

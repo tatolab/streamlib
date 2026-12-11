@@ -33,7 +33,7 @@ fn input_attribute(name: &str) -> String {
     format!("inputs:{name}")
 }
 
-/// A colour input of a Preview Surface, and the colour the surface takes where it has none.
+/// A color input of a Preview Surface, and the color the surface takes where it has none.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ColorInput {
     pub name: &'static str,
@@ -41,7 +41,7 @@ pub struct ColorInput {
 }
 
 impl ColorInput {
-    /// The colour the input of `shader` composes to, or its default.
+    /// The color the input of `shader` composes to, or its default.
     pub fn value_on(self, shader: &usd::Prim) -> [f32; 3] {
         triple_of(&shader.attribute(input_attribute(self.name))).map_or(self.default, |color| {
             color.map(|component| component as f32)
@@ -264,7 +264,7 @@ pub fn texture_feeding(
 }
 
 /// The Preview Surface the material at `material_path` draws with, or `None` for a material
-/// without one, which a mesh is drawn in its display colour for.
+/// without one, which a mesh is drawn in its display color for.
 pub fn drawn_material(
     stage: &usd::Stage,
     material_path: &str,
@@ -406,7 +406,7 @@ impl InputReader<'_> {
         }
     }
 
-    /// A colour input, whose texture is read as sRGB unless it says its colours are raw.
+    /// A color input, whose texture is read as sRGB unless it says its colors are raw.
     fn color(&mut self, input: ColorInput) -> Result<MaterialInput<[f32; 3]>, SceneRefusal> {
         if let Some(read) = self.texture_read(&input_attribute(input.name), true)? {
             return Ok(MaterialInput::Texture(read));
@@ -423,7 +423,7 @@ impl InputReader<'_> {
 
     /// The texture read `input` is connected to, or `None` for an input with a value or a
     /// texture that cannot be read. The texture is read as sRGB where `srgb_by_default` holds,
-    /// unless it names its colour space.
+    /// unless it names its color space.
     fn texture_read(
         &mut self,
         input: &str,

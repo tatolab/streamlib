@@ -233,7 +233,7 @@ fn duplicate_memory_fd(
 }
 
 /// Which handle type a checked-out pixel buffer's memory crossed as.
-pub(crate) enum HelperPixelBufferMemoryFlavour {
+pub(crate) enum HelperPixelBufferMemoryFlavor {
     /// DMA-BUF planes. The delivered fds are kept so `export_dma_buf`
     /// answers from them: they are the same fds a host-side export would
     /// mint — the check-out is a kernel dup of that export — so the child
@@ -264,7 +264,7 @@ pub(crate) struct HelperPixelBufferPoolSlotImport {
     pub(crate) consumer_buffer: ConsumerVulkanBuffer,
     /// Which handle type the memory crossed as, and the fds `export_dma_buf`
     /// and `export_opaque_fd` answer from.
-    memory_flavour: HelperPixelBufferMemoryFlavour,
+    memory_flavor: HelperPixelBufferMemoryFlavor,
     width: u32,
     height: u32,
     format: PixelFormat,
@@ -280,9 +280,9 @@ impl HelperCheckedOutPixelSurface {
     /// buffer, pointing at `export_opaque_fd`, so this name never
     /// mislabels an fd.
     pub(crate) fn export_dma_buf(&self) -> PyResult<(RawFd, u64)> {
-        let HelperPixelBufferMemoryFlavour::DmaBuf {
+        let HelperPixelBufferMemoryFlavor::DmaBuf {
             exportable_plane_fds,
-        } = &self.pixel_buffer_pool_slot_import.memory_flavour
+        } = &self.pixel_buffer_pool_slot_import.memory_flavor
         else {
             return Err(PyRuntimeError::new_err(format!(
                 "surface {:?} is an OPAQUE_FD pixel buffer — what a pooled frame is on a \
@@ -306,10 +306,10 @@ impl HelperCheckedOutPixelSurface {
     /// The mirror of the refusal above: a DMA-BUF pixel buffer is refused
     /// by name, pointing at `export_dma_buf`.
     pub(crate) fn export_opaque_fd(&self) -> PyResult<OpaqueFdAllocationExportDescription> {
-        let HelperPixelBufferMemoryFlavour::OpaqueFd {
+        let HelperPixelBufferMemoryFlavor::OpaqueFd {
             exportable_memory_fd,
             export_contract,
-        } = &self.pixel_buffer_pool_slot_import.memory_flavour
+        } = &self.pixel_buffer_pool_slot_import.memory_flavor
         else {
             return Err(a_dma_buf_pixel_buffer_exports_no_opaque_fd_error(
                 &self.surface_id,
@@ -331,7 +331,7 @@ impl HelperCheckedOutPixelSurface {
             height: self.height,
             format_wire_name: self.format.wire_name(),
             vk_image_creation_recipe: None,
-            // DEDICATED_MEMORY by construction for the flavour
+            // DEDICATED_MEMORY by construction for the flavor
             // (`HostVulkanBuffer::new_opaque_fd_export`).
             dedicated_allocation: true,
             export_contract: *export_contract,
@@ -340,7 +340,7 @@ impl HelperCheckedOutPixelSurface {
 }
 
 /// The refusal `export_opaque_fd` gives a DMA-BUF pixel buffer, pointing at
-/// the door its flavour does have.
+/// the door its flavor does have.
 fn a_dma_buf_pixel_buffer_exports_no_opaque_fd_error(surface_id: &str) -> PyErr {
     PyRuntimeError::new_err(format!(
         "surface {surface_id:?} is a DMA-BUF pixel buffer: `export_dma_buf` hands its memory \
@@ -620,7 +620,7 @@ impl HelperProcessGpuExchangeClient {
         let plane0_size = plane_sizes.first().copied().unwrap_or(0);
 
         let vulkan_device = self.consumer_vulkan_device()?;
-        let (consumer_buffer, memory_flavour) = match checked_out_memory {
+        let (consumer_buffer, memory_flavor) = match checked_out_memory {
             CheckedOutPixelBufferMemory::DmaBuf { plane_fds } => {
                 // Refused before the dups exist: a multi-plane refusal from the
                 // RHI leaves its dups unclosed (see `close_single_plane_dup_vulkan_refused`).
@@ -647,7 +647,7 @@ impl HelperProcessGpuExchangeClient {
                 })?;
                 (
                     consumer_buffer,
-                    HelperPixelBufferMemoryFlavour::DmaBuf {
+                    HelperPixelBufferMemoryFlavor::DmaBuf {
                         exportable_plane_fds: plane_fds,
                     },
                 )
@@ -686,7 +686,7 @@ impl HelperProcessGpuExchangeClient {
                 }
                 (
                     consumer_buffer,
-                    HelperPixelBufferMemoryFlavour::OpaqueFd {
+                    HelperPixelBufferMemoryFlavor::OpaqueFd {
                         exportable_memory_fd: opaque_memory_fd,
                         export_contract,
                     },
@@ -697,7 +697,7 @@ impl HelperProcessGpuExchangeClient {
         Ok(HelperPoolSlotImport::PixelBuffer(Arc::new(
             HelperPixelBufferPoolSlotImport {
                 consumer_buffer,
-                memory_flavour,
+                memory_flavor,
                 width,
                 height,
                 format,

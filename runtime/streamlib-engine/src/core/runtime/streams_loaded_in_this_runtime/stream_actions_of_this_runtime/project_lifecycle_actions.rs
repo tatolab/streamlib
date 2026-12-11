@@ -435,7 +435,7 @@ impl Runner {
     }
 
     /// Run the load `request` the stream action `action_id` queued, reporting its steps, and
-    /// finish the action done, failed, or cancelled once it saw its cancel.
+    /// finish the action done, failed, or canceled once it saw its cancel.
     pub(super) fn load_the_project_for_its_stream_action(
         &self,
         action_id: &str,
@@ -471,7 +471,7 @@ impl Runner {
     /// `action_id` [`Runner::create_project`] queued, have the host commit it as the first
     /// commit of the project's history, then run its load; a scaffold that cannot be written
     /// or committed fails the action, written to the project's log, and a cancel seen before
-    /// the write ends it cancelled with nothing written.
+    /// the write ends it canceled with nothing written.
     pub(super) fn create_the_project_for_its_stream_action(
         &self,
         action_id: &str,
@@ -514,7 +514,7 @@ impl Runner {
     }
 
     /// Finish the load action `action_id` done with the streams `run_outcome`
-    /// gave, failed for why, or cancelled once `progress` saw its cancel.
+    /// gave, failed for why, or canceled once `progress` saw its cancel.
     pub(super) fn finish_the_load_action(
         &self,
         action_id: &str,
@@ -529,7 +529,7 @@ impl Runner {
                 match run_outcome {
                     Ok(run_outcome) => {
                         action.state = if saw_its_cancel {
-                            StreamActionState::Cancelled
+                            StreamActionState::Canceled
                         } else {
                             StreamActionState::Done
                         };
@@ -552,7 +552,7 @@ impl Runner {
                             })
                             .collect();
                     }
-                    Err(_) if saw_its_cancel => action.state = StreamActionState::Cancelled,
+                    Err(_) if saw_its_cancel => action.state = StreamActionState::Canceled,
                     Err(failed_because) => {
                         action.state = StreamActionState::Failed;
                         action.failed_because = Some(failed_because);

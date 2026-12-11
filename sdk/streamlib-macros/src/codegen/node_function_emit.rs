@@ -416,7 +416,7 @@ impl ValueInputsEmitted<'_> {
             let value_type = &value_input.value_type;
             let name = &value_input.cast_name;
             let description = declared_description_str_expression(value_input.description.as_ref());
-            let labelled = value_input.label.as_ref().map(|label| quote! { .with_label(#label) });
+            let labeled = value_input.label.as_ref().map(|label| quote! { .with_label(#label) });
             let default = Self::default_value(value_input);
             let pin_type = match &value_input.chosen_from {
                 ValueInputChosenFrom::AnyValueOfItsType => quote! {
@@ -440,7 +440,7 @@ impl ValueInputsEmitted<'_> {
                     #pin_type,
                     __streamlib_sdk::serde_json::to_value(#default)
                         .expect("a value input's default serializes, as every value an input holds does"),
-                )#labelled)
+                )#labeled)
             }
         });
         quote! { #(#inputs)* }

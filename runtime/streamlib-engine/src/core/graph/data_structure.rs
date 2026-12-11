@@ -617,7 +617,7 @@ impl Graph {
     /// Every link, in the order the graph holds them, each pair of links that
     /// carries one link through the function node pool rendered once as that
     /// link, where the link into the pool stands; each says what it converts
-    /// and warns of as the judgement of its two typed ends does. A link of a viewer's display
+    /// and warns of as the judgment of its two typed ends does. A link of a viewer's display
     /// view is the viewer's, not the stream's, and is left out.
     fn links_rendered_as_given(&self, node_names: &NodeNamesByNodeRunId) -> Vec<LinkOutput> {
         let carried_links = the_links_carried_through_the_function_node_pool_of(self);

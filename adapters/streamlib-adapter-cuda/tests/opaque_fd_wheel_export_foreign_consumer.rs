@@ -779,7 +779,7 @@ fn a_wheel_exported_opaque_fd_pixel_buffer_read_by_a_foreign_process_shows_the_f
         assert!(
             export_refusal.contains("DMA-BUF pixel buffer")
                 && export_refusal.contains("`export_dma_buf`"),
-            "the refusal must name the flavour and point at the door it has: {export_refusal:?}"
+            "the refusal must name the flavor and point at the door it has: {export_refusal:?}"
         );
         finished_handoff.assert_the_load_exited_cleanly();
         return;

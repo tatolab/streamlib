@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 #
 # Reports a failed scheduled run to Linear: comments on the open Tatolab issue
-# with this title, or opens one labelled Bug.
+# with this title, or opens one labeled Bug.
 #
 # Usage: report_failed_nightly_to_linear.sh <issue title> <body>
 # Needs LINEAR_API_KEY, a Linear personal API key sent as-is in Authorization.

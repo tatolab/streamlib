@@ -131,7 +131,7 @@ pub(crate) struct EncodeConfig {
     /// Bitstream output buffer size in bytes (0 = use default 2 MiB).
     pub(crate) bitstream_buffer_size: usize,
     /// H.273 color VUI metadata to chain into the SPS. `None` skips the
-    /// colour_description block; an `H273ColorVui` whose every axis is
+    /// color_description block; an `H273ColorVui` whose every axis is
     /// `None` is equivalent. Range alone (no primaries/transfer/matrix)
     /// emits only the video_signal_type block.
     pub(crate) color_vui: Option<H273ColorVui>,

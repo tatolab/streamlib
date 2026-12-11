@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The soundtrack's beat and energy curves, analysed once per interpreter.
+"""The soundtrack's beat and energy curves, analyzed once per interpreter.
 
 Kick onsets come from the low band's spectral flux; energy is smoothed RMS.
 `SoundtrackPulse` and `SoundtrackBeat` both read these curves, so the compute
@@ -67,7 +67,7 @@ def pulse_curves(samples: numpy.ndarray, rate: int) -> tuple[numpy.ndarray, nump
 
 
 class SoundtrackCurves:
-    """The analysed curves, read by time."""
+    """The analyzed curves, read by time."""
 
     def __init__(self, beat: numpy.ndarray, energy: numpy.ndarray) -> None:
         self.beat = beat

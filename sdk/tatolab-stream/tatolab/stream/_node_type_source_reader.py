@@ -376,7 +376,7 @@ class _ModuleDeclarationReading:
                 pin_form, type_annotation = _node_function_input_and_its_type(parameter.annotation)
                 if pin_form is None:
                     continue
-            label = self._labelled_text_of(parameter.annotation) or self._labelled_text_of(type_annotation)
+            label = self._labeled_text_of(parameter.annotation) or self._labeled_text_of(type_annotation)
             port: dict[str, Any] = {
                 "name": _port_name_as_cast(parameter.arg),
                 "description": self._described_text_of(parameter.annotation)
@@ -571,7 +571,7 @@ class _ModuleDeclarationReading:
         annotation: Optional[ast.expr],
         pin_default: Optional[ast.expr] = None,
     ) -> dict[str, Any]:
-        label = self._labelled_text_of(annotation)
+        label = self._labeled_text_of(annotation)
         function_port: dict[str, Any] = {
             "name": _port_name_as_cast(spelling),
             "description": self._described_text_of(annotation),
@@ -619,7 +619,7 @@ class _ModuleDeclarationReading:
         """The text of the `Description(...)` an annotation carries, also on `T` of `T | None`."""
         return self._text_of_the_marker(annotation, DESCRIPTION_DECLARATION)
 
-    def _labelled_text_of(self, annotation: Optional[ast.expr]) -> str:
+    def _labeled_text_of(self, annotation: Optional[ast.expr]) -> str:
         """The words of the `Label(...)` an annotation carries, also on `T` of `T | None`."""
         return self._text_of_the_marker(annotation, LABEL_DECLARATION)
 

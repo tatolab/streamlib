@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""`NodeReference`, the reference `StreamBuilder.add` returns, recognised by its module: the
+"""`NodeReference`, the reference `StreamBuilder.add` returns, recognized by its module: the
 module that declares it imports the pin declaration readers, so they cannot import it."""
 
 from __future__ import annotations

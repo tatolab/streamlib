@@ -130,7 +130,7 @@ struct OffscreenScaffold {
 }
 
 /// One color attachment for [`VulkanGraphicsKernel::offscreen_render`]: one
-/// mip level of one array layer of a texture of the colour format the
+/// mip level of one array layer of a texture of the color format the
 /// pipeline declares at its position, that level at least the pass's extent.
 pub struct OffscreenColorTarget<'a> {
     pub texture: &'a Texture,

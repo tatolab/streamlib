@@ -41,9 +41,9 @@ impl PythonGpuContextFullAccess {
     /// its binding names from them — those names are what `draw` resolves
     /// against. Re-creating an identical kernel is free of compilation.
     ///
-    /// `color_attachment_formats` names one to four colour formats, one per
+    /// `color_attachment_formats` names one to four color formats, one per
     /// output of the fragment stage in location order; every `draw` names one
-    /// colour target of each.
+    /// color target of each.
     ///
     /// `vertex_input` names the vertex buffers a draw binds, one mapping per
     /// buffer in binding order — `{"stride": …, "attributes": [{"location": …,

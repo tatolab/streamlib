@@ -30,13 +30,13 @@ use crate::core::rhi::Texture;
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct ColorConverterPushConstants {
-    /// Row 0 of the colour matrix: YCbCr→RGB `(r·y, r·cb, r·cr, _pad)` on
+    /// Row 0 of the color matrix: YCbCr→RGB `(r·y, r·cb, r·cr, _pad)` on
     /// the decode kernels, RGB→YCbCr `(y·r, y·g, y·b, _pad)` on the encode
     /// one.
     pub matrix_row0: [f32; 4],
-    /// Row 1 of the colour matrix, same convention as `matrix_row0`.
+    /// Row 1 of the color matrix, same convention as `matrix_row0`.
     pub matrix_row1: [f32; 4],
-    /// Row 2 of the colour matrix, same convention as `matrix_row0`.
+    /// Row 2 of the color matrix, same convention as `matrix_row0`.
     pub matrix_row2: [f32; 4],
     /// Byte-domain offset `(y_offset, cb_offset, cr_offset, _pad)`:
     /// subtracted from raw YCbCr before the decode multiply, added after

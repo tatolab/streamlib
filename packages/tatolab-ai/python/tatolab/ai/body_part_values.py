@@ -20,7 +20,7 @@ __all__ = [
 #: The side of the square picture the segmenter reads.
 BODY_PARTS_MODEL_INPUT_SIDE = 256
 
-#: The per-channel mean and standard deviation a 0-1 RGB pixel is normalised by, so the
+#: The per-channel mean and standard deviation a 0-1 RGB pixel is normalized by, so the
 #: segmenter reads each channel from -1 to 1, as its metadata states.
 BODY_PARTS_MODEL_PIXEL_MEAN = (0.5, 0.5, 0.5)
 BODY_PARTS_MODEL_PIXEL_STD = (0.5, 0.5, 0.5)

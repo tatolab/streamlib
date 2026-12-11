@@ -22,7 +22,7 @@ SCENE_RENDER_TIMED_PARTS = (
     "depth and normals",
     "occlusion",
     "reflections",
-    "colour",
+    "color",
     "anti-aliasing",
     "bloom",
     "light wrap",

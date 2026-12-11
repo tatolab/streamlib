@@ -14,8 +14,8 @@ material's is:
 - light passing through a transmissive surface is how much of what lies behind it shows, written
   into alpha for the blend to lay the surface over it with, as MaterialX's own opacity method for
   transmission does, rather than the dome's light bent through it;
-- the dome's light is dimmed by the surface's own occlusion and the ambient occlusion the colour
-  pass reads, as the colour pass dims it.
+- the dome's light is dimmed by the surface's own occlusion and the ambient occlusion the color
+  pass reads, as the color pass dims it.
 """
 
 from __future__ import annotations
@@ -64,7 +64,7 @@ _WRAP_NUMBERS = {"black": 0, "clamp": 1, "repeat": 2, "mirror": 3}
 #: What MaterialX's `UsdPreviewSurface` numbers each opacity mode as.
 _OPACITY_MODE_NUMBERS = {"transparent": 0, "presence": 1}
 
-#: The colour space MaterialX reads an sRGB-encoded image in.
+#: The color space MaterialX reads an sRGB-encoded image in.
 _SRGB = "srgb_texture"
 
 #: Where the ambient occlusion lets a surface's own dimming of the dome's light through.
@@ -87,16 +87,16 @@ OCCLUSION_DECLARATIONS = """static float4 fragment_clip_position;
 static float fragment_camera_depth;
 """
 
-#: The push-constant flag saying the MaterialX passes after the colour pass draw every Preview
+#: The push-constant flag saying the MaterialX passes after the color pass draw every Preview
 #: Surface this frame.
 FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX = 4
 
-#: The colour pass's test of whether a fragment is left to the MaterialX passes after it.
+#: The color pass's test of whether a fragment is left to the MaterialX passes after it.
 LEFT_TO_MATERIALX_SLANG = f"""
 static const uint FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX = {FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX}u;
 
-// Whether `fragment` is of a Preview Surface the MaterialX passes after the colour pass draw this
-// frame: an opaque one keeps the depth the colour pass draws it at, and is shaded there; a
+// Whether `fragment` is of a Preview Surface the MaterialX passes after the color pass draw this
+// frame: an opaque one keeps the depth the color pass draws it at, and is shaded there; a
 // see-through one is dropped here, as it is laid over what is behind it there alone. A copy of an
 // instanced object is drawn here, as the MaterialX passes draw none.
 bool left_to_materialx(VertexToFragment fragment) {{
@@ -151,7 +151,7 @@ def texture_node(input_name: str) -> str:
 
 def preview_surface_document(shape: "tuple[tuple[str, str, bool], ...]") -> Any:
     """The MaterialX document of a `UsdPreviewSurface` whose inputs `shape` names are each fed by a
-    `UsdUVTexture`, as `shape_of` names them; a texture taking one channel into a colour or a
+    `UsdUVTexture`, as `shape_of` names them; a texture taking one channel into a color or a
     normal is spread over its components."""
     mx: Any = importlib.import_module("MaterialX")
     libraries, _search_path = the_standard_libraries(mx)
@@ -298,7 +298,7 @@ def _transmission_as_coverage(source: str) -> str:
 
 def _occlusion_dims_the_dome(source: str) -> str:
     """`source` with the dome's light dimmed by the surface's own occlusion and the ambient
-    occlusion at its fragment, by the colour pass's `ambient_occlusion_reaching`, in place of
+    occlusion at its fragment, by the color pass's `ambient_occlusion_reaching`, in place of
     MaterialX's ambient occlusion map."""
     if source.count(_OCCLUSION_LINE) != 1 or source.count(_OCCLUSION_PARAMETER) != 1:
         raise MaterialXShaderNotGenerated("the generated shader reads its ambient occlusion otherwise")

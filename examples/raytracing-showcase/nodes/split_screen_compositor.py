@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The two halves, cut down the middle by a compute kernel, and labelled.
+"""The two halves, cut down the middle by a compute kernel, and labeled.
 
 Importable as `nodes.split_screen_compositor:SplitScreenCompositor`, which is
 the name the runtime spawns this node's child interpreter with. Two producers
@@ -97,9 +97,9 @@ def _split_screen_compute_slang(left_label: str, right_label: str) -> str:
     return (
         f"static const uint WORKGROUP_TILE_SIZE = {WORKGROUP_TILE_SIZE};\n"
         f"static const int DIVIDER_HALF_WIDTH_IN_PIXELS = 2;\n"
-        f"static const float4 DIVIDER_COLOUR = float4(0.92, 0.94, 0.98, 1.0);\n"
-        f"static const float4 LABEL_INK_COLOUR = float4(1.0, 1.0, 1.0, 1.0);\n"
-        f"static const float4 LABEL_OUTLINE_COLOUR = float4(0.0, 0.0, 0.0, 1.0);\n"
+        f"static const float4 DIVIDER_COLOR = float4(0.92, 0.94, 0.98, 1.0);\n"
+        f"static const float4 LABEL_INK_COLOR = float4(1.0, 1.0, 1.0, 1.0);\n"
+        f"static const float4 LABEL_OUTLINE_COLOR = float4(0.0, 0.0, 0.0, 1.0);\n"
         f"static const int LABEL_HEIGHT = {GLYPH_HEIGHT};\n"
         f"static const int LABEL_BITMAP_WORDS_PER_ROW = {words_per_row};\n"
         f"static const int FRAME_PIXELS_PER_FONT_PIXEL = {FRAME_PIXELS_PER_FONT_PIXEL};\n"
@@ -138,7 +138,7 @@ bool label_ink_at(int label, int2 origin, int scale, int2 at) {
     return label_ink(label, within.x / scale, within.y / scale);
 }
 
-// Centred over its own half of the frame, near the top.
+// Centered over its own half of the frame, near the top.
 int2 label_origin(int label, int2 extent, int divide_at, int scale) {
     int half_start = (label == 0) ? 0 : divide_at;
     int half_width = (label == 0) ? divide_at : (extent.x - divide_at);
@@ -160,11 +160,11 @@ void main(uint3 invocation : SV_DispatchThreadID) {
 
     int divide_at = int(float(extent.x) * dial.split_fraction);
     // All three surfaces share one extent, so the load reads the exact texel.
-    float4 colour = at.x < divide_at
+    float4 color = at.x < divide_at
         ? rasterized_frame.Load(int3(at, 0))
         : ray_traced_frame.Load(int3(at, 0));
     if (abs(at.x - divide_at) <= DIVIDER_HALF_WIDTH_IN_PIXELS) {
-        colour = DIVIDER_COLOUR;
+        color = DIVIDER_COLOR;
     }
 
     // Labels last, over both halves and the divider: white ink, outlined in
@@ -174,7 +174,7 @@ void main(uint3 invocation : SV_DispatchThreadID) {
     for (int label = 0; label < 2; label++) {
         int2 origin = label_origin(label, extent, divide_at, scale);
         if (label_ink_at(label, origin, scale, at)) {
-            colour = LABEL_INK_COLOUR;
+            color = LABEL_INK_COLOR;
             break;
         }
         bool touching_ink = false;
@@ -186,12 +186,12 @@ void main(uint3 invocation : SV_DispatchThreadID) {
             }
         }
         if (touching_ink) {
-            colour = LABEL_OUTLINE_COLOUR;
+            color = LABEL_OUTLINE_COLOR;
             break;
         }
     }
 
-    split_screen_frame[invocation.xy] = colour;
+    split_screen_frame[invocation.xy] = color;
 }
 """
     )
@@ -240,13 +240,13 @@ def SplitScreenCompositor(
         Annotated[
             Texture,
             TexturePixelFormats(TEXTURE_FORMAT),
-            Description("Rasterized left, ray traced right, labelled and cut"),
+            Description("Rasterized left, ray traced right, labeled and cut"),
             Label("Split screen"),
         ]
     ],
     ctx: RuntimeContextFullAccess,
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
-    """Rasterized on the left, ray traced on the right, one labelled frame out."""
+    """Rasterized on the left, ray traced on the right, one labeled frame out."""
 
     newest_rasterized_frame: Texture | None = None
 
@@ -307,7 +307,7 @@ def SplitScreenCompositor(
         # Stamped with the traced frame's render instant, not the moment of
         # the cut: downstream orders by it.
         split_screen_frame_to_downstream.write(
-            TextureToWrite.of_texture(split_screen_frame_texture, ray_traced_frame.colour),
+            TextureToWrite.of_texture(split_screen_frame_texture, ray_traced_frame.color),
             timestamp_ns=ray_traced_frame.timestamp_ns,
         )
 

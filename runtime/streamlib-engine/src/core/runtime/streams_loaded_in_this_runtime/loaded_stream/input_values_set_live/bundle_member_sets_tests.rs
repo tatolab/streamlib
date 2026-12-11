@@ -389,8 +389,8 @@ fn taking_a_member_with_no_default_off_the_saved_bundle_is_refused() {
 /// Mental-revert: judging the saved object alone refuses taking `label` off.
 #[test]
 fn a_member_the_inputs_default_holds_may_be_taken_off_the_saved_bundle() {
-    const LABELLED_READER: &str = "test_ops:labelled_reader";
-    let labelled_reader = a_function_node_type(LABELLED_READER, &[], &["result"]).with_input(
+    const LABELED_READER: &str = "test_ops:labeled_reader";
+    let labeled_reader = a_function_node_type(LABELED_READER, &[], &["result"]).with_input(
         a_typed_input(
             "reading",
             PinType::Bundle {
@@ -403,8 +403,8 @@ fn a_member_the_inputs_default_holds_may_be_taken_off_the_saved_bundle() {
         )
         .with_pin_default(json!({ "label": "unnamed" })),
     );
-    let graph = a_graph_resolving_these_function_node_types([labelled_reader]);
-    let node_type = NodeClassImportPath::new(LABELLED_READER).unwrap();
+    let graph = a_graph_resolving_these_function_node_types([labeled_reader]);
+    let node_type = NodeClassImportPath::new(LABELED_READER).unwrap();
     let check = |member: &str| {
         let after_the_set = streamlib_project_repository::input_values_after_the_set(
             json!({ "reading": { "level": 0.2, "label": "kitchen" } })

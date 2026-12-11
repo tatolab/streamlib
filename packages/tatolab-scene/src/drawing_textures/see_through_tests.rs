@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A mesh whose blended material is partly transparent is drawn after the rest, so the colour
+//! A mesh whose blended material is partly transparent is drawn after the rest, so the color
 //! pass lays it over what shows through it.
 
 use super::tests::{a_drawing_with_blend_shapes, a_read_of, texel};

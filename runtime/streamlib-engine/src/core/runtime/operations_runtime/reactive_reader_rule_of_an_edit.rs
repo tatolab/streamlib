@@ -35,7 +35,7 @@ pub(super) fn refuse_a_removal_that_strands_a_reactive_reader(
         .map(|link| link.id.clone())
         .collect();
     // The readers a removed link reaches never run inside an island, so only a removed reader
-    // is left out of the judgement.
+    // is left out of the judgment.
     let Some(reader_id) = the_reader_a_removal_strands(
         graph,
         &links_removed,

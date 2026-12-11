@@ -4,7 +4,7 @@
 """The light a Scene Render's dome light casts from its image, prefiltered on the GPU.
 
 A dome light's latitude-longitude image is drawn into a cube in the stage's space, turned as the
-dome is, then prefiltered into the two cubes the colour pass reads: one whose mip levels hold the
+dome is, then prefiltered into the two cubes the color pass reads: one whose mip levels hold the
 light a surface of rising roughness reflects, and one of the light a rough surface takes from
 every direction. With the table of the reflection's scale and bias by angle and roughness, they
 make the split-sum approximation Filament lights with: "Image based lights" in Filament's
@@ -13,7 +13,7 @@ prefiltered by importance sampling each level from the mip levels of the cube (K
 Colbert, "Real-time Shading with Filtered Importance Sampling", 2008), as Filament's own cmgen
 does. The cube the image is drawn into is kept too, as the backdrop the camera sees where no
 surface covers the picture. The cubes are made when the image or the dome's turn changes, never
-per frame; the dome's colour and intensity scale them as the colour pass and the tone map read
+per frame; the dome's color and intensity scale them as the color pass and the tone map read
 them.
 """
 
@@ -54,7 +54,7 @@ DFG_SAMPLES = 512
 #: The side of a cube bound while the scene has no image to light from, which no draw reads.
 PLACEHOLDER_SIDE = 4
 
-#: The bindings the colour pass reads the light with.
+#: The bindings the color pass reads the light with.
 SPECULAR_BINDING = "environment_specular"
 IRRADIANCE_BINDING = "environment_irradiance"
 DFG_BINDING = "environment_dfg"
@@ -274,7 +274,7 @@ float4 main(ToFragment fragment) : SV_Target0 {
 }
 """
 
-#: A colour filling a whole target, as a placeholder cube's faces are.
+#: A color filling a whole target, as a placeholder cube's faces are.
 _CONSTANT_SLANG = """
 struct ToFragment {
     float4 position : SV_Position;
@@ -361,7 +361,7 @@ def _draw_faces(
 
 
 class EnvironmentLight:
-    """The cubes and table the colour pass lights a scene's dome light from, made again only
+    """The cubes and table the color pass lights a scene's dome light from, made again only
     when the dome's image or its turn changes; placeholders while the scene has no image."""
 
     def __init__(self, kernels: EnvironmentKernels) -> None:
@@ -376,9 +376,9 @@ class EnvironmentLight:
         self._warned: "set[str]" = set()
 
     def bindings(self, gpu: Any, textures: Any) -> "dict[str, Any]":
-        """The colour pass's bindings for `textures`' environment, made first where it changed.
+        """The color pass's bindings for `textures`' environment, made first where it changed.
         The GPU refusing what the cubes need is warned about once, and the scene is drawn with
-        its dome light lit as if its image were its colour alone."""
+        its dome light lit as if its image were its color alone."""
         if self._dfg is None:
             self._dfg = self._the_dfg_table(gpu)
         environment = textures.environment

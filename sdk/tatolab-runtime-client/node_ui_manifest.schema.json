@@ -77,7 +77,7 @@
         {
           "type": "string",
           "const": "color",
-          "description": "An sRGB colour with alpha, four numbers from 0 to 1."
+          "description": "An sRGB color with alpha, four numbers from 0 to 1."
         },
         {
           "type": "string",

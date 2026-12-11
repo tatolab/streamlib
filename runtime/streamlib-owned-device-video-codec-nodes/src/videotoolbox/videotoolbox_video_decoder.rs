@@ -18,7 +18,7 @@ use tatolab_module_sdk::{
     ModuleHostSurface,
 };
 
-use super::core_video_picture_colour::h273_color_vui_of_core_video_pixel_buffer;
+use super::core_video_picture_color::h273_color_vui_of_core_video_pixel_buffer;
 use super::nv12_pixel_format_wire_name_of_core_video_format;
 use super::videotoolbox_decompression_session::{
     DecodedVideoToolboxPicture, VideoToolboxDecompressionSession,
@@ -246,7 +246,7 @@ impl VideoToolboxVideoDecoder {
             picture.width,
             picture.height,
             &decoded_picture_color_vui,
-            self.settings.colour_space,
+            self.settings.color_space,
         )
         .map_err(|refusal| format!("{node_type_name}: {refusal}"))?;
         video_output

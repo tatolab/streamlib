@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """The Output transform takes a scene-linear picture to a display through a view of OCIO's ACES
-studio config: its shader is OCIO's, built off the frame for the colour space the picture names,
+studio config: its shader is OCIO's, built off the frame for the color space the picture names,
 and nothing is handed on until it is ready."""
 
 from __future__ import annotations
@@ -14,14 +14,14 @@ from typing import Any
 import PyOpenColorIO as OCIO
 import pytest
 
-from tatolab.stream.colour_config import STUDIO_CONFIG
+from tatolab.stream.color_config import STUDIO_CONFIG
 
 from tatolab.stream import ocio_gpu
 from tatolab.stream._node_declaration import NODE_DECLARATION_INPUT_PORTS_STAMP
 
-from core_nodes import colour_grade, output_transform
+from core_nodes import color_grade, output_transform
 from core_nodes.output_transform import DEFAULT_DISPLAY, DEFAULT_VIEW, OutputTransform, display_view_transform
-from test_colour_grade import (
+from test_color_grade import (
     NamingTextureRing,
     PictureInputPin,
     RecordingGpu,
@@ -64,7 +64,7 @@ class RequestingGpu(RecordingGpu):
 @pytest.fixture
 def running_node(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
     monkeypatch.setattr(output_transform, "NodeOutputTextureRing", NamingTextureRing)
-    monkeypatch.setattr(colour_grade.TextureToWrite, "of_texture", staticmethod(lambda texture, colour: (texture, colour)))
+    monkeypatch.setattr(color_grade.TextureToWrite, "of_texture", staticmethod(lambda texture, color: (texture, color)))
     gpu = RequestingGpu()
     picture, displayed = PictureInputPin(), RecordingOutputPin()
     display, view = ValueInput(DEFAULT_DISPLAY), ValueInput(DEFAULT_VIEW)
@@ -81,7 +81,7 @@ def running_node(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNames
 
     def one_frame(space: "str | None" = None, range: "str | None" = None) -> None:
         picture.next_frame = SimpleNamespace(
-            surface_id="light-1", width=64, height=36, timestamp_ns=7, colour=SimpleNamespace(space=space, range=range)
+            surface_id="light-1", width=64, height=36, timestamp_ns=7, color=SimpleNamespace(space=space, range=range)
         )
         each_frame(
             SimpleNamespace(
@@ -97,7 +97,7 @@ def running_node(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNames
     )
 
 
-def test_it_hands_nothing_on_until_its_transform_is_built_then_draws_display_colour(running_node):
+def test_it_hands_nothing_on_until_its_transform_is_built_then_draws_display_color(running_node):
     running_node.one_frame("ACEScg")
     assert running_node.displayed.writes == []
     assert running_node.not_ready == [
@@ -110,9 +110,9 @@ def test_it_hands_nothing_on_until_its_transform_is_built_then_draws_display_col
     running_node.gpu.build_them_all()
     running_node.one_frame("ACEScg")
 
-    ((output, colour), timestamp) = running_node.displayed.writes[0]
+    ((output, color), timestamp) = running_node.displayed.writes[0]
     assert (output, timestamp) == ("output-64x36", 7)
-    assert colour.space == "sRGB - Display" and colour.transfer == "srgb"
+    assert color.space == "sRGB - Display" and color.transfer == "srgb"
     (label, arguments), = [draw for draw in running_node.gpu.draws if draw[0] == "output-transform"]
     assert arguments["bindings"][ocio_gpu.PICTURE_BINDING] == "light-1"
     assert running_node.ready == [True]
@@ -120,7 +120,7 @@ def test_it_hands_nothing_on_until_its_transform_is_built_then_draws_display_col
 
 
 
-def test_each_colour_space_a_picture_names_gets_its_own_transform_and_one_naming_none_reads_as_linear_rec709(
+def test_each_color_space_a_picture_names_gets_its_own_transform_and_one_naming_none_reads_as_linear_rec709(
     running_node, monkeypatch: pytest.MonkeyPatch
 ):
     asked: "list[tuple[str, str, str]]" = []
@@ -162,14 +162,14 @@ def test_the_transform_is_occios_from_the_named_space_through_the_view():
     transform = display_view_transform(config, "ACEScg", DEFAULT_DISPLAY, DEFAULT_VIEW)
 
     assert (transform.getSrc(), transform.getDisplay(), transform.getView()) == ("ACEScg", DEFAULT_DISPLAY, DEFAULT_VIEW)
-    with pytest.raises(ValueError, match="a colour space the config does not hold"):
+    with pytest.raises(ValueError, match="a color space the config does not hold"):
         display_view_transform(config, "Not A Space", DEFAULT_DISPLAY, DEFAULT_VIEW)
 
 
 def test_a_requested_transform_with_a_3d_table_is_ready_once_the_kernel_drawing_the_table_in_is_built(tmp_path: Path):
     gpu = RequestingGpu()
     transform = ocio_gpu.RequestedOcioTransform(
-        gpu, OCIO.Config.CreateRaw(), colour_grade.look_transform(str(a_cube_file(tmp_path))), "rgba16_float"
+        gpu, OCIO.Config.CreateRaw(), color_grade.look_transform(str(a_cube_file(tmp_path))), "rgba16_float"
     )
     main, volume_copy = gpu.requests
     assert volume_copy.arguments["label"].endswith("-volume-copy")
@@ -183,7 +183,7 @@ def test_a_requested_transform_with_a_3d_table_is_ready_once_the_kernel_drawing_
     assert len(drawn["bindings"]) == 2, "the picture and its table"
 
 
-def test_a_fifth_colour_space_lets_go_of_the_transform_asked_for_longest_ago_and_its_tables(running_node):
+def test_a_fifth_color_space_lets_go_of_the_transform_asked_for_longest_ago_and_its_tables(running_node):
     spaces = ["ACEScg", "Linear Rec.709 (sRGB)", "ACES2065-1", "Linear P3-D65", "Linear Rec.2020"]
     for space in spaces[:4]:
         running_node.one_frame(space)
@@ -207,7 +207,7 @@ def test_a_transform_the_gpu_refuses_says_why_and_hands_nothing_on(running_node)
     assert running_node.not_ready[-1] == "Output transform hands nothing on: the GPU refused its transform: slangc: no entry point"
 
 
-def test_the_output_transforms_shader_transforms_each_pixel_as_the_colour_it_is_of_and_keeps_its_coverage():
+def test_the_output_transforms_shader_transforms_each_pixel_as_the_color_it_is_of_and_keeps_its_coverage():
     config = OCIO.Config.CreateFromFile(STUDIO_CONFIG)
     description = ocio_gpu.shader_description(
         config, display_view_transform(config, "ACEScg", DEFAULT_DISPLAY, DEFAULT_VIEW)
@@ -223,7 +223,7 @@ def test_the_output_transforms_shader_transforms_each_pixel_as_the_colour_it_is_
 def test_a_volume_that_fails_to_upload_is_tried_again_alone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     gpu = RequestingGpu()
     transform = ocio_gpu.RequestedOcioTransform(
-        gpu, OCIO.Config.CreateRaw(), colour_grade.look_transform(str(a_cube_file(tmp_path))), "rgba16_float"
+        gpu, OCIO.Config.CreateRaw(), color_grade.look_transform(str(a_cube_file(tmp_path))), "rgba16_float"
     )
     gpu.build_them_all()
     real = ocio_gpu._upload_volume
@@ -244,7 +244,7 @@ def test_the_output_transform_reads_the_picture_as_premultiplied(running_node):
 def test_a_config_the_project_names_that_does_not_open_says_why_and_hands_nothing_on(running_node, tmp_path: Path):
     import json
 
-    (tmp_path / "tatolab-project.json").write_text(json.dumps({"ocio": "colour/missing.ocio"}))
+    (tmp_path / "tatolab-project.json").write_text(json.dumps({"ocio": "color/missing.ocio"}))
     running_node.one_frame("ACEScg")
 
     assert running_node.gpu.requests == []

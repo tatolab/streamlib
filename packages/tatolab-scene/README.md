@@ -21,7 +21,7 @@ from tatolab.scene import Scene
 `Scene` opens the scene file its `scene` input names, a `.usd`, `.usda`, `.usdc`, `.usdz`,
 `.gltf` or `.glb` imported into the project, as one USD stage. A glTF or GLB file's nodes become
 `Xform` prims under `/Scene`, and each triangle primitive a `Mesh` with its material's base
-colour.
+color.
 
 Edits live in the stage's override layer, held as USDA text in the `overrides` input, so they
 are saved with the project and the scene file is never rewritten. `prims` hands on each prim of

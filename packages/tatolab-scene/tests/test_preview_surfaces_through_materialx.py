@@ -3,7 +3,7 @@
 
 """Every Preview Surface a Scene Render opens is translated to MaterialX's own `UsdPreviewSurface`
 and drawn through the shader MaterialX writes for it, its specular workflow, clearcoat, index of
-refraction, opacity and emission among its values, and the colour pass leaves it to that shader
+refraction, opacity and emission among its values, and the color pass leaves it to that shader
 once every surface's kernel is ready. A value edited or driven on the stage reaches the shader's
 values without another shader."""
 
@@ -24,11 +24,11 @@ from tatolab.scene.preview_surface_materialx import (
     shape_of,
     values_of,
 )
-from tatolab.scene.scene_render_frame_passes import DEPTH_ATTACHMENT, HDR_COLOUR, HDR_COLOUR_FORMAT
+from tatolab.scene.scene_render_frame_passes import DEPTH_ATTACHMENT, HDR_COLOR, HDR_COLOR_FORMAT
 from tatolab.scene.scene_render_materialx import MaterialXMaterials
 from tatolab.scene.scene_render_push_constants import push_constants
-from tatolab.scene.scene_render_shaders import SCENE_RENDER_COLOUR_FRAGMENT_SLANG
-from tatolab.scene.scene_render_targets import COLOUR_BLEND
+from tatolab.scene.scene_render_shaders import SCENE_RENDER_COLOR_FRAGMENT_SLANG
+from tatolab.scene.scene_render_targets import COLOR_BLEND
 
 DOME = Path(__file__).resolve().parents[3] / "examples/virtual-set/scenes/textures/studio_small_09_2k.hdr"
 
@@ -182,7 +182,7 @@ DRAW_ARGUMENTS = {
     "index_type": "uint32",
     "index_count": 9,
 }
-TARGETS = {HDR_COLOUR: "hdr", DEPTH_ATTACHMENT: "depth"}
+TARGETS = {HDR_COLOR: "hdr", DEPTH_ATTACHMENT: "depth"}
 LIT_BY = {
     "environment_specular": "specular-cube",
     "environment_irradiance": "irradiance-cube",
@@ -239,7 +239,7 @@ def value_of(materials: MaterialXMaterials, row: "dict[str, Any]", see_through: 
 def test_each_preview_surface_of_the_stage_is_handed_on_with_every_input_it_draws_with(tmp_path: Path):
     rows = {row["path"]: row for row in the_surfaces(tmp_path).drawing_textures().preview_surface_materials}
 
-    assert set(rows) == {"/Looks/Coated", "/Looks/Glass"}, "a glTF file's material keeps the colour pass's shading"
+    assert set(rows) == {"/Looks/Coated", "/Looks/Glass"}, "a glTF file's material keeps the color pass's shading"
     coated, glass = rows["/Looks/Coated"], rows["/Looks/Glass"]
     assert coated["use_specular_workflow"] is True
     assert coated["inputs"]["specularColor"] == pytest.approx([0.9, 0.6, 0.2])
@@ -261,9 +261,9 @@ def test_each_surface_draws_through_materialx_s_preview_surface_with_its_own_val
 
     assert len(gpu.requests) == 2, "the opaque surfaces' shader and the see-through one's, each asked for once"
     opaque_request, see_through_request = sorted(gpu.requests, key=lambda request: "color_blend" in request.arguments)
-    assert see_through_request.arguments["color_blend"] == COLOUR_BLEND, "laid over what is behind it"
+    assert see_through_request.arguments["color_blend"] == COLOR_BLEND, "laid over what is behind it"
     for request in gpu.requests:
-        assert request.arguments["color_attachment_formats"] == [HDR_COLOUR_FORMAT]
+        assert request.arguments["color_attachment_formats"] == [HDR_COLOR_FORMAT]
         assert request.arguments["depth_test"] == "less_or_equal" and request.arguments["depth_write"] is False
     assert "IMP_UsdPreviewSurface_surfaceshader" in opaque_request.arguments["fragment_source"], "MaterialX's own definition"
     assert "if (material_of(fragment) !=" not in opaque_request.arguments["fragment_source"], "one shader draws every surface"
@@ -311,7 +311,7 @@ def test_an_edited_input_reaches_the_shader_s_values_without_another_shader(tmp_
     assert len(gpu.index_buffers) == 1, "the index buffer is kept"
 
 
-def test_the_colour_pass_leaves_the_surfaces_to_materialx_once_every_kernel_is_ready(tmp_path: Path):
+def test_the_color_pass_leaves_the_surfaces_to_materialx_once_every_kernel_is_ready(tmp_path: Path):
     textures = the_surfaces(tmp_path).drawing_textures()
     gpu, materials = StandInGpu(), a_scene_render_s_materials()
 
@@ -321,13 +321,13 @@ def test_the_colour_pass_leaves_the_surfaces_to_materialx_once_every_kernel_is_r
 
     flags = struct.unpack_from("<I", push_constants(textures, textures.view(64, 32), preview_surfaces_through_materialx=True), 4 * 16 + 4 * 3 + 4 + 4 * 3 + 4 * 2 + 4 * 2)[0]
     assert flags & FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX
-    assert "if (left_to_materialx(fragment)) return" in SCENE_RENDER_COLOUR_FRAGMENT_SLANG
+    assert "if (left_to_materialx(fragment)) return" in SCENE_RENDER_COLOR_FRAGMENT_SLANG
     records = struct.unpack(f"<{len(textures.records) // 4}f", textures.records)
     translated = [records[4 * (textures.first_material_texel + index * _native.DrawingTextures.TEXELS_PER_MATERIAL) + 2] for index in range(3)]
     assert sorted(translated) == [0.0, 1.0, 1.0], "the glTF file's material alone is not flagged translated"
 
 
-def test_a_shader_that_cannot_be_built_leaves_every_surface_to_the_colour_pass(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_a_shader_that_cannot_be_built_leaves_every_surface_to_the_color_pass(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     warned: "list[str]" = []
     monkeypatch.setattr(materialx_module.log, "warning", lambda message, **attrs: warned.append(message))
     textures = the_surfaces(tmp_path).drawing_textures()

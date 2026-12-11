@@ -387,7 +387,7 @@ fn a_freed_entry_is_destroyed_only_once_the_gpu_work_submitted_before_its_releas
         shared_ring_slots_and_generations(&gpu, LEASE_TEST_SURFACE_SHAPE).len();
     wait_for_every_gpu_submission_made_so_far(&gpu);
 
-    let host_signalled_gate =
+    let host_signaled_gate =
         HostVulkanTimelineSemaphore::new(gpu.device().inner.device(), 0).expect("gate timeline");
     let mut recorder = gpu
         .create_command_recorder("gpu-work-naming-freed-entries-test")
@@ -415,7 +415,7 @@ fn a_freed_entry_is_destroyed_only_once_the_gpu_work_submitted_before_its_releas
         .expect("a barrier naming the texture");
     recorder
         .host_inner_mut()
-        .submit_waiting_and_signaling_timeline(Some((&host_signalled_gate, 1)), None)
+        .submit_waiting_and_signaling_timeline(Some((&host_signaled_gate, 1)), None)
         .expect("the gated submission");
     drop(buffer);
     drop(texture);
@@ -439,13 +439,13 @@ fn a_freed_entry_is_destroyed_only_once_the_gpu_work_submitted_before_its_releas
         gpu.texture_pool().slot_count_awaiting_destruction();
     let device_memory_held_while_gated =
         device_memory_bytes_the_allocator_holds_on_every_heap(&gpu);
-    host_signalled_gate.signal_host(1).expect("open the gate");
+    host_signaled_gate.signal_host(1).expect("open the gate");
     recorder
         .wait_for_completion()
         .expect("the gated submission completes");
     // The pools read completion from the device's per-queue completion
     // timeline, not the recorder's fence, and lavapipe under load can
-    // report the fence signalled while that same submission's timeline
+    // report the fence signaled while that same submission's timeline
     // value has not yet advanced.
     wait_for_every_gpu_submission_made_so_far(&gpu);
 

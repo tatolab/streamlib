@@ -182,7 +182,7 @@ macro_rules! alsa_library_entry_points {
                 library_soname: &str,
             ) -> std::result::Result<Self, DeviceBackendArmUnavailableReason> {
                 // SAFETY: `dlopen` of a soname. Loading an audio library can run
-                // its initialisers, which is what the chain's probe-by-opening
+                // its initializers, which is what the chain's probe-by-opening
                 // accepts; nothing is dereferenced until `get` succeeds.
                 let library = unsafe { Library::new(library_soname) }.map_err(|e| {
                     DeviceBackendArmUnavailableReason::of(format!(
@@ -419,7 +419,7 @@ impl Drop for OpenedAlsaPcm {
     }
 }
 
-// A PCM handle is not internally synchronised, so this is a claim about the
+// A PCM handle is not internally synchronized, so this is a claim about the
 // callers rather than about libasound: a stream makes its own ALSA calls before
 // it spawns its transfer thread and after it has joined it, and `Drop` stops
 // the transfer before it drops this — so exactly one thread is ever inside
@@ -633,7 +633,7 @@ impl AudioDeviceBackend for AlsaAudioDeviceBackend {
 /// Why an ALSA device thread stopped running its stream.
 ///
 /// Returned from the transfer loop rather than logged where it happens, so the
-/// one judgement that matters — whether the stream failed or was told to stop
+/// one judgment that matters — whether the stream failed or was told to stop
 /// — is made in a single place for both directions, and can be held by a test
 /// on a machine with no `libasound` at all.
 enum AlsaDeviceThreadExit {

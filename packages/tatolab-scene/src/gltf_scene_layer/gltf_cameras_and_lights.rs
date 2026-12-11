@@ -80,7 +80,7 @@ impl UsdaLayer {
     }
 
     /// `light` as a `DistantLight`, or a `SphereLight` treated as a point for a point or spot
-    /// light, at `depth`, with its colour and its glTF intensity: lux for a directional light,
+    /// light, at `depth`, with its color and its glTF intensity: lux for a directional light,
     /// candela for the others, which a point shines with from four times that USD intensity.
     pub(super) fn write_light(
         &mut self,

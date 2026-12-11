@@ -2,7 +2,7 @@
 # Unit tests for scripts/check-license-headers.sh.
 #
 # The gate holds GPL-3.0-only over every first-party source file while leaving a
-# vendored tree's own licence headers alone, and those two pull against each
+# vendored tree's own license headers alone, and those two pull against each
 # other. The exemption is the side that fails silently: an over-wide pathspec
 # stops covering first-party code and nothing goes red. So every exempt path is
 # paired with a sibling a typo would reach: a name one suffix longer, or that

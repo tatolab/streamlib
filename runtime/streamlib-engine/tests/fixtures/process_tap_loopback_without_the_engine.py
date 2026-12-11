@@ -21,7 +21,7 @@ Usage:
         <speaker-device-uid> muted|unmuted
 
 Writes what the tap heard as a mono WAV, and one line of evidence on stdout.
-Exit 0 when there is a capture to analyse, 77 when none can be made here, and
+Exit 0 when there is a capture to analyze, 77 when none can be made here, and
 1 when the loop is broken.
 """
 
@@ -183,7 +183,7 @@ def _raise_for_what_went_wrong_on_the_io_threads(
             )
 
 
-def play_and_record_through_a_process_tap(signal, rate: int, speaker, mute_behaviour: str):
+def play_and_record_through_a_process_tap(signal, rate: int, speaker, mute_behavior: str):
     """Plays `signal` on `speaker` and records it back off a private tap of this process.
 
     Returns the mono capture, its rate, and a line of evidence.
@@ -204,7 +204,7 @@ def play_and_record_through_a_process_tap(signal, rate: int, speaker, mute_behav
     aggregate_device_uid = f"streamlib-fixture-process-tap-{os.getpid()}"
 
     with coreaudio_process_tap.PrivateCaptureDeviceTappingThisProcessesOutput(
-        aggregate_device_uid, mute_behaviour, speaker.uid
+        aggregate_device_uid, mute_behavior, speaker.uid
     ) as process_tap:
         # By UID, as `MicrophoneSource` resolves a device_id: a private
         # aggregate its creator cannot list is one the engine could never open.
@@ -261,16 +261,16 @@ def play_and_record_through_a_process_tap(signal, rate: int, speaker, mute_behav
 
 
 def main(argv) -> int:
-    if len(argv) != 5 or argv[4] not in coreaudio_process_tap.TAP_MUTE_BEHAVIOURS:
+    if len(argv) != 5 or argv[4] not in coreaudio_process_tap.TAP_MUTE_BEHAVIORS:
         print(
             "Usage: process_tap_loopback_without_the_engine.py <signal.wav> <captured.wav> "
             "<speaker-device-uid> muted|unmuted",
             file=sys.stderr,
         )
         return 2
-    signal_path, captured_path, speaker_device_uid, mute_behaviour = argv[1:5]
+    signal_path, captured_path, speaker_device_uid, mute_behavior = argv[1:5]
 
-    if mute_behaviour == "unmuted" and not coreaudio_process_tap.this_run_is_attended():
+    if mute_behavior == "unmuted" and not coreaudio_process_tap.this_run_is_attended():
         print(
             "SKIP: an unmuted tap plays out loud, so it runs attended only — set "
             f"{coreaudio_process_tap.ATTENDED_RUN_ENVIRONMENT_VARIABLE}=1 with someone listening",
@@ -301,7 +301,7 @@ def main(argv) -> int:
 
     try:
         captured, capture_rate, evidence = play_and_record_through_a_process_tap(
-            signal, rate, speaker, mute_behaviour
+            signal, rate, speaker, mute_behavior
         )
     except coreaudio_hal_devices.CoreAudioFixtureError as error:
         print(f"ERROR: {error}", file=sys.stderr)

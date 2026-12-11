@@ -78,7 +78,7 @@ fn what_a_connect_makes_of(
         level,
         std::slice::from_ref(&link),
     );
-    assert_eq!(made.len(), 1, "one judgement for the one link");
+    assert_eq!(made.len(), 1, "one judgment for the one link");
     made.remove(0)
 }
 
@@ -94,7 +94,7 @@ fn the_verdicts_refusal(refused: Error) -> PinLinkRefusal {
 /// wire; a link only a convert node bridges answers that convert node, as at the stream's own
 /// level, for the caller to refuse where `connect` places none.
 ///
-/// Mental-revert: a judgement reading the level's nodes from nowhere answers no verdict.
+/// Mental-revert: a judgment reading the level's nodes from nowhere answers no verdict.
 #[test]
 fn a_link_at_a_placed_level_takes_the_verdict_connect_takes() {
     register_the_verdict_fixture_node_types();

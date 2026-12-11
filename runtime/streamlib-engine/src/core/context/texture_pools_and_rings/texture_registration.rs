@@ -215,10 +215,10 @@ mod tests {
         gpu.device().create_texture(&desc).ok()
     }
 
-    /// Only a flat colour texture may be imported by another process, so a
+    /// Only a flat color texture may be imported by another process, so a
     /// batch publishes the layout of that one alone to the surface store.
     #[test]
-    fn only_a_flat_colour_texture_may_cross_a_process() {
+    fn only_a_flat_color_texture_may_cross_a_process() {
         let Ok(gpu) = GpuContext::init_for_platform() else {
             println!("Skipping - no GPU device available");
             return;
@@ -253,7 +253,7 @@ mod tests {
         );
         assert!(
             flat.may_cross_a_process(),
-            "a flat colour texture may be imported"
+            "a flat color texture may be imported"
         );
         assert!(
             !mip_chain.may_cross_a_process(),

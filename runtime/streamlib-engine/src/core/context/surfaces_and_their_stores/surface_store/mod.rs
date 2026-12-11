@@ -33,13 +33,13 @@ mod unix_socket_surface_share_replies;
 
 use surface_cache::SurfaceCache;
 
-/// Wire value for a DMA-BUF-flavoured surface handle. The default: every
-/// surface registered before the flavour was expressible carries no
+/// Wire value for a DMA-BUF-flavored surface handle. The default: every
+/// surface registered before the flavor was expressible carries no
 /// `handle_type` at all.
 #[cfg(target_os = "linux")]
 const SURFACE_HANDLE_TYPE_DMA_BUF: &str = "dma_buf";
 
-/// Wire value for an OPAQUE_FD-flavoured surface handle — what a Vulkan-aware
+/// Wire value for an OPAQUE_FD-flavored surface handle — what a Vulkan-aware
 /// importer registers, including the device-export staging a helper process
 /// reaches.
 #[cfg(target_os = "linux")]

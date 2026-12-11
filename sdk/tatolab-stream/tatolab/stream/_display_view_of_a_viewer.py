@@ -4,10 +4,10 @@
 """The node the runtime runs for a port viewer that asks for a display and view, linked from the
 port it views and never drawn in the graph: each frame taken to the display through the view of
 the project's OCIO config, drawn as Output transform draws it, or handed on unchanged where the
-picture names no colour space or is already display colour.
+picture names no color space or is already display color.
 
-A frame drawn through the view names the colour space the view writes; a frame handed on
-unchanged names its own, none or a display colour space, which is how the viewer tells which
+A frame drawn through the view names the color space the view writes; a frame handed on
+unchanged names its own, none or a display color space, which is how the viewer tells which
 happened.
 """
 
@@ -29,13 +29,13 @@ from tatolab.stream import (
 )
 
 from . import ocio_gpu
-from .colour_config import DEFAULT_DISPLAY, DEFAULT_VIEW, FollowedColourConfig
+from .color_config import DEFAULT_DISPLAY, DEFAULT_VIEW, FollowedColorConfig
 
 __all__ = ["DisplayViewOfAViewer"]
 
 DISPLAY_FORMAT = "rgba8_unorm"
 _DRAWN_AND_SAMPLED_USAGE = ["render_attachment", "texture_binding"]
-#: How many transforms it keeps built, one for each colour space it was handed lately.
+#: How many transforms it keeps built, one for each color space it was handed lately.
 MOST_TRANSFORMS_KEPT = 4
 
 
@@ -49,8 +49,8 @@ def DisplayViewOfAViewer(
     displayed: OutputPin[Texture],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Takes each frame of `picture` to `display` through `view` into `displayed`, or hands it on
-    unchanged where it names no colour space or one of the config's display colour spaces."""
-    followed = FollowedColourConfig(ctx.stream_project_directory)
+    unchanged where it names no color space or one of the config's display color spaces."""
+    followed = FollowedColorConfig(ctx.stream_project_directory)
     transforms = ocio_gpu.TransformsDrawnFromTheFrame(
         "A viewer's display view", DISPLAY_FORMAT, "viewer-display-view", MOST_TRANSFORMS_KEPT
     )
@@ -64,7 +64,7 @@ def DisplayViewOfAViewer(
         frame = picture.read()
         if frame is None:
             return
-        space = frame.colour.space
+        space = frame.color.space
         if space is None:
             hand_on_unchanged(frame_ctx, frame)
             return
@@ -73,7 +73,7 @@ def DisplayViewOfAViewer(
         except ValueError as why:
             transforms.report_why_nothing_is_handed_on(frame_ctx, str(why))
             return
-        if ocio_gpu.is_display_colour(followed_config[1], space):
+        if ocio_gpu.is_display_color(followed_config[1], space):
             hand_on_unchanged(frame_ctx, frame)
             return
         transforms.draw_through_the_display_view(

@@ -28,14 +28,14 @@ from nodes.neon_world import SoundtrackPulseReading, TakeClock
 from nodes.soundtrack_analysis import SoundtrackCurves, soundtrack_curves
 
 
-def analysed_soundtrack(soundtrack_path: str) -> SoundtrackCurves:
+def analyzed_soundtrack(soundtrack_path: str) -> SoundtrackCurves:
     """The kick envelope and loudness of the track at `soundtrack_path`, relative to the
     project."""
     path = Path(soundtrack_path)
     if not path.is_absolute():
         path = Path(__file__).resolve().parent.parent / path
     curves = soundtrack_curves(str(path))
-    log.info("soundtrack analysed", path=str(path), frames=len(curves.beat))
+    log.info("soundtrack analyzed", path=str(path), frames=len(curves.beat))
     return curves
 
 
@@ -54,7 +54,7 @@ def SoundtrackPulse(
     """Publishes the soundtrack's kick envelope and loudness, step by step."""
 
     take_clock = TakeClock()
-    curves = computed(lambda: analysed_soundtrack(soundtrack_path.get()))
+    curves = computed(lambda: analyzed_soundtrack(soundtrack_path.get()))
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
         beat, energy = curves.get().at(take_clock.seconds_at(ctx))

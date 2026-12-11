@@ -156,7 +156,7 @@ impl HostVulkanTexture {
             return Err(Error::GpuError(format!(
                 "texture {}: a volume's slices are drawn through 2D views of its 3D image, which \
                  this device ({}) does not serve (imageView2DOn3DImage)",
-                desc.label.unwrap_or("(unlabelled)"),
+                desc.label.unwrap_or("(unlabeled)"),
                 vulkan_device.name()
             )));
         }

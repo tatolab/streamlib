@@ -462,7 +462,7 @@ impl ConsumerVulkanDeviceForExternalRenderer {
             .src_queue_family_index(source_queue_family_index)
             .dst_queue_family_index(consumer_vulkan_device.queue_family_index())
             .image(render_target.texture.image())
-            .subresource_range(whole_colour_subresource_range())
+            .subresource_range(whole_color_subresource_range())
             .build();
         let barriers = [acquire_discarding_prior_contents];
         unsafe {
@@ -548,7 +548,7 @@ impl ExternalRendererFrame<'_> {
             .src_queue_family_index(consumer_vulkan_device.queue_family_index())
             .dst_queue_family_index(vk::QUEUE_FAMILY_EXTERNAL)
             .image(self.render_target.texture.image())
-            .subresource_range(whole_colour_subresource_range())
+            .subresource_range(whole_color_subresource_range())
             .build();
         let barriers = [release_to_the_engine];
         unsafe {
@@ -579,7 +579,7 @@ impl ExternalRendererFrame<'_> {
             .build()];
         let frame_retired_fence = self.recording.frame_retired_fence;
         // SAFETY: the command buffer and fence are this device's, and the
-        // signalled timeline was imported onto it.
+        // signaled timeline was imported onto it.
         unsafe {
             consumer_vulkan_device.submit_to_queue(
                 consumer_vulkan_device.queue(),
@@ -614,7 +614,7 @@ fn refuse_a_target_without_render_attachment_usage(
     )))
 }
 
-fn whole_colour_subresource_range() -> vk::ImageSubresourceRange {
+fn whole_color_subresource_range() -> vk::ImageSubresourceRange {
     vk::ImageSubresourceRange {
         aspect_mask: vk::ImageAspectFlags::COLOR,
         base_mip_level: 0,

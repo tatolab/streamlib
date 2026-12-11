@@ -116,7 +116,7 @@ pub(crate) struct ReservedSurfaceTimelineSignalValue<'a> {
     last_reserved_signal_value: MutexGuard<'a, u64>,
 }
 
-/// A signalling site reported a value below the one it reserved.
+/// A signaling site reported a value below the one it reserved.
 pub(crate) struct SignaledValueBelowReservation {
     pub(crate) reserved: u64,
 }
@@ -144,7 +144,7 @@ impl ReservedSurfaceTimelineSignalValue<'_> {
         *self.last_reserved_signal_value
     }
 
-    /// Fold in the value the signalling site actually used, which a
+    /// Fold in the value the signaling site actually used, which a
     /// trigger whose host side picks its own may set above the
     /// reservation.
     ///
@@ -187,7 +187,7 @@ pub(crate) struct SurfaceState<P: DevicePrivilege> {
     pub(crate) write_held: bool,
     /// This process's signal sequence for the surface's two timelines —
     /// see [`SurfaceTimelineSignalSequence`]. Held behind an `Arc` so a
-    /// signalling caller can carry it out of the registry lock and keep
+    /// signaling caller can carry it out of the registry lock and keep
     /// it for the whole reserve-submit-wait sequence.
     pub(crate) signal_sequence: Arc<SurfaceTimelineSignalSequence>,
     pub(crate) format: SurfaceFormat,

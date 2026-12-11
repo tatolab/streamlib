@@ -14,7 +14,7 @@
 # player port — the frames that crossed the network — is read the way any user
 # reads a track: the receiver sends it to a `moq-relay` the rig starts,
 # `tatolab-read-track` reads it there, the rig's ffmpeg decodes the dump to PNGs, and `cargo xtask psnr bar-colors`
-# measures each SMPTE bar's median colour and injects. The receiver's own
+# measures each SMPTE bar's median color and injects. The receiver's own
 # decode is proven by the count of frames its decoder wrote, read off `graph`.
 #
 # Two arms, each reported separately:
@@ -447,5 +447,5 @@ if "$REPO_ROOT/target/release/xtask" "${MEASURE_ARGUMENTS[@]}"; then
     exit 0
 fi
 say "Output dir:        $OUTPUT_DIR"
-say "RESULT: FAIL — bar colour drift outside tolerance on the frames that came back off the endpoint"
+say "RESULT: FAIL — bar color drift outside tolerance on the frames that came back off the endpoint"
 exit 1

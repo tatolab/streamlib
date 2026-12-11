@@ -202,7 +202,7 @@ impl PinType {
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
-            Self::Color {} => "a colour, `{red, green, blue, alpha}`".to_owned(),
+            Self::Color {} => "a color, `{red, green, blue, alpha}`".to_owned(),
             Self::Vector { component_count } => format!(
                 "a vector, `{}`",
                 match component_count {

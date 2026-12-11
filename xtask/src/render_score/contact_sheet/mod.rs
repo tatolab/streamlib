@@ -11,7 +11,7 @@ use crate::rgba8_image::Rgba8Image;
 /// The gap between tiles and around the sheet, in sheet pixels.
 const TILE_GAP: usize = 8;
 
-/// The sheet's background, a dark grey that a black frame still stands out against.
+/// The sheet's background, a dark gray that a black frame still stands out against.
 const BACKGROUND: [u8; 4] = [24, 24, 24, 0xFF];
 
 /// Lay `rows` out as a grid, every tile shrunk by `shrink_factor` with a box filter. Every tile

@@ -64,7 +64,7 @@ fn a_checked_out_texture_reads_its_iosurface_rows_and_releases_on_its_shared_eve
     // SAFETY: pairs the lock above.
     unsafe { iosurface.unlock(IOSurfaceLockOptions::empty(), std::ptr::null_mut()) };
 
-    let exchange_client = share.exchange_client_labelled("texture-check-out-under-test");
+    let exchange_client = share.exchange_client_labeled("texture-check-out-under-test");
     let checked_out = exchange_client
         .check_out_and_import("texture-slot")
         .expect("the checkout and import");

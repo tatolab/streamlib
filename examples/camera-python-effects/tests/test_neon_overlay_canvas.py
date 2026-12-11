@@ -61,11 +61,11 @@ def test_most_of_the_frame_stays_transparent(settled_overlay: numpy.ndarray) -> 
 
 
 def test_the_pixels_are_premultiplied(settled_overlay: numpy.ndarray) -> None:
-    """The compositor's blend is `src.rgb + dst.rgb * (1 - src.a)`, so a colour
+    """The compositor's blend is `src.rgb + dst.rgb * (1 - src.a)`, so a color
     channel above its own alpha would brighten wherever the layer is soft."""
-    colour = settled_overlay[:, :, :3].astype(numpy.int16)
+    color = settled_overlay[:, :, :3].astype(numpy.int16)
     alpha = settled_overlay[:, :, 3].astype(numpy.int16)[:, :, None]
-    assert numpy.all(colour <= alpha)
+    assert numpy.all(color <= alpha)
 
 
 def test_the_lower_third_slides_in() -> None:

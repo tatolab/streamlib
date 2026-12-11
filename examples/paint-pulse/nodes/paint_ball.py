@@ -8,7 +8,7 @@ and a burst from the stage throws every band outward at once.
 
 Every cube sits on a lattice cell inside a sphere and belongs to one of 24 bands, low bands at
 the bottom and high bands at the top along a twisting spiral. Each band's clock (from
-`SpectrumListener`) says how far its cubes have flown out; the flight, swirl, spin and colour
+`SpectrumListener`) says how far its cubes have flown out; the flight, swirl, spin and color
 are all worked out in the vertex stage from the cube's cell, so nothing is stored per cube.
 
 The runtime's graphics kernels have no depth buffer yet. The cubes are drawn back to front
@@ -48,7 +48,7 @@ GRID_SIDE = 2 * GRID_HALF + 1
 CUBE_VERTEX_COUNT = 36
 TEXTURE_FORMAT = "rgba8_unorm"
 RENDER_ATTACHMENT_AND_SAMPLED = ["render_attachment", "texture_binding"]
-RENDERED_FRAME_COLOUR = ColorInfo(primaries="bt709", transfer="srgb", range="full")
+RENDERED_FRAME_COLOR = ColorInfo(primaries="bt709", transfer="srgb", range="full")
 NANOSECONDS_PER_SECOND = 1_000_000_000
 
 # time, yaw, pitch, aspect, beat, flow, burst, distance; then 24 (clock, level) half pairs.
@@ -87,7 +87,7 @@ struct BallFrame {{
 struct CubeVertexToFragment {{
     float4 clip_position : SV_Position;
     float3 world_normal : WORLD_NORMAL;
-    float3 base_colour : BASE_COLOUR;
+    float3 base_color : BASE_COLOR;
 }};
 """
 
@@ -127,23 +127,23 @@ float3 eye_position() {
     return frame.distance * float3(sin(frame.yaw) * cp, sin(frame.pitch), cos(frame.yaw) * cp);
 }
 
-// The colour of a point on the spectrum, 0 for the lowest band to 1 for the highest:
+// The color of a point on the spectrum, 0 for the lowest band to 1 for the highest:
 // crimson, orange, gold, a quiet olive, teal, blue, violet.
-float3 spectrum_colour(float u) {
+float3 spectrum_color(float u) {
     float3 stops[7] = {
         float3(0.70, 0.07, 0.12), float3(0.93, 0.33, 0.09), float3(0.96, 0.70, 0.17),
         float3(0.46, 0.60, 0.28), float3(0.17, 0.56, 0.60), float3(0.20, 0.33, 0.86),
         float3(0.56, 0.28, 0.86)
     };
     float positions[7] = { 0.0, 0.18, 0.36, 0.50, 0.62, 0.80, 1.0 };
-    float3 colour = stops[6];
+    float3 color = stops[6];
     for (int i = 1; i < 7; i++) {
         if (u <= positions[i]) {
-            colour = lerp(stops[i - 1], stops[i], (u - positions[i - 1]) / (positions[i] - positions[i - 1]));
+            color = lerp(stops[i - 1], stops[i], (u - positions[i - 1]) / (positions[i] - positions[i - 1]));
             break;
         }
     }
-    return colour;
+    return color;
 }
 
 float3 rotate_about(float3 v, float3 axis, float angle) {
@@ -160,7 +160,7 @@ CubeVertexToFragment collapsed() {
     CubeVertexToFragment output;
     output.clip_position = float4(0.0, 0.0, -1.0, 1.0);
     output.world_normal = float3(0.0, 1.0, 0.0);
-    output.base_colour = float3(0.0, 0.0, 0.0);
+    output.base_color = float3(0.0, 0.0, 0.0);
     return output;
 }
 
@@ -196,24 +196,24 @@ CubeVertexToFragment main(uint vertex_index : SV_VulkanVertexID, uint instance_i
     float3 tangent = float3(-n.z, 0.0, n.x);
     float3 velocity = n * speed + tangent * 0.45 * (0.4 + h4) + (float3(h5, h1, h4) - 0.5) * 0.3;
     float travel = (1.0 - exp(-0.9 * local)) / 0.9 * 3.2;
-    float3 centre = home + velocity * travel;
+    float3 center = home + velocity * travel;
 
     float swirl = frame.flow * 0.6 * local * sin(float(band) * 0.55 + 0.6);
-    centre = float3(centre.x * cos(swirl) - centre.z * sin(swirl), centre.y, centre.x * sin(swirl) + centre.z * cos(swirl));
+    center = float3(center.x * cos(swirl) - center.z * sin(swirl), center.y, center.x * sin(swirl) + center.z * cos(swirl));
     if (local > 0.0) {
         float k = frame.flow * smoothstep(0.0, 1.8, local);
         float t = frame.time;
-        float3 q = centre * 0.42;
+        float3 q = center * 0.42;
         float3 drift = float3(sin(q.y * 1.9 + t * 0.9) + sin(q.z * 1.3 - t * 0.6),
                               sin(q.z * 1.7 + t * 0.7) + sin(q.x * 1.1 + t * 0.8),
                               sin(q.x * 1.5 - t * 0.8) + sin(q.y * 1.2 + t * 0.5));
-        centre += k * 0.5 * drift;
+        center += k * 0.5 * drift;
     }
 
     // Breathing: each band's level pushes its skin out and makes it shiver; the beat pumps the ball.
     float skin = smoothstep(1.2, 2.1, r);
     float shiver = 0.35 * sin(frame.time * 9.0 + dot(n, float3(5.0, 3.0, 4.0))) + 0.25 * sin(frame.time * 4.0 + home.y * 3.0);
-    centre += n * skin * (0.26 * clock_and_level.y * (1.0 + shiver) + 0.2 * frame.beat);
+    center += n * skin * (0.26 * clock_and_level.y * (1.0 + shiver) + 0.2 * frame.beat);
 
     // The cube itself: spun as it flies, a little smaller once it is well out.
     int face = int(vertex_index) / 6;
@@ -221,12 +221,12 @@ CubeVertexToFragment main(uint vertex_index : SV_VulkanVertexID, uint instance_i
     float spin = (h4 * 2.0 - 1.0) * 4.0 * local;
     float size = CELL * 0.94 * (1.0 - 0.3 * smoothstep(0.0, 3.0, local));
     float3 normal = rotate_about(FACE_NORMALS[face], spin_axis, spin);
-    float3 face_centre = centre + normal * 0.5 * size;
-    if (dot(normal, eye - face_centre) <= 0.0) {
+    float3 face_center = center + normal * 0.5 * size;
+    if (dot(normal, eye - face_center) <= 0.0) {
         return collapsed();
     }
     float3 corner = rotate_about(CORNERS[FACE_CORNERS[vertex_index]], spin_axis, spin);
-    float3 world_position = centre + corner * size;
+    float3 world_position = center + corner * size;
 
     float3 forward = normalize(-eye);
     float3 right = normalize(cross(forward, float3(0.0, 1.0, 0.0)));
@@ -241,8 +241,8 @@ CubeVertexToFragment main(uint vertex_index : SV_VulkanVertexID, uint instance_i
                                   in_view.z);
     output.world_normal = normal;
     float hue_jitter = (h2 - 0.5) * 0.03;
-    float3 base = spectrum_colour(saturate(u + hue_jitter));
-    output.base_colour = base * (0.72 + 0.25 * (1.0 - f)) * (0.92 + 0.16 * h5);
+    float3 base = spectrum_color(saturate(u + hue_jitter));
+    output.base_color = base * (0.72 + 0.25 * (1.0 - f)) * (0.92 + 0.16 * h5);
     return output;
 }
 """
@@ -265,7 +265,7 @@ float4 main(CubeVertexToFragment fragment) : SV_Target0 {
     float3 hemisphere = lerp(ground, sky, n.y * 0.5 + 0.5) * 0.4;
     float3 key = float3(1.0, 0.85, 0.66) * 1.15 * max(0.0, dot(n, normalize(float3(-6.0, 7.0, 6.0))));
     float3 rim = float3(0.56, 0.65, 1.0) * 0.45 * max(0.0, dot(n, normalize(float3(7.0, -2.0, -6.0))));
-    float3 lit = fragment.base_colour * (hemisphere + key + rim);
+    float3 lit = fragment.base_color * (hemisphere + key + rim);
     float3 encoded = pow(filmic(lit), 1.0 / 2.2);
     return float4(encoded, 1.0);
 }
@@ -280,7 +280,7 @@ def half_pair_word(clock: float, level: float) -> int:
 
 @node.meta(
     category="Paint Pulse",
-    description="A ball of small cubes, coloured by the spectrum, that scatters and gathers with each band of the music.",
+    description="A ball of small cubes, colored by the spectrum, that scatters and gathers with each band of the music.",
 )
 @node(execution="continuous", interval_ms=16)
 def PaintBall(
@@ -417,7 +417,7 @@ def PaintBall(
             ),
         )
         ball.write(
-            TextureToWrite.of_texture(texture, RENDERED_FRAME_COLOUR),
+            TextureToWrite.of_texture(texture, RENDERED_FRAME_COLOR),
             timestamp_ns=now_ns,
         )
 

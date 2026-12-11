@@ -39,8 +39,8 @@ from tatolab.stream import (
 
 from nodes.neon_world import (
     HDR_LAYER_FORMAT,
-    METRES_PER_WORLD_UNIT,
-    RENDERED_FRAME_COLOUR,
+    METERS_PER_WORLD_UNIT,
+    RENDERED_FRAME_COLOR,
     WORLD_SLANG,
     StageLookReading,
     SoundtrackPulseReading,
@@ -51,7 +51,7 @@ from nodes.neon_world import (
 )
 from nodes.ocean_data import baked_currents
 
-# The trails are drawn finer than the seafloor: the camera skims them at a few hundred metres.
+# The trails are drawn finer than the seafloor: the camera skims them at a few hundred meters.
 WORLD_TEXTURE_SIZE = 4096
 
 FADE_SLANG = """
@@ -82,7 +82,7 @@ struct CurrentDials {
     float turbulence;
     float beat;
     float frame_index;
-    float world_units_per_metre_second;
+    float world_units_per_meter_second;
     float wind_east;
     float wind_north;
     float brightness;
@@ -104,7 +104,7 @@ float stream_potential(float2 w) {
 
 // The real current, time-lapsed into world units a second, plus eddies and the wind's drift.
 float2 flow_at(float2 w, float4 here) {
-    float2 water = here.xy * dials.world_units_per_metre_second * dials.speed;
+    float2 water = here.xy * dials.world_units_per_meter_second * dials.speed;
     float e = 0.004;
     float dpdx = (stream_potential(w + float2(e, 0.0)) - stream_potential(w - float2(e, 0.0))) / (2.0 * e);
     float dpdy = (stream_potential(w + float2(0.0, e)) - stream_potential(w - float2(0.0, e))) / (2.0 * e);
@@ -118,7 +118,7 @@ float2 flow_at(float2 w, float4 here) {
     return water + eddies + wind + vortex;
 }
 
-float3 streak_colour(float speed01, float seed) {
+float3 streak_color(float speed01, float seed) {
     // The Tato current: violet in the slack water, blue as it gathers, mint at the core.
     float3 c = lerp(TATO_VIOLET, TATO_BLUE, smoothstep(0.1, 0.45, speed01));
     c = lerp(c, TATO_MINT, smoothstep(0.5, 0.85, speed01));
@@ -179,10 +179,10 @@ void main(uint3 id : SV_DispatchThreadID) {
     float seed = hash11(float(index) * 0.731);
     float fade = sin(PI * saturate(age / life));
     float lit = (0.0002 + 0.0028 * speed01 * speed01 * speed01) * fade * (1.0 + 1.8 * dials.beat * speed01) * dials.brightness;
-    float3 colour = streak_colour(speed01, seed) * lit;
+    float3 color = streak_color(speed01, seed) * lit;
     // An eddy eases in over its first quarter second rather than popping, then fades.
     float burst_glow = (bursting ? 1.0 : 0.0) * smoothstep(0.0, 0.25, dials.eddy_age) * exp(-dials.eddy_age * 0.45) * step(dials.eddy_age, 6.0) * dials.eddy_strength;
-    colour += lerp(TATO_MINT, TATO_CREAM, 0.3) * burst_glow * 0.035 * fade;
+    color += lerp(TATO_MINT, TATO_CREAM, 0.3) * burst_glow * 0.035 * fade;
 
     // The streak spans this step and the one before, so it reads as motion.
     float2 from_texel = world_to_texel(position - velocity * dials.step_seconds);
@@ -193,7 +193,7 @@ void main(uint3 id : SV_DispatchThreadID) {
     for (int s = 0; s <= steps; s++) {
         int2 texel = int2(lerp(from_texel, to_texel, float(s) / float(steps)));
         if (all(texel >= int2(0, 0)) && all(texel < int2(size, size))) {
-            trails[texel] = float4(trails[texel].rgb + colour, 1.0);
+            trails[texel] = float4(trails[texel].rgb + color, 1.0);
         }
     }
     particles[index] = float4(next, age, life);
@@ -349,7 +349,7 @@ def GulfStreamCurrent(
         column = int(min(max((eddy[0] / 2.5 * 0.5 + 0.5) * size, 0), size - 1))
         row = int(min(max((0.5 - eddy[1] / 2.5 * 0.5) * size, 0), size - 1))
         east, north = field_on_cpu[row, column, 0], field_on_cpu[row, column, 1]
-        scale = time_lapse.get() / METRES_PER_WORLD_UNIT
+        scale = time_lapse.get() / METERS_PER_WORLD_UNIT
         eddy = (eddy[0] + float(east) * scale * step, eddy[1] + float(north) * scale * step)
         eddy_age += step
         return started
@@ -399,7 +399,7 @@ def GulfStreamCurrent(
                 turbulence.get(),
                 beat,
                 frame_index,
-                time_lapse.get() * latest_look.current_speed / METRES_PER_WORLD_UNIT,
+                time_lapse.get() * latest_look.current_speed / METERS_PER_WORLD_UNIT,
                 wind_east,
                 wind_north,
                 # Light per step, so the trails glow the same at any frame rate.
@@ -415,7 +415,7 @@ def GulfStreamCurrent(
         texture = output_textures.next_texture_for_this_frame(gpu, size, size)
         gpu.copy_surface_to_surface(trail_texture.surface_id, texture)
         trails.write(
-            TextureToWrite.of_texture(texture, RENDERED_FRAME_COLOUR),
+            TextureToWrite.of_texture(texture, RENDERED_FRAME_COLOR),
             timestamp_ns=ctx.time,
         )
 

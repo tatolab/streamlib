@@ -102,7 +102,7 @@ def known_pixel_at_column_as_a_shader_node_reads_it(
     column: int, texture_format: str
 ) -> "list[int]":
     """The RGBA bytes a shader node reads at `column` of a frame the source wrote in
-    `texture_format`: one channel widened to grey with alpha 1, two to red and green with blue
+    `texture_format`: one channel widened to gray with alpha 1, two to red and green with blue
     0 and alpha 1."""
     red, green, blue, alpha = known_pixel_at_column(column)
     channels = CHANNELS_OF_A_NARROW_FORMAT.get(texture_format)

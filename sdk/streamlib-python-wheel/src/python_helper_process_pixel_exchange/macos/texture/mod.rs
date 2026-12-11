@@ -45,13 +45,13 @@ pub(crate) struct HelperIOSurfaceTexturePoolSlotImport {
     /// The producer's edge of the pair. Nothing signals it today — the
     /// escalate dispatch retires its GPU work before any consumer can learn
     /// the id — so there is no wire value to wait on; the import holds the
-    /// edge so a producer that starts signalling finds its consumers on it.
+    /// edge so a producer that starts signaling finds its consumers on it.
     #[expect(
         dead_code,
         reason = "no wire value exists to wait on yet; held for the pair's producer side"
     )]
     produce_done_timeline: ConsumerVulkanTimelineSemaphore,
-    /// This side's edge, signalled once at each frame's release.
+    /// This side's edge, signaled once at each frame's release.
     consume_done_timeline: ConsumerVulkanTimelineSemaphore,
 }
 
@@ -205,10 +205,10 @@ impl Drop for HelperCheckedOutTextureSurface {
                     release_failures.push(refused.to_string());
                 }
                 let consume_done_timeline = &texture_pool_slot_import.consume_done_timeline;
-                let signalled = consume_done_timeline
+                let signaled = consume_done_timeline
                     .current_value()
                     .and_then(|value| consume_done_timeline.signal_host(value + 1));
-                if let Err(signal_failure) = signalled {
+                if let Err(signal_failure) = signaled {
                     release_failures.push(format!("consume_done signal failed: {signal_failure}"));
                 }
                 if self.current_image_layout != VulkanLayout::UNDEFINED {
@@ -246,7 +246,7 @@ impl Drop for HelperCheckedOutTextureSurface {
 
 /// Import one timeline edge of a texture checkout from its shared event's
 /// port, or refuse the checkout naming the edge — a consumer outside the
-/// pair is an unsynchronised reader.
+/// pair is an unsynchronized reader.
 fn import_timeline_edge_for_texture_check_out(
     vulkan_device: &Arc<ConsumerVulkanDevice>,
     surface_id: &str,
@@ -260,7 +260,7 @@ fn import_timeline_edge_for_texture_check_out(
     .map_err(|import_failure| {
         PyRuntimeError::new_err(format!(
             "texture {surface_id:?}'s {edge_name} timeline would not import \
-             ({import_failure}); a consumer outside the timeline pair is an unsynchronised \
+             ({import_failure}); a consumer outside the timeline pair is an unsynchronized \
              reader"
         ))
     })

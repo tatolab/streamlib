@@ -98,7 +98,7 @@ def LiveAddedEffect(
         finally:
             texture.unlock()
         video_to_downstream.write(
-            TextureToWrite.of_texture(texture, frame.colour),
+            TextureToWrite.of_texture(texture, frame.color),
             timestamp_ns=frame.timestamp_ns,
         )
         frames += 1

@@ -54,7 +54,7 @@ pub struct NalUnit {
 /// Errors that can be returned during byte-stream parsing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ParseError {
-    /// The parser has not been initialised (no bitstream buffer).
+    /// The parser has not been initialized (no bitstream buffer).
     NotInitialized,
     /// A bitstream buffer resize was needed but would exceed limits.
     BufferResizeFailed,

@@ -3,11 +3,11 @@
 
 """The materials a Scene Render draws through the shader MaterialX's own generator writes.
 
-The colour pass shades every surface first. For each material whose surface reads a MaterialX
+The color pass shades every surface first. For each material whose surface reads a MaterialX
 document, the generator writes the pixel shader off the frame, the engine builds its kernel off
-the frame, and once it is ready a pass after the colour pass draws that material's meshes again
-through it, at the depth the colour pass left, over the colour the colour pass wrote. Until
-then, and for good where generating or building it fails, the material keeps the colour pass's
+the frame, and once it is ready a pass after the color pass draws that material's meshes again
+through it, at the depth the color pass left, over the color the color pass wrote. Until
+then, and for good where generating or building it fails, the material keeps the color pass's
 shading, and the failure is named once in the log. The light is the scene's, as the color pass
 reads it: the dome light's from the same prefiltered cubes, and every other light's from the same
 records, in the same shadows.
@@ -32,7 +32,7 @@ from .materialx_shaders import (
     scene_render_fragment,
 )
 from .scene_render_environment import IRRADIANCE_BINDING, SPECULAR_BINDING, SPECULAR_LEVELS, TRILINEAR
-from .scene_render_frame_passes import DEPTH_ATTACHMENT, HDR_BRIGHTEST, HDR_COLOUR, HDR_COLOUR_FORMAT, FramePass
+from .scene_render_frame_passes import DEPTH_ATTACHMENT, HDR_BRIGHTEST, HDR_COLOR, HDR_COLOR_FORMAT, FramePass
 from .scene_render_images import IMAGES_BINDING
 from .scene_render_shaders import (
     CLAMPED_IMAGES_BINDING_NUMBER,
@@ -43,7 +43,7 @@ from .scene_render_shaders import (
 from .scene_render_preview_surfaces import PreviewSurfaces
 from .scene_render_shadows import SHADOW_ATLAS_BINDING, SHADOW_ATLAS_SAMPLER
 
-#: Where the colour pass binds what a MaterialX pixel shader reads, its own values after every
+#: Where the color pass binds what a MaterialX pixel shader reads, its own values after every
 #: binding the vertex stage takes.
 BINDINGS = SceneRenderBindings(
     images=IMAGES_BINDING,
@@ -107,7 +107,7 @@ class MaterialXMaterials:
 
     def preview_surfaces_ready(self, gpu: Any, textures: Any, view: Any) -> bool:
         """Whether this frame's MaterialX passes draw every Preview Surface of `textures`, which
-        the colour pass then leaves to them, asking for the generation and kernels of each shape
+        the color pass then leaves to them, asking for the generation and kernels of each shape
         met for the first time."""
         return self.preview_surfaces.take_up(gpu, textures, view)
 
@@ -123,7 +123,7 @@ class MaterialXMaterials:
         view: Any,
     ) -> "list[FramePass]":
         """The passes drawing each MaterialX material of `textures` whose kernel is ready, over
-        `targets`' colour and at its depth, asking for the generation and kernel of each one met
+        `targets`' color and at its depth, asking for the generation and kernel of each one met
         for the first time, then every Preview Surface when `preview_surfaces_ready` found them
         ready this frame, seen through `view`, as `DrawingTextures.view` hands it back."""
         eye = view[1]
@@ -143,7 +143,7 @@ class MaterialXMaterials:
             if kernel is None:
                 continue
             shader = self._generated[(document, material)].result()[0]
-            # The dome's colour and intensity reach the environment reads themselves.
+            # The dome's color and intensity reach the environment reads themselves.
             values = shader.uniforms.packed(
                 {"u_viewPosition": eye, "u_envLightIntensity": 1.0, "u_envRadianceMips": SPECULAR_LEVELS}
             )
@@ -165,11 +165,11 @@ class MaterialXMaterials:
                     {
                         **arguments,
                         "bindings": bindings,
-                        "color_targets": [targets[HDR_COLOUR]],
+                        "color_targets": [targets[HDR_COLOR]],
                         "extent": extent,
                         "push_constants": constants,
                         "depth_target": targets[DEPTH_ATTACHMENT],
-                        "keep": [targets[HDR_COLOUR], targets[DEPTH_ATTACHMENT]],
+                        "keep": [targets[HDR_COLOR], targets[DEPTH_ATTACHMENT]],
                         "first_vertex": first,
                         "vertex_count": end - first,
                     },
@@ -208,7 +208,7 @@ class MaterialXMaterials:
                 return None
             self._asked_at[drawn_as] = time.perf_counter()
             request = gpu.request_graphics_kernel(
-                color_attachment_formats=[HDR_COLOUR_FORMAT],
+                color_attachment_formats=[HDR_COLOR_FORMAT],
                 fragment_source=fragment,
                 label=f"materialx {path}",
                 **self._kernel_arguments,

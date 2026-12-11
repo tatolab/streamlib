@@ -348,7 +348,7 @@ fn a_blas_build_refuses_an_index_past_the_last_vertex() {
 
 /// Build a 1-triangle BLAS, single-instance TLAS, and run trace-rays
 /// against a 64×64 storage image. Reads the result back and checks
-/// that the centre pixel is hit (barycentric color, mostly red) and
+/// that the center pixel is hit (barycentric color, mostly red) and
 /// the corner pixels are miss (dark blue from rmiss).
 #[cfg(target_os = "linux")]
 #[cfg_attr(
@@ -361,7 +361,7 @@ fn trace_rays_produces_hit_and_miss_pixels() {
         return;
     };
 
-    // Triangle in clip-space-ish coords: covers the centre of the
+    // Triangle in clip-space-ish coords: covers the center of the
     // [-1,1]² launch window, leaves the corners uncovered.
     let vertices: [f32; 9] = [
         -0.6, -0.6, 0.5, //
@@ -444,8 +444,8 @@ fn trace_rays_produces_hit_and_miss_pixels() {
         .wait_and_read(ticket, u64::MAX)
         .expect("readback wait_and_read");
 
-    // Centre pixel — closest-hit shader writes barycentric color.
-    // Triangle vertices arranged so the centre ray hits at barycentric
+    // Center pixel — closest-hit shader writes barycentric color.
+    // Triangle vertices arranged so the center ray hits at barycentric
     // ≈ (0, 1/3, 2/3), which the rchit shader stores as
     // (red=0, green~85, blue~170) in RGBA8. The miss shader writes
     // a dark blue (13, 13, 51) — green is the discriminator: above
@@ -453,14 +453,14 @@ fn trace_rays_produces_hit_and_miss_pixels() {
     // originally too lenient (`any channel > 0`) — that passed even
     // when *every* ray missed (sky color is non-zero), so the test
     // didn't lock in the AS-actually-being-hit invariant.
-    let centre_idx = ((H / 2) * W + (W / 2)) as usize * 4;
-    let centre_g = bytes[centre_idx + 1];
+    let center_idx = ((H / 2) * W + (W / 2)) as usize * 4;
+    let center_g = bytes[center_idx + 1];
     assert!(
-        centre_g > 50,
-        "centre pixel should be lit by closest-hit shader (green > 50 from barycentric blend), got rgb=({}, {}, {}). Likely the AS isn't being hit — every ray returned the miss-shader color.",
-        bytes[centre_idx],
-        bytes[centre_idx + 1],
-        bytes[centre_idx + 2],
+        center_g > 50,
+        "center pixel should be lit by closest-hit shader (green > 50 from barycentric blend), got rgb=({}, {}, {}). Likely the AS isn't being hit — every ray returned the miss-shader color.",
+        bytes[center_idx],
+        bytes[center_idx + 1],
+        bytes[center_idx + 2],
     );
 
     // Corner pixel — should be miss-shader's dark blue (~ 0.05, 0.05, 0.20).

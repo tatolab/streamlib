@@ -49,9 +49,9 @@ fn a_cbuffer_spans_its_members_as_its_layout_places_them() {
 fn each_uniform_buffer_is_sized_by_its_own_binding_and_a_shader_with_none_has_none() {
     let spirv = fragment_spirv(
         r#"
-        [[vk::binding(3)]] cbuffer first { float4 colour; };
+        [[vk::binding(3)]] cbuffer first { float4 color; };
         [[vk::binding(5)]] cbuffer second { float scale; float3 offset; };
-        float4 main() : SV_Target { return colour * scale + float4(offset, 0.0); }
+        float4 main() : SV_Target { return color * scale + float4(offset, 0.0); }
         "#,
     );
     let sizes = uniform_block_sizes(&spirv).expect("the layout reads");

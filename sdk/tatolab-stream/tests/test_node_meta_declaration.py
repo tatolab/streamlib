@@ -131,8 +131,8 @@ def test_two_metas_on_one_node_join_and_the_one_written_above_wins_a_key_both_de
 
 
 def test_a_key_meta_does_not_take_is_refused_naming_it():
-    with pytest.raises(TypeError, match="colour"):
-        node.meta(colour="red")  # type: ignore[call-arg]
+    with pytest.raises(TypeError, match="color"):
+        node.meta(color="red")  # type: ignore[call-arg]
 
 
 def test_meta_with_no_key_is_refused():

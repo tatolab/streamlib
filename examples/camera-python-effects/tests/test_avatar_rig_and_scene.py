@@ -25,10 +25,10 @@ from camera_python_effects.avatar_scene import prism_mesh, sphere_mesh, unit_box
 
 def outward_facing_fraction(mesh: numpy.ndarray) -> float:
     triangles = mesh.reshape(-1, 3, 6)
-    centres = triangles[:, :, :3].mean(axis=1)
+    centers = triangles[:, :, :3].mean(axis=1)
     normals = triangles[:, 0, 3:]
     centroid = triangles[:, :, :3].reshape(-1, 3).mean(axis=0)
-    outward = numpy.einsum("ij,ij->i", normals, centres - centroid)
+    outward = numpy.einsum("ij,ij->i", normals, centers - centroid)
     return float((outward > 0).mean())
 
 
@@ -66,7 +66,7 @@ def test_the_solved_android_stands_on_the_floor_over_the_origin() -> None:
     placements = solve_segment_placements(idle_joints(2.0))
     positions = numpy.array([p.model_matrix[:3, 3] for p in placements])
     # Grounded: nothing meaningfully below the floor, feet near it, and the
-    # figure centred on the stage whatever the raw pelvis position was.
+    # figure centered on the stage whatever the raw pelvis position was.
     assert positions[:, 1].min() > -0.15
     assert positions[:, 1].min() < 0.15
     assert abs(positions[:, 0].mean()) < 0.2
@@ -119,7 +119,7 @@ def test_the_scene_renders_a_frame(request) -> None:
     frame = renderer.render(solve_segment_placements(idle_joints(1.5)), 1.5)
     assert frame.shape == (224, 320, 4)
     assert frame.dtype == numpy.uint8
-    # A frame with the stage on it is neither empty nor a single colour.
+    # A frame with the stage on it is neither empty nor a single color.
     assert (frame[:, :, :3].sum(axis=2) > 20).mean() > 0.05
     assert len(numpy.unique(frame[:, :, 1])) > 30
 

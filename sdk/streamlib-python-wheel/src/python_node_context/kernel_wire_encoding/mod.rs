@@ -394,7 +394,7 @@ const COLOR_BLEND_ARGUMENT_KEYS: &[&str] = &[
     "src_color_factor",
 ];
 
-/// The colour channels a draw writes, as the bitmask the wire carries.
+/// The color channels a draw writes, as the bitmask the wire carries.
 fn color_write_channels_to_wire(channels: &str) -> PyResult<u32> {
     let mut mask = 0u32;
     for channel in channels.chars() {
@@ -405,7 +405,7 @@ fn color_write_channels_to_wire(channels: &str) -> PyResult<u32> {
             'a' => 8,
             _ => {
                 return Err(PyValueError::new_err(format!(
-                    "unknown colour channel {channel:?} in {channels:?}; a write mask names some \
+                    "unknown color channel {channel:?} in {channels:?}; a write mask names some \
                      of \"rgba\""
                 )));
             }

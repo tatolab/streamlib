@@ -8,6 +8,7 @@ use clap::{Parser, Subcommand};
 use std::path::{Path, PathBuf};
 
 pub mod build_runtime;
+pub mod check_american_spelling;
 pub mod check_boundaries;
 pub mod check_control_contract_compatibility;
 pub mod check_graph_document_node_types;
@@ -157,6 +158,7 @@ const ALL_SOURCE_WALKING_GATES: &[(&str, SourceWalkingGate)] = &[
         "check-graph-document-node-types",
         check_graph_document_node_types::run,
     ),
+    ("check-american-spelling", check_american_spelling::run),
 ];
 
 /// Run every source-walking gate, reporting all failures rather than the first.
@@ -359,7 +361,7 @@ fn run_local_ci_gates(workspace_root: &Path) -> Result<()> {
                  -E 'package(streamlib-api-server) | package(tatolabd)'",
             ],
         ),
-        // The dependency closure's licences, against `deny.toml`'s allowlist.
+        // The dependency closure's licenses, against `deny.toml`'s allowlist.
         // Not a source-walking gate: those are in-process tree walkers by
         // contract, and this shells out to a binary that is not part of the
         // toolchain — `cargo install cargo-deny@0.20.2 --locked` if the run
@@ -463,6 +465,13 @@ enum Commands {
     /// its venv's `tatolab.stream` only while no portion of the namespace is a
     /// regular package.
     CheckNoTatolabNamespacePackageInit,
+
+    /// CI gate keeping the repository in American English. Fails on a British
+    /// spelling (`color` written the British way, and the like) in any file's
+    /// text or path, identifiers included; third-party text is not read, and a
+    /// name someone else owns is named in `lint-exceptions/british-spelling.txt`.
+    /// See [`check_american_spelling`].
+    CheckAmericanSpelling,
 
     /// CI gate holding every graph document's package node types to the module
     /// that defines each class, as the packages' `tatolab.nodes` entry points
@@ -662,6 +671,7 @@ fn main() -> Result<()> {
                 check_workspace_version_pins::run(&workspace_root)?;
             }
         }
+        Commands::CheckAmericanSpelling => check_american_spelling::run(&workspace_root()?)?,
         Commands::CheckNoTatolabNamespacePackageInit => {
             check_no_tatolab_namespace_package_init::run(&workspace_root()?)?
         }

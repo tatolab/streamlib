@@ -306,7 +306,7 @@ class GpuStandIn:
 
 
 class RecordingKernel:
-    """A kernel that records each draw, and paints its colour target with `painting` when one
+    """A kernel that records each draw, and paints its color target with `painting` when one
     is given, as the GPU draws the pass."""
 
     def __init__(self, arguments: "dict[str, Any]") -> None:
@@ -386,7 +386,7 @@ class ContextStandIn:
         self.timings: "list[tuple[str, float]]" = []
         # A Scene Render's `scene_linear` picture, as each frame writes it.
         self.scene_linear = RecordingOutputPin()
-        # A project holding no project file, so its colour config is OCIO's ACES studio config.
+        # A project holding no project file, so its color config is OCIO's ACES studio config.
         self.stream_project_directory = "/a/project/holding/no/project/file"
 
     def report_not_ready(self, reason: str, **keywords: Any) -> None:
@@ -441,7 +441,7 @@ def a_scene_render(
         ambient_occlusion=ambient_occlusion or ValueInput(True),
         reflections=reflections or ValueInput(True),
         # The finish and the light wrap are off unless a test turns them on, so a test of
-        # another pass sees the colour pass's light reach the tone map.
+        # another pass sees the color pass's light reach the tone map.
         anti_aliasing=anti_aliasing or ValueInput(False),
         bloom=bloom or ValueInput(False),
         bloom_strength=ValueInput(0.3),
@@ -472,7 +472,7 @@ def the_room(tmp_path: Path) -> Path:
     return room
 
 
-def kernel_labelled(ctx: ContextStandIn, label: str) -> RecordingKernel:
+def kernel_labeled(ctx: ContextStandIn, label: str) -> RecordingKernel:
     """The kernel the node made under `label`."""
     (kernel,) = [kernel for kernel in ctx.gpu_full_access.kernels if kernel.arguments.get("label") == label]
     return kernel
@@ -515,6 +515,6 @@ def image_copy_draws(ctx: ContextStandIn) -> "list[dict[str, Any]]":
 
 
 def the_bound_images(ctx: ContextStandIn) -> "list[TextureStandIn]":
-    """The images the colour pass read last, by the index the records name them."""
-    colour_kernel = ctx.gpu_full_access.kernels[0]
-    return colour_kernel.draws[-1]["bindings"]["images"]
+    """The images the color pass read last, by the index the records name them."""
+    color_kernel = ctx.gpu_full_access.kernels[0]
+    return color_kernel.draws[-1]["bindings"]["images"]

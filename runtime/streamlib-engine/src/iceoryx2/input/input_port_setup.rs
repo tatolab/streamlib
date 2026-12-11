@@ -139,7 +139,7 @@ impl InputMailboxesInner {
     }
 
     /// Add a mailbox for a port that declared a window contract, with the
-    /// stage that honours it.
+    /// stage that honors it.
     ///
     /// The depth is the contract's rather than the delivery profile's: a
     /// window is a span of queued blocks, and `ORDERED_DEPTH` cannot hold a

@@ -484,11 +484,11 @@ fn a_contract_settled_before_its_port_existed_is_still_there_for_the_wiring() {
     assert_eq!(settled.hop, 441);
 }
 
-/// A device stream the stage could not honour is refused where it is
+/// A device stream the stage could not honor is refused where it is
 /// settled, naming the port — never accepted and left to fail at the first
 /// read.
 #[test]
-fn a_device_format_the_stage_cannot_honour_is_refused_at_the_settle_naming_the_port() {
+fn a_device_format_the_stage_cannot_honor_is_refused_at_the_settle_naming_the_port() {
     let mailboxes = InputMailboxesInner::new();
     mailboxes.add_port_awaiting_its_device_stream_format(
         "in",
@@ -594,7 +594,7 @@ fn a_port_wired_by_a_contract_its_device_settled_is_settled_again_by_a_new_devic
         ResolvedAudioWindowContract::from_a_device_stream_format(&a_device_stream_matching(
             48_000, 2, 480,
         ))
-        .expect("a contract the stage can honour"),
+        .expect("a contract the stage can honor"),
     );
 
     mailboxes

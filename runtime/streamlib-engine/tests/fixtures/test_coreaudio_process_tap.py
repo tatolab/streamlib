@@ -281,8 +281,8 @@ class StreamFormat(unittest.TestCase):
         self.assertFalse(float32._replace(format_id="aac ").is_32_bit_float)
 
 
-class MuteBehaviour(unittest.TestCase):
-    def test_an_unknown_mute_behaviour_is_refused_before_core_audio_is_touched(self):
+class MuteBehavior(unittest.TestCase):
+    def test_an_unknown_mute_behavior_is_refused_before_core_audio_is_touched(self):
         for capture_device_class in (
             helper.PrivateCaptureDeviceTappingThisProcessesOutput,
             helper.SharedCaptureDeviceTappingAllOutput,
@@ -293,7 +293,7 @@ class MuteBehaviour(unittest.TestCase):
                         "streamlib-fixture-process-tap-1", "quiet", "BuiltInSpeakerDevice"
                     )
 
-    def test_holding_a_shared_tap_with_an_unknown_mute_behaviour_is_a_usage_error(self):
+    def test_holding_a_shared_tap_with_an_unknown_mute_behavior_is_a_usage_error(self):
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(
                 helper.main(
@@ -331,24 +331,24 @@ class CoreAudioShortOfATap(unittest.TestCase):
     def test_a_tap_description_is_private_and_muted_as_asked(self):
         """Only the Objective-C object: it is never handed to the HAL."""
         this_process = coreaudio_hal_devices.process_object_of(os.getpid())
-        for mute_behaviour in ("muted", "unmuted"):
-            with self.subTest(mute_behaviour=mute_behaviour):
+        for mute_behavior in ("muted", "unmuted"):
+            with self.subTest(mute_behavior=mute_behavior):
                 with helper._PrivateProcessTapDescription(
-                    this_process, mute_behaviour, "streamlib fixture unit test"
+                    this_process, mute_behavior, "streamlib fixture unit test"
                 ) as tap_description:
                     self.assertTrue(tap_description.is_private())
-                    self.assertEqual(tap_description.mute_behaviour(), mute_behaviour)
+                    self.assertEqual(tap_description.mute_behavior(), mute_behavior)
                     self.assertRegex(tap_description.tap_uid(), r"^[0-9A-F-]{36}$")
 
     def test_a_shared_global_tap_description_is_not_private_and_muted_as_asked(self):
         """Only the Objective-C object: it is never handed to the HAL."""
-        for mute_behaviour in ("muted", "unmuted"):
-            with self.subTest(mute_behaviour=mute_behaviour):
+        for mute_behavior in ("muted", "unmuted"):
+            with self.subTest(mute_behavior=mute_behavior):
                 with helper._SharedGlobalTapDescription(
-                    mute_behaviour, "streamlib fixture unit test"
+                    mute_behavior, "streamlib fixture unit test"
                 ) as tap_description:
                     self.assertFalse(tap_description.is_private())
-                    self.assertEqual(tap_description.mute_behaviour(), mute_behaviour)
+                    self.assertEqual(tap_description.mute_behavior(), mute_behavior)
                     self.assertRegex(tap_description.tap_uid(), r"^[0-9A-F-]{36}$")
 
     def test_the_system_audio_recording_preflight_answers_without_prompting(self):

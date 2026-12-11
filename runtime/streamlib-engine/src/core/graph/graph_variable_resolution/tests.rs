@@ -158,7 +158,7 @@ pub(super) fn a_shade_set_inside() -> serde_json::Value {
              "input_values": {"variable": "shade"}},
         ]),
         serde_json::json!([
-            {"source": {"node": "palette", "port": "colour"},
+            {"source": {"node": "palette", "port": "color"},
              "target": {"node": "set-shade", "port": "value"}},
         ]),
     )
@@ -205,8 +205,8 @@ fn a_fragment_placed_twice_reads_each_placements_own_variable() {
     ))
     .expect("each placement sets its own `shade`");
     let links = &resolution.graph_the_runtime_runs.links;
-    assert!(links.contains(&link(("warm/palette", "colour"), ("warm/tint", "shade_in"))));
-    assert!(links.contains(&link(("cool/palette", "colour"), ("cool/tint", "shade_in"))));
+    assert!(links.contains(&link(("warm/palette", "color"), ("warm/tint", "shade_in"))));
+    assert!(links.contains(&link(("cool/palette", "color"), ("cool/tint", "shade_in"))));
 }
 
 #[test]
@@ -225,7 +225,7 @@ fn a_get_inside_a_fragment_with_no_setter_on_its_level_reads_the_enclosing_one()
              "input_values": {"variable": "shade"}},
         ]),
         serde_json::json!([
-            {"source": {"node": "palette", "port": "colour"},
+            {"source": {"node": "palette", "port": "color"},
              "target": {"node": "set-shade", "port": "value"}},
         ]),
     ))
@@ -234,7 +234,7 @@ fn a_get_inside_a_fragment_with_no_setter_on_its_level_reads_the_enclosing_one()
         resolution
             .graph_the_runtime_runs
             .links
-            .contains(&link(("palette", "colour"), ("look/tint", "shade_in")))
+            .contains(&link(("palette", "color"), ("look/tint", "shade_in")))
     );
 }
 
@@ -243,7 +243,7 @@ fn a_setter_inside_a_fragment_shadows_the_enclosing_one_for_its_own_level_only()
     let resolution = resolved_once_flattened(a_camera_through(
         &[("look", a_shade_set_inside())],
         serde_json::json!([
-            {"name": "grey", "type": "rig:Palette"},
+            {"name": "gray", "type": "rig:Palette"},
             {"name": "set-shade", "type": "tatolab.stream:SetVariable",
              "input_values": {"variable": "shade"}},
             {"name": "get-shade", "type": "tatolab.stream:GetVariable",
@@ -251,7 +251,7 @@ fn a_setter_inside_a_fragment_shadows_the_enclosing_one_for_its_own_level_only()
             {"name": "swatch", "type": "rig:Display"},
         ]),
         serde_json::json!([
-            {"source": {"node": "grey", "port": "colour"},
+            {"source": {"node": "gray", "port": "color"},
              "target": {"node": "set-shade", "port": "value"}},
             {"source": {"node": "get-shade", "port": "value"},
              "target": {"node": "swatch", "port": "video_in"}},
@@ -259,8 +259,8 @@ fn a_setter_inside_a_fragment_shadows_the_enclosing_one_for_its_own_level_only()
     ))
     .expect("one `shade` per level");
     let links = &resolution.graph_the_runtime_runs.links;
-    assert!(links.contains(&link(("look/palette", "colour"), ("look/tint", "shade_in"))));
-    assert!(links.contains(&link(("grey", "colour"), ("swatch", "video_in"))));
+    assert!(links.contains(&link(("look/palette", "color"), ("look/tint", "shade_in"))));
+    assert!(links.contains(&link(("gray", "color"), ("swatch", "video_in"))));
 }
 
 #[test]
@@ -301,7 +301,7 @@ fn a_variable_set_inside_a_fragment_leaves_it_through_a_graph_output() {
              "input_values": {"port": "shade", "pin_type": {"type": "texture"}}},
         ]),
         serde_json::json!([
-            {"source": {"node": "palette", "port": "colour"},
+            {"source": {"node": "palette", "port": "color"},
              "target": {"node": "set-shade", "port": "value"}},
             {"source": {"node": "get-shade-out", "port": "value"},
              "target": {"node": "shade-out", "port": "value"}},
@@ -320,7 +320,7 @@ fn a_variable_set_inside_a_fragment_leaves_it_through_a_graph_output() {
         resolution
             .graph_the_runtime_runs
             .links
-            .contains(&link(("look/palette", "colour"), ("swatch", "video_in")))
+            .contains(&link(("look/palette", "color"), ("swatch", "video_in")))
     );
 }
 
@@ -500,8 +500,8 @@ fn a_variable_node_naming_no_variable_or_an_unknown_key_is_refused() {
     assert!(refusal_of(no_variable).contains("`get-camera` names no variable"));
 
     let mut unknown_key = a_camera_variable_read_by_two_displays();
-    unknown_key["nodes"][2]["input_values"]["colour"] = serde_json::json!("red");
-    assert!(refusal_of(unknown_key).contains("carries the config key `colour`"));
+    unknown_key["nodes"][2]["input_values"]["color"] = serde_json::json!("red");
+    assert!(refusal_of(unknown_key).contains("carries the config key `color`"));
 }
 #[test]
 fn a_variable_node_whose_name_casts_like_another_nodes_is_refused() {

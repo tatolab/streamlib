@@ -5,7 +5,7 @@
 # projects this tool structurally cannot see, since none of them is a package in
 # the resolve graph and every one of them ships in the wheel. Not run in CI:
 # it needs `cargo-about` installed and reaches the network for crates that ship
-# no licence file of their own. The gate that runs on every PR is
+# no license file of their own. The gate that runs on every PR is
 # `cargo deny check licenses` (deny.toml) — that one is the durable half.
 
 # A superset of deny.toml's allow list, and deliberately so: deny.toml guards the
@@ -13,15 +13,15 @@
 # closure — `scripts/generate-third-party-notices.sh <dir>` passes `--config`
 # back to this one file so every wheel ships one licensing posture.
 #
-# Nothing is silently omitted if the two drift the other way: a licence in the
+# Nothing is silently omitted if the two drift the other way: a license in the
 # graph but not in `accepted` makes `cargo about generate` itself exit 1 with no
 # output at all, so the notices cannot be regenerated until this list is
-# widened. deny.toml guards its own direction, refusing the licence before it
+# widened. deny.toml guards its own direction, refusing the license before it
 # reaches the workspace.
 #
 # Order is preference, and it decides real obligations. Most of this closure is
 # `MIT OR Apache-2.0`: a disjunction is an election, and cargo-about takes the
-# first accepted arm. MIT and its neighbours come first because MIT asks only
+# first accepted arm. MIT and its neighbors come first because MIT asks only
 # that the notice be reproduced, which is exactly what this file does — whereas
 # Apache-2.0 §4(d) also requires propagating an upstream `NOTICE`, and
 # cargo-about does not collect those. Electing the arm the tooling can fully
@@ -55,7 +55,7 @@ accepted = [
 # Test-only code is not distributed, so it owes nothing. Build dependencies are
 # kept: `cc`, `cmake` and `bindgen` emit code and headers that end up inside the
 # artifact, and deciding case by case which of them left a trace is not a
-# judgement worth making per release.
+# judgment worth making per release.
 ignore-dev-dependencies = true
 ignore-build-dependencies = false
 ignore-transitive-dependencies = false
@@ -67,7 +67,7 @@ private = { ignore = true }
 [r-efi]
 accepted = ["MIT"]
 
-# `libbz2-rs-sys` is under bzip2's own permissive licence. It reaches only
+# `libbz2-rs-sys` is under bzip2's own permissive license. It reaches only
 # `tatolab-browser`'s closure, as a build dependency that unpacks the CEF
 # archive. The table matches by crate name, so the acceptance holds for
 # `libbz2-rs-sys` in every closure this file configures.

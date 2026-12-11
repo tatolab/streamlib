@@ -38,7 +38,7 @@ def ImageFrameProbe(
                 "width": frame.width,
                 "height": frame.height,
                 "format": frame.format,
-                "colour": dataclasses.asdict(frame.colour),
+                "color": dataclasses.asdict(frame.color),
                 "timestamp_ns": frame.timestamp_ns,
             }
         )

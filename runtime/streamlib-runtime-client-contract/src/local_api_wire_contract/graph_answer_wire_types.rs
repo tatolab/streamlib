@@ -69,9 +69,9 @@ pub struct StreamGraphOnTheWire {
     /// The name of the machine the stream runs on, the first part of
     /// `<machine>/<stream id>/<node>/<port>`.
     pub machine: String,
-    /// Every labelled group of the stream's own level: a spec key, read by nothing that runs.
+    /// Every labeled group of the stream's own level: a spec key, read by nothing that runs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub groups: Vec<LabelledNodeGroup>,
+    pub groups: Vec<LabeledNodeGroup>,
     /// What Tato Studio draws beside the nodes, its canvas notes, under the studio contract: a
     /// spec key, read by nothing that runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -89,12 +89,12 @@ pub struct StreamGraphOnTheWire {
     pub condition: Option<StreamConditionOnTheWire>,
 }
 
-/// A labelled group of one level's nodes, which a node joins by naming its `id` as its
+/// A labeled group of one level's nodes, which a node joins by naming its `id` as its
 /// `studio.group`; it changes nothing that runs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
-pub struct LabelledNodeGroup {
+pub struct LabeledNodeGroup {
     /// The group's UUID, the runtime's from its placement on.
     pub id: String,
     /// The group's title.
@@ -102,9 +102,9 @@ pub struct LabelledNodeGroup {
     /// What the group's nodes do, for the next person who reads the graph.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
-    /// The colour the studio draws the group with.
+    /// The color the studio draws the group with.
     #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub colour: String,
+    pub color: String,
 }
 
 /// One reference edge: an input of node `node` names node `referenced_node`. It carries no
@@ -144,7 +144,7 @@ pub struct GraphNodeOnTheWire {
     /// `value`.
     #[serde(default)]
     pub input_values: Map<String, Value>,
-    /// What the studio draws the node with: canvas position, group, comment, colour.
+    /// What the studio draws the node with: canvas position, group, comment, color.
     #[serde(default, skip_serializing_if = "Map::is_empty")]
     pub studio: Map<String, Value>,
     /// The inputs of a function node that no link feeds, that carry no saved value and that
@@ -221,9 +221,9 @@ pub struct GraphFragmentOnTheWire {
     pub nodes: Vec<GraphNodeOnTheWire>,
     /// Every link between those nodes' ports.
     pub links: Vec<GraphLinkOnTheWire>,
-    /// Every labelled group of the fragment's nodes, made by its graph generator.
+    /// Every labeled group of the fragment's nodes, made by its graph generator.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub groups: Vec<LabelledNodeGroup>,
+    pub groups: Vec<LabeledNodeGroup>,
 }
 
 /// A node's input ports and output ports.

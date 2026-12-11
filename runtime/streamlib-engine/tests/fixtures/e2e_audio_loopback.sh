@@ -5,7 +5,7 @@
 # Known-signal audio loopback gate.
 #
 # Sister fixture to e2e_fixture_psnr_test_pattern.sh. Where that one guards the
-# encode colour path by comparing each bar's colour to a baseline, this one
+# encode color path by comparing each bar's color to a baseline, this one
 # guards the audio path by playing a signal whose every property is known and
 # measuring what comes back: the tone's frequency, amplitude and distortion,
 # and the symbol stream's identity AND spacing.
@@ -32,7 +32,7 @@
 #   tap-audible  the same tap unmuted, so the signal also plays out loud.
 #   acoustic     `afplay` out of the built-in speakers and `ffmpeg` in off the
 #                built-in microphone, pinned by name, through the air, scored
-#                with the analyser's acoustic parameter set.
+#                with the analyzer's acoustic parameter set.
 #
 # The two audible paths run attended only: they refuse with 77 unless
 # STREAMLIB_RUN_ATTENDED_AUDIBLE_TESTS=1 says someone is listening. The tap
@@ -143,13 +143,13 @@ if [ "$PLATFORM" = Darwin ] && [ "$LOOPBACK_PATH" != acoustic ]; then
         echo "SKIP: this Mac has no output device for the tap to hear" >&2
         exit 77
     fi
-    PROCESS_TAP_MUTE_BEHAVIOUR=muted
-    [ "$LOOPBACK_PATH" = tap-audible ] && PROCESS_TAP_MUTE_BEHAVIOUR=unmuted
+    PROCESS_TAP_MUTE_BEHAVIOR=muted
+    [ "$LOOPBACK_PATH" = tap-audible ] && PROCESS_TAP_MUTE_BEHAVIOR=unmuted
 
-    echo "playing into a $PROCESS_TAP_MUTE_BEHAVIOUR process tap of $SPEAKER_UID, no StreamLib" >&2
+    echo "playing into a $PROCESS_TAP_MUTE_BEHAVIOR process tap of $SPEAKER_UID, no StreamLib" >&2
     "$PYTHON" "$HERE/process_tap_loopback_without_the_engine.py" \
         "$OUTPUT_DIR/known_signal.wav" "$OUTPUT_DIR/captured.wav" \
-        "$SPEAKER_UID" "$PROCESS_TAP_MUTE_BEHAVIOUR" >"$OUTPUT_DIR/capture_device.txt"
+        "$SPEAKER_UID" "$PROCESS_TAP_MUTE_BEHAVIOR" >"$OUTPUT_DIR/capture_device.txt"
     PROCESS_TAP_LOOP_STATUS=$?
     [ "$PROCESS_TAP_LOOP_STATUS" -eq 77 ] && exit 77
     if [ "$PROCESS_TAP_LOOP_STATUS" -ne 0 ] || ! [ -s "$OUTPUT_DIR/captured.wav" ]; then
@@ -168,7 +168,7 @@ if [ "$PLATFORM" = Darwin ] && [ "$LOOPBACK_PATH" != acoustic ]; then
         exit 1
     fi
 
-    "$PYTHON" "$HERE/known_audio_signal.py" analyse \
+    "$PYTHON" "$HERE/known_audio_signal.py" analyze \
         "$OUTPUT_DIR/captured.wav" "$OUTPUT_DIR/spectrogram.png" \
         | tee "$OUTPUT_DIR/report.json"
     VERDICT=${PIPESTATUS[0]}
@@ -247,7 +247,7 @@ if [ "$PLATFORM" = Darwin ]; then
         exit 1
     fi
 
-    "$PYTHON" "$HERE/known_audio_signal.py" analyse \
+    "$PYTHON" "$HERE/known_audio_signal.py" analyze \
         "$OUTPUT_DIR/captured.wav" "$OUTPUT_DIR/spectrogram.png" --path acoustic \
         | tee "$OUTPUT_DIR/report.json"
     VERDICT=${PIPESTATUS[0]}
@@ -316,7 +316,7 @@ sleep 0.5
 kill "$RECORDER_PID" 2>/dev/null
 wait "$RECORDER_PID" 2>/dev/null
 
-"$PYTHON" "$HERE/known_audio_signal.py" analyse \
+"$PYTHON" "$HERE/known_audio_signal.py" analyze \
     "$OUTPUT_DIR/captured.wav" "$OUTPUT_DIR/spectrogram.png" \
     | tee "$OUTPUT_DIR/report.json"
 VERDICT=${PIPESTATUS[0]}

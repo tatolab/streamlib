@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The behavioural gate on where a Python class node runs.
+"""The behavioral gate on where a Python class node runs.
 
 Every Python class node runs in its own child process of `tatolabd` — own
 interpreter, own GIL: `tatolabd` never imports the node's module, and the
@@ -26,7 +26,7 @@ from helper_placement_nodes import (
     RAW_MESSAGE_PAYLOAD_BYTES,
 )
 from helper_placement_streams import (
-    first_labelled_source_into_sink,
+    first_labeled_source_into_sink,
     function_node_run_as_python_into_a_class_lending_it_to_native_code,
     function_node_run_as_python_into_python_records_sink,
     function_nodes_read_by_two_native_converters_into_python_sink,
@@ -36,12 +36,12 @@ from helper_placement_streams import (
     python_source_through_a_gate_that_crashes_on_cue_into_python_sink,
     python_source_through_a_gate_into_two_python_sinks,
     python_source_through_a_rust_gate_into_python_sink,
-    only_labelled_source_into_sink,
+    only_labeled_source_into_sink,
     raw_message_payload_source_into_sink,
     rust_function_nodes_in_islands_beside_python_ones,
     wave_into_python_sink_reporting_each_batch_it_reads,
     wave_into_remap_into_python_sink,
-    two_labelled_sources_each_into_its_own_sink,
+    two_labeled_sources_each_into_its_own_sink,
 )
 from helper_process_observation import (
     assert_runs_in_a_process_of_its_own_beneath,
@@ -78,7 +78,7 @@ def test_adding_a_node_loads_nothing_into_the_app(
     module_import_record_directory = tmp_path / "module-import-records"
     module_import_record_directory.mkdir()
     tatolabd = start_tatolabd_running_stream(
-        first_labelled_source_into_sink,
+        first_labeled_source_into_sink,
         extra_environment={
             MODULE_IMPORT_RECORD_DIRECTORY_ENVIRONMENT_VARIABLE: str(module_import_record_directory)
         },
@@ -113,7 +113,7 @@ def test_a_bag_is_produced_in_a_process_that_is_not_the_apps(
 ):
     """The pid rides in the bag, so the claim is about where `process` ran —
     not about what the engine logged it was going to do."""
-    tatolabd = start_tatolabd_running_stream(only_labelled_source_into_sink)
+    tatolabd = start_tatolabd_running_stream(only_labeled_source_into_sink)
     sink_report = tatolabd.await_marker("SINK_PID")
     sink_pid, upstream_pid = sink_report["sink_pid"], sink_report["upstream_pid"]
     assert_runs_in_a_process_of_its_own_beneath(upstream_pid, tatolabd.pid)
@@ -185,7 +185,7 @@ def test_two_instances_of_one_class_get_two_processes(
     start_tatolabd_running_stream: StartTatolabdRunningStream,
 ):
     """Registration is per class; placement is per instance."""
-    tatolabd = start_tatolabd_running_stream(two_labelled_sources_each_into_its_own_sink)
+    tatolabd = start_tatolabd_running_stream(two_labeled_sources_each_into_its_own_sink)
     # Awaited twice without naming a label: the two instances report in
     # whichever order they finish booting.
     tatolabd.await_marker("SOURCE_PID", occurrence=2)

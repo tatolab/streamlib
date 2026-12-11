@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The engine's colour converter run on surfaces named by id: a YCbCr pixel
+//! The engine's color converter run on surfaces named by id: a YCbCr pixel
 //! buffer — a camera's imported DMA-BUF, a decoder's output — converted into
 //! an RGBA texture a stream publishes; on Linux an RGBA texture converted into
 //! a YUYV pixel buffer the CPU hands a V4L2 device; and on macOS an RGBA
@@ -529,7 +529,7 @@ fn foreign_dma_buf_read_through_a_host_mapping(
         tier = host_mapping_read_by_gpu.tier().as_str(),
         why_the_dma_buf_is_not_imported,
         host_pointer_import_refusal = ?host_mapping_read_by_gpu.fallback_reason(),
-        "a foreign device's DMA-BUF reaches the colour converter through a host mapping"
+        "a foreign device's DMA-BUF reaches the color converter through a host mapping"
     );
     Ok(SurfaceColorConversionSource {
         pixels: SurfaceColorConversionSourcePixels::ForeignDmaBufReadThroughAHostMapping {

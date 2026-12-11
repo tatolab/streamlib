@@ -103,7 +103,7 @@
       "id": "b25c34a4-0a07-4453-900c-3cd84c289496",
       "input_values": {
         "smallest_region_kept_share": 0.2,
-        "background_colour_tolerance": 0.06
+        "background_color_tolerance": 0.06
       },
       "name": "segment_body_parts",
       "studio": {
@@ -172,7 +172,7 @@
           "asset": "b4b12b95-5f38-4907-bc4e-a34836546442"
         }
       },
-      "name": "colour_grade",
+      "name": "color_grade",
       "studio": {
         "contract": 1,
         "position": [
@@ -180,7 +180,7 @@
           150
         ]
       },
-      "type": "imports/core-nodes/core_nodes.colour_grade:ColourGrade"
+      "type": "imports/core-nodes/core_nodes.color_grade:ColorGrade"
     },
     {
       "id": "b5dba51b-1894-432a-b72e-1dd11b5b4775",

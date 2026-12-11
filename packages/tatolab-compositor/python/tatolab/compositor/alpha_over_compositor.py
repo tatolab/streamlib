@@ -282,7 +282,7 @@ class AlphaOverCompositing:
             return
         composite = self._composite(gpu_limited_access, kernels, layers, canvas)
         write(
-            TextureToWrite.of_texture(composite, backmost_frame.colour),
+            TextureToWrite.of_texture(composite, backmost_frame.color),
             backmost_frame.timestamp_ns,
         )
 

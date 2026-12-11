@@ -4,7 +4,7 @@
 //! Publishing encoded media to a WHIP endpoint.
 
 use crate::error::{Result, WebRtcExtensionError};
-use crate::http_signalling::WhipWhepSignallingClient;
+use crate::http_signaling::WhipWhepSignalingClient;
 use crate::opus_packet::{OPUS_WIRE_SAMPLE_RATE_HZ, describe_opus_packet};
 use crate::session_description::opus_format_parameters_for_offer;
 use crate::webrtc_peer_connection::{
@@ -38,7 +38,7 @@ pub(crate) struct PublishedMediaSet {
 
 /// One connected WHIP session: at most one video track and one audio track.
 pub(crate) struct WhipPublishingSession {
-    signalling: WhipWhepSignallingClient,
+    signaling: WhipWhepSignalingClient,
     peer_connection: Arc<RTCPeerConnection>,
     video_track: Option<Arc<TrackLocalStaticSample>>,
     audio_track: Option<Arc<TrackLocalStaticSample>>,
@@ -58,7 +58,7 @@ impl WhipPublishingSession {
             });
         }
 
-        let signalling = WhipWhepSignallingClient::new(endpoint_url, bearer_token, PROTOCOL)?;
+        let signaling = WhipWhepSignalingClient::new(endpoint_url, bearer_token, PROTOCOL)?;
         let opus_format_parameters =
             opus_format_parameters_for_offer(media.audio_channels.unwrap_or(2));
 
@@ -94,13 +94,13 @@ impl WhipPublishingSession {
         set_every_track_send_only(&peer_connection).await;
 
         let sdp_offer = create_offer_once_ice_has_gathered(&peer_connection, PROTOCOL).await?;
-        let opened = signalling.post_offer(&sdp_offer).await?;
+        let opened = signaling.post_offer(&sdp_offer).await?;
         apply_the_relays_answer(&peer_connection, opened.sdp_answer, PROTOCOL).await?;
-        trickle_gathered_candidates(&signalling, &opened.session_url, gathered_candidates).await;
+        trickle_gathered_candidates(&signaling, &opened.session_url, gathered_candidates).await;
 
         tracing::info!(session_url = opened.session_url, "WHIP session connected");
         Ok(Self {
-            signalling,
+            signaling,
             peer_connection,
             video_track,
             audio_track,
@@ -154,7 +154,7 @@ impl WhipPublishingSession {
     pub(crate) async fn close(&self) {
         close_the_session(
             &self.peer_connection,
-            &self.signalling,
+            &self.signaling,
             &self.session_url,
             PROTOCOL,
         )
@@ -269,7 +269,7 @@ fn collect_ice_candidates(
 /// A relay that does not implement trickle answers with an error, which is not
 /// a connect failure — the offer already carried every gathered candidate.
 async fn trickle_gathered_candidates(
-    signalling: &WhipWhepSignallingClient,
+    signaling: &WhipWhepSignalingClient,
     session_url: &str,
     mut gathered: mpsc::UnboundedReceiver<String>,
 ) {
@@ -280,7 +280,7 @@ async fn trickle_gathered_candidates(
     if candidates.is_empty() {
         return;
     }
-    if let Err(failure) = signalling
+    if let Err(failure) = signaling
         .patch_ice_candidates(session_url, candidates.join("\r\n"))
         .await
     {

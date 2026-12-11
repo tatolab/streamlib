@@ -46,7 +46,7 @@ IMAGENET_STD = (0.229, 0.224, 0.225)
 WRONG_MEAN = tuple(value + 0.1 for value in IMAGENET_MEAN)
 
 # Bilinear weights are quantized on the GPU (8 sub-texel bits on common
-# drivers), so a sharp colour-bar edge may land a level off torch's.
+# drivers), so a sharp color-bar edge may land a level off torch's.
 TOLERATED_ERROR_IN_PIXEL_LEVELS = 1.5
 
 NATURAL_TORCH_DEVICE_TYPE = "mps" if sys.platform == "darwin" else "cuda"

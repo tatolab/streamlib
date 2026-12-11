@@ -20,18 +20,18 @@ __all__ = [
     "WhepPlayerThread",
     "WhepPlayerThreadEnded",
     "WhepSessionNotOpened",
-    "WhepSignallingFailed",
+    "WhepSignalingFailed",
     "WhipPeerConnectionFailed",
     "WhipSession",
     "WhipSessionNotOpened",
-    "WhipSignallingFailed",
+    "WhipSignalingFailed",
     "monotonic_now_ns",
 ]
 
 class WhipSessionNotOpened(RuntimeError):
     """A WHIP session did not open; the session already publishing keeps publishing."""
 
-class WhipSignallingFailed(WhipSessionNotOpened):
+class WhipSignalingFailed(WhipSessionNotOpened):
     """The WHIP endpoint refused the offer or did not answer it."""
 
 class WhipPeerConnectionFailed(WhipSessionNotOpened):
@@ -40,7 +40,7 @@ class WhipPeerConnectionFailed(WhipSessionNotOpened):
 class WhepSessionNotOpened(RuntimeError):
     """A WHEP session did not open; the endpoint already playing keeps playing."""
 
-class WhepSignallingFailed(WhepSessionNotOpened):
+class WhepSignalingFailed(WhepSessionNotOpened):
     """The WHEP endpoint refused the offer or did not answer it."""
 
 class WhepPeerConnectionFailed(WhepSessionNotOpened):

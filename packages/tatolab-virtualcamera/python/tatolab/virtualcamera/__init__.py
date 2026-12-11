@@ -541,7 +541,7 @@ class VirtualCamera:
                 frame.width,
                 frame.height,
                 frames_per_second,
-                yuyv_picture_color_of(frame.colour),
+                yuyv_picture_color_of(frame.color),
                 self._camera_name,
             )
             self._yuyv_pixel_buffer = ctx.gpu_limited_access.acquire_pixel_buffer(
@@ -654,7 +654,7 @@ def VirtualCameraSink(
     and creates it again while the stream plays. A camera that fails to open shows on the
     node, and frames are dropped until the next change.
 
-    The camera's format follows the extent and colour of the first frame of
+    The camera's format follows the extent and color of the first frame of
     each extent, and its frame interval follows the interval from that frame to
     the next, so a loopback camera starts on the second frame. An extent change
     re-negotiates the format, which readers see as the camera re-plugged.

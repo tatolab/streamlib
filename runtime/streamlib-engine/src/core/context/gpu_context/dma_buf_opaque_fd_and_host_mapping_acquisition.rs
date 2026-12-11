@@ -150,7 +150,7 @@ impl GpuContext {
     /// process) receives the frame in its own dialect without the engine
     /// exposing any Vulkan.
     ///
-    /// Only a DMA-BUF-flavoured allocation can answer — pixel-buffer pool
+    /// Only a DMA-BUF-flavored allocation can answer — pixel-buffer pool
     /// buffers on a device that exports DMA-BUF. An OPAQUE_FD allocation,
     /// which is what a pool buffer is on a device that does not, has no
     /// DMA-BUF export path, so this is refused by name rather than returning

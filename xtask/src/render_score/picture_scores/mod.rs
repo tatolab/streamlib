@@ -13,15 +13,15 @@ use anyhow::Result;
 
 use crate::rgba8_image::Rgba8Image;
 
-/// The grey a pixel left out of the score is painted in the error map, so the map shows what
+/// The gray a pixel left out of the score is painted in the error map, so the map shows what
 /// was not scored rather than a false zero.
-const LEFT_OUT_GREY: u8 = 96;
+const LEFT_OUT_GRAY: u8 = 96;
 
 /// SSIM's window: Gaussian, 11 taps, sigma 1.5.
 const SSIM_WINDOW_RADIUS: usize = 5;
 const SSIM_WINDOW_SIGMA: f64 = 1.5;
 
-/// SSIM's stabilising constants, `(K × L)²` for an 8-bit range `L` of 255.
+/// SSIM's stabilizing constants, `(K × L)²` for an 8-bit range `L` of 255.
 const SSIM_LUMINANCE_CONSTANT: f64 = (0.01 * 255.0) * (0.01 * 255.0);
 const SSIM_CONTRAST_CONSTANT: f64 = (0.03 * 255.0) * (0.03 * 255.0);
 
@@ -84,7 +84,7 @@ pub struct PictureScores {
     pub flip: f64,
     /// SSIM's mean over the counted pixels, 1 for identical.
     pub structural_similarity: f64,
-    /// FLIP's per-pixel error through the magma colour map, left-out pixels in grey.
+    /// FLIP's per-pixel error through the magma color map, left-out pixels in gray.
     pub flip_error_map: Rgba8Image,
 }
 
@@ -113,7 +113,7 @@ impl PictureScores {
             nv_flip::DEFAULT_PIXELS_PER_DEGREE,
         );
         let flip = scored.mean_of(flip_errors.to_vec().into_iter().map(f64::from));
-        let flip_error_map = error_map_with_left_out_pixels_grey(&flip_errors, scored)?;
+        let flip_error_map = error_map_with_left_out_pixels_gray(&flip_errors, scored)?;
 
         let structural_similarity = scored.mean_of(
             structural_similarity_map(&bt709_luma_of(reference), &bt709_luma_of(capture), extent)
@@ -153,12 +153,12 @@ pub(crate) fn bt709_luma_of(picture: &Rgba8Image) -> Vec<f64> {
         .collect()
 }
 
-fn error_map_with_left_out_pixels_grey(
+fn error_map_with_left_out_pixels_gray(
     flip_errors: &nv_flip::FlipImageFloat,
     scored: &ScoredPixels,
 ) -> Result<Rgba8Image> {
-    let coloured = flip_errors.apply_color_lut(&nv_flip::magma_lut()).to_vec();
-    let rgba_bytes = coloured
+    let colored = flip_errors.apply_color_lut(&nv_flip::magma_lut()).to_vec();
+    let rgba_bytes = colored
         .as_chunks::<3>()
         .0
         .iter()
@@ -167,7 +167,7 @@ fn error_map_with_left_out_pixels_grey(
             if scored.counts(pixel_index) {
                 [rgb[0], rgb[1], rgb[2], 0xFF]
             } else {
-                [LEFT_OUT_GREY, LEFT_OUT_GREY, LEFT_OUT_GREY, 0xFF]
+                [LEFT_OUT_GRAY, LEFT_OUT_GRAY, LEFT_OUT_GRAY, 0xFF]
             }
         })
         .collect();
@@ -199,7 +199,7 @@ fn structural_similarity_map(reference: &[f64], capture: &[f64], extent: (u32, u
         .collect()
 }
 
-/// `plane` through SSIM's normalised Gaussian window, rows then columns, clamping at the edges.
+/// `plane` through SSIM's normalized Gaussian window, rows then columns, clamping at the edges.
 fn gaussian_blurred(plane: &[f64], (pixel_width, pixel_height): (u32, u32)) -> Vec<f64> {
     let (width, height) = (pixel_width as usize, pixel_height as usize);
     let taps: Vec<f64> = (0..=2 * SSIM_WINDOW_RADIUS)

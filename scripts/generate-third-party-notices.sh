@@ -8,8 +8,8 @@
 # wheel carries, sources a build script fetches), when it has one.
 #
 # Needs cargo-about (`cargo install --locked cargo-about --features cli`) and
-# the network for crates that ship no licence file of their own. Not a CI gate:
-# the licence check on every PR is `cargo deny check licenses`.
+# the network for crates that ship no license file of their own. Not a CI gate:
+# the license check on every PR is `cargo deny check licenses`.
 #
 # Usage:
 #   scripts/generate-third-party-notices.sh                     # the engine workspace
@@ -26,7 +26,7 @@ appendix_file="$project_directory/THIRD-PARTY-NOTICES.appendix.md"
 
 # Every project shares the workspace's about.toml and about.hbs, so one repo
 # takes one licensing posture. --all-features reads the graph deny.toml checks.
-generated_licence_texts="$(
+generated_license_texts="$(
   cargo about generate --locked --all-features \
     --config about.toml \
     --manifest-path "$project_directory/Cargo.toml" \
@@ -35,7 +35,7 @@ generated_licence_texts="$(
 
 {
   cat "$preamble_file"
-  printf '%s\n' "$generated_licence_texts"
+  printf '%s\n' "$generated_license_texts"
   if [[ -f "$appendix_file" ]]; then
     printf '\n\n'
     cat "$appendix_file"

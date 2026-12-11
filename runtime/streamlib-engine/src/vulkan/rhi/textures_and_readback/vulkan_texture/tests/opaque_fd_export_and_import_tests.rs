@@ -125,8 +125,8 @@ pub(super) fn submit_one_shot_commands_and_wait(
     }
 }
 
-/// A barrier of the whole colour image from `old_layout` to `new_layout`.
-pub(super) fn whole_colour_image_barrier(
+/// A barrier of the whole color image from `old_layout` to `new_layout`.
+pub(super) fn whole_color_image_barrier(
     image: vk::Image,
     old_layout: vk::ImageLayout,
     new_layout: vk::ImageLayout,
@@ -150,7 +150,7 @@ pub(super) fn whole_colour_image_barrier(
 }
 
 /// A node output pool's worth of 1080p OPAQUE_FD images, each cleared to
-/// its own colour and imported onto a consumer device that holds every
+/// its own color and imported onto a consumer device that holds every
 /// import at once — as a module's per-slot import cache does — reads back
 /// on the consumer as the exporter wrote it, never as zeros.
 #[cfg_attr(
@@ -216,13 +216,13 @@ fn every_opaque_fd_image_of_a_held_pool_reads_back_on_a_consumer_as_the_exporter
             | TextureUsages::COPY_SRC
             | TextureUsages::COPY_DST,
     );
-    let slot_colour = |slot: u8| [slot.wrapping_mul(7).wrapping_add(40), 200, 255 - slot, 255];
+    let slot_color = |slot: u8| [slot.wrapping_mul(7).wrapping_add(40), 200, 255 - slot, 255];
     let mut held_pool = Vec::new();
     for slot in 0..POOL_SLOTS {
         let exported = HostVulkanTexture::new_opaque_fd_export(&device, &descriptor)
             .expect("an OPAQUE_FD export image");
         let exported_image = exported.image().expect("an allocated image");
-        let [red, green, blue, alpha] = slot_colour(slot).map(|channel| f32::from(channel) / 255.0);
+        let [red, green, blue, alpha] = slot_color(slot).map(|channel| f32::from(channel) / 255.0);
         submit_one_shot_commands_and_wait(
             device.device(),
             device.queue(),
@@ -235,7 +235,7 @@ fn every_opaque_fd_image_of_a_held_pool_reads_back_on_a_consumer_as_the_exporter
                     vk::DependencyFlags::empty(),
                     &[] as &[vk::MemoryBarrier],
                     &[] as &[vk::BufferMemoryBarrier],
-                    &[whole_colour_image_barrier(
+                    &[whole_color_image_barrier(
                         exported_image,
                         vk::ImageLayout::UNDEFINED,
                         vk::ImageLayout::TRANSFER_DST_OPTIMAL,
@@ -261,7 +261,7 @@ fn every_opaque_fd_image_of_a_held_pool_reads_back_on_a_consumer_as_the_exporter
                     vk::DependencyFlags::empty(),
                     &[] as &[vk::MemoryBarrier],
                     &[] as &[vk::BufferMemoryBarrier],
-                    &[whole_colour_image_barrier(
+                    &[whole_color_image_barrier(
                         exported_image,
                         vk::ImageLayout::TRANSFER_DST_OPTIMAL,
                         vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
@@ -308,7 +308,7 @@ fn every_opaque_fd_image_of_a_held_pool_reads_back_on_a_consumer_as_the_exporter
                     vk::DependencyFlags::empty(),
                     &[] as &[vk::MemoryBarrier],
                     &[] as &[vk::BufferMemoryBarrier],
-                    &[whole_colour_image_barrier(
+                    &[whole_color_image_barrier(
                         imported.image(),
                         vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
                         vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
@@ -340,7 +340,7 @@ fn every_opaque_fd_image_of_a_held_pool_reads_back_on_a_consumer_as_the_exporter
                     vk::DependencyFlags::empty(),
                     &[] as &[vk::MemoryBarrier],
                     &[] as &[vk::BufferMemoryBarrier],
-                    &[whole_colour_image_barrier(
+                    &[whole_color_image_barrier(
                         imported.image(),
                         vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
                         vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
@@ -356,7 +356,7 @@ fn every_opaque_fd_image_of_a_held_pool_reads_back_on_a_consumer_as_the_exporter
                 READBACK_BYTE_SIZE as usize,
             )
         };
-        let expected = slot_colour(*slot);
+        let expected = slot_color(*slot);
         let (pixels_read_back, _) = read_back.as_chunks::<4>();
         let pixels_read_back_wrong = pixels_read_back
             .iter()
@@ -445,7 +445,7 @@ fn opaque_fd_export_follows_what_the_device_reports_for_the_format_and_usage() {
                 refusal.contains(TextureFormat::Rgba8UnormSrgb.wire_name())
                     && refusal.contains("storage_binding")
                     && refusal.contains("OPAQUE_FD"),
-                "the refusal names the format and the flavour: {refusal}"
+                "the refusal names the format and the flavor: {refusal}"
             );
         }
         (reported, allocated) => panic!(

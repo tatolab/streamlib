@@ -112,7 +112,7 @@ fn iosurface_raw_handle_is_macos_only_error() -> PyErr {
     PyRuntimeError::new_err(
         "export_iosurface is macOS-only: an IOSurface Mach port is a macOS handle, and a \
          surface on this platform is a file-descriptor allocation: its raw handle is \
-         `export_dma_buf` for the DMA-BUF flavour or `export_opaque_fd` for OPAQUE_FD",
+         `export_dma_buf` for the DMA-BUF flavor or `export_opaque_fd` for OPAQUE_FD",
     )
 }
 

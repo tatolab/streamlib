@@ -776,9 +776,9 @@ impl StreamGraphTransactionExecutor<'_> {
             &|own| reached.the_drawn_uuid_of(own),
             what_the_answer_names_of_each_added_node,
         );
-        for labelled in node_by_label.values_mut() {
-            if edit.node() == Some(*labelled) && !reached.is_the_streams_own_level() {
-                *labelled = reached.the_drawn_uuid_of(*labelled);
+        for labeled in node_by_label.values_mut() {
+            if edit.node() == Some(*labeled) && !reached.is_the_streams_own_level() {
+                *labeled = reached.the_drawn_uuid_of(*labeled);
             }
         }
         if reached.is_the_streams_own_level() {

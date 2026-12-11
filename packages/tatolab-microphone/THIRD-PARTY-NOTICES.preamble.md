@@ -1,7 +1,7 @@
 # Third-party notices
 
 StreamLib distributes third-party code. This file reproduces each dependency's
-copyright notice and licence text as of its last regeneration, as BSD-3 and MIT
+copyright notice and license text as of its last regeneration, as BSD-3 and MIT
 require of a binary distribution and as Apache-2.0 §4(d) requires of upstream
 `NOTICE` contents. Regeneration is a manual step, so a dependency added since
 then may not be listed — please report one rather than assume it was excluded
@@ -16,8 +16,8 @@ implied here.
 
 **Generated — do not edit.** Regenerate with
 `scripts/generate-third-party-notices.sh packages/tatolab-microphone`;
-the accepted licences are the workspace's own `about.toml`, which this project
-shares — a licence outside that list fails the regeneration itself rather than
+the accepted licenses are the workspace's own `about.toml`, which this project
+shares — a license outside that list fails the regeneration itself rather than
 landing here quietly. StreamLib's own terms are in [`LICENSE`](LICENSE) and are
 not reproduced below.
 

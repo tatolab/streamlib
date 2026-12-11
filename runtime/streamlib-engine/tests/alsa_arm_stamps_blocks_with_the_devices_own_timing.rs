@@ -6,7 +6,7 @@
 //!
 //! The arm is constructed directly rather than reached through
 //! `probe_audio_device_backend`. The chain takes the first arm that opens and
-//! no dial overrides it — which is the decided behaviour — so on any machine
+//! no dial overrides it — which is the decided behavior — so on any machine
 //! with a PipeWire session the probe answers "pipewire" and this arm would
 //! never be exercised.
 //!

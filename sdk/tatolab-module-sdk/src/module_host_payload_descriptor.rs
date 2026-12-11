@@ -5,7 +5,7 @@
 //! payload descriptor carries, read and written in the engine's wire layout:
 //! an Image frame's body is its GPU pool slot in bytes 0..40, then width,
 //! height and texture format as little-endian `u32`s, its four H.273 code
-//! points, and the id of the colour space it names as a little-endian
+//! points, and the id of the color space it names as a little-endian
 //! `u16`; a Channels block's is its start sample as a little-endian `u64`,
 //! then sample rate, channel count, samples per channel and sample type as
 //! little-endian `u32`s; a Packets unit's is its codec name, UTF-8 and
@@ -22,8 +22,8 @@ const IMAGE_FRAME_GPU_POOL_SLOT_FRAME_BYTES: usize = 40;
 const IMAGE_FRAME_WIDTH_OFFSET: usize = 40;
 const IMAGE_FRAME_HEIGHT_OFFSET: usize = 44;
 const IMAGE_FRAME_TEXTURE_FORMAT_OFFSET: usize = 48;
-const IMAGE_FRAME_COLOUR_OFFSET: usize = 52;
-const IMAGE_FRAME_COLOUR_SPACE_OFFSET: usize = 56;
+const IMAGE_FRAME_COLOR_OFFSET: usize = 52;
+const IMAGE_FRAME_COLOR_SPACE_OFFSET: usize = 56;
 const PACKETS_UNIT_CODEC_BYTES: usize = 32;
 const CHANNELS_BLOCK_START_SAMPLE_OFFSET: usize = 0;
 const CHANNELS_BLOCK_SAMPLE_RATE_OFFSET: usize = 8;
@@ -34,14 +34,14 @@ const CHANNELS_BLOCK_SAMPLE_TYPE_OFFSET: usize = 20;
 /// The H.273 code point that states nothing about an axis.
 pub const MODULE_HOST_H273_UNSPECIFIED: u8 = 2;
 
-/// The colour space id of an Image frame that names none; an 8-bit RGB picture
+/// The color space id of an Image frame that names none; an 8-bit RGB picture
 /// naming none reads as display-referred sRGB.
-pub const MODULE_HOST_NO_COLOUR_SPACE: u16 = 0;
+pub const MODULE_HOST_NO_COLOR_SPACE: u16 = 0;
 
-/// An Image frame's colour as its four ITU-T H.273 code points; `2`
+/// An Image frame's color as its four ITU-T H.273 code points; `2`
 /// (unspecified) on an axis the frame does not state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ModuleHostImageFrameH273Colour {
+pub struct ModuleHostImageFrameH273Color {
     pub primaries: u8,
     pub transfer: u8,
     pub matrix: u8,
@@ -56,11 +56,11 @@ pub struct ModuleHostImageFrame {
     pub height: u32,
     /// The engine's `TextureFormat`, as its `repr(u32)` value.
     pub texture_format: u32,
-    pub colour: ModuleHostImageFrameH273Colour,
-    /// The id of the colour space the frame names, as
-    /// [`crate::colour_space_names`] holds it; [`MODULE_HOST_NO_COLOUR_SPACE`]
+    pub color: ModuleHostImageFrameH273Color,
+    /// The id of the color space the frame names, as
+    /// [`crate::color_space_names`] holds it; [`MODULE_HOST_NO_COLOR_SPACE`]
     /// for a frame that names none.
-    pub colour_space: u16,
+    pub color_space: u16,
 }
 
 /// The sample type of a Channels block, by its wire value.
@@ -235,36 +235,36 @@ impl ModuleHostImageFrame {
             MODULE_HOST_TABLE_PAYLOAD_KIND_IMAGE_FRAME,
         )?;
         let body = &payload_descriptor.body;
-        let colour = &body[IMAGE_FRAME_COLOUR_OFFSET..IMAGE_FRAME_COLOUR_OFFSET + 4];
+        let color = &body[IMAGE_FRAME_COLOR_OFFSET..IMAGE_FRAME_COLOR_OFFSET + 4];
         Ok(Self {
             width: u32_at(body, IMAGE_FRAME_WIDTH_OFFSET),
             height: u32_at(body, IMAGE_FRAME_HEIGHT_OFFSET),
             texture_format: u32_at(body, IMAGE_FRAME_TEXTURE_FORMAT_OFFSET),
-            colour: ModuleHostImageFrameH273Colour {
-                primaries: colour[0],
-                transfer: colour[1],
-                matrix: colour[2],
-                range: colour[3],
+            color: ModuleHostImageFrameH273Color {
+                primaries: color[0],
+                transfer: color[1],
+                matrix: color[2],
+                range: color[3],
             },
-            colour_space: u16_at(body, IMAGE_FRAME_COLOUR_SPACE_OFFSET),
+            color_space: u16_at(body, IMAGE_FRAME_COLOR_SPACE_OFFSET),
         })
     }
 
-    /// The colour space the frame names; `None` for one that names none, or names an id this
+    /// The color space the frame names; `None` for one that names none, or names an id this
     /// table lacks.
-    pub fn colour_space_name(&self) -> Option<&'static crate::colour_space_names::ColourSpaceName> {
-        crate::colour_space_names::colour_space_of_id(self.colour_space)
+    pub fn color_space_name(&self) -> Option<&'static crate::color_space_names::ColorSpaceName> {
+        crate::color_space_names::color_space_of_id(self.color_space)
     }
 
     /// Why an input on `port_name` whose pixel formats are all 8-bit refuses this frame, in the
-    /// words a Python node's input uses: a float picture, one in a linear colour space, or one
-    /// in a colour space this table lacks; `None` for an 8-bit display picture it reads.
+    /// words a Python node's input uses: a float picture, one in a linear color space, or one
+    /// in a color space this table lacks; `None` for an 8-bit display picture it reads.
     #[must_use]
     pub fn refusal_by_an_8_bit_display_input(&self, port_name: &str) -> Option<String> {
-        crate::colour_space_names::refusal_of_a_picture_an_8_bit_display_input_cannot_read(
+        crate::color_space_names::refusal_of_a_picture_an_8_bit_display_input_cannot_read(
             port_name,
             self.texture_format,
-            self.colour_space,
+            self.color_space,
         )
     }
 
@@ -285,16 +285,16 @@ impl ModuleHostImageFrame {
             .copy_from_slice(&self.width.to_le_bytes());
         body[IMAGE_FRAME_HEIGHT_OFFSET..IMAGE_FRAME_TEXTURE_FORMAT_OFFSET]
             .copy_from_slice(&self.height.to_le_bytes());
-        body[IMAGE_FRAME_TEXTURE_FORMAT_OFFSET..IMAGE_FRAME_COLOUR_OFFSET]
+        body[IMAGE_FRAME_TEXTURE_FORMAT_OFFSET..IMAGE_FRAME_COLOR_OFFSET]
             .copy_from_slice(&self.texture_format.to_le_bytes());
-        body[IMAGE_FRAME_COLOUR_OFFSET..IMAGE_FRAME_COLOUR_OFFSET + 4].copy_from_slice(&[
-            self.colour.primaries,
-            self.colour.transfer,
-            self.colour.matrix,
-            self.colour.range,
+        body[IMAGE_FRAME_COLOR_OFFSET..IMAGE_FRAME_COLOR_OFFSET + 4].copy_from_slice(&[
+            self.color.primaries,
+            self.color.transfer,
+            self.color.matrix,
+            self.color.range,
         ]);
-        body[IMAGE_FRAME_COLOUR_SPACE_OFFSET..IMAGE_FRAME_COLOUR_SPACE_OFFSET + 2]
-            .copy_from_slice(&self.colour_space.to_le_bytes());
+        body[IMAGE_FRAME_COLOR_SPACE_OFFSET..IMAGE_FRAME_COLOR_SPACE_OFFSET + 2]
+            .copy_from_slice(&self.color_space.to_le_bytes());
         Ok(ModuleHostTablePayloadDescriptor {
             kind: MODULE_HOST_TABLE_PAYLOAD_KIND_IMAGE_FRAME,
             body,
@@ -486,13 +486,13 @@ mod tests {
             width: 1920,
             height: 1080,
             texture_format: 3,
-            colour: ModuleHostImageFrameH273Colour {
+            color: ModuleHostImageFrameH273Color {
                 primaries: 1,
                 transfer: 13,
                 matrix: 1,
                 range: 1,
             },
-            colour_space: 0,
+            color_space: 0,
         };
         let written = frame.payload_descriptor_in_the_slot(&slot).unwrap();
         assert_eq!(written.kind, MODULE_HOST_TABLE_PAYLOAD_KIND_IMAGE_FRAME);
@@ -506,30 +506,30 @@ mod tests {
 
     /// Fail-without-fix: leave the id out of the pack or the parse, and the name is lost.
     #[test]
-    fn an_image_frames_colour_space_travels_at_its_offset_and_names_its_space() {
+    fn an_image_frames_color_space_travels_at_its_offset_and_names_its_space() {
         let slot = ModuleHostTablePayloadDescriptor {
             kind: MODULE_HOST_TABLE_PAYLOAD_KIND_GPU_POOL_SLOT_FRAME,
             body: [0u8; MODULE_HOST_TABLE_PAYLOAD_DESCRIPTOR_BODY_BYTES],
         };
-        let acescg = crate::colour_space_names::colour_space_of_name("acescg").unwrap();
+        let acescg = crate::color_space_names::color_space_of_name("acescg").unwrap();
         let frame = ModuleHostImageFrame {
             width: 64,
             height: 36,
             texture_format: ModuleHostImageFrame::texture_format_of_the_wire_name("rgba16_float")
                 .unwrap(),
-            colour: ModuleHostImageFrameH273Colour {
+            color: ModuleHostImageFrameH273Color {
                 primaries: MODULE_HOST_H273_UNSPECIFIED,
                 transfer: MODULE_HOST_H273_UNSPECIFIED,
                 matrix: MODULE_HOST_H273_UNSPECIFIED,
                 range: 1,
             },
-            colour_space: acescg.id,
+            color_space: acescg.id,
         };
         let written = frame.payload_descriptor_in_the_slot(&slot).unwrap();
         assert_eq!(&written.body[56..58], &acescg.id.to_le_bytes());
         let read = ModuleHostImageFrame::of_the_payload_descriptor(&written).unwrap();
         assert_eq!(
-            read.colour_space_name().map(|space| space.name),
+            read.color_space_name().map(|space| space.name),
             Some("ACEScg")
         );
         let refused = read.refusal_by_an_8_bit_display_input("video").unwrap();
@@ -546,10 +546,10 @@ mod tests {
             in_linear
                 .refusal_by_an_8_bit_display_input("video")
                 .unwrap()
-                .contains("in \"ACEScg\", a linear colour space")
+                .contains("in \"ACEScg\", a linear color space")
         );
         let unnamed = ModuleHostImageFrame {
-            colour_space: 0,
+            color_space: 0,
             ..in_linear
         };
         assert_eq!(unnamed.refusal_by_an_8_bit_display_input("video"), None);

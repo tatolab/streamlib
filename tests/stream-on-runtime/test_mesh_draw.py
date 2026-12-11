@@ -5,7 +5,7 @@
 
 A cube out of vertex and index buffers the node made, placed by a model, view
 and projection transform in push constants, culled and depth tested into a
-colour and a depth target: its three near faces show and its back faces do
+color and a depth target: its three near faces show and its back faces do
 not. Deformed each frame the GPU way, by an offset the node writes into a
 tensor that the vertex stage reads as a storage buffer, it moves with its
 geometry buffers left as they were made.
@@ -53,11 +53,11 @@ def test_a_python_node_draws_a_culled_depth_tested_cube_with_its_back_faces_hidd
         [*observed["near_faces"], TRANSPARENT_BLACK_RGBA]
     ), observed
     for alone in ("culled", "depth_tested"):
-        assert not any(colour in observed[alone] for colour in observed["back_faces"]), (
+        assert not any(color in observed[alone] for color in observed["back_faces"]), (
             alone,
             observed,
         )
-    assert any(colour in observed["neither"] for colour in observed["back_faces"]), observed
+    assert any(color in observed["neither"] for color in observed["back_faces"]), observed
 
 
 @pytest.mark.rig_only_capability(reason="CUDA")
@@ -79,7 +79,7 @@ def test_a_tensor_written_each_frame_moves_the_cube_its_vertex_stage_reads_it_in
         f"the cube moved from column {left['mean_column']} to {right['mean_column']}"
     )
     for frame in (left, right):
-        assert set(map(tuple, frame["colours"])) <= {
+        assert set(map(tuple, frame["colors"])) <= {
             *map(tuple, observed["near_faces"]),
             tuple(TRANSPARENT_BLACK_RGBA),
         }, frame

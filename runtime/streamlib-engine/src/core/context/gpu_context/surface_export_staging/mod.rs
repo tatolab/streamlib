@@ -146,7 +146,7 @@ enum SurfaceExportStagingMemory {
 }
 
 /// The pixel shape a staging was sized for: the buffer's own format, or the
-/// colour shape a texture source maps to, its own float width included.
+/// color shape a texture source maps to, its own float width included.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StagedPixelExtent {
     /// Width in pixels.
@@ -200,7 +200,7 @@ pub struct SurfaceExportStaging {
     ///
     /// `None` until the first refill: a freshly allocated staging holds
     /// whatever the allocator handed back, and publishing that would
-    /// replace a live picture with uninitialised memory.
+    /// replace a live picture with uninitialized memory.
     frame_last_read_into_this_staging: Mutex<Option<String>>,
     /// The surface-share id this staging is published under, once it has
     /// been. Registration hands the service a dup of the staging fd and
@@ -358,7 +358,7 @@ struct SurfaceExportStagingShape {
     pixel_extent: Option<StagedPixelExtent>,
     backing_kind_at_mint: SurfaceExportStagingBackingKindAtMint,
     /// The image format a display's staging of this source is allocated
-    /// in, `None` where no single-plane colour format carries it.
+    /// in, `None` where no single-plane color format carries it.
     #[cfg_attr(
         not(target_os = "linux"),
         allow(dead_code, reason = "only the Linux build uses it")
@@ -366,7 +366,7 @@ struct SurfaceExportStagingShape {
     display_importable_image_format: Option<TextureFormat>,
 }
 
-/// The single-plane colour format of a pixel buffer's byte order, which
+/// The single-plane color format of a pixel buffer's byte order, which
 /// a display's staging image of it is allocated in.
 fn display_importable_image_format_of_pixel_format(
     pixel_format: PixelFormat,

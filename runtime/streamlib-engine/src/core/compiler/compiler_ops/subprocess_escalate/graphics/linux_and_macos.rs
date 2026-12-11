@@ -231,11 +231,11 @@ pub(super) fn prepare_graphics_kernel_registration(
 ///    does not compile; or its hex doesn't decode.
 /// 2. A binding's or the push-constant range's `stages` mask sets a bit no
 ///    graphics stage owns.
-/// 3. `pipeline_state` names a shape a draw cannot run — MSAA, no colour
+/// 3. `pipeline_state` names a shape a draw cannot run — MSAA, no color
 ///    attachment or more than four, half of a depth attachment, a vertex
 ///    input whose attributes name an undeclared binding, repeat a binding or
-///    a location, or overrun their binding's stride, an unknown colour format,
-///    or a write mask no channel owns. A depth format among the colour
+///    a location, or overrun their binding's stride, an unknown color format,
+///    or a write mask no channel owns. A depth format among the color
 ///    formats is refused when the pipeline is built (item 6).
 /// 4. The blobs' `OpName` decorations were stripped — bindings resolve by name,
 ///    so an unnamed binding cannot be bound at all.
@@ -491,7 +491,7 @@ fn resolve_one_graphics_draw(
 
     if req.keep_color_targets.len() != req.color_target_uuids.len() {
         return Err(Error::GpuError(format!(
-            "keep_color_targets has {} entries for {} colour targets; it says, for each target in \
+            "keep_color_targets has {} entries for {} color targets; it says, for each target in \
              order, whether the draw keeps what it holds",
             req.keep_color_targets.len(),
             req.color_target_uuids.len()
@@ -501,7 +501,7 @@ fn resolve_one_graphics_draw(
         && req.color_target_mip_levels.len() != req.color_target_uuids.len()
     {
         return Err(Error::GpuError(format!(
-            "color_target_mip_levels has {} entries for {} colour targets; it names, for each \
+            "color_target_mip_levels has {} entries for {} color targets; it names, for each \
              target in order, the mip level drawn into, or is empty to draw every level 0",
             req.color_target_mip_levels.len(),
             req.color_target_uuids.len()
@@ -511,7 +511,7 @@ fn resolve_one_graphics_draw(
         && req.color_target_array_layers.len() != req.color_target_uuids.len()
     {
         return Err(Error::GpuError(format!(
-            "color_target_array_layers has {} entries for {} colour targets; it names, for each \
+            "color_target_array_layers has {} entries for {} color targets; it names, for each \
              target in order, the cube face drawn into, or is empty to draw every layer 0",
             req.color_target_array_layers.len(),
             req.color_target_uuids.len()
@@ -623,7 +623,7 @@ fn resolve_one_graphics_draw(
         .enumerate()
     {
         color_targets.push(BatchedGraphicsKernelDrawTarget {
-            registration: resolve_attachment_target(surface_id, &format!("colour target {index}"))?,
+            registration: resolve_attachment_target(surface_id, &format!("color target {index}"))?,
             mip_level: req.color_target_mip_levels.get(index).copied().unwrap_or(0),
             array_layer: req
                 .color_target_array_layers

@@ -532,7 +532,7 @@ mod tests {
     /// loopback door writes.
     ///
     /// Mental revert: offer `RGBA` and a consumer reads every YUY2 frame as a
-    /// half-width colour smear.
+    /// half-width color smear.
     #[test]
     fn a_pipewire_camera_node_offers_yuy2_in_shared_memory() {
         let offered_format = video_shim::OfferedFormat {

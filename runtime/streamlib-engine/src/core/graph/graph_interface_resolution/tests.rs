@@ -763,7 +763,7 @@ fn an_interface_node_renders_its_settings_as_inputs_reading_their_values() {
 /// A Graph Output choosing a type refuses a source whose type the link rules do not connect to
 /// it, naming both, and takes one they do.
 ///
-/// Mental-revert: leaving the chosen type out of the link judgement answers no refusal for the
+/// Mental-revert: leaving the chosen type out of the link judgment answers no refusal for the
 /// Texture source.
 #[test]
 fn a_graph_output_choosing_a_type_refuses_a_source_its_type_does_not_connect_to() {

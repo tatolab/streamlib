@@ -550,13 +550,13 @@ fn a_call_handing_out_a_token_naming_no_message_input_keeps_the_state_it_started
 /// An object as the bootstrap builds one to run a body as Python: this one
 /// halves the red, green and blue of the Color it is handed as its parts, and
 /// answers the dimmed Color as its parts.
-fn run_as_python_dimming_a_colour() -> Py<PyAny> {
+fn run_as_python_dimming_a_color() -> Py<PyAny> {
     Python::initialize();
     Python::attach(|python| {
         let namespace = PyDict::new(python);
         crate::python_class_from_source_for_tests::class_from_source_in_namespace(
             python,
-            "class DimsAColourAsPython:\n\
+            "class DimsAColorAsPython:\n\
              \x20   def evaluate(self, input_values, now_ns):\n\
              \x20       ((red, green, blue, alpha),) = input_values\n\
              \x20       return [(red / 2, green / 2, blue / 2, alpha)]\n\
@@ -564,7 +564,7 @@ fn run_as_python_dimming_a_colour() -> Py<PyAny> {
              \x20       return []\n\
              \x20   def resume_from_state_values(self, state_values):\n\
              \x20       pass\n",
-            "DimsAColourAsPython",
+            "DimsAColorAsPython",
             &namespace,
         )
         .call0()
@@ -573,7 +573,7 @@ fn run_as_python_dimming_a_colour() -> Py<PyAny> {
     })
 }
 
-fn an_island_dimming_a_colour(
+fn an_island_dimming_a_color(
     pin_value: PinValueTheBootstrapHandsOver,
     inputs_read_from_links_from_outside_the_island: Vec<(usize, String, String)>,
     read_the_newest_message_at: NewestMessageReaderOfTheReadersInputPorts,
@@ -583,7 +583,7 @@ fn an_island_dimming_a_colour(
         vec![(
             "dim".to_string(),
             0,
-            run_as_python_dimming_a_colour(),
+            run_as_python_dimming_a_color(),
             vec![(None, pin_value)],
             vec![],
             vec![],
@@ -608,10 +608,10 @@ fn an_island_dimming_a_colour(
 }
 
 #[test]
-fn a_colour_pin_reaches_a_node_run_as_python_as_its_parts_and_its_colour_is_a_control_value() {
+fn a_color_pin_reaches_a_node_run_as_python_as_its_parts_and_its_color_is_a_control_value() {
     let (stream_time_ns, stream_clock_now_ns) = a_stream_clock_the_test_sets();
     let (_queued, read_the_newest_message_at) = messages_queued_at_the_reader_input_port();
-    let island = an_island_dimming_a_colour(
+    let island = an_island_dimming_a_color(
         PinValueTheBootstrapHandsOver::Parts(vec![1.0, 0.5, 0.25, 0.75]),
         Vec::new(),
         read_the_newest_message_at,
@@ -628,10 +628,10 @@ fn a_colour_pin_reaches_a_node_run_as_python_as_its_parts_and_its_colour_is_a_co
 }
 
 #[test]
-fn a_colour_read_off_a_link_from_outside_the_island_takes_a_vector_with_an_alpha_of_1() {
+fn a_color_read_off_a_link_from_outside_the_island_takes_a_vector_with_an_alpha_of_1() {
     let (stream_time_ns, stream_clock_now_ns) = a_stream_clock_the_test_sets();
     let (queued, read_the_newest_message_at) = messages_queued_at_the_reader_input_port();
-    let island = an_island_dimming_a_colour(
+    let island = an_island_dimming_a_color(
         PinValueTheBootstrapHandsOver::Parts(vec![0.0, 0.0, 0.0, 1.0]),
         vec![(
             0,

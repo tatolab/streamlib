@@ -45,7 +45,7 @@ fn convert_color(ycbcr: [f32; 3], push: &ColorConverterPushConstants) -> [f32; 3
 }
 
 #[test]
-fn a_limited_range_ten_bit_grey_lands_on_its_code_minus_64_over_876() {
+fn a_limited_range_ten_bit_gray_lands_on_its_code_minus_64_over_876() {
     let push = push_constants(RangeId::Limited).for_ten_bit_code_value_samples(RangeId::Limited);
     for code in [64u32, 65, 66, 67, 100, 502, 503, 940] {
         let rgb = convert_color([code as f32, 512.0, 512.0], &push);
@@ -74,7 +74,7 @@ fn a_limited_range_ten_bit_code_four_times_an_eight_bit_one_converts_alike() {
 }
 
 #[test]
-fn a_full_range_ten_bit_grey_lands_on_its_code_over_1023() {
+fn a_full_range_ten_bit_gray_lands_on_its_code_over_1023() {
     let push = push_constants(RangeId::Full).for_ten_bit_code_value_samples(RangeId::Full);
     for code in [0u32, 1, 512, 1023] {
         let rgb = convert_color([code as f32, 512.0, 512.0], &push);

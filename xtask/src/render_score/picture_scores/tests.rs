@@ -83,7 +83,7 @@ fn a_difference_under_the_presenter_mask_is_left_out_of_both_scores() {
     assert!(masked.structural_similarity > unmasked.structural_similarity);
     assert_eq!(
         &masked.flip_error_map.rgba_bytes[..4],
-        &[LEFT_OUT_GREY, LEFT_OUT_GREY, LEFT_OUT_GREY, 0xFF]
+        &[LEFT_OUT_GRAY, LEFT_OUT_GRAY, LEFT_OUT_GRAY, 0xFF]
     );
 }
 

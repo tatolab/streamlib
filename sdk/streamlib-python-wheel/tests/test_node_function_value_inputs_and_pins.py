@@ -198,7 +198,7 @@ class LevelTinterOnARealDataPlane:
     def write_control_value(self, input_port: str, value: float) -> None:
         self.write_samples(input_port, [[value]], sample_rate=0)
 
-    def the_colour_read_off_tinted(self) -> "tuple[float, ...] | None":
+    def the_color_read_off_tinted(self) -> "tuple[float, ...] | None":
         return _engine.read_the_parts_at_an_input_port(
             link_data_access=self.reader, node_id="reader-1", input_port="tinted_read", value_type="color"
         )
@@ -211,12 +211,12 @@ def test_a_node_function_reads_through_its_input_pin_and_writes_through_its_outp
     tinter.wire_a_source_into("level")
 
     tinter.node.process(tinter.ctx)
-    assert tinter.the_colour_read_off_tinted() is None, "a pin with nothing waiting reads None"
+    assert tinter.the_color_read_off_tinted() is None, "a pin with nothing waiting reads None"
 
     tinter.write_control_value("level", 0.25)
     tinter.node.process(tinter.ctx)
 
-    assert tinter.the_colour_read_off_tinted() == (0.5, 0.25, 0.125, 1.0)
+    assert tinter.the_color_read_off_tinted() == (0.5, 0.25, 0.125, 1.0)
 
 
 def test_each_read_type_names_its_pin_type_and_a_fire_reads_as_true():

@@ -15,6 +15,7 @@ from collections.abc import Callable
 from typing import Annotated, Any
 
 from tatolab.stream import (
+    FormerlyNamed,
     ColorInfo,
     Description,
     Input,
@@ -80,7 +81,7 @@ def body_parts_model_input_kernel(
     ctx: RuntimeContextFullAccess,
 ) -> ModelInputTensorKernel:
     """The kernel that stretches a frame to the segmenter's square input, as MediaPipe's own
-    segmenter does, normalised to -1 to 1."""
+    segmenter does, normalized to -1 to 1."""
     return ModelInputTensorKernel.compile(
         ctx.gpu_limited_access,
         width=BODY_PARTS_MODEL_INPUT_SIDE,
@@ -101,8 +102,8 @@ def body_parts_model_input_kernel(
     "as a mask each for the person, the hair, the skin and the clothes. With "
     "`smallest_region_kept_share` above 0, a region of the person much smaller than the largest "
     "and apart from it, such as a patch of wall the person's shadow darkens, is cut out of every "
-    "mask. With `background_colour_tolerance` above 0, a pixel the segmenter is less than sure "
-    "of that shows the colour a still camera saw there as background is cut out too.",
+    "mask. With `background_color_tolerance` above 0, a pixel the segmenter is less than sure "
+    "of that shows the color a still camera saw there as background is cut out too.",
 )
 @node(execution="reactive")
 def SegmentBodyParts(
@@ -129,17 +130,18 @@ def SegmentBodyParts(
             Label("Smallest region kept"),
         ]
     ] = Input(0.0),
-    background_colour_tolerance: Input[
+    background_color_tolerance: Input[
         Annotated[
             float,
             NumberRange(minimum=0.0, maximum=1.0),
             Description(
-                "How near, as a distance between RGB colours from 0 to 1, a pixel's colour must "
+                "How near, as a distance between RGB colors from 0 to 1, a pixel's color must "
                 "be to the background a still camera saw there before for a pixel the segmenter "
                 "is less than sure of to be taken back as background, such as a patch of wall it "
                 "takes for clothes beside the person. 0 takes none; 0.06 suits a still camera."
             ),
-            Label("Background colour tolerance"),
+            Label("Background color tolerance"),
+            FormerlyNamed("background_colour_tolerance"),
         ]
     ] = Input(0.0),
     person: OutputPin[
@@ -197,17 +199,17 @@ def SegmentBodyParts(
     ]
     background_seen = BackgroundSeen()
     # The model input's standard deviation and mean, made on its device once.
-    colour_scaling: dict[Any, tuple[Any, Any]] = {}
+    color_scaling: dict[Any, tuple[Any, Any]] = {}
 
     def model_input_scaling(device: Any) -> tuple[Any, Any]:
         import torch
 
-        if device not in colour_scaling:
-            colour_scaling[device] = (
+        if device not in color_scaling:
+            color_scaling[device] = (
                 torch.tensor(BODY_PARTS_MODEL_PIXEL_STD, device=device),
                 torch.tensor(BODY_PARTS_MODEL_PIXEL_MEAN, device=device),
             )
-        return colour_scaling[device]
+        return color_scaling[device]
 
     def each_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
         frame = video.read()
@@ -226,15 +228,15 @@ def SegmentBodyParts(
                 # The segmenter answers each class's score, NHWC; a softmax makes them how
                 # likely each pixel is to be each class.
                 likelihoods = torch.softmax(segmenter_now(pixels), dim=-1)
-                tolerance = background_colour_tolerance.get()
+                tolerance = background_color_tolerance.get()
                 # Off, it neither remembers nor takes anything back, so it costs nothing.
                 background_shown = None
                 if tolerance > 0.0:
-                    # Each pixel's colour as the segmenter saw it, from 0 to 1.
+                    # Each pixel's color as the segmenter saw it, from 0 to 1.
                     std, mean = model_input_scaling(pixels.device)
-                    colour = pixels[0] * std + mean
+                    color = pixels[0] * std + mean
                     background_shown = background_seen.background_shown_in(
-                        1.0 - likelihoods[0, :, :, BodyPartClass.BACKGROUND], colour, tolerance
+                        1.0 - likelihoods[0, :, :, BodyPartClass.BACKGROUND], color, tolerance
                     )
             masks = body_part_masks_kept_at(
                 likelihoods,

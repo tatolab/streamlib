@@ -71,7 +71,7 @@ impl<D: VulkanRhiDevice> CudaSurfaceAdapter<D> {
         }
     }
 
-    /// Number of times the adapter has materialised its persistent
+    /// Number of times the adapter has materialized its persistent
     /// command pool. Stays at 0 before the first
     /// [`Self::submit_host_copy_image_to_buffer`] call, becomes 1 on
     /// first invocation, and stays at 1 across every subsequent

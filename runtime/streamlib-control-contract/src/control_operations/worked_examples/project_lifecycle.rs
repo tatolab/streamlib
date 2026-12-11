@@ -62,12 +62,12 @@ pub(in crate::control_operations) const SET_PROJECT_COVER: ControlOperationExamp
 
 pub(in crate::control_operations) const SET_PROJECT_OCIO: ControlOperationExample =
     ControlOperationExample {
-        params: || json!({ "project_directory": PROJECT_DIRECTORY, "ocio": "colour/studio.ocio" }),
+        params: || json!({ "project_directory": PROJECT_DIRECTORY, "ocio": "color/studio.ocio" }),
         answer: None,
         refusal: None,
     };
 
-pub(in crate::control_operations) const LIST_COLOUR_SPACES: ControlOperationExample =
+pub(in crate::control_operations) const LIST_COLOR_SPACES: ControlOperationExample =
     ControlOperationExample {
         params: || json!({ "project_directory": PROJECT_DIRECTORY }),
         answer: None,

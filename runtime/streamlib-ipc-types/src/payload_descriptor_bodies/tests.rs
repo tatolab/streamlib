@@ -60,14 +60,14 @@ fn a_packed_cpu_array_payload_reads_back_through_its_attribute_table() {
 }
 
 #[test]
-fn the_image_frame_body_packs_the_slot_then_size_format_and_colour_at_their_offsets() {
+fn the_image_frame_body_packs_the_slot_then_size_format_and_color_at_their_offsets() {
     assert_eq!(
         [
             IMAGE_FRAME_BODY_WIDTH_OFFSET,
             IMAGE_FRAME_BODY_HEIGHT_OFFSET,
             IMAGE_FRAME_BODY_FORMAT_OFFSET,
-            IMAGE_FRAME_BODY_COLOUR_OFFSET,
-            IMAGE_FRAME_BODY_COLOUR_SPACE_OFFSET,
+            IMAGE_FRAME_BODY_COLOR_OFFSET,
+            IMAGE_FRAME_BODY_COLOR_SPACE_OFFSET,
             IMAGE_FRAME_BODY_USED_BYTES,
         ],
         [40, 44, 48, 52, 56, 58]
@@ -84,13 +84,13 @@ fn the_image_frame_body_packs_the_slot_then_size_format_and_colour_at_their_offs
         width: 1920,
         height: 1080,
         format: 4,
-        colour: ImageFrameH273Colour {
+        color: ImageFrameH273Color {
             primaries: 9,
             transfer: 16,
             matrix: 9,
             range: 0,
         },
-        colour_space: 0x0203,
+        color_space: 0x0203,
     };
     let descriptor = DataChannelPayloadDescriptor::image_frame(frame);
     assert_eq!(
@@ -105,7 +105,7 @@ fn the_image_frame_body_packs_the_slot_then_size_format_and_colour_at_their_offs
     assert_eq!(
         &descriptor.body[56..58],
         &[0x03, 0x02],
-        "the colour space id, little-endian"
+        "the color space id, little-endian"
     );
     assert!(descriptor.body[58..].iter().all(|&reserved| reserved == 0));
     assert_eq!(

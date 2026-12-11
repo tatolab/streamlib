@@ -176,7 +176,7 @@ pub struct StreamGraphDocumentLink {
     pub target: StreamGraphDocumentLinkEnd,
 }
 
-/// What a labelled group says of its nodes; it changes nothing that runs.
+/// What a labeled group says of its nodes; it changes nothing that runs.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StreamGraphGroupFields {
     /// The group's title.
@@ -184,12 +184,13 @@ pub struct StreamGraphGroupFields {
     /// What the group's nodes do, for the next person who reads the graph.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
-    /// The colour the studio draws the group with.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub colour: String,
+    /// The color the studio draws the group with; a transaction recorded before the American
+    /// spelling holds it under `colour`.
+    #[serde(default, alias = "colour", skip_serializing_if = "String::is_empty")]
+    pub color: String,
 }
 
-/// One labelled group of a stream's graph document; a node belongs to it by naming its `id`
+/// One labeled group of a stream's graph document; a node belongs to it by naming its `id`
 /// as the node's `studio.group`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StreamGraphDocumentGroup {
@@ -199,10 +200,10 @@ pub struct StreamGraphDocumentGroup {
     pub fields: StreamGraphGroupFields,
 }
 
-/// The `studio` key a node names its labelled group's UUID under.
+/// The `studio` key a node names its labeled group's UUID under.
 pub(crate) const STUDIO_GROUP_KEY: &str = "group";
 
-/// The graph document's key holding its labelled groups.
+/// The graph document's key holding its labeled groups.
 const GROUPS_KEY: &str = "groups";
 
 /// The graph document's key holding its own `studio` object: the canvas items that are not
@@ -346,7 +347,7 @@ impl StreamGraphDocument {
             .and_then(|node_object| serde_json::from_value(Value::Object(node_object.clone())).ok())
     }
 
-    /// Every labelled group of the stream's own level, as the document holds it.
+    /// Every labeled group of the stream's own level, as the document holds it.
     pub fn groups(&self) -> Result<Vec<StreamGraphDocumentGroup>, String> {
         match self.every_other_key.get(GROUPS_KEY) {
             None => Ok(Vec::new()),
@@ -355,7 +356,7 @@ impl StreamGraphDocument {
         }
     }
 
-    /// The labelled group whose UUID is `group`, as the document holds it.
+    /// The labeled group whose UUID is `group`, as the document holds it.
     pub fn group(&self, group: Uuid) -> Result<StreamGraphDocumentGroup, String> {
         let groups = self.groups()?;
         groups

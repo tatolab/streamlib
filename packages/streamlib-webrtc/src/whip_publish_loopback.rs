@@ -5,7 +5,7 @@
 //!
 //! Everything else in this crate tests one side of a seam against packets a
 //! test wrote. This drives the whole path: the offer this wheel builds, its
-//! HTTP signalling, ICE and DTLS-SRTP over loopback, webrtc-rs's own H.264
+//! HTTP signaling, ICE and DTLS-SRTP over loopback, webrtc-rs's own H.264
 //! payloader fragmenting the access units, and then the receive side's
 //! depacketiser and assembler run against what the payloader actually emitted
 //! rather than against packets shaped to match their own assumptions.
@@ -130,7 +130,7 @@ async fn answer_the_offer(
 
     reassemble_every_arriving_track(&receiving_peer, assembled);
 
-    let refusal = |what: String| crate::error::WebRtcExtensionError::Signalling {
+    let refusal = |what: String| crate::error::WebRtcExtensionError::Signaling {
         protocol: "the loopback relay",
         what,
     };

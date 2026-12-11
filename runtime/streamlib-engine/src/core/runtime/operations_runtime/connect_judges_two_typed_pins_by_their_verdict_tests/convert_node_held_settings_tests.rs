@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A node of a conversion whose output follows a setting carries the type it gives under the
-//! settings it holds into every judgement of a link: one past a node whose output follows its
+//! settings it holds into every judgment of a link: one past a node whose output follows its
 //! input, a wired link past the input it feeds, and a setting changed while it is wired, which
 //! marks a wired link it no longer fits as differing rather than being refused.
 

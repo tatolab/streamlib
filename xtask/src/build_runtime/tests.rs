@@ -542,6 +542,6 @@ fn the_staging_script_pins_the_slang_release_the_layout_names() {
             runtime_unit_layout::BUNDLED_SLANG_COMPILER_VERSION
         )),
         "the staging script pins a Slang release other than the one the runtime unit layout \
-             names its optimiser library after"
+             names its optimizer library after"
     );
 }

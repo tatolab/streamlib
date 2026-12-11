@@ -42,7 +42,7 @@ const SET_NODE_INPUT_VALUE: &str = "set_node_input_value";
 const OPERATION_KEY: &str = "operation";
 
 /// Upgrade `transaction`, as its trailer recorded it, in place to the forms this runtime
-/// records; whether it held a retired form. It never refuses: an entry it does not recognise
+/// records; whether it held a retired form. It never refuses: an entry it does not recognize
 /// is left as written, for the strict reader after it to read or refuse.
 pub(crate) fn upgrade_recorded_transaction_in_place(transaction: &mut Value) -> bool {
     let Some(transaction) = transaction.as_object_mut() else {

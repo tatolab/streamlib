@@ -108,18 +108,15 @@ const RIVE_0_72_14: &str = "https://get.tatolab.com/modules/tatolab-rive-0.72.14
 
 #[test]
 fn the_catalog_leaves_out_each_module_it_does_not_list_unless_it_was_not_read() {
-    let catalogued = the_modules_a_catalog_lists(
+    let cataloged = the_modules_a_catalog_lists(
         r#"{"catalog_version": 1, "entries": [{"name": "tatolab-camera"}, {"name": "tatolab-rive"}, {"title": "no name"}]}"#,
     );
     assert_eq!(
-        catalogued,
+        cataloged,
         Ok(vec!["tatolab-camera".to_owned(), "tatolab-rive".to_owned()])
     );
-    assert!(!is_left_out_by_the_catalog(&catalogued, "tatolab-camera"));
-    assert!(is_left_out_by_the_catalog(
-        &catalogued,
-        "tatolab-compositor"
-    ));
+    assert!(!is_left_out_by_the_catalog(&cataloged, "tatolab-camera"));
+    assert!(is_left_out_by_the_catalog(&cataloged, "tatolab-compositor"));
     let not_read = the_modules_a_catalog_lists("<html>");
     assert!(not_read.is_err());
     assert!(!is_left_out_by_the_catalog(&not_read, "tatolab-compositor"));

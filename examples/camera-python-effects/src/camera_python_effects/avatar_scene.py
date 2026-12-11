@@ -5,7 +5,7 @@
 
 The full stage rig: a synthwave sun sinking behind a three-layer parallax
 Night City skyline — lit windows, blinking tower beacons, air-traffic streams
-— two coloured point lights orbiting the figure, drones crossing on staggered
+— two colored point lights orbiting the figure, drones crossing on staggered
 flight paths, a neon grid floor with a faked planar reflection and a contact
 glow pooling under the feet, drifting dust motes, additive motion trails that
 arm when the dancer moves fast, a periodic clone burst fanning the android
@@ -79,7 +79,7 @@ CHARACTER_FRAGMENT_SHADER = """
 #version 330
 in vec3 v_world_position;
 in vec3 v_world_normal;
-uniform vec3 u_base_colour;
+uniform vec3 u_base_color;
 uniform float u_emissive;
 uniform vec3 u_camera_position;
 uniform float u_elapsed_seconds;
@@ -89,25 +89,25 @@ uniform vec3 u_orbit_light_b;
 // Ghost mode: the whole fragment collapses to an additive rim shell,
 // tinted — trails run cyan, clone bursts split cyan/magenta.
 uniform float u_ghost_alpha;
-uniform vec3 u_ghost_colour;
-out vec4 out_colour;
+uniform vec3 u_ghost_color;
+out vec4 out_color;
 
 const vec3 KEY_LIGHT_DIRECTION = normalize(vec3(0.5, 0.85, 0.6));
-const vec3 KEY_LIGHT_COLOUR = vec3(0.98, 0.99, 1.0);
+const vec3 KEY_LIGHT_COLOR = vec3(0.98, 0.99, 1.0);
 const vec3 FILL_LIGHT_DIRECTION = normalize(vec3(-0.7, 0.15, 0.35));
-const vec3 FILL_LIGHT_COLOUR = vec3(0.85, 0.10, 0.55);
-const vec3 RIM_COLOUR = vec3(0.0, 0.95, 1.0);
-const vec3 ORBIT_A_COLOUR = vec3(0.10, 0.95, 1.0);
-const vec3 ORBIT_B_COLOUR = vec3(1.00, 0.12, 0.62);
+const vec3 FILL_LIGHT_COLOR = vec3(0.85, 0.10, 0.55);
+const vec3 RIM_COLOR = vec3(0.0, 0.95, 1.0);
+const vec3 ORBIT_A_COLOR = vec3(0.10, 0.95, 1.0);
+const vec3 ORBIT_B_COLOR = vec3(1.00, 0.12, 0.62);
 
-vec3 point_light(vec3 light_position, vec3 light_colour, vec3 normal, vec3 to_camera) {
+vec3 point_light(vec3 light_position, vec3 light_color, vec3 normal, vec3 to_camera) {
     vec3 to_light = light_position - v_world_position;
     float falloff = 1.0 / (1.0 + dot(to_light, to_light) * 0.55);
     vec3 light_direction = normalize(to_light);
     float diffuse = max(dot(normal, light_direction), 0.0);
     vec3 half_vector = normalize(light_direction + to_camera);
     float specular = pow(max(dot(normal, half_vector), 0.0), 64.0);
-    return light_colour * falloff * (diffuse * 0.9 + specular * 1.4);
+    return light_color * falloff * (diffuse * 0.9 + specular * 1.4);
 }
 
 void main() {
@@ -118,35 +118,35 @@ void main() {
     if (u_ghost_alpha > 0.0) {
         // An afterimage is pure edge: the body's shell in its tint,
         // brightest at the silhouette, added over what came before.
-        out_colour = vec4(u_ghost_colour * (0.10 + fresnel * 1.4) * u_ghost_alpha, 1.0);
+        out_color = vec4(u_ghost_color * (0.10 + fresnel * 1.4) * u_ghost_alpha, 1.0);
         return;
     }
 
     float key = max(dot(normal, KEY_LIGHT_DIRECTION), 0.0);
     float fill = max(dot(normal, FILL_LIGHT_DIRECTION), 0.0);
-    vec3 lit = u_base_colour * (0.30 + key * KEY_LIGHT_COLOUR * 2.1 + fill * FILL_LIGHT_COLOUR * 1.1);
+    vec3 lit = u_base_color * (0.30 + key * KEY_LIGHT_COLOR * 2.1 + fill * FILL_LIGHT_COLOR * 1.1);
 
     // Specular ping off the key light — the chrome in the chrome.
     vec3 half_vector = normalize(KEY_LIGHT_DIRECTION + to_camera);
-    lit += KEY_LIGHT_COLOUR * pow(max(dot(normal, half_vector), 0.0), 48.0) * 0.6;
+    lit += KEY_LIGHT_COLOR * pow(max(dot(normal, half_vector), 0.0), 48.0) * 0.6;
 
     // The two orbiting stage lights, cyan and magenta, chasing each other.
-    lit += u_base_colour * 6.0 * point_light(u_orbit_light_a, ORBIT_A_COLOUR, normal, to_camera);
-    lit += u_base_colour * 6.0 * point_light(u_orbit_light_b, ORBIT_B_COLOUR, normal, to_camera);
+    lit += u_base_color * 6.0 * point_light(u_orbit_light_a, ORBIT_A_COLOR, normal, to_camera);
+    lit += u_base_color * 6.0 * point_light(u_orbit_light_b, ORBIT_B_COLOR, normal, to_camera);
 
     // Cyan fresnel rim — a true edge light, not a wash.
-    lit += RIM_COLOUR * fresnel * 0.8;
+    lit += RIM_COLOR * fresnel * 0.8;
 
-    // An emissive part glows in its own colour, brighter than any light
+    // An emissive part glows in its own color, brighter than any light
     // could make it, with a gentle pulse.
     float pulse = 0.85 + 0.15 * sin(u_elapsed_seconds * 3.1);
-    lit = mix(lit, u_base_colour * 2.1 * pulse, u_emissive);
+    lit = mix(lit, u_base_color * 2.1 * pulse, u_emissive);
 
     // A rolling holographic scanline over everything.
     float scan = 0.978 + 0.022 * sin(v_world_position.y * 140.0 - u_elapsed_seconds * 9.0);
     lit *= scan;
 
-    out_colour = vec4(lit * u_brightness, 1.0);
+    out_color = vec4(lit * u_brightness, 1.0);
 }
 """
 
@@ -166,7 +166,7 @@ in vec2 v_screen;
 uniform float u_elapsed_seconds;
 uniform float u_aspect;
 uniform float u_camera_sway;
-out vec4 out_colour;
+out vec4 out_color;
 
 float hash21(vec2 p) {
     p = fract(p * vec2(234.34, 435.345));
@@ -224,7 +224,7 @@ vec3 city_layer(
     vec2 window_id = vec2(floor(x * columns * 3.0), floor(s.y * 26.0));
     float lit = hash21(window_id + seed * 3.1);
     float flicker = step(0.994, hash21(window_id + floor(u_elapsed_seconds * 2.0)));
-    vec3 tower_colour = silhouette;
+    vec3 tower_color = silhouette;
     if (window_cell.x > 0.24 && window_cell.x < 0.76
         && window_cell.y > 0.28 && window_cell.y < 0.70
         && lit > 0.80 - flicker) {
@@ -232,9 +232,9 @@ vec3 city_layer(
             vec3(1.0, 0.78, 0.42), vec3(0.35, 0.90, 1.0),
             step(0.55, hash21(window_id.yx + seed))
         );
-        tower_colour += window_light * (0.20 + 0.55 * flicker) * mix(0.5, 1.0, nearness);
+        tower_color += window_light * (0.20 + 0.55 * flicker) * mix(0.5, 1.0, nearness);
     }
-    return tower_colour;
+    return tower_color;
 }
 
 void main() {
@@ -251,14 +251,14 @@ void main() {
     float sun_distance = length(from_sun);
     float sun_disc = smoothstep(0.46, 0.44, sun_distance);
     // Slit gaps widen toward the sun's lower half — the genre's signature.
-    float below_centre = clamp(-from_sun.y * 3.2, 0.0, 1.0);
-    float slit = step(0.30 * below_centre, fract(from_sun.y * 14.0 - u_elapsed_seconds * 0.15));
-    vec3 sun_colour = mix(vec3(1.00, 0.18, 0.55), vec3(1.00, 0.62, 0.12), below_centre);
-    sky += sun_colour * sun_disc * slit * 0.9;
+    float below_center = clamp(-from_sun.y * 3.2, 0.0, 1.0);
+    float slit = step(0.30 * below_center, fract(from_sun.y * 14.0 - u_elapsed_seconds * 0.15));
+    vec3 sun_color = mix(vec3(1.00, 0.18, 0.55), vec3(1.00, 0.62, 0.12), below_center);
+    sky += sun_color * sun_disc * slit * 0.9;
     // The halo bleeds past the disc so the bloom pass has something to take.
-    sky += sun_colour * exp(-sun_distance * 3.4) * 0.45;
+    sky += sun_color * exp(-sun_distance * 3.4) * 0.45;
 
-    // Air lanes behind the towers, two directions, two colours.
+    // Air lanes behind the towers, two directions, two colors.
     sky += vec3(1.0, 0.62, 0.25) * air_traffic(s, 0.170, 0.115) * 0.55;
     sky += vec3(1.0, 0.20, 0.30) * air_traffic(s, 0.243, -0.085) * 0.5;
 
@@ -270,7 +270,7 @@ void main() {
     // Sparse drifting static, so the void is alive.
     float grain = hash21(floor(v_screen * 240.0 + u_elapsed_seconds * 3.0));
     sky += vec3(0.05) * step(0.9985, grain);
-    out_colour = vec4(sky, 1.0);
+    out_color = vec4(sky, 1.0);
 }
 """
 
@@ -293,20 +293,20 @@ uniform float u_elapsed_seconds;
 uniform vec2 u_character_ground_position;
 uniform vec3 u_orbit_light_a;
 uniform vec3 u_orbit_light_b;
-out vec4 out_colour;
+out vec4 out_color;
 
-const vec3 ORBIT_A_COLOUR = vec3(0.10, 0.95, 1.0);
-const vec3 ORBIT_B_COLOUR = vec3(1.00, 0.12, 0.62);
+const vec3 ORBIT_A_COLOR = vec3(0.10, 0.95, 1.0);
+const vec3 ORBIT_B_COLOR = vec3(1.00, 0.12, 0.62);
 
 float grid_line(float coordinate) {
     float distance_to_line = abs(fract(coordinate + 0.5) - 0.5);
     return smoothstep(0.035, 0.0, distance_to_line);
 }
 
-vec3 light_pool(vec3 light_position, vec3 light_colour) {
+vec3 light_pool(vec3 light_position, vec3 light_color) {
     vec2 to_light = light_position.xz - v_world_position.xz;
     float spread = 1.0 + light_position.y * 0.8;
-    return light_colour / (1.0 + dot(to_light, to_light) * 2.2 / spread);
+    return light_color / (1.0 + dot(to_light, to_light) * 2.2 / spread);
 }
 
 void main() {
@@ -322,8 +322,8 @@ void main() {
                + vec3(0.85, 0.10, 0.60) * major * 0.9;
 
     // The orbit lights pool on the glass and charge the lines they cross.
-    vec3 pooled = light_pool(u_orbit_light_a, ORBIT_A_COLOUR)
-                + light_pool(u_orbit_light_b, ORBIT_B_COLOUR);
+    vec3 pooled = light_pool(u_orbit_light_a, ORBIT_A_COLOR)
+                + light_pool(u_orbit_light_b, ORBIT_B_COLOR);
     lines *= 1.0 + pooled * 2.5;
 
     // Contact glow under the dancer, cyan, tight.
@@ -335,7 +335,7 @@ void main() {
     vec3 glass = vec3(0.008, 0.008, 0.016) + pooled * 0.06 + contact;
     float line_alpha = clamp(max(minor, major), 0.0, 1.0) * distance_fade;
     float presence = exp(-length(v_world_position.xz) * 0.16);
-    out_colour = vec4(glass + lines * distance_fade,
+    out_color = vec4(glass + lines * distance_fade,
                       (0.28 + 0.60 * line_alpha) * presence);
 }
 """
@@ -369,13 +369,13 @@ void main() {
 DUST_FRAGMENT_SHADER = """
 #version 330
 in float v_mote_seed;
-out vec4 out_colour;
+out vec4 out_color;
 void main() {
     // A soft disc, not a square.
-    float to_centre = length(gl_PointCoord - 0.5);
-    float body = smoothstep(0.5, 0.1, to_centre);
+    float to_center = length(gl_PointCoord - 0.5);
+    float body = smoothstep(0.5, 0.1, to_center);
     vec3 tint = mix(vec3(0.1, 0.9, 1.0), vec3(1.0, 0.2, 0.7), step(0.8, v_mote_seed));
-    out_colour = vec4(tint * body * 0.35, 1.0);
+    out_color = vec4(tint * body * 0.35, 1.0);
 }
 """
 
@@ -393,11 +393,11 @@ BLOOM_EXTRACT_FRAGMENT_SHADER = """
 #version 330
 in vec2 v_uv;
 uniform sampler2D u_scene;
-out vec4 out_colour;
+out vec4 out_color;
 void main() {
-    vec3 colour = texture(u_scene, v_uv).rgb;
+    vec3 color = texture(u_scene, v_uv).rgb;
     // Only what genuinely shines feeds the glow.
-    out_colour = vec4(max(colour - vec3(0.52), vec3(0.0)) * 1.5, 1.0);
+    out_color = vec4(max(color - vec3(0.52), vec3(0.0)) * 1.5, 1.0);
 }
 """
 
@@ -406,7 +406,7 @@ BLOOM_BLUR_FRAGMENT_SHADER = """
 in vec2 v_uv;
 uniform sampler2D u_source;
 uniform vec2 u_step;
-out vec4 out_colour;
+out vec4 out_color;
 void main() {
     const float weights[5] = float[](0.227027, 0.194594, 0.121622, 0.054054, 0.016216);
     vec3 blurred = texture(u_source, v_uv).rgb * weights[0];
@@ -414,7 +414,7 @@ void main() {
         blurred += texture(u_source, v_uv + u_step * float(tap)).rgb * weights[tap];
         blurred += texture(u_source, v_uv - u_step * float(tap)).rgb * weights[tap];
     }
-    out_colour = vec4(blurred, 1.0);
+    out_color = vec4(blurred, 1.0);
 }
 """
 
@@ -423,12 +423,12 @@ BLOOM_COMPOSITE_FRAGMENT_SHADER = """
 in vec2 v_uv;
 uniform sampler2D u_scene;
 uniform sampler2D u_bloom;
-out vec4 out_colour;
+out vec4 out_color;
 void main() {
-    vec3 colour = texture(u_scene, v_uv).rgb + texture(u_bloom, v_uv).rgb * 1.25;
+    vec3 color = texture(u_scene, v_uv).rgb + texture(u_bloom, v_uv).rgb * 1.25;
     // A soft shoulder keeps the sun and the glow from clipping flat.
-    colour = colour / (1.0 + colour * 0.16);
-    out_colour = vec4(colour, 1.0);
+    color = color / (1.0 + color * 0.16);
+    out_color = vec4(color, 1.0);
 }
 """
 
@@ -449,7 +449,7 @@ def flat_shaded(vertices: numpy.ndarray, triangles: numpy.ndarray) -> numpy.ndar
 
 
 def unit_box_mesh() -> numpy.ndarray:
-    """A box spanning y 0..1, centred in x/z — grown along its bone."""
+    """A box spanning y 0..1, centered in x/z — grown along its bone."""
     x, z = 0.5, 0.5
     v = numpy.array(
         [
@@ -597,7 +597,7 @@ def drone_placements(elapsed_seconds: float) -> list[SegmentPlacement]:
         phase = (elapsed_seconds / period + flight * 0.37) % 1.0
         x = (phase * 2.0 - 1.0) * 3.6 * direction
         y = altitude + math.sin(elapsed_seconds * 1.9 + flight * 2.1) * 0.05
-        centre = numpy.array([x, y, depth])
+        center = numpy.array([x, y, depth])
         level = numpy.array([1.0, 0.0, 0.0])
         forward = numpy.array([0.0, 0.0, 1.0])
 
@@ -605,8 +605,8 @@ def drone_placements(elapsed_seconds: float) -> list[SegmentPlacement]:
             # Body: a wide flat slab; rotor bar across it; lamps below and aft.
             _placement(
                 "box",
-                centre,
-                centre + numpy.array([0.0, 0.055, 0.0]),
+                center,
+                center + numpy.array([0.0, 0.055, 0.0]),
                 0.20,
                 _DRONE_BODY,
                 0.0,
@@ -615,18 +615,18 @@ def drone_placements(elapsed_seconds: float) -> list[SegmentPlacement]:
             ),
             _placement(
                 "prism",
-                centre + level * -0.17 + numpy.array([0.0, 0.05, 0.0]),
-                centre + level * 0.17 + numpy.array([0.0, 0.05, 0.0]),
+                center + level * -0.17 + numpy.array([0.0, 0.05, 0.0]),
+                center + level * 0.17 + numpy.array([0.0, 0.05, 0.0]),
                 0.020,
                 _DRONE_DARK,
                 0.0,
                 forward,
             ),
             _orb(
-                centre + numpy.array([0.0, -0.012, 0.0]), 0.024, (0.0, 0.95, 1.0), 1.0
+                center + numpy.array([0.0, -0.012, 0.0]), 0.024, (0.0, 0.95, 1.0), 1.0
             ),
             _orb(
-                centre + level * (-0.13 * direction) + numpy.array([0.0, 0.045, 0.0]),
+                center + level * (-0.13 * direction) + numpy.array([0.0, 0.045, 0.0]),
                 0.016,
                 (1.0, 0.12, 0.2),
                 1.0
@@ -672,13 +672,13 @@ def _character_speed(
     """Mean segment speed between two poses — what arms the motion trail."""
     if len(newest) != len(previous) or dt <= 0.0:
         return 0.0
-    travelled = numpy.mean(
+    traveled = numpy.mean(
         [
             float(numpy.linalg.norm(a.model_matrix[:3, 3] - b.model_matrix[:3, 3]))
             for a, b in zip(newest, previous)
         ]
     )
-    return float(travelled) / dt
+    return float(traveled) / dt
 
 
 def _uniform_named(program: moderngl.Program, uniform_name: str) -> moderngl.Uniform:
@@ -751,8 +751,8 @@ class AvatarSceneRenderer:
         self._character_ghost_alpha_uniform = _uniform_named(
             self._character_program, "u_ghost_alpha"
         )
-        self._character_ghost_colour_uniform = _uniform_named(
-            self._character_program, "u_ghost_colour"
+        self._character_ghost_color_uniform = _uniform_named(
+            self._character_program, "u_ghost_color"
         )
         self._character_model_uniform = _uniform_named(
             self._character_program, "u_model"
@@ -760,8 +760,8 @@ class AvatarSceneRenderer:
         self._character_normal_matrix_uniform = _uniform_named(
             self._character_program, "u_normal_matrix"
         )
-        self._character_base_colour_uniform = _uniform_named(
-            self._character_program, "u_base_colour"
+        self._character_base_color_uniform = _uniform_named(
+            self._character_program, "u_base_color"
         )
         self._character_emissive_uniform = _uniform_named(
             self._character_program, "u_emissive"
@@ -887,7 +887,7 @@ class AvatarSceneRenderer:
         *,
         mirrored_under_the_floor: bool = False,
         ghost_alpha: float = 0.0,
-        ghost_colour: tuple[float, float, float] = TRAIL_ECHO_CYAN,
+        ghost_color: tuple[float, float, float] = TRAIL_ECHO_CYAN,
         x_offset: float = 0.0,
     ) -> None:
         mirror = numpy.diag([1.0, -1.0, 1.0, 1.0])
@@ -897,7 +897,7 @@ class AvatarSceneRenderer:
             0.85 if mirrored_under_the_floor else 1.0
         )
         self._character_ghost_alpha_uniform.value = ghost_alpha
-        self._character_ghost_colour_uniform.value = ghost_colour
+        self._character_ghost_color_uniform.value = ghost_color
         # A mirrored draw flips the winding, so the cull side flips with it.
         self.gl.front_face = "cw" if mirrored_under_the_floor else "ccw"
         for placement in placements:
@@ -917,7 +917,7 @@ class AvatarSceneRenderer:
             self._character_normal_matrix_uniform.write(
                 normal_matrix.T.astype("f4").tobytes()
             )
-            self._character_base_colour_uniform.value = placement.base_colour
+            self._character_base_color_uniform.value = placement.base_color
             self._character_emissive_uniform.value = placement.emissive
             self._primitives[placement.primitive].render(moderngl.TRIANGLES)
 
@@ -1016,7 +1016,7 @@ class AvatarSceneRenderer:
                     elapsed_seconds,
                     eye,
                     ghost_alpha=alpha,
-                    ghost_colour=tint,
+                    ghost_color=tint,
                     x_offset=x_offset,
                 )
             self.gl.disable(moderngl.BLEND)

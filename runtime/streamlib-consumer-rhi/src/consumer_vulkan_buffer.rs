@@ -641,7 +641,7 @@ impl Drop for ConsumerVulkanBuffer {
 }
 
 // SAFETY: the handles are used only through the device's own externally
-// synchronised calls, and the mapping is plain memory. The backing
+// synchronized calls, and the mapping is plain memory. The backing
 // IOSurface's retain, lock and use-count calls are thread-safe; `CFRetained`
 // is not marked `Send`/`Sync` only because not every CoreFoundation type is.
 unsafe impl Send for ConsumerVulkanBuffer {}

@@ -5,10 +5,10 @@
 
 Every Preview Surface whose textures feed the same inputs the same way shares one shader, which
 holds the values of many surfaces, each read by the material of the fragment drawn. A pass after
-the colour pass draws the opaque meshes of the surfaces of each shader in one draw over the colour
-the colour pass left at its depth, then the see-through meshes, farthest first, each run of them
+the color pass draws the opaque meshes of the surfaces of each shader in one draw over the color
+the color pass left at its depth, then the see-through meshes, farthest first, each run of them
 of one shader in one draw laid over what is behind it. Until every surface's kernel is ready, and
-for good where one cannot be made, the colour pass shades them all, so no surface is drawn twice or
+for good where one cannot be made, the color pass shades them all, so no surface is drawn twice or
 not at all.
 """
 
@@ -35,10 +35,10 @@ from .preview_surface_materialx import (
     values_of_a_draw,
 )
 from .scene_render_environment import SPECULAR_LEVELS
-from .scene_render_frame_passes import DEPTH_ATTACHMENT, HDR_COLOUR, HDR_COLOUR_FORMAT, FramePass
+from .scene_render_frame_passes import DEPTH_ATTACHMENT, HDR_COLOR, HDR_COLOR_FORMAT, FramePass
 from .scene_render_occlusion import AMBIENT_OCCLUSION_READ_SLANG
 from .scene_render_shaders import AMBIENT_OCCLUSION_BINDING_NUMBER, SCENE_RENDER_SHARED_SLANG
-from .scene_render_targets import COLOUR_BLEND
+from .scene_render_targets import COLOR_BLEND
 
 #: The Slang a Preview Surface's fragment reads the ambient occlusion with.
 _OCCLUSION_READ = (
@@ -162,7 +162,7 @@ class PreviewSurfaces:
         eye: Any,
         gpu: Any,
     ) -> "list[FramePass]":
-        """The draws `take_up` planned this frame, over `targets`' colour at its depth, seen from
+        """The draws `take_up` planned this frame, over `targets`' color at its depth, seen from
         `eye`; none where it found the surfaces not all ready."""
         if not self._draws:
             return []
@@ -199,11 +199,11 @@ class PreviewSurfaces:
                         "index_type": "uint32",
                         "first_index": first_index,
                         "index_count": index_count,
-                        "color_targets": [targets[HDR_COLOUR]],
+                        "color_targets": [targets[HDR_COLOR]],
                         "extent": extent,
                         "push_constants": constants,
                         "depth_target": targets[DEPTH_ATTACHMENT],
-                        "keep": [targets[HDR_COLOUR], targets[DEPTH_ATTACHMENT]],
+                        "keep": [targets[HDR_COLOR], targets[DEPTH_ATTACHMENT]],
                     },
                 )
             )
@@ -311,10 +311,10 @@ class PreviewSurfaces:
             shape, see_through = kind
             self._asked_at[kind] = time.perf_counter()
             self._requests[kind] = gpu.request_graphics_kernel(
-                color_attachment_formats=[HDR_COLOUR_FORMAT],
+                color_attachment_formats=[HDR_COLOR_FORMAT],
                 fragment_source=fragment,
                 label=f"materialx preview surface{' see-through' if see_through else ''}",
-                **({**self._kernel_arguments, "color_blend": COLOUR_BLEND} if see_through else self._kernel_arguments),
+                **({**self._kernel_arguments, "color_blend": COLOR_BLEND} if see_through else self._kernel_arguments),
             )
             log.info(
                 f"Scene Render generated the MaterialX shader of a Preview Surface reading "

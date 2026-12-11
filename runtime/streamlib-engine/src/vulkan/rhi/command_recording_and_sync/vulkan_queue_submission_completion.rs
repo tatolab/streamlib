@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A completion timeline per engine queue, signalled by every engine queue
+//! A completion timeline per engine queue, signaled by every engine queue
 //! submission, so whether earlier GPU work has finished can be read without
 //! a device-idle wait.
 
@@ -81,7 +81,7 @@ pub(crate) struct HostVulkanQueueSubmissionCompletionTimelines {
 impl HostVulkanQueueSubmissionCompletionTimelines {
     /// One timeline per queue, each at zero. Work on different queues
     /// completes out of order, so a timeline shared between queues could be
-    /// signalled below its current value.
+    /// signaled below its current value.
     pub(crate) fn new(device: &vulkanalia::Device) -> Result<Self> {
         let create_timeline = || -> Result<HostVulkanQueueSubmissionCompletionTimeline> {
             Ok(HostVulkanQueueSubmissionCompletionTimeline {
@@ -347,10 +347,10 @@ mod tests {
         let Some(device) = test_device() else {
             return;
         };
-        let host_signalled_gate =
+        let host_signaled_gate =
             HostVulkanTimelineSemaphore::new(device.device(), 0).expect("gate timeline");
         let gate_wait = [vk::SemaphoreSubmitInfo::builder()
-            .semaphore(host_signalled_gate.semaphore())
+            .semaphore(host_signaled_gate.semaphore())
             .value(1)
             .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
             .build()];
@@ -378,7 +378,7 @@ mod tests {
             Duration::from_millis(20),
         );
 
-        host_signalled_gate.signal_host(1).expect("open the gate");
+        host_signaled_gate.signal_host(1).expect("open the gate");
         let bounded_wait_after_gate_opened = device.wait_for_every_queue_submission_in_snapshot(
             &snapshot_of_gated_submission,
             Duration::from_secs(5),

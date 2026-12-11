@@ -180,7 +180,7 @@ pub(crate) struct EscalateHandleRegistry {
     one_off_acquisitions_held_for_the_helper:
         Mutex<OneOffAcquisitionsHeldForOneNode<RegisteredHandle>>,
     node_output_pools: Mutex<NodeOutputPoolsOfOneHelper>,
-    /// The colour conversions this helper asked for, and the sources they
+    /// The color conversions this helper asked for, and the sources they
     /// resolved, which go away with the helper.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     surface_color_conversion_session:
@@ -233,7 +233,7 @@ impl EscalateHandleRegistry {
         })
     }
 
-    /// This helper's colour-conversion session, taken for one conversion or
+    /// This helper's color-conversion session, taken for one conversion or
     /// one eviction; recovered rather than panicking when poisoned.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn surface_color_conversion_session(

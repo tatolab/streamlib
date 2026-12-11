@@ -527,7 +527,7 @@ fn the_module_sdk_numbers_names_and_sizes_every_texture_format_as_the_engine_doe
 fn the_module_sdks_descriptors_lay_out_as_the_engines() {
     use streamlib::sdk::iceoryx2::{
         ChannelsBlockDescriptorBody, ChannelsBlockSampleType, DataChannelPayloadDescriptorKind,
-        GpuPoolSlotFrameDescriptorBody, ImageFrameDescriptorBody, ImageFrameH273Colour,
+        GpuPoolSlotFrameDescriptorBody, ImageFrameDescriptorBody, ImageFrameH273Color,
         PacketsUnitDescriptorBody,
     };
     use tatolab_module_sdk::module_host_table_abi::{
@@ -539,7 +539,7 @@ fn the_module_sdks_descriptors_lay_out_as_the_engines() {
     };
     use tatolab_module_sdk::{
         ModuleHostChannelsBlock, ModuleHostChannelsBlockSampleType, ModuleHostImageFrame,
-        ModuleHostImageFrameH273Colour, packets_unit_payload_descriptor,
+        ModuleHostImageFrameH273Color, packets_unit_payload_descriptor,
         records_message_payload_descriptor,
     };
 
@@ -583,34 +583,34 @@ fn the_module_sdks_descriptors_lay_out_as_the_engines() {
         timeline_value: 13,
         image_layout: 5,
     };
-    let colour = ImageFrameH273Colour {
+    let color = ImageFrameH273Color {
         primaries: 1,
         transfer: 13,
         matrix: 6,
         range: 0,
     };
-    // A colour space named, so its two bytes are laid out alike too.
+    // A color space named, so its two bytes are laid out alike too.
     const ACESCG_ID: u16 = 13;
     let engine_image_frame = DataChannelPayloadDescriptor::image_frame(ImageFrameDescriptorBody {
         slot,
         width: 640,
         height: 360,
         format: 7,
-        colour,
-        colour_space: ACESCG_ID,
+        color,
+        color_space: ACESCG_ID,
     });
     let engine_slot = DataChannelPayloadDescriptor::gpu_pool_slot_frame(slot);
     let module_image_frame = ModuleHostImageFrame {
         width: 640,
         height: 360,
         texture_format: 7,
-        colour: ModuleHostImageFrameH273Colour {
+        color: ModuleHostImageFrameH273Color {
             primaries: 1,
             transfer: 13,
             matrix: 6,
             range: 0,
         },
-        colour_space: ACESCG_ID,
+        color_space: ACESCG_ID,
     }
     .payload_descriptor_in_the_slot(&ModuleHostTablePayloadDescriptor {
         kind: engine_slot.kind,

@@ -139,8 +139,8 @@ fn only_the_first_dome_with_an_image_says_it_is_lit_from_it() {
     let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
     let lit_from_the_image: Vec<f32> = (0..3)
         .map(|light| {
-            let colour_texel = textures.first_light_texel + light * TEXELS_PER_LIGHT + 1;
-            textures.records.texels[colour_texel * 4 + 3]
+            let color_texel = textures.first_light_texel + light * TEXELS_PER_LIGHT + 1;
+            textures.records.texels[color_texel * 4 + 3]
         })
         .collect();
     assert_eq!(lit_from_the_image, [0.0, 1.0, 0.0]);

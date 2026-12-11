@@ -11,7 +11,7 @@ static FLOAT_STREAM: std::sync::LazyLock<serde_json::Value> = std::sync::LazyLoc
 );
 
 /// A node whose input `wet` carries the label "Wet level" and whose input `dry` carries none.
-fn a_described_node_with_a_labelled_input() -> serde_json::Value {
+fn a_described_node_with_a_labeled_input() -> serde_json::Value {
     let mut described = described_node_type_with_input_ports(serde_json::json!([
         {"name": "wet", "description": "", "label": "Wet level", "pin_declaration": FLOAT_STREAM.clone()},
         {"name": "dry", "description": "", "pin_declaration": FLOAT_STREAM.clone()},
@@ -22,7 +22,7 @@ fn a_described_node_with_a_labelled_input() -> serde_json::Value {
 
 #[test]
 fn a_ports_label_reaches_its_descriptor_and_a_port_without_one_has_none() {
-    let declaration = read(&a_described_node_with_a_labelled_input()).expect("reads");
+    let declaration = read(&a_described_node_with_a_labeled_input()).expect("reads");
     let labels = |ports: &[streamlib_node_schema::descriptors::PortDescriptor]| {
         ports
             .iter()
@@ -45,9 +45,9 @@ fn a_ports_label_reaches_its_descriptor_and_a_port_without_one_has_none() {
 
 #[test]
 fn a_label_of_no_words_or_not_a_string_is_refused_naming_the_port() {
-    let mut empty = a_described_node_with_a_labelled_input();
+    let mut empty = a_described_node_with_a_labeled_input();
     empty["input_ports"][0]["label"] = serde_json::json!("  ");
-    let mut a_number = a_described_node_with_a_labelled_input();
+    let mut a_number = a_described_node_with_a_labeled_input();
     a_number["input_ports"][0]["label"] = serde_json::json!(3);
 
     for refused in [empty, a_number] {

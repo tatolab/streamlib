@@ -89,16 +89,16 @@ fn resolve_the_display_view_type_in(camera: &ARunningCameraWithNoLinks) {
         .unwrap();
 }
 
-fn the_studio_config_listed() -> ListColourSpacesToolResult {
-    ListColourSpacesToolResult {
+fn the_studio_config_listed() -> ListColorSpacesToolResult {
+    ListColorSpacesToolResult {
         ocio: "ocio://studio-config".to_string(),
         default_display: "sRGB - Display".to_string(),
         default_view: "ACES 2.0 - SDR 100 nits (Rec.709)".to_string(),
-        colour_spaces: Vec::new(),
+        color_spaces: Vec::new(),
         displays: vec![DisplayInAnOcio {
             name: "sRGB - Display".to_string(),
             views: vec!["ACES 2.0 - SDR 100 nits (Rec.709)".to_string()],
-            colour_space_of_each_view: BTreeMap::from([(
+            color_space_of_each_view: BTreeMap::from([(
                 "ACES 2.0 - SDR 100 nits (Rec.709)".to_string(),
                 "sRGB - Display".to_string(),
             )]),
@@ -265,7 +265,7 @@ fn a_display_view_stands_while_its_viewer_is_open_and_leaves_once_it_drops() {
         hand_off
             .display_view
             .as_ref()
-            .map(|display_view| display_view.colour_space.as_str()),
+            .map(|display_view| display_view.color_space.as_str()),
         Some("sRGB - Display")
     );
 
@@ -321,7 +321,7 @@ fn a_frame_the_display_view_hands_on_unchanged_reaches_its_viewer_holding_its_po
     use streamlib_gpu_frame_import_client::GpuPoolFrameImporterOfAViewer;
     use streamlib_ipc_types::{
         DataChannelPayloadDescriptor, GpuPoolSlotFrameDescriptorBody, ImageFrameDescriptorBody,
-        ImageFrameH273Colour,
+        ImageFrameH273Color,
     };
 
     use crate::core::context::GpuPoolClaimTablesOfOnePool;
@@ -416,8 +416,8 @@ fn a_frame_the_display_view_hands_on_unchanged_reaches_its_viewer_holding_its_po
         width: WIDTH,
         height: HEIGHT,
         format: 0,
-        colour: ImageFrameH273Colour::UNSPECIFIED,
-        colour_space: 0,
+        color: ImageFrameH273Color::UNSPECIFIED,
+        color_space: 0,
     };
     display_view_output
         .write_bytes_described_by(

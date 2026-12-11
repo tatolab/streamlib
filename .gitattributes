@@ -2,7 +2,7 @@
 # scripts run under bash, and fixtures and gates compare bytes.
 * text=auto eol=lf
 
-# Licence texts reproduced byte for byte from the projects they come from,
+# License texts reproduced byte for byte from the projects they come from,
 # line endings included.
 THIRD-PARTY-NOTICES.md -text
 packages/streamlib-webrtc/THIRD-PARTY-NOTICES.md -text

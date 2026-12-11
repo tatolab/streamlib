@@ -311,7 +311,7 @@ impl SurfaceStoreInner {
     /// mapping it, according to the residency it was minted at.
     ///
     /// The staging is one flat OPAQUE_FD allocation, never a pixel
-    /// buffer: pool allocations are DMA-BUF-flavoured wherever the device
+    /// buffer: pool allocations are DMA-BUF-flavored wherever the device
     /// exports DMA-BUF, external device APIs import OPAQUE_FD, and on NVIDIA
     /// one allocation cannot export both. That is why this cannot go through
     /// [`Self::register_pixel_buffer_with_timeline`], which takes a

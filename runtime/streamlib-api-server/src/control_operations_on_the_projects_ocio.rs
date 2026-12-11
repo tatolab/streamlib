@@ -1,17 +1,17 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The OpenColorIO config a project takes its colour from: named, as one transaction on its
+//! The OpenColorIO config a project takes its color from: named, as one transaction on its
 //! history, and listed, as the project's own interpreter reads it.
 
-use streamlib::sdk::runtime::list_a_projects_colour_config;
+use streamlib::sdk::runtime::list_a_projects_color_config;
 use streamlib_control_contract::{
-    ControlOperation, ListColourSpaces, OneProjectByItsDirectoryRequest, SetProjectOcio,
+    ControlOperation, ListColorSpaces, OneProjectByItsDirectoryRequest, SetProjectOcio,
     SetProjectOcioRequest,
 };
 use streamlib_project_repository::ProjectSettingsAction;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    ListColourSpacesToolResult, ProjectSettingsTransactionToolResult,
+    ListColorSpacesToolResult, ProjectSettingsTransactionToolResult,
 };
 
 use crate::control_operation_dispatcher::{
@@ -43,11 +43,11 @@ impl ControlOperationDispatcher {
         .await
     }
 
-    pub(crate) async fn list_colour_spaces(
+    pub(crate) async fn list_color_spaces(
         &self,
         OneProjectByItsDirectoryRequest { project_directory }: OneProjectByItsDirectoryRequest,
-    ) -> Result<ListColourSpacesToolResult, ControlOperationRefusal> {
-        let method_name = ListColourSpaces::METHOD_NAME;
+    ) -> Result<ListColorSpacesToolResult, ControlOperationRefusal> {
+        let method_name = ListColorSpaces::METHOD_NAME;
         let project_directory = self
             .a_project_repository_call_off_the_async_runtime(
                 method_name,
@@ -55,7 +55,7 @@ impl ControlOperationDispatcher {
                 |project_repository| Ok(project_repository.project_directory().to_path_buf()),
             )
             .await?;
-        tokio::task::spawn_blocking(move || list_a_projects_colour_config(&project_directory))
+        tokio::task::spawn_blocking(move || list_a_projects_color_config(&project_directory))
             .await
             .map_err(ControlOperationRefusal::the_task_did_not_finish(format!(
                 "{method_name} failed: the listing"

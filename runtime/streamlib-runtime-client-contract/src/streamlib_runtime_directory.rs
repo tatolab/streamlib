@@ -244,7 +244,7 @@ pub(crate) fn iceoryx2_domain_folder_inside(runtime_directory: &Path) -> PathBuf
     runtime_directory.join(ICEORYX2_DOMAIN_FOLDER_INSIDE_THE_RUNTIME_DIRECTORY)
 }
 
-/// `$XDG_RUNTIME_DIR/streamlib`, when the platform honours that variable and it is set and non-empty.
+/// `$XDG_RUNTIME_DIR/streamlib`, when the platform honors that variable and it is set and non-empty.
 fn the_streamlib_folder_inside_xdg_runtime_dir(
     xdg_runtime_dir: Option<OsString>,
     platform_is_linux: bool,

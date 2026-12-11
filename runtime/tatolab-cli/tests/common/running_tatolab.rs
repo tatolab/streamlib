@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A `tatolab` left running in the background — `run` attached, `dev`, a followed `logs` — its
-//! stdout and stderr read line by line as they land, signalled as a terminal signals it, and
+//! stdout and stderr read line by line as they land, signaled as a terminal signals it, and
 //! killed if a test leaves it running. Integration tests only.
 
 #![allow(

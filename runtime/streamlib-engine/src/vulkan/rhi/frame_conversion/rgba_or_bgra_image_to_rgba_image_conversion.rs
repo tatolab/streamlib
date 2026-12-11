@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What the colour converter's image→image kernel converts, 8-bit RGBA and BGRA textures sampled
+//! What the color converter's image→image kernel converts, 8-bit RGBA and BGRA textures sampled
 //! as stored into `rgba8_unorm`, and the one recording of its dispatch.
 
 use std::sync::Arc;
@@ -55,7 +55,7 @@ fn refusal_of_a_format_the_kernel_does_not_sample_as_stored(named_format: &str) 
     ))
 }
 
-/// One colour converter for each format the image→image kernel samples as stored, each with its
+/// One color converter for each format the image→image kernel samples as stored, each with its
 /// kernel's pipeline already built.
 pub(crate) struct ImageToImageColorConvertersWithTheirKernelsBuilt {
     color_converter_sampling_rgba8_unorm: RhiColorConverter,

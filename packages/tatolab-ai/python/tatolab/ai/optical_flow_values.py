@@ -21,7 +21,7 @@ __all__ = [
 OPTICAL_FLOW_MODEL_INPUT_WIDTH = 512
 OPTICAL_FLOW_MODEL_INPUT_HEIGHT = 288
 
-#: The per-channel mean and standard deviation a 0-1 RGB pixel is normalised by, so RAFT reads
+#: The per-channel mean and standard deviation a 0-1 RGB pixel is normalized by, so RAFT reads
 #: each channel from -1 to 1, as torchvision's RAFT transforms do.
 OPTICAL_FLOW_MODEL_PIXEL_MEAN = (0.5, 0.5, 0.5)
 OPTICAL_FLOW_MODEL_PIXEL_STD = (0.5, 0.5, 0.5)

@@ -6,7 +6,7 @@
 //! node's intake names, converted into a texture of the pool it names — and
 //! converted through `convert_surface_into` over a real device: the texture
 //! is `rgba16_float` and holds each pixel's 10-bit codes, `(Y − 64) / 876`
-//! for the clip's grey bands.
+//! for the clip's gray bands.
 //!
 //! The clip (`vulkan_hevc_main10_320x180.access_units`) is a 320x180 card
 //! `hevc_vulkan` encoded at QP 2: rows 0–63 hold ten 32-wide bands of luma
@@ -309,7 +309,7 @@ fn decode_a_main10_picture_and_convert_it_into_rgba16_float() {
     assert_eq!(
         (color.matrix, color.range),
         (Some("bt709"), Some("limited")),
-        "the clip's colour, which the expected values decode by"
+        "the clip's color, which the expected values decode by"
     );
 
     let service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
@@ -388,10 +388,10 @@ fn decode_a_main10_picture_and_convert_it_into_rgba16_float() {
             (luma_code - f32::from(400 + band as u16)).abs() <= 1.0,
             "band {band} decoded luma code {luma_code}"
         );
-        let grey = (luma_code - 64.0) / 876.0;
+        let gray = (luma_code - 64.0) / 876.0;
         assert!(
-            (converted[column][1] - grey).abs() < 3.0 * HALF_A_TEN_BIT_STEP,
-            "band {band}: green {} vs (code − 64) / 876 = {grey}",
+            (converted[column][1] - gray).abs() < 3.0 * HALF_A_TEN_BIT_STEP,
+            "band {band}: green {} vs (code − 64) / 876 = {gray}",
             converted[column][1]
         );
     }

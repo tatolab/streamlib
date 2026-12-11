@@ -4,7 +4,7 @@
 //! A Preview Surface the stage authors is translated to MaterialX, with its specular workflow,
 //! clearcoat and index of refraction: one that says nothing of them takes the specification's
 //! fallbacks, one whose `mtlx` render context names a document draws through that document, and
-//! one a glTF file is read into keeps the colour pass's shading.
+//! one a glTF file is read into keeps the color pass's shading.
 
 use _native::drawing_textures::{DrawingTextures, EarlierLayout, TEXELS_PER_MATERIAL};
 use _native::scene_drawing::{DrawnMaterial, MaterialInput, SceneDrawing, SpecularInputs};
@@ -192,7 +192,7 @@ fn each_translated_surface_s_meshes_are_gathered_and_its_record_says_so() {
 }
 
 #[test]
-fn a_gltf_file_s_material_keeps_the_colour_pass_s_shading() {
+fn a_gltf_file_s_material_keeps_the_color_pass_s_shading() {
     let drawing = drawing_of("triangle.gltf", ONE_TRIANGLE_GLTF);
 
     assert_eq!(drawing.materials.len(), 1);

@@ -5,7 +5,7 @@ ordinary Python package that depends on `tatolab-stream` and on no engine crate.
 Its GPU work is one compute kernel built through `create_compute_kernel`, the
 surface every node is handed.
 
-- `TestPatternSource` publishes SMPTE-style colour bars with a bouncing potato
+- `TestPatternSource` publishes SMPTE-style color bars with a bouncing potato
   and the sample stream's caption panel on `video`, about 30 frames a second, as
   RGBA `VideoFrame`s tagged BT.709 primaries, the sRGB transfer and full range.
   - Config: `width` and `height` of each frame, 1280x720 by default, each side 1

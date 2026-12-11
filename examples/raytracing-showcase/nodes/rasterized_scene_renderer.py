@@ -32,7 +32,7 @@ from tatolab.stream import (
 from nodes.showcase_box_scene import (
     SHOWCASE_BOXES,
     SHOWCASE_CUBE_MESH_SLANG,
-    SHOWCASE_RENDERED_FRAME_COLOUR,
+    SHOWCASE_RENDERED_FRAME_COLOR,
     SHOWCASE_SCENE_SLANG,
     UNIT_CUBE_VERTEX_COUNT,
     orbit_azimuths_at,
@@ -40,7 +40,7 @@ from nodes.showcase_box_scene import (
 )
 
 TEXTURE_FORMAT = "rgba8_unorm"
-# Drawn into as a colour attachment, then sampled by the compositor in its own
+# Drawn into as a color attachment, then sampled by the compositor in its own
 # process.
 RENDER_ATTACHMENT_AND_SAMPLED_TEXTURE_USAGE = ["render_attachment", "texture_binding"]
 
@@ -97,9 +97,9 @@ RasterVertexToFragment main(uint vertex_index : SV_VulkanVertexID,
     float3 in_unit_cube = UNIT_CUBE_CORNERS[UNIT_CUBE_TRIANGLE_INDICES[vertex_index]];
     float3 face_normal = UNIT_CUBE_FACE_NORMALS[vertex_index / 6];
 
-    float3 centre = SHOWCASE_BOX_CENTRES[box];
+    float3 center = SHOWCASE_BOX_CENTERS[box];
     float3 size = SHOWCASE_BOX_SIZES[box];
-    float3 world_position = centre + in_unit_cube * size;
+    float3 world_position = center + in_unit_cube * size;
 
     RasterVertexToFragment output;
     output.fragment_in_unit_cube = in_unit_cube;
@@ -110,11 +110,11 @@ RasterVertexToFragment main(uint vertex_index : SV_VulkanVertexID,
     float3 eye, forward, right, up;
     showcase_camera_basis(raster.camera_azimuth, eye, forward, right, up);
 
-    // Back-face culling against the face's own centre, so all six of its
+    // Back-face culling against the face's own center, so all six of its
     // vertices agree and a hidden face collapses whole, with no winding
     // convention to get right. The camera stands inside the sky box, so its
     // visible faces are the ones pointing away.
-    float facing = dot(face_normal, eye - (centre + face_normal * 0.5 * size));
+    float facing = dot(face_normal, eye - (center + face_normal * 0.5 * size));
     if ((box == SKY_BOX_INDEX) ? (facing >= 0.0) : (facing <= 0.0)) {
         // Behind the near plane for every vertex of the face: clipped away.
         output.clip_position = float4(0.0, 0.0, -1.0, 1.0);
@@ -145,14 +145,14 @@ float4 main(RasterVertexToFragment fragment) : SV_Target0 {
         // The same gradient the ray tracer's miss shader answers with, so the
         // divider draws no seam of its own.
         float3 eye = camera_position_at(raster.camera_azimuth);
-        return float4(sky_colour_towards(normalize(fragment.fragment_world_position - eye)), 1.0);
+        return float4(sky_color_towards(normalize(fragment.fragment_world_position - eye)), 1.0);
     }
 
-    float3 base_colour = SHOWCASE_BOX_COLOURS[fragment.fragment_box]
+    float3 base_color = SHOWCASE_BOX_COLORS[fragment.fragment_box]
                          * box_edge_darkening(fragment.fragment_in_unit_cube);
     // Fully lit, always: whether the light reaches this point, and what the
     // floor reflects, are questions only a ray can ask.
-    return float4(directly_lit_colour(base_colour,
+    return float4(directly_lit_color(base_color,
                                       fragment.fragment_world_position,
                                       fragment.fragment_world_normal,
                                       raster.light_azimuth,
@@ -222,7 +222,7 @@ def RasterizedSceneRenderer(
 
         rasterized_frame_to_downstream.write(
             TextureToWrite.of_texture(
-                rasterized_frame_texture, SHOWCASE_RENDERED_FRAME_COLOUR
+                rasterized_frame_texture, SHOWCASE_RENDERED_FRAME_COLOR
             ),
             timestamp_ns=frame_time_ns,
         )

@@ -78,7 +78,7 @@ pub fn iceoryx2_config_for_domain(
     Ok(config)
 }
 
-/// Create a raw iceoryx2 node, labelled `node_name`, in the domain named by
+/// Create a raw iceoryx2 node, labeled `node_name`, in the domain named by
 /// `domain_root` and `prefix`.
 pub fn create_iceoryx2_node_in_domain(
     domain_root: &std::path::Path,

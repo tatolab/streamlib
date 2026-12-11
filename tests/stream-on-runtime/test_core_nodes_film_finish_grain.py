@@ -4,7 +4,7 @@
 """Core Nodes' `FilmFinish` on `tatolabd`: its grain is seeded from each frame's own time, so it
 never repeats between two frames at a rate of 60, and at 24 it changes on film's cadence.
 
-A source writes a flat grey picture about 59 times a second. One Film Finish draws its grain at
+A source writes a flat gray picture about 59 times a second. One Film Finish draws its grain at
 `grain_rate` 60 and another at 24, and a reader hashes every frame of each and the frame's
 timestamp. Each frame's grain at 60 differs from the frame before it. At 24, the grain changes as
 often as 24 changes a second land on the frames' own times.
@@ -67,10 +67,10 @@ SIDE = {SIDE}
 FRAMES_TO_READ = {FRAMES_TO_READ}
 
 
-@node.meta(description="Writes a flat grey picture.")
+@node.meta(description="Writes a flat gray picture.")
 @node(execution="continuous", interval_ms={SOURCE_INTERVAL_MS})
-def WritesGrey(
-    *, grey: OutputPin[Annotated[Texture, TexturePixelFormats("rgba8_unorm")]]
+def WritesGray(
+    *, gray: OutputPin[Annotated[Texture, TexturePixelFormats("rgba8_unorm")]]
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     ring = NodeOutputTextureRing("rgba8_unorm", ["texture_binding"], depth=3)
     pixels = numpy.full((SIDE, SIDE, 4), 128, dtype=numpy.uint8)
@@ -83,7 +83,7 @@ def WritesGrey(
             slot.as_numpy()[:SIDE, :SIDE] = pixels
         finally:
             slot.unlock()
-        grey.write(TextureToWrite.of_texture(slot, ColorInfo()), timestamp_ns=ctx.time)
+        gray.write(TextureToWrite.of_texture(slot, ColorInfo()), timestamp_ns=ctx.time)
 
     return each_frame
 
@@ -139,7 +139,7 @@ def a_film_finish(name: str, grain_rate: float) -> "dict[str, Any]":
 
 def a_stream_of_grain_at_two_rates() -> "dict[str, Any]":
     nodes = [
-        a_node("grey", "nodes.grain:WritesGrey"),
+        a_node("gray", "nodes.grain:WritesGray"),
         a_film_finish("at_60", 60.0),
         a_film_finish("at_24", 24.0),
         a_node("report", "nodes.grain:ReportsEachGrainFrame"),
@@ -157,8 +157,8 @@ def a_stream_of_grain_at_two_rates() -> "dict[str, Any]":
         "display_name": "Main",
         "nodes": nodes,
         "links": [
-            link("grey", "grey", "at_60", "image"),
-            link("grey", "grey", "at_24", "image"),
+            link("gray", "gray", "at_60", "image"),
+            link("gray", "gray", "at_24", "image"),
             link("at_60", "result", "report", "at_60"),
             link("at_24", "result", "report", "at_24"),
         ],

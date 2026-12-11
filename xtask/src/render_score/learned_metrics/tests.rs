@@ -25,7 +25,7 @@ fn a_result_reads_each_stills_lpips_and_the_clips_jod() {
 }
 
 #[test]
-fn a_job_serialises_with_the_names_the_script_reads() {
+fn a_job_serializes_with_the_names_the_script_reads() {
     let job = LearnedMetricsJob {
         stills: vec![LearnedMetricsStill {
             name: "default-cycles".to_owned(),

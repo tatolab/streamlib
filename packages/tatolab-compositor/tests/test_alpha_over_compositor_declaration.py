@@ -186,7 +186,7 @@ def _layers(layer_count: int, *, frames_on: "set[int]") -> "list[AlphaOverLayer]
         AlphaOverLayer(
             picture=_OneFramePin(  # type: ignore[arg-type]
                 SimpleNamespace(
-                    surface_id=f"frame-{index}", width=8, height=8, colour="srgb", timestamp_ns=1000
+                    surface_id=f"frame-{index}", width=8, height=8, color="srgb", timestamp_ns=1000
                 )
                 if index in frames_on
                 else None

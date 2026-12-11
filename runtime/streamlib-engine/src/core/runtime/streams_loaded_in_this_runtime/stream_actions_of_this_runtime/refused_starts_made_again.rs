@@ -24,7 +24,7 @@ enum AStartAgain {
     /// It was refused again, and the stream still waits to start.
     RefusedAgain,
     /// It was not tried, and the stream still waits to start: a close or removal queued on it may
-    /// yet be cancelled, or its record could not be read.
+    /// yet be canceled, or its record could not be read.
     NotYet,
     /// Nothing is left to start: the stream ended or was taken out of the runtime, a close reached
     /// it, or it was refused for a reason a start again does not cure.

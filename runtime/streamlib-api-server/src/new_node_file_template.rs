@@ -14,8 +14,8 @@ const NEW_NODE_FILE_TEMPLATE_FUNCTION_STATEMENT: &str = "def NewNode[Frame: Text
 /// The template's type parameter, which the node cannot be named either.
 const NEW_NODE_FILE_TEMPLATE_TYPE_PARAMETER: &str = "Frame";
 
-/// The repository's licence header the template carries, which a person's file never does.
-const NEW_NODE_FILE_TEMPLATE_LICENCE_HEADER: &str =
+/// The repository's license header the template carries, which a person's file never does.
+const NEW_NODE_FILE_TEMPLATE_LICENSE_HEADER: &str =
     "# Copyright (c) 2025 Tatolab LLC\n# SPDX-License-Identifier: GPL-3.0-only\n\n";
 
 /// The names the template imports, in the order it imports them, which the node
@@ -113,7 +113,7 @@ pub(crate) fn render_the_new_node_file_template_for(
         ));
     }
     let content = NEW_NODE_FILE_TEMPLATE
-        .strip_prefix(NEW_NODE_FILE_TEMPLATE_LICENCE_HEADER)
+        .strip_prefix(NEW_NODE_FILE_TEMPLATE_LICENSE_HEADER)
         .unwrap_or(NEW_NODE_FILE_TEMPLATE)
         .replace(
             NEW_NODE_FILE_TEMPLATE_FUNCTION_STATEMENT,
@@ -131,7 +131,7 @@ mod tests {
 
     #[test]
     fn the_template_carries_the_header_and_the_function_statement_its_render_replaces() {
-        assert!(NEW_NODE_FILE_TEMPLATE.starts_with(NEW_NODE_FILE_TEMPLATE_LICENCE_HEADER));
+        assert!(NEW_NODE_FILE_TEMPLATE.starts_with(NEW_NODE_FILE_TEMPLATE_LICENSE_HEADER));
         assert_eq!(
             NEW_NODE_FILE_TEMPLATE
                 .matches(NEW_NODE_FILE_TEMPLATE_FUNCTION_STATEMENT)
@@ -143,9 +143,9 @@ mod tests {
     #[test]
     fn the_template_imports_exactly_the_names_its_node_cannot_take() {
         let (imports, _) = NEW_NODE_FILE_TEMPLATE
-            .strip_prefix(NEW_NODE_FILE_TEMPLATE_LICENCE_HEADER)
+            .strip_prefix(NEW_NODE_FILE_TEMPLATE_LICENSE_HEADER)
             .and_then(|template| template.split_once("\n\n\n"))
-            .expect("the template's imports are one block after its licence header");
+            .expect("the template's imports are one block after its license header");
         let imported: Vec<&str> = imports
             .lines()
             .flat_map(|line| {
@@ -160,7 +160,7 @@ mod tests {
     }
 
     #[test]
-    fn a_node_file_is_rendered_with_its_node_named_after_the_file_and_no_licence_header() {
+    fn a_node_file_is_rendered_with_its_node_named_after_the_file_and_no_license_header() {
         let rendered = render_the_new_node_file_template_for("nodes/edge_glow.py").unwrap();
 
         assert_eq!(rendered.node_type, "nodes.edge_glow:EdgeGlow");

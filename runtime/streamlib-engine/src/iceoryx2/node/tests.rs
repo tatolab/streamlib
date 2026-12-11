@@ -279,7 +279,7 @@ fn a_reopen_refused_for_its_depth_names_the_service_and_the_buffer_it_asked_for(
 /// dropped on the floor at send time regardless of the overflow
 /// flag).
 ///
-/// The behavioural half; `channel_sizing_tests` reads the same
+/// The behavioral half; `channel_sizing_tests` reads the same
 /// contract off the opened service's static config. Neither catches
 /// the `.enable_safe_overflow(true)` line simply going missing —
 /// iceoryx2 defaults to `true` — but a `false` written there

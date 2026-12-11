@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The colour conversion a helper process asks the engine to run.
+//! The color conversion a helper process asks the engine to run.
 
 #[cfg(all(test, target_os = "linux"))]
 mod decoded_main10_picture_tests;

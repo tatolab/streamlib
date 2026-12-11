@@ -6,12 +6,12 @@ use super::*;
 #[test]
 fn a_name_or_an_alias_resolves_and_a_name_the_table_lacks_is_refused_listing_the_names_it_has() {
     assert_eq!(
-        colour_space_named("lin_rec709").unwrap().name,
+        color_space_named("lin_rec709").unwrap().name,
         "Linear Rec.709 (sRGB)"
     );
-    let refused = colour_space_named("Linear sRGB").unwrap_err().to_string();
+    let refused = color_space_named("Linear sRGB").unwrap_err().to_string();
     assert!(
-        refused.contains("\"Linear sRGB\" is not a colour space"),
+        refused.contains("\"Linear sRGB\" is not a color space"),
         "{refused}"
     );
     assert!(refused.contains("ACEScg"), "{refused}");

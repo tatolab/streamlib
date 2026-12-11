@@ -361,7 +361,7 @@ fn node_value_lifetime_tokens(lifetime: streamlib_node_schema::NodeValueLifetime
 /// generated descriptor.
 ///
 /// The values are already validated by the grammar, so this only has to render
-/// them — a contract that gets this far is one the read-side stage can honour.
+/// them — a contract that gets this far is one the read-side stage can honor.
 fn audio_window_contract_tokens(
     audio_window: Option<&streamlib_node_schema::AudioWindowContract>,
 ) -> TokenStream {

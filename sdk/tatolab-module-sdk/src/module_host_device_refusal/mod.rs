@@ -80,7 +80,7 @@ pub const DEVICE_REFUSED_PYTHON_MODULE: &str = "tatolab.stream._device_refused";
 /// `tatolab.stream.DeviceRefused` as this interpreter has loaded it; `None` while nothing has
 /// imported `tatolab.stream`.
 ///
-/// Read from `sys.modules` and never imported: a device refusal is raised and recognised on a
+/// Read from `sys.modules` and never imported: a device refusal is raised and recognized on a
 /// scope's worker, where an import could deadlock against the node's own import of
 /// `tatolab.stream` on another thread, and a node that opens a device has imported it.
 #[cfg(feature = "pyo3")]

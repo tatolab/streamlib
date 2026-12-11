@@ -205,7 +205,7 @@ fn the_face_filter() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/face-filter/scenes/face_filter.usda")
 }
 
-/// A head turned a little and a hand's width to the right of half a metre in front of the
+/// A head turned a little and a hand's width to the right of half a meter in front of the
 /// camera, as a Transform pin carries it.
 const A_HEAD: [f64; 16] = [
     0.98, 0.0, 0.199, 8.0, 0.0, 1.0, 0.0, 1.5, -0.199, 0.0, 0.98, -45.0, 0.0, 0.0, 0.0, 1.0,

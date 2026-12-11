@@ -3,7 +3,7 @@
 
 """A Texture input pin hands the runtime the pixel formats it declares with each read, so an
 8-bit pin is refused a float or linear picture as it arrives rather than reading it as display
-colour; a pin declaring none, or reading another type, names none."""
+color; a pin declaring none, or reading another type, names none."""
 
 from __future__ import annotations
 

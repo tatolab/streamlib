@@ -7,7 +7,7 @@
 //!
 //! The virtual set is in the tree. Every other scene is fetched by name on demand with
 //! `cargo xtask render-score-fetch-scene`, into `target/reference-scenes/<name>/`, and wrapped
-//! there in a layer that frames it the way the virtual set is framed: a stage Y up in metres
+//! there in a layer that frames it the way the virtual set is framed: a stage Y up in meters
 //! whose default prim `/Set` holds the scene, a dome light and the camera `/Set/Shot`. The
 //! reference script and Scene Render both open that wrapper.
 //!
@@ -72,27 +72,27 @@ pub struct SuiteScene {
     pub references: String,
 }
 
-/// Who made a scene, where it comes from and under what licence.
+/// Who made a scene, where it comes from and under what license.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct SceneCredit {
     pub title: String,
-    /// The copyright notice the licence asks publications of the scene and pictures of it to
+    /// The copyright notice the license asks publications of the scene and pictures of it to
     /// carry.
     pub notice: String,
     pub source: String,
-    pub licence: String,
+    pub license: String,
     #[serde(default)]
-    pub licence_url: Option<String>,
+    pub license_url: Option<String>,
 }
 
-/// One camera pose a scene is rendered from, in the wrapper's frame: Y up, metres.
+/// One camera pose a scene is rendered from, in the wrapper's frame: Y up, meters.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct SuiteShot {
     pub name: String,
     pub translate: [f64; 3],
     #[serde(rename = "rotateXYZ")]
     pub rotate_xyz_degrees: [f64; 3],
-    /// The lens for this shot, in millimetres, where it differs from the wrapper camera's.
+    /// The lens for this shot, in millimeters, where it differs from the wrapper camera's.
     #[serde(default, rename = "focalLength")]
     pub focal_length_mm: Option<f64>,
 }

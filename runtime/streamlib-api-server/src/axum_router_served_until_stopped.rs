@@ -26,7 +26,7 @@ pub(crate) struct AxumRouterServedUntilStopped {
 
 impl AxumRouterServedUntilStopped {
     /// Serve `router` on `listener` from `tokio_handle` until `stopping_token`
-    /// is cancelled or the returned holder is dropped.
+    /// is canceled or the returned holder is dropped.
     pub(crate) fn serve<Listener>(
         listener: Listener,
         router: axum::Router,

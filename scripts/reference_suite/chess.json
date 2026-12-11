@@ -13,8 +13,8 @@
       "title": "A Beautiful Game",
       "notice": "© 2020, ASWF (MaterialX Project, original model); © 2022, Ed Mackey (conversion to glTF)",
       "source": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/e124e8d8d733/Models/ABeautifulGame",
-      "licence": "CC BY 4.0",
-      "licence_url": "https://creativecommons.org/licenses/by/4.0/"
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/"
     }
   },
   "scene": {
@@ -96,7 +96,7 @@
     ]
   },
   "lights": {},
-  "colour_management": {
+  "color_management": {
     "display_device": "sRGB",
     "view_transform": "Khronos PBR Neutral",
     "look": "None",

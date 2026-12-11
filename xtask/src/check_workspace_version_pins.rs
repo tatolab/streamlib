@@ -719,7 +719,7 @@ mod tests {
     }
 
     #[test]
-    fn both_inherited_version_spellings_are_recognised() {
+    fn both_inherited_version_spellings_are_recognized() {
         assert!(manifest_inherits_workspace_package_version(
             "[package]\nname = \"streamlib-error\"\nversion.workspace = true\n"
         ));

@@ -191,7 +191,7 @@ impl PixelPlanesWithinOneAllocation {
         self.written_by_a_foreign_device
     }
 
-    /// The layout the engine's colour converter reads `pixel_format` through.
+    /// The layout the engine's color converter reads `pixel_format` through.
     pub fn color_converter_source_layout(
         &self,
         pixel_format: PixelFormat,
@@ -199,7 +199,7 @@ impl PixelPlanesWithinOneAllocation {
         let narrowed = |what: &str, value: u64| {
             u32::try_from(value).map_err(|_| {
                 Error::NotSupported(format!(
-                    "the colour converter addresses its source with 32-bit offsets, and the \
+                    "the color converter addresses its source with 32-bit offsets, and the \
                      {what} is {value} bytes"
                 ))
             })
@@ -214,7 +214,7 @@ impl PixelPlanesWithinOneAllocation {
                 let chroma_offset_from_luma =
                     chroma_offset.checked_sub(luma_offset).ok_or_else(|| {
                         Error::NotSupported(format!(
-                            "the colour converter reads {} whose chroma plane follows its luma \
+                            "the color converter reads {} whose chroma plane follows its luma \
                          plane; this layout puts chroma at {chroma_offset} before luma at \
                          {luma_offset}",
                             pixel_format.wire_name()
@@ -230,7 +230,7 @@ impl PixelPlanesWithinOneAllocation {
                     .find(|value| !value.is_multiple_of(2))
                 {
                     return Err(Error::NotSupported(format!(
-                        "the colour converter reads {} a 16-bit sample at a time, and this \
+                        "the color converter reads {} a 16-bit sample at a time, and this \
                          layout states an odd {odd}-byte row pitch or chroma offset",
                         pixel_format.wire_name()
                     )));
@@ -246,7 +246,7 @@ impl PixelPlanesWithinOneAllocation {
                 let packed_stride = self.plane_strides_bytes[0];
                 if !packed_stride.is_multiple_of(4) {
                     return Err(Error::NotSupported(format!(
-                        "the colour converter reads YUYV a 4-byte pixel pair at a time, and this \
+                        "the color converter reads YUYV a 4-byte pixel pair at a time, and this \
                          layout's {packed_stride}-byte row pitch is not a multiple of 4"
                     )));
                 }
@@ -255,7 +255,7 @@ impl PixelPlanesWithinOneAllocation {
                 Ok(layout)
             }
             other => Err(Error::NotSupported(format!(
-                "the colour converter reads nv12_video_range, nv12_full_range, \
+                "the color converter reads nv12_video_range, nv12_full_range, \
                  p010_video_range, p010_full_range and yuyv422 sources; {} is none of them",
                 other.wire_name()
             ))),

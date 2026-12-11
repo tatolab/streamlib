@@ -39,7 +39,7 @@ pub struct TatolabProjectFile {
     /// another, as `Effects/Stylize`. Display only; it never changes what a node does.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub node_type_groups: BTreeMap<String, String>,
-    /// The OpenColorIO config the project's colour nodes take their colour spaces, displays,
+    /// The OpenColorIO config the project's color nodes take their color spaces, displays,
     /// views and looks from: one of OCIO's built-in configs by its `ocio://` name, or a config
     /// file by its path inside the project. With none, OCIO's ACES studio config.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -73,7 +73,7 @@ pub const BUILT_IN_OCIO_SCHEME: &str = "ocio://";
 pub enum OcioName<'name> {
     /// One of OpenColorIO's built-in configs, by its `ocio://` name.
     BuiltIn(&'name str),
-    /// A config file, by its relative path inside the project, as `colour/config.ocio`.
+    /// A config file, by its relative path inside the project, as `color/config.ocio`.
     ProjectFile(&'name Path),
 }
 
@@ -189,25 +189,25 @@ mod tests {
         std::fs::write(
             project_directory.path().join(PROJECT_FILE_NAME),
             format!(
-                "{{\"project\": \"{}\", \"name\": \"a\", \"colour\": \"red\"}}",
+                "{{\"project\": \"{}\", \"name\": \"a\", \"color\": \"red\"}}",
                 Uuid::new_v4()
             ),
         )
         .unwrap();
         let refusal =
             TatolabProjectFile::read_from_project_directory(project_directory.path()).unwrap_err();
-        assert!(refusal.to_string().contains("colour"), "{refusal}");
+        assert!(refusal.to_string().contains("color"), "{refusal}");
     }
 
     #[test]
-    fn a_colour_config_is_a_built_in_by_its_ocio_name_or_a_path_inside_the_project() {
+    fn a_color_config_is_a_built_in_by_its_ocio_name_or_a_path_inside_the_project() {
         assert_eq!(
-            TatolabProjectFile::ocio_named("colour/config.ocio"),
-            Some(OcioName::ProjectFile(Path::new("colour/config.ocio")))
+            TatolabProjectFile::ocio_named("color/config.ocio"),
+            Some(OcioName::ProjectFile(Path::new("color/config.ocio")))
         );
         for named in [
             "ocio://studio-config-v5.0.0_aces-v2.1_ocio-v2.6",
-            "colour/config.ocio",
+            "color/config.ocio",
             "./config.ocio",
         ] {
             assert!(TatolabProjectFile::ocio_named(named).is_some(), "{named}");
@@ -218,7 +218,7 @@ mod tests {
             "ocio://",
             "../elsewhere.ocio",
             "/etc/config.ocio",
-            "colour/../../x.ocio",
+            "color/../../x.ocio",
         ] {
             assert!(
                 TatolabProjectFile::ocio_named(refused).is_none(),
@@ -228,12 +228,12 @@ mod tests {
     }
 
     #[test]
-    fn a_colour_config_is_written_only_when_named_and_read_back() {
+    fn a_color_config_is_written_only_when_named_and_read_back() {
         let mut project_file = TatolabProjectFile::of_a_new_project("robot-cell");
         let unnamed = String::from_utf8(project_file.canonical_bytes().unwrap()).unwrap();
         assert!(!unnamed.contains("ocio"), "{unnamed}");
 
-        project_file.ocio = Some("colour/config.ocio".to_owned());
+        project_file.ocio = Some("color/config.ocio".to_owned());
         let project_directory = tempfile::tempdir().unwrap();
         std::fs::write(
             project_directory.path().join(PROJECT_FILE_NAME),
@@ -245,7 +245,7 @@ mod tests {
                 .unwrap()
                 .ocio
                 .as_deref(),
-            Some("colour/config.ocio")
+            Some("color/config.ocio")
         );
     }
 }

@@ -197,9 +197,9 @@ pub struct DrawnMesh {
     /// runs: the mesh's own `primvars:tangents`, or MikkTSpace's where it authors none.
     pub tangents: Arc<[[f32; 4]]>,
     /// The index in `SceneDrawing::materials` of the material the mesh is bound to, or `None`
-    /// for one drawn in its display colour.
+    /// for one drawn in its display color.
     pub material: Option<usize>,
-    /// The mesh's display colour, white where it has none.
+    /// The mesh's display color, white where it has none.
     pub display_color: [f32; 3],
     /// Whether both faces of each triangle are drawn.
     pub double_sided: bool,
@@ -239,7 +239,7 @@ pub struct DrawnCard {
 pub struct DrawnMaterial {
     /// The material prim's path.
     pub path: String,
-    /// The surface's base colour.
+    /// The surface's base color.
     pub base_color: MaterialInput<[f32; 3]>,
     /// How opaque the surface is, 1 for fully.
     pub opacity: MaterialInput<f32>,
@@ -265,7 +265,7 @@ pub struct DrawnMaterial {
     pub specular: SpecularInputs,
     /// Whether the material is translated to MaterialX's `UsdPreviewSurface` and drawn through
     /// the shader MaterialX writes for it: a Preview Surface the stage authors with no `mtlx`
-    /// render context. One the layer a glTF file is read into writes keeps the colour pass's
+    /// render context. One the layer a glTF file is read into writes keeps the color pass's
     /// shading.
     pub translated_to_materialx: bool,
     /// The MaterialX document the material draws through, where its `mtlx` render context names
@@ -278,10 +278,10 @@ pub struct DrawnMaterial {
 /// specification's fallback where the surface authors none.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SpecularInputs {
-    /// Whether the surface's reflection is coloured by `specular_color` rather than by its
+    /// Whether the surface's reflection is colored by `specular_color` rather than by its
     /// metallic input.
     pub use_specular_workflow: bool,
-    /// The reflection's colour seen head on, in the specular workflow.
+    /// The reflection's color seen head on, in the specular workflow.
     pub specular_color: MaterialInput<[f32; 3]>,
     /// How strong a second, clear reflection over the surface is, 0 to 1.
     pub clearcoat: MaterialInput<f32>,
@@ -331,7 +331,7 @@ pub struct TextureRead {
     pub channel: TextureChannel,
     pub scale: [f32; 4],
     pub bias: [f32; 4],
-    /// Whether the texture's colours are sRGB, to be made linear before the scale and bias.
+    /// Whether the texture's colors are sRGB, to be made linear before the scale and bias.
     pub srgb: bool,
     /// How the texture repeats past its edges across and down.
     pub wrap: [TextureWrap; 2],
@@ -446,7 +446,7 @@ pub enum DrawnLightKind {
     Dome { pole_is_z: bool },
 }
 
-/// One light: its kind, where it is and which way it faces, and how bright and what colour it
+/// One light: its kind, where it is and which way it faces, and how bright and what color it
 /// is.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DrawnLight {
@@ -535,7 +535,7 @@ pub struct BoundGeometry {
 }
 
 /// A mesh's triangles as `DrawnMesh` holds them, with what else of the mesh's own attributes a
-/// drawing takes: its display colour, whether it is double sided, and how many points it has.
+/// drawing takes: its display color, whether it is double sided, and how many points it has.
 #[derive(Debug, Clone)]
 struct MeshTriangles {
     positions: Arc<[[f32; 3]]>,
