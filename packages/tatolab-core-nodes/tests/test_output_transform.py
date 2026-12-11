@@ -17,6 +17,7 @@ import pytest
 from tatolab.stream.colour_config import STUDIO_CONFIG
 
 from tatolab.stream import ocio_gpu
+from tatolab.stream._node_declaration import NODE_DECLARATION_INPUT_PORTS_STAMP
 
 from core_nodes import colour_grade, output_transform
 from core_nodes.output_transform import DEFAULT_DISPLAY, DEFAULT_VIEW, OutputTransform, display_view_transform
@@ -245,3 +246,11 @@ def test_a_config_the_project_names_that_does_not_open_says_why_and_hands_nothin
 
     assert running_node.gpu.requests == []
     assert running_node.not_ready[-1].startswith("Output transform hands nothing on: there is no OCIO config at")
+
+
+def test_its_display_and_view_say_they_take_a_display_and_a_view_of_the_config():
+    controls = {
+        port["name"]: port["pin_declaration"].get("annotations", {}).get("control")
+        for port in getattr(OutputTransform, NODE_DECLARATION_INPUT_PORTS_STAMP)
+    }
+    assert (controls["display"], controls["view"]) == ("ocio_display", "ocio_view")
