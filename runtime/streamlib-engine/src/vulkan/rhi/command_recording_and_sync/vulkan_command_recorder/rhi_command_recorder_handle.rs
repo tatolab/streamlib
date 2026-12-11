@@ -150,6 +150,32 @@ impl RhiCommandRecorder {
             .record_copy_buffer_to_buffer(src, dst, byte_size)
     }
 
+    /// Copy `byte_count` bytes from `src` at `src_offset` into `dst` at
+    /// `dst_offset`.
+    pub fn record_copy_buffer_range_to_buffer(
+        &mut self,
+        src: &(impl VulkanBufferLike + ?Sized),
+        src_offset: u64,
+        dst: &(impl VulkanBufferLike + ?Sized),
+        dst_offset: u64,
+        byte_count: u64,
+    ) -> Result<()> {
+        self.host_inner_mut()
+            .record_copy_buffer_range_to_buffer(src, src_offset, dst, dst_offset, byte_count)
+    }
+
+    /// Set `byte_count` bytes of `dst` from `byte_offset` to zero; both must
+    /// be multiples of 4.
+    pub fn record_zero_fill_of_buffer_words(
+        &mut self,
+        dst: &(impl VulkanBufferLike + ?Sized),
+        byte_offset: u64,
+        byte_count: u64,
+    ) -> Result<()> {
+        self.host_inner_mut()
+            .record_zero_fill_of_buffer_words(dst, byte_offset, byte_count)
+    }
+
     /// Copy one whole image into another, same format and extent, with the
     /// layout transitions around it, answering the layout `destination`
     /// comes to rest in.

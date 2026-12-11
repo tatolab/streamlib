@@ -414,10 +414,8 @@ fn a_geometry_buffer_holds_the_helpers_bytes_until_its_handle_is_released() {
             crate::core::rhi::BufferUsages::VERTEX | crate::core::rhi::BufferUsages::INDEX
         )
     );
-    // SAFETY: the buffer's persistent mapping is `byte_size` bytes long.
-    let held = unsafe { std::slice::from_raw_parts(buffer.mapped_ptr(), contents.len()) };
-    assert_eq!(held, contents.as_slice());
     drop(buffer);
+    assert_eq!(bytes_held_by(&sandbox, &surface_id), contents);
 
     match handle_escalate_op(
         &sandbox,
@@ -442,14 +440,147 @@ fn a_geometry_buffer_holds_the_helpers_bytes_until_its_handle_is_released() {
     );
 }
 
-/// The bytes the geometry buffer `surface_id` holds now.
+/// The bytes the geometry buffer `surface_id` holds now, read back through a
+/// GPU copy, since no host mapping reaches its memory.
 fn bytes_held_by(sandbox: &GpuContextLimitedAccess, surface_id: &str) -> Vec<u8> {
     let buffer = sandbox
         .host_inner()
         .resolve_buffer_from_the_parent_wide_map_by_surface_id(surface_id)
         .expect("the geometry buffer resolves by its surface id");
-    // SAFETY: the buffer's persistent mapping is `byte_size` bytes long.
-    unsafe { std::slice::from_raw_parts(buffer.mapped_ptr(), buffer.byte_size() as usize) }.to_vec()
+    buffer
+        .host_inner()
+        .read_back_on_the_gpu(0, buffer.byte_size())
+        .expect("read the geometry buffer back on the GPU")
+}
+
+#[test]
+fn a_geometry_buffer_sits_in_device_local_memory_no_host_mapping_reaches() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("a_geometry_buffer_sits_in_device_local_memory: no GPU — skipping");
+        return;
+    };
+    let registry = EscalateHandleRegistry::new();
+    for usage in [
+        vec![EscalateGeometryBufferUsage::Vertex],
+        vec![EscalateGeometryBufferUsage::Index],
+        vec![
+            EscalateGeometryBufferUsage::Vertex,
+            EscalateGeometryBufferUsage::Index,
+        ],
+    ] {
+        let surface_id =
+            create_geometry_buffer_or_panic(&sandbox, &registry, &corner_bytes(), usage.clone());
+        let buffer = sandbox
+            .host_inner()
+            .resolve_buffer_from_the_parent_wide_map_by_surface_id(&surface_id)
+            .expect("a created geometry buffer resolves by its surface id");
+        assert!(
+            buffer.mapped_ptr().is_null(),
+            "a {usage:?} geometry buffer has no host mapping"
+        );
+        buffer
+            .host_inner()
+            .assert_placed_where_only_the_gpu_reaches(&format!("a {usage:?} geometry buffer"));
+        assert_eq!(bytes_held_by(&sandbox, &surface_id), corner_bytes());
+    }
+}
+
+#[test]
+fn a_geometry_buffer_whose_size_is_not_a_multiple_of_four_holds_the_helpers_bytes_and_takes_a_refill_of_its_tail()
+ {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("a_geometry_buffer_whose_size_is_not_a_multiple_of_four: no GPU — skipping");
+        return;
+    };
+    let registry = EscalateHandleRegistry::new();
+    // Three 16-bit indices: one triangle, six bytes.
+    let surface_id = create_geometry_buffer_or_panic(
+        &sandbox,
+        &registry,
+        &[1, 2, 3, 4, 5, 6],
+        vec![EscalateGeometryBufferUsage::Index],
+    );
+    assert_eq!(bytes_held_by(&sandbox, &surface_id), vec![1, 2, 3, 4, 5, 6]);
+
+    match refill_geometry_buffer(&sandbox, &registry, &surface_id, 3, &[7, 8, 9]) {
+        EscalateResponse::Ok(_) => {}
+        other => panic!("the refill failed: {other:?}"),
+    }
+    assert_eq!(bytes_held_by(&sandbox, &surface_id), vec![1, 2, 3, 7, 8, 9]);
+}
+
+#[test]
+fn a_vertex_buffer_refilled_after_a_draw_moves_what_the_next_draw_paints() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("a_vertex_buffer_refilled_after_a_draw: no GPU — skipping");
+        return;
+    };
+    let registry = EscalateHandleRegistry::new();
+    let kernel_id = register_position_attribute_kernel(&sandbox, &registry);
+    let vertex_buffer = create_geometry_buffer_or_panic(
+        &sandbox,
+        &registry,
+        &corner_bytes(),
+        vec![EscalateGeometryBufferUsage::Vertex],
+    );
+    let index_buffer = create_geometry_buffer_or_panic(
+        &sandbox,
+        &registry,
+        &index_bytes(&LEFT_HALF_QUAD_INDICES),
+        vec![EscalateGeometryBufferUsage::Index],
+    );
+    let left_target = registered_colour_target(&sandbox, "left-half-target");
+    let right_target = registered_colour_target(&sandbox, "right-half-target");
+    let draw_into = |target_surface_id: &str| {
+        expect_ok(
+            draw(
+                &sandbox,
+                &registry,
+                indexed_quad_draw_req(
+                    &kernel_id,
+                    target_surface_id,
+                    &vertex_buffer,
+                    &index_buffer,
+                    6,
+                ),
+            ),
+            "the indexed draw",
+        )
+    };
+
+    draw_into("left-half-target");
+    // The same quad shifted one unit right covers the right half instead;
+    // only the x of each corner changes, refilled in place.
+    for (corner, [x, _]) in LEFT_HALF_QUAD_CORNERS.iter().enumerate() {
+        expect_ok(
+            refill_geometry_buffer(
+                &sandbox,
+                &registry,
+                &vertex_buffer,
+                corner as u64 * 8,
+                &(x + 1.0).to_le_bytes(),
+            ),
+            "the refill",
+        );
+    }
+    draw_into("right-half-target");
+
+    for (target, covers_the_left_half) in [(&left_target, true), (&right_target, false)] {
+        let rendered = every_pixel_of(&sandbox, target.texture(), TARGET_SIDE);
+        for (pixel_index, pixel) in rendered.as_chunks::<4>().0.iter().enumerate() {
+            let in_the_left_half =
+                pixel_index % (TARGET_SIDE as usize) < (TARGET_SIDE / 2) as usize;
+            let expected = if in_the_left_half == covers_the_left_half {
+                OPAQUE_RED_RGBA
+            } else {
+                TRANSPARENT_BLACK_RGBA
+            };
+            assert_eq!(
+                *pixel, expected,
+                "pixel {pixel_index}: a quad covering the left half: {covers_the_left_half}"
+            );
+        }
+    }
 }
 
 #[test]
