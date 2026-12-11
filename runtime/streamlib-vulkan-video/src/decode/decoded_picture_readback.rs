@@ -40,6 +40,7 @@ impl SimpleDecoder {
                         self.codec_device.physical_device(),
                         coded_width,
                         coded_height,
+                        self.decoded_picture_sample_format,
                     )?
                 };
                 Ok((Some(StagingBuffer { buffer }), Some(slot_index)))
@@ -48,9 +49,12 @@ impl SimpleDecoder {
     }
 
     /// Ensure the persistent readback staging buffer is large enough for the
-    /// given frame dimensions. Allocates or grows as needed.
+    /// given frame dimensions at the active sample format. Allocates or grows
+    /// as needed.
     fn ensure_readback_staging(&mut self, width: u32, height: u32) -> Result<(), VideoError> {
-        let total = (width * height) as u64 + (width * height / 2) as u64;
+        let total = self
+            .decoded_picture_sample_format
+            .picture_byte_size(width, height);
 
         if self.readback_staging.as_ref().is_none_or(|s| s.2 < total) {
             if let Some((buf, alloc, _, _)) = self.readback_staging.take() {
@@ -265,6 +269,7 @@ impl SimpleDecoder {
                 picture_order_count: pending.poc,
                 is_rgba: true,
                 decoded_picture_color_vui: pending.decoded_picture_color_vui,
+                sample_format: pending.sample_format,
                 exported_nv12: None,
             }));
         }
@@ -288,6 +293,7 @@ impl SimpleDecoder {
                 picture_order_count: pending.poc,
                 is_rgba: false,
                 decoded_picture_color_vui: pending.decoded_picture_color_vui,
+                sample_format: pending.sample_format,
                 exported_nv12: Some(exported_nv12),
             }));
         }
@@ -296,7 +302,11 @@ impl SimpleDecoder {
         let &(_, _, size, ptr) = self.readback_staging.as_ref().ok_or_else(|| {
             VideoError::BitstreamError("No readback staging buffer available".into())
         })?;
-        let mut decoded_data = vec![0u8; size as usize];
+        let picture_byte_size = pending
+            .sample_format
+            .picture_byte_size(pending.coded_width, pending.coded_height)
+            .min(size);
+        let mut decoded_data = vec![0u8; picture_byte_size as usize];
         unsafe {
             ptr::copy_nonoverlapping(ptr, decoded_data.as_mut_ptr(), decoded_data.len());
         }
@@ -309,6 +319,7 @@ impl SimpleDecoder {
             picture_order_count: pending.poc,
             is_rgba: false,
             decoded_picture_color_vui: pending.decoded_picture_color_vui,
+            sample_format: pending.sample_format,
             exported_nv12: None,
         }))
     }

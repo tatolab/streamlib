@@ -18,7 +18,7 @@ use crate::{
 const CLIP_WIDTH: u32 = 320;
 const CLIP_HEIGHT: u32 = 180;
 
-fn checked_in_clip_path(file_name: &str) -> PathBuf {
+pub(super) fn checked_in_clip_path(file_name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../streamlib-engine/tests/fixtures/cross_floor_codec_clips")
         .join(file_name)
@@ -26,7 +26,7 @@ fn checked_in_clip_path(file_name: &str) -> PathBuf {
 
 /// Each access unit is stored as its byte count, a big-endian `u32`, then
 /// its bytes.
-fn read_access_unit_clip(path: &Path) -> Vec<Vec<u8>> {
+pub(super) fn read_access_unit_clip(path: &Path) -> Vec<Vec<u8>> {
     let clip = std::fs::read(path).expect("the checked-in clip reads");
     let mut access_units = Vec::new();
     let mut remaining = clip.as_slice();
@@ -42,7 +42,7 @@ fn read_access_unit_clip(path: &Path) -> Vec<Vec<u8>> {
 /// Every picture the clip decodes to on the first GPU's owned decode device,
 /// handed back by `decoded_picture_delivery`, each passed to `inspect` before
 /// the next access unit is fed; `None` with no such device.
-fn decode_the_clip_on_an_owned_device_inspecting_each_picture(
+pub(super) fn decode_the_clip_on_an_owned_device_inspecting_each_picture(
     codec: Codec,
     clip_file_name: &str,
     decoded_picture_delivery: DecodedPictureDelivery,

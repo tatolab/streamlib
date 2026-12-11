@@ -242,13 +242,16 @@ pub struct SimpleDecoderConfig {
 /// How [`crate::SimpleDecoder`] hands a decoded picture back.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum DecodedPictureDelivery {
-    /// The coded NV12 picture, read back into [`SimpleDecodedFrame::data`].
+    /// The coded NV12 (P010 for a 10-bit stream) picture, read back into
+    /// [`SimpleDecodedFrame::data`].
     #[default]
     ReadBackNv12,
-    /// The display window converted to RGBA on the GPU, then read back.
+    /// The display window converted to RGBA on the GPU, then read back; a
+    /// 10-bit stream is refused by name.
     ReadBackRgba,
-    /// The coded NV12 picture left in a DMA-BUF this decoder exports, named
-    /// by [`SimpleDecodedFrame::exported_nv12`]; nothing is read back.
+    /// The coded NV12 (P010 for a 10-bit stream) picture left in a DMA-BUF
+    /// this decoder exports, named by [`SimpleDecodedFrame::exported_nv12`];
+    /// nothing is read back.
     Nv12InAnExportedDmaBuf,
 }
 
@@ -291,6 +294,10 @@ pub struct SimpleDecodedFrame {
     /// The colour the decoded samples are in, matrix and range always set —
     /// on the RGBA path, the colour `data` was converted from.
     pub decoded_picture_color_vui: streamlib_consumer_rhi::h273_color_vui::H273ColorVui,
+    /// The samples the picture was decoded into: NV12 for an 8-bit stream,
+    /// P010 for a 10-bit one — what `data` holds on the raw readback path
+    /// and what [`Self::exported_nv12`]'s planes hold.
+    pub sample_format: super::DecodedPictureSampleFormat,
     /// The display window's NV12 planes in an exported DMA-BUF, under
     /// [`DecodedPictureDelivery::Nv12InAnExportedDmaBuf`]; `width` and
     /// `height` are then the display window's.

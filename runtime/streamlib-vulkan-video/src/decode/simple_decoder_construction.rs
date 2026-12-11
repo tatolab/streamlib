@@ -9,9 +9,9 @@ use tracing::info;
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 
-use super::SimpleDecoder;
 use super::exported_nv12_dma_buf_ring;
 use super::types::*;
+use super::{DecodedPictureSampleFormat, SimpleDecoder};
 use crate::VideoError;
 use crate::VulkanVideoDecodeContext;
 use crate::nv_video_parser::vulkan_h264_decoder::MAX_DPB_SIZE as H264_MAX_DPB_SIZE;
@@ -100,6 +100,7 @@ impl SimpleDecoder {
             coded_picture_width: 0,
             coded_picture_height: 0,
             decoded_picture_display_window: None,
+            decoded_picture_sample_format: DecodedPictureSampleFormat::default(),
             session_configured: false,
             frame_counter: 0,
             frame_num: 0,

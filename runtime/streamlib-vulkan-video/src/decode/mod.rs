@@ -11,6 +11,7 @@ mod annex_b_bitstream_feed;
 pub(crate) mod decoded_picture_display_window;
 mod decoded_picture_geometry_and_color;
 mod decoded_picture_readback;
+mod decoded_picture_sample_format;
 pub mod exported_nv12_dma_buf_ring;
 mod h264;
 mod h265;
@@ -19,10 +20,15 @@ mod simple_decoder_construction;
 mod types;
 
 #[cfg(test)]
+mod decoded_picture_sample_format_tests;
+#[cfg(test)]
 mod owned_device_decode_tests;
+#[cfg(test)]
+mod owned_device_ten_bit_decode_tests;
 #[cfg(test)]
 mod tests;
 
+pub use decoded_picture_sample_format::DecodedPictureSampleFormat;
 pub use types::{
     DecodeSubmitInfo, DecodedFrame, DecodedPictureDelivery, DpbOutputMode, H264DecodeInfo,
     H264RefPicInfo, H265DecodeInfo, H265RefPicInfo, ReferenceSlot, SimpleDecodedFrame,
@@ -82,6 +88,10 @@ pub struct SimpleDecoder {
     // read off the active SPS's conformance window. `None` until an SPS has
     // been parsed.
     decoded_picture_display_window: Option<DecodedPictureDisplayWindow>,
+
+    // The samples the active SPS states, which the next session is created
+    // for.
+    decoded_picture_sample_format: DecodedPictureSampleFormat,
 
     // Session state
     session_configured: bool,
@@ -144,6 +154,8 @@ struct PendingFrame {
     /// The colour the SPS this picture was decoded under signals, matrix and
     /// range filled for its display window.
     decoded_picture_color_vui: streamlib_consumer_rhi::h273_color_vui::H273ColorVui,
+    /// The samples the picture was decoded into.
+    sample_format: DecodedPictureSampleFormat,
     decode_order: u64,
     poc: i32,
     setup_slot: usize,
