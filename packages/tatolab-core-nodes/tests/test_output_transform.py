@@ -120,9 +120,9 @@ def test_each_colour_space_a_picture_names_gets_its_own_transform_and_one_naming
     running_node, monkeypatch: pytest.MonkeyPatch
 ):
     asked: "list[tuple[str, str, str]]" = []
-    real = output_transform.display_view_transform
+    real = ocio_gpu.display_view_transform
     monkeypatch.setattr(
-        output_transform,
+        ocio_gpu,
         "display_view_transform",
         lambda config, space, display, view: asked.append((space, display, view)) or real(config, space, display, view),
     )

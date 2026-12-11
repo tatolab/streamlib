@@ -50,9 +50,9 @@ pub use node_type_requests::{
 };
 pub use project_file_and_view_requests::{
     CheckProjectCodeRequest, CloseViewerRequest, CreateNodeFileRequest, CreateNodeUiElementRequest,
-    ListProjectFilesRequest, ListProjectNodeUiElementsRequest, ListProjectViewsRequest,
-    OpenViewerRequest, PROJECT_FILE_PATH_ARGUMENT_DESCRIPTION, ReadProjectFileRequest,
-    STREAM_ARGUMENT_DESCRIPTION, WriteProjectFileRequest,
+    DisplayViewAViewerAsksFor, ListProjectFilesRequest, ListProjectNodeUiElementsRequest,
+    ListProjectViewsRequest, OpenViewerRequest, PROJECT_FILE_PATH_ARGUMENT_DESCRIPTION,
+    ReadProjectFileRequest, STREAM_ARGUMENT_DESCRIPTION, WriteProjectFileRequest,
 };
 pub use project_lifecycle_requests::{
     CreateProjectRequest, DuplicateProjectRequest, ImportProjectRequest, ListSamplesRequest,

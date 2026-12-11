@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use super::NodeTypesOneStreamResolves;
-use crate::core::compiler::compiler_ops::function_node_pool::is_the_function_node_pool_type;
+use crate::core::compiler::compiler_ops::display_view_of_a_viewer::is_a_node_type_the_runtime_runs_for_itself;
 use crate::core::descriptors::{DeclaredPinType, NodeDescriptor, PinType, PinTypesAChoiceTakes};
 use crate::core::graph::PortInfo;
 
@@ -69,7 +69,9 @@ impl NodeTypesOneStreamResolves {
             offer_each_bundle_of(&view_type.descriptor);
         }
         for (node_type, described) in described.iter() {
-            if !is_the_function_node_pool_type(node_type) && !view_types.contains_key(node_type) {
+            if !is_a_node_type_the_runtime_runs_for_itself(node_type)
+                && !view_types.contains_key(node_type)
+            {
                 offer_each_bundle_of(&described.descriptor);
             }
         }

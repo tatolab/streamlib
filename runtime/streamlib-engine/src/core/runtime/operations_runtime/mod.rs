@@ -292,7 +292,7 @@ pub(super) async fn add_node_impl(
     Ok(added)
 }
 
-fn mark_the_node_and_each_of_its_links_pending_deletion(
+pub(in crate::core::runtime) fn mark_the_node_and_each_of_its_links_pending_deletion(
     graph: &mut Graph,
     tx: &CompilerTransactionHandle,
     node_run_id: &NodeRunId,
@@ -743,6 +743,24 @@ impl RuntimeOperations for LoadedStreamInThisRuntime {
                 &node_id,
                 &port_name,
                 process_id_of_the_viewer,
+            )
+            .await
+        })
+    }
+
+    fn open_a_viewer_of_an_output_port_through_a_display_view(
+        &self,
+        node_id: String,
+        port_name: String,
+        process_id_of_the_viewer: Option<u32>,
+        display_view: (String, String),
+    ) -> BoxFuture<'_, Result<crate::core::runtime::OutputPortViewerHeldOpen>> {
+        self.in_this_streams_log_route(async move {
+            self.open_a_viewer_through_a_display_view_holding_its_channel(
+                &node_id,
+                &port_name,
+                process_id_of_the_viewer,
+                display_view,
             )
             .await
         })

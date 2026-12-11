@@ -28,6 +28,7 @@ __all__ = [
     "colour_config_file",
     "colour_config_listing",
     "open_colour_config",
+    "the_colour_space_a_view_writes",
     "the_projects_colour_config",
 ]
 
@@ -157,9 +158,19 @@ def _changed_at(name: str, project_directory: str) -> "float | None":
     return path.stat().st_mtime if path is not None else None
 
 
+def the_colour_space_a_view_writes(config: Any, display: str, view: str) -> str:
+    """The colour space, by name, of the picture `view` on `display` in `config` writes: the
+    display's own for a view every display shares."""
+    space = str(config.getDisplayViewColorSpaceName(display, view))
+    if space == _opencolorio().OCIO_VIEW_USE_DISPLAY_NAME:
+        return display
+    return space
+
+
 def colour_config_listing(config: Any) -> "dict[str, Any]":
     """What `config` offers by name: its colour spaces with their family, encoding and aliases,
-    its displays with their views, and its looks with the colour space each is applied in."""
+    its displays with their views and the colour space each view writes, and its looks with the
+    colour space each is applied in."""
     OCIO = _opencolorio()
     colour_spaces = [
         {
@@ -170,7 +181,16 @@ def colour_config_listing(config: Any) -> "dict[str, Any]":
         }
         for space in config.getColorSpaces(OCIO.SEARCH_REFERENCE_SPACE_ALL, OCIO.COLORSPACE_ALL)
     ]
-    displays = [{"name": display, "views": list(config.getViews(display))} for display in config.getDisplays()]
+    displays = [
+        {
+            "name": display,
+            "views": list(config.getViews(display)),
+            "colour_space_of_each_view": {
+                view: the_colour_space_a_view_writes(config, display, view) for view in config.getViews(display)
+            },
+        }
+        for display in config.getDisplays()
+    ]
     looks = [{"name": look.getName(), "process_space": look.getProcessSpace()} for look in config.getLooks()]
     return {
         "default_display": config.getDefaultDisplay(),

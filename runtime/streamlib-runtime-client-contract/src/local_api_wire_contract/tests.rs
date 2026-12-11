@@ -893,6 +893,7 @@ fn an_open_viewer_answer_names_the_ports_pin_type_and_a_port_with_none_answers_a
         pin_type: None,
         viewer_reads: OutputPortViewerReads::EveryMessage,
         surface_share_address: None,
+        display_view: None,
     };
     let rendered = serde_json::to_value(&untyped).unwrap();
     assert!(rendered.get("pin_type").is_none(), "{rendered}");
@@ -912,4 +913,50 @@ fn an_open_viewer_answer_names_the_ports_pin_type_and_a_port_with_none_answers_a
         serde_json::from_value::<OpenViewerToolResult>(rendered).unwrap(),
         audio
     );
+}
+
+#[test]
+fn an_open_viewer_answer_names_the_display_view_it_was_taken_through_and_one_with_none_omits_it() {
+    let through_the_view = OpenViewerToolResult {
+        viewer: "main/1c1c1c1c-1c1c-4c1c-8c1c-1c1c1c1c1c1c/scene_linear".to_string(),
+        stream: "main".to_string(),
+        node_id: "1c1c1c1c-1c1c-4c1c-8c1c-1c1c1c1c1c1c".to_string(),
+        node_name: "render".to_string(),
+        port: "scene_linear".to_string(),
+        iceoryx2_domain_root: "/run/user/1000/streamlib/iceoryx2".to_string(),
+        channel: "view/displayed".to_string(),
+        wake_service: "view/displayed/wake".to_string(),
+        pin_type: None,
+        viewer_reads: OutputPortViewerReads::LatestMessage,
+        surface_share_address: None,
+        display_view: Some(DisplayViewOfAViewer {
+            display: "sRGB - Display".to_string(),
+            view: "ACES 2.0 - SDR 100 nits (Rec.709)".to_string(),
+            colour_space: "sRGB - Display".to_string(),
+        }),
+    };
+    let rendered = serde_json::to_value(&through_the_view).unwrap();
+    assert_eq!(rendered["display_view"]["colour_space"], "sRGB - Display");
+    assert_eq!(
+        serde_json::from_value::<OpenViewerToolResult>(rendered).unwrap(),
+        through_the_view
+    );
+    let as_written = OpenViewerToolResult {
+        display_view: None,
+        ..through_the_view
+    };
+    assert!(
+        serde_json::to_value(&as_written)
+            .unwrap()
+            .get("display_view")
+            .is_none()
+    );
+}
+
+#[test]
+fn a_display_listed_without_the_colour_space_of_each_view_reads_as_naming_none() {
+    let listed: DisplayInAnOcio =
+        serde_json::from_value(serde_json::json!({"name": "sRGB - Display", "views": ["Raw"]}))
+            .unwrap();
+    assert!(listed.colour_space_of_each_view.is_empty());
 }

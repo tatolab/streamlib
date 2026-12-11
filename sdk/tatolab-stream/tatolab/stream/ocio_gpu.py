@@ -34,6 +34,7 @@ import numpy
 
 from . import log
 from .color_info import ColorInfo
+from .colour_config import the_colour_space_a_view_writes
 from .image_frame import TextureToWrite
 
 #: OpenColorIO, a compiled module with no type information, so typed as `Any`.
@@ -504,6 +505,37 @@ def _upload_volume(gpu: Any, volume_slice_copy_kernel: Any, texture: Any) -> Any
     return volume
 
 
+def display_view_transform(config: Any, space: str, display: str, view: str) -> Any:
+    """OCIO's transform from `space` to `display` through `view` in `config`. Raises
+    `ValueError` naming what the config holds where it holds no such colour space, display or
+    view."""
+    if config.getColorSpace(space) is None:
+        raise ValueError(f"the picture is in {space!r}, a colour space the config does not hold")
+    displays = list(config.getDisplays())
+    if display not in displays:
+        raise ValueError(f"the config has no display {display!r}; it has {', '.join(displays)}")
+    views = list(config.getViews(display))
+    if view not in views:
+        raise ValueError(f"the display {display!r} has no view {view!r}; it has {', '.join(views)}")
+    return OCIO.DisplayViewTransform(src=space, display=display, view=view)
+
+
+def display_colour(config: Any, display: str, view: str) -> ColorInfo:
+    """The colour of the picture `view` on `display` writes: the display's colour space by name,
+    and for an sRGB display, its H.273 axes."""
+    space = the_colour_space_a_view_writes(config, display, view)
+    if space == "sRGB - Display":
+        return ColorInfo(primaries="bt709", transfer="srgb", range="full", space=space)
+    return ColorInfo(range="full", space=space or None)
+
+
+def is_display_colour(config: Any, space: str) -> bool:
+    """Whether `space` is one of `config`'s display colour spaces: a picture already in the
+    colour a screen shows."""
+    described = config.getColorSpace(space)
+    return described is not None and described.getReferenceSpaceType() == OCIO.REFERENCE_SPACE_DISPLAY
+
+
 def from_the_recorded_code_values(config: Any, space: str, colour: Any, transform: Any) -> Any:
     """`transform`, reading a picture in `space` whose colour is `colour`, first taking it back to
     the code values its camera recorded where `space` is a camera's log space in `config` and the
@@ -613,6 +645,40 @@ class TransformsDrawnFromTheFrame:
             return None
         self.report_why_nothing_is_handed_on(frame_ctx, None)
         return kept
+
+    def draw_through_the_display_view(
+        self,
+        frame_ctx: Any,
+        frame: Any,
+        space: str,
+        display_view: "tuple[str, str]",
+        followed_config: "tuple[Any, Any]",
+        output_ring: Any,
+        output: Any,
+    ) -> None:
+        """Draw `frame`, read as in `space`, to the display through the view `display_view`
+        names, `(display, view)`, in the followed config `(known_by, config)`, into the next
+        texture of `output_ring`, and write it to `output` in the display's colour once its
+        transform is ready: what Output transform hands on."""
+        display, view = display_view
+        config_known_by, config = followed_config
+        ready = self.ready_transform(
+            frame_ctx,
+            (config_known_by, getattr(frame.colour, "range", None), space, display, view),
+            config,
+            lambda: (
+                from_the_recorded_code_values(
+                    config, space, frame.colour, display_view_transform(config, space, display, view)
+                ),
+                "",
+            ),
+            f"its transform to {display} through {view} is still being built",
+        )
+        if ready is None:
+            return
+        target = output_ring.next_texture_for_this_frame(frame_ctx.gpu_limited_access, frame.width, frame.height)
+        self.draw(frame_ctx, ready[0], frame, target, "output transform")
+        self.hand_on(output, target, display_colour(config, display, view), frame.timestamp_ns)
 
     def draw(self, frame_ctx: Any, transform: RequestedOcioTransform, frame: Any, target: Any, timing: str) -> None:
         """Draw `frame` through `transform` into `target`, reporting the GPU's time as `timing`."""
