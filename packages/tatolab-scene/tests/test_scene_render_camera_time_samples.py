@@ -11,8 +11,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import tatolab.scene.scene_render_time_samples
-from scene_render_stand_ins import A_ROOM_WITH_A_FLOOR_USDA, ValueInput, a_scene_render
+import tatolab.scene.scene_render_timings
+from scene_render_stand_ins import A_ROOM_WITH_A_FLOOR_USDA, GraphicsDrawBatchStandIn, ValueInput, a_scene_render
 from tatolab.scene import SceneState
 
 A_CAMERA_PANNING_OVER_THREE_TIME_CODES = """
@@ -43,7 +43,7 @@ def push_constants_of_each_color_draw(ctx: Any) -> "list[bytes]":
 def frames_logged(monkeypatch: pytest.MonkeyPatch) -> "list[dict[str, Any]]":
     logged: "list[dict[str, Any]]" = []
     monkeypatch.setattr(
-        tatolab.scene.scene_render_time_samples.log,
+        tatolab.scene.scene_render_timings.log,
         "debug",
         lambda message, **attrs: logged.append(attrs),
     )
@@ -130,3 +130,23 @@ def test_a_span_ending_between_time_codes_plays_its_last_sample_before_starting_
         each_frame(ctx)
 
     assert [record["time_code"] for record in frames_logged] == [0.0, 1.0, 1.5, 0.0]
+
+
+def test_asked_to_record_each_frame_a_still_camera_records_its_period_wait_and_gpu_time(
+    tmp_path: Path, frames_logged: "list[dict[str, Any]]"
+):
+    each_frame, ctx, states, _, _ = a_scene_render(record_each_frame=ValueInput(True))
+    states.waiting.append(SceneState(str(a_room_seen_through(tmp_path, ""))))
+    for _ in range(3):
+        each_frame(ctx)
+
+    first, *later = frames_logged
+    assert len(later) == 2
+    assert "frame_period_ms" not in first, "the first frame has none before it"
+    assert all(record["frame_period_ms"] > 0.0 for record in later)
+    for record in frames_logged:
+        assert "time_code" not in record, "no camera plays"
+        assert record["whole_frame_ms"] >= 0.0
+        assert record["gpu_wait_ms"] == GraphicsDrawBatchStandIn.GPU_WAIT_MS
+        assert record["cpu_ms_through_the_submit"] == GraphicsDrawBatchStandIn.THROUGH_THE_SUBMIT_MS
+        assert record["gpu_ms"] > 0.0 and record["gpu_ms"] % GraphicsDrawBatchStandIn.DRAW_MS == 0.0

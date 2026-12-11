@@ -28,6 +28,7 @@ from tatolab.scene.scene_render_frame_passes import (
     BACKDROP_BINDING,
     BLOOM_BINDING,
     FLOAT32_LARGEST,
+    GPU_WAIT_TIMING,
     HDR_COLOR_BINDING,
     LIGHT_WRAP_BINDING,
     SHOWN_AS_IT_ARRIVES_BINDING,
@@ -117,6 +118,14 @@ def test_each_pass_reports_the_gpus_time_under_its_name(tmp_path: Path):
     for name in ("depth and normals", "color"):
         assert timed[name] == GraphicsDrawBatchStandIn.DRAW_MS, name
     assert timed["tone map"] == 2 * GraphicsDrawBatchStandIn.DRAW_MS, "the tone map and its scene-linear twin"
+
+
+def test_each_frame_reports_how_long_its_submission_waited_on_the_gpu(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+
+    assert dict(ctx.timings)[GPU_WAIT_TIMING] == GraphicsDrawBatchStandIn.GPU_WAIT_MS
 
 
 def test_the_editor_view_is_tone_mapped_into_its_own_picture_and_reports_no_pass_times(tmp_path: Path):
@@ -209,7 +218,9 @@ def test_a_batch_whose_queue_writes_no_timestamps_reports_no_pass_times():
         def draw(self, **arguments: object) -> None:
             pass
 
-    assert draw_the_passes(UntimedGpu(), [FramePass("one", Kernel(), {"bindings": {}})]) == []
+    drawn = draw_the_passes(UntimedGpu(), [FramePass("one", Kernel(), {"bindings": {}})])
+    assert drawn.gpu_time_of_each_pass == []
+    assert drawn.gpu_wait_ms == GraphicsDrawBatchStandIn.GPU_WAIT_MS, "the wait is the engine's own clock's"
 
 
 

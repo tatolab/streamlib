@@ -507,7 +507,7 @@ class SceneReflections:
                     "vertex_count": 3,
                 },
             ),
-            # Timed with the trace, under one name: a node reports at most 16 named timings.
+            # Timed with the trace, under one name: a node reports at most 24 named timings.
             FramePass(
                 "reflections",
                 self.smoothing_kernel,

@@ -169,9 +169,12 @@ class GeometryBufferStandIn:
 
 class GraphicsDrawBatchStandIn:
     """A batch that runs its draws, in order, when its `with` block ends without raising, and
-    records the kernels it drew; then each draw took the GPU `DRAW_MS`."""
+    records the kernels it drew; then each draw took the GPU `DRAW_MS`, the engine's CPU took
+    `THROUGH_THE_SUBMIT_MS` up to the submission and waited `GPU_WAIT_MS` on the GPU."""
 
     DRAW_MS = 0.25
+    THROUGH_THE_SUBMIT_MS = 0.125
+    GPU_WAIT_MS = 2.5
     #: The most draws of one kernel a batch holds, as the engine counts them.
     DRAWS_OF_ONE_KERNEL = 8
 
@@ -182,6 +185,8 @@ class GraphicsDrawBatchStandIn:
         self.copies_before: "list[tuple[Any, Any]]" = []
         self.copies_after: "list[tuple[Any, Any]]" = []
         self.gpu_time_of_each_draw_ms: "list[float] | None" = None
+        self.cpu_ms_through_the_submit: "float | None" = None
+        self.gpu_wait_ms: "float | None" = None
 
     def __enter__(self) -> "GraphicsDrawBatchStandIn":
         return self
@@ -214,6 +219,8 @@ class GraphicsDrawBatchStandIn:
             self.gpu.copy_surface_to_surface(getattr(source, "surface_id", source), destination)
         self.batches.append([kernel for kernel, _ in self.recorded])
         self.gpu_time_of_each_draw_ms = [self.DRAW_MS] * len(self.recorded)
+        self.cpu_ms_through_the_submit = self.THROUGH_THE_SUBMIT_MS
+        self.gpu_wait_ms = self.GPU_WAIT_MS
 
 
 class GpuStandIn:
@@ -429,6 +436,7 @@ def a_scene_render(
     bloom: "ValueInput | None" = None,
     light_wrap: "ValueInput | None" = None,
     shown_through_view: "ValueInput | None" = None,
+    record_each_frame: "ValueInput | None" = None,
 ) -> "tuple[Any, ContextStandIn, StatesArriving, RecordingOutputPin, RecordingOutputPin]":
     ctx, states, render, depth = ContextStandIn(), StatesArriving(), RecordingOutputPin(), RecordingOutputPin()
     editor = editor or EditorViewInputs()
@@ -438,6 +446,7 @@ def a_scene_render(
         height=ValueInput(32),
         exposure=ValueInput(exposure),
         play_camera_time_samples=play_camera_time_samples or ValueInput(False),
+        record_each_frame=record_each_frame or ValueInput(False),
         ambient_occlusion=ambient_occlusion or ValueInput(True),
         reflections=reflections or ValueInput(True),
         # The finish and the light wrap are off unless a test turns them on, so a test of

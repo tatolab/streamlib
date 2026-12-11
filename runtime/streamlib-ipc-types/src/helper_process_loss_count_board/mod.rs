@@ -248,7 +248,7 @@ impl HelperProcessFunctionNodeStateBoardEntry {
 }
 
 /// The most named timings one node's timings entry holds.
-pub const NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS: usize = 16;
+pub const NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS: usize = 24;
 
 /// The most UTF-8 bytes one timing's name holds on a node's timings entry.
 pub const BYTES_ONE_NODE_TIMING_NAME_HOLDS: usize = 32;

@@ -6,10 +6,7 @@
 from __future__ import annotations
 
 import math
-import time
 from typing import Any
-
-from tatolab.stream import log
 
 
 class CameraTimeSamplesPlayed:
@@ -58,17 +55,7 @@ class CameraTimeSamplesPlayed:
         self.time_code = first + step if step <= whole_steps else last
         return stage.world_transform_at(camera_path, self.time_code)
 
-    def the_frame_was_published(self, began: float) -> None:
-        """Move on to the next time code once this frame's picture is published, and while the
-        camera plays write one debug record for the frame that began at `began`, a
-        `time.perf_counter()`: how long it took and the time code it was drawn at, so a
-        captured run's frame times and its frames' time codes can be read back from its log.
-        Nothing while it does not play, as each record crosses to the runtime."""
-        if self.time_code is None:
-            return
-        self._frames_drawn += 1
-        log.debug(
-            "Scene Render drew a frame",
-            whole_frame_ms=(time.perf_counter() - began) * 1000.0,
-            time_code=self.time_code,
-        )
+    def the_frame_was_published(self) -> None:
+        """Move on to the next time code once this frame's picture is published."""
+        if self.time_code is not None:
+            self._frames_drawn += 1

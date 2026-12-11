@@ -184,4 +184,4 @@ def test_the_copies_are_timed_with_the_pass_they_add_to_keeping_the_node_within_
     drawn._drawn = [(0, 3, 2, 16, 18)]
     scene = FramePass("color", object(), {"color_targets": [], "vertex_buffers": []})
     assert [each.name for each in drawn.with_the_copies(scene)] == ["color", "color"]
-    assert len(SCENE_RENDER_TIMED_PARTS) + 1 <= 16, "a node reports at most 16 named timings, `whole frame` among them"
+    assert len(SCENE_RENDER_TIMED_PARTS) + 1 <= 24, "a node reports at most 24 named timings, `whole frame` among them"

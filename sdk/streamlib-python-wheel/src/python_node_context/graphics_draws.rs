@@ -330,6 +330,16 @@ fn wire_copies<'py>(
     Ok(Some(wire))
 }
 
+/// How long a graphics batch the parent ran took, as its reply says: the
+/// parent's CPU time up to the submission, its wait on the GPU, and the GPU's
+/// time on each draw, in milliseconds. A time the reply leaves out is `None`.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub(crate) struct GraphicsBatchTimesTheParentReplied {
+    pub(crate) gpu_time_of_each_draw_ms: Option<Vec<f64>>,
+    pub(crate) cpu_ms_through_the_submit: Option<f64>,
+    pub(crate) gpu_wait_ms: Option<f64>,
+}
+
 /// What a batch has recorded, and where its scope stands.
 #[derive(Default)]
 pub(super) struct GraphicsDrawBatchRecording {
@@ -346,9 +356,8 @@ pub(super) struct GraphicsDrawBatchRecording {
     entered: bool,
     /// Set on leaving the scope, however it was left. A batch is not reusable.
     closed: bool,
-    /// How long the GPU spent on each draw, set once the batch has run, when
-    /// the GPU's queue writes timestamps.
-    gpu_time_of_each_draw_ms: Option<Vec<f64>>,
+    /// How long the batch took, set once it has run.
+    times: GraphicsBatchTimesTheParentReplied,
 }
 
 /// A frame's draws recorded as one: one request, one submission, one stall.
@@ -444,11 +453,15 @@ impl PythonGraphicsDrawBatch {
             return Ok(false);
         }
         if recorded.is_empty() && copies_before.is_empty() && copies_after.is_empty() {
-            self.recording.lock().gpu_time_of_each_draw_ms = Some(Vec::new());
+            self.recording.lock().times = GraphicsBatchTimesTheParentReplied {
+                gpu_time_of_each_draw_ms: Some(Vec::new()),
+                cpu_ms_through_the_submit: Some(0.0),
+                gpu_wait_ms: Some(0.0),
+            };
             return Ok(false);
         }
-        let gpu_time_of_each_draw_ms = self.run(python, recorded, copies_before, copies_after)?;
-        self.recording.lock().gpu_time_of_each_draw_ms = gpu_time_of_each_draw_ms;
+        let times = self.run(python, recorded, copies_before, copies_after)?;
+        self.recording.lock().times = times;
         Ok(false)
     }
 
@@ -459,7 +472,24 @@ impl PythonGraphicsDrawBatch {
     /// timestamps.
     #[getter]
     fn gpu_time_of_each_draw_ms(&self) -> Option<Vec<f64>> {
-        self.recording.lock().gpu_time_of_each_draw_ms.clone()
+        self.recording.lock().times.gpu_time_of_each_draw_ms.clone()
+    }
+
+    /// How long the engine's CPU spent on this batch up to its submission,
+    /// recording included, in milliseconds. `None` until the batch has run, or
+    /// after a raise discarded it.
+    #[getter]
+    fn cpu_ms_through_the_submit(&self) -> Option<f64> {
+        self.recording.lock().times.cpu_ms_through_the_submit
+    }
+
+    /// How long the engine waited on the GPU after submitting this batch, in
+    /// milliseconds: the GPU's own execution and whatever its queue held ahead
+    /// of the batch. `None` until the batch has run, or after a raise
+    /// discarded it.
+    #[getter]
+    fn gpu_wait_ms(&self) -> Option<f64> {
+        self.recording.lock().times.gpu_wait_ms
     }
 
     /// Add a copy of `source`'s pixels into `destination` to this batch, run
@@ -667,7 +697,7 @@ impl PythonGraphicsDrawBatch {
         recorded: Vec<RecordedGraphicsDraw>,
         copies_before: Vec<RecordedCopy>,
         copies_after: Vec<RecordedCopy>,
-    ) -> PyResult<Option<Vec<f64>>> {
+    ) -> PyResult<GraphicsBatchTimesTheParentReplied> {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(exchange_client) = &self.helper_process_exchange_client {
             for entry in &recorded {

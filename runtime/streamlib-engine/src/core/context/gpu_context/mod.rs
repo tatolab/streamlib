@@ -79,6 +79,8 @@ pub use compute_dispatch_batches::{
 };
 pub use full_access::GpuContextFullAccess;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+pub use graphics_draw_batches::GraphicsBatchTimes;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use graphics_draw_batches::{
     BatchedGraphicsKernelDraw, BatchedGraphicsKernelDrawBinding,
     BatchedGraphicsKernelDrawIndexBuffer, BatchedGraphicsKernelDrawTarget,

@@ -44,7 +44,7 @@ pub use gpu_context::{
     BatchedComputeKernelDispatch, BatchedComputeKernelDispatchBinding, BatchedGraphicsKernelDraw,
     BatchedGraphicsKernelDrawBinding, BatchedGraphicsKernelDrawIndexBuffer,
     BatchedGraphicsKernelDrawTarget, BatchedGraphicsKernelDrawUniformBuffer,
-    BatchedGraphicsKernelDrawVertexBuffer, RayTracingKernelHeldForOneTrace,
+    BatchedGraphicsKernelDrawVertexBuffer, GraphicsBatchTimes, RayTracingKernelHeldForOneTrace,
     SurfaceBoundKernelBindingResource,
 };
 pub use gpu_context::{
