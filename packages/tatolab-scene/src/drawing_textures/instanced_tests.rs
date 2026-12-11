@@ -7,7 +7,9 @@
 
 use super::tests::texel;
 use super::*;
-use crate::scene_drawing::{DrawnMaterial, DrawnMesh, OpacityMode, SpecularInputs};
+use crate::scene_drawing::{
+    DrawnMaterial, DrawnMesh, MaterialShading, OpacityMode, SpecularInputs,
+};
 
 fn a_triangle(path: &str, material: Option<usize>) -> DrawnMesh {
     DrawnMesh {
@@ -106,8 +108,7 @@ fn an_instanced_mesh_whose_material_is_partly_transparent_is_never_laid_out_as_s
         occlusion: None,
         texture_coordinates_primvar: "st".to_owned(),
         specular: SpecularInputs::default(),
-        translated_to_materialx: false,
-        materialx: None,
+        shading: MaterialShading::ColorPass,
     }];
     drawing.meshes[2].material = Some(0);
 

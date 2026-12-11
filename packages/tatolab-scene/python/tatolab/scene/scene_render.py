@@ -96,13 +96,8 @@ from .scene_render_shadows import SHADOW_ATLAS_BINDING, SHADOW_ATLAS_FORMAT, SHA
 from .scene_render_time_samples import CameraTimeSamplesPlayed
 from .scene_render_timings import timed
 from .scene_render_card_slots import CARD_IMAGE_SLOTS, MOST_CARDS_MAPPED
-from .scene_render_shaders import (
-    SCENE_RENDER_COLOR_FRAGMENT_SLANG,
-    SCENE_RENDER_DEPTH_FRAGMENT_SLANG,
-    SCENE_RENDER_PICK_FRAGMENT_SLANG,
-    SCENE_RENDER_PUSH_CONSTANT_SIZE,
-    SCENE_RENDER_VERTEX_SLANG,
-)
+from .scene_render_shaders import SCENE_RENDER_COLOR_FRAGMENT_SLANG, SCENE_RENDER_DEPTH_FRAGMENT_SLANG
+from .scene_render_shaders import SCENE_RENDER_PICK_FRAGMENT_SLANG, SCENE_RENDER_PUSH_CONSTANT_SIZE, SCENE_RENDER_VERTEX_SLANG
 from .scene_render_shadow_shaders import SCENE_RENDER_SHADOW_FRAGMENT_SLANG, SCENE_RENDER_SHADOW_VERTEX_SLANG
 from .scene_render_card_images import CameraCardImages, CardImages, card_slots_of
 from .scene_render_instances import CopiesDrawn
@@ -723,20 +718,24 @@ def SceneRender(
         constants: bytes,
         draw_arguments: "dict[str, Any]",
         occluded_and_reflected_by: "dict[str, Any]",
+        keeps_what_is_drawn: bool = False,
     ) -> FramePass:
         """The pass drawing the scene's light into `targets`, with the dome light's light, the
         shadows, the area lights' table, and the ambient occlusion and reflections
-        `occluded_and_reflected_by` holds bound beside `draw_arguments`."""
+        `occluded_and_reflected_by` holds bound beside `draw_arguments`; over what they hold where
+        `keeps_what_is_drawn`, as the second part of a color pass drawn in two does."""
+        drawn_over = [targets[HDR_COLOR], targets[SHOWN_AS_IT_ARRIVES], targets[VIDEO_LIGHT], targets[DEPTH_ATTACHMENT]]
         return FramePass(
             "color",
             color_kernel,
             {
                 **draw_arguments,
                 "bindings": {**draw_arguments["bindings"], **lit_by, **occluded_and_reflected_by},
-                "color_targets": [targets[HDR_COLOR], targets[SHOWN_AS_IT_ARRIVES], targets[VIDEO_LIGHT]],
+                "color_targets": drawn_over[:3],
                 "extent": extent,
                 "push_constants": constants,
                 "depth_target": targets[DEPTH_ATTACHMENT],
+                **({"keep": drawn_over} if keeps_what_is_drawn else {}),
             },
         )
 
@@ -899,9 +898,11 @@ def SceneRender(
         reflection_passes, light_kept = (
             scene_reflections.passes(gpu, frame_targets, view, finish, finished_light.light) if reflected else ([], [])
         )
+        # The color pass draws in two parts while the MaterialX passes draw every Preview Surface.
         through_materialx = materialx.preview_surfaces_ready(gpu, drawing_textures, view)
-        color_constants = push_constants(
-            drawing_textures, finish.color_view(view, extent), card_slots, held_face_points.count, through_materialx
+        color_constants, laid_over_constants = (
+            push_constants(drawing_textures, finish.color_view(view, extent), card_slots, held_face_points.count, through_materialx, part)
+            for part in (False, True)
         )
         if bloom.get():
             bloom_passes, glow = finish.bloom_passes(
@@ -916,6 +917,10 @@ def SceneRender(
             gpu, shown_on_display.get(), shown_through_view.get(), render_texture, frame_targets[CARD_LIGHT], extent
         )
         occluded_by = occlusion.binding(gpu, bool(occlusion_passes))
+        color_bindings = {**occluded_by, **scene_reflections.binding(gpu, bool(reflection_passes))}
+        materialx_under, materialx_over = materialx.passes(
+            gpu, drawing_textures, draw_arguments, frame_targets, extent, color_constants, {**lit_by, **occluded_by}, view
+        )
         # Each pass drawing the scene draws each instanced object's copies after it.
         passes = [
             *(
@@ -939,18 +944,10 @@ def SceneRender(
             ),
             *occlusion_passes,
             *reflection_passes,
-            *instanced_copies.with_the_copies(
-                color_pass(
-                    frame_targets,
-                    extent,
-                    color_constants,
-                    draw_arguments,
-                    {**occluded_by, **scene_reflections.binding(gpu, bool(reflection_passes))},
-                )
-            ),
-            *materialx.passes(
-                gpu, drawing_textures, draw_arguments, frame_targets, extent, color_constants, {**lit_by, **occluded_by}, view
-            ),
+            *instanced_copies.with_the_copies(color_pass(frame_targets, extent, color_constants, draw_arguments, color_bindings)),
+            *materialx_under,
+            *([color_pass(frame_targets, extent, laid_over_constants, draw_arguments, color_bindings, True)] if through_materialx else []),
+            *materialx_over,
             *anti_aliasing_passes,
             *bloom_passes,
             *wrap_passes,

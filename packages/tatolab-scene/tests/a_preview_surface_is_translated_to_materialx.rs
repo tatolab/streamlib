@@ -139,7 +139,7 @@ fn a_preview_surface_hands_on_its_specular_workflow_clearcoat_and_index_of_refra
     let drawing = drawing_of("surfaces.usda", SURFACES_USDA);
 
     let coated = material_of(&drawing, "/World/Coated");
-    assert!(coated.translated_to_materialx);
+    assert!(coated.translated_to_materialx());
     assert_eq!(
         coated.specular,
         SpecularInputs {
@@ -151,14 +151,14 @@ fn a_preview_surface_hands_on_its_specular_workflow_clearcoat_and_index_of_refra
         }
     );
     let plain = material_of(&drawing, "/World/Plain");
-    assert!(plain.translated_to_materialx);
+    assert!(plain.translated_to_materialx());
     assert_eq!(
         plain.specular,
         SpecularInputs::default(),
         "the specification's fallbacks"
     );
     assert!(
-        !material_of(&drawing, "/World/Documented").translated_to_materialx,
+        !material_of(&drawing, "/World/Documented").translated_to_materialx(),
         "a material whose MaterialX document draws it is not translated"
     );
 }
@@ -196,5 +196,5 @@ fn a_gltf_file_s_material_keeps_the_color_pass_s_shading() {
     let drawing = drawing_of("triangle.gltf", ONE_TRIANGLE_GLTF);
 
     assert_eq!(drawing.materials.len(), 1);
-    assert!(!drawing.materials[0].translated_to_materialx);
+    assert!(!drawing.materials[0].translated_to_materialx());
 }

@@ -221,7 +221,8 @@ def ready_passes(materials: MaterialXMaterials, gpu: StandInGpu, textures: Any) 
             request.state = "ready"
         assert time.monotonic() < deadline, "the surfaces' kernels were never all ready"
         time.sleep(0.01)
-    return materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, VIEW)
+    under, over = materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, VIEW)
+    return under + over
 
 
 def value_of(materials: MaterialXMaterials, row: "dict[str, Any]", see_through: bool, values: bytes, member: str) -> "tuple[float, ...]":
@@ -316,7 +317,7 @@ def test_the_color_pass_leaves_the_surfaces_to_materialx_once_every_kernel_is_re
     gpu, materials = StandInGpu(), a_scene_render_s_materials()
 
     assert materials.preview_surfaces_ready(gpu, textures, VIEW) is False, "nothing is ready the first frame"
-    assert materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, VIEW) == []
+    assert materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, VIEW) == ([], [])
     ready_passes(materials, gpu, textures)
 
     flags = struct.unpack_from("<I", push_constants(textures, textures.view(64, 32), preview_surfaces_through_materialx=True), 4 * 16 + 4 * 3 + 4 + 4 * 3 + 4 * 2 + 4 * 2)[0]
@@ -342,7 +343,7 @@ def test_a_shader_that_cannot_be_built_leaves_every_surface_to_the_color_pass(tm
     gpu.requests[1].state = "ready"
 
     assert materials.preview_surfaces_ready(gpu, textures, VIEW) is False
-    assert materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, VIEW) == []
+    assert materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, VIEW) == ([], [])
     assert warned == ["Scene Render draws its Preview Surfaces in its own shading: slangc said no"]
 
 
@@ -364,3 +365,28 @@ def test_a_texture_read_is_the_drawing_s_image_through_its_scale_bias_and_wrap()
     assert member("roughness_texture_wrapS", "i") + member("roughness_texture_wrapT", "i") == (1, 3)
     assert member("usd_preview_surface_opacityMode", "i") == (1,)
     assert member("geomprop_UV0_index", "i") == (0,)
+
+
+def test_the_opaque_surfaces_are_drawn_before_and_the_see_through_ones_after_the_color_pass_s_second_part(tmp_path: Path):
+    textures = the_surfaces(tmp_path).drawing_textures()
+    gpu, materials = StandInGpu(), a_scene_render_s_materials()
+    ready_passes(materials, gpu, textures)
+
+    under, over = materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, VIEW)
+
+    assert [each.kernel for each in under] == [request.built for request in gpu.requests if "color_blend" not in request.arguments]
+    assert [each.kernel for each in over] == [request.built for request in gpu.requests if "color_blend" in request.arguments]
+
+
+def test_the_eye_s_position_is_written_into_the_values_each_frame_it_moves_and_nothing_piles_up(tmp_path: Path):
+    textures = the_surfaces(tmp_path).drawing_textures()
+    rows = {row["path"]: row for row in textures.preview_surface_materials}
+    gpu, materials = StandInGpu(), a_scene_render_s_materials()
+    ready_passes(materials, gpu, textures)
+
+    for step in range(5):
+        view = ((), (float(step), 0.5, 5.0), (0.0, 0.0, -1.0), 0.1, 100.0, False)
+        under, _over = materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, view)
+        values = under[0].arguments["bindings"]["pixelCB"]
+        assert value_of(materials, rows["/Looks/Coated"], False, values, "u_viewPosition") == pytest.approx((float(step), 0.5, 5.0))
+    assert len(materials.preview_surfaces._values_of_draws) == 2, "one set of values for each draw, whatever the eye did"

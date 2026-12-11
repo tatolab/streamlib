@@ -1,0 +1,184 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""A Preview Surface's shader, as MaterialX writes it and Scene Render changes it: it compiles,
+reads each texture as varying from one fragment to the next, lays the light passing through clear
+glass into its coverage, dims the dome's light by the surface's occlusion and the ambient
+occlusion, and skips a light that sends nothing; and the color pass leaves to it, in the part of
+the color pass it belongs to, what the MaterialX passes draw."""
+
+from __future__ import annotations
+
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from tatolab.scene.preview_surface_materialx import (
+    FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX,
+    FLAG_WHAT_IS_LAID_OVER,
+    LEFT_TO_MATERIALX_SLANG,
+    generated_preview_surface_shader,
+)
+from tatolab.scene.scene_render_materialx import BINDINGS
+from tatolab.scene.scene_render_preview_surfaces import preview_surface_fragment
+
+#: A surface reading four textures, its opacity one of them, laid over what is behind it.
+TEXTURED = (("diffuseColor", "rgb", True), ("normal", "rgb", False), ("opacity", "a", True), ("roughness", "g", False))
+
+
+def compiled(fragment: str, tmp_path: Path) -> Path:
+    """`fragment` compiled to SPIR-V by slangc."""
+    slangc = shutil.which("slangc")
+    if slangc is None:
+        pytest.skip("slangc is not on PATH to compile the fragment with")
+    (tmp_path / "fragment.slang").write_text(fragment)
+    run = subprocess.run(
+        [slangc, "fragment.slang", "-entry", "main", "-stage", "fragment", "-target", "spirv", "-o", "fragment.spv"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert run.returncode == 0, run.stderr
+    return tmp_path / "fragment.spv"
+
+
+@pytest.mark.parametrize("shape, see_through", [(TEXTURED, False), (TEXTURED, True), ((), False)])
+def test_the_fragment_compiles(shape, see_through, tmp_path: Path):
+    compiled(preview_surface_fragment(generated_preview_surface_shader(shape, see_through), BINDINGS), tmp_path)
+
+
+def test_each_texture_is_read_as_varying_from_one_fragment_to_the_next(tmp_path: Path):
+    fragment = preview_surface_fragment(generated_preview_surface_shader(TEXTURED, False), BINDINGS)
+
+    for name in ("diffuseColor", "normal", "opacity", "roughness"):
+        assert f"#define {name}_texture_file images[NonUniformResourceIndex({name}_texture_file_image)]" in fragment
+    spirv_dis = shutil.which("spirv-dis")
+    if spirv_dis is None:
+        pytest.skip("spirv-dis is not on PATH to read the SPIR-V with")
+    listing = subprocess.run([spirv_dis, str(compiled(fragment, tmp_path))], capture_output=True, text=True, check=True).stdout
+    images = re.search(r"OpName (%\w+) \"images\"", listing)
+    assert images is not None
+    reads = re.findall(rf"(%\w+) = OpAccessChain %\w+ {images.group(1)} ", listing)
+    assert len(reads) >= 4, "one read of the images for each texture"
+    decorated = set(re.findall(r"OpDecorate (%\w+) NonUniform", listing))
+    assert all(read in decorated for read in reads), "every read of the images is marked NonUniform"
+
+
+def test_clear_glass_lays_the_light_passing_through_it_into_its_coverage():
+    source = generated_preview_surface_shader(TEXTURED, True).pixel_source
+
+    transmission = source[source.index("float3 mx_surface_transmission(") :]
+    body = transmission[transmission.index("{") + 1 : transmission.index("}")]
+    assert body.strip() == "return tint;", "the transmission reads no light, as MaterialX's opacity method has it"
+    passing = source[source.index("// Calculate the BSDF transmission for viewing direction") :]
+    assert re.search(r"\w+\.transparency \+= \w+\.response;", passing), "what it lets through is its transparency"
+    assert not re.search(r"\w+\.color \+= \w+\.response;", passing[: passing.index("// Compute and apply surface opacity")])
+
+
+def test_the_dome_s_light_is_dimmed_by_the_surface_s_occlusion_and_the_ambient_occlusion():
+    source = generated_preview_surface_shader(TEXTURED, False).pixel_source
+
+    assert "u_ambOccMap" not in source, "no occlusion map of MaterialX's own is read"
+    assert "float displacement, float surface_occlusion_input, out surfaceshader out1)" in source
+    assert re.search(r"occlusion = lerp\(1\.0, saturate\(surface_occlusion_input\) \* ambient_occlusion_reaching\(", source)
+
+
+def test_a_light_that_sends_nothing_is_skipped_before_the_surface_is_lit_by_it():
+    fragment = preview_surface_fragment(generated_preview_surface_shader((), False), BINDINGS)
+
+    called = fragment.index("scene_light(activeLightIndex,")
+    skipped = fragment.index("if (all(lightShader.intensity <= 0.0)) continue;", called)
+    lit = fragment.index("makeClosureData(CLOSURE_TYPE_REFLECTION", called)
+    assert skipped < lit, "the skip comes before the light's BSDFs are evaluated"
+
+
+#: `left_to_materialx` evaluated on the CPU over records of three materials: 0 a translated opaque
+#: surface, 1 a translated see-through one, 2 one the color pass shades.
+HAND_OFF_HARNESS = """
+struct VertexToFragment { int card; int material; float copy; uint kind; };
+struct View { uint flags; };
+static View view;
+static bool dropped;
+static const uint TEXELS_PER_MATERIAL = 2u;
+static const float4 RECORDS[6] = {
+    float4(0.0, 0.0, 1.0, 0.0), float4(1.0, 1.0, 1.0, 0.0),
+    float4(0.0, 0.0, 1.0, 0.0), float4(0.3, 0.3, 0.3, 0.0),
+    float4(0.0, 0.0, 0.0, 0.0), float4(1.0, 1.0, 1.0, 0.0),
+};
+static const int records = 0;
+float4 texel_of(int data, uint index) { return RECORDS[index]; }
+uint material_record(int material) { return uint(material) * TEXELS_PER_MATERIAL; }
+uint input_texel(uint record, uint input) { return record + input; }
+THE_HAND_OFF
+RWStructuredBuffer<float4> results;
+[numthreads(1, 1, 1)]
+void evaluate(uint3 id : SV_DispatchThreadID) {
+    // card, material, copy, kind, for each flag setting.
+    int4 fragments[5] = { int4(0, 0, 0, 0), int4(0, 1, 0, 0), int4(0, 2, 0, 0), int4(1, -1, 0, 0), int4(0, 0, 1, 0) };
+    uint settings[3] = { 0u, THE_THROUGH, THE_THROUGH | THE_LAID_OVER };
+    for (int setting = 0; setting < 3; setting++) {
+        view.flags = settings[setting];
+        for (int at = 0; at < 5; at++) {
+            VertexToFragment fragment;
+            fragment.card = fragments[at].x;
+            fragment.material = fragments[at].y;
+            fragment.copy = float(fragments[at].z);
+            fragment.kind = uint(fragments[at].w);
+            dropped = false;
+            bool left = left_to_materialx(fragment);
+            results[setting * 5 + at] = float4(dropped ? 1.0 : 0.0, left ? 1.0 : 0.0, 0.0, 0.0);
+        }
+    }
+}
+"""
+
+HAND_OFF_MAIN = """
+#include <cstdio>
+int main() {
+    Vector<float, 4> written[15];
+    GlobalParams_0 globals;
+    globals.results_0.data = written;
+    globals.results_0.count = 15;
+    _evaluate(nullptr, nullptr, &globals);
+    for (int index = 0; index < 15; index++) std::printf("%g %g\\n", written[index].x, written[index].y);
+    return 0;
+}
+"""
+
+
+def test_the_color_pass_leaves_to_materialx_what_it_draws_in_the_part_it_belongs_to(tmp_path: Path):
+    slangc = shutil.which("slangc")
+    compiler = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
+    if slangc is None or compiler is None:
+        pytest.skip("slangc and a C++ compiler evaluate the hand-off on the CPU")
+    hand_off = LEFT_TO_MATERIALX_SLANG.replace("discard;", "{ dropped = true; return false; }")
+    source = (
+        HAND_OFF_HARNESS.replace("THE_HAND_OFF", hand_off)
+        .replace("THE_THROUGH", f"{FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX}u")
+        .replace("THE_LAID_OVER", f"{FLAG_WHAT_IS_LAID_OVER}u")
+    )
+    (tmp_path / "hand_off.slang").write_text(source)
+    translated = subprocess.run(
+        [slangc, "hand_off.slang", "-entry", "evaluate", "-stage", "compute", "-target", "cpp", "-o", "hand_off.cpp"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert translated.returncode == 0, translated.stderr
+    cpp = tmp_path / "hand_off.cpp"
+    cpp.write_text(cpp.read_text() + HAND_OFF_MAIN)
+    built = subprocess.run([compiler, "-std=c++17", "-w", "-o", "hand_off", "hand_off.cpp"], cwd=tmp_path, capture_output=True, text=True)
+    assert built.returncode == 0, built.stderr[-4000:]
+    rows = subprocess.run([str(tmp_path / "hand_off")], capture_output=True, text=True, check=True).stdout.split("\n")
+    # (dropped, left to MaterialX) for: translated opaque, translated see-through, shaded here,
+    # a camera card, a copy of an instanced object bound to the translated opaque material.
+    got = [tuple(int(float(value)) for value in row.split()) for row in rows if row]
+    assert got[0:5] == [(0, 0)] * 5, "with the flag off the color pass draws everything"
+    assert got[5:10] == [(0, 1), (1, 0), (0, 0), (1, 0), (0, 0)], (
+        "its first part: the opaque translated surface black at its depth, the see-through one and "
+        "the card dropped, the rest drawn, a copy among them"
+    )
+    assert got[10:15] == [(1, 0), (1, 0), (1, 0), (0, 0), (1, 0)], "its second part draws only the card"

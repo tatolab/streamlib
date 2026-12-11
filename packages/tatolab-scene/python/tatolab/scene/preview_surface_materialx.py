@@ -87,26 +87,44 @@ OCCLUSION_DECLARATIONS = """static float4 fragment_clip_position;
 static float fragment_camera_depth;
 """
 
-#: The push-constant flag saying the MaterialX passes after the color pass draw every Preview
-#: Surface this frame.
+#: The push-constant flag saying the MaterialX passes draw every Preview Surface this frame, so the
+#: color pass draws in two parts around the MaterialX pass that shades the opaque ones.
 FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX = 4
 
-#: The color pass's test of whether a fragment is left to the MaterialX passes after it.
+#: The push-constant flag saying a color pass drawing in two parts draws its second: what is laid
+#: over the opaque surfaces.
+FLAG_WHAT_IS_LAID_OVER = 8
+
+#: The color pass's test of whether a fragment is left to the MaterialX passes, and of which of its
+#: two parts draws a fragment.
 LEFT_TO_MATERIALX_SLANG = f"""
 static const uint FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX = {FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX}u;
+static const uint FLAG_WHAT_IS_LAID_OVER = {FLAG_WHAT_IS_LAID_OVER}u;
 
-// Whether `fragment` is of a Preview Surface the MaterialX passes after the color pass draw this
-// frame: an opaque one keeps the depth the color pass draws it at, and is shaded there; a
-// see-through one is dropped here, as it is laid over what is behind it there alone. A copy of an
-// instanced object is drawn here, as the MaterialX passes draw none.
+// Whether the material of `record` blends a partly transparent surface over what is behind it, as
+// the drawing lays a see-through mesh out: no opacity threshold, and an opacity under 1 or read
+// from a texture.
+bool blends_over_what_is_behind(uint record) {{
+    float4 opacity = texel_of(records, input_texel(record, 1));
+    return texel_of(records, record).x <= 0.0 && (opacity.w > 0.5 || opacity.x < 1.0);
+}}
+
+// Whether `fragment` is of a Preview Surface the MaterialX passes draw this frame. While they draw
+// every Preview Surface the color pass draws in two parts: first everything but camera cards,
+// backgrounds and see-through meshes, an opaque Preview Surface black at its own depth, which the
+// MaterialX pass after it shades; then, after that pass, only the cards, backgrounds and
+// see-through meshes, laid over what it shaded. Every other fragment either part draws is dropped,
+// as is a see-through Preview Surface, which a MaterialX pass lays over what is behind it. A copy
+// of an instanced object is drawn in the first part, as the MaterialX passes draw none.
 bool left_to_materialx(VertexToFragment fragment) {{
     if ((view.flags & FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX) == 0u) return false;
-    if (fragment.card != 0 || fragment.kind != 0u || fragment.material < 0 || fragment.copy > 0.5) return false;
-    uint record = material_record(fragment.material);
-    float4 cut_fade_and_translated = texel_of(records, record);
-    if (cut_fade_and_translated.z < 0.5) return false;
-    float4 opacity = texel_of(records, input_texel(record, 1));
-    if (cut_fade_and_translated.x <= 0.0 && (opacity.w > 0.5 || opacity.x < 1.0)) discard;
+    bool of_a_material = fragment.card == 0 && fragment.material >= 0 && fragment.copy < 0.5;
+    uint record = of_a_material ? material_record(fragment.material) : 0u;
+    bool see_through = of_a_material && blends_over_what_is_behind(record);
+    bool laid_over = fragment.card != 0 || see_through;
+    if (laid_over != ((view.flags & FLAG_WHAT_IS_LAID_OVER) != 0u)) discard;
+    if (!of_a_material || fragment.kind != 0u || texel_of(records, record).z < 0.5) return false;
+    if (see_through) discard;
     return true;
 }}
 """
@@ -236,9 +254,10 @@ def values_of_a_draw(shader: GeneratedMaterialShader, first_material: int, value
 
 def image_of_each_texture(shader: GeneratedMaterialShader) -> "dict[str, str]":
     """The value of `shader`'s own that holds the index of each of its textures' images, as
-    `scene_render_fragment` takes it."""
+    `scene_render_fragment` takes it: the material of the fragment drawn picks it, so it is
+    marked as varying from one fragment to the next."""
     return {
-        name: f"{name}_image" for name in shader.textures if name not in ENVIRONMENT_TEXTURES
+        name: f"NonUniformResourceIndex({name}_image)" for name in shader.textures if name not in ENVIRONMENT_TEXTURES
     }
 
 
@@ -309,6 +328,21 @@ def _occlusion_dims_the_dome(source: str) -> str:
         "fragment_clip_position, fragment_camera_depth, "
         "dot(diffuseColor * (1.0 - metallic), float3(0.2126, 0.7152, 0.0722))), u_ambOccGain);",
     )
+
+
+def seen_from_the_eye(
+    shader: GeneratedMaterialShader, values: bytes, first_material: int, materials: "list[int]", eye: Any
+) -> bytes:
+    """`values`, a draw's as `values_of_a_draw` lays them out, with `eye` the position each of
+    `materials`' sets is seen from."""
+    member = next((each for each in shader.uniforms.members if each.name == "u_viewPosition"), None)
+    if member is None:
+        return values
+    data = bytearray(values)
+    for material in materials:
+        at = _SLOTS_OFFSET + (material - first_material) * shader.uniforms.size + member.offset
+        struct.pack_into("<3f", data, at, *(float(number) for number in eye))
+    return bytes(data)
 
 
 def _values_for_each_slot(source: str, slots: int) -> str:

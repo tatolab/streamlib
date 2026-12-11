@@ -27,8 +27,9 @@ use openusd::{gf, sdf, usd};
 pub use blend_shapes::DrawnBlendShapes;
 pub(crate) use blend_shapes::blend_shape_weights_of;
 pub(crate) use drawn_materials::{
-    EDITABLE_INPUTS, EditableInput, TRANSLATED_FROM, TRANSLATED_FROM_GLTF, bound_preview_surface,
-    texture_feeding,
+    CLEARCOAT, CLEARCOAT_ROUGHNESS, DIFFUSE_COLOR, EDITABLE_INPUTS, EMISSIVE_COLOR, EditableInput,
+    IOR, METALLIC, NORMAL, OCCLUSION, OPACITY, ROUGHNESS, SPECULAR_COLOR, TRANSLATED_FROM,
+    TRANSLATED_FROM_GLTF, bound_preview_surface, texture_feeding,
 };
 pub(crate) use face_filter::is_face_anchor;
 pub use face_filter::{DrawnBackground, DrawnFace, HEAD_TRANSFORM};
@@ -263,15 +264,37 @@ pub struct DrawnMaterial {
     /// The specular workflow, clearcoat and index of refraction, which only MaterialX's own
     /// Preview Surface draws.
     pub specular: SpecularInputs,
-    /// Whether the material is translated to MaterialX's `UsdPreviewSurface` and drawn through
-    /// the shader MaterialX writes for it: a Preview Surface the stage authors with no `mtlx`
-    /// render context. One the layer a glTF file is read into writes keeps the color pass's
-    /// shading.
-    pub translated_to_materialx: bool,
-    /// The MaterialX document the material draws through, where its `mtlx` render context names
-    /// one; the inputs above are what it is drawn with where that document's shader cannot be
-    /// made.
-    pub materialx: Option<DrawnMaterialX>,
+    /// What the material draws through.
+    pub shading: MaterialShading,
+}
+
+/// What a material draws through.
+#[derive(Debug, Clone, PartialEq)]
+pub enum MaterialShading {
+    /// The color pass's own Preview Surface: a material the layer a glTF file is read into
+    /// writes.
+    ColorPass,
+    /// MaterialX's own `UsdPreviewSurface`, the material translated to it: a Preview Surface the
+    /// stage authors with no `mtlx` render context.
+    PreviewSurfaceInMaterialX,
+    /// The MaterialX document the material's `mtlx` render context names; its Preview Surface's
+    /// inputs are what the color pass draws it with where that document's shader cannot be made.
+    MaterialXDocument(DrawnMaterialX),
+}
+
+impl DrawnMaterial {
+    /// The MaterialX document the material draws through, if its `mtlx` render context names one.
+    pub fn materialx(&self) -> Option<&DrawnMaterialX> {
+        match &self.shading {
+            MaterialShading::MaterialXDocument(materialx) => Some(materialx),
+            _ => None,
+        }
+    }
+
+    /// Whether the material is translated to MaterialX's own `UsdPreviewSurface`.
+    pub fn translated_to_materialx(&self) -> bool {
+        self.shading == MaterialShading::PreviewSurfaceInMaterialX
+    }
 }
 
 /// A Preview Surface's specular workflow, clearcoat and index of refraction, each the
@@ -291,18 +314,6 @@ pub struct SpecularInputs {
     pub ior: MaterialInput<f32>,
 }
 
-impl Default for SpecularInputs {
-    fn default() -> Self {
-        Self {
-            use_specular_workflow: false,
-            specular_color: MaterialInput::Value([0.0; 3]),
-            clearcoat: MaterialInput::Value(0.0),
-            clearcoat_roughness: MaterialInput::Value(0.01),
-            ior: MaterialInput::Value(1.5),
-        }
-    }
-}
-
 /// What a blended Preview Surface's opacity fades, as its `inputs:opacityMode` says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum OpacityMode {
@@ -312,6 +323,16 @@ pub enum OpacityMode {
     Transparent,
     /// All of its light, so a surface of opacity 0 is not seen at all.
     Presence,
+}
+
+impl OpacityMode {
+    /// The mode as `inputs:opacityMode` names it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Transparent => "transparent",
+            Self::Presence => "presence",
+        }
+    }
 }
 
 /// A material input: a value, or a texture read through its scale and bias.
@@ -351,6 +372,18 @@ pub enum TextureWrap {
     Black,
 }
 
+impl TextureWrap {
+    /// How the texture repeats, in a word: `repeat`, `clamp`, `mirror` or `black`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Repeat => "repeat",
+            Self::Clamp => "clamp",
+            Self::Mirror => "mirror",
+            Self::Black => "black",
+        }
+    }
+}
+
 /// The axis of a stage that points up, as its `upAxis` says: Y unless it names Z.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum UpAxis {
@@ -367,6 +400,19 @@ pub enum TextureChannel {
     G,
     B,
     A,
+}
+
+impl TextureChannel {
+    /// The channel as `UsdUVTexture` names its output: `rgb`, `r`, `g`, `b` or `a`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Rgb => "rgb",
+            Self::R => "r",
+            Self::G => "g",
+            Self::B => "b",
+            Self::A => "a",
+        }
+    }
 }
 
 /// One texture's pixels, row by row from the image's top.

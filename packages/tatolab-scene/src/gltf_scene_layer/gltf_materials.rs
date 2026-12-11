@@ -306,8 +306,8 @@ impl UsdaLayer {
     }
 
     /// The material prim of glTF material `index` at `depth`, marked translated from glTF: a
-    /// Preview Surface with `inputs` and an input connected to each texture's output it feeds, then the primvar reader and
-    /// the texture reads.
+    /// Preview Surface with `inputs` and an input connected to each texture's output it feeds,
+    /// then the primvar reader and the texture reads.
     fn write_preview_surface_material(
         &mut self,
         index: Option<usize>,

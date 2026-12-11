@@ -121,22 +121,24 @@ class MaterialXMaterials:
         constants: bytes,
         lit_by: "dict[str, Any]",
         view: Any,
-    ) -> "list[FramePass]":
+    ) -> "tuple[list[FramePass], list[FramePass]]":
         """The passes drawing each MaterialX material of `textures` whose kernel is ready, over
         `targets`' color and at its depth, asking for the generation and kernel of each one met
-        for the first time, then every Preview Surface when `preview_surfaces_ready` found them
-        ready this frame, seen through `view`, as `DrawingTextures.view` hands it back."""
+        for the first time, and every Preview Surface when `preview_surfaces_ready` found them
+        ready this frame, seen through `view`, as `DrawingTextures.view` hands it back: those
+        drawing opaque surfaces, which the color pass's first part draws before, then those laying
+        see-through ones over what is behind them, which its second part draws before."""
         eye = view[1]
-        previews = self.preview_surfaces.passes(draw_arguments, targets, extent, constants, lit_by, eye, gpu)
+        opaque, see_through = self.preview_surfaces.passes(draw_arguments, targets, extent, constants, lit_by, eye, gpu)
         materials = textures.materialx_materials
         if not materials:
-            return previews
+            return opaque, see_through
         if textures.environment_radiance is None:
             self._warn_once(
                 "Scene Render draws its MaterialX materials in its own shading: they are lit by a "
                 "dome light's image, and the scene has none"
             )
-            return previews
+            return opaque, see_through
         drawn: "list[FramePass]" = []
         for index, path, document, material, images, corners in materials:
             kernel = self._ready_kernel(gpu, index, path, document, material, images)
@@ -175,7 +177,7 @@ class MaterialXMaterials:
                     },
                 )
             )
-        return drawn + previews
+        return drawn + opaque, see_through
 
     def _ready_kernel(
         self, gpu: Any, index: int, path: str, document: str, material: "str | None", images: "list[tuple[str, int]]"

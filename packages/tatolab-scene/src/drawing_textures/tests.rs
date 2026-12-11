@@ -4,7 +4,8 @@
 use super::*;
 use crate::scene_drawing::{
     DrawnBackground, DrawnBlendShapes, DrawnCamera, DrawnCard, DrawnLight, DrawnLightKind,
-    DrawnMaterial, DrawnMesh, DrawnTexture, OpacityMode, SpecularInputs, TextureTexels,
+    DrawnMaterial, DrawnMesh, DrawnTexture, MaterialShading, OpacityMode, SpecularInputs,
+    TextureTexels,
 };
 use openusd::gf::Vec3d;
 
@@ -54,8 +55,7 @@ fn a_drawing() -> SceneDrawing {
             occlusion: Some(a_read_of(0, TextureChannel::R)),
             texture_coordinates_primvar: "st".to_owned(),
             specular: SpecularInputs::default(),
-            translated_to_materialx: false,
-            materialx: None,
+            shading: MaterialShading::ColorPass,
         }],
         textures: vec![
             DrawnTexture {

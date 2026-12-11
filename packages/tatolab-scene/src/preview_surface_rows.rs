@@ -8,7 +8,10 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 
 use crate::drawing_textures::PreviewSurfaceCorners;
-use crate::scene_drawing::{MaterialInput, OpacityMode, TextureChannel, TextureRead, TextureWrap};
+use crate::scene_drawing::{
+    CLEARCOAT, CLEARCOAT_ROUGHNESS, DIFFUSE_COLOR, EMISSIVE_COLOR, IOR, METALLIC, MaterialInput,
+    NORMAL, OCCLUSION, OPACITY, ROUGHNESS, SPECULAR_COLOR, TextureRead,
+};
 
 /// `corners` as `{"index", "path", "inputs", "use_specular_workflow", "opacity_mode",
 /// "opacity_threshold", "opaque", "see_through"}`: each input under its Preview Surface name as
@@ -40,32 +43,29 @@ pub fn preview_surface_row<'py>(
             None => Ok(value.into_pyobject(python)?.into_any()),
         }
     };
-    inputs.set_item("diffuseColor", color(&material.base_color)?)?;
-    inputs.set_item("emissiveColor", color(&material.emissive)?)?;
-    inputs.set_item("specularColor", color(&specular.specular_color)?)?;
-    inputs.set_item("metallic", number(&material.metallic)?)?;
-    inputs.set_item("roughness", number(&material.roughness)?)?;
-    inputs.set_item("clearcoat", number(&specular.clearcoat)?)?;
-    inputs.set_item("clearcoatRoughness", number(&specular.clearcoat_roughness)?)?;
-    inputs.set_item("opacity", number(&material.opacity)?)?;
-    inputs.set_item("ior", number(&specular.ior)?)?;
+    inputs.set_item(DIFFUSE_COLOR.name, color(&material.base_color)?)?;
+    inputs.set_item(EMISSIVE_COLOR.name, color(&material.emissive)?)?;
+    inputs.set_item(SPECULAR_COLOR.name, color(&specular.specular_color)?)?;
+    inputs.set_item(METALLIC.name, number(&material.metallic)?)?;
+    inputs.set_item(ROUGHNESS.name, number(&material.roughness)?)?;
+    inputs.set_item(CLEARCOAT.name, number(&specular.clearcoat)?)?;
     inputs.set_item(
-        "normal",
+        CLEARCOAT_ROUGHNESS.name,
+        number(&specular.clearcoat_roughness)?,
+    )?;
+    inputs.set_item(OPACITY.name, number(&material.opacity)?)?;
+    inputs.set_item(IOR.name, number(&specular.ior)?)?;
+    inputs.set_item(
+        NORMAL,
         optional(material.normal.as_ref(), &[0.0, 0.0, 1.0])?,
     )?;
-    inputs.set_item("occlusion", optional(material.occlusion.as_ref(), &[1.0])?)?;
+    inputs.set_item(OCCLUSION, optional(material.occlusion.as_ref(), &[1.0])?)?;
     let row = PyDict::new(python);
     row.set_item("index", corners.material)?;
     row.set_item("path", &material.path)?;
     row.set_item("inputs", inputs)?;
     row.set_item("use_specular_workflow", specular.use_specular_workflow)?;
-    row.set_item(
-        "opacity_mode",
-        match material.opacity_mode {
-            OpacityMode::Transparent => "transparent",
-            OpacityMode::Presence => "presence",
-        },
-    )?;
+    row.set_item("opacity_mode", material.opacity_mode.as_str())?;
     row.set_item("opacity_threshold", material.opacity_threshold)?;
     row.set_item(
         "opaque",
@@ -95,27 +95,12 @@ pub fn preview_surface_row<'py>(
 /// and bias, whether it is made linear from sRGB first, and how it repeats across and down
 /// (`repeat`, `clamp`, `mirror` or `black`).
 fn texture_read<'py>(python: Python<'py>, read: &TextureRead) -> PyResult<Bound<'py, PyDict>> {
-    let wrap = |wrap: TextureWrap| match wrap {
-        TextureWrap::Repeat => "repeat",
-        TextureWrap::Clamp => "clamp",
-        TextureWrap::Mirror => "mirror",
-        TextureWrap::Black => "black",
-    };
     let texture = PyDict::new(python);
     texture.set_item("image", read.texture)?;
-    texture.set_item(
-        "channel",
-        match read.channel {
-            TextureChannel::Rgb => "rgb",
-            TextureChannel::R => "r",
-            TextureChannel::G => "g",
-            TextureChannel::B => "b",
-            TextureChannel::A => "a",
-        },
-    )?;
+    texture.set_item("channel", read.channel.as_str())?;
     texture.set_item("scale", read.scale)?;
     texture.set_item("bias", read.bias)?;
     texture.set_item("srgb", read.srgb)?;
-    texture.set_item("wrap", (wrap(read.wrap[0]), wrap(read.wrap[1])))?;
+    texture.set_item("wrap", (read.wrap[0].as_str(), read.wrap[1].as_str()))?;
     Ok(texture)
 }

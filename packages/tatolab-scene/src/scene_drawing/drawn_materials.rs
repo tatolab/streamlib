@@ -11,8 +11,8 @@ use openusd::{gf, sdf, tf, usd};
 
 use super::{
     DEFAULT_TEXTURE_COORDINATES_PRIMVAR, DecodedTextures, DrawnMaterial, DrawnTexture,
-    MaterialInput, OpacityMode, SpecularInputs, TextureChannel, TextureRead, TextureWrap,
-    UnreadableTexture, ancestors_and_self, number_of, triple_of,
+    MaterialInput, MaterialShading, OpacityMode, SpecularInputs, TextureChannel, TextureRead,
+    TextureWrap, UnreadableTexture, ancestors_and_self, number_of, triple_of,
 };
 use crate::scene_refusal::SceneRefusal;
 
@@ -101,42 +101,48 @@ impl EditableInput {
     }
 }
 
-const DIFFUSE_COLOR: ColorInput = ColorInput {
+pub const DIFFUSE_COLOR: ColorInput = ColorInput {
     name: "diffuseColor",
     default: [0.18; 3],
 };
-const ROUGHNESS: NumberInput = NumberInput {
+pub const ROUGHNESS: NumberInput = NumberInput {
     name: "roughness",
     default: 0.5,
 };
-const METALLIC: NumberInput = NumberInput {
+pub const METALLIC: NumberInput = NumberInput {
     name: "metallic",
     default: 0.0,
 };
-const OPACITY: NumberInput = NumberInput {
+pub const OPACITY: NumberInput = NumberInput {
     name: "opacity",
     default: 1.0,
 };
-const EMISSIVE_COLOR: ColorInput = ColorInput {
+pub const EMISSIVE_COLOR: ColorInput = ColorInput {
     name: "emissiveColor",
     default: [0.0; 3],
 };
-const SPECULAR_COLOR: ColorInput = ColorInput {
+pub const SPECULAR_COLOR: ColorInput = ColorInput {
     name: "specularColor",
     default: [0.0; 3],
 };
-const CLEARCOAT: NumberInput = NumberInput {
+pub const CLEARCOAT: NumberInput = NumberInput {
     name: "clearcoat",
     default: 0.0,
 };
-const CLEARCOAT_ROUGHNESS: NumberInput = NumberInput {
+pub const CLEARCOAT_ROUGHNESS: NumberInput = NumberInput {
     name: "clearcoatRoughness",
     default: 0.01,
 };
-const IOR: NumberInput = NumberInput {
+pub const IOR: NumberInput = NumberInput {
     name: "ior",
     default: 1.5,
 };
+
+/// The name of a Preview Surface's tangent-space normal input.
+pub const NORMAL: &str = "normal";
+
+/// The name of a Preview Surface's ambient occlusion input.
+pub const OCCLUSION: &str = "occlusion";
 
 /// The attribute the layer a glTF file is read into marks each of its materials with, naming
 /// where the material was translated from.
@@ -285,7 +291,7 @@ pub fn drawn_material(
         // A material MaterialX alone draws is drawn, where its document's shader cannot be
         // made, as a Preview Surface of its defaults.
         return Ok(materialx.map(|materialx| DrawnMaterial {
-            materialx: Some(materialx),
+            shading: MaterialShading::MaterialXDocument(materialx),
             ..DrawnMaterial::of_preview_surface_defaults(material_path)
         }));
     };
@@ -317,14 +323,17 @@ pub fn drawn_material(
         metallic: reader.number(METALLIC)?,
         roughness: reader.number(ROUGHNESS)?,
         emissive: reader.color(EMISSIVE_COLOR)?,
-        normal: reader.texture_read("inputs:normal", false)?,
-        occlusion: reader.texture_read("inputs:occlusion", false)?,
+        normal: reader.texture_read(&input_attribute(NORMAL), false)?,
+        occlusion: reader.texture_read(&input_attribute(OCCLUSION), false)?,
         texture_coordinates_primvar: reader
             .texture_coordinates_primvar
             .unwrap_or_else(|| DEFAULT_TEXTURE_COORDINATES_PRIMVAR.to_owned()),
         specular,
-        translated_to_materialx: materialx.is_none() && !translated_from_gltf(stage, material_path),
-        materialx,
+        shading: match materialx {
+            Some(materialx) => MaterialShading::MaterialXDocument(materialx),
+            None if translated_from_gltf(stage, material_path) => MaterialShading::ColorPass,
+            None => MaterialShading::PreviewSurfaceInMaterialX,
+        },
     }))
 }
 
@@ -359,8 +368,20 @@ impl DrawnMaterial {
             occlusion: None,
             texture_coordinates_primvar: DEFAULT_TEXTURE_COORDINATES_PRIMVAR.to_owned(),
             specular: SpecularInputs::default(),
-            translated_to_materialx: false,
-            materialx: None,
+            shading: MaterialShading::ColorPass,
+        }
+    }
+}
+
+impl Default for SpecularInputs {
+    /// Each input's fallback, as the Preview Surface's specification gives it.
+    fn default() -> Self {
+        Self {
+            use_specular_workflow: false,
+            specular_color: MaterialInput::Value(SPECULAR_COLOR.default),
+            clearcoat: MaterialInput::Value(CLEARCOAT.default),
+            clearcoat_roughness: MaterialInput::Value(CLEARCOAT_ROUGHNESS.default),
+            ior: MaterialInput::Value(IOR.default),
         }
     }
 }

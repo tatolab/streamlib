@@ -30,6 +30,7 @@ from .preview_surface_materialx import (
     generated_preview_surface_shader,
     image_of_each_texture,
     images_of,
+    seen_from_the_eye,
     shape_of,
     values_of,
     values_of_a_draw,
@@ -92,9 +93,9 @@ class PreviewSurfaces:
         self._indices = b""
         # This frame's draws, once `take_up` found every surface ready.
         self._draws: "list[_Draw]" = []
-        # The bytes of each draw's values, by its shader, its surfaces and the eye, while the
-        # drawing they were read from is drawn.
-        self._values_of_draws: "dict[Any, bytes]" = {}
+        # Each draw's values, by its shader and its surfaces, and the eye they are seen from,
+        # while the drawing they were read from is drawn.
+        self._values_of_draws: "dict[Any, tuple[Any, bytes]]" = {}
         # Every kind of shader the drawing's surfaces draw through, and the draws last planned for
         # them and where the eye stood for them.
         self._kinds: "list[Any]" = []
@@ -161,34 +162,40 @@ class PreviewSurfaces:
         lit_by: "dict[str, Any]",
         eye: Any,
         gpu: Any,
-    ) -> "list[FramePass]":
+    ) -> "tuple[list[FramePass], list[FramePass]]":
         """The draws `take_up` planned this frame, over `targets`' color at its depth, seen from
-        `eye`; none where it found the surfaces not all ready."""
+        `eye`: those of opaque surfaces, then those laying see-through ones over what is behind
+        them; none where it found the surfaces not all ready."""
         if not self._draws:
-            return []
+            return [], []
         index_buffer = self._index_buffer_holding(gpu, b"".join(_indices_of(tuple(draw.corners)) for draw in self._draws))
         first_index = 0
-        drawn: "list[FramePass]" = []
+        opaque: "list[FramePass]" = []
+        see_through: "list[FramePass]" = []
         for draw in self._draws:
             kernel = self._requests[draw.kind].kernel()
             shader = self._generated[draw.kind].result()[0]
             index_count = sum(count for _, count in draw.corners)
-            drawn_as = (draw.kind, draw.first_material, tuple(draw.rows), tuple(eye))
-            values = self._values_of_draws.get(drawn_as)
-            if values is None:
+            # Each draw's values are packed once a drawing, and the eye's position written into
+            # them again only when it moved.
+            drawn_as = (draw.kind, draw.first_material, tuple(draw.rows))
+            seen_from, values = self._values_of_draws.get(drawn_as, (None, b""))
+            if seen_from is None:
                 values = values_of_a_draw(
                     shader,
                     draw.first_material,
-                    {material: self._values(shader, row, eye) for material, row in draw.rows.items()},
+                    {material: self._values(shader, row) for material, row in draw.rows.items()},
                 )
-                self._values_of_draws[drawn_as] = values
+            if seen_from != tuple(eye):
+                values = seen_from_the_eye(shader, values, draw.first_material, list(draw.rows), eye)
+                self._values_of_draws[drawn_as] = (tuple(eye), values)
             bindings = {
                 name: binding
                 for name, binding in {**draw_arguments["bindings"], **lit_by}.items()
                 if name in kernel.binding_names
             }
             bindings[PIXEL_UNIFORM_BUFFER] = values
-            drawn.append(
+            (see_through if draw.kind[1] else opaque).append(
                 FramePass(
                     "materialx",
                     kernel,
@@ -208,7 +215,7 @@ class PreviewSurfaces:
                 )
             )
             first_index += index_count
-        return drawn
+        return opaque, see_through
 
     def _index_buffer_holding(self, gpu: Any, indices: bytes) -> Any:
         """The index buffer holding `indices` from its start: the one held, written only when it
@@ -267,12 +274,11 @@ class PreviewSurfaces:
             return None
         return draw
 
-    def _values(self, shader: GeneratedMaterialShader, row: "dict[str, Any]", eye: Any) -> bytes:
-        """One set of `shader`'s values: `row`'s and the eye's position."""
+    def _values(self, shader: GeneratedMaterialShader, row: "dict[str, Any]") -> bytes:
+        """One set of `shader`'s values: `row`'s, the eye's position left for `seen_from_the_eye`."""
         return shader.uniforms.packed(
             {
                 **values_of(shader, row),
-                "u_viewPosition": tuple(eye),
                 "u_envLightIntensity": 1.0,
                 "u_envRadianceMips": SPECULAR_LEVELS,
             }
@@ -296,15 +302,7 @@ class PreviewSurfaces:
         if request is None:
             shader, generated_in_ms = generating.result()
             try:
-                fragment = scene_render_fragment(
-                    shader,
-                    image_of_each_texture(shader),
-                    SCENE_RENDER_SHARED_SLANG,
-                    self._bindings,
-                    None,
-                    _OCCLUSION_READ,
-                    OCCLUSION_ENTRY_LINES,
-                )
+                fragment = preview_surface_fragment(shader, self._bindings)
             except Exception as failure:
                 self._fail(kind, failure)
                 return None
@@ -337,6 +335,20 @@ class PreviewSurfaces:
     def _fail(self, kind: Any, failure: object) -> None:
         self._failed.add(kind)
         self._warn_once(f"Scene Render draws its Preview Surfaces in its own shading: {failure}")
+
+
+def preview_surface_fragment(shader: GeneratedMaterialShader, bindings: SceneRenderBindings) -> str:
+    """The Scene Render fragment stage of a Preview Surface's `shader`, bound as `bindings` says,
+    reading the ambient occlusion and each texture by the material of the fragment drawn."""
+    return scene_render_fragment(
+        shader,
+        image_of_each_texture(shader),
+        SCENE_RENDER_SHARED_SLANG,
+        bindings,
+        None,
+        _OCCLUSION_READ,
+        OCCLUSION_ENTRY_LINES,
+    )
 
 
 def _kinds_of(row: "dict[str, Any]") -> "list[Any]":

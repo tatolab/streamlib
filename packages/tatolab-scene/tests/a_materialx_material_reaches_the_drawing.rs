@@ -98,8 +98,7 @@ fn a_material_drawn_through_materialx_names_its_document_material_and_decoded_im
 
     let material = &drawing.materials[drawing.meshes[0].material.expect("the floor is bound")];
     let materialx = material
-        .materialx
-        .as_ref()
+        .materialx()
         .expect("its mtlx render context names a document");
     assert!(
         materialx.document.ends_with("parquet.mtlx"),
@@ -146,7 +145,7 @@ fn a_material_with_a_universal_surface_keeps_it_as_what_it_draws_with_otherwise(
         material.base_color,
         MaterialInput::Value([0.5, 0.25, 0.125])
     );
-    assert!(material.materialx.is_some());
+    assert!(material.materialx().is_some());
 }
 
 /// Fail-without-fix: stop gathering a MaterialX material's corners as its meshes are laid out

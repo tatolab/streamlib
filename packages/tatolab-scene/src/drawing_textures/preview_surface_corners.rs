@@ -38,7 +38,7 @@ pub(super) fn note_the_preview_surface_corners(
     let Some(drawn) = drawing.materials.get(material) else {
         return;
     };
-    if !drawn.translated_to_materialx {
+    if !drawn.translated_to_materialx() {
         return;
     }
     let noted = gathered

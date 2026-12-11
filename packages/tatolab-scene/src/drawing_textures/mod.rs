@@ -793,25 +793,24 @@ impl DrawingTextures {
             if let DrawnGridKind::Instanced { object } = grid_kind {
                 join(&mut instanced_corners[object], corners);
             }
-            if matches!(grid_kind, DrawnGridKind::Mesh) && !see_through {
-                note_the_materialx_corners(&mut materialx_corners, drawing, mesh, corners);
-            }
-            if see_through {
-                see_through_corners.push(SeeThroughCorners {
-                    first_corner: corners.start,
-                    corner_count: corners.len(),
-                    middle: placed.map_or([0.0; 3], |placed| placed.midpoint().into()),
-                });
-            }
+            let see_through_mesh = see_through.then(|| SeeThroughCorners {
+                first_corner: corners.start,
+                corner_count: corners.len(),
+                middle: placed.map_or([0.0; 3], |placed| placed.midpoint().into()),
+            });
             if matches!(grid_kind, DrawnGridKind::Mesh) {
+                if see_through_mesh.is_none() {
+                    note_the_materialx_corners(&mut materialx_corners, drawing, mesh, corners);
+                }
                 note_the_preview_surface_corners(
                     &mut preview_surface_corners,
                     drawing,
                     mesh,
                     corners,
-                    see_through.then(|| see_through_corners.last()).flatten(),
+                    see_through_mesh.as_ref(),
                 );
             }
+            see_through_corners.extend(see_through_mesh);
             for row in 0..4 {
                 records.push(std::array::from_fn(|column| {
                     mesh.world[(row, column)] as f32
@@ -862,7 +861,7 @@ impl DrawingTextures {
             // The threshold, 1 where the opacity fades all of the surface's light, and 1 where
             // MaterialX's own Preview Surface draws it.
             let presence = f32::from(u8::from(material.opacity_mode == OpacityMode::Presence));
-            let translated = f32::from(u8::from(material.translated_to_materialx));
+            let translated = f32::from(u8::from(material.translated_to_materialx()));
             records.push([material.opacity_threshold, presence, translated, 0.0]);
             let rgb = |value: [f32; 3]| value;
             let number = |value: f32| [value, value, value];

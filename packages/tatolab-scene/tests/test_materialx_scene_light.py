@@ -40,7 +40,9 @@ SPHERE_BELOW = [(1.0, 40.0, -2.0, 0.0), (1.0, 1.0, 1.0, 0.0), (0.0, -2.0, 0.0, 0
 RECT_BELOW = [(2.0, 10.0, -2.0, 0.0), (1.0, 1.0, 1.0, 0.0), (0.0, -2.0, 0.0, 0.0), (0.0, 1.0, 0.0, 0.0), (0.5, 0.0, 0.0, 0.0), (0.0, 0.0, 0.25, 0.0)]
 # A rect light 5 cm over the floor, nearer than its own size.
 RECT_NEAR = [(2.0, 10.0, -2.0, 0.0), (1.0, 1.0, 1.0, 0.0), (0.0, 0.05, 0.0, 0.0), (0.0, -1.0, 0.0, 0.0), (0.5, 0.0, 0.0, 0.0), (0.0, 0.0, 0.25, 0.0)]
-LIGHTS = [SPHERE, SPOT, RECT, DOME, SPHERE_BELOW, RECT_BELOW, RECT_NEAR]
+# A ball of radius 0.5 whose center is 0.2 under the floor's plane, its top above it.
+SPHERE_RISING = [(1.0, 40.0, -2.0, 0.5), (1.0, 1.0, 1.0, 0.0), (2.0, -0.2, 0.0, 0.0), (0.0, -1.0, 0.0, 0.0), (0, 0, 0, 0), (0, 0, 0, 0)]
+LIGHTS = [SPHERE, SPOT, RECT, DOME, SPHERE_BELOW, RECT_BELOW, RECT_NEAR, SPHERE_RISING]
 
 HARNESS = """struct lightshader { float3 intensity; float3 direction; };
 #define M_PI 3.1415926535897932
@@ -179,3 +181,8 @@ def test_a_rect_light_near_the_surface_sends_no_more_than_a_face_filling_its_sky
     intensity, _direction = sent[6]
     wanted = 10.0 * math.pi * SHADOW
     assert_close(intensity, (wanted, wanted, wanted), "near rect")
+
+
+def test_a_sphere_light_whose_ball_rises_over_the_surface_still_sends_light(sent):
+    intensity, _direction = sent[7]
+    assert all(value > 0.0 for value in intensity), "part of its ball is above the floor"
