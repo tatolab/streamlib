@@ -685,9 +685,84 @@ fn a_continuous_deadline_steps_one_interval_on_its_grid() {
 }
 
 #[test]
-fn an_overrun_skips_to_the_next_deadline_after_now_on_the_same_grid() {
-    assert_eq!(next_continuous_deadline_ns(1_000, 100, 1_350), 1_400);
-    assert_eq!(next_continuous_deadline_ns(1_000, 100, 1_400), 1_500);
+fn a_run_that_ends_on_its_next_deadline_keeps_the_grid() {
+    assert_eq!(next_continuous_deadline_ns(1_000, 100, 1_100), 1_100);
+}
+
+#[test]
+fn an_overrun_runs_again_at_once_instead_of_waiting_for_the_next_grid_slot() {
+    assert_eq!(next_continuous_deadline_ns(1_000, 100, 1_117), 1_117);
+    assert_eq!(next_continuous_deadline_ns(1_000, 100, 1_350), 1_350);
+}
+
+/// How many runs of `run_ns` each a continuous loop on `interval_ns` starts in one second.
+fn runs_in_one_second(interval_ns: i64, run_ns: i64) -> u32 {
+    let (mut deadline_ns, mut runs) = (0_i64, 0);
+    while deadline_ns < 1_000_000_000 {
+        runs += 1;
+        deadline_ns = next_continuous_deadline_ns(deadline_ns, interval_ns, deadline_ns + run_ns);
+    }
+    runs
+}
+
+#[test]
+fn a_frame_a_little_over_its_16_ms_interval_runs_near_60_a_second_not_31() {
+    assert_eq!(runs_in_one_second(16_000_000, 17_000_000), 59);
+    assert_eq!(runs_in_one_second(16_000_000, 20_000_000), 50);
+}
+
+/// A continuous loop on real time whose every run takes 17 ms of its 16 ms interval runs close
+/// to 59 times a second.
+///
+/// Fail-without-fix: wait for the next grid slot after an overrun, and the loop runs every 32 ms,
+/// about 31 times a second.
+#[test]
+fn a_real_time_loop_whose_runs_take_17_ms_of_a_16_ms_interval_runs_near_59_a_second() {
+    let (mut shutdown_channel, shutdown_wake_fd) = shutdown_channel_and_its_wake_fd();
+    let shutdown_receiver = shutdown_channel
+        .take_receiver()
+        .expect("a fresh shutdown channel holds its receiver");
+    let runs = Arc::new(AtomicUsize::new(0));
+    let runs_counted_by_the_loop = Arc::clone(&runs);
+    let loop_thread = std::thread::spawn(move || {
+        let node = Arc::new(Mutex::new(NodeInstance::new(Box::new(
+            <crate::core::test_support::MockOutputOnlyNode::Node as crate::core::GeneratedNode>::from_config(
+                Default::default(),
+            )
+            .expect("the mock constructs from its default config"),
+        ))));
+        let stream_clock = StreamClock::starting_now(crate::core::context::StreamClockSpec::Real);
+        let step_progress = StepProgressOfOneNode::default();
+        let mut host = NodeSchedulingLoopHostOnAnEngineThread {
+            node: &node,
+            shutdown_rx: &shutdown_receiver,
+            shutdown_wake_fd: Some(shutdown_wake_fd),
+            stream_clock: &stream_clock,
+            step_progress: &step_progress,
+            process: |_| {
+                std::thread::sleep(Duration::from_millis(17));
+                runs_counted_by_the_loop.fetch_add(1, Ordering::SeqCst);
+            },
+        };
+        run_continuous_scheduling_loop_on_real_time(&mut host, 16);
+    });
+
+    std::thread::sleep(Duration::from_secs(1));
+    shutdown_channel.signal_shutdown();
+    loop_thread
+        .join()
+        .expect("the scheduling loop must not panic");
+
+    let runs_in_a_second = runs.load(Ordering::SeqCst);
+    assert!(
+        (45..=60).contains(&runs_in_a_second),
+        "ran {runs_in_a_second} times in a second"
+    );
+}
+
+#[test]
+fn a_frame_inside_its_16_ms_interval_keeps_the_grid_cadence() {
+    assert_eq!(runs_in_one_second(16_000_000, 12_000_000), 63);
 }
 
 fn a_scaled_stream_clock(scale: f64) -> StreamClock {

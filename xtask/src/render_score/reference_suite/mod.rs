@@ -237,7 +237,7 @@ impl SuiteRow {
     }
 
     /// The row of a scene graded into `report`: its means against Cycles, and whether its
-    /// median frame time holds 60 frames a second.
+    /// frames reach the screen at 60 a second.
     pub fn graded(scene: &SuiteScene, report: &RenderScoreReport) -> Self {
         let against_cycles: Vec<_> = report
             .stills
@@ -250,7 +250,7 @@ impl SuiteRow {
         };
         let holds_sixty_fps = report
             .frame_times
-            .map(|frame_times| frame_times.median_ms <= SIXTY_FPS_FRAME_MS);
+            .map(|frame_times| frame_times.mean_on_screen_frame_ms <= SIXTY_FPS_FRAME_MS);
         Self {
             scene: scene.name.clone(),
             kind: scene.kind.clone(),
@@ -258,8 +258,10 @@ impl SuiteRow {
             outcome: SceneOutcome::Graded,
             reason: match (holds_sixty_fps, report.frame_times) {
                 (Some(false), Some(frame_times)) => Some(format!(
-                    "below 60 fps: median frame {:.2} ms, over the {SIXTY_FPS_FRAME_MS:.2} ms a \
-                     frame may take",
+                    "below 60 fps: {:.1} fps on screen, a frame every {:.2} ms on average, \
+                     over the {SIXTY_FPS_FRAME_MS:.2} ms 60 fps allows (median frame {:.2} ms)",
+                    1000.0 / frame_times.mean_on_screen_frame_ms,
+                    frame_times.mean_on_screen_frame_ms,
                     frame_times.median_ms
                 )),
                 (None, _) => Some("no frame times were captured".to_owned()),

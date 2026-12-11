@@ -542,11 +542,12 @@ fn report_summary(report: &RenderScoreReport) -> String {
     }
     if let Some(frame_times) = &report.frame_times {
         summary.push_str(&format!(
-            "  frame time: median {:.2} ms, p99 {:.2} ms, worst {:.2} ms over {} frames\n",
+            "  frame time: median {:.2} ms, p99 {:.2} ms, worst {:.2} ms over {} frames, {:.1} fps on screen\n",
             frame_times.median_ms,
             frame_times.ninety_ninth_percentile_ms,
             frame_times.worst_ms,
-            frame_times.frame_count
+            frame_times.frame_count,
+            1000.0 / frame_times.mean_on_screen_frame_ms
         ));
     }
     for timing in &report.node_timings {

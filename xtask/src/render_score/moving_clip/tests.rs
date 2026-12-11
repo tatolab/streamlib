@@ -89,6 +89,16 @@ fn frame_times_spread_by_nearest_rank() {
 }
 
 #[test]
+fn a_frame_inside_scene_renders_interval_takes_the_interval_on_screen() {
+    let spread = FrameTimeSpread::of(&[10.0, 16.0, 17.0, 21.0]).unwrap();
+
+    assert_eq!(
+        spread.mean_on_screen_frame_ms,
+        (16.0 + 16.0 + 17.0 + 21.0) / 4.0
+    );
+}
+
+#[test]
 fn no_frame_times_or_a_negative_one_is_refused() {
     assert!(FrameTimeSpread::of(&[]).is_err());
     assert!(FrameTimeSpread::of(&[16.0, -1.0]).is_err());
