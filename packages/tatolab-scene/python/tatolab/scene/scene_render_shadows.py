@@ -55,6 +55,11 @@ SHADOW_VIEWS_FORMAT = "rgba32_float"
 SHADOW_DEPTH_ATTACHMENT_FORMAT = "depth32_float"
 SHADOW_DEPTH_ATTACHMENT_USAGE = ["depth_attachment"]
 
+#: The least share of the light the brightest light but a distant one sends the scene that a
+#: light's shadow is drawn for, each shadow costing every pixel the light reaches. A fainter
+#: light lights through what stands in its way, too faint beside the brightest to show it.
+FAINTEST_SHADOWED_SHARE = 0.05
+
 #: The bindings the shadow pass and the colour pass read the views and the atlas through.
 SHADOW_VIEWS_BINDING = "shadow_views"
 SHADOW_ATLAS_BINDING = "shadow_atlas"
@@ -157,12 +162,29 @@ def lights_of(textures: Any) -> "list[ShadowedLight]":
     return lights
 
 
-def shadowed(lights: "Sequence[ShadowedLight]") -> "list[ShadowedLight]":
-    """The lights that cast a shadow: the most powerful first, while their tiles fit in the
-    atlas."""
+def light_reaching_the_scene(light: ShadowedLight, sphere: "tuple[numpy.ndarray, float]") -> float:
+    """About how much light `light` sends onto the scene, up to the constant every light shares:
+    its power over the square of its distance from the middle of `sphere`, the scene's bounds.
+    A distant light outshines every other."""
+    if light.kind == DISTANT:
+        return math.inf
+    center, radius = sphere
+    distance = max(float(numpy.linalg.norm(light.position - center)), 0.5 * radius, 1e-3)
+    return light.power / (distance * distance)
+
+
+def shadowed(lights: "Sequence[ShadowedLight]", sphere: "tuple[numpy.ndarray, float]") -> "list[ShadowedLight]":
+    """The lights that cast a shadow over the scene `sphere` bounds: those sending it the most
+    light first, while their tiles fit in the atlas, and none sending it less than
+    `FAINTEST_SHADOWED_SHARE` of what the brightest sends, whose shadow cannot show beside it."""
+    reaching = {light.index: light_reaching_the_scene(light, sphere) for light in lights}
+    # A distant light is lit beside the rest, never measured against them.
+    brightest = max((value for value in reaching.values() if value < math.inf), default=0.0)
     chosen: "list[ShadowedLight]" = []
     tiles = 0
-    for light in sorted(lights, key=lambda light: (-light.power, light.index)):
+    for light in sorted(lights, key=lambda light: (-reaching[light.index], light.index)):
+        if reaching[light.index] < FAINTEST_SHADOWED_SHARE * brightest:
+            break
         if tiles + light.tiles > MOST_SHADOW_TILES:
             continue
         chosen.append(light)
@@ -278,7 +300,7 @@ def shadow_views_of(textures: Any, casting: bool = True) -> ShadowViews:
     if casting and bounds is not None:
         lowest, highest = (numpy.array(corner, float) for corner in bounds)
         sphere = ((lowest + highest) / 2.0, float(numpy.linalg.norm(highest - lowest)) / 2.0)
-        for light in shadowed(lights_of(textures)):
+        for light in shadowed(lights_of(textures), sphere):
             entries[light.index] = (len(tile_texels) // TEXELS_PER_SHADOW_TILE, light.tiles, light.softness, 0.0)
             for tile in tiles_of(light, sphere):
                 tile_texels.extend(tile)
