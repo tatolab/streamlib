@@ -94,7 +94,8 @@ pub struct Buffer {
     pub(crate) byte_size_cached: u64,
     /// Cached persistently-mapped CPU pointer. Stable for the
     /// buffer's lifetime for HOST_VISIBLE allocations; null for
-    /// DEVICE_LOCAL imports (DMA-BUF without HOST_VISIBLE).
+    /// DEVICE_LOCAL ones, geometry buffers and DMA-BUF imports without
+    /// HOST_VISIBLE among them.
     pub(crate) mapped_ptr_cached: *mut u8,
 }
 
@@ -124,10 +125,9 @@ impl Buffer {
         Ok(Self::from_arc_into_raw(Arc::new(inner)))
     }
 
-    /// Allocate a persistently mapped buffer of `byte_size` bytes for
-    /// `usages` that draws read geometry from: in GPU memory the CPU can write
-    /// wherever the device has some, else in host-visible memory, and never
-    /// exported.
+    /// Allocate a buffer of `byte_size` bytes for `usages` that draws read
+    /// geometry from: in DEVICE_LOCAL memory with no host mapping, never
+    /// exported, and filled through GPU copies.
     pub fn new_geometry(
         device: &Arc<crate::vulkan::rhi::HostVulkanDevice>,
         byte_size: u64,
@@ -183,8 +183,9 @@ impl Buffer {
     }
 
     /// Persistently mapped CPU pointer for HOST_VISIBLE allocations.
-    /// Cached at construction; pure POD read. Returns null for DEVICE_LOCAL imports (DMA-BUF
-    /// without HOST_VISIBLE).
+    /// Cached at construction; pure POD read. Returns null for DEVICE_LOCAL
+    /// allocations, geometry buffers and DMA-BUF imports without HOST_VISIBLE
+    /// among them.
     pub fn mapped_ptr(&self) -> *mut u8 {
         self.mapped_ptr_cached
     }
@@ -209,14 +210,40 @@ impl Buffer {
         Ok(())
     }
 
-    /// Set every byte of this buffer's mapping to zero, or say why it could
-    /// not be.
-    pub fn write_zeros(&self) -> Result<()> {
-        let mapped = self.mapped_range(0, self.byte_size())?;
-        // SAFETY: `mapped_range` proved the mapping holds `byte_size()` bytes
-        // from `mapped`.
-        unsafe { std::ptr::write_bytes(mapped, 0, self.byte_size() as usize) };
-        Ok(())
+    /// Set every byte of this buffer to zero with GPU commands, and wait for
+    /// them to finish; reaches a buffer no host mapping does.
+    pub fn zero_every_byte_on_the_gpu(&self) -> Result<()> {
+        self.host_inner().zero_every_byte_on_the_gpu()
+    }
+
+    /// Copy `byte_count` bytes of `source` from `source_offset` into this
+    /// buffer from `destination_offset` with a GPU copy, and wait for it to
+    /// finish. `source` must be a buffer of this device created for copying
+    /// from.
+    pub fn copy_in_from_buffer_on_the_gpu(
+        &self,
+        destination_offset: u64,
+        source: &(impl crate::vulkan::rhi::VulkanBufferLike + ?Sized),
+        source_offset: u64,
+        byte_count: u64,
+    ) -> Result<()> {
+        self.host_inner().copy_in_from_buffer_on_the_gpu(
+            destination_offset,
+            source,
+            source_offset,
+            byte_count,
+        )
+    }
+
+    /// Copy `bytes` into this buffer from `destination_offset` through
+    /// transient staging and a GPU copy, and wait for it to finish.
+    pub fn copy_in_from_host_bytes_on_the_gpu(
+        &self,
+        destination_offset: u64,
+        bytes: &[u8],
+    ) -> Result<()> {
+        self.host_inner()
+            .copy_in_from_host_bytes_on_the_gpu(destination_offset, bytes)
     }
 
     /// Where the mapping holds `length` bytes from byte `offset` on, refused

@@ -82,28 +82,53 @@ impl RhiCommandRecorderInner {
         dst: &(impl VulkanBufferLike + ?Sized),
         byte_size: u64,
     ) -> Result<()> {
-        self.expect_recording("record_copy_buffer_to_buffer")?;
-        if src.vk_buffer() == dst.vk_buffer() {
+        self.record_copy_buffer_range_to_buffer(src, 0, dst, 0, byte_size)
+    }
+
+    /// Record `vkCmdCopyBuffer` of `byte_count` bytes from `src` at
+    /// `src_offset` into `dst` at `dst_offset`, refused when either range
+    /// runs past its buffer's end or the two ranges overlap in one buffer.
+    pub(crate) fn record_copy_buffer_range_to_buffer(
+        &mut self,
+        src: &(impl VulkanBufferLike + ?Sized),
+        src_offset: u64,
+        dst: &(impl VulkanBufferLike + ?Sized),
+        dst_offset: u64,
+        byte_count: u64,
+    ) -> Result<()> {
+        self.expect_recording("record_copy_buffer_range_to_buffer")?;
+        let src_end = src_offset.checked_add(byte_count);
+        let dst_end = dst_offset.checked_add(byte_count);
+        if src_end.is_none_or(|end| end > src.vk_buffer_size())
+            || dst_end.is_none_or(|end| end > dst.vk_buffer_size())
+        {
             return Err(Error::GpuError(format!(
-                "RhiCommandRecorder '{}': record_copy_buffer_to_buffer: source and destination \
-                 are one buffer, and a whole-range copy onto itself overlaps",
-                self.label
-            )));
-        }
-        if byte_size > src.vk_buffer_size() || byte_size > dst.vk_buffer_size() {
-            return Err(Error::GpuError(format!(
-                "RhiCommandRecorder '{}': record_copy_buffer_to_buffer: copy of {} bytes exceeds \
-                 src ({}) or dst ({})",
+                "RhiCommandRecorder '{}': record_copy_buffer_range_to_buffer: {byte_count} bytes \
+                 from src byte {src_offset} into dst byte {dst_offset} exceed src ({}) or dst ({})",
                 self.label,
-                byte_size,
                 src.vk_buffer_size(),
                 dst.vk_buffer_size(),
             )));
         }
+        // VUID-vkCmdCopyBuffer-pRegions-00117: the regions of a copy within
+        // one buffer must not overlap.
+        if src.vk_buffer() == dst.vk_buffer()
+            && src_offset < dst_offset + byte_count
+            && dst_offset < src_offset + byte_count
+        {
+            return Err(Error::GpuError(format!(
+                "RhiCommandRecorder '{}': record_copy_buffer_range_to_buffer: source and \
+                 destination are one buffer, and bytes {src_offset}.. and {dst_offset}.. overlap",
+                self.label
+            )));
+        }
+        if byte_count == 0 {
+            return Ok(());
+        }
         let region = vk::BufferCopy::builder()
-            .src_offset(0)
-            .dst_offset(0)
-            .size(byte_size as vk::DeviceSize)
+            .src_offset(src_offset as vk::DeviceSize)
+            .dst_offset(dst_offset as vk::DeviceSize)
+            .size(byte_count as vk::DeviceSize)
             .build();
         unsafe {
             self.device.cmd_copy_buffer(
@@ -111,6 +136,64 @@ impl RhiCommandRecorderInner {
                 src.vk_buffer(),
                 dst.vk_buffer(),
                 &[region],
+            );
+        }
+        Ok(())
+    }
+
+    /// Record `vkCmdFillBuffer` setting `byte_count` bytes of `dst` from
+    /// `byte_offset` to zero. Both must be multiples of 4: the command
+    /// writes whole 4-byte words.
+    pub(crate) fn record_zero_fill_of_buffer_words(
+        &mut self,
+        dst: &(impl VulkanBufferLike + ?Sized),
+        byte_offset: u64,
+        byte_count: u64,
+    ) -> Result<()> {
+        self.expect_recording("record_zero_fill_of_buffer_words")?;
+        if !dst
+            .buffer_usages()
+            .contains(crate::core::rhi::BufferUsages::COPY_DST)
+        {
+            return Err(Error::GpuError(format!(
+                "RhiCommandRecorder '{}': record_zero_fill_of_buffer_words: the buffer was \
+                 created for {} only, not for copying to",
+                self.label,
+                dst.buffer_usages(),
+            )));
+        }
+        if !byte_offset.is_multiple_of(4) || !byte_count.is_multiple_of(4) {
+            return Err(Error::GpuError(format!(
+                "RhiCommandRecorder '{}': record_zero_fill_of_buffer_words: offset {byte_offset} \
+                 and count {byte_count} must both be multiples of 4",
+                self.label
+            )));
+        }
+        if byte_offset
+            .checked_add(byte_count)
+            .is_none_or(|end| end > dst.vk_buffer_size())
+        {
+            return Err(Error::GpuError(format!(
+                "RhiCommandRecorder '{}': record_zero_fill_of_buffer_words: {byte_count} bytes \
+                 from byte {byte_offset} exceed the buffer's {}",
+                self.label,
+                dst.vk_buffer_size(),
+            )));
+        }
+        if byte_count == 0 {
+            return Ok(());
+        }
+        // SAFETY: each precondition vkCmdFillBuffer places on its arguments is
+        // checked above: the recorder is recording, `dst` was created for
+        // copying to (TRANSFER_DST), the offset and count are multiples of 4,
+        // the count is not zero, and the range lies inside `dst`.
+        unsafe {
+            self.device.cmd_fill_buffer(
+                self.command_buffer,
+                dst.vk_buffer(),
+                byte_offset as vk::DeviceSize,
+                byte_count as vk::DeviceSize,
+                0,
             );
         }
         Ok(())
