@@ -892,6 +892,9 @@ Drawn main(VertexToFragment fragment) {
             float distance_squared = max(dot(to_light, to_light), 1e-6);
             l = to_light * rsqrt(distance_squared);
             if (!area) radiance /= distance_squared;
+            // Where nothing of a light's face lands, nothing of it is read, its shadow included.
+            bool disk = kind_intensity_cone_size.x > 2.5;
+            if (area && face_cannot_land(at, disk, fragment.world_position, n)) continue;
             if (kind_intensity_cone_size.z > -1.5) {
                 // Faded in over its softness's share of the cone, as Cycles fades a spot's blend.
                 float fade = max((1.0 - kind_intensity_cone_size.z) * position_and_softness.w, 1e-4);

@@ -16,7 +16,8 @@ from scene_render_stand_ins import THE_FLOOR_RAISED, a_scene_render
 from tatolab.scene import SceneState, scene_render_shadows
 from tatolab.scene.scene_render_shadows import (
     DISTANT,
-    MOST_SHADOWED_LIGHTS,
+    FAINTEST_SHADOWED_SHARE,
+    MOST_SHADOW_TILES,
     RECT,
     SHADOW_ATLAS_BINDING,
     SHADOW_ATLAS_FORMAT,
@@ -61,6 +62,8 @@ def Xform "World"
 """
 
 NO_CONE = -2.0
+#: Bounds every light of these tests lies within reach of, as `shadowed` measures them against.
+A_SCENE = (numpy.zeros(3), 1.0)
 
 
 def a_light(index: int, kind: int, intensity: float, size: float = 0.1, cone_cosine: float = NO_CONE) -> ShadowedLight:
@@ -82,29 +85,39 @@ def the_lit_room(tmp_path: Path) -> str:
 def test_the_most_powerful_lights_cast_a_shadow_while_their_tiles_fit_in_the_atlas():
     # Three bulbs take six tiles each: the third does not fit beside the first two.
     bulbs = [a_light(index, SPHERE, intensity) for index, intensity in enumerate((1.0, 30.0, 20.0))]
-    spot = a_light(3, SPHERE, 0.05, cone_cosine=math.cos(math.radians(35.0)))
-    panel = a_light(4, RECT, 0.1, size=0.5)
+    spot = a_light(3, SPHERE, 2.0, cone_cosine=math.cos(math.radians(35.0)))
+    panel = a_light(4, RECT, 4.0, size=0.5)
 
-    chosen = shadowed([*bulbs, spot, panel])
+    chosen = shadowed([*bulbs, spot, panel], A_SCENE)
 
     assert [light.index for light in chosen] == [1, 2, 4, 3]
     assert sum(light.tiles for light in chosen) == 6 + 6 + 1 + 1
 
 
-def test_no_more_than_the_most_shadowed_lights_cast_a_shadow():
-    spots = [a_light(index, SPHERE, 1.0 + index, cone_cosine=0.8) for index in range(12)]
+def test_every_light_casts_a_shadow_while_the_atlas_has_a_tile_for_it():
+    spots = [a_light(index, SPHERE, 1.0 + index, cone_cosine=0.8) for index in range(MOST_SHADOW_TILES + 4)]
 
-    chosen = shadowed(spots)
+    chosen = shadowed(spots, A_SCENE)
 
-    assert len(chosen) == MOST_SHADOWED_LIGHTS
-    assert [light.index for light in chosen] == list(range(11, 11 - MOST_SHADOWED_LIGHTS, -1))
+    assert len(chosen) == MOST_SHADOW_TILES, "a light behind a desk lights the floor through it unshadowed"
+    assert [light.index for light in chosen] == list(range(MOST_SHADOW_TILES + 3, 3, -1))
+
+
+def test_a_light_too_faint_beside_the_brightest_casts_no_shadow():
+    bright = a_light(0, SPHERE, 100.0, cone_cosine=0.8)
+    faint = a_light(1, SPHERE, 100.0 * FAINTEST_SHADOWED_SHARE * 0.9, cone_cosine=0.8)
+    far = ShadowedLight(2, SPHERE, 100.0, 0.8, 0.1, numpy.array([0.0, 0.0, 10.0]), numpy.array([0.0, -1.0, 0.0]))
+
+    chosen = shadowed([bright, faint, far], (numpy.zeros(3), 1.0))
+
+    assert [light.index for light in chosen] == [0], "nor does one as bright but far from the scene"
 
 
 def test_a_distant_light_outshines_every_other():
     sun = a_light(0, DISTANT, 0.001)
     bulb = a_light(1, SPHERE, 1000.0, size=1.0)
 
-    assert [light.index for light in shadowed([bulb, sun])] == [0, 1]
+    assert [light.index for light in shadowed([bulb, sun], A_SCENE)] == [0, 1]
 
 
 def test_a_perspective_tile_takes_its_bounds_between_its_near_and_far_depths():

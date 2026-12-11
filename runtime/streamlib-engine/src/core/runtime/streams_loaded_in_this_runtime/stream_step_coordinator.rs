@@ -12,6 +12,9 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use crate::core::context::{StreamClock, StreamClockSpec};
+use crate::core::graph::display_view_of_a_viewer::{
+    is_a_link_of_a_display_view_of_a_viewer, is_the_display_view_of_a_viewer_type,
+};
 use crate::core::graph::{
     Graph, GraphEdgeWithComponents, GraphNodeWithComponents, GraphWeight, LinkState,
     LinkStateComponent, NodeMetrics, StateComponent, StepProgressOfOneNodeComponent,
@@ -94,6 +97,8 @@ impl StepLedgerReading {
     /// wrote it. So is a link into a windowed port, which takes its bags only
     /// once they fill a window, however many steps that spans, and a link to
     /// or from a node paced by real time, which stands outside the barrier.
+    /// A viewer's display view is the viewer's, never the stream's, so no step
+    /// waits on it or on its link.
     pub(crate) fn read_off(graph: &Graph) -> Self {
         let mut reading = Self::default();
         let mut node_run_ids_that_take_bags_on_their_own_pace = std::collections::HashSet::new();
@@ -103,6 +108,9 @@ impl StepLedgerReading {
         let mut node_run_ids_paced_by_real_time = std::collections::HashSet::new();
         let mut node_run_ids_restarting_their_helper = std::collections::HashSet::new();
         for node in graph.traversal().v(()).iter() {
+            if is_the_display_view_of_a_viewer_type(&node.node_type) {
+                continue;
+            }
             let metrics = node.get::<NodeMetrics>();
             let node_state = node.get::<StateComponent>().map(StateComponent::current);
             if node_state == Some(NodeState::Restarting) {
@@ -160,8 +168,9 @@ impl StepLedgerReading {
             }
         }
         for link in graph.traversal().e(()).iter() {
-            if node_run_ids_that_take_bags_on_their_own_pace
-                .contains(link.to_port().node_run_id().as_str())
+            if is_a_link_of_a_display_view_of_a_viewer(graph, link)
+                || node_run_ids_that_take_bags_on_their_own_pace
+                    .contains(link.to_port().node_run_id().as_str())
                 || link_ids_into_a_windowed_port.contains(link.id.as_str())
                 || node_run_ids_paced_by_real_time.contains(link.source().node_run_id().as_str())
                 || node_run_ids_paced_by_real_time.contains(link.to_port().node_run_id().as_str())

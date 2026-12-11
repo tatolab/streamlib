@@ -183,9 +183,9 @@ fn a_render_attachment_request_takes_the_modifier_flavor_when_the_probe_has_one(
     );
 }
 
-/// A float picture a node draws, as Scene Render's `scene_linear`, finds no
-/// render-target modifier on NVIDIA; it crosses as OPAQUE_FD, so a Python node
-/// reads it, and stays not importable only where the device cannot export it.
+/// A render attachment of a format the probe found no render-target modifier
+/// for crosses as OPAQUE_FD, so a Python node reads it, and stays not
+/// importable only where the device cannot export it.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_render_attachment_request_without_a_modifier_crosses_as_opaque_fd() {
@@ -222,6 +222,33 @@ fn a_render_attachment_request_without_a_modifier_crosses_as_opaque_fd() {
                 device_that_cannot
             ),
             TextureCrossProcessImportability::NotImportable,
+        );
+    }
+}
+
+/// A float picture a node draws, as Scene Render's `scene_linear`, crosses to
+/// the next node as OPAQUE_FD even where EGL offers a render-target modifier
+/// for it, as NVIDIA's does for `rgba16_float`, so CUDA maps it and a Python
+/// node reads it; only a viewer's display is handed it as a DMA-BUF copy.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_float_render_attachment_crosses_as_opaque_fd_even_with_a_modifier() {
+    let usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
+    for format in [
+        TextureFormat::Rgba16Float,
+        TextureFormat::Rgba32Float,
+        TextureFormat::R16Float,
+    ] {
+        assert_eq!(
+            derive_texture_cross_process_importability(
+                format,
+                usage,
+                1,
+                TextureShape::Flat,
+                A_DMA_BUF_DEVICE_WITH_A_RENDER_TARGET_MODIFIER
+            ),
+            TextureCrossProcessImportability::OpaqueFd,
+            "{format:?}",
         );
     }
 }

@@ -72,5 +72,52 @@ fn a_refill_forgets_the_range_passed() {
     assert!(read_to_check(&mut kept, range_of_indices(0, 100)));
     kept.host_copy_range_to_refill_forgetting_the_last_check("indices", 0, 4)
         .expect("the refill fits");
+    kept.refilled("indices");
     assert!(read_to_check(&mut kept, range_of_indices(60, 24)));
+}
+
+#[test]
+fn a_refill_never_reported_written_refuses_every_draw_until_one_is() {
+    let mut kept = IndexBytesKeptOnTheHost::default();
+    kept.keep_a_zeroed_copy("indices", 400);
+    assert!(read_to_check(&mut kept, range_of_indices(0, 100)));
+    kept.host_copy_range_to_refill_forgetting_the_last_check("indices", 0, 4)
+        .expect("the refill fits");
+    let refused = kept
+        .check_unless_already_passed("indices", range_of_indices(0, 100), |_| Ok(()))
+        .expect_err("the copy may not hold what the buffer holds");
+    assert!(
+        refused
+            .to_string()
+            .contains("refills of bytes within 0..4 failed"),
+        "{refused}"
+    );
+    kept.host_copy_range_to_refill_forgetting_the_last_check("indices", 0, 4)
+        .expect("the next refill fits");
+    kept.refilled("indices");
+    assert!(read_to_check(&mut kept, range_of_indices(0, 100)));
+}
+
+#[test]
+fn a_refill_of_other_bytes_leaves_those_a_failed_refill_wrote_unconfirmed() {
+    let mut kept = IndexBytesKeptOnTheHost::default();
+    kept.keep_a_zeroed_copy("indices", 400);
+    kept.host_copy_range_to_refill_forgetting_the_last_check("indices", 0, 4)
+        .expect("the failing refill fits");
+    kept.host_copy_range_to_refill_forgetting_the_last_check("indices", 10, 2)
+        .expect("the next refill fits");
+    kept.refilled("indices");
+    let refused = kept
+        .check_unless_already_passed("indices", range_of_indices(0, 100), |_| Ok(()))
+        .expect_err("bytes 0..4 are still unconfirmed");
+    assert!(
+        refused
+            .to_string()
+            .contains("refills of bytes within 0..4 failed"),
+        "{refused}"
+    );
+    kept.host_copy_range_to_refill_forgetting_the_last_check("indices", 0, 8)
+        .expect("the refill covering them fits");
+    kept.refilled("indices");
+    assert!(read_to_check(&mut kept, range_of_indices(0, 100)));
 }

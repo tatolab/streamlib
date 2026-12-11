@@ -18,10 +18,7 @@ use crate::vulkan::rhi::device::vulkan_device::{
 };
 use crate::vulkan::rhi::memory_and_buffers::vulkan_frame_allocation_device_memory_budget::DeviceMemoryBudgetAdmission;
 
-use super::{
-    HostVisibleAllocationIntent, HostVulkanBuffer, HostVulkanBufferMemoryOrigin,
-    TRANSFER_AND_STORAGE_BUFFER_USAGE,
-};
+use super::{HostVisibleAllocationIntent, HostVulkanBuffer, TRANSFER_AND_STORAGE_BUFFER_USAGE};
 
 impl HostVulkanBuffer {
     /// Create a HOST_VISIBLE `VkBuffer` with
@@ -138,23 +135,14 @@ impl HostVulkanBuffer {
             )));
         }
 
-        Ok(Self {
-            vulkan_device: Arc::clone(vulkan_device),
+        Ok(Self::from_vma_allocation(
+            vulkan_device,
             buffer,
-            allocation: Some(allocation),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            imported_memory: None,
-            memory_origin: HostVulkanBufferMemoryOrigin::VmaAllocation,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            imported_host_range_owner: None,
+            allocation,
             mapped_ptr,
-            #[cfg(target_os = "linux")]
-            extra_imported_planes: Vec::new(),
-            #[cfg(target_os = "macos")]
-            backing_iosurface: None,
             size,
             usage,
-        })
+        ))
     }
 
     /// Create a formatless HOST_VISIBLE storage buffer for CPU→GPU SSBO upload.
@@ -208,24 +196,6 @@ impl HostVulkanBuffer {
                 DeviceMemoryBudgetAdmission::EngineAllocationTheDeviceMemoryBudgetNeverRefuses
             },
             "HostVulkanBuffer::new_host_visible_for",
-        )
-    }
-
-    /// A persistently mapped buffer of `byte_size` bytes for `usages` that
-    /// draws read geometry from, placed in DEVICE_LOCAL memory wherever the
-    /// device has a host-visible type of it, and never exported.
-    pub fn new_geometry_for(
-        vulkan_device: &Arc<HostVulkanDevice>,
-        byte_size: u64,
-        usages: BufferUsages,
-    ) -> Result<Self> {
-        Self::new_host_visible_with_usage(
-            vulkan_device,
-            byte_size,
-            vk_buffer_usage_flags_of(usages),
-            HostVisibleAllocationIntent::SequentialWriteDeviceLocalPrivate,
-            DeviceMemoryBudgetAdmission::EngineAllocationTheDeviceMemoryBudgetNeverRefuses,
-            "HostVulkanBuffer::new_geometry_for",
         )
     }
 
@@ -349,7 +319,7 @@ const BUFFER_USAGES_AND_THEIR_VK_FLAGS: [(BufferUsages, vk::BufferUsageFlags); 6
 
 /// The Vulkan usage flags for `usages`, always with the copies that fill and
 /// read a buffer back.
-fn vk_buffer_usage_flags_of(usages: BufferUsages) -> vk::BufferUsageFlags {
+pub(super) fn vk_buffer_usage_flags_of(usages: BufferUsages) -> vk::BufferUsageFlags {
     BUFFER_USAGES_AND_THEIR_VK_FLAGS
         .into_iter()
         .filter(|(usage, _)| usages.contains(*usage))

@@ -6,15 +6,14 @@ use std::sync::Arc;
 
 use parking_lot::RwLock;
 
-use crate::core::compiler::compiler_ops::function_node_pool::{
-    is_the_function_node_pool_type, the_function_node_pool_type,
-};
+use crate::core::compiler::compiler_ops::function_node_pool::the_function_node_pool_type;
 use crate::core::compiler::compiler_ops::shader_node_program::ShaderNodeProgram;
 use crate::core::descriptors::{
     FunctionNodeLanguage, NodeClassImportPath, NodeKind, PinConversion, PinConversionSavedValueCast,
 };
 use crate::core::error::{Error, Result};
 use crate::core::execution::ProcessExecution;
+use crate::core::graph::display_view_of_a_viewer::is_a_node_type_the_runtime_runs_for_itself;
 use crate::core::graph::{
     FunctionNodePromotedToItsOwnProcessComponent, GraphNode, GraphNodePorts,
     GraphNodeWithComponents, PortInfo,
@@ -432,7 +431,7 @@ impl NodeTypesOneStreamResolves {
                     conversion,
                 }),
             );
-        if !is_the_function_node_pool_type(&node_type) {
+        if !is_a_node_type_the_runtime_runs_for_itself(&node_type) {
             tracing::info!(
                 node_class_import_path = node_type.as_str(),
                 "node type described in the stream's node interpreter registered"
@@ -818,7 +817,7 @@ impl NodeTypesOneStreamResolves {
             .values()
             .map(|described| described.descriptor.clone())
             .filter(|descriptor| {
-                !is_the_function_node_pool_type(&descriptor.node_class_import_path)
+                !is_a_node_type_the_runtime_runs_for_itself(&descriptor.node_class_import_path)
             })
             .collect()
     }

@@ -23,6 +23,18 @@ macro_rules! every_reserved_slot_reader_is_unreachable {
                 )))
             })
         }
+        fn open_a_viewer_of_an_output_port_through_a_display_view(
+            &self,
+            node_id: String,
+            port_name: String,
+            process_id_of_the_viewer: Option<u32>,
+            _display_view: ::streamlib_runtime_client_contract::local_api_wire_contract::DisplayViewAViewerAsksFor,
+        ) -> ::streamlib::sdk::runtime::BoxFuture<
+            '_,
+            ::streamlib::sdk::error::Result<::streamlib::sdk::runtime::OutputPortViewerHeldOpen>,
+        > {
+            self.open_a_viewer_of_an_output_port(node_id, port_name, process_id_of_the_viewer)
+        }
         fn the_running_view_node_a_panel_writes(
             &self,
             node_id: String,

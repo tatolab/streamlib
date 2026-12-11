@@ -1,6 +1,9 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+mod device_local_buffer_creation_and_gpu_side_writes;
+#[cfg(test)]
+mod gpu_write_failing_after_submission;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod host_pointer_import;
 mod host_visible_buffer_creation_and_accessors;
@@ -117,10 +120,9 @@ enum HostVisibleAllocationIntent {
     /// Producer-write memory from the device's export pool: the CPU fills it
     /// once per frame and another process may import it.
     SequentialWriteExportable,
-    /// CPU-write memory the GPU reads on every draw, such as geometry: on a
-    /// DEVICE_LOCAL type wherever the device has a host-visible one, never
-    /// exported.
-    SequentialWriteDeviceLocalPrivate,
+    /// CPU-write memory a GPU copy reads once, such as transient upload
+    /// staging: never exported.
+    SequentialWritePrivate,
     /// CPU-read memory the GPU writes — private staging on a HOST_CACHED
     /// type wherever the device has one, never write-combined, never
     /// exported.
@@ -145,7 +147,7 @@ impl HostVisibleAllocationIntent {
                     | vma::AllocationCreateFlags::MAPPED
                     | vma::AllocationCreateFlags::HOST_ACCESS_SEQUENTIAL_WRITE
             }
-            Self::SequentialWriteDeviceLocalPrivate => {
+            Self::SequentialWritePrivate => {
                 vma::AllocationCreateFlags::MAPPED
                     | vma::AllocationCreateFlags::HOST_ACCESS_SEQUENTIAL_WRITE
             }
@@ -159,7 +161,7 @@ impl HostVisibleAllocationIntent {
     fn vma_preferred_memory_property_flags(self) -> vk::MemoryPropertyFlags {
         match self {
             Self::SequentialWriteExportable => vk::MemoryPropertyFlags::empty(),
-            Self::SequentialWriteDeviceLocalPrivate => vk::MemoryPropertyFlags::DEVICE_LOCAL,
+            Self::SequentialWritePrivate => vk::MemoryPropertyFlags::empty(),
             #[cfg(target_os = "linux")]
             Self::RandomReadPrivate => vk::MemoryPropertyFlags::HOST_CACHED,
         }
@@ -223,6 +225,35 @@ impl Drop for HostVulkanBuffer {
 }
 
 impl HostVulkanBuffer {
+    /// A buffer whose memory is the plain VMA `allocation`, mapped at
+    /// `mapped_ptr`, or null when no host mapping reaches it.
+    fn from_vma_allocation(
+        vulkan_device: &Arc<HostVulkanDevice>,
+        buffer: vk::Buffer,
+        allocation: vma::Allocation,
+        mapped_ptr: *mut u8,
+        size: vk::DeviceSize,
+        usage: vk::BufferUsageFlags,
+    ) -> Self {
+        Self {
+            vulkan_device: Arc::clone(vulkan_device),
+            buffer,
+            allocation: Some(allocation),
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            imported_memory: None,
+            memory_origin: HostVulkanBufferMemoryOrigin::VmaAllocation,
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            imported_host_range_owner: None,
+            mapped_ptr,
+            #[cfg(target_os = "linux")]
+            extra_imported_planes: Vec::new(),
+            #[cfg(target_os = "macos")]
+            backing_iosurface: None,
+            size,
+            usage,
+        }
+    }
+
     /// Free a VMA-allocated buffer: `vmaDestroyBuffer` frees the buffer and
     /// its allocation together.
     fn destroy_vma_allocated_buffer(&mut self) {
