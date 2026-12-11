@@ -5,6 +5,7 @@
 
 pub mod drawing_textures;
 pub mod gltf_scene_layer;
+mod preview_surface_rows;
 pub mod scene_drawing;
 pub mod scene_refusal;
 pub mod scene_stage;
@@ -16,7 +17,7 @@ use std::path::PathBuf;
 use openusd::gf;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::PyBytes;
+use pyo3::types::{PyBytes, PyDict};
 
 use crate::drawing_textures::{
     DATA_TEXTURE_WIDTH, DrawingTextures, DrawingView, EarlierLayout, ViewCamera,
@@ -520,6 +521,21 @@ impl PyDrawingTextures {
                         .collect(),
                 )
             })
+            .collect()
+    }
+
+    /// Each Preview Surface drawn through MaterialX's own `UsdPreviewSurface`, as a dictionary of
+    /// its index, path, inputs as they compose now and the corners of the meshes bound to it, as
+    /// `preview_surface_rows::preview_surface_row` lays it out.
+    #[getter]
+    fn preview_surface_materials<'py>(
+        &self,
+        python: Python<'py>,
+    ) -> PyResult<Vec<Bound<'py, PyDict>>> {
+        self.textures
+            .preview_surface_corners
+            .iter()
+            .map(|corners| preview_surface_rows::preview_surface_row(python, corners))
             .collect()
     }
 

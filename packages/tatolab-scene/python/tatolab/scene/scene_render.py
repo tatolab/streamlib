@@ -895,8 +895,9 @@ def SceneRender(
         reflection_passes, light_kept = (
             scene_reflections.passes(gpu, frame_targets, view, finish, finished_light) if reflected else ([], [])
         )
+        through_materialx = materialx.preview_surfaces_ready(gpu, drawing_textures, view)
         colour_constants = push_constants(
-            drawing_textures, finish.colour_view(view, extent), card_slots, held_face_points.count
+            drawing_textures, finish.colour_view(view, extent), card_slots, held_face_points.count, through_materialx
         )
         if bloom.get():
             bloom_passes, glow = finish.bloom_passes(
@@ -910,6 +911,7 @@ def SceneRender(
         card_pass = cards_through_the_view.pass_for(
             gpu, shown_on_display.get(), shown_through_view.get(), render_texture, frame_targets[CARD_LIGHT], extent
         )
+        occluded_by = occlusion.binding(gpu, bool(occlusion_passes))
         # Each pass drawing the scene draws each instanced object's copies after it.
         passes = [
             *(
@@ -939,11 +941,12 @@ def SceneRender(
                     extent,
                     colour_constants,
                     draw_arguments,
-                    {**occlusion.binding(gpu, bool(occlusion_passes)),
-                     **scene_reflections.binding(gpu, bool(reflection_passes))},
+                    {**occluded_by, **scene_reflections.binding(gpu, bool(reflection_passes))},
                 )
             ),
-            *materialx.passes(gpu, drawing_textures, draw_arguments, frame_targets, extent, colour_constants, lit_by, view[1]),
+            *materialx.passes(
+                gpu, drawing_textures, draw_arguments, frame_targets, extent, colour_constants, {**lit_by, **occluded_by}, view
+            ),
             *anti_aliasing_passes,
             *bloom_passes,
             *wrap_passes,

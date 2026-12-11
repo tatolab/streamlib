@@ -28,9 +28,12 @@ mod face_grid;
 mod laid_out_vertices;
 mod light_records;
 mod materialx_corners;
+mod preview_surface_corners;
 
 pub use materialx_corners::MaterialXCorners;
 use materialx_corners::note_the_materialx_corners;
+pub use preview_surface_corners::PreviewSurfaceCorners;
+use preview_surface_corners::note_the_preview_surface_corners;
 
 use std::ops::Range;
 use std::sync::Arc;
@@ -300,6 +303,9 @@ pub struct DrawingTextures {
     /// Each material drawn through MaterialX and the corners of the meshes bound to it, in the
     /// order the materials are listed.
     pub materialx_corners: Vec<MaterialXCorners>,
+    /// Each Preview Surface translated to MaterialX and the corners of the meshes bound to it,
+    /// in the order the materials are listed.
+    pub preview_surface_corners: Vec<PreviewSurfaceCorners>,
 }
 
 /// What a drawing may keep of the one laid out before it: its deformations and vertices, each
@@ -760,6 +766,7 @@ impl DrawingTextures {
         let mut mesh_paths = Vec::with_capacity(mesh_record_count(drawing));
         let mut see_through_corners = Vec::new();
         let mut materialx_corners = std::collections::BTreeMap::new();
+        let mut preview_surface_corners = std::collections::BTreeMap::new();
         let mut card_shadow_casters: Option<Range<usize>> = None;
         let mut instanced_corners: Vec<Option<Range<usize>>> = vec![None; drawing.instanced.len()];
         for (mesh_index, ((&(mesh, grid_kind), [blend_shapes_at, skin_at]), grid_corners)) in
@@ -791,6 +798,15 @@ impl DrawingTextures {
                     corner_count: corners.len(),
                     middle: placed.map_or([0.0; 3], |placed| placed.midpoint().into()),
                 });
+            }
+            if matches!(grid_kind, DrawnGridKind::Mesh) {
+                note_the_preview_surface_corners(
+                    &mut preview_surface_corners,
+                    drawing,
+                    mesh,
+                    corners,
+                    see_through.then(|| see_through_corners.last()).flatten(),
+                );
             }
             for row in 0..4 {
                 records.push(std::array::from_fn(|column| {
@@ -839,9 +855,11 @@ impl DrawingTextures {
 
         let first_material_texel = records.len();
         for material in &drawing.materials {
-            // The threshold, and 1 where the opacity fades all of the surface's light.
+            // The threshold, 1 where the opacity fades all of the surface's light, and 1 where
+            // MaterialX's own Preview Surface draws it.
             let presence = f32::from(u8::from(material.opacity_mode == OpacityMode::Presence));
-            records.push([material.opacity_threshold, presence, 0.0, 0.0]);
+            let translated = f32::from(u8::from(material.translated_to_materialx));
+            records.push([material.opacity_threshold, presence, translated, 0.0]);
             let rgb = |value: [f32; 3]| value;
             let number = |value: f32| [value, value, value];
             let inputs: [(Texel, Option<&TextureRead>); MATERIAL_INPUTS] = [
@@ -912,6 +930,7 @@ impl DrawingTextures {
                 .collect(),
             see_through: see_through_corners,
             materialx_corners: materialx_corners.into_values().collect(),
+            preview_surface_corners: preview_surface_corners.into_values().collect(),
             card_shadow_casters: card_shadow_casters.unwrap_or(0..0),
             instanced: drawing
                 .instanced

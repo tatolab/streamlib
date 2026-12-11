@@ -35,7 +35,10 @@ SPOT = [(1.0, 40.0, SPOT_CONE, 0.0), (1.0, 1.0, 1.0, 0.0), (-1.1, 2.0, 0.0, 0.5)
 RECT = [(2.0, 10.0, -2.0, 0.0), (1.0, 1.0, 1.0, 0.0), (0.0, 2.0, 0.0, 0.0), (0.0, -1.0, 0.0, 0.0), (0.5, 0.0, 0.0, 0.0), (0.0, 0.0, 0.25, 0.0)]
 # A dome's record given a position and sides, so a light loop reading it as any other light sends light.
 DOME = [(4.0, 1.0, -2.0, 0.0), (1.0, 1.0, 1.0, 1.0), (0.0, 5.0, 0.0, 0.0), (0.0, -1.0, 0.0, 0.0), (1.0, 0.0, 0.0, 0.0), (0.0, 0.0, 1.0, 0.0)]
-LIGHTS = [SPHERE, SPOT, RECT, DOME]
+# A sphere and a rect light under the floor, which the eye sees from above.
+SPHERE_BELOW = [(1.0, 40.0, -2.0, 0.0), (1.0, 1.0, 1.0, 0.0), (0.0, -2.0, 0.0, 0.0), (0.0, 1.0, 0.0, 0.0), (0, 0, 0, 0), (0, 0, 0, 0)]
+RECT_BELOW = [(2.0, 10.0, -2.0, 0.0), (1.0, 1.0, 1.0, 0.0), (0.0, -2.0, 0.0, 0.0), (0.0, 1.0, 0.0, 0.0), (0.5, 0.0, 0.0, 0.0), (0.0, 0.0, 0.25, 0.0)]
+LIGHTS = [SPHERE, SPOT, RECT, DOME, SPHERE_BELOW, RECT_BELOW]
 
 HARNESS = """struct lightshader { float3 intensity; float3 direction; };
 #define M_PI 3.1415926535897932
@@ -162,3 +165,9 @@ def test_a_rect_light_sends_its_area_seen_from_the_point_from_where_the_reflecte
 def test_a_dome_sends_nothing_through_the_light_loop(sent):
     intensity, direction = sent[3]
     assert intensity == (0.0, 0.0, 0.0) and direction == (0.0, 0.0, 0.0)
+
+
+def test_a_light_wholly_behind_the_side_the_eye_sees_sends_nothing(sent):
+    for light, what in ((4, "sphere below"), (5, "rect below")):
+        intensity, _direction = sent[light]
+        assert intensity == (0.0, 0.0, 0.0), what

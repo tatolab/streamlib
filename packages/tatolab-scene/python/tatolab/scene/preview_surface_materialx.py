@@ -1,0 +1,352 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""A USD Preview Surface as a MaterialX document of MaterialX's own `UsdPreviewSurface` node.
+
+Each texture read becomes MaterialX's own `UsdUVTexture` node feeding the input it reads into, and
+every value, the textures' scale, bias and wrap included, is a value of the shader's `cbuffer`, so
+two surfaces whose textures feed the same inputs the same way share one shader, and a surface's
+values change without another. Its shader is changed in three ways beyond what every MaterialX
+material's is:
+
+- each texture is the drawing's image at an index the `cbuffer` holds, so one shader draws every
+  surface of its shape;
+- light passing through a transmissive surface is how much of what lies behind it shows, written
+  into alpha for the blend to lay the surface over it with, as MaterialX's own opacity method for
+  transmission does, rather than the dome's light bent through it;
+- the dome's light is dimmed by the surface's own occlusion and the ambient occlusion the colour
+  pass reads, as the colour pass dims it.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import importlib
+import re
+import struct
+from typing import Any
+
+from .materialx_shaders import (
+    ENVIRONMENT_TEXTURES,
+    PIXEL_UNIFORM_BUFFER,
+    GeneratedMaterialShader,
+    MaterialXShaderNotGenerated,
+    generated_shader_of,
+    std140_members,
+    the_standard_libraries,
+)
+
+#: The surface node's name in each document, which its inputs' paths and values' names start
+#: with, unlike any name the Slang around the shader declares.
+SURFACE = "usd_preview_surface"
+
+#: The material node's name in each document.
+MATERIAL = "preview_surface"
+
+#: Each Preview Surface input MaterialX's `UsdPreviewSurface` takes, and its MaterialX type.
+INPUT_TYPES = {
+    "diffuseColor": "color3",
+    "emissiveColor": "color3",
+    "specularColor": "color3",
+    "metallic": "float",
+    "roughness": "float",
+    "clearcoat": "float",
+    "clearcoatRoughness": "float",
+    "opacity": "float",
+    "ior": "float",
+    "normal": "vector3",
+    "occlusion": "float",
+}
+
+#: What MaterialX's `UsdUVTexture` numbers each way a texture repeats past its edges as.
+_WRAP_NUMBERS = {"black": 0, "clamp": 1, "repeat": 2, "mirror": 3}
+
+#: What MaterialX's `UsdPreviewSurface` numbers each opacity mode as.
+_OPACITY_MODE_NUMBERS = {"transparent": 0, "presence": 1}
+
+#: The colour space MaterialX reads an sRGB-encoded image in.
+_SRGB = "srgb_texture"
+
+#: Where the ambient occlusion lets a surface's own dimming of the dome's light through.
+_OCCLUSION_LINE = "occlusion = lerp(1.0, texture(u_ambOccMap, ambOccUv).x, u_ambOccGain);"
+
+#: The texture MaterialX reads ambient occlusion from, which `_OCCLUSION_LINE` takes the place of.
+_OCCLUSION_MAP = "u_ambOccMap"
+
+#: The surface's own occlusion, as `UsdPreviewSurface`'s implementation takes it, and as it is
+#: renamed so the dimming of the dome's light reads it past the loop's own `occlusion`.
+_OCCLUSION_PARAMETER = "float displacement, float occlusion, out surfaceshader out1)"
+_RENAMED_OCCLUSION_PARAMETER = "float displacement, float surface_occlusion_input, out surfaceshader out1)"
+
+#: Where the generator lays the light the view direction passes through the surface into.
+_TRANSMISSION_SECTION = "// Calculate the BSDF transmission for viewing direction"
+
+#: The Slang the fragment reads the ambient occlusion with: where the fragment is in the picture
+#: and how far ahead, which its entry point keeps.
+OCCLUSION_DECLARATIONS = """static float4 fragment_clip_position;
+static float fragment_camera_depth;
+"""
+
+#: The push-constant flag saying the MaterialX passes after the colour pass draw every Preview
+#: Surface this frame.
+FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX = 4
+
+#: The colour pass's test of whether a fragment is left to the MaterialX passes after it.
+LEFT_TO_MATERIALX_SLANG = f"""
+static const uint FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX = {FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX}u;
+
+// Whether `fragment` is of a Preview Surface the MaterialX passes after the colour pass draw this
+// frame: an opaque one keeps the depth the colour pass draws it at, and is shaded there; a
+// see-through one is dropped here, as it is laid over what is behind it there alone. A copy of an
+// instanced object is drawn here, as the MaterialX passes draw none.
+bool left_to_materialx(VertexToFragment fragment) {{
+    if ((view.flags & FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX) == 0u) return false;
+    if (fragment.card != 0 || fragment.kind != 0u || fragment.material < 0 || fragment.copy > 0.5) return false;
+    uint record = material_record(fragment.material);
+    float4 cut_fade_and_translated = texel_of(records, record);
+    if (cut_fade_and_translated.z < 0.5) return false;
+    float4 opacity = texel_of(records, input_texel(record, 1));
+    if (cut_fade_and_translated.x <= 0.0 && (opacity.w > 0.5 || opacity.x < 1.0)) discard;
+    return true;
+}}
+"""
+
+#: The most surfaces one draw holds the values of.
+MOST_SURFACES_A_DRAW = 16
+
+#: The most bytes a `cbuffer` holds on every GPU the runtime draws on.
+_MOST_UNIFORM_BYTES = 16384
+
+#: Where the `cbuffer`'s first set of a surface's values starts, after the index of its material.
+_SLOTS_OFFSET = 16
+
+#: The lines of the entry point that keep where the fragment is for the ambient occlusion, and
+#: which slot of the `cbuffer` its surface's values are in.
+OCCLUSION_ENTRY_LINES = (
+    "    fragment_clip_position = fragment.clip_position;\n    fragment_camera_depth = fragment.camera_depth;\n"
+    "    drawn_slot = material_of(fragment) - first_material;\n"
+)
+
+
+def is_textured(value: object) -> bool:
+    """Whether an input of a surface, as `DrawingTextures.preview_surface_materials` names it, is
+    a texture read rather than a value."""
+    return isinstance(value, dict)
+
+
+def shape_of(material: "dict[str, Any]") -> "tuple[tuple[str, str, bool], ...]":
+    """What the shader of `material`, as `DrawingTextures.preview_surface_materials` names it,
+    depends on: each input a texture feeds, the channel it takes and whether it is read as sRGB."""
+    return tuple(
+        (name, value["channel"], bool(value["srgb"]))
+        for name, value in sorted(material["inputs"].items())
+        if is_textured(value)
+    )
+
+
+def texture_node(input_name: str) -> str:
+    """The name of the `UsdUVTexture` node that feeds `input_name`."""
+    return f"{input_name}_texture"
+
+
+def preview_surface_document(shape: "tuple[tuple[str, str, bool], ...]") -> Any:
+    """The MaterialX document of a `UsdPreviewSurface` whose inputs `shape` names are each fed by a
+    `UsdUVTexture`, as `shape_of` names them; a texture taking one channel into a colour or a
+    normal is spread over its components."""
+    mx: Any = importlib.import_module("MaterialX")
+    libraries, _search_path = the_standard_libraries(mx)
+    doc = mx.createDocument()
+    doc.importLibrary(libraries)
+    # An input left out takes its node definition's value, which the shader holds as one of its
+    # values like every other.
+    surface = doc.addNode("UsdPreviewSurface", SURFACE, "surfaceshader")
+    for name, channel, srgb in shape:
+        if name not in INPUT_TYPES:
+            raise MaterialXShaderNotGenerated(f"a Preview Surface takes no input `{name}`")
+        texture = doc.addNode("UsdUVTexture", texture_node(name), "multioutput")
+        file = texture.addInput("file", "filename")
+        file.setValueString(name)
+        if srgb:
+            file.setColorSpace(_SRGB)
+        input_type = INPUT_TYPES[name]
+        fed = surface.addInput(name, input_type)
+        if input_type == "float":
+            fed.setNodeName(texture.getName())
+            fed.setOutputString("r" if channel == "rgb" else channel)
+            continue
+        if channel == "rgb" and input_type == "color3":
+            fed.setNodeName(texture.getName())
+            fed.setOutputString("rgb")
+            continue
+        taken_type = "color3" if channel == "rgb" else "float"
+        spread = doc.addNode("convert", f"{name}_spread", input_type)
+        spread_in = spread.addInput("in", taken_type)
+        spread_in.setNodeName(texture.getName())
+        spread_in.setOutputString(channel)
+        fed.setNodeName(spread.getName())
+    doc.addMaterialNode(MATERIAL, surface)
+    return doc
+
+
+def generated_preview_surface_shader(
+    shape: "tuple[tuple[str, str, bool], ...]", see_through: bool
+) -> GeneratedMaterialShader:
+    """The pixel shader MaterialX's Slang generator writes for a `UsdPreviewSurface` of `shape`,
+    every input a value of its `cbuffer` and each texture the drawing's image at an index a value
+    of its own holds, `{texture}_image`; with `see_through`, the share of what is behind it the
+    surface covers in alpha. The light passing through it is that share, and the dome's light is
+    dimmed by its occlusion and the ambient occlusion."""
+    shader = generated_shader_of(
+        preview_surface_document(shape),
+        "a Preview Surface",
+        MATERIAL,
+        every_input_a_value=True,
+        see_through=see_through,
+    )
+    source = _transmission_as_coverage(shader.pixel_source)
+    source = _occlusion_dims_the_dome(source)
+    textures = {name: file for name, file in shader.textures.items() if name != _OCCLUSION_MAP}
+    image_members = [name for name in textures if name not in ENVIRONMENT_TEXTURES]
+    source = source.replace(f"Sampler2D {_OCCLUSION_MAP};\n", "", 1)
+    source = _with_image_members(source, image_members)
+    members = [(member.name, member.type_name, member.value) for member in shader.uniforms.members]
+    members += [(f"{name}_image", "integer", 0) for name in image_members]
+    uniforms = std140_members(members)
+    slots = max(1, min(MOST_SURFACES_A_DRAW, (_MOST_UNIFORM_BYTES - _SLOTS_OFFSET) // uniforms.size))
+    return dataclasses.replace(
+        shader,
+        pixel_source=_values_for_each_slot(source, slots),
+        textures=textures,
+        uniforms=uniforms,
+        slots=slots,
+    )
+
+
+def values_of_a_draw(shader: GeneratedMaterialShader, first_material: int, values: "dict[int, bytes]") -> bytes:
+    """The bytes of the `cbuffer` of a draw through `shader` of the surfaces whose values `values`
+    holds by their material's index, each as `PixelUniforms.packed` lays out one set: the index of
+    the first, then each set in the slot its index less the first names."""
+    data = bytearray(_SLOTS_OFFSET + shader.slots * shader.uniforms.size)
+    struct.pack_into("<i", data, 0, first_material)
+    for material, packed in values.items():
+        at = _SLOTS_OFFSET + (material - first_material) * shader.uniforms.size
+        data[at : at + len(packed)] = packed
+    return bytes(data)
+
+
+def image_of_each_texture(shader: GeneratedMaterialShader) -> "dict[str, str]":
+    """The value of `shader`'s own that holds the index of each of its textures' images, as
+    `scene_render_fragment` takes it."""
+    return {
+        name: f"{name}_image" for name in shader.textures if name not in ENVIRONMENT_TEXTURES
+    }
+
+
+def values_of(shader: GeneratedMaterialShader, material: "dict[str, Any]") -> "dict[str, object]":
+    """The values of `shader`'s `cbuffer` `material`, as `DrawingTextures.preview_surface_materials`
+    names it, draws with, by the member each is held in: each input's value, each texture's
+    image, scale, bias and wrap, and the specular workflow, opacity mode and threshold."""
+    by_input = shader.members_by_input
+    values: "dict[str, object]" = {}
+
+    def put(path: str, value: object) -> None:
+        if path in by_input:
+            values[by_input[path]] = value
+
+    for name, value in material["inputs"].items():
+        if not is_textured(value):
+            numbers = tuple(float(number) for number in value)
+            put(f"{SURFACE}/{name}", numbers[0] if INPUT_TYPES[name] == "float" else numbers)
+            continue
+        node = texture_node(name)
+        put(f"{node}/scale", tuple(value["scale"]))
+        put(f"{node}/bias", tuple(value["bias"]))
+        put(f"{node}/wrapS", _WRAP_NUMBERS[value["wrap"][0]])
+        put(f"{node}/wrapT", _WRAP_NUMBERS[value["wrap"][1]])
+        if f"{node}/file" in by_input:
+            values[f"{by_input[f'{node}/file']}_image"] = int(value["image"])
+    put(f"{SURFACE}/useSpecularWorkflow", 1 if material["use_specular_workflow"] else 0)
+    put(f"{SURFACE}/opacityMode", _OPACITY_MODE_NUMBERS[material["opacity_mode"]])
+    put(f"{SURFACE}/opacityThreshold", float(material["opacity_threshold"]))
+    return values
+
+
+def images_of(material: "dict[str, Any]") -> "list[int]":
+    """The index of each image `material` reads, in the drawing's images."""
+    return [int(value["image"]) for value in material["inputs"].values() if is_textured(value)]
+
+
+def _transmission_as_coverage(source: str) -> str:
+    """`source` with the light passing through the surface taken as how much of what is behind it
+    shows, as MaterialX's opacity method for transmission takes it: the transmission reads no
+    light, and what it lets through is laid into the surface's transparency."""
+    start = source.find("float3 mx_surface_transmission(")
+    if start < 0:
+        raise MaterialXShaderNotGenerated("the generated shader writes no `mx_surface_transmission`")
+    opened = source.index("{", start)
+    closed = _matching_brace(source, opened)
+    source = source[: opened + 1] + "\n    return tint;\n" + source[closed:]
+    section = source.find(_TRANSMISSION_SECTION)
+    if section < 0:
+        raise MaterialXShaderNotGenerated("the generated shader lays out no light passing through the surface")
+    added = re.compile(r"(\w+)\.color \+= (\w+)\.response;")
+    match = added.search(source, section)
+    if match is None:
+        raise MaterialXShaderNotGenerated("the generated shader adds the light passing through the surface otherwise")
+    return source[: match.start()] + f"{match.group(1)}.transparency += {match.group(2)}.response;" + source[match.end() :]
+
+
+def _occlusion_dims_the_dome(source: str) -> str:
+    """`source` with the dome's light dimmed by the surface's own occlusion and the ambient
+    occlusion at its fragment, by the colour pass's `ambient_occlusion_reaching`, in place of
+    MaterialX's ambient occlusion map."""
+    if source.count(_OCCLUSION_LINE) != 1 or source.count(_OCCLUSION_PARAMETER) != 1:
+        raise MaterialXShaderNotGenerated("the generated shader reads its ambient occlusion otherwise")
+    source = source.replace(_OCCLUSION_PARAMETER, _RENAMED_OCCLUSION_PARAMETER)
+    return source.replace(
+        _OCCLUSION_LINE,
+        "occlusion = lerp(1.0, saturate(surface_occlusion_input) * ambient_occlusion_reaching("
+        "fragment_clip_position, fragment_camera_depth, "
+        "dot(diffuseColor * (1.0 - metallic), float3(0.2126, 0.7152, 0.0722))), u_ambOccGain);",
+    )
+
+
+def _values_for_each_slot(source: str, slots: int) -> str:
+    """`source` with its `cbuffer`'s values held once for each of `slots` surfaces: the values a
+    struct, the `cbuffer` the index of the first surface's material and an array of them, and each
+    value read from the slot of the material of the fragment drawn, which the entry point keeps.
+    An array, such as MaterialX's light list, stays one for every surface."""
+    opened = source.index(f"cbuffer {PIXEL_UNIFORM_BUFFER}")
+    closed = source.index("}", source.index("{", opened)) + 1
+    members = re.findall(r"^\s*uniform\s+(\w+)\s+(\w+)\s*;\s*$", source[opened:closed], re.M)
+    arrays = "".join(re.findall(r"^\s*uniform\s+\w+\s+\w+\s*\[[^\]]*\]\s*;\s*\n", source[opened:closed], re.M))
+    declared = "".join(f"    {type_name} {name};\n" for type_name, name in members)
+    read = "".join(f"#define {name} pixel_values[drawn_slot].{name}\n" for _type_name, name in members)
+    replaced = (
+        f"struct PixelValues\n{{\n{declared}}};\n"
+        f"cbuffer {PIXEL_UNIFORM_BUFFER}\n{{\n    int first_material;\n    PixelValues pixel_values[{slots}];\n{arrays}}}\n"
+        "static int drawn_slot;\n"
+        f"{read}"
+    )
+    return source[:opened] + replaced + source[closed:]
+
+
+def _with_image_members(source: str, names: "list[str]") -> str:
+    """`source` with an integer `{name}_image` closing its `cbuffer` for each of `names`."""
+    opened = source.index(f"cbuffer {PIXEL_UNIFORM_BUFFER}")
+    closed = source.index("}", source.index("{", opened))
+    added = "".join(f"    uniform int {name}_image;\n" for name in names)
+    return source[:closed] + added + source[closed:]
+
+
+def _matching_brace(source: str, opened: int) -> int:
+    """The index of the `}` closing the `{` at `opened`."""
+    depth = 0
+    for at in range(opened, len(source)):
+        if source[at] == "{":
+            depth += 1
+        elif source[at] == "}":
+            depth -= 1
+            if depth == 0:
+                return at
+    raise MaterialXShaderNotGenerated("the generated shader's braces do not close")

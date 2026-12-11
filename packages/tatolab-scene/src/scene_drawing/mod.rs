@@ -27,7 +27,8 @@ use openusd::{gf, sdf, usd};
 pub use blend_shapes::DrawnBlendShapes;
 pub(crate) use blend_shapes::blend_shape_weights_of;
 pub(crate) use drawn_materials::{
-    EDITABLE_INPUTS, EditableInput, bound_preview_surface, texture_feeding,
+    EDITABLE_INPUTS, EditableInput, TRANSLATED_FROM, TRANSLATED_FROM_GLTF, bound_preview_surface,
+    texture_feeding,
 };
 pub(crate) use face_filter::is_face_anchor;
 pub use face_filter::{DrawnBackground, DrawnFace, HEAD_TRANSFORM};
@@ -259,10 +260,47 @@ pub struct DrawnMaterial {
     /// The primvar of a mesh its textures take their coordinates from, `st` unless it names
     /// another.
     pub texture_coordinates_primvar: String,
+    /// The specular workflow, clearcoat and index of refraction, which only MaterialX's own
+    /// Preview Surface draws.
+    pub specular: SpecularInputs,
+    /// Whether the material is translated to MaterialX's `UsdPreviewSurface` and drawn through
+    /// the shader MaterialX writes for it: a Preview Surface the stage authors with no `mtlx`
+    /// render context. One the layer a glTF file is read into writes keeps the colour pass's
+    /// shading.
+    pub translated_to_materialx: bool,
     /// The MaterialX document the material draws through, where its `mtlx` render context names
     /// one; the inputs above are what it is drawn with where that document's shader cannot be
     /// made.
     pub materialx: Option<DrawnMaterialX>,
+}
+
+/// A Preview Surface's specular workflow, clearcoat and index of refraction, each the
+/// specification's fallback where the surface authors none.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpecularInputs {
+    /// Whether the surface's reflection is coloured by `specular_color` rather than by its
+    /// metallic input.
+    pub use_specular_workflow: bool,
+    /// The reflection's colour seen head on, in the specular workflow.
+    pub specular_color: MaterialInput<[f32; 3]>,
+    /// How strong a second, clear reflection over the surface is, 0 to 1.
+    pub clearcoat: MaterialInput<f32>,
+    /// How rough that clear reflection is, 0 to 1.
+    pub clearcoat_roughness: MaterialInput<f32>,
+    /// The index of refraction a dielectric surface reflects by.
+    pub ior: MaterialInput<f32>,
+}
+
+impl Default for SpecularInputs {
+    fn default() -> Self {
+        Self {
+            use_specular_workflow: false,
+            specular_color: MaterialInput::Value([0.0; 3]),
+            clearcoat: MaterialInput::Value(0.0),
+            clearcoat_roughness: MaterialInput::Value(0.01),
+            ior: MaterialInput::Value(1.5),
+        }
+    }
 }
 
 /// What a blended Preview Surface's opacity fades, as its `inputs:opacityMode` says.

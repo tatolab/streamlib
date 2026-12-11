@@ -26,12 +26,8 @@ from .scene_render_area_lights import AREA_LIGHT_SLANG
 from .scene_render_occlusion import AMBIENT_OCCLUSION_READ_SLANG
 from .scene_render_reflections import SCENE_REFLECTIONS_READ_SLANG
 from .scene_render_shadows import SHADOW_READ_SLANG
-from .scene_render_environment import (
-    DFG_BINDING,
-    IRRADIANCE_BINDING,
-    SPECULAR_BINDING,
-    SPECULAR_LEVELS,
-)
+from .scene_render_environment import DFG_BINDING, IRRADIANCE_BINDING, SPECULAR_BINDING, SPECULAR_LEVELS
+from .preview_surface_materialx import LEFT_TO_MATERIALX_SLANG
 
 #: `float4 clip_column_0..3; float3 eye; uint light_count; float3 forward; uint
 #: first_material_texel; uint first_light_texel; float near; float far; uint flags; uint
@@ -792,6 +788,7 @@ Drawn main(VertexToFragment fragment) {
     st_slopes = float4(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
     card_mask_cut = CARD_EDGE_FROM;
     discard_what_is_not_drawn(fragment);
+    if (left_to_materialx(fragment)) return drawn(float3(0.0, 0.0, 0.0), 0.0, 1.0);
     if (fragment.kind == GRID_KIND_OCCLUDER) {
         // Nothing of it shows: the blend keeps what is drawn, and its depth hides what is
         // behind it.
@@ -918,7 +915,7 @@ Drawn main(VertexToFragment fragment) {
     if (fades_all) return drawn(colour + emissive, 0.0, opacity);
     return drawn_over(colour + emissive, 0.0, opacity);
 }
-""".replace("THE_CARD_EDGE_READ", CARD_EDGE_READ_SLANG).replace(
+""".replace("THE_CARD_EDGE_READ", CARD_EDGE_READ_SLANG + LEFT_TO_MATERIALX_SLANG).replace(
     "THE_HDR_BRIGHTEST", repr(HDR_BRIGHTEST)
 ).replace(
     "THE_SPECULAR_BINDING_NUMBER", str(ENVIRONMENT_FIRST_BINDING)

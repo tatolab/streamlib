@@ -90,7 +90,7 @@ def warnings(monkeypatch: pytest.MonkeyPatch) -> "list[str]":
 def passes_until(materials: MaterialXMaterials, gpu: StandInGpu, textures: Any, done: Any) -> "list[Any]":
     deadline = time.monotonic() + 10.0
     while True:
-        drawn = materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, (1.0, 2.0, 3.0))
+        drawn = materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, ((), (1.0, 2.0, 3.0), (0.0, 0.0, -1.0), 0.1, 100.0, False))
         if done(drawn):
             return drawn
         assert time.monotonic() < deadline, "the material never reached what the test waits for"
@@ -113,7 +113,7 @@ def test_a_material_is_drawn_through_its_materialx_kernel_once_ready_over_the_co
     assert request.arguments["depth_test"] == "less_or_equal" and request.arguments["depth_write"] is False
     assert set(request.arguments["samplers"]) == {"images", "environment_specular", "shadow_atlas"}, "only what its stages read"
     assert "#define parquet_colour_file images[2]" in request.arguments["fragment_source"]
-    assert materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, (1.0, 2.0, 3.0)) == [], (
+    assert materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, ((), (1.0, 2.0, 3.0), (0.0, 0.0, -1.0), 0.1, 100.0, False)) == [], (
         "nothing is drawn through it while its kernel builds"
     )
     request.state = "ready"

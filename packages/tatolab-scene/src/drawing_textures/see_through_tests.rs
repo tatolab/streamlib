@@ -6,7 +6,7 @@
 
 use super::tests::{a_drawing_with_blend_shapes, a_read_of, texel};
 use super::*;
-use crate::scene_drawing::{DrawnCard, DrawnMaterial, DrawnMesh, OpacityMode};
+use crate::scene_drawing::{DrawnCard, DrawnMaterial, DrawnMesh, OpacityMode, SpecularInputs};
 
 fn a_mesh(path: &str, material: usize) -> DrawnMesh {
     DrawnMesh {
@@ -38,6 +38,8 @@ fn a_material(opacity: MaterialInput<f32>, opacity_threshold: f32) -> DrawnMater
         normal: None,
         occlusion: None,
         texture_coordinates_primvar: "st".to_owned(),
+        specular: SpecularInputs::default(),
+        translated_to_materialx: false,
         materialx: None,
     }
 }

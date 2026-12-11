@@ -22,6 +22,7 @@ from typing import Any
 
 from tatolab.stream import log
 
+from . import _native
 from .materialx_shaders import (
     ENVIRONMENT_TEXTURES,
     PIXEL_UNIFORM_BUFFER,
@@ -39,6 +40,7 @@ from .scene_render_shaders import (
     SCENE_RENDER_SHADOW_READ_SLANG,
     SCENE_RENDER_SHARED_SLANG,
 )
+from .scene_render_preview_surfaces import PreviewSurfaces
 from .scene_render_shadows import SHADOW_ATLAS_BINDING, SHADOW_ATLAS_SAMPLER
 
 #: Where the colour pass binds what a MaterialX pixel shader reads, its own values after every
@@ -94,11 +96,20 @@ class MaterialXMaterials:
         self._requests: "dict[tuple[int, str], Any]" = {}
         self._asked_at: "dict[tuple[int, str], float]" = {}
         self._warned: "set[str]" = set()
+        self.preview_surfaces = PreviewSurfaces(
+            self._kernel_arguments, BINDINGS, self._generating, self._warn_once, _native.DrawingTextures.MOST_IMAGES
+        )
 
     def _warn_once(self, words: str) -> None:
         if words not in self._warned:
             self._warned.add(words)
             log.warning(words)
+
+    def preview_surfaces_ready(self, gpu: Any, textures: Any, view: Any) -> bool:
+        """Whether this frame's MaterialX passes draw every Preview Surface of `textures`, which
+        the colour pass then leaves to them, asking for the generation and kernels of each shape
+        met for the first time."""
+        return self.preview_surfaces.take_up(gpu, textures, view)
 
     def passes(
         self,
@@ -109,20 +120,23 @@ class MaterialXMaterials:
         extent: "tuple[int, int]",
         constants: bytes,
         lit_by: "dict[str, Any]",
-        eye: "tuple[float, float, float]",
+        view: Any,
     ) -> "list[FramePass]":
         """The passes drawing each MaterialX material of `textures` whose kernel is ready, over
         `targets`' colour and at its depth, asking for the generation and kernel of each one met
-        for the first time."""
+        for the first time, then every Preview Surface when `preview_surfaces_ready` found them
+        ready this frame, seen through `view`, as `DrawingTextures.view` hands it back."""
+        eye = view[1]
+        previews = self.preview_surfaces.passes(draw_arguments, targets, extent, constants, lit_by, eye, gpu)
         materials = textures.materialx_materials
         if not materials:
-            return []
+            return previews
         if textures.environment_radiance is None:
             self._warn_once(
                 "Scene Render draws its MaterialX materials in its own shading: they are lit by a "
                 "dome light's image, and the scene has none"
             )
-            return []
+            return previews
         drawn: "list[FramePass]" = []
         for index, path, document, material, images, corners in materials:
             kernel = self._ready_kernel(gpu, index, path, document, material, images)
@@ -161,7 +175,7 @@ class MaterialXMaterials:
                     },
                 )
             )
-        return drawn
+        return drawn + previews
 
     def _ready_kernel(
         self, gpu: Any, index: int, path: str, document: str, material: "str | None", images: "list[tuple[str, int]]"

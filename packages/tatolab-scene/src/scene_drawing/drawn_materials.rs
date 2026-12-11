@@ -11,8 +11,8 @@ use openusd::{gf, sdf, tf, usd};
 
 use super::{
     DEFAULT_TEXTURE_COORDINATES_PRIMVAR, DecodedTextures, DrawnMaterial, DrawnTexture,
-    MaterialInput, OpacityMode, TextureChannel, TextureRead, TextureWrap, UnreadableTexture,
-    ancestors_and_self, number_of, triple_of,
+    MaterialInput, OpacityMode, SpecularInputs, TextureChannel, TextureRead, TextureWrap,
+    UnreadableTexture, ancestors_and_self, number_of, triple_of,
 };
 use crate::scene_refusal::SceneRefusal;
 
@@ -121,6 +121,29 @@ const EMISSIVE_COLOR: ColorInput = ColorInput {
     name: "emissiveColor",
     default: [0.0; 3],
 };
+const SPECULAR_COLOR: ColorInput = ColorInput {
+    name: "specularColor",
+    default: [0.0; 3],
+};
+const CLEARCOAT: NumberInput = NumberInput {
+    name: "clearcoat",
+    default: 0.0,
+};
+const CLEARCOAT_ROUGHNESS: NumberInput = NumberInput {
+    name: "clearcoatRoughness",
+    default: 0.01,
+};
+const IOR: NumberInput = NumberInput {
+    name: "ior",
+    default: 1.5,
+};
+
+/// The attribute the layer a glTF file is read into marks each of its materials with, naming
+/// where the material was translated from.
+pub const TRANSLATED_FROM: &str = "tatolab:translatedFrom";
+
+/// What `TRANSLATED_FROM` names for a material translated from a glTF file.
+pub const TRANSLATED_FROM_GLTF: &str = "gltf";
 
 /// The Preview Surface inputs a person sees and edits on a prim bound to the material.
 pub const EDITABLE_INPUTS: [EditableInput; 5] = [
@@ -276,6 +299,13 @@ pub fn drawn_material(
         texture_coordinates_primvar: None,
     };
     let base_color = reader.color(DIFFUSE_COLOR)?;
+    let specular = SpecularInputs {
+        use_specular_workflow: reader.uses_specular_workflow(),
+        specular_color: reader.color(SPECULAR_COLOR)?,
+        clearcoat: reader.number(CLEARCOAT)?,
+        clearcoat_roughness: reader.number(CLEARCOAT_ROUGHNESS)?,
+        ior: reader.number(IOR)?,
+    };
     Ok(Some(DrawnMaterial {
         path: material_path.to_owned(),
         base_color,
@@ -292,8 +322,25 @@ pub fn drawn_material(
         texture_coordinates_primvar: reader
             .texture_coordinates_primvar
             .unwrap_or_else(|| DEFAULT_TEXTURE_COORDINATES_PRIMVAR.to_owned()),
+        specular,
+        translated_to_materialx: materialx.is_none() && !translated_from_gltf(stage, material_path),
         materialx,
     }))
+}
+
+/// Whether the material at `material_path` is one the layer a glTF file is read into writes.
+fn translated_from_gltf(stage: &usd::Stage, material_path: &str) -> bool {
+    let Ok(path) = sdf::Path::new(material_path) else {
+        return false;
+    };
+    stage.prim(path).ok().is_some_and(|material| {
+        material
+            .attribute(TRANSLATED_FROM)
+            .get::<tf::Token>()
+            .ok()
+            .flatten()
+            .is_some_and(|from| from.as_str() == TRANSLATED_FROM_GLTF)
+    })
 }
 
 impl DrawnMaterial {
@@ -311,6 +358,8 @@ impl DrawnMaterial {
             normal: None,
             occlusion: None,
             texture_coordinates_primvar: DEFAULT_TEXTURE_COORDINATES_PRIMVAR.to_owned(),
+            specular: SpecularInputs::default(),
+            translated_to_materialx: false,
             materialx: None,
         }
     }
@@ -331,6 +380,15 @@ struct InputReader<'reading> {
 impl InputReader<'_> {
     fn value_number(&self, input: &str) -> Option<f32> {
         number_of(&self.shader.attribute(input)).map(|value| value as f32)
+    }
+
+    /// Whether the surface's `inputs:useSpecularWorkflow`, an integer, is authored other than 0.
+    fn uses_specular_workflow(&self) -> bool {
+        let attribute = self.shader.attribute("inputs:useSpecularWorkflow");
+        match attribute.get::<i32>() {
+            Ok(Some(workflow)) => workflow != 0,
+            _ => number_of(&attribute).is_some_and(|workflow| workflow != 0.0),
+        }
     }
 
     /// What the surface's opacity fades: `presence` fades all of its light, and anything else

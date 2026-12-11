@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use base64::Engine as _;
 
 use super::{GLTF_SCENE_ROOT_PRIM, UsdaLayer, quoted};
+use crate::scene_drawing::{TRANSLATED_FROM, TRANSLATED_FROM_GLTF};
 
 /// The scope every glTF material is placed under, beside the scene's nodes.
 pub const GLTF_MATERIALS_SCOPE: &str = "Materials";
@@ -304,8 +305,8 @@ impl UsdaLayer {
         self.write_preview_surface_material(material.index(), &inputs, &textures, depth)
     }
 
-    /// The material prim of glTF material `index` at `depth`: a Preview Surface with `inputs`
-    /// and an input connected to each texture's output it feeds, then the primvar reader and
+    /// The material prim of glTF material `index` at `depth`, marked translated from glTF: a
+    /// Preview Surface with `inputs` and an input connected to each texture's output it feeds, then the primvar reader and
     /// the texture reads.
     fn write_preview_surface_material(
         &mut self,
@@ -322,6 +323,10 @@ impl UsdaLayer {
                 format_args!(
                     "token outputs:surface.connect = <{path}/PreviewSurface.outputs:surface>"
                 ),
+            );
+            layer.line(
+                inner,
+                format_args!("custom token {TRANSLATED_FROM} = \"{TRANSLATED_FROM_GLTF}\""),
             );
             layer.prim("Shader", "PreviewSurface", inner, |layer| {
                 let body = inner + 1;

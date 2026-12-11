@@ -1,0 +1,363 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""The Preview Surfaces a Scene Render draws through MaterialX's own `UsdPreviewSurface`.
+
+Every Preview Surface whose textures feed the same inputs the same way shares one shader, which
+holds the values of many surfaces, each read by the material of the fragment drawn. A pass after
+the colour pass draws the opaque meshes of the surfaces of each shader in one draw over the colour
+the colour pass left at its depth, then the see-through meshes, farthest first, each run of them
+of one shader in one draw laid over what is behind it. Until every surface's kernel is ready, and
+for good where one cannot be made, the colour pass shades them all, so no surface is drawn twice or
+not at all.
+"""
+
+from __future__ import annotations
+
+import time
+from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass, field
+from typing import Any, Callable
+
+import numpy
+
+from tatolab.stream import log
+
+from .materialx_shaders import PIXEL_UNIFORM_BUFFER, GeneratedMaterialShader, SceneRenderBindings, scene_render_fragment
+from .preview_surface_materialx import (
+    OCCLUSION_DECLARATIONS,
+    OCCLUSION_ENTRY_LINES,
+    generated_preview_surface_shader,
+    image_of_each_texture,
+    images_of,
+    shape_of,
+    values_of,
+    values_of_a_draw,
+)
+from .scene_render_environment import SPECULAR_LEVELS
+from .scene_render_frame_passes import DEPTH_ATTACHMENT, HDR_COLOUR, HDR_COLOUR_FORMAT, FramePass
+from .scene_render_occlusion import AMBIENT_OCCLUSION_READ_SLANG
+from .scene_render_shaders import AMBIENT_OCCLUSION_BINDING_NUMBER, SCENE_RENDER_SHARED_SLANG
+from .scene_render_targets import COLOUR_BLEND
+
+#: The Slang a Preview Surface's fragment reads the ambient occlusion with.
+_OCCLUSION_READ = (
+    AMBIENT_OCCLUSION_READ_SLANG.replace("THE_AMBIENT_OCCLUSION_BINDING_NUMBER", str(AMBIENT_OCCLUSION_BINDING_NUMBER))
+    + OCCLUSION_DECLARATIONS
+)
+
+#: The most times one batch draws one kernel, as the engine allows.
+_MOST_DRAWS_OF_A_KERNEL = 8
+
+
+@dataclass
+class _Draw:
+    """One draw of the surfaces of one shader: the kind of shader, the index of the first
+    surface's material, each surface by its material's index, and the corners drawn in order."""
+
+    kind: Any
+    first_material: int
+    rows: "dict[int, dict[str, Any]]" = field(default_factory=dict)
+    corners: "list[tuple[int, int]]" = field(default_factory=list)
+
+
+class PreviewSurfaces:
+    """Each Preview Surface shape a Scene Render has met: its shaders generated once on
+    `generating`, its kernels asked for once with `kernel_arguments`, and the draws of every surface
+    of the drawing once every one is ready."""
+
+    def __init__(
+        self,
+        kernel_arguments: "dict[str, Any]",
+        bindings: SceneRenderBindings,
+        generating: ThreadPoolExecutor,
+        warn_once: "Callable[[str], None]",
+        most_images: int,
+    ) -> None:
+        self._kernel_arguments = kernel_arguments
+        self._bindings = bindings
+        self._generating = generating
+        self._warn_once = warn_once
+        self._most_images = most_images
+        self._generated: "dict[Any, Future[tuple[GeneratedMaterialShader, float]]]" = {}
+        self._requests: "dict[Any, Any]" = {}
+        self._asked_at: "dict[Any, float]" = {}
+        self._failed: "set[Any]" = set()
+        # The drawing whose surfaces were last read, and them.
+        self._rows_of: Any = None
+        self._rows: "list[dict[str, Any]]" = []
+        # The index buffer every draw reads its corners from, each from where its own start, and
+        # the indices it holds.
+        self._index_buffer: Any = None
+        self._indices = b""
+        # This frame's draws, once `take_up` found every surface ready.
+        self._draws: "list[_Draw]" = []
+        # The bytes of each draw's values, by its shader, its surfaces and the eye, while the
+        # drawing they were read from is drawn.
+        self._values_of_draws: "dict[Any, bytes]" = {}
+        # Every kind of shader the drawing's surfaces draw through, and the draws last planned for
+        # them and where the eye stood for them.
+        self._kinds: "list[Any]" = []
+        self._planned_draws: "list[_Draw]" = []
+        self._planned_from: Any = None
+
+    def rows(self, textures: Any) -> "list[dict[str, Any]]":
+        """`textures`' Preview Surfaces, as `DrawingTextures.preview_surface_materials` names
+        them, read once a drawing."""
+        if self._rows_of is not textures:
+            self._rows_of = textures
+            self._rows = list(getattr(textures, "preview_surface_materials", []))
+            self._values_of_draws = {}
+            self._kinds = list(dict.fromkeys(kind for row in self._rows for kind in _kinds_of(row)))
+            self._planned_draws = []
+        return self._rows
+
+    def take_up(self, gpu: Any, textures: Any, view: Any) -> bool:
+        """Whether this frame draws every Preview Surface of `textures` seen through `view`, as
+        `DrawingTextures.view` hands it back, through MaterialX, which is so once every one's
+        kernel is ready and its draws fit; asking for the generation and kernels of each shape met
+        for the first time."""
+        self._draws = []
+        rows = self.rows(textures)
+        ready = bool(rows) and textures.environment_radiance is not None
+        for row in rows if ready else []:
+            if any(image >= self._most_images for image in images_of(row)):
+                self._warn_once(
+                    f"Scene Render draws its Preview Surfaces in its own shading: {row['path']} reads an "
+                    f"image past the first {self._most_images}"
+                )
+                ready = False
+        for kind in self._kinds if ready else []:
+            if self._ready_kernel(gpu, kind) is None:
+                ready = False
+        if not ready:
+            return False
+        _clip_columns, eye, forward, _near, _far, _orthographic = view
+        # The draws hold while the see-through meshes are seen from where they last were.
+        seen_from = (tuple(eye), tuple(forward)) if any(row["see_through"] for row in rows) else None
+        if self._planned_from != seen_from or not self._planned_draws:
+            self._planned_draws = self._planned(rows, view)
+            self._planned_from = seen_from
+        draws = self._planned_draws
+        drawn_of_each: "dict[Any, int]" = {}
+        for draw in draws:
+            drawn_of_each[draw.kind] = drawn_of_each.get(draw.kind, 0) + 1
+        crowded = [kind for kind, count in drawn_of_each.items() if count > _MOST_DRAWS_OF_A_KERNEL]
+        if crowded:
+            self._warn_once(
+                "Scene Render draws its Preview Surfaces in its own shading: those reading "
+                f"{_named(crowded[0][0])} take more than {_MOST_DRAWS_OF_A_KERNEL} draws a frame"
+            )
+            return False
+        self._draws = draws
+        return True
+
+    def passes(
+        self,
+        draw_arguments: "dict[str, Any]",
+        targets: Any,
+        extent: "tuple[int, int]",
+        constants: bytes,
+        lit_by: "dict[str, Any]",
+        eye: Any,
+        gpu: Any,
+    ) -> "list[FramePass]":
+        """The draws `take_up` planned this frame, over `targets`' colour at its depth, seen from
+        `eye`; none where it found the surfaces not all ready."""
+        if not self._draws:
+            return []
+        index_buffer = self._index_buffer_holding(gpu, b"".join(_indices_of(tuple(draw.corners)) for draw in self._draws))
+        first_index = 0
+        drawn: "list[FramePass]" = []
+        for draw in self._draws:
+            kernel = self._requests[draw.kind].kernel()
+            shader = self._generated[draw.kind].result()[0]
+            index_count = sum(count for _, count in draw.corners)
+            drawn_as = (draw.kind, draw.first_material, tuple(draw.rows), tuple(eye))
+            values = self._values_of_draws.get(drawn_as)
+            if values is None:
+                values = values_of_a_draw(
+                    shader,
+                    draw.first_material,
+                    {material: self._values(shader, row, eye) for material, row in draw.rows.items()},
+                )
+                self._values_of_draws[drawn_as] = values
+            bindings = {
+                name: binding
+                for name, binding in {**draw_arguments["bindings"], **lit_by}.items()
+                if name in kernel.binding_names
+            }
+            bindings[PIXEL_UNIFORM_BUFFER] = values
+            drawn.append(
+                FramePass(
+                    "materialx",
+                    kernel,
+                    {
+                        **draw_arguments,
+                        "bindings": bindings,
+                        "index_buffer": index_buffer,
+                        "index_type": "uint32",
+                        "first_index": first_index,
+                        "index_count": index_count,
+                        "color_targets": [targets[HDR_COLOUR]],
+                        "extent": extent,
+                        "push_constants": constants,
+                        "depth_target": targets[DEPTH_ATTACHMENT],
+                        "keep": [targets[HDR_COLOUR], targets[DEPTH_ATTACHMENT]],
+                    },
+                )
+            )
+            first_index += index_count
+        return drawn
+
+    def _index_buffer_holding(self, gpu: Any, indices: bytes) -> Any:
+        """The index buffer holding `indices` from its start: the one held, written only when it
+        holds others, or, where they do not fit, one twice as large as they need, made once."""
+        held = self._index_buffer
+        if held is None or held.byte_size < len(indices):
+            held = gpu.create_geometry_buffer(indices.ljust(2 * len(indices), b"\0"), ["index"])
+            self._index_buffer, self._indices = held, indices
+        elif indices != self._indices:
+            held.write(indices)
+            self._indices = indices
+        return held
+
+    def _planned(self, rows: "list[dict[str, Any]]", view: Any) -> "list[_Draw]":
+        """The draws of `rows` seen through `view`: the opaque meshes of each shader's surfaces,
+        as few draws as its slots allow, then every see-through mesh farthest from the eye first,
+        each run of meshes one shader draws whose surfaces fit its slots in one draw."""
+        draws: "list[_Draw]" = []
+        opaque: "dict[Any, list[dict[str, Any]]]" = {}
+        for row in rows:
+            if row["opaque"]:
+                opaque.setdefault((shape_of(row), False), []).append(row)
+        for kind, of_kind in opaque.items():
+            for row in sorted(of_kind, key=lambda row: row["index"]):
+                draw = self._joined(draws[-1] if draws else None, kind, row["index"])
+                if draw is None:
+                    draw = _Draw(kind, row["index"])
+                    draws.append(draw)
+                draw.rows[row["index"]] = row
+                draw.corners.extend((int(first), int(count)) for first, count in row["opaque"])
+        _clip_columns, eye, forward, _near, _far, _orthographic = view
+        eye_at, ahead = numpy.asarray(eye, dtype=float), numpy.asarray(forward, dtype=float)
+        see_through = [(row, first, count, middle) for row in rows for first, count, middle in row["see_through"]]
+        # Sorted stably, so meshes as far as each other keep the order the drawing lays them out in.
+        see_through.sort(key=lambda mesh: float(numpy.dot(numpy.asarray(mesh[3], dtype=float) - eye_at, ahead)), reverse=True)
+        laid_over_from = len(draws)
+        for row, first, count, _middle in see_through:
+            kind = (shape_of(row), True)
+            last = draws[-1] if len(draws) > laid_over_from else None
+            draw = self._joined(last, kind, row["index"])
+            if draw is None:
+                draw = _Draw(kind, row["index"])
+                draws.append(draw)
+            draw.rows[row["index"]] = row
+            draw.corners.append((int(first), int(count)))
+        return draws
+
+    def _joined(self, draw: "_Draw | None", kind: Any, material: int) -> "_Draw | None":
+        """`draw` where the surface of `material` drawn through `kind` joins it: one of the same
+        shader whose slots reach from its first material to `material`."""
+        if draw is None or draw.kind != kind:
+            return None
+        slots = self._generated[kind].result()[0].slots
+        reach = [*draw.rows, material]
+        if max(reach) - draw.first_material >= slots or min(reach) < draw.first_material:
+            return None
+        return draw
+
+    def _values(self, shader: GeneratedMaterialShader, row: "dict[str, Any]", eye: Any) -> bytes:
+        """One set of `shader`'s values: `row`'s and the eye's position."""
+        return shader.uniforms.packed(
+            {
+                **values_of(shader, row),
+                "u_viewPosition": tuple(eye),
+                "u_envLightIntensity": 1.0,
+                "u_envRadianceMips": SPECULAR_LEVELS,
+            }
+        )
+
+    def _ready_kernel(self, gpu: Any, kind: Any) -> Any:
+        """The kernel of `kind` once it is ready; `None` meanwhile, and for good once generating
+        or building it failed."""
+        if kind in self._failed:
+            return None
+        if kind not in self._generated:
+            self._generated[kind] = self._generating.submit(_generate, kind)
+            return None
+        generating = self._generated[kind]
+        if not generating.done():
+            return None
+        if generating.exception() is not None:
+            self._fail(kind, generating.exception())
+            return None
+        request = self._requests.get(kind)
+        if request is None:
+            shader, generated_in_ms = generating.result()
+            try:
+                fragment = scene_render_fragment(
+                    shader,
+                    image_of_each_texture(shader),
+                    SCENE_RENDER_SHARED_SLANG,
+                    self._bindings,
+                    None,
+                    _OCCLUSION_READ,
+                    OCCLUSION_ENTRY_LINES,
+                )
+            except Exception as failure:
+                self._fail(kind, failure)
+                return None
+            shape, see_through = kind
+            self._asked_at[kind] = time.perf_counter()
+            self._requests[kind] = gpu.request_graphics_kernel(
+                color_attachment_formats=[HDR_COLOUR_FORMAT],
+                fragment_source=fragment,
+                label=f"materialx preview surface{' see-through' if see_through else ''}",
+                **({**self._kernel_arguments, "color_blend": COLOUR_BLEND} if see_through else self._kernel_arguments),
+            )
+            log.info(
+                f"Scene Render generated the MaterialX shader of a Preview Surface reading "
+                f"{_named(shape)}{' laid over what is behind it' if see_through else ''} in {generated_in_ms:.0f} ms"
+            )
+            return None
+        if request.state == "refused":
+            self._fail(kind, request.refusal)
+            return None
+        if request.state != "ready":
+            return None
+        if kind in self._asked_at:
+            log.info(
+                f"Scene Render draws Preview Surfaces reading {_named(kind[0])} through their MaterialX "
+                f"shader, its kernel ready {(time.perf_counter() - self._asked_at.pop(kind)) * 1000.0:.0f} ms after "
+                "it was asked for"
+            )
+        return request.kernel()
+
+    def _fail(self, kind: Any, failure: object) -> None:
+        self._failed.add(kind)
+        self._warn_once(f"Scene Render draws its Preview Surfaces in its own shading: {failure}")
+
+
+def _kinds_of(row: "dict[str, Any]") -> "list[Any]":
+    """The kinds of shader `row`'s meshes draw through: its opaque meshes', then its see-through
+    meshes'."""
+    shape = shape_of(row)
+    return [kind for kind, has in (((shape, False), row["opaque"]), ((shape, True), row["see_through"])) if has]
+
+
+def _generate(kind: Any) -> "tuple[GeneratedMaterialShader, float]":
+    started = time.perf_counter()
+    shape, see_through = kind
+    shader = generated_preview_surface_shader(shape, see_through)
+    return shader, (time.perf_counter() - started) * 1000.0
+
+
+def _indices_of(corners: "tuple[tuple[int, int], ...]") -> bytes:
+    """The index buffer drawing each `(first corner, corner count)` of `corners` in order."""
+    return numpy.concatenate([numpy.arange(first, first + count, dtype="<u4") for first, count in corners]).tobytes()
+
+
+def _named(shape: "tuple[tuple[str, str, bool], ...]") -> str:
+    """The textured inputs of `shape` in words."""
+    return ", ".join(name for name, _channel, _srgb in shape) + " from textures" if shape else "no texture"
