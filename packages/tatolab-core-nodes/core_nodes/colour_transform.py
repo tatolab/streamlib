@@ -86,7 +86,9 @@ def colour_transform_of(
         "`display and view` takes the picture to `display` through `view`; `look` applies "
         "`look` and ends in `destination`. The picture is read as in the colour space it names, "
         "or Linear Rec.709 for a float picture that names none, unless `source` names another; "
-        "the picture handed on names the colour space it is in.\n\n"
+        "the picture handed on names the colour space it is in. A picture in a camera's log "
+        "space decoded from video levels, as a decoder naming S-Log3 hands it on, is first taken "
+        "back to the code values the camera recorded, on which its curve is defined.\n\n"
         "The config is the project's, OCIO's ACES studio config unless the project names "
         "another, followed as soon as the project names a new one. `config` names this node's "
         "own instead: another built-in config by its `ocio://` name, or a config file by its "
@@ -165,11 +167,17 @@ def ColourTransform(
             return
         space = source.get() or frame.colour.space or UNNAMED_PICTURE_SPACE
         change_asked = (change.get(), space, destination.get(), display.get(), view.get(), look.get())
+        frame_colour = frame.colour
+
+        def transform_of() -> "tuple[Any, str]":
+            transform, named = colour_transform_of(wanted_config, *change_asked)
+            return ocio_gpu.from_the_recorded_code_values(wanted_config, space, frame_colour, transform), named
+
         ready = transforms.ready_transform(
             frame_ctx,
-            (config_known_by, *change_asked),
+            (config_known_by, getattr(frame_colour, "range", None), *change_asked),
             wanted_config,
-            lambda: colour_transform_of(wanted_config, *change_asked),
+            transform_of,
             f"its {change.get()} transform is still being built",
         )
         if ready is None:

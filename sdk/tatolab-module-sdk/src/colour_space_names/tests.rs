@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use crate::module_host_payload_descriptor::MODULE_HOST_NO_COLOUR_SPACE;
 
 #[test]
 fn every_id_names_one_colour_space_and_none_is_zero() {
@@ -127,4 +128,27 @@ fn an_8_bit_display_input_refuses_a_float_picture_a_linear_one_and_one_the_table
     assert!(
         unknown.contains("colour space 999, which this runtime's table of colour spaces lacks")
     );
+}
+
+#[test]
+fn a_nodes_setting_names_a_colour_space_by_name_or_alias_or_none_and_refuses_one_unknown() {
+    let s_log3 = colour_space_of_name("S-Log3 S-Gamut3.Cine");
+    assert_eq!(colour_space_named(Some("S-Log3 S-Gamut3.Cine")), Ok(s_log3));
+    assert_eq!(
+        colour_space_named(Some(" acescg ")),
+        Ok(colour_space_of_name("ACEScg"))
+    );
+    assert_eq!(colour_space_named(None), Ok(None));
+    assert_eq!(colour_space_named(Some("  ")), Ok(None));
+    assert_eq!(
+        colour_space_named(Some("Not a space")),
+        Err(refusal_of_a_colour_space_the_table_lacks("Not a space"))
+    );
+}
+
+#[test]
+fn a_frame_carries_its_colour_spaces_id_or_the_id_naming_none() {
+    let s_log3 = colour_space_of_name("S-Log3 S-Gamut3.Cine").unwrap();
+    assert_eq!(colour_space_id_of(Some(s_log3)), s_log3.id);
+    assert_eq!(colour_space_id_of(None), MODULE_HOST_NO_COLOUR_SPACE);
 }

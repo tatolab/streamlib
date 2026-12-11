@@ -585,6 +585,36 @@ pub fn colour_space_of_id(id: u16) -> Option<&'static ColourSpaceName> {
     COLOUR_SPACE_NAMES.get(usize::from(id).checked_sub(1)?)
 }
 
+/// The colour space a node's setting `name` names, as [`colour_space_of_name`] finds it: `None`
+/// for none or a blank name, and refused in [`refusal_of_a_colour_space_the_table_lacks`]'s words
+/// for a name the table lacks.
+pub fn colour_space_named(name: Option<&str>) -> Result<Option<&'static ColourSpaceName>, String> {
+    match name.map(str::trim).filter(|name| !name.is_empty()) {
+        None => Ok(None),
+        Some(name) => colour_space_of_name(name)
+            .map(Some)
+            .ok_or_else(|| refusal_of_a_colour_space_the_table_lacks(name)),
+    }
+}
+
+/// [`colour_space_named`] for a Python node's setting, a name the table lacks raised as a
+/// `ValueError`.
+#[cfg(feature = "pyo3")]
+pub fn colour_space_named_for_python(
+    name: Option<&str>,
+) -> pyo3::PyResult<Option<&'static ColourSpaceName>> {
+    colour_space_named(name).map_err(pyo3::exceptions::PyValueError::new_err)
+}
+
+/// The id a frame carries for `space`: [`crate::module_host_payload_descriptor::MODULE_HOST_NO_COLOUR_SPACE`]
+/// for none.
+pub fn colour_space_id_of(space: Option<&ColourSpaceName>) -> u16 {
+    space.map_or(
+        crate::module_host_payload_descriptor::MODULE_HOST_NO_COLOUR_SPACE,
+        |space| space.id,
+    )
+}
+
 /// The colour space `name` names: its name or one of its aliases, matched as OCIO matches them,
 /// whatever their case; `None` for a name the table lacks.
 pub fn colour_space_of_name(name: &str) -> Option<&'static ColourSpaceName> {

@@ -89,9 +89,9 @@ def running_node(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNames
     )
     not_ready: "list[str]" = []
 
-    def one_frame(space: "str | None" = None) -> None:
+    def one_frame(space: "str | None" = None, range: "str | None" = None) -> None:
         picture.next_frame = SimpleNamespace(
-            surface_id="light-1", width=64, height=36, timestamp_ns=7, colour=SimpleNamespace(space=space)
+            surface_id="light-1", width=64, height=36, timestamp_ns=7, colour=SimpleNamespace(space=space, range=range)
         )
         each_frame(
             SimpleNamespace(
@@ -261,3 +261,13 @@ def test_with_no_config_of_its_own_it_follows_the_projects_without_restarting(ru
 
     assert len(running_node.gpu.requests) == 2, "the studio config's transform, then the project's"
     assert [colour.space for (_, colour), _ in running_node.changed.writes] == ["log"], "a space only the project's config holds"
+
+
+def test_a_log_picture_decoded_from_video_levels_gets_a_transform_of_its_own_taking_it_back_to_its_codes(running_node):
+    running_node.one_frame("S-Log3 S-Gamut3.Cine", "full")
+    running_node.one_frame("S-Log3 S-Gamut3.Cine", "limited")
+
+    full, limited = running_node.gpu.requests
+    assert full.arguments["fragment_source"] != limited.arguments["fragment_source"], (
+        "the limited-range picture's transform first takes it back to its recorded code values"
+    )

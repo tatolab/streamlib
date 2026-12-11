@@ -10,6 +10,7 @@ use streamlib_owned_device_video_codec_nodes::video_encoder_settings::VideoEncod
 use streamlib_owned_device_video_codec_nodes::{
     VideoCodecNodeIdentity, VideoCodecNodeSession, VideoCodecNodeThread,
 };
+use tatolab_module_sdk::colour_space_names::colour_space_named_for_python;
 use tatolab_module_sdk::{ModuleHost, ModuleHostCallTooSlowForAFrame};
 
 create_exception!(
@@ -208,14 +209,18 @@ impl H264DecoderThread {
     }
 
     /// Open a session of these settings beside the ones open; the thread
-    /// moves to it at the next group start.
-    #[pyo3(signature = (*, max_width=None, max_height=None))]
+    /// moves to it at the next group start. Its pictures name `colour_space`,
+    /// by its name in OCIO's ACES studio config; `ValueError` for a name the
+    /// runtime cannot carry.
+    #[pyo3(signature = (*, max_width=None, max_height=None, colour_space=None))]
     fn open_session(
         &self,
         python: Python<'_>,
         max_width: Option<u32>,
         max_height: Option<u32>,
+        colour_space: Option<&str>,
     ) -> PyResult<H264DecodeSession> {
+        let colour_space = colour_space_named_for_python(colour_space)?;
         self.module_host.refuse_while_a_frame_runs(
             ModuleHostCallTooSlowForAFrame::StartsASession,
             "H264DecoderThread.open_session",
@@ -223,6 +228,7 @@ impl H264DecoderThread {
         let settings = VideoDecoderSettings {
             max_width,
             max_height,
+            colour_space,
         };
         let session = python
             .detach(|| {

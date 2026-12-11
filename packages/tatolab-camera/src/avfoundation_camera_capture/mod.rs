@@ -580,7 +580,7 @@ struct AvFoundationFrameDelivery {
     module_host: ModuleHost,
     video_output_port: ModuleHostOutputPort,
     format: NegotiatedAvFoundationCaptureFormat,
-    output_pool_rotation_depth: u32,
+    settings: crate::camera_capture_settings::CameraCaptureSettings,
     is_delivering: AtomicBool,
     capture_session_for_its_clock: OnceLock<CaptureSessionReadForItsClock>,
     synchronization_clock: OnceLock<SynchronizationClockOfTheSession>,
@@ -679,7 +679,7 @@ impl AvFoundationFrameDelivery {
             .module_host
             .acquire_texture_from_node_output_pool(&ModuleHostNodeOutputTextureRequest {
                 pool_key: CONVERTED_FRAME_POOL_KEY,
-                rotation_depth: self.output_pool_rotation_depth,
+                rotation_depth: self.settings.output_pool_rotation_depth,
                 width,
                 height,
                 texture_format: CONVERTED_FRAME_TEXTURE_FORMAT,
@@ -713,6 +713,7 @@ impl AvFoundationFrameDelivery {
             width,
             height,
             &colour,
+            self.settings.input_colour_space,
         )?;
         self.video_output_port
             .write_described(&[], Some(timestamp_ns), true, &image_frame)
@@ -904,9 +905,7 @@ impl AvFoundationZeroCopyCameraCapture {
         module_host: ModuleHost,
         video_output_port_name: &str,
         device_id: Option<&str>,
-        max_width: u32,
-        max_height: u32,
-        output_pool_rotation_depth: u32,
+        settings: crate::camera_capture_settings::CameraCaptureSettings,
     ) -> Result<Self, CameraCaptureRefusal> {
         let device = open_requested_avfoundation_device(device_id)?;
         let (device_id, device_name) = unique_id_and_name_of(&device);
@@ -916,6 +915,7 @@ impl AvFoundationZeroCopyCameraCapture {
             .iter()
             .map(|format| format_candidate_describing(format))
             .collect();
+        let (max_width, max_height) = (settings.max_width, settings.max_height);
         let chosen = index_of_the_format_to_capture_in(&candidates, max_width, max_height)
             .ok_or_else(|| {
                 CameraCaptureRefusal::new(format!(
@@ -950,7 +950,7 @@ impl AvFoundationZeroCopyCameraCapture {
             module_host: module_host.clone(),
             video_output_port,
             format: format.clone(),
-            output_pool_rotation_depth,
+            settings,
             is_delivering: AtomicBool::new(true),
             capture_session_for_its_clock: OnceLock::new(),
             synchronization_clock: OnceLock::new(),
