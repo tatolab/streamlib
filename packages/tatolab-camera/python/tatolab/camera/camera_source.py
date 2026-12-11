@@ -110,6 +110,7 @@ def CameraSource(
                 "it as what it is. Unset, a frame names none"
             ),
             Label("Input color space"),
+            PinControl("picture_color_space"),
             FormerlyNamed("input_colour_space"),
         ]
     ] = Input(""),
