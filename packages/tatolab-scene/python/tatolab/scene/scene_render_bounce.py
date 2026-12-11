@@ -14,7 +14,7 @@ found then, so the light bounces once more with each frame. A glowing surface, w
 nothing in Scene Render, sends none. The slices turn by a fixed 4x4 pattern of the pixel's place
 on the picture, never by the frame, so a still scene bounces the same light every frame, and the
 second pass averages each 4x4 block of pixels at about the same depth, so the pattern does not
-show. The colour pass adds the result, scattered by each surface's colour.
+show. The color pass adds the result, scattered by each surface's color.
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ BOUNCE_TARGETS = {
     BOUNCE: (BOUNCE_FORMAT, DRAWN_AND_READ_USAGE),
 }
 
-#: The binding the colour pass reads the bounced light through.
+#: The binding the color pass reads the bounced light through.
 BOUNCED_LIGHT_BINDING = "bounced_light"
 #: The bindings the passes read the depth and normals pass's targets, the frame before's light,
 #: the gathered light and their block of numbers through.
@@ -252,7 +252,7 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
 """
 )
 
-#: The colour pass's reading of the bounced light at its pixel, inserted with its binding's number
+#: The color pass's reading of the bounced light at its pixel, inserted with its binding's number
 #: in place of `THE_BOUNCED_LIGHT_BINDING_NUMBER`.
 BOUNCED_LIGHT_READ_SLANG = f"""
 [[vk::binding(THE_BOUNCED_LIGHT_BINDING_NUMBER, 0)]] Sampler2D {BOUNCED_LIGHT_BINDING};
@@ -342,7 +342,7 @@ class BouncedLight:
         self.targets.close()
 
     def binding(self, gpu: Any, drawn: bool) -> "dict[str, Any]":
-        """What the colour pass binds: the bounced light when its passes are `drawn` this frame;
+        """What the color pass binds: the bounced light when its passes are `drawn` this frame;
         otherwise the stand-in that adds none."""
         if drawn:
             return {BOUNCED_LIGHT_BINDING: self.targets[BOUNCE]}

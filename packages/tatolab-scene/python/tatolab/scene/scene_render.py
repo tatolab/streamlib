@@ -700,7 +700,7 @@ def SceneRender(
         `occluded_and_reflected_by` holds bound beside `draw_arguments`."""
         return FramePass(
             "colour",
-            kernels.colour,
+            kernels.color,
             {
                 **draw_arguments,
                 "bindings": {**draw_arguments["bindings"], **lit_by, **occluded_and_reflected_by},

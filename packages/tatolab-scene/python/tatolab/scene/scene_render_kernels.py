@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The kernels a Scene Render draws its scene's corners with: its colour, depth and normals and
+"""The kernels a Scene Render draws its scene's corners with: its color, depth and normals and
 pick passes, and what every kernel drawing the corners takes."""
 
 from __future__ import annotations
@@ -28,13 +28,13 @@ class SceneRenderKernels:
     which the shadows, the card shadows and MaterialX materials create theirs with too."""
 
     corner_kernel_arguments: "dict[str, Any]"
-    colour: Any
+    color: Any
     depth_and_normals: Any
     pick: Any
 
     @classmethod
     def created_on(cls, gpu: Any) -> "SceneRenderKernels":
-        """Each kernel created on `gpu`, the colour pass's first and the depth and normals pass's
+        """Each kernel created on `gpu`, the color pass's first and the depth and normals pass's
         second."""
         arguments: "dict[str, Any]" = {
             "vertex_source": SCENE_RENDER_VERTEX_SLANG,
@@ -44,7 +44,7 @@ class SceneRenderKernels:
             "cull_mode": "none",
             "samplers": IMAGE_SAMPLERS,
         }
-        colour = gpu.create_graphics_kernel(
+        color = gpu.create_graphics_kernel(
             color_attachment_formats=[HDR_COLOUR_FORMAT, SHOWN_AS_IT_ARRIVES_FORMAT],
             fragment_source=SCENE_RENDER_COLOUR_FRAGMENT_SLANG,
             color_blend=COLOUR_BLEND,
@@ -70,4 +70,4 @@ class SceneRenderKernels:
             label="scene-render-pick",
             **arguments,
         )
-        return cls(arguments, colour, depth_and_normals, pick)
+        return cls(arguments, color, depth_and_normals, pick)
