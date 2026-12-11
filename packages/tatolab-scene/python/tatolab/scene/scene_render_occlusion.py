@@ -52,8 +52,12 @@ NEARNESS_BINDING = "nearness"
 NORMALS_BINDING = "normals"
 SCANNED_BINDING = "occlusion_scanned"
 
-#: How far, in the scene's units, a surface's horizon is looked for.
+#: The farthest, in the scene's units, a surface's horizon is looked for.
 OCCLUSION_RADIUS = 0.5
+#: How far a surface's horizon is looked for as a share of the length across the box the scene
+#: fills, where that is nearer than `OCCLUSION_RADIUS`: what occludes the sky of an object on a
+#: table is what stands beside it, not the whole table around it.
+OCCLUSION_RADIUS_SHARE_OF_THE_SCENE = 0.05
 #: The most pixels across the picture's height the scan reaches, as a share of it, so a surface
 #: close to the camera does not read the whole picture.
 WIDEST_OCCLUSION_SHARE = 0.08
@@ -98,12 +102,25 @@ def rays_of(view: Any) -> "tuple[numpy.ndarray, numpy.ndarray]":
     return origins, directions
 
 
-def occlusion_push_constants(view: Any, extent: "tuple[int, int]") -> bytes:
-    """The block both occlusion passes read for a picture `extent` pixels drawn through `view`."""
+def occlusion_radius(bounds: "tuple[tuple[float, float, float], tuple[float, float, float]] | None") -> float:
+    """How far a surface's horizon is looked for in a scene filling `bounds`, as
+    `DrawingTextures.bounds` hands it back: a share of the length across it, at most
+    `OCCLUSION_RADIUS`, and that for a scene of no extent."""
+    if bounds is None:
+        return OCCLUSION_RADIUS
+    across = float(numpy.linalg.norm(numpy.subtract(bounds[1], bounds[0])))
+    if not across > 0.0:
+        return OCCLUSION_RADIUS
+    return min(OCCLUSION_RADIUS, OCCLUSION_RADIUS_SHARE_OF_THE_SCENE * across)
+
+
+def occlusion_push_constants(view: Any, extent: "tuple[int, int]", radius: float) -> bytes:
+    """The block both occlusion passes read for a picture `extent` pixels drawn through `view`,
+    each surface's horizon looked for within `radius`."""
     origins, directions = rays_of(view)
     _, _, _, near, far, orthographic = view
     fourths = (
-        (OCCLUSION_RADIUS, near, far),
+        (radius, near, far),
         (0.0 if orthographic else 1.0, WIDEST_OCCLUSION_SHARE * extent[1], 0.0),
     )
     numbers: "list[float]" = []
@@ -290,6 +307,15 @@ float ambient_occlusion_reaching(float4 position, float depth, float albedo) {{
     float c = 2.7552 * albedo + 0.6903;
     return max(visible, ((visible * a + b) * visible + c) * visible);
 }}
+
+// How much of the dome's light a surface `visible` of the sky reflects towards the eye, seen at
+// `n_dot_v` with GGX's `alpha`, the roughness squared: a glossy reflection's lobe mostly passes
+// above what occludes the sky around it, so it is dimmed less than the light the surface
+// scatters, the less the smoother the surface and the more squarely it is seen (Lagarde and de
+// Rousiers, "Moving Frostbite to Physically Based Rendering", 2014), and never more.
+float specular_occlusion(float n_dot_v, float visible, float alpha) {{
+    return max(visible, saturate(pow(saturate(n_dot_v) + visible, exp2(-16.0 * alpha - 1.0)) - 1.0 + visible));
+}}
 """
 
 
@@ -318,11 +344,12 @@ class AmbientOcclusion:
         self._refused_at: "tuple[int, int] | None" = None
 
     def passes(
-        self, gpu: Any, drawn: PassTargets, extent: "tuple[int, int]", view: Any
+        self, gpu: Any, drawn: PassTargets, extent: "tuple[int, int]", view: Any, radius: float
     ) -> "list[FramePass]":
         """The scan and the smoothing for a picture drawn through `view`, from the depth and
-        normals pass's targets in `drawn`; none, warning once for the size, where the GPU
-        refuses the occlusion's targets, and the picture is drawn without it."""
+        normals pass's targets in `drawn`, each surface's horizon looked for within `radius`;
+        none, warning once for the size, where the GPU refuses the occlusion's targets, and the
+        picture is drawn without it."""
         try:
             self.targets.fit(gpu, *extent)
         except RuntimeError as refusal:
@@ -331,7 +358,7 @@ class AmbientOcclusion:
                 log.warning(f"Scene Render draws without ambient occlusion at {extent[0]}x{extent[1]}: {refusal}")
             return []
         self._refused_at = None
-        constants = occlusion_push_constants(view, extent)
+        constants = occlusion_push_constants(view, extent, radius)
         return [
             FramePass(
                 "occlusion",

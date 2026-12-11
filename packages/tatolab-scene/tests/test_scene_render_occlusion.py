@@ -8,7 +8,9 @@ the editor view, the dome's light is left whole."""
 from __future__ import annotations
 
 import math
+import shutil
 import struct
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +33,7 @@ from tatolab.scene.scene_render_occlusion import (
     OCCLUSION_PUSH_CONSTANT_FORMAT,
     SCANNED_BINDING,
     occlusion_push_constants,
+    occlusion_radius,
     rays_of,
 )
 
@@ -96,7 +99,7 @@ def test_the_rays_of_a_view_the_drawing_hands_back_start_at_its_eye_and_run_alon
 
 
 def test_the_occlusion_passes_read_in_one_block_of_push_constants():
-    constants = occlusion_push_constants(a_perspective_view(numpy.zeros(3)), (1920, 1080))
+    constants = occlusion_push_constants(a_perspective_view(numpy.zeros(3)), (1920, 1080), 0.5)
 
     assert len(constants) == struct.calcsize(OCCLUSION_PUSH_CONSTANT_FORMAT) <= 128
     numbers = struct.unpack(OCCLUSION_PUSH_CONSTANT_FORMAT, constants)
@@ -124,6 +127,28 @@ def test_each_frame_finds_the_occlusion_from_its_depth_and_normals_and_the_color
     (occlusion,) = smoothing["color_targets"]
     assert color_kernel.draws[-1]["bindings"][AMBIENT_OCCLUSION_BINDING] is occlusion
     assert scan_kernel.draws[0]["push_constants"] == scan["push_constants"], "a still view scans the same"
+
+
+def test_a_small_scene_s_horizon_is_looked_for_near_each_surface_and_a_room_s_no_farther_than_before():
+    a_board_of_pieces = ((-0.35, 0.0, -0.35), (0.35, 0.17, 0.35))
+    a_studio = ((-9.0, 0.0, -4.7), (9.0, 5.05, 4.7))
+
+    assert occlusion_radius(a_board_of_pieces) == pytest.approx(0.05 * math.sqrt(0.7**2 + 0.17**2 + 0.7**2))
+    assert occlusion_radius(a_studio) == scene_render_occlusion.OCCLUSION_RADIUS
+    assert occlusion_radius(None) == occlusion_radius(((1.0, 1.0, 1.0), (1.0, 1.0, 1.0))) == scene_render_occlusion.OCCLUSION_RADIUS
+
+
+def test_the_scan_looks_for_each_horizon_within_the_radius_of_the_scene_drawn(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    room = the_room(tmp_path)
+    states.waiting.append(SceneState(str(room)))
+    each_frame(ctx)
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    bounds = _native.SceneStage(room, "", scratch).drawing_textures().bounds
+
+    numbers = struct.unpack(OCCLUSION_PUSH_CONSTANT_FORMAT, kernel_labeled(ctx, "scene-render-occlusion-scan").draws[-1]["push_constants"])
+    assert numbers[3] == pytest.approx(occlusion_radius(bounds))
 
 
 def test_turned_off_the_occlusion_is_not_drawn_its_targets_are_let_go_and_the_dome_is_left_whole(tmp_path: Path):
@@ -185,3 +210,91 @@ def test_the_editor_view_leaves_the_dome_whole(tmp_path: Path):
     frame_draw, editor_draw = ctx.gpu_full_access.kernels[0].draws
     assert frame_draw["bindings"][AMBIENT_OCCLUSION_BINDING].width == 64
     assert editor_draw["bindings"][AMBIENT_OCCLUSION_BINDING].width == 1
+
+
+#: `specular_occlusion` evaluated on the CPU over (n_dot_v, visible, alpha) triples, alpha being GGX's, the
+#: roughness squared.
+SPECULAR_OCCLUSION_HARNESS = """
+THE_FUNCTION
+RWStructuredBuffer<float4> cases;
+RWStructuredBuffer<float> results;
+[numthreads(1, 1, 1)]
+void evaluate(uint3 id : SV_DispatchThreadID) {
+    for (int at = 0; at < THE_COUNT; at++) {
+        float4 one = cases[at];
+        results[at] = specular_occlusion(one.x, one.y, one.z);
+    }
+}
+"""
+
+SPECULAR_OCCLUSION_MAIN = """
+#include <cstdio>
+int main() {
+    float given[] = { THE_CASES };
+    Vector<float, 4> cases[THE_COUNT];
+    float results[THE_COUNT];
+    for (int at = 0; at < THE_COUNT; at++) cases[at] = Vector<float, 4>(given[3 * at], given[3 * at + 1], given[3 * at + 2], 0.0f);
+    GlobalParams_0 globals;
+    globals.cases_0.data = cases;
+    globals.cases_0.count = THE_COUNT;
+    globals.results_0.data = results;
+    globals.results_0.count = THE_COUNT;
+    _evaluate(nullptr, nullptr, &globals);
+    for (int at = 0; at < THE_COUNT; at++) std::printf("%g\\n", results[at]);
+    return 0;
+}
+"""
+
+
+def specular_occlusions(cases: "list[tuple[float, float, float]]", tmp_path: Path) -> "list[float]":
+    """The color pass's `specular_occlusion` at each `(n_dot_v, visible, alpha)`, compiled by
+    slangc to C++ and run."""
+    slangc = shutil.which("slangc")
+    compiler = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
+    if slangc is None or compiler is None:
+        pytest.skip("slangc and a C++ compiler evaluate the specular occlusion on the CPU")
+    read = scene_render_occlusion.AMBIENT_OCCLUSION_READ_SLANG
+    start = read.index("float specular_occlusion(")
+    function = read[start : read.index("\n}\n", start) + 3]
+    count = str(len(cases))
+    (tmp_path / "occlusion.slang").write_text(
+        SPECULAR_OCCLUSION_HARNESS.replace("THE_FUNCTION", function).replace("THE_COUNT", count)
+    )
+    translated = subprocess.run(
+        [slangc, "occlusion.slang", "-entry", "evaluate", "-stage", "compute", "-target", "cpp", "-o", "occlusion.cpp"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert translated.returncode == 0, translated.stderr
+    cpp = tmp_path / "occlusion.cpp"
+    numbers = ", ".join(f"{number}f" for case in cases for number in case)
+    cpp.write_text(cpp.read_text() + SPECULAR_OCCLUSION_MAIN.replace("THE_CASES", numbers).replace("THE_COUNT", count))
+    built = subprocess.run(
+        [compiler, "-std=c++17", "-w", "-o", "occlusion", "occlusion.cpp"], cwd=tmp_path, capture_output=True, text=True
+    )
+    assert built.returncode == 0, built.stderr[-4000:]
+    printed = subprocess.run([str(tmp_path / "occlusion")], capture_output=True, text=True, check=True).stdout.split()
+    return [float(value) for value in printed]
+
+
+def test_occlusion_dims_a_surface_s_reflection_far_less_than_the_light_it_scatters(tmp_path: Path):
+    whole, none, half_glossy_square, half_glossy_grazing, half_rough_square = specular_occlusions(
+        [(0.8, 1.0, 0.09), (0.8, 0.0, 0.09), (0.9, 0.5, 0.04), (0.1, 0.5, 0.04), (0.9, 0.5, 1.0)], tmp_path
+    )
+
+    assert whole == pytest.approx(1.0) and none == pytest.approx(0.0)
+    assert half_glossy_square > 0.6, "a glossy surface seen squarely reflects past what half hides of its sky"
+    assert half_glossy_grazing < half_glossy_square, "seen at a grazing angle its lobe runs nearer the occluders"
+    assert half_glossy_grazing == pytest.approx(0.5), "a reflection is never dimmed more than the scattered light"
+    assert half_rough_square == pytest.approx(0.5, abs=0.05), "a rough surface's lobe is as occluded as its sky"
+
+
+def test_the_color_pass_dims_the_dome_s_scattered_light_by_the_occlusion_and_its_reflection_by_the_specular_occlusion():
+    from tatolab.scene.scene_render_shaders import SCENE_RENDER_COLOR_FRAGMENT_SLANG
+
+    dome = SCENE_RENDER_COLOR_FRAGMENT_SLANG[SCENE_RENDER_COLOR_FRAGMENT_SLANG.index("float3 dome_reflected(") :]
+    dome = dome[: dome.index("\n}\n")]
+    assert "diffuse * scattered_light * visible" in dome
+    assert "specular_occlusion(n_dot_v, visible, roughness * roughness)" in dome
+    assert "dome_reflected(" in SCENE_RENDER_COLOR_FRAGMENT_SLANG and ") * occlusion;" not in SCENE_RENDER_COLOR_FRAGMENT_SLANG

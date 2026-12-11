@@ -85,12 +85,20 @@ def test_clear_glass_lays_the_light_passing_through_it_into_its_coverage():
     assert not re.search(r"\w+\.color \+= \w+\.response;", passing[: passing.index("// Compute and apply surface opacity")])
 
 
-def test_the_dome_s_light_is_dimmed_by_the_surface_s_occlusion_and_the_ambient_occlusion():
+def test_the_dome_s_scattered_light_is_dimmed_by_the_sky_the_surface_sees_and_its_reflection_by_its_specular_occlusion():
     source = generated_preview_surface_shader(TEXTURED, False).pixel_source
 
     assert "u_ambOccMap" not in source, "no occlusion map of MaterialX's own is read"
     assert "float displacement, float surface_occlusion_input, out surfaceshader out1)" in source
-    assert re.search(r"occlusion = lerp\(1\.0, saturate\(surface_occlusion_input\) \* ambient_occlusion_reaching\(", source)
+    assert re.search(r"sky_visible = lerp\(1\.0, saturate\(surface_occlusion_input\) \* ambient_occlusion_reaching\(", source)
+    environment = source[source.index("// Add environment contribution") :]
+    assert "occlusion * coat_bsdf_out.response" in environment and "        occlusion = 1.0;" in source, (
+        "the environment's light as a whole is not dimmed by the occlusion"
+    )
+    irradiance = source[source.index("float3 mx_environment_irradiance(") :]
+    assert "return Li * u_envLightIntensity * sky_visible;" in irradiance[: irradiance.index("\n}\n")]
+    radiance = source[source.index("float3 mx_environment_radiance(") :]
+    assert "specular_occlusion(NdotV, sky_visible, avgAlpha)" in radiance[: radiance.index("\n}\n")]
 
 
 def test_a_light_that_sends_nothing_is_skipped_before_the_surface_is_lit_by_it():
