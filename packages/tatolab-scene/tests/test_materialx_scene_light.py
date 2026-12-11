@@ -35,7 +35,14 @@ SPOT = [(1.0, 40.0, SPOT_CONE, 0.0), (1.0, 1.0, 1.0, 0.0), (-1.1, 2.0, 0.0, 0.5)
 RECT = [(2.0, 10.0, -2.0, 0.0), (1.0, 1.0, 1.0, 0.0), (0.0, 2.0, 0.0, 0.0), (0.0, -1.0, 0.0, 0.0), (0.5, 0.0, 0.0, 0.0), (0.0, 0.0, 0.25, 0.0)]
 # A dome's record given a position and sides, so a light loop reading it as any other light sends light.
 DOME = [(4.0, 1.0, -2.0, 0.0), (1.0, 1.0, 1.0, 1.0), (0.0, 5.0, 0.0, 0.0), (0.0, -1.0, 0.0, 0.0), (1.0, 0.0, 0.0, 0.0), (0.0, 0.0, 1.0, 0.0)]
-LIGHTS = [SPHERE, SPOT, RECT, DOME]
+# A sphere and a rect light under the floor, which the eye sees from above.
+SPHERE_BELOW = [(1.0, 40.0, -2.0, 0.0), (1.0, 1.0, 1.0, 0.0), (0.0, -2.0, 0.0, 0.0), (0.0, 1.0, 0.0, 0.0), (0, 0, 0, 0), (0, 0, 0, 0)]
+RECT_BELOW = [(2.0, 10.0, -2.0, 0.0), (1.0, 1.0, 1.0, 0.0), (0.0, -2.0, 0.0, 0.0), (0.0, 1.0, 0.0, 0.0), (0.5, 0.0, 0.0, 0.0), (0.0, 0.0, 0.25, 0.0)]
+# A rect light 5 cm over the floor, nearer than its own size.
+RECT_NEAR = [(2.0, 10.0, -2.0, 0.0), (1.0, 1.0, 1.0, 0.0), (0.0, 0.05, 0.0, 0.0), (0.0, -1.0, 0.0, 0.0), (0.5, 0.0, 0.0, 0.0), (0.0, 0.0, 0.25, 0.0)]
+# A ball of radius 0.5 whose center is 0.2 under the floor's plane, its top above it.
+SPHERE_RISING = [(1.0, 40.0, -2.0, 0.5), (1.0, 1.0, 1.0, 0.0), (2.0, -0.2, 0.0, 0.0), (0.0, -1.0, 0.0, 0.0), (0, 0, 0, 0), (0, 0, 0, 0)]
+LIGHTS = [SPHERE, SPOT, RECT, DOME, SPHERE_BELOW, RECT_BELOW, RECT_NEAR, SPHERE_RISING]
 
 HARNESS = """struct lightshader { float3 intensity; float3 direction; };
 #define M_PI 3.1415926535897932
@@ -162,3 +169,21 @@ def test_a_rect_light_sends_its_area_seen_from_the_point_from_where_the_reflecte
 def test_a_dome_sends_nothing_through_the_light_loop(sent):
     intensity, direction = sent[3]
     assert intensity == (0.0, 0.0, 0.0) and direction == (0.0, 0.0, 0.0)
+
+
+def test_a_light_wholly_behind_the_side_the_eye_sees_sends_nothing(sent):
+    for light, what in ((4, "sphere below"), (5, "rect below")):
+        intensity, _direction = sent[light]
+        assert intensity == (0.0, 0.0, 0.0), what
+
+
+def test_a_rect_light_near_the_surface_sends_no_more_than_a_face_filling_its_sky(sent):
+    intensity, _direction = sent[6]
+    wanted = 10.0 * math.pi * SHADOW
+    assert_close(intensity, (wanted, wanted, wanted), "near rect")
+
+
+def test_a_sphere_light_whose_ball_rises_over_the_surface_lights_it_from_the_top_of_the_ball(sent):
+    intensity, direction = sent[7]
+    assert all(value > 0.0 for value in intensity), "part of its ball is above the floor"
+    assert_close(direction, normalized((2.0, 0.3, 0.0)), "from the top of the ball, over the floor")

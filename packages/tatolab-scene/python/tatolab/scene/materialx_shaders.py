@@ -17,6 +17,7 @@ import re
 import struct
 from dataclasses import dataclass, field
 from pathlib import Path
+from collections.abc import Mapping
 from typing import Any
 
 #: The `cbuffer` the generator keeps a pixel shader's values in.
@@ -84,6 +85,12 @@ class GeneratedMaterialShader:
     textures: "dict[str, str]"
     uniforms: PixelUniforms
     key: str = field(default="")
+    #: The `cbuffer` member each input of the document's nodes is held in, by the input's path,
+    #: such as `surface/roughness`.
+    members_by_input: "dict[str, str]" = field(default_factory=dict)
+    #: How many surfaces' values the `cbuffer` holds, each in a slot of its own; 0 for one set of
+    #: values, as a document's own material's shader holds.
+    slots: int = 0
 
 
 # std140: the alignment and size of each MaterialX type a `cbuffer` holds.
@@ -167,26 +174,45 @@ def vertex_data_struct(source: str) -> str:
 def generated_material_shader(document: Path, material_name: "str | None" = None) -> GeneratedMaterialShader:
     """The pixel shader MaterialX's Slang generator writes for `material_name` in `document`, or
     its first material."""
-    # MaterialX's Python bindings carry no type stubs.
     mx: Any = importlib.import_module("MaterialX")
-    mx_gen: Any = importlib.import_module("MaterialX.PyMaterialXGenShader")
-    mx_slang: Any = importlib.import_module("MaterialX.PyMaterialXGenSlang")
-
-    libraries, search_path = _the_standard_libraries(mx)
+    libraries, _search_path = the_standard_libraries(mx)
     doc = mx.createDocument()
     doc.importLibrary(libraries)
     try:
         mx.readFromXmlFile(doc, str(document))
     except Exception as failure:  # MaterialX raises its own kinds, each an Exception
         raise MaterialXShaderNotGenerated(f"{document} does not read: {failure}") from None
+    return generated_shader_of(doc, str(document), material_name)
+
+
+def generated_shader_of(
+    doc: Any,
+    named_as: str,
+    material_name: "str | None" = None,
+    *,
+    every_input_a_value: bool = False,
+    see_through: bool = False,
+) -> GeneratedMaterialShader:
+    """The pixel shader MaterialX's Slang generator writes for `material_name` in the MaterialX
+    document `doc`, or its first material, `named_as` naming the document in a refusal. With
+    `every_input_a_value`, every input of its nodes is a value of the `cbuffer`, so another
+    value draws without another shader; otherwise only the inputs its node definitions' own
+    interfaces name are. With `see_through`, the shader writes how much of what is behind the
+    surface it covers into alpha, and drops a fragment it leaves wholly uncovered."""
+    # MaterialX's Python bindings carry no type stubs.
+    mx: Any = importlib.import_module("MaterialX")
+    mx_gen: Any = importlib.import_module("MaterialX.PyMaterialXGenShader")
+    mx_slang: Any = importlib.import_module("MaterialX.PyMaterialXGenSlang")
+
+    libraries, search_path = the_standard_libraries(mx)
     valid, why = doc.validate()
     if not valid:
-        raise MaterialXShaderNotGenerated(f"{document} is not a valid MaterialX document: {why}")
+        raise MaterialXShaderNotGenerated(f"{named_as} is not a valid MaterialX document: {why}")
     materials = doc.getMaterialNodes()
     chosen = [m for m in materials if material_name is None or m.getName() == material_name]
     if not chosen:
         names = ", ".join(m.getName() for m in materials) or "none"
-        raise MaterialXShaderNotGenerated(f"{document} holds no material `{material_name}`; it holds {names}")
+        raise MaterialXShaderNotGenerated(f"{named_as} holds no material `{material_name}`; it holds {names}")
     material = chosen[0]
 
     generator = mx_slang.SlangShaderGenerator.create()
@@ -196,11 +222,17 @@ def generated_material_shader(document: Path, material_name: "str | None" = None
     color_management.loadLibrary(libraries)
     generator.setColorManagementSystem(color_management)
     options = context.getOptions()
-    options.shaderInterfaceType = mx_gen.ShaderInterfaceType.SHADER_INTERFACE_REDUCED
+    options.shaderInterfaceType = (
+        mx_gen.ShaderInterfaceType.SHADER_INTERFACE_COMPLETE
+        if every_input_a_value
+        else mx_gen.ShaderInterfaceType.SHADER_INTERFACE_REDUCED
+    )
     options.hwSpecularEnvironmentMethod = mx_gen.HwSpecularEnvironmentMethod.SPECULAR_ENVIRONMENT_PREFILTER
     options.hwMaxActiveLightSources = _LIGHT_LOOP_SOURCES
     options.targetColorSpaceOverride = "lin_rec709"
     options.fileTextureVerticalFlip = True
+    options.hwTransparency = see_through
+    options.hwAmbientOcclusion = every_input_a_value
     try:
         shader = generator.generate(material.getName(), material, context)
     except Exception as failure:  # MaterialX raises its own kinds, each an Exception
@@ -213,6 +245,7 @@ def generated_material_shader(document: Path, material_name: "str | None" = None
 
     textures: "dict[str, str]" = {}
     declared = []
+    members_by_input: "dict[str, str]" = {}
     for block in pixel.getUniformBlocks().values():
         if block.getName() == "LightData":
             continue
@@ -220,6 +253,8 @@ def generated_material_shader(document: Path, material_name: "str | None" = None
             port = block[index]
             name, type_name = port.getVariable(), port.getType().getName()
             value = port.getValue().getData() if port.getValue() is not None else None
+            if port.getPath():
+                members_by_input[port.getPath()] = name
             if type_name == "filename":
                 textures[name] = str(value) if value is not None else ""
                 continue
@@ -228,14 +263,16 @@ def generated_material_shader(document: Path, material_name: "str | None" = None
     if missing:
         raise MaterialXShaderNotGenerated(f"the shader reads textures MaterialX names no file for: {missing}")
     key = hashlib.sha256((mx.getVersionString() + rewritten).encode()).hexdigest()
-    return GeneratedMaterialShader(rewritten, vertex_data_struct(source), textures, std140_members(declared), key)
+    return GeneratedMaterialShader(
+        rewritten, vertex_data_struct(source), textures, std140_members(declared), key, members_by_input
+    )
 
 
 #: MaterialX's standard libraries and their search path, loaded the first time a shader is generated.
 _STANDARD_LIBRARIES: "tuple[Any, Any] | None" = None
 
 
-def _the_standard_libraries(mx: Any) -> "tuple[Any, Any]":
+def the_standard_libraries(mx: Any) -> "tuple[Any, Any]":
     """MaterialX's standard libraries and their search path, loaded once: loading them takes
     longer than generating a shader."""
     global _STANDARD_LIBRARIES
@@ -248,9 +285,15 @@ def _the_standard_libraries(mx: Any) -> "tuple[Any, Any]":
 
 
 def _number_value(value: object) -> object:
-    """A MaterialX value as numbers: a vector or matrix as its sequence, a bool or number as is."""
+    """A MaterialX value as numbers: a vector or matrix as its sequence, a bool or number as is,
+    and a number written out, such as a geometric property's index, as that number."""
     if value is None or isinstance(value, (bool, int, float)):
         return value
+    if isinstance(value, str):
+        try:
+            return int(value)
+        except ValueError:
+            return None
     if hasattr(value, "asTuple"):
         return value.asTuple()  # type: ignore[attr-defined]
     try:
@@ -327,9 +370,12 @@ float3 point_on_the_face(float3 center, float3 facing, float3 across, float3 up,
 // cone's softness as the color pass fades it; a rect or disk light sending its radiance times its
 // area, times the cosine its face is seen at from `position` and over its center's distance
 // squared, from its point `point_on_the_face` finds for the ray reflected about the surface's
-// own normal. A rect or disk light's face is neither clipped by the horizon nor colored by a
-// rect light's image, as the color pass's table does. A dome sends nothing here: it lights
-// through the environment.
+// own normal, and never more than a face filling the sky above the surface sends, pi times its
+// radiance, however near its center is. A rect or disk light's face is neither clipped by the
+// horizon nor colored by a rect light's image, as the color pass's table does. A dome sends
+// nothing here: it lights through the environment. Nor does a light wholly behind the side of
+// the surface the eye sees, a sphere's whole ball included, which is never read in its shadow; a
+// sphere whose center is under the horizon and whose ball rises above it lights from its top.
 void scene_light(int index, float3 position, float3 surface_normal, float3 eye, out lightshader result)
 {
     result.intensity = float3(0.0, 0.0, 0.0);
@@ -337,6 +383,7 @@ void scene_light(int index, float3 position, float3 surface_normal, float3 eye, 
     uint light = uint(index);
     float4 kind_intensity_cone_size = light_texel(light, 0u);
     if (kind_intensity_cone_size.x > 3.5) return;
+    float3 n = dot(surface_normal, eye - position) < 0.0 ? -surface_normal : surface_normal;
     float3 radiance = light_texel(light, 1u).rgb * kind_intensity_cone_size.y;
     float4 position_and_softness = light_texel(light, 2u);
     float3 center = position_and_softness.xyz;
@@ -352,16 +399,29 @@ void scene_light(int index, float3 position, float3 surface_normal, float3 eye, 
             bool disk = kind_intensity_cone_size.x > 2.5;
             float3 across = light_texel(light, 4u).xyz;
             float3 up = light_texel(light, 5u).xyz;
+            float3 to_the_center = center - position;
+            float highest = max(max(dot(to_the_center + across + up, n), dot(to_the_center + across - up, n)),
+                                max(dot(to_the_center - across + up, n), dot(to_the_center - across - up, n)));
+            if (highest <= 0.0) return;
             radiance *= length(cross(across, up)) * (disk ? M_PI : 4.0) * saturate(dot(-l, facing));
-            float3 n = dot(surface_normal, eye - position) < 0.0 ? -surface_normal : surface_normal;
             float3 reflected = reflect(normalize(position - eye), n);
             from = normalize(point_on_the_face(center, facing, across, up, disk, position, reflected) - position);
         }
         radiance /= distance_squared;
+        if (kind_intensity_cone_size.x > 1.5) {
+            radiance = min(radiance, light_texel(light, 1u).rgb * kind_intensity_cone_size.y * M_PI);
+        }
         if (kind_intensity_cone_size.z > -1.5) {
             float fade = max((1.0 - kind_intensity_cone_size.z) * position_and_softness.w, 1e-4);
             radiance *= smoothstep(kind_intensity_cone_size.z, kind_intensity_cone_size.z + fade, dot(-l, facing));
         }
+    }
+    if (kind_intensity_cone_size.x < 0.5 && dot(n, l) <= 0.0) return;
+    if (kind_intensity_cone_size.x > 0.5 && kind_intensity_cone_size.x < 1.5) {
+        float above = dot(n, center - position);
+        if (above <= -kind_intensity_cone_size.w) return;
+        // A ball whose center is under the horizon lights from the top of what rises above it.
+        if (above < 0.0) from = normalize(center + n * kind_intensity_cone_size.w - position);
     }
     if (any(radiance > 0.0)) {
         radiance *= shadow_reaching(light, position, surface_normal, l, center);
@@ -422,20 +482,24 @@ class SceneRenderBindings:
 
 def scene_render_fragment(
     shader: GeneratedMaterialShader,
-    image_of_texture: "dict[str, int]",
+    image_of_texture: "Mapping[str, int | str]",
     prelude: str,
     bindings: SceneRenderBindings,
-    material: int,
+    material: "int | None",
+    declarations: str = "",
+    entry_lines: str = "",
 ) -> str:
     """`shader`'s pixel shader as a Scene Render fragment stage after the color pass's shared
-    `prelude`: each texture read from the drawing's images at the index `image_of_texture` gives
-    it, the environment read from Scene Render's prefiltered cubes in place of MaterialX's two
-    images and lit by the dome light's radiance, the light loop reading the scene's lights and
-    their shadows as the color pass reads them in place of MaterialX's light list, and an entry
-    point taking the prelude's `VertexToFragment` that drops what the color pass drops and every
-    fragment of a mesh not bound to the drawing's `material`, and keeps light below the brightest
-    the pass keeps. Raises `MaterialXShaderNotGenerated` where the generator wrote its
-    environment lighting, its light loop or its entry point otherwise than this expects."""
+    `prelude` and `declarations`: each texture read from the drawing's images at the index
+    `image_of_texture` gives it, a number or a value of the shader's own, the environment read
+    from Scene Render's prefiltered cubes in place of MaterialX's two images and lit by the dome
+    light's radiance, the light loop reading the scene's lights and their shadows as the color
+    pass reads them in place of MaterialX's light list, and an entry point taking the prelude's
+    `VertexToFragment` that drops what the color pass drops and, but for a `material` of `None`,
+    every fragment of a mesh not bound to the drawing's `material`, runs `entry_lines` and keeps
+    light below the brightest the pass keeps. Raises `MaterialXShaderNotGenerated` where the
+    generator wrote its environment lighting, its light loop or its entry point otherwise than
+    this expects."""
     source = shader.pixel_source
     for name in ENVIRONMENT_TEXTURES:
         source = source.replace(f"Sampler2D {name};\n", "", 1)
@@ -460,7 +524,11 @@ def scene_render_fragment(
     if source.count(_LIGHT_LIST) != 1 or source.count(_LIGHT_COUNT) != 1:
         raise MaterialXShaderNotGenerated("the generated shader reads its lights otherwise than Scene Render expects")
     source = source.replace(_LIGHT_LIST, "").replace(_LIGHT_COUNT, _SCENE_LIGHTS_SLANG)
-    source = _LIGHT_SAMPLE.sub(r"scene_light(activeLightIndex, \1.positionWorld, normalize(\1.normalWorld), u_viewPosition, lightShader);", source)
+    source = _LIGHT_SAMPLE.sub(
+        r"scene_light(activeLightIndex, \1.positionWorld, normalize(\1.normalWorld), u_viewPosition, lightShader);\n"
+        "            if (all(lightShader.intensity <= 0.0)) continue;",
+        source,
+    )
     if re.search(r"\bu_lightData\b", source):
         raise MaterialXShaderNotGenerated("the generated shader reads its lights otherwise than Scene Render expects")
     left = [name for name in ENVIRONMENT_TEXTURES if re.search(rf"\b{name}\b", source)]
@@ -477,6 +545,7 @@ def scene_render_fragment(
         f"{bindings.shadow_read}\n"
         f"{_LIGHT_TEXEL_SLANG}\n"
         f"{_DOME_RADIANCE_SLANG}\n"
+        f"{declarations}\n"
     )
     fields = re.findall(r"\b(\w+)\s*:\s*\w+\s*;", shader.vertex_data_struct)
     unfilled = [field for field in fields if field not in _VERTEX_DATA_FROM_THE_COLOR_PASS]
@@ -490,9 +559,11 @@ def scene_render_fragment(
         raise MaterialXShaderNotGenerated("the generated shader's entry point is not `fragmentMain(VertexData _vd)`")
     source = source.replace(
         entry,
-        f"float4 main(VertexToFragment fragment) : SV_Target\n{{\n    if (material_of(fragment) != {material}) discard;\n"
-        "    discard_what_is_not_drawn(fragment);\n"
-        f"    VertexData _vd;\n{filled}",
+        "float4 main(VertexToFragment fragment) : SV_Target\n{\n"
+        + ("" if material is None else f"    if (material_of(fragment) != {material}) discard;\n")
+        + "    discard_what_is_not_drawn(fragment);\n"
+        + entry_lines
+        + f"    VertexData _vd;\n{filled}",
         1,
     )
     returned = "    return out1;\n}"

@@ -132,10 +132,7 @@ fn the_base_color_texels(drawing: &SceneDrawing) -> (Vec<f32>, bool) {
         drawing.unreadable_textures
     );
     let MaterialInput::Texture(base_color) = &drawing.materials[0].base_color else {
-        panic!(
-            "the base color is not textured: {:?}",
-            drawing.materials[0]
-        );
+        panic!("the base color is not textured: {:?}", drawing.materials[0]);
     };
     let texture = &drawing.textures[base_color.texture];
     assert_eq!((texture.width, texture.height), (2, 1));

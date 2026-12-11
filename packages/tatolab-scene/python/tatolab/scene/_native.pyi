@@ -9,7 +9,7 @@ never calls anything here.
 
 from collections.abc import Sequence
 from os import PathLike
-from typing import ClassVar, final
+from typing import Any, ClassVar, final
 
 # pyo3 builds this from what the module registers, so the stub carries it too.
 __all__ = [
@@ -17,6 +17,7 @@ __all__ = [
     "JOINT_POSE_NAMESPACE",
     "DrawingTextures",
     "SceneStage",
+    "default_prim_of",
     "editable_material_inputs",
 ]
 
@@ -223,6 +224,14 @@ class DrawingTextures:
         """Each material drawn through MaterialX, as `(material path, document, material name or
         None, [(image file as the document names it, image index)], [(first corner, corner
         count)])`, the corners those of every mesh bound to it."""
+    @property
+    def preview_surface_materials(self) -> "list[dict[str, Any]]":
+        """Each Preview Surface drawn through MaterialX's own `UsdPreviewSurface`, as `{"index",
+        "path", "inputs", "use_specular_workflow", "opacity_mode", "opacity_threshold", "opaque",
+        "see_through"}`: each input under its Preview Surface name as its value's numbers or its
+        texture read, `{"image", "channel", "scale", "bias", "srgb", "wrap"}`; `opaque` each
+        opaque mesh's `(first corner, corner count)` and `see_through` each see-through mesh's
+        `(first corner, corner count, (x, y, z))`."""
     @property
     def records(self) -> bytes:
         """The records texture's texels, four little-endian floats each, row by row."""

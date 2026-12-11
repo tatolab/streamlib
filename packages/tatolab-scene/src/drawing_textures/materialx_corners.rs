@@ -36,7 +36,7 @@ pub(super) fn note_the_materialx_corners(
     let Some(drawn_material) = drawing.materials.get(material) else {
         return;
     };
-    let Some(materialx) = &drawn_material.materialx else {
+    let Some(materialx) = drawn_material.materialx() else {
         return;
     };
     gathered
