@@ -49,6 +49,19 @@ float read_sample(uint byte_offset) {
 }
 #endif
 
+#ifdef RGBA16F_OUTPUT
+// Each channel rounded to the nearest half float, ties to even, and kept in
+// a float, so the store writes it unchanged: a storage write may convert by
+// rounding towards zero, which past 1.0 — where a half float's step is 0.86
+// of a 10-bit code — would cost up to that much, and `(64 + 876 v)` would no
+// longer round back to the code.
+float3 rounded_to_half_precision(float3 value) {
+    uint3 bits = asuint(value);
+    bits += 0x0FFFu + ((bits >> 13u) & 1u);
+    return asfloat(bits & ~0x1FFFu);
+}
+#endif
+
 [numthreads(16, 16, 1)]
 void main(uint3 invocation : SV_DispatchThreadID) {
     uint2 pos = invocation.xy;
@@ -68,7 +81,8 @@ void main(uint3 invocation : SV_DispatchThreadID) {
     float V = read_sample(uv_offset + SAMPLE_BYTES);
 
 #ifdef RGBA16F_OUTPUT
-    rgba_output.Store(pos, float4(convert_color_keeping_out_of_range(float3(Y, U, V), pc), 1.0));
+    float3 rgb = convert_color_keeping_out_of_range(float3(Y, U, V), pc);
+    rgba_output.Store(pos, float4(rounded_to_half_precision(rgb), 1.0));
 #else
     rgba_output.Store(pos, float4(convert_color(float3(Y, U, V), pc), 1.0));
 #endif
