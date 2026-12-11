@@ -18,6 +18,8 @@ pub(crate) mod device;
 mod frame_conversion;
 mod kernels;
 pub(crate) mod memory_and_buffers;
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) mod opaque_fd_consumer_readback_test_fixture;
 mod textures_and_readback;
 
 pub(crate) use command_recording_and_sync::vulkan_command_buffer::VulkanCommandBuffer;

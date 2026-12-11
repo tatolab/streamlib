@@ -152,14 +152,12 @@ fn a_later_draw_in_a_batch_reads_what_an_earlier_draw_rendered() {
             let waited = ok
                 .gpu_wait_ms
                 .expect("the wait on the GPU is always measured");
+            // Host clocks: a paused test thread may stretch them, so no upper bound.
             for (what, ms) in [
-                ("CPU up to the submit", cpu_time_through_the_submit),
+                ("CPU through the submit", cpu_time_through_the_submit),
                 ("GPU wait", waited),
             ] {
-                assert!(
-                    ms.is_finite() && (0.0..1000.0).contains(&ms),
-                    "{what}: {ms} ms"
-                );
+                assert!(ms.is_finite() && ms >= 0.0, "{what}: {ms} ms");
             }
             // A queue may write no timestamps, which leaves the times out.
             if let Some(times) = &ok.gpu_time_of_each_draw_ms {

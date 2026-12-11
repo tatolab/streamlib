@@ -303,6 +303,12 @@ pub struct GpuContext {
     /// binding through its wait.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     graphics_draw_recorder: Arc<parking_lot::Mutex<Option<crate::vulkan::rhi::RhiCommandRecorder>>>,
+    /// The timeline value the next batch of graphics draws waits on before the GPU runs it, set
+    /// by a test that holds the GPU back to see who reads a batch's pictures before it has drawn
+    /// them.
+    #[cfg(all(test, target_os = "linux"))]
+    graphics_batch_held_back_until:
+        Arc<parking_lot::Mutex<Option<graphics_draw_batches::GraphicsBatchHeldBackUntil>>>,
     /// The recorder every escalate trace's input transition reuses, built on
     /// first use; its lock keeps two traces apart, as `graphics_draw_recorder`
     /// keeps two batches of draws.
@@ -383,6 +389,8 @@ impl GpuContext {
             ray_tracing_kernel_cache: Arc::new(Mutex::new(HashMap::new())),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             graphics_draw_recorder: Arc::new(parking_lot::Mutex::new(None)),
+            #[cfg(all(test, target_os = "linux"))]
+            graphics_batch_held_back_until: Arc::new(parking_lot::Mutex::new(None)),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             ray_tracing_trace_input_transition_recorder: Arc::new(parking_lot::Mutex::new(None)),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
