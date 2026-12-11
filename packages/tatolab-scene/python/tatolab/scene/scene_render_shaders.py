@@ -683,6 +683,13 @@ SCENE_RENDER_VERTEX_SLANG = (
 #: What every stage of the passes shares: the push constants, the bindings and the drops.
 SCENE_RENDER_SHARED_SLANG = _SHARED_SLANG
 
+#: The shadow views and atlases at the color pass's bindings, and `shadow_reaching` reading them.
+SCENE_RENDER_SHADOW_READ_SLANG = (
+    SHADOW_READ_SLANG.replace("THE_SHADOW_VIEWS_BINDING_NUMBER", str(SHADOW_VIEWS_BINDING_NUMBER))
+    .replace("THE_SHADOW_ATLAS_BINDING_NUMBER", str(SHADOW_ATLAS_BINDING_NUMBER))
+    .replace("THE_CARD_SHADOW_ATLAS_BINDING_NUMBER", str(CARD_SHADOW_ATLAS_BINDING_NUMBER))
+)
+
 SCENE_RENDER_COLOUR_FRAGMENT_SLANG = _SHARED_SLANG + """
 float distribution_ggx(float n_dot_h, float alpha) {
     float alpha_squared = alpha * alpha;
@@ -920,10 +927,7 @@ Drawn main(VertexToFragment fragment) {
 ).replace("THE_SPECULAR_BINDING", SPECULAR_BINDING).replace(
     "THE_IRRADIANCE_BINDING", IRRADIANCE_BINDING
 ).replace("THE_DFG_BINDING", DFG_BINDING).replace("THE_SPECULAR_LEVELS", f"{SPECULAR_LEVELS}.0").replace(
-    "THE_SHADOW_READ",
-    SHADOW_READ_SLANG.replace("THE_SHADOW_VIEWS_BINDING_NUMBER", str(SHADOW_VIEWS_BINDING_NUMBER)).replace(
-        "THE_SHADOW_ATLAS_BINDING_NUMBER", str(SHADOW_ATLAS_BINDING_NUMBER)
-    ).replace("THE_CARD_SHADOW_ATLAS_BINDING_NUMBER", str(CARD_SHADOW_ATLAS_BINDING_NUMBER)),
+    "THE_SHADOW_READ", SCENE_RENDER_SHADOW_READ_SLANG
 ).replace(
     "THE_AMBIENT_OCCLUSION_READ",
     AMBIENT_OCCLUSION_READ_SLANG.replace(
