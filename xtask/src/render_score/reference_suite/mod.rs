@@ -260,7 +260,7 @@ impl SuiteRow {
                 (Some(false), Some(frame_times)) => Some(format!(
                     "below 60 fps: {:.1} fps on screen, a frame every {:.2} ms on average, \
                      over the {SIXTY_FPS_FRAME_MS:.2} ms 60 fps allows (median frame {:.2} ms)",
-                    1000.0 / frame_times.mean_on_screen_frame_ms,
+                    frame_times.on_screen_fps(),
                     frame_times.mean_on_screen_frame_ms,
                     frame_times.median_ms
                 )),

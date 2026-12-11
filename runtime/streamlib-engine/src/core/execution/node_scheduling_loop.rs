@@ -367,23 +367,14 @@ pub fn continuous_interval_ns(interval_ms: u32) -> i64 {
     }
 }
 
-/// The deadline of a continuous node's next run, given the deadline of the run that just
-/// finished and the time it finished at.
-///
-/// A run that fit its interval keeps the grid: the next deadline is one interval after the
-/// previous one. A run that went past it is followed at once, and the grid starts again from
-/// now, so a 17 ms frame on a 16 ms interval gives about 59 runs a second, not 31.
+/// The deadline of a continuous node's next run, from the deadline of the run that just finished
+/// and the time it finished at: one interval on, or now when the run went past that.
 pub fn next_continuous_deadline_ns(
     previous_deadline_ns: i64,
     interval_ns: i64,
     now_ns: i64,
 ) -> i64 {
-    let deadline_on_the_grid = previous_deadline_ns.saturating_add(interval_ns);
-    if now_ns > deadline_on_the_grid {
-        now_ns
-    } else {
-        deadline_on_the_grid
-    }
+    previous_deadline_ns.saturating_add(interval_ns).max(now_ns)
 }
 
 /// Wait until `clock` reaches `deadline_ns`, a control stops the loop, or

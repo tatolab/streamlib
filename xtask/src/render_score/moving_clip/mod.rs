@@ -193,6 +193,11 @@ pub struct FrameTimeSpread {
 }
 
 impl FrameTimeSpread {
+    /// Frames a second on screen, from the mean time between them.
+    pub fn on_screen_fps(&self) -> f64 {
+        1000.0 / self.mean_on_screen_frame_ms
+    }
+
     /// The spread of `frame_times_ms`, its percentiles by nearest rank.
     pub fn of(frame_times_ms: &[f64]) -> Result<Self> {
         anyhow::ensure!(

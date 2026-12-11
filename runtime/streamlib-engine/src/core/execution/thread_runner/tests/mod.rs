@@ -141,15 +141,19 @@ fn a_bag_that_does_not_complete_a_window_does_not_dispatch_the_reactive_runner()
     );
 }
 
+/// A node with one output port and no inputs.
+fn a_mock_output_only_node() -> NodeInstance {
+    NodeInstance::new(Box::new(
+        <crate::core::test_support::MockOutputOnlyNode::Node as crate::core::GeneratedNode>::from_config(
+            Default::default(),
+        )
+        .expect("the mock constructs from its default config"),
+    ))
+}
+
 #[test]
 fn a_node_with_no_input_mailboxes_is_not_gated_at_all() {
-    use crate::core::test_support::MockOutputOnlyNode;
-
-    let instance = NodeInstance::new(Box::new(
-        <MockOutputOnlyNode::Node as crate::core::GeneratedNode>::from_config(Default::default())
-            .expect("the mock constructs from its default config"),
-    ));
-    let node = Arc::new(Mutex::new(instance));
+    let node = Arc::new(Mutex::new(a_mock_output_only_node()));
 
     assert_eq!(
         ports_would_return_something(&node),
@@ -706,9 +710,14 @@ fn runs_in_one_second(interval_ns: i64, run_ns: i64) -> u32 {
 }
 
 #[test]
-fn a_frame_a_little_over_its_16_ms_interval_runs_near_60_a_second_not_31() {
+fn a_frame_a_little_over_its_16_ms_interval_runs_near_60_a_second() {
     assert_eq!(runs_in_one_second(16_000_000, 17_000_000), 59);
     assert_eq!(runs_in_one_second(16_000_000, 20_000_000), 50);
+}
+
+#[test]
+fn a_frame_inside_its_16_ms_interval_keeps_the_grid_cadence() {
+    assert_eq!(runs_in_one_second(16_000_000, 12_000_000), 63);
 }
 
 /// A continuous loop on real time whose every run takes 17 ms of its 16 ms interval runs close
@@ -725,12 +734,7 @@ fn a_real_time_loop_whose_runs_take_17_ms_of_a_16_ms_interval_runs_near_59_a_sec
     let runs = Arc::new(AtomicUsize::new(0));
     let runs_counted_by_the_loop = Arc::clone(&runs);
     let loop_thread = std::thread::spawn(move || {
-        let node = Arc::new(Mutex::new(NodeInstance::new(Box::new(
-            <crate::core::test_support::MockOutputOnlyNode::Node as crate::core::GeneratedNode>::from_config(
-                Default::default(),
-            )
-            .expect("the mock constructs from its default config"),
-        ))));
+        let node = Arc::new(Mutex::new(a_mock_output_only_node()));
         let stream_clock = StreamClock::starting_now(crate::core::context::StreamClockSpec::Real);
         let step_progress = StepProgressOfOneNode::default();
         let mut host = NodeSchedulingLoopHostOnAnEngineThread {
@@ -758,11 +762,6 @@ fn a_real_time_loop_whose_runs_take_17_ms_of_a_16_ms_interval_runs_near_59_a_sec
         (45..=60).contains(&runs_in_a_second),
         "ran {runs_in_a_second} times in a second"
     );
-}
-
-#[test]
-fn a_frame_inside_its_16_ms_interval_keeps_the_grid_cadence() {
-    assert_eq!(runs_in_one_second(16_000_000, 12_000_000), 63);
 }
 
 fn a_scaled_stream_clock(scale: f64) -> StreamClock {
@@ -830,13 +829,9 @@ fn a_node_that_wrote_a_kept_message_before_any_link() -> (
     Arc<Mutex<NodeInstance>>,
     Arc<crate::iceoryx2::OutputWriterInner>,
 ) {
-    use crate::core::test_support::MockOutputOnlyNode;
     use crate::iceoryx2::MessageGroupBoundary;
 
-    let mut instance = NodeInstance::new(Box::new(
-        <MockOutputOnlyNode::Node as crate::core::GeneratedNode>::from_config(Default::default())
-            .expect("the mock constructs from its default config"),
-    ));
+    let mut instance = a_mock_output_only_node();
     instance
         .install_iceoryx2_resources()
         .expect("the mock accepts its iceoryx2 resources");
