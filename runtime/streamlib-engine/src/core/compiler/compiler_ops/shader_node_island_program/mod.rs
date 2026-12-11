@@ -640,7 +640,7 @@ float4 streamlib_shader_node_unpack_rgba16_float(uint2 packed)
     return float4(f16tof32(packed.x & 0xFFFFu), f16tof32(packed.x >> 16), f16tof32(packed.y & 0xFFFFu), f16tof32(packed.y >> 16));
 }
 
-float4 streamlib_shader_node_one_channel_as_grey(float4 texel)
+float4 streamlib_shader_node_one_channel_as_gray(float4 texel)
 {
     return float4(texel.rrr, 1.0);
 }

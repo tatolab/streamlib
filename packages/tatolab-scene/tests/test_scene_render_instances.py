@@ -12,7 +12,7 @@ from typing import Any
 
 import numpy
 import pytest
-from scene_render_stand_ins import EditorViewInputs, a_camera_at, a_scene_render, kernel_labelled, the_room
+from scene_render_stand_ins import EditorViewInputs, a_camera_at, a_scene_render, kernel_labeled, the_room
 from tatolab.scene import scene_render_instances
 from tatolab.scene.instances import copies_numbers, scene_with_the_copies
 from tatolab.scene.scene_render_instances import FLOATS_PER_ROW, MOST_INSTANCED_OBJECTS, instance_rows
@@ -59,8 +59,8 @@ def test_each_pass_drawing_the_scene_draws_the_copies_after_it_in_one_instanced_
     states.waiting.append(with_dots(str(the_room(tmp_path)), tmp_path, [[0, 0, 0], [1, 0, 0], [2, 0, 0]]))
     each_frame(ctx)
 
-    for label in ("scene-render-depth", "scene-render-colour"):
-        kernel = kernel_labelled(ctx, label)
+    for label in ("scene-render-depth", "scene-render-color"):
+        kernel = kernel_labeled(ctx, label)
         scene, copies = kernel.draws
         assert "index_buffer" in scene and "first_instance" not in scene
         assert "index_buffer" not in copies and "index_count" not in copies
@@ -94,17 +94,17 @@ def test_copies_that_move_rewrite_their_texture_and_lay_nothing_out_again(tmp_pa
     room = str(the_room(tmp_path))
     states.waiting.append(with_dots(room, tmp_path, [[0, 0, 0], [1, 0, 0]]))
     each_frame(ctx)
-    colour = kernel_labelled(ctx, "scene-render-colour")
-    buffer = colour.draws[-1]["vertex_buffers"][1]
+    color = kernel_labeled(ctx, "scene-render-color")
+    buffer = color.draws[-1]["vertex_buffers"][1]
     writes = buffer.writes
 
     moved = with_dots(room, tmp_path, [[5, 0, 0], [6, 0, 0], [7, 0, 0]])
     states.waiting.append(moved)
     each_frame(ctx)
 
-    assert colour.draws[-1]["instance_count"] == 3, "the count follows the copies"
-    assert colour.draws[-1]["vertex_buffers"][1] is buffer and buffer.writes == writes + 1, "written again in place"
-    assert rows_read_by(colour.draws[-1])[:, 0].tolist() == [5, 6, 7]
+    assert color.draws[-1]["instance_count"] == 3, "the count follows the copies"
+    assert color.draws[-1]["vertex_buffers"][1] is buffer and buffer.writes == writes + 1, "written again in place"
+    assert rows_read_by(color.draws[-1])[:, 0].tolist() == [5, 6, 7]
     assert [name for name, _ in ctx.timings].count("take_up") == 1, "the scene is laid out once"
 
 
@@ -113,7 +113,7 @@ def test_a_scene_with_no_copies_draws_the_scene_alone(tmp_path: Path):
     states.waiting.append(with_dots(str(the_room(tmp_path)), tmp_path, []))
     each_frame(ctx)
 
-    assert draws_through(kernel_labelled(ctx, "scene-render-colour")) == []
+    assert draws_through(kernel_labeled(ctx, "scene-render-color")) == []
 
 
 def test_copies_that_move_cast_their_shadows_again_into_every_tile(tmp_path: Path):
@@ -122,7 +122,7 @@ def test_copies_that_move_cast_their_shadows_again_into_every_tile(tmp_path: Pat
     states.waiting.append(with_dots(room, tmp_path, [[0, 0, 0], [1, 0, 0]]))
     each_frame(ctx)
     each_frame(ctx)
-    shadows = kernel_labelled(ctx, "scene-render-shadows")
+    shadows = kernel_labeled(ctx, "scene-render-shadows")
     assert len(shadows.draws) == 2, "the scene, then the copies, once until something changes"
     assert shadows.draws[1]["instance_count"] == 2 * 6, "both copies into each of the bulb's six views"
     assert rows_read_by(shadows.draws[1])[:, 3].tolist() == [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5]
@@ -139,7 +139,7 @@ def test_a_pick_on_a_copy_names_the_shape_and_which_copy_it_is(tmp_path: Path):
     editor.camera.value = a_camera_at((0.0, 3.0, 3.0), (0.0, 0.0, 0.0))
     each_frame, ctx, states, _, _ = a_scene_render(editor=editor)
     states.waiting.append(with_dots(str(the_room(tmp_path)), tmp_path, [[0, 0, 0], [1, 0, 0], [2, 0, 0]]))
-    pick = kernel_labelled(ctx, "scene-render-pick")
+    pick = kernel_labeled(ctx, "scene-render-pick")
     pick.painting = (2.0, 3.0, 0.0, 0.0)  # the shard, mesh 1, and its third copy
     editor.pick_at.value = Vector3(10.0, 10.0, 1)
     each_frame(ctx)
@@ -168,7 +168,7 @@ def test_past_the_most_instanced_objects_the_first_are_drawn_and_the_rest_warned
     each_frame(ctx)
     each_frame(ctx)
 
-    assert len(draws_through(kernel_labelled(ctx, "scene-render-colour"))) == 2 * MOST_INSTANCED_OBJECTS
+    assert len(draws_through(kernel_labeled(ctx, "scene-render-color"))) == 2 * MOST_INSTANCED_OBJECTS
     assert warnings.count(
         f"Scene Render draws the copies of the first {MOST_INSTANCED_OBJECTS} instanced objects of its scene, not all "
         f"{MOST_INSTANCED_OBJECTS + 1}"
@@ -182,6 +182,6 @@ def test_the_copies_are_timed_with_the_pass_they_add_to_keeping_the_node_within_
 
     drawn = CopiesDrawn()
     drawn._drawn = [(0, 3, 2, 16, 18)]
-    scene = FramePass("colour", object(), {"color_targets": [], "vertex_buffers": []})
-    assert [each.name for each in drawn.with_the_copies(scene)] == ["colour", "colour"]
+    scene = FramePass("color", object(), {"color_targets": [], "vertex_buffers": []})
+    assert [each.name for each in drawn.with_the_copies(scene)] == ["color", "color"]
     assert len(SCENE_RENDER_TIMED_PARTS) + 1 <= 16, "a node reports at most 16 named timings, `whole frame` among them"

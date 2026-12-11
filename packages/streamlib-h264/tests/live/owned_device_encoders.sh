@@ -21,7 +21,7 @@
 #               and the first session's mint time (its own log lines), and the
 #               frames its port wrote over a measured window — the GPU
 #               timeslice cost shows as the rate each holds as N grows, beside
-#               the encoder engine's utilisation.
+#               the encoder engine's utilization.
 #
 # The streams load as a user's do: this script writes a project — a
 # `pyproject.toml` and a `stream.py` defining one `@stream` per encoder over
@@ -294,14 +294,14 @@ declare -A WRITTEN_AT_START
 for stream_number in $(seq 1 "$STREAM_COUNT"); do
     WRITTEN_AT_START[$stream_number]="$(frames_written_by "$stream_number")"
 done
-ENCODER_UTILISATION_SAMPLES="$OUTPUT_DIR/encoder_utilisation.csv"
+ENCODER_UTILIZATION_SAMPLES="$OUTPUT_DIR/encoder_utilization.csv"
 if command -v nvidia-smi >/dev/null; then
     nvidia-smi --query-gpu=utilization.encoder,utilization.gpu --format=csv,noheader,nounits \
-        -lms 500 > "$ENCODER_UTILISATION_SAMPLES" 2>/dev/null &
-    UTILISATION_SAMPLER_PID=$!
+        -lms 500 > "$ENCODER_UTILIZATION_SAMPLES" 2>/dev/null &
+    UTILIZATION_SAMPLER_PID=$!
 fi
 sleep "$MEASURE_SECONDS"
-[ -n "${UTILISATION_SAMPLER_PID:-}" ] && kill "$UTILISATION_SAMPLER_PID" 2>/dev/null
+[ -n "${UTILIZATION_SAMPLER_PID:-}" ] && kill "$UTILIZATION_SAMPLER_PID" 2>/dev/null
 nvidia-smi --query-compute-apps=pid,used_memory --format=csv,noheader,nounits \
     > "$OUTPUT_DIR/compute_apps.csv" 2>/dev/null || true
 
@@ -317,13 +317,13 @@ for stream_number in $(seq 1 "$STREAM_COUNT"); do
     printf '%-10s %-8s %-14s %-16s %-14s %-10s\n' "encoder_$stream_number" "$helper_pid" \
         "${gpu_memory:-?}" "${device_created_ms:-?}" "${session_minted_ms:-?}" "$fps"
 done
-if [ -s "$ENCODER_UTILISATION_SAMPLES" ]; then
-    python3 - "$ENCODER_UTILISATION_SAMPLES" <<'PYTHON'
+if [ -s "$ENCODER_UTILIZATION_SAMPLES" ]; then
+    python3 - "$ENCODER_UTILIZATION_SAMPLES" <<'PYTHON'
 import sys
 rows = [line.split(",") for line in open(sys.argv[1]) if line.strip()]
 encoder = [float(row[0]) for row in rows]
 gpu = [float(row[1]) for row in rows]
-print(f"\nencoder engine utilisation: mean {sum(encoder)/len(encoder):.1f}% "
+print(f"\nencoder engine utilization: mean {sum(encoder)/len(encoder):.1f}% "
       f"(max {max(encoder):.0f}%), GPU {sum(gpu)/len(gpu):.1f}%, {len(rows)} samples")
 PYTHON
 fi

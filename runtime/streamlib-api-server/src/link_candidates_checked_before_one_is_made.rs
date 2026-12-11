@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! `check_link_candidates`: what `check_link` would answer for each link between one placed end
-//! and many candidate ends of the other direction, each judged by the one judgement `check_link`
+//! and many candidate ends of the other direction, each judged by the one judgment `check_link`
 //! makes, and made nowhere.
 
 use streamlib::sdk::descriptors::{DeclaredPinType, PinType, PortDescriptor};

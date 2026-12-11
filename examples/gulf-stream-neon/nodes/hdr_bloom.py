@@ -33,7 +33,7 @@ from tatolab.stream import (
     node,
 )
 
-from nodes.neon_world import HDR_LAYER_FORMAT, RENDERED_FRAME_COLOUR
+from nodes.neon_world import HDR_LAYER_FORMAT, RENDERED_FRAME_COLOR
 
 DOWNSAMPLE_SLANG = """
 [[vk::binding(0, 0)]] Sampler2D source;
@@ -286,7 +286,7 @@ def HdrBloomPyramid(
         streak_top, stw, sth = streaks[0]
         streak_out = streak_ring.next_texture_for_this_frame(gpu, stw, sth)
         gpu.copy_surface_to_surface(streak_top.surface_id, streak_out)
-        bloom.write(TextureToWrite.of_texture(bloom_out, RENDERED_FRAME_COLOUR), timestamp_ns=newest_scene.timestamp_ns)
-        streak.write(TextureToWrite.of_texture(streak_out, RENDERED_FRAME_COLOUR), timestamp_ns=newest_scene.timestamp_ns)
+        bloom.write(TextureToWrite.of_texture(bloom_out, RENDERED_FRAME_COLOR), timestamp_ns=newest_scene.timestamp_ns)
+        streak.write(TextureToWrite.of_texture(streak_out, RENDERED_FRAME_COLOR), timestamp_ns=newest_scene.timestamp_ns)
 
     return each_frame

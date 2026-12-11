@@ -30,7 +30,7 @@ use tokio_util::sync::CancellationToken;
 use crate::mcp::LocalApiMcpServerHandler;
 
 /// `/mcp/stdio`'s route: each upgraded connection is served until it closes
-/// or `local_api_stopping_token` is cancelled.
+/// or `local_api_stopping_token` is canceled.
 pub(crate) fn local_api_mcp_stdio_upgrade_route<S>(
     handler: LocalApiMcpServerHandler,
     local_api_stopping_token: CancellationToken,
@@ -490,7 +490,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn a_cancelled_request_is_never_answered() {
+    async fn a_canceled_request_is_never_answered() {
         let served = served_over_a_slow_add_node();
         let mut lines = McpStdioLines::upgraded_on(&served).await;
 
@@ -508,7 +508,7 @@ pub(crate) mod tests {
 
         assert_eq!(lines.next_message().await["id"], 2);
         let late = lines.next_line_within(LONGER_THAN_A_SLOW_ADD_NODE).await;
-        assert_eq!(late, None, "the cancelled add_node was answered");
+        assert_eq!(late, None, "the canceled add_node was answered");
         lines.send_tool_call(3, "graph", json!({})).await;
         assert_eq!(
             lines.next_message().await["id"],

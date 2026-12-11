@@ -24,7 +24,7 @@ use crate::VulkanVideoCodecDevice;
 const MAX_BOUND_MEMORY: usize = 40;
 
 /// What `vkCreateVideoSessionKHR` refusing with `refusal` means for the
-/// session labelled `session_label`: `VK_ERROR_TOO_MANY_OBJECTS` is the
+/// session labeled `session_label`: `VK_ERROR_TOO_MANY_OBJECTS` is the
 /// driver's limit on video sessions, which frees as other sessions end.
 fn video_session_creation_refusal(session_label: &str, refusal: vk::ErrorCode) -> VideoError {
     if refusal == vk::ErrorCode::TOO_MANY_OBJECTS {

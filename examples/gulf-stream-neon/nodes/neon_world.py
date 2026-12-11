@@ -33,11 +33,11 @@ LATITUDE_SOUTH = 24.30
 LATITUDE_NORTH = 27.30
 LONGITUDE_WEST = -81.00
 LONGITUDE_EAST = -77.67
-METRES_PER_WORLD_UNIT = 333_000.0 / (2.0 * WORLD_HALF_EXTENT)
+METERS_PER_WORLD_UNIT = 333_000.0 / (2.0 * WORLD_HALF_EXTENT)
 
 NANOSECONDS_PER_SECOND = 1_000_000_000
 
-RENDERED_FRAME_COLOUR = ColorInfo(primaries="bt709", transfer="srgb", range="full")
+RENDERED_FRAME_COLOR = ColorInfo(primaries="bt709", transfer="srgb", range="full")
 HDR_LAYER_FORMAT = "rgba16_float"
 
 
@@ -169,8 +169,8 @@ class TakeMoment:
 
 MIAMI = world_of(-80.19, 25.77)
 MIAMI_BEACH = world_of(-80.13, 25.80)
-OVERHEAD_CENTRE = world_of(-79.95, 25.80)
-OVERHEAD_CENTRE_TALL = world_of(-79.73, 25.62)
+OVERHEAD_CENTER = world_of(-79.95, 25.80)
+OVERHEAD_CENTER_TALL = world_of(-79.73, 25.62)
 
 
 def take_moment_at(seconds: float, aspect: float = 9.0 / 16.0) -> TakeMoment:
@@ -224,11 +224,11 @@ def take_moment_at(seconds: float, aspect: float = 9.0 / 16.0) -> TakeMoment:
 
     # The reveal: straight up over the Straits until the map holds the frame.
     half_height_needed = 1.5 if aspect < 1.0 else 0.80
-    overhead_centre = OVERHEAD_CENTRE_TALL if aspect < 1.0 else OVERHEAD_CENTRE
+    overhead_center = OVERHEAD_CENTER_TALL if aspect < 1.0 else OVERHEAD_CENTER
     overhead_altitude = half_height_needed / math.tan(math.radians(31.0 if aspect < 1.0 else 24.0))
     hold = smoothstep(5.0, 8.6, t)
-    camera_x = lerp(camera_x, overhead_centre[0], rise)
-    camera_y = lerp(camera_y, overhead_centre[1] + 0.05 * hold, rise)
+    camera_x = lerp(camera_x, overhead_center[0], rise)
+    camera_y = lerp(camera_y, overhead_center[1] + 0.05 * hold, rise)
     altitude = lerp(altitude, overhead_altitude * lerp(1.0, 0.9, hold), rise * rise)
     pitch = lerp(pitch, 89.9, smoothstep(4.0, 5.0, t) * (1.0 - smoothstep(8.6, 9.6, t)))
     yaw = lerp(yaw, 0.0, rise)

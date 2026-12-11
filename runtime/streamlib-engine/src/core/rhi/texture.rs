@@ -66,7 +66,7 @@ pub struct TextureDescriptor<'a> {
 ///
 /// A cube's faces are its array layers in the order +X, -X, +Y, -Y, +Z, -Z,
 /// each with the texture's mip chain, and a pass renders into one face of one
-/// level. A volume, such as a colour transform's 3D lookup table, has one mip
+/// level. A volume, such as a color transform's 3D lookup table, has one mip
 /// level, and a pass renders into one of its slices.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum TextureShape {
@@ -184,14 +184,14 @@ impl<'a> TextureDescriptor<'a> {
             return Err(crate::core::Error::GpuError(format!(
                 "texture {}: a texture has at least one mip level, and this descriptor asks \
                  for 0",
-                self.label.unwrap_or("(unlabelled)")
+                self.label.unwrap_or("(unlabeled)")
             )));
         }
         if self.mip_level_count > full_chain {
             return Err(crate::core::Error::GpuError(format!(
                 "texture {}: a {}x{} texture has at most {full_chain} mip levels, the full \
                  chain halving down to 1x1, and this descriptor asks for {}",
-                self.label.unwrap_or("(unlabelled)"),
+                self.label.unwrap_or("(unlabeled)"),
                 self.width,
                 self.height,
                 self.mip_level_count
@@ -201,7 +201,7 @@ impl<'a> TextureDescriptor<'a> {
             return Err(crate::core::Error::GpuError(format!(
                 "texture {}: a cube's faces are square, and this descriptor asks for {}x{} \
                  faces",
-                self.label.unwrap_or("(unlabelled)"),
+                self.label.unwrap_or("(unlabeled)"),
                 self.width,
                 self.height
             )));
@@ -210,7 +210,7 @@ impl<'a> TextureDescriptor<'a> {
             return Err(crate::core::Error::GpuError(format!(
                 "texture {}: {} is multi-planar ({} planes), and a cube's faces are \
                  single-plane images",
-                self.label.unwrap_or("(unlabelled)"),
+                self.label.unwrap_or("(unlabeled)"),
                 self.format.wire_name(),
                 self.format.plane_count()
             )));
@@ -219,14 +219,14 @@ impl<'a> TextureDescriptor<'a> {
             if depth == 0 {
                 return Err(crate::core::Error::GpuError(format!(
                     "texture {}: a volume has at least one slice, and this descriptor asks for 0",
-                    self.label.unwrap_or("(unlabelled)")
+                    self.label.unwrap_or("(unlabeled)")
                 )));
             }
             if self.mip_level_count != 1 || self.format.plane_count() != 1 {
                 return Err(crate::core::Error::GpuError(format!(
                     "texture {}: a volume is one single-plane mip level, and this descriptor asks \
                      for {} levels of {}",
-                    self.label.unwrap_or("(unlabelled)"),
+                    self.label.unwrap_or("(unlabeled)"),
                     self.mip_level_count,
                     self.format.wire_name()
                 )));
@@ -236,7 +236,7 @@ impl<'a> TextureDescriptor<'a> {
             return Err(crate::core::Error::GpuError(format!(
                 "texture {}: {} is multi-planar ({} planes), and a multi-planar texture has \
                  one mip level; this descriptor asks for {}",
-                self.label.unwrap_or("(unlabelled)"),
+                self.label.unwrap_or("(unlabeled)"),
                 self.format.wire_name(),
                 self.format.plane_count(),
                 self.mip_level_count
@@ -257,14 +257,14 @@ impl<'a> TextureDescriptor<'a> {
             return Err(crate::core::Error::GpuError(format!(
                 "texture {}: is a cube, and a texture shared across processes or APIs \
                  ({sharing_path}) is one flat image; cubes are device-local textures",
-                self.label.unwrap_or("(unlabelled)")
+                self.label.unwrap_or("(unlabeled)")
             )));
         }
         if self.mip_level_count > 1 {
             return Err(crate::core::Error::GpuError(format!(
                 "texture {}: asks for {} mip levels, and a texture shared across processes or \
                  APIs ({sharing_path}) has one level; mip chains are on device-local textures",
-                self.label.unwrap_or("(unlabelled)"),
+                self.label.unwrap_or("(unlabeled)"),
                 self.mip_level_count
             )));
         }

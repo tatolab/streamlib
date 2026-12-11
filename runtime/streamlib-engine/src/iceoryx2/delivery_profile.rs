@@ -149,7 +149,7 @@ mod tests {
             DeliveryProfile::Ordered
         );
         // Case is part of the value: the declaration surface is lowercase, so
-        // a capitalised spelling is a typo like any other.
+        // a capitalized spelling is a typo like any other.
         let err = DeliveryProfile::from_manifest_str("Newest").unwrap_err();
         assert!(
             err.contains("'newest'") && err.contains("'ordered'"),

@@ -37,7 +37,7 @@ bytes = "1.12.1"
 thiserror = "2.0.17"
 tracing = "0.1.44"
 
-# WHIP/WHEP signalling is plain HTTPS: POST the offer, PATCH trickle ICE,
+# WHIP/WHEP signaling is plain HTTPS: POST the offer, PATCH trickle ICE,
 # DELETE the session.
 hyper = { version = "1.11.1", features = ["client", "http1", "http2"] }
 hyper-util = { version = "0.1.20", features = ["client", "client-legacy", "http1", "http2", "tokio"] }

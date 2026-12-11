@@ -489,10 +489,10 @@ edits in place, ordered ahead of the runtime's next read — and `frame.cpu()` t
 array whose name is the warning.
 
 For the allocation itself, `ctx.gpu_full_access.export_dma_buf(surface)` hands native code a
-DMA-BUF fd and `ctx.gpu_full_access.export_opaque_fd(surface)` the OPAQUE_FD flavour, with the
+DMA-BUF fd and `ctx.gpu_full_access.export_opaque_fd(surface)` the OPAQUE_FD flavor, with the
 metadata a foreign Vulkan or CUDA import needs — both on Linux. On macOS
 `ctx.gpu_full_access.export_iosurface(surface)` hands over a Mach send right to the surface's
-IOSurface instead, and each flavour refuses by name on the other platform. A raw handle names the
+IOSurface instead, and each flavor refuses by name on the other platform. A raw handle names the
 allocation, never the frame: take it once at setup on a surface you own, and keep per-frame reach on
 frames and the tensor doors above.
 

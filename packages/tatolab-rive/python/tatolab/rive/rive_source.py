@@ -91,7 +91,7 @@ def RiveSource(
         Annotated[
             int,
             NumberRange(minimum=1),
-            Description("Frame width in pixels; the artboard is fit inside, centred."),
+            Description("Frame width in pixels; the artboard is fit inside, centered."),
         ]
     ] = Input(1920),
     height: Input[
@@ -119,7 +119,7 @@ def RiveSource(
         Annotated[
             Texture,
             TexturePixelFormats(RENDERED_FRAME_TEXTURE_FORMAT),
-            Description("RGBA frames of the animation, colour unspecified"),
+            Description("RGBA frames of the animation, color unspecified"),
         ]
     ],
     ctx: RuntimeContextFullAccess,

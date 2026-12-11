@@ -22,17 +22,17 @@ pub mod camera_frame_publication;
 pub mod camera_image_frame;
 pub mod camera_taken_over_by_its_next_capture;
 pub mod capture_timestamp;
-pub mod captured_frame_colour_description;
+pub mod captured_frame_color_description;
 #[cfg(target_os = "macos")]
-pub mod core_video_colour_description;
+pub mod core_video_color_description;
 #[cfg(target_os = "linux")]
 pub mod v4l2_camera_capture;
-pub mod v4l2_colour_description;
+pub mod v4l2_color_description;
 
 use pyo3::create_exception;
 use pyo3::exceptions::PyOSError;
 use pyo3::prelude::*;
-use tatolab_module_sdk::colour_space_names::colour_space_named_for_python;
+use tatolab_module_sdk::color_space_names::color_space_named_for_python;
 use tatolab_module_sdk::{ModuleHost, ModuleHostCallTooSlowForAFrame};
 
 use crate::camera_capture_settings::CameraCaptureSettings;
@@ -95,7 +95,7 @@ impl PythonV4l2ZeroCopyCameraCapture {
         max_width,
         max_height,
         output_pool_rotation_depth,
-        input_colour_space=None,
+        input_color_space=None,
     ))]
     #[expect(
         clippy::too_many_arguments,
@@ -109,9 +109,9 @@ impl PythonV4l2ZeroCopyCameraCapture {
         max_width: u32,
         max_height: u32,
         output_pool_rotation_depth: u32,
-        input_colour_space: Option<&str>,
+        input_color_space: Option<&str>,
     ) -> PyResult<Self> {
-        let input_colour_space = colour_space_named_for_python(input_colour_space)?;
+        let input_color_space = color_space_named_for_python(input_color_space)?;
         let module_host = ModuleHost::from_python_module_host_table_capsule(module_host_table)?;
         module_host.refuse_while_a_frame_runs(
             ModuleHostCallTooSlowForAFrame::OpensADevice,
@@ -129,7 +129,7 @@ impl PythonV4l2ZeroCopyCameraCapture {
                             max_width,
                             max_height,
                             output_pool_rotation_depth,
-                            input_colour_space,
+                            input_color_space,
                         },
                     )
                 })
@@ -178,22 +178,22 @@ impl PythonV4l2ZeroCopyCameraCapture {
 
     #[getter]
     fn colour_primaries(&self) -> Option<&'static str> {
-        self.format.colour.primaries
+        self.format.color.primaries
     }
 
     #[getter]
-    fn colour_transfer(&self) -> Option<&'static str> {
-        self.format.colour.transfer
+    fn color_transfer(&self) -> Option<&'static str> {
+        self.format.color.transfer
     }
 
     #[getter]
-    fn colour_matrix(&self) -> Option<&'static str> {
-        self.format.colour.matrix
+    fn color_matrix(&self) -> Option<&'static str> {
+        self.format.color.matrix
     }
 
     #[getter]
-    fn colour_range(&self) -> Option<&'static str> {
-        self.format.colour.range
+    fn color_range(&self) -> Option<&'static str> {
+        self.format.color.range
     }
 
     /// Stream on and publish every frame from the capture thread.
@@ -234,7 +234,7 @@ impl PythonAvFoundationZeroCopyCameraCapture {
         max_width,
         max_height,
         output_pool_rotation_depth,
-        input_colour_space=None,
+        input_color_space=None,
     ))]
     #[expect(
         clippy::too_many_arguments,
@@ -248,9 +248,9 @@ impl PythonAvFoundationZeroCopyCameraCapture {
         max_width: u32,
         max_height: u32,
         output_pool_rotation_depth: u32,
-        input_colour_space: Option<&str>,
+        input_color_space: Option<&str>,
     ) -> PyResult<Self> {
-        let input_colour_space = colour_space_named_for_python(input_colour_space)?;
+        let input_color_space = color_space_named_for_python(input_color_space)?;
         let module_host = ModuleHost::from_python_module_host_table_capsule(module_host_table)?;
         module_host.refuse_while_a_frame_runs(
             ModuleHostCallTooSlowForAFrame::OpensADevice,
@@ -276,7 +276,7 @@ impl PythonAvFoundationZeroCopyCameraCapture {
                                 max_width,
                                 max_height,
                                 output_pool_rotation_depth,
-                                input_colour_space,
+                                input_color_space,
                             },
                         )
                     },
@@ -357,12 +357,12 @@ fn monotonic_now_ns() -> i64 {
     capture_timestamp::monotonic_now_ns()
 }
 
-/// Raises `ValueError` for a colour-space name the module SDK's table lacks, so a node can refuse
+/// Raises `ValueError` for a color-space name the module SDK's table lacks, so a node can refuse
 /// it before closing the capture it has open; a blank name or `None` names none.
 #[pyfunction]
 #[pyo3(signature = (name=None))]
-fn refuse_a_colour_space_the_table_lacks(name: Option<&str>) -> PyResult<()> {
-    colour_space_named_for_python(name).map(|_| ())
+fn refuse_a_color_space_the_table_lacks(name: Option<&str>) -> PyResult<()> {
+    color_space_named_for_python(name).map(|_| ())
 }
 
 #[pymodule]
@@ -379,7 +379,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     }
     module.add_function(wrap_pyfunction!(monotonic_now_ns, module)?)?;
     module.add_function(wrap_pyfunction!(
-        refuse_a_colour_space_the_table_lacks,
+        refuse_a_color_space_the_table_lacks,
         module
     )?)?;
     module.add(

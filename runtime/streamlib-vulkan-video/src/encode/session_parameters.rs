@@ -20,7 +20,7 @@ use super::config::{EncodeConfig, RateControlMode};
 /// The `chroma_sample_loc_type_*_field` value both codecs write into the SPS VUI.
 ///
 /// Bitstream contract: the VUI never sets `chroma_loc_info_present_flag`, so the type
-/// never reaches the wire as a signalled value — but H.264 §E.2.1 / H.265 §E.3.1 have
+/// never reaches the wire as a signaled value — but H.264 §E.2.1 / H.265 §E.3.1 have
 /// decoders infer exactly this type from the absent flag, so written and inferred
 /// agree, and both describe what `rgb_to_nv12.comp` produces. The decode side
 /// reconstructs at the siting this names; moving it without moving `nv12_to_rgb`'s
@@ -106,7 +106,7 @@ impl SimpleEncoder {
                 {
                     vui_flags.set_video_signal_type_present_flag(1);
                     vui_flags.set_video_full_range_flag(cv.full_range_bit());
-                    if cv.is_colour_description_block_needed() {
+                    if cv.is_color_description_block_needed() {
                         vui_flags.set_color_description_present_flag(1);
                     }
                 }
@@ -303,7 +303,7 @@ impl SimpleEncoder {
                         let mut flags: vk::video::StdVideoH265SpsVuiFlags = std::mem::zeroed();
                         flags.set_video_signal_type_present_flag(1);
                         flags.set_video_full_range_flag(cv.full_range_bit());
-                        if cv.is_colour_description_block_needed() {
+                        if cv.is_color_description_block_needed() {
                             flags.set_colour_description_present_flag(1);
                         }
                         Some(vk::video::StdVideoH265SequenceParameterSetVui {

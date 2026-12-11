@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The bounded-retry apt install script's own behaviour. These drive the real
+//! The bounded-retry apt install script's own behavior. These drive the real
 //! script with `STREAMLIB_APT_GET_COMMAND` pointed at a fixture, so they need
 //! no root, no apt and no network, and prove the timeout path actually fires
 //! rather than a green run that happened to get a fast mirror.
@@ -335,12 +335,12 @@ fn a_broken_package_is_not_reported_as_a_slow_mirror() {
 
 #[test]
 fn an_install_that_ignores_the_signal_is_still_reported_as_a_timeout() {
-    // `timeout` reports 124 when the command honoured the signal, and 137
+    // `timeout` reports 124 when the command honored the signal, and 137
     // when `--kill-after` had to escalate to SIGKILL. apt inside a dpkg
     // transaction can be the second, and calling that an apt failure is the
     // same misdiagnosis the 124 branch exists to prevent.
     // Deliberately not `exec sleep`, unlike STALL_ONLY_ON_THE_INSTALL: exec
-    // would replace the shell and discard the trap, `sleep` would honour
+    // would replace the shell and discard the trap, `sleep` would honor
     // SIGINT, and the escalation this test exists for would never happen.
     let harness = BoundedRetryScriptHarness::new(&apt_fixture(
         "if [ \"$1\" = update ]; then exit 0; fi\ntrap '' INT\nsleep 60\n",

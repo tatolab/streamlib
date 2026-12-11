@@ -60,7 +60,7 @@ TRACED_OUTPUT_BINDING = "traced_output_image"
 RAY_GENERATION_SLANG = """\
 [[vk::binding(0, 0)]] RaytracingAccelerationStructure scene_structure;
 [[vk::binding(1, 0)]] [format("rgba8")] RWTexture2D<float4> traced_output_image;
-struct RayPayload { float3 colour; };
+struct RayPayload { float3 color; };
 void main() {
     float2 in_view =
         (float2(DispatchRaysIndex().xy) + float2(0.5)) / float2(DispatchRaysDimensions().xy) * 2.0 - 1.0;
@@ -70,21 +70,21 @@ void main() {
     ray.Direction = float3(0.0, 0.0, 1.0);
     ray.TMax = 10.0;
     RayPayload payload;
-    payload.colour = float3(0.0);
+    payload.color = float3(0.0);
     TraceRay(scene_structure, RAY_FLAG_FORCE_OPAQUE, 0xff, 0, 0, 0, ray, payload);
-    traced_output_image[DispatchRaysIndex().xy] = float4(payload.colour, 1.0);
+    traced_output_image[DispatchRaysIndex().xy] = float4(payload.color, 1.0);
 }
 """
 
 MISS_SLANG = """\
-struct RayPayload { float3 colour; };
-void main(inout RayPayload payload) { payload.colour = float3(0.0, 0.0, 1.0); }
+struct RayPayload { float3 color; };
+void main(inout RayPayload payload) { payload.color = float3(0.0, 0.0, 1.0); }
 """
 
 CLOSEST_HIT_SLANG = """\
-struct RayPayload { float3 colour; };
+struct RayPayload { float3 color; };
 void main(inout RayPayload payload, BuiltInTriangleIntersectionAttributes hit) {
-    payload.colour = float3(0.0, 1.0, 0.0);
+    payload.color = float3(0.0, 1.0, 0.0);
 }
 """
 
@@ -95,7 +95,7 @@ RAY_GENERATION_WITH_A_UNIFORM_BUFFER_SLANG = """\
 [[vk::binding(1, 0)]] [format("rgba8")] RWTexture2D<float4> traced_output_image;
 struct TintBlock { float4 tint; };
 [[vk::binding(2, 0)]] ConstantBuffer<TintBlock> tint_block;
-struct RayPayload { float3 colour; };
+struct RayPayload { float3 color; };
 void main() {
     float2 in_view =
         (float2(DispatchRaysIndex().xy) + float2(0.5)) / float2(DispatchRaysDimensions().xy) * 2.0 - 1.0;
@@ -105,9 +105,9 @@ void main() {
     ray.Direction = float3(0.0, 0.0, 1.0);
     ray.TMax = 10.0;
     RayPayload payload;
-    payload.colour = float3(0.0);
+    payload.color = float3(0.0);
     TraceRay(scene_structure, RAY_FLAG_FORCE_OPAQUE, 0xff, 0, 0, 0, ray, payload);
-    traced_output_image[DispatchRaysIndex().xy] = float4(payload.colour * tint_block.tint.rgb, 1.0);
+    traced_output_image[DispatchRaysIndex().xy] = float4(payload.color * tint_block.tint.rgb, 1.0);
 }
 """
 

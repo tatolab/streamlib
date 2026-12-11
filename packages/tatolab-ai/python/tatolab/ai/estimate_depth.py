@@ -84,7 +84,7 @@ def loaded_depth_model(size: DepthModelSize) -> LoadedDepthModel:
     log.info(
         "depth model ready",
         repository=depth_checkpoint.repository,
-        licence=depth_checkpoint.licence,
+        license=depth_checkpoint.license,
         device=str(device),
     )
     return LoadedDepthModel(model=model, device=device)
@@ -94,7 +94,7 @@ def model_input_kernel_of_side(
     ctx: RuntimeContextFullAccess, side: int
 ) -> ModelInputTensorKernel:
     """The kernel that fits a frame, its aspect kept, into the model's `side` x `side` input in
-    half precision, normalised as Depth Anything was trained."""
+    half precision, normalized as Depth Anything was trained."""
     return ModelInputTensorKernel.compile(
         ctx.gpu_limited_access,
         width=side,

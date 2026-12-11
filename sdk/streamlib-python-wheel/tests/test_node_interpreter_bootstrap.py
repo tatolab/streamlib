@@ -838,7 +838,7 @@ def test_importing_the_bootstrap_leaves_the_import_path_alone():
 RETIRING_NODES_SOURCE = '''
 def __getattr__(name):
     if name == "Level":
-        raise AttributeError("retiring_nodes:Level was retired: use Colour Grade")
+        raise AttributeError("retiring_nodes:Level was retired: use Color Grade")
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 '''
 
@@ -850,7 +850,7 @@ def test_a_node_its_module_retired_is_refused_in_the_modules_own_words(tmp_path:
 
     assert described.returncode == 1
     assert (
-        "has no attribute 'Level': retiring_nodes:Level was retired: use Colour Grade"
+        "has no attribute 'Level': retiring_nodes:Level was retired: use Color Grade"
         in described.stderr
     )
     assert "has no attribute 'Sepia'\n" in described.stderr or described.stderr.rstrip().endswith(

@@ -651,8 +651,8 @@ class LinkInputDataReader(Protocol):
     `kinds` names, by wire name, the kinds of message a read takes: `"image_frame"`,
     `"array_frame"`, `"channels_block"`, `"packets_unit"` or `"records_message"`, the first
     the one the port's type travels as. `pixel_formats` names the pixel formats a Texture port
-    declares; when every one is 8-bit, a picture arriving as float, in a linear colour space or
-    in one the runtime cannot name is refused rather than read as display colour.
+    declares; when every one is 8-bit, a picture arriving as float, in a linear color space or
+    in one the runtime cannot name is refused rather than read as display color.
     """
 
     def read(
@@ -750,7 +750,7 @@ class LinkOutputDataWriter(Protocol):
         Naming `kind` by its wire name, `payload` is the kind's object and
         the runtime builds its descriptor: an Image write takes a `Texture`
         this node read, a `TextureToWrite`, or a texture it acquired from a
-        pool, whose colour is then unspecified, in one of `formats` when any is
+        pool, whose color is then unspecified, in one of `formats` when any is
         named; an Array write a mapping of `names` to a C-contiguous array or a
         tensor surface, its tensors where `residency` (`"gpu"` or `"cpu"`) says;
         a Channels write a `[channel][sample]` array of `sample_type` (`"f32"`

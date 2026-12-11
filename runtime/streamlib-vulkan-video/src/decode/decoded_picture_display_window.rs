@@ -127,7 +127,7 @@ impl DecodedPictureDisplayWindow {
 /// 6-1, and H.264 table 6-1, which agree). Both codecs state their crop
 /// offsets in chroma samples, so these are the multipliers that bring an
 /// offset back to luma samples. Monochrome and 4:4:4 share the (1, 1) pair,
-/// so a separate-colour-plane stream — which both specs treat as monochrome —
+/// so a separate-color-plane stream — which both specs treat as monochrome —
 /// needs no branch of its own.
 fn chroma_subsampling_factors(chroma_format_idc: u8) -> (u32, u32) {
     match chroma_format_idc {
@@ -182,7 +182,7 @@ pub(crate) fn h264_frame_cropping_window(
             ),
         );
     }
-    // A separate-colour-plane stream codes each plane as monochrome, so its
+    // A separate-color-plane stream codes each plane as monochrome, so its
     // crop units are the monochrome ones whatever `chroma_format_idc` says.
     let effective_chroma_format_idc = if syntax.separate_colour_plane_flag {
         0
@@ -290,7 +290,7 @@ mod tests {
     }
 
     /// Left and top offsets move the origin rather than shrinking from the
-    /// far edge, which is what a readback has to honour to copy the picture
+    /// far edge, which is what a readback has to honor to copy the picture
     /// and not the padding.
     #[test]
     fn a_left_top_offset_moves_the_origin_rather_than_shrinking_the_far_edge() {
@@ -373,10 +373,10 @@ mod tests {
         assert_eq!(height_when_frame_mbs_only(false), 1080);
     }
 
-    /// A separate-colour-plane stream codes each plane as monochrome, so its
+    /// A separate-color-plane stream codes each plane as monochrome, so its
     /// crop unit is 1 horizontally however `chroma_format_idc` reads.
     #[test]
-    fn h264_separate_colour_planes_crop_in_monochrome_units() {
+    fn h264_separate_color_planes_crop_in_monochrome_units() {
         let planar =
             h264_frame_cropping_window(1920, 1088, h264(3, true, true, true, offsets(0, 4, 0, 0)))
                 .expect("separate-plane window");

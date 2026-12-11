@@ -143,10 +143,10 @@ impl<Delivery: CoreAudioDeliveryHoldingAHandOff> CoreAudioStreamUnit<Delivery> {
                     inputProcRefCon: callback_context_pointer,
                 },
             )
-            .and_then(|()| hal_output_unit.initialise())
+            .and_then(|()| hal_output_unit.initialize())
             .map_err(|status| {
                 device.refused_with_status(
-                    &format!("would not initialise for {direction_name}"),
+                    &format!("would not initialize for {direction_name}"),
                     status,
                 )
             })?;
@@ -159,7 +159,7 @@ impl<Delivery: CoreAudioDeliveryHoldingAHandOff> CoreAudioStreamUnit<Delivery> {
     }
 
     /// Move the unit to `device`, or rebind it to the same one at a new
-    /// format: stopped, uninitialised, rebound and reinitialised, then
+    /// format: stopped, uninitialized, rebound and reinitialized, then
     /// restarted if it was running, with the hand-off it already holds.
     /// `prepare_the_delivery` readies the callback's state, given the new
     /// longest cycle, while no cycle can run.
@@ -174,9 +174,9 @@ impl<Delivery: CoreAudioDeliveryHoldingAHandOff> CoreAudioStreamUnit<Delivery> {
         self.hal_output_unit
             .stop()
             .map_err(|status| self.refused_for_this_direction("stop", status))?;
-        self.hal_output_unit.uninitialise().map_err(|status| {
+        self.hal_output_unit.uninitialize().map_err(|status| {
             self.device.refused_with_status(
-                &format!("would not uninitialise for {direction_name}"),
+                &format!("would not uninitialize for {direction_name}"),
                 status,
             )
         })?;
@@ -187,9 +187,9 @@ impl<Delivery: CoreAudioDeliveryHoldingAHandOff> CoreAudioStreamUnit<Delivery> {
             &mut self.callback_context.delivery.lock(),
             largest_cycle_in_frames,
         )?;
-        self.hal_output_unit.initialise().map_err(|status| {
+        self.hal_output_unit.initialize().map_err(|status| {
             device.refused_with_status(
-                &format!("would not initialise for {direction_name}"),
+                &format!("would not initialize for {direction_name}"),
                 status,
             )
         })?;

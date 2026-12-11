@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A link connected between an output port and an input port of one stream's graph, judged
-//! before any channel exists, and the same judgement of a link made nowhere: between two ends
+//! before any channel exists, and the same judgment of a link made nowhere: between two ends
 //! the graph holds, between one it holds and a port of a node type no node has yet, or among the
 //! nodes of a placed stream's level.
 
@@ -437,7 +437,7 @@ impl ANodeTypesPortToJudge {
 /// `compiler` holds, and one of `node_types_ports`, in their order, judged as
 /// [`the_verdict_connect_takes_on_a_link`] judges a link once an add with no input values had
 /// placed a node of the type. The graph's lock is taken once; each node is held in the graph
-/// for its one judgement, logging nothing a commit reads, and dropped before the next is placed.
+/// for its one judgment, logging nothing a commit reads, and dropped before the next is placed.
 ///
 /// A link is first judged with the node as placed, as `connect` would judge it after an
 /// `add_node`, so a verdict that refuses the link refuses it here. The port is then judged by
@@ -488,7 +488,7 @@ fn the_verdict_on_a_link_with_a_node_types_port(
     }: ANodeTypesPortToJudge,
 ) -> Result<Option<PinLinkVerdict>> {
     let direction = held.direction().opposite();
-    let mut placed = NodeHeldForOneJudgement::placed_in(graph, spec)?;
+    let mut placed = NodeHeldForOneJudgment::placed_in(graph, spec)?;
     placed.grow_the_pin_group_holding(&port_name, direction)?;
     let port_name = placed
         .the_name_of_its_port(&port_name, direction)?
@@ -566,13 +566,13 @@ fn how_well_a_judged_link_connects(judged: &Result<Option<PinLinkVerdict>>) -> u
 }
 
 /// A node of one type placed in a graph, as an add with no input values places it, for one
-/// judgement alone, and dropped from it when this is.
-struct NodeHeldForOneJudgement<'graph> {
+/// judgment alone, and dropped from it when this is.
+struct NodeHeldForOneJudgment<'graph> {
     graph: &'graph mut Graph,
     node_run_id: NodeRunId,
 }
 
-impl<'graph> NodeHeldForOneJudgement<'graph> {
+impl<'graph> NodeHeldForOneJudgment<'graph> {
     /// A node placed in `graph` by `spec`, refused as the add refuses it.
     fn placed_in(graph: &'graph mut Graph, spec: NodeSpec) -> Result<Self> {
         let node_type = spec.name.clone();
@@ -621,7 +621,7 @@ impl<'graph> NodeHeldForOneJudgement<'graph> {
     }
 
     /// Type the node's port `port_name` of `direction` as `pin`, its pin group grown again to
-    /// hold it after a judgement gave the slot back.
+    /// hold it after a judgment gave the slot back.
     fn type_the_port(&mut self, port_name: &str, direction: PortDirection, pin: ResolvedPin) {
         self.graph
             .grow_the_pin_group_holding_the_port(&self.node_run_id, direction, port_name);
@@ -639,7 +639,7 @@ impl<'graph> NodeHeldForOneJudgement<'graph> {
     }
 }
 
-impl Drop for NodeHeldForOneJudgement<'_> {
+impl Drop for NodeHeldForOneJudgment<'_> {
     fn drop(&mut self) {
         let dropped = self
             .graph
@@ -647,10 +647,10 @@ impl Drop for NodeHeldForOneJudgement<'_> {
         if !dropped {
             tracing::error!(
                 node_run_id = %self.node_run_id,
-                "the node held for one judgement was not dropped from the graph"
+                "the node held for one judgment was not dropped from the graph"
             );
         }
-        debug_assert!(dropped, "the node held for one judgement is dropped");
+        debug_assert!(dropped, "the node held for one judgment is dropped");
     }
 }
 

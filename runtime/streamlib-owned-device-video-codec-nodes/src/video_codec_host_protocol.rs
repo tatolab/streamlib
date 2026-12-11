@@ -197,7 +197,7 @@ impl VideoAccessUnitDecoded {
 }
 
 /// One decoded picture: the two 4:2:0 planes it occupies in one of the
-/// host's picture buffers, its display window and its colour. The host writes
+/// host's picture buffers, its display window and its color. The host writes
 /// no picture into that buffer again until the node's next request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VideoPictureDecodedInTheHost {
@@ -247,7 +247,7 @@ pub struct DecodedPictureOutputPool {
 impl DecodedPictureSamplesInTheHost {
     /// The pixel format the runtime adopts a buffer of these samples as, at
     /// the range `color_vui` states — limited when it states none. The range
-    /// only names the format; the samples are converted by the colour the
+    /// only names the format; the samples are converted by the color the
     /// picture carries.
     pub fn pixel_format_at_the_range_of(self, color_vui: &H273ColorVui) -> PixelFormat {
         let full_range = color_vui.full_range == Some(true);

@@ -22,7 +22,7 @@ mod tests;
 pub use slang_compiler_global_session::SlangCompilerGlobalSession;
 pub use slang_compiler_library_location::{
     SLANG_COMPILER_LIBRARY_FILE_NAME, SLANG_COMPILER_RELEASE,
-    SLANG_SPIRV_OPTIMISER_LIBRARY_FILE_NAME, WORKSPACE_STAGED_SLANG_COMPILER_DIRECTORY,
+    SLANG_SPIRV_OPTIMIZER_LIBRARY_FILE_NAME, WORKSPACE_STAGED_SLANG_COMPILER_DIRECTORY,
     open_the_workspace_staged_slang_compiler, workspace_staged_slang_compiler_library,
 };
 pub use slang_shader_compile_request::{

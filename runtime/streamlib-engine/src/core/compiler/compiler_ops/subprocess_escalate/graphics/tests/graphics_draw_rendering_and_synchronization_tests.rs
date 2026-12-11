@@ -86,7 +86,7 @@ fn a_draw_reads_the_surface_its_binding_names_and_publishes_the_targets_layout()
                 .update_layout(crate::core::rhi::VulkanLayout::GENERAL);
             Ok((source, target))
         })
-        .expect("a seeded source and a colour target");
+        .expect("a seeded source and a color target");
 
     let mut run = make_run_req("run-draw", &kernel_id, "draw-target");
     run.bindings = vec![EscalateRequestRunGraphicsDrawBinding {
@@ -116,7 +116,7 @@ fn a_draw_reads_the_surface_its_binding_names_and_publishes_the_targets_layout()
     }
 
     // Asserted before the readback, which transitions the image itself:
-    // `offscreen_render` leaves every colour target in
+    // `offscreen_render` leaves every color target in
     // COLOR_ATTACHMENT_OPTIMAL and tells no registration, so an
     // unpublished layout would leave the next consumer's barrier
     // naming an oldLayout the image has already left.
@@ -126,11 +126,11 @@ fn a_draw_reads_the_surface_its_binding_names_and_publishes_the_targets_layout()
                 .resolve_texture_registration_by_surface_id("draw-target", None, 64, 64)?
                 .current_layout())
         })
-        .expect("the colour target still resolves");
+        .expect("the color target still resolves");
     assert_eq!(
         published,
         streamlib_consumer_rhi::VulkanLayout::COLOR_ATTACHMENT_OPTIMAL,
-        "the draw must publish the layout it left the colour target in"
+        "the draw must publish the layout it left the color target in"
     );
 
     let rendered = sandbox
@@ -143,7 +143,7 @@ fn a_draw_reads_the_surface_its_binding_names_and_publishes_the_targets_layout()
             )?;
             Ok(readback.wait_and_read(ticket, 2_000_000_000)?.to_vec())
         })
-        .expect("the colour target reads back");
+        .expect("the color target reads back");
     for (pixel_index, pixel) in rendered.as_chunks::<4>().0.iter().enumerate() {
         assert_eq!(
             *pixel, INVERTED_RGBA,
@@ -171,7 +171,7 @@ fn a_draw_reads_the_surface_its_binding_names_and_publishes_the_targets_layout()
 }
 
 /// The pixels a draw does not cover are the load op's, and this op
-/// carries no clear colour of its own — so the handler's choice of
+/// carries no clear color of its own — so the handler's choice of
 /// transparent black over `LOAD` is what they read.
 ///
 /// The draw is scissored to the left half of a target seeded with a
@@ -230,7 +230,7 @@ fn the_pixels_a_draw_does_not_cover_read_transparent_black() {
             }
             Ok((source, target))
         })
-        .expect("a seeded source and a seeded colour target");
+        .expect("a seeded source and a seeded color target");
 
     let mut run = make_run_req("run-scissored", &kernel_id, "scissored-target");
     run.bindings = vec![EscalateRequestRunGraphicsDrawBinding {
@@ -273,7 +273,7 @@ fn the_pixels_a_draw_does_not_cover_read_transparent_black() {
             )?;
             Ok(readback.wait_and_read(ticket, 2_000_000_000)?.to_vec())
         })
-        .expect("the colour target reads back");
+        .expect("the color target reads back");
     for (pixel_index, pixel) in rendered.as_chunks::<4>().0.iter().enumerate() {
         if pixel_index % 64 < 32 {
             assert_eq!(
@@ -292,7 +292,7 @@ fn the_pixels_a_draw_does_not_cover_read_transparent_black() {
     drop(held);
 }
 
-/// A 64×64 sampled source and colour target registered under the given ids.
+/// A 64×64 sampled source and color target registered under the given ids.
 /// Returned held: dropping a pooled handle hands its slot back, and the
 /// registration would then name a recycled texture.
 pub(super) fn registered_draw_source_and_target(
@@ -317,7 +317,7 @@ pub(super) fn registered_draw_source_and_target(
             full.register_texture(target_surface_id, target.texture().clone());
             Ok((source, target))
         })
-        .expect("a source and a colour target")
+        .expect("a source and a color target")
 }
 
 /// One 64×64 draw of `kernel_id`, sampling `source_surface_id` as its

@@ -38,7 +38,7 @@ pub use clocks::audio_clock::{
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use gpu_context::GpuCapabilitiesSnapshot;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(crate) use gpu_context::StorageBufferAllocationFlavour;
+pub(crate) use gpu_context::StorageBufferAllocationFlavor;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use gpu_context::{
     BatchedComputeKernelDispatch, BatchedComputeKernelDispatchBinding, BatchedGraphicsKernelDraw,

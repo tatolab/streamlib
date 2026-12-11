@@ -379,7 +379,7 @@ fn host_buffer_to_cuda_byte_equal_round_trip() {
     // sound under modern Rust validity rules and cross-cuda-version-stable
     // (cuda-13xxx adds a top-level `reserved: [c_uint; 16]`). All field
     // writes go through raw pointers so we never form a `&mut` to an
-    // intermediate not-yet-fully-initialised value. (#595)
+    // intermediate not-yet-fully-initialized value. (#595)
     let mut wait_params = std::mem::MaybeUninit::<sys::cudaExternalSemaphoreWaitParams>::zeroed();
     let wait_params = unsafe {
         let p = wait_params.as_mut_ptr();

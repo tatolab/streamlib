@@ -68,8 +68,8 @@ impl TextureFormat {
         }
     }
 
-    /// How many colour channels one pixel holds; `None` for a planar format
-    /// or a depth format, which holds no colour.
+    /// How many color channels one pixel holds; `None` for a planar format
+    /// or a depth format, which holds no color.
     pub fn channel_count(&self) -> Option<u32> {
         match self {
             Self::Rgba8Unorm
@@ -84,7 +84,7 @@ impl TextureFormat {
         }
     }
 
-    /// Whether this format holds 8 bits a channel, as display colour does.
+    /// Whether this format holds 8 bits a channel, as display color does.
     pub fn is_8_bit_per_channel(&self) -> bool {
         matches!(
             self,
@@ -98,7 +98,7 @@ impl TextureFormat {
     }
 
     /// Whether this format holds depth for a render pass's depth attachment
-    /// rather than colour.
+    /// rather than color.
     pub fn is_depth(&self) -> bool {
         matches!(self, Self::Depth32Float)
     }

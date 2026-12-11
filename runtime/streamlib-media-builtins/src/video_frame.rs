@@ -59,7 +59,7 @@ pub struct ColorInfo {
         skip_serializing_if = "Option::is_none"
     )]
     pub matrix: Option<Matrix>,
-    /// Color primaries (H.273 `ColourPrimaries`). Absent = unspecified.
+    /// Color primaries (H.273 `ColorPrimaries`). Absent = unspecified.
     #[serde(
         default,
         deserialize_with = "primaries_axis_named",
@@ -95,7 +95,7 @@ where
 {
     let Some(axis_value) = Option::<String>::deserialize(deserializer).map_err(|error| {
         de::Error::custom(format!(
-            "colour `{axis_name}` must be a string or absent ({error})"
+            "color `{axis_name}` must be a string or absent ({error})"
         ))
     })?
     else {
@@ -107,7 +107,7 @@ where
     .map(Some)
     .map_err(|_| {
         de::Error::custom(format!(
-            "colour `{axis_name}` is {axis_value:?}, which is not an H.273 {axis_name} name"
+            "color `{axis_name}` is {axis_value:?}, which is not an H.273 {axis_name} name"
         ))
     })
 }
@@ -165,7 +165,7 @@ pub enum Matrix {
     Ycgco,
 }
 
-/// Color primaries (H.273 `ColourPrimaries` enumerant).
+/// Color primaries (H.273 `ColorPrimaries` enumerant).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Primaries {
     #[serde(rename = "bt2020")]
@@ -372,7 +372,7 @@ mod tests {
         assert_eq!(back, frame);
     }
 
-    fn a_frame_bag_whose_colour_axis_is(axis: &str, wire_value: &str) -> Vec<u8> {
+    fn a_frame_bag_whose_color_axis_is(axis: &str, wire_value: &str) -> Vec<u8> {
         let bag: serde_json::Value = serde_json::from_str(&format!(
             r#"{{"surface_id":"9","width":16,"height":16,"timestamp_ns":5,
                 "color_info":{{"{axis}":{wire_value}}}}}"#
@@ -385,9 +385,9 @@ mod tests {
     /// value, so a producer's typo reads as its own mistake rather than as
     /// serde's bare `unknown variant`.
     #[test]
-    fn a_colour_name_the_vocabulary_cannot_place_is_refused_naming_the_axis_and_the_value() {
+    fn a_color_name_the_vocabulary_cannot_place_is_refused_naming_the_axis_and_the_value() {
         for axis in ["primaries", "transfer", "matrix", "range"] {
-            let refusal = rmp_serde::from_slice::<VideoFrame>(&a_frame_bag_whose_colour_axis_is(
+            let refusal = rmp_serde::from_slice::<VideoFrame>(&a_frame_bag_whose_color_axis_is(
                 axis,
                 r#""bt_709""#,
             ))
@@ -401,13 +401,11 @@ mod tests {
     }
 
     #[test]
-    fn a_colour_axis_that_is_not_a_string_is_refused_naming_the_axis() {
-        let refusal = rmp_serde::from_slice::<VideoFrame>(&a_frame_bag_whose_colour_axis_is(
-            "primaries",
-            "6",
-        ))
-        .expect_err("must be refused")
-        .to_string();
+    fn a_color_axis_that_is_not_a_string_is_refused_naming_the_axis() {
+        let refusal =
+            rmp_serde::from_slice::<VideoFrame>(&a_frame_bag_whose_color_axis_is("primaries", "6"))
+                .expect_err("must be refused")
+                .to_string();
         assert!(
             refusal.contains("`primaries`") && refusal.contains("must be a string"),
             "{refusal}"
@@ -418,8 +416,8 @@ mod tests {
     /// beside an absent one still reads, so the stricter read costs a valid
     /// bag nothing.
     #[test]
-    fn a_placeable_colour_name_beside_absent_axes_still_reads() {
-        let frame = rmp_serde::from_slice::<VideoFrame>(&a_frame_bag_whose_colour_axis_is(
+    fn a_placeable_color_name_beside_absent_axes_still_reads() {
+        let frame = rmp_serde::from_slice::<VideoFrame>(&a_frame_bag_whose_color_axis_is(
             "transfer",
             r#""smpte2084""#,
         ))
@@ -433,11 +431,11 @@ mod tests {
         );
     }
 
-    /// Every colour name a bag can carry resolves through the engine's H.273
+    /// Every color name a bag can carry resolves through the engine's H.273
     /// table to this id — what the encoders and every other resolver of a
-    /// bag's colour see.
+    /// bag's color see.
     #[test]
-    fn every_bag_colour_name_resolves_to_the_engine_id_it_always_has() {
+    fn every_bag_color_name_resolves_to_the_engine_id_it_always_has() {
         use crate::h273_color_vui_translation::color_info_to_h273_color_vui;
         use streamlib::sdk::color::{
             ColorSpaceKind, MatrixId, PrimariesId, RangeId, ResolveH273ColorVuiDefaults as _,

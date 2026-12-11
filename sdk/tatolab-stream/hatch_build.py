@@ -5,7 +5,7 @@
 
 `LICENSE` here links to the repository's own. Archived as a link it dangles
 once the sdist leaves the repository, and a wheel built from that sdist ships
-no licence.
+no license.
 """
 
 from __future__ import annotations

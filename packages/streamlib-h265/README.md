@@ -32,6 +32,6 @@ which has no encoder-effort index.
 
 `H265Decoder` takes those access units on `encoded_video`, entering the stream at a group
 start and, after a loss, discarding to the next one. `video` publishes a `VideoFrame` on an RGBA
-texture of the node's output pool at the stream's conformance window, with the colour the SPS
+texture of the node's output pool at the stream's conformance window, with the color the SPS
 signals. On Linux it decodes into an NV12 buffer its helper exports; on macOS VideoToolbox decodes
 into an NV12 IOSurface. Either way the runtime converts that into the texture.

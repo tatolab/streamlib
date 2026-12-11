@@ -669,7 +669,7 @@ fn a_hand_built_match_device_marker_still_reaches_the_descriptor() {
 }
 
 #[test]
-fn a_hand_built_marker_smuggling_an_unhonourable_contract_is_refused_naming_both_numbers() {
+fn a_hand_built_marker_smuggling_an_unhonorable_contract_is_refused_naming_both_numbers() {
     let mut fields = whole_declared_audio_window();
     fields.insert("window_size".to_string(), serde_json::json!(512));
     fields.insert("hop".to_string(), serde_json::json!(4096));
@@ -873,14 +873,14 @@ fn a_stated_conversion_reaches_the_descriptor_and_one_that_is_no_bool_is_refused
 
 #[test]
 fn a_typed_pins_default_is_a_stored_value_of_the_type_it_declares() {
-    let colour = serde_json::json!({"red": 1.0, "green": 0.5, "blue": 0.25, "alpha": 1.0});
+    let color = serde_json::json!({"red": 1.0, "green": 0.5, "blue": 0.25, "alpha": 1.0});
     let declaration = read(&described_node_type_with_input_ports(serde_json::json!([
         {"name": "tint",  "description": "",
          "pin_declaration": {"pin_type": {"kind": "is", "pin_type": {"type": "color"}}, "flow": "value"},
-         "pin_default": colour},
+         "pin_default": color},
     ])))
     .unwrap_or_else(|refusal| panic!("a Color default reads on a Color pin: {refusal}"));
-    assert_eq!(declaration.descriptor.inputs[0].pin_default, Some(colour));
+    assert_eq!(declaration.descriptor.inputs[0].pin_default, Some(color));
 
     let refusal = refusal_of(&described_node_type_with_input_ports(serde_json::json!([{
         "name": "tint",  "description": "",
@@ -888,7 +888,7 @@ fn a_typed_pins_default_is_a_stored_value_of_the_type_it_declares() {
         "pin_default": 0.5,
     }])));
     assert!(
-        refusal.contains("\"tint\"") && refusal.contains("a colour"),
+        refusal.contains("\"tint\"") && refusal.contains("a color"),
         "got {refusal}"
     );
 }

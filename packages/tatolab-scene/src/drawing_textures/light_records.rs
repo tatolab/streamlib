@@ -6,7 +6,7 @@
 use super::{LaidOutEnvironment, Texel, flag};
 use crate::scene_drawing::{DrawnLightKind, SceneDrawing};
 
-/// How many texels a light takes in the records texture: its kind and size, its colour and
+/// How many texels a light takes in the records texture: its kind and size, its color and
 /// whether it is lit from the environment's image, where it is and its cone's softness, which way
 /// it faces, the two half sides of a rect or disk light's face with whether its image is sRGB,
 /// and that image's index in `images`.

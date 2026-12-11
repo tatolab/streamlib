@@ -39,7 +39,7 @@ pub(super) fn an_acquired_device_texture_carries_no_exportable_fd_error() -> PyE
 }
 
 /// Import one timeline edge of a texture checkout, or refuse the checkout
-/// naming the edge — a consumer outside the pair is an unsynchronised
+/// naming the edge — a consumer outside the pair is an unsynchronized
 /// reader.
 fn import_timeline_edge_for_texture_check_out(
     vulkan_device: &Arc<ConsumerVulkanDevice>,
@@ -59,7 +59,7 @@ fn import_timeline_edge_for_texture_check_out(
             Err(PyRuntimeError::new_err(format!(
                 "texture {surface_id:?}'s {edge_name} timeline would not import \
                  ({import_failure}); a consumer outside the timeline pair is an \
-                 unsynchronised reader"
+                 unsynchronized reader"
             )))
         }
     }
@@ -98,7 +98,7 @@ struct TextureCheckOutRegistrationMetadata {
     plane_strides: Vec<u64>,
     vk_image_creation_recipe: ExportedVkImageCreationRecipe,
     /// `Some` on every OPAQUE_FD registration (refused otherwise),
-    /// `None` for DMA-BUF flavours, which never carry it.
+    /// `None` for DMA-BUF flavors, which never carry it.
     opaque_fd_export_contract: Option<OpaqueFdExportContract>,
 }
 
@@ -150,7 +150,7 @@ impl TextureCheckOutRegistrationMetadata {
             return Err(PyRuntimeError::new_err(format!(
                 "texture {surface_id:?} was registered without an explicit DRM modifier: its \
                  image layout is driver-opaque and no other process can reconstruct it. \
-                 Acquire the texture with a cross-process-importable flavour (a \
+                 Acquire the texture with a cross-process-importable flavor (a \
                  render-attachment usage, or a CUDA-mappable format within the OPAQUE_FD \
                  usage set)"
             )));
@@ -215,13 +215,13 @@ pub(crate) struct HelperTexturePoolSlotImport {
     /// registration carried one. Nothing signals it — the escalate dispatch
     /// retires its GPU work before any consumer can learn the id — so there
     /// is no wire value to wait on; the import holds the edge so a producer
-    /// that starts signalling finds its consumers already on the pair.
+    /// that starts signaling finds its consumers already on the pair.
     #[expect(
         dead_code,
         reason = "no wire value exists to wait on yet; held for the pair's producer side"
     )]
     produce_done_timeline: Option<ConsumerVulkanTimelineSemaphore>,
-    /// This side's edge, signalled once at each frame's release.
+    /// This side's edge, signaled once at each frame's release.
     consume_done_timeline: Option<ConsumerVulkanTimelineSemaphore>,
     /// The plane fds the slot was delivered, kept so `export_dma_buf` and
     /// `export_opaque_fd` can hand the texture itself to native code.
@@ -231,7 +231,7 @@ pub(crate) struct HelperTexturePoolSlotImport {
     /// exporter's image byte-for-byte.
     vk_image_creation_recipe: ExportedVkImageCreationRecipe,
     /// `Some` on every OPAQUE_FD checkout (the parse refused otherwise),
-    /// `None` for DMA-BUF flavours, which never carry it.
+    /// `None` for DMA-BUF flavors, which never carry it.
     opaque_fd_export_contract: Option<OpaqueFdExportContract>,
 }
 
@@ -265,7 +265,7 @@ impl HelperCheckedOutTextureSurface {
     /// A DMA-BUF fd for the texture's first plane and the allocation's
     /// byte size — the handle itself, not a linear view of it.
     ///
-    /// Refused by name for an OPAQUE_FD-flavoured texture, pointing at
+    /// Refused by name for an OPAQUE_FD-flavored texture, pointing at
     /// `export_opaque_fd`: that fd is not a DMA-BUF, and handing it out
     /// under this name would fail at the receiver's EGL or V4L2 import
     /// with a driver error instead of here.
@@ -273,7 +273,7 @@ impl HelperCheckedOutTextureSurface {
         let imported = &self.texture_pool_slot_import;
         if imported.handle_is_opaque_fd {
             return Err(PyRuntimeError::new_err(
-                "this texture's memory is OPAQUE_FD-flavoured: it imports through Vulkan or \
+                "this texture's memory is OPAQUE_FD-flavored: it imports through Vulkan or \
                  CUDA external memory, not as a DMA-BUF, and `export_opaque_fd` hands its \
                  handle out under its own name. Only an explicit-DRM-modifier DMA-BUF \
                  texture exports under this one",
@@ -287,14 +287,14 @@ impl HelperCheckedOutTextureSurface {
     /// The OPAQUE_FD memory fd plus the allocation-stable shape a foreign
     /// Vulkan or CUDA external-memory import must reproduce.
     ///
-    /// The mirror of the refusal above: a DMA-BUF-flavoured texture is
+    /// The mirror of the refusal above: a DMA-BUF-flavored texture is
     /// refused by name, pointing at `export_dma_buf`.
     pub(crate) fn export_opaque_fd(&self) -> PyResult<OpaqueFdAllocationExportDescription> {
         let imported = &self.texture_pool_slot_import;
         if !imported.handle_is_opaque_fd {
             return Err(PyRuntimeError::new_err(
-                "this texture's memory is DMA-BUF-flavoured: `export_dma_buf` hands its fd \
-                 out under that name. Only an OPAQUE_FD texture — the flavour storage-usage \
+                "this texture's memory is DMA-BUF-flavored: `export_dma_buf` hands its fd \
+                 out under that name. Only an OPAQUE_FD texture — the flavor storage-usage \
                  kernel outputs take — exports under this one",
             ));
         }
@@ -313,7 +313,7 @@ impl HelperCheckedOutTextureSurface {
             height: self.height,
             format_wire_name: self.format.wire_name(),
             vk_image_creation_recipe: Some(imported.vk_image_creation_recipe),
-            // DEDICATED_MEMORY by construction for the flavour
+            // DEDICATED_MEMORY by construction for the flavor
             // (`HostVulkanTexture::new_opaque_fd_export`); a Vulkan importer
             // chains `VkMemoryDedicatedAllocateInfo`, a CUDA importer sets
             // `cudaExternalMemoryDedicated`.
@@ -338,10 +338,10 @@ impl Drop for HelperCheckedOutTextureSurface {
                 let mut release_failures: Vec<String> = Vec::new();
                 let imported = &self.texture_pool_slot_import;
                 if let Some(consume_done) = &imported.consume_done_timeline {
-                    let signalled = consume_done
+                    let signaled = consume_done
                         .current_value()
                         .and_then(|value| consume_done.signal_host(value + 1));
-                    if let Err(signal_failure) = signalled {
+                    if let Err(signal_failure) = signaled {
                         release_failures
                             .push(format!("consume_done signal failed: {signal_failure}"));
                     }
@@ -440,7 +440,7 @@ impl HelperProcessGpuExchangeClient {
 
     /// The texture arm of a checkout: parse and validate the registration,
     /// rebuild the engine's tiled image on this process's device from the
-    /// flavour it carries, and join the timeline pair.
+    /// flavor it carries, and join the timeline pair.
     pub(super) fn import_checked_out_texture(
         self: &Arc<Self>,
         surface_id: &str,
@@ -451,7 +451,7 @@ impl HelperProcessGpuExchangeClient {
     ) -> PyResult<HelperTexturePoolSlotImport> {
         let metadata =
             TextureCheckOutRegistrationMetadata::from_check_out_response(surface_id, response)?;
-        // Both flavours travel as exactly one memory fd — OPAQUE_FD is the
+        // Both flavors travel as exactly one memory fd — OPAQUE_FD is the
         // whole allocation, and the engine's DMA-BUF texture export is one
         // fd with per-plane offsets. Refused before any dup exists to leak:
         // the import consumes only the first fd, so a foreign registration
@@ -580,7 +580,7 @@ impl HelperProcessGpuExchangeClient {
 
 /// The checkout parse's raw-handle-export-contract arms. CI-protected:
 /// the wheel's device tests are `requires_gpu`, so the refusal texts and
-/// the flavour scoping have to hold here or they are not protected
+/// the flavor scoping have to hold here or they are not protected
 /// anywhere.
 #[cfg(test)]
 mod texture_check_out_registration_metadata_tests;

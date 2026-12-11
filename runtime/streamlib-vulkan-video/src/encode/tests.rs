@@ -425,7 +425,7 @@ fn the_sps_states_the_matrix_and_range_rgb_to_nv12_writes_whatever_the_source_fr
 }
 
 #[test]
-fn a_source_frame_with_no_colour_still_gets_an_sps_stating_bt709_limited() {
+fn a_source_frame_with_no_color_still_gets_an_sps_stating_bt709_limited() {
     use streamlib_consumer_rhi::H273ColorVui;
     use streamlib_consumer_rhi::h273_color_vui::matrix;
 

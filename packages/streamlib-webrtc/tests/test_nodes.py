@@ -364,7 +364,7 @@ class RecordingWhipSession:
     ) -> None:
         self.offered = (video, audio, audio_channels)
         if self.endpoint_url == A_REFUSING_ENDPOINT:
-            raise _native.WhipSessionNotOpened("WHIP signalling failed: 403 Forbidden")
+            raise _native.WhipSessionNotOpened("WHIP signaling failed: 403 Forbidden")
         self.is_connected = True
 
     def write_video_access_unit(self, annex_b_access_unit: Buffer, timestamp_ns: int) -> None:
@@ -467,7 +467,7 @@ def test_multichannel_stream_facts_are_refused_before_any_session_is_opened(
     Refusing after the connect would leave a live session at the relay that
     then publishes nothing — the phantom publisher the refusal exists to
     prevent. The endpoint here is unresolvable, so a connect attempted first
-    would raise about signalling instead of about channels.
+    would raise about signaling instead of about channels.
     """
     wired = a_publisher_wired_to(
         request,
@@ -749,9 +749,9 @@ def test_an_endpoint_opened_while_none_plays_goes_to_the_thread_with_no_dial_in_
 
 
 def test_each_way_a_session_does_not_open_is_its_own_kind():
-    assert issubclass(_native.WhepSignallingFailed, _native.WhepSessionNotOpened)
+    assert issubclass(_native.WhepSignalingFailed, _native.WhepSessionNotOpened)
     assert issubclass(_native.WhepPeerConnectionFailed, _native.WhepSessionNotOpened)
-    assert issubclass(_native.WhipSignallingFailed, _native.WhipSessionNotOpened)
+    assert issubclass(_native.WhipSignalingFailed, _native.WhipSessionNotOpened)
     assert issubclass(_native.WhipPeerConnectionFailed, _native.WhipSessionNotOpened)
 
 

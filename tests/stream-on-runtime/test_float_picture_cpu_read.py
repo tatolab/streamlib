@@ -3,7 +3,7 @@
 
 """A Python node reads a 16-bit float picture another node drew, through its CPU door.
 
-Scene Render's `scene_linear` and a Colour transform's output are `rgba16_float` slots of a ring
+Scene Render's `scene_linear` and a Color transform's output are `rgba16_float` slots of a ring
 with render-attachment usage. Where the device offers no render-target DRM modifier for that
 format, as NVIDIA's EGL does not, the slot crosses to another process as an OPAQUE_FD image.
 """
@@ -11,7 +11,7 @@ format, as NVIDIA's EGL does not, the slot crosses to another process as an OPAQ
 import pytest
 
 import float_picture_cpu_read_streams
-from float_picture_cpu_read_probes import DRAWN_COLOUR, FRAMES_READ, PICTURE_HEIGHT, PICTURE_WIDTH
+from float_picture_cpu_read_probes import DRAWN_COLOR, FRAMES_READ, PICTURE_HEIGHT, PICTURE_WIDTH
 from test_mip_chain_floor import run_probe
 
 
@@ -25,4 +25,4 @@ def test_a_float_picture_another_node_drew_reads_on_the_cpu(start_tatolabd_runni
     assert len(observed["frames"]) == FRAMES_READ, observed
     for frame in observed["frames"]:
         assert frame["dtype"] == "float16" and frame["shape"] == [PICTURE_HEIGHT, PICTURE_WIDTH, 4], frame
-        assert frame["top_left"] == list(DRAWN_COLOUR) and frame["bottom_right"] == list(DRAWN_COLOUR), frame
+        assert frame["top_left"] == list(DRAWN_COLOR) and frame["bottom_right"] == list(DRAWN_COLOR), frame

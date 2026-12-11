@@ -29,7 +29,7 @@ fn a_driver_without_dma_buf_enables_only_the_required_extensions() {
 
 /// Lavapipe advertises DMA-BUF and modifiers where `/dev/udmabuf` is
 /// reachable; a software device enables neither, so the rig and a
-/// container import the same flavours.
+/// container import the same flavors.
 #[test]
 fn a_software_device_advertising_dma_buf_enables_neither_dma_buf_nor_modifiers() {
     let advertised = [

@@ -5,7 +5,7 @@
 
 A fine checkerboard floor seen at a grazing angle is the case a mip chain
 exists for: through the chain, with a trilinear anisotropic sampler, its far
-rows come out an even grey; read from level 0 alone they alias into noise.
+rows come out an even gray; read from level 0 alone they alias into noise.
 Each probe runs in its own node interpreter and reports one
 `MARKER:PROBE_RESULT` JSON line.
 """
@@ -53,7 +53,7 @@ def run_probe(
 
 
 @pytest.mark.requires_gpu
-def test_a_python_drawn_checkerboard_floor_is_an_even_grey_far_away_through_its_chain(
+def test_a_python_drawn_checkerboard_floor_is_an_even_gray_far_away_through_its_chain(
     start_tatolabd_running_stream,
 ):
     """The far rows through the filled chain are halfway between the checks
@@ -113,4 +113,4 @@ def test_a_fill_sampler_or_level_draw_that_cannot_be_is_refused_by_name(
     refusal = observed["anisotropy_no_device_serves"]
     assert "anisotropy 3" in refusal, refusal
     refusal = observed["levels_for_fewer_targets"]
-    assert "names 2 levels for 1 colour targets" in refusal, refusal
+    assert "names 2 levels for 1 color targets" in refusal, refusal

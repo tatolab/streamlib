@@ -62,7 +62,7 @@ pub(crate) fn block_the_stop_signals_and_listen(
         }
     }
     let stop_signal_set_to_listen_for = signal_set_of(&stop_signals_to_listen_for);
-    // SAFETY: the set is initialised and outlives the call; a null old-mask pointer is allowed.
+    // SAFETY: the set is initialized and outlives the call; a null old-mask pointer is allowed.
     let block_result = unsafe {
         libc::pthread_sigmask(
             libc::SIG_BLOCK,
@@ -96,7 +96,7 @@ pub(crate) fn block_the_stop_signals_and_listen(
 }
 
 fn signal_set_of(signals: &[libc::c_int]) -> libc::sigset_t {
-    // SAFETY: `sigemptyset` initialises the set before `sigaddset` and `assume_init` read it.
+    // SAFETY: `sigemptyset` initializes the set before `sigaddset` and `assume_init` read it.
     unsafe {
         let mut signal_set = MaybeUninit::<libc::sigset_t>::uninit();
         libc::sigemptyset(signal_set.as_mut_ptr());
@@ -118,7 +118,7 @@ pub(crate) fn end_the_read_on_interrupt() -> io::Result<()> {
         return Ok(());
     }
     // SAFETY: the handler only stores to an atomic, which is async-signal-safe; the action is
-    // fully initialised before it is installed, and a null old-action pointer is allowed.
+    // fully initialized before it is installed, and a null old-action pointer is allowed.
     unsafe {
         let mut interrupt_action: libc::sigaction = std::mem::zeroed();
         interrupt_action.sa_sigaction =

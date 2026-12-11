@@ -497,7 +497,7 @@ fn an_ocio_file_is_saved_with_the_project_undoes_and_one_missing_or_outside_it_i
     let missing = apply_settings(
         &mut repository,
         ProjectSettingsAction::SetProjectOcio {
-            ocio: Some("colour/config.ocio".to_owned()),
+            ocio: Some("color/config.ocio".to_owned()),
         },
     )
     .unwrap_err();
@@ -506,18 +506,18 @@ fn an_ocio_file_is_saved_with_the_project_undoes_and_one_missing_or_outside_it_i
         ProjectRepositoryRefusal::NoOcioFileInTheProject { .. }
     ));
     create_directory_and_its_missing_parents_at_the_process_umask(
-        project.project_directory.join("colour"),
+        project.project_directory.join("color"),
     )
     .unwrap();
     std::fs::write(
-        project.project_directory.join("colour/config.ocio"),
+        project.project_directory.join("color/config.ocio"),
         "ocio_profile_version: 2\n",
     )
     .unwrap();
     apply_settings(
         &mut repository,
         ProjectSettingsAction::SetProjectOcio {
-            ocio: Some("colour/config.ocio".to_owned()),
+            ocio: Some("color/config.ocio".to_owned()),
         },
     )
     .unwrap();
@@ -525,7 +525,7 @@ fn an_ocio_file_is_saved_with_the_project_undoes_and_one_missing_or_outside_it_i
         project_file_on_disk(&project.project_directory)
             .ocio
             .as_deref(),
-        Some("colour/config.ocio")
+        Some("color/config.ocio")
     );
     assert!(
         repository.history().commits_newest_first().unwrap()[0]

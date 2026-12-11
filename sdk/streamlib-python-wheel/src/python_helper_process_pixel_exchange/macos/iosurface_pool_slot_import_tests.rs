@@ -48,7 +48,7 @@ fn a_held_frame_pins_its_slot_and_a_cached_slot_does_not() {
     let share = SurfaceShareUnderTest::start("use-count");
     share.publish_pool_slot_frame("pool-slot-held", 1);
     let iosurface = share.iosurface_registered_as("pool-slot-held");
-    let exchange_client = share.exchange_client_labelled("iosurface-import-under-test");
+    let exchange_client = share.exchange_client_labeled("iosurface-import-under-test");
 
     let held_frame = check_out_pixel_surface(&exchange_client, "pool-slot-held#1");
     assert!(
@@ -88,7 +88,7 @@ fn a_later_frame_over_a_cached_slot_reuses_the_slots_import() {
     let share = SurfaceShareUnderTest::start("slot-reuse");
     share.publish_pool_slot_frame("pool-slot-reused", 1);
     let iosurface = share.iosurface_registered_as("pool-slot-reused");
-    let exchange_client = share.exchange_client_labelled("iosurface-import-under-test");
+    let exchange_client = share.exchange_client_labeled("iosurface-import-under-test");
 
     let first_frame = check_out_pixel_surface(&exchange_client, "pool-slot-reused#1");
     let first_import = Arc::clone(&first_frame.iosurface_pool_slot_import);
@@ -118,7 +118,7 @@ fn a_retired_slot_leaves_the_cache_on_the_next_reply() {
     let share = SurfaceShareUnderTest::start("slot-retired");
     share.publish_pool_slot_frame("pool-slot-retired", 1);
     share.publish_pool_slot_frame("pool-slot-kept", 1);
-    let exchange_client = share.exchange_client_labelled("iosurface-import-under-test");
+    let exchange_client = share.exchange_client_labeled("iosurface-import-under-test");
     drop(check_out_pixel_surface(
         &exchange_client,
         "pool-slot-retired#1",
@@ -165,7 +165,7 @@ fn replacing_the_connection_empties_the_cache() {
     let share = SurfaceShareUnderTest::start("connection-replaced");
     share.publish_pool_slot_frame("pool-slot-before", 1);
     share.publish_pool_slot_frame("pool-slot-after", 1);
-    let exchange_client = share.exchange_client_labelled("iosurface-import-under-test");
+    let exchange_client = share.exchange_client_labeled("iosurface-import-under-test");
     drop(check_out_pixel_surface(
         &exchange_client,
         "pool-slot-before#1",
@@ -231,7 +231,7 @@ fn pooled_frames_cross_with_no_port_per_frame_once_the_slot_set_has() {
             POOL_SLOT_KEY,
         )
         .expect("the pool leases its slot a row");
-    let exchange_client = share.exchange_client_labelled("claim-table-read-under-test");
+    let exchange_client = share.exchange_client_labeled("claim-table-read-under-test");
     row_lease.row().publish_generation(1);
 
     let first_read_claim = exchange_client
@@ -299,7 +299,7 @@ fn the_service_going_away_releases_every_cached_slot() {
     }
     let share = SurfaceShareUnderTest::start("service-gone");
     share.publish_pool_slot_frame("pool-slot-orphaned", 1);
-    let exchange_client = share.exchange_client_labelled("iosurface-import-under-test");
+    let exchange_client = share.exchange_client_labeled("iosurface-import-under-test");
     let still_held_view = check_out_pixel_surface(&exchange_client, "pool-slot-orphaned#1");
     assert_eq!(
         exchange_client
@@ -458,7 +458,7 @@ fn cpu_access_locks_the_iosurface_and_a_dropped_frame_unlocks_it() {
     let share = SurfaceShareUnderTest::start("cpu-lock");
     share.publish_pool_slot_frame("pool-slot-locked", 1);
     let iosurface = share.iosurface_registered_as("pool-slot-locked");
-    let exchange_client = share.exchange_client_labelled("iosurface-import-under-test");
+    let exchange_client = share.exchange_client_labeled("iosurface-import-under-test");
 
     let frame = check_out_pixel_surface(&exchange_client, "pool-slot-locked#1");
     frame

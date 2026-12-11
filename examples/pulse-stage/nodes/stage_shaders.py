@@ -3,21 +3,21 @@
 
 """The stage's pictures, each a Slang shader the runtime compiles and runs on the GPU.
 
-`OrbitLights` draws seven coloured lights circling on black, swelling on the beat.
-`Kaleidoscope` folds whatever it is given into mirrored wedges around the centre, so the
+`OrbitLights` draws seven colored lights circling on black, swelling on the beat.
+`Kaleidoscope` folds whatever it is given into mirrored wedges around the center, so the
 lights, which never repeat on their own, come out symmetrical: a frame shows at a glance
 whether the shader ran. `ClockDigits` burns the stream's clock into the corner as seven-segment
 digits, so a still frame also shows that the stream is moving.
 
-Each helper is named for its node, since the runtime fuses neighbouring shaders into one
-kernel. Every picture is 16:9, so a point is measured in frame heights from the centre.
+Each helper is named for its node, since the runtime fuses neighboring shaders into one
+kernel. Every picture is 16:9, so a point is measured in frame heights from the center.
 """
 
 from __future__ import annotations
 
 from typing import Annotated
 
-from tatolab.stream import Color, Description, Texture, NumberRange, NumberStep, node
+from tatolab.stream import Color, Description, FormerlyNamed, Texture, NumberRange, NumberStep, node
 
 ORBIT_LIGHTS_SLANG = """
 static const float OrbitLights_WIDTH_IN_HEIGHTS = 1.7777778;
@@ -37,9 +37,9 @@ float4 OrbitLights(ImageInput size_from, float seconds, float speed, float pulse
         float lane = float(index) / float(OrbitLights_LIGHT_COUNT);
         float orbit = 0.1 + 0.045 * float(index);
         float angle = seconds * speed * (0.55 + 0.2 * float(index)) + lane * 6.2831853;
-        float2 centre = float2(cos(angle) * orbit * 1.7, sin(angle * 1.3) * orbit);
+        float2 center = float2(cos(angle) * orbit * 1.7, sin(angle * 1.3) * orbit);
         float reach = 0.022 + 0.018 * pulse;
-        float distance_squared = dot(point - centre, point - centre);
+        float distance_squared = dot(point - center, point - center);
         light += OrbitLights_hue(lane + seconds * 0.04) * (reach * reach) / (distance_squared + 0.0003);
     }
     return float4(saturate(light), 1.0);
@@ -59,18 +59,18 @@ float Kaleidoscope_ring(float radius, float pulse)
 
 float4 Kaleidoscope(ImageInput image, float segments, float spin, float pulse)
 {
-    float2 centred = (image.uv - 0.5) * float2(Kaleidoscope_WIDTH_IN_HEIGHTS, 1.0);
-    float radius = length(centred);
+    float2 centered = (image.uv - 0.5) * float2(Kaleidoscope_WIDTH_IN_HEIGHTS, 1.0);
+    float radius = length(centered);
     float wedge = Kaleidoscope_TURN / max(floor(segments), 2.0);
-    float angle = atan2(centred.y, centred.x) + spin * Kaleidoscope_TURN;
+    float angle = atan2(centered.y, centered.x) + spin * Kaleidoscope_TURN;
     float within_the_wedge = angle - wedge * floor(angle / wedge);
     float mirrored = abs(within_the_wedge - 0.5 * wedge);
     float zoom = 1.0 - 0.2 * pulse;
     float2 folded = float2(cos(mirrored), sin(mirrored)) * radius * zoom;
     float2 source = saturate(folded / float2(Kaleidoscope_WIDTH_IN_HEIGHTS, 1.0) + 0.5);
-    float3 colour = image.sample(source).rgb * (0.8 + 0.7 * pulse);
-    colour += Kaleidoscope_ring(radius, pulse) * float3(1.0, 0.85, 0.6);
-    return float4(saturate(colour), 1.0);
+    float3 color = image.sample(source).rgb * (0.8 + 0.7 * pulse);
+    color += Kaleidoscope_ring(radius, pulse) * float3(1.0, 0.85, 0.6);
+    return float4(saturate(color), 1.0);
 }
 """
 
@@ -89,9 +89,9 @@ float ClockDigits_bar(float2 point, float2 from, float2 to)
     return 1.0 - smoothstep(0.06, 0.1, distance_to_the_bar);
 }
 
-float ClockDigits_dot(float2 point, float2 centre)
+float ClockDigits_dot(float2 point, float2 center)
 {
-    return 1.0 - smoothstep(0.07, 0.11, length((point - centre) * float2(0.6, 1.0)));
+    return 1.0 - smoothstep(0.07, 0.11, length((point - center) * float2(0.6, 1.0)));
 }
 
 // How much of `point`, in a digit's cell from (0, 0) at its top left to (1, 1), the digit covers.
@@ -128,7 +128,7 @@ uint ClockDigits_digit_at(int index, uint tenths)
     return tenths % 10u;
 }
 
-float4 ClockDigits(ImageInput image, float seconds, float4 colour, float size)
+float4 ClockDigits(ImageInput image, float seconds, float4 color, float size)
 {
     float height = 0.09 * max(size, 0.1);
     float advance = 0.78 * height;
@@ -155,18 +155,18 @@ float4 ClockDigits(ImageInput image, float seconds, float4 colour, float size)
     }
 
     float3 behind = on_the_plate ? image.pixel.rgb * 0.35 : image.pixel.rgb;
-    return float4(lerp(behind, colour.rgb, cover * colour.a), image.pixel.a);
+    return float4(lerp(behind, color.rgb, cover * color.a), image.pixel.a);
 }
 """
 
 
-#: The clock's colour unless set: a warm white that reads over every hue the lights take.
+#: The clock's color unless set: a warm white that reads over every hue the lights take.
 WARM_WHITE = Color(1.0, 0.92, 0.55, 1.0)
 
 
 @node.meta(
     category="Pulse Stage",
-    description="Seven coloured lights circling on black. Wire a clock into seconds to set them moving and a pulse to make them swell on the beat.",
+    description="Seven colored lights circling on black. Wire a clock into seconds to set them moving and a pulse to make them swell on the beat.",
 )
 @node.shader(ORBIT_LIGHTS_SLANG)
 def OrbitLights(
@@ -190,7 +190,7 @@ def OrbitLights(
 
 @node.meta(
     category="Pulse Stage",
-    description="Fold the picture into mirrored wedges around its centre, with a ring that bursts outward on each pulse.",
+    description="Fold the picture into mirrored wedges around its center, with a ring that bursts outward on each pulse.",
 )
 @node.shader(KALEIDOSCOPE_SLANG)
 def Kaleidoscope(
@@ -222,7 +222,7 @@ def Kaleidoscope(
 def ClockDigits(
     image: Annotated[Texture, Description("The picture to stamp.")],
     seconds: Annotated[float, Description("The time to show, in seconds.")] = 0.0,
-    colour: Annotated[Color, Description("The digits' colour.")] = WARM_WHITE,
+    color: Annotated[Color, Description("The digits' color."), FormerlyNamed("colour")] = WARM_WHITE,
     size: Annotated[
         float,
         NumberRange(minimum=0.1, maximum=4.0),

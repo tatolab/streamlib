@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""One stream per `AlphaOverCompositor` scenario: colour sources into the compositor, then the probe.
+"""One stream per `AlphaOverCompositor` scenario: color sources into the compositor, then the probe.
 
 Each scenario's layers are data, so the test builds its reference composite
 from the same description the stream was wired from.
@@ -16,13 +16,13 @@ import alpha_over_compositor_probes
 from alpha_over_compositor_probes import (
     AlphaOverCompositeProbe,
     NeverPublishingVideoSource,
-    SolidPremultipliedColourSource,
+    SolidPremultipliedColorSource,
 )
 
 
 @dataclass(frozen=True)
 class CompositedLayerUnderTest:
-    """One layer: a solid colour source, or `None` for one that never publishes, and its placement."""
+    """One layer: a solid color source, or `None` for one that never publishes, and its placement."""
 
     premultiplied_rgba: "tuple[int, int, int, int] | None"
     width: int = alpha_over_compositor_probes.CANVAS_WIDTH
@@ -32,7 +32,7 @@ class CompositedLayerUnderTest:
     opacity: float = 1.0
 
 
-OPAQUE_GREY = (90, 90, 90, 255)
+OPAQUE_GRAY = (90, 90, 90, 255)
 OPAQUE_RED = (255, 0, 0, 255)
 OPAQUE_BLUE = (0, 0, 255, 255)
 
@@ -46,18 +46,18 @@ LAYERS_BY_SCENARIO: "dict[str, list[CompositedLayerUnderTest]]" = {
         CompositedLayerUnderTest((0, 160, 0, 160), width=6, height=6, x=-3, y=-3),
     ],
     "red_on_layer_1_blue_on_layer_2": [
-        CompositedLayerUnderTest(OPAQUE_GREY),
+        CompositedLayerUnderTest(OPAQUE_GRAY),
         CompositedLayerUnderTest(OPAQUE_RED, width=16, height=16, x=0, y=0),
         CompositedLayerUnderTest(OPAQUE_BLUE, width=16, height=16, x=8, y=4),
     ],
     "blue_on_layer_1_red_on_layer_2": [
-        CompositedLayerUnderTest(OPAQUE_GREY),
+        CompositedLayerUnderTest(OPAQUE_GRAY),
         CompositedLayerUnderTest(OPAQUE_BLUE, width=16, height=16, x=8, y=4),
         CompositedLayerUnderTest(OPAQUE_RED, width=16, height=16, x=0, y=0),
     ],
     # Layer 1 would cover the whole canvas if it ever sent a frame.
     "layer_1_never_sends": [
-        CompositedLayerUnderTest(OPAQUE_GREY),
+        CompositedLayerUnderTest(OPAQUE_GRAY),
         CompositedLayerUnderTest(None),
         CompositedLayerUnderTest(OPAQUE_RED, width=8, height=8, x=2, y=2),
     ],
@@ -68,7 +68,7 @@ LAYERS_BY_SCENARIO: "dict[str, list[CompositedLayerUnderTest]]" = {
     # Past the eight layers one dispatch lays: the ninth and tenth are laid over the composite
     # of the first eight, each a 2x2 square of its own, the tenth half covering the ninth.
     "ten_layers": [
-        CompositedLayerUnderTest(OPAQUE_GREY),
+        CompositedLayerUnderTest(OPAQUE_GRAY),
         *(
             CompositedLayerUnderTest((20 * index, 0, 0, 255), width=2, height=2, x=2 * index, y=0)
             for index in range(1, 8)
@@ -79,7 +79,7 @@ LAYERS_BY_SCENARIO: "dict[str, list[CompositedLayerUnderTest]]" = {
 }
 
 
-#: The layer added to a playing two-layer compositor, over grey and red.
+#: The layer added to a playing two-layer compositor, over gray and red.
 BLUE_LAYER_WIRED_WHILE_PLAYING = LAYERS_BY_SCENARIO["red_on_layer_1_blue_on_layer_2"][2]
 
 #: How often the probe of the stream a layer joins while playing reports the newest composite.
@@ -111,7 +111,7 @@ def _wire_the_scenario(
             source = stream_builder.add(NeverPublishingVideoSource)
         else:
             source = stream_builder.add(
-                SolidPremultipliedColourSource,
+                SolidPremultipliedColorSource,
                 input_values={
                     "width": layer.width,
                     "height": layer.height,
@@ -156,7 +156,7 @@ def ten_layers_into_the_compositor(stream_builder: StreamBuilder) -> None:
 
 
 @graph_generator
-def grey_and_red_into_the_compositor_reporting_until_stopped(stream_builder: StreamBuilder) -> None:
+def gray_and_red_into_the_compositor_reporting_until_stopped(stream_builder: StreamBuilder) -> None:
     """The first two layers of `red_on_layer_1_blue_on_layer_2`, its blue layer left to wire
     while the stream plays, the probe reporting the newest composite over and over."""
     _wire_the_scenario(

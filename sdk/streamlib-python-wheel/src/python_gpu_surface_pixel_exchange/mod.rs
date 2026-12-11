@@ -374,7 +374,7 @@ pub(crate) fn map_the_cpu_staging_without_reading_a_frame_in(
 
 /// Whether the surface is currently locked for CPU access, and for what.
 ///
-/// An access-discipline flag, not a synchronisation point — it performs
+/// An access-discipline flag, not a synchronization point — it performs
 /// no wait. Ordering against the producer comes from publication: a
 /// built-in source waits on its own timeline before it writes the
 /// surface id to its output port (the camera's V4L2 capture arm does this

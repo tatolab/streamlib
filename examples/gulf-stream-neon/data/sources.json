@@ -9,8 +9,8 @@
       "access": "OPeNDAP subset of tile N30W090, native resolution, no resampling",
       "license": "U.S. Government work, public domain (NOAA/NCEI); please credit NOAA NCEI",
       "data_timestamp": "2022 release (tile created 2022-09-30)",
-      "resolution": "15 arc-seconds (~0.004167 deg, ~460 m) ; grid 720 rows x 799 cols, cell-centred",
-      "arrays": {"elevation_m": "float32 [lat, lon], metres, positive up, negative below sea level; row 0 = NORTH edge, col 0 = WEST edge", "lat": "float32, descending (north to south)", "lon": "float32, ascending (west to east)"},
+      "resolution": "15 arc-seconds (~0.004167 deg, ~460 m) ; grid 720 rows x 799 cols, cell-centered",
+      "arrays": {"elevation_m": "float32 [lat, lon], meters, positive up, negative below sea level; row 0 = NORTH edge, col 0 = WEST edge", "lat": "float32, descending (north to south)", "lon": "float32, ascending (west to east)"},
       "notes": "Land heights come from a surface model (includes buildings/canopy), so max ~214 m over Miami is not terrain."
     },
     "surface_currents.npz": {

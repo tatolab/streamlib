@@ -46,7 +46,7 @@ pub use graph_answer_wire_types::{
     BundleMemberValueReadOnTheWire, ConfigNodeReferenceEdgeOnTheWire,
     FunctionNodeLanguageOnTheWire, GraphFragmentOnTheWire, GraphNodeKindOnTheWire,
     GraphNodeOnTheWire, GraphNodePortOnTheWire, GraphNodePortsOnTheWire, GraphToolResult,
-    InputValueComesFromOnTheWire, InputValueReadOnTheWire, LabelledNodeGroup,
+    InputValueComesFromOnTheWire, InputValueReadOnTheWire, LabeledNodeGroup,
     MachineWideGraphOnTheWire, PinGroupSlotOnTheWire, PortKindOnTheWire, PortStreamFactsOnTheWire,
     StreamGraphOnTheWire,
 };
@@ -78,7 +78,7 @@ pub use node_ui_wire_types::{
     ProjectNodeUiModule,
 };
 pub use ocio_wire_types::{
-    ColourSpaceInAnOcio, DisplayInAnOcio, ListColourSpacesToolResult, LookInAnOcio,
+    ColorSpaceInAnOcio, DisplayInAnOcio, ListColorSpacesToolResult, LookInAnOcio,
 };
 pub use project_code_check_wire_types::{
     ProjectCodeCheckFinding, ProjectCodeCheckKind, ProjectCodeCheckResult, ProjectCodeCheckRun,

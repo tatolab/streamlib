@@ -12,7 +12,7 @@ from tatolab.stream import ColorInfo, GpuSurfaceHandle
 
 __all__ = [
     "COLOR_TARGET_TEXTURE_USAGE",
-    "HOST_DRAWN_FRAME_COLOUR",
+    "HOST_DRAWN_FRAME_COLOR",
     "SAMPLED_ONLY_TEXTURE_USAGE",
     "TEXTURE_FORMAT",
     "copy_host_pixels_into_ring_texture",
@@ -30,7 +30,7 @@ COLOR_TARGET_TEXTURE_USAGE = ["render_attachment", "texture_binding"]
 SAMPLED_ONLY_TEXTURE_USAGE = ["texture_binding"]
 
 # What a frame skia or ModernGL drew on the host holds: display-referred sRGB.
-HOST_DRAWN_FRAME_COLOUR = ColorInfo(primaries="bt709", transfer="srgb", range="full")
+HOST_DRAWN_FRAME_COLOR = ColorInfo(primaries="bt709", transfer="srgb", range="full")
 
 
 def read_shader_source(shader_file_name: str) -> str:

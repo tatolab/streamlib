@@ -10,8 +10,8 @@ pixel along two slices of the hemisphere, as ground-truth ambient occlusion does
 from the surface the depth and normals pass drew. Its slices turn by a fixed 4x4 pattern of the
 pixel's place on the picture, never by the frame, so a still scene draws the same occlusion every
 frame. The second averages each 4x4 block of pixels that lie at about the same depth, so every
-pixel has all thirty-two slices and the pattern does not show. The colour pass reads the result
-at its pixel, with the multiple bounce of light Jimenez fits by the surface's colour.
+pixel has all thirty-two slices and the pattern does not show. The color pass reads the result
+at its pixel, with the multiple bounce of light Jimenez fits by the surface's color.
 """
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ OCCLUSION_TARGETS = {
     OCCLUSION: (OCCLUSION_FORMAT, DRAWN_AND_READ_USAGE),
 }
 
-#: The binding the colour pass reads the occlusion through.
+#: The binding the color pass reads the occlusion through.
 AMBIENT_OCCLUSION_BINDING = "ambient_occlusion"
 #: The bindings the passes read the depth and normals pass's targets and the scanned occlusion
 #: through.
@@ -70,7 +70,7 @@ OCCLUSION_PUSH_CONSTANT_FORMAT = "<28f"
 
 
 def rays_of(view: Any) -> "tuple[numpy.ndarray, numpy.ndarray]":
-    """The `origin` and `direction` rows, each three vectors, at the picture's centre and for a
+    """The `origin` and `direction` rows, each three vectors, at the picture's center and for a
     step of 1 along x and along y, of a view as `DrawingTextures.view` hands it back. The depth
     is the one the scene's passes measure: a perspective view's clip w, and an orthographic
     view's clip z from near to far."""
@@ -92,9 +92,9 @@ def rays_of(view: Any) -> "tuple[numpy.ndarray, numpy.ndarray]":
         direction = (second - first) / (depth_of(second) - depth_of(first))
         return first - depth_of(first) * direction, direction
 
-    centre, along_x, along_y = ray(0.0, 0.0), ray(1.0, 0.0), ray(0.0, 1.0)
-    origins = numpy.array([centre[0], along_x[0] - centre[0], along_y[0] - centre[0]])
-    directions = numpy.array([centre[1], along_x[1] - centre[1], along_y[1] - centre[1]])
+    center, along_x, along_y = ray(0.0, 0.0), ray(1.0, 0.0), ray(0.0, 1.0)
+    origins = numpy.array([center[0], along_x[0] - center[0], along_y[0] - center[0]])
+    directions = numpy.array([center[1], along_x[1] - center[1], along_y[1] - center[1]])
     return origins, directions
 
 
@@ -146,10 +146,10 @@ static const float PI = 3.14159265;
 static const float HALF_PI = 1.57079633;
 static const uint SLICES = {OCCLUSION_SLICES}u;
 static const uint STEPS = {OCCLUSION_STEPS}u;
-// The order a 4x4 block of pixels takes its slices' turn in, so neighbours differ the most.
+// The order a 4x4 block of pixels takes its slices' turn in, so neighbors differ the most.
 static const uint BLOCK_ORDER[16] = {{0u, 8u, 2u, 10u, 12u, 4u, 14u, 6u, 3u, 11u, 1u, 9u, 15u, 7u, 13u, 5u}};
 
-// The picture's place of a pixel's centre, from -1 to 1.
+// The picture's place of a pixel's center, from -1 to 1.
 float2 place_of(float2 pixel) {{
     return (pixel + 0.5) / seen.extent.xy * 2.0 - 1.0;
 }}
@@ -269,7 +269,7 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
 """
 )
 
-#: The colour pass's reading of the occlusion at its pixel, inserted with its binding's number in
+#: The color pass's reading of the occlusion at its pixel, inserted with its binding's number in
 #: place of `THE_AMBIENT_OCCLUSION_BINDING_NUMBER`.
 AMBIENT_OCCLUSION_READ_SLANG = f"""
 [[vk::binding(THE_AMBIENT_OCCLUSION_BINDING_NUMBER, 0)]] Sampler2D {AMBIENT_OCCLUSION_BINDING};
@@ -284,7 +284,7 @@ float ambient_occlusion_reaching(float4 position, float depth, float albedo) {{
     float2 found = {AMBIENT_OCCLUSION_BINDING}.Load(int3(int2(position.xy), 0)).xy;
     if (abs(found.y - depth) > 0.02 * depth + 1e-3) return 1.0;
     float visible = found.x;
-    // The light the occluded surfaces around it scatter back, by Jimenez's fit to its colour.
+    // The light the occluded surfaces around it scatter back, by Jimenez's fit to its color.
     float a = 2.0404 * albedo - 0.3324;
     float b = -4.7951 * albedo + 0.6417;
     float c = 2.7552 * albedo + 0.6903;
@@ -364,7 +364,7 @@ class AmbientOcclusion:
         return []
 
     def binding(self, gpu: Any, drawn: bool) -> "dict[str, Any]":
-        """What the colour pass binds: the occlusion when its passes are `drawn` this frame;
+        """What the color pass binds: the occlusion when its passes are `drawn` this frame;
         otherwise the stand-in that leaves the dome's light whole."""
         if drawn:
             return {AMBIENT_OCCLUSION_BINDING: self.targets[OCCLUSION]}

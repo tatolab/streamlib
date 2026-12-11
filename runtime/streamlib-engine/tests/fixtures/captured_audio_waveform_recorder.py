@@ -7,7 +7,7 @@ The measurement is taken inside the graph, over the whole known signal — this
 is a consumer like any other, reading the microphone's port over a real link.
 
 Blocks are placed by their own start samples rather than concatenated. Audio that
-went missing then stays missing, which is what lets `known_audio_signal analyse`
+went missing then stays missing, which is what lets `known_audio_signal analyze`
 see a hole; concatenating would close the gap and report a shorter signal that
 still decodes.
 """

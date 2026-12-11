@@ -7,8 +7,8 @@ use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDict, PyTuple, PyType};
-use streamlib::sdk::color::colour_space_names::{
-    AN_8_BIT_PICTURE_S_COLOUR_SPACE, ColourSpaceName, colour_space_of_id,
+use streamlib::sdk::color::color_space_names::{
+    AN_8_BIT_PICTURE_S_COLOR_SPACE, ColorSpaceName, color_space_of_id,
     refusal_of_a_picture_an_8_bit_display_input_cannot_read,
 };
 use streamlib::sdk::color::h273_color_vui::{
@@ -17,7 +17,7 @@ use streamlib::sdk::color::h273_color_vui::{
 use streamlib::sdk::iceoryx2::{
     ArrayFrameAttributeResidency, ArrayFrameDescriptorBody, ChannelsBlockDescriptorBody,
     DataChannelPayloadDescriptor, DataChannelPayloadDescriptorKind, GpuPoolSlotFrameDescriptorBody,
-    IMAGE_FRAME_NAMES_NO_COLOUR_SPACE, ImageFrameDescriptorBody, ImageFrameH273Colour,
+    IMAGE_FRAME_NAMES_NO_COLOR_SPACE, ImageFrameDescriptorBody, ImageFrameH273Color,
     InboundLinkName, InputPortMessagePayload, MessageGroupBoundary, MessageReadFromInputPort,
     PacketsUnitDescriptorBody, array_frame_attribute_table_of,
 };
@@ -315,7 +315,7 @@ impl MessageKindsOfTheRead {
         }
     }
 
-    /// These kinds, a picture arriving read only where it is 8-bit display colour when every
+    /// These kinds, a picture arriving read only where it is 8-bit display color when every
     /// one of `pixel_formats`, the ones the port declares, is 8-bit; an empty list takes any.
     pub(crate) fn taking_the_pixel_formats(
         mut self,
@@ -484,24 +484,24 @@ fn claimed_pooled_gpu_frame_of_the_read(
 /// The H.273 transfer code point of sRGB.
 const H273_TRANSFER_SRGB: u8 = 13;
 
-/// What an Image frame's colour space id names, as a reader takes it.
+/// What an Image frame's color space id names, as a reader takes it.
 #[derive(Clone, Copy, Debug)]
-enum ColourSpaceOfTheFrame {
-    /// A colour space of the table.
-    Named(&'static ColourSpaceName),
+enum ColorSpaceOfTheFrame {
+    /// A color space of the table.
+    Named(&'static ColorSpaceName),
     /// An id this reader's table lacks, from a writer with a newer one.
     Unknown(u16),
     /// None named, and none to infer.
     Unnamed,
 }
 
-impl ColourSpaceOfTheFrame {
-    /// The colour space `image_frame`, of `format`, names: the one its id names, or for an 8-bit
+impl ColorSpaceOfTheFrame {
+    /// The color space `image_frame`, of `format`, names: the one its id names, or for an 8-bit
     /// RGB picture naming none whose transfer is unspecified or sRGB, display-referred sRGB.
     fn of(image_frame: &ImageFrameDescriptorBody, format: TextureFormat) -> Self {
-        if image_frame.colour_space != IMAGE_FRAME_NAMES_NO_COLOUR_SPACE {
-            return colour_space_of_id(image_frame.colour_space)
-                .map_or(Self::Unknown(image_frame.colour_space), Self::Named);
+        if image_frame.color_space != IMAGE_FRAME_NAMES_NO_COLOR_SPACE {
+            return color_space_of_id(image_frame.color_space)
+                .map_or(Self::Unknown(image_frame.color_space), Self::Named);
         }
         let rgb_8_bit = matches!(
             format,
@@ -511,11 +511,11 @@ impl ColourSpaceOfTheFrame {
                 | TextureFormat::Bgra8UnormSrgb
         );
         let display_transfer = matches!(
-            image_frame.colour.transfer,
+            image_frame.color.transfer,
             H273_UNSPECIFIED | H273_TRANSFER_SRGB
         );
         if rgb_8_bit && display_transfer {
-            Self::Named(AN_8_BIT_PICTURE_S_COLOUR_SPACE)
+            Self::Named(AN_8_BIT_PICTURE_S_COLOR_SPACE)
         } else {
             Self::Unnamed
         }
@@ -536,45 +536,45 @@ pub(crate) enum PicturesTheInputTakes {
     /// Any picture.
     Any,
     /// Only 8-bit display pictures, as every pixel format it declares is 8-bit: a float picture,
-    /// one in a linear colour space or one in a colour space this reader cannot name is refused
-    /// rather than read as display colour.
+    /// one in a linear color space or one in a color space this reader cannot name is refused
+    /// rather than read as display color.
     Only8BitDisplay,
 }
 
-/// Refuse an Image frame of `format` in `colour_space` arriving on `port_name`, an input that
+/// Refuse an Image frame of `format` in `color_space` arriving on `port_name`, an input that
 /// takes only 8-bit display pictures, where it is not one.
 fn refuse_a_picture_an_8_bit_display_input_cannot_read(
     port_name: &str,
     format: TextureFormat,
-    colour_space: ColourSpaceOfTheFrame,
+    color_space: ColorSpaceOfTheFrame,
 ) -> PyResult<()> {
-    let colour_space_id = match colour_space {
-        ColourSpaceOfTheFrame::Named(space) => space.id,
-        ColourSpaceOfTheFrame::Unknown(id) => id,
-        ColourSpaceOfTheFrame::Unnamed => IMAGE_FRAME_NAMES_NO_COLOUR_SPACE,
+    let color_space_id = match color_space {
+        ColorSpaceOfTheFrame::Named(space) => space.id,
+        ColorSpaceOfTheFrame::Unknown(id) => id,
+        ColorSpaceOfTheFrame::Unnamed => IMAGE_FRAME_NAMES_NO_COLOR_SPACE,
     };
     match refusal_of_a_picture_an_8_bit_display_input_cannot_read(
         port_name,
         format as u32,
-        colour_space_id,
+        color_space_id,
     ) {
         Some(refusal) => Err(PyValueError::new_err(refusal)),
         None => Ok(()),
     }
 }
 
-/// The `tatolab.stream.ColorInfo` an Image frame's H.273 codes and colour space spell.
-fn color_info_of_the_image_frame_colour<'py>(
+/// The `tatolab.stream.ColorInfo` an Image frame's H.273 codes and color space spell.
+fn color_info_of_the_image_frame_color<'py>(
     python: Python<'py>,
-    colour: ImageFrameH273Colour,
-    colour_space: ColourSpaceOfTheFrame,
+    color: ImageFrameH273Color,
+    color_space: ColorSpaceOfTheFrame,
 ) -> PyResult<Bound<'py, PyAny>> {
     let [primaries, transfer, matrix, range] =
         color_info_axis_names_of_h273_color_vui(&H273ColorVui {
-            primaries: Some(colour.primaries),
-            transfer: Some(colour.transfer),
-            matrix: Some(colour.matrix),
-            full_range: match colour.range {
+            primaries: Some(color.primaries),
+            transfer: Some(color.transfer),
+            matrix: Some(color.matrix),
+            full_range: match color.range {
                 0 => Some(false),
                 1 => Some(true),
                 _ => None,
@@ -585,7 +585,7 @@ fn color_info_of_the_image_frame_colour<'py>(
     axes.set_item("transfer", transfer)?;
     axes.set_item("matrix", matrix)?;
     axes.set_item("range", range)?;
-    axes.set_item("space", colour_space.name())?;
+    axes.set_item("space", color_space.name())?;
     python
         .import("tatolab.stream.color_info")?
         .getattr("ColorInfo")?
@@ -608,9 +608,9 @@ pub(crate) fn image_frame_of_the_read<'py>(
             image_frame.format
         ))
     })?;
-    let colour_space = ColourSpaceOfTheFrame::of(&image_frame, format);
+    let color_space = ColorSpaceOfTheFrame::of(&image_frame, format);
     if pictures_the_input_takes == PicturesTheInputTakes::Only8BitDisplay {
-        refuse_a_picture_an_8_bit_display_input_cannot_read(port_name, format, colour_space)?;
+        refuse_a_picture_an_8_bit_display_input_cannot_read(port_name, format, color_space)?;
     }
     let (surface_id, _claim_held_while_the_frame_claims) = claimed_pooled_gpu_frame_of_the_read(
         python,
@@ -625,8 +625,8 @@ pub(crate) fn image_frame_of_the_read<'py>(
     fields.set_item("height", image_frame.height)?;
     fields.set_item("format", format.wire_name())?;
     fields.set_item(
-        "colour",
-        color_info_of_the_image_frame_colour(python, image_frame.colour, colour_space)?,
+        "color",
+        color_info_of_the_image_frame_color(python, image_frame.color, color_space)?,
     )?;
     fields.set_item("timestamp_ns", timestamp_ns)?;
     type_of_its_kind_built_offering_gpu_access(

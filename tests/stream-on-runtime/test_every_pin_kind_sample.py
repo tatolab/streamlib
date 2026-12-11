@@ -115,12 +115,12 @@ NODES_THAT_MUST_RUN_CLEANLY = (
 )
 
 #: More than the first converted picture: `bars_check` raises on the first one whose bars are
-#: not the colours `bars` wrote.
+#: not the colors `bars` wrote.
 PICTURES_SHOWING_THE_CONVERSION_RUNS = 10
 
-#: What `ColourBarsCheck` logs each time its count of frames read back right reaches a multiple
+#: What `ColorBarsCheck` logs each time its count of frames read back right reaches a multiple
 #: of its `report_every_frames`.
-COLOUR_BARS_READ_BACK_RIGHT = "colour bars read back right"
+COLOR_BARS_READ_BACK_RIGHT = "color bars read back right"
 
 #: The function nodes, which run inside the read of the stream's function node pool, since
 #: `glow` is a shader node and `beat` runs as Python.
@@ -244,19 +244,19 @@ def pictures_a_node_wrote_on(graph: dict[str, Any], node_id: str, output_name: s
     return int(written.get(output_name, 0))
 
 
-def colour_bars_read_back_right(
+def color_bars_read_back_right(
     local_api: LocalApiClient, project_directory: str, stream_id: str
 ) -> list[dict[str, Any]]:
-    """The records `ColourBarsCheck` logs once it has read every bar back the colour written."""
+    """The records `ColorBarsCheck` logs once it has read every bar back the color written."""
     records = local_api.call_tool(
         "logs", {"project_directory": project_directory, "stream": stream_id, "count": 4096}
     )["records"]
     return [
-        record for record in records if COLOUR_BARS_READ_BACK_RIGHT in record.get("message", "")
+        record for record in records if COLOR_BARS_READ_BACK_RIGHT in record.get("message", "")
     ]
 
 
-def assert_the_colour_bars_connect_through_a_texture_format_convert(
+def assert_the_color_bars_connect_through_a_texture_format_convert(
     tatolabd: TatolabdUnderTest,
     local_api: LocalApiClient,
     project_directory: str,
@@ -265,7 +265,7 @@ def assert_the_colour_bars_connect_through_a_texture_format_convert(
 ) -> None:
     """`connect` links the `bgra8_unorm` bars into the check that takes only `rgba8_unorm`
     through a `TextureFormatConvert` it places in the same edit; the check reads each bar back
-    the colour written, and one `undo` removes the node and both links."""
+    the color written, and one `undo` removes the node and both links."""
     connected = local_api.call_tool(
         "connect",
         {
@@ -293,7 +293,7 @@ def assert_the_colour_bars_connect_through_a_texture_format_convert(
             )
         time.sleep(POLL_INTERVAL_SECONDS)
     deadline = time.monotonic() + PICTURES_WRITTEN_TIMEOUT_SECONDS
-    while not colour_bars_read_back_right(local_api, project_directory, stream_id):
+    while not color_bars_read_back_right(local_api, project_directory, stream_id):
         graph_converting = local_api.graph(stream=stream_id)
         raising_because = (
             node_named(graph_converting, "bars_check")
@@ -303,7 +303,7 @@ def assert_the_colour_bars_connect_through_a_texture_format_convert(
         assert raising_because is None, raising_because
         if time.monotonic() >= deadline:
             raise AssertionError(
-                f"ColourBarsCheck logged no {COLOUR_BARS_READ_BACK_RIGHT!r} within "
+                f"ColorBarsCheck logged no {COLOR_BARS_READ_BACK_RIGHT!r} within "
                 f"{PICTURES_WRITTEN_TIMEOUT_SECONDS}s: {json.dumps(graph_converting)[:4000]}\n"
                 f"{tatolabd.recent_stderr()}"
             )
@@ -492,7 +492,7 @@ def test_the_sample_declaring_each_kind_of_pin_opens_plays_saves_and_reopens(
     } == CONTROL_NAMED_BY_EACH_CAPTION_INPUT, caption
     assert_the_stream_runs_cleanly_through_its_links(graph)
     assert_a_link_only_sweep_position_bridges_is_refused_naming_it(local_api, stream_id, graph)
-    assert_the_colour_bars_connect_through_a_texture_format_convert(
+    assert_the_color_bars_connect_through_a_texture_format_convert(
         tatolabd, local_api, project_directory, stream_id, graph
     )
     assert_a_retype_casts_through_the_samples_own_conversion_or_says_why_not(

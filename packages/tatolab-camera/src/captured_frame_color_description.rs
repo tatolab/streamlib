@@ -1,13 +1,13 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A captured frame's colour, each axis named the way `tatolab.stream.ColorInfo` names it.
+//! A captured frame's color, each axis named the way `tatolab.stream.ColorInfo` names it.
 
-use tatolab_module_sdk::{MODULE_HOST_H273_UNSPECIFIED, ModuleHostImageFrameH273Colour};
+use tatolab_module_sdk::{MODULE_HOST_H273_UNSPECIFIED, ModuleHostImageFrameH273Color};
 
 /// The H.273 four-tuple, each axis spelled as `tatolab.stream.ColorInfo` spells it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct CapturedFrameColourDescription {
+pub struct CapturedFrameColorDescription {
     pub primaries: Option<&'static str>,
     pub transfer: Option<&'static str>,
     pub matrix: Option<&'static str>,
@@ -27,7 +27,7 @@ pub fn matrix_name_or_the_players_fallback(
     }
 }
 
-/// H.273 `ColourPrimaries` code points and their `ColorInfo` names.
+/// H.273 `ColorPrimaries` code points and their `ColorInfo` names.
 const PRIMARIES_CODE_POINTS: &[(u8, &str)] = &[
     (1, "bt709"),
     (4, "bt470_m"),
@@ -96,7 +96,7 @@ fn code_point_of_name(code_points: &[(u8, &'static str)], name: Option<&str>) ->
     .unwrap_or(MODULE_HOST_H273_UNSPECIFIED)
 }
 
-/// The `ColorInfo` name of H.273 `ColourPrimaries` code point `code_point`.
+/// The `ColorInfo` name of H.273 `ColorPrimaries` code point `code_point`.
 pub fn primaries_name_of_h273_code_point(code_point: i32) -> Option<&'static str> {
     name_of_code_point(PRIMARIES_CODE_POINTS, code_point)
 }
@@ -111,11 +111,11 @@ pub fn matrix_name_of_h273_code_point(code_point: i32) -> Option<&'static str> {
     name_of_code_point(MATRIX_CODE_POINTS, code_point)
 }
 
-impl CapturedFrameColourDescription {
-    /// The four H.273 code points an Image frame states this colour with, an
+impl CapturedFrameColorDescription {
+    /// The four H.273 code points an Image frame states this color with, an
     /// absent axis unspecified.
-    pub fn image_frame_h273_colour(&self) -> ModuleHostImageFrameH273Colour {
-        ModuleHostImageFrameH273Colour {
+    pub fn image_frame_h273_color(&self) -> ModuleHostImageFrameH273Color {
+        ModuleHostImageFrameH273Color {
             primaries: code_point_of_name(PRIMARIES_CODE_POINTS, self.primaries),
             transfer: code_point_of_name(TRANSFER_CODE_POINTS, self.transfer),
             matrix: code_point_of_name(MATRIX_CODE_POINTS, self.matrix),
@@ -163,16 +163,16 @@ mod tests {
 
     #[test]
     fn a_description_states_its_axes_as_code_points_and_an_absent_one_unspecified() {
-        let colour = CapturedFrameColourDescription {
+        let color = CapturedFrameColorDescription {
             primaries: Some("bt709"),
             transfer: Some("srgb"),
             matrix: None,
             range: Some("limited"),
         }
-        .image_frame_h273_colour();
+        .image_frame_h273_color();
         assert_eq!(
-            colour,
-            ModuleHostImageFrameH273Colour {
+            color,
+            ModuleHostImageFrameH273Color {
                 primaries: 1,
                 transfer: 13,
                 matrix: MODULE_HOST_H273_UNSPECIFIED,

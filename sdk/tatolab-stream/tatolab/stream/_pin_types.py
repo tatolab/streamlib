@@ -223,9 +223,9 @@ def _a_finite_number(value: object, value_class: type, field: str) -> float:
 @final
 @dataclass(frozen=True, slots=True)
 class Color(PinValueOfParts):
-    """A colour: sRGB red, green and blue and alpha, each 0 for none and 1 for full.
+    """A color: sRGB red, green and blue and alpha, each 0 for none and 1 for full.
 
-    Red, green and blue are what a hex colour holds divided by 255, not linear light, and are
+    Red, green and blue are what a hex color holds divided by 255, not linear light, and are
     not multiplied by alpha. Alpha 1 is opaque.
     """
 

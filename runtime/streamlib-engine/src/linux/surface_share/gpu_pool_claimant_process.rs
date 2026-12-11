@@ -69,7 +69,7 @@ impl GpuPoolClaimantProcess {
             return;
         };
         // SAFETY: a valid pidfd, a signal number, no siginfo and no flags.
-        let signalled = unsafe {
+        let signaled = unsafe {
             libc::syscall(
                 libc::SYS_pidfd_send_signal,
                 pidfd.as_raw_fd(),
@@ -78,7 +78,7 @@ impl GpuPoolClaimantProcess {
                 0,
             )
         };
-        if signalled != 0 {
+        if signaled != 0 {
             let failure = std::io::Error::last_os_error();
             if failure.raw_os_error() != Some(libc::ESRCH) {
                 tracing::warn!(

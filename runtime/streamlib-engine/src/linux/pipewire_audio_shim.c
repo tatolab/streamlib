@@ -44,7 +44,7 @@ struct StreamLibPipeWireAudioStream {
     enum StreamLibPipeWireStreamDirection direction;
 
     /// Filled by the format callback on the loop thread, read by `open` once
-    /// negotiation has been signalled.
+    /// negotiation has been signaled.
     struct StreamLibPipeWireNegotiatedAudioFormat negotiated_format;
     bool format_was_negotiated;
     /// Set when the stream reaches `PW_STREAM_STATE_ERROR`, so a caller

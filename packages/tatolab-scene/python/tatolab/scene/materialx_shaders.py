@@ -269,7 +269,7 @@ _RADIANCE_LOOKUP = "mx_latlong_map_lookup(L, u_envMatrix, mx_latlong_alpha_to_lo
 _IRRADIANCE_LOOKUP = "mx_latlong_map_lookup(N, u_envMatrix, 0.0, u_envIrradiance)"
 
 
-#: The light the scene's dome light sends, its colour times its intensity, as the colour pass reads
+#: The light the scene's dome light sends, its color times its intensity, as the color pass reads
 #: it from the records: the first light of the dome kind.
 _DOME_RADIANCE_SLANG = """
 float3 dome_radiance() {
@@ -389,8 +389,8 @@ _LIGHT_TEXEL_SLANG = """float4 light_texel(uint light, uint texel) {
 }
 """
 
-#: What each field of MaterialX's `VertexData` is, in the colour pass's own `VertexToFragment`.
-_VERTEX_DATA_FROM_THE_COLOUR_PASS = {
+#: What each field of MaterialX's `VertexData` is, in the color pass's own `VertexToFragment`.
+_VERTEX_DATA_FROM_THE_COLOR_PASS = {
     "SV_Position": "fragment.clip_position",
     "positionWorld": "fragment.world_position",
     "normalWorld": "fragment.world_normal",
@@ -402,7 +402,7 @@ _VERTEX_DATA_FROM_THE_COLOUR_PASS = {
 
 @dataclass(frozen=True)
 class SceneRenderBindings:
-    """Where a Scene Render's colour pass binds what a MaterialX material's pixel shader reads
+    """Where a Scene Render's color pass binds what a MaterialX material's pixel shader reads
     beyond what its shared prelude declares: the images array the prelude declares, its two
     prefiltered environment cubes, its shadows' Slang, which declares the shadow views and atlases
     at the pass's own bindings and reads them in `shadow_reaching`, and the slot the material's
@@ -427,7 +427,7 @@ def scene_render_fragment(
     bindings: SceneRenderBindings,
     material: int,
 ) -> str:
-    """`shader`'s pixel shader as a Scene Render fragment stage after the colour pass's shared
+    """`shader`'s pixel shader as a Scene Render fragment stage after the color pass's shared
     `prelude`: each texture read from the drawing's images at the index `image_of_texture` gives
     it, the environment read from Scene Render's prefiltered cubes in place of MaterialX's two
     images and lit by the dome light's radiance, the light loop reading the scene's lights and
@@ -479,11 +479,11 @@ def scene_render_fragment(
         f"{_DOME_RADIANCE_SLANG}\n"
     )
     fields = re.findall(r"\b(\w+)\s*:\s*\w+\s*;", shader.vertex_data_struct)
-    unfilled = [field for field in fields if field not in _VERTEX_DATA_FROM_THE_COLOUR_PASS]
+    unfilled = [field for field in fields if field not in _VERTEX_DATA_FROM_THE_COLOR_PASS]
     if unfilled:
         raise MaterialXShaderNotGenerated(f"the shader reads {unfilled} from its vertex, which Scene Render does not hand on")
-    filled = "".join(f"    _vd.{field} = {_VERTEX_DATA_FROM_THE_COLOUR_PASS[field]};\n" for field in fields)
-    # The generator's entry point takes the colour pass's struct in place of its own, filling its
+    filled = "".join(f"    _vd.{field} = {_VERTEX_DATA_FROM_THE_COLOR_PASS[field]};\n" for field in fields)
+    # The generator's entry point takes the color pass's struct in place of its own, filling its
     # own from it: slangc cannot call the generator's entry point from another.
     entry = "float4 fragmentMain(VertexData _vd) : SV_Target\n{\n"
     if source.count(entry) != 1:

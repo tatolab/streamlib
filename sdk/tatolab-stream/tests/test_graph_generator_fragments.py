@@ -255,7 +255,7 @@ def invert_twice_grouped(stream_builder: StreamBuilder) -> None:
         first.output("video_to_downstream"), second.input("video_from_upstream")
     )
     stream_builder.group(
-        "invert", [first, second], description="inverts twice", colour="#f97316"
+        "invert", [first, second], description="inverts twice", color="#f97316"
     )
 
 
@@ -273,7 +273,7 @@ def test_a_generator_groups_nodes_of_its_fragment_by_name_under_a_title() -> Non
         {
             "title": "invert",
             "description": "inverts twice",
-            "colour": "#f97316",
+            "color": "#f97316",
             "nodes": ["first", "second"],
         }
     ]

@@ -476,10 +476,10 @@ fn log_an_answer_that_settled_no_link_wire_attempt(
 ) {
     match noted {
         OutOfProcessLinkWireAnswerNoted::SettledItsAttempt => {}
-        OutOfProcessLinkWireAnswerNoted::DroppedAsTheAnswerToACancelledAttempt => {
+        OutOfProcessLinkWireAnswerNoted::DroppedAsTheAnswerToACanceledAttempt => {
             tracing::debug!(
                 "[{node_run_id}] its helper process answered command {command_id} for link \
-                 '{link_id}', an attempt a newer one or the link's unwiring cancelled; dropped"
+                 '{link_id}', an attempt a newer one or the link's unwiring canceled; dropped"
             );
         }
         OutOfProcessLinkWireAnswerNoted::DroppedAsTheAnswerToNoCommandAwaited => {

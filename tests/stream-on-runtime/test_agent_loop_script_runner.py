@@ -592,7 +592,7 @@ def test_a_literal_the_schema_declares_only_at_another_position_fails_the_run() 
 
 def test_arguments_the_params_schema_refuses_fail_the_run() -> None:
     document = build_a_graph_document()
-    the_step_named(document, "edit")["arguments"]["operations"][0]["colour"] = {"$given": "source_label"}
+    the_step_named(document, "edit")["arguments"]["operations"][0]["color"] = {"$given": "source_label"}
 
     with pytest.raises(AgentLoopScriptRunFailed, match="params schema"):
         played(agent_loop_script_from(document), ContractBackedAgentSession(the_committed_control_contract()))

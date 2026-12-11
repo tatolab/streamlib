@@ -13,14 +13,14 @@ from tatolab.stream import Asset, Color, Rectangle, Transform, Vector2, Vector3,
 from tatolab.stream._pin_types import PIN_VALUE_CLASSES, PinValueOfParts
 
 
-def test_a_colour_is_opaque_unless_it_says_otherwise_and_holds_its_numbers_as_floats() -> None:
-    colour = Color(1, 0.5, 0.2)
-    assert colour.parts == (1.0, 0.5, 0.2, 1.0)
-    assert isinstance(colour.red, float)
-    assert colour.stored_value() == {"red": 1.0, "green": 0.5, "blue": 0.2, "alpha": 1.0}
+def test_a_color_is_opaque_unless_it_says_otherwise_and_holds_its_numbers_as_floats() -> None:
+    color = Color(1, 0.5, 0.2)
+    assert color.parts == (1.0, 0.5, 0.2, 1.0)
+    assert isinstance(color.red, float)
+    assert color.stored_value() == {"red": 1.0, "green": 0.5, "blue": 0.2, "alpha": 1.0}
 
 
-def test_a_colour_number_outside_0_to_1_is_kept_as_given() -> None:
+def test_a_color_number_outside_0_to_1_is_kept_as_given() -> None:
     assert Color(2.0, -0.5, 0.0, 1.0).parts == (2.0, -0.5, 0.0, 1.0)
 
 
@@ -89,9 +89,9 @@ def test_a_part_that_is_no_finite_number_is_refused(not_a_number: object) -> Non
 
 
 def test_a_value_is_frozen() -> None:
-    colour = Color(1.0, 1.0, 1.0)
+    color = Color(1.0, 1.0, 1.0)
     with pytest.raises(AttributeError):
-        colour.red = 0.0  # pyright: ignore[reportAttributeAccessIssue]
+        color.red = 0.0  # pyright: ignore[reportAttributeAccessIssue]
 
 
 def test_each_value_class_has_its_own_value_type() -> None:

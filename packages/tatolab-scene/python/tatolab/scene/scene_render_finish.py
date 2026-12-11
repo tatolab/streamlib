@@ -2,12 +2,12 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """Scene Render's finish of the stage camera's picture: temporal anti-aliasing and bloom, drawn
-between the colour pass and the tone map.
+between the color pass and the tone map.
 
-Anti-aliasing moves the colour pass's picture by a different fraction of a pixel each frame,
+Anti-aliasing moves the color pass's picture by a different fraction of a pixel each frame,
 along the Halton (2, 3) sequence, and blends each frame into the picture kept from the frames
 before, found where the camera saw the same point a frame earlier from the depth and normals
-pass's depth. What the frames before hold is first clipped to the spread of the colours around
+pass's depth. What the frames before hold is first clipped to the spread of the colors around
 the pixel this frame, so a surface that moved leaves no trail, and blended by brightness so a
 bright pixel does not flicker. This is the method Karis lays out ("High Quality Temporal
 Supersampling", 2014), with the variance clipping of Salvi ("An Excursion in Temporal
@@ -37,8 +37,8 @@ from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 from .scene_render_frame_passes import (
     DRAWN_AND_READ_USAGE,
     FLOAT32_LARGEST,
-    HDR_COLOUR,
-    HDR_COLOUR_FORMAT,
+    HDR_COLOR,
+    HDR_COLOR_FORMAT,
     NEARNESS,
     SHOWN_AS_IT_ARRIVES,
     FramePass,
@@ -64,20 +64,20 @@ BLOOM_LEVELS = 4
 JITTER_PHASES = 8
 #: The share of this frame's light in each anti-aliased pixel, where the frames before are kept.
 CURRENT_SHARE = 0.1
-#: How many times wider than the spread of the colours around a pixel the frames before may
+#: How many times wider than the spread of the colors around a pixel the frames before may
 #: stray from them where the point drawn there has not moved.
 STILL_WIDENING = 2.0
 
 #: The names the anti-aliasing's `PassTargets` hold its two pictures under: one is drawn into
 #: each frame while the other, drawn the frame before, is read.
 HISTORY_TARGETS = {
-    "history 0": (HDR_COLOUR_FORMAT, DRAWN_AND_READ_USAGE),
-    "history 1": (HDR_COLOUR_FORMAT, DRAWN_AND_READ_USAGE),
+    "history 0": (HDR_COLOR_FORMAT, DRAWN_AND_READ_USAGE),
+    "history 1": (HDR_COLOR_FORMAT, DRAWN_AND_READ_USAGE),
 }
 #: The name the finished light of a frame that is not anti-aliased is kept under, copied in after
 #: its passes, for a pass of the next frame to read as the anti-aliasing's history is read.
 LIGHT_KEPT = "light kept"
-LIGHT_KEPT_TARGETS = {LIGHT_KEPT: (HDR_COLOUR_FORMAT, DRAWN_AND_READ_USAGE)}
+LIGHT_KEPT_TARGETS = {LIGHT_KEPT: (HDR_COLOR_FORMAT, DRAWN_AND_READ_USAGE)}
 
 #: `float4 at, at_x, at_y, along, along_x, along_y, settings, jitter;`: where the point drawn at a
 #: pixel lands in the frame before's clip space, `at + depth * along`, each affine in the pixel's
@@ -174,16 +174,16 @@ float3 from_ycocg(float3 c) {{
 // history stays sharp as it is read again each frame.
 float4 history_at(float2 uv, float2 size) {{
     float2 position = uv * size;
-    float2 centre = floor(position - 0.5) + 0.5;
-    float2 f = position - centre;
+    float2 center = floor(position - 0.5) + 0.5;
+    float2 f = position - center;
     float2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
     float2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
     float2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
     float2 w3 = f * f * (-0.5 + 0.5 * f);
     float2 w12 = w1 + w2;
-    float2 at0 = (centre - 1.0) / size;
-    float2 at3 = (centre + 2.0) / size;
-    float2 at12 = (centre + w2 / w12) / size;
+    float2 at0 = (center - 1.0) / size;
+    float2 at3 = (center + 2.0) / size;
+    float2 at12 = (center + w2 / w12) / size;
     float4 sum = {FINISH_HISTORY_BINDING}.SampleLevel(float2(at12.x, at0.y), 0) * (w12.x * w0.y)
         + {FINISH_HISTORY_BINDING}.SampleLevel(float2(at0.x, at12.y), 0) * (w0.x * w12.y)
         + {FINISH_HISTORY_BINDING}.SampleLevel(at12, 0) * (w12.x * w12.y)
@@ -206,9 +206,9 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     float kept_share = before.settings.z;
     if (kept_share <= 0.0) return current;
     float exposure = before.settings.w;
-    // The spread of the colours around the pixel this frame, the history is clipped to; and this
-    // frame's light at the pixel's own centre, its neighbours each weighed by how near the point
-    // it drew, moved by the jitter, lies to that centre, as a Blackman-Harris filter fitted by a
+    // The spread of the colors around the pixel this frame, the history is clipped to; and this
+    // frame's light at the pixel's own center, its neighbors each weighed by how near the point
+    // it drew, moved by the jitter, lies to that center, as a Blackman-Harris filter fitted by a
     // Gaussian weighs it, and by its brightness, so a bright edge is smoothed as it is seen.
     float4 sum = 0.0;
     float4 lowest = float4(1e30, 1e30, 1e30, 1e30);
@@ -381,7 +381,7 @@ class PictureFinish:
     def __init__(self, gpu: Any) -> None:
         def kernel(label: str, fragment: str, push_format: "str | None") -> Any:
             return gpu.create_graphics_kernel(
-                color_attachment_formats=[HDR_COLOUR_FORMAT],
+                color_attachment_formats=[HDR_COLOR_FORMAT],
                 vertex_source=FULL_SCREEN_TRIANGLE_SLANG,
                 fragment_source=fragment,
                 push_constant_size=struct.calcsize(push_format) if push_format else 0,
@@ -411,7 +411,7 @@ class PictureFinish:
         self._drawn_last = 0
         self._viewed_before: Any = None
         self._frame = 0
-        # The jitter the anti-aliasing this frame blends for, which the colour pass draws with;
+        # The jitter the anti-aliasing this frame blends for, which the color pass draws with;
         # `None` while this frame is not anti-aliased.
         self._jitter: "tuple[float, float] | None" = None
         # What this frame's anti-aliasing leaves as the frame before once it is drawn: the
@@ -426,8 +426,8 @@ class PictureFinish:
         self.bloom_up: "list[Any]" = []
         self._refused: "set[tuple[str, tuple[int, int]]]" = set()
 
-    def colour_view(self, view: Any, extent: "tuple[int, int]") -> Any:
-        """The view the colour pass draws through: `view` moved by the jitter of this frame's
+    def color_view(self, view: Any, extent: "tuple[int, int]") -> Any:
+        """The view the color pass draws through: `view` moved by the jitter of this frame's
         `anti_aliasing_passes`, unmoved where it has none."""
         if self._jitter is None:
             return view
@@ -449,14 +449,14 @@ class PictureFinish:
     def anti_aliasing_passes(
         self, gpu: Any, drawn: PassTargets, extent: "tuple[int, int]", view: Any, exposure: float
     ) -> "tuple[list[FramePass], Any]":
-        """The anti-aliasing of the light the colour pass draws into `drawn` through
-        `colour_view(view, …)`, and the picture of light it leaves for the passes after; none,
-        and the colour pass's light, where the GPU refuses its pictures."""
+        """The anti-aliasing of the light the color pass draws into `drawn` through
+        `color_view(view, …)`, and the picture of light it leaves for the passes after; none,
+        and the color pass's light, where the GPU refuses its pictures."""
         self._jitter = None
         held_at = self.history.size
         if not self._held("anti-aliasing", extent, lambda: self.history.fit(gpu, *extent)):
             self.turned_off_anti_aliasing()
-            return [], drawn[HDR_COLOUR]
+            return [], drawn[HDR_COLOR]
         if held_at != extent:
             # Pictures acquired afresh hold nothing of the frames before.
             self._viewed_before = None
@@ -475,7 +475,7 @@ class PictureFinish:
                 self.anti_aliasing_kernel,
                 {
                     "bindings": {
-                        FINISH_LIGHT_BINDING: drawn[HDR_COLOUR],
+                        FINISH_LIGHT_BINDING: drawn[HDR_COLOR],
                         FINISH_HISTORY_BINDING: reading,
                         FINISH_NEARNESS_BINDING: drawn[NEARNESS],
                         FINISH_SHOWN_BINDING: drawn[SHOWN_AS_IT_ARRIVES],
@@ -562,9 +562,9 @@ class PictureFinish:
             acquired: "list[Any]" = []
             try:
                 for size in sizes:
-                    acquired.append(gpu.acquire_texture(*size, HDR_COLOUR_FORMAT, DRAWN_AND_READ_USAGE))
+                    acquired.append(gpu.acquire_texture(*size, HDR_COLOR_FORMAT, DRAWN_AND_READ_USAGE))
                 for size in sizes[:-1]:
-                    acquired.append(gpu.acquire_texture(*size, HDR_COLOUR_FORMAT, DRAWN_AND_READ_USAGE))
+                    acquired.append(gpu.acquire_texture(*size, HDR_COLOR_FORMAT, DRAWN_AND_READ_USAGE))
             except BaseException:
                 for texture in acquired:
                     texture.close()

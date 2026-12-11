@@ -71,7 +71,7 @@ pub use pin_group::{
 };
 pub use port_stream_facts::{
     ImageStreamContentLightLevel, ImageStreamFacts, ImageStreamFrameRate,
-    ImageStreamMasteringDisplayColourVolume, PacketsStreamFacts, PortStreamFacts,
+    ImageStreamMasteringDisplayColorVolume, PacketsStreamFacts, PortStreamFacts,
     StreamFactsOfAnotherPinType, refuse_stream_facts_of_another_pin_type,
 };
 pub use value_input_declaration::{

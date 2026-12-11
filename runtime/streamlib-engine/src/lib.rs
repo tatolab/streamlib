@@ -174,7 +174,7 @@ pub mod apple_coreaudio_audio_tier {
     pub use crate::apple::responsible_gui_application::responsible_gui_application_name;
 }
 
-/// The resolved colour → V4L2 direction of the engine's V4L2 colour map, for
+/// The resolved color → V4L2 direction of the engine's V4L2 color map, for
 /// the virtual camera's loopback door, which signals a V4L2 output device at
 /// `S_FMT` with it.
 #[cfg(target_os = "linux")]

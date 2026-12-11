@@ -8,7 +8,7 @@ The signal itself is `known_audio_signal.generate_signal()` — the same samples
 IOProc, so the two
 fixtures measure one reference and a difference between them is StreamLib's,
 not the signal's. Generated rather than read back from a WAV so no
-quantisation sits between the reference and what is played.
+quantization sits between the reference and what is played.
 
 The format is the fixture sink's — PipeWire's null sink, or a Mac's built-in
 speakers: 48 kHz stereo `f32`. It is stated rather than

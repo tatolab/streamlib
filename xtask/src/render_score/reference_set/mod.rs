@@ -21,7 +21,7 @@ pub const EEVEE_KIND: &str = "eevee";
 /// capture of footage is graded against, as Cycles is for a scene.
 pub const ACES_REFERENCE_KIND: &str = "aces";
 
-/// What a picture's `url` starts with when it is published nowhere, as footage whose licence
+/// What a picture's `url` starts with when it is published nowhere, as footage whose license
 /// keeps it off the internet: the rest says how to make it into the reference cache.
 pub const UNPUBLISHED_PICTURE_URL_PREFIX: &str = "unpublished:";
 

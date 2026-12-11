@@ -152,7 +152,7 @@ class SpectrumListening:
         self.beat = max(beat_kick, self.beat - dt * 3.5)
         self.energy += (shown_sum / BAND_COUNT - self.energy) * min(1.0, dt * 6.0)
 
-        # Neighbours pull on each other, so the spectrum opens as a wave rather than in blocks.
+        # Neighbors pull on each other, so the spectrum opens as a wave rather than in blocks.
         clocks = [
             0.25 * raw_clocks[max(0, i - 1)] + 0.5 * raw_clocks[i] + 0.25 * raw_clocks[min(BAND_COUNT - 1, i + 1)]
             for i in range(BAND_COUNT)

@@ -42,7 +42,7 @@ const CARRIED_PACKAGE_DOWNLOADS_RELATIVE_TO_WORKSPACE: &str =
 const SCAFFOLD_PYTHON_VERSION_RELATIVE_TO_WORKSPACE: &str =
     "sdk/tatolab-stream/scaffold_template/python-version";
 
-/// The macOS every macOS artefact is built for, which picks the most specific wheel.
+/// The macOS every macOS artifact is built for, which picks the most specific wheel.
 const MACOS_DEPLOYMENT_TARGET_OF_THE_CARRIED_WHEELS: &str = "26.0";
 
 /// Where uv's own Python download metadata points, and where python-build-standalone publishes

@@ -217,7 +217,7 @@ pub(crate) struct EscalateResponseOk {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) width: Option<u32>,
 
-    /// Whether the host can honour a write-back for this export. Set on
+    /// Whether the host can honor a write-back for this export. Set on
     /// `open_device_export_staging` responses. True only when the surface's
     /// sole backing is its own pooled allocation: a frame its producer also
     /// published as a registered texture is still the producer's, and a

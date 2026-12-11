@@ -14,7 +14,7 @@ pub(crate) struct EscalateRequestCopyDeviceExportStagingBackToSurface {
     /// surface's own allocation so every other holder observes it, and signals
     /// `refill_done` at end-of-submit. Refused when the surface's export is
     /// read-only — the write-back path belongs to surfaces whose only backing
-    /// is their own pooled allocation. Answers with the signalled
+    /// is their own pooled allocation. Answers with the signaled
     /// `timeline_value`, absent where the device exports no timeline.
     pub(crate) surface_id: String,
 }
@@ -53,7 +53,7 @@ pub(crate) struct EscalateRequestOpenDeviceExportStaging {
     /// where the device exports one, its `refill_done` timeline with the
     /// surface-share service, and answers
     /// with the id they are registered under. Pool allocations are DMA-BUF-
-    /// flavoured wherever the device exports DMA-BUF, external device APIs
+    /// flavored wherever the device exports DMA-BUF, external device APIs
     /// import OPAQUE_FD, and on NVIDIA one allocation cannot export both,
     /// which is why the staging exists at all.
     /// The `ok` response carries `handle_id` (the surface-share id to check
@@ -136,7 +136,7 @@ pub(crate) struct EscalateRequestRunCpuReadbackCopy {
     /// `direction: image_to_buffer` reads the frame into the staging;
     /// `buffer_to_image` publishes an edit of it back, and is refused
     /// unless a read happened first — an unfilled staging holds
-    /// uninitialised memory, not an edit.
+    /// uninitialized memory, not an edit.
     ///
     /// The subprocess reaches the staging's memory through
     /// `open_cpu_readback_staging` plus the surface-share check-out that

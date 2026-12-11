@@ -361,7 +361,7 @@ impl UsdaLayer {
         let name = unique_prim_name(None, "Mesh", primitive.index(), sibling_names);
         let mesh_path = format!("{}/{name}", holder.node_path);
         let material = primitive.material();
-        // A primitive with no material has glTF's default one, whose base colour is white.
+        // A primitive with no material has glTF's default one, whose base color is white.
         let [red, green, blue, _] = material.pbr_metallic_roughness().base_color_factor();
         let material_path = material_prim_path(material.index());
         self.binds_the_default_material |= material.index().is_none();

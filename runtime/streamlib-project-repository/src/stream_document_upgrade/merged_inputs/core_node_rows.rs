@@ -9,7 +9,7 @@ use super::{MergedInput, MergedInto, MergedPart};
 
 /// Each input of a node type that became one input.
 pub(in crate::stream_document_upgrade) const MERGED_INPUTS: &[MergedInput] = &[
-    // Duotone's shadow and highlight colours, three numbers each.
+    // Duotone's shadow and highlight colors, three numbers each.
     MergedInput {
         node_type: "core_nodes.color:Duotone",
         input: "dark",
@@ -50,7 +50,7 @@ pub(in crate::stream_document_upgrade) const MERGED_INPUTS: &[MergedInput] = &[
             MergedPart::Fixed(1.0),
         ],
     },
-    // Chroma Key's key colour.
+    // Chroma Key's key color.
     MergedInput {
         node_type: "core_nodes.filters:ChromaKey",
         input: "key",
@@ -71,7 +71,7 @@ pub(in crate::stream_document_upgrade) const MERGED_INPUTS: &[MergedInput] = &[
             MergedPart::Fixed(1.0),
         ],
     },
-    // Gradient's two colours.
+    // Gradient's two colors.
     MergedInput {
         node_type: "core_nodes.generators:Gradient",
         input: "start",
@@ -112,7 +112,7 @@ pub(in crate::stream_document_upgrade) const MERGED_INPUTS: &[MergedInput] = &[
             MergedPart::Fixed(1.0),
         ],
     },
-    // Radial Gradient's centre and two colours.
+    // Radial Gradient's center and two colors.
     MergedInput {
         node_type: "core_nodes.generators:RadialGradient",
         input: "center",
@@ -184,7 +184,7 @@ pub(in crate::stream_document_upgrade) const MERGED_INPUTS: &[MergedInput] = &[
             },
         ],
     },
-    // Circle's centre and colour.
+    // Circle's center and color.
     MergedInput {
         node_type: "core_nodes.generators:Circle",
         input: "center",
@@ -220,7 +220,7 @@ pub(in crate::stream_document_upgrade) const MERGED_INPUTS: &[MergedInput] = &[
             MergedPart::Fixed(1.0),
         ],
     },
-    // Rectangle's centre and colour.
+    // Rectangle's center and color.
     MergedInput {
         node_type: "core_nodes.generators:Rectangle",
         input: "center",

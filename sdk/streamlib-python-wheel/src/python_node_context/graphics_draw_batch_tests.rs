@@ -265,7 +265,7 @@ assert len(sent) == 1 and [d["kernel_id"] for d in sent[0]["draws"]] == ["kernel
 }
 
 #[test]
-fn a_batch_takes_its_colour_targets_from_an_iterator() {
+fn a_batch_takes_its_color_targets_from_an_iterator() {
     run_against_a_stand_in_parent(
         r#"
 with batch_0 as frame:
@@ -282,14 +282,14 @@ assert sent[0]["draws"][0]["color_target_uuids"] == ["target"], sent
 }
 
 #[test]
-fn a_draw_sends_several_colour_targets_and_keeps_the_ones_keep_names() {
+fn a_draw_sends_several_color_targets_and_keeps_the_ones_keep_names() {
     run_against_a_stand_in_parent(
         r#"
 with batch_0 as frame:
     frame.draw(
         first,
         bindings={"source_image": "source"},
-        color_targets=["colour", "normals"],
+        color_targets=["color", "normals"],
         extent=(64, 64),
         vertex_count=3,
         depth_target="depth",
@@ -297,7 +297,7 @@ with batch_0 as frame:
     )
     draw_into(frame, second, "target")
 first_draw, second_draw = sent[0]["draws"]
-assert first_draw["color_target_uuids"] == ["colour", "normals"], first_draw
+assert first_draw["color_target_uuids"] == ["color", "normals"], first_draw
 assert first_draw["keep_color_targets"] == [False, True], first_draw
 assert first_draw["keep_depth_target"] is True, first_draw
 assert second_draw["keep_color_targets"] == [False], second_draw
@@ -306,7 +306,7 @@ assert second_draw["keep_depth_target"] is False, second_draw
 try:
     first.draw(
         bindings={"source_image": "source"},
-        color_targets=["colour"],
+        color_targets=["color"],
         extent=(64, 64),
         vertex_count=3,
         keep=["elsewhere"],
@@ -318,10 +318,10 @@ else:
 try:
     first.draw(
         bindings={"source_image": "source"},
-        color_targets=["colour"],
+        color_targets=["color"],
         extent=(64, 64),
         vertex_count=3,
-        keep="colour",
+        keep="color",
     )
 except TypeError as refusal:
     assert "keep is a list of targets" in str(refusal), refusal
@@ -333,14 +333,14 @@ assert len(sent) == 1, sent
 }
 
 #[test]
-fn a_draw_into_chosen_levels_sends_one_level_per_colour_target() {
+fn a_draw_into_chosen_levels_sends_one_level_per_color_target() {
     run_against_a_stand_in_parent(
         r#"
 with batch_0 as frame:
     frame.draw(
         first,
         bindings={"source_image": "source"},
-        color_targets=["colour", "normals"],
+        color_targets=["color", "normals"],
         extent=(8, 8),
         vertex_count=3,
         color_target_mip_levels=[3, 0],
@@ -353,28 +353,28 @@ assert "color_target_mip_levels" not in second_draw, second_draw
 try:
     first.draw(
         bindings={"source_image": "source"},
-        color_targets=["colour", "normals"],
+        color_targets=["color", "normals"],
         extent=(8, 8),
         vertex_count=3,
         color_target_mip_levels=[3],
     )
 except ValueError as refusal:
-    assert "names 1 levels for 2 colour targets" in str(refusal), refusal
+    assert "names 1 levels for 2 color targets" in str(refusal), refusal
 else:
-    raise AssertionError("a draw sent fewer levels than colour targets")
+    raise AssertionError("a draw sent fewer levels than color targets")
 "#,
     );
 }
 
 #[test]
-fn a_draw_into_chosen_faces_sends_one_face_per_colour_target() {
+fn a_draw_into_chosen_faces_sends_one_face_per_color_target() {
     run_against_a_stand_in_parent(
         r#"
 with batch_0 as frame:
     frame.draw(
         first,
         bindings={"source_image": "source"},
-        color_targets=["colour", "normals"],
+        color_targets=["color", "normals"],
         extent=(8, 8),
         vertex_count=3,
         color_target_array_layers=[4, 0],
@@ -387,15 +387,15 @@ assert "color_target_array_layers" not in second_draw, second_draw
 try:
     first.draw(
         bindings={"source_image": "source"},
-        color_targets=["colour", "normals"],
+        color_targets=["color", "normals"],
         extent=(8, 8),
         vertex_count=3,
         color_target_array_layers=[4],
     )
 except ValueError as refusal:
-    assert "names 1 faces for 2 colour targets" in str(refusal), refusal
+    assert "names 1 faces for 2 color targets" in str(refusal), refusal
 else:
-    raise AssertionError("a draw sent fewer faces than colour targets")
+    raise AssertionError("a draw sent fewer faces than color targets")
 "#,
     );
 }

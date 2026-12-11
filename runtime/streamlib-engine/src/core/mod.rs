@@ -92,7 +92,7 @@ pub use descriptors::{
     ChannelsOutputPortSampleRate, ChannelsOutputPortSampleType, CodeExamples, DescribedDeclaration,
     DescriptionLintFinding, DescriptionLintProblem, FunctionNodeLanguage, ImageOutputPortFrameRate,
     ImageStreamContentLightLevel, ImageStreamFacts, ImageStreamFrameRate,
-    ImageStreamMasteringDisplayColourVolume, NodeClassImportPath, NodeClassShortName,
+    ImageStreamMasteringDisplayColorVolume, NodeClassImportPath, NodeClassShortName,
     NodeDescriptor, NodeKind, NodeReferenceInConfig, NodeRuntime, NodeScheduling,
     NodeValueLifetime, PacketsStreamFacts, PortDescriptor, PortStreamFacts,
     lint_the_descriptions_of_a_node_type, output_port_frame_rate_resolved_against_config,

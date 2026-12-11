@@ -360,7 +360,7 @@ impl PaintedIOSurfaceSenderOfTheBrowserHost {
             },
             painted_texture_number,
         };
-        // SAFETY: a send of a fully initialised message of the stated size.
+        // SAFETY: a send of a fully initialized message of the stated size.
         let mach_return = unsafe {
             mach_msg(
                 std::ptr::addr_of_mut!(message).cast(),

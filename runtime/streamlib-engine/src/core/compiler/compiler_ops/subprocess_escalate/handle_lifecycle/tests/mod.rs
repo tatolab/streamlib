@@ -15,7 +15,7 @@ mod node_output_pool_slot_tests;
 mod one_off_acquisition_count_and_memory_budget_tests;
 mod tensor_storage_buffer_tests;
 #[cfg(target_os = "linux")]
-mod texture_export_flavour_tests;
+mod texture_export_flavor_tests;
 
 /// The handle id an escalate acquire answered, or its refusal's message.
 #[cfg(any(target_os = "linux", target_os = "macos"))]

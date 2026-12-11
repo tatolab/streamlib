@@ -171,10 +171,10 @@ fn a_view_nodes_setting_its_views_settings_do_not_declare_or_type_is_refused() {
     assert!(refusal.contains("\"loud\""), "{refusal}");
     let refusal = stream
         .stream
-        .set_pin_value(&level_id, "colour", None, Some(json!(3)))
+        .set_pin_value(&level_id, "color", None, Some(json!(3)))
         .expect_err("a setting the view does not declare is refused")
         .to_string();
-    assert!(refusal.contains("colour"), "{refusal}");
+    assert!(refusal.contains("color"), "{refusal}");
 
     let refusal = stream
         .stream

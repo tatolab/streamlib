@@ -168,7 +168,7 @@ mod tests {
         let catalog = the_catalog_merged_from_the_entries_of([
             ("camera", &video),
             ("telemetry", &telemetry),
-            ("odour", &unknown),
+            ("odor", &unknown),
         ]);
         assert_eq!(
             catalog["video"]["renditions"]["camera"]["codec"],
@@ -183,7 +183,7 @@ mod tests {
             Some(telemetry)
         );
         assert_eq!(
-            the_catalog_entry_of_the_track_named(&catalog, "odour"),
+            the_catalog_entry_of_the_track_named(&catalog, "odor"),
             None
         );
     }

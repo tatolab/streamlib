@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Generate and analyse a known audio signal, with no StreamLib in the path.
+"""Generate and analyze a known audio signal, with no StreamLib in the path.
 
 The vivid property: this runs whether or not the engine compiles, so a failing
 run tells you which side is broken. numpy is the only dependency, and the
@@ -31,8 +31,8 @@ reference.
 Two capture paths, one analysis. `digital` is a path with no air in it — a
 PipeWire null sink's monitor, a Core Audio process tap — and is held to every
 bound below. `acoustic` is a speaker heard by a microphone: the level is the
-volume knob's, the room adds noise and reverberation and the drivers colour
-the spectrum, so the capture is normalised first and held to what survives
+volume knob's, the room adds noise and reverberation and the drivers color
+the spectrum, so the capture is normalized first and held to what survives
 that — the tone's frequency, the symbols, their spacing, and any exact digital
 zeros, which the air never delivers and only a capture-side hole leaves.
 """
@@ -143,13 +143,13 @@ ACOUSTIC_MAX_CUMULATIVE_INTERVAL_ERROR_MS = MAX_CUMULATIVE_INTERVAL_ERROR_MS
 
 
 class CapturePath(NamedTuple):
-    """What a capture is held to, by the kind of path it travelled.
+    """What a capture is held to, by the kind of path it traveled.
 
     A bound of None is reported and never judged.
     """
 
     name: str
-    normalises_gain: bool
+    normalizes_gain: bool
     sound_threshold: float
     quiet_before_a_symbol_seconds: float
     max_fundamental_error_hz: float
@@ -166,7 +166,7 @@ class CapturePath(NamedTuple):
 
 DIGITAL_CAPTURE_PATH = CapturePath(
     name="digital",
-    normalises_gain=False,
+    normalizes_gain=False,
     sound_threshold=SOUND_THRESHOLD,
     quiet_before_a_symbol_seconds=QUIET_BEFORE_A_SYMBOL_SECONDS,
     max_fundamental_error_hz=MAX_FUNDAMENTAL_ERROR_HZ,
@@ -186,7 +186,7 @@ DIGITAL_CAPTURE_PATH = CapturePath(
 # reported only. A capture-side hole still shows, as exact zeros.
 ACOUSTIC_CAPTURE_PATH = CapturePath(
     name="acoustic",
-    normalises_gain=True,
+    normalizes_gain=True,
     sound_threshold=ACOUSTIC_SOUND_THRESHOLD,
     quiet_before_a_symbol_seconds=ACOUSTIC_QUIET_BEFORE_A_SYMBOL_SECONDS,
     max_fundamental_error_hz=ACOUSTIC_MAX_FUNDAMENTAL_ERROR_HZ,
@@ -403,7 +403,7 @@ def decode_dtmf(
     """Every digit in the signal, each with the instant it started.
 
     The edge is found first and the digit classified afterwards, rather than
-    classifying on a fixed window grid: a grid quantises every onset to its own
+    classifying on a fixed window grid: a grid quantizes every onset to its own
     width, which would put the smallest detectable loss at several device
     quanta instead of below one.
     """
@@ -538,8 +538,8 @@ def write_spectrogram_png(path, samples, rate):
     magnitude = numpy.array(columns).T
     decibels = 20.0 * numpy.log10(magnitude + 1e-9)
     decibels = numpy.clip(decibels, decibels.max() - 70.0, decibels.max())
-    normalised = (decibels - decibels.min()) / max(float(numpy.ptp(decibels)), 1e-9)
-    image = numpy.flipud((normalised * 255).astype(numpy.uint8))
+    normalized = (decibels - decibels.min()) / max(float(numpy.ptp(decibels)), 1e-9)
+    image = numpy.flipud((normalized * 255).astype(numpy.uint8))
     # Blue → yellow, so a tone reads as a bright line on a dark field.
     rgb = numpy.dstack(
         [image, image, (255 - image * 0.7).astype(numpy.uint8)]
@@ -627,11 +627,11 @@ def acoustic_levels(captured, rate, onset, gain):
     }
 
 
-def analyse(captured_path, spectrogram_path, capture_path=DIGITAL_CAPTURE_PATH):
+def analyze(captured_path, spectrogram_path, capture_path=DIGITAL_CAPTURE_PATH):
     captured, rate = read_wav(captured_path)
     gain = 1.0
     samples = captured
-    if capture_path.normalises_gain:
+    if capture_path.normalizes_gain:
         gain = gain_that_brings_the_loudest_sound_to_the_reference(captured, rate)
         if gain is None:
             return {"verdict": "FAIL", "reason": "the capture is silent end to end"}
@@ -641,7 +641,7 @@ def analyse(captured_path, spectrogram_path, capture_path=DIGITAL_CAPTURE_PATH):
         return {"verdict": "FAIL", "reason": "the capture is silent end to end"}
 
     aligned = samples[onset:]
-    # From what was captured rather than what was normalised, so the amplitude
+    # From what was captured rather than what was normalized, so the amplitude
     # reported is the one the path delivered.
     tone_metrics = measure_reference_tone(captured[onset:], rate)
     decoded = decode_dtmf(
@@ -724,7 +724,7 @@ def analyse(captured_path, spectrogram_path, capture_path=DIGITAL_CAPTURE_PATH):
     if report["symbols"] != DTMF_DIGITS:
         failures.append("symbols")
     if report["captured_sample_rate"] != SAMPLE_RATE:
-        # Everything else normalises by the file's own header rate, so a path
+        # Everything else normalizes by the file's own header rate, so a path
         # that genuinely resampled cancels out of every other measurement and
         # an 8 kHz capture of this signal reads as perfectly healthy.
         failures.append("captured_sample_rate")
@@ -771,7 +771,7 @@ def analyse(captured_path, spectrogram_path, capture_path=DIGITAL_CAPTURE_PATH):
 
 USAGE = (
     "Usage: known_audio_signal.py generate <signal.wav> [--inject silence|drop|gain]\n"
-    "       known_audio_signal.py analyse <captured.wav> <spectrogram.png> "
+    "       known_audio_signal.py analyze <captured.wav> <spectrogram.png> "
     "[--path digital|acoustic]\n"
     "       known_audio_signal.py exact-digital-silence <captured.wav>"
 )
@@ -784,14 +784,14 @@ def main(argv):
             signal = signal_with_injected_fault(signal, argv[4])
         write_wav(argv[2], signal)
         return 0
-    if len(argv) >= 4 and argv[1] == "analyse":
+    if len(argv) >= 4 and argv[1] == "analyze":
         capture_path = DIGITAL_CAPTURE_PATH
         if len(argv) >= 5:
             if len(argv) != 6 or argv[4] != "--path" or argv[5] not in CAPTURE_PATHS:
                 print(USAGE, file=sys.stderr)
                 return 2
             capture_path = CAPTURE_PATHS[argv[5]]
-        report = analyse(argv[2], argv[3], capture_path)
+        report = analyze(argv[2], argv[3], capture_path)
         print(json.dumps(report, indent=2))
         # The exit status IS the verdict, so a caller gates on it without
         # parsing anything.

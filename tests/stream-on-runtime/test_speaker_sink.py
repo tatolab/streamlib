@@ -12,7 +12,7 @@ running this actually has, and these assertions hold on all of them — the last
 arm needs no audio library at all, so this still runs in a container. The
 speaker's port declares a 48 kHz stereo `f32` window and its playback stream
 opens in that format, which the backend converts to the device. What is *not*
-asserted here is that a tone played out comes back recognisable; that
+asserted here is that a tone played out comes back recognizable; that
 needs a device on both ends of a loop and lives in the engine's own fixture,
 `runtime/streamlib-engine/tests/fixtures/verify_audio_loopback.sh`.
 """

@@ -108,7 +108,7 @@ pub enum ProjectRepositoryRefusal {
     NodeTypeGroupIsNotAPath { node_type: String, group: String },
     #[error(
         "the OpenColorIO setup {ocio:?} is neither one of OCIO's built-ins by its `ocio://` name \
-         nor a path inside the project, as `colour/studio.ocio`"
+         nor a path inside the project, as `color/studio.ocio`"
     )]
     OcioIsNotAnOcioName { ocio: String },
     #[error(

@@ -172,7 +172,7 @@ def GrayscaleCompute(
 
         # The capture's timestamp, not the effect's: downstream orders frames by it.
         grayscale_frame_to_downstream.write(
-            TextureToWrite.of_texture(grayscale_frame_texture, frame.colour),
+            TextureToWrite.of_texture(grayscale_frame_texture, frame.color),
             timestamp_ns=frame.timestamp_ns,
         )
 

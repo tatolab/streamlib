@@ -4,7 +4,7 @@
 use streamlib::sdk::iceoryx2::{
     ArrayFrameAttributeResidency, ArrayFrameAttributeRow, ArrayFrameDescriptorBody,
     DataChannelPayloadDescriptor, GpuPoolSlotFrameDescriptorBody, ImageFrameDescriptorBody,
-    ImageFrameH273Colour, array_frame_attribute_table_of,
+    ImageFrameH273Color, array_frame_attribute_table_of,
 };
 use streamlib::sdk::rhi::TextureFormat;
 
@@ -26,13 +26,13 @@ fn image_frame_of(
             width: 640,
             height: 360,
             format: format as u32,
-            colour: ImageFrameH273Colour {
+            color: ImageFrameH273Color {
                 primaries: 1,
                 transfer: 13,
                 matrix: 1,
                 range: 1,
             },
-            colour_space: 0,
+            color_space: 0,
         }),
         slot,
     )

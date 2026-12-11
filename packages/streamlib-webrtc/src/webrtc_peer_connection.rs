@@ -5,11 +5,11 @@
 //! peer connection they build, and the offer/answer exchange they make.
 //!
 //! The two differ in their media direction and in nothing else at this layer,
-//! so the protocol name is a parameter here exactly as it is on the signalling
+//! so the protocol name is a parameter here exactly as it is on the signaling
 //! client, and every refusal names the caller rather than this module.
 
 use crate::error::{Result, WebRtcExtensionError};
-use crate::http_signalling::WhipWhepSignallingClient;
+use crate::http_signaling::WhipWhepSignalingClient;
 use std::sync::Arc;
 use std::time::Duration;
 use webrtc::api::APIBuilder;
@@ -175,7 +175,7 @@ pub(crate) async fn create_offer_once_ice_has_gathered(
     peer_connection: &Arc<RTCPeerConnection>,
     protocol: &'static str,
 ) -> Result<String> {
-    let refusal = |what: String| WebRtcExtensionError::Signalling { protocol, what };
+    let refusal = |what: String| WebRtcExtensionError::Signaling { protocol, what };
 
     let offer = peer_connection
         .create_offer(None)
@@ -218,7 +218,7 @@ pub(crate) async fn apply_the_relays_answer(
     protocol: &'static str,
 ) -> Result<()> {
     let answer = RTCSessionDescription::answer(sdp_answer).map_err(|failure| {
-        WebRtcExtensionError::Signalling {
+        WebRtcExtensionError::Signaling {
             protocol,
             what: format!("the relay's answer is not valid SDP: {failure}"),
         }
@@ -226,7 +226,7 @@ pub(crate) async fn apply_the_relays_answer(
     peer_connection
         .set_remote_description(answer)
         .await
-        .map_err(|failure| WebRtcExtensionError::Signalling {
+        .map_err(|failure| WebRtcExtensionError::Signaling {
             protocol,
             what: format!("the relay's answer was not accepted: {failure}"),
         })
@@ -256,7 +256,7 @@ const CLOSE_BUDGET: Duration = Duration::from_secs(3);
 /// Close the peer connection and DELETE the session, bounded as a whole.
 pub(crate) async fn close_the_session(
     peer_connection: &Arc<RTCPeerConnection>,
-    signalling: &WhipWhepSignallingClient,
+    signaling: &WhipWhepSignalingClient,
     session_url: &str,
     protocol: &'static str,
 ) {
@@ -264,7 +264,7 @@ pub(crate) async fn close_the_session(
         if let Err(failure) = peer_connection.close().await {
             tracing::warn!(protocol, %failure, "closing the peer connection failed");
         }
-        signalling.delete_session(session_url).await;
+        signaling.delete_session(session_url).await;
     };
 
     if tokio::time::timeout(CLOSE_BUDGET, closing).await.is_err() {

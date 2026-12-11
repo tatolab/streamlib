@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The engine's conversion of an 8-bit RGBA or BGRA Image frame into an `rgba8_unorm` one: the
-//! colour converter's image-to-image kernel samples the frame into a scratch texture, which is
+//! color converter's image-to-image kernel samples the frame into a scratch texture, which is
 //! copied into a pixel buffer from the converting node's own output pool, in one submission.
 
 use streamlib_ipc_types::ImageFrameDescriptorBody;
@@ -78,7 +78,7 @@ impl RgbaOrBgraImageFrameToPooledRgbaConversionStage {
 
     /// Convert the Image frame `image` names into the next pixel buffer of the node's output
     /// pool, answering the `rgba8_unorm` Image frame that names it, of `image`'s extent and
-    /// colour. A frame of a format outside
+    /// color. A frame of a format outside
     /// [`TEXTURE_FORMATS_THE_IMAGE_TO_IMAGE_KERNEL_SAMPLES_AS_STORED`](crate::core::rhi::TEXTURE_FORMATS_THE_IMAGE_TO_IMAGE_KERNEL_SAMPLES_AS_STORED)
     /// is refused naming it. A scratch texture of a new shape is allocated through `gpu`'s
     /// escalate.
@@ -228,8 +228,8 @@ impl RgbaOrBgraImageFrameToPooledRgbaConversionStage {
             width,
             height,
             format: TextureFormat::Rgba8Unorm as u32,
-            colour: image.colour,
-            colour_space: image.colour_space,
+            color: image.color,
+            color_space: image.color_space,
         })
     }
 }

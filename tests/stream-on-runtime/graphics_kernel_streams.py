@@ -3,7 +3,7 @@
 
 """One stream per graphics-kernel probe.
 
-A kernel probe needs no upstream: it acquires its own input texture and colour
+A kernel probe needs no upstream: it acquires its own input texture and color
 target and reports from `setup`, so its stream is one node. The rendered-frame
 readers are the exception — each reads, downstream, the frame a producer
 rendered.
@@ -26,7 +26,7 @@ from graphics_kernel_probes import (
 )
 from kept_and_several_target_probes import (
     KeptTargetsFrameProducer,
-    TwoColourTargetsFrameProducer,
+    TwoColorTargetsFrameProducer,
 )
 
 
@@ -108,8 +108,8 @@ def kept_targets_frame_read_through_cpu_downstream(stream_builder: StreamBuilder
 
 
 @graph_generator
-def two_colour_targets_frame_read_through_cpu_downstream(stream_builder: StreamBuilder) -> None:
-    producer = stream_builder.add(TwoColourTargetsFrameProducer)
+def two_color_targets_frame_read_through_cpu_downstream(stream_builder: StreamBuilder) -> None:
+    producer = stream_builder.add(TwoColorTargetsFrameProducer)
     reader = stream_builder.add(RenderedFrameCpuReader)
     stream_builder.connect(
         producer.output("video_to_downstream"), reader.input("video_from_upstream")

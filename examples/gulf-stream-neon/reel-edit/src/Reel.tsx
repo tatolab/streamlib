@@ -143,7 +143,7 @@ const Crop: React.FC<{ src: string; from: number; crop: Rect; box: Rect; size?: 
   );
 };
 
-// A part of the recording scaled to fill a box, cropped from its centre: the 9:16 cut fills the frame.
+// A part of the recording scaled to fill a box, cropped from its center: the 9:16 cut fills the frame.
 const Fill: React.FC<{ src: string; from: number; crop: Rect; box: Rect; size?: [number, number] }> = ({ src, from, crop, box, size = [1920, 1080] }) => {
   const scale = Math.max(box.w / crop.w, box.h / crop.h);
   const cx = crop.x + crop.w / 2;

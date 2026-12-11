@@ -85,7 +85,7 @@ float main(VertexToFragment fragment) : SV_Target0 {{
 
 #: The card shadow pass's fragment stage: a card shadow's caster, cut out by its card's mask, as
 #: its depth along the view as `1 / (1 + d)` and its card's shadow strength, which its record's
-#: colour holds.
+#: color holds.
 SCENE_RENDER_CARD_SHADOW_FRAGMENT_SLANG = SCENE_RENDER_SHARED_SLANG + f"""
 float2 main(VertexToFragment fragment) : SV_Target0 {{
     uint2 tile = uint2(fragment.clip_position.xy) / {CARD_SHADOW_TILE_SIZE}u;

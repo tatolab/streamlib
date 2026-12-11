@@ -164,8 +164,8 @@ fn a_fragment_placed_twice_reads_each_placements_own_setter_by_its_uuid() {
     ))
     .expect("each placement reads its own setter");
     let links = &resolution.graph_the_runtime_runs.links;
-    assert!(links.contains(&link(("warm/palette", "colour"), ("warm/tint", "shade_in"))));
-    assert!(links.contains(&link(("cool/palette", "colour"), ("cool/tint", "shade_in"))));
+    assert!(links.contains(&link(("warm/palette", "color"), ("warm/tint", "shade_in"))));
+    assert!(links.contains(&link(("cool/palette", "color"), ("cool/tint", "shade_in"))));
 }
 
 /// Mental-revert: finding a setter by its UUID on any level reads the `warm` placement's setter
@@ -220,7 +220,7 @@ fn a_get_inside_a_fragment_reads_the_enclosing_setter_its_uuid_names() {
              "input_values": {"variable": "tone"}},
         ]),
         serde_json::json!([
-            {"source": {"node": "palette", "port": "colour"},
+            {"source": {"node": "palette", "port": "color"},
              "target": {"node": "set-shade", "port": "value"}},
         ]),
     ))
@@ -229,6 +229,6 @@ fn a_get_inside_a_fragment_reads_the_enclosing_setter_its_uuid_names() {
         resolution
             .graph_the_runtime_runs
             .links
-            .contains(&link(("palette", "colour"), ("look/tint", "shade_in")))
+            .contains(&link(("palette", "color"), ("look/tint", "shade_in")))
     );
 }

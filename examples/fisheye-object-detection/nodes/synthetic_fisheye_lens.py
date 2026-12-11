@@ -76,9 +76,9 @@ void main(uint3 invocation : SV_DispatchThreadID) {
     // A pull: this invocation owns one output texel and samples the input
     // texel that lands on it. Under a barrel the scale is below one, so it
     // reaches inward, which pushes the picture outward.
-    float2 centre = frame_centre(extent);
-    float scale = radial_scale(normalised_radius(at, extent), lens.k1, lens.k2);
-    float2 source_texel = centre + (float2(at) - centre) * scale;
+    float2 center = frame_center(extent);
+    float scale = radial_scale(normalized_radius(at, extent), lens.k1, lens.k2);
+    float2 source_texel = center + (float2(at) - center) * scale;
 
     // Outside the sensor a lens projects nothing. The sampler clamps to the
     // edge, which would smear the border outward, so this writes black.
@@ -187,7 +187,7 @@ def SyntheticFisheyeLens(
 
         # The capture's timestamp, not the lens's: downstream orders by it.
         fisheye_frame_to_downstream.write(
-            TextureToWrite.of_texture(fisheye_frame_texture, frame.colour),
+            TextureToWrite.of_texture(fisheye_frame_texture, frame.color),
             timestamp_ns=frame.timestamp_ns,
         )
 

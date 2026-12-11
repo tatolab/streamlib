@@ -13,7 +13,7 @@ use crate::core::graph::graph_variable_resolution::{
     ValueASetVariableHolds,
 };
 use crate::core::graph::{cast_exposed_name_to_url_safe, node_names_listed_for_a_refusal};
-use crate::core::json_schema::{GraphResponse, LabelledNodeGroup, LinkPortRefOutput};
+use crate::core::json_schema::{GraphResponse, LabeledNodeGroup, LinkPortRefOutput};
 use crate::core::nodes::NodeTypesOneStreamResolves;
 use crate::core::{Error, PortDirection, Result};
 
@@ -22,14 +22,14 @@ use super::{
 };
 
 /// What the graph holds that runs nothing, as drawn: fragments, variables, interface nodes and
-/// the stream level's labelled groups and canvas notes, so `graph` renders them back.
+/// the stream level's labeled groups and canvas notes, so `graph` renders them back.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct GraphOnlyNodesAsDrawn {
     pub fragments_as_drawn: GraphFragmentsAsDrawn,
     pub variables_as_drawn: GraphVariablesAsDrawn,
     pub connection_wires_as_drawn: ConnectionWiresAsDrawn,
     pub interface_as_drawn: GraphInterfaceAsDrawn,
-    pub groups_as_drawn: Vec<LabelledNodeGroup>,
+    pub groups_as_drawn: Vec<LabeledNodeGroup>,
     pub studio_as_drawn: Option<serde_json::Value>,
     pub links_set_aside: Vec<LinkSetAside>,
 }

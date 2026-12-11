@@ -210,7 +210,7 @@ fn an_acquisition_at_the_budget_refuses_at_once_and_never_waits() {
         let releasing_registry_of_another_node = std::sync::Arc::clone(&another_node);
         let one_offs_another_node_holds = &one_offs_another_node_holds;
         scope.spawn(move || {
-            let _signalled_or_the_body_failed = release_signal_rx.recv();
+            let _signaled_or_the_body_failed = release_signal_rx.recv();
             for one_off in one_offs_another_node_holds {
                 release_a_handle_over_the_escalate_op(
                     &releasing_sandbox,

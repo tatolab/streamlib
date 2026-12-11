@@ -4,7 +4,7 @@
 """Render the S-Log3 reference clip's frames through the ACES reference transforms, for
 `cargo xtask render-score` to grade a capture of the clip against.
 
-The clip and its frames are kept out of the repository and published nowhere: the clip's licence
+The clip and its frames are kept out of the repository and published nowhere: the clip's license
 lets it be used, not handed on. `scripts/render_slog3_clip_reference.json` names where the clip
 is downloaded from and the SHA-256 it and each frame must have; this script makes both in the
 reference cache:
@@ -115,7 +115,7 @@ def upsampled_chroma(chroma: numpy.ndarray) -> numpy.ndarray:
 
 def aces_of_slog3(code_values: numpy.ndarray) -> numpy.ndarray:
     """ACES2065-1 from S-Log3 / S-Gamut3.Cine code values, as the Academy's CTL converts them."""
-    linear = colour.models.log_decoding_SLog3(code_values, in_normalised_code_value=True, out_reflection=True)
+    linear = colour.models.log_decoding_SLog3(code_values, in_normalized_code_value=True, out_reflection=True)
     to_ap0 = colour.matrix_RGB_to_RGB(
         colour.RGB_COLOURSPACES["S-Gamut3.Cine"], colour.RGB_COLOURSPACES["ACES2065-1"],
         chromatic_adaptation_transform="CAT02",

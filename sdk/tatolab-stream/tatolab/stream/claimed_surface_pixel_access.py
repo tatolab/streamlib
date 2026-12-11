@@ -349,7 +349,7 @@ class ClaimedSurfacePixelAccess:
     `surface_id` and a type that names its own passes it at class creation:
     `class DepthFrame(ClaimedSurfacePixelAccess, surface_id_field="depth_id")`.
     A type over more than one surface declares them together instead, with
-    `surface_id_fields=("colour_id", "depth_id")`, and reaches each through
+    `surface_id_fields=("color_id", "depth_id")`, and reaches each through
     `pixel_access_to_the_surface_declared_in` — the bare doors below refuse a
     type holding several rather than guess which surface was meant.
 

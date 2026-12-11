@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""An image's colour description: its H.273 axes, and the colour space it is in by name."""
+"""An image's color description: its H.273 axes, and the color space it is in by name."""
 
 from __future__ import annotations
 
@@ -28,15 +28,15 @@ Range = Literal["full", "limited"]
 
 @dataclass(frozen=True)
 class ColorInfo:
-    """H.273 / ITU-T VUI four-tuple, and the colour space by name. ``None`` means unspecified.
+    """H.273 / ITU-T VUI four-tuple, and the color space by name. ``None`` means unspecified.
 
-    ``space`` names the colour space a picture's pixels are in, as OCIO's ACES studio config
+    ``space`` names the color space a picture's pixels are in, as OCIO's ACES studio config
     names it: ``"ACEScg"``, ``"Linear Rec.709 (sRGB)"``, ``"sRGB - Display"``,
-    ``"S-Log3 S-Gamut3.Cine"`` and the rest of that config's colour spaces. A picture written
+    ``"S-Log3 S-Gamut3.Cine"`` and the rest of that config's color spaces. A picture written
     naming another raises, listing the names it can carry. An 8-bit RGB picture that names
     none, its transfer sRGB or unspecified, reads as ``"sRGB - Display"``. An input whose pixel
-    formats are all 8-bit refuses a float picture, one in a linear colour space, or one in a
-    colour space this runtime cannot name, as it arrives.
+    formats are all 8-bit refuses a float picture, one in a linear color space, or one in a
+    color space this runtime cannot name, as it arrives.
     """
 
     primaries: Primaries | None = None

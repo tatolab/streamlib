@@ -329,7 +329,7 @@ pub enum PinLinkWarning {
         /// The input member's meaning.
         input_meaning: String,
     },
-    /// A Vector is read as a Color, its components as colour channels.
+    /// A Vector is read as a Color, its components as color channels.
     VectorReadAsAColor,
     /// The output may send Menu options the input does not list.
     MenuOptionsTheInputDoesNotList {

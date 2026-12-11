@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A link closing a loop of function nodes, where `connect` judges a link by the node types of
-//! its level before anything is written, is refused as that judgement refuses it before the
+//! its level before anything is written, is refused as that judgment refuses it before the
 //! `PreviousValue` node is added; one it takes is closed through that node, and a retry under
 //! its key names the node as inserted to close the loop.
 

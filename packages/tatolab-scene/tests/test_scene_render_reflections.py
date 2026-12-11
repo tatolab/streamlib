@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """Scene Render finds the scene's reflections after its depth and normals pass, from the frame
-before's light its finish keeps, and the colour pass takes them in place of the dome's; turned
+before's light its finish keeps, and the color pass takes them in place of the dome's; turned
 off, in the editor view, or on a first frame, the dome's reflected light is left whole."""
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from scene_render_stand_ins import (
     ValueInput,
     a_camera_at,
     a_scene_render,
-    kernel_labelled,
+    kernel_labeled,
     the_room,
 )
 from tatolab.scene import SceneState, scene_render_reflections
@@ -41,7 +41,7 @@ from tatolab.scene.scene_render_reflections import (
     reflections_view,
 )
 from tatolab.scene.scene_render_shaders import (
-    SCENE_RENDER_COLOUR_FRAGMENT_SLANG,
+    SCENE_RENDER_COLOR_FRAGMENT_SLANG,
     SCENE_RENDER_DEPTH_FRAGMENT_SLANG,
 )
 
@@ -89,7 +89,7 @@ def test_a_first_frame_has_no_frame_before_and_reflects_only_the_dome(tmp_path: 
     states.waiting.append(SceneState(str(the_room(tmp_path))))
     each_frame(ctx)
 
-    assert kernel_labelled(ctx, TRACE).draws == []
+    assert kernel_labeled(ctx, TRACE).draws == []
     stand_in = ctx.gpu_full_access.kernels[0].draws[-1]["bindings"][SCENE_REFLECTIONS_BINDING]
     assert (stand_in.width, stand_in.height) == (1, 1)
 
@@ -99,29 +99,29 @@ def test_each_frame_traces_from_its_depth_and_normals_and_the_light_kept_from_th
     states.waiting.append(SceneState(str(the_room(tmp_path))))
     each_frame(ctx)
     each_frame(ctx)
-    colour_kernel, depth_kernel = ctx.gpu_full_access.kernels[:2]
+    color_kernel, depth_kernel = ctx.gpu_full_access.kernels[:2]
 
     nearness, normals = depth_kernel.draws[-1]["color_targets"]
-    (trace,) = kernel_labelled(ctx, TRACE).draws
+    (trace,) = kernel_labeled(ctx, TRACE).draws
     kept = trace["bindings"][REFLECTIONS_LIGHT_THE_FRAME_BEFORE_BINDING]
     assert trace["bindings"][REFLECTIONS_NEARNESS_BINDING] is nearness
     assert trace["bindings"][REFLECTIONS_NORMALS_BINDING] is normals
     assert trace["vertex_count"] == 3 and trace["extent"] == (64, 32)
     (traced,) = trace["color_targets"]
     assert traced.format == REFLECTIONS_FORMAT
-    smoothing = kernel_labelled(ctx, SMOOTHING).draws[-1]
+    smoothing = kernel_labeled(ctx, SMOOTHING).draws[-1]
     assert smoothing["bindings"] == {
         REFLECTIONS_NEARNESS_BINDING: nearness,
         REFLECTIONS_NORMALS_BINDING: normals,
         REFLECTIONS_TRACED_BINDING: traced,
     }
     (smoothed,) = smoothing["color_targets"]
-    colour_bindings = colour_kernel.draws[-1]["bindings"]
-    assert colour_bindings[SCENE_REFLECTIONS_BINDING] is smoothed
-    assert colour_bindings[SCENE_REFLECTIONS_NEARNESS_BINDING] is nearness, "the surface they were traced for"
-    # Not anti-aliased, the colour pass's own light is what the finish keeps for the next frame.
-    colour_light = colour_kernel.draws[-1]["color_targets"][0]
-    assert kept.copied_from == colour_light.surface_id
+    color_bindings = color_kernel.draws[-1]["bindings"]
+    assert color_bindings[SCENE_REFLECTIONS_BINDING] is smoothed
+    assert color_bindings[SCENE_REFLECTIONS_NEARNESS_BINDING] is nearness, "the surface they were traced for"
+    # Not anti-aliased, the color pass's own light is what the finish keeps for the next frame.
+    color_light = color_kernel.draws[-1]["color_targets"][0]
+    assert kept.copied_from == color_light.surface_id
     assert block_of(trace)[16 + 24 : LAST_ROW] == pytest.approx(block_of(trace)[:16]), (
         "the frame before's view, a still camera's"
     )
@@ -132,10 +132,10 @@ def test_anti_aliased_the_trace_reads_the_history_the_anti_aliasing_drew_the_fra
     states.waiting.append(SceneState(str(the_room(tmp_path))))
     each_frame(ctx)
     each_frame(ctx)
-    anti_aliasing = kernel_labelled(ctx, "scene-render-anti-aliasing")
+    anti_aliasing = kernel_labeled(ctx, "scene-render-anti-aliasing")
 
     (drawn_the_frame_before,) = anti_aliasing.draws[0]["color_targets"]
-    (trace,) = kernel_labelled(ctx, TRACE).draws
+    (trace,) = kernel_labeled(ctx, TRACE).draws
     assert trace["bindings"][REFLECTIONS_LIGHT_THE_FRAME_BEFORE_BINDING] is drawn_the_frame_before
     assert all(
         destination is not drawn_the_frame_before for _, destination in ctx.gpu_limited_access.copies
@@ -151,11 +151,11 @@ def test_a_new_size_starts_without_a_frame_before(tmp_path: Path):
 
     width.value = 80
     each_frame(ctx)
-    traced_by_the_first_frame_at_the_new_size = len(kernel_labelled(ctx, TRACE).draws)
+    traced_by_the_first_frame_at_the_new_size = len(kernel_labeled(ctx, TRACE).draws)
     each_frame(ctx)
 
     assert traced_by_the_first_frame_at_the_new_size == 1, "light kept at the old size is no frame before"
-    assert kernel_labelled(ctx, TRACE).draws[-1]["extent"] == (80, 32)
+    assert kernel_labeled(ctx, TRACE).draws[-1]["extent"] == (80, 32)
 
 
 def test_turned_off_the_reflections_are_not_drawn_their_pictures_let_go_and_the_dome_left_whole(tmp_path: Path):
@@ -164,19 +164,19 @@ def test_turned_off_the_reflections_are_not_drawn_their_pictures_let_go_and_the_
     states.waiting.append(SceneState(str(the_room(tmp_path))))
     each_frame(ctx)
     each_frame(ctx)
-    colour_kernel = ctx.gpu_full_access.kernels[0]
-    (trace,) = kernel_labelled(ctx, TRACE).draws
+    color_kernel = ctx.gpu_full_access.kernels[0]
+    (trace,) = kernel_labeled(ctx, TRACE).draws
     (traced,) = trace["color_targets"]
-    (smoothed,) = kernel_labelled(ctx, SMOOTHING).draws[-1]["color_targets"]
+    (smoothed,) = kernel_labeled(ctx, SMOOTHING).draws[-1]["color_targets"]
     kept = trace["bindings"][REFLECTIONS_LIGHT_THE_FRAME_BEFORE_BINDING]
     copies_before = len(ctx.gpu_limited_access.copies)
 
     turned_on.value = False
     each_frame(ctx)
 
-    assert len(kernel_labelled(ctx, TRACE).draws) == 1 and len(kernel_labelled(ctx, SMOOTHING).draws) == 1
+    assert len(kernel_labeled(ctx, TRACE).draws) == 1 and len(kernel_labeled(ctx, SMOOTHING).draws) == 1
     assert traced.closed and smoothed.closed and kept.closed
-    stand_in = colour_kernel.draws[-1]["bindings"][SCENE_REFLECTIONS_BINDING]
+    stand_in = color_kernel.draws[-1]["bindings"][SCENE_REFLECTIONS_BINDING]
     assert (stand_in.width, stand_in.height) == (1, 1)
     assert all(destination is not kept for _, destination in ctx.gpu_limited_access.copies[copies_before:])
 
@@ -205,7 +205,7 @@ def test_a_gpu_refusing_the_reflections_draws_the_picture_without_them_warning_o
         each_frame(ctx)
 
     assert len(render.writes) == 3, "the picture is still drawn"
-    assert kernel_labelled(ctx, TRACE).draws == []
+    assert kernel_labeled(ctx, TRACE).draws == []
     assert ctx.gpu_full_access.kernels[0].draws[-1]["bindings"][SCENE_REFLECTIONS_BINDING].width == 1
     assert warned == ["Scene Render draws without reflections at 64x32: the GPU refused a rgba16_float texture"]
 
@@ -233,7 +233,7 @@ def test_the_marchs_offsets_move_each_frame_only_while_the_anti_aliasing_average
     for _ in range(4):
         each_frame(ctx)
 
-    phases = [block_of(draw)[LAST_ROW + 3] for draw in kernel_labelled(ctx, TRACE).draws]
+    phases = [block_of(draw)[LAST_ROW + 3] for draw in kernel_labeled(ctx, TRACE).draws]
 
     assert phases == ([1.0, 2.0, 3.0] if anti_aliased else [0.0, 0.0, 0.0])
 
@@ -244,7 +244,7 @@ def test_the_light_kept_is_let_go_once_the_picture_is_anti_aliased(tmp_path: Pat
     states.waiting.append(SceneState(str(the_room(tmp_path))))
     each_frame(ctx)
     each_frame(ctx)
-    (trace,) = kernel_labelled(ctx, TRACE).draws
+    (trace,) = kernel_labeled(ctx, TRACE).draws
     kept = trace["bindings"][REFLECTIONS_LIGHT_THE_FRAME_BEFORE_BINDING]
 
     anti_aliasing.value = True
@@ -258,10 +258,10 @@ def test_the_light_kept_is_let_go_once_the_picture_is_anti_aliased(tmp_path: Pat
     [
         REFLECTIONS_TRACE_FRAGMENT_SLANG,
         REFLECTIONS_SMOOTHING_FRAGMENT_SLANG,
-        SCENE_RENDER_COLOUR_FRAGMENT_SLANG,
+        SCENE_RENDER_COLOR_FRAGMENT_SLANG,
         SCENE_RENDER_DEPTH_FRAGMENT_SLANG,
     ],
-    ids=["trace", "smoothing", "colour", "depth and normals"],
+    ids=["trace", "smoothing", "color", "depth and normals"],
 )
 def test_the_fragments_the_reflections_add_to_compile(tmp_path: Path, fragment: str):
     slangc = shutil.which("slangc")

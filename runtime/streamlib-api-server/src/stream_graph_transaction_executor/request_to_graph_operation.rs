@@ -340,7 +340,7 @@ pub(super) fn graph_operation_for_the_request(
         StreamGraphAction::AddGroup {
             title,
             description,
-            colour,
+            color,
             nodes,
             ..
         } => {
@@ -357,7 +357,7 @@ pub(super) fn graph_operation_for_the_request(
                     fields: StreamGraphGroupFields {
                         title,
                         description: description.unwrap_or_default(),
-                        colour: colour.unwrap_or_default(),
+                        color: color.unwrap_or_default(),
                     },
                 },
                 nodes,
@@ -367,7 +367,7 @@ pub(super) fn graph_operation_for_the_request(
             group,
             title,
             description,
-            colour,
+            color,
             ..
         } => {
             let from = staged_graph.group(the_group_named(&group)?)?;
@@ -377,7 +377,7 @@ pub(super) fn graph_operation_for_the_request(
             let to = StreamGraphGroupFields {
                 title: title.unwrap_or_else(|| from.fields.title.clone()),
                 description: description.unwrap_or_else(|| from.fields.description.clone()),
-                colour: colour.unwrap_or_else(|| from.fields.colour.clone()),
+                color: color.unwrap_or_else(|| from.fields.color.clone()),
             };
             Ok(StreamGraphOperation::SetGroupFields {
                 group: from.id,

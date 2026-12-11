@@ -30,7 +30,7 @@ pub use streamlib_node_schema::{
     ArrayOutputPortResidency, AudioWindowContract, AudioWindowContractDeclaredValues,
     ChannelsOutputPortSampleRate, ChannelsOutputPortSampleType, FunctionNodeLanguage,
     ImageOutputPortFrameRate, ImageStreamContentLightLevel, ImageStreamFacts, ImageStreamFrameRate,
-    ImageStreamMasteringDisplayColourVolume, NodeClassImportPath, NodeClassShortName, NodeKind,
+    ImageStreamMasteringDisplayColorVolume, NodeClassImportPath, NodeClassShortName, NodeKind,
     NodeReferenceInConfig, NodeScheduling, NodeValueLifetime, PIN_GROUP_MOST_SLOTS,
     PacketsStreamFacts, PinGroupDescriptor, PinGroupSlotPort, PortStreamFacts,
     output_port_frame_rate_resolved_against_config,

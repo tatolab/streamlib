@@ -11,7 +11,7 @@ import numpy
 from device_exchange_probe_shared_surfaces_and_reporting import (
     FILL_CONSTANT_SLANG,
     NATURAL_DLPACK_DEVICE,
-    OPAQUE_FD_FLAVOUR_USAGE,
+    OPAQUE_FD_FLAVOR_USAGE,
     SURFACE_HEIGHT,
     SURFACE_WIDTH,
     DeviceExchangeFrameProbeBase,
@@ -66,7 +66,7 @@ def DeviceTensorScopeDoublesAKernelOutputProbe(
             bindings={"output_image": "storage_image"},
         )
         with ctx.gpu_full_access.acquire_texture(
-            SURFACE_WIDTH, SURFACE_HEIGHT, "rgba16_float", OPAQUE_FD_FLAVOUR_USAGE
+            SURFACE_WIDTH, SURFACE_HEIGHT, "rgba16_float", OPAQUE_FD_FLAVOR_USAGE
         ) as kernel_output:
             fill_kernel.dispatch(
                 bindings={"output_image": kernel_output},
@@ -117,7 +117,7 @@ def DeviceTensorScopeDiscardsOnRaiseProbe(
             bindings={"output_image": "storage_image"},
         )
         with ctx.gpu_full_access.acquire_texture(
-            SURFACE_WIDTH, SURFACE_HEIGHT, "rgba8_unorm", OPAQUE_FD_FLAVOUR_USAGE
+            SURFACE_WIDTH, SURFACE_HEIGHT, "rgba8_unorm", OPAQUE_FD_FLAVOR_USAGE
         ) as kernel_output:
             fill_kernel.dispatch(
                 bindings={"output_image": kernel_output},
@@ -205,7 +205,7 @@ def PixelBufferScopeDiscardsOnRaiseProbe(
     device write when the block is left by a raise.
 
     This deliberately changes what shipped: the handle used to publish however
-    the block was left, and two scopes with two behaviours is not shippable.
+    the block was left, and two scopes with two behaviors is not shippable.
     """
     return _PixelBufferScopeDiscardsOnRaiseProbe(video_from_upstream).each_frame
 
@@ -229,13 +229,13 @@ def DeviceTensorScopeTakesEveryAcquiredTextureProbe(
     def probe(ctx: RuntimeContextFullAccess) -> dict:
         observation = {}
         with ctx.gpu_full_access.acquire_texture(
-            SURFACE_WIDTH, SURFACE_HEIGHT, "rgba8_unorm", OPAQUE_FD_FLAVOUR_USAGE
+            SURFACE_WIDTH, SURFACE_HEIGHT, "rgba8_unorm", OPAQUE_FD_FLAVOR_USAGE
         ) as device_gate:
             if device_gate.__dlpack_device__()[0] != NATURAL_DLPACK_DEVICE:
                 return {"device_unavailable": "device side not reachable"}
 
         # On Linux bgra8 is not CUDA-mappable, so these acquires land on the
-        # NotImportable allocation flavour, whose image carries exactly the
+        # NotImportable allocation flavor, whose image carries exactly the
         # usage the request derived — which is the point: even there the
         # implied copy bits ride, so neither spelling is short of them.
         for entry, spelled in (

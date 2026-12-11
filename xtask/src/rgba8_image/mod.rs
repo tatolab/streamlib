@@ -41,10 +41,10 @@ impl Rgba8Image {
 
     /// Read a PNG as RGBA8.
     ///
-    /// The reference set is mixed — palette, 1-bit and 16-bit greyscale,
-    /// truecolour, because ImageMagick picks the narrowest encoding that fits
-    /// each fixture — so every colour type normalises to 8 bits and then
-    /// widens to RGBA. A scorer that read only truecolour PNGs would score the
+    /// The reference set is mixed — palette, 1-bit and 16-bit grayscale,
+    /// truecolor, because ImageMagick picks the narrowest encoding that fits
+    /// each fixture — so every color type normalizes to 8 bits and then
+    /// widens to RGBA. A scorer that read only truecolor PNGs would score the
     /// solid fixtures as unreadable rather than as passing.
     pub fn read_png(png_path: &Path) -> Result<Self> {
         let file = std::fs::File::open(png_path)
@@ -77,7 +77,7 @@ impl Rgba8Image {
                 })
             }
             unexpected => anyhow::bail!(
-                "{} normalised to {unexpected:?}, which this reader does not widen to RGBA",
+                "{} normalized to {unexpected:?}, which this reader does not widen to RGBA",
                 png_path.display()
             ),
         };

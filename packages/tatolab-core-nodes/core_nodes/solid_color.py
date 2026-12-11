@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""`SolidColor`: one flat colour at a set size, the picture a generator takes its size from."""
+"""`SolidColor`: one flat color at a set size, the picture a generator takes its size from."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from tatolab.stream import (
 #: The texture format a `SolidColor` publishes.
 SOLID_COLOR_TEXTURE_FORMAT = "rgba8_unorm"
 
-#: Two slots, so a frame published on a change of colour or size never waits on a reader
+#: Two slots, so a frame published on a change of color or size never waits on a reader
 #: still holding the one before it.
 SOLID_COLOR_OUTPUT_RING_DEPTH = 2
 
@@ -32,8 +32,8 @@ SOLID_COLOR_OUTPUT_RING_DEPTH = 2
 #: per picture it is sent, so this is the frame rate of every picture node downstream.
 SOLID_COLOR_INTERVAL_BETWEEN_PICTURES_MS = 16
 
-#: The colour space its colour's channels are read in: sRGB, full range.
-SOLID_COLOR_COLOUR = ColorInfo(primaries="bt709", transfer="srgb", matrix="identity", range="full")
+#: The color space its color's channels are read in: sRGB, full range.
+SOLID_COLOR_COLOR = ColorInfo(primaries="bt709", transfer="srgb", matrix="identity", range="full")
 
 
 def rgba_bytes_of_the_color(color: Color) -> tuple[int, int, int, int]:
@@ -46,7 +46,7 @@ def rgba_bytes_of_the_color(color: Color) -> tuple[int, int, int, int]:
 
 @node.meta(
     category="Generators",
-    description="A flat colour at the size you set, sent about 60 times a second. Also the blank canvas a generator such as Noise or Gradient takes its size and its frame rate from.",
+    description="A flat color at the size you set, sent about 60 times a second. Also the blank canvas a generator such as Noise or Gradient takes its size and its frame rate from.",
 )
 @node(execution="continuous", interval_ms=SOLID_COLOR_INTERVAL_BETWEEN_PICTURES_MS)
 def SolidColor(
@@ -56,7 +56,7 @@ def SolidColor(
     color: Input[Color] = Input(Color(0.0, 0.0, 0.0, 1.0)),
     image: OutputPin[Annotated[Texture, TexturePixelFormats(SOLID_COLOR_TEXTURE_FORMAT)]],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
-    """Sends the picture of its colour and size at each interval, filled again only when
+    """Sends the picture of its color and size at each interval, filled again only when
     either has changed since it was last filled."""
     output_texture_ring = NodeOutputTextureRing(
         SOLID_COLOR_TEXTURE_FORMAT, ["texture_binding"], depth=SOLID_COLOR_OUTPUT_RING_DEPTH
@@ -89,4 +89,4 @@ def filled_frame_of(
         slot.as_numpy()[:height, :width] = rgba_bytes_of_the_color(color)
     finally:
         slot.unlock()
-    return TextureToWrite.of_texture(slot, SOLID_COLOR_COLOUR)
+    return TextureToWrite.of_texture(slot, SOLID_COLOR_COLOR)

@@ -100,7 +100,7 @@ pub use control_operations::{
     CreateStream, DeleteAsset, DeleteProject, DeleteStream, DescribeAsset, DescribeNodeTypes,
     DescribeRuntime, DescribeStreamAction, Disconnect, Discover, DuplicateProject, Graph,
     ImportAsset, ImportGraphGenerator, ImportProject, ListAssets, ListAudioCaptureDevices,
-    ListColourSpaces, ListDependencies, ListNodeTypes, ListPinTypes, ListProjectFiles,
+    ListColorSpaces, ListDependencies, ListNodeTypes, ListPinTypes, ListProjectFiles,
     ListProjectNodeUiElements, ListProjectViews, ListSamples, ListStreams, ListVideoCaptureDevices,
     Logs, OpenProject, OpenViewer, ReadAssetPreview, ReadProjectChanges, ReadProjectFile, Redo,
     RefreshFragments, ReloadProject, RelocateAsset, RemoveDependency, RemoveGroup, RemoveNode,

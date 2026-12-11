@@ -158,8 +158,8 @@ fn process_is_alive(process_id: u32) -> bool {
         return false;
     };
     // SAFETY: signal 0 delivers nothing; kill only checks existence and permission.
-    let signalled = unsafe { libc::kill(process_id, 0) };
-    signalled == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    let signaled = unsafe { libc::kill(process_id, 0) };
+    signaled == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A captured `CVPixelBuffer`'s colour as the H.273 description the video
+//! A captured `CVPixelBuffer`'s color as the H.273 description the video
 //! device seam carries.
 //!
 //! The primaries, transfer and matrix come off the buffer's CoreVideo
@@ -24,7 +24,7 @@ use crate::core::rhi::PixelFormat;
 /// H.273's "unspecified" on every axis.
 const H273_UNSPECIFIED: c_int = 2;
 
-/// The colour `pixel_buffer` is described as. An axis it leaves unattached,
+/// The color `pixel_buffer` is described as. An axis it leaves unattached,
 /// or attaches a value CoreVideo has no code point for, is absent.
 pub(crate) fn core_video_pixel_buffer_color_to_h273_color_vui(
     pixel_buffer: &CVPixelBuffer,
@@ -150,7 +150,7 @@ mod tests {
     }
 
     #[test]
-    fn a_full_range_buffer_with_no_colour_attached_says_only_its_range() {
+    fn a_full_range_buffer_with_no_color_attached_says_only_its_range() {
         let pixel_buffer = a_pixel_buffer_in(PixelFormat::Nv12FullRange);
         assert_eq!(
             core_video_pixel_buffer_color_to_h273_color_vui(&pixel_buffer),

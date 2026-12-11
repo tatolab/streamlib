@@ -158,19 +158,19 @@ fn a_display_view_is_refused_for_a_port_carrying_no_texture_naming_what_it_carri
     assert!(words.contains("it carries no pin type"), "{words}");
 }
 
-fn the_studio_config_listed() -> ListColourSpacesToolResult {
-    ListColourSpacesToolResult {
+fn the_studio_config_listed() -> ListColorSpacesToolResult {
+    ListColorSpacesToolResult {
         ocio: "ocio://studio-config".to_string(),
         default_display: "sRGB - Display".to_string(),
         default_view: "ACES 2.0 - SDR 100 nits (Rec.709)".to_string(),
-        colour_spaces: Vec::new(),
+        color_spaces: Vec::new(),
         displays: vec![DisplayInAnOcio {
             name: "sRGB - Display".to_string(),
             views: vec![
                 "ACES 2.0 - SDR 100 nits (Rec.709)".to_string(),
                 "Un-tone-mapped".to_string(),
             ],
-            colour_space_of_each_view: BTreeMap::from([
+            color_space_of_each_view: BTreeMap::from([
                 (
                     "ACES 2.0 - SDR 100 nits (Rec.709)".to_string(),
                     "sRGB - Display".to_string(),
@@ -183,9 +183,9 @@ fn the_studio_config_listed() -> ListColourSpacesToolResult {
 }
 
 #[test]
-fn a_listed_view_names_the_colour_space_it_writes() {
+fn a_listed_view_names_the_color_space_it_writes() {
     assert_eq!(
-        the_colour_space_a_listed_view_writes(
+        the_color_space_a_listed_view_writes(
             &the_studio_config_listed(),
             &DisplayViewAViewerAsksFor {
                 display: "sRGB - Display".to_string(),
@@ -201,7 +201,7 @@ fn a_listed_view_names_the_colour_space_it_writes() {
 fn a_display_or_view_the_config_does_not_hold_is_refused_naming_those_it_does() {
     let listed = the_studio_config_listed();
 
-    let words = the_colour_space_a_listed_view_writes(
+    let words = the_color_space_a_listed_view_writes(
         &listed,
         &DisplayViewAViewerAsksFor {
             display: "P3 - Display".to_string(),
@@ -215,7 +215,7 @@ fn a_display_or_view_the_config_does_not_hold_is_refused_naming_those_it_does() 
         "{words}"
     );
 
-    let words = the_colour_space_a_listed_view_writes(
+    let words = the_color_space_a_listed_view_writes(
         &listed,
         &DisplayViewAViewerAsksFor {
             display: "sRGB - Display".to_string(),

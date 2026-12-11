@@ -6,7 +6,7 @@
 1 no-inline-test-module adapters/streamlib-surface-adapter/src/surface.rs
 1 no-inline-test-module packages/streamlib-webrtc/src/h264_rtp_depacketiser.rs
 1 no-inline-test-module packages/streamlib-webrtc/src/h264_sequence_parameter_set.rs
-2 no-inline-test-module packages/streamlib-webrtc/src/http_signalling.rs
+2 no-inline-test-module packages/streamlib-webrtc/src/http_signaling.rs
 1 no-inline-test-module packages/streamlib-webrtc/src/monotonic_clock.rs
 1 no-inline-test-module packages/streamlib-webrtc/src/opus_identification_header.rs
 1 no-inline-test-module packages/streamlib-webrtc/src/opus_packet.rs
@@ -27,9 +27,9 @@
 1 no-inline-test-module packages/tatolab-browser/tab-protocol/src/painted_iosurface_mach_channel.rs
 1 no-inline-test-module packages/tatolab-browser/tab-protocol/src/tab_protocol_socket.rs
 1 no-inline-test-module packages/tatolab-camera/src/capture_timestamp.rs
-1 no-inline-test-module packages/tatolab-camera/src/captured_frame_colour_description.rs
+1 no-inline-test-module packages/tatolab-camera/src/captured_frame_color_description.rs
 1 no-inline-test-module packages/tatolab-camera/src/v4l2_camera_capture.rs
-1 no-inline-test-module packages/tatolab-camera/src/v4l2_colour_description.rs
+1 no-inline-test-module packages/tatolab-camera/src/v4l2_color_description.rs
 1 no-inline-test-module packages/tatolab-microphone/src/captured_audio_block_hand_off_ring.rs
 1 no-inline-test-module packages/tatolab-microphone/src/channels_block_of_a_captured_block.rs
 1 no-inline-test-module packages/tatolab-moq/src/moq_catalog.rs
@@ -255,7 +255,7 @@
 1 no-inline-test-module runtime/streamlib-owned-device-video-codec-nodes/src/image_frame_on_the_video_port.rs
 1 no-inline-test-module runtime/streamlib-owned-device-video-codec-nodes/src/video_decoder_settings.rs
 1 no-inline-test-module runtime/streamlib-owned-device-video-codec-nodes/src/video_encoder_settings.rs
-1 no-inline-test-module runtime/streamlib-owned-device-video-codec-nodes/src/videotoolbox/core_video_picture_colour.rs
+1 no-inline-test-module runtime/streamlib-owned-device-video-codec-nodes/src/videotoolbox/core_video_picture_color.rs
 1 no-inline-test-module runtime/streamlib-owned-device-video-codec-nodes/src/videotoolbox/mod.rs
 1 no-inline-test-module runtime/streamlib-owned-device-video-codec-nodes/src/videotoolbox/videotoolbox_compression_session.rs
 1 no-inline-test-module runtime/streamlib-project-repository/src/canonical_project_json.rs

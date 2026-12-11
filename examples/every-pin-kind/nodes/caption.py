@@ -59,10 +59,10 @@ def Caption(
         str, PinControl("code"), Description("How the caption is drawn.")
     ] = ("weight: 600;\nshadow: soft;"),
     align: Annotated[
-        Literal["left", "centre", "right"],
+        Literal["left", "center", "right"],
         PinControl("segmented"),
         Description("Which side of its box the caption keeps to."),
-    ] = "centre",
+    ] = "center",
     anchor: Annotated[
         Vector2,
         PinControl("xy_pad"),

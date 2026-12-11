@@ -47,7 +47,7 @@ pub(in crate::control_operations) const LIST_NODE_TYPES: ControlOperationExample
                         "source": "built_in",
                         "node_types": [{
                             "node_type": SOURCE_NODE_TYPE,
-                            "documentation": "A test pattern of colour bars and a moving sweep.",
+                            "documentation": "A test pattern of color bars and a moving sweep.",
                             "category": "Sources",
                             "category_from": "declaration",
                             "kind": "process",

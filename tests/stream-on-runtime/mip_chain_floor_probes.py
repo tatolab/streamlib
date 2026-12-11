@@ -7,7 +7,7 @@ A producer draws a 1-texel checkerboard into level 0 of a chained texture,
 has the engine fill the chain, and draws a floor seen at a grazing angle
 sampling it into the frame it sends downstream, where `FloorRowsCpuReader`
 reads the far rows. Through the chain with a trilinear anisotropic sampler
-those rows are an even grey; from level 0 alone they alias into noise.
+those rows are an even gray; from level 0 alone they alias into noise.
 """
 
 import traceback

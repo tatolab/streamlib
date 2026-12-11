@@ -132,14 +132,14 @@ fn persistent_pool_count_stays_at_one_across_repeated_submits() {
         "adapter should not have created its persistent pool before the first submit"
     );
 
-    // First submit materialises the pool exactly once.
+    // First submit materializes the pool exactly once.
     adapter
         .submit_host_copy_image_to_buffer(SURFACE_ID, texture_arc.as_ref(), VulkanLayout::GENERAL)
         .expect("first submit_host_copy_image_to_buffer");
     assert_eq!(
         adapter.submit_pool_create_count(),
         1,
-        "first submit must materialise the persistent pool exactly once"
+        "first submit must materialize the persistent pool exactly once"
     );
 
     // N additional submits must not grow the live pool count.

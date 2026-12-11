@@ -38,7 +38,7 @@ const LIMITED_RANGE_BLACK_LUMA: u8 = 16;
 const NEUTRAL_CHROMA: u8 = 128;
 
 /// What padding bytes hold, chosen so a read that lands in padding converts to
-/// a colour neither white nor black.
+/// a color neither white nor black.
 const PADDING_BYTE: u8 = 0x5a;
 
 /// The tolerance for one 8-bit channel after a float conversion.

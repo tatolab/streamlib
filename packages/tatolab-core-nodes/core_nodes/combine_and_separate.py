@@ -34,7 +34,7 @@ class VectorComponents(NamedTuple):
     w: float
 
 
-@node.meta(category="Color", description="Make a colour from red, green, blue and alpha numbers, each 0 to 1.")
+@node.meta(category="Color", description="Make a color from red, green, blue and alpha numbers, each 0 to 1.")
 @node
 def CombineColor(  # noqa: N802
     red: float = 0.0, green: float = 0.0, blue: float = 0.0, alpha: float = 1.0
@@ -43,7 +43,7 @@ def CombineColor(  # noqa: N802
     return Color(red, green, blue, alpha)
 
 
-@node.meta(category="Color", description="Split a colour into its red, green, blue and alpha numbers.")
+@node.meta(category="Color", description="Split a color into its red, green, blue and alpha numbers.")
 @node
 def SeparateColor(color: Color = Color(0.0, 0.0, 0.0, 1.0)) -> ColorComponents:  # noqa: N802
     """`color`'s red, green, blue and alpha."""

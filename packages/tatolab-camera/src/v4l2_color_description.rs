@@ -1,14 +1,14 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A V4L2 capture format's colour fields, named the way `tatolab.stream.ColorInfo` names them.
+//! A V4L2 capture format's color fields, named the way `tatolab.stream.ColorInfo` names them.
 //!
 //! V4L2 reports four orthogonal fields on `v4l2_pix_format`. A field reported as
 //! `*_DEFAULT` (0) is derived from `colorspace` by the `V4L2_MAP_*_DEFAULT` rules
 //! in `<linux/videodev2.h>`; `V4L2_COLORSPACE_DEFAULT` and any enumerant H.273
 //! cannot name leave that axis unspecified.
 
-use crate::captured_frame_colour_description::CapturedFrameColourDescription;
+use crate::captured_frame_color_description::CapturedFrameColorDescription;
 
 const V4L2_COLORSPACE_DEFAULT: u32 = 0;
 const V4L2_COLORSPACE_SMPTE170M: u32 = 1;
@@ -47,19 +47,19 @@ const V4L2_QUANTIZATION_DEFAULT: u32 = 0;
 const V4L2_QUANTIZATION_FULL_RANGE: u32 = 1;
 const V4L2_QUANTIZATION_LIM_RANGE: u32 = 2;
 
-/// The four colour fields a V4L2 capture format carries, as the driver reported them.
+/// The four color fields a V4L2 capture format carries, as the driver reported them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct V4l2CaptureFormatColourFields {
+pub struct V4l2CaptureFormatColorFields {
     pub colorspace: u32,
     pub xfer_func: u32,
     pub ycbcr_enc: u32,
     pub quantization: u32,
 }
 
-impl V4l2CaptureFormatColourFields {
+impl V4l2CaptureFormatColorFields {
     /// The description every frame captured in this format carries.
-    pub fn colour_description(&self) -> CapturedFrameColourDescription {
-        CapturedFrameColourDescription {
+    pub fn color_description(&self) -> CapturedFrameColorDescription {
+        CapturedFrameColorDescription {
             primaries: primaries_name(self.colorspace),
             transfer: transfer_name(self.xfer_func, self.colorspace),
             matrix: matrix_name(self.ycbcr_enc, self.colorspace),
@@ -155,8 +155,8 @@ mod tests {
         xfer_func: u32,
         ycbcr_enc: u32,
         quantization: u32,
-    ) -> V4l2CaptureFormatColourFields {
-        V4l2CaptureFormatColourFields {
+    ) -> V4l2CaptureFormatColorFields {
+        V4l2CaptureFormatColorFields {
             colorspace,
             xfer_func,
             ycbcr_enc,
@@ -172,10 +172,10 @@ mod tests {
             V4L2_YCBCR_ENC_709,
             V4L2_QUANTIZATION_LIM_RANGE,
         )
-        .colour_description();
+        .color_description();
         assert_eq!(
             description,
-            CapturedFrameColourDescription {
+            CapturedFrameColorDescription {
                 primaries: Some("bt709"),
                 transfer: Some("bt709"),
                 matrix: Some("bt709"),
@@ -186,7 +186,7 @@ mod tests {
 
     #[test]
     fn an_srgb_webcam_with_defaults_decodes_as_bt601_limited() {
-        let description = fields(V4L2_COLORSPACE_SRGB, 0, 0, 0).colour_description();
+        let description = fields(V4L2_COLORSPACE_SRGB, 0, 0, 0).color_description();
         assert_eq!(description.primaries, Some("bt709"));
         assert_eq!(description.transfer, Some("srgb"));
         assert_eq!(description.matrix, Some("smpte170m"));
@@ -195,7 +195,7 @@ mod tests {
 
     #[test]
     fn a_jpeg_colorspace_is_full_range() {
-        let description = fields(V4L2_COLORSPACE_JPEG, 0, 0, 0).colour_description();
+        let description = fields(V4L2_COLORSPACE_JPEG, 0, 0, 0).color_description();
         assert_eq!(description.range, Some("full"));
         assert_eq!(description.matrix, Some("smpte170m"));
     }
@@ -203,8 +203,8 @@ mod tests {
     #[test]
     fn a_default_colorspace_leaves_every_derived_axis_unspecified() {
         assert_eq!(
-            fields(V4L2_COLORSPACE_DEFAULT, 0, 0, 0).colour_description(),
-            CapturedFrameColourDescription::default()
+            fields(V4L2_COLORSPACE_DEFAULT, 0, 0, 0).color_description(),
+            CapturedFrameColorDescription::default()
         );
     }
 
@@ -216,7 +216,7 @@ mod tests {
             V4L2_YCBCR_ENC_709,
             V4L2_QUANTIZATION_FULL_RANGE,
         )
-        .colour_description();
+        .color_description();
         assert_eq!(description.matrix, Some("bt709"));
         assert_eq!(description.range, Some("full"));
     }

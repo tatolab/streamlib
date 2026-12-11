@@ -45,7 +45,7 @@ impl SimpleDecoder {
         self.nv12_converter = Some(self.create_nv12_converter(
             dpb_width,
             dpb_height,
-            unsignalled_picture_ycbcr_model_and_range(dpb_width, dpb_height)?,
+            unsignaled_picture_ycbcr_model_and_range(dpb_width, dpb_height)?,
         )?);
         Ok(())
     }
@@ -74,7 +74,7 @@ impl SimpleDecoder {
         info!(
             ?decoded_picture_color_vui,
             ?ycbcr_model_and_range,
-            "the stream's colour selects another sampler conversion; rebuilding the NV12 → \
+            "the stream's color selects another sampler conversion; rebuilding the NV12 → \
              RGBA converter"
         );
         let rebuilt = self.create_nv12_converter(width, height, ycbcr_model_and_range)?;
@@ -187,7 +187,7 @@ impl SimpleDecoder {
             // extent (`shaders/nv12_to_rgb.slang`), so a converter sized to
             // anything else rescales the picture instead of converting it.
             // The window is applied by the readback's copy region, never here.
-            // The SPS is parsed by now, so the converter starts on the colour it
+            // The SPS is parsed by now, so the converter starts on the color it
             // signals; a matrix the sampler refuses is refused per picture.
             let first_picture_ycbcr_model_and_range =
                 Nv12SamplerYcbcrModelAndRange::for_decoded_picture_color_vui(
@@ -195,7 +195,7 @@ impl SimpleDecoder {
                         self.decoded_picture_display_window_or_whole_picture(),
                     ),
                 )
-                .or_else(|_| unsignalled_picture_ycbcr_model_and_range(width, height))?;
+                .or_else(|_| unsignaled_picture_ycbcr_model_and_range(width, height))?;
             self.nv12_converter = Some(self.create_nv12_converter(
                 width,
                 height,
@@ -886,8 +886,8 @@ impl SimpleDecoder {
 }
 
 /// The conversion a converter is first built with, before any picture names
-/// its colour: what an unsignalled picture at the converter's extent decodes as.
-fn unsignalled_picture_ycbcr_model_and_range(
+/// its color: what an unsignaled picture at the converter's extent decodes as.
+fn unsignaled_picture_ycbcr_model_and_range(
     width: u32,
     height: u32,
 ) -> Result<Nv12SamplerYcbcrModelAndRange, VideoError> {

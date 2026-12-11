@@ -26,7 +26,7 @@ list_repo_files() {
 # Both lines are checked, and as whole lines. Checking only the copyright line —
 # which is what this gate did for its whole life before 2026-08-12 — passes a
 # file that carries the copyright but no SPDX identifier, and SPDX is the half a
-# licence scanner actually reads.
+# license scanner actually reads.
 report_files_missing_header() {
   local expected_header="$1"
   local expected_spdx="${expected_header%%Copyright*}SPDX-License-Identifier: GPL-3.0-only"
@@ -68,7 +68,7 @@ failed_language_checks=()
 # Every Rust file in the repo, not an enumerated set of zone dirs: a list of
 # zones silently exempts every zone nobody remembered to add to it.
 #
-# The vendored trees are verbatim third-party copies under their own licence
+# The vendored trees are verbatim third-party copies under their own license
 # and deliberately carry NO GPL headers — the vulkanalia fork is Apache-2.0.
 # One exception, listed by path;
 # see CLAUDE.md's licensing section.

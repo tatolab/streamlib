@@ -797,9 +797,9 @@ export interface StreamGraphOnTheWire {
    */
   machine: string;
   /**
-   * Every labelled group of the stream's own level: a spec key, read by nothing that runs.
+   * Every labeled group of the stream's own level: a spec key, read by nothing that runs.
    */
-  groups?: Array<LabelledNodeGroup>;
+  groups?: Array<LabeledNodeGroup>;
   /**
    * What Tato Studio draws beside the nodes, its canvas notes, under the studio contract: a
    * spec key, read by nothing that runs.
@@ -890,7 +890,7 @@ export interface GraphNodeOnTheWire {
    */
   input_values?: { [key: string]: unknown };
   /**
-   * What the studio draws the node with: canvas position, group, comment, colour.
+   * What the studio draws the node with: canvas position, group, comment, color.
    */
   studio?: { [key: string]: unknown };
   /**
@@ -1129,7 +1129,7 @@ export interface GraphNodeComponentsOnTheWire {
    */
   pending_deletion?: boolean | null;
   /**
-   * Whether the node's thread has signalled it is ready, and has been told to continue.
+   * Whether the node's thread has signaled it is ready, and has been told to continue.
    */
   ready_barrier?: NodeReadyBarrierOnTheWire | null;
   /**
@@ -1277,11 +1277,11 @@ export interface NodeTimingOnTheWire {
 }
 
 /**
- * Whether a node's thread has signalled it is ready, and has been told to continue.
+ * Whether a node's thread has signaled it is ready, and has been told to continue.
  */
 export interface NodeReadyBarrierOnTheWire {
   /**
-   * Whether the node's thread signalled it is ready.
+   * Whether the node's thread signaled it is ready.
    */
   ready_signaled: boolean;
   /**
@@ -1456,9 +1456,9 @@ export interface GraphFragmentOnTheWire {
    */
   links: Array<GraphLinkOnTheWire>;
   /**
-   * Every labelled group of the fragment's nodes, made by its graph generator.
+   * Every labeled group of the fragment's nodes, made by its graph generator.
    */
-  groups?: Array<LabelledNodeGroup>;
+  groups?: Array<LabeledNodeGroup>;
 }
 
 /**
@@ -1500,7 +1500,7 @@ export interface GraphLinkOnTheWire {
    */
   free_conversion?: boolean;
   /**
-   * What the link does that a person may not expect, as the judgement of its two ends' pin
+   * What the link does that a person may not expect, as the judgment of its two ends' pin
    * types says; none of these blocks it. Absent when it warns of nothing.
    */
   warnings?: Array<PinLinkWarningOnTheWire>;
@@ -1655,10 +1655,10 @@ export interface LinkCarriedThroughTheFunctionNodePoolOnTheWire {
 }
 
 /**
- * A labelled group of one level's nodes, which a node joins by naming its `id` as its
+ * A labeled group of one level's nodes, which a node joins by naming its `id` as its
  * `studio.group`; it changes nothing that runs.
  */
-export interface LabelledNodeGroup {
+export interface LabeledNodeGroup {
   /**
    * The group's UUID, the runtime's from its placement on.
    */
@@ -1672,9 +1672,9 @@ export interface LabelledNodeGroup {
    */
   description?: string;
   /**
-   * The colour the studio draws the group with.
+   * The color the studio draws the group with.
    */
-  colour?: string;
+  color?: string;
 }
 
 /**
@@ -1749,7 +1749,7 @@ export type StreamGraphAction = ({
    */
   name?: string | null;
   /**
-   * What Tato Studio draws the node with, under the studio contract: `position` an `[x, y]` pair of numbers, `group` a labelled group's UUID, `comment` and `colour` strings, `collapsed` a bool, and anything else a client keeps under `metadata`, an object kept as given. A key of the wrong shape, or any other key, is refused by name.
+   * What Tato Studio draws the node with, under the studio contract: `position` an `[x, y]` pair of numbers, `group` a labeled group's UUID, `comment` and `color` strings, `collapsed` a bool, and anything else a client keeps under `metadata`, an object kept as given. A key of the wrong shape, or any other key, is refused by name.
    */
   studio?: { [key: string]: unknown } | null;
   /**
@@ -1839,7 +1839,7 @@ export type StreamGraphAction = ({
    */
   node: string;
   /**
-   * What Tato Studio draws the node with, under the studio contract: `position` an `[x, y]` pair of numbers, `group` a labelled group's UUID, `comment` and `colour` strings, `collapsed` a bool, and anything else a client keeps under `metadata`, an object kept as given. A key of the wrong shape, or any other key, is refused by name.
+   * What Tato Studio draws the node with, under the studio contract: `position` an `[x, y]` pair of numbers, `group` a labeled group's UUID, `comment` and `color` strings, `collapsed` a bool, and anything else a client keeps under `metadata`, an object kept as given. A key of the wrong shape, or any other key, is refused by name.
    */
   studio: { [key: string]: unknown };
   operation: "set_studio_fields";
@@ -1879,9 +1879,9 @@ export type StreamGraphAction = ({
    */
   description?: string | null;
   /**
-   * The colour Tato Studio draws the group's frame with, e.g. `#3b82f6`.
+   * The color Tato Studio draws the group's frame with, e.g. `#3b82f6`.
    */
-  colour?: string | null;
+  color?: string | null;
   /**
    * The nodes that join it, each as `node` names one; a node of another group is refused.
    */
@@ -1897,7 +1897,7 @@ export type StreamGraphAction = ({
    */
   level?: Array<string>;
   /**
-   * The labelled group, by the UUID `graph` lists under `groups` and `add_group` answers.
+   * The labeled group, by the UUID `graph` lists under `groups` and `add_group` answers.
    */
   group: string;
   /**
@@ -1909,9 +1909,9 @@ export type StreamGraphAction = ({
    */
   description?: string | null;
   /**
-   * The colour Tato Studio draws the group's frame with, e.g. `#3b82f6`.
+   * The color Tato Studio draws the group's frame with, e.g. `#3b82f6`.
    */
-  colour?: string | null;
+  color?: string | null;
   operation: "set_group_fields";
 }) | ({
   /**
@@ -2031,7 +2031,7 @@ export type StreamGraphAction = ({
    */
   level?: Array<string>;
   /**
-   * The labelled group, by the UUID `graph` lists under `groups` and `add_group` answers.
+   * The labeled group, by the UUID `graph` lists under `groups` and `add_group` answers.
    */
   group: string;
   operation: "remove_group";
@@ -2194,7 +2194,7 @@ export interface GraphTransactionToolResult {
    */
   connected_links: Array<GraphTransactionConnectedLink>;
   /**
-   * Each labelled group it made.
+   * Each labeled group it made.
    */
   added_groups?: Array<GraphTransactionAddedGroup>;
   /**
@@ -2278,7 +2278,7 @@ export interface GraphTransactionConnectedLink {
    */
   free_conversion?: boolean;
   /**
-   * What the link does that a person may not expect, as the judgement of its two ends' pin
+   * What the link does that a person may not expect, as the judgment of its two ends' pin
    * types says; none of these blocks it. Absent when it warns of nothing.
    */
   warnings?: Array<PinLinkWarningOnTheWire>;
@@ -2291,7 +2291,7 @@ export interface GraphTransactionConnectedLink {
 }
 
 /**
- * A labelled group a graph transaction made.
+ * A labeled group a graph transaction made.
  */
 export interface GraphTransactionAddedGroup {
   /**
@@ -2408,7 +2408,7 @@ export interface AddNodeRequest {
    */
   name?: string | null;
   /**
-   * What Tato Studio draws the node with, under the studio contract: `position` an `[x, y]` pair of numbers, `group` a labelled group's UUID, `comment` and `colour` strings, `collapsed` a bool, and anything else a client keeps under `metadata`, an object kept as given. A key of the wrong shape, or any other key, is refused by name.
+   * What Tato Studio draws the node with, under the studio contract: `position` an `[x, y]` pair of numbers, `group` a labeled group's UUID, `comment` and `color` strings, `collapsed` a bool, and anything else a client keeps under `metadata`, an object kept as given. A key of the wrong shape, or any other key, is refused by name.
    */
   studio?: { [key: string]: unknown } | null;
   /**
@@ -2820,7 +2820,7 @@ export interface SetStudioFieldsRequest {
    */
   node: string;
   /**
-   * What Tato Studio draws the node with, under the studio contract: `position` an `[x, y]` pair of numbers, `group` a labelled group's UUID, `comment` and `colour` strings, `collapsed` a bool, and anything else a client keeps under `metadata`, an object kept as given. A key of the wrong shape, or any other key, is refused by name.
+   * What Tato Studio draws the node with, under the studio contract: `position` an `[x, y]` pair of numbers, `group` a labeled group's UUID, `comment` and `color` strings, `collapsed` a bool, and anything else a client keeps under `metadata`, an object kept as given. A key of the wrong shape, or any other key, is refused by name.
    */
   studio: { [key: string]: unknown };
   /**
@@ -2858,9 +2858,9 @@ export interface AddGroupRequest {
    */
   description?: string | null;
   /**
-   * The colour Tato Studio draws the group's frame with, e.g. `#3b82f6`.
+   * The color Tato Studio draws the group's frame with, e.g. `#3b82f6`.
    */
-  colour?: string | null;
+  color?: string | null;
   /**
    * The nodes that join it, each by the UUID `graph` lists as its `id`; a node of another group is refused.
    */
@@ -2892,7 +2892,7 @@ export interface SetGroupFieldsRequest {
    */
   level?: Array<string> | null;
   /**
-   * The labelled group, by the UUID `graph` lists under `groups` and `add_group` answers.
+   * The labeled group, by the UUID `graph` lists under `groups` and `add_group` answers.
    */
   group: string;
   /**
@@ -2904,9 +2904,9 @@ export interface SetGroupFieldsRequest {
    */
   description?: string | null;
   /**
-   * The group's new colour; kept when omitted, cleared by `""`.
+   * The group's new color; kept when omitted, cleared by `""`.
    */
-  colour?: string | null;
+  color?: string | null;
   /**
    * `commit`, the default: the edit is applied to the running stream, written to the stream's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running stream alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one when the stream is loaded anew. Send a continuous gesture as one transaction when it ends.
    */
@@ -3096,7 +3096,7 @@ export interface RemoveGroupRequest {
    */
   level?: Array<string> | null;
   /**
-   * The labelled group, by the UUID `graph` lists under `groups` and `add_group` answers.
+   * The labeled group, by the UUID `graph` lists under `groups` and `add_group` answers.
    */
   group: string;
   /**
@@ -3227,7 +3227,7 @@ export type StreamActionKindOnTheWire = "open" | "load" | "close" | "remove" | "
 /**
  * Where a stream action is in its life.
  */
-export type StreamActionStateOnTheWire = "queued" | "in_progress" | "done" | "failed" | "cancelled";
+export type StreamActionStateOnTheWire = "queued" | "in_progress" | "done" | "failed" | "canceled";
 
 /**
  * What one `uv sync` of a project's `.venv` has done so far, read from uv's own lines: uv
@@ -3336,8 +3336,8 @@ export interface CancelStreamActionToolResult {
    */
   action: string;
   /**
-   * `cancelled` for an action dropped from its queue; `in_progress` for a running one, which
-   * ends `cancelled` once it stops at the step it is on.
+   * `canceled` for an action dropped from its queue; `in_progress` for a running one, which
+   * ends `canceled` once it stops at the step it is on.
    */
   state: StreamActionStateOnTheWire;
 }
@@ -3452,7 +3452,7 @@ export interface SetProjectOcioRequest {
    */
   project_directory: string;
   /**
-   * The OpenColorIO setup the project takes its colour spaces, displays, views and looks from: one of OCIO's built-in setups by its `ocio://` name, or an `.ocio` file by its path inside the project, such as `colour/studio.ocio`; `null` or blank takes OCIO's ACES studio setup again.
+   * The OpenColorIO setup the project takes its color spaces, displays, views and looks from: one of OCIO's built-in setups by its `ocio://` name, or an `.ocio` file by its path inside the project, such as `color/studio.ocio`; `null` or blank takes OCIO's ACES studio setup again.
    */
   ocio?: string | null;
   /**
@@ -3466,10 +3466,10 @@ export interface SetProjectOcioRequest {
 }
 
 /**
- * The `list_colour_spaces` tool's result: what the OpenColorIO setup a project takes its
- * colour from offers, by name.
+ * The `list_color_spaces` tool's result: what the OpenColorIO setup a project takes its
+ * color from offers, by name.
  */
-export interface ListColourSpacesToolResult {
+export interface ListColorSpacesToolResult {
   /**
    * The setup the project names, or OCIO's ACES studio setup by its `ocio://` name where it
    * names none.
@@ -3484,9 +3484,9 @@ export interface ListColourSpacesToolResult {
    */
   default_view: string;
   /**
-   * Each colour space, in the setup's order.
+   * Each color space, in the setup's order.
    */
-  colour_spaces: Array<ColourSpaceInAnOcio>;
+  color_spaces: Array<ColorSpaceInAnOcio>;
   /**
    * Each display, with the views onto it.
    */
@@ -3498,11 +3498,11 @@ export interface ListColourSpacesToolResult {
 }
 
 /**
- * One colour space of an OpenColorIO setup.
+ * One color space of an OpenColorIO setup.
  */
-export interface ColourSpaceInAnOcio {
+export interface ColorSpaceInAnOcio {
   /**
-   * Its name, as a picture names its colour space and a Colour transform takes it.
+   * Its name, as a picture names its color space and a Color transform takes it.
    */
   name: string;
   /**
@@ -3524,7 +3524,7 @@ export interface ColourSpaceInAnOcio {
  */
 export interface DisplayInAnOcio {
   /**
-   * Its name, as Output transform and Colour transform take it.
+   * Its name, as Output transform and Color transform take it.
    */
   name: string;
   /**
@@ -3532,10 +3532,10 @@ export interface DisplayInAnOcio {
    */
   views: Array<string>;
   /**
-   * The colour space each view writes, by the view's name, such as `sRGB - Display` for an
+   * The color space each view writes, by the view's name, such as `sRGB - Display` for an
    * SDR view onto the sRGB display: what a picture Output transform takes through it names.
    */
-  colour_space_of_each_view?: { [key: string]: string };
+  color_space_of_each_view?: { [key: string]: string };
 }
 
 /**
@@ -3543,11 +3543,11 @@ export interface DisplayInAnOcio {
  */
 export interface LookInAnOcio {
   /**
-   * Its name, as Colour transform takes it.
+   * Its name, as Color transform takes it.
    */
   name: string;
   /**
-   * The colour space it is applied in.
+   * The color space it is applied in.
    */
   process_space: string;
 }
@@ -3747,7 +3747,7 @@ export interface AssetMediaFactsOnTheWire {
    */
   image?: AssetImageFactsOnTheWire | null;
   /**
-   * A colour lookup table's facts, `null` for anything else.
+   * A color lookup table's facts, `null` for anything else.
    */
   lut?: AssetLutFactsOnTheWire | null;
   /**
@@ -3811,7 +3811,7 @@ export interface AssetImageFactsOnTheWire {
 }
 
 /**
- * A colour lookup table's facts.
+ * A color lookup table's facts.
  */
 export interface AssetLutFactsOnTheWire {
   /**
@@ -6086,7 +6086,7 @@ export interface OpenViewerRequest {
    */
   viewer_process_id?: number | null;
   /**
-   * The display and view of the project's OpenColorIO setup to take a Texture port's frames through, by their names as `list_colour_spaces` lists them, so the viewer gets each frame as an Output transform node on the port hands it on; a frame naming no colour space, or already display colour, comes through unchanged. Omitted, the viewer reads the port's frames as written.
+   * The display and view of the project's OpenColorIO setup to take a Texture port's frames through, by their names as `list_color_spaces` lists them, so the viewer gets each frame as an Output transform node on the port hands it on; a frame naming no color space, or already display color, comes through unchanged. Omitted, the viewer reads the port's frames as written.
    */
   display_view?: DisplayViewAViewerAsksFor | null;
 }
@@ -6173,7 +6173,7 @@ export type OutputPortViewerReads = "latest_message" | "every_message";
 
 /**
  * The display and view of the project's OpenColorIO setup a viewer's frames are taken through,
- * and the colour space a frame drawn through the view names.
+ * and the color space a frame drawn through the view names.
  */
 export interface DisplayViewOfAViewer {
   /**
@@ -6185,12 +6185,12 @@ export interface DisplayViewOfAViewer {
    */
   view: string;
   /**
-   * The colour space a frame drawn through the view names, such as `sRGB - Display`. A frame
-   * naming no colour space, or another display colour space, was handed on unchanged; one
+   * The color space a frame drawn through the view names, such as `sRGB - Display`. A frame
+   * naming no color space, or another display color space, was handed on unchanged; one
    * naming this was drawn through the view, or was already in it, as an 8-bit picture that
    * names none is read.
    */
-  colour_space: string;
+  color_space: string;
 }
 
 /**
@@ -6870,7 +6870,7 @@ export interface ControlContractComponents {
   GraphLinkComponentsOnTheWire: GraphLinkComponentsOnTheWire;
   GraphLinkStateComponentOnTheWire: GraphLinkStateComponentOnTheWire;
   LinkCarriedThroughTheFunctionNodePoolOnTheWire: LinkCarriedThroughTheFunctionNodePoolOnTheWire;
-  LabelledNodeGroup: LabelledNodeGroup;
+  LabeledNodeGroup: LabeledNodeGroup;
   ConfigNodeReferenceEdgeOnTheWire: ConfigNodeReferenceEdgeOnTheWire;
   MachineWideGraphOnTheWire: MachineWideGraphOnTheWire;
   TransactRequest: TransactRequest;
@@ -6934,8 +6934,8 @@ export interface ControlContractComponents {
   SetProjectDescriptionRequest: SetProjectDescriptionRequest;
   SetProjectCoverRequest: SetProjectCoverRequest;
   SetProjectOcioRequest: SetProjectOcioRequest;
-  ListColourSpacesToolResult: ListColourSpacesToolResult;
-  ColourSpaceInAnOcio: ColourSpaceInAnOcio;
+  ListColorSpacesToolResult: ListColorSpacesToolResult;
+  ColorSpaceInAnOcio: ColorSpaceInAnOcio;
   DisplayInAnOcio: DisplayInAnOcio;
   LookInAnOcio: LookInAnOcio;
   DuplicateProjectRequest: DuplicateProjectRequest;
@@ -7224,7 +7224,7 @@ export interface ControlOperations {
   /**
    * Export a loaded stream's graph, or every loaded stream's, with each node's and link's state.
    *
-   * Export a loaded stream's current graph as JSON: the stream it was loaded as, its nodes by name with their types, the values their graph document holds for their inputs (`input_values`) and their ports, each input with the `value` it reads while unlinked and `value_comes_from`, where that value comes from: `live`, `saved` or `default`, or `wire` with no `value` when a link feeds it, and `takes_a_wire`, whether a link may end at it as `connect` rules: false for an input of a type no message carries, a pin group's count, and every input its node is handed on a `GraphInput`, `GraphOutput`, `SetVariable` or `GetVariable`; a port whose pin type is exact names it as `pin_type`, with its `flow`, and a port whose pin states annotations, such as its `range` and the `control` that sets it, carries them as `annotations`, a top-level Graph Input's `value` input those its other inputs state. Its links by node and port, each link between two typed pins with `free_conversion` `true` where the input reads the output as its own type at no cost and the `warnings` that judgement gave, with each node's and link's live state and counters beside them, and this machine's name (`machine`), the first part of `<machine>/<stream id>/<node>/<port>`. A fragment — a graph generator's stored output — renders as one node of `kind` `fragment` whose ports are its Graph Input and Output nodes' and whose `fragment` holds its own nodes and links, a fragment inside it rendered the same way; its nodes run under their path of names, `look/soft/blur`. A node that keeps a state carries its `health` in its `components` (`healthy`, `not_ready`, `raising` or `failed`) with the `diagnostics` behind it, left out while it has none; a fragment's own node carries neither. Each stream graph carries its `condition`, as `list_streams` answers it. Without `stream`, `{machine, streams}` holds every loaded stream's graph.
+   * Export a loaded stream's current graph as JSON: the stream it was loaded as, its nodes by name with their types, the values their graph document holds for their inputs (`input_values`) and their ports, each input with the `value` it reads while unlinked and `value_comes_from`, where that value comes from: `live`, `saved` or `default`, or `wire` with no `value` when a link feeds it, and `takes_a_wire`, whether a link may end at it as `connect` rules: false for an input of a type no message carries, a pin group's count, and every input its node is handed on a `GraphInput`, `GraphOutput`, `SetVariable` or `GetVariable`; a port whose pin type is exact names it as `pin_type`, with its `flow`, and a port whose pin states annotations, such as its `range` and the `control` that sets it, carries them as `annotations`, a top-level Graph Input's `value` input those its other inputs state. Its links by node and port, each link between two typed pins with `free_conversion` `true` where the input reads the output as its own type at no cost and the `warnings` that judgment gave, with each node's and link's live state and counters beside them, and this machine's name (`machine`), the first part of `<machine>/<stream id>/<node>/<port>`. A fragment — a graph generator's stored output — renders as one node of `kind` `fragment` whose ports are its Graph Input and Output nodes' and whose `fragment` holds its own nodes and links, a fragment inside it rendered the same way; its nodes run under their path of names, `look/soft/blur`. A node that keeps a state carries its `health` in its `components` (`healthy`, `not_ready`, `raising` or `failed`) with the `diagnostics` behind it, left out while it has none; a fragment's own node carries neither. Each stream graph carries its `condition`, as `list_streams` answers it. Without `stream`, `{machine, streams}` holds every loaded stream's graph.
    *
    * Since contract version 1, experimental.
    */
@@ -7341,9 +7341,9 @@ export interface ControlOperations {
     result: GraphTransactionToolResult;
   };
   /**
-   * Replace what Tato Studio draws a node with — canvas position, group, comment, colour, collapsed, and a client's own `metadata` — as one transaction, the old fields replaced whole.
+   * Replace what Tato Studio draws a node with — canvas position, group, comment, color, collapsed, and a client's own `metadata` — as one transaction, the old fields replaced whole.
    *
-   * Replace what Tato Studio draws a node with — canvas position, group, comment, colour, collapsed, and a client's own `metadata` — as one transaction, the old fields replaced whole. The fields are held to the studio contract: a key of the wrong shape, or any key outside it, is refused by name. It changes nothing that runs.
+   * Replace what Tato Studio draws a node with — canvas position, group, comment, color, collapsed, and a client's own `metadata` — as one transaction, the old fields replaced whole. The fields are held to the studio contract: a key of the wrong shape, or any key outside it, is refused by name. It changes nothing that runs.
    *
    * Since contract version 1, stable.
    */
@@ -7352,9 +7352,9 @@ export interface ControlOperations {
     result: GraphTransactionToolResult;
   };
   /**
-   * Make a labelled group of nodes of one level of a loaded stream, its own or the subgraph `level` names, as one transaction.
+   * Make a labeled group of nodes of one level of a loaded stream, its own or the subgraph `level` names, as one transaction.
    *
-   * Make a labelled group of nodes of one level of a loaded stream, its own or the subgraph `level` names, as one transaction: a title, a description and a colour Tato Studio frames the nodes with, so the next reader knows what they do. It changes nothing that runs. Each node joins it by holding the group's UUID as its `studio.group`; a node of another group is refused, and a node leaves or joins later through `set_studio_fields`. Answers as `transact` does, the new group's UUID under `added_groups`.
+   * Make a labeled group of nodes of one level of a loaded stream, its own or the subgraph `level` names, as one transaction: a title, a description and a color Tato Studio frames the nodes with, so the next reader knows what they do. It changes nothing that runs. Each node joins it by holding the group's UUID as its `studio.group`; a node of another group is refused, and a node leaves or joins later through `set_studio_fields`. Answers as `transact` does, the new group's UUID under `added_groups`.
    *
    * Since contract version 1, stable.
    */
@@ -7363,9 +7363,9 @@ export interface ControlOperations {
     result: GraphTransactionToolResult;
   };
   /**
-   * Set a labelled group's title, description or colour, as one transaction.
+   * Set a labeled group's title, description or color, as one transaction.
    *
-   * Set a labelled group's title, description or colour, as one transaction; a field omitted is kept. Its nodes stay as they are.
+   * Set a labeled group's title, description or color, as one transaction; a field omitted is kept. Its nodes stay as they are.
    *
    * Since contract version 1, stable.
    */
@@ -7429,9 +7429,9 @@ export interface ControlOperations {
     result: GraphTransactionToolResult;
   };
   /**
-   * Take out a labelled group, as one transaction.
+   * Take out a labeled group, as one transaction.
    *
-   * Take out a labelled group, as one transaction: its nodes stay, ungrouped. Undo brings the group back with every node that belonged to it.
+   * Take out a labeled group, as one transaction: its nodes stay, ungrouped. Undo brings the group back with every node that belonged to it.
    *
    * Since contract version 1, stable.
    */
@@ -7486,7 +7486,7 @@ export interface ControlOperations {
   /**
    * Describe one stream action by its id: its state, its step and each stream it reached.
    *
-   * Describe the stream action `action`: its project, `kind` (`open`, `load`, `close`, `remove`, `delete`, `reload_at_start` or `make_venv_current`), `state` — `queued` behind the project's earlier actions, `in_progress` on its `step` (`reading_the_graph_documents`, `making_the_venv`, `starting`, `unloading`), `done`, `failed` with `failed_because`, or `cancelled` by `cancel_stream_action` — its `venv_sync`, what its latest uv sync of the project's `.venv` has done, read from uv's own lines from the moment uv starts and kept once it ends, `null` for an action that has not synced: its `phase` (`resolving`, `downloading`, `building`, `installing`, `installed`), `packages_resolved`, `packages_prepared` and `packages_installed` as uv counts them, `downloads_started` and `downloads_done` of the downloads uv names — only those over about a MiB — and under `packages` each package uv named, first named first, by `name`, `version` once uv names it, `kind` (`distribution` or `python_interpreter`), `state` (`downloading`, `downloaded`, `building`, `built`, `installed`, `uninstalled`) and `download_size_bytes` as uv states it; uv names no byte of a download as it arrives — and `streams`, each stream its project's graph documents named by `stream` id and `display_name`, with its `state` `running`, `failed` or `closed` once the action took it in. Followed live as the resource `streamlib://stream-action/<action>`, which a `subscriptions/listen` naming it is sent `notifications/resources/updated` for each time the action changes. The runtime holds every queued and running action and the last 64 finished ones of each project; an older one is refused, its records still in the project's `logs`.
+   * Describe the stream action `action`: its project, `kind` (`open`, `load`, `close`, `remove`, `delete`, `reload_at_start` or `make_venv_current`), `state` — `queued` behind the project's earlier actions, `in_progress` on its `step` (`reading_the_graph_documents`, `making_the_venv`, `starting`, `unloading`), `done`, `failed` with `failed_because`, or `canceled` by `cancel_stream_action` — its `venv_sync`, what its latest uv sync of the project's `.venv` has done, read from uv's own lines from the moment uv starts and kept once it ends, `null` for an action that has not synced: its `phase` (`resolving`, `downloading`, `building`, `installing`, `installed`), `packages_resolved`, `packages_prepared` and `packages_installed` as uv counts them, `downloads_started` and `downloads_done` of the downloads uv names — only those over about a MiB — and under `packages` each package uv named, first named first, by `name`, `version` once uv names it, `kind` (`distribution` or `python_interpreter`), `state` (`downloading`, `downloaded`, `building`, `built`, `installed`, `uninstalled`) and `download_size_bytes` as uv states it; uv names no byte of a download as it arrives — and `streams`, each stream its project's graph documents named by `stream` id and `display_name`, with its `state` `running`, `failed` or `closed` once the action took it in. Followed live as the resource `streamlib://stream-action/<action>`, which a `subscriptions/listen` naming it is sent `notifications/resources/updated` for each time the action changes. The runtime holds every queued and running action and the last 64 finished ones of each project; an older one is refused, its records still in the project's `logs`.
    *
    * Since contract version 1, stable.
    */
@@ -7497,7 +7497,7 @@ export interface ControlOperations {
   /**
    * Cancel one stream action that is still queued or under way.
    *
-   * Cancel the stream action `action`, the only way an action ends early; nothing replaces or edits a queued one. A queued action is dropped from its project's queue, its pending mark taken off each stream's record so the record stays as it was, and answers `cancelled`. A running `open`, `load`, `reload_at_start` or `make_venv_current` answers `in_progress` and stops at the step it is on — a running uv sync is killed and a half-made `.venv` removed — then ends `cancelled`: a stream it was loading is recorded failed, and the streams it had not reached stay as recorded. Refused for a running `close`, `remove` or `delete`, whose unload has begun and cannot be cut short, which ends `done`; for an action already finished; and for one the runtime does not hold.
+   * Cancel the stream action `action`, the only way an action ends early; nothing replaces or edits a queued one. A queued action is dropped from its project's queue, its pending mark taken off each stream's record so the record stays as it was, and answers `canceled`. A running `open`, `load`, `reload_at_start` or `make_venv_current` answers `in_progress` and stops at the step it is on — a running uv sync is killed and a half-made `.venv` removed — then ends `canceled`: a stream it was loading is recorded failed, and the streams it had not reached stay as recorded. Refused for a running `close`, `remove` or `delete`, whose unload has begun and cannot be cut short, which ends `done`; for an action already finished; and for one the runtime does not hold.
    *
    * Since contract version 1, stable.
    */
@@ -7539,9 +7539,9 @@ export interface ControlOperations {
     result: ProjectSettingsTransactionToolResult;
   };
   /**
-   * Name the OpenColorIO setup a project takes its colour from, or take OCIO's ACES studio setup again, as one transaction on its history.
+   * Name the OpenColorIO setup a project takes its color from, or take OCIO's ACES studio setup again, as one transaction on its history.
    *
-   * Name the OpenColorIO setup the project takes its colour spaces, displays, views and looks from, as `ocio`, one transaction by `author` on its history that undoes like any edit, saved in the project's `tatolab-project.json`: one of OCIO's built-in setups by its `ocio://` name, or an `.ocio` file by its path inside the project, such as `colour/studio.ocio`; `null` or blank takes OCIO's ACES studio setup again. Every running Colour transform and Output transform of the project that names no setup of its own draws with the new one from its next frame, without restarting; one whose setup does not open says why and hands nothing on. `list_colour_spaces` answers what the setup offers. Answers how people see the project now, with `project_ocio`, the `transaction` and the `commit`. Refused for a path that leaves the project, such as `../studio.ocio` or an absolute one, and for a path inside it that holds no file.
+   * Name the OpenColorIO setup the project takes its color spaces, displays, views and looks from, as `ocio`, one transaction by `author` on its history that undoes like any edit, saved in the project's `tatolab-project.json`: one of OCIO's built-in setups by its `ocio://` name, or an `.ocio` file by its path inside the project, such as `color/studio.ocio`; `null` or blank takes OCIO's ACES studio setup again. Every running Color transform and Output transform of the project that names no setup of its own draws with the new one from its next frame, without restarting; one whose setup does not open says why and hands nothing on. `list_color_spaces` answers what the setup offers. Answers how people see the project now, with `project_ocio`, the `transaction` and the `commit`. Refused for a path that leaves the project, such as `../studio.ocio` or an absolute one, and for a path inside it that holds no file.
    *
    * Since contract version 6, experimental.
    */
@@ -7550,15 +7550,15 @@ export interface ControlOperations {
     result: ProjectSettingsTransactionToolResult;
   };
   /**
-   * List the colour spaces, displays, views and looks of the OpenColorIO setup a project takes its colour from.
+   * List the color spaces, displays, views and looks of the OpenColorIO setup a project takes its color from.
    *
-   * List what the OpenColorIO setup the project takes its colour from offers, read in the project's own interpreter: `ocio`, the setup the project names with `set_project_ocio`, or OCIO's ACES studio setup by its `ocio://` name where it names none; each colour space under `colour_spaces` with its `name`, the `category` OCIO sorts it under (such as `ACES` or `Utility`; may be empty), its `encoding` (such as `scene-linear`, `log` or `sdr-video`) and the `aliases` it is also known by; each display under `displays` with the `views` onto it; each look under `looks` with the `process_space` it is applied in; and the `default_display` and `default_view`. These are the names a picture's colour space, Colour transform's `source`, `destination`, `display`, `view` and `look`, and Output transform's `display` and `view` take. Refused, saying why, where the setup does not open, such as an `.ocio` file that is not one, or where the project's interpreter cannot run.
+   * List what the OpenColorIO setup the project takes its color from offers, read in the project's own interpreter: `ocio`, the setup the project names with `set_project_ocio`, or OCIO's ACES studio setup by its `ocio://` name where it names none; each color space under `color_spaces` with its `name`, the `category` OCIO sorts it under (such as `ACES` or `Utility`; may be empty), its `encoding` (such as `scene-linear`, `log` or `sdr-video`) and the `aliases` it is also known by; each display under `displays` with the `views` onto it; each look under `looks` with the `process_space` it is applied in; and the `default_display` and `default_view`. These are the names a picture's color space, Color transform's `source`, `destination`, `display`, `view` and `look`, and Output transform's `display` and `view` take. Refused, saying why, where the setup does not open, such as an `.ocio` file that is not one, or where the project's interpreter cannot run.
    *
    * Since contract version 6, experimental.
    */
-  list_colour_spaces: {
+  list_color_spaces: {
     params: OneProjectByItsDirectoryRequest;
-    result: ListColourSpacesToolResult;
+    result: ListColorSpacesToolResult;
   };
   /**
    * Duplicate a project into a folder that does not exist yet, as a project of its own.
@@ -7926,7 +7926,7 @@ export interface ControlOperations {
   /**
    * Open a viewer of a node's output port, held open for the connection that opened it.
    *
-   * Open a viewer of any output port of a running node, adding no node and changing no graph: the runtime holds the port's channel open and answers the `viewer` id, the `iceoryx2_domain_root`, the `channel` whose reserved subscriber slot the viewer takes from its own process, and the `wake_service` the node notifies on each write, whose one listener the viewer takes so it waits for a message rather than reading on a timer. The answer's `pin_type` is the port's pin type, resolved as `graph` serves it on the port, absent on a port with none, and `viewer_reads` says which messages the viewer reads: `every_message` for a port carrying samples, an Audio port or one with no pin type whose messages are sample blocks, in order as far back as the channel holds them for it, so a viewer can play the sound, and `latest_message` for every other port, a port of a number type included, skipping what it falls behind on; either way the channel overwrites what the viewer has not read, so it never slows the stream; a Texture message names a pooled frame rather than carrying its pixels, and the viewer imports that frame's surface from the `surface_share_address` the way a helper process does. The viewer stays open until `close_viewer` or the end of the connection that opened it, so it is opened only over a connection that stays open: `/mcp/stdio` or `/control/ws`. With `display_view`, a Texture port's frames reach the viewer through that view onto that display of the project's OpenColorIO setup, each as an Output transform node on the port hands it on: the runtime runs, for the viewer alone, a display view linked from the port that `graph` never lists, and `channel` and `wake_service` are its output's, while the answer echoes `display_view` with the `colour_space` a frame drawn through the view names. A frame naming no colour space, or one of the setup's display colour spaces, comes through unchanged, naming what it is read as (an 8-bit picture naming none is read as `sRGB - Display`), so the viewer tells which happened from each frame's colour space; the answer's `pin_type` is then the display view's output's, a Texture of any format. Refused for a port carrying no Texture, and for a display or view the setup does not hold, naming those it does. Refused for a node that is not running, with `structuredContent.refusal.not_running_because` naming why: `held_from_its_document`, `preparing` or `node_failed`, the runtime's words beside it in `runtime_words`.
+   * Open a viewer of any output port of a running node, adding no node and changing no graph: the runtime holds the port's channel open and answers the `viewer` id, the `iceoryx2_domain_root`, the `channel` whose reserved subscriber slot the viewer takes from its own process, and the `wake_service` the node notifies on each write, whose one listener the viewer takes so it waits for a message rather than reading on a timer. The answer's `pin_type` is the port's pin type, resolved as `graph` serves it on the port, absent on a port with none, and `viewer_reads` says which messages the viewer reads: `every_message` for a port carrying samples, an Audio port or one with no pin type whose messages are sample blocks, in order as far back as the channel holds them for it, so a viewer can play the sound, and `latest_message` for every other port, a port of a number type included, skipping what it falls behind on; either way the channel overwrites what the viewer has not read, so it never slows the stream; a Texture message names a pooled frame rather than carrying its pixels, and the viewer imports that frame's surface from the `surface_share_address` the way a helper process does. The viewer stays open until `close_viewer` or the end of the connection that opened it, so it is opened only over a connection that stays open: `/mcp/stdio` or `/control/ws`. With `display_view`, a Texture port's frames reach the viewer through that view onto that display of the project's OpenColorIO setup, each as an Output transform node on the port hands it on: the runtime runs, for the viewer alone, a display view linked from the port that `graph` never lists, and `channel` and `wake_service` are its output's, while the answer echoes `display_view` with the `color_space` a frame drawn through the view names. A frame naming no color space, or one of the setup's display color spaces, comes through unchanged, naming what it is read as (an 8-bit picture naming none is read as `sRGB - Display`), so the viewer tells which happened from each frame's color space; the answer's `pin_type` is then the display view's output's, a Texture of any format. Refused for a port carrying no Texture, and for a display or view the setup does not hold, naming those it does. Refused for a node that is not running, with `structuredContent.refusal.not_running_because` naming why: `held_from_its_document`, `preparing` or `node_failed`, the runtime's words beside it in `runtime_words`.
    *
    * Since contract version 1, stable.
    */
@@ -8068,7 +8068,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 6;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 18;
+export declare const CONTROL_CONTRACT_REVISION: 19;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

@@ -386,7 +386,7 @@ class TensorToTexture(BuiltInNode):
     is copied, so the slot holds what `format` states, as an attribute `TextureToTensor`
     wrote does. A CPU attribute is copied once into a pixel buffer from this node's own
     output pool. A frame without the attribute, or whose attribute is of another dtype
-    or another shape, is refused and writes nothing. Each Image frame states no colour.
+    or another shape, is refused and writes nothing. Each Image frame states no color.
 
     Inputs:
         `array` (newest): The Array frames whose `attribute` is converted.
@@ -427,7 +427,7 @@ class TensorToTexture(BuiltInNode):
 
 class TextureFormatConvert(BuiltInNode):
     """Converts each `rgba8_unorm` or `bgra8_unorm` Image frame on `image` into one
-    `rgba8_unorm` Image frame on `rgba_image`, of the same size and colour, its channels
+    `rgba8_unorm` Image frame on `rgba_image`, of the same size and color, its channels
     in RGBA order. One GPU dispatch samples the frame into a texture, which one copy
     writes into a pixel buffer from this node's own output pool; a frame held in a pixel
     buffer is first copied into a texture. Each frame is written by the time it is sent.

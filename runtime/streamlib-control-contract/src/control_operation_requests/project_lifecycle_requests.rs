@@ -95,9 +95,9 @@ pub struct SetProjectOcioRequest {
     /// The project's directory.
     #[schemars(description = PROJECT_DIRECTORY_ARGUMENT_DESCRIPTION)]
     pub project_directory: PathBuf,
-    /// The OpenColorIO setup the project takes its colour from.
+    /// The OpenColorIO setup the project takes its color from.
     #[schemars(
-        description = "The OpenColorIO setup the project takes its colour spaces, displays, views and looks from: one of OCIO's built-in setups by its `ocio://` name, or an `.ocio` file by its path inside the project, such as `colour/studio.ocio`; `null` or blank takes OCIO's ACES studio setup again."
+        description = "The OpenColorIO setup the project takes its color spaces, displays, views and looks from: one of OCIO's built-in setups by its `ocio://` name, or an `.ocio` file by its path inside the project, such as `color/studio.ocio`; `null` or blank takes OCIO's ACES studio setup again."
     )]
     pub ocio: Option<String>,
     /// Who the change is by.

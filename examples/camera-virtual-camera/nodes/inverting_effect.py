@@ -44,12 +44,12 @@ def InvertingEffect(
         Annotated[
             Texture,
             TexturePixelFormats(INVERTED_FRAME_TEXTURE_FORMAT),
-            Description("The same frames, colour-inverted"),
+            Description("The same frames, color-inverted"),
             Label("Video"),
         ]
     ],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
-    """Reads each camera frame on the CPU and publishes its colour-inverted twin."""
+    """Reads each camera frame on the CPU and publishes its color-inverted twin."""
 
     inverted_frame_texture_ring = NodeOutputTextureRing(
         INVERTED_FRAME_TEXTURE_FORMAT, INVERTED_FRAME_TEXTURE_USAGE
@@ -71,17 +71,17 @@ def InvertingEffect(
         inverted_texture.lock(read_only=False)
         try:
             inverted_pixels = inverted_texture.as_numpy()
-            # Colour channels only — inverting alpha would erase the picture.
+            # Color channels only — inverting alpha would erase the picture.
             numpy.subtract(255, camera_pixels[..., :3], out=inverted_pixels[..., :3])
             inverted_pixels[..., 3] = camera_pixels[..., 3]
         finally:
             inverted_texture.unlock()
 
         # The capture stamp is what consumers order by, and a `VirtualCameraSink`
-        # sets the device's colorimetry from the frame's colour, so the two
-        # cameras present the same picture under the same time and colour.
+        # sets the device's colorimetry from the frame's color, so the two
+        # cameras present the same picture under the same time and color.
         video_to_downstream.write(
-            TextureToWrite.of_texture(inverted_texture, camera_frame.colour),
+            TextureToWrite.of_texture(inverted_texture, camera_frame.color),
             timestamp_ns=camera_frame.timestamp_ns,
         )
 

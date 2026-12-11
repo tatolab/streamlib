@@ -775,7 +775,7 @@ mod tests {
     }
 
     #[test]
-    fn an_access_already_decided_is_honoured_when_nobody_acted() {
+    fn an_access_already_decided_is_honored_when_nobody_acted() {
         let authorized =
             AUserWhoAnswersOnlyWhenTold::with_status(CaptureDeviceAuthorizationStatus::Authorized);
         assert_eq!(

@@ -3,7 +3,7 @@
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     CreateProjectToolResult, DeleteProjectToolResult, DuplicateProjectToolResult,
-    ImportProjectToolResult, ListColourSpacesToolResult, ListSamplesToolResult,
+    ImportProjectToolResult, ListColorSpacesToolResult, ListSamplesToolResult,
     ProjectSettingsTransactionToolResult, ProjectStreamActionQueuedToolResult,
     RemoveProjectToolResult,
 };
@@ -157,7 +157,7 @@ impl ControlOperation for SetProjectCover {
     const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::SET_PROJECT_COVER);
 }
 
-/// `set_project_ocio`: name the OpenColorIO setup a project takes its colour from, or take
+/// `set_project_ocio`: name the OpenColorIO setup a project takes its color from, or take
 /// OCIO's ACES studio setup again, as one transaction on its history.
 pub struct SetProjectOcio;
 
@@ -165,8 +165,8 @@ impl ControlOperation for SetProjectOcio {
     type Request = SetProjectOcioRequest;
     type Result = ProjectSettingsTransactionToolResult;
     const METHOD_NAME: &'static str = "set_project_ocio";
-    const ONE_LINE_DOC: &'static str = "Name the OpenColorIO setup a project takes its colour from, or take OCIO's ACES studio setup again, as one transaction on its history.";
-    const AGENT_USAGE_NOTE: &'static str = "Name the OpenColorIO setup the project takes its colour spaces, displays, views and looks from, as `ocio`, one transaction by `author` on its history that undoes like any edit, saved in the project's `tatolab-project.json`: one of OCIO's built-in setups by its `ocio://` name, or an `.ocio` file by its path inside the project, such as `colour/studio.ocio`; `null` or blank takes OCIO's ACES studio setup again. Every running Colour transform and Output transform of the project that names no setup of its own draws with the new one from its next frame, without restarting; one whose setup does not open says why and hands nothing on. `list_colour_spaces` answers what the setup offers. Answers how people see the project now, with `project_ocio`, the `transaction` and the `commit`. Refused for a path that leaves the project, such as `../studio.ocio` or an absolute one, and for a path inside it that holds no file.";
+    const ONE_LINE_DOC: &'static str = "Name the OpenColorIO setup a project takes its color from, or take OCIO's ACES studio setup again, as one transaction on its history.";
+    const AGENT_USAGE_NOTE: &'static str = "Name the OpenColorIO setup the project takes its color spaces, displays, views and looks from, as `ocio`, one transaction by `author` on its history that undoes like any edit, saved in the project's `tatolab-project.json`: one of OCIO's built-in setups by its `ocio://` name, or an `.ocio` file by its path inside the project, such as `color/studio.ocio`; `null` or blank takes OCIO's ACES studio setup again. Every running Color transform and Output transform of the project that names no setup of its own draws with the new one from its next frame, without restarting; one whose setup does not open says why and hands nothing on. `list_color_spaces` answers what the setup offers. Answers how people see the project now, with `project_ocio`, the `transaction` and the `commit`. Refused for a path that leaves the project, such as `../studio.ocio` or an absolute one, and for a path inside it that holds no file.";
     const SINCE_CONTRACT_VERSION: u32 = 6;
     const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
     const GROUP: ControlOperationGroup = ControlOperationGroup::Project;
@@ -177,16 +177,16 @@ impl ControlOperation for SetProjectOcio {
     const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::SET_PROJECT_OCIO);
 }
 
-/// `list_colour_spaces`: the colour spaces, displays, views and looks of the OpenColorIO setup a
-/// project takes its colour from.
-pub struct ListColourSpaces;
+/// `list_color_spaces`: the color spaces, displays, views and looks of the OpenColorIO setup a
+/// project takes its color from.
+pub struct ListColorSpaces;
 
-impl ControlOperation for ListColourSpaces {
+impl ControlOperation for ListColorSpaces {
     type Request = OneProjectByItsDirectoryRequest;
-    type Result = ListColourSpacesToolResult;
-    const METHOD_NAME: &'static str = "list_colour_spaces";
-    const ONE_LINE_DOC: &'static str = "List the colour spaces, displays, views and looks of the OpenColorIO setup a project takes its colour from.";
-    const AGENT_USAGE_NOTE: &'static str = "List what the OpenColorIO setup the project takes its colour from offers, read in the project's own interpreter: `ocio`, the setup the project names with `set_project_ocio`, or OCIO's ACES studio setup by its `ocio://` name where it names none; each colour space under `colour_spaces` with its `name`, the `category` OCIO sorts it under (such as `ACES` or `Utility`; may be empty), its `encoding` (such as `scene-linear`, `log` or `sdr-video`) and the `aliases` it is also known by; each display under `displays` with the `views` onto it; each look under `looks` with the `process_space` it is applied in; and the `default_display` and `default_view`. These are the names a picture's colour space, Colour transform's `source`, `destination`, `display`, `view` and `look`, and Output transform's `display` and `view` take. Refused, saying why, where the setup does not open, such as an `.ocio` file that is not one, or where the project's interpreter cannot run.";
+    type Result = ListColorSpacesToolResult;
+    const METHOD_NAME: &'static str = "list_color_spaces";
+    const ONE_LINE_DOC: &'static str = "List the color spaces, displays, views and looks of the OpenColorIO setup a project takes its color from.";
+    const AGENT_USAGE_NOTE: &'static str = "List what the OpenColorIO setup the project takes its color from offers, read in the project's own interpreter: `ocio`, the setup the project names with `set_project_ocio`, or OCIO's ACES studio setup by its `ocio://` name where it names none; each color space under `color_spaces` with its `name`, the `category` OCIO sorts it under (such as `ACES` or `Utility`; may be empty), its `encoding` (such as `scene-linear`, `log` or `sdr-video`) and the `aliases` it is also known by; each display under `displays` with the `views` onto it; each look under `looks` with the `process_space` it is applied in; and the `default_display` and `default_view`. These are the names a picture's color space, Color transform's `source`, `destination`, `display`, `view` and `look`, and Output transform's `display` and `view` take. Refused, saying why, where the setup does not open, such as an `.ocio` file that is not one, or where the project's interpreter cannot run.";
     const SINCE_CONTRACT_VERSION: u32 = 6;
     const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
     const GROUP: ControlOperationGroup = ControlOperationGroup::Project;
@@ -194,7 +194,7 @@ impl ControlOperation for ListColourSpaces {
     const EFFECT: ControlOperationEffect = ControlOperationEffect::ReadsOnly;
     const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
         ControlOperationAgentToolListing::ReachedThroughCallOperation;
-    const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::LIST_COLOUR_SPACES);
+    const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::LIST_COLOR_SPACES);
 }
 
 /// `duplicate_project`: duplicate a project into a folder that does not exist yet, as a project of its own.

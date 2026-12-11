@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""`ColourGrade`: a picture's look, graded on the GPU with OpenColorIO's grading transforms.
+"""`ColorGrade`: a picture's look, graded on the GPU with OpenColorIO's grading transforms.
 
 The grade runs in up to three passes, each an OCIO transform whose controls are live values, so
 moving a control changes a value in the next frame's draw and builds no shader:
@@ -50,7 +50,7 @@ from tatolab.stream import (
 
 from tatolab.stream import ocio_gpu
 
-__all__ = ["CONTROL_RANGES", "ColourGrade", "GradeControls", "white_balance_gains"]
+__all__ = ["CONTROL_RANGES", "ColorGrade", "GradeControls", "white_balance_gains"]
 
 PICTURE_FORMAT = "rgba8_unorm"
 #: The format the picture is held in between passes.
@@ -83,7 +83,7 @@ def _range_of(control: str) -> NumberRange:
 
 #: How far the ends of Temperature and Tint move a channel's gain from 1.
 WHITE_BALANCE_REACH = 0.25
-#: Rec. 709's luma weights: white balance keeps a grey's brightness by them.
+#: Rec. 709's luma weights: white balance keeps a gray's brightness by them.
 _LUMA_WEIGHTS = (0.2126, 0.7152, 0.0722)
 
 #: Hands the picture on as it is: the last step of every frame, into the 8-bit output.
@@ -97,7 +97,7 @@ float4 main(float4 position : SV_Position) : SV_Target0 {
 
 def white_balance_gains(temperature: float, tint: float) -> "tuple[float, float, float]":
     """The red, green and blue gains Temperature and Tint, each -1 to 1, set: warmer raises red
-    and lowers blue, a magenta tint lowers green, and a grey keeps its brightness. OCIO has no
+    and lowers blue, a magenta tint lowers green, and a gray keeps its brightness. OCIO has no
     temperature control, so white balance is a gain per channel."""
     red = 1.0 + WHITE_BALANCE_REACH * temperature
     green = 1.0 - WHITE_BALANCE_REACH * tint
@@ -246,7 +246,7 @@ class _Look:
     "the picture as it was.",
 )
 @node(execution="reactive")
-def ColourGrade(
+def ColorGrade(
     *,
     ctx: RuntimeContextFullAccess,
     video: InputPin[
@@ -281,7 +281,7 @@ def ColourGrade(
         Annotated[
             float,
             _range_of("contrast"), FinishOff(1.0),
-            Description("How far tones spread from mid grey; 1 leaves them"),
+            Description("How far tones spread from mid gray; 1 leaves them"),
             Label("Contrast"),
         ]
     ] = Input(1.0),
@@ -289,7 +289,7 @@ def ColourGrade(
         Annotated[
             float,
             _range_of("saturation"), FinishOff(1.0),
-            Description("How strong colours are; 0 is black and white, 1 leaves them"),
+            Description("How strong colors are; 0 is black and white, 1 leaves them"),
             Label("Saturation"),
         ]
     ] = Input(1.0),
@@ -375,15 +375,15 @@ def ColourGrade(
     gpu_full = ctx.gpu_full_access
     raw = OCIO.Config.CreateRaw()
     primary = ocio_gpu.OcioGpuTransform(
-        gpu_full, raw, primary_transform(), BETWEEN_PASSES_FORMAT, label="colour-grade-primary"
+        gpu_full, raw, primary_transform(), BETWEEN_PASSES_FORMAT, label="color-grade-primary"
     )
-    tone = ocio_gpu.OcioGpuTransform(gpu_full, raw, tone_transform(), BETWEEN_PASSES_FORMAT, label="colour-grade-tone")
+    tone = ocio_gpu.OcioGpuTransform(gpu_full, raw, tone_transform(), BETWEEN_PASSES_FORMAT, label="color-grade-tone")
     hand_on = gpu_full.create_graphics_kernel(
         color_attachment_formats=[PICTURE_FORMAT],
         vertex_source=ocio_gpu.FULL_SCREEN_TRIANGLE_SLANG,
         fragment_source=_HAND_ON_SLANG,
         samplers={"picture": {"filter": "nearest"}},
-        label="colour-grade-hand-on",
+        label="color-grade-hand-on",
     )
 
     def build_look() -> _Look:
@@ -393,7 +393,7 @@ def ColourGrade(
         path = ctx.asset_content_path(chosen.asset, chosen.from_project)
         return _Look(
             ocio_gpu.OcioGpuTransform(
-                gpu_full, raw, look_transform(path), BETWEEN_PASSES_FORMAT, label="colour-grade-look", with_strength=True
+                gpu_full, raw, look_transform(path), BETWEEN_PASSES_FORMAT, label="color-grade-look", with_strength=True
             )
         )
 
@@ -446,6 +446,6 @@ def ColourGrade(
         gpu_times = batch.gpu_time_of_each_draw_ms
         if gpu_times is not None:
             frame_ctx.report_timing("grade", sum(gpu_times))
-        graded.write(TextureToWrite.of_texture(output, frame.colour), timestamp_ns=frame.timestamp_ns)
+        graded.write(TextureToWrite.of_texture(output, frame.color), timestamp_ns=frame.timestamp_ns)
 
     return grade_one_frame

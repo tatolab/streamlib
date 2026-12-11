@@ -7,7 +7,7 @@
         "title": "Tatolab virtual set",
         "notice": "Tatolab LLC; materials and props from Poly Haven, see examples/virtual-set/CREDITS.md",
         "source": "examples/virtual-set",
-        "licence": "GPL-3.0-only, with CC0 1.0 materials and props from Poly Haven"
+        "license": "GPL-3.0-only, with CC0 1.0 materials and props from Poly Haven"
       },
       "scene": "examples/virtual-set/scenes/virtual_set.usda",
       "references": "scripts/render_virtual_set_reference.json"
@@ -19,8 +19,8 @@
         "title": "A Beautiful Game",
         "notice": "© 2020, ASWF (MaterialX Project, original model); © 2022, Ed Mackey (conversion to glTF)",
         "source": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/e124e8d8d733/Models/ABeautifulGame",
-        "licence": "CC BY 4.0",
-        "licence_url": "https://creativecommons.org/licenses/by/4.0/"
+        "license": "CC BY 4.0",
+        "license_url": "https://creativecommons.org/licenses/by/4.0/"
       },
       "fetch": [
         {
@@ -85,8 +85,8 @@
         "title": "Amazon Lumberyard Bistro (exterior)",
         "notice": "© 2017 Amazon Lumberyard; from the NVIDIA Open Research Content Archive (ORCA)",
         "source": "https://developer.nvidia.com/orca/amazon-lumberyard-bistro",
-        "licence": "CC BY 4.0",
-        "licence_url": "https://creativecommons.org/licenses/by/4.0/"
+        "license": "CC BY 4.0",
+        "license_url": "https://creativecommons.org/licenses/by/4.0/"
       },
       "fetch": [
         {
@@ -170,8 +170,8 @@
         "title": "Netflix Animation Studios ALab",
         "notice": "Netflix Animation Studios ALab Copyright 2025 Netflix, Inc. All rights reserved.",
         "source": "https://github.com/DigitalProductionExampleLibrary/ALab",
-        "licence": "ASWF Digital Assets License v1.1",
-        "licence_url": "https://github.com/DigitalProductionExampleLibrary/ALab/blob/main/LICENSE.md"
+        "license": "ASWF Digital Assets License v1.1",
+        "license_url": "https://github.com/DigitalProductionExampleLibrary/ALab/blob/main/LICENSE.md"
       },
       "fetch": [
         {
@@ -244,8 +244,8 @@
         "title": "Tatolab MaterialX balls",
         "notice": "Tatolab LLC, built by scripts/build_materialx_reference_scene.py; materials from Poly Haven in MaterialX: Herringbone Parquet (Jenelle van Heerden, Sergej Majboroda), Painted Plaster Wall (Amal Kumar), Marble 01, Rusty Metal 02 and Metal Plate (Rob Tuytel); HDRI Studio Small 09 (Sergej Majboroda)",
         "source": "https://polyhaven.com",
-        "licence": "GPL-3.0-only, with CC0 1.0 materials and HDRI from Poly Haven",
-        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+        "license": "GPL-3.0-only, with CC0 1.0 materials and HDRI from Poly Haven",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
       },
       "fetch": [
         {

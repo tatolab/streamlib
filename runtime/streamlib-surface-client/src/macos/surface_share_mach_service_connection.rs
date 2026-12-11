@@ -152,7 +152,7 @@ impl SurfaceShareMachServiceConnection {
                 .map(|deadline| deadline.saturating_duration_since(std::time::Instant::now()))
         };
         let request_bytes = serde_json::to_vec(request).map_err(|serialize_failure| {
-            io::Error::other(format!("failed to serialise request: {serialize_failure}"))
+            io::Error::other(format!("failed to serialize request: {serialize_failure}"))
         })?;
         let mut receive_buffer = self
             .reply_receive_buffer_one_request_at_a_time

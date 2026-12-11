@@ -46,7 +46,7 @@ const FRAME_WHOSE_PIXELS_ARE_SCORED: usize = 30;
 const COLLECTION_DEADLINE: Duration = Duration::from_secs(20);
 
 /// Below this, a frame's luma spread is a flat field — black, or a constant
-/// colour — rather than anything a camera sees.
+/// color — rather than anything a camera sees.
 const LEAST_LUMA_STANDARD_DEVIATION_OF_REAL_CONTENT: f64 = 4.0;
 
 struct HandedOffFrame {

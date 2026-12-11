@@ -42,7 +42,7 @@ pub(super) fn handle_write_node_store_key(
     match the_store_of_the_node(what_the_node_reaches)
         .and_then(|store_of_the_node| store_of_the_node.write(&request.key, &request.value))
     {
-        Ok(()) => the_acknowledgement(rid),
+        Ok(()) => the_acknowledgment(rid),
         Err(refusal) => the_refusal(rid, refusal),
     }
 }
@@ -56,7 +56,7 @@ pub(super) fn handle_remove_node_store_key(
     match the_store_of_the_node(what_the_node_reaches)
         .and_then(|store_of_the_node| store_of_the_node.remove(&request.key))
     {
-        Ok(()) => the_acknowledgement(rid),
+        Ok(()) => the_acknowledgment(rid),
         Err(refusal) => the_refusal(rid, refusal),
     }
 }
@@ -75,7 +75,7 @@ fn the_store_of_the_node(
         .open()
 }
 
-fn the_acknowledgement(rid: String) -> EscalateResponse {
+fn the_acknowledgment(rid: String) -> EscalateResponse {
     EscalateResponse::Ok(EscalateResponseOk {
         request_id: rid,
         ..Default::default()

@@ -241,7 +241,7 @@ fn walk_the_self_teardown_ladder_from(the_parent_went_away_at: Instant) -> ! {
 /// every helper.
 fn kill_this_helpers_whole_process_group() -> ! {
     // SAFETY: scalar syscalls. The spawn host made this helper the leader of a
-    // group whose id is its pid; the pid itself is signalled too, for a
+    // group whose id is its pid; the pid itself is signaled too, for a
     // node that moved the helper out of that group.
     unsafe {
         let this_helper = libc::getpid();

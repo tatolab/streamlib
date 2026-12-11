@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """A Scene Render node opens the stage a Scene node sends, uploads its drawing, draws it into its
-colour and depth pictures every frame, follows a moved prim on the open stage without opening it
+color and depth pictures every frame, follows a moved prim on the open stage without opening it
 again, and is not ready, saying why, without a stage it can open."""
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from scene_render_stand_ins import (
     a_scene_render,
     geometry,
     image_copy_draws,
-    kernel_labelled,
+    kernel_labeled,
     the_room,
     uploaded,
 )
@@ -55,17 +55,17 @@ def test_a_scene_render_without_a_stage_is_not_ready_and_draws_nothing():
     assert all(not kernel.draws for kernel in ctx.gpu_full_access.kernels)
 
 
-def test_a_stage_is_drawn_into_colour_and_depth_from_its_corners_vertex_and_index_buffers(tmp_path: Path):
+def test_a_stage_is_drawn_into_color_and_depth_from_its_corners_vertex_and_index_buffers(tmp_path: Path):
     each_frame, ctx, states, render, depth = a_scene_render()
     states.waiting.append(SceneState(str(the_room(tmp_path))))
     each_frame(ctx)
 
-    colour_kernel, depth_kernel, _ = ctx.gpu_full_access.kernels[:3]
-    assert colour_kernel.arguments["color_attachment_formats"] == ["rgba16_float", "rgba8_unorm"]
+    color_kernel, depth_kernel, _ = ctx.gpu_full_access.kernels[:3]
+    assert color_kernel.arguments["color_attachment_formats"] == ["rgba16_float", "rgba8_unorm"]
     assert depth_kernel.arguments["color_attachment_formats"] == ["r32_float", "rgba16_float"]
     vertices, instances = geometry(ctx, "vertex")
     indices, editor_indices = geometry(ctx, "index")
-    for kernel in (colour_kernel, depth_kernel):
+    for kernel in (color_kernel, depth_kernel):
         binding, instance_rows = kernel.arguments["vertex_input"]
         assert instance_rows["input_rate"] == "instance", "then each instance's row"
         assert binding["stride"] == 4 * _native.DrawingTextures.FLOATS_PER_CORNER
@@ -77,7 +77,7 @@ def test_a_stage_is_drawn_into_colour_and_depth_from_its_corners_vertex_and_inde
         assert draw["depth_target"].format == "depth32_float"
         lit_by = (
             {"environment_specular", "environment_irradiance", "environment_dfg", "shadow_views", "shadow_atlas", "card_shadow_atlas", "ambient_occlusion", "scene_reflections", "scene_reflections_nearness", "area_light_table"}
-            if kernel is colour_kernel
+            if kernel is color_kernel
             else set()
         )
         assert set(draw["bindings"]) == {"records", "images", "clamped_images", "deformations", "face_points"} | {
@@ -103,8 +103,8 @@ def test_a_stage_with_nothing_to_draw_draws_three_corners_the_vertex_stage_puts_
     states.waiting.append(SceneState(str(empty)))
     each_frame(ctx)
 
-    colour_kernel, _, _ = ctx.gpu_full_access.kernels[:3]
-    (draw,) = colour_kernel.draws
+    color_kernel, _, _ = ctx.gpu_full_access.kernels[:3]
+    (draw,) = color_kernel.draws
     assert draw["index_count"] == 3
     corner_count = struct.unpack(SCENE_RENDER_PUSH_CONSTANT_FORMAT, draw["push_constants"])[-3]
     assert corner_count == 0, "the vertex stage draws no corner past the scene's"
@@ -124,7 +124,7 @@ def test_each_frame_reports_its_whole_time_and_each_drawn_parts_time(tmp_path: P
     first = [name for name, _ in ctx.timings]
     assert first == [
         "take_up", "cards", "view and index buffer", "frame passes", "depth and normals",
-        "occlusion", "colour", "tone map", "whole frame",
+        "occlusion", "color", "tone map", "whole frame",
     ], "a first frame has no frame before to reflect"
     assert set(first) - {"whole frame"} <= set(SCENE_RENDER_TIMED_PARTS)
     assert all(milliseconds >= 0.0 for _, milliseconds in ctx.timings)
@@ -133,7 +133,7 @@ def test_each_frame_reports_its_whole_time_and_each_drawn_parts_time(tmp_path: P
     each_frame(ctx)
     assert [name for name, _ in ctx.timings] == [
         "cards", "view and index buffer", "frame passes", "depth and normals", "occlusion",
-        "reflections", "colour", "tone map", "whole frame",
+        "reflections", "color", "tone map", "whole frame",
     ], "the scene is taken up once, so later frames report no take_up"
 
 
@@ -143,27 +143,27 @@ def test_each_frame_draws_its_passes_in_one_batch(tmp_path: Path):
     each_frame(ctx)
     each_frame(ctx)
 
-    colour_kernel, depth_kernel, _, tone_map_kernel = ctx.gpu_full_access.kernels[:4]
-    scan_kernel = kernel_labelled(ctx, "scene-render-occlusion-scan")
-    smoothing_kernel = kernel_labelled(ctx, "scene-render-occlusion-smoothing")
-    scene_linear_kernel = kernel_labelled(ctx, "scene-render-scene-linear")
-    trace_kernel = kernel_labelled(ctx, "scene-render-reflections")
-    reflections_smoothing_kernel = kernel_labelled(ctx, "scene-render-reflections-smoothing")
+    color_kernel, depth_kernel, _, tone_map_kernel = ctx.gpu_full_access.kernels[:4]
+    scan_kernel = kernel_labeled(ctx, "scene-render-occlusion-scan")
+    smoothing_kernel = kernel_labeled(ctx, "scene-render-occlusion-smoothing")
+    scene_linear_kernel = kernel_labeled(ctx, "scene-render-scene-linear")
+    trace_kernel = kernel_labeled(ctx, "scene-render-reflections")
+    reflections_smoothing_kernel = kernel_labeled(ctx, "scene-render-reflections-smoothing")
     assert ctx.gpu_limited_access.batches == [
-        [depth_kernel, scan_kernel, smoothing_kernel, colour_kernel, tone_map_kernel, scene_linear_kernel],
+        [depth_kernel, scan_kernel, smoothing_kernel, color_kernel, tone_map_kernel, scene_linear_kernel],
         [
             depth_kernel,
             scan_kernel,
             smoothing_kernel,
             trace_kernel,
             reflections_smoothing_kernel,
-            colour_kernel,
+            color_kernel,
             tone_map_kernel,
             scene_linear_kernel,
         ],
     ], (
         "each frame hands the engine its depth and normals, occlusion, reflections from the "
-        "second on, colour and tone map passes as one batch"
+        "second on, color and tone map passes as one batch"
     )
 
 
@@ -227,10 +227,10 @@ def test_a_moved_prim_shows_in_the_next_frame_without_opening_the_stage_again(
     assert records.pixels[0, 3].tolist() == [0.0, 2.0, 0.0, 1.0]
     assert len(opened) == 1, "the override layer is replaced on the open stage"
     assert len(render.writes) == 2
-    colour_kernel, _, _ = ctx.gpu_full_access.kernels[:3]
+    color_kernel, _, _ = ctx.gpu_full_access.kernels[:3]
     eyes = [
         struct.unpack(SCENE_RENDER_PUSH_CONSTANT_FORMAT, draw["push_constants"])[16:19]
-        for draw in colour_kernel.draws
+        for draw in color_kernel.draws
     ]
     assert eyes[0] == eyes[1], "the framing camera stays put, so the raised floor shows raised"
 
@@ -309,8 +309,8 @@ def test_a_new_scene_that_cannot_be_drawn_leaves_the_last_one_drawn_whole(
     each_frame(ctx)
 
     assert ctx.not_ready and "the drawing is refused" in ctx.not_ready[-1]
-    colour_kernel, _, _ = ctx.gpu_full_access.kernels[:3]
-    _, raised_draw, refused_draw = colour_kernel.draws
+    color_kernel, _, _ = ctx.gpu_full_access.kernels[:3]
+    _, raised_draw, refused_draw = color_kernel.draws
     assert refused_draw["bindings"] == raised_draw["bindings"]
     assert refused_draw["push_constants"] == raised_draw["push_constants"], (
         "the raised floor is drawn on, framed as it was"
@@ -602,8 +602,8 @@ def test_without_a_view_camera_no_editor_view_is_drawn_or_reported(tmp_path: Pat
     each_frame(ctx)
     each_frame(ctx)
 
-    colour_kernel, _, _ = ctx.gpu_full_access.kernels[:3]
-    assert len(colour_kernel.draws) == 2 and len(render.writes) == 2
+    color_kernel, _, _ = ctx.gpu_full_access.kernels[:3]
+    assert len(color_kernel.draws) == 2 and len(render.writes) == 2
     assert editor.editor_view.writes == []
     assert ctx.contents_reports == [], "nothing was reported, so there is nothing to take away"
 
@@ -616,8 +616,8 @@ def test_a_view_camera_draws_the_editor_view_from_it_and_leaves_render_as_it_was
     editor.camera.value = a_camera_at((0.0, 3.0, 3.0), (0.0, 0.0, 0.0))
     each_frame(ctx)
 
-    colour_kernel, depth_kernel, _ = ctx.gpu_full_access.kernels[:3]
-    without, with_render, with_editor = colour_kernel.draws
+    color_kernel, depth_kernel, _ = ctx.gpu_full_access.kernels[:3]
+    without, with_render, with_editor = color_kernel.draws
     assert with_render["push_constants"] == without["push_constants"], "render keeps the stage's view"
     assert with_render["extent"] == (64, 32) and with_editor["extent"] == (48, 36)
     assert with_editor["push_constants"] != without["push_constants"]
@@ -637,8 +637,8 @@ def test_the_reported_matrices_put_a_point_at_the_pixel_the_shader_draws_it_at(t
     states.waiting.append(SceneState(str(the_room(tmp_path))))
     each_frame(ctx)
 
-    colour_kernel, _, _ = ctx.gpu_full_access.kernels[:3]
-    unpacked = struct.unpack(SCENE_RENDER_PUSH_CONSTANT_FORMAT, colour_kernel.draws[-1]["push_constants"])
+    color_kernel, _, _ = ctx.gpu_full_access.kernels[:3]
+    unpacked = struct.unpack(SCENE_RENDER_PUSH_CONSTANT_FORMAT, color_kernel.draws[-1]["push_constants"])
     columns = numpy.array(unpacked[:16]).reshape(4, 4)
     ((row,),) = ctx.contents_reports
     for point in [(0.0, 0.0, 0.0), (1.0, 0.0, -1.0), (-0.5, 0.0, 0.75)]:
@@ -660,14 +660,14 @@ def test_a_pick_on_the_floor_names_it_with_its_pivot_and_a_pick_beside_it_names_
     *_, pick_kernel = ctx.gpu_full_access.kernels[:3]
     assert pick_kernel.arguments["color_attachment_formats"] == ["rgba32_float"]
     assert "discard_what_is_not_drawn(fragment)" in pick_kernel.arguments["fragment_source"], (
-        "the pick pass drops what the colour pass drops"
+        "the pick pass drops what the color pass drops"
     )
     pick_kernel.painting = (1.0, 0.0, 0.0, 0.0)  # the floor, mesh 0, drawn over the whole view
     editor.pick_at.value = Vector3(*pivot_pixel, 1)
     each_frame(ctx)
     (draw,) = pick_kernel.draws
-    colour_kernel, _, _ = ctx.gpu_full_access.kernels[:3]
-    assert draw["push_constants"] == colour_kernel.draws[-1]["push_constants"], "drawn as the editor view is"
+    color_kernel, _, _ = ctx.gpu_full_access.kernels[:3]
+    assert draw["push_constants"] == color_kernel.draws[-1]["push_constants"], "drawn as the editor view is"
     assert draw["extent"] == (48, 36)
     picked = ctx.contents_reports[-1][0]["properties"]["picked"]
     assert picked == {

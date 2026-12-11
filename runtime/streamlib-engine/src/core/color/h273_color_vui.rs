@@ -158,7 +158,7 @@ pub fn color_info_axis_names_of_h273_color_vui(vui: &H273ColorVui) -> [Option<&'
     ]
 }
 
-/// The engine primaries id an H.273 `ColourPrimaries` byte names, `None` for
+/// The engine primaries id an H.273 `ColorPrimaries` byte names, `None` for
 /// Unspecified and for any value the engine has no id for.
 fn primaries_id_from_h273_byte(byte: u8) -> Option<PrimariesId> {
     Some(match byte {

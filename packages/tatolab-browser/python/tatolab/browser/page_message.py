@@ -21,7 +21,7 @@ from tatolab.stream import named_pin_type
 )
 @dataclass(frozen=True)
 class PageMessage:
-    """One JSON object, travelling between nodes as its UTF-8 JSON text."""
+    """One JSON object, traveling between nodes as its UTF-8 JSON text."""
 
     members: Mapping[str, Any]
     """The object's members, each a value JSON holds: text, a number, a boolean, None, a list or

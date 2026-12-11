@@ -19,6 +19,7 @@ use merged_inputs::{MERGED_INPUTS, MergedInput};
 use node_references_that_became_wires::INPUTS_THAT_HELD_A_NODE_REFERENCE;
 use pin_type_chosen_from_a_family_and_codec::PIN_TYPES_CHOSEN_FROM_A_FAMILY_AND_CODEC;
 
+mod color_keys_spelled_in_american;
 mod get_variables_named_by_their_setter;
 mod inputs_moved_onto_pin_group_slots;
 mod interface_pin_type_named_by_its_family;
@@ -160,6 +161,15 @@ const RENAMED_NODE_TYPES: &[(&str, &str)] = &[
         "imports/core-nodes/core_nodes.logic:HoldFrame",
     ),
     ("tatolab.ops:Feedback", "tatolab.stream:PreviousValue"),
+    // The OpenColorIO nodes, renamed to American spelling under the same ports and config.
+    (
+        "imports/core-nodes/core_nodes.colour_grade:ColourGrade",
+        "imports/core-nodes/core_nodes.color_grade:ColorGrade",
+    ),
+    (
+        "imports/core-nodes/core_nodes.colour_transform:ColourTransform",
+        "imports/core-nodes/core_nodes.color_transform:ColorTransform",
+    ),
     (
         "tatolab.ops.image_file:ImageFile",
         "imports/core-nodes/core_nodes.image_file:ImageFile",
@@ -210,6 +220,8 @@ fn upgrade_the_document_with(document: &mut Value, merged_inputs: &[MergedInput]
     for node in nodes.iter_mut() {
         any_changed |= the_node_reshaped(node, merged_inputs);
     }
+    any_changed |=
+        color_keys_spelled_in_american::the_colors_of_the_levels_groups_spelled_color(level);
     let held_links = level.get_mut("links").and_then(Value::as_array_mut);
     let had_links = held_links.is_some();
     let mut links = held_links.map(std::mem::take).unwrap_or_default();
@@ -374,6 +386,7 @@ fn the_node_reshaped(node: &mut Value, merged_inputs: &[MergedInput]) -> bool {
     let held_one_float = the_node_was_a_constant_holding_one_float(node);
     let mut any_changed = the_node_type_renamed(node);
     any_changed |= the_nodes_retired_fields_folded(node);
+    any_changed |= color_keys_spelled_in_american::the_studio_color_of_a_node_spelled_color(node);
     if held_one_float {
         a_constant_renamed_holds_the_float_it_held(node);
     }

@@ -150,7 +150,7 @@ pub(super) fn handle_open_surface_export_staging(
 }
 
 /// Run one surface-export staging copy on behalf of a helper process and
-/// answer with the timeline value it signalled.
+/// answer with the timeline value it signaled.
 ///
 /// The copy is retired on the host before this answers. Where the device
 /// exports a timeline the child still waits for the answered value on its

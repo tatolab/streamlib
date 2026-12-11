@@ -510,7 +510,7 @@ impl OutputWriterInner {
     ///
     /// The bytes are copied into one loaned sample that reaches every channel
     /// subscriber; it is sent once, then every destination notifier is
-    /// signalled. Refused while a loan of the port is open.
+    /// signaled. Refused while a loan of the port is open.
     ///
     /// Every send that may deliver carries the port's next sequence number; a
     /// refusal, a failed loan and a send that failed before reaching anyone

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """Depth to points samples at most a set number of depth pixels, packs what its inputs state into
-the draw's push constants, and draws once per depth frame from the newest colour and mask."""
+the draw's push constants, and draws once per depth frame from the newest color and mask."""
 
 from __future__ import annotations
 
@@ -52,7 +52,7 @@ def test_the_draw_parameters_carry_each_input_in_the_shaders_order():
         A_CAMERA,
         PointGrid(columns=640, rows=360, step=3),
         depth_extent=(1920, 1080),
-        colour_extent=(1280, 720),
+        color_extent=(1280, 720),
         mask_extent=(960, 540),
         points_extent=(1920, 1080),
     )
@@ -174,11 +174,11 @@ def running_node(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     )
     gpu = RecordingGpu()
     pins = SimpleNamespace(
-        colour=PictureInputPin(), depth=PictureInputPin(), mask=PictureInputPin()
+        color=PictureInputPin(), depth=PictureInputPin(), mask=PictureInputPin()
     )
     points = RecordingOutputPin()
     each_frame = DepthToPoints.__wrapped__(
-        colour=pins.colour,
+        color=pins.color,
         depth=pins.depth,
         mask=pins.mask,
         near=ValueInput(A_CAMERA.near),
@@ -207,7 +207,7 @@ def test_the_kernel_tests_depth_so_near_points_hide_far_ones(running_node):
     assert arguments["push_constant_size"] == 76
 
 
-def test_no_picture_is_drawn_before_a_colour_frame_arrives(running_node):
+def test_no_picture_is_drawn_before_a_color_frame_arrives(running_node):
     running_node.pins.depth.next_frame = a_frame("depth-1", 1920, 1080)
     running_node.each_frame()
 
@@ -215,8 +215,8 @@ def test_no_picture_is_drawn_before_a_colour_frame_arrives(running_node):
     assert running_node.points.writes == []
 
 
-def test_a_depth_frame_draws_from_the_newest_colour_and_mask(running_node):
-    running_node.pins.colour.next_frame = a_frame("colour-1", 1280, 720)
+def test_a_depth_frame_draws_from_the_newest_color_and_mask(running_node):
+    running_node.pins.color.next_frame = a_frame("color-1", 1280, 720)
     running_node.pins.mask.next_frame = a_frame("mask-1", 960, 540)
     running_node.each_frame()
     running_node.pins.depth.next_frame = a_frame("depth-1", 1920, 1080, timestamp_ns=42)
@@ -225,7 +225,7 @@ def test_a_depth_frame_draws_from_the_newest_colour_and_mask(running_node):
     [draw] = running_node.gpu.kernel.draws
     assert draw["bindings"] == {
         "depth": "depth-1",
-        "colour": "rgba8_unorm-1280x720",
+        "color": "rgba8_unorm-1280x720",
         "mask": "r8_unorm-960x540",
     }
     assert draw["color_targets"] == ["rgba8_unorm-1920x1080"]
@@ -235,24 +235,24 @@ def test_a_depth_frame_draws_from_the_newest_colour_and_mask(running_node):
     assert draw["depth_target"] == "depth-target-1"
     assert struct.unpack("<6f10I3f", draw["push_constants"])[11:16] == (1280, 720, 960, 540, 1)
     assert running_node.gpu.copies == [
-        ("colour-1", "rgba8_unorm-1280x720"),
+        ("color-1", "rgba8_unorm-1280x720"),
         ("mask-1", "r8_unorm-960x540"),
     ]
     assert running_node.points.writes == [("rgba8_unorm-1920x1080", 42)]
 
 
 def test_without_a_mask_every_point_is_drawn(running_node):
-    running_node.pins.colour.next_frame = a_frame("colour-1", 640, 480)
+    running_node.pins.color.next_frame = a_frame("color-1", 640, 480)
     running_node.pins.depth.next_frame = a_frame("depth-1", 640, 480)
     running_node.each_frame()
 
     [draw] = running_node.gpu.kernel.draws
-    assert draw["bindings"]["mask"] == draw["bindings"]["colour"]
+    assert draw["bindings"]["mask"] == draw["bindings"]["color"]
     assert struct.unpack("<6f10I3f", draw["push_constants"])[15] == 0
 
 
 def test_the_depth_target_is_acquired_again_only_when_the_picture_outgrows_it(running_node):
-    running_node.pins.colour.next_frame = a_frame("colour-1", 640, 480)
+    running_node.pins.color.next_frame = a_frame("color-1", 640, 480)
     for extent in [(640, 480), (640, 480), (320, 240), (1280, 720)]:
         running_node.pins.depth.next_frame = a_frame("depth", *extent)
         running_node.each_frame()

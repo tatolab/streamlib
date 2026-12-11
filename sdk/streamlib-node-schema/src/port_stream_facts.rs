@@ -32,7 +32,7 @@ pub struct ImageStreamContentLightLevel {
 /// of 0.00002, luminance in steps of 0.0001 cd/m².
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct ImageStreamMasteringDisplayColourVolume {
+pub struct ImageStreamMasteringDisplayColorVolume {
     /// The green, blue and red primaries' x, in the SEI's order.
     pub display_primaries_x: [u16; 3],
     /// The green, blue and red primaries' y, in the SEI's order.
@@ -54,7 +54,7 @@ pub struct ImageStreamFacts {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content_light_level: Option<ImageStreamContentLightLevel>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mastering_display_colour_volume: Option<ImageStreamMasteringDisplayColourVolume>,
+    pub mastering_display_colour_volume: Option<ImageStreamMasteringDisplayColorVolume>,
 }
 
 /// What a Packets output states about its stream before its first unit, for a

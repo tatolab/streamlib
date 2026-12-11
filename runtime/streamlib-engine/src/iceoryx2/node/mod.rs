@@ -170,7 +170,7 @@ pub fn reclaim_dead_iceoryx2_nodes_in_engine_owned_domain(
     Ok(reclaimed_dead_nodes)
 }
 
-/// Create a raw iceoryx2 node, labelled `node_name`, in the engine-owned domain rooted at `domain_root`.
+/// Create a raw iceoryx2 node, labeled `node_name`, in the engine-owned domain rooted at `domain_root`.
 pub fn create_iceoryx2_node_in_engine_owned_domain(
     domain_root: &std::path::Path,
     node_name: &str,
@@ -182,7 +182,7 @@ pub fn create_iceoryx2_node_in_engine_owned_domain(
     )
 }
 
-/// Create a raw iceoryx2 node, labelled `node_name`, in the domain named by `domain_root` and `prefix`.
+/// Create a raw iceoryx2 node, labeled `node_name`, in the domain named by `domain_root` and `prefix`.
 pub(crate) fn create_iceoryx2_node_in_domain(
     domain_root: &std::path::Path,
     prefix: &str,
@@ -218,7 +218,7 @@ pub struct Iceoryx2Node {
 }
 
 impl Iceoryx2Node {
-    /// Create a node, labelled `node_name`, in the engine-owned domain rooted at `domain_root`.
+    /// Create a node, labeled `node_name`, in the engine-owned domain rooted at `domain_root`.
     pub fn new(domain_root: &std::path::Path, node_name: &str) -> Result<Self> {
         let node = create_iceoryx2_node_in_engine_owned_domain(domain_root, node_name)?;
         Ok(Self::wrapping(node))

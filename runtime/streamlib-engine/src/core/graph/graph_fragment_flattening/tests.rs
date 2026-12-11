@@ -306,11 +306,11 @@ fn a_graph_holding_no_fragment_flattens_to_itself() {
 #[test]
 fn a_key_inside_a_fragment_the_runtime_does_not_read_is_refused_naming_its_path() {
     let mut graph = a_camera_through_look_holding_soft_into_a_display();
-    graph["nodes"][1]["fragment"]["nodes"][1]["fragment"]["nodes"][1]["colour"] =
+    graph["nodes"][1]["fragment"]["nodes"][1]["fragment"]["nodes"][1]["color"] =
         serde_json::json!("red");
     let refusal = flattened(graph).expect_err("refused").to_string();
     assert!(
-        refusal.contains("node `look/soft/blur` carries the key `colour`"),
+        refusal.contains("node `look/soft/blur` carries the key `color`"),
         "{refusal}"
     );
 }

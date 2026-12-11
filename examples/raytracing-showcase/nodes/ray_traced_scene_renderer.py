@@ -31,7 +31,7 @@ from tatolab.stream import (
 )
 
 from nodes.showcase_box_scene import (
-    SHOWCASE_RENDERED_FRAME_COLOUR,
+    SHOWCASE_RENDERED_FRAME_COLOR,
     SHOWCASE_SCENE_SLANG,
     UNIT_CUBE_CORNER_POSITIONS,
     UNIT_CUBE_TRIANGLE_INDICES,
@@ -68,7 +68,7 @@ _RAY_TRACING_PREAMBLE_SLANG = (
 # shader, which all read or write it.
 _PRIMARY_RAY_PAYLOAD_SLANG = """
 struct PrimaryRayPayload {
-    float3 colour;
+    float3 color;
     float3 world_position;
     float3 world_normal;
     float mirror_strength;
@@ -118,8 +118,8 @@ PrimaryRayPayload traced_primary_ray(float3 origin, float3 direction) {
 
 void main() {
     uint2 launch = DispatchRaysIndex().xy;
-    float2 pixel_centre = float2(launch) + float2(0.5);
-    float2 on_screen = pixel_centre / float2(DispatchRaysDimensions().xy) * 2.0 - 1.0;
+    float2 pixel_center = float2(launch) + float2(0.5);
+    float2 on_screen = pixel_center / float2(DispatchRaysDimensions().xy) * 2.0 - 1.0;
     on_screen.x *= scene.aspect;
     on_screen.y = -on_screen.y;
 
@@ -131,7 +131,7 @@ void main() {
                                  + up * (on_screen.y * half_height));
 
     PrimaryRayPayload primary = traced_primary_ray(eye, direction);
-    float3 colour = primary.colour;
+    float3 color = primary.color;
 
     // One bounce off the mirror floor, iterated here rather than recursed in
     // the hit shader, which would spend a level of recursion depth on it. The
@@ -141,10 +141,10 @@ void main() {
         float3 normal = primary.world_normal;
         PrimaryRayPayload reflected = traced_primary_ray(
             primary.world_position + normal * SHADOW_RAY_BIAS, reflect(direction, normal));
-        colour = lerp(colour, reflected.colour, strength);
+        color = lerp(color, reflected.color, strength);
     }
 
-    traced_frame[launch] = float4(colour, 1.0);
+    traced_frame[launch] = float4(color, 1.0);
 }
 """
 )
@@ -154,7 +154,7 @@ SKY_MISS_SLANG = (
     + _PRIMARY_RAY_PAYLOAD_SLANG
     + """
 void main(inout PrimaryRayPayload primary) {
-    primary.colour = sky_colour_towards(WorldRayDirection());
+    primary.color = sky_color_towards(WorldRayDirection());
     primary.world_position = float3(0.0);
     primary.world_normal = float3(0.0);
     primary.mirror_strength = 0.0;
@@ -194,7 +194,7 @@ void main(inout PrimaryRayPayload primary, BuiltInTriangleIntersectionAttributes
 
     // The instance's custom index, which the node set to its box.
     int box = int(InstanceID());
-    float3 base_colour = SHOWCASE_BOX_COLOURS[box] * box_edge_darkening(in_unit_cube);
+    float3 base_color = SHOWCASE_BOX_COLORS[box] * box_edge_darkening(in_unit_cube);
 
     // The question a fragment shader cannot ask: is anything between this
     // point and the light? Only reaching the shadow miss shader lights it.
@@ -212,7 +212,7 @@ void main(inout PrimaryRayPayload primary, BuiltInTriangleIntersectionAttributes
                  | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER,
              0xff, 0, 0, SHADOW_MISS_INDEX, towards_light, shadow);
 
-    primary.colour = directly_lit_colour(base_colour, world_position, world_normal,
+    primary.color = directly_lit_color(base_color, world_position, world_normal,
                                          scene.light_azimuth, shadow.lit_fraction);
     primary.world_position = world_position;
     primary.world_normal = world_normal;
@@ -318,7 +318,7 @@ def RayTracedSceneRenderer(
         )
 
         ray_traced_frame_to_downstream.write(
-            TextureToWrite.of_texture(traced_frame_texture, SHOWCASE_RENDERED_FRAME_COLOUR),
+            TextureToWrite.of_texture(traced_frame_texture, SHOWCASE_RENDERED_FRAME_COLOR),
             timestamp_ns=frame_time_ns,
         )
 

@@ -85,7 +85,7 @@ pub(crate) struct VulkanTextureArraySupport {
     /// `maxDescriptorSetSamplers`, across a whole pipeline layout.
     pub(crate) most_sampled_textures_per_layout: u32,
     /// `maxPerStageResources`: every descriptor one stage reads, and the
-    /// colour attachments of a fragment stage.
+    /// color attachments of a fragment stage.
     pub(crate) most_resources_per_stage: u32,
 }
 
@@ -94,7 +94,7 @@ pub(crate) struct VulkanTextureArraySupport {
 pub(crate) struct ResourcesOneStageReads {
     /// Sampled textures, each element of an array counted.
     pub(crate) sampled_textures: u32,
-    /// Every descriptor, each element counted, plus a fragment stage's colour
+    /// Every descriptor, each element counted, plus a fragment stage's color
     /// attachments.
     pub(crate) resources: u32,
 }
@@ -182,7 +182,7 @@ impl VulkanTextureArraySupport {
         if resources > self.most_resources_per_stage {
             return Err(Error::GpuError(format!(
                 "{kernel_kind_label}: its {stage:?} stage reads {resources} resources, counting \
-                 each element of an array and each colour attachment, and the {} driver lets one \
+                 each element of an array and each color attachment, and the {} driver lets one \
                  stage read {}",
                 self.driver_name, self.most_resources_per_stage
             )));

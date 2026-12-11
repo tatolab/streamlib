@@ -72,7 +72,7 @@ class ReverbDelayLine:
     """A ring of past samples, read and written one whole window at a time.
 
     A delay shorter than one window is refused: the window's ring positions
-    would alias, and the vectorised pass would silently read samples that should
+    would alias, and the vectorized pass would silently read samples that should
     have fed back inside the window — plausible audio, wrong answer.
     """
 
@@ -81,7 +81,7 @@ class ReverbDelayLine:
             raise ValueError(
                 f"ReverbDelayLine was given a {delay_in_samples}-sample delay for a "
                 f"{window_size}-sample window — a delay must be at least one window, "
-                f"or the window's ring positions alias and the vectorised pass reads "
+                f"or the window's ring positions alias and the vectorized pass reads "
                 f"samples that should have fed back inside it"
             )
         self.past_samples = numpy.zeros(delay_in_samples, dtype=numpy.float32)

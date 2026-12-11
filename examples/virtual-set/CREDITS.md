@@ -1,8 +1,8 @@
 # Credits
 
-Every third-party asset this example uses, where it comes from and its licence. All are CC0 (public domain): no attribution is required, and it is given anyway.
+Every third-party asset this example uses, where it comes from and its license. All are CC0 (public domain): no attribution is required, and it is given anyway.
 
-| Asset | Kind | Author | Source | Licence |
+| Asset | Kind | Author | Source | License |
 |---|---|---|---|---|
 | Modern Arm Chair 01 | Model | Vibrant Nordic | [Poly Haven](https://polyhaven.com/a/modern_arm_chair_01) | CC0 |
 | Modern Coffee Table 01 | Model | Amin | [Poly Haven](https://polyhaven.com/a/modern_coffee_table_01) | CC0 |

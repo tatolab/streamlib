@@ -156,7 +156,7 @@ fn an_action_never_held_is_refused_naming_it() {
 
 #[test]
 #[serial]
-fn a_queued_close_cancelled_takes_its_mark_off_and_a_load_cancelled_in_its_venv_leaves_none() {
+fn a_queued_close_canceled_takes_its_mark_off_and_a_load_canceled_in_its_venv_leaves_none() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
@@ -176,19 +176,19 @@ fn a_queued_close_cancelled_takes_its_mark_off_and_a_load_cancelled_in_its_venv_
     });
     let close = runner.close_project(project.path()).unwrap();
 
-    let close_cancelled = runner.cancel_stream_action(&close.action_id).unwrap();
+    let close_canceled = runner.cancel_stream_action(&close.action_id).unwrap();
     let load_asked_to_cancel = runner.cancel_stream_action(&load.action_id).unwrap();
-    let load_cancelled = the_stream_action_once_finished(&runner, &load.action_id);
+    let load_canceled = the_stream_action_once_finished(&runner, &load.action_id);
 
-    assert_eq!(close_cancelled.state, StreamActionState::Cancelled);
+    assert_eq!(close_canceled.state, StreamActionState::Canceled);
     assert!(the_pending_stream_actions_on(state_directory.path(), &camera).is_empty());
     assert_eq!(load_asked_to_cancel.state, StreamActionState::InProgress);
     assert_eq!(
-        load_cancelled.state,
-        StreamActionState::Cancelled,
-        "{load_cancelled:?}"
+        load_canceled.state,
+        StreamActionState::Canceled,
+        "{load_canceled:?}"
     );
-    assert_eq!(load_cancelled.failed_because, None);
+    assert_eq!(load_canceled.failed_because, None);
     assert!(!project.path().join(".venv").exists());
     assert_eq!(
         runner.ids_of_the_loaded_streams(),
@@ -196,7 +196,7 @@ fn a_queued_close_cancelled_takes_its_mark_off_and_a_load_cancelled_in_its_venv_
     );
     assert!(!the_record_of(state_directory.path(), &camera).closed);
     assert!(
-        refusal_of(runner.cancel_stream_action(&load.action_id)).contains("is already cancelled")
+        refusal_of(runner.cancel_stream_action(&load.action_id)).contains("is already canceled")
     );
     assert!(refusal_of(runner.cancel_stream_action("R-never")).contains("is not held"));
     let follow_on = runner.close_project(project.path()).unwrap();

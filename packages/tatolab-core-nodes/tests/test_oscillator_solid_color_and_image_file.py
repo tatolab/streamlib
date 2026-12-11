@@ -4,7 +4,7 @@
 """Oscillator, Solid Color and Image File are each written as one function, its body run with its inputs and pins.
 
 Oscillator's pitch follows its field from the next block on. Solid Color fills its picture
-again only when its colour or size changes. Image File publishes each asset chosen once, on an
+again only when its color or size changes. Image File publishes each asset chosen once, on an
 output that keeps its picture for a reader linked late, and reports itself not ready, trying
 again at each look, while it has no asset or cannot read the one chosen.
 """
@@ -143,7 +143,7 @@ class SolidColorContext:
     gpu_limited_access = None
 
 
-def test_a_solid_color_fills_its_picture_again_only_when_its_colour_or_size_changes(monkeypatch):
+def test_a_solid_color_fills_its_picture_again_only_when_its_color_or_size_changes(monkeypatch):
     filled: "list[tuple[int, int, Color]]" = []
 
     def filled_frame(

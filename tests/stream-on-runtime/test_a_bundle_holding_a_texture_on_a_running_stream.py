@@ -5,7 +5,7 @@
 fills a texture from its own output pool and writes it in a `Framed` beside a `Rectangle`, and a
 second class node, in an interpreter of its own, reads both off its one `InputPin[Framed]`.
 
-The reader's Texture is the pool slot the writer filled, its size, format and colour kept, and
+The reader's Texture is the pool slot the writer filled, its size, format and color kept, and
 the live graph answers each port's one bundle pin type, the Texture among its members.
 """
 
@@ -120,11 +120,11 @@ def ReportsTheFramedPicture(
                     "width": picture.width,
                     "height": picture.height,
                     "format": picture.format,
-                    "colour": [
-                        picture.colour.primaries,
-                        picture.colour.transfer,
-                        picture.colour.matrix,
-                        picture.colour.range,
+                    "color": [
+                        picture.color.primaries,
+                        picture.color.transfer,
+                        picture.color.matrix,
+                        picture.color.range,
                     ],
                     "region": list(newest_framed.region.parts),
                 }
@@ -204,7 +204,7 @@ def test_a_class_node_sends_a_texture_with_its_region_as_one_bundle_on_a_running
         f"copy; the writer sent {written}, the reader read {read}"
     )
     assert (read["width"], read["height"], read["format"]) == (64, 32, "rgba8_unorm"), read
-    assert read["colour"] == ["bt709", "srgb", "identity", "full"], read
+    assert read["color"] == ["bt709", "srgb", "identity", "full"], read
     assert read["region"] == [0.25, 0.5, 0.5, 0.25], (
         f"the small member rides the same message as the picture; the reader read {read}"
     )

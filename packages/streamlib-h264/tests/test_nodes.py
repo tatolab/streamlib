@@ -445,15 +445,15 @@ class DecoderThreadStandIn:
         return session
 
 
-def test_the_input_colour_space_is_unset_unless_named_and_takes_a_wire_or_a_value_set_live():
-    port = the_port(H264Decoder, "input_colour_space")
+def test_the_input_color_space_is_unset_unless_named_and_takes_a_wire_or_a_value_set_live():
+    port = the_port(H264Decoder, "input_color_space")
     assert port["input_mode"] == {"mode": "wire_or_value"}
     assert port["pin_default"] == ""
 
 
-def test_an_input_colour_space_set_live_opens_a_session_naming_it(decoder_wired, monkeypatch):
-    """Mental-revert: leave `input_colour_space` out of the session it opens, and the thread is
-    never asked for the new colour space."""
+def test_an_input_color_space_set_live_opens_a_session_naming_it(decoder_wired, monkeypatch):
+    """Mental-revert: leave `input_color_space` out of the session it opens, and the thread is
+    never asked for the new color space."""
     DecoderThreadStandIn.started = []
     monkeypatch.setattr(_native, "H264DecoderThread", DecoderThreadStandIn)
     decoder = a_decoder()
@@ -463,10 +463,10 @@ def test_an_input_colour_space_set_live_opens_a_session_naming_it(decoder_wired,
         (thread,) = DecoderThreadStandIn.started
         wait_until(lambda: len(thread.opened) == 1, "the first session opened")
 
-        decoder.write_inputs({"input_colour_space": "S-Log3 S-Gamut3.Cine"})
-        wait_until(lambda: len(thread.opened) == 2, "a session of the new colour space opened")
+        decoder.write_inputs({"input_color_space": "S-Log3 S-Gamut3.Cine"})
+        wait_until(lambda: len(thread.opened) == 2, "a session of the new color space opened")
 
-        assert [session.settings["colour_space"] for session in thread.opened] == ["", "S-Log3 S-Gamut3.Cine"]
+        assert [session.settings["color_space"] for session in thread.opened] == ["", "S-Log3 S-Gamut3.Cine"]
         assert thread.opened[0].closed and not thread.opened[1].closed
     finally:
         stopped_as_its_helper_stops_it(decoder, context)

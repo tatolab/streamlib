@@ -3,10 +3,10 @@ Copyright (c) 2025 Tatolab LLC
 StreamLib is licensed under the GNU General Public License, version 3 only (GPL-3.0-only),
 whose full text follows.
 
-Third-party code in this repository keeps the licence it arrived under: the vendored
+Third-party code in this repository keeps the license it arrived under: the vendored
 vulkanalia fork in vendor/tatolab-vulkanalia, vendor/tatolab-vulkanalia-sys and
 vendor/tatolab-vulkanalia-vma is Apache-2.0 (its own LICENSE.txt), and every other
-third-party component is listed with its licence in THIRD-PARTY-NOTICES.md.
+third-party component is listed with its license in THIRD-PARTY-NOTICES.md.
 
 SPDX-License-Identifier: GPL-3.0-only
 

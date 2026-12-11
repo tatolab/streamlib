@@ -6,7 +6,7 @@
 A node that reports itself not ready — a file setting left unset, a file that
 is missing — keeps its Image outputs fed so the stream downstream of it keeps
 running: each frame is every channel zero, transparent at the size the node
-named, never a colour that could reach a stage screen. Array, Channels and
+named, never a color that could reach a stage screen. Array, Channels and
 Records outputs send nothing meanwhile.
 """
 
@@ -38,7 +38,7 @@ PLACEHOLDER_OUTPUT_RING_DEPTH = 2
 #: declared `execution="manual"` — has its Image outputs sent a frame.
 PLACEHOLDER_FRAMES_PER_SECOND_OF_A_MANUAL_NODE = 30
 
-PLACEHOLDER_FRAME_COLOUR = ColorInfo(
+PLACEHOLDER_FRAME_COLOR = ColorInfo(
     primaries="bt709", transfer="srgb", matrix="identity", range="full"
 )
 
@@ -113,7 +113,7 @@ class TransparentFramesOnTheImageOutputsOfANodeNotReady:
                     slot.unlock()
                 link_output_data_writer_of(context).write(
                     port_name,
-                    TextureToWrite.of_texture(slot, PLACEHOLDER_FRAME_COLOUR),
+                    TextureToWrite.of_texture(slot, PLACEHOLDER_FRAME_COLOR),
                     kind="image_frame",
                 )
             except Exception as refusal:

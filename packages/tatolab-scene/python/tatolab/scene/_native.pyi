@@ -275,7 +275,7 @@ class DrawingTextures:
         across."""
     @property
     def environment_radiance(self) -> "tuple[float, float, float] | None":
-        """The light the environment's dome sends where its image is white, its colour times
+        """The light the environment's dome sends where its image is white, its color times
         its intensity, as red, green and blue; `None` for a stage with no environment."""
     def environment_texels(self) -> bytes:
         """The environment's texels, row by row from the top, in the format `environment`

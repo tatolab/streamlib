@@ -2,9 +2,9 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 #
-# Test-pattern colour round-trip regression gate.
+# Test-pattern color round-trip regression gate.
 #
-# Guards the encode colour path against the matrix mis-interpretation
+# Guards the encode color path against the matrix mis-interpretation
 # regressions that produce the green/magenta tint symptom class, the codec
 # round trip built as a deployment builds it: two streams on one runtime and a
 # relay the rig starts. The sender (TestPatternSource → encoder → MoqTrackSend)
@@ -13,12 +13,12 @@
 #
 # The source needs no camera: TestPatternSource renders each frame from its
 # index alone, so every run encodes the same pictures. The lock is each SMPTE
-# bar's median colour, averaged across the decoded frames and compared to a
+# bar's median color, averaged across the decoded frames and compared to a
 # baseline TSV with a fixed absolute tolerance. Each bar is a saturated
 # primary, secondary or neutral, which magnifies a matrix mis-interpretation —
 # bt.601 vs bt.709 lifts the red bar's green by about 0.09 — where a whole-frame
-# average over the colour-balanced bars would move by about 0.005. The median
-# is each bar's own colour wherever the potato crosses it, so which frames the
+# average over the color-balanced bars would move by about 0.005. The median
+# is each bar's own color wherever the potato crosses it, so which frames the
 # read caught does not move the measurement.
 #
 # Range mis-interpretation is not part of this lock: the encoder writes TV-range
@@ -55,7 +55,7 @@
 #   INJECT_BUG         — bt601-bt709 | swap-channels | swap-chroma.
 #                         swap-chroma suits this rig well: transposing the
 #                         difference planes turns a saturated bar into
-#                         another colour, which is the largest drift a bar
+#                         another color, which is the largest drift a bar
 #                         can carry.
 #
 # It scores whatever engine the runtime unit's `tatolabd` carries — rebuild it
@@ -72,7 +72,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../../../.." && pwd)"
 # shellcheck source=fixture_runtime_unit.sh
 . "$SCRIPT_DIR/fixture_runtime_unit.sh"
 # One baseline per codec, so a codec that reconstructs a bar differently is
-# never read as a colour regression.
+# never read as a color regression.
 baseline_tsv_for_codec() {
     echo "$SCRIPT_DIR/psnr_test_pattern_bar_colors_baseline_$1.tsv"
 }
@@ -300,6 +300,6 @@ if "$REPO_ROOT/target/release/xtask" "${MEASURE_ARGUMENTS[@]}"; then
     exit 0
 fi
 echo "[test-pattern-color] Output dir:        $OUTPUT_DIR"
-echo "[test-pattern-color] RESULT: FAIL — bar colour drift outside tolerance"
+echo "[test-pattern-color] RESULT: FAIL — bar color drift outside tolerance"
 echo "[test-pattern-color] (color-management regression suspected — investigate)"
 exit 1

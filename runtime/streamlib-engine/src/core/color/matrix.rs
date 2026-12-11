@@ -265,7 +265,7 @@ mod tests {
 
     /// The encoding matrix is the inverse of the decoding one: a byte
     /// triple survives RGB → YCbCr → RGB through both tables to well under
-    /// a quantisation step, for every matrix and range the engine names.
+    /// a quantization step, for every matrix and range the engine names.
     #[test]
     fn rgb_to_yuv_is_the_inverse_of_yuv_to_rgb_for_every_matrix_and_range() {
         let matrices = [

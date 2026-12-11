@@ -15,7 +15,7 @@ use super::{
     OffscreenAttachmentStart, OffscreenColorTarget, OffscreenDepthTarget, VulkanGraphicsKernelInner,
 };
 
-/// A pass's colour attachment, its image and the view of its drawn level
+/// A pass's color attachment, its image and the view of its drawn level
 /// resolved before recording.
 pub(super) struct ResolvedColorAttachment {
     pub(super) image: vk::Image,
@@ -31,8 +31,8 @@ pub(super) struct ResolvedDepthAttachment {
 }
 
 impl VulkanGraphicsKernelInner {
-    /// Refuse colour targets the pipeline cannot draw into, and resolve the
-    /// rest: one per colour format it declares, in order, each of that
+    /// Refuse color targets the pipeline cannot draw into, and resolve the
+    /// rest: one per color format it declares, in order, each of that
     /// format, naming a mip level the texture has, that level at least the
     /// pass's extent, and with a start that keeps the texture's other levels.
     /// A fragment stage writes its outputs by position, so a target out of
@@ -46,8 +46,8 @@ impl VulkanGraphicsKernelInner {
         let declared = &self.pipeline_state.attachment_formats.color;
         if color_targets.len() != declared.len() {
             return Err(Error::GpuError(format!(
-                "Graphics kernel '{}': the pass names {} colour targets, and the pipeline \
-                 declares {} colour attachments; a pass draws into one target per attachment",
+                "Graphics kernel '{}': the pass names {} color targets, and the pipeline \
+                 declares {} color attachments; a pass draws into one target per attachment",
                 self.label,
                 color_targets.len(),
                 declared.len()
@@ -63,8 +63,8 @@ impl VulkanGraphicsKernelInner {
                 )
             }) {
                 return Err(Error::GpuError(format!(
-                    "Graphics kernel '{}': colour target {index} names a texture an earlier \
-                     colour target already draws into; a pass draws into each texture once",
+                    "Graphics kernel '{}': color target {index} names a texture an earlier \
+                     color target already draws into; a pass draws into each texture once",
                     self.label
                 )));
             }
@@ -72,10 +72,10 @@ impl VulkanGraphicsKernelInner {
         let (width, height) = extent;
         let mut resolved = Vec::with_capacity(color_targets.len());
         for (index, (target, format)) in color_targets.iter().zip(declared).enumerate() {
-            let site = format!("colour target {index}");
+            let site = format!("color target {index}");
             if target.texture.format() != *format {
                 return Err(Error::GpuError(format!(
-                    "Graphics kernel '{}': {site} is {}, but the pipeline declares a {} colour \
+                    "Graphics kernel '{}': {site} is {}, but the pipeline declares a {} color \
                      attachment there",
                     self.label,
                     target.texture.format().wire_name(),

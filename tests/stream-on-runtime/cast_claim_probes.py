@@ -59,7 +59,7 @@ RESULT_MARKER = "MARKER:PROBE_RESULT "
 def _the_claim_the_read_took(read: object) -> object:
     """The lease the composable took on the surface a cast object names.
 
-    Read here — rather than inferred from behaviour — so the report says
+    Read here — rather than inferred from behavior — so the report says
     whether a claim was taken at all, separately from whether it worked. An
     untyped read hands back plain bytes, which took none by construction.
     """

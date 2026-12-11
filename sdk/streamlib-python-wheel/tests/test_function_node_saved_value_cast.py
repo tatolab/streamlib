@@ -39,7 +39,7 @@ def TextAsAFlag(text: str = "") -> bool:
 
 @node.meta(conversion=True)
 @node
-def LevelAsGrey(level: float = 0.0) -> Color:
+def LevelAsGray(level: float = 0.0) -> Color:
     return Color(level, level, level, 1.0)
 
 
@@ -101,7 +101,7 @@ def test_an_integer_and_a_boolean_are_given_in_stored_form():
 
 
 def test_a_value_of_parts_is_given_in_stored_form():
-    assert cast(LevelAsGrey, "level", 0.5) == Color(0.5, 0.5, 0.5, 1.0).stored_value()
+    assert cast(LevelAsGray, "level", 0.5) == Color(0.5, 0.5, 0.5, 1.0).stored_value()
 
 
 def test_a_body_that_raises_is_refused_naming_what_it_raised():

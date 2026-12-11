@@ -58,7 +58,7 @@ class HostCameraPresentation:
         if yuyv_pixel_buffer is None:
             raise RuntimeError("no YUYV pixel buffer is held for the offered extent")
         ctx.gpu_limited_access.convert_surface_into(
-            frame.surface_id, yuyv_pixel_buffer, yuyv_picture_color_of(frame.colour)
+            frame.surface_id, yuyv_pixel_buffer, yuyv_picture_color_of(frame.color)
         )
         yuyv_pixel_buffer.lock(read_only=True)
         try:

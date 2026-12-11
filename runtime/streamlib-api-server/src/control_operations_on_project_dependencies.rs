@@ -507,7 +507,7 @@ impl ControlOperationDispatcher {
                         project_repositories.announce_the_venv_made_current(project);
                         return;
                     }
-                    StreamActionState::Failed | StreamActionState::Cancelled => {
+                    StreamActionState::Failed | StreamActionState::Canceled => {
                         tracing::warn!(
                             project_directory = %project_directory.display(),
                             failed_because = action.failed_because.as_deref().unwrap_or(""),

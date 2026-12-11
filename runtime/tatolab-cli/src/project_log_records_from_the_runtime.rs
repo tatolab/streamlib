@@ -74,7 +74,7 @@ pub(crate) fn project_log_records_page_from(
 pub(crate) fn render_project_log_records_page(
     project_log_records_page: &LogsToolResult,
     record_filters: &RuntimeLogRecordFilters,
-    each_record_labelled_by_its_projects_folder_name: bool,
+    each_record_labeled_by_its_projects_folder_name: bool,
     note_output: &mut dyn Write,
 ) -> String {
     let projects_folder_name = project_log_records_page
@@ -95,7 +95,7 @@ pub(crate) fn render_project_log_records_page(
         if let Some(event) = decode_runtime_log_record_value(record, note_output)
             && record_filters.admits(&event)
         {
-            if each_record_labelled_by_its_projects_folder_name {
+            if each_record_labeled_by_its_projects_folder_name {
                 rendered_records.push_str(&projects_folder_name);
                 rendered_records.push(' ');
             }
@@ -182,7 +182,7 @@ mod tests {
                 &mut Vec::new(),
             ),
             "desk 21:04:27.573 [ INFO] [Rabc/rust] tatolabd — first\n",
-            "a record labelled by its project's folder name"
+            "a record labeled by its project's folder name"
         );
     }
 

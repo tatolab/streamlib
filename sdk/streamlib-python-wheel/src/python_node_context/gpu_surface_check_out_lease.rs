@@ -12,7 +12,7 @@ use crate::python_helper_process_pixel_exchange::HelperSurfaceHeldAgainstProduce
 /// While a claim is outstanding the pool never rehands that surface's slot to
 /// its producer, and dropping this object is the release — there is nothing to
 /// call. Ownership being the whole protocol is what lets any object that holds
-/// one in a field inherit the behaviour: the frame stops moving while the
+/// one in a field inherit the behavior: the frame stops moving while the
 /// object that named it lives.
 ///
 /// Claims are counted, so holding one and resolving the same surface for its
@@ -174,9 +174,9 @@ impl PythonOpaqueFdAllocationExport {
             .map(|recipe| recipe.vk_image_samples)
     }
 
-    /// Whether the allocation is dedicated — always true for this flavour,
+    /// Whether the allocation is dedicated — always true for this flavor,
     /// a texture's and a pixel buffer's alike; omitting the importer-side
-    /// dedicated chain is undefined behaviour, not leniency.
+    /// dedicated chain is undefined behavior, not leniency.
     #[getter]
     fn dedicated_allocation(&self) -> bool {
         self.dedicated_allocation

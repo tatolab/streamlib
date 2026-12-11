@@ -3,7 +3,7 @@
 
 """`tatolab.compositor:AlphaOverCompositor` layers frames on the GPU beneath `tatolabd`.
 
-Each scenario wires solid-colour sources into the compositor's layers and a
+Each scenario wires solid-color sources into the compositor's layers and a
 probe after it; the probe reports the composite's pixels once every source has
 been composited, and the test holds them to a reference composite built with
 numpy from the scenario's own description.
@@ -111,20 +111,20 @@ def test_premultiplied_layers_blend_over_transparent_black_at_their_placements(
 
 
 @pytest.mark.parametrize(
-    "scenario, colour_on_top_where_they_overlap",
+    "scenario, color_on_top_where_they_overlap",
     [
         ("red_on_layer_1_blue_on_layer_2", OPAQUE_BLUE),
         ("blue_on_layer_1_red_on_layer_2", OPAQUE_RED),
     ],
 )
 def test_a_higher_layer_is_drawn_over_a_lower_one(
-    start_tatolabd_running_stream, scenario, colour_on_top_where_they_overlap
+    start_tatolabd_running_stream, scenario, color_on_top_where_they_overlap
 ):
     layers = alpha_over_compositor_streams.LAYERS_BY_SCENARIO[scenario]
     observed = composited_pixels(run_scenario(start_tatolabd_running_stream, scenario))
 
     assert channels_off_the_reference(observed, reference_composite(layers)) == 0
-    assert observed[10, 12].tolist() == list(colour_on_top_where_they_overlap)
+    assert observed[10, 12].tolist() == list(color_on_top_where_they_overlap)
 
 
 def test_a_layer_that_has_never_sent_a_frame_is_left_out(start_tatolabd_running_stream):
@@ -144,7 +144,7 @@ def test_layers_past_the_eighth_are_laid_over_the_first_eight_in_order(
     start_tatolabd_running_stream,
 ):
     """Fail-without-fix: drop the dispatch after the first and the ninth and tenth layers'
-    squares are missing; lay them under the composite so far and the grey covers them."""
+    squares are missing; lay them under the composite so far and the gray covers them."""
     layers = alpha_over_compositor_streams.LAYERS_BY_SCENARIO["ten_layers"]
     observed = composited_pixels(run_scenario(start_tatolabd_running_stream, "ten_layers"))
 
@@ -189,12 +189,12 @@ def test_a_layer_added_to_a_playing_compositor_shows_and_removed_drops_with_no_r
 ):
     """Mental-revert: a helper that does not say it takes its slots live leaves the engine to
     rebuild the compositor for the third slot, which starts a helper of its own; one that holds only its setup's slots never lays blue
-    over grey and red."""
+    over gray and red."""
     two_layers = alpha_over_compositor_streams.LAYERS_BY_SCENARIO[
         "red_on_layer_1_blue_on_layer_2"
     ][:2]
     tatolabd = start_tatolabd_running_stream(
-        alpha_over_compositor_streams.grey_and_red_into_the_compositor_reporting_until_stopped
+        alpha_over_compositor_streams.gray_and_red_into_the_compositor_reporting_until_stopped
     )
     stream_id = tatolabd.await_the_latest_stream_loaded()
     first_report = tatolabd.await_marker("PROBE_RESULT")
@@ -219,7 +219,7 @@ def test_a_layer_added_to_a_playing_compositor_shows_and_removed_drops_with_no_r
                 {
                     "operation": "add_node",
                     "stream": stream_id,
-                    "type": "alpha_over_compositor_probes:SolidPremultipliedColourSource",
+                    "type": "alpha_over_compositor_probes:SolidPremultipliedColorSource",
                     "name": "blue",
                     "as": "blue",
                 },

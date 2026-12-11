@@ -16,7 +16,7 @@ Engine-free, and none of it needs pyobjc:
   session.
 - Turn every process's output into a capture device another process can open:
   a shared global tap under a shared aggregate device, held by this script
-  until it is signalled. This is how a fixture hands the native built-ins in
+  until it is signaled. This is how a fixture hands the native built-ins in
   `tatolabd` a loopback, since a private device made outside `tatolabd` is
   invisible to it.
 - Stand in for an audio device plugged in and pulled out: a shared aggregate
@@ -81,7 +81,7 @@ GRANT_SYSTEM_AUDIO_RECORDING_IN_SYSTEM_SETTINGS = (
 
 # CATapMuteBehavior. `muted` keeps the tapped process's audio off the hardware
 # for as long as the tap exists, which is what makes the tap path silent.
-TAP_MUTE_BEHAVIOURS = {"unmuted": 0, "muted": 1}
+TAP_MUTE_BEHAVIORS = {"unmuted": 0, "muted": 1}
 
 CF_NUMBER_SINT32_TYPE = 3
 TAP_PROPERTY_FORMAT = four_char_code("tfmt")
@@ -286,23 +286,23 @@ class _TapDescription:
     """A `CATapDescription`, alive for one `with` block.
 
     Only an Objective-C object: nothing is created in the HAL until
-    `AudioHardwareCreateProcessTap` is handed it. `initialiser_selector` takes
+    `AudioHardwareCreateProcessTap` is handed it. `initializer_selector` takes
     one NSArray of process objects: the processes tapped, or the processes a
     global tap leaves out.
     """
 
     def __init__(
         self,
-        initialiser_selector: str,
+        initializer_selector: str,
         process_object_ids: "list[int]",
         is_private: bool,
-        mute_behaviour: str,
+        mute_behavior: str,
         name: str,
     ) -> None:
-        self._initialiser_selector = initialiser_selector
+        self._initializer_selector = initializer_selector
         self._process_object_ids = process_object_ids
         self._is_private = is_private
-        self._mute_behaviour = TAP_MUTE_BEHAVIOURS[mute_behaviour]
+        self._mute_behavior = TAP_MUTE_BEHAVIORS[mute_behavior]
         self._name = name
         self._description = None
         self._autorelease_pool = None
@@ -321,7 +321,7 @@ class _TapDescription:
             allocated = frameworks.send_message(tap_description_class, "alloc")
             self._description = frameworks.send_message(
                 allocated,
-                self._initialiser_selector,
+                self._initializer_selector,
                 ctypes.c_void_p,
                 (ctypes.c_void_p,),
                 processes,
@@ -336,7 +336,7 @@ class _TapDescription:
                 "setMuteBehavior:",
                 None,
                 (ctypes.c_long,),
-                self._mute_behaviour,
+                self._mute_behavior,
             )
             frameworks.send_message(
                 self._description,
@@ -377,9 +377,9 @@ class _TapDescription:
             mac_frameworks().send_message(self._description, "isPrivate", ctypes.c_bool)
         )
 
-    def mute_behaviour(self) -> str:
+    def mute_behavior(self) -> str:
         value = mac_frameworks().send_message(self._description, "isMuted", ctypes.c_long)
-        return {number: name for name, number in TAP_MUTE_BEHAVIOURS.items()}.get(
+        return {number: name for name, number in TAP_MUTE_BEHAVIORS.items()}.get(
             value, str(value)
         )
 
@@ -387,18 +387,18 @@ class _TapDescription:
 class _PrivateProcessTapDescription(_TapDescription):
     """A private stereo mixdown of one process's output."""
 
-    def __init__(self, process_object_id: int, mute_behaviour: str, name: str) -> None:
+    def __init__(self, process_object_id: int, mute_behavior: str, name: str) -> None:
         super().__init__(
-            "initStereoMixdownOfProcesses:", [process_object_id], True, mute_behaviour, name
+            "initStereoMixdownOfProcesses:", [process_object_id], True, mute_behavior, name
         )
 
 
 class _SharedGlobalTapDescription(_TapDescription):
     """A stereo mixdown of every process's output, visible to every process."""
 
-    def __init__(self, mute_behaviour: str, name: str) -> None:
+    def __init__(self, mute_behavior: str, name: str) -> None:
         super().__init__(
-            "initStereoGlobalTapButExcludeProcesses:", [], False, mute_behaviour, name
+            "initStereoGlobalTapButExcludeProcesses:", [], False, mute_behavior, name
         )
 
 
@@ -419,15 +419,15 @@ class _CaptureDeviceReadingATap:
     _aggregate_device_is_private = True
 
     def __init__(
-        self, aggregate_device_uid: str, mute_behaviour: str, clock_device_uid: str
+        self, aggregate_device_uid: str, mute_behavior: str, clock_device_uid: str
     ) -> None:
-        if mute_behaviour not in TAP_MUTE_BEHAVIOURS:
+        if mute_behavior not in TAP_MUTE_BEHAVIORS:
             raise ValueError(
-                f"mute behaviour {mute_behaviour!r} is not one of "
-                f"{', '.join(TAP_MUTE_BEHAVIOURS)}"
+                f"mute behavior {mute_behavior!r} is not one of "
+                f"{', '.join(TAP_MUTE_BEHAVIORS)}"
             )
         self.aggregate_device_uid = aggregate_device_uid
-        self.mute_behaviour = mute_behaviour
+        self.mute_behavior = mute_behavior
         self.clock_device_uid = clock_device_uid
         self.tap_uid: Optional[str] = None
         self.tap_object_id = AUDIO_OBJECT_UNKNOWN
@@ -498,7 +498,7 @@ class _CaptureDeviceReadingATap:
         aggregate = describe_device(self.aggregate_device_object_id)
         return (
             f"aggregate_device_uid={self.aggregate_device_uid} tap_uid={self.tap_uid} "
-            f"mute_behaviour={self.mute_behaviour} clock_device_uid={self.clock_device_uid} "
+            f"mute_behavior={self.mute_behavior} clock_device_uid={self.clock_device_uid} "
             f"tap_format={tap_format_text} "
             f"aggregate_format={aggregate.nominal_sample_rate:.0f}Hz/"
             f"{aggregate.input_channels}ch-in"
@@ -520,7 +520,7 @@ class PrivateCaptureDeviceTappingThisProcessesOutput(_CaptureDeviceReadingATap):
                 "so there is nothing to tap"
             )
         return _PrivateProcessTapDescription(
-            this_process_object, self.mute_behaviour, f"StreamLib fixture tap of {os.getpid()}"
+            this_process_object, self.mute_behavior, f"StreamLib fixture tap of {os.getpid()}"
         )
 
 
@@ -536,7 +536,7 @@ class SharedCaptureDeviceTappingAllOutput(_CaptureDeviceReadingATap):
 
     def _tap_description(self) -> _TapDescription:
         return _SharedGlobalTapDescription(
-            self.mute_behaviour, f"StreamLib fixture shared tap {self.aggregate_device_uid}"
+            self.mute_behavior, f"StreamLib fixture shared tap {self.aggregate_device_uid}"
         )
 
 
@@ -596,9 +596,9 @@ class SharedAggregateDevicePluggedInAndPulledOut:
 
 
 def hold_a_shared_tap_of_all_output(
-    aggregate_device_uid: str, mute_behaviour: str, clock_device_uid: str
+    aggregate_device_uid: str, mute_behavior: str, clock_device_uid: str
 ) -> int:
-    """Make the shared tap, say `READY <evidence>` on stdout, and hold it until signalled."""
+    """Make the shared tap, say `READY <evidence>` on stdout, and hold it until signaled."""
 
     def leave_on_signal(_signal_number, _frame) -> None:
         raise SystemExit(0)
@@ -607,7 +607,7 @@ def hold_a_shared_tap_of_all_output(
         signal.signal(stopping_signal, leave_on_signal)
     try:
         with SharedCaptureDeviceTappingAllOutput(
-            aggregate_device_uid, mute_behaviour, clock_device_uid
+            aggregate_device_uid, mute_behavior, clock_device_uid
         ) as shared_capture_device:
             print(f"READY {shared_capture_device.evidence()}", flush=True)
             while True:
@@ -724,7 +724,7 @@ def main(argv) -> int:
     if (
         command == "hold-a-shared-tap-of-all-output"
         and len(argv) == 5
-        and argv[3] in TAP_MUTE_BEHAVIOURS
+        and argv[3] in TAP_MUTE_BEHAVIORS
     ):
         return hold_a_shared_tap_of_all_output(argv[2], argv[3], argv[4])
     if command == "explain-exact-zeros" and len(argv) == 3:

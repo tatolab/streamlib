@@ -10,10 +10,10 @@ use objc2_core_video::{
     CVPixelBufferUnlockBaseAddress,
 };
 use streamlib_asset_media_facts::{
-    Nv12PictureColour, PosterFrameVideoCodec, RgbaPictureFromThePosterFrameHelper,
+    Nv12PictureColor, PosterFrameVideoCodec, RgbaPictureFromThePosterFrameHelper,
     rgba_of_an_nv12_picture,
 };
-use streamlib_owned_device_video_codec_nodes::videotoolbox::core_video_picture_colour::h273_color_vui_of_core_video_pixel_buffer;
+use streamlib_owned_device_video_codec_nodes::videotoolbox::core_video_picture_color::h273_color_vui_of_core_video_pixel_buffer;
 use streamlib_owned_device_video_codec_nodes::videotoolbox::videotoolbox_decompression_session::{
     DecodedVideoToolboxPicture, VideoToolboxDecompressionSession,
 };
@@ -26,10 +26,10 @@ fn rgba_picture_of(
     decoded: &DecodedVideoToolboxPicture,
 ) -> Result<RgbaPictureFromThePosterFrameHelper, String> {
     let pixel_buffer = &decoded.pixel_buffer;
-    let colour_vui = h273_color_vui_of_core_video_pixel_buffer(pixel_buffer);
-    let colour = Nv12PictureColour {
-        h273_matrix_coefficients: colour_vui.matrix,
-        full_range: colour_vui.full_range.unwrap_or(false),
+    let color_vui = h273_color_vui_of_core_video_pixel_buffer(pixel_buffer);
+    let color = Nv12PictureColor {
+        h273_matrix_coefficients: color_vui.matrix,
+        full_range: color_vui.full_range.unwrap_or(false),
     };
     // SAFETY: a decoded pixel buffer VideoToolbox handed back, locked read-only for the reads
     // below and unlocked after; each plane's base address spans its bytes per row times its
@@ -60,7 +60,7 @@ fn rgba_picture_of(
                 luma_row_stride_bytes,
                 chroma_plane,
                 chroma_row_stride_bytes,
-                colour,
+                color,
             ),
             _ => None,
         };

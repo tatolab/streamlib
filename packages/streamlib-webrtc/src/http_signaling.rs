@@ -11,10 +11,10 @@ use http_body_util::{BodyExt, Empty, Full};
 use hyper::{Request, StatusCode, header};
 use std::time::Duration;
 
-type SignallingRequestBody = BoxBody<Bytes, Box<dyn std::error::Error + Send + Sync>>;
-type SignallingHttpClient = hyper_util::client::legacy::Client<
+type SignalingRequestBody = BoxBody<Bytes, Box<dyn std::error::Error + Send + Sync>>;
+type SignalingHttpClient = hyper_util::client::legacy::Client<
     hyper_rustls::HttpsConnector<hyper_util::client::legacy::connect::HttpConnector>,
-    SignallingRequestBody,
+    SignalingRequestBody,
 >;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
@@ -35,15 +35,15 @@ pub(crate) struct OpenedSession {
     pub session_url: String,
 }
 
-/// Speaks WHIP or WHEP signalling to one endpoint.
-pub(crate) struct WhipWhepSignallingClient {
-    http_client: SignallingHttpClient,
+/// Speaks WHIP or WHEP signaling to one endpoint.
+pub(crate) struct WhipWhepSignalingClient {
+    http_client: SignalingHttpClient,
     endpoint_url: String,
     bearer_token: Option<String>,
     protocol: &'static str,
 }
 
-impl WhipWhepSignallingClient {
+impl WhipWhepSignalingClient {
     /// `protocol` names this client in every refusal it raises.
     pub(crate) fn new(
         endpoint_url: String,
@@ -57,7 +57,7 @@ impl WhipWhepSignallingClient {
 
         let https_connector = hyper_rustls::HttpsConnectorBuilder::new()
             .with_native_roots()
-            .map_err(|failure| WebRtcExtensionError::Signalling {
+            .map_err(|failure| WebRtcExtensionError::Signaling {
                 protocol,
                 what: format!("no system CA roots to verify the relay against: {failure}"),
             })?
@@ -215,7 +215,7 @@ impl WhipWhepSignallingClient {
 
     async fn send(
         &self,
-        request: Request<SignallingRequestBody>,
+        request: Request<SignalingRequestBody>,
         timeout: Duration,
     ) -> Result<hyper::Response<hyper::body::Incoming>> {
         tokio::time::timeout(timeout, self.http_client.request(request))
@@ -235,7 +235,7 @@ impl WhipWhepSignallingClient {
     }
 
     fn refusal(&self, what: String) -> WebRtcExtensionError {
-        WebRtcExtensionError::Signalling {
+        WebRtcExtensionError::Signaling {
             protocol: self.protocol,
             what,
         }
@@ -295,7 +295,7 @@ fn refuse_a_bearer_token_over_plaintext(
     protocol: &'static str,
 ) -> Result<()> {
     if bearer_token.is_some() && !hides_a_credential(url) {
-        return Err(WebRtcExtensionError::Signalling {
+        return Err(WebRtcExtensionError::Signaling {
             protocol,
             what: format!(
                 "this session carries a bearer token and `{url}` is neither https nor \
@@ -328,13 +328,13 @@ fn hides_a_credential(url: &str) -> bool {
     matches!(host, "localhost" | "127.0.0.1" | "[::1]") || host.starts_with("127.")
 }
 
-fn full_body(body: String) -> SignallingRequestBody {
+fn full_body(body: String) -> SignalingRequestBody {
     Full::new(Bytes::from(body))
         .map_err(|never| match never {})
         .boxed()
 }
 
-fn empty_body() -> SignallingRequestBody {
+fn empty_body() -> SignalingRequestBody {
     Empty::<Bytes>::new()
         .map_err(|never| match never {})
         .boxed()
@@ -434,7 +434,7 @@ mod tests {
 }
 
 #[cfg(test)]
-mod signalling_round_trips {
+mod signaling_round_trips {
     use super::*;
     use crate::http_test_responder::HttpResponderUnderTest;
 
@@ -455,8 +455,8 @@ mod signalling_round_trips {
         )
     }
 
-    fn client_for(endpoint_url: String, bearer_token: Option<String>) -> WhipWhepSignallingClient {
-        WhipWhepSignallingClient::new(endpoint_url, bearer_token, "WHIP").unwrap()
+    fn client_for(endpoint_url: String, bearer_token: Option<String>) -> WhipWhepSignalingClient {
+        WhipWhepSignalingClient::new(endpoint_url, bearer_token, "WHIP").unwrap()
     }
 
     #[tokio::test]

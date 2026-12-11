@@ -47,7 +47,7 @@ float4 Painterly(ImageInput image, float stroke, float width, float height, floa
     float2 px = image.uv * float2(width, height);
     float radius = max(1.5, stroke * 0.5);
 
-    // Which way edges run: a structure tensor over a 3 x 3 neighbourhood of central differences.
+    // Which way edges run: a structure tensor over a 3 x 3 neighborhood of central differences.
     float jxx = 0.0;
     float jyy = 0.0;
     float jxy = 0.0;
@@ -98,15 +98,15 @@ float4 Painterly(ImageInput image, float stroke, float width, float height, floa
         blended += mean * weight;
         total_weight += weight;
     }
-    float3 colour = blended / total_weight;
+    float3 color = blended / total_weight;
 
     // Bristles along the stroke, broken every stroke length, and the canvas weave under them.
     float2 stroke_space = float2(dot(px, along) / (stroke * 1.6), dot(px, across) / (stroke * 0.32));
     float grooves = painterly_noise(stroke_space) * 0.6 + painterly_noise(stroke_space * float2(0.35, 3.1)) * 0.4;
-    colour *= 0.9 + 0.18 * grooves;
-    colour += 0.035 * smoothstep(0.65, 0.95, grooves);
-    colour *= 1.0 - canvas * sin(px.x * 1.9) * sin(px.y * 1.9);
-    return float4(lerp(image.pixel.rgb, saturate(colour), saturate(amount)), 1.0);
+    color *= 0.9 + 0.18 * grooves;
+    color += 0.035 * smoothstep(0.65, 0.95, grooves);
+    color *= 1.0 - canvas * sin(px.x * 1.9) * sin(px.y * 1.9);
+    return float4(lerp(image.pixel.rgb, saturate(color), saturate(amount)), 1.0);
 }
 """,
 )

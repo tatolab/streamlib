@@ -8,7 +8,7 @@ name: Distribution Checks
 #   Core module distributions   `tatolab-stream`, `tatolab-compositor`
 #                               and `tatolab-testpattern` ship
 #                               `tatolab` as a namespace, install, import and
-#                               carry their licence; a scaffold locks this
+#                               carry their license; a scaffold locks this
 #                               run's `tatolab-stream`
 #   Linux runtime tarball       the portability gate at the glibc floor, and a
 #                               stream started on machines with no Vulkan driver
@@ -87,10 +87,10 @@ jobs:
           done
 
       # `tatolab-stream` installs on its own, nothing of the runtime with it.
-      # GPL-3.0 §4 conveys each copy with the licence text, which its SPDX id
+      # GPL-3.0 §4 conveys each copy with the license text, which its SPDX id
       # does not carry, so the text has to reach what a user installs; it is read through importlib.metadata, so
-      # a licence present in the checkout and absent from the wheel fails.
-      - name: tatolab-stream installs and carries its licence
+      # a license present in the checkout and absent from the wheel fails.
+      - name: tatolab-stream installs and carries its license
         run: |
           python3 -m venv /tmp/tatolab-stream-venv
           # `--no-index` keeps `tatolab-stream` to this run's build, so its one
@@ -105,7 +105,7 @@ jobs:
 
       # `--no-index` beside this run's `tatolab-stream`, which PyPI does not
       # hold before a release, so the declared floor has to admit it.
-      - name: tatolab-compositor installs beside this run's tatolab-stream, imports, and carries its licence
+      - name: tatolab-compositor installs beside this run's tatolab-stream, imports, and carries its license
         run: |
           python3 -m venv /tmp/compositor-wheel-check
           /tmp/compositor-wheel-check/bin/pip install 'msgpack>=1.0'
@@ -127,7 +127,7 @@ jobs:
 
       # The kernel source and the two baked overlays are read from the package
       # at setup, so a wheel without them builds a node that cannot render.
-      - name: The tatolab-testpattern wheel ships the kernel, the overlays, its licence and no tatolab/__init__.py
+      - name: The tatolab-testpattern wheel ships the kernel, the overlays, its license and no tatolab/__init__.py
         run: |
           set -euo pipefail
           unzip -Z1 packages/tatolab-testpattern/dist/*.whl > /tmp/testpattern-wheel-member-names.txt
@@ -249,7 +249,7 @@ jobs:
       build_for_macos: false
 
   # A wheel that installs but cannot be imported is not a release artifact, and
-  # licence obligations only discharge if the files reach the artifact a user
+  # license obligations only discharge if the files reach the artifact a user
   # installs. Both are asserted against the release build rather than trusted
   # from the test suite, which runs against `maturin develop`. Each wheel gets a
   # venv of its own holding this run's `tatolab-stream`, installed first with

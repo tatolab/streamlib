@@ -504,7 +504,7 @@ unsafe fn fill_buffer_view_over(
     }
 }
 
-/// Refuse what a CPU payload cannot honour: a copy, a device other than the
+/// Refuse what a CPU payload cannot honor: a copy, a device other than the
 /// CPU, or a stream to order against.
 pub(crate) fn refuse_a_dlpack_request_a_cpu_payload_cannot_meet(
     stream: Option<&Bound<'_, PyAny>>,

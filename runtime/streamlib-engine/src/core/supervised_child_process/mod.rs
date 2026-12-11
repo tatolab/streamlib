@@ -13,7 +13,7 @@
 //! pidfile while it runs, so a second supervisor of the same child is refused
 //! rather than ending a child a live one keeps. A child that exits is started again under the one
 //! [`ChildProcessRestartBackoff`]; one running user code is given up on at its
-//! crash-loop limit. A child is signalled only while it is unreaped, so its
+//! crash-loop limit. A child is signaled only while it is unreaped, so its
 //! pid cannot have been handed to another process. Each line it writes is
 //! forwarded into the runtime's log.
 
@@ -197,7 +197,7 @@ impl SupervisedChildProcess {
     }
 
     /// Send `signal` to child `process_id` while it is still the running,
-    /// unreaped child, so a pid the system has freed is never signalled.
+    /// unreaped child, so a pid the system has freed is never signaled.
     fn signal_the_child_while_unreaped(&self, process_id: u32, signal: libc::c_int) -> bool {
         let running = lock_ignoring_poison(&self.running_child_process_id);
         if *running != Some(process_id) {

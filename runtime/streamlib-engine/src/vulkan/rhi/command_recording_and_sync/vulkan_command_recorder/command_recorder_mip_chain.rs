@@ -38,7 +38,7 @@ impl RhiCommandRecorderInner {
         }
         if texture.format().is_depth() {
             return Err(refusal(format!(
-                "{} is a depth format; the fill blits the colour aspect with linear \
+                "{} is a depth format; the fill blits the color aspect with linear \
                  filtering, which a depth image does not take",
                 texture.format().wire_name()
             )));

@@ -181,7 +181,7 @@ mod tests {
         assert_eq!(resolver.future_capture_stamps_clamped_to_dequeue(), 0);
     }
 
-    /// `vivid`'s measured behaviour: an honest monotonic flag on a stamp about
+    /// `vivid`'s measured behavior: an honest monotonic flag on a stamp about
     /// nine tenths of a frame period ahead of the instant it was dequeued.
     #[test]
     fn a_monotonic_stamp_from_the_future_is_clamped_to_dequeue_and_counted() {

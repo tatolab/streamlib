@@ -40,7 +40,7 @@ pub enum PinType {
         /// The options, spelled as declared.
         option_names: Vec<String>,
     },
-    /// An sRGB colour with alpha.
+    /// An sRGB color with alpha.
     Color {},
     /// Two, three or four numbers.
     Vector {
@@ -288,7 +288,7 @@ pub enum ProjectAssetMedia {
     Video,
     /// Sound.
     Audio,
-    /// A colour lookup table.
+    /// A color lookup table.
     Lut,
     /// A 3D scene.
     Scene,

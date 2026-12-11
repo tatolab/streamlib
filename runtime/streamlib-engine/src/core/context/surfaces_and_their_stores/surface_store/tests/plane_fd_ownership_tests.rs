@@ -59,10 +59,10 @@ impl Drop for ExportedPlaneFdUnderTest {
     }
 }
 
-/// A single-flavour export holds every plane fd open for the send, and
+/// A single-flavor export holds every plane fd open for the send, and
 /// dropping the wire handles is the one close each fd gets.
 #[test]
-fn a_single_flavour_export_owns_every_plane_fd_until_the_send_is_done() {
+fn a_single_flavor_export_owns_every_plane_fd_until_the_send_is_done() {
     let first_plane = ExportedPlaneFdUnderTest::mint();
     let second_plane = ExportedPlaneFdUnderTest::mint();
 
@@ -79,11 +79,11 @@ fn a_single_flavour_export_owns_every_plane_fd_until_the_send_is_done() {
         ],
         [0; 16],
     )
-    .expect("a single-flavour export must be accepted");
+    .expect("a single-flavor export must be accepted");
 
     assert_eq!(
-        wire_handles.plane_flavour,
-        ExportedPlaneFlavourOnTheWire::DmaBuf
+        wire_handles.plane_flavor,
+        ExportedPlaneFlavorOnTheWire::DmaBuf
     );
     assert_eq!(wire_handles.plane_sizes, vec![4096, 2048]);
     assert_eq!(wire_handles.plane_offsets, vec![0, 0]);
@@ -120,8 +120,8 @@ fn an_opaque_fd_export_states_the_handles_memory_type_index_and_the_exporting_de
     )
     .expect("a single OPAQUE_FD plane is accepted");
     assert_eq!(
-        wire_handles.plane_flavour,
-        ExportedPlaneFlavourOnTheWire::OpaqueFd(OpaqueFdExportContract {
+        wire_handles.plane_flavor,
+        ExportedPlaneFlavorOnTheWire::OpaqueFd(OpaqueFdExportContract {
             vk_memory_type_index: 0,
             exporting_device_uuid: "00112233445566778899aabbccddeeff".to_string(),
         })
@@ -139,8 +139,8 @@ fn an_opaque_fd_export_states_the_handles_memory_type_index_and_the_exporting_de
     )
     .expect("a DMA-BUF plane is accepted");
     assert_eq!(
-        wire_handles.plane_flavour,
-        ExportedPlaneFlavourOnTheWire::DmaBuf
+        wire_handles.plane_flavor,
+        ExportedPlaneFlavorOnTheWire::DmaBuf
     );
 }
 
@@ -149,7 +149,7 @@ fn an_opaque_fd_export_states_the_handles_memory_type_index_and_the_exporting_de
 /// corrupts whichever subsystem the kernel hands the number to next,
 /// which is the teardown crash in #1880.
 #[test]
-fn a_mixed_flavour_export_is_refused_and_closes_every_plane_it_adopted() {
+fn a_mixed_flavor_export_is_refused_and_closes_every_plane_it_adopted() {
     let first_plane = ExportedPlaneFdUnderTest::mint();
     let second_plane = ExportedPlaneFdUnderTest::mint();
 
@@ -167,14 +167,14 @@ fn a_mixed_flavour_export_is_refused_and_closes_every_plane_it_adopted() {
         ],
         [0; 16],
     ) {
-        Ok(_) => panic!("a buffer exporting two flavours must be refused"),
+        Ok(_) => panic!("a buffer exporting two flavors must be refused"),
         Err(refusal) => refusal,
     };
 
     assert!(
         refusal
             .to_string()
-            .contains("mixed external-handle flavours"),
+            .contains("mixed external-handle flavors"),
         "the refusal must name what it got: {refusal}"
     );
     assert!(

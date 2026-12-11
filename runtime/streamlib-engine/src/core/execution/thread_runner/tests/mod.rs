@@ -488,7 +488,7 @@ fn a_delivered_notify_makes_the_wait_report_notified() {
 /// The production shutdown signal makes the waiter report shutdown, with
 /// no listener activity at all.
 #[test]
-fn a_signalled_shutdown_makes_the_wait_report_shutdown() {
+fn a_signaled_shutdown_makes_the_wait_report_shutdown() {
     let fixture = ListenerWaiterFixture::new("wait-shutdown");
     fixture.shutdown_channel.signal_shutdown();
 

@@ -575,7 +575,7 @@ mod tests {
     /// among them; the folder is watched no longer once the project closes.
     ///
     /// Mental-revert: without the watch nothing is announced; a hold taken before the open that
-    /// the open does not honour announces nothing either.
+    /// the open does not honor announces nothing either.
     #[test]
     fn a_file_saved_in_a_watched_projects_folder_is_announced_while_it_is_open() {
         let parent = tempfile::tempdir().unwrap();

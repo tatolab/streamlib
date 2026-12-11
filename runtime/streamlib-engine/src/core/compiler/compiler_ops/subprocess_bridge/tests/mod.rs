@@ -270,7 +270,7 @@ mod link_delivery_to_a_subprocess_past_its_setup_command {
                 "L-late",
                 OutOfProcessLinkWireOutcome::OpenedByTheFarSide
             ),
-            OutOfProcessLinkWireAnswerNoted::DroppedAsTheAnswerToACancelledAttempt
+            OutOfProcessLinkWireAnswerNoted::DroppedAsTheAnswerToACanceledAttempt
         );
         assert_eq!(
             awaiting.note_the_far_sides_answer_to(
@@ -380,7 +380,7 @@ mod link_delivery_to_a_subprocess_past_its_setup_command {
                     "L-late",
                     OutOfProcessLinkWireOutcome::OpenedByTheFarSide
                 ),
-            OutOfProcessLinkWireAnswerNoted::DroppedAsTheAnswerToACancelledAttempt,
+            OutOfProcessLinkWireAnswerNoted::DroppedAsTheAnswerToACanceledAttempt,
             "a link on its way out is owed no answer"
         );
     }

@@ -101,17 +101,17 @@ fn an_edit_that_leaves_the_corners_as_they_were_keeps_the_vertices_number() {
     let stage = a_tile_stage(folder.path());
 
     let first = laid_out(&stage, None);
-    // A display colour may change the geometry as far as the stage knows, so the vertices are
+    // A display color may change the geometry as far as the stage knows, so the vertices are
     // laid out again, and found the same.
     stage
         .drive("/World/Tile", "primvars:displayColor", 0.5)
         .unwrap();
-    let recoloured = laid_out(&stage, Some(&first));
-    let after = laid_out(&stage, Some(&recoloured));
+    let recolored = laid_out(&stage, Some(&first));
+    let after = laid_out(&stage, Some(&recolored));
 
-    assert_eq!(recoloured.vertices.generation, first.vertices.generation);
+    assert_eq!(recolored.vertices.generation, first.vertices.generation);
     assert!(
-        Arc::ptr_eq(&recoloured.vertices, &after.vertices),
+        Arc::ptr_eq(&recolored.vertices, &after.vertices),
         "laid out once for the new geometry, then kept"
     );
 }

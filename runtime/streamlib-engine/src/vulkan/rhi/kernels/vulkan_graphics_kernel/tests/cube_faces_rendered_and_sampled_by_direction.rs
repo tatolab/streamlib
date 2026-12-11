@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Cube textures: a pass renders each face of a chained cube its own colour,
+//! Cube textures: a pass renders each face of a chained cube its own color,
 //! the chain is filled for all six faces at once, and a shader sampling by
 //! direction reads each axis's face back at a chosen level; and the cubes a
 //! texture cannot be refused by name.
@@ -34,9 +34,9 @@ float4 main(float4 fragment_position : SV_Position) : SV_Target {
 /// The side of the target a sample by direction is drawn into.
 const SAMPLE_TARGET_SIDE: u32 = 4;
 
-/// Each face's colour, in face order +X, -X, +Y, -Y, +Z, -Z: six exactly
-/// representable colours no two alike.
-const FACE_COLOURS: [[u8; 4]; 6] = [
+/// Each face's color, in face order +X, -X, +Y, -Y, +Z, -Z: six exactly
+/// representable colors no two alike.
+const FACE_COLORS: [[u8; 4]; 6] = [
     [255, 0, 0, 255],
     [0, 255, 255, 255],
     [0, 255, 0, 255],
@@ -45,7 +45,7 @@ const FACE_COLOURS: [[u8; 4]; 6] = [
     [255, 255, 0, 255],
 ];
 
-/// The direction straight through the centre of each face, in face order.
+/// The direction straight through the center of each face, in face order.
 const FACE_AXES: [[f32; 3]; 6] = [
     [1.0, 0.0, 0.0],
     [-1.0, 0.0, 0.0],
@@ -63,7 +63,7 @@ fn cube_descriptor(side: u32) -> TextureDescriptor<'static> {
         .with_cube_faces()
 }
 
-/// The cube's colour along `direction` at `level`, drawn into a small target
+/// The cube's color along `direction` at `level`, drawn into a small target
 /// and read back as one RGBA8 pixel.
 fn sampled_by_direction(
     device: &Arc<HostVulkanDevice>,
@@ -118,7 +118,7 @@ fn sampled_by_direction(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
 )]
-fn each_face_of_a_cube_renders_its_own_colour_and_reads_back_along_its_axis_at_every_level() {
+fn each_face_of_a_cube_renders_its_own_color_and_reads_back_along_its_axis_at_every_level() {
     let Some(device) = try_vulkan_device() else {
         return;
     };
@@ -133,7 +133,7 @@ fn each_face_of_a_cube_renders_its_own_colour_and_reads_back_along_its_axis_at_e
     assert_eq!(level_count, 5);
 
     let fill = full_screen_kernel(&device, "fill-a-face", FILL_FRAGMENT_SLANG, None, 16);
-    for (face, colour) in FACE_COLOURS.iter().enumerate() {
+    for (face, color) in FACE_COLORS.iter().enumerate() {
         // The first face clears out of a cube holding nothing yet; the rest
         // clear their own face of a cube the earlier passes left in the
         // attachment layout, keeping the faces already drawn.
@@ -142,8 +142,8 @@ fn each_face_of_a_cube_renders_its_own_colour_and_reads_back_along_its_axis_at_e
         } else {
             VulkanLayout::COLOR_ATTACHMENT_OPTIMAL
         };
-        fill.set_push_constants_value(0, &colour.map(|channel| f32::from(channel) / 255.0))
-            .expect("the colour stages");
+        fill.set_push_constants_value(0, &color.map(|channel| f32::from(channel) / 255.0))
+            .expect("the color stages");
         fill.offscreen_render(
             0,
             &[OffscreenColorTarget {
@@ -186,7 +186,7 @@ fn each_face_of_a_cube_renders_its_own_colour_and_reads_back_along_its_axis_at_e
         for (face, axis) in FACE_AXES.iter().enumerate() {
             assert_close(
                 sampled_by_direction(&device, &sample, &cube, *axis, level),
-                FACE_COLOURS[face],
+                FACE_COLORS[face],
                 2,
                 &format!("face {face} along {axis:?} at level {level}"),
             );
@@ -225,7 +225,7 @@ fn each_face_of_a_cube_renders_its_own_colour_and_reads_back_along_its_axis_at_e
         for (face, axis) in FACE_AXES.iter().enumerate() {
             assert_close(
                 sampled_by_direction(&device, &sample, &twin, *axis, level),
-                FACE_COLOURS[face],
+                FACE_COLORS[face],
                 2,
                 &format!("the twin's face {face} along {axis:?} at level {level}"),
             );

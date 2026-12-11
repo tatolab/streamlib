@@ -372,7 +372,7 @@ fn a_format_mismatch_is_refused_by_name() {
     );
 }
 
-/// Same bytes per pixel, different colour encoding: two textures compare
+/// Same bytes per pixel, different color encoding: two textures compare
 /// their own formats, not just the one-buffer pixel shape they share.
 #[test]
 fn a_unorm_texture_into_an_srgb_texture_is_refused_as_a_format_mismatch() {

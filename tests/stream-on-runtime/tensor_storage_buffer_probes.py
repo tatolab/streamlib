@@ -440,26 +440,26 @@ void main(uint3 invocation : SV_DispatchThreadID) {
 }
 """
 
-DRAWN_COLOUR_TARGET_EXTENT = 16
-PAINT_COLOUR_BINDING = "paint_colour_tensor"
+DRAWN_COLOR_TARGET_EXTENT = 16
+PAINT_COLOR_BINDING = "paint_color_tensor"
 # Each channel a multiple of 1/255 exactly, so the rgba8 target holds it with
 # no rounding to argue about.
-PAINT_COLOUR = [0.2, 0.4, 0.6, 1.0]
-CONTROL_PAINT_COLOUR = [0.6, 0.2, 0.4, 1.0]
+PAINT_COLOR = [0.2, 0.4, 0.6, 1.0]
+CONTROL_PAINT_COLOR = [0.6, 0.2, 0.4, 1.0]
 FULL_SCREEN_TRIANGLE_VERTEX_SLANG = """\
 float4 main(uint vertex_index : SV_VulkanVertexID) : SV_Position {
     float2 corner = float2((vertex_index << 1) & 2, vertex_index & 2);
     return float4(corner * 2.0 - 1.0, 0.0, 1.0);
 }
 """
-PAINT_THE_TENSORS_COLOUR_FRAGMENT_SLANG = """\
-[[vk::binding(0, 0)]] StructuredBuffer<float> paint_colour_tensor;
+PAINT_THE_TENSORS_COLOR_FRAGMENT_SLANG = """\
+[[vk::binding(0, 0)]] StructuredBuffer<float> paint_color_tensor;
 float4 main() : SV_Target {
     return float4(
-        paint_colour_tensor[0],
-        paint_colour_tensor[1],
-        paint_colour_tensor[2],
-        paint_colour_tensor[3]
+        paint_color_tensor[0],
+        paint_color_tensor[1],
+        paint_color_tensor[2],
+        paint_color_tensor[3]
     );
 }
 """
@@ -475,8 +475,8 @@ def TensorStorageBufferKernelBindingProbe(
 ) -> None:
     """A compute kernel writes an index pattern into one tensor, which torch
     reads back; a second tensor the kernel never names keeps its sentinel.
-    A draw reads its colour from a tensor, and a second tensor paints a
-    different colour — so the pixels come from the binding, not the shader."""
+    A draw reads its color from a tensor, and a second tensor paints a
+    different color — so the pixels come from the binding, not the shader."""
 
     import torch
 
@@ -543,43 +543,43 @@ def TensorStorageBufferKernelBindingProbe(
         graphics_kernel = gpu.create_graphics_kernel(
             color_attachment_formats=["rgba8_unorm"],
             vertex_source=FULL_SCREEN_TRIANGLE_VERTEX_SLANG,
-            fragment_source=PAINT_THE_TENSORS_COLOUR_FRAGMENT_SLANG,
+            fragment_source=PAINT_THE_TENSORS_COLOR_FRAGMENT_SLANG,
             label="python-tensor-painted-fullscreen-triangle",
         )
-        colour_target = gpu.acquire_texture(
-            DRAWN_COLOUR_TARGET_EXTENT,
-            DRAWN_COLOUR_TARGET_EXTENT,
+        color_target = gpu.acquire_texture(
+            DRAWN_COLOR_TARGET_EXTENT,
+            DRAWN_COLOR_TARGET_EXTENT,
             "rgba8_unorm",
             ["render_attachment", "texture_binding", "copy_src", "copy_dst"],
         )
 
-        def draw_painting_from(colour: "list[float]") -> "list[list[int]]":
-            with gpu.acquire_storage_buffer([4], "float32") as colour_tensor:
-                torch.from_dlpack(colour_tensor).copy_(
-                    torch.tensor(colour, dtype=torch.float32)
+        def draw_painting_from(color: "list[float]") -> "list[list[int]]":
+            with gpu.acquire_storage_buffer([4], "float32") as color_tensor:
+                torch.from_dlpack(color_tensor).copy_(
+                    torch.tensor(color, dtype=torch.float32)
                 )
                 graphics_kernel.draw(
-                    bindings={PAINT_COLOUR_BINDING: colour_tensor},
-                    color_targets=[colour_target],
-                    extent=(DRAWN_COLOUR_TARGET_EXTENT, DRAWN_COLOUR_TARGET_EXTENT),
+                    bindings={PAINT_COLOR_BINDING: color_tensor},
+                    color_targets=[color_target],
+                    extent=(DRAWN_COLOR_TARGET_EXTENT, DRAWN_COLOR_TARGET_EXTENT),
                     vertex_count=3,
                 )
-            colour_target.lock(read_only=True)
+            color_target.lock(read_only=True)
             try:
-                pixels = colour_target.as_numpy().reshape(-1, 4)
+                pixels = color_target.as_numpy().reshape(-1, 4)
                 distinct = {tuple(int(channel) for channel in pixel) for pixel in pixels}
                 return [list(pixel) for pixel in sorted(distinct)]
             finally:
-                colour_target.unlock()
+                color_target.unlock()
 
         return {
             **compute_observation,
             "graphics_binding_names": list(graphics_kernel.binding_names),
             "distinct_pixels_painted_from_the_tensor": draw_painting_from(
-                PAINT_COLOUR
+                PAINT_COLOR
             ),
             "distinct_pixels_painted_from_the_control_tensor": draw_painting_from(
-                CONTROL_PAINT_COLOUR
+                CONTROL_PAINT_COLOR
             ),
         }
 

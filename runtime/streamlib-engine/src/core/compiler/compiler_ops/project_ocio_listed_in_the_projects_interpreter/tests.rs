@@ -19,7 +19,7 @@ fn the_listing_runs_its_entry_isolated_in_the_projects_venv() {
         .collect();
     assert_eq!(
         arguments,
-        ["-I", "-m", PROJECT_COLOUR_CONFIG_LISTING_ENTRY_MODULE]
+        ["-I", "-m", PROJECT_COLOR_CONFIG_LISTING_ENTRY_MODULE]
     );
     assert_eq!(command.get_current_dir(), Some(project_directory.path()));
     assert_eq!(
@@ -32,12 +32,12 @@ fn the_listing_runs_its_entry_isolated_in_the_projects_venv() {
 fn a_listing_whose_interpreter_cannot_start_is_refused_naming_the_project() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
 
-    let refusal = list_a_projects_colour_config(project_directory.path())
+    let refusal = list_a_projects_color_config(project_directory.path())
         .unwrap_err()
         .to_string();
 
     assert!(
-        refusal.contains("colour config") && refusal.contains("could not be started"),
+        refusal.contains("color config") && refusal.contains("could not be started"),
         "{refusal}"
     );
 }

@@ -99,7 +99,7 @@ impl PipeWireLibraryEntryPoints {
         library_soname: &str,
     ) -> std::result::Result<Self, PipeWireLibraryUnavailableReason> {
         // SAFETY: `dlopen` of a soname. Loading the library can run its
-        // initialisers, which is what probing by opening accepts; nothing here
+        // initializers, which is what probing by opening accepts; nothing here
         // dereferences anything until `get` succeeds.
         let library = unsafe { Library::new(library_soname) }.map_err(|e| {
             PipeWireLibraryUnavailableReason(format!("{library_soname} could not be loaded: {e}"))

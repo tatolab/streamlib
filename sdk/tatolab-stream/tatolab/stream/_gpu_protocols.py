@@ -89,7 +89,7 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
         a kernel samples it by direction through a `SamplerCube`.
 
         `depth` makes the texture a volume of `depth` slices, each `width` x
-        `height`, with one mip level, such as a colour transform's 3D lookup
+        `height`, with one mip level, such as a color transform's 3D lookup
         table. A volume stays in the engine the same way: a draw renders into
         one slice (`color_target_array_layers`), and a kernel samples it in
         three dimensions through a `Sampler3D`.
@@ -178,7 +178,7 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
         `import_dma_buf` frame converts where it sits. Returns once the
         destination's next reader would see the converted pixels. Another
         source format, a destination of another format, extent or usage, and
-        an unknown colour name each raise naming the reason.
+        an unknown color name each raise naming the reason.
         """
         ...
 
@@ -403,9 +403,9 @@ class GpuContextFullAccess(_GpuContextMembersBothCapabilitiesShare, Protocol):
 
         Each stage takes `*_source` or `*_spirv`, never both.
 
-        `color_attachment_formats` names one to four colour formats, such as
+        `color_attachment_formats` names one to four color formats, such as
         `["rgba16_float", "rgba8_unorm"]`, one per output of the fragment
-        stage in location order; every `draw` names one colour target of each.
+        stage in location order; every `draw` names one color target of each.
 
         `depth_test` is the compare op a fragment's depth must pass against the
         depth target: `less`, `less_or_equal`, `greater`, `greater_or_equal`,
@@ -540,7 +540,7 @@ class GpuContextFullAccess(_GpuContextMembersBothCapabilitiesShare, Protocol):
 
         Refuses by name for:
 
-        - an OPAQUE_FD-flavoured texture. Its fd imports through Vulkan or
+        - an OPAQUE_FD-flavored texture. Its fd imports through Vulkan or
           CUDA external memory, not as a DMA-BUF; use `export_opaque_fd`.
         - an OPAQUE_FD pixel buffer, which is what a pooled frame is on a
           device without DMA-BUF export; use `export_opaque_fd`.
@@ -572,7 +572,7 @@ class GpuContextFullAccess(_GpuContextMembersBothCapabilitiesShare, Protocol):
         process: the fd arrived over SCM_RIGHTS when the surface was checked
         out.
 
-        Refuses by name for a DMA-BUF-flavoured texture or pixel buffer (use
+        Refuses by name for a DMA-BUF-flavored texture or pixel buffer (use
         `export_dma_buf`), and for a pooled-texture handle whose memory was
         never checked out into this process (resolve the surface id first).
         """
@@ -732,7 +732,7 @@ class GraphicsKernel(Protocol):
         element in order; an element past them reads the first. Every other
         binding takes one surface.
 
-        One colour target per entry of the kernel's
+        One color target per entry of the kernel's
         `color_attachment_formats`, in that order and each of that format, at
         least `extent` pixels: the fragment output at location N lands in
         target N. A target starts from transparent black, so a draw paints the
@@ -746,17 +746,17 @@ class GraphicsKernel(Protocol):
         depth an earlier draw wrote. `keep` naming a surface that is not one of
         this draw's targets raises.
         With an ordering test (`less`, `less_or_equal`, `greater`,
-        `greater_or_equal`), `depth_write` on, opaque colour and shapes at
+        `greater_or_equal`), `depth_write` on, opaque color and shapes at
         distinct depths, the shape the test keeps at each pixel wins whatever
         order the shapes are drawn in. A kernel created without one takes no
         `depth_target`.
 
-        `color_target_mip_levels` names, one per colour target, the mip level
+        `color_target_mip_levels` names, one per color target, the mip level
         of a chained target the draw renders into, with `extent` that level's
         size; without it every target is drawn at level 0. The draw leaves the
         chain's other levels as they were.
 
-        `color_target_array_layers` names, one per colour target, the face of
+        `color_target_array_layers` names, one per color target, the face of
         a cube target the draw renders into, 0 to 5 in the order +X, -X, +Y,
         -Y, +Z, -Z, or the slice of a volume target, 0 to its depth less one;
         without it every target is drawn at layer 0. A target not in `keep`

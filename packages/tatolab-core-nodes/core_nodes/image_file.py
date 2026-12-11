@@ -34,17 +34,17 @@ IMAGE_FILE_OUTPUT_RING_DEPTH = 2
 IMAGE_FILE_INTERVAL_BETWEEN_LOOKS_MS = 100
 
 #: What an 8-bit PNG or JPEG decodes to: sRGB primaries and transfer, RGB, full range.
-DECODED_IMAGE_FILE_COLOUR = ColorInfo(
+DECODED_IMAGE_FILE_COLOR = ColorInfo(
     primaries="bt709", transfer="srgb", matrix="identity", range="full"
 )
 
 
-#: The Pillow modes whose channels an embedded colour profile of that mode reads directly.
-MODES_AN_EMBEDDED_COLOUR_PROFILE_READS_AS_THEY_ARE = ("RGB", "CMYK", "L")
+#: The Pillow modes whose channels an embedded color profile of that mode reads directly.
+MODES_AN_EMBEDDED_COLOR_PROFILE_READS_AS_THEY_ARE = ("RGB", "CMYK", "L")
 
 
 def decoded_rgba_pixels_of_the_image_file(path: str) -> Any:
-    """The PNG or JPEG at `path`, upright by its EXIF orientation and in sRGB by its embedded colour profile, decoded to an `(height, width, 4)` array of 8-bit RGBA."""
+    """The PNG or JPEG at `path`, upright by its EXIF orientation and in sRGB by its embedded color profile, decoded to an `(height, width, 4)` array of 8-bit RGBA."""
     import io
 
     import numpy
@@ -58,12 +58,12 @@ def decoded_rgba_pixels_of_the_image_file(path: str) -> Any:
                 f"and an ImageFile decodes PNG and JPEG"
             )
         upright = ImageOps.exif_transpose(image_file)
-        embedded_colour_profile = image_file.info.get("icc_profile")
-        if embedded_colour_profile:
-            # A profile reads the channels of its own colour mode, so a CMYK
+        embedded_color_profile = image_file.info.get("icc_profile")
+        if embedded_color_profile:
+            # A profile reads the channels of its own color mode, so a CMYK
             # image is handed over as CMYK; a mode carrying alpha or a palette
             # goes through RGB with its alpha set aside.
-            if upright.mode in MODES_AN_EMBEDDED_COLOUR_PROFILE_READS_AS_THEY_ARE:
+            if upright.mode in MODES_AN_EMBEDDED_COLOR_PROFILE_READS_AS_THEY_ARE:
                 alpha, in_the_mode_of_the_profile = None, upright
             else:
                 with_alpha = upright.convert("RGBA")
@@ -73,7 +73,7 @@ def decoded_rgba_pixels_of_the_image_file(path: str) -> Any:
                 )
             in_srgb = ImageCms.profileToProfile(
                 in_the_mode_of_the_profile,
-                ImageCms.ImageCmsProfile(io.BytesIO(embedded_colour_profile)),
+                ImageCms.ImageCmsProfile(io.BytesIO(embedded_color_profile)),
                 ImageCms.createProfile("sRGB"),
                 outputMode="RGB",
             )
@@ -146,4 +146,4 @@ def picture_of_the_image_asset(
         slot.as_numpy()[:height, :width] = pixels
     finally:
         slot.unlock()
-    return TextureToWrite.of_texture(slot, DECODED_IMAGE_FILE_COLOUR)
+    return TextureToWrite.of_texture(slot, DECODED_IMAGE_FILE_COLOR)

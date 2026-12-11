@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """Duotone takes a Color where it took three numbers, defaulting to those numbers' defaults,
-opaque; and the colour nodes OpenColorIO's Colour Grade and Colour transform replaced are refused
+opaque; and the color nodes OpenColorIO's Color Grade and Color transform replaced are refused
 by name, saying what replaced them."""
 
 from __future__ import annotations
@@ -46,13 +46,13 @@ def test_no_input_of_a_retired_number_is_left(declared: Any, inputs: list[str]):
 @pytest.mark.parametrize(
     ("retired", "replacement"),
     [
-        ("Level", "use Colour Grade"),
-        ("HsvAdjust", "use Colour Grade"),
-        ("Tint", "use Colour Grade's `temperature` and `tint`"),
-        ("Lookup", "use Colour Grade's `look`"),
+        ("Level", "use Color Grade"),
+        ("HsvAdjust", "use Color Grade"),
+        ("Tint", "use Color Grade's `temperature` and `tint`"),
+        ("Lookup", "use Color Grade's `look`"),
     ],
 )
-def test_a_retired_colour_node_is_refused_by_name_saying_what_replaced_it(retired: str, replacement: str):
+def test_a_retired_color_node_is_refused_by_name_saying_what_replaced_it(retired: str, replacement: str):
     with pytest.raises(AttributeError, match=f"core_nodes.color:{retired} was retired: {replacement}"):
         getattr(core_nodes.color, retired)
     with pytest.raises(AttributeError, match="has no attribute 'Sepia'"):

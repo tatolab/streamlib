@@ -272,7 +272,7 @@ pub struct HostVulkanDevice {
     /// the engine, and not compute-only — the recorder is what present,
     /// staging and the tone mapper wait on too.
     counted_host_waits_on_gpu_work_count: AtomicUsize,
-    /// A completion timeline per queue, signalled by every
+    /// A completion timeline per queue, signaled by every
     /// [`Self::submit_to_queue`]. `None` only once `Drop` has destroyed them.
     queue_submission_completion_timelines: Option<HostVulkanQueueSubmissionCompletionTimelines>,
     /// Per-queue mutex for thread-safe queue submission (Vulkan spec requirement).
@@ -284,7 +284,7 @@ pub struct HostVulkanDevice {
     /// One tiny allocation per export pool, kept for the device's life so
     /// NVIDIA's per-handle-type export state never sees "no live allocation
     /// of this handle type" once a swapchain exists — not even after the
-    /// shared pools free every frame of that flavour. See
+    /// shared pools free every frame of that flavor. See
     /// NVIDIA's OPAQUE_FD export cap after a swapchain.
     #[cfg(target_os = "linux")]
     export_pool_sentinels: Vec<ExportPoolSentinel>,

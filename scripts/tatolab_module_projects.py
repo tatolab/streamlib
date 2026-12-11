@@ -6,7 +6,7 @@
 A module project is a first-party module in `packages/<directory>/` that holds a
 `tatolab-project.json`. Its archive, `modules/<distribution>-<version>.zip`, is a project an
 import copies whole into `imports/<folder>/`: the project file, the module's README and
-licence files, its top-level streams, and every wheel the release built for it under `wheels/`, which its
+license files, its top-level streams, and every wheel the release built for it under `wheels/`, which its
 `pyproject.toml` declares as uv path sources, one per platform, so a project importing it
 syncs with no Rust toolchain and no index serving the module. The catalog,
 `catalog/v1.json`, lists each archive with its SHA-256, the `@node`s and `@stream`s it

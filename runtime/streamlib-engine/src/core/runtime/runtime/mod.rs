@@ -287,7 +287,7 @@ pub(crate) fn what_interrupted_a_load() -> &'static str {
     if crate::core::runtime::is_the_machines_shutdown_requested() {
         "a machine shutdown was requested"
     } else {
-        "its stream action was cancelled"
+        "its stream action was canceled"
     }
 }
 

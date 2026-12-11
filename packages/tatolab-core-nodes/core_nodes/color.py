@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Picture nodes that change colour, pixel for pixel, on the GPU."""
+"""Picture nodes that change color, pixel for pixel, on the GPU."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from tatolab.stream import Color, Texture, node
 
 @node.meta(
     category="Color",
-    description="Flip every colour to its opposite, like a film negative. Amount fades the effect in.",
+    description="Flip every color to its opposite, like a film negative. Amount fades the effect in.",
 )
 @node.shader(
     """
@@ -25,7 +25,7 @@ def Invert(image: Texture, amount: float = 1.0) -> Texture: ...  # noqa: N802
 
 @node.meta(
     category="Color",
-    description="Turn a picture black and white. Amount fades between colour and grey.",
+    description="Turn a picture black and white. Amount fades between color and gray.",
 )
 @node.shader(
     """
@@ -61,7 +61,7 @@ def Threshold(  # noqa: N802
 
 @node.meta(
     category="Color",
-    description="Recolour a picture with two colours: one for the shadows, one for the highlights.",
+    description="Recolor a picture with two colors: one for the shadows, one for the highlights.",
 )
 @node.shader(
     """
@@ -82,7 +82,7 @@ def Duotone(  # noqa: N802
 
 @node.meta(
     category="Color",
-    description="Reduce a picture to a few flat colour steps per channel, for a screen-print look.",
+    description="Reduce a picture to a few flat color steps per channel, for a screen-print look.",
 )
 @node.shader(
     """
@@ -96,24 +96,24 @@ float4 Posterize(ImageInput image, float levels)
 def Posterize(image: Texture, levels: float = 4.0) -> Texture: ...  # noqa: N802
 
 
-#: Each node this module once declared and retired, with what does its work now: the colour
-#: system is OpenColorIO's, through Colour Grade and Colour transform.
+#: Each node this module once declared and retired, with what does its work now: the color
+#: system is OpenColorIO's, through Color Grade and Color transform.
 RETIRED_NODES = {
     "Level": (
-        "use Colour Grade: its `exposure` or `gain` brighten, and its `contrast` and `gamma` "
-        "shape the tones; for a flat colour, use Solid colour, and for opacity, a Composite node"
+        "use Color Grade: its `exposure` or `gain` brighten, and its `contrast` and `gamma` "
+        "shape the tones; for a flat color, use Solid color, and for opacity, a Composite node"
     ),
     "HsvAdjust": (
-        "use Colour Grade: its `saturation` scales saturation, and its `gain` scales brightness "
-        "as HSV adjust's `value` did; its `temperature` and `tint` move colour, and a hue shift "
+        "use Color Grade: its `saturation` scales saturation, and its `gain` scales brightness "
+        "as HSV adjust's `value` did; its `temperature` and `tint` move color, and a hue shift "
         "has no replacement"
     ),
     "Tint": (
-        "use Colour Grade's `temperature` and `tint` to warm, cool or tint a picture, or Duotone "
-        "to recolour it with two colours"
+        "use Color Grade's `temperature` and `tint` to warm, cool or tint a picture, or Duotone "
+        "to recolor it with two colors"
     ),
     "Lookup": (
-        "use Colour Grade's `look`, a look-up table file such as a .cube, or Duotone to recolour "
+        "use Color Grade's `look`, a look-up table file such as a .cube, or Duotone to recolor "
         "a picture by its brightness"
     ),
 }

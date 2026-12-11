@@ -26,11 +26,11 @@ fn a_ctu_padded_decode_crops_to_the_reference_extent_before_it_is_scored() {
 }
 
 #[test]
-fn a_greyscale_png_widens_to_rgba_rather_than_being_refused() {
-    // Several of the solid fixtures are stored as 1-bit or 8-bit greyscale
+fn a_grayscale_png_widens_to_rgba_rather_than_being_refused() {
+    // Several of the solid fixtures are stored as 1-bit or 8-bit grayscale
     // because that is the narrowest encoding that fits them.
     let scratch = tempfile::tempdir().unwrap();
-    let png_path = scratch.path().join("grey.png");
+    let png_path = scratch.path().join("gray.png");
     let file = std::fs::File::create(&png_path).unwrap();
     let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), 2, 2);
     encoder.set_color(png::ColorType::Grayscale);

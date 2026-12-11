@@ -144,7 +144,7 @@ fn a_value_of_the_wrong_shape_does_not_pack_and_nothing_is_filled_in() {
 }
 
 #[test]
-fn a_colour_number_outside_0_to_1_is_packed_as_sent() {
+fn a_color_number_outside_0_to_1_is_packed_as_sent() {
     let packed = pack_pin_value(
         &PinType::Color {},
         &json!({"red": 2.0, "green": -0.5, "blue": 0.0, "alpha": 1.0}),
@@ -481,23 +481,23 @@ fn a_list_of_floats_packs_as_one_float64_attribute_of_shape_n() {
 
 #[test]
 fn a_list_of_values_of_parts_packs_as_shape_n_by_parts_and_travels_unchanged() {
-    let list_of_colours = a_list_of(PinType::Color {});
-    let colours = json!([
+    let list_of_colors = a_list_of(PinType::Color {});
+    let colors = json!([
         {"red": 1.0, "green": 0.5, "blue": 0.25, "alpha": 1.0},
         {"red": 0.0, "green": 0.0, "blue": 0.0, "alpha": 0.5},
     ]);
-    let packed = pack_pin_value(&list_of_colours, &colours, 0).unwrap();
+    let packed = pack_pin_value(&list_of_colors, &colors, 0).unwrap();
     let body = ArrayFrameDescriptorBody::from_descriptor_body(&packed.payload_descriptor.body);
     let rows = array_frame_attribute_table_of(body, &packed.payload).unwrap();
     assert_eq!(rows[0].shape, vec![2, 4]);
     assert_eq!(
-        unpack_pin_value(&list_of_colours, packed.as_ref()),
-        Ok(colours)
+        unpack_pin_value(&list_of_colors, packed.as_ref()),
+        Ok(colors)
     );
 
-    let empty = pack_pin_value(&list_of_colours, &json!([]), 0).unwrap();
+    let empty = pack_pin_value(&list_of_colors, &json!([]), 0).unwrap();
     assert_eq!(
-        unpack_pin_value(&list_of_colours, empty.as_ref()),
+        unpack_pin_value(&list_of_colors, empty.as_ref()),
         Ok(json!([]))
     );
 }

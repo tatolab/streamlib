@@ -243,7 +243,7 @@ fn a_record_whose_start_was_refused_starts_again_by_itself_until_its_project_clo
     for record in [&closing, &being_removed] {
         assert!(
             record.waits_to_start_again(),
-            "a queued close or removal may yet be cancelled: {record:?}"
+            "a queued close or removal may yet be canceled: {record:?}"
         );
     }
     assert!(!closed.waits_to_start_again(), "{closed:?}");

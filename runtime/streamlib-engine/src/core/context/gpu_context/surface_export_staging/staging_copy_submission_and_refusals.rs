@@ -45,7 +45,7 @@ impl GpuContext {
             return Err(submit_failure);
         }
         // Under the recorder guard, with the submit that made it true: the
-        // guard serialises submission order, and these copies retire in that
+        // guard serializes submission order, and these copies retire in that
         // order on the one queue. Recorded outside it, two refills of the same
         // slot at different generations could land their copies in one order
         // and their bookkeeping in the other — leaving the staging holding one

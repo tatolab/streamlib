@@ -140,7 +140,7 @@ def Pulse(  # noqa: N802
 
 @dataclass(frozen=True)
 class SpeedPosition:
-    """How far a `Speed` has travelled, and the stream time it got there."""
+    """How far a `Speed` has traveled, and the stream time it got there."""
 
     position: float = 0.0
     last_evaluated_at_ns: int = 0

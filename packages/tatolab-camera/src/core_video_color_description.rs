@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A captured `CVPixelBuffer`'s colour, named the way `tatolab.stream.ColorInfo` names it.
+//! A captured `CVPixelBuffer`'s color, named the way `tatolab.stream.ColorInfo` names it.
 //!
 //! The primaries, transfer and matrix come off the buffer's CoreVideo
 //! attachments through CoreVideo's own string-to-code-point table; the range
@@ -15,16 +15,16 @@ use objc2_core_video::{
     kCVImageBufferYCbCrMatrixKey,
 };
 
-use crate::captured_frame_colour_description::{
-    CapturedFrameColourDescription, matrix_name_of_h273_code_point,
+use crate::captured_frame_color_description::{
+    CapturedFrameColorDescription, matrix_name_of_h273_code_point,
     primaries_name_of_h273_code_point, transfer_name_of_h273_code_point,
 };
 
-/// The colour `pixel_buffer` is described as. An axis it leaves unattached,
+/// The color `pixel_buffer` is described as. An axis it leaves unattached,
 /// or attaches a value CoreVideo has no code point for, is absent.
-pub fn colour_description_of_core_video_pixel_buffer(
+pub fn color_description_of_core_video_pixel_buffer(
     pixel_buffer: &CVPixelBuffer,
-) -> CapturedFrameColourDescription {
+) -> CapturedFrameColorDescription {
     // SAFETY: each key is a CoreVideo-exported constant, and a null attachment
     // mode is documented as "don't report it".
     let attached_string = |key: &CFString| -> Option<CFRetained<CFString>> {
@@ -39,7 +39,7 @@ pub fn colour_description_of_core_video_pixel_buffer(
             kCVImageBufferYCbCrMatrixKey,
         )
     };
-    CapturedFrameColourDescription {
+    CapturedFrameColorDescription {
         primaries: attached_string(primaries_key).and_then(|primaries| {
             primaries_name_of_h273_code_point(CVColorPrimariesGetIntegerCodePointForString(Some(
                 &primaries,

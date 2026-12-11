@@ -84,7 +84,7 @@ impl GpuContext {
         match staging.frame_last_read_into_this_staging.lock().as_deref() {
             None => Err(Error::GpuError(format!(
                 "surface {surface_id}'s export staging has never been read into; publishing \
-                 it would write uninitialised memory over a live frame — read the frame in \
+                 it would write uninitialized memory over a live frame — read the frame in \
                  before publishing an edit of it"
             ))),
             Some(read_in) if read_in != surface_id => Err(Error::GpuError(format!(

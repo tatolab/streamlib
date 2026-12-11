@@ -817,7 +817,7 @@ mod tests {
     }
 
     #[test]
-    fn the_signalled_range_selects_the_sampler_range() {
+    fn the_signaled_range_selects_the_sampler_range() {
         let full_range = Nv12SamplerYcbcrModelAndRange::for_decoded_picture_color_vui(
             &color_vui_with_matrix_and_range(matrix::BT709, true),
         )

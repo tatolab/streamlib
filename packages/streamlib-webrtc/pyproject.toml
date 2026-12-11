@@ -12,7 +12,7 @@ license = { text = "GPL-3.0-only" }
 # PEP 639. What lands in `.dist-info/licenses/`, which is the only way a wheel
 # discharges the reproduce-the-notice terms it ships under: `LICENSE` for our
 # own, `THIRD-PARTY-NOTICES.md` for every dependency's. GPL-3.0 §4 conveys each
-# copy with the licence text and the copyright notice, which the SPDX id above
+# copy with the license text and the copyright notice, which the SPDX id above
 # does not carry, so the text has to travel too.
 #
 # `LICENSE` is a symlink to the repo root, which maturin follows; the notices

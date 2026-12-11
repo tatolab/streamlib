@@ -193,7 +193,7 @@ fn a_second_streams_dispatch_is_submitted_while_the_firsts_is_still_running() {
         assert!(
             !first_streams_work_has_completed(&first_streams_submission),
             "the second stream's dispatch reached the queue only after the first's \
-             submission had completed: the two serialised on a wait"
+             submission had completed: the two serialized on a wait"
         );
 
         for (stream, response) in [
@@ -327,7 +327,7 @@ fn a_second_streams_dispatch_of_the_same_kernel_is_submitted_while_the_firsts_is
         assert!(
             !first_streams_work_has_completed(),
             "the second stream's dispatch of the same kernel reached the queue only after \
-             the first's submission had completed: they serialised on the kernel"
+             the first's submission had completed: they serialized on the kernel"
         );
 
         for (stream, response) in [

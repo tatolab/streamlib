@@ -46,7 +46,7 @@ from ..elapsed_seconds_since_first_process import (
     ElapsedSecondsSinceFirstProcess,
 )
 from ..gpu_surface_conventions import (
-    HOST_DRAWN_FRAME_COLOUR,
+    HOST_DRAWN_FRAME_COLOR,
     SAMPLED_ONLY_TEXTURE_USAGE,
     TEXTURE_FORMAT,
     copy_host_pixels_into_ring_texture,
@@ -249,7 +249,7 @@ def CyberpunkAvatar(
         copy_host_pixels_into_ring_texture(scene_texture, scene_pixels)
 
         scene_to_downstream.write(
-            TextureToWrite.of_texture(scene_texture, HOST_DRAWN_FRAME_COLOUR),
+            TextureToWrite.of_texture(scene_texture, HOST_DRAWN_FRAME_COLOR),
             timestamp_ns=frame.timestamp_ns,
         )
 

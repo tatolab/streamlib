@@ -80,7 +80,7 @@ impl TlasInstanceDesc {
 /// Exists for callers that receive the mask as an integer — an IPC payload has
 /// no way to name the typed constants — and keeps them out of `vulkanalia`.
 /// A bit no flag owns is refused rather than masked off: the caller meant a
-/// behaviour by it, and dropping it silently would build a different instance
+/// behavior by it, and dropping it silently would build a different instance
 /// than the one asked for.
 pub(crate) fn geometry_instance_flags_from_raw_bitmask(
     raw_bitmask: u32,

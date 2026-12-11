@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use crate::{SlangCompilerGlobalSession, SlangShaderCompilerRefusal};
 
 /// The Slang release the runtime unit carries and the workspace stages; Slang
-/// loads its optimiser by a file name that embeds it.
+/// loads its optimizer by a file name that embeds it.
 pub const SLANG_COMPILER_RELEASE: &str = "2026.12";
 
 #[cfg(target_os = "macos")]
@@ -14,8 +14,8 @@ mod slang_compiler_file_names_on_this_platform {
     /// The Slang compiler library opened by path.
     pub const SLANG_COMPILER_LIBRARY_FILE_NAME: &str = "libslang-compiler.dylib";
 
-    /// The SPIR-V optimiser the Slang compiler loads from its own directory.
-    pub const SLANG_SPIRV_OPTIMISER_LIBRARY_FILE_NAME: &str = "libslang-glslang-2026.12.dylib";
+    /// The SPIR-V optimizer the Slang compiler loads from its own directory.
+    pub const SLANG_SPIRV_OPTIMIZER_LIBRARY_FILE_NAME: &str = "libslang-glslang-2026.12.dylib";
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -23,12 +23,12 @@ mod slang_compiler_file_names_on_this_platform {
     /// The Slang compiler library opened by path.
     pub const SLANG_COMPILER_LIBRARY_FILE_NAME: &str = "libslang-compiler.so";
 
-    /// The SPIR-V optimiser the Slang compiler loads from its own directory.
-    pub const SLANG_SPIRV_OPTIMISER_LIBRARY_FILE_NAME: &str = "libslang-glslang-2026.12.so";
+    /// The SPIR-V optimizer the Slang compiler loads from its own directory.
+    pub const SLANG_SPIRV_OPTIMIZER_LIBRARY_FILE_NAME: &str = "libslang-glslang-2026.12.so";
 }
 
 pub use slang_compiler_file_names_on_this_platform::{
-    SLANG_COMPILER_LIBRARY_FILE_NAME, SLANG_SPIRV_OPTIMISER_LIBRARY_FILE_NAME,
+    SLANG_COMPILER_LIBRARY_FILE_NAME, SLANG_SPIRV_OPTIMIZER_LIBRARY_FILE_NAME,
 };
 
 /// Where `scripts/stage_slang_compiler_libraries.sh` stages the libraries in

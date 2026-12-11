@@ -11,7 +11,7 @@ use serde_json::{Map, Value};
 use streamlib_project_repository::{
     GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION, GRAPH_EDIT_NODE_ARGUMENT_DESCRIPTION,
     GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION, GROUP_ARGUMENT_DESCRIPTION,
-    GROUP_COLOUR_ARGUMENT_DESCRIPTION, GROUP_DESCRIPTION_ARGUMENT_DESCRIPTION,
+    GROUP_COLOR_ARGUMENT_DESCRIPTION, GROUP_DESCRIPTION_ARGUMENT_DESCRIPTION,
     GROUP_TITLE_ARGUMENT_DESCRIPTION, GraphEditStream,
     IMPORT_GRAPH_GENERATOR_GENERATOR_ARGUMENT_DESCRIPTION,
     IMPORT_GRAPH_GENERATOR_NAME_ARGUMENT_DESCRIPTION, NODE_INPUT_ARGUMENT_DESCRIPTION,
@@ -329,9 +329,9 @@ pub struct AddGroupRequest {
     /// The group's description.
     #[schemars(description = GROUP_DESCRIPTION_ARGUMENT_DESCRIPTION)]
     pub description: Option<String>,
-    /// The group's colour.
-    #[schemars(description = GROUP_COLOUR_ARGUMENT_DESCRIPTION)]
-    pub colour: Option<String>,
+    /// The group's color.
+    #[schemars(description = GROUP_COLOR_ARGUMENT_DESCRIPTION)]
+    pub color: Option<String>,
     /// The nodes that join it, each by the UUID `graph` lists as its `id`.
     #[schemars(
         description = "The nodes that join it, each by the UUID `graph` lists as its `id`; a node of another group is refused."
@@ -368,9 +368,9 @@ pub struct SetGroupFieldsRequest {
     /// What the group's nodes do.
     #[schemars(description = "What the group's nodes do; kept when omitted, cleared by `\"\"`.")]
     pub description: Option<String>,
-    /// The group's new colour.
-    #[schemars(description = "The group's new colour; kept when omitted, cleared by `\"\"`.")]
-    pub colour: Option<String>,
+    /// The group's new color.
+    #[schemars(description = "The group's new color; kept when omitted, cleared by `\"\"`.")]
+    pub color: Option<String>,
     /// Whether the edit is kept.
     #[schemars(description = GRAPH_EDIT_MODE_ARGUMENT_DESCRIPTION)]
     pub mode: Option<GraphEditMode>,

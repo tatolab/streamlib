@@ -1,11 +1,11 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""`DepthToPoints`: a colour picture and its depth drawn as a cloud of points a virtual camera
+"""`DepthToPoints`: a color picture and its depth drawn as a cloud of points a virtual camera
 looks at from another angle.
 
-Each point is a pixel of the depth picture, lifted to the distance its depth names and coloured
-from the colour picture, then drawn as a round dot with a depth test, so near points hide far
+Each point is a pixel of the depth picture, lifted to the distance its depth names and colored
+from the color picture, then drawn as a round dot with a depth test, so near points hide far
 ones. The whole cloud is built and drawn on the GPU in one instanced draw: no point crosses to
 the CPU.
 """
@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from typing import Annotated
 
 from tatolab.stream import (
+    FormerlyNamed,
     ColorInfo,
     Description,
     GpuContextLimitedAccess,
@@ -40,7 +41,7 @@ from tatolab.stream import (
 
 __all__ = ["DepthToPoints"]
 
-COLOUR_TEXTURE_FORMAT = "rgba8_unorm"
+COLOR_TEXTURE_FORMAT = "rgba8_unorm"
 DEPTH_TEXTURE_FORMAT = "r32_float"
 MASK_TEXTURE_FORMAT = "r8_unorm"
 POINTS_TEXTURE_FORMAT = "rgba8_unorm"
@@ -56,7 +57,7 @@ _DEPTH_TARGET_USAGE = ["depth_attachment"]
 _VERTICES_PER_POINT = 6
 
 # near, far, tan(fov / 2), orbit, tilt, point size; the grid's columns, rows and step; the depth,
-# colour and mask pictures' extents; whether a mask is bound; the points picture's extent; the
+# color and mask pictures' extents; whether a mask is bound; the points picture's extent; the
 # edge cut.
 _DRAW_PARAMETERS = struct.Struct("<6f10I3f")
 
@@ -73,8 +74,8 @@ struct DrawParameters {
     uint grid_step;
     uint depth_width;
     uint depth_height;
-    uint colour_width;
-    uint colour_height;
+    uint color_width;
+    uint color_height;
     uint mask_width;
     uint mask_height;
     uint has_mask;
@@ -85,24 +86,24 @@ struct DrawParameters {
 [[vk::push_constant]] ConstantBuffer<DrawParameters> parameters;
 
 [[vk::binding(0, 0)]] Sampler2D depth;
-[[vk::binding(1, 0)]] Sampler2D colour;
+[[vk::binding(1, 0)]] Sampler2D color;
 [[vk::binding(2, 0)]] Sampler2D mask;
 
 static const float2 DOT_CORNERS[6] = {
     float2(-0.5, -0.5), float2(0.5, -0.5), float2(0.5, 0.5),
     float2(-0.5, -0.5), float2(0.5, 0.5), float2(-0.5, 0.5),
 };
-// The virtual camera's own near and far planes, in metres, outside every Near and Far the inputs
+// The virtual camera's own near and far planes, in meters, outside every Near and Far the inputs
 // take: a point nearer than 1 mm or farther than 100 km once turned is left out.
 static const float CAMERA_NEAR = 0.001;
 static const float CAMERA_FAR = 100000.0;
-static const int2 NEIGHBOURS[4] = { int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1) };
+static const int2 NEIGHBORS[4] = { int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1) };
 // Outside every clip plane, so the dot is never drawn.
 static const float4 NOWHERE = float4(2.0, 2.0, 2.0, 1.0);
 
 struct Dot {
     float4 position : SV_Position;
-    float4 colour : COLOR;
+    float4 color : COLOR;
     float2 corner : TEXCOORD0;
 };
 
@@ -113,7 +114,7 @@ int2 texel_at(float2 uv, uint width, uint height) {
 Dot main(uint vertex_index : SV_VulkanVertexID, uint point_index : SV_VulkanInstanceID) {
     Dot drawn;
     drawn.corner = DOT_CORNERS[vertex_index];
-    drawn.colour = float4(0.0);
+    drawn.color = float4(0.0);
     drawn.position = NOWHERE;
 
     uint2 cell = uint2(point_index % parameters.grid_columns, point_index / parameters.grid_columns);
@@ -131,26 +132,26 @@ Dot main(uint vertex_index : SV_VulkanVertexID, uint point_index : SV_VulkanInst
     // relative inverse depth is.
     float nearness = saturate(depth.Load(int3(depth_texel, 0)).r);
 
-    // Where depth jumps to a neighbouring point, the pixel sits on an edge whose depth is a
+    // Where depth jumps to a neighboring point, the pixel sits on an edge whose depth is a
     // blend of the near and the far side: drawn, it trails off into the space between them.
     int2 last_texel = int2(int(parameters.depth_width) - 1, int(parameters.depth_height) - 1);
-    int neighbour_step = int(parameters.grid_step);
+    int neighbor_step = int(parameters.grid_step);
     float steepest = 0.0;
-    for (int neighbour = 0; neighbour < 4; neighbour++) {
-        int2 beside = clamp(depth_texel + NEIGHBOURS[neighbour] * neighbour_step, int2(0), last_texel);
+    for (int neighbor = 0; neighbor < 4; neighbor++) {
+        int2 beside = clamp(depth_texel + NEIGHBORS[neighbor] * neighbor_step, int2(0), last_texel);
         steepest = max(steepest, abs(saturate(depth.Load(int3(beside, 0)).r) - nearness));
     }
     if (steepest > parameters.edge_cut) {
         return drawn;
     }
-    float metres = 1.0 / lerp(1.0 / parameters.far, 1.0 / parameters.near, nearness);
+    float meters = 1.0 / lerp(1.0 / parameters.far, 1.0 / parameters.near, nearness);
 
     // The pixel's ray from the camera that took the picture, at that distance.
     float depth_aspect = float(parameters.depth_width) / float(parameters.depth_height);
     float3 position = float3(
-        (uv.x * 2.0 - 1.0) * parameters.tan_half_field_of_view * depth_aspect * metres,
-        (1.0 - uv.y * 2.0) * parameters.tan_half_field_of_view * metres,
-        -metres);
+        (uv.x * 2.0 - 1.0) * parameters.tan_half_field_of_view * depth_aspect * meters,
+        (1.0 - uv.y * 2.0) * parameters.tan_half_field_of_view * meters,
+        -meters);
 
     // Orbit turns the cloud about the vertical at Near, where the nearest point of the picture,
     // most often the person in it, sits; Tilt turns it about the horizontal there.
@@ -184,19 +185,19 @@ Dot main(uint vertex_index : SV_VulkanVertexID, uint point_index : SV_VulkanInst
         / float2(parameters.points_width, parameters.points_height) * clip.w;
 
     drawn.position = clip;
-    drawn.colour = float4(
-        colour.Load(int3(texel_at(uv, parameters.colour_width, parameters.colour_height), 0)).rgb,
+    drawn.color = float4(
+        color.Load(int3(texel_at(uv, parameters.color_width, parameters.color_height), 0)).rgb,
         1.0);
     return drawn;
 }
 """
 
 _POINTS_FRAGMENT_SLANG = """
-float4 main(float4 fragment_position : SV_Position, float4 colour : COLOR, float2 corner : TEXCOORD0) : SV_Target {
+float4 main(float4 fragment_position : SV_Position, float4 color : COLOR, float2 corner : TEXCOORD0) : SV_Target {
     if (dot(corner, corner) > 0.25) {
         discard;
     }
-    return colour;
+    return color;
 }
 """
 
@@ -239,7 +240,7 @@ def draw_parameters_of(
     camera: PointsCamera,
     grid: PointGrid,
     depth_extent: "tuple[int, int]",
-    colour_extent: "tuple[int, int]",
+    color_extent: "tuple[int, int]",
     mask_extent: "tuple[int, int] | None",
     points_extent: "tuple[int, int]",
 ) -> bytes:
@@ -259,7 +260,7 @@ def draw_parameters_of(
         grid.rows,
         grid.step,
         *depth_extent,
-        *colour_extent,
+        *color_extent,
         mask_width,
         mask_height,
         int(mask_extent is not None),
@@ -313,19 +314,20 @@ class _DepthTarget:
 
 @node.meta(
     category="3D",
-    description="Draw a colour picture and its depth as a cloud of points, seen from another "
+    description="Draw a color picture and its depth as a cloud of points, seen from another "
     "angle: turn Orbit to look at a person from the side.",
 )
 @node(execution="reactive")
 def DepthToPoints(
     *,
-    colour: InputPin[
+    color: InputPin[
         Annotated[
             Texture,
-            TexturePixelFormats(COLOUR_TEXTURE_FORMAT),
+            TexturePixelFormats(COLOR_TEXTURE_FORMAT),
             StreamDelivery("newest"),
-            Description("The picture each point takes its colour from"),
-            Label("Colour"),
+            Description("The picture each point takes its color from"),
+            Label("Color"),
+            FormerlyNamed("colour"),
         ]
     ],
     depth: InputPin[
@@ -353,7 +355,7 @@ def DepthToPoints(
         Annotated[
             float,
             NumberRange(minimum=0.01, maximum=100.0),
-            Description("How far away, in metres, a depth of 1 is"),
+            Description("How far away, in meters, a depth of 1 is"),
             Label("Near"),
         ]
     ] = Input(0.5),
@@ -361,7 +363,7 @@ def DepthToPoints(
         Annotated[
             float,
             NumberRange(minimum=0.02, maximum=1000.0),
-            Description("How far away, in metres, a depth of 0 is"),
+            Description("How far away, in meters, a depth of 0 is"),
             Label("Far"),
         ]
     ] = Input(3.0),
@@ -405,7 +407,7 @@ def DepthToPoints(
             float,
             NumberRange(minimum=0.0, maximum=1.0),
             Description(
-                "Leave out a point whose depth differs from a neighbouring point's by more than "
+                "Leave out a point whose depth differs from a neighboring point's by more than "
                 "this, so a person's outline does not trail off behind them; 1 draws every point"
             ),
             Label("Edge cut"),
@@ -421,8 +423,8 @@ def DepthToPoints(
     ],
     ctx: RuntimeContextFullAccess,
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
-    """Draws one picture of points for each depth frame, from the newest colour and mask frames
-    that arrived before it. No picture is drawn until a colour frame has arrived; without a mask
+    """Draws one picture of points for each depth frame, from the newest color and mask frames
+    that arrived before it. No picture is drawn until a color frame has arrived; without a mask
     every point is drawn."""
     points_kernel = ctx.gpu_full_access.create_graphics_kernel(
         color_attachment_formats=[POINTS_TEXTURE_FORMAT],
@@ -431,7 +433,7 @@ def DepthToPoints(
         push_constant_size=_DRAW_PARAMETERS.size,
         bindings={
             "depth": ("sampled_texture", ["vertex"]),
-            "colour": ("sampled_texture", ["vertex"]),
+            "color": ("sampled_texture", ["vertex"]),
             "mask": ("sampled_texture", ["vertex"]),
         },
         label="depth-to-points",
@@ -439,20 +441,20 @@ def DepthToPoints(
         depth_write=True,
     )
     points_textures = NodeOutputTextureRing(POINTS_TEXTURE_FORMAT, _POINTS_TEXTURE_USAGE)
-    landed_colour = _LandedPicture("Colour", COLOUR_TEXTURE_FORMAT)
+    landed_color = _LandedPicture("Color", COLOR_TEXTURE_FORMAT)
     landed_mask = _LandedPicture("Mask", MASK_TEXTURE_FORMAT)
     depth_target = _DepthTarget()
 
     def each_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
         gpu = frame_ctx.gpu_limited_access
-        colour_frame = colour.read()
-        if colour_frame is not None:
-            landed_colour.land(gpu, colour_frame)
+        color_frame = color.read()
+        if color_frame is not None:
+            landed_color.land(gpu, color_frame)
         mask_frame = mask.read()
         if mask_frame is not None:
             landed_mask.land(gpu, mask_frame)
         depth_frame = depth.read()
-        if depth_frame is None or landed_colour.texture is None or landed_colour.extent is None:
+        if depth_frame is None or landed_color.texture is None or landed_color.extent is None:
             return
 
         extent = (depth_frame.width, depth_frame.height)
@@ -470,16 +472,16 @@ def DepthToPoints(
         points_kernel.draw(
             bindings={
                 "depth": depth_frame.surface_id,
-                "colour": landed_colour.texture,
-                # Without a mask the colour picture fills the binding, and the draw reads none.
-                "mask": landed_mask.texture or landed_colour.texture,
+                "color": landed_color.texture,
+                # Without a mask the color picture fills the binding, and the draw reads none.
+                "mask": landed_mask.texture or landed_color.texture,
             },
             color_targets=[points_texture],
             extent=extent,
             vertex_count=_VERTICES_PER_POINT,
             instance_count=grid.point_count,
             push_constants=draw_parameters_of(
-                camera, grid, extent, landed_colour.extent, landed_mask.extent, extent
+                camera, grid, extent, landed_color.extent, landed_mask.extent, extent
             ),
             depth_target=depth_target.at_least(gpu, extent),
         )

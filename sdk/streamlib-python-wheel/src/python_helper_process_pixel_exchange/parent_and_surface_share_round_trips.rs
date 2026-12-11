@@ -231,7 +231,7 @@ impl HelperProcessGpuExchangeClient {
 
     /// Wait for the parent's GPU device to go idle.
     ///
-    /// A real wait, not an acknowledgement: the parent runs it inside its
+    /// A real wait, not an acknowledgment: the parent runs it inside its
     /// escalate scope, so the reply means the device was idle on that
     /// side — which is the only side there is.
     pub(crate) fn wait_device_idle(&self, python: Python<'_>) -> PyResult<()> {

@@ -54,7 +54,7 @@ impl Runner {
             && progress.saw_its_cancel()
         {
             tracing::info!(
-                "the stream action {} was cancelled at the step it was on; the streams it had not \
+                "the stream action {} was canceled at the step it was on; the streams it had not \
                  reached stay as recorded",
                 progress.action_id
             );

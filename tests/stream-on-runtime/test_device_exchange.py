@@ -107,7 +107,7 @@ def test_a_graph_frame_reaches_torch_as_a_device_tensor(start_tatolabd_running_s
 
     `torch.from_dlpack(resolved_frame)` yields a GPU-resident tensor whose
     pixels are the frame's pixels — one engine-side blit, no CPU copy, no
-    user-facing buffer flavour to pick — from a node that does not share
+    user-facing buffer flavor to pick — from a node that does not share
     the engine's address space.
     """
     observation = run_probe(start_tatolabd_running_stream, "GraphFrameToTorchProbe")
@@ -432,15 +432,15 @@ def test_a_texture_handle_round_trips_across_the_process_boundary(
     start_tatolabd_running_stream,
 ):
     """A kernel output reaches a consumer as the texture itself, both handle
-    flavours where the format allows.
+    flavors where the format allows.
 
-    The OPAQUE_FD flavour resolves — the child rebuilt the tiled image on its
+    The OPAQUE_FD flavor resolves — the child rebuilt the tiled image on its
     own device — and the kernel's pixels read back through the device export,
     which only happens when the layout chain (dispatch publish, checkout,
     acquire barrier, staging refill) named the truth at every step. Its CPU
     accessors read the same pixels over the host-visible staging, and its
     DMA-BUF export refuses by naming the backing. The
-    render-target flavour is kernel-written too and exports the fd native
+    render-target flavor is kernel-written too and exports the fd native
     code imports — the demo shape. A second resolve after release proves the
     round trip left the frame usable.
     """
@@ -464,7 +464,7 @@ def test_a_texture_handle_round_trips_across_the_process_boundary(
         f"{observation['opaque_cpu_bytes_per_row']!r}"
     )
     assert "OPAQUE_FD" in observation["opaque_export_refusal"], (
-        f"the export refusal should name the handle flavour: "
+        f"the export refusal should name the handle flavor: "
         f"{observation['opaque_export_refusal']!r}"
     )
     assert "export_opaque_fd" in observation["opaque_export_refusal"], (
@@ -505,9 +505,9 @@ def test_a_texture_handle_round_trips_across_the_process_boundary(
     assert observation["rt_export_fd_is_real"]
     assert observation["rt_export_byte_size"] > 0
     assert observation["rt_fd_closes_cleanly"]
-    assert "export_dma_buf" in observation["dma_buf_flavour_export_refusal"], (
-        f"the DMA-BUF flavour's refusal must mirror the redirect: "
-        f"{observation['dma_buf_flavour_export_refusal']!r}"
+    assert "export_dma_buf" in observation["dma_buf_flavor_export_refusal"], (
+        f"the DMA-BUF flavor's refusal must mirror the redirect: "
+        f"{observation['dma_buf_flavor_export_refusal']!r}"
     )
     assert "export_dma_buf" in observation["pixel_buffer_export_refusal"], (
         f"a pixel buffer's memory fd has a door, and the refusal names it: "
@@ -594,16 +594,16 @@ def test_each_iosurface_export_is_a_fresh_send_right_the_caller_owns_and_gives_b
         )
 
 
-def test_each_raw_handle_flavour_refuses_by_name_off_its_platform(start_tatolabd_running_stream):
+def test_each_raw_handle_flavor_refuses_by_name_off_its_platform(start_tatolabd_running_stream):
     """All three raw-handle methods exist on both binaries. Off its platform
-    each refuses, naming the flavour this platform does mint instead of
+    each refuses, naming the flavor this platform does mint instead of
     leaving the caller an `AttributeError`."""
     observation = run_probe(start_tatolabd_running_stream, "RawHandleOffItsPlatformRefusesProbe")
     if sys.platform == "darwin":
-        for fd_flavour in ("export_dma_buf", "export_opaque_fd"):
-            refusal = observation[fd_flavour]
-            assert refusal is not None, f"{fd_flavour} exported on macOS"
-            assert f"{fd_flavour} is Linux-only" in refusal, refusal
+        for fd_flavor in ("export_dma_buf", "export_opaque_fd"):
+            refusal = observation[fd_flavor]
+            assert refusal is not None, f"{fd_flavor} exported on macOS"
+            assert f"{fd_flavor} is Linux-only" in refusal, refusal
             assert "export_iosurface" in refusal, refusal
     else:
         refusal = observation["export_iosurface"]

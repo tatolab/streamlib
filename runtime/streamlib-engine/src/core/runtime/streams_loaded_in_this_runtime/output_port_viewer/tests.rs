@@ -714,7 +714,7 @@ fn a_viewer_imports_the_registration_the_engine_names_for_an_image_message() {
     use streamlib_gpu_frame_import_client::GpuPoolFrameImporterOfAViewer;
     use streamlib_ipc_types::{
         DataChannelPayloadDescriptor, DataChannelPayloadDescriptorKind,
-        GpuPoolSlotFrameDescriptorBody, ImageFrameDescriptorBody, ImageFrameH273Colour,
+        GpuPoolSlotFrameDescriptorBody, ImageFrameDescriptorBody, ImageFrameH273Color,
     };
 
     use crate::core::context::GpuPoolClaimTablesOfOnePool;
@@ -824,8 +824,8 @@ fn a_viewer_imports_the_registration_the_engine_names_for_an_image_message() {
                 width: WIDTH,
                 height: HEIGHT,
                 format: 0,
-                colour: ImageFrameH273Colour::UNSPECIFIED,
-                colour_space: 0,
+                color: ImageFrameH273Color::UNSPECIFIED,
+                color_space: 0,
             }),
         )
         .expect("the camera writes the frame");

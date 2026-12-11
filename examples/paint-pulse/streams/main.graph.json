@@ -630,8 +630,8 @@
     },
     {
       "id": "d9ca7a7f-f68f-50a4-b4af-1769e9fecb09",
-      "name": "colour",
-      "type": "imports/core-nodes/core_nodes.colour_grade:ColourGrade",
+      "name": "color",
+      "type": "imports/core-nodes/core_nodes.color_grade:ColorGrade",
       "studio": {
         "contract": 1,
         "position": [
