@@ -490,10 +490,13 @@ float soft_shadow_over(bool cards, uint tile, float2 st, float depth, float sear
                   * tile_size;
     float blocked = 0.0;
     float blockers = 0.0;
+    // A surface leaning away from the light lies deeper the farther along it a sample reads,
+    // so the bias grows with how far each sample reads.
     for (uint index = 0u; index < BLOCKER_SAMPLES; index++) {{
-        float2 at_st = clamp(st + spiral_sample(index, BLOCKER_SAMPLES) * search, 0.0, 1.0);
+        float2 offset = spiral_sample(index, BLOCKER_SAMPLES) * search;
+        float2 at_st = clamp(st + offset, 0.0, 1.0);
         float caster = caster_at(cards, int2(origin + at_st * (tile_size - 1.0)));
-        if (caster < depth - bias) {{
+        if (caster < depth - bias - texel_span * slope * length(offset) * tile_size) {{
             blocked += caster;
             blockers += 1.0;
         }}
@@ -505,13 +508,14 @@ float soft_shadow_over(bool cards, uint tile, float2 st, float depth, float sear
     float penumbra = perspective ? softness * (depth - caster) / max(caster, 1e-3)
                                  : 2.0 * softness * (depth - caster);
     float reach = clamp(penumbra * span * 0.5, 1.5 / tile_size, WIDEST_SHADOW_REACH);
-    // A wider filter reads farther along a slope, so its bias grows with it.
-    float filtered_bias = bias + texel_span * slope * reach * tile_size * 0.5;
+    // A wider filter reads farther along a slope, so its bias grows with how far each sample
+    // reads.
     float lit = 0.0;
     for (uint index = 0u; index < FILTER_SAMPLES; index++) {{
-        float2 at_st = clamp(st + spiral_sample(index, FILTER_SAMPLES) * reach,
-                             0.5 / tile_size, 1.0 - 0.5 / tile_size);
+        float2 offset = spiral_sample(index, FILTER_SAMPLES) * reach;
+        float2 at_st = clamp(st + offset, 0.5 / tile_size, 1.0 - 0.5 / tile_size);
         float2 at = origin + at_st * tile_size;
+        float filtered_bias = bias + texel_span * slope * length(offset) * tile_size;
         lit += cards ? card_lit_at(at, depth - filtered_bias) : lit_at(at, depth - filtered_bias);
     }}
     return lit / float(FILTER_SAMPLES);
