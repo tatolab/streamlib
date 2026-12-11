@@ -22,6 +22,11 @@ from typing import Any
 #: The `cbuffer` the generator keeps a pixel shader's values in.
 PIXEL_UNIFORM_BUFFER = "pixelCB"
 
+#: The lights the generator's light loop is written for: any number above none writes the loop,
+#: whose lights `scene_render_fragment` reads from the scene's own records in place of
+#: MaterialX's light list.
+_LIGHT_LOOP_SOURCES = 1
+
 #: The generator's own texture type and the four helpers that read it, in the prelude it writes,
 #: which the rewrite replaces with ones over a combined `Sampler2D`.
 _COMBINED_SAMPLER_PRELUDE = """typealias SamplerTexture2D = Sampler2D;
@@ -193,7 +198,7 @@ def generated_material_shader(document: Path, material_name: "str | None" = None
     options = context.getOptions()
     options.shaderInterfaceType = mx_gen.ShaderInterfaceType.SHADER_INTERFACE_REDUCED
     options.hwSpecularEnvironmentMethod = mx_gen.HwSpecularEnvironmentMethod.SPECULAR_ENVIRONMENT_PREFILTER
-    options.hwMaxActiveLightSources = 0
+    options.hwMaxActiveLightSources = _LIGHT_LOOP_SOURCES
     options.targetColorSpaceOverride = "lin_rec709"
     options.fileTextureVerticalFlip = True
     try:
@@ -285,6 +290,62 @@ int material_of(VertexToFragment fragment) {
 }
 """
 
+#: The light list the generator's light loop reads from its `cbuffer`, and its count of the lights
+#: in it, which `_SCENE_LIGHTS_SLANG` takes the place of.
+_LIGHT_LIST = "    uniform LightData u_lightData[MAX_LIGHT_SOURCES];\n"
+_LIGHT_COUNT = "int numActiveLightSources()\n{\n    return min(u_numActiveLightSources, MAX_LIGHT_SOURCES) ;\n}\n"
+#: The light loop's read of each light, as the generator writes it.
+_LIGHT_SAMPLE = re.compile(r"sampleLightSource\(u_lightData\[activeLightIndex\], (\w+)\.positionWorld, lightShader\);")
+
+#: The scene's lights as MaterialX's light loop reads them, from the records the color pass reads
+#: them from, and each in its shadow as the color pass reads it. MaterialX's source makes
+#: `material` a macro by here.
+_SCENE_LIGHTS_SLANG = """// The light the scene's light `index` sends to `position`, whose surface's own normal is
+// `surface_normal`, as the color pass lights it: a distant light along its facing, a sphere light
+// falling off with its distance squared, a spot faded over its cone's softness, a rect or disk
+// light as though its whole face shone from its center, each in its shadow. A dome sends nothing
+// here: it lights through the environment.
+void scene_light(int index, float3 position, float3 surface_normal, out lightshader result)
+{
+    result.intensity = float3(0.0, 0.0, 0.0);
+    result.direction = float3(0.0, 0.0, 0.0);
+    uint light = uint(index);
+    uint at = view.first_light_texel + light * TEXELS_PER_LIGHT;
+    float4 kind_intensity_cone_size = texel_of(records, at);
+    if (kind_intensity_cone_size.x > 3.5) return;
+    float3 radiance = texel_of(records, at + 1).rgb * kind_intensity_cone_size.y;
+    float4 position_and_softness = texel_of(records, at + 2);
+    float3 facing = texel_of(records, at + 3).xyz;
+    float3 l = -facing;
+    if (kind_intensity_cone_size.x > 0.5) {
+        float3 to_light = position_and_softness.xyz - position;
+        float distance_squared = max(dot(to_light, to_light), 1e-6);
+        l = to_light * rsqrt(distance_squared);
+        if (kind_intensity_cone_size.x > 1.5) {
+            // The face's area, from its half sides, as much of it as faces the point.
+            float3 halves = cross(texel_of(records, at + 4).xyz, texel_of(records, at + 5).xyz);
+            float area = length(halves) * (kind_intensity_cone_size.x > 2.5 ? M_PI : 4.0);
+            radiance *= area * saturate(dot(-l, facing));
+        }
+        radiance /= distance_squared;
+        if (kind_intensity_cone_size.z > -1.5) {
+            float fade = max((1.0 - kind_intensity_cone_size.z) * position_and_softness.w, 1e-4);
+            radiance *= smoothstep(kind_intensity_cone_size.z, kind_intensity_cone_size.z + fade, dot(-l, facing));
+        }
+    }
+    if (any(radiance > 0.0)) {
+        radiance *= shadow_reaching(light, position, surface_normal, l, position_and_softness.xyz);
+    }
+    result.intensity = radiance;
+    result.direction = l;
+}
+
+int numActiveLightSources()
+{
+    return int(view.light_count);
+}
+"""
+
 #: What each field of MaterialX's `VertexData` is, in the colour pass's own `VertexToFragment`.
 _VERTEX_DATA_FROM_THE_COLOUR_PASS = {
     "SV_Position": "fragment.clip_position",
@@ -300,8 +361,10 @@ _VERTEX_DATA_FROM_THE_COLOUR_PASS = {
 class SceneRenderBindings:
     """Where a Scene Render's colour pass binds what a MaterialX material's pixel shader reads
     beyond what its shared prelude declares: the images array the prelude declares, its two
-    prefiltered environment cubes, and the slot the material's own values go in, after every
-    binding the pass's vertex stage takes; and the brightest light the pass keeps."""
+    prefiltered environment cubes, its shadows' Slang, which declares the shadow views and atlases
+    at the pass's own bindings and reads them in `shadow_reaching`, and the slot the material's
+    own values go in, after every binding the pass's vertex stage takes; and the brightest light
+    the pass keeps."""
 
     images: str
     specular: str
@@ -309,6 +372,7 @@ class SceneRenderBindings:
     specular_levels: int
     irradiance: str
     irradiance_binding: int
+    shadow_read: str
     uniforms_binding: int
     brightest: float
 
@@ -323,10 +387,12 @@ def scene_render_fragment(
     """`shader`'s pixel shader as a Scene Render fragment stage after the colour pass's shared
     `prelude`: each texture read from the drawing's images at the index `image_of_texture` gives
     it, the environment read from Scene Render's prefiltered cubes in place of MaterialX's two
-    images and lit by the dome light's radiance, and an entry point taking the prelude's
-    `VertexToFragment` that drops what the colour pass drops and every fragment of a mesh not
-    bound to the drawing's `material`, and keeps light below the brightest the pass keeps. Raises `MaterialXShaderNotGenerated` where the generator wrote its
-    environment lighting or its entry point otherwise than this expects."""
+    images and lit by the dome light's radiance, the light loop reading the scene's lights and
+    their shadows as the color pass reads them in place of MaterialX's light list, and an entry
+    point taking the prelude's `VertexToFragment` that drops what the color pass drops and every
+    fragment of a mesh not bound to the drawing's `material`, and keeps light below the brightest
+    the pass keeps. Raises `MaterialXShaderNotGenerated` where the generator wrote its
+    environment lighting, its light loop or its entry point otherwise than this expects."""
     source = shader.pixel_source
     for name in ENVIRONMENT_TEXTURES:
         source = source.replace(f"Sampler2D {name};\n", "", 1)
@@ -348,6 +414,12 @@ def scene_render_fragment(
                 f"the generated shader reads its environment otherwise than Scene Render expects: no `{lookup}`"
             )
         source = source.replace(lookup, read)
+    if source.count(_LIGHT_LIST) != 1 or source.count(_LIGHT_COUNT) != 1:
+        raise MaterialXShaderNotGenerated("the generated shader reads its lights otherwise than Scene Render expects")
+    source = source.replace(_LIGHT_LIST, "").replace(_LIGHT_COUNT, _SCENE_LIGHTS_SLANG)
+    source = _LIGHT_SAMPLE.sub(r"scene_light(activeLightIndex, \1.positionWorld, normalize(\1.normalWorld), lightShader);", source)
+    if re.search(r"\bu_lightData\b", source):
+        raise MaterialXShaderNotGenerated("the generated shader reads its lights otherwise than Scene Render expects")
     left = [name for name in ENVIRONMENT_TEXTURES if re.search(rf"\b{name}\b", source)]
     if left:
         raise MaterialXShaderNotGenerated(f"the generated shader still reads {left} somewhere Scene Render does not bind")
@@ -359,6 +431,7 @@ def scene_render_fragment(
         f"{prelude}\n"
         f"[[vk::binding({bindings.specular_binding}, 0)]] SamplerCube {bindings.specular};\n"
         f"[[vk::binding({bindings.irradiance_binding}, 0)]] SamplerCube {bindings.irradiance};\n"
+        f"{bindings.shadow_read}\n"
         f"{_DOME_RADIANCE_SLANG}\n"
     )
     fields = re.findall(r"\b(\w+)\s*:\s*\w+\s*;", shader.vertex_data_struct)

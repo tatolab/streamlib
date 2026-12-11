@@ -20,7 +20,16 @@ from test_materialx_shaders import PARQUET
 
 
 class StandInKernel:
-    binding_names = ["records", "images", "environment_specular", "environment_irradiance", "pixelCB"]
+    binding_names = [
+        "records",
+        "images",
+        "environment_specular",
+        "environment_irradiance",
+        "shadow_views",
+        "shadow_atlas",
+        "card_shadow_atlas",
+        "pixelCB",
+    ]
 
 
 class StandInRequest:
@@ -60,7 +69,14 @@ DRAW_ARGUMENTS = {
     "index_count": 18,
 }
 TARGETS = {HDR_COLOUR: "hdr", DEPTH_ATTACHMENT: "depth"}
-LIT_BY = {"environment_specular": "specular-cube", "environment_irradiance": "irradiance-cube", "shadow_atlas": "atlas"}
+LIT_BY = {
+    "environment_specular": "specular-cube",
+    "environment_irradiance": "irradiance-cube",
+    "shadow_views": "views",
+    "shadow_atlas": "atlas",
+    "card_shadow_atlas": "card-atlas",
+    "area_light_table": "table",
+}
 
 
 @pytest.fixture
@@ -95,7 +111,7 @@ def test_a_material_is_drawn_through_its_materialx_kernel_once_ready_over_the_co
     passes_until(materials, gpu, textures, lambda drawn: bool(gpu.requests))
     request = gpu.requests[0]
     assert request.arguments["depth_test"] == "less_or_equal" and request.arguments["depth_write"] is False
-    assert set(request.arguments["samplers"]) == {"images", "environment_specular"}, "only what its stages read"
+    assert set(request.arguments["samplers"]) == {"images", "environment_specular", "shadow_atlas"}, "only what its stages read"
     assert "#define parquet_colour_file images[2]" in request.arguments["fragment_source"]
     assert materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, (1.0, 2.0, 3.0)) == [], (
         "nothing is drawn through it while its kernel builds"
@@ -110,7 +126,16 @@ def test_a_material_is_drawn_through_its_materialx_kernel_once_ready_over_the_co
     arguments = drawn[0].arguments
     assert "index_buffer" not in arguments, "its meshes' corners are drawn in their own order"
     assert arguments["keep"] == ["hdr", "depth"] and arguments["color_targets"] == ["hdr"]
-    assert set(arguments["bindings"]) == {"records", "images", "environment_specular", "environment_irradiance", "pixelCB"}
+    assert set(arguments["bindings"]) == {
+        "records",
+        "images",
+        "environment_specular",
+        "environment_irradiance",
+        "shadow_views",
+        "shadow_atlas",
+        "card_shadow_atlas",
+        "pixelCB",
+    }, "the color pass's shadows beside its environment, and only what the kernel reads"
     assert isinstance(arguments["bindings"]["pixelCB"], bytes)
     assert len(gpu.requests) == 1, "its kernel is asked for once"
     assert warnings == []
