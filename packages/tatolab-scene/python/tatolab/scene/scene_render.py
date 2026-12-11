@@ -946,7 +946,7 @@ def SceneRender(
             *reflection_passes,
             *instanced_copies.with_the_copies(color_pass(frame_targets, extent, color_constants, draw_arguments, color_bindings)),
             *materialx_under,
-            *([color_pass(frame_targets, extent, laid_over_constants, draw_arguments, color_bindings, True)] if through_materialx else []),
+            *(instanced_copies.with_the_copies(color_pass(frame_targets, extent, laid_over_constants, draw_arguments, color_bindings, True)) if through_materialx else []),
             *materialx_over,
             *anti_aliasing_passes,
             *bloom_passes,

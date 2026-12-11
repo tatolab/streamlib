@@ -138,11 +138,17 @@ pub const IOR: NumberInput = NumberInput {
     default: 1.5,
 };
 
-/// The name of a Preview Surface's tangent-space normal input.
-pub const NORMAL: &str = "normal";
+/// A Preview Surface's tangent-space normal input, read only from a texture.
+pub const NORMAL: ColorInput = ColorInput {
+    name: "normal",
+    default: [0.0, 0.0, 1.0],
+};
 
-/// The name of a Preview Surface's ambient occlusion input.
-pub const OCCLUSION: &str = "occlusion";
+/// A Preview Surface's ambient occlusion input, read only from a texture.
+pub const OCCLUSION: NumberInput = NumberInput {
+    name: "occlusion",
+    default: 1.0,
+};
 
 /// The attribute the layer a glTF file is read into marks each of its materials with, naming
 /// where the material was translated from.
@@ -225,16 +231,34 @@ fn feeding_texture(
         .map(|file| FeedingTexture { prim, output, file }))
 }
 
-/// The Preview Surface shader the material at `material_path` draws with, or `None` for a
-/// material without one.
-fn preview_surface(
+/// The material prim at `material_path`, or `None` for a path that is none.
+fn material_prim(
     stage: &usd::Stage,
     material_path: &str,
 ) -> Result<Option<usd::Prim>, SceneRefusal> {
     let Ok(path) = sdf::Path::new(material_path) else {
         return Ok(None);
     };
-    let material = stage.prim(path).map_err(SceneRefusal::stage)?;
+    Ok(Some(stage.prim(path).map_err(SceneRefusal::stage)?))
+}
+
+/// The Preview Surface shader the material at `material_path` draws with, or `None` for a
+/// material without one.
+fn preview_surface(
+    stage: &usd::Stage,
+    material_path: &str,
+) -> Result<Option<usd::Prim>, SceneRefusal> {
+    match material_prim(stage, material_path)? {
+        Some(material) => preview_surface_of(stage, &material),
+        None => Ok(None),
+    }
+}
+
+/// The Preview Surface shader `material` draws with, or `None` for a material without one.
+fn preview_surface_of(
+    stage: &usd::Stage,
+    material: &usd::Prim,
+) -> Result<Option<usd::Prim>, SceneRefusal> {
     let Some((surface, _)) = connection_source(&material.attribute("outputs:surface")) else {
         return Ok(None);
     };
@@ -287,7 +311,12 @@ pub fn drawn_material(
         decoded,
         unreadable_textures,
     )?;
-    let Some(shader) = preview_surface(stage, material_path)? else {
+    let material = material_prim(stage, material_path)?;
+    let shader = match &material {
+        Some(material) => preview_surface_of(stage, material)?,
+        None => None,
+    };
+    let Some(shader) = shader else {
         // A material MaterialX alone draws is drawn, where its document's shader cannot be
         // made, as a Preview Surface of its defaults.
         return Ok(materialx.map(|materialx| DrawnMaterial {
@@ -323,33 +352,30 @@ pub fn drawn_material(
         metallic: reader.number(METALLIC)?,
         roughness: reader.number(ROUGHNESS)?,
         emissive: reader.color(EMISSIVE_COLOR)?,
-        normal: reader.texture_read(&input_attribute(NORMAL), false)?,
-        occlusion: reader.texture_read(&input_attribute(OCCLUSION), false)?,
+        normal: reader.texture_read(&input_attribute(NORMAL.name), false)?,
+        occlusion: reader.texture_read(&input_attribute(OCCLUSION.name), false)?,
         texture_coordinates_primvar: reader
             .texture_coordinates_primvar
             .unwrap_or_else(|| DEFAULT_TEXTURE_COORDINATES_PRIMVAR.to_owned()),
         specular,
         shading: match materialx {
             Some(materialx) => MaterialShading::MaterialXDocument(materialx),
-            None if translated_from_gltf(stage, material_path) => MaterialShading::ColorPass,
+            None if material.as_ref().is_some_and(translated_from_gltf) => {
+                MaterialShading::ColorPass
+            }
             None => MaterialShading::PreviewSurfaceInMaterialX,
         },
     }))
 }
 
-/// Whether the material at `material_path` is one the layer a glTF file is read into writes.
-fn translated_from_gltf(stage: &usd::Stage, material_path: &str) -> bool {
-    let Ok(path) = sdf::Path::new(material_path) else {
-        return false;
-    };
-    stage.prim(path).ok().is_some_and(|material| {
-        material
-            .attribute(TRANSLATED_FROM)
-            .get::<tf::Token>()
-            .ok()
-            .flatten()
-            .is_some_and(|from| from.as_str() == TRANSLATED_FROM_GLTF)
-    })
+/// Whether `material` is one the layer a glTF file is read into writes.
+fn translated_from_gltf(material: &usd::Prim) -> bool {
+    material
+        .attribute(TRANSLATED_FROM)
+        .get::<tf::Token>()
+        .ok()
+        .flatten()
+        .is_some_and(|from| from.as_str() == TRANSLATED_FROM_GLTF)
 }
 
 impl DrawnMaterial {

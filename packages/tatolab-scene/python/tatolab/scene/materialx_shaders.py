@@ -374,7 +374,8 @@ float3 point_on_the_face(float3 center, float3 facing, float3 across, float3 up,
 // radiance, however near its center is. A rect or disk light's face is neither clipped by the
 // horizon nor colored by a rect light's image, as the color pass's table does. A dome sends
 // nothing here: it lights through the environment. Nor does a light wholly behind the side of
-// the surface the eye sees, a sphere's whole ball included, which is never read in its shadow.
+// the surface the eye sees, a sphere's whole ball included, which is never read in its shadow; a
+// sphere whose center is under the horizon and whose ball rises above it lights from its top.
 void scene_light(int index, float3 position, float3 surface_normal, float3 eye, out lightshader result)
 {
     result.intensity = float3(0.0, 0.0, 0.0);
@@ -416,8 +417,12 @@ void scene_light(int index, float3 position, float3 surface_normal, float3 eye, 
         }
     }
     if (kind_intensity_cone_size.x < 0.5 && dot(n, l) <= 0.0) return;
-    if (kind_intensity_cone_size.x > 0.5 && kind_intensity_cone_size.x < 1.5
-        && dot(n, center - position) <= -kind_intensity_cone_size.w) return;
+    if (kind_intensity_cone_size.x > 0.5 && kind_intensity_cone_size.x < 1.5) {
+        float above = dot(n, center - position);
+        if (above <= -kind_intensity_cone_size.w) return;
+        // A ball whose center is under the horizon lights from the top of what rises above it.
+        if (above < 0.0) from = normalize(center + n * kind_intensity_cone_size.w - position);
+    }
     if (any(radiance > 0.0)) {
         radiance *= shadow_reaching(light, position, surface_normal, l, center);
     }

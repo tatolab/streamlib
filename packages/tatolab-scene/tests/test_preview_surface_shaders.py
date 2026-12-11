@@ -95,18 +95,21 @@ def test_a_light_that_sends_nothing_is_skipped_before_the_surface_is_lit_by_it()
     assert skipped < lit, "the skip comes before the light's BSDFs are evaluated"
 
 
-#: `left_to_materialx` evaluated on the CPU over records of three materials: 0 a translated opaque
-#: surface, 1 a translated see-through one, 2 one the color pass shades.
+#: `left_to_materialx` evaluated on the CPU over records of four materials: 0 a translated opaque
+#: surface, 1 a translated see-through one, 2 an opaque one the color pass shades, 3 a see-through
+#: one the color pass shades, as a glTF file's glass.
 HAND_OFF_HARNESS = """
 struct VertexToFragment { int card; int material; float copy; uint kind; };
 struct View { uint flags; };
 static View view;
 static bool dropped;
 static const uint TEXELS_PER_MATERIAL = 2u;
-static const float4 RECORDS[6] = {
+static const int FRAGMENTS = 8;
+static const float4 RECORDS[8] = {
     float4(0.0, 0.0, 1.0, 0.0), float4(1.0, 1.0, 1.0, 0.0),
     float4(0.0, 0.0, 1.0, 0.0), float4(0.3, 0.3, 0.3, 0.0),
     float4(0.0, 0.0, 0.0, 0.0), float4(1.0, 1.0, 1.0, 0.0),
+    float4(0.0, 1.0, 0.0, 0.0), float4(0.4, 0.4, 0.4, 0.0),
 };
 static const int records = 0;
 float4 texel_of(int data, uint index) { return RECORDS[index]; }
@@ -117,11 +120,14 @@ RWStructuredBuffer<float4> results;
 [numthreads(1, 1, 1)]
 void evaluate(uint3 id : SV_DispatchThreadID) {
     // card, material, copy, kind, for each flag setting.
-    int4 fragments[5] = { int4(0, 0, 0, 0), int4(0, 1, 0, 0), int4(0, 2, 0, 0), int4(1, -1, 0, 0), int4(0, 0, 1, 0) };
+    int4 fragments[FRAGMENTS] = {
+        int4(0, 0, 0, 0), int4(0, 1, 0, 0), int4(0, 2, 0, 0), int4(1, -1, 0, 0), int4(0, 0, 1, 0),
+        int4(0, 3, 0, 0), int4(0, 3, 1, 0), int4(0, 1, 1, 0),
+    };
     uint settings[3] = { 0u, THE_THROUGH, THE_THROUGH | THE_LAID_OVER };
     for (int setting = 0; setting < 3; setting++) {
         view.flags = settings[setting];
-        for (int at = 0; at < 5; at++) {
+        for (int at = 0; at < FRAGMENTS; at++) {
             VertexToFragment fragment;
             fragment.card = fragments[at].x;
             fragment.material = fragments[at].y;
@@ -129,7 +135,7 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
             fragment.kind = uint(fragments[at].w);
             dropped = false;
             bool left = left_to_materialx(fragment);
-            results[setting * 5 + at] = float4(dropped ? 1.0 : 0.0, left ? 1.0 : 0.0, 0.0, 0.0);
+            results[setting * FRAGMENTS + at] = float4(dropped ? 1.0 : 0.0, left ? 1.0 : 0.0, 0.0, 0.0);
         }
     }
 }
@@ -138,12 +144,12 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
 HAND_OFF_MAIN = """
 #include <cstdio>
 int main() {
-    Vector<float, 4> written[15];
+    Vector<float, 4> written[24];
     GlobalParams_0 globals;
     globals.results_0.data = written;
-    globals.results_0.count = 15;
+    globals.results_0.count = 24;
     _evaluate(nullptr, nullptr, &globals);
-    for (int index = 0; index < 15; index++) std::printf("%g %g\\n", written[index].x, written[index].y);
+    for (int index = 0; index < 24; index++) std::printf("%g %g\\n", written[index].x, written[index].y);
     return 0;
 }
 """
@@ -173,12 +179,16 @@ def test_the_color_pass_leaves_to_materialx_what_it_draws_in_the_part_it_belongs
     built = subprocess.run([compiler, "-std=c++17", "-w", "-o", "hand_off", "hand_off.cpp"], cwd=tmp_path, capture_output=True, text=True)
     assert built.returncode == 0, built.stderr[-4000:]
     rows = subprocess.run([str(tmp_path / "hand_off")], capture_output=True, text=True, check=True).stdout.split("\n")
-    # (dropped, left to MaterialX) for: translated opaque, translated see-through, shaded here,
-    # a camera card, a copy of an instanced object bound to the translated opaque material.
+    # (dropped, left to MaterialX) for: translated opaque, translated see-through, opaque shaded
+    # here, a camera card, a copy bound to the translated opaque material, glass shaded here, a
+    # copy bound to that glass, a copy bound to the translated see-through material.
     got = [tuple(int(float(value)) for value in row.split()) for row in rows if row]
-    assert got[0:5] == [(0, 0)] * 5, "with the flag off the color pass draws everything"
-    assert got[5:10] == [(0, 1), (1, 0), (0, 0), (1, 0), (0, 0)], (
-        "its first part: the opaque translated surface black at its depth, the see-through one and "
-        "the card dropped, the rest drawn, a copy among them"
+    assert got[0:8] == [(0, 0)] * 8, "with the flag off the color pass draws everything"
+    assert got[8:16] == [(0, 1), (1, 0), (0, 0), (1, 0), (0, 0), (1, 0), (1, 0), (1, 0)], (
+        "its first part: the opaque translated surface black at its depth, the opaque surface and "
+        "copy shaded here drawn, everything laid over dropped"
     )
-    assert got[10:15] == [(1, 0), (1, 0), (1, 0), (0, 0), (1, 0)], "its second part draws only the card"
+    assert got[16:24] == [(1, 0), (1, 0), (1, 0), (0, 0), (1, 0), (0, 0), (0, 0), (0, 0)], (
+        "its second part: the card, the glass and the see-through copies, which the MaterialX "
+        "passes draw none of"
+    )

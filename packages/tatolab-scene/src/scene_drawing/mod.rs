@@ -293,7 +293,7 @@ impl DrawnMaterial {
 
     /// Whether the material is translated to MaterialX's own `UsdPreviewSurface`.
     pub fn translated_to_materialx(&self) -> bool {
-        self.shading == MaterialShading::PreviewSurfaceInMaterialX
+        matches!(self.shading, MaterialShading::PreviewSurfaceInMaterialX)
     }
 }
 

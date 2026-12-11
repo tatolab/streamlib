@@ -115,15 +115,16 @@ bool blends_over_what_is_behind(uint record) {{
 // MaterialX pass after it shades; then, after that pass, only the cards, backgrounds and
 // see-through meshes, laid over what it shaded. Every other fragment either part draws is dropped,
 // as is a see-through Preview Surface, which a MaterialX pass lays over what is behind it. A copy
-// of an instanced object is drawn in the first part, as the MaterialX passes draw none.
+// of an instanced object is drawn here whatever its material, as the MaterialX passes draw none,
+// in the part its material's see-through-ness puts it in.
 bool left_to_materialx(VertexToFragment fragment) {{
     if ((view.flags & FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX) == 0u) return false;
-    bool of_a_material = fragment.card == 0 && fragment.material >= 0 && fragment.copy < 0.5;
+    bool of_a_material = fragment.card == 0 && fragment.material >= 0;
     uint record = of_a_material ? material_record(fragment.material) : 0u;
     bool see_through = of_a_material && blends_over_what_is_behind(record);
     bool laid_over = fragment.card != 0 || see_through;
     if (laid_over != ((view.flags & FLAG_WHAT_IS_LAID_OVER) != 0u)) discard;
-    if (!of_a_material || fragment.kind != 0u || texel_of(records, record).z < 0.5) return false;
+    if (!of_a_material || fragment.copy > 0.5 || fragment.kind != 0u || texel_of(records, record).z < 0.5) return false;
     if (see_through) discard;
     return true;
 }}

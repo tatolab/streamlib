@@ -25,24 +25,15 @@ pub fn preview_surface_row<'py>(
     let material = &corners.drawn;
     let specular = &material.specular;
     let inputs = PyDict::new(python);
-    let color = |input: &MaterialInput<[f32; 3]>| -> PyResult<Bound<'py, PyAny>> {
-        match input {
-            MaterialInput::Value(value) => Ok(value.into_pyobject(python)?.into_any()),
-            MaterialInput::Texture(read) => Ok(texture_read(python, read)?.into_any()),
-        }
-    };
-    let number = |input: &MaterialInput<f32>| -> PyResult<Bound<'py, PyAny>> {
-        match input {
-            MaterialInput::Value(value) => Ok([*value].into_pyobject(python)?.into_any()),
-            MaterialInput::Texture(read) => Ok(texture_read(python, read)?.into_any()),
-        }
-    };
     let optional = |read: Option<&TextureRead>, value: &[f32]| -> PyResult<Bound<'py, PyAny>> {
         match read {
             Some(read) => Ok(texture_read(python, read)?.into_any()),
             None => Ok(value.into_pyobject(python)?.into_any()),
         }
     };
+    let color =
+        |input: &MaterialInput<[f32; 3]>| input_object(python, input, |value| value.to_vec());
+    let number = |input: &MaterialInput<f32>| input_object(python, input, |value| vec![*value]);
     inputs.set_item(DIFFUSE_COLOR.name, color(&material.base_color)?)?;
     inputs.set_item(EMISSIVE_COLOR.name, color(&material.emissive)?)?;
     inputs.set_item(SPECULAR_COLOR.name, color(&specular.specular_color)?)?;
@@ -56,10 +47,13 @@ pub fn preview_surface_row<'py>(
     inputs.set_item(OPACITY.name, number(&material.opacity)?)?;
     inputs.set_item(IOR.name, number(&specular.ior)?)?;
     inputs.set_item(
-        NORMAL,
-        optional(material.normal.as_ref(), &[0.0, 0.0, 1.0])?,
+        NORMAL.name,
+        optional(material.normal.as_ref(), &NORMAL.default)?,
     )?;
-    inputs.set_item(OCCLUSION, optional(material.occlusion.as_ref(), &[1.0])?)?;
+    inputs.set_item(
+        OCCLUSION.name,
+        optional(material.occlusion.as_ref(), &[OCCLUSION.default])?,
+    )?;
     let row = PyDict::new(python);
     row.set_item("index", corners.material)?;
     row.set_item("path", &material.path)?;
@@ -88,6 +82,18 @@ pub fn preview_surface_row<'py>(
         )?,
     )?;
     Ok(row)
+}
+
+/// `input` as its value's numbers, as `numbers` lists them, or its texture read.
+fn input_object<'py, T>(
+    python: Python<'py>,
+    input: &MaterialInput<T>,
+    numbers: impl Fn(&T) -> Vec<f32>,
+) -> PyResult<Bound<'py, PyAny>> {
+    match input {
+        MaterialInput::Value(value) => Ok(numbers(value).into_pyobject(python)?.into_any()),
+        MaterialInput::Texture(read) => Ok(texture_read(python, read)?.into_any()),
+    }
 }
 
 /// One texture read as `{"image", "channel", "scale", "bias", "srgb", "wrap"}`: the index of its

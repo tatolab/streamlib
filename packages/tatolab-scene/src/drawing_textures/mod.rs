@@ -56,8 +56,8 @@ pub use laid_out_vertices::Vertices;
 pub use light_records::TEXELS_PER_LIGHT;
 
 use crate::scene_drawing::{
-    DrawnBackground, DrawnCamera, DrawnCard, DrawnMesh, DrawnTexture, MaterialInput, OpacityMode,
-    SceneDrawing, TextureChannel, TextureRead, TextureWrap, UpAxis,
+    DrawnBackground, DrawnCamera, DrawnCard, DrawnMesh, DrawnTexture, MaterialInput, NORMAL,
+    OCCLUSION, OpacityMode, SceneDrawing, TextureChannel, TextureRead, TextureWrap, UpAxis,
 };
 use crate::scene_refusal::SceneRefusal;
 
@@ -871,8 +871,8 @@ impl DrawingTextures {
                 input_texel(&material.metallic, number),
                 input_texel(&material.roughness, number),
                 input_texel(&material.emissive, rgb),
-                optional_texture_texel([0.0, 0.0, 1.0], material.normal.as_ref()),
-                optional_texture_texel([1.0, 1.0, 1.0], material.occlusion.as_ref()),
+                optional_texture_texel(NORMAL.default, material.normal.as_ref()),
+                optional_texture_texel([OCCLUSION.default; 3], material.occlusion.as_ref()),
             ];
             for (value, read) in inputs {
                 records.push(value);

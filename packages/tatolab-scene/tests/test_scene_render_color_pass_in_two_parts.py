@@ -1,0 +1,134 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""While the MaterialX passes draw every Preview Surface, a Scene Render's color pass draws in two
+parts: the first, then the MaterialX pass shading the opaque surfaces, then the second over what
+it shaded, keeping every target, then the see-through surfaces laid over it all. Until then the
+color pass draws once."""
+
+from __future__ import annotations
+
+import struct
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+import tatolab.scene.scene_render_materialx as materialx_module
+from scene_render_stand_ins import a_scene_render
+from tatolab.scene import SceneState
+from tatolab.scene.preview_surface_materialx import FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX, FLAG_WHAT_IS_LAID_OVER
+
+DOME = Path(__file__).resolve().parents[3] / "examples/virtual-set/scenes/textures/studio_small_09_2k.hdr"
+
+#: Where the flags sit in the push constants: after the clip columns, the eye, the light count, the
+#: forward axis, the first material and light texels, and the clip range.
+FLAGS_OFFSET = 4 * (16 + 3 + 1 + 3 + 2 + 2)
+
+#: A floor of an opaque Preview Surface and a pane of a see-through one, under a dome light.
+A_FLOOR_AND_A_PANE_USDA = f"""#usda 1.0
+(
+    upAxis = "Y"
+)
+
+def DomeLight "Dome"
+{{
+    asset inputs:texture:file = @{DOME}@
+}}
+
+def Xform "World"
+{{
+    def Mesh "Floor"
+    {{
+        rel material:binding = </Looks/Floor>
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(-1, 0, -1), (1, 0, -1), (1, 0, 1), (-1, 0, 1)]
+    }}
+
+    def Mesh "Pane"
+    {{
+        rel material:binding = </Looks/Glass>
+        int[] faceVertexCounts = [3]
+        int[] faceVertexIndices = [0, 1, 2]
+        point3f[] points = [(0, 0.5, 0), (1, 0.5, 0), (0, 1.5, 0)]
+    }}
+}}
+
+def Scope "Looks"
+{{
+    def Material "Floor"
+    {{
+        token outputs:surface.connect = </Looks/Floor/Surface.outputs:surface>
+
+        def Shader "Surface"
+        {{
+            uniform token info:id = "UsdPreviewSurface"
+            token outputs:surface
+        }}
+    }}
+
+    def Material "Glass"
+    {{
+        token outputs:surface.connect = </Looks/Glass/Surface.outputs:surface>
+
+        def Shader "Surface"
+        {{
+            uniform token info:id = "UsdPreviewSurface"
+            float inputs:opacity = 0.2
+            token outputs:surface
+        }}
+    }}
+}}
+"""
+
+
+@pytest.fixture(autouse=True)
+def quiet(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(materialx_module.log, "info", lambda message, **attrs: None)
+
+
+def flags_of(draw: "dict[str, Any]") -> int:
+    return struct.unpack_from("<I", draw["push_constants"], FLAGS_OFFSET)[0]
+
+
+def test_the_color_pass_draws_in_two_parts_around_the_materialx_pass_once_every_kernel_is_ready(tmp_path: Path):
+    scene = tmp_path / "floor_and_pane.usda"
+    scene.write_text(A_FLOOR_AND_A_PANE_USDA)
+    each_frame, ctx, states, _, _ = a_scene_render()
+    states.waiting.append(SceneState(str(scene)))
+    gpu = ctx.gpu_limited_access
+    color_kernel = ctx.gpu_full_access.kernels[0]
+
+    each_frame(ctx)
+    (first_frame,) = [batch for batch in gpu.batches if color_kernel in batch][-1:]
+    assert first_frame.count(color_kernel) == 1, "until the kernels are ready the color pass draws once"
+    assert not flags_of(color_kernel.draws[-1]) & FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX
+    deadline = time.monotonic() + 30.0
+    def preview_surface_requests() -> "list[Any]":
+        return [request for request in gpu.requested if request.arguments["label"].startswith("materialx preview surface")]
+
+    while len(preview_surface_requests()) < 2:
+        each_frame(ctx)
+        assert time.monotonic() < deadline, "the opaque and see-through shaders are asked for"
+        time.sleep(0.01)
+    opaque, see_through = (
+        request.build() for request in sorted(preview_surface_requests(), key=lambda request: "color_blend" in request.arguments)
+    )
+    drawn_before = len(color_kernel.draws)
+
+    each_frame(ctx)
+
+    frame = [batch for batch in gpu.batches if color_kernel in batch][-1]
+    order = [kernel for kernel in frame if kernel in (color_kernel, opaque, see_through)]
+    assert order == [color_kernel, opaque, color_kernel, see_through]
+    first_part, second_part = color_kernel.draws[drawn_before:]
+    assert flags_of(first_part) & FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX
+    assert not flags_of(first_part) & FLAG_WHAT_IS_LAID_OVER
+    assert flags_of(second_part) & FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX and flags_of(second_part) & FLAG_WHAT_IS_LAID_OVER
+    assert "keep" not in first_part, "the first part clears what it draws into"
+    assert second_part["keep"] == [*second_part["color_targets"], second_part["depth_target"]], (
+        "the second part keeps every target it draws over"
+    )
+    assert opaque.draws[-1]["keep"] == [first_part["color_targets"][0], first_part["depth_target"]]

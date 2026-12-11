@@ -183,6 +183,7 @@ def test_a_rect_light_near_the_surface_sends_no_more_than_a_face_filling_its_sky
     assert_close(intensity, (wanted, wanted, wanted), "near rect")
 
 
-def test_a_sphere_light_whose_ball_rises_over_the_surface_still_sends_light(sent):
-    intensity, _direction = sent[7]
+def test_a_sphere_light_whose_ball_rises_over_the_surface_lights_it_from_the_top_of_the_ball(sent):
+    intensity, direction = sent[7]
     assert all(value > 0.0 for value in intensity), "part of its ball is above the floor"
+    assert_close(direction, normalized((2.0, 0.3, 0.0)), "from the top of the ball, over the floor")
