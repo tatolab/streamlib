@@ -23,6 +23,7 @@ from tatolab.stream import (
     Label,
     NodeOutputTextureRing,
     OutputPin,
+    PinControl,
     RuntimeContextFullAccess,
     RuntimeContextLimitedAccess,
     StreamDelivery,
@@ -119,18 +120,41 @@ def ColourTransform(
             str,
             Description("The colour space the picture is in; with none, the one the picture names"),
             Label("Source"),
+            PinControl("ocio_colour_space"),
         ]
     ] = Input(""),
     destination: Input[
-        Annotated[str, Description("The colour space to convert to, or a look ends in"), Label("Destination")]
+        Annotated[
+            str,
+            Description("The colour space to convert to, or a look ends in"),
+            Label("Destination"),
+            PinControl("ocio_colour_space"),
+        ]
     ] = Input(DEFAULT_DESTINATION),
-    display: Input[Annotated[str, Description("The display, by its name in the config"), Label("Display")]] = Input(
-        DEFAULT_DISPLAY
-    ),
-    view: Input[Annotated[str, Description("The view onto the display, by its name in the config"), Label("View")]] = Input(
-        DEFAULT_VIEW
-    ),
-    look: Input[Annotated[str, Description("The look to apply, by its name in the config"), Label("Look")]] = Input(""),
+    display: Input[
+        Annotated[
+            str,
+            Description("The display, by its name in the config"),
+            Label("Display"),
+            PinControl("ocio_display"),
+        ]
+    ] = Input(DEFAULT_DISPLAY),
+    view: Input[
+        Annotated[
+            str,
+            Description("The view onto the display, by its name in the config"),
+            Label("View"),
+            PinControl("ocio_view"),
+        ]
+    ] = Input(DEFAULT_VIEW),
+    look: Input[
+        Annotated[
+            str,
+            Description("The look to apply, by its name in the config"),
+            Label("Look"),
+            PinControl("ocio_look"),
+        ]
+    ] = Input(""),
     config: Input[
         Annotated[
             str,

@@ -18,6 +18,7 @@ import pytest
 from tatolab.stream import colour_config, ocio_gpu
 from tatolab.stream.colour_config import STUDIO_CONFIG
 from tatolab.stream.colour_config import open_colour_config as config_named
+from tatolab.stream._node_declaration import NODE_DECLARATION_INPUT_PORTS_STAMP
 
 from core_nodes import colour_grade, colour_transform
 from core_nodes.colour_transform import ColourTransform, colour_transform_of
@@ -271,3 +272,17 @@ def test_a_log_picture_decoded_from_video_levels_gets_a_transform_of_its_own_tak
     assert full.arguments["fragment_source"] != limited.arguments["fragment_source"], (
         "the limited-range picture's transform first takes it back to its recorded code values"
     )
+
+
+def test_each_input_naming_something_in_the_config_says_which_kind_of_name_it_takes():
+    controls = {
+        port["name"]: port["pin_declaration"].get("annotations", {}).get("control")
+        for port in getattr(ColourTransform, NODE_DECLARATION_INPUT_PORTS_STAMP)
+    }
+    assert {name: controls[name] for name in ("source", "destination", "display", "view", "look")} == {
+        "source": "ocio_colour_space",
+        "destination": "ocio_colour_space",
+        "display": "ocio_display",
+        "view": "ocio_view",
+        "look": "ocio_look",
+    }

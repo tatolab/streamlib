@@ -24,6 +24,7 @@ from tatolab.stream import (
     Label,
     NodeOutputTextureRing,
     OutputPin,
+    PinControl,
     RuntimeContextFullAccess,
     RuntimeContextLimitedAccess,
     StreamDelivery,
@@ -110,12 +111,22 @@ def OutputTransform(
             Label("Picture"),
         ]
     ],
-    display: Input[Annotated[str, Description("The display, by its name in the config"), Label("Display")]] = Input(
-        DEFAULT_DISPLAY
-    ),
-    view: Input[Annotated[str, Description("The view onto the display, by its name in the config"), Label("View")]] = Input(
-        DEFAULT_VIEW
-    ),
+    display: Input[
+        Annotated[
+            str,
+            Description("The display, by its name in the config"),
+            Label("Display"),
+            PinControl("ocio_display"),
+        ]
+    ] = Input(DEFAULT_DISPLAY),
+    view: Input[
+        Annotated[
+            str,
+            Description("The view onto the display, by its name in the config"),
+            Label("View"),
+            PinControl("ocio_view"),
+        ]
+    ] = Input(DEFAULT_VIEW),
     displayed: OutputPin[
         Annotated[
             Texture,
