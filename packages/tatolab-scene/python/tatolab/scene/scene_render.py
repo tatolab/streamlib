@@ -58,6 +58,7 @@ from tatolab.stream.colour_config import DEFAULT_DISPLAY, DEFAULT_VIEW
 from . import _native
 from .scene_render_area_lights import AreaLightTable
 from .scene_render_images import IMAGE_SAMPLERS, ImageKernels, textures_drawn_without
+from .scene_render_dome_suns import DomeSuns
 from .scene_render_environment import SPECULAR_BINDING, TRILINEAR, EnvironmentKernels, EnvironmentLight
 from .scene_render_face_points import FacePoints
 from .scene_render_finish import BLOOM_LEVELS, PictureFinish
@@ -450,13 +451,15 @@ def SceneRender(
         **kernel_arguments,
     )
     tone_map_kernel = create_tone_map_kernel(ctx.gpu_full_access, RENDER_TEXTURE_FORMAT)
+    dome_suns = DomeSuns()
     shadows = Shadows(
         ctx.gpu_full_access.create_graphics_kernel(
             color_attachment_formats=[SHADOW_ATLAS_FORMAT],
             fragment_source=SCENE_RENDER_SHADOW_FRAGMENT_SLANG,
             label="scene-render-shadows",
             **{**kernel_arguments, "vertex_source": SCENE_RENDER_SHADOW_VERTEX_SLANG},
-        )
+        ),
+        dome_suns,
     )
     card_shadows = CardShadows(ctx.gpu_full_access, kernel_arguments)
     materialx = MaterialXMaterials(kernel_arguments)
@@ -466,7 +469,7 @@ def SceneRender(
     scene_reflections = SceneReflections(ctx.gpu_full_access)
     finish = PictureFinish(ctx.gpu_full_access)
     wrap = LightWrap(ctx.gpu_full_access)
-    environment_light = EnvironmentLight(EnvironmentKernels(ctx.gpu_full_access))
+    environment_light = EnvironmentLight(EnvironmentKernels(ctx.gpu_full_access), dome_suns)
     scene_linear_kernel = create_tone_map_kernel(ctx.gpu_full_access, SCENE_LINEAR_FORMAT, scene_linear=True)
     cards_through_the_view = CardsThroughTheView(ctx.stream_project_directory)
     render_ring = NodeOutputTextureRing(RENDER_TEXTURE_FORMAT, DRAWN_AND_SAMPLED_USAGE)

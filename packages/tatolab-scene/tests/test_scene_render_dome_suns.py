@@ -1,0 +1,228 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""Scene Render pulls each bright patch of its dome's image out as a sun: a distant light that
+casts a soft shadow from a tile of the shadow atlas the lights leave, shining from the way the
+patch's light comes, as wide as the patch is seen. Its light leaves what the dome is prefiltered
+from, and the backdrop keeps the whole image."""
+
+from __future__ import annotations
+
+import math
+import struct
+from pathlib import Path
+
+import numpy
+import pytest
+from scene_render_stand_ins import THE_FLOOR_RAISED, a_scene_render
+from test_scene_render_environment import THE_SKY_TURNED, kernel_labelled
+from tatolab.scene import SceneState
+from tatolab.scene.scene_render_dome_suns import (
+    DOME_SUN_THRESHOLD_TIMES_MEAN,
+    MOST_DOME_SUNS,
+    DomeSun,
+    suns_of,
+    suns_of_an_image,
+    turned_into_the_stage,
+)
+from tatolab.scene.scene_render_frame_passes import BACKDROP_BINDING
+from tatolab.scene.scene_render_shadows import SHADOW_VIEWS_BINDING, TEXELS_PER_DOME_SUN
+
+WIDTH, HEIGHT = 64, 32
+#: Where the bright patch lies on the image: rows and columns.
+PATCH_ROWS, PATCH_COLUMNS = slice(10, 14), slice(8, 12)
+
+
+def solid_angles(height: int, width: int) -> "numpy.ndarray":
+    latitude = (0.5 - (numpy.arange(height) + 0.5) / height) * math.pi
+    return numpy.cos(latitude)[:, None] * (2.0 * math.pi / width) * (math.pi / height) * numpy.ones((1, width))
+
+
+def direction_of(row: float, column: float, height: int = HEIGHT, width: int = WIDTH) -> "numpy.ndarray":
+    """The way to the middle of texel (`row`, `column`) in the image's frame."""
+    latitude = (0.5 - (row + 0.5) / height) * math.pi
+    longitude = (0.5 - (column + 0.5) / width) * 2.0 * math.pi
+    return numpy.array(
+        [math.cos(latitude) * math.sin(longitude), math.sin(latitude), math.cos(latitude) * math.cos(longitude)]
+    )
+
+
+def a_dim_sky_with_patches(*patches: "tuple[slice, slice, float]") -> "numpy.ndarray":
+    light = numpy.ones((HEIGHT, WIDTH, 3))
+    for rows, columns, brightness in patches:
+        light[rows, columns] = brightness
+    return light
+
+
+def a_radiance_hdr_with_a_patch() -> bytes:
+    """A Radiance HDR of a sky of radiance 1 with a patch of 256 at `PATCH_ROWS` and
+    `PATCH_COLUMNS`."""
+    texels = numpy.tile(numpy.array([128, 128, 128, 129], numpy.uint8), (HEIGHT, WIDTH, 1))
+    texels[PATCH_ROWS, PATCH_COLUMNS] = [128, 128, 128, 137]
+    header = f"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y {HEIGHT} +X {WIDTH}\n".encode()
+    return header + texels.tobytes()
+
+
+A_FLOOR_UNDER_A_STUDIO_DOME_USDA = """#usda 1.0
+(
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+    def Mesh "Floor"
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(-1, 0, -1), (1, 0, -1), (1, 0, 1), (-1, 0, 1)]
+    }
+
+    def DomeLight "Sky"
+    {
+        asset inputs:texture:file = @./studio.hdr@
+    }
+BULB}
+"""
+
+A_BULB = """
+    def SphereLight "Bulb"
+    {
+        float inputs:intensity = 10
+        double3 xformOp:translate = (0, 2, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+"""
+
+
+def a_floor_under_a_studio_dome(tmp_path: Path, bulb: bool = False) -> str:
+    (tmp_path / "studio.hdr").write_bytes(a_radiance_hdr_with_a_patch())
+    room = tmp_path / "studio.usda"
+    room.write_text(A_FLOOR_UNDER_A_STUDIO_DOME_USDA.replace("BULB", A_BULB if bulb else ""))
+    return str(room)
+
+
+def test_a_bright_patch_is_pulled_out_of_the_image_as_a_sun_shining_from_it():
+    light = a_dim_sky_with_patches((PATCH_ROWS, PATCH_COLUMNS, 256.0))
+
+    (sun,), without = suns_of_an_image(light)
+
+    solid_angle = solid_angles(HEIGHT, WIDTH)
+    threshold = DOME_SUN_THRESHOLD_TIMES_MEAN * (light[..., 0] * solid_angle).sum() / (4.0 * math.pi)
+    assert numpy.allclose(without[PATCH_ROWS, PATCH_COLUMNS], threshold), "the patch keeps the threshold's light"
+    outside = numpy.ones((HEIGHT, WIDTH), bool)
+    outside[PATCH_ROWS, PATCH_COLUMNS] = False
+    assert numpy.array_equal(without[outside], light[outside])
+    whole = (light * solid_angle[..., None]).sum(axis=(0, 1))
+    assert sun.irradiance + (without * solid_angle[..., None]).sum(axis=(0, 1)) == pytest.approx(whole)
+    assert numpy.dot(sun.towards, direction_of(11.5, 9.5)) == pytest.approx(1.0, abs=1e-3)
+    seen_across = solid_angle[PATCH_ROWS, PATCH_COLUMNS].sum()
+    assert sun.half_angle == pytest.approx(math.acos(1.0 - seen_across / (2.0 * math.pi)))
+
+
+def test_an_image_without_a_bright_patch_stays_whole():
+    light = a_dim_sky_with_patches((PATCH_ROWS, PATCH_COLUMNS, 2.0))
+
+    suns, without = suns_of_an_image(light)
+
+    assert suns == [] and without is light
+
+
+def test_only_the_brightest_patches_carrying_enough_of_the_light_are_suns():
+    patches = [(slice(4, 6), slice(column, column + 2), 100.0 + column) for column in range(0, 60, 10)]
+    faint = (slice(26, 27), slice(30, 31), 6.0)
+    light = a_dim_sky_with_patches(*patches, faint)
+
+    suns, without = suns_of_an_image(light)
+
+    assert len(suns) == MOST_DOME_SUNS
+    expected = [direction_of(4.5, column + 0.5) for column in (50, 40, 30, 20)]
+    for sun, towards in zip(suns, expected):
+        assert numpy.dot(sun.towards, towards) == pytest.approx(1.0, abs=1e-3)
+    assert numpy.array_equal(without[4:6, 0:2], light[4:6, 0:2]), "a patch left over stays in the dome"
+    assert numpy.array_equal(without[26, 30], light[26, 30])
+
+
+def test_a_turned_dome_turns_its_suns():
+    sun = DomeSun(numpy.array([0.0, 0.0, 1.0]), 0.1, numpy.ones(3))
+    # A dome turned a quarter about +Y, as `THE_SKY_TURNED` turns one: the image's +Z lies
+    # along the stage's +X.
+    into_the_image = [0.0, 0.0, -1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0]
+
+    turned = turned_into_the_stage(sun, into_the_image)
+
+    assert turned.towards == pytest.approx([1.0, 0.0, 0.0])
+    assert (turned.half_angle, turned.irradiance.tolist()) == (0.1, [1.0, 1.0, 1.0])
+
+
+def test_an_8_bit_image_keeps_its_light_in_the_dome():
+    texels = numpy.full((HEIGHT, WIDTH, 4), 255, numpy.uint8).tobytes()
+
+    pulled_out = suns_of(("sky.png", WIDTH, HEIGHT, "rgba8_unorm", [1, 0, 0, 0, 1, 0, 0, 0, 1]), texels)
+
+    assert pulled_out.suns == () and pulled_out.texels_without_the_suns is None
+
+
+def a_sun_entry(ctx, light_count: int) -> "numpy.ndarray":
+    """The first dome sun's texels in the shadow views the color pass read last."""
+    texels = ctx.gpu_full_access.kernels[0].draws[-1]["bindings"][SHADOW_VIEWS_BINDING].pixels.reshape(-1, 4)
+    return texels[light_count : light_count + TEXELS_PER_DOME_SUN]
+
+
+def test_a_sun_casts_its_shadow_from_a_tile_and_lights_the_color_pass(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    room = a_floor_under_a_studio_dome(tmp_path)
+    states.waiting.append(SceneState(room))
+    each_frame(ctx)
+
+    (shadow_draw,) = ctx.gpu_full_access.kernels[4].draws
+    assert shadow_draw["instance_count"] == 1, "the sun's one view"
+    entry, towards, irradiance = a_sun_entry(ctx, light_count=1)
+    (sun,), _ = suns_of_an_image(a_dim_sky_with_patches((PATCH_ROWS, PATCH_COLUMNS, 256.0)))
+    assert entry.tolist() == pytest.approx([0.0, 1.0, math.tan(sun.half_angle), 1.0])
+    assert towards[:3] == pytest.approx(sun.towards, abs=1e-3)
+    assert (towards[3], irradiance[3]) == pytest.approx((math.cos(sun.half_angle), math.sin(sun.half_angle)))
+    assert irradiance[:3] == pytest.approx(sun.irradiance, rel=1e-3)
+
+    states.waiting.append(SceneState(room, THE_SKY_TURNED))
+    each_frame(ctx)
+
+    _, turned, _ = a_sun_entry(ctx, light_count=1)
+    assert turned[:3] == pytest.approx([sun.towards[2], sun.towards[1], -sun.towards[0]], abs=1e-3)
+    assert len(ctx.gpu_full_access.kernels[4].draws) == 2, "the turned sun's shadow is drawn again"
+
+
+def test_the_dome_is_prefiltered_without_its_suns_and_shows_its_whole_image_behind(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    states.waiting.append(SceneState(a_floor_under_a_studio_dome(tmp_path)))
+    each_frame(ctx)
+
+    image_to_cube = kernel_labelled(ctx, "image-to-cube")
+    drawn_into = {id(draw["color_targets"][0]): draw for draw in image_to_cube.draws}
+    (source, backdrop) = (draw["color_targets"][0] for draw in drawn_into.values())
+    prefiltered_from = image_to_cube.draws[0]["bindings"]["image"].pixels
+    whole = image_to_cube.draws[-1]["bindings"]["image"].pixels
+    assert float(prefiltered_from[11, 9, 0]) < 256.0 and float(whole[11, 9, 0]) == 256.0
+    assert kernel_labelled(ctx, "specular").draws[0]["bindings"]["source"] is source
+    assert source.closed and not backdrop.closed
+    assert backdrop.mip_level_count == 1
+    (tone_map,) = [
+        draw
+        for kernel in ctx.gpu_full_access.kernels
+        if kernel.arguments["label"] == "scene-render-tone-map"
+        for draw in kernel.draws
+    ]
+    assert tone_map["bindings"][BACKDROP_BINDING] is backdrop
+    assert struct.unpack("<12f2I", image_to_cube.draws[-1]["push_constants"])[12] == 5
+
+
+def test_the_lights_take_their_tiles_first_and_a_sun_the_ones_they_leave(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    room = a_floor_under_a_studio_dome(tmp_path, bulb=True)
+    states.waiting.append(SceneState(room))
+    each_frame(ctx)
+    states.waiting.append(SceneState(room, THE_FLOOR_RAISED))
+    each_frame(ctx)
+
+    assert ctx.gpu_full_access.kernels[4].draws[-1]["instance_count"] == 7, "the bulb's six views and the sun's"
+    entry, _, _ = a_sun_entry(ctx, light_count=2)
+    assert entry[:2].tolist() == [6.0, 1.0]

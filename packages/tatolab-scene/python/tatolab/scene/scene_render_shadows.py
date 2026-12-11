@@ -21,6 +21,10 @@ since their videos change every frame: each card shadow's caster, a copy of its 
 its mask and pushed into relief by its depth picture, as each tile's view sees it. A light's
 shadow over a surface is what the two atlases leave of it.
 
+The suns pulled out of the dome's image (`scene_render_dome_suns`) cast their shadows as distant
+lights do, from the tiles the lights leave; a sun left without one is dimmed by the ambient
+occlusion as the rest of the dome is.
+
 The edges follow percentage-closer soft shadows (Fernando, "Percentage-Closer Soft Shadows",
 NVIDIA 2005), as Filament's and EEVEE's soft shadows do: a blocker search finds how far the
 caster is from the light, which sets the width of the filter over the atlas.
@@ -37,6 +41,7 @@ import numpy
 from tatolab.stream import log
 
 from . import _native
+from .scene_render_dome_suns import MOST_DOME_SUNS, DomeSun, DomeSuns
 from .scene_render_images import write_texels_into
 from .scene_render_frame_passes import DRAWN_AND_READ_USAGE, FramePass
 
@@ -75,6 +80,10 @@ SHADOW_ATLAS_SAMPLER = {"filter": "nearest"}
 #: tile's texture coordinates a unit of the scene spans at unit depth (at any depth, for an
 #: orthographic view) and whether the view is a perspective one.
 TEXELS_PER_SHADOW_TILE = 6
+#: How many texels each of the dome's suns takes after the lights' entries: its entry, as a
+#: light's, with 1 in its last place; the way to it, with the cosine of the half angle it is seen
+#: across; and the light it sends, with that angle's sine.
+TEXELS_PER_DOME_SUN = 3
 
 #: The light kinds a light record names.
 DISTANT, SPHERE, RECT, DISK, DOME = range(5)
@@ -259,22 +268,25 @@ class ShadowViews:
     the atlas they lay out.
 
     Its first texel for each light of the drawing, by its index, holds the first of its tiles,
-    or -1 for a light without a shadow, how many tiles it takes, and its softness. Each tile's
-    `TEXELS_PER_SHADOW_TILE` texels follow, tile by tile; tile `t` lies at column
-    `t % SHADOW_ATLAS_TILES` and row `t // SHADOW_ATLAS_TILES` of the atlas."""
+    or -1 for a light without a shadow, how many tiles it takes, and its softness. The dome's
+    suns' `TEXELS_PER_DOME_SUN` texels follow, `MOST_DOME_SUNS` of them, zero for a sun the
+    dome has not. Each tile's `TEXELS_PER_SHADOW_TILE` texels follow, tile by tile; tile `t`
+    lies at column `t % SHADOW_ATLAS_TILES` and row `t // SHADOW_ATLAS_TILES` of the atlas."""
 
     texels: "numpy.ndarray"
     rows: int
     tiles: int
 
 
-def shadow_views_of(textures: Any, casting: bool = True) -> ShadowViews:
-    """The views of `textures`' shadowed lights; with `casting` false, every light without a
-    shadow."""
+def shadow_views_of(textures: Any, suns: "Sequence[DomeSun]" = (), casting: bool = True) -> ShadowViews:
+    """The views of `textures`' shadowed lights and of the suns of its dome, `suns`, which take
+    the tiles the lights leave; with `casting` false, every light and sun without a shadow."""
     entries = numpy.zeros((textures.light_count, 4), numpy.float32)
     entries[:, 0] = -1.0
+    sun_texels = numpy.zeros((MOST_DOME_SUNS * TEXELS_PER_DOME_SUN, 4), numpy.float32)
     tile_texels: "list[list[float]]" = []
     bounds = textures.bounds
+    sphere = None
     if casting and bounds is not None:
         lowest, highest = (numpy.array(corner, float) for corner in bounds)
         sphere = ((lowest + highest) / 2.0, float(numpy.linalg.norm(highest - lowest)) / 2.0)
@@ -282,8 +294,19 @@ def shadow_views_of(textures: Any, casting: bool = True) -> ShadowViews:
             entries[light.index] = (len(tile_texels) // TEXELS_PER_SHADOW_TILE, light.tiles, light.softness, 0.0)
             for tile in tiles_of(light, sphere):
                 tile_texels.extend(tile)
+    for number, sun in enumerate(suns[:MOST_DOME_SUNS]):
+        at = number * TEXELS_PER_DOME_SUN
+        softness = math.tan(sun.half_angle)
+        first_tile = len(tile_texels) // TEXELS_PER_SHADOW_TILE
+        if sphere is not None and first_tile < MOST_SHADOW_TILES:
+            sun_texels[at] = (first_tile, 1.0, softness, 1.0)
+            tile_texels.extend(orthographic_tile(-sun.towards, sphere))
+        else:
+            sun_texels[at] = (-1.0, 0.0, softness, 1.0)
+        sun_texels[at + 1] = (*sun.towards, math.cos(sun.half_angle))
+        sun_texels[at + 2] = (*sun.irradiance, math.sin(sun.half_angle))
     width = _native.DrawingTextures.DATA_TEXTURE_WIDTH
-    texels = numpy.concatenate([entries, numpy.array(tile_texels, numpy.float32).reshape(-1, 4)])
+    texels = numpy.concatenate([entries, sun_texels, numpy.array(tile_texels, numpy.float32).reshape(-1, 4)])
     rows = max(math.ceil(len(texels) / width), 1)
     padded = numpy.zeros((rows * width, 4), numpy.float32)
     padded[: len(texels)] = texels
@@ -294,8 +317,9 @@ class Shadows:
     """The shadow pass's kernel, the views texture, and the atlas with the depth attachment it
     is drawn against, held while each drawing's shadows are drawn."""
 
-    def __init__(self, kernel: Any) -> None:
+    def __init__(self, kernel: Any, suns: DomeSuns) -> None:
         self.kernel = kernel
+        self._suns = suns
         self._views: Any = None
         self._atlas: Any = None
         self._depth_attachment: Any = None
@@ -306,10 +330,11 @@ class Shadows:
         self._warned = False
 
     def take_up(self, gpu: Any, textures: Any) -> "dict[str, Any]":
-        """Lay out `textures`' shadows, to be drawn by the next frame's `pass_if_stale`, and hand
-        back what the colour pass binds for them. A GPU refusing the atlas lights the scene
-        without shadows, warning once."""
-        views = shadow_views_of(textures)
+        """Lay out the shadows of `textures`' lights and of its dome's suns, to be drawn by the
+        next frame's `pass_if_stale`, and hand back what the color pass binds for them. A GPU
+        refusing the atlas lights the scene without shadows, warning once."""
+        suns = self._suns.in_the_stage(textures)
+        views = shadow_views_of(textures, suns)
         if views.tiles and self._atlas is None:
             try:
                 self._depth_attachment = gpu.acquire_texture(
@@ -325,7 +350,7 @@ class Shadows:
                 if not self._warned:
                     self._warned = True
                     log.warning(f"Scene Render lights its scene without shadows: {refusal}")
-                views = shadow_views_of(textures, casting=False)
+                views = shadow_views_of(textures, suns, casting=False)
         width = _native.DrawingTextures.DATA_TEXTURE_WIDTH
         if self._views is None or self._views.height != views.rows:
             replacement = gpu.acquire_texture(width, views.rows, SHADOW_VIEWS_FORMAT, ["texture_binding"])
@@ -389,6 +414,8 @@ static const float CARD_SHADOW_TILE_SIZE = {CARD_SHADOW_TILE_SIZE}.0;
 static const uint SHADOW_ATLAS_TILES = {SHADOW_ATLAS_TILES}u;
 static const float SHADOW_ATLAS_SIZE = {SHADOW_ATLAS_SIZE}.0;
 static const uint TEXELS_PER_SHADOW_TILE = {TEXELS_PER_SHADOW_TILE}u;
+static const uint MOST_DOME_SUNS = {MOST_DOME_SUNS}u;
+static const uint TEXELS_PER_DOME_SUN = {TEXELS_PER_DOME_SUN}u;
 // Samples of the blocker search and of the filter, laid on a fixed spiral in the atlas, so the
 // edge a surface shows stays put as the camera moves.
 static const uint BLOCKER_SAMPLES = 12u;
@@ -488,12 +515,18 @@ float soft_shadow_over(bool cards, uint tile, float2 st, float depth, float sear
     return lit / float(FILTER_SAMPLES);
 }}
 
-// How much of light `light`'s light reaches `world`, whose surface's normal is `n`, from
-// `towards_the_light`: 1 where nothing casts a shadow there, 0 in full shadow, between at a
-// soft edge, which widens with the caster's distance from the surface.
-float shadow_reaching(uint light, float3 world, float3 n, float3 towards_the_light,
+// The texel of dome sun `sun`'s entry in the shadow views.
+uint dome_sun_entry(uint sun) {{
+    return view.light_count + sun * TEXELS_PER_DOME_SUN;
+}}
+
+// How much of the light whose entry is texel `entry` of the shadow views reaches `world`, whose
+// surface's normal is `n`, from `towards_the_light`: 1 where nothing casts a shadow there, 0 in
+// full shadow, between at a soft edge, which widens with the caster's distance from the
+// surface. A light's entry is its index, a dome sun's `dome_sun_entry`.
+float shadow_reaching(uint entry_texel, float3 world, float3 n, float3 towards_the_light,
                       float3 light_position) {{
-    float4 entry = texel_of({SHADOW_VIEWS_BINDING}, light);
+    float4 entry = texel_of({SHADOW_VIEWS_BINDING}, entry_texel);
     if (entry.x < 0.0) return 1.0;
     uint tile = uint(entry.x + 0.5);
     if (entry.y > 1.5) {{
@@ -504,7 +537,7 @@ float shadow_reaching(uint light, float3 world, float3 n, float3 towards_the_lig
                   : size.y >= size.z ? (away.y > 0.0 ? 2u : 3u) : (away.z > 0.0 ? 4u : 5u);
         tile += face;
     }}
-    uint first = view.light_count + tile * TEXELS_PER_SHADOW_TILE;
+    uint first = dome_sun_entry(MOST_DOME_SUNS) + tile * TEXELS_PER_SHADOW_TILE;
     float4 depth_row = texel_of({SHADOW_VIEWS_BINDING}, first + 4u);
     float4 about = texel_of({SHADOW_VIEWS_BINDING}, first + 5u);
     bool perspective = about.y > 0.5;

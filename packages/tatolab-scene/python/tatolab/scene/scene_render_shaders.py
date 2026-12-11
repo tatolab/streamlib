@@ -25,7 +25,8 @@ from .scene_render_frame_passes import HDR_BRIGHTEST
 from .scene_render_area_lights import AREA_LIGHT_SLANG
 from .scene_render_occlusion import AMBIENT_OCCLUSION_READ_SLANG
 from .scene_render_reflections import SCENE_REFLECTIONS_READ_SLANG
-from .scene_render_shadows import SHADOW_READ_SLANG
+from .scene_render_dome_suns import DOME_SUN_READ_SLANG
+from .scene_render_shadows import SHADOW_READ_SLANG, SHADOW_VIEWS_BINDING
 from .scene_render_environment import (
     DFG_BINDING,
     IRRADIANCE_BINDING,
@@ -757,6 +758,8 @@ float3 reflected(float3 n, float3 v, float3 l, float3 radiance, float3 diffuse, 
     return ((1.0 - fresnel) * diffuse / PI + specular) * radiance * n_dot_l;
 }
 
+THE_DOME_SUN_READ
+
 THE_CARD_EDGE_READ
 
 // What the colour pass draws: the light reaching the eye, linear and unscaled by exposure, and
@@ -873,8 +876,11 @@ Drawn main(VertexToFragment fragment) {
         float3 position = position_and_softness.xyz;
         float3 facing = texel_of(records, at + 3).xyz;
         if (kind_intensity_cone_size.x > 3.5) {
-            colour += dome_reflected(n, v, radiance, colour_from_the_image.w > 0.5, diffuse, f0,
+            bool from_the_image = colour_from_the_image.w > 0.5;
+            colour += dome_reflected(n, v, radiance, from_the_image, diffuse, f0,
                                      roughness, reflection.a) * occlusion;
+            if (from_the_image) colour += dome_suns_reflected(fragment.world_position, surface_normal,
+                                                              n, v, radiance, diffuse, f0, alpha, occlusion);
             continue;
         }
         float3 l = -facing;
@@ -909,6 +915,8 @@ Drawn main(VertexToFragment fragment) {
     return drawn_over(colour + emissive, 0.0, opacity);
 }
 """.replace("THE_CARD_EDGE_READ", CARD_EDGE_READ_SLANG).replace(
+    "THE_DOME_SUN_READ", DOME_SUN_READ_SLANG.replace("THE_SHADOW_VIEWS_BINDING", SHADOW_VIEWS_BINDING)
+).replace(
     "THE_HDR_BRIGHTEST", repr(HDR_BRIGHTEST)
 ).replace(
     "THE_SPECULAR_BINDING_NUMBER", str(ENVIRONMENT_FIRST_BINDING)

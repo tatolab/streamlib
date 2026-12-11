@@ -11,8 +11,9 @@ make the split-sum approximation Filament lights with: "Image based lights" in F
 "Physically Based Rendering in Filament" (https://google.github.io/filament/Filament.html),
 prefiltered by importance sampling each level from the mip levels of the cube (Křivánek and
 Colbert, "Real-time Shading with Filtered Importance Sampling", 2008), as Filament's own cmgen
-does. The cube the image is drawn into is kept too, as the backdrop the camera sees where no
-surface covers the picture. The cubes are made when the image or the dome's turn changes, never
+does. The suns of the image (`scene_render_dome_suns`) are taken out of what is prefiltered, as
+the color pass lights them as lights of their own, and the cube the whole image is drawn into is
+kept as the backdrop the camera sees where no surface covers the picture. The cubes are made when the image or the dome's turn changes, never
 per frame; the dome's colour and intensity scale them as the colour pass and the tone map read
 them.
 """
@@ -27,6 +28,7 @@ import numpy
 
 from tatolab.stream import log
 
+from .scene_render_dome_suns import DomeSuns
 from .scene_render_frame_passes import Backdrop
 from .scene_render_occlusion import rays_of
 
@@ -364,8 +366,9 @@ class EnvironmentLight:
     """The cubes and table the colour pass lights a scene's dome light from, made again only
     when the dome's image or its turn changes; placeholders while the scene has no image."""
 
-    def __init__(self, kernels: EnvironmentKernels) -> None:
+    def __init__(self, kernels: EnvironmentKernels, suns: DomeSuns) -> None:
         self._kernels = kernels
+        self._suns = suns
         self._dfg: Any = None
         self._placeholder: Any = None
         # The image and turn the cubes held were made from, and the cubes: the reflections,
@@ -438,44 +441,50 @@ class EnvironmentLight:
             self._placeholder = cube
         return self._placeholder
 
+    def _image_of(self, gpu: Any, environment: Any, texels: bytes) -> Any:
+        """A texture of `environment`'s image holding `texels`."""
+        _, width, height, texture_format, _ = environment
+        image = gpu.acquire_texture(width, height, texture_format, SAMPLED_USAGE)
+        channel = numpy.uint8 if texture_format == "rgba8_unorm" else numpy.float16
+        image.lock(read_only=False)
+        try:
+            image.as_numpy()[:height, :width] = numpy.frombuffer(texels, dtype=channel).reshape(height, width, 4)
+        finally:
+            image.unlock()
+        return image
+
+    def _cube_of(self, gpu: Any, environment: Any, image: Any, side: int, mip_level_count: int) -> Any:
+        """A cube `side` texels wide with `mip_level_count` levels, its first drawn from
+        `image`, turned as `environment`'s dome is."""
+        _, _, _, texture_format, into_the_image = environment
+        cube = gpu.acquire_texture(
+            side, side, ENVIRONMENT_FORMAT, DRAWN_AND_SAMPLED_USAGE, mip_level_count=mip_level_count, cube=True
+        )
+        rows = [into_the_image[row * 3 : row * 3 + 3] + [0.0] for row in range(3)]
+        srgb = 1 if texture_format == "rgba8_unorm" else 0
+        _draw_faces(
+            self._kernels.image_to_cube,
+            cube,
+            side,
+            0,
+            {"image": image},
+            lambda face: struct.pack(_IMAGE_TO_CUBE_PUSH_CONSTANT_FORMAT, *rows[0], *rows[1], *rows[2], face, srgb),
+        )
+        return cube
+
     def _cubes_of(self, gpu: Any, textures: Any, environment: Any) -> "tuple[Any, Any, Any]":
         """The reflections, irradiance and backdrop cubes of the image `environment` names, drawn
-        from `textures`' texels of it."""
-        _, width, height, texture_format, into_the_image = environment
-        source_side = source_side_for(width)
+        from `textures`' texels of it: the first two without the light of its suns, which the
+        color pass lights as lights of their own, and the backdrop the whole image."""
+        source_side = source_side_for(environment[1])
+        without_the_suns = self._suns.of_the_image(textures).texels_without_the_suns
+        whole_image = textures.environment_texels()
         made: "list[Any]" = []
         try:
-            image = gpu.acquire_texture(width, height, texture_format, SAMPLED_USAGE)
+            image = self._image_of(gpu, environment, whole_image if without_the_suns is None else without_the_suns)
             made.append(image)
-            channel = numpy.uint8 if texture_format == "rgba8_unorm" else numpy.float16
-            image.lock(read_only=False)
-            try:
-                image.as_numpy()[:height, :width] = numpy.frombuffer(
-                    textures.environment_texels(), dtype=channel
-                ).reshape(height, width, 4)
-            finally:
-                image.unlock()
-            source = gpu.acquire_texture(
-                source_side,
-                source_side,
-                ENVIRONMENT_FORMAT,
-                DRAWN_AND_SAMPLED_USAGE,
-                mip_level_count=full_chain(source_side),
-                cube=True,
-            )
+            source = self._cube_of(gpu, environment, image, source_side, full_chain(source_side))
             made.append(source)
-            rows = [into_the_image[row * 3 : row * 3 + 3] + [0.0] for row in range(3)]
-            srgb = 1 if texture_format == "rgba8_unorm" else 0
-            _draw_faces(
-                self._kernels.image_to_cube,
-                source,
-                source_side,
-                0,
-                {"image": image},
-                lambda face: struct.pack(
-                    _IMAGE_TO_CUBE_PUSH_CONSTANT_FORMAT, *rows[0], *rows[1], *rows[2], face, srgb
-                ),
-            )
             gpu.fill_mip_chain(source)
             specular = gpu.acquire_texture(
                 SPECULAR_SIDE,
@@ -512,9 +521,17 @@ class EnvironmentLight:
                     _PREFILTER_PUSH_CONSTANT_FORMAT, face, 1.0, float(source_side), PREFILTER_SAMPLES
                 ),
             )
+            backdrop = source
+            if without_the_suns is not None:
+                whole = self._image_of(gpu, environment, whole_image)
+                made.append(whole)
+                backdrop = self._cube_of(gpu, environment, whole, source_side, 1)
+                made.append(backdrop)
         except BaseException:
             for texture in made:
                 texture.close()
             raise
-        image.close()
-        return specular, irradiance, source
+        for texture in made:
+            if texture not in (specular, irradiance, backdrop):
+                texture.close()
+        return specular, irradiance, backdrop
