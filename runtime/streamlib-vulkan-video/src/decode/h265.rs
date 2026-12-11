@@ -20,7 +20,7 @@ use super::decoded_picture_display_window::{
     H265ConformanceWindowSyntax, SpsCropOffsets, h265_conformance_window,
 };
 use super::types::*;
-use super::{PendingFrame, SimpleDecoder};
+use super::{DecodedPictureSampleFormat, PendingFrame, SimpleDecoder};
 
 impl SimpleDecoder {
     // ------------------------------------------------------------------
@@ -68,6 +68,15 @@ impl SimpleDecoder {
         let width = sps.pic_width_in_luma_samples;
         let height = sps.pic_height_in_luma_samples;
         let sps_id = sps.sps_seq_parameter_set_id as usize;
+        // Refused here, before any session or parameter set takes the SPS,
+        // so a stream this decoder cannot decode is never mis-decoded by a
+        // session of another bit depth.
+        let sample_format = DecodedPictureSampleFormat::of_sequence_parameter_set(
+            crate::encode::Codec::H265,
+            u32::from(sps.chroma_format_idc),
+            u32::from(sps.bit_depth_luma_minus8),
+            u32::from(sps.bit_depth_chroma_minus8),
+        )?;
 
         // H.265 codes in CTUs — 64 samples wide on every encoder this engine
         // mints — so a 1080-tall source is coded at 1088 and only this window
@@ -97,6 +106,7 @@ impl SimpleDecoder {
             num_strps = sps.num_short_term_ref_pic_sets,
             max_dpb = sps.max_dec_pic_buffering,
             max_reorder = sps.max_num_reorder_pics,
+            bit_depth = sample_format.bit_depth(),
             "H265 SPS parsed"
         );
 
@@ -111,6 +121,7 @@ impl SimpleDecoder {
             parser.spss[sps_id] = Some(boxed);
         }
 
+        self.adopt_the_sps_sample_format(sample_format)?;
         if !self.session_configured {
             self.configure_session()?;
         }
@@ -512,7 +523,7 @@ impl SimpleDecoder {
         let height = self.coded_picture_height;
         let display_window = self.decoded_picture_display_window_or_whole_picture();
 
-        let (staging_buffer, exported_nv12_ring_slot_index) =
+        let (staging_buffer, exported_ring_slot_index) =
             self.staging_buffer_for_the_next_picture(width, height)?;
         let mut output = DecodedFrame {
             staging_buffer,
@@ -566,11 +577,12 @@ impl SimpleDecoder {
             coded_height: height,
             display_window,
             decoded_picture_color_vui: self.decoded_picture_color_vui(display_window),
+            sample_format: self.decoded_picture_sample_format,
             decode_order: self.frame_counter,
             poc: poc_val,
             setup_slot,
             _setup_image: setup_image,
-            exported_nv12_ring_slot_index,
+            exported_ring_slot_index,
         });
 
         self.frame_counter += 1;

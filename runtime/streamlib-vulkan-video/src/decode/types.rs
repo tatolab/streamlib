@@ -30,7 +30,7 @@ pub enum DpbOutputMode {
 /// When the library allocates the DPB, this borrows from the internal pool.
 /// When the caller provides output images, the library fills in the metadata.
 #[derive(Debug)]
-/// The buffer the decode command buffer copies the decoded NV12 picture into.
+/// The buffer the decode command buffer copies the decoded picture into.
 pub struct StagingBuffer {
     pub buffer: vk::Buffer,
 }
@@ -242,14 +242,18 @@ pub struct SimpleDecoderConfig {
 /// How [`crate::SimpleDecoder`] hands a decoded picture back.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum DecodedPictureDelivery {
-    /// The coded NV12 picture, read back into [`SimpleDecodedFrame::data`].
+    /// The coded two-plane 4:2:0 picture — NV12 or P010, as
+    /// [`SimpleDecodedFrame::sample_format`] names — read back into
+    /// [`SimpleDecodedFrame::data`].
     #[default]
-    ReadBackNv12,
-    /// The display window converted to RGBA on the GPU, then read back.
+    ReadBackTwoPlane420,
+    /// The display window converted to RGBA on the GPU, then read back; a
+    /// 10-bit stream is refused by name.
     ReadBackRgba,
-    /// The coded NV12 picture left in a DMA-BUF this decoder exports, named
-    /// by [`SimpleDecodedFrame::exported_nv12`]; nothing is read back.
-    Nv12InAnExportedDmaBuf,
+    /// The coded two-plane 4:2:0 picture left in a DMA-BUF this decoder
+    /// exports, named by [`SimpleDecodedFrame::exported_dma_buf`]; nothing is
+    /// read back.
+    TwoPlane420InAnExportedDmaBuf,
 }
 
 impl Default for SimpleDecoderConfig {
@@ -259,7 +263,7 @@ impl Default for SimpleDecoderConfig {
             max_width: 0,
             max_height: 0,
             output_mode: DpbOutputMode::Coincide,
-            decoded_picture_delivery: DecodedPictureDelivery::ReadBackNv12,
+            decoded_picture_delivery: DecodedPictureDelivery::ReadBackTwoPlane420,
         }
     }
 }
@@ -274,7 +278,7 @@ impl Default for SimpleDecoderConfig {
 #[derive(Debug, Clone)]
 pub struct SimpleDecodedFrame {
     /// Raw pixel data (NV12 or RGBA depending on `is_rgba`); empty when the
-    /// picture is in [`Self::exported_nv12`].
+    /// picture is in [`Self::exported_dma_buf`].
     pub data: Vec<u8>,
     /// Width of `data` in pixels — cropped to the conformance window on the
     /// RGBA path, the coded width on the raw NV12 path.
@@ -286,15 +290,20 @@ pub struct SimpleDecodedFrame {
     /// Picture Order Count.
     pub picture_order_count: i32,
     /// True when `data` contains RGBA pixels (W*H*4 bytes).
-    /// False when `data` contains NV12 pixels (W*H*3/2 bytes).
+    /// False when `data` contains the coded two-plane 4:2:0 picture.
     pub is_rgba: bool,
     /// The colour the decoded samples are in, matrix and range always set —
     /// on the RGBA path, the colour `data` was converted from.
     pub decoded_picture_color_vui: streamlib_consumer_rhi::h273_color_vui::H273ColorVui,
-    /// The display window's NV12 planes in an exported DMA-BUF, under
-    /// [`DecodedPictureDelivery::Nv12InAnExportedDmaBuf`]; `width` and
+    /// The samples the picture was decoded into: NV12 for an 8-bit stream,
+    /// P010 for a 10-bit one — what `data` holds on the raw readback path
+    /// and what [`Self::exported_dma_buf`]'s planes hold.
+    pub sample_format: super::DecodedPictureSampleFormat,
+    /// The display window's two 4:2:0 planes in an exported DMA-BUF, under
+    /// [`DecodedPictureDelivery::TwoPlane420InAnExportedDmaBuf`]; `width` and
     /// `height` are then the display window's.
-    pub exported_nv12: Option<super::exported_nv12_dma_buf_ring::ExportedNv12DmaBufPicture>,
+    pub exported_dma_buf:
+        Option<super::exported_decoded_picture_dma_buf_ring::ExportedDecodedPictureDmaBuf>,
 }
 
 // ---------------------------------------------------------------------------

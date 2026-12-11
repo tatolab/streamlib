@@ -15,8 +15,9 @@ reference cache:
 with ffmpeg 8.0 on the PATH. The frames are made, never downloaded, so those versions are the
 ones the manifest's SHA-256s hold for: another can round a pixel or pack a PNG differently.
 
-Each frame the manifest's shots name is decoded with ffmpeg from the clip's 8-bit 4:2:0 video
-levels, taken back to the S-Log3 code values the camera recorded, and converted to ACES2065-1
+Each frame the manifest's shots name is decoded with ffmpeg to the clip's 8-bit 4:2:0 video
+levels, converted to RGB by the BT.709 equations, taken back to the S-Log3 code values the camera
+recorded, and converted to ACES2065-1
 exactly as the Academy's `CSC.Sony.SLog3_SGamut3Cine_to_ACES` CTL does it: Sony's S-Log3
 curve, then S-Gamut3.Cine's primaries to AP0 through CAT02, computed here by colour-science, a
 library independent of OpenColorIO. OpenColorIO's ACES studio config then takes ACES2065-1
@@ -71,17 +72,45 @@ def the_clip(manifest: dict[str, Any], cache: Path) -> Path:
 
 
 def recorded_code_values(clip: Path, frame: int, width: int, height: int) -> numpy.ndarray:
-    """Frame `frame` of `clip` at `width x height`, as the S-Log3 code values the camera recorded,
-    each a 10-bit code over 1023: ffmpeg decodes the video levels to full-range RGB, which is
-    taken back to the legal range they were recorded in."""
-    decoded = subprocess.run(
-        ["ffmpeg", "-v", "error", "-i", str(clip), "-vf",
-         f"select=eq(n\\,{frame}),scale={width}:{height}:flags=bicubic:in_range=tv:out_range=full:in_color_matrix=bt709,format=rgb48le",
-         "-frames:v", "1", "-f", "rawvideo", "-"],
-        check=True, capture_output=True,
-    ).stdout
-    full_range = numpy.frombuffer(decoded, dtype="<u2").reshape(height, width, 3).astype(numpy.float64) / 65535.0
+    """Frame `frame` of `clip`, an 8-bit 4:2:0 BT.709 picture, at `width x height` as the S-Log3 code
+    values the camera recorded, each a 10-bit code over 1023.
+
+    ffmpeg only decodes and scales the frame as its Y, Cb and Cr planes; they are converted here by
+    the BT.709 equations themselves, because swscale's YUV to RGB comes out a level or two dark.
+    Chroma is upsampled linearly from where H.264 sites it, left of each pixel pair and between
+    the rows. The video levels are then taken back to the legal range they were recorded in."""
+    planes = numpy.frombuffer(
+        subprocess.run(
+            ["ffmpeg", "-v", "error", "-i", str(clip), "-vf", f"select=eq(n\\,{frame}),scale={width}:{height}:flags=bicubic,format=yuv420p",
+             "-frames:v", "1", "-f", "rawvideo", "-"],
+            check=True, capture_output=True,
+        ).stdout,
+        dtype=numpy.uint8,
+    ).astype(numpy.float64)
+    luma_size, chroma_size = width * height, (width // 2) * (height // 2)
+    luma = planes[:luma_size].reshape(height, width)
+    cb = upsampled_chroma(planes[luma_size:luma_size + chroma_size].reshape(height // 2, width // 2))
+    cr = upsampled_chroma(planes[luma_size + chroma_size:luma_size + 2 * chroma_size].reshape(height // 2, width // 2))
+    y, pb, pr = (luma - 16.0) / 219.0, (cb - 128.0) / 224.0, (cr - 128.0) / 224.0
+    full_range = numpy.stack(
+        [y + 1.5748 * pr, y - 0.187324 * pb - 0.468124 * pr, y + 1.8556 * pb], axis=-1
+    )
     return (64.0 + 876.0 * full_range) / 1023.0
+
+
+def upsampled_chroma(chroma: numpy.ndarray) -> numpy.ndarray:
+    """A 4:2:0 chroma plane at full size, each sample sited as H.264 sites it by default: on the
+    left pixel of its pair, and halfway between its two rows."""
+    rows, columns = chroma.shape
+    across = numpy.empty((rows, columns * 2))
+    across[:, 0::2] = chroma
+    across[:, 1:-1:2] = (chroma[:, :-1] + chroma[:, 1:]) / 2.0
+    across[:, -1] = chroma[:, -1]
+    down = numpy.empty((rows * 2, columns * 2))
+    down[0], down[-1] = across[0], across[-1]
+    down[1:-1:2] = 0.75 * across[:-1] + 0.25 * across[1:]
+    down[2::2] = 0.25 * across[:-1] + 0.75 * across[1:]
+    return down
 
 
 def aces_of_slog3(code_values: numpy.ndarray) -> numpy.ndarray:

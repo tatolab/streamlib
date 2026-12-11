@@ -109,7 +109,7 @@ impl ImportedIOSurfaceStorageBuffer {
         let chroma_offset_from_luma = offset_of_plane(1)
             .zip(luma_offset)
             .and_then(|(chroma, luma)| chroma.checked_sub(luma));
-        Ok(SourceLayoutInfo::nv12_starting_at(
+        Ok(SourceLayoutInfo::two_plane_420_starting_at(
             fits_in_u32("luma plane offset", luma_offset)?,
             fits_in_u32("luma stride", Some(iosurface.bytes_per_row_of_plane(0)))?,
             fits_in_u32("chroma stride", Some(iosurface.bytes_per_row_of_plane(1)))?,

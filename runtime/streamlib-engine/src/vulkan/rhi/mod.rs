@@ -110,7 +110,7 @@ pub use frame_conversion::rgba_or_bgra_image_to_rgba_image_conversion::{
 };
 pub(crate) use frame_conversion::vulkan_color_converter::image_to_nv12_buffer_dispatch_group_counts;
 pub(crate) use frame_conversion::vulkan_color_converter::{
-    COLOR_CONVERTER_WORKGROUP_SIZE, VulkanColorConverter,
+    COLOR_CONVERTER_WORKGROUP_SIZE, VulkanColorConverter, buffer_to_image_destination_pixel_format,
 };
 
 #[cfg(target_os = "macos")]

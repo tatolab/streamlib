@@ -69,10 +69,11 @@ pub use annex_b_nal_units::{
     split_annex_b_nal_units, why_no_decoder_could_enter_on_these_parameter_sets,
 };
 #[cfg(target_os = "linux")]
-pub use decode::exported_nv12_dma_buf_ring::ExportedNv12DmaBufPicture;
+pub use decode::exported_decoded_picture_dma_buf_ring::ExportedDecodedPictureDmaBuf;
 #[cfg(target_os = "linux")]
 pub use decode::{
-    DecodedFrame, DecodedPictureDelivery, SimpleDecodedFrame, SimpleDecoder, SimpleDecoderConfig,
+    DecodedFrame, DecodedPictureDelivery, DecodedPictureSampleFormat, SimpleDecodedFrame,
+    SimpleDecoder, SimpleDecoderConfig,
 };
 #[cfg(target_os = "linux")]
 pub use encode::{

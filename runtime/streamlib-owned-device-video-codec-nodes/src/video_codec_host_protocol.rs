@@ -14,9 +14,11 @@ use std::os::unix::net::UnixStream;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use streamlib_consumer_rhi::PixelFormat;
 use streamlib_consumer_rhi::h273_color_vui::H273ColorVui;
 use streamlib_surface_client::{read_with_fds_attached, write_all_with_fds_attached};
 use streamlib_video_bitstream::VideoCodecElementaryStream;
+use streamlib_vulkan_video::DecodedPictureSampleFormat;
 
 use crate::VideoCodecNodeIdentity;
 use crate::video_decoder_settings::VideoDecoderSettings;
@@ -24,7 +26,7 @@ use crate::video_encode_on_a_device::{VideoFrameEncodeOutcome, VideoFrameToEncod
 use crate::video_encoder_settings::VideoEncoderSettings;
 
 /// The protocol both ends speak; a session asking for another is refused.
-pub const VIDEO_CODEC_HOST_PROTOCOL_VERSION: u32 = 4;
+pub const VIDEO_CODEC_HOST_PROTOCOL_VERSION: u32 = 5;
 
 /// The longest message either end reads; a frame's access units are far
 /// smaller.
@@ -194,9 +196,9 @@ impl VideoAccessUnitDecoded {
     }
 }
 
-/// One decoded picture: the NV12 planes it occupies in one of the host's
-/// picture buffers, its display window and its colour. The host writes no
-/// picture into that buffer again until the node's next request.
+/// One decoded picture: the two 4:2:0 planes it occupies in one of the
+/// host's picture buffers, its display window and its colour. The host writes
+/// no picture into that buffer again until the node's next request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VideoPictureDecodedInTheHost {
     pub picture_buffer: DecodedPictureBufferInTheHost,
@@ -208,8 +210,70 @@ pub struct VideoPictureDecodedInTheHost {
     pub height: u32,
     pub plane_offsets_bytes: [u64; 2],
     pub plane_strides_bytes: [u64; 2],
+    /// What the planes' samples are: NV12 bytes or P010 words.
+    pub samples: DecodedPictureSamplesInTheHost,
     #[serde(with = "H273ColorVuiAsItCrosses")]
     pub color_vui: H273ColorVui,
+}
+
+/// The samples a decoded picture's two 4:2:0 planes hold, as the stream's
+/// SPS states their bit depth.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum DecodedPictureSamplesInTheHost {
+    /// 8 bits a sample, a byte each: NV12.
+    EightBitNv12,
+    /// 10 bits a sample, each in the high bits of a little-endian 16-bit
+    /// word: P010.
+    TenBitP010,
+}
+
+impl From<DecodedPictureSampleFormat> for DecodedPictureSamplesInTheHost {
+    fn from(sample_format: DecodedPictureSampleFormat) -> Self {
+        match sample_format {
+            DecodedPictureSampleFormat::EightBitNv12 => Self::EightBitNv12,
+            DecodedPictureSampleFormat::TenBitP010 => Self::TenBitP010,
+        }
+    }
+}
+
+/// The node output pool a decoded picture is converted into: its key and
+/// the texture format its textures are allocated in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DecodedPictureOutputPool {
+    pub pool_key: &'static str,
+    pub texture_format: &'static str,
+}
+
+impl DecodedPictureSamplesInTheHost {
+    /// The pixel format the runtime adopts a buffer of these samples as, at
+    /// the range `color_vui` states — limited when it states none. The range
+    /// only names the format; the samples are converted by the colour the
+    /// picture carries.
+    pub fn pixel_format_at_the_range_of(self, color_vui: &H273ColorVui) -> PixelFormat {
+        let full_range = color_vui.full_range == Some(true);
+        match (self, full_range) {
+            (Self::EightBitNv12, false) => PixelFormat::Nv12VideoRange,
+            (Self::EightBitNv12, true) => PixelFormat::Nv12FullRange,
+            (Self::TenBitP010, false) => PixelFormat::P010VideoRange,
+            (Self::TenBitP010, true) => PixelFormat::P010FullRange,
+        }
+    }
+
+    /// The pool a picture of these samples is converted into, whose texture
+    /// format the `video` port carries it in: `rgba8_unorm` for 8-bit
+    /// samples, `rgba16_float` for 10-bit ones, which keeps their precision.
+    pub fn decoded_picture_output_pool(self) -> DecodedPictureOutputPool {
+        match self {
+            Self::EightBitNv12 => DecodedPictureOutputPool {
+                pool_key: "decoded_pictures",
+                texture_format: "rgba8_unorm",
+            },
+            Self::TenBitP010 => DecodedPictureOutputPool {
+                pool_key: "decoded_pictures_rgba16_float",
+                texture_format: "rgba16_float",
+            },
+        }
+    }
 }
 
 /// Which of the host's picture buffers a picture is in: stable while the

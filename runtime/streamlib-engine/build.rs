@@ -278,6 +278,31 @@ fn compile_shaders() {
         compile(source_file_name, *stage, &[], compiled_file_name);
     }
 
+    // The NV12 converter's source, compiled again for P010 samples into an
+    // RGBA8 image and into an RGBA16F one.
+    const P010_SAMPLES: SlangPreprocessorMacro<'static> = SlangPreprocessorMacro {
+        name: "P010_SAMPLES",
+        value: "1",
+    };
+    const RGBA16F_OUTPUT: SlangPreprocessorMacro<'static> = SlangPreprocessorMacro {
+        name: "RGBA16F_OUTPUT",
+        value: "1",
+    };
+    for (preprocessor_macros, compiled_file_name) in [
+        (&[P010_SAMPLES][..], "color_convert_p010_buffer_to_rgba.spv"),
+        (
+            &[P010_SAMPLES, RGBA16F_OUTPUT][..],
+            "color_convert_p010_buffer_to_rgba16f.spv",
+        ),
+    ] {
+        compile(
+            "color_convert_nv12_buffer_to_rgba.slang",
+            Stage::Compute,
+            preprocessor_macros,
+            compiled_file_name,
+        );
+    }
+
     // One source compiled once per input count, for the parameterized
     // descriptor-management tests.
     for input_count in ["1", "2", "4", "8"] {

@@ -3,10 +3,10 @@
 
 //! One decoder node's session on a Vulkan Video decode device the machine's
 //! video codec host shares among every session on that GPU: each access unit
-//! decoded into an NV12 picture buffer the decoder exports, each buffer sent
-//! to the node once, and the pictures of the last decode held until the
-//! node's next request, so no picture is written into a buffer the node may
-//! still be reading.
+//! decoded into an NV12 or P010 picture buffer the decoder exports, each
+//! buffer sent to the node once, and the pictures of the last decode held
+//! until the node's next request, so no picture is written into a buffer the
+//! node may still be reading.
 
 use std::collections::HashSet;
 use std::os::fd::OwnedFd;
@@ -81,7 +81,7 @@ impl VideoDecodeOnADevice {
                 codec: node.vulkan_video_codec(),
                 max_width,
                 max_height,
-                decoded_picture_delivery: DecodedPictureDelivery::Nv12InAnExportedDmaBuf,
+                decoded_picture_delivery: DecodedPictureDelivery::TwoPlane420InAnExportedDmaBuf,
                 ..SimpleDecoderConfig::default()
             },
         )
@@ -176,7 +176,7 @@ impl VideoDecodeOnADevice {
         let mut picture_buffer_dma_bufs = Vec::new();
         let mut picture_buffers_newly_sent = Vec::new();
         for picture in pictures {
-            let exported = picture.exported_nv12.as_ref().ok_or_else(|| {
+            let exported = picture.exported_dma_buf.as_ref().ok_or_else(|| {
                 format!("{node_type_name}: the decoder handed back a picture in no exported buffer")
             })?;
             let picture_buffer = DecodedPictureBufferInTheHost {
@@ -199,6 +199,7 @@ impl VideoDecodeOnADevice {
                 height: picture.height,
                 plane_offsets_bytes: exported.plane_offsets_bytes,
                 plane_strides_bytes: exported.plane_strides_bytes,
+                samples: exported.sample_format.into(),
                 color_vui: picture.decoded_picture_color_vui,
             });
         }

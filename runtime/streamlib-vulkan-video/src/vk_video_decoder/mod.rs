@@ -19,3 +19,5 @@ pub mod vk_parser_video_picture_parameters;
     reason = "module names follow the nvpro-samples sources they port"
 )]
 pub mod vk_video_decoder;
+#[cfg(test)]
+mod vk_video_decoder_tests;

@@ -12,7 +12,7 @@
 //! `set_push_constants_value` call rather than a pipeline rebuild.
 
 use crate::core::color::{
-    ColorSpaceKind, ResolvedColorInfo, TransferId, rgb_to_yuv_matrix, yuv_to_rgb_matrix,
+    ColorSpaceKind, RangeId, ResolvedColorInfo, TransferId, rgb_to_yuv_matrix, yuv_to_rgb_matrix,
 };
 use crate::core::rhi::PixelFormat;
 
@@ -123,6 +123,38 @@ impl ColorConverterPushConstants {
         }
     }
 
+    /// These decode push-constants re-expressed for a source whose samples
+    /// are 10-bit code values — a P010 word shifted down by its 6 padding
+    /// bits — so `convert_color` lands on the RGB the 8-bit path computes
+    /// for the same signal, with the two extra bits kept as fractions. The
+    /// offsets move to 10-bit codes (×4: luma 16 → 64, chroma 128 → 512),
+    /// and the matrix scales back by how 10-bit codes relate to 8-bit ones
+    /// in `range`: limited-range codes are the 8-bit ones ×4 (BT.709 /
+    /// BT.2020 code mapping), so luma `(code − 64) / 876`; full-range codes
+    /// span `0..=1023`, so luma `code / 1023`.
+    pub fn for_ten_bit_code_value_samples(self, range: RangeId) -> Self {
+        let matrix_scale = match range {
+            RangeId::Limited => 0.25,
+            RangeId::Full => 255.0 / 1023.0,
+        };
+        let scaled_row = |row: [f32; 4]| {
+            [
+                row[0] * matrix_scale,
+                row[1] * matrix_scale,
+                row[2] * matrix_scale,
+                row[3],
+            ]
+        };
+        let [y_offset, cb_offset, cr_offset, pad] = self.range_offset;
+        Self {
+            matrix_row0: scaled_row(self.matrix_row0),
+            matrix_row1: scaled_row(self.matrix_row1),
+            matrix_row2: scaled_row(self.matrix_row2),
+            range_offset: [y_offset * 4.0, cb_offset * 4.0, cr_offset * 4.0, pad],
+            ..self
+        }
+    }
+
     /// Build push-constants for the RGB→YCbCr kernel: the matrix rows are
     /// the encoding decomposition and `range_offset` is added after the
     /// multiply. The source is the engine's RGBA texture, already in the
@@ -200,13 +232,15 @@ impl SourceLayoutInfo {
     /// `v4l2_pix_format.bytesperline` for the stride; UV plane stride
     /// matches Y stride by V4L2 convention.
     pub fn nv12(y_stride_bytes: u32, uv_stride_bytes: u32, uv_offset_bytes: u32) -> Self {
-        Self::nv12_starting_at(0, y_stride_bytes, uv_stride_bytes, uv_offset_bytes)
+        Self::two_plane_420_starting_at(0, y_stride_bytes, uv_stride_bytes, uv_offset_bytes)
     }
 
-    /// NV12 whose Y plane begins `plane0_offset_bytes` into the source
-    /// buffer — an imported IOSurface, whose planes sit past a header — with
-    /// the UV plane `uv_offset_from_plane0_bytes` past the Y plane's start.
-    pub fn nv12_starting_at(
+    /// A two-plane 4:2:0 layout — NV12 or P010 — whose Y plane begins
+    /// `plane0_offset_bytes` into the source buffer (an imported IOSurface,
+    /// whose planes sit past a header; a decoded picture's display window)
+    /// with the UV plane `uv_offset_from_plane0_bytes` past the Y plane's
+    /// start. Strides and offsets are in bytes.
+    pub fn two_plane_420_starting_at(
         plane0_offset_bytes: u32,
         y_stride_bytes: u32,
         uv_stride_bytes: u32,
@@ -270,6 +304,8 @@ pub fn pixel_format_color_kind(format: PixelFormat) -> ColorSpaceKind {
         | PixelFormat::Unknown => ColorSpaceKind::Rgb,
         PixelFormat::Nv12VideoRange
         | PixelFormat::Nv12FullRange
+        | PixelFormat::P010VideoRange
+        | PixelFormat::P010FullRange
         | PixelFormat::Uyvy422
         | PixelFormat::Yuyv422 => ColorSpaceKind::Yuv,
     }

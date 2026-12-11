@@ -14,7 +14,6 @@ use crate::nv_video_parser::vulkan_h264_decoder::{
     H264LevelIdc, H264PocType, PicParameterSet as H264Pps, SeqParameterSet as H264Sps,
 };
 use crate::nv12_to_rgb::{Nv12SamplerYcbcrModelAndRange, Nv12ToRgbConverter};
-use crate::vk_video_decoder::vk_video_decoder::{VkParserDetectedVideoFormat, VkVideoDecoder};
 use streamlib_consumer_rhi::h273_color_vui::H273ColorVui;
 use streamlib_video_bitstream::h265_sequence_parameter_set::H265LevelIdc;
 
@@ -120,62 +119,18 @@ impl SimpleDecoder {
             return Ok(()); // can't pre-init without dimensions
         }
 
-        let dpb_size = 16u32;
-        self.dpb_slot_in_use = vec![false; dpb_size as usize];
-        self.dpb_slot_frame_num = vec![0u16; dpb_size as usize];
-        self.dpb_slot_poc = vec![[0i32; 2]; dpb_size as usize];
-
-        let codec_flag = if self.config.codec == crate::encode::Codec::H265 {
-            vk::VideoCodecOperationFlagsKHR::DECODE_H265
-        } else {
-            vk::VideoCodecOperationFlagsKHR::DECODE_H264
-        };
-
-        let mut vk_dec = VkVideoDecoder::new(
-            self.ctx.clone(),
-            self.decode_queue_family,
-            self.decode_queue,
-            codec_flag,
-        )?;
-
-        // Propagate sharing queue families for CONCURRENT DPB access.
-        {
-            let mut families = Vec::new();
-            families.push(self.decode_queue_family);
-            if self.transfer_queue_family != self.decode_queue_family {
-                families.push(self.transfer_queue_family);
-            }
-            if self.config.decoded_picture_delivery == DecodedPictureDelivery::ReadBackRgba
-                && self.compute_queue_family != self.decode_queue_family
-                && !families.contains(&self.compute_queue_family)
-            {
-                families.push(self.compute_queue_family);
-            }
-            if families.len() > 1 {
-                vk_dec.set_sharing_queue_families(families);
-            }
-        }
-
-        let video_fmt = VkParserDetectedVideoFormat {
-            codec: codec_flag,
-            coded_width: width,
-            coded_height: height,
-            max_num_dpb_slots: dpb_size,
-            ..Default::default()
-        };
-
-        let result = vk_dec.start_video_sequence(&video_fmt);
-        if result < 0 {
-            return Err(VideoError::BitstreamError(
-                "VkVideoDecoder::start_video_sequence failed (pre-init)".into(),
-            ));
-        }
+        let vk_dec = self.start_a_vk_decoder(width, height)?;
 
         self.coded_picture_width = width;
         self.coded_picture_height = height;
         self.vk_decoder = Some(vk_dec);
 
-        info!(width, height, dpb_size, "Decoder session pre-initialized");
+        info!(
+            width,
+            height,
+            bit_depth = self.decoded_picture_sample_format.bit_depth(),
+            "Decoder session pre-initialized"
+        );
         Ok(())
     }
 
@@ -206,56 +161,7 @@ impl SimpleDecoder {
 
         // Skip VkVideoDecoder/DPB creation if pre-initialized via pre_initialize_session().
         if self.vk_decoder.is_none() {
-            let dpb_size = 16u32;
-            self.dpb_slot_in_use = vec![false; dpb_size as usize];
-            self.dpb_slot_frame_num = vec![0u16; dpb_size as usize];
-            self.dpb_slot_poc = vec![[0i32; 2]; dpb_size as usize];
-
-            let codec_flag = if self.config.codec == crate::encode::Codec::H265 {
-                vk::VideoCodecOperationFlagsKHR::DECODE_H265
-            } else {
-                vk::VideoCodecOperationFlagsKHR::DECODE_H264
-            };
-
-            let mut vk_dec = VkVideoDecoder::new(
-                self.ctx.clone(),
-                self.decode_queue_family,
-                self.decode_queue,
-                codec_flag,
-            )?;
-
-            {
-                let mut families = Vec::new();
-                families.push(self.decode_queue_family);
-                if self.transfer_queue_family != self.decode_queue_family {
-                    families.push(self.transfer_queue_family);
-                }
-                if self.config.decoded_picture_delivery == DecodedPictureDelivery::ReadBackRgba
-                    && self.compute_queue_family != self.decode_queue_family
-                    && !families.contains(&self.compute_queue_family)
-                {
-                    families.push(self.compute_queue_family);
-                }
-                if families.len() > 1 {
-                    vk_dec.set_sharing_queue_families(families);
-                }
-            }
-
-            let video_fmt = VkParserDetectedVideoFormat {
-                codec: codec_flag,
-                coded_width: width,
-                coded_height: height,
-                max_num_dpb_slots: 16,
-                ..Default::default()
-            };
-
-            let result = vk_dec.start_video_sequence(&video_fmt);
-            if result < 0 {
-                return Err(VideoError::BitstreamError(
-                    "VkVideoDecoder::start_video_sequence failed".into(),
-                ));
-            }
-
+            let vk_dec = self.start_a_vk_decoder(width, height)?;
             self.vk_decoder = Some(vk_dec);
         }
 

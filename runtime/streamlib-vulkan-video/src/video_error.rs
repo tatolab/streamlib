@@ -31,6 +31,22 @@ pub enum VideoError {
     /// every process on the machine, so the named session was not created;
     /// one can be once another session ends.
     VideoSessionLimitReached { session_label: String },
+    /// A stream's SPS states samples this decoder does not decode — a chroma
+    /// format or bit depth, or one the picture delivery asked for does not
+    /// carry; `decoded_here` names what it does decode.
+    StreamSampleFormatNotDecoded {
+        codec: &'static str,
+        chroma_format_idc: u32,
+        bit_depth_luma: u32,
+        bit_depth_chroma: u32,
+        decoded_here: &'static str,
+    },
+    /// The device's Vulkan Video decode does not support the profile a
+    /// stream needs, as `vkGetPhysicalDeviceVideoCapabilitiesKHR` answered.
+    DecodeProfileNotSupportedByTheDevice {
+        profile: &'static str,
+        answer: vk::Result,
+    },
 }
 
 impl std::fmt::Display for VideoError {
@@ -53,6 +69,23 @@ impl std::fmt::Display for VideoError {
                 f,
                 "video session '{session_label}' was not created: the GPU's driver already holds \
                  as many video sessions as it allows on this machine"
+            ),
+            Self::StreamSampleFormatNotDecoded {
+                codec,
+                chroma_format_idc,
+                bit_depth_luma,
+                bit_depth_chroma,
+                decoded_here,
+            } => write!(
+                f,
+                "the {codec} stream's SPS states chroma_format_idc {chroma_format_idc} with \
+                 {bit_depth_luma}-bit luma and {bit_depth_chroma}-bit chroma, which is not \
+                 decoded: {decoded_here}"
+            ),
+            Self::DecodeProfileNotSupportedByTheDevice { profile, answer } => write!(
+                f,
+                "the device's Vulkan Video decode does not support {profile} (the capability \
+                 query answered {answer:?})"
             ),
         }
     }

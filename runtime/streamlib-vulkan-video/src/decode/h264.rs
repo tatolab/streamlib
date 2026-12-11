@@ -17,7 +17,7 @@ use super::decoded_picture_display_window::{
     H264FrameCroppingSyntax, SpsCropOffsets, h264_frame_cropping_window,
 };
 use super::types::*;
-use super::{PendingFrame, SimpleDecoder};
+use super::{DecodedPictureSampleFormat, PendingFrame, SimpleDecoder};
 
 impl SimpleDecoder {
     // ------------------------------------------------------------------
@@ -69,12 +69,22 @@ impl SimpleDecoder {
               chroma_format_idc = sps.chroma_format_idc,
               "H.264 SPS parsed");
 
+        // The session decodes 8-bit 4:2:0; anything else is refused before
+        // the SPS is taken on, never mis-decoded.
+        let sample_format = DecodedPictureSampleFormat::of_sequence_parameter_set(
+            crate::encode::Codec::H264,
+            u32::try_from(sps.chroma_format_idc).unwrap_or(u32::MAX),
+            u32::try_from(sps.bit_depth_luma_minus8).unwrap_or(u32::MAX),
+            u32::try_from(sps.bit_depth_chroma_minus8).unwrap_or(u32::MAX),
+        )?;
+
         // Set as active SPS. The `parser` borrow ends here, which is what
         // lets the geometry below take `&mut self`.
         parser.sps = Some(sps.clone());
 
         self.cached_sps_nalu = Some(sps_nalu.to_vec());
         self.adopt_parsed_sps_geometry(width, height, display_window);
+        self.adopt_the_sps_sample_format(sample_format)?;
 
         // Don't configure yet — wait for PPS to also be available.
         // Session will be configured in handle_pps or handle_slice.
@@ -471,7 +481,7 @@ impl SimpleDecoder {
         let height = self.coded_picture_height;
         let display_window = self.decoded_picture_display_window_or_whole_picture();
 
-        let (staging_buffer, exported_nv12_ring_slot_index) =
+        let (staging_buffer, exported_ring_slot_index) =
             self.staging_buffer_for_the_next_picture(width, height)?;
         let mut output = DecodedFrame {
             staging_buffer,
@@ -529,11 +539,12 @@ impl SimpleDecoder {
             coded_height: height,
             display_window,
             decoded_picture_color_vui: self.decoded_picture_color_vui(display_window),
+            sample_format: self.decoded_picture_sample_format,
             decode_order: self.frame_counter,
             poc: poc[0],
             setup_slot,
             _setup_image: setup_image,
-            exported_nv12_ring_slot_index,
+            exported_ring_slot_index,
         });
 
         self.frame_counter += 1;

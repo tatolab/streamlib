@@ -12,12 +12,12 @@ use std::collections::HashMap;
 use crate::core::color::{ColorSpaceKind, H273ColorVui};
 use crate::core::context::{GpuContext, TextureRegistration};
 use crate::core::rhi::{
-    PixelBuffer, PixelFormat, PixelPlanesWithinOneAllocation, RhiColorConverter, TextureFormat,
-    VulkanLayout,
+    PixelBuffer, PixelFormat, PixelPlanesWithinOneAllocation, RhiColorConverter, VulkanLayout,
 };
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::{
     COLOR_CONVERTER_WORKGROUP_SIZE, RhiCommandRecorder, VulkanAccess, VulkanStage,
+    buffer_to_image_destination_pixel_format,
 };
 
 #[cfg(target_os = "macos")]
@@ -84,7 +84,9 @@ struct AdoptedNv12IOSurfaceConversionDestination {
 #[derive(Default)]
 pub(crate) struct SurfaceColorConversionSession {
     sources_by_surface_id: HashMap<String, SurfaceColorConversionSource>,
-    color_converters_by_source_format: HashMap<PixelFormat, RhiColorConverter>,
+    /// Keyed by the source's pixel format and the destination texture's.
+    color_converters_by_source_and_destination_format:
+        HashMap<(PixelFormat, PixelFormat), RhiColorConverter>,
     rgba_or_bgra_texture_sources_by_surface_id: HashMap<String, TextureRegistration>,
     image_to_image_color_converters:
         Option<crate::vulkan::rhi::ImageToImageColorConvertersWithTheirKernelsBuilt>,
@@ -207,15 +209,20 @@ impl SurfaceColorConversionSession {
             source_color,
             ColorSpaceKind::Yuv,
         );
+        let destination_pixel_format =
+            buffer_to_image_destination_pixel_format(destination_texture.format())?;
+        let converter_key = (source.pixel_format, destination_pixel_format);
         let color_converter = match self
-            .color_converters_by_source_format
-            .get(&source.pixel_format)
+            .color_converters_by_source_and_destination_format
+            .get(&converter_key)
         {
             Some(color_converter) => color_converter,
             None => self
-                .color_converters_by_source_format
-                .entry(source.pixel_format)
-                .or_insert(gpu.create_color_converter(source.pixel_format, PixelFormat::Rgba32)?),
+                .color_converters_by_source_and_destination_format
+                .entry(converter_key)
+                .or_insert(
+                    gpu.create_color_converter(source.pixel_format, destination_pixel_format)?,
+                ),
         };
         let kernel = match &source.pixels {
             SurfaceColorConversionSourcePixels::ImportedPixelBuffer(pixel_buffer) => {
@@ -370,6 +377,8 @@ fn a_pooled_ycbcr_frame_held_in_this_process(gpu: &GpuContext, surface_id: &str)
                     pixel_buffer.format(),
                     PixelFormat::Nv12VideoRange
                         | PixelFormat::Nv12FullRange
+                        | PixelFormat::P010VideoRange
+                        | PixelFormat::P010FullRange
                         | PixelFormat::Yuyv422
                         | PixelFormat::Uyvy422
                 )
@@ -616,7 +625,8 @@ fn iosurface_planes_within_its_allocation(
 }
 
 /// The texture `surface_id` names, refused unless the converter can write it:
-/// an `rgba8_unorm` texture allocated with `storage_binding` usage.
+/// an `rgba8_unorm` or `rgba16_float` texture allocated with `storage_binding`
+/// usage.
 fn resolve_color_conversion_destination(
     gpu: &GpuContext,
     surface_id: &str,
@@ -624,12 +634,8 @@ fn resolve_color_conversion_destination(
     gpu.refuse_a_retired_frame_id(surface_id)?;
     let registration = gpu.resolve_texture_registration_by_surface_id(surface_id, None, 0, 0)?;
     let texture = registration.texture();
-    if texture.format() != TextureFormat::Rgba8Unorm {
-        return Err(Error::GpuError(format!(
-            "surface {surface_id} is a {:?} texture; the conversion writes rgba8_unorm",
-            texture.format()
-        )));
-    }
+    buffer_to_image_destination_pixel_format(texture.format())
+        .map_err(|refusal| Error::GpuError(format!("surface {surface_id}: {refusal}")))?;
     if !texture.supports_storage_write() {
         return Err(Error::GpuError(format!(
             "surface {surface_id}'s texture was allocated without \"storage_binding\" usage, so \

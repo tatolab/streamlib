@@ -298,7 +298,6 @@
 1 no-inline-test-module runtime/streamlib-vulkan-video/src/codec_utils/vulkan_video_capabilities.rs
 1 no-inline-test-module runtime/streamlib-vulkan-video/src/decode/decoded_picture_display_window.rs
 1 no-inline-test-module runtime/streamlib-vulkan-video/src/decode/decoded_picture_geometry_and_color.rs
-1 no-inline-test-module runtime/streamlib-vulkan-video/src/decode/exported_nv12_dma_buf_ring.rs
 1 no-inline-test-module runtime/streamlib-vulkan-video/src/encode/vui_patch.rs
 1 no-inline-test-module runtime/streamlib-vulkan-video/src/nv12_to_rgb.rs
 1 no-inline-test-module runtime/streamlib-vulkan-video/src/nv_video_parser/byte_stream_parser.rs
@@ -307,7 +306,6 @@
 1 no-inline-test-module runtime/streamlib-vulkan-video/src/rgb_to_nv12.rs
 1 no-inline-test-module runtime/streamlib-vulkan-video/src/video_error.rs
 1 no-inline-test-module runtime/streamlib-vulkan-video/src/vk_video_decoder/vk_parser_video_picture_parameters.rs
-1 no-inline-test-module runtime/streamlib-vulkan-video/src/vk_video_decoder/vk_video_decoder.rs
 1 no-inline-test-module runtime/streamlib-vulkan-video/src/vk_video_encoder/vk_encoder_config.rs
 1 no-inline-test-module runtime/streamlib-vulkan-video/src/vk_video_encoder/vk_encoder_config_av1.rs
 1 no-inline-test-module runtime/streamlib-vulkan-video/src/vk_video_encoder/vk_encoder_config_h264.rs

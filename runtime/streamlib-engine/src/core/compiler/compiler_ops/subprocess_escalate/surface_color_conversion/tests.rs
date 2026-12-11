@@ -44,7 +44,7 @@ const PADDING_BYTE: u8 = 0x5a;
 /// The tolerance for one 8-bit channel after a float conversion.
 const CHANNEL_TOLERANCE: u8 = 2;
 
-fn gpu_or_skip(test_name: &str) -> Option<GpuContext> {
+pub(super) fn gpu_or_skip(test_name: &str) -> Option<GpuContext> {
     match GpuContext::init_for_platform_sync() {
         Ok(gpu) => Some(gpu),
         Err(_) => {
@@ -177,7 +177,7 @@ fn assert_white_left_and_black_right(rgba: &[u8]) {
     }
 }
 
-fn convert_through_the_escalate_op(
+pub(super) fn convert_through_the_escalate_op(
     gpu: &GpuContext,
     registry: &EscalateHandleRegistry,
     source_surface_id: &str,

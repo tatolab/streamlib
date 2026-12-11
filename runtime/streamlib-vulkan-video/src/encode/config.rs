@@ -274,6 +274,16 @@ pub enum Codec {
     H265,
 }
 
+impl Codec {
+    /// The codec's name as a message spells it: `H.264` or `H.265`.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::H264 => "H.264",
+            Self::H265 => "H.265",
+        }
+    }
+}
+
 /// Quality preset for [`SimpleEncoderConfig`].
 ///
 /// Controls default GOP size, B-frame count, and rate-control parameters.
