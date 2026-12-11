@@ -29,6 +29,7 @@ use crate::vulkan::rhi::{HostVulkanTexture, ImageCopyRegion};
 const WIDTH: u32 = 32;
 const HEIGHT: u32 = 8;
 const BYTES_PER_PIXEL: usize = 8;
+const FRAME_BYTES: usize = WIDTH as usize * HEIGHT as usize * BYTES_PER_PIXEL;
 const POOL_SLOT_KEY: &str = "a-viewed-rgba16-float-pool-slot";
 
 /// The usage a display's staging image is allocated with, as `VkImageUsageFlags`: transfer source
@@ -51,7 +52,7 @@ fn half_float_pixel_bytes() -> [u8; BYTES_PER_PIXEL] {
 fn assert_every_pixel_holds_the_half_floats(bytes: &[u8], read_by: &str) {
     assert_eq!(
         bytes.len(),
-        WIDTH as usize * HEIGHT as usize * BYTES_PER_PIXEL,
+        FRAME_BYTES,
         "{read_by}: the frame's rows are tightly packed"
     );
     let expected = half_float_pixel_bytes();
@@ -83,12 +84,7 @@ fn an_rgba16_float_output_frame(gpu: &GpuContext) -> Texture {
         .acquire_pixel_buffer(WIDTH, HEIGHT, PixelFormat::Rgba16Float)
         .expect("the frame's upload source");
     let pixel = half_float_pixel_bytes();
-    let upload_bytes: Vec<u8> = pixel
-        .iter()
-        .copied()
-        .cycle()
-        .take(WIDTH as usize * HEIGHT as usize * BYTES_PER_PIXEL)
-        .collect();
+    let upload_bytes = pixel.repeat(WIDTH as usize * HEIGHT as usize);
     let base_address = upload_source.plane_base_address(0);
     assert!(!base_address.is_null(), "the upload source is host-mapped");
     assert!(upload_source.plane_size(0) as usize >= upload_bytes.len());
@@ -135,7 +131,7 @@ fn the_rows_a_display_imports_from(gpu: &GpuContext, pool_slot: &GpuPoolSlotOfAV
     )
     .expect("a display imports the frame's planes");
     let imported = Texture::from_vulkan(imported);
-    let byte_size = WIDTH as u64 * HEIGHT as u64 * BYTES_PER_PIXEL as u64;
+    let byte_size = FRAME_BYTES as u64;
     let host_readback = gpu
         .acquire_storage_buffer(
             &crate::core::rhi::TensorStorageBufferLayout::of_bytes(byte_size)
@@ -176,10 +172,6 @@ fn the_rows_a_display_imports_from(gpu: &GpuContext, pool_slot: &GpuPoolSlotOfAV
 /// and by display import, as Studio's shared texture does under Wayland, each holding the half
 /// floats the node wrote. Needs a Vulkan device that exports DMA-BUF images with a tiled modifier;
 /// skips where none comes up.
-///
-/// Mental-revert: with `rgba16_float` mapped to no DRM FOURCC, the display-import read is refused
-/// with "format Rgba16Float has no DRM FOURCC mapping; it cannot cross a process boundary as a
-/// DMA-BUF image".
 #[test]
 #[serial]
 fn a_viewer_of_an_rgba16_float_output_reads_its_frames_by_cpu_and_by_display_import() {

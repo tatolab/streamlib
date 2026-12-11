@@ -60,8 +60,7 @@ pub mod fourcc {
     /// The DRM FOURCC an engine [`TextureFormat`] maps to, or `None` for
     /// formats no DMA-BUF image carries here (the one- and two-channel
     /// formats and `rgba32_float` cross processes as OPAQUE_FD, and a depth
-    /// texture never crosses). `rgba16_float` maps so a display can import
-    /// a float picture; between nodes it still crosses as OPAQUE_FD.
+    /// texture never crosses).
     ///
     /// [`TextureFormat`]: crate::core::rhi::TextureFormat
     pub fn drm_fourcc_for_texture_format(format: crate::core::rhi::TextureFormat) -> Option<u32> {

@@ -331,9 +331,10 @@ impl TextureExportCapabilitiesOfTheDevice {
 /// that way. Where the device exports no DMA-BUF, it is the one flavor that
 /// crosses a process, and every such single-plane request takes it. Where
 /// it does, a render-attachment request of 8-bit color takes the
-/// explicit-modifier DMA-BUF flavor, and OPAQUE_FD for a float format or a
-/// format EGL offers no render-target modifier for; any other request takes
-/// OPAQUE_FD only for the CUDA-mappable formats within its fixed usage set. Only single-plane formats cross either way — a
+/// explicit-modifier DMA-BUF flavor where EGL offers a render-target
+/// modifier for its format, and OPAQUE_FD otherwise; any other request
+/// takes OPAQUE_FD only for the CUDA-mappable formats within its fixed
+/// usage set. Only single-plane formats cross either way — a
 /// multi-plane registration ships one fd against N plane offsets, which
 /// every consumer import rejects. A depth texture never crosses: only the
 /// draw that attaches it reads it, and a mip chain or a cube never crosses:
@@ -367,11 +368,9 @@ pub(super) fn derive_texture_cross_process_importability(
         {
             TextureCrossProcessImportability::RenderTargetDmaBuf
         } else if device.allocates_the_request_as_an_opaque_fd_image() {
-            // A float picture crosses between nodes as the optimal image the
-            // device exports as OPAQUE_FD, which CUDA maps and a Python node
-            // reads, even where EGL offers a render-target modifier for it
-            // (`rgba16_float` on NVIDIA); a viewer's display is handed a
-            // DMA-BUF copy of it. So does a format EGL offers no modifier for.
+            // CUDA and a Python node map OPAQUE_FD, so a picture that is not
+            // 8-bit color crosses that way even where EGL offers a modifier
+            // for it; only a viewer's display is handed a DMA-BUF copy.
             TextureCrossProcessImportability::OpaqueFd
         } else {
             TextureCrossProcessImportability::NotImportable
