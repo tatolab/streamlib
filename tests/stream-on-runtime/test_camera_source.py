@@ -21,7 +21,9 @@ from camera_source_streams import (
     a_camera_source_alone,
 )
 from conftest import StreamRunWithNoVulkanDriverOutcome, TatolabdUnderTest
+from tatolab.camera import CameraSource
 from tatolab.stream import run_graph_generator
+from tatolab.stream._node_declaration import NODE_DECLARATION_INPUT_PORTS_STAMP
 
 READINESS_TIMEOUT_SECONDS = 10.0
 CAMERA_NODE_NAME = "camerasource"
@@ -38,6 +40,15 @@ def test_node_name_defaults_to_the_type_name(
 
     outcome = run_stream_on_tatolabd_with_no_vulkan_driver(graph)
     assert outcome.loaded and outcome.loaded_node_count == 1, outcome.tatolab_run_stderr_text
+
+
+def test_the_input_color_space_says_it_names_a_pictures_color_space_so_studio_offers_a_menu():
+    (port,) = (
+        port
+        for port in getattr(CameraSource, NODE_DECLARATION_INPUT_PORTS_STAMP)
+        if port["name"] == "input_color_space"
+    )
+    assert port["pin_declaration"].get("annotations", {}).get("control") == "picture_color_space"
 
 
 # ---- the module in a real graph (GPU) --------------------------------------

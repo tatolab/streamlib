@@ -25,6 +25,7 @@ from tatolab.stream import (
     Label,
     NumberRange,
     OutputPin,
+    PinControl,
     RuntimeContextFullAccess,
     StreamDelivery,
     Texture,
@@ -228,6 +229,7 @@ def H264Decoder(
                 "transform reads it as what it is. Unset, a picture names none"
             ),
             Label("Input color space"),
+            PinControl("picture_color_space"),
             FormerlyNamed("input_colour_space"),
         ]
     ] = Input(""),
