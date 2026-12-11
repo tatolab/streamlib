@@ -120,3 +120,12 @@ def test_a_frame_drawn_through_the_view_names_the_colour_space_the_listing_says_
     config = open_colour_config(STUDIO_CONFIG, str(tmp_path))
 
     assert ocio_gpu.display_colour(config, DEFAULT_DISPLAY, DEFAULT_VIEW).space == "sRGB - Display"
+
+
+def test_each_node_drawing_through_the_display_view_reports_its_gpu_time_as_its_own():
+    assert ocio_gpu.TransformsDrawnFromTheFrame("Output transform", "rgba8_unorm", "output-transform").timing == (
+        "output transform"
+    )
+    assert ocio_gpu.TransformsDrawnFromTheFrame("A viewer's display view", "rgba8_unorm", "viewer-display-view").timing == (
+        "viewer display view"
+    )

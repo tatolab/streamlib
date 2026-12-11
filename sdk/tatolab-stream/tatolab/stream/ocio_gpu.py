@@ -579,6 +579,9 @@ class TransformsDrawnFromTheFrame:
         self._node_title = node_title
         self._output_format = output_format
         self._label = label
+        #: What its draws' GPU time is reported as: its kernels' label in words, such as
+        #: `output transform`.
+        self.timing = label.replace("-", " ")
         self._most_kept = most_kept
         # Each transform and the colour space it hands on, by what it is for, the last asked for
         # last.
@@ -677,7 +680,7 @@ class TransformsDrawnFromTheFrame:
         if ready is None:
             return
         target = output_ring.next_texture_for_this_frame(frame_ctx.gpu_limited_access, frame.width, frame.height)
-        self.draw(frame_ctx, ready[0], frame, target, "output transform")
+        self.draw(frame_ctx, ready[0], frame, target, self.timing)
         self.hand_on(output, target, display_colour(config, display, view), frame.timestamp_ns)
 
     def draw(self, frame_ctx: Any, transform: RequestedOcioTransform, frame: Any, target: Any, timing: str) -> None:
