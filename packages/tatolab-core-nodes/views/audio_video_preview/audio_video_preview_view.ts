@@ -42,6 +42,20 @@ function PreviewReadout({ picture, sound }: { picture: PictureReading; sound: So
           createElement("span", { key: "timecode", className: "preview-readout-timecode", "data-preview-timecode": "" }, picture.timecode),
           chip(`${picture.width}×${picture.height}`, "size"),
           ...(picture.frames_per_second === null ? [] : [chip(`${picture.frames_per_second.toFixed(2)} fps`, "rate")]),
+          ...(picture.frames_dropped_in_the_last_second === 0
+            ? []
+            : [
+                createElement(
+                  "span",
+                  {
+                    key: "dropped",
+                    className: "preview-readout-chip preview-readout-dropped",
+                    title: "Frames the stream made that never reached this preview, over the last second; the stream's own rate is the fps beside it.",
+                    "data-preview-dropped-frames": picture.frames_dropped_in_the_last_second,
+                  },
+                  `${picture.frames_dropped_in_the_last_second} dropped/s before the preview`,
+                ),
+              ]),
         ]
       : [createElement("span", { key: "picture", className: "preview-readout-missing" }, picture.kind === "waiting" ? "Waiting for video" : `video: ${picture.because}`)];
   const soundWords =

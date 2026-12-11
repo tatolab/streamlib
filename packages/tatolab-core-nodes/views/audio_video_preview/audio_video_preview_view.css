@@ -167,6 +167,10 @@ body {
   flex: none;
 }
 
+.preview-readout-dropped {
+  color: var(--warn-text);
+}
+
 .preview-readout-missing {
   min-width: 0;
   overflow: hidden;
