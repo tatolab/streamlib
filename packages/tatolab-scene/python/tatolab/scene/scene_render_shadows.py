@@ -84,6 +84,8 @@ TEXELS_PER_SHADOW_TILE = 6
 #: light's, with 1 in its last place; the way to it; and the light it sends onto a surface
 #: facing it.
 TEXELS_PER_DOME_SUN = 3
+#: How many texels after the lights' entries the first tile's view lies.
+FIRST_TILE_AFTER_THE_LIGHTS = MOST_DOME_SUNS * TEXELS_PER_DOME_SUN
 
 #: The light kinds a light record names.
 DISTANT, SPHERE, RECT, DISK, DOME = range(5)
@@ -283,7 +285,7 @@ def shadow_views_of(textures: Any, suns: "Sequence[DomeSun]" = (), casting: bool
     the tiles the lights leave; with `casting` false, every light and sun without a shadow."""
     entries = numpy.zeros((textures.light_count, 4), numpy.float32)
     entries[:, 0] = -1.0
-    sun_texels = numpy.zeros((MOST_DOME_SUNS * TEXELS_PER_DOME_SUN, 4), numpy.float32)
+    sun_texels = numpy.zeros((FIRST_TILE_AFTER_THE_LIGHTS, 4), numpy.float32)
     tile_texels: "list[list[float]]" = []
     bounds = textures.bounds
     sphere = None
@@ -537,7 +539,7 @@ float shadow_reaching(uint entry_texel, float3 world, float3 n, float3 towards_t
                   : size.y >= size.z ? (away.y > 0.0 ? 2u : 3u) : (away.z > 0.0 ? 4u : 5u);
         tile += face;
     }}
-    uint first = dome_sun_entry(MOST_DOME_SUNS) + tile * TEXELS_PER_SHADOW_TILE;
+    uint first = view.light_count + {FIRST_TILE_AFTER_THE_LIGHTS}u + tile * TEXELS_PER_SHADOW_TILE;
     float4 depth_row = texel_of({SHADOW_VIEWS_BINDING}, first + 4u);
     float4 about = texel_of({SHADOW_VIEWS_BINDING}, first + 5u);
     bool perspective = about.y > 0.5;
