@@ -16,6 +16,7 @@ mod avfoundation_camera_access_refusal;
 pub mod avfoundation_camera_capture;
 #[cfg(target_os = "macos")]
 mod avfoundation_video_output_settings;
+pub mod camera_capture_settings;
 pub mod camera_delivered_extent;
 pub mod camera_frame_publication;
 pub mod camera_image_frame;
@@ -31,7 +32,10 @@ pub mod v4l2_colour_description;
 use pyo3::create_exception;
 use pyo3::exceptions::PyOSError;
 use pyo3::prelude::*;
+use tatolab_module_sdk::colour_space_names::colour_space_named_for_python;
 use tatolab_module_sdk::{ModuleHost, ModuleHostCallTooSlowForAFrame};
+
+use crate::camera_capture_settings::CameraCaptureSettings;
 
 #[cfg(target_os = "macos")]
 use crate::avfoundation_camera_capture::{
@@ -91,7 +95,12 @@ impl PythonV4l2ZeroCopyCameraCapture {
         max_width,
         max_height,
         output_pool_rotation_depth,
+        input_colour_space=None,
     ))]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the Python constructor takes each setting as its own argument"
+    )]
     fn new(
         python: Python<'_>,
         module_host_table: &Bound<'_, PyAny>,
@@ -100,7 +109,9 @@ impl PythonV4l2ZeroCopyCameraCapture {
         max_width: u32,
         max_height: u32,
         output_pool_rotation_depth: u32,
+        input_colour_space: Option<&str>,
     ) -> PyResult<Self> {
+        let input_colour_space = colour_space_named_for_python(input_colour_space)?;
         let module_host = ModuleHost::from_python_module_host_table_capsule(module_host_table)?;
         module_host.refuse_while_a_frame_runs(
             ModuleHostCallTooSlowForAFrame::OpensADevice,
@@ -114,9 +125,12 @@ impl PythonV4l2ZeroCopyCameraCapture {
                         module_host,
                         &video_output_port,
                         &device_path,
-                        max_width,
-                        max_height,
-                        output_pool_rotation_depth,
+                        CameraCaptureSettings {
+                            max_width,
+                            max_height,
+                            output_pool_rotation_depth,
+                            input_colour_space,
+                        },
                     )
                 })
             })
@@ -220,7 +234,12 @@ impl PythonAvFoundationZeroCopyCameraCapture {
         max_width,
         max_height,
         output_pool_rotation_depth,
+        input_colour_space=None,
     ))]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the Python constructor takes each setting as its own argument"
+    )]
     fn new(
         python: Python<'_>,
         module_host_table: &Bound<'_, PyAny>,
@@ -229,7 +248,9 @@ impl PythonAvFoundationZeroCopyCameraCapture {
         max_width: u32,
         max_height: u32,
         output_pool_rotation_depth: u32,
+        input_colour_space: Option<&str>,
     ) -> PyResult<Self> {
+        let input_colour_space = colour_space_named_for_python(input_colour_space)?;
         let module_host = ModuleHost::from_python_module_host_table_capsule(module_host_table)?;
         module_host.refuse_while_a_frame_runs(
             ModuleHostCallTooSlowForAFrame::OpensADevice,
@@ -251,9 +272,12 @@ impl PythonAvFoundationZeroCopyCameraCapture {
                             module_host,
                             &video_output_port,
                             device_id.as_deref(),
-                            max_width,
-                            max_height,
-                            output_pool_rotation_depth,
+                            CameraCaptureSettings {
+                                max_width,
+                                max_height,
+                                output_pool_rotation_depth,
+                                input_colour_space,
+                            },
                         )
                     },
                 )
@@ -333,6 +357,14 @@ fn monotonic_now_ns() -> i64 {
     capture_timestamp::monotonic_now_ns()
 }
 
+/// Raises `ValueError` for a colour-space name the module SDK's table lacks, so a node can refuse
+/// it before closing the capture it has open; a blank name or `None` names none.
+#[pyfunction]
+#[pyo3(signature = (name=None))]
+fn refuse_a_colour_space_the_table_lacks(name: Option<&str>) -> PyResult<()> {
+    colour_space_named_for_python(name).map(|_| ())
+}
+
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(target_os = "linux")]
@@ -346,6 +378,10 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module.add_function(wrap_pyfunction!(list_avfoundation_capture_devices, module)?)?;
     }
     module.add_function(wrap_pyfunction!(monotonic_now_ns, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        refuse_a_colour_space_the_table_lacks,
+        module
+    )?)?;
     module.add(
         "CameraCaptureClosed",
         module.py().get_type::<CameraCaptureClosed>(),

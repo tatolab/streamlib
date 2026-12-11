@@ -77,9 +77,9 @@ def running_node(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNames
     not_ready: "list[str]" = []
     ready: "list[bool]" = []
 
-    def one_frame(space: "str | None" = None) -> None:
+    def one_frame(space: "str | None" = None, range: "str | None" = None) -> None:
         picture.next_frame = SimpleNamespace(
-            surface_id="light-1", width=64, height=36, timestamp_ns=7, colour=SimpleNamespace(space=space)
+            surface_id="light-1", width=64, height=36, timestamp_ns=7, colour=SimpleNamespace(space=space, range=range)
         )
         each_frame(
             SimpleNamespace(
@@ -132,6 +132,16 @@ def test_each_colour_space_a_picture_names_gets_its_own_transform_and_one_naming
 
     assert [space for space, _, _ in asked] == ["ACEScg", "Linear Rec.709 (sRGB)"], "kept, so asked for once each"
     assert len(running_node.gpu.requests) == 2
+
+
+def test_a_log_picture_decoded_from_video_levels_gets_a_transform_of_its_own_taking_it_back_to_its_codes(running_node):
+    running_node.one_frame("S-Log3 S-Gamut3.Cine", "full")
+    running_node.one_frame("S-Log3 S-Gamut3.Cine", "limited")
+
+    full, limited = running_node.gpu.requests
+    assert full.arguments["fragment_source"] != limited.arguments["fragment_source"], (
+        "the limited-range picture's transform first takes it back to its recorded code values"
+    )
 
 
 def test_a_view_the_display_does_not_have_names_the_views_it_has(running_node):

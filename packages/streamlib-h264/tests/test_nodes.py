@@ -427,3 +427,46 @@ def test_a_bitrate_the_codec_refuses_leaves_the_session_coding_open(
         assert not coding.closed, "the refused build keeps the last value it built"
     finally:
         stopped_as_its_helper_stops_it(encoder, context)
+
+
+class DecoderThreadStandIn:
+    """A `_native.H264DecoderThread` stand-in keeping each session a build asked for."""
+
+    started: "list[DecoderThreadStandIn]" = []
+
+    def __init__(self, module_host_table: object) -> None:
+        del module_host_table
+        self.opened: "list[EncodeSessionStandIn]" = []
+        DecoderThreadStandIn.started.append(self)
+
+    def open_session(self, **settings: object) -> EncodeSessionStandIn:
+        session = EncodeSessionStandIn(settings)
+        self.opened.append(session)
+        return session
+
+
+def test_the_input_colour_space_is_unset_unless_named_and_takes_a_wire_or_a_value_set_live():
+    port = the_port(H264Decoder, "input_colour_space")
+    assert port["input_mode"] == {"mode": "wire_or_value"}
+    assert port["pin_default"] == ""
+
+
+def test_an_input_colour_space_set_live_opens_a_session_naming_it(decoder_wired, monkeypatch):
+    """Mental-revert: leave `input_colour_space` out of the session it opens, and the thread is
+    never asked for the new colour space."""
+    DecoderThreadStandIn.started = []
+    monkeypatch.setattr(_native, "H264DecoderThread", DecoderThreadStandIn)
+    decoder = a_decoder()
+    context = decoder_wired.decoder_context
+    decoder.setup(context)
+    try:
+        (thread,) = DecoderThreadStandIn.started
+        wait_until(lambda: len(thread.opened) == 1, "the first session opened")
+
+        decoder.write_inputs({"input_colour_space": "S-Log3 S-Gamut3.Cine"})
+        wait_until(lambda: len(thread.opened) == 2, "a session of the new colour space opened")
+
+        assert [session.settings["colour_space"] for session in thread.opened] == ["", "S-Log3 S-Gamut3.Cine"]
+        assert thread.opened[0].closed and not thread.opened[1].closed
+    finally:
+        stopped_as_its_helper_stops_it(decoder, context)

@@ -70,6 +70,7 @@ pub struct VideoToolboxVideoDecoder {
     group_entry_gate: EncodedVideoGroupEntryGate,
     adopted_by_iosurface_id: HashMap<IOSurfaceID, DecodedIOSurfaceAdoptedAsSurface>,
     frames_decoded: u64,
+    settings: VideoDecoderSettings,
 }
 
 impl VideoToolboxVideoDecoder {
@@ -104,6 +105,7 @@ impl VideoToolboxVideoDecoder {
             group_entry_gate: EncodedVideoGroupEntryGate::default(),
             adopted_by_iosurface_id: HashMap::new(),
             frames_decoded: 0,
+            settings,
         })
     }
 
@@ -244,6 +246,7 @@ impl VideoToolboxVideoDecoder {
             picture.width,
             picture.height,
             &decoded_picture_color_vui,
+            self.settings.colour_space,
         )
         .map_err(|refusal| format!("{node_type_name}: {refusal}"))?;
         video_output

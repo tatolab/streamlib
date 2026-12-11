@@ -4,14 +4,18 @@
 //! A video decoder node's config keys.
 
 use serde::{Deserialize, Serialize};
+use tatolab_module_sdk::colour_space_names::ColourSpaceName;
 
 /// The config keys `H264Decoder` and `H265Decoder` take: a cap on the extent
 /// the decoded picture buffer is allocated for, absent to size it from the
-/// stream's first SPS.
+/// stream's first SPS, and the colour space the footage was shot in.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VideoDecoderSettings {
     pub max_width: Option<u32>,
     pub max_height: Option<u32>,
+    /// The colour space each decoded picture names; node-local, not serialized to the codec host.
+    #[serde(skip)]
+    pub colour_space: Option<&'static ColourSpaceName>,
 }
 
 impl VideoDecoderSettings {
@@ -38,12 +42,14 @@ impl VideoDecoderSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tatolab_module_sdk::colour_space_names::colour_space_of_name;
 
     #[test]
     fn a_full_pair_caps_the_decoded_picture_buffer() {
         let settings = VideoDecoderSettings {
             max_width: Some(1920),
             max_height: Some(1088),
+            ..VideoDecoderSettings::default()
         };
         assert_eq!(
             settings.decoded_picture_buffer_extent_cap("H264Decoder"),
@@ -60,10 +66,28 @@ mod tests {
         let half = VideoDecoderSettings {
             max_width: Some(1920),
             max_height: None,
+            ..VideoDecoderSettings::default()
         };
         assert_eq!(
             half.decoded_picture_buffer_extent_cap("H264Decoder"),
             (0, 0)
+        );
+    }
+
+    #[test]
+    fn the_colour_space_never_crosses_to_the_codec_host() {
+        let settings = VideoDecoderSettings {
+            max_width: Some(1920),
+            max_height: Some(1080),
+            colour_space: colour_space_of_name("S-Log3 S-Gamut3.Cine"),
+        };
+        let crossed: VideoDecoderSettings =
+            rmp_serde::from_slice(&rmp_serde::to_vec(&settings).unwrap()).unwrap();
+        assert_eq!(crossed.colour_space, None);
+        assert_eq!(
+            rmp_serde::to_vec(&settings).unwrap(),
+            rmp_serde::to_vec(&(Some(1920u32), Some(1080u32))).unwrap(),
+            "the codec host reads the two fields it always read"
         );
     }
 }

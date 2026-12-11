@@ -84,7 +84,8 @@ def display_colour(config: Any, display: str, view: str) -> ColorInfo:
         "screen. OpenColorIO writes the shader. Link Scene Render's `scene_linear` to "
         "`picture`.\n\n"
         "The picture names the colour space it is in, and the transform converts from there; "
-        "one that names none is read as Linear Rec.709. `display` and `view` pick the screen and "
+        "one that names none is read as Linear Rec.709. A picture in a camera's log space "
+        "decoded from video levels is first taken back to the code values the camera recorded. `display` and `view` pick the screen and "
         "the look of the step to it, by their names in the config: `sRGB - Display` and "
         "`ACES 2.0 - SDR 100 nits (Rec.709)` unless set, or `Un-tone-mapped` to leave the light "
         "as it is.\n\n"
@@ -144,9 +145,14 @@ def OutputTransform(
         space, wanted_display, wanted_view = frame.colour.space or UNNAMED_PICTURE_SPACE, display.get(), view.get()
         ready = transforms.ready_transform(
             frame_ctx,
-            (config_known_by, space, wanted_display, wanted_view),
+            (config_known_by, getattr(frame.colour, "range", None), space, wanted_display, wanted_view),
             config,
-            lambda: (display_view_transform(config, space, wanted_display, wanted_view), ""),
+            lambda: (
+                ocio_gpu.from_the_recorded_code_values(
+                    config, space, frame.colour, display_view_transform(config, space, wanted_display, wanted_view)
+                ),
+                "",
+            ),
             f"its transform to {wanted_display} through {wanted_view} is still being built",
         )
         if ready is None:

@@ -205,6 +205,7 @@ fn a_decode_session_and_its_access_units_cross_as_they_were_sent() {
             settings: VideoDecoderSettings {
                 max_width: Some(1920),
                 max_height: Some(1088),
+                ..VideoDecoderSettings::default()
             },
             vulkan_device_uuid: [9; 16],
         }),

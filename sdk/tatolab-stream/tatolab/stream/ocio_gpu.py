@@ -504,6 +504,37 @@ def _upload_volume(gpu: Any, volume_slice_copy_kernel: Any, texture: Any) -> Any
     return volume
 
 
+def from_the_recorded_code_values(config: Any, space: str, colour: Any, transform: Any) -> Any:
+    """`transform`, reading a picture in `space` whose colour is `colour`, first taking it back to
+    the code values its camera recorded where `space` is a camera's log space in `config` and the
+    picture was decoded from video levels (its range `limited`).
+
+    A camera's log curve, such as S-Log3, is defined on the 10-bit code values the camera
+    recorded, over 1023. A decoder stretches video levels to full range, each value then being
+    `(code - 64) / 876`, so this takes it back exactly as `(64 + 876 * value) / 1023`, whatever
+    depth the picture was decoded at. A camera's log space is a log space in one of the config's
+    `Input/` families; ACEScct, ADX and DaVinci Intermediate are written by software, which maps
+    their whole curve to video levels, so a decoder's full-range value already is theirs."""
+    if getattr(colour, "range", None) != "limited":
+        return transform
+    described = config.getColorSpace(space)
+    if described is None or not is_a_cameras_log_space(described):
+        return transform
+    to_the_recorded_code_values = OCIO.MatrixTransform()
+    to_the_recorded_code_values.setMatrix([876 / 1023, 0, 0, 0, 0, 876 / 1023, 0, 0, 0, 0, 876 / 1023, 0, 0, 0, 0, 1])
+    to_the_recorded_code_values.setOffset([64 / 1023, 64 / 1023, 64 / 1023, 0])
+    return OCIO.GroupTransform([to_the_recorded_code_values, transform])
+
+
+def is_a_cameras_log_space(described: Any) -> bool:
+    """Whether the OCIO colour space `described` is a log curve a camera records, such as S-Log3."""
+    return (
+        described.getEncoding() == "log"
+        and described.getFamily().startswith("Input/")
+        and "Intermediate" not in described.getName()
+    )
+
+
 class TransformsDrawnFromTheFrame:
     """The OCIO transforms a node draws each frame with when what it draws depends on the frame,
     such as the colour space a picture names: each asked for from the frame the first time it is
