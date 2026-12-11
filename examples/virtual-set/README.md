@@ -2,7 +2,7 @@
 
 Your webcam standing you inside a 3D broadcast set. Segment body parts cuts
 you out of your room, Estimate depth gives you relief, and a camera card in the
-scene stands you behind the anchor desk, in front of the screen, lit by the
+scene sits you behind the anchor desk, in front of the screen, lit by the
 set's lights and casting a shadow. Nothing leaves the GPU.
 
 ## The stream
@@ -33,10 +33,12 @@ The links:
 
 - `/Set/Shot` is the camera the set is drawn through.
 - `/Set/Presenter` is a `CameraCard` 0.72 m tall, sized for a webcam's
-  head-to-waist framing, with a `relief` of 0.12 m. Its foot is at the desk
-  top, 1.055 m up, so you stand behind the desk from the waist up. The depth
-  wired into it pushes you out by up to its relief, so the key light gives you
-  a shadow and shading.
+  head-to-waist framing, with a `relief` of 0.12 m. It stands at
+  (0, 0.8, -0.3), about 0.37 m behind the desk top's back edge, with its foot
+  below the desk top at 0.9 m (a seated anchor desk on the 0.14 m riser), so
+  you sit behind the desk and it hides where the picture is cut off, even
+  where the relief pushes you out. The depth wired into it pushes you out by
+  up to its relief, so the key light gives you a shadow and shading.
 - The walls, slats, riser, screen, light strips, desk, plinth and truss are
   simple meshes with materials under `/Set/Looks`; the chairs, table, vase,
   plants and bust are Poly Haven models under `scenes/props/`. `CREDITS.md`
