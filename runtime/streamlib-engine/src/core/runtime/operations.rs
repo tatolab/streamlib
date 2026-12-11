@@ -352,7 +352,7 @@ pub trait RuntimeOperations: Send + Sync {
 
     /// Hold Texture output `port_name` of the node whose UUID, as `graph` lists it under `id`, is
     /// `node_id` open for a viewer that reads each frame through the view onto the display
-    /// `display_view` names, `(display, view)`, of the project's OCIO config: as an Output
+    /// `display_view` names, of the project's OCIO config: as an Output
     /// transform node on the port hands it on, or as written where the frame names no colour
     /// space or is already display colour. The runtime runs a display view for the viewer that
     /// neither `graph` nor the stream's document holds, until what this answers drops. Refused as
@@ -363,7 +363,7 @@ pub trait RuntimeOperations: Send + Sync {
         node_id: String,
         port_name: String,
         process_id_of_the_viewer: Option<u32>,
-        display_view: (String, String),
+        display_view: streamlib_runtime_client_contract::local_api_wire_contract::DisplayViewAViewerAsksFor,
     ) -> BoxFuture<'_, Result<crate::core::runtime::OutputPortViewerHeldOpen>>;
 
     /// The UUID of the running view node whose UUID, as `graph` lists it under `id`, is

@@ -20041,7 +20041,8 @@
                 "type": "null"
               }
             ],
-            "description": "The display and view of the project's OpenColorIO setup to take a Texture port's frames through, by their names as `list_colour_spaces` lists them, so the viewer gets each frame as an Output transform node on the port hands it on; a frame naming no colour space, or already display colour, comes through unchanged. Omitted, the viewer reads the port's frames as written."
+            "description": "The display and view of the project's OpenColorIO setup to take a Texture port's frames through, by their names as `list_colour_spaces` lists them, so the viewer gets each frame as an Output transform node on the port hands it on; a frame naming no colour space, or already display colour, comes through unchanged. Omitted, the viewer reads the port's frames as written.",
+            "default": null
           }
         },
         "required": [
@@ -20061,7 +20062,7 @@
           },
           "view": {
             "type": "string",
-            "description": "The view onto the display, by its name in the project's OpenColorIO setup, such as `ACES 2.0 - SDR 100 nits (Rec.709)`."
+            "description": "The view onto the display, by its name in the project's OpenColorIO setup, such as\n`ACES 2.0 - SDR 100 nits (Rec.709)`."
           }
         },
         "required": [

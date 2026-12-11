@@ -6,9 +6,9 @@
 use std::collections::BTreeMap;
 
 use super::NodeTypesOneStreamResolves;
-use crate::core::compiler::compiler_ops::display_view_of_a_viewer::is_a_node_type_the_runtime_runs_for_itself;
 use crate::core::descriptors::{DeclaredPinType, NodeDescriptor, PinType, PinTypesAChoiceTakes};
 use crate::core::graph::PortInfo;
+use crate::core::graph::display_view_of_a_viewer::is_a_node_type_the_runtime_runs_for_itself;
 
 /// Where a bundle is offered among the others: by its name, then each member's name and pin
 /// type in words, in order.

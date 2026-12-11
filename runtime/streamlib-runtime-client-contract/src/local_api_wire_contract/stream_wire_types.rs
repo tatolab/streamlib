@@ -413,6 +413,18 @@ pub struct OpenViewerToolResult {
     pub display_view: Option<DisplayViewOfAViewer>,
 }
 
+/// The display and view `open_viewer` takes a port's frames through.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct DisplayViewAViewerAsksFor {
+    /// The display, by its name in the project's OpenColorIO setup, such as `sRGB - Display`.
+    pub display: String,
+    /// The view onto the display, by its name in the project's OpenColorIO setup, such as
+    /// `ACES 2.0 - SDR 100 nits (Rec.709)`.
+    pub view: String,
+}
+
 /// The display and view of the project's OpenColorIO setup a viewer's frames are taken through,
 /// and the colour space a frame drawn through the view names.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

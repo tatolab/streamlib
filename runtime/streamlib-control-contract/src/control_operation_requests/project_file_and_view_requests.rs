@@ -7,6 +7,7 @@ use std::path::PathBuf;
 
 use schemars::JsonSchema;
 use serde::Deserialize;
+pub use streamlib_runtime_client_contract::local_api_wire_contract::DisplayViewAViewerAsksFor;
 use streamlib_runtime_client_contract::local_api_wire_contract::ProjectNodeUiElement;
 
 use super::{
@@ -185,22 +186,6 @@ pub struct OpenViewerRequest {
     )]
     #[serde(default)]
     pub display_view: Option<DisplayViewAViewerAsksFor>,
-}
-
-/// The display and view `open_viewer` takes a port's frames through.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct DisplayViewAViewerAsksFor {
-    /// The display, by its name in the project's OpenColorIO setup.
-    #[schemars(
-        description = "The display, by its name in the project's OpenColorIO setup, such as `sRGB - Display`."
-    )]
-    pub display: String,
-    /// The view onto the display, by its name in the project's OpenColorIO setup.
-    #[schemars(
-        description = "The view onto the display, by its name in the project's OpenColorIO setup, such as `ACES 2.0 - SDR 100 nits (Rec.709)`."
-    )]
-    pub view: String,
 }
 
 /// `close_viewer`'s params.

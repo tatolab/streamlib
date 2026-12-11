@@ -8,16 +8,14 @@ use serde_json::{Map, Value};
 use streamlib_project_repository::{STREAM_DOCUMENT_ASSET_KEY, StreamDocumentsAnEditStaged};
 use uuid::Uuid;
 
-use crate::core::compiler::compiler_ops::display_view_of_a_viewer::{
-    is_a_link_of_a_display_view_of_a_viewer, is_the_display_view_of_a_viewer_type,
-};
 use crate::core::compiler::compiler_ops::function_node_island::{
     link_in, the_island_links_into_a_reactive_reader_only_islands_feed,
 };
-use crate::core::compiler::compiler_ops::function_node_pool::{
-    is_the_function_node_pool_type, the_links_carried_through_the_function_node_pool_of,
-};
+use crate::core::compiler::compiler_ops::function_node_pool::the_links_carried_through_the_function_node_pool_of;
 use crate::core::descriptors::NodeClassImportPath;
+use crate::core::graph::display_view_of_a_viewer::{
+    is_a_link_of_a_display_view_of_a_viewer, is_a_node_type_the_runtime_runs_for_itself,
+};
 use crate::core::graph::graph_snapshot::{
     GraphSnapshot, GraphSnapshotLink, GraphSnapshotNode, GraphSnapshotWithGraphOnlyNodesResolved,
     LinkSetAside,
@@ -902,10 +900,7 @@ pub(in crate::core::runtime) fn the_live_nodes_as_given_of(
 ) -> Vec<LiveNodeAsTheGraphHoldsIt> {
     the_live_nodes_of(graph)
         .into_iter()
-        .filter(|live_node| {
-            !is_the_function_node_pool_type(&live_node.node_type)
-                && !is_the_display_view_of_a_viewer_type(&live_node.node_type)
-        })
+        .filter(|live_node| !is_a_node_type_the_runtime_runs_for_itself(&live_node.node_type))
         .collect()
 }
 

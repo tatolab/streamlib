@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 pub(crate) mod cross_floor_check_in_the_projects_interpreter;
-pub(crate) mod display_view_of_a_viewer;
 pub(crate) mod entry_run_in_the_projects_interpreter;
 pub(crate) mod extension_code_checked_against_the_kit;
 pub(crate) mod function_node_island;

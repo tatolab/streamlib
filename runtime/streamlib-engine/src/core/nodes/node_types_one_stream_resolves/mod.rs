@@ -6,7 +6,6 @@ use std::sync::Arc;
 
 use parking_lot::RwLock;
 
-use crate::core::compiler::compiler_ops::display_view_of_a_viewer::is_a_node_type_the_runtime_runs_for_itself;
 use crate::core::compiler::compiler_ops::function_node_pool::the_function_node_pool_type;
 use crate::core::compiler::compiler_ops::shader_node_program::ShaderNodeProgram;
 use crate::core::descriptors::{
@@ -14,6 +13,7 @@ use crate::core::descriptors::{
 };
 use crate::core::error::{Error, Result};
 use crate::core::execution::ProcessExecution;
+use crate::core::graph::display_view_of_a_viewer::is_a_node_type_the_runtime_runs_for_itself;
 use crate::core::graph::{
     FunctionNodePromotedToItsOwnProcessComponent, GraphNode, GraphNodePorts,
     GraphNodeWithComponents, PortInfo,

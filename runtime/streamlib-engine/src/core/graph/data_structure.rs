@@ -15,13 +15,13 @@ use petgraph::graph::DiGraph;
 
 use super::traversal::{TraversalSource, TraversalSourceMut};
 use crate::core::PortDirection;
-use crate::core::compiler::compiler_ops::display_view_of_a_viewer::{
-    is_a_link_of_a_display_view_of_a_viewer, is_the_display_view_of_a_viewer_type,
-};
 use crate::core::compiler::compiler_ops::function_node_pool::{
     is_the_function_node_pool_type, the_links_carried_through_the_function_node_pool_of,
 };
 use crate::core::compiler::compiler_ops::input_port_pin_values::the_inputs_a_function_node_has_no_value_for;
+use crate::core::graph::display_view_of_a_viewer::{
+    is_a_link_of_a_display_view_of_a_viewer, is_a_node_type_the_runtime_runs_for_itself,
+};
 use crate::core::graph::input_values::{
     LiveInputValuesOfAStream, ValuesWiresCarryIntoSettings, the_value_an_input_reads,
 };
@@ -587,8 +587,6 @@ impl Graph {
             rendered
         };
         let is_the_pool = |node: &&GraphNode| is_the_function_node_pool_type(&node.node_type);
-        let is_a_viewers =
-            |node: &&GraphNode| is_the_display_view_of_a_viewer_type(&node.node_type);
         GraphResponse {
             asset: self
                 .stream_asset
@@ -599,7 +597,7 @@ impl Graph {
             nodes: self
                 .digraph
                 .node_weights()
-                .filter(|node| !is_the_pool(node) && !is_a_viewers(node))
+                .filter(|node| !is_a_node_type_the_runtime_runs_for_itself(&node.node_type))
                 .map(render_a_node)
                 .collect(),
             links: self.links_rendered_as_given(&node_names),

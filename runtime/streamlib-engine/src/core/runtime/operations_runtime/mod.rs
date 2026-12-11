@@ -753,7 +753,7 @@ impl RuntimeOperations for LoadedStreamInThisRuntime {
         node_id: String,
         port_name: String,
         process_id_of_the_viewer: Option<u32>,
-        display_view: (String, String),
+        display_view: streamlib_runtime_client_contract::local_api_wire_contract::DisplayViewAViewerAsksFor,
     ) -> BoxFuture<'_, Result<crate::core::runtime::OutputPortViewerHeldOpen>> {
         self.in_this_streams_log_route(async move {
             self.open_a_viewer_through_a_display_view_holding_its_channel(

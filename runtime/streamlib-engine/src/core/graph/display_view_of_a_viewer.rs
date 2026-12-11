@@ -7,7 +7,7 @@
 //! or its link, a reconcile to the stream's document never takes it out, and no edit draws it
 //! into the document.
 
-use super::function_node_pool::is_the_function_node_pool_type;
+use crate::core::compiler::compiler_ops::function_node_pool::is_the_function_node_pool_type;
 use crate::core::descriptors::NodeClassImportPath;
 use crate::core::graph::{Graph, Link, NodeRunId};
 

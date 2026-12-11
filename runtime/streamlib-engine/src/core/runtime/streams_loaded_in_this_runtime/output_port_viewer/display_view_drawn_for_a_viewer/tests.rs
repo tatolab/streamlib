@@ -7,7 +7,7 @@ use serde_json::Value;
 use streamlib_runtime_client_contract::local_api_wire_contract::DisplayInAnOcio;
 
 use super::*;
-use crate::core::compiler::compiler_ops::display_view_of_a_viewer::is_a_node_type_the_runtime_runs_for_itself;
+use crate::core::graph::display_view_of_a_viewer::is_a_node_type_the_runtime_runs_for_itself;
 use crate::core::compiler::compiler_ops::function_node_island::tests::{
     a_graph_resolving_these_function_node_types, add_a_node, link,
 };
@@ -16,6 +16,7 @@ use crate::core::graph::{Graph, OutputLinkPortRef};
 use crate::core::runtime::streams_loaded_in_this_runtime::live_graph_reconciled_to_a_graph_document::{
     the_live_links_as_given_by_node_uuid_of, the_live_nodes_as_given_of,
 };
+use crate::core::runtime::streams_loaded_in_this_runtime::stream_step_coordinator::StepLedgerReading;
 use crate::core::test_support::{MockNode, MockOutputOnlyNode};
 
 fn a_texture() -> PinType {
@@ -186,8 +187,10 @@ fn a_listed_view_names_the_colour_space_it_writes() {
     assert_eq!(
         the_colour_space_a_listed_view_writes(
             &the_studio_config_listed(),
-            "sRGB - Display",
-            "ACES 2.0 - SDR 100 nits (Rec.709)"
+            &DisplayViewAViewerAsksFor {
+                display: "sRGB - Display".to_string(),
+                view: "ACES 2.0 - SDR 100 nits (Rec.709)".to_string()
+            },
         )
         .unwrap(),
         "sRGB - Display"
@@ -198,21 +201,64 @@ fn a_listed_view_names_the_colour_space_it_writes() {
 fn a_display_or_view_the_config_does_not_hold_is_refused_naming_those_it_does() {
     let listed = the_studio_config_listed();
 
-    let words = the_colour_space_a_listed_view_writes(&listed, "P3 - Display", "Raw")
-        .unwrap_err()
-        .to_string();
+    let words = the_colour_space_a_listed_view_writes(
+        &listed,
+        &DisplayViewAViewerAsksFor {
+            display: "P3 - Display".to_string(),
+            view: "Raw".to_string(),
+        },
+    )
+    .unwrap_err()
+    .to_string();
     assert!(
         words.contains("has no display \"P3 - Display\"; it has \"sRGB - Display\""),
         "{words}"
     );
 
-    let words = the_colour_space_a_listed_view_writes(&listed, "sRGB - Display", "Filmic")
-        .unwrap_err()
-        .to_string();
+    let words = the_colour_space_a_listed_view_writes(
+        &listed,
+        &DisplayViewAViewerAsksFor {
+            display: "sRGB - Display".to_string(),
+            view: "Filmic".to_string(),
+        },
+    )
+    .unwrap_err()
+    .to_string();
     assert!(
         words.contains(
             "has no view \"Filmic\"; it has \"ACES 2.0 - SDR 100 nits (Rec.709)\", \"Un-tone-mapped\""
         ),
         "{words}"
+    );
+}
+
+#[test]
+fn no_step_of_a_stepped_stream_waits_on_a_viewers_display_view_or_its_link() {
+    let (graph, camera, reader, display_view) =
+        a_camera_read_by_a_node_and_a_viewers_display_view();
+    let link_into_the_display_view = graph
+        .traversal()
+        .e(())
+        .iter()
+        .find(|link| link.to_port().node_run_id() == &display_view)
+        .map(|link| link.id.to_string())
+        .unwrap();
+
+    let reading = StepLedgerReading::read_off(&graph);
+
+    let mut nodes_read: Vec<&String> = reading.nodes_by_node_run_id.keys().collect();
+    nodes_read.sort_unstable();
+    let mut expected = [camera.to_string(), reader.to_string()];
+    expected.sort_unstable();
+    assert_eq!(nodes_read, expected.iter().collect::<Vec<_>>());
+    assert!(
+        reading
+            .link_ids_off_the_balance
+            .contains(&link_into_the_display_view)
+    );
+    assert!(
+        !reading
+            .links_by_link_id
+            .contains_key(&link_into_the_display_view)
     );
 }

@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use streamlib::sdk::runtime::OutputPortViewerHeldOpen;
 use streamlib_control_contract::{
-    CloseViewerRequest, DisplayViewAViewerAsksFor, LogsRequest, OpenViewerRequest,
-    SetStreamClockScaleRequest, SetStreamTimeHeldRequest,
+    CloseViewerRequest, LogsRequest, OpenViewerRequest, SetStreamClockScaleRequest,
+    SetStreamTimeHeldRequest,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     CloseViewerToolResult, LogsToolResult, OpenViewerToolResult, SetStreamClockScaleToolResult,
@@ -152,13 +152,13 @@ impl ControlOperationDispatcher {
                     .open_a_viewer_of_an_output_port(node_id, port, viewer_process_id)
                     .await
             }
-            Some(DisplayViewAViewerAsksFor { display, view }) => {
+            Some(display_view) => {
                 stream_operations
                     .open_a_viewer_of_an_output_port_through_a_display_view(
                         node_id,
                         port,
                         viewer_process_id,
-                        (display, view),
+                        display_view,
                     )
                     .await
             }

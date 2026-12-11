@@ -6100,7 +6100,8 @@ export interface DisplayViewAViewerAsksFor {
    */
   display: string;
   /**
-   * The view onto the display, by its name in the project's OpenColorIO setup, such as `ACES 2.0 - SDR 100 nits (Rec.709)`.
+   * The view onto the display, by its name in the project's OpenColorIO setup, such as
+   * `ACES 2.0 - SDR 100 nits (Rec.709)`.
    */
   view: string;
 }

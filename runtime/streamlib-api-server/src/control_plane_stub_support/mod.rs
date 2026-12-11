@@ -28,7 +28,7 @@ macro_rules! every_reserved_slot_reader_is_unreachable {
             node_id: String,
             port_name: String,
             process_id_of_the_viewer: Option<u32>,
-            _display_view: (String, String),
+            _display_view: ::streamlib_runtime_client_contract::local_api_wire_contract::DisplayViewAViewerAsksFor,
         ) -> ::streamlib::sdk::runtime::BoxFuture<
             '_,
             ::streamlib::sdk::error::Result<::streamlib::sdk::runtime::OutputPortViewerHeldOpen>,
