@@ -19,6 +19,7 @@ from tatolab.scene import SceneState
 from tatolab.scene.scene_render_dome_suns import (
     DOME_SUN_THRESHOLD_TIMES_MEAN,
     MOST_DOME_SUNS,
+    SUNS_IMAGE_CHANNELS,
     SUNS_IRRADIANCE_BINDING,
     SUNS_SPECULAR_BINDING,
     DomeSun,
@@ -118,7 +119,7 @@ def test_a_bright_patch_is_pulled_out_of_the_image_as_a_sun_shining_from_it():
 
     solid_angle = solid_angles(HEIGHT, WIDTH)
     threshold = DOME_SUN_THRESHOLD_TIMES_MEAN * (light[..., 0] * solid_angle).sum() / (4.0 * math.pi)
-    assert taken_by_sun.shape == (HEIGHT, WIDTH, MOST_DOME_SUNS)
+    assert taken_by_sun.shape == (HEIGHT, WIDTH, SUNS_IMAGE_CHANNELS)
     assert numpy.allclose(taken_by_sun[PATCH_ROWS, PATCH_COLUMNS, 0], 256.0 - threshold)
     outside = numpy.ones((HEIGHT, WIDTH), bool)
     outside[PATCH_ROWS, PATCH_COLUMNS] = False
@@ -146,10 +147,10 @@ def test_only_the_brightest_patches_carrying_enough_of_the_light_are_suns():
     suns, taken_by_sun = suns_of_an_image(light)
 
     assert len(suns) == MOST_DOME_SUNS
-    expected = [direction_of(4.5, column + 0.5) for column in (50, 40, 30, 20)]
+    expected = [direction_of(4.5, column + 0.5) for column in (50, 40, 30, 20)[:MOST_DOME_SUNS]]
     for sun, towards in zip(suns, expected):
         assert numpy.dot(sun.towards, towards) == pytest.approx(1.0, abs=1e-3)
-    assert [bool(taken_by_sun[4:6, column, number].all()) for number, column in enumerate((50, 40, 30, 20))] == [True] * 4
+    assert [bool(taken_by_sun[4:6, column, number].all()) for number, column in enumerate((50, 40, 30, 20)[:MOST_DOME_SUNS])] == [True] * MOST_DOME_SUNS
     assert not taken_by_sun[4:6, 0:2].any(), "a patch left over stays in the dome alone"
     assert not taken_by_sun[26, 30].any()
 

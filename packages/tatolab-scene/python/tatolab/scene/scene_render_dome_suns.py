@@ -24,7 +24,9 @@ from typing import Any
 import numpy
 
 #: The most suns pulled out of one image; the light of the rest stays in the dome.
-MOST_DOME_SUNS = 4
+MOST_DOME_SUNS = 2
+#: How many channels the image of the suns' light has, one for each sun, the rest left dark.
+SUNS_IMAGE_CHANNELS = 4
 #: Light this many times the image's mean radiance is a patch's.
 DOME_SUN_THRESHOLD_TIMES_MEAN = 4.0
 #: The least share of the image's light a patch carries to be lit as a sun.
@@ -93,9 +95,9 @@ def _connected(mask: "numpy.ndarray") -> "numpy.ndarray":
 def suns_of_an_image(light: "numpy.ndarray") -> "tuple[list[DomeSun], numpy.ndarray]":
     """The suns of `light`, a latitude-longitude image's linear red, green and blue, the
     brightest first, in the image's frame, and an image of their light, each sun's brightness
-    in its own of `MOST_DOME_SUNS` channels."""
+    in its own of `SUNS_IMAGE_CHANNELS` channels."""
     height, width, _ = light.shape
-    taken_by_sun = numpy.zeros((height, width, MOST_DOME_SUNS))
+    taken_by_sun = numpy.zeros((height, width, SUNS_IMAGE_CHANNELS))
     latitude, longitude = _directions_of(height, width)
     solid_angle = numpy.cos(latitude)[:, None] * (2.0 * math.pi / width) * (math.pi / height)
     brightness = light @ LUMINANCE
@@ -201,7 +203,7 @@ class DomeSuns:
 
 #: The least share of a pixel's light a sun's shadow is read for: below it, the dome's ambient
 #: occlusion stands for its shadow, a difference too small to show.
-SMALLEST_VISIBLE_SUN_SHARE = 0.01
+SMALLEST_VISIBLE_SUN_SHARE = 0.02
 #: The bindings of the cubes of the suns' light, prefiltered as the dome's are, a sun to each
 #: channel.
 SUNS_SPECULAR_BINDING = "dome_suns_specular"
