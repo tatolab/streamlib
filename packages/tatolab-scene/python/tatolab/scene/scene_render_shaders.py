@@ -24,6 +24,7 @@ from .scene_render_card_slots import (
 from .scene_render_frame_passes import HDR_BRIGHTEST
 from .scene_render_area_lights import AREA_LIGHT_SLANG
 from .scene_render_occlusion import AMBIENT_OCCLUSION_READ_SLANG
+from .scene_render_reflections import SCENE_REFLECTIONS_READ_SLANG
 from .scene_render_shadows import SHADOW_READ_SLANG
 from .scene_render_environment import (
     DFG_BINDING,
@@ -65,6 +66,10 @@ AREA_LIGHT_TABLE_BINDING_NUMBER = AMBIENT_OCCLUSION_BINDING_NUMBER + 1
 CARD_SHADOW_ATLAS_BINDING_NUMBER = AREA_LIGHT_TABLE_BINDING_NUMBER + 1
 #: The binding of the images again, read through a sampler that clamps at their edges.
 CLAMPED_IMAGES_BINDING_NUMBER = CARD_SHADOW_ATLAS_BINDING_NUMBER + 1
+#: The bindings of the scene's reflections the colour pass reads in place of the dome's and the
+#: nearness they were traced for, past the one a MaterialX pass binds its own values at.
+SCENE_REFLECTIONS_BINDING_NUMBER = CLAMPED_IMAGES_BINDING_NUMBER + 2
+SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER = SCENE_REFLECTIONS_BINDING_NUMBER + 1
 
 #: The textures' layout, as the wheel's Rust writes them.
 _LAYOUT_SLANG = "\n".join(
@@ -702,6 +707,7 @@ float3 fresnel_schlick(float cosine, float3 f0) {
 static const float SPECULAR_LEVELS = THE_SPECULAR_LEVELS;
 THE_SHADOW_READ
 THE_AMBIENT_OCCLUSION_READ
+THE_SCENE_REFLECTIONS_READ
 THE_AREA_LIGHT_READ
 
 // The light a dome reflects towards the eye and scatters off the surface, by the split sum
@@ -709,9 +715,10 @@ THE_AREA_LIGHT_READ
 // surface's roughness, scaled and biased by the table of F0's share, and the light over the
 // hemisphere for the diffuse part. A dome lit from its image reads it from the cubes in the
 // stage's space; one without an image, or the soft light a scene without lights is lit by,
-// sends `radiance` from every direction.
+// sends `radiance` from every direction. Its reflected light gives way by `scene_share` to the
+// scene's own, which `scene_reflected` adds once.
 float3 dome_reflected(float3 n, float3 v, float3 radiance, bool from_the_image, float3 diffuse,
-                      float3 f0, float roughness) {
+                      float3 f0, float roughness, float scene_share) {
     float n_dot_v = saturate(dot(n, v));
     float2 dfg = THE_DFG_BINDING.SampleLevel(float2(n_dot_v, roughness), 0.0).xy;
     float3 reflected_light = radiance;
@@ -725,7 +732,17 @@ float3 dome_reflected(float3 n, float3 v, float3 radiance, bool from_the_image, 
     // The light the single-scattering lobe loses comes back as Filament's multiple-scattering
     // compensation does.
     float3 compensation = 1.0 + f0 * (1.0 / max(dfg.x + dfg.y, 1e-4) - 1.0);
-    return diffuse * scattered_light + reflected_light * (f0 * dfg.x + dfg.y) * compensation;
+    return diffuse * scattered_light
+         + reflected_light * (1.0 - scene_share) * (f0 * dfg.x + dfg.y) * compensation;
+}
+
+// The scene's own light `reflection` holds, reflected towards the eye by the split sum's same
+// share of F0, by the share the reflections found for it.
+float3 scene_reflected(float3 n, float3 v, float3 f0, float roughness, float4 reflection) {
+    if (reflection.a <= 0.0) return float3(0.0, 0.0, 0.0);
+    float2 dfg = THE_DFG_BINDING.SampleLevel(float2(saturate(dot(n, v)), roughness), 0.0).xy;
+    float3 compensation = 1.0 + f0 * (1.0 / max(dfg.x + dfg.y, 1e-4) - 1.0);
+    return reflection.rgb * reflection.a * (f0 * dfg.x + dfg.y) * compensation;
 }
 
 // The light reflected towards the eye from one light arriving along `l` with `radiance`.
@@ -837,12 +854,13 @@ Drawn main(VertexToFragment fragment) {
     // A see-through surface that keeps its reflection scatters light only where it is opaque.
     if (!fades_all) diffuse *= opacity;
     float3 colour = float3(0.0, 0.0, 0.0);
+    float4 reflection = scene_reflection_reaching(fragment.clip_position, fragment.camera_depth);
     if (view.light_count == 0u) {
         // A scene without lights is lit as a viewer opens a model: a soft light all around and
         // a key light from above the camera.
         float3 up = (view.flags & FLAG_Z_UP) != 0u ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0);
-        colour += dome_reflected(n, v, float3(0.6, 0.6, 0.6), false, diffuse, f0, roughness)
-                * occlusion;
+        colour += dome_reflected(n, v, float3(0.6, 0.6, 0.6), false, diffuse, f0, roughness,
+                                 reflection.a) * occlusion;
         colour += reflected(n, v, normalize(-view.forward + up * 0.6), float3(2.4, 2.4, 2.4),
                             diffuse, f0, alpha);
     }
@@ -856,7 +874,7 @@ Drawn main(VertexToFragment fragment) {
         float3 facing = texel_of(records, at + 3).xyz;
         if (kind_intensity_cone_size.x > 3.5) {
             colour += dome_reflected(n, v, radiance, colour_from_the_image.w > 0.5, diffuse, f0,
-                                     roughness) * occlusion;
+                                     roughness, reflection.a) * occlusion;
             continue;
         }
         float3 l = -facing;
@@ -885,6 +903,7 @@ Drawn main(VertexToFragment fragment) {
             colour += reflected(n, v, l, radiance, diffuse, f0, alpha);
         }
     }
+    colour += scene_reflected(n, v, f0, roughness, reflection);
     // A blended material is laid over what is drawn behind it, which the drawing orders before it.
     if (fades_all) return drawn(colour + emissive, 0.0, opacity);
     return drawn_over(colour + emissive, 0.0, opacity);
@@ -908,12 +927,31 @@ Drawn main(VertexToFragment fragment) {
         "THE_AMBIENT_OCCLUSION_BINDING_NUMBER", str(AMBIENT_OCCLUSION_BINDING_NUMBER)
     ),
 ).replace(
+    "THE_SCENE_REFLECTIONS_READ",
+    SCENE_REFLECTIONS_READ_SLANG.replace(
+        "THE_SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER", str(SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER)
+    ).replace("THE_SCENE_REFLECTIONS_BINDING_NUMBER", str(SCENE_REFLECTIONS_BINDING_NUMBER)),
+).replace(
     "THE_AREA_LIGHT_READ",
     AREA_LIGHT_SLANG.replace("THE_AREA_LIGHT_TABLE_NUMBER", str(AREA_LIGHT_TABLE_BINDING_NUMBER)),
 )
 
 SCENE_RENDER_DEPTH_FRAGMENT_SLANG = _SHARED_SLANG + """
-// What the depth and normals pass draws: each pixel's nearness, and its surface's normal.
+// The roughness the reflections read a surface's reflection by, as the colour pass shades it:
+// -1 for a glowing surface, which lights nothing and so is not reflected, and 1 for a camera
+// card, whose video reflects nothing.
+float reflected_roughness(VertexToFragment fragment) {
+    if (fragment.card != 0) return 1.0;
+    if (fragment.material < 0) return 0.5;
+    uint record = material_record(fragment.material);
+    float2 st = fragment.texture_coordinates;
+    float3 glow = material_input(input_texel(record, 4), st).rgb;
+    if (max(glow.r, max(glow.g, glow.b)) > 0.0) return -1.0;
+    return saturate(material_input(input_texel(record, 3), st).x);
+}
+
+// What the depth and normals pass draws: each pixel's nearness, and its surface's normal with
+// the roughness it reflects by in alpha.
 struct DepthAndNormal {
     float nearness : SV_Target0;
     float4 normal : SV_Target1;
@@ -935,7 +973,7 @@ DepthAndNormal main(VertexToFragment fragment) {
     // In world space, turned to the side the eye sees, as the colour pass lights it.
     float3 n = normalize(fragment.world_normal);
     if (dot(n, towards_the_eye(fragment)) < 0.0) n = -n;
-    result.normal = float4(n, 1.0);
+    result.normal = float4(n, reflected_roughness(fragment));
     return result;
 }
 """

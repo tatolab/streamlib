@@ -28,8 +28,8 @@ HDR_COLOUR_FORMAT = "rgba16_float"
 #: How much of each pixel is a camera card's or background's video, shown as it arrives rather
 #: than tone mapped, in red, with the coverage the colour pass blends by in alpha.
 SHOWN_AS_IT_ARRIVES_FORMAT = "rgba8_unorm"
-#: Each pixel's surface normal in world space, facing the eye, with 1 in alpha where a surface is
-#: drawn, for the passes that shade from the scene's shape.
+#: Each pixel's surface normal in world space, facing the eye, with the roughness its reflection
+#: is read by in alpha, -1 for a glowing surface, for the passes that shade from the scene's shape.
 NORMALS_FORMAT = "rgba16_float"
 #: A camera card's video taken back through the inverse of the view the scene-linear picture is
 #: shown through: light, premultiplied by coverage as the picture it was read from.

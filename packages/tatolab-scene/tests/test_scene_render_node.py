@@ -76,7 +76,7 @@ def test_a_stage_is_drawn_into_colour_and_depth_from_its_corners_vertex_and_inde
         assert draw["extent"] == (64, 32)
         assert draw["depth_target"].format == "depth32_float"
         lit_by = (
-            {"environment_specular", "environment_irradiance", "environment_dfg", "shadow_views", "shadow_atlas", "card_shadow_atlas", "ambient_occlusion", "area_light_table"}
+            {"environment_specular", "environment_irradiance", "environment_dfg", "shadow_views", "shadow_atlas", "card_shadow_atlas", "ambient_occlusion", "scene_reflections", "scene_reflections_nearness", "area_light_table"}
             if kernel is colour_kernel
             else set()
         )
@@ -124,8 +124,8 @@ def test_each_frame_reports_its_whole_time_and_each_drawn_parts_time(tmp_path: P
     first = [name for name, _ in ctx.timings]
     assert first == [
         "take_up", "cards", "view and index buffer", "frame passes", "depth and normals",
-        "occlusion", "occlusion smoothing", "colour", "tone map", "whole frame",
-    ]
+        "occlusion", "colour", "tone map", "whole frame",
+    ], "a first frame has no frame before to reflect"
     assert set(first) - {"whole frame"} <= set(SCENE_RENDER_TIMED_PARTS)
     assert all(milliseconds >= 0.0 for _, milliseconds in ctx.timings)
 
@@ -133,7 +133,7 @@ def test_each_frame_reports_its_whole_time_and_each_drawn_parts_time(tmp_path: P
     each_frame(ctx)
     assert [name for name, _ in ctx.timings] == [
         "cards", "view and index buffer", "frame passes", "depth and normals", "occlusion",
-        "occlusion smoothing", "colour", "tone map", "whole frame",
+        "reflections", "colour", "tone map", "whole frame",
     ], "the scene is taken up once, so later frames report no take_up"
 
 
@@ -146,11 +146,24 @@ def test_each_frame_draws_its_passes_in_one_batch(tmp_path: Path):
     colour_kernel, depth_kernel, _, tone_map_kernel = ctx.gpu_full_access.kernels[:4]
     scan_kernel = kernel_labelled(ctx, "scene-render-occlusion-scan")
     smoothing_kernel = kernel_labelled(ctx, "scene-render-occlusion-smoothing")
+    scene_linear_kernel = kernel_labelled(ctx, "scene-render-scene-linear")
+    trace_kernel = kernel_labelled(ctx, "scene-render-reflections")
+    reflections_smoothing_kernel = kernel_labelled(ctx, "scene-render-reflections-smoothing")
     assert ctx.gpu_limited_access.batches == [
-        [depth_kernel, scan_kernel, smoothing_kernel, colour_kernel, tone_map_kernel, kernel_labelled(ctx, "scene-render-scene-linear")]
-    ] * 2, (
-        "each frame hands the engine its depth and normals, occlusion, colour and tone map passes "
-        "as one batch"
+        [depth_kernel, scan_kernel, smoothing_kernel, colour_kernel, tone_map_kernel, scene_linear_kernel],
+        [
+            depth_kernel,
+            scan_kernel,
+            smoothing_kernel,
+            trace_kernel,
+            reflections_smoothing_kernel,
+            colour_kernel,
+            tone_map_kernel,
+            scene_linear_kernel,
+        ],
+    ], (
+        "each frame hands the engine its depth and normals, occlusion, reflections from the "
+        "second on, colour and tone map passes as one batch"
     )
 
 
@@ -174,7 +187,8 @@ def test_the_depth_picture_is_drawn_into_its_own_target_and_handed_on_in_a_stora
     (draw,) = depth_kernel.draws
     drawn, _normals = draw["color_targets"]
     assert drawn.format == "r32_float" and "render_attachment" in drawn.usage
-    ((copied_from, handed_on),) = ctx.gpu_limited_access.copies
+    # Copied out last, after the light the next frame's reflections read.
+    copied_from, handed_on = ctx.gpu_limited_access.copies[-1]
     assert copied_from == drawn.surface_id
     assert handed_on.format == "r32_float"
     assert handed_on.usage == ["storage_binding", "texture_binding"], (
@@ -808,6 +822,7 @@ def test_the_finish_inputs_mark_the_value_that_turns_each_off():
     }
     assert {name: value for name, value in off.items() if value is not None} == {
         "ambient_occlusion": False,
+        "reflections": False,
         "anti_aliasing": False,
         "bloom": False,
         "light_wrap": 0.0,

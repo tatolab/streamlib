@@ -320,6 +320,8 @@ class RecordingKernel:
             dict.fromkeys(
                 [
                     *re.findall(r"\[\[vk::binding\(\d+, 0\)\]\]\s*\w+(?:<[^>]*>)?\s+(\w+)\s*(?:\[[^\]]*\])?\s*;", sources),
+                    # A uniform block is bound by its name, as bytes.
+                    *re.findall(r"\[\[vk::binding\(\d+, 0\)\]\]\s*cbuffer\s+(\w+)", sources),
                     # A kernel OCIO's shader is drawn by names each sampler it reads.
                     *(arguments.get("samplers") or {}),
                 ]
@@ -422,6 +424,7 @@ def a_scene_render(
     face_points: "StatesArriving | None" = None,
     play_camera_time_samples: "ValueInput | None" = None,
     ambient_occlusion: "ValueInput | None" = None,
+    reflections: "ValueInput | None" = None,
     anti_aliasing: "ValueInput | None" = None,
     bloom: "ValueInput | None" = None,
     light_wrap: "ValueInput | None" = None,
@@ -436,6 +439,7 @@ def a_scene_render(
         exposure=ValueInput(exposure),
         play_camera_time_samples=play_camera_time_samples or ValueInput(False),
         ambient_occlusion=ambient_occlusion or ValueInput(True),
+        reflections=reflections or ValueInput(True),
         # The finish and the light wrap are off unless a test turns them on, so a test of
         # another pass sees the colour pass's light reach the tone map.
         anti_aliasing=anti_aliasing or ValueInput(False),
