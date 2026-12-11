@@ -279,12 +279,12 @@ fn open_of_a_dir_that_is_not_a_directory_is_refused_before_any_call() {
 }
 
 #[test]
-fn cancel_prints_a_queued_actions_cancel_and_a_running_ones_cancelling() {
+fn cancel_prints_a_queued_actions_cancel_and_a_running_ones_canceling() {
     for (cancel_answer, printed_line) in [
-        (r#"{"action":"R-3","state":"cancelled"}"#, "R-3 cancelled\n"),
+        (r#"{"action":"R-3","state":"canceled"}"#, "R-3 canceled\n"),
         (
             r#"{"action":"R-3","state":"in_progress"}"#,
-            "R-3 cancelling: it stops at the step it is on, then ends cancelled\n",
+            "R-3 canceling: it stops at the step it is on, then ends canceled\n",
         ),
     ] {
         let (isolated_machine_directories, stub_local_api_server) = a_runtime_answering(

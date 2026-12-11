@@ -79,7 +79,7 @@ where
 }
 
 /// `/control/ws`'s route: each WebSocket is served until it closes or `local_api_stopping_token`
-/// is cancelled.
+/// is canceled.
 pub(crate) fn control_json_rpc_websocket_route<S>(
     dispatcher: ControlOperationDispatcher,
     project_repositories: Arc<ProjectRepositoriesOpenInThisRuntime>,

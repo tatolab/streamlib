@@ -5,7 +5,7 @@
 //! landmarks node sees, a `HeadOccluder` that hides what is behind that head, and a
 //! `CameraBackground` that draws the live video behind the scene.
 //!
-//! Face landmarks' head transform takes MediaPipe's canonical face, in centimetres, to where
+//! Face landmarks' head transform takes MediaPipe's canonical face, in centimeters, to where
 //! the head is in front of the camera, the camera at the origin looking down its -Z with +Y up,
 //! as a USD camera looks. A face anchor composes that under the stage's camera, so what is
 //! under it sits on the face as the camera sees it.
@@ -26,15 +26,15 @@ pub const HEAD_TRANSFORM: &str = "headTransform";
 /// The face anchor's attribute naming the point of the face it is attached to.
 const ATTACHMENT: &str = "attachment";
 
-/// Where a head is before a face is seen: half a metre in front of the camera, looking at it.
+/// Where a head is before a face is seen: half a meter in front of the camera, looking at it.
 const HEAD_TRANSFORM_UNSEEN: [f64; 3] = [0.0, 0.0, -50.0];
 
-/// The stage's unit, in metres, where it authors no `metersPerUnit`, as USD defaults it.
-const METRES_PER_UNIT_DEFAULT: f64 = 0.01;
+/// The stage's unit, in meters, where it authors no `metersPerUnit`, as USD defaults it.
+const METERS_PER_UNIT_DEFAULT: f64 = 0.01;
 
-/// The points of the canonical face a face anchor attaches to, in centimetres, by the token
+/// The points of the canonical face a face anchor attaches to, in centimeters, by the token
 /// its `attachment` names: MediaPipe's canonical face model's points, an eye the middle of its
-/// two corners and the mouth the middle of its lips, and the head's centre between the ears.
+/// two corners and the mouth the middle of its lips, and the head's center between the ears.
 /// The face looks along its +Z, its left toward +X.
 const ATTACHMENTS: [(&str, [f64; 3]); 8] = [
     ("headCenter", HEAD_CENTER),
@@ -47,34 +47,34 @@ const ATTACHMENTS: [(&str, [f64; 3]); 8] = [
     ("rightEye", [-3.1511455, 2.624618, 3.465663]),
 ];
 
-/// The centre of the head, in the canonical face's centimetres: level with the ears and
+/// The center of the head, in the canonical face's centimeters: level with the ears and
 /// halfway from the nose's tip to the back of the head.
 const HEAD_CENTER: [f64; 3] = [0.0, 0.7, -2.5];
 
-/// The middle of the canonical face's 468 points, in its centimetres, which the depths of the
+/// The middle of the canonical face's 468 points, in its centimeters, which the depths of the
 /// face points Face landmarks hands on are measured from: each frame's points' depths average 0.
 const FACE_POINTS_MIDDLE: [f64; 3] = [0.0, -0.676, 4.159];
 
 /// How far forward of the canonical face's origin, which the head transform carries, the plane a
-/// live face hides nothing in front of is, in centimetres: half a centimetre ahead of the eyes,
+/// live face hides nothing in front of is, in centimeters: half a centimeter ahead of the eyes,
 /// so what is worn on the face, such as the frame of a pair of glasses, always shows, while what
 /// runs back past it, such as their arms, hides behind the face.
 const FRONT_PLANE_FORWARD: f64 = 4.0;
 
-/// Where a head occluder is centred, in the canonical face's centimetres: a centimetre behind
-/// the head's centre, so its front stays behind the eyes.
-const OCCLUDER_CENTRE: [f64; 3] = [0.0, 0.7, -3.5];
+/// Where a head occluder is centered, in the canonical face's centimeters: a centimeter behind
+/// the head's center, so its front stays behind the eyes.
+const OCCLUDER_CENTER: [f64; 3] = [0.0, 0.7, -3.5];
 
-/// How far a head occluder reaches from its centre, in centimetres, where it authors no
+/// How far a head occluder reaches from its center, in centimeters, where it authors no
 /// `radii`: out to inside the canonical face's temples, 7.7 cm to each side, so the near arm of
 /// a pair of glasses resting on them shows, and behind the eyes and the nose's bridge, so every
-/// point a face anchor attaches to but the head's centre stands in front of it.
+/// point a face anchor attaches to but the head's center stands in front of it.
 const HEAD_RADII_DEFAULT: [f64; 3] = [7.2, 11.0, 7.0];
 
 /// How square a head occluder is seen from above: the exponent of the superellipse its level
 /// cuts are, 2 for an ellipse. A head is flat at its sides and back, so at 4 the occluder fills
 /// out beside the head from the temples back, where the far arm of a pair of glasses runs and an
-/// ellipse as wide at the temples curves away from it. The arm's first few centimetres behind
+/// ellipse as wide at the temples curves away from it. The arm's first few centimeters behind
 /// its hinge, ahead of the temple, stay outside: seen from a turned head's far side they pass in
 /// front of the face, as on a real head, and the near arm's same stretch must not fall inside.
 const OCCLUDER_SQUARENESS: f64 = 4.0;
@@ -99,31 +99,31 @@ pub struct DrawnBackground {
 pub struct DrawnFace {
     /// The head occluder prim's path.
     pub path: String,
-    /// Takes a point in front of the stage's camera, in centimetres, the camera at the origin
+    /// Takes a point in front of the stage's camera, in centimeters, the camera at the origin
     /// looking down its -Z with +Y up, into the stage.
     pub world: Mat4d,
-    /// How far in front of the camera the middle of the face's points is, in centimetres, which
+    /// How far in front of the camera the middle of the face's points is, in centimeters, which
     /// the face points' depths are measured from.
     pub points_depth: f64,
-    /// The plane the face hides nothing in front of, in front of the camera in centimetres: which
+    /// The plane the face hides nothing in front of, in front of the camera in centimeters: which
     /// way the face looks, then how far along that the plane is from the camera, so a point `p`
     /// is in front of it where `facing · p` is more.
     pub front_plane: [f64; 4],
 }
 
-/// How many stage units a centimetre is.
-fn units_per_centimetre(stage: &usd::Stage) -> f64 {
-    let metres_per_unit = stage
+/// How many stage units a centimeter is.
+fn units_per_centimeter(stage: &usd::Stage) -> f64 {
+    let meters_per_unit = stage
         .stage_metadata("metersPerUnit")
         .ok()
         .flatten()
         .and_then(|value| f64::try_from(value).ok())
-        .filter(|metres| metres.is_finite() && *metres > 0.0)
-        .unwrap_or(METRES_PER_UNIT_DEFAULT);
-    0.01 / metres_per_unit
+        .filter(|meters| meters.is_finite() && *meters > 0.0)
+        .unwrap_or(METERS_PER_UNIT_DEFAULT);
+    0.01 / meters_per_unit
 }
 
-/// The canonical face's point `attachment` names, the head's centre for one it does not name.
+/// The canonical face's point `attachment` names, the head's center for one it does not name.
 fn attachment_point(attachment: Option<&str>) -> [f64; 3] {
     ATTACHMENTS
         .iter()
@@ -190,7 +190,7 @@ pub(crate) fn face_anchor_over(
 }
 
 /// The head transform `anchor` is driven with, as USD writes a matrix, taking a row vector on
-/// its left; a head half a metre in front of the camera before one is.
+/// its left; a head half a meter in front of the camera before one is.
 fn head_transform_of(anchor: &usd::Prim) -> Mat4d {
     anchor
         .attribute(HEAD_TRANSFORM)
@@ -200,12 +200,12 @@ fn head_transform_of(anchor: &usd::Prim) -> Mat4d {
         .unwrap_or_else(|| Mat4d::translation(HEAD_TRANSFORM_UNSEEN))
 }
 
-/// The transform taking a point in front of the stage's camera, in centimetres, the camera at
+/// The transform taking a point in front of the stage's camera, in centimeters, the camera at
 /// the origin looking down its -Z with +Y up, into the stage. A stage without a camera sees from
 /// the origin down -Z.
-fn camera_centimetres_into_the_stage(stage: &usd::Stage) -> Result<Mat4d, SceneRefusal> {
+fn camera_centimeters_into_the_stage(stage: &usd::Stage) -> Result<Mat4d, SceneRefusal> {
     let camera = the_stage_cameras_world(stage)?.unwrap_or(Mat4d::IDENTITY);
-    Ok(Mat4d::scale([units_per_centimetre(stage); 3]) * camera)
+    Ok(Mat4d::scale([units_per_centimeter(stage); 3]) * camera)
 }
 
 /// The world transform of the face anchor `anchor`: its point of the head, where the stage's
@@ -215,15 +215,15 @@ pub(crate) fn face_anchor_world(
     stage: &usd::Stage,
     anchor: &usd::Prim,
 ) -> Result<Mat4d, SceneRefusal> {
-    let units = units_per_centimetre(stage);
+    let units = units_per_centimeter(stage);
     let attached_at = attachment_point(attachment_of(anchor).as_ref().map(tf::Token::as_str));
-    // Row vectors: a point under the anchor, in stage units, is taken to centimetres, to the
+    // Row vectors: a point under the anchor, in stage units, is taken to centimeters, to the
     // attached point of the canonical face, through the head transform in front of the camera,
     // and from there into the stage.
     Ok(Mat4d::scale([1.0 / units; 3])
         * Mat4d::translation(attached_at)
         * head_transform_of(anchor)
-        * camera_centimetres_into_the_stage(stage)?)
+        * camera_centimeters_into_the_stage(stage)?)
 }
 
 /// The live face the head occluder `prim` under the face anchor `anchor` also hides what is
@@ -239,13 +239,13 @@ pub fn drawn_face(
     let on_the_plane = head.transform([0.0, 0.0, FRONT_PLANE_FORWARD].into());
     Ok(DrawnFace {
         path: prim.path().to_string(),
-        world: camera_centimetres_into_the_stage(stage)?,
+        world: camera_centimeters_into_the_stage(stage)?,
         points_depth: -points_middle.z,
         front_plane: [facing.x, facing.y, facing.z, facing.dot(on_the_plane)],
     })
 }
 
-/// The head occluder `prim`, behind the head's centre when it is under the face anchor `anchor`,
+/// The head occluder `prim`, behind the head's center when it is under the face anchor `anchor`,
 /// wherever on the face the anchor is attached; `radii` long along each axis, in the stage's
 /// units. Its own transform moves it from there, rotating and scaling it about the point the
 /// anchor is attached to.
@@ -254,18 +254,18 @@ pub fn drawn_head_occluder(
     prim: &usd::Prim,
     anchor: Option<&usd::Prim>,
 ) -> Result<DrawnMesh, SceneRefusal> {
-    let units = units_per_centimetre(stage);
+    let units = units_per_centimeter(stage);
     let radii = triple_of(&prim.attribute("radii"))
-        .unwrap_or(HEAD_RADII_DEFAULT.map(|centimetres| centimetres * units));
-    let centre = match anchor {
+        .unwrap_or(HEAD_RADII_DEFAULT.map(|centimeters| centimeters * units));
+    let center = match anchor {
         Some(anchor) => {
             let attached_at =
                 attachment_point(attachment_of(anchor).as_ref().map(tf::Token::as_str));
-            std::array::from_fn(|axis| (OCCLUDER_CENTRE[axis] - attached_at[axis]) * units)
+            std::array::from_fn(|axis| (OCCLUDER_CENTER[axis] - attached_at[axis]) * units)
         }
         None => [0.0; 3],
     };
-    let (positions, normals) = head_occluder_corners(centre, radii);
+    let (positions, normals) = head_occluder_corners(center, radii);
     Ok(DrawnMesh {
         path: prim.path().to_string(),
         world: world_transform(stage, prim.path())?,
@@ -286,10 +286,10 @@ pub fn drawn_head_occluder(
     })
 }
 
-/// The corners of a head occluder centred at `centre` and `radii` long along each axis, three
+/// The corners of a head occluder centered at `center` and `radii` long along each axis, three
 /// to a triangle, and the normal at each: a body whose level cuts are superellipses of
-/// `OCCLUDER_SQUARENESS` and whose upright cuts through its centre are ellipses.
-fn head_occluder_corners(centre: [f64; 3], radii: [f64; 3]) -> (Vec<[f32; 3]>, Vec<[f32; 3]>) {
+/// `OCCLUDER_SQUARENESS` and whose upright cuts through its center are ellipses.
+fn head_occluder_corners(center: [f64; 3], radii: [f64; 3]) -> (Vec<[f32; 3]>, Vec<[f32; 3]>) {
     // `value` raised to `power` with its sign kept.
     let signed_power = |value: f64, power: f64| value.signum() * value.abs().powf(power);
     let point = |ring: usize, segment: usize| {
@@ -301,7 +301,7 @@ fn head_occluder_corners(centre: [f64; 3], radii: [f64; 3]) -> (Vec<[f32; 3]>, V
             |[side, front]: [f64; 2]| [polar.sin() * side, polar.cos(), polar.sin() * front];
         let unit = on_the_ring(level_cut);
         let position: [f32; 3] =
-            std::array::from_fn(|axis| (centre[axis] + unit[axis] * radii[axis]) as f32);
+            std::array::from_fn(|axis| (center[axis] + unit[axis] * radii[axis]) as f32);
         // The body's surface gradient there, a radius stretching the gradient by its inverse.
         let leaning =
             on_the_ring(level_cut.map(|axis| signed_power(axis, OCCLUDER_SQUARENESS - 1.0)));

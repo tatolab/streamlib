@@ -30,9 +30,9 @@ use super::{
 ///
 /// Holds a single persistent `vk::CommandPool` + command buffer +
 /// completion fence ([`AdapterPersistentSubmitContext`]), reset and
-/// reused on every submit. The pool is lazy-initialised on the first
+/// reused on every submit. The pool is lazy-initialized on the first
 /// `run_copy_*` call so `new()` stays infallible. Single-threaded
-/// caller convention; future concurrent callers serialise through
+/// caller convention; future concurrent callers serialize through
 /// the inner [`Mutex`] (correct, just less concurrent than
 /// thread-local pools).
 pub struct InProcessCpuReadbackCopyTrigger<D: VulkanRhiDevice> {
@@ -54,7 +54,7 @@ impl<D: VulkanRhiDevice> InProcessCpuReadbackCopyTrigger<D> {
         }
     }
 
-    /// Number of times this trigger has materialised its persistent
+    /// Number of times this trigger has materialized its persistent
     /// command pool. Stays at 0 before the first submit, becomes 1
     /// after the first submit, and stays at 1 across every subsequent
     /// submit unless the pool is rebuilt (which never happens today

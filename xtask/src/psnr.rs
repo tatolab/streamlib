@@ -5,7 +5,7 @@
 //!
 //! Two verbs over one set of measurements ([`crate::codec_proof_image_measurement`]):
 //! `score` compares a decoded frame set to the references that produced it, and
-//! `bar-colors` is the test pattern's colour drift lock.
+//! `bar-colors` is the test pattern's color drift lock.
 //!
 //! Frames reach this tool as PNGs on disk, which the rig's ffmpeg decoded from
 //! an encoded track `tatolab-read-track` read at a relay. Nothing here touches a
@@ -33,7 +33,7 @@ const DECODED_SAMPLE_REFERENCE_STEM_SEPARATOR: &str = "__";
 /// `[0, 1]` scale.
 const DEFAULT_BAR_COLOR_DRIFT_TOLERANCE: f64 = 0.05;
 
-/// Each SMPTE bar's colour, in the bars' left-to-right order.
+/// Each SMPTE bar's color, in the bars' left-to-right order.
 type SmpteBarColors = [RgbOnTheUnitScale; SMPTE_BAR_COUNT];
 
 #[derive(Subcommand)]
@@ -49,7 +49,7 @@ pub enum PsnrCommand {
         /// Directory of reference PNGs.
         #[arg(long)]
         reference: PathBuf,
-        /// Corrupt every decoded frame with a known colour-management
+        /// Corrupt every decoded frame with a known color-management
         /// regression before scoring, to prove the gate is live.
         #[arg(long)]
         inject: Option<InjectedColorRegression>,
@@ -58,7 +58,7 @@ pub enum PsnrCommand {
         report: Option<PathBuf>,
     },
 
-    /// The test pattern's colour drift lock: each SMPTE bar's median colour,
+    /// The test pattern's color drift lock: each SMPTE bar's median color,
     /// averaged across a decoded frame set, compared to a checked-in baseline
     /// TSV. Each bar is a saturated primary, secondary or neutral, so a matrix
     /// mis-interpretation moves the bars it touches by more than a whole-frame
@@ -71,14 +71,14 @@ pub enum PsnrCommand {
         /// `--capture-baseline`.
         #[arg(long)]
         baseline: PathBuf,
-        /// Corrupt every frame with a known colour-management regression
+        /// Corrupt every frame with a known color-management regression
         /// before measuring.
         #[arg(long)]
         inject: Option<InjectedColorRegression>,
         /// Absolute drift a bar's channel may carry, on the `[0, 1]` scale.
         #[arg(long, default_value_t = DEFAULT_BAR_COLOR_DRIFT_TOLERANCE)]
         tolerance: f64,
-        /// Overwrite the baseline with this run's colours instead of comparing.
+        /// Overwrite the baseline with this run's colors instead of comparing.
         #[arg(long)]
         capture_baseline: bool,
         /// Provenance lines recorded in a captured baseline's header, repeatable
@@ -87,7 +87,7 @@ pub enum PsnrCommand {
         /// just re-checkable.
         #[arg(long)]
         baseline_note: Vec<String>,
-        /// Write each frame's bar colours as TSV.
+        /// Write each frame's bar colors as TSV.
         #[arg(long)]
         report: Option<PathBuf>,
     },
@@ -382,7 +382,7 @@ fn measure_bar_colors(
             .expect("the image list was checked non-empty above")
     });
     tracing::info!("══════════════════════════════════════════════════════════════════");
-    tracing::info!("  Test-pattern colour round trip: each bar's median colour");
+    tracing::info!("  Test-pattern color round trip: each bar's median color");
     tracing::info!("══════════════════════════════════════════════════════════════════");
     tracing::info!("  Samples:  {}", image_paths.len());
     for (bar_name, bar_color) in SMPTE_BAR_NAMES.iter().zip(&rig_wide_bar_colors) {
@@ -434,7 +434,7 @@ fn compare_bar_colors_to_baseline(
 
     anyhow::ensure!(
         drifted_bar_channel_names.is_empty(),
-        "bar colour drift outside ±{tolerance} on {} — a colour-management regression is \
+        "bar color drift outside ±{tolerance} on {} — a color-management regression is \
          the first thing to look for (baseline: {})",
         drifted_bar_channel_names.join(", "),
         baseline_path.display()
@@ -497,7 +497,7 @@ fn write_bar_color_baseline(
     baseline_notes: &[String],
 ) -> Result<()> {
     let mut baseline_tsv =
-        String::from("# Test-pattern colour round trip: each SMPTE bar's median colour.\n");
+        String::from("# Test-pattern color round trip: each SMPTE bar's median color.\n");
     for baseline_note in baseline_notes {
         writeln!(baseline_tsv, "# {baseline_note}")?;
     }
@@ -559,7 +559,7 @@ fn write_file_creating_parents(path: &Path, contents: &str) -> Result<()> {
 mod tests {
     use super::*;
 
-    /// Write a solid-colour PNG, the smallest thing that exercises the whole
+    /// Write a solid-color PNG, the smallest thing that exercises the whole
     /// read → pair → score path.
     fn write_solid_color_png(directory: &Path, file_name: &str, rgb: [u8; 3]) -> PathBuf {
         std::fs::create_dir_all(directory).unwrap();
@@ -582,7 +582,7 @@ mod tests {
     /// A reference set and a decoded set that round-tripped it perfectly.
     fn scratch_run_with_one_perfect_sample_per_reference() -> tempfile::TempDir {
         let scratch = tempfile::tempdir().unwrap();
-        for (reference_stem, rgb) in [("solid_red", [255, 0, 0]), ("solid_grey", [128, 128, 128])] {
+        for (reference_stem, rgb) in [("solid_red", [255, 0, 0]), ("solid_gray", [128, 128, 128])] {
             write_solid_color_png(
                 &scratch.path().join("references"),
                 &format!("{reference_stem}.png"),
@@ -615,13 +615,13 @@ mod tests {
         assert_eq!(
             report,
             "reference\tdecoded_sample\ty_db\tu_db\tv_db\tverdict\n\
-             solid_grey\tsolid_grey__0\tinf\tinf\tinf\tPASS\n\
+             solid_gray\tsolid_gray__0\tinf\tinf\tinf\tPASS\n\
              solid_red\tsolid_red__0\tinf\tinf\tinf\tPASS\n"
         );
     }
 
     #[test]
-    fn a_decoded_sample_naming_no_reference_is_refused_rather_than_paired_with_a_neighbour() {
+    fn a_decoded_sample_naming_no_reference_is_refused_rather_than_paired_with_a_neighbor() {
         let scratch = scratch_run_with_one_perfect_sample_per_reference();
         write_solid_color_png(
             &scratch.path().join("decoded"),
@@ -674,8 +674,8 @@ mod tests {
             "the swapped red must land as FAIL: {report}"
         );
         assert!(
-            report.contains("solid_grey__0\tinf\tinf\tinf\tPASS"),
-            "a greyscale frame carries no chroma to swap: {report}"
+            report.contains("solid_gray__0\tinf\tinf\tinf\tPASS"),
+            "a grayscale frame carries no chroma to swap: {report}"
         );
     }
 
@@ -697,7 +697,7 @@ mod tests {
         );
     }
 
-    /// Colours a decoded bar set might measure: each bar its nominal colour.
+    /// Colors a decoded bar set might measure: each bar its nominal color.
     fn nominal_bar_colors() -> SmpteBarColors {
         crate::codec_proof_image_measurement::SMPTE_BAR_NOMINAL_RGB.map(|rgb| {
             let [red, green, blue] = rgb.map(|channel| f64::from(channel) / 255.0);
@@ -726,7 +726,7 @@ mod tests {
     }
 
     #[test]
-    fn a_captured_baseline_reads_back_as_the_colours_that_wrote_it() {
+    fn a_captured_baseline_reads_back_as_the_colors_that_wrote_it() {
         let scratch = tempfile::tempdir().unwrap();
         let baseline_path = scratch
             .path()
@@ -768,7 +768,7 @@ mod tests {
         assert_eq!(
             header_lines,
             [
-                "# Test-pattern colour round trip: each SMPTE bar's median colour.",
+                "# Test-pattern color round trip: each SMPTE bar's median color.",
                 "# Generated by a rig",
                 "# Codec: h264",
                 "# Default verification tolerance is ±0.05 absolute on the [0,1] scale, per bar \

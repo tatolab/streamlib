@@ -197,7 +197,7 @@ async fn a_refused_candidate_is_left_out_unless_the_refused_are_asked_for() {
 /// node of that type; no node is left placed and the graph document is left as it was.
 ///
 /// Mental-revert: judging a node type's port by its pin type alone, its meaning left out, would
-/// answer `connects` with no warning; leaving the node held for the judgement would add a node to
+/// answer `connects` with no warning; leaving the node held for the judgment would add a node to
 /// the live graph.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_node_types_port_answers_what_check_link_answers_for_a_placed_node_of_the_type() {
@@ -411,7 +411,7 @@ def Watcher(
 /// it was.
 ///
 /// This harness's node interpreter is a stub that describes nothing, so the `not_checked`
-/// assertion is what locks the behaviour here; the agent loop script's replay on a runtime
+/// assertion is what locks the behavior here; the agent loop script's replay on a runtime
 /// covers a real describe.
 ///
 /// Mental-revert: describing the type, as an `add_node` of it would, asks the stub interpreter
@@ -472,7 +472,7 @@ async fn a_project_node_type_nothing_placed_is_not_checked_and_leaves_the_catalo
 /// A graph interface's or a fragment's node type, as a candidate, is listed under `not_checked`
 /// with the reason `check_link` gives for a link reaching such a placed node.
 ///
-/// Mental-revert: placing a node of the type for the judgement would judge a link the live
+/// Mental-revert: placing a node of the type for the judgment would judge a link the live
 /// graph judges only as it is reconciled, answering where `add_node` and `connect` would not.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_graph_interface_or_fragment_node_type_is_not_checked_as_check_link_does_not() {
@@ -602,7 +602,7 @@ async fn a_from_naming_no_node_or_a_port_of_the_other_direction_refuses_the_call
 /// no operation for the next commit, begins no commit, leaves the live graph holding as many
 /// nodes as before, and the stream still runs.
 ///
-/// Mental-revert: placing the node held for a judgement through the transaction, as an add
+/// Mental-revert: placing the node held for a judgment through the transaction, as an add
 /// does, logs an operation the next commit would compile; leaving it placed leaves one node
 /// more in the live graph; publishing a graph change for it begins a commit.
 #[tokio::test(flavor = "multi_thread")]
@@ -647,13 +647,13 @@ async fn node_types_candidates_on_a_playing_stream_begin_no_commit_and_leave_it_
     assert_eq!(
         the_stream.pending_operations_logged_for_a_test(),
         pending_before,
-        "a judgement logged an operation for the next commit"
+        "a judgment logged an operation for the next commit"
     );
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(
         commits_begun_of(&loaded_stream),
         commits_begun_before,
-        "a judgement began a commit"
+        "a judgment began a commit"
     );
     assert_eq!(nodes_in(engine.the_live_graph_of(&stream_id)), nodes_before);
     let listed = served.control_call("list_streams", json!({})).await;

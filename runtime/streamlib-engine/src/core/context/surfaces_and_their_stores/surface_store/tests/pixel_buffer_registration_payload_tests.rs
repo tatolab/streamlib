@@ -5,21 +5,21 @@ use super::*;
 
 const EXPORTING_DEVICE_UUID: &str = "00112233445566778899aabbccddeeff";
 
-fn exported_planes_of_flavour(
-    plane_flavour: ExportedPlaneFlavourOnTheWire,
+fn exported_planes_of_flavor(
+    plane_flavor: ExportedPlaneFlavorOnTheWire,
 ) -> ExportedPlaneWireHandles {
     ExportedPlaneWireHandles {
         plane_fds: Vec::new(),
         plane_sizes: vec![64 * 32 * 4],
         plane_offsets: vec![0],
-        plane_flavour,
+        plane_flavor,
     }
 }
 
 fn opaque_fd_exported_planes_at_memory_type_index(
     vk_memory_type_index: u32,
 ) -> ExportedPlaneWireHandles {
-    exported_planes_of_flavour(ExportedPlaneFlavourOnTheWire::OpaqueFd(
+    exported_planes_of_flavor(ExportedPlaneFlavorOnTheWire::OpaqueFd(
         OpaqueFdExportContract {
             vk_memory_type_index,
             exporting_device_uuid: EXPORTING_DEVICE_UUID.to_string(),
@@ -104,7 +104,7 @@ fn an_opaque_fd_pixel_buffer_payload_states_its_memory_type_index_and_exporting_
 #[test]
 fn a_dma_buf_pixel_buffer_payload_carries_neither_contract_field() {
     let [check_in, register, register_with_a_timeline] = every_pixel_buffer_payload(
-        &exported_planes_of_flavour(ExportedPlaneFlavourOnTheWire::DmaBuf),
+        &exported_planes_of_flavor(ExportedPlaneFlavorOnTheWire::DmaBuf),
     );
     assert_eq!(
         check_in.1.to_string(),

@@ -744,7 +744,7 @@ pub struct ModuleHostNodeOutputTextureRequest<'description> {
     pub usage: &'description [&'description str],
 }
 
-/// A surface's H.273 colour description by axis name; `None` leaves an axis
+/// A surface's H.273 color description by axis name; `None` leaves an axis
 /// to the YCbCr default.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ModuleHostColorInfo<'description> {

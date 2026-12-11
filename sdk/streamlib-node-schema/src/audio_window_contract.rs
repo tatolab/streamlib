@@ -104,7 +104,7 @@ pub struct AudioWindowContractDeclaredValues {
 }
 
 impl AudioWindowContractDeclaredValues {
-    pub fn refuse_if_unhonourable(&self) -> Result<(), String> {
+    pub fn refuse_if_unhonorable(&self) -> Result<(), String> {
         for (field_name, value) in [
             ("sample_rate", Some(self.sample_rate)),
             ("channels", self.channels),
@@ -384,7 +384,7 @@ mod tests {
             }
 
             let refusal = values
-                .refuse_if_unhonourable()
+                .refuse_if_unhonorable()
                 .expect_err("a zero numeric field is refused");
             assert!(
                 refusal.contains(field_name) && refusal.contains(" is 0 "),
@@ -401,7 +401,7 @@ mod tests {
         };
 
         let refusal = values
-            .refuse_if_unhonourable()
+            .refuse_if_unhonorable()
             .expect_err("a hop above the window is refused");
         assert!(
             refusal.contains("1024") && refusal.contains("512"),
@@ -417,7 +417,7 @@ mod tests {
         };
 
         values
-            .refuse_if_unhonourable()
+            .refuse_if_unhonorable()
             .expect("a rolling window is legal");
     }
 
@@ -429,7 +429,7 @@ mod tests {
         };
 
         let refusal = values
-            .refuse_if_unhonourable()
+            .refuse_if_unhonorable()
             .expect_err("an unknown dtype is refused");
         assert!(
             refusal.contains("i16") && refusal.contains("f32") && refusal.contains("f64"),
@@ -445,7 +445,7 @@ mod tests {
                 ..declared_values()
             };
             values
-                .refuse_if_unhonourable()
+                .refuse_if_unhonorable()
                 .unwrap_or_else(|refusal| panic!("`{dtype}` is legal; got {refusal}"));
         }
     }
@@ -564,21 +564,21 @@ mod tests {
     }
 
     /// The relaxation is about a count nobody stated, never about a count
-    /// stated wrong: a declared zero is as unhonourable as it ever was.
+    /// stated wrong: a declared zero is as unhonorable as it ever was.
     #[test]
     fn a_declared_zero_is_still_refused_while_an_absent_count_is_accepted() {
         AudioWindowContractDeclaredValues {
             channels: None,
             ..declared_values()
         }
-        .refuse_if_unhonourable()
+        .refuse_if_unhonorable()
         .expect("a contract may leave its count to the source");
 
         let refusal = AudioWindowContractDeclaredValues {
             channels: Some(0),
             ..declared_values()
         }
-        .refuse_if_unhonourable()
+        .refuse_if_unhonorable()
         .expect_err("a declared zero is refused");
         assert!(
             refusal.contains("channels") && refusal.contains(" is 0 "),

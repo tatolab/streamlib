@@ -66,7 +66,7 @@ class SegmentPlacement:
 
     primitive: str  # "prism" | "sphere" | "box"
     model_matrix: numpy.ndarray  # 4x4, column-major-ready
-    base_colour: tuple[float, float, float]
+    base_color: tuple[float, float, float]
     emissive: float
 
 
@@ -98,7 +98,7 @@ def _placement(
     start: numpy.ndarray,
     end: numpy.ndarray,
     thickness: float,
-    colour: tuple[float, float, float],
+    color: tuple[float, float, float],
     emissive: float,
     forward_hint: numpy.ndarray,
     depth: float | None = None,
@@ -110,19 +110,19 @@ def _placement(
     model = numpy.identity(4)
     model[:3, :3] = rotation @ numpy.diag([thickness, length, depth or thickness])
     model[:3, 3] = start
-    return SegmentPlacement(primitive, model, colour, emissive)
+    return SegmentPlacement(primitive, model, color, emissive)
 
 
 def _orb(
-    centre: numpy.ndarray,
+    center: numpy.ndarray,
     radius: float,
-    colour: tuple[float, float, float],
+    color: tuple[float, float, float],
     emissive: float,
 ) -> SegmentPlacement:
     model = numpy.identity(4)
     model[:3, :3] = numpy.identity(3) * radius
-    model[:3, 3] = centre
-    return SegmentPlacement("sphere", model, colour, emissive)
+    model[:3, 3] = center
+    return SegmentPlacement("sphere", model, color, emissive)
 
 
 class SmoothedPose:
@@ -217,7 +217,7 @@ def idle_joints(elapsed_seconds: float) -> dict[str, numpy.ndarray]:
 def joints_from_world_landmarks(landmarks) -> dict[str, numpy.ndarray]:
     """MediaPipe world landmarks → this rig's joint set, mirrored.
 
-    World landmarks are metres with y down; the scene is y up. The mirroring
+    World landmarks are meters with y down; the scene is y up. The mirroring
     is the pair of x negated here plus the side-swapped index table above —
     raise your right hand and the figure facing you raises the hand on your
     right, which is how every filter-style effect reads as "me".
@@ -339,8 +339,8 @@ def solve_segment_placements(
     spine_up = _normalized(chest - pelvis)
     torso_forward = _normalized(numpy.cross(across_shoulders, spine_up))
 
-    head_centre = (j["left_ear"] + j["right_ear"]) / 2.0
-    head_up = _normalized(head_centre - chest)
+    head_center = (j["left_ear"] + j["right_ear"]) / 2.0
+    head_up = _normalized(head_center - chest)
     neck_base = chest + spine_up * 0.06
 
     placements = [
@@ -379,12 +379,12 @@ def solve_segment_placements(
         ),
         # Neck and head; the visor is a thin emissive slab across the face.
         _placement(
-            "prism", neck_base, head_centre, 0.06, DARK_PLATE, 0.0, torso_forward
+            "prism", neck_base, head_center, 0.06, DARK_PLATE, 0.0, torso_forward
         ),
         _placement(
             "box",
-            head_centre - head_up * 0.075,
-            head_centre + head_up * 0.135,
+            head_center - head_up * 0.075,
+            head_center + head_up * 0.135,
             0.19,
             GUNMETAL,
             0.0,
@@ -393,8 +393,8 @@ def solve_segment_placements(
         ),
         _placement(
             "box",
-            head_centre + head_up * 0.005 + torso_forward * 0.107,
-            head_centre + head_up * 0.062 + torso_forward * 0.107,
+            head_center + head_up * 0.005 + torso_forward * 0.107,
+            head_center + head_up * 0.062 + torso_forward * 0.107,
             0.15,
             VISOR_MAGENTA,
             1.0,

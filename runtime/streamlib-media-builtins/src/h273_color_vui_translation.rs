@@ -7,9 +7,9 @@
 //! reports).
 //!
 //! Encode direction: `ColorInfo` → `H273ColorVui` for the encoder session's
-//! SPS VUI, and for resolving a bag's colour through the engine's one
+//! SPS VUI, and for resolving a bag's color through the engine's one
 //! byte → id table. Decode direction: per-axis byte → `ColorInfo` variant for
-//! surfacing parsed VUI on decoded frames and a camera's colour on captured
+//! surfacing parsed VUI on decoded frames and a camera's color on captured
 //! ones; an H.273 enumerant the bag vocabulary does not model decodes to
 //! `None` rather than fabricating a variant.
 
@@ -20,7 +20,7 @@ use crate::video_frame::{ColorInfo, Matrix, Primaries, Range, Transfer};
 
 /// Translate a bag's [`ColorInfo`] into the H.273 byte tuple the encoder
 /// session bakes into its SPS VUI. Absent axes stay absent; an all-absent
-/// result is how "emit no colour_description block" is spelled.
+/// result is how "emit no color_description block" is spelled.
 pub fn color_info_to_h273_color_vui(color_info: &ColorInfo) -> H273ColorVui {
     H273ColorVui {
         primaries: color_info.primaries.as_ref().map(primaries_to_h273_byte),
@@ -35,7 +35,7 @@ pub fn color_info_to_h273_color_vui(color_info: &ColorInfo) -> H273ColorVui {
 
 /// Translate a decoder's parsed SPS VUI back into the bag vocabulary's
 /// [`ColorInfo`]. `None` when the bitstream described no axis at all —
-/// which is how "this stream said nothing about its colour" is spelled, and
+/// which is how "this stream said nothing about its color" is spelled, and
 /// is distinct from a stream that described one axis and left the rest
 /// unspecified.
 pub fn h273_color_vui_to_color_info(color_vui: &H273ColorVui) -> Option<ColorInfo> {
@@ -54,7 +54,7 @@ pub fn h273_color_vui_to_color_info(color_vui: &H273ColorVui) -> Option<ColorInf
     (color_info != ColorInfo::default()).then_some(color_info)
 }
 
-/// ColourPrimaries variant → H.273 §8.1 enumerant byte.
+/// ColorPrimaries variant → H.273 §8.1 enumerant byte.
 pub fn primaries_to_h273_byte(value: &Primaries) -> u8 {
     match value {
         Primaries::Bt709 => primaries::BT709,
@@ -71,7 +71,7 @@ pub fn primaries_to_h273_byte(value: &Primaries) -> u8 {
     }
 }
 
-/// H.273 §8.1 enumerant byte → ColourPrimaries variant, `None` for a value
+/// H.273 §8.1 enumerant byte → ColorPrimaries variant, `None` for a value
 /// the bag vocabulary does not model (Unspecified included).
 pub fn primaries_from_h273_byte(byte: u8) -> Option<Primaries> {
     Some(match byte {
@@ -216,7 +216,7 @@ mod tests {
         });
         assert_eq!(vui.full_range, Some(true));
         assert!(vui.is_video_signal_type_block_needed());
-        assert!(!vui.is_colour_description_block_needed());
+        assert!(!vui.is_color_description_block_needed());
     }
 
     /// Every modeled variant survives the byte round trip — the property

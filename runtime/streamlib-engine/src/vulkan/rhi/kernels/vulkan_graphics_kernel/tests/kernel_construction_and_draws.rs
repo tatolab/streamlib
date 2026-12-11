@@ -432,7 +432,7 @@ fn dispatch_without_setting_bindings_fails_loud() {
         "expected missing-binding error, got: {msg}"
     );
     // A pass refused while it was recorded leaves the kernel's fence
-    // signalled, so the next pass is answered rather than waiting forever.
+    // signaled, so the next pass is answered rather than waiting forever.
     let err = draw_with_nothing_staged().expect_err("expected missing-binding error again");
     assert!(
         format!("{err}").contains("not set before draw"),

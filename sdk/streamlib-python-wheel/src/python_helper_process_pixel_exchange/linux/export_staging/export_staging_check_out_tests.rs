@@ -204,7 +204,7 @@ fn a_staging_without_a_timeline_reads_after_the_reply() {
         let answers = readback_answers(python, staging_share_id, &host_device, None);
         recording_parent_answering(python, &answers)
     });
-    let exchange_client = share.exchange_client_labelled_importing_on_answered_by(
+    let exchange_client = share.exchange_client_labeled_importing_on_answered_by(
         "staging-no-timeline",
         Ok(host_device.physical_device_uuid()),
         Python::attach(|python| parent.clone_ref(python)),
@@ -264,7 +264,7 @@ fn a_timeline_value_answered_for_a_staging_checked_out_without_one_is_refused() 
         let answers = readback_answers(python, staging_share_id, &host_device, Some("1"));
         recording_parent_answering(python, &answers)
     });
-    let exchange_client = share.exchange_client_labelled_importing_on_answered_by(
+    let exchange_client = share.exchange_client_labeled_importing_on_answered_by(
         "staging-stray-value",
         Ok(host_device.physical_device_uuid()),
         parent,
@@ -328,7 +328,7 @@ fn a_staging_with_its_timeline_waits_for_the_answered_value_and_refuses_a_reply_
             );
             recording_parent_answering(python, &answers)
         });
-        let exchange_client = share.exchange_client_labelled_importing_on_answered_by(
+        let exchange_client = share.exchange_client_labeled_importing_on_answered_by(
             staging_share_id,
             Ok(host_device.physical_device_uuid()),
             parent,
@@ -349,7 +349,7 @@ fn a_staging_with_its_timeline_waits_for_the_answered_value_and_refuses_a_reply_
                 &export,
             );
             match answered_timeline_value {
-                Some(_) => copied.expect("the answered value was already signalled"),
+                Some(_) => copied.expect("the answered value was already signaled"),
                 None => {
                     let refusal = copied
                         .expect_err("a reply with no value over an imported timeline")
@@ -376,7 +376,7 @@ fn as_device_tensor_refuses_on_a_software_device_naming_it_before_any_staging_op
     let share = SurfaceShareUnderTest::start("device-export-software");
     Python::initialize();
     let parent = Python::attach(|python| recording_parent_answering(python, &PyDict::new(python)));
-    let exchange_client = share.exchange_client_labelled_importing_on_answered_by(
+    let exchange_client = share.exchange_client_labeled_importing_on_answered_by(
         "device-export-software",
         Ok(host_device.physical_device_uuid()),
         Python::attach(|python| parent.clone_ref(python)),
@@ -463,7 +463,7 @@ fn a_tensor_storage_buffers_cuda_import_refuses_on_a_software_device_naming_it()
         response.get("error").is_none(),
         "the service refused the tensor: {response}"
     );
-    let exchange_client = share.exchange_client_labelled_importing_on(
+    let exchange_client = share.exchange_client_labeled_importing_on(
         "tensor-software",
         Ok(host_device.physical_device_uuid()),
     );

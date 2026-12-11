@@ -145,7 +145,7 @@ pub struct AssetMediaFactsOnTheWire {
     pub audio: Option<AssetAudioFactsOnTheWire>,
     /// A still image's facts, `null` for anything else.
     pub image: Option<AssetImageFactsOnTheWire>,
-    /// A colour lookup table's facts, `null` for anything else.
+    /// A color lookup table's facts, `null` for anything else.
     pub lut: Option<AssetLutFactsOnTheWire>,
     /// A 3D scene's facts, `null` for anything else.
     pub scene: Option<AssetSceneFactsOnTheWire>,
@@ -187,7 +187,7 @@ pub struct AssetImageFactsOnTheWire {
     pub pixel_height: u32,
 }
 
-/// A colour lookup table's facts.
+/// A color lookup table's facts.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct AssetLutFactsOnTheWire {

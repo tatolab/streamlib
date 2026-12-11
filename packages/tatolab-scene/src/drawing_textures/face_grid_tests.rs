@@ -61,7 +61,7 @@ fn corner(textures: &DrawingTextures, index: usize) -> &[f32] {
 }
 
 #[test]
-fn a_face_is_laid_out_after_its_occluder_as_a_face_grid_taking_camera_centimetres_into_the_stage() {
+fn a_face_is_laid_out_after_its_occluder_as_a_face_grid_taking_camera_centimeters_into_the_stage() {
     let drawing = a_face_filter_drawing(Some(a_camera(false)));
     let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
 

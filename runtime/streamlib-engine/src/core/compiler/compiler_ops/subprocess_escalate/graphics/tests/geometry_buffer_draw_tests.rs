@@ -94,7 +94,7 @@ pub(super) fn registered_color_target(
             full.register_texture(surface_id, target.texture().clone());
             Ok(target)
         })
-        .expect("a colour target")
+        .expect("a color target")
 }
 
 /// An indexed draw of the left-half quad from `vertex_buffer` and

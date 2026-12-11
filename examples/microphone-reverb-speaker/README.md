@@ -79,7 +79,7 @@ Three more things it teaches:
 - **The window size is the latency dial** — 128 samples is 2.67 ms at 48 kHz,
   and it is the only number here you would expect to tune. It also has a real
   ceiling: every delay line must be at least one window long, or its ring
-  positions alias and the vectorised pass reads samples that should have fed
+  positions alias and the vectorized pass reads samples that should have fed
   back inside the window. The shortest filter here is 245 samples, so that is
   the ceiling. `ReverbDelayLine` refuses rather than quietly computing the
   wrong thing — which is the failure mode that matters, because aliasing

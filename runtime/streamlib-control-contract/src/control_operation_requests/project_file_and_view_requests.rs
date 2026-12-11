@@ -182,7 +182,7 @@ pub struct OpenViewerRequest {
     pub viewer_process_id: Option<u32>,
     /// The display and view of the project's OpenColorIO setup to take the port's frames through.
     #[schemars(
-        description = "The display and view of the project's OpenColorIO setup to take a Texture port's frames through, by their names as `list_colour_spaces` lists them, so the viewer gets each frame as an Output transform node on the port hands it on; a frame naming no colour space, or already display colour, comes through unchanged. Omitted, the viewer reads the port's frames as written."
+        description = "The display and view of the project's OpenColorIO setup to take a Texture port's frames through, by their names as `list_color_spaces` lists them, so the viewer gets each frame as an Output transform node on the port hands it on; a frame naming no color space, or already display color, comes through unchanged. Omitted, the viewer reads the port's frames as written."
     )]
     #[serde(default)]
     pub display_view: Option<DisplayViewAViewerAsksFor>,

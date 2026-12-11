@@ -140,7 +140,7 @@ def FaceLandmarks(
     head_transform: OutputPin[
         Annotated[
             Transform,
-            Description("Where the head is in front of the camera, in centimetres"),
+            Description("Where the head is in front of the camera, in centimeters"),
             Label("Head transform"),
         ]
     ],

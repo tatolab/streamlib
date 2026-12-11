@@ -194,7 +194,7 @@ def ShaderEffect(
         )
 
         video_to_downstream.write(
-            TextureToWrite.of_texture(look_frame_texture, frame.colour),
+            TextureToWrite.of_texture(look_frame_texture, frame.color),
             timestamp_ns=frame.timestamp_ns,
         )
 

@@ -126,7 +126,7 @@ fn a_512_512_contract_at(sample_rate: u32, channels: u32) -> ResolvedAudioWindow
             hop: 512,
         },
     )
-    .expect("a contract the stage can honour")
+    .expect("a contract the stage can honor")
 }
 
 /// Publish one mono f32 Channels block of `frames` samples at
@@ -266,8 +266,8 @@ fn an_image_frame(slot: u32, generation: u64) -> streamlib_ipc_types::DataChanne
             width: 64,
             height: 32,
             format: 2,
-            colour: streamlib_ipc_types::ImageFrameH273Colour::UNSPECIFIED,
-            colour_space: 0,
+            color: streamlib_ipc_types::ImageFrameH273Color::UNSPECIFIED,
+            color_space: 0,
         },
     )
 }

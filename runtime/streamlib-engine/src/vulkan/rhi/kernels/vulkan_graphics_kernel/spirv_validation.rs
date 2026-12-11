@@ -232,7 +232,7 @@ pub(super) fn refuse_texture_arrays_the_device_cannot_serve(
                 .iter()
                 .filter(|spec| spec.stages.contains(stage_flag))
         };
-        let colour_attachments = match stage.stage {
+        let color_attachments = match stage.stage {
             GraphicsShaderStage::Fragment => {
                 descriptor.pipeline_state.attachment_formats.color.len() as u32
             }
@@ -246,7 +246,7 @@ pub(super) fn refuse_texture_arrays_the_device_cannot_serve(
                 .fold(0, u32::saturating_add),
             resources: read_by_the_stage()
                 .map(|spec| spec.count)
-                .fold(colour_attachments, u32::saturating_add),
+                .fold(color_attachments, u32::saturating_add),
         };
 
         let reflection = reflect_spirv_without_what_rspirv_refuses(stage.spv).map_err(|e| {

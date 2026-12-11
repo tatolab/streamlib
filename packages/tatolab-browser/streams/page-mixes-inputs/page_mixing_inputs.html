@@ -71,13 +71,13 @@
       return;
     }
     const audioContext = new AudioContext();
-    const analyser = audioContext.createAnalyser();
-    analyser.fftSize = 2048;
-    audioContext.createMediaStreamSource(new MediaStream([track])).connect(analyser);
-    analyser.connect(audioContext.destination);
-    const samples = new Float32Array(analyser.fftSize);
+    const analyzer = audioContext.createAnalyser();
+    analyzer.fftSize = 2048;
+    audioContext.createMediaStreamSource(new MediaStream([track])).connect(analyzer);
+    analyzer.connect(audioContext.destination);
+    const samples = new Float32Array(analyzer.fftSize);
     function drawLevel() {
-      analyser.getFloatTimeDomainData(samples);
+      analyzer.getFloatTimeDomainData(samples);
       let sumOfSquares = 0;
       for (const sample of samples) {
         sumOfSquares += sample * sample;

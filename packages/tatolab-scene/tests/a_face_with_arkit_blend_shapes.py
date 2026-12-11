@@ -40,7 +40,7 @@ NECK_BASE = -1.6
 HEAD_PIVOT = -0.9
 
 SKIN, WHITE, BLACK, BROW, LIPS = range(5)
-COLOURS = {
+COLORS = {
     SKIN: (0.9, 0.68, 0.52),
     WHITE: (0.95, 0.95, 0.95),
     BLACK: (0.03, 0.03, 0.03),
@@ -61,7 +61,7 @@ def on_the_head(x: float, y: float, lift: float) -> "tuple[float, float, float]"
 
 
 def a_disc(cx: float, cy: float, rx: float, ry: float, lift: float, sides: int = 24):
-    """A filled ellipse facing +Z: its centre, then its rim."""
+    """A filled ellipse facing +Z: its center, then its rim."""
     points = [on_the_head(cx, cy, lift)]
     for side in range(sides):
         angle = 2 * math.pi * side / sides
@@ -103,13 +103,13 @@ def a_head(rings: int = 24, segments: int = 32):
 
 
 class Part:
-    """One primitive of the face: its points, triangles and colour, how far in front of the
+    """One primitive of the face: its points, triangles and color, how far in front of the
     head it sits, if it is a feature on it, and how far each morph target moves each point."""
 
-    def __init__(self, points, triangles, colour: int, lift: "float | None" = None) -> None:
+    def __init__(self, points, triangles, color: int, lift: "float | None" = None) -> None:
         self.points = numpy.array(points, dtype=numpy.float32)
         self.triangles = numpy.array(triangles, dtype=numpy.uint32)
-        self.colour = colour
+        self.color = color
         self.lift = lift
         self.targets = {name: numpy.zeros_like(self.points) for name in ARKIT_BLEND_SHAPES}
         #: How much the `Head` joint moves each point, the `Neck` joint moving the rest.
@@ -223,7 +223,7 @@ def face_glb() -> bytes:
                     "WEIGHTS_0": accessor(weights, "VEC4", 5126, 34962),
                 },
                 "indices": indices,
-                "material": part.colour,
+                "material": part.color,
                 "targets": targets,
             }
         )
@@ -246,8 +246,8 @@ def face_glb() -> bytes:
         "skins": [{"name": "Skeleton", "joints": [1, 2], "inverseBindMatrices": inverse_bind_accessor}],
         "meshes": [{"name": "Face", "primitives": primitives, "extras": {"targetNames": list(ARKIT_BLEND_SHAPES)}}],
         "materials": [
-            {"pbrMetallicRoughness": {"baseColorFactor": [*COLOURS[colour], 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.6}}
-            for colour in sorted(COLOURS)
+            {"pbrMetallicRoughness": {"baseColorFactor": [*COLORS[color], 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.6}}
+            for color in sorted(COLORS)
         ],
         "accessors": accessors,
         "bufferViews": views,

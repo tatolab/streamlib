@@ -43,7 +43,7 @@ import pytest
 # carries OpenBSD's regex and strlcpy and two Unicode-licensed pieces.
 #
 # The runtime unit carries the CPython build, pip inside it, and the NumPy, numba,
-# llvmlite, Pillow and OpenColorIO wheels a new project installs offline; their licence files
+# llvmlite, Pillow and OpenColorIO wheels a new project installs offline; their license files
 # are checked in under `vendor/runtime-unit-carried-package-notices/`.
 NOTICES_CARGO_ABOUT_CANNOT_PRODUCE = (
     "Slang",
@@ -126,7 +126,7 @@ def test_metadata_names_both_license_files(installed_streamlib_distribution):
 def test_the_shipped_license_is_the_gpl_text_with_its_copyright_notice(
     installed_streamlib_distribution,
 ):
-    """GPL-3.0 §4 conveys each copy with the licence text, and the notice names the holder.
+    """GPL-3.0 §4 conveys each copy with the license text, and the notice names the holder.
 
     The SPDX id alone gives a recipient neither, so the text has to travel in the wheel.
     """
@@ -148,7 +148,7 @@ def test_the_shipped_notices_carry_what_cargo_about_cannot_produce(
     missing = [name for name in NOTICES_CARGO_ABOUT_CANNOT_PRODUCE if name not in contents]
     assert not missing, f"hand-appended notices absent from the file: {missing}"
     # Naming the project is not reproducing its notice — these two carry no
-    # licence file at all, so the copyright line is the only thing that proves
+    # license file at all, so the copyright line is the only thing that proves
     # the generator read the header rather than the directory name.
     assert "Advanced Micro Devices" in contents
     assert "The Khronos Group Inc" in contents
@@ -162,7 +162,7 @@ def test_the_shipped_notices_carry_the_rust_closure(installed_streamlib_distribu
     assert not missing, f"Rust dependencies absent from the notices: {missing}"
 
 
-def test_the_shipped_notices_reproduce_licence_text_not_just_identifiers(
+def test_the_shipped_notices_reproduce_license_text_not_just_identifiers(
     installed_streamlib_distribution,
 ):
     """A list of SPDX ids discharges nothing — the terms require the text.

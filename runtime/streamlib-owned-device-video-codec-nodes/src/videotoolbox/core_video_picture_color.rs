@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A decoded `CVPixelBuffer`'s colour as an H.273 description.
+//! A decoded `CVPixelBuffer`'s color as an H.273 description.
 //!
 //! The primaries, transfer and matrix come off the buffer's CoreVideo
 //! attachments through CoreVideo's own string-to-code-point table; the range
@@ -23,7 +23,7 @@ use super::{CORE_VIDEO_NV12_FULL_RANGE, CORE_VIDEO_NV12_VIDEO_RANGE};
 /// H.273's "unspecified" on every axis.
 const H273_UNSPECIFIED: c_int = 2;
 
-/// The colour `pixel_buffer` is described as. An axis it leaves unattached,
+/// The color `pixel_buffer` is described as. An axis it leaves unattached,
 /// or attaches a value CoreVideo has no code point for, is absent.
 pub fn h273_color_vui_of_core_video_pixel_buffer(pixel_buffer: &CVPixelBuffer) -> H273ColorVui {
     // SAFETY: each key is a CoreVideo-exported constant, and a null attachment

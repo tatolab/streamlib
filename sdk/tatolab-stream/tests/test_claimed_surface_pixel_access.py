@@ -41,7 +41,7 @@ def claim_taken_on(
 ) -> Any:
     """The lease a cast object took for one of its declared surfaces.
 
-    Read here rather than inferred from behaviour, so a test can say whether a
+    Read here rather than inferred from behavior, so a test can say whether a
     claim was taken at all separately from whether reaching the pixels worked.
     """
     return cast_object.pixel_access_to_the_surface_declared_in(
@@ -60,7 +60,7 @@ class DepthFrame(ClaimedSurfacePixelAccess):
     surface_id: str
     width_in_pixels: int
     height_in_pixels: int
-    units_per_metre: float = 1.0
+    units_per_meter: float = 1.0
     tags: list[str] = field(default_factory=list)
 
 
@@ -92,19 +92,19 @@ class ACastTypeThatSettlesItsSurfaceItself(ClaimedSurfacePixelAccess):
     nested map — before handing the rest to the composable."""
 
     def __init__(self, **bag_entries: Any) -> None:
-        self.surface_id = bag_entries["surfaces"]["colour"]
+        self.surface_id = bag_entries["surfaces"]["color"]
         super().__init__(**bag_entries)
 
 
 @dataclass(frozen=True, init=False)
-class ColourAndDepthFrame(
+class ColorAndDepthFrame(
     ClaimedSurfacePixelAccess,
-    surface_id_fields=("colour_surface_id", "depth_surface_id"),
+    surface_id_fields=("color_surface_id", "depth_surface_id"),
 ):
     """A cast type over two surfaces at once — an RGB-D camera's pair, the
     shape the bare protocol has no unambiguous answer for."""
 
-    colour_surface_id: str
+    color_surface_id: str
     depth_surface_id: str
 
 
@@ -305,7 +305,7 @@ def test_a_type_that_declares_another_field_claims_that_one(offered):
     and never inspects the bag for something surface-shaped."""
     gpu_limited_access = offered(GpuLimitedAccessStandIn())
 
-    DepthFrameNamingItsOwnField(depth_surface_id="depth-3", surface_id="colour-9")
+    DepthFrameNamingItsOwnField(depth_surface_id="depth-3", surface_id="color-9")
 
     assert gpu_limited_access.claimed_surface_ids == ["depth-3"]
 
@@ -430,11 +430,11 @@ def test_a_composer_that_settles_its_surface_first_claims_that_one(offered):
     gpu_limited_access = offered(GpuLimitedAccessStandIn())
 
     composed = ACastTypeThatSettlesItsSurfaceItself(
-        surfaces={"colour": "colour-9"}, surface_id="a-stale-id-the-bag-carried"
+        surfaces={"color": "color-9"}, surface_id="a-stale-id-the-bag-carried"
     )
 
-    assert gpu_limited_access.claimed_surface_ids == ["colour-9"]
-    assert composed.__dlpack__() == "capsule-over-colour-9"
+    assert gpu_limited_access.claimed_surface_ids == ["color-9"]
+    assert composed.__dlpack__() == "capsule-over-color-9"
 
 
 # ---- construction from the bag's entries -----------------------------------
@@ -453,7 +453,7 @@ def test_keys_the_cast_type_does_not_declare_are_ignored():
 def test_a_declared_field_with_a_default_may_be_absent_from_the_bag():
     frame = DepthFrame(**FRAME_BAG)
 
-    assert frame.units_per_metre == 1.0
+    assert frame.units_per_meter == 1.0
 
 
 def test_a_declared_field_built_by_a_factory_gets_its_own_value():
@@ -818,7 +818,7 @@ def test_a_failure_learning_the_write_back_answer_propagates(offered):
 
 
 TWO_SURFACE_BAG = {
-    "colour_surface_id": "colour-9",
+    "color_surface_id": "color-9",
     "depth_surface_id": "depth-3",
 }
 
@@ -826,10 +826,10 @@ TWO_SURFACE_BAG = {
 def test_a_type_claiming_two_surfaces_claims_both(offered):
     gpu_limited_access = offered(GpuLimitedAccessStandIn())
 
-    frame = ColourAndDepthFrame(**TWO_SURFACE_BAG)
+    frame = ColorAndDepthFrame(**TWO_SURFACE_BAG)
 
-    assert gpu_limited_access.claimed_surface_ids == ["colour-9", "depth-3"]
-    assert claim_taken_on(frame, "colour_surface_id").surface_id == "colour-9"
+    assert gpu_limited_access.claimed_surface_ids == ["color-9", "depth-3"]
+    assert claim_taken_on(frame, "color_surface_id").surface_id == "color-9"
     assert claim_taken_on(frame, "depth_surface_id").surface_id == "depth-3"
 
 
@@ -850,13 +850,13 @@ def test_a_two_surface_type_is_refused_every_bare_door_naming_the_surfaces(
     contract exists to kill, so every door onto "the" surface refuses — and the
     refusal names both surfaces and the accessor that reaches each one."""
     offered(GpuLimitedAccessStandIn())
-    frame = ColourAndDepthFrame(**TWO_SURFACE_BAG)
+    frame = ColorAndDepthFrame(**TWO_SURFACE_BAG)
 
     with pytest.raises(RuntimeError) as refusal:
         reach_for_the_bare_protocol(frame)
 
-    assert "'colour_surface_id'" in str(refusal.value)
-    assert "'colour-9'" in str(refusal.value)
+    assert "'color_surface_id'" in str(refusal.value)
+    assert "'color-9'" in str(refusal.value)
     assert "'depth_surface_id'" in str(refusal.value)
     assert "'depth-3'" in str(refusal.value)
     assert "pixel_access_to_the_surface_declared_in" in str(refusal.value)
@@ -869,21 +869,21 @@ def test_each_surface_of_a_two_surface_type_is_reached_through_its_own_object(
     object answers exactly: one protocol object per claimed surface, each over
     its own."""
     gpu_limited_access = offered(GpuLimitedAccessStandIn())
-    frame = ColourAndDepthFrame(**TWO_SURFACE_BAG)
+    frame = ColorAndDepthFrame(**TWO_SURFACE_BAG)
 
-    colour = frame.pixel_access_to_the_surface_declared_in("colour_surface_id")
+    color = frame.pixel_access_to_the_surface_declared_in("color_surface_id")
     depth = frame.pixel_access_to_the_surface_declared_in("depth_surface_id")
 
-    assert colour.__dlpack__() == "capsule-over-colour-9"
+    assert color.__dlpack__() == "capsule-over-color-9"
     assert depth.__dlpack__() == "capsule-over-depth-3"
-    assert gpu_limited_access.resolved_surface_ids == ["colour-9", "depth-3"]
+    assert gpu_limited_access.resolved_surface_ids == ["color-9", "depth-3"]
 
 
 def test_both_write_doors_are_reachable_per_surface(offered):
     """The gradient is not a privilege of single-surface types: each surface of
     a multi-surface cast gets all three doors onto it."""
     gpu_limited_access = offered(GpuLimitedAccessStandIn())
-    frame = ColourAndDepthFrame(**TWO_SURFACE_BAG)
+    frame = ColorAndDepthFrame(**TWO_SURFACE_BAG)
     depth = frame.pixel_access_to_the_surface_declared_in("depth_surface_id")
 
     with depth.writable():
@@ -900,13 +900,13 @@ def test_the_accessor_refuses_a_field_the_type_never_declared(offered):
     """Declared, never guessed, in both directions: asking for a surface this
     type does not name is refused with the names it does."""
     offered(GpuLimitedAccessStandIn())
-    frame = ColourAndDepthFrame(**TWO_SURFACE_BAG)
+    frame = ColorAndDepthFrame(**TWO_SURFACE_BAG)
 
     with pytest.raises(RuntimeError) as refusal:
         frame.pixel_access_to_the_surface_declared_in("infrared_surface_id")
 
     assert "'infrared_surface_id'" in str(refusal.value)
-    assert "'colour_surface_id'" in str(refusal.value)
+    assert "'color_surface_id'" in str(refusal.value)
     assert "'depth_surface_id'" in str(refusal.value)
 
 
@@ -926,16 +926,16 @@ def test_a_single_surface_type_reaches_its_one_surface_through_the_accessor_too(
 
 def test_declaring_a_surface_field_both_ways_at_once_is_refused():
     """One declaration per type. Silently preferring one keyword would make the
-    other read as honoured when it was dropped."""
+    other read as honored when it was dropped."""
     with pytest.raises(TypeError, match="surface_id_field"):
 
         @dataclass(frozen=True, init=False)
         class ATypeThatDeclaresItsSurfacesTwice(
             ClaimedSurfacePixelAccess,
-            surface_id_field="colour_surface_id",
-            surface_id_fields=("colour_surface_id", "depth_surface_id"),
+            surface_id_field="color_surface_id",
+            surface_id_fields=("color_surface_id", "depth_surface_id"),
         ):
-            colour_surface_id: str
+            color_surface_id: str
 
 
 def test_declaring_the_same_surface_field_twice_is_refused():
@@ -990,7 +990,7 @@ def test_the_shipped_image_frame_is_built_from_this_piece(offered):
         width=1280,
         height=720,
         format="rgba8_unorm",
-        colour=ColorInfo(),
+        color=ColorInfo(),
         timestamp_ns=1,
     )
 

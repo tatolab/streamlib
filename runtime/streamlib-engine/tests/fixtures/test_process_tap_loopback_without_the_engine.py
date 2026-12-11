@@ -110,7 +110,7 @@ class TheKnownSignalFromPlayerToRecorder(unittest.TestCase):
             known_audio_signal.write_wav(
                 captured, recorder.mono_waveform(), known_audio_signal.SAMPLE_RATE
             )
-            return known_audio_signal.analyse(
+            return known_audio_signal.analyze(
                 captured, os.path.join(directory, "spectrogram.png")
             )
 

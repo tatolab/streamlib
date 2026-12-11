@@ -13,7 +13,7 @@ boxes back to the frame's own coordinates.
 
 Wheel grammar over `create_compute_kernel`, the engine's landing copy,
 `acquire_storage_buffer_from_node_output_pool` and `dispatch`; the engine sees nothing but a copy, a kernel and a tensor.
-No colour conversion: a YUV frame is converted before it is published.
+No color conversion: a YUV frame is converted before it is published.
 """
 
 from __future__ import annotations
@@ -521,7 +521,7 @@ class ModelInputTensorKernel:
             raise ValueError(
                 f"{refusal_subject} is {surface.format!r}; the source is one 8-bit "
                 f"RGBA frame, {' or '.join(repr(name) for name in _RGBA_SOURCE_FORMATS)} — "
-                f"the kernel converts no colour"
+                f"the kernel converts no color"
             )
         source_width, source_height = surface.width, surface.height
         tensor_extent = self._tensor_plan.extent_for_source(

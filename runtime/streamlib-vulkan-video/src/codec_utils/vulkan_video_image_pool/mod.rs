@@ -406,7 +406,7 @@ impl PoolNodeHandle {
 /// The mutable interior of the pool, protected by a `Mutex`.
 ///
 /// Separated from the outer `VulkanVideoImagePool` so that the mutex only
-/// guards the fields that actually need synchronisation.
+/// guards the fields that actually need synchronization.
 #[derive(Debug)]
 struct VulkanVideoImagePoolInner {
     queue_family_index: u32,
@@ -718,7 +718,7 @@ impl VulkanVideoImagePool {
         inner.release_image_to_pool(image_index)
     }
 
-    /// De-initialise the pool, releasing all images.
+    /// De-initialize the pool, releasing all images.
     ///
     /// # Safety
     ///

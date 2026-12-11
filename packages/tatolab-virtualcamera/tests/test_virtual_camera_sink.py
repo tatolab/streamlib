@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""`VirtualCameraSink`'s declaration, settings, backend rule, naming, colour fields and kernel ABI, with no GPU and no module.
+"""`VirtualCameraSink`'s declaration, settings, backend rule, naming, color fields and kernel ABI, with no GPU and no module.
 
 The camera itself is proven on a runtime with the module loaded, by the
 integration suite's `tests/stream-on-runtime/test_virtual_camera_sink.py`.
@@ -465,7 +465,7 @@ def test_a_picture_a_yuyv_camera_cannot_carry_has_no_size(width, height, byte_co
     assert yuyv_picture_byte_count_or_none(width, height) == byte_count
 
 
-def test_an_absent_colour_axis_takes_the_engines_ycbcr_default():
+def test_an_absent_color_axis_takes_the_engines_ycbcr_default():
     assert yuyv_picture_color_of(None) == ColorInfo(
         "bt709", "bt709", "smpte170m", "limited"
     )
@@ -509,7 +509,7 @@ def test_an_rgb_frames_identity_matrix_takes_the_engines_ycbcr_matrix():
         ),
     ],
 )
-def test_the_device_announces_the_colour_the_engine_converts_under(color, fields):
+def test_the_device_announces_the_color_the_engine_converts_under(color, fields):
     assert v4l2_color_fields_of(color) == fields
 
 

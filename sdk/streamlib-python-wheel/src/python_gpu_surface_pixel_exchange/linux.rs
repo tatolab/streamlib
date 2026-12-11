@@ -467,7 +467,7 @@ pub(crate) fn map_the_cpu_staging_without_reading_a_frame_in(
 /// makes a later write-back legal — the engine refuses a publish into a
 /// staging no frame was read into, because one staging spans every frame
 /// its pool slot publishes and it inspects no bag content, so it cannot
-/// tell a fully-overwritten staging from uninitialised memory.
+/// tell a fully-overwritten staging from uninitialized memory.
 pub(crate) fn read_the_frame_into_its_cpu_staging(
     python: Python<'_>,
     owned_memory: &Arc<GpuSurfaceOwnedMemory>,

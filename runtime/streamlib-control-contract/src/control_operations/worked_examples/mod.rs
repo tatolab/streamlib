@@ -53,7 +53,7 @@ const TRANSACTION: &str = "e2b7d4c1-5a8f-4e3b-9c6d-0f1a2b3c4d5e";
 const COMMIT: &str = "4f9c2e7a1b3d5f8e0a6c9b2d4e7f1a3c5b8d0e2f";
 /// A stream action the runtime is running.
 const STREAM_ACTION: &str = "3c8e1f5a-9b2d-4e7c-a0f6-1d4b7e9a2c5f";
-/// A labelled group of nodes.
+/// A labeled group of nodes.
 const GROUP: &str = "b5d2e8f1-4a7c-4b9e-8d3f-6a0c2e5b7d91";
 /// A note on the stream's canvas.
 const NOTE: &str = "d8a4c2e6-1f3b-4d5a-9c7e-0b2f4a6c8e13";

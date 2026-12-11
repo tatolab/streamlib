@@ -3,7 +3,7 @@
 
 """MediaPipe pose, narrowed to the one question the rig asks.
 
-BlazePose answers 33 landmarks with real depth — world coordinates in metres,
+BlazePose answers 33 landmarks with real depth — world coordinates in meters,
 origin between the hips — which is what lets a monocular camera drive a 3D
 body: joint *positions* in space, not just screen dots. It runs on the CPU in
 a few milliseconds, so there is no CUDA stack to disagree with. The lite model

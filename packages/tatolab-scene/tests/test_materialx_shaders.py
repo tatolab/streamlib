@@ -26,13 +26,13 @@ from tatolab.scene.materialx_shaders import (
 PARQUET = """<?xml version="1.0"?>
 <materialx version="1.39" fileprefix="./">
   <standard_surface name="parquet_surface" type="surfaceshader">
-    <input name="base_color" type="color3" nodename="parquet_colour" />
+    <input name="base_color" type="color3" nodename="parquet_color" />
     <input name="normal" type="vector3" nodename="parquet_normal_map" />
   </standard_surface>
   <surfacematerial name="parquet" type="material">
     <input name="surfaceshader" type="surfaceshader" nodename="parquet_surface" />
   </surfacematerial>
-  <image name="parquet_colour" type="color3">
+  <image name="parquet_color" type="color3">
     <input name="file" type="filename" value="parquet_diff.jpg" colorspace="srgb_texture" />
   </image>
   <image name="parquet_normal" type="vector3">
@@ -57,7 +57,7 @@ def test_the_shader_binds_each_texture_as_a_combined_sampler_of_its_own_name(tmp
     assert shader.textures == {
         "u_envRadiance": "",
         "u_envIrradiance": "",
-        "parquet_colour_file": "./parquet_diff.jpg",
+        "parquet_color_file": "./parquet_diff.jpg",
         "parquet_normal_file": "./parquet_nor_gl.jpg",
     }
     for name in shader.textures:
@@ -108,15 +108,15 @@ def test_the_shader_as_a_scene_render_fragment_reads_the_drawings_images_and_the
 
     shader = generated_material_shader(the_parquet(tmp_path), "parquet")
     images = image_of_each_texture(shader, [("./parquet_nor_gl.jpg", 7), ("./parquet_diff.jpg", 3), ("parquet_diff.jpg", 9)])
-    assert images == {"parquet_colour_file": 3, "parquet_normal_file": 7}, "matched by the file as the document names it"
+    assert images == {"parquet_color_file": 3, "parquet_normal_file": 7}, "matched by the file as the document names it"
 
     fragment = scene_render_fragment(shader, images, SCENE_RENDER_SHARED_SLANG, BINDINGS, 4)
 
-    assert "#define parquet_colour_file images[3]" in fragment
+    assert "#define parquet_color_file images[3]" in fragment
     assert "#define parquet_normal_file images[7]" in fragment
     assert not re.search(r"\bu_env(Radiance|Irradiance)\b", fragment), "the cubes take the place of both images"
     assert "environment_specular.SampleLevel(L," in fragment and "* dome_radiance()" in fragment
-    assert "    discard_what_is_not_drawn(fragment);" in fragment, "it drops what the colour pass drops"
+    assert "    discard_what_is_not_drawn(fragment);" in fragment, "it drops what the color pass drops"
     assert "if (material_of(fragment) != 4) discard;" in fragment, "and every mesh bound elsewhere"
     assert f"min(out1.rgb, {BINDINGS.brightest!r})" in fragment
     assert "environment_irradiance.SampleLevel(N, 0.0)" in fragment
@@ -143,7 +143,7 @@ def test_a_shader_whose_environment_lighting_is_written_otherwise_is_refused_wit
     shader = generated_material_shader(the_parquet(tmp_path), "parquet")
     changed = dataclasses.replace(shader, pixel_source=shader.pixel_source.replace("mx_latlong_alpha_to_lod(avgAlpha)", "0.0"))
     with pytest.raises(MaterialXShaderNotGenerated, match="reads its environment otherwise"):
-        scene_render_fragment(changed, {"parquet_colour_file": 0, "parquet_normal_file": 1}, SCENE_RENDER_SHARED_SLANG, BINDINGS, 4)
+        scene_render_fragment(changed, {"parquet_color_file": 0, "parquet_normal_file": 1}, SCENE_RENDER_SHARED_SLANG, BINDINGS, 4)
 
 
 def test_the_fragment_lights_the_material_with_the_scene_s_lights_in_their_shadows(tmp_path: Path):
@@ -151,7 +151,7 @@ def test_the_fragment_lights_the_material_with_the_scene_s_lights_in_their_shado
     from tatolab.scene.scene_render_shaders import SCENE_RENDER_SHARED_SLANG
 
     shader = generated_material_shader(the_parquet(tmp_path), "parquet")
-    fragment = scene_render_fragment(shader, {"parquet_colour_file": 0, "parquet_normal_file": 1}, SCENE_RENDER_SHARED_SLANG, BINDINGS, 4)
+    fragment = scene_render_fragment(shader, {"parquet_color_file": 0, "parquet_normal_file": 1}, SCENE_RENDER_SHARED_SLANG, BINDINGS, 4)
 
     assert not re.search(r"\bu_lightData\b", fragment), "MaterialX's light list is neither read nor bound"
     assert "return int(view.light_count);" in fragment, "the loop runs over the scene's lights"
@@ -169,4 +169,4 @@ def test_a_shader_whose_light_loop_is_written_otherwise_is_refused_with_why(tmp_
     shader = generated_material_shader(the_parquet(tmp_path), "parquet")
     changed = dataclasses.replace(shader, pixel_source=shader.pixel_source.replace("u_lightData[activeLightIndex]", "u_lightData[0]"))
     with pytest.raises(MaterialXShaderNotGenerated, match="reads its lights otherwise"):
-        scene_render_fragment(changed, {"parquet_colour_file": 0, "parquet_normal_file": 1}, SCENE_RENDER_SHARED_SLANG, BINDINGS, 4)
+        scene_render_fragment(changed, {"parquet_color_file": 0, "parquet_normal_file": 1}, SCENE_RENDER_SHARED_SLANG, BINDINGS, 4)

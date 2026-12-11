@@ -71,12 +71,12 @@ const TONE_ONSET_LEVEL: f32 = 1e-3;
 const CAPTURE_AFTER_THE_TONE_IS_ARMED: Duration = Duration::from_millis(2500);
 
 /// Skipped after the tone's first captured sample, so only its steady state
-/// is analysed.
+/// is analyzed.
 const SETTLE_AFTER_THE_TONE_ARRIVES: Duration = Duration::from_millis(100);
 
 /// The least steady tone the analysis accepts. It analyses every captured
 /// frame from the settled tone to the end of the capture.
-const LEAST_STEADY_TONE_ANALYSED: Duration = Duration::from_millis(1500);
+const LEAST_STEADY_TONE_ANALYZED: Duration = Duration::from_millis(1500);
 
 const MAX_FREQUENCY_ERROR_HZ: f64 = 1.0;
 
@@ -367,7 +367,7 @@ fn fft_in_place(real: &mut [f64], imaginary: &mut [f64]) {
 /// the log magnitudes around it.
 fn dominant_frequency_hz(samples: &[f32], sample_rate: u32) -> f64 {
     let length = 1usize << samples.len().max(8).ilog2();
-    assert!(samples.len() >= length, "at least eight samples to analyse");
+    assert!(samples.len() >= length, "at least eight samples to analyze");
     let mut real: Vec<f64> = samples[..length]
         .iter()
         .enumerate()
@@ -455,17 +455,17 @@ fn solve_linear_system<const ORDER: usize>(
 }
 
 /// The least-squares fit of `samples` against `columns`, evaluated per sample
-/// at seconds from the span's centre.
+/// at seconds from the span's center.
 fn least_squares_fit<const ORDER: usize>(
     samples: &[f32],
     sample_rate: u32,
     columns: impl Fn(f64) -> [f64; ORDER],
 ) -> Option<[f64; ORDER]> {
-    let centre = (samples.len() as f64 - 1.0) / 2.0;
+    let center = (samples.len() as f64 - 1.0) / 2.0;
     let mut normal_matrix = [[0.0; ORDER]; ORDER];
     let mut projected_samples = [0.0; ORDER];
     for (index, &sample) in samples.iter().enumerate() {
-        let row = columns((index as f64 - centre) / f64::from(sample_rate));
+        let row = columns((index as f64 - center) / f64::from(sample_rate));
         for (left, &left_value) in row.iter().enumerate() {
             projected_samples[left] += left_value * f64::from(sample);
             for (right, &right_value) in row.iter().enumerate() {
@@ -517,12 +517,12 @@ fn fit_a_sinusoid(
         }
     }
     let [cosine_weight, sine_weight, dc_offset] = quadrature_terms_at(angular_frequency)?;
-    let centre = (samples.len() as f64 - 1.0) / 2.0;
+    let center = (samples.len() as f64 - 1.0) / 2.0;
     let residual_energy: f64 = samples
         .iter()
         .enumerate()
         .map(|(index, &sample)| {
-            let seconds = (index as f64 - centre) / f64::from(sample_rate);
+            let seconds = (index as f64 - center) / f64::from(sample_rate);
             let (sine, cosine) = (angular_frequency * seconds).sin_cos();
             (f64::from(sample) - (cosine_weight * cosine + sine_weight * sine + dc_offset)).powi(2)
         })
@@ -751,7 +751,7 @@ fn a_tone_played_to_the_default_output_comes_back_intact_through_a_muted_process
         + duration_in_frames(SETTLE_AFTER_THE_TONE_ARRIVES, capture_format.sample_rate);
     let steady_frames = captured_frames.saturating_sub(steady_start_frame);
     let least_steady_frames =
-        duration_in_frames(LEAST_STEADY_TONE_ANALYSED, capture_format.sample_rate);
+        duration_in_frames(LEAST_STEADY_TONE_ANALYZED, capture_format.sample_rate);
     assert!(
         steady_frames >= least_steady_frames,
         "the tap delivered {steady_frames} frames of steady tone where at least \

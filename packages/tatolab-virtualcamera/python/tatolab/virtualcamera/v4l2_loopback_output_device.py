@@ -94,7 +94,7 @@ class _MappedOutputBuffer:
 
 @dataclasses.dataclass
 class StreamingOutputFormat:
-    """The format the device streams, set from a frame's extent and colour."""
+    """The format the device streams, set from a frame's extent and color."""
 
     width: int
     height: int

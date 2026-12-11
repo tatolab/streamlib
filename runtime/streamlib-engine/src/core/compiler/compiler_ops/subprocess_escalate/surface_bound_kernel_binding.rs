@@ -73,8 +73,8 @@ pub(super) struct PlannedSurfaceBoundKernelBinding<'a> {
 ///
 /// The pair travels as one value rather than as two collections read at a
 /// shared index: every step after resolution — the kind-clash check, the
-/// pre-run barrier, the colour-target check, the `set_*` calls — needs the plan
-/// and the resource together, and a shared index is a desynchronisation
+/// pre-run barrier, the color-target check, the `set_*` calls — needs the plan
+/// and the resource together, and a shared index is a desynchronization
 /// waiting to be introduced. The kind is the resource's variant.
 pub(super) struct ResolvedSurfaceBoundKernelBinding<'a> {
     pub(super) binding_slot: u32,
@@ -398,7 +398,7 @@ pub(super) fn refuse_one_image_bound_as_two_kinds(
 ///
 /// Neither `VulkanGraphicsKernel::offscreen_render` nor
 /// `VulkanRayTracingKernel::trace_rays` barriers a bound input — the draw
-/// path transitions its colour targets and nothing else — so a surface
+/// path transitions its color targets and nothing else — so a surface
 /// arriving in the wrong layout would be read or written through a
 /// descriptor its layout does not satisfy, and its registration
 /// would keep claiming a layout the run has left behind. A run whose sampled

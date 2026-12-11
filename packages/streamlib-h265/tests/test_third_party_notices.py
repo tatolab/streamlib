@@ -65,7 +65,7 @@ def test_metadata_names_both_license_files(installed_extension_distribution):
 def test_the_shipped_license_is_the_gpl_text_with_its_copyright_notice(
     installed_extension_distribution,
 ):
-    """GPL-3.0 §4 conveys each copy with the licence text, and the notice names the holder.
+    """GPL-3.0 §4 conveys each copy with the license text, and the notice names the holder.
 
     The SPDX id alone gives a recipient neither, so the text has to travel in the wheel.
     """
@@ -114,7 +114,7 @@ def test_the_notices_are_this_wheels_own_rather_than_the_engines(
     assert "PipeWire" not in contents
 
 
-def test_the_shipped_notices_reproduce_licence_text_not_just_identifiers(
+def test_the_shipped_notices_reproduce_license_text_not_just_identifiers(
     installed_extension_distribution,
 ):
     """A list of SPDX ids discharges nothing — the terms require the text.

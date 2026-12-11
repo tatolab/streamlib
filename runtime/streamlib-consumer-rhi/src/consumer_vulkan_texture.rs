@@ -39,7 +39,7 @@ pub fn texture_format_to_vk(format: TextureFormat) -> vk::Format {
 }
 
 /// The aspect a view of, or a barrier on, a whole texture of `format` names: depth for a depth
-/// format, colour for every other.
+/// format, color for every other.
 pub fn texture_aspect_to_vk(format: TextureFormat) -> vk::ImageAspectFlags {
     if format.is_depth() {
         vk::ImageAspectFlags::DEPTH

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """check_ast_grep_suppressions.py refuses every suppression comment ast-grep
-honours for a rule that takes none, and leaves prose and strings alone."""
+honors for a rule that takes none, and leaves prose and strings alone."""
 
 import unittest
 
@@ -12,7 +12,7 @@ UNSUPPRESSIBLE = {"no-wall-clock-read", "no-wall-clock-read-in-python"}
 
 
 class RefusedSuppressionsTest(unittest.TestCase):
-    def test_every_spelling_ast_grep_honours_is_refused(self) -> None:
+    def test_every_spelling_ast_grep_honors_is_refused(self) -> None:
         for spelling in [
             "// ast-grep-ignore: no-wall-clock-read",
             "let s = now(); // ast-grep-ignore: no-wall-clock-read",

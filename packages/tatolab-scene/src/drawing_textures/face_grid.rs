@@ -19,7 +19,7 @@ pub(super) const CORNERS_PER_FACE: usize = corners_per_grid(FACE_GRID_CELLS);
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct FaceProjection {
     /// The tangents of half the camera's angles of view across and up, then the depth of the
-    /// middle of the face's points in centimetres.
+    /// middle of the face's points in centimeters.
     pub lens_and_depth: [f32; 3],
     /// The plane the face hides nothing in front of, as `DrawnFace::front_plane` says.
     pub front_plane: [f32; 4],

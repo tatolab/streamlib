@@ -299,7 +299,7 @@ impl VulkanVideoDecoder {
             picture.width,
             picture.height,
             &picture.color_vui,
-            self.settings.colour_space,
+            self.settings.color_space,
         )
         .map_err(|refusal| format!("{node_type_name}: {refusal}"))?;
         video_output

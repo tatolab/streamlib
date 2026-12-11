@@ -102,7 +102,7 @@ def test_a_read_only_lock_produces_a_read_only_view(start_tatolabd_running_strea
 
 
 def test_an_export_taken_without_a_lock_is_refused(start_tatolabd_running_stream):
-    """The gate is access discipline, not synchronisation.
+    """The gate is access discipline, not synchronization.
 
     It does not wait for anything — ordering against the producer comes from
     publication, since a source finishes its GPU work before it sends the
@@ -276,8 +276,8 @@ def test_a_multi_plane_format_is_refused_rather_than_exported_as_luma(
 ):
     """NV12 is two planes and DLPack is one buffer.
 
-    Exporting plane 0 would hand back a greyscale image that looks like a
-    working colour frame until someone notices the chroma is missing.
+    Exporting plane 0 would hand back a grayscale image that looks like a
+    working color frame until someone notices the chroma is missing.
     """
     observation = run_probe(start_tatolabd_running_stream, "UnsupportedFormatProbe")
     assert "one strided linear buffer" in observation["outcome"]

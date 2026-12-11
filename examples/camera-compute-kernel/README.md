@@ -49,8 +49,8 @@ Four things fall out of that pair, and they are the whole lesson:
   the **Full** capability, the one the node's body is handed, not on the limited
   context each frame gets. This effect is one pass, so it needs neither.
 - **The kernel's output is an engine-owned texture named by surface id.** The
-  node writes it with `TextureToWrite.of_texture(texture, frame.colour)`, so
-  the frame downstream carries that id, an extent, the camera's colour and its
+  node writes it with `TextureToWrite.of_texture(texture, frame.color)`, so
+  the frame downstream carries that id, an extent, the camera's color and its
   timestamp. Pixels never ride a link.
 
 ### The landing copy, and why it is here

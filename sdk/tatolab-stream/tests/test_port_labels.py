@@ -101,7 +101,7 @@ def test_a_label_on_a_pin_group_is_refused_by_name():
     with pytest.raises(NodeDeclarationRefusal, match="pin group `layers` carries a `Label`"):
 
         @node(execution="reactive")
-        def Labelled(*, layers: Annotated[PinGroup[Layer], Label("Layers")]) -> None:  # pyright: ignore[reportUnusedFunction]
+        def Labeled(*, layers: Annotated[PinGroup[Layer], Label("Layers")]) -> None:  # pyright: ignore[reportUnusedFunction]
             return None
 
 

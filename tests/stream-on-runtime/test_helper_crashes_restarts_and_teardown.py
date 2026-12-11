@@ -29,8 +29,8 @@ from helper_placement_streams import (
     one_probe_forking_a_worker_that_outlives_it,
     one_probe_sleeping_through_its_own_setup,
     one_probe_sleeping_through_its_own_shutdown,
-    reaped_labelled_source_into_sink,
-    stale_build_labelled_source,
+    reaped_labeled_source_into_sink,
+    stale_build_labeled_source,
     stateful_counter_beside_a_pooled_node_that_hangs,
     stateful_counter_read_by_one_python_sink_reporting_each_batch,
 )
@@ -349,7 +349,7 @@ def test_a_stateful_function_node_counts_on_through_a_crash_of_its_own_helper_an
 
 def test_no_helper_survives_the_app(start_tatolabd_running_stream: StartTatolabdRunningStream):
     tatolabd = run_until_marker_then_interrupt(
-        start_tatolabd_running_stream, reaped_labelled_source_into_sink, "SINK_PID"
+        start_tatolabd_running_stream, reaped_labeled_source_into_sink, "SINK_PID"
     )
     helper_pids = helper_process_ids_started_in(tatolabd.stderr_text)
     assert len(helper_pids) == 2, (
@@ -471,7 +471,7 @@ def test_a_helper_that_imported_another_engine_build_is_refused_naming_both_buil
     )
 
     tatolabd = start_tatolabd_running_stream(
-        run_graph_generator(stale_build_labelled_source),
+        run_graph_generator(stale_build_labeled_source),
         project_directory=child_startup_directory,
     )
     stream_id = tatolabd.await_the_latest_stream_loaded()

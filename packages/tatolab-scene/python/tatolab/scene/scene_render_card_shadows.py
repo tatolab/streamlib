@@ -48,7 +48,7 @@ class CardShadows:
 
     def take_up(self, gpu: Any, textures: Any, shadows: Shadows) -> "dict[str, Any]":
         """Lay out `textures`' shadows with `shadows`, and its cards' with them, and hand back
-        what the colour pass binds for both: a one-texel card shadow atlas, which it reads as
+        what the color pass binds for both: a one-texel card shadow atlas, which it reads as
         none, where no card casts a shadow or the GPU refuses the atlas, warning once."""
         shadowed_by = shadows.take_up(gpu, textures)
         self._views = shadowed_by[SHADOW_VIEWS_BINDING]

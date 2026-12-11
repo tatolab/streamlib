@@ -13,8 +13,8 @@
       "title": "Tatolab MaterialX balls",
       "notice": "Tatolab LLC, built by scripts/build_materialx_reference_scene.py; materials from Poly Haven in MaterialX: Herringbone Parquet (Jenelle van Heerden, Sergej Majboroda), Painted Plaster Wall (Amal Kumar), Marble 01, Rusty Metal 02 and Metal Plate (Rob Tuytel); HDRI Studio Small 09 (Sergej Majboroda)",
       "source": "https://polyhaven.com",
-      "licence": "GPL-3.0-only, with CC0 1.0 materials and HDRI from Poly Haven",
-      "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      "license": "GPL-3.0-only, with CC0 1.0 materials and HDRI from Poly Haven",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
     }
   },
   "scene": {
@@ -108,7 +108,7 @@
       "radius": 0.1
     }
   },
-  "colour_management": {
+  "color_management": {
     "display_device": "sRGB",
     "view_transform": "Khronos PBR Neutral",
     "look": "None",

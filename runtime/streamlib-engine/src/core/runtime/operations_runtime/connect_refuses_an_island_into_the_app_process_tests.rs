@@ -280,7 +280,7 @@ fn a_function_node_into_another_function_node_connects() {
 
 /// A link an island cannot take, a second link into a port an island feeds or one closing a
 /// cycle of function nodes, is refused by `connect` on a stream no commit builds, and the
-/// judgement a link check makes refuses it in the same words; neither makes it.
+/// judgment a link check makes refuses it in the same words; neither makes it.
 ///
 /// Mental-revert: without the island's own refusals among connect's, a stopped stream would
 /// take both links and save them.
@@ -416,7 +416,7 @@ fn a_cycle_of_function_nodes_is_caught_at_the_edit() {
 /// An island into a view, a node in the app process the function node pool does not evaluate,
 /// is caught at the edit.
 ///
-/// Mental-revert: leaving this judgement to the commit that builds the stream connects the
+/// Mental-revert: leaving this judgment to the commit that builds the stream connects the
 /// saved graph's link here and fails the stream at its start.
 #[test]
 fn an_island_into_a_node_in_the_app_process_is_caught_at_the_edit() {

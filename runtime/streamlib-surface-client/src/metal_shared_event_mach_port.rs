@@ -9,7 +9,7 @@
 //! a MoltenVK-exported event). A subclass of the public `NSXPCCoder` with no
 //! connection captures that right on encode and replays it on decode, so the
 //! right rides the surface-share Mach channel beside the IOSurface port. The
-//! route depends on that encoded shape; a shape it does not recognise is an
+//! route depends on that encoded shape; a shape it does not recognize is an
 //! error, never a guess, and the caller falls back to host-side ordering.
 
 use std::cell::RefCell;

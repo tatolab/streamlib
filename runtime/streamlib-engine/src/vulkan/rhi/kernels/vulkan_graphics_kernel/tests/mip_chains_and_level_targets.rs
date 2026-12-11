@@ -45,7 +45,7 @@ float4 main(float4 fragment_position : SV_Position) : SV_Target {
 }
 ";
 
-/// Every pixel the bound texture's colour at `chosen.uv`, read from mip
+/// Every pixel the bound texture's color at `chosen.uv`, read from mip
 /// level `chosen.level` alone.
 const SAMPLE_A_CHOSEN_LEVEL_FRAGMENT_SLANG: &str = "\
 [[vk::binding(0, 0)]] Sampler2D chain;
@@ -60,14 +60,14 @@ float4 main(float4 fragment_position : SV_Position) : SV_Target {
 }
 ";
 
-/// Every pixel one colour, from the push constants.
+/// Every pixel one color, from the push constants.
 pub(super) const FILL_FRAGMENT_SLANG: &str = "\
 struct Fill {
-    float4 colour;
+    float4 color;
 };
 [[vk::push_constant]] ConstantBuffer<Fill> fill;
 float4 main(float4 fragment_position : SV_Position) : SV_Target {
-    return fill.colour;
+    return fill.color;
 }
 ";
 
@@ -82,7 +82,7 @@ const FAR_FLOOR_ROWS: std::ops::RangeInclusive<u32> = 66..=96;
 /// longer than it is wide.
 const MID_FLOOR_ROWS: std::ops::RangeInclusive<u32> = 86..=94;
 /// The middle columns of the floor target, within a tenth of its half-width
-/// of the centre, where a footprint's long side runs straight away from the
+/// of the center, where a footprint's long side runs straight away from the
 /// camera.
 const MIDDLE_COLUMNS: std::ops::Range<u32> = 115..141;
 /// The side of the target a chosen-level sample is drawn into.
@@ -409,7 +409,7 @@ pub(super) fn assert_close(actual: [u8; 4], expected: [u8; 4], tolerance: u8, wh
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
 )]
 #[test]
-fn a_fine_checkerboard_floor_at_a_grazing_angle_comes_out_an_even_grey_far_away() {
+fn a_fine_checkerboard_floor_at_a_grazing_angle_comes_out_an_even_gray_far_away() {
     let Some(device) = try_vulkan_device() else {
         return;
     };
@@ -437,7 +437,7 @@ fn a_fine_checkerboard_floor_at_a_grazing_angle_comes_out_an_even_grey_far_away(
         let (mean, deviation) = red_mean_and_deviation_of_row(&filtered, FLOOR_SIDE, row);
         assert!(
             deviation < 3.0,
-            "far floor row {row} through the chain must be an even grey, but its red channel \
+            "far floor row {row} through the chain must be an even gray, but its red channel \
              deviates by {deviation:.2}"
         );
         assert!(
@@ -448,7 +448,7 @@ fn a_fine_checkerboard_floor_at_a_grazing_angle_comes_out_an_even_grey_far_away(
     }
 
     // The same floor with level 0 alone: its far rows alias into noise, so
-    // the even grey above is the chain's doing.
+    // the even gray above is the chain's doing.
     let level_zero_only = SamplerDescriptor {
         mipmap_mode: SamplerMipmapMode::BaseLevelOnly,
         ..trilinear_anisotropic
@@ -473,7 +473,7 @@ fn a_fine_checkerboard_floor_at_a_grazing_angle_comes_out_an_even_grey_far_away(
     // Mid-distance, stripes 16 texels wide running away from the camera: a
     // pixel's footprint there is about five times longer than it is wide.
     // Isotropic trilinear sizes the level to the long side, where the
-    // stripes have averaged to grey; anisotropic filtering sizes it to the
+    // stripes have averaged to gray; anisotropic filtering sizes it to the
     // short side and keeps them. Only the middle columns are measured,
     // where the footprint's long side runs along the stripes.
     let stripes =
@@ -521,39 +521,39 @@ fn stripe_texel(x: u32, _y: u32) -> [u8; 4] {
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
 )]
 #[test]
-fn the_gpu_mip_fill_of_a_two_colour_texture_averages_the_colours_at_every_level() {
+fn the_gpu_mip_fill_of_a_two_color_texture_averages_the_colors_at_every_level() {
     let Some(device) = try_vulkan_device() else {
         return;
     };
     const SIDE: u32 = 64;
     const FIRST: [u8; 4] = [200, 40, 0, 255];
     const SECOND: [u8; 4] = [0, 120, 240, 255];
-    let two_colour = chained_texture_with_level_zero(&device, SIDE, sampled_usage(), |x, y| {
+    let two_color = chained_texture_with_level_zero(&device, SIDE, sampled_usage(), |x, y| {
         if (x + y) % 2 == 0 { FIRST } else { SECOND }
     });
-    fill_the_chain(&device, &two_colour);
+    fill_the_chain(&device, &two_color);
 
     let kernel = chosen_level_kernel(&device);
-    let texel_centre = 0.5 / SIDE as f32;
+    let texel_center = 0.5 / SIDE as f32;
     assert_close(
         sampled_at_level(
             &device,
             &kernel,
-            &two_colour,
+            &two_color,
             0,
-            [texel_centre, texel_centre],
+            [texel_center, texel_center],
         ),
         FIRST,
         1,
         "level 0 keeps the picture it was uploaded with",
     );
     let average = [100, 80, 120, 255];
-    for level in 1..two_colour.mip_level_count() {
+    for level in 1..two_color.mip_level_count() {
         assert_close(
-            sampled_at_level(&device, &kernel, &two_colour, level, [0.5, 0.5]),
+            sampled_at_level(&device, &kernel, &two_color, level, [0.5, 0.5]),
             average,
             2,
-            &format!("level {level} averages the two colours"),
+            &format!("level {level} averages the two colors"),
         );
     }
 }
@@ -579,7 +579,7 @@ fn a_pass_renders_into_a_chosen_level_and_the_other_levels_keep_their_contents()
     );
     let level_count = texture.mip_level_count();
     assert_eq!(level_count, 7);
-    let colour_of_level = |level: u32| -> [u8; 4] {
+    let color_of_level = |level: u32| -> [u8; 4] {
         [
             (level * 30) as u8,
             255 - (level * 30) as u8,
@@ -587,13 +587,13 @@ fn a_pass_renders_into_a_chosen_level_and_the_other_levels_keep_their_contents()
             255,
         ]
     };
-    let as_unit = |colour: [u8; 4]| colour.map(|channel| f32::from(channel) / 255.0);
+    let as_unit = |color: [u8; 4]| color.map(|channel| f32::from(channel) / 255.0);
     let fill = full_screen_kernel(&device, "fill-a-level", FILL_FRAGMENT_SLANG, None, 16);
     let draw_into_level =
-        |level: u32, colour: [u8; 4], start: OffscreenAttachmentStart<[f32; 4]>| {
+        |level: u32, color: [u8; 4], start: OffscreenAttachmentStart<[f32; 4]>| {
             let (width, height) = texture.vulkan_inner().mip_level_extent(level);
-            fill.set_push_constants_value(0, &as_unit(colour))
-                .expect("the colour stages");
+            fill.set_push_constants_value(0, &as_unit(color))
+                .expect("the color stages");
             fill.offscreen_render(
                 0,
                 &[OffscreenColorTarget {
@@ -608,7 +608,7 @@ fn a_pass_renders_into_a_chosen_level_and_the_other_levels_keep_their_contents()
             )
         };
 
-    // Every level gets its own colour. The first pass clears level 0 out of
+    // Every level gets its own color. The first pass clears level 0 out of
     // a texture holding nothing yet; the rest draw over levels the earlier
     // passes left in the attachment layout.
     for level in 0..level_count {
@@ -622,15 +622,15 @@ fn a_pass_renders_into_a_chosen_level_and_the_other_levels_keep_their_contents()
                 layout_now: VulkanLayout::COLOR_ATTACHMENT_OPTIMAL,
             }
         };
-        draw_into_level(level, colour_of_level(level), start)
+        draw_into_level(level, color_of_level(level), start)
             .unwrap_or_else(|refusal| panic!("level {level} draws: {refusal}"));
     }
-    // Level 2 again, cleared first, in a new colour.
+    // Level 2 again, cleared first, in a new color.
     let redrawn_level = 2;
-    let redrawn_colour = [250, 10, 90, 255];
+    let redrawn_color = [250, 10, 90, 255];
     draw_into_level(
         redrawn_level,
-        redrawn_colour,
+        redrawn_color,
         OffscreenAttachmentStart::ClearLevelTo {
             value: [0.0; 4],
             layout_now: VulkanLayout::COLOR_ATTACHMENT_OPTIMAL,
@@ -659,9 +659,9 @@ fn a_pass_renders_into_a_chosen_level_and_the_other_levels_keep_their_contents()
     let kernel = chosen_level_kernel(&device);
     for level in 0..level_count {
         let expected = if level == redrawn_level {
-            redrawn_colour
+            redrawn_color
         } else {
-            colour_of_level(level)
+            color_of_level(level)
         };
         assert_close(
             sampled_at_level(&device, &kernel, &texture, level, [0.5, 0.5]),
@@ -675,7 +675,7 @@ fn a_pass_renders_into_a_chosen_level_and_the_other_levels_keep_their_contents()
     // pass does not draw, so it is refused by name.
     let refusal = draw_into_level(
         1,
-        colour_of_level(1),
+        color_of_level(1),
         OffscreenAttachmentStart::ClearTo([0.0; 4]),
     )
     .expect_err("ClearTo on a chained target is refused")

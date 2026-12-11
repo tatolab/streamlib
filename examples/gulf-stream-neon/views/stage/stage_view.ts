@@ -35,7 +35,7 @@ const INK = { pink: "#ff3d8b", yellow: "#ffd60a", cream: "#fff4e0", ink: "#14101
 /** What a place on the map is, which picks how its label is lettered. */
 type PlaceKind = "city" | "place" | "water" | "stream" | "station";
 
-/** Each labelled place: its name, longitude, latitude and kind. */
+/** Each labeled place: its name, longitude, latitude and kind. */
 const PLACES: readonly (readonly [string, number, number, PlaceKind])[] = [
   ["MIAMI", -80.19, 25.775, "city"],
   ["MIAMI BEACH", -80.13, 25.82, "city"],

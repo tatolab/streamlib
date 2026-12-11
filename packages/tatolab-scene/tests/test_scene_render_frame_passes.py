@@ -20,7 +20,7 @@ from scene_render_stand_ins import (
     TextureStandIn,
     a_camera_at,
     a_scene_render,
-    kernel_labelled,
+    kernel_labeled,
     the_room,
 )
 from tatolab.scene import SceneState
@@ -28,9 +28,10 @@ from tatolab.scene.scene_render_frame_passes import (
     BACKDROP_BINDING,
     BLOOM_BINDING,
     FLOAT32_LARGEST,
-    HDR_COLOUR_BINDING,
+    HDR_COLOR_BINDING,
     LIGHT_WRAP_BINDING,
     SHOWN_AS_IT_ARRIVES_BINDING,
+    VIDEO_LIGHT_BINDING,
     TONE_MAP_PUSH_CONSTANT_FORMAT,
     Backdrop,
     FramePass,
@@ -49,25 +50,26 @@ def handed_on(ctx: ContextStandIn, texture: TextureStandIn) -> bool:
     )
 
 
-def test_the_colour_pass_draws_light_the_tone_map_turns_into_the_picture(tmp_path: Path):
+def test_the_color_pass_draws_light_the_tone_map_turns_into_the_picture(tmp_path: Path):
     each_frame, ctx, states, render, depth = a_scene_render(exposure=2.0)
     states.waiting.append(SceneState(str(the_room(tmp_path))))
     each_frame(ctx)
 
-    colour_kernel, depth_kernel, _, tone_map_kernel = ctx.gpu_full_access.kernels[:4]
+    color_kernel, depth_kernel, _, tone_map_kernel = ctx.gpu_full_access.kernels[:4]
     assert tone_map_kernel.arguments["color_attachment_formats"] == ["rgba8_unorm"]
     (prepass,) = depth_kernel.draws
-    (colour,) = colour_kernel.draws
+    (color,) = color_kernel.draws
     (tone_map,) = tone_map_kernel.draws
     nearness, normals = prepass["color_targets"]
     assert (nearness.format, normals.format) == ("r32_float", "rgba16_float")
-    light, shown_as_it_arrives = colour["color_targets"]
-    assert (light.format, shown_as_it_arrives.format) == ("rgba16_float", "rgba8_unorm")
-    assert prepass["depth_target"] is colour["depth_target"], "one depth attachment, cleared by each"
+    light, shown_as_it_arrives, video = color["color_targets"]
+    assert (light.format, shown_as_it_arrives.format, video.format) == ("rgba16_float", "rgba8_unorm", "rgba16_float")
+    assert prepass["depth_target"] is color["depth_target"], "one depth attachment, cleared by each"
     backdrop = tone_map["bindings"].pop(BACKDROP_BINDING)
     assert tone_map["bindings"] == {
-        HDR_COLOUR_BINDING: light,
+        HDR_COLOR_BINDING: light,
         SHOWN_AS_IT_ARRIVES_BINDING: shown_as_it_arrives,
+        VIDEO_LIGHT_BINDING: video,
         BLOOM_BINDING: light,
         LIGHT_WRAP_BINDING: light,
     }, "without bloom or light wrap the tone map binds a texture it holds and adds nothing, at a strength of 0"
@@ -79,6 +81,7 @@ def test_the_colour_pass_draws_light_the_tone_map_turns_into_the_picture(tmp_pat
     numbers = struct.unpack(TONE_MAP_PUSH_CONSTANT_FORMAT, tone_map["push_constants"])
     assert numbers[:3] == (2.0, 0.0, 0.0)
     assert numbers[4:7] == (0.0, 0.0, 0.0), "no dome's image, so nothing is laid behind the room"
+    assert numbers[20] == 0.0, "unfinished, the video's share is the red of the share shown as it arrives"
     assert ctx.gpu_limited_access.copies[-1][0] == nearness.surface_id, "depth is the prepass's"
     assert len(depth.writes) == 1
 
@@ -102,7 +105,7 @@ def test_the_tone_map_lays_a_backdrop_behind_by_its_radiance_and_rays():
     assert numbers[6] == 60000.0, "a radiance past the brightest a 16-bit float holds is held to it"
     assert numbers[8:20] == (0.0, 0.0, -1.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.25, 0.0, 0.0)
     nothing_behind = struct.unpack(TONE_MAP_PUSH_CONSTANT_FORMAT, tone_map_push_constants(1.0))
-    assert nothing_behind[4:] == (0.0,) * 16, "without a dome nothing is laid behind"
+    assert nothing_behind[4:20] == (0.0,) * 16, "without a dome nothing is laid behind"
 
 
 def test_each_pass_reports_the_gpus_time_under_its_name(tmp_path: Path):
@@ -111,7 +114,7 @@ def test_each_pass_reports_the_gpus_time_under_its_name(tmp_path: Path):
     each_frame(ctx)
 
     timed = dict(ctx.timings)
-    for name in ("depth and normals", "colour"):
+    for name in ("depth and normals", "color"):
         assert timed[name] == GraphicsDrawBatchStandIn.DRAW_MS, name
     assert timed["tone map"] == 2 * GraphicsDrawBatchStandIn.DRAW_MS, "the tone map and its scene-linear twin"
 
@@ -123,27 +126,27 @@ def test_the_editor_view_is_tone_mapped_into_its_own_picture_and_reports_no_pass
     states.waiting.append(SceneState(str(the_room(tmp_path))))
     each_frame(ctx)
 
-    colour_kernel, depth_kernel, _, tone_map_kernel = ctx.gpu_full_access.kernels[:4]
-    scan_kernel = kernel_labelled(ctx, "scene-render-occlusion-scan")
-    smoothing_kernel = kernel_labelled(ctx, "scene-render-occlusion-smoothing")
+    color_kernel, depth_kernel, _, tone_map_kernel = ctx.gpu_full_access.kernels[:4]
+    scan_kernel = kernel_labeled(ctx, "scene-render-occlusion-scan")
+    smoothing_kernel = kernel_labeled(ctx, "scene-render-occlusion-smoothing")
     assert ctx.gpu_limited_access.batches == [
         [
             depth_kernel,
             scan_kernel,
             smoothing_kernel,
-            colour_kernel,
+            color_kernel,
             tone_map_kernel,
-            kernel_labelled(ctx, "scene-render-scene-linear"),
+            kernel_labeled(ctx, "scene-render-scene-linear"),
         ],
-        [colour_kernel, tone_map_kernel],
+        [color_kernel, tone_map_kernel],
     ]
-    editor_light, _ = colour_kernel.draws[-1]["color_targets"]
+    editor_light, _, _ = color_kernel.draws[-1]["color_targets"]
     assert (editor_light.width, editor_light.height) == (48, 36)
     (picture,) = tone_map_kernel.draws[-1]["color_targets"]
     assert handed_on(ctx, picture) and (picture.width, picture.height) == (48, 36)
     assert len(editor.editor_view.writes) == 1
     names = [name for name, _ in ctx.timings]
-    assert names.count("colour") == 1, "the stage camera's picture alone reports its passes"
+    assert names.count("color") == 1, "the stage camera's picture alone reports its passes"
 
 
 class RefusingGpu:
@@ -215,8 +218,8 @@ def test_each_frame_also_hands_on_its_picture_scene_linear_named_as_linear_rec_7
     states.waiting.append(SceneState(str(the_room(tmp_path))))
     each_frame(ctx)
 
-    scene_linear = kernel_labelled(ctx, "scene-render-scene-linear")
-    tone_map = kernel_labelled(ctx, "scene-render-tone-map")
+    scene_linear = kernel_labeled(ctx, "scene-render-scene-linear")
+    tone_map = kernel_labeled(ctx, "scene-render-tone-map")
     assert scene_linear.arguments["color_attachment_formats"] == ["rgba16_float"]
     assert "static const bool SCENE_LINEAR = true;" in scene_linear.arguments["fragment_source"]
     assert "static const bool SCENE_LINEAR = false;" in tone_map.arguments["fragment_source"]
@@ -224,12 +227,12 @@ def test_each_frame_also_hands_on_its_picture_scene_linear_named_as_linear_rec_7
     (mapped_draw,) = tone_map.draws
     card_light = linear_draw["bindings"].pop("card_light")
     assert linear_draw["bindings"] == mapped_draw["bindings"], "the same light, glow, backdrop and light wrap"
-    assert card_light is mapped_draw["bindings"]["hdr_colour"], "bound, and unread, while no card light is drawn"
+    assert card_light is mapped_draw["bindings"]["hdr_color"], "bound, and unread, while no card light is drawn"
     assert linear_draw["push_constants"] == mapped_draw["push_constants"], "at the same exposure"
     (written,) = ctx.scene_linear.writes
     (picture,) = linear_draw["color_targets"]
     assert written.surface_id == picture.surface_id and picture.format == "rgba16_float"
-    assert written.colour.space == "Linear Rec.709 (sRGB)" and written.colour.transfer == "linear"
+    assert written.color.space == "Linear Rec.709 (sRGB)" and written.color.transfer == "linear"
     assert len(render.writes) == 1, "the display picture is handed on as before"
 
 
@@ -249,7 +252,7 @@ def test_the_scene_linear_variant_leaves_the_light_neither_tone_mapped_nor_encod
         scene_linear=scene_linear,
     )
     (fragment,) = [arguments["fragment_source"] for arguments in made]
-    assert "    if (SCENE_LINEAR) return colour;\n" in fragment, "the curve leaves the light"
+    assert "    if (SCENE_LINEAR) return color;\n" in fragment, "the curve leaves the light"
     assert "    if (SCENE_LINEAR) return c;\n" in fragment, "the encoding leaves the light, negative channels too"
     assert f"static const bool SCENE_LINEAR = {'true' if scene_linear else 'false'};" in fragment
     slangc = shutil.which("slangc")

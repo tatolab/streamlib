@@ -10,7 +10,7 @@ use crate::core::rhi::RhiExternalHandle;
 /// rather than an error the caller could see.
 #[test]
 fn an_opaque_fd_surface_imports_as_opaque_fd_at_the_stated_memory_type_index() {
-    let handles = external_plane_handles_for_flavour(
+    let handles = external_plane_handles_for_flavor(
         "check_out",
         SURFACE_HANDLE_TYPE_OPAQUE_FD,
         &[7, 8],
@@ -40,7 +40,7 @@ fn an_opaque_fd_surface_imports_as_opaque_fd_at_the_stated_memory_type_index() {
 /// refused by name rather than imported at a guessed type.
 #[test]
 fn an_opaque_fd_surface_without_a_stated_memory_type_index_is_refused_by_name() {
-    let refusal = external_plane_handles_for_flavour(
+    let refusal = external_plane_handles_for_flavor(
         "lookup",
         SURFACE_HANDLE_TYPE_OPAQUE_FD,
         &[7],
@@ -55,7 +55,7 @@ fn an_opaque_fd_surface_without_a_stated_memory_type_index_is_refused_by_name() 
 
 #[test]
 fn a_dma_buf_surface_imports_as_dma_buf() {
-    let handles = external_plane_handles_for_flavour(
+    let handles = external_plane_handles_for_flavor(
         "check_out",
         SURFACE_HANDLE_TYPE_DMA_BUF,
         &[3],
@@ -69,12 +69,12 @@ fn a_dma_buf_surface_imports_as_dma_buf() {
     ));
 }
 
-/// A surface registered before the flavour was expressible sends no
+/// A surface registered before the flavor was expressible sends no
 /// `handle_type`; the caller substitutes the DMA-BUF default, so every
 /// such surface keeps importing exactly as it did.
 #[test]
-fn the_absent_flavour_default_is_dma_buf() {
-    let handles = external_plane_handles_for_flavour(
+fn the_absent_flavor_default_is_dma_buf() {
+    let handles = external_plane_handles_for_flavor(
         "check_out",
         SURFACE_HANDLE_TYPE_DMA_BUF,
         &[3],
@@ -89,9 +89,9 @@ fn the_absent_flavour_default_is_dma_buf() {
 }
 
 #[test]
-fn an_unknown_flavour_is_refused_by_name() {
-    let refusal = external_plane_handles_for_flavour("check_out", "io_surface", &[3], &[0], None)
-        .unwrap_err();
+fn an_unknown_flavor_is_refused_by_name() {
+    let refusal =
+        external_plane_handles_for_flavor("check_out", "io_surface", &[3], &[0], None).unwrap_err();
     assert!(
         refusal.to_string().contains("io_surface"),
         "the refusal must name what it got: {refusal}"

@@ -63,25 +63,25 @@
   }
 
   float softShadow(vec3 origin, vec3 direction) {
-    float light = 1.0, travelled = 0.05;
+    float light = 1.0, traveled = 0.05;
     for (int i = 0; i < 48; i++) {
-      float gap = sceneDistance(origin + direction * travelled);
-      light = min(light, 10.0 * gap / travelled);
-      travelled += clamp(gap, 0.02, 0.4);
-      if (gap < 0.001 || travelled > 20.0) break;
+      float gap = sceneDistance(origin + direction * traveled);
+      light = min(light, 10.0 * gap / traveled);
+      traveled += clamp(gap, 0.02, 0.4);
+      if (gap < 0.001 || traveled > 20.0) break;
     }
     return clamp(light, 0.0, 1.0);
   }
 
   float march(vec3 origin, vec3 direction, out float material) {
-    float travelled = 0.0;
+    float traveled = 0.0;
     material = -1.0;
     for (int i = 0; i < 160; i++) {
       float hitMaterial;
-      float gap = shapeDistance(origin + direction * travelled, hitMaterial);
-      if (gap < 0.0008 * travelled) { material = hitMaterial; return travelled; }
-      travelled += gap * 0.8;
-      if (travelled > 60.0) break;
+      float gap = shapeDistance(origin + direction * traveled, hitMaterial);
+      if (gap < 0.0008 * traveled) { material = hitMaterial; return traveled; }
+      traveled += gap * 0.8;
+      if (traveled > 60.0) break;
     }
     return -1.0;
   }
@@ -92,10 +92,10 @@
 
   vec3 shade(vec3 origin, vec3 direction, out vec3 hitPoint, out vec3 normal, out float reflectivity) {
     float material;
-    float travelled = march(origin, direction, material);
+    float traveled = march(origin, direction, material);
     reflectivity = 0.0;
-    if (travelled < 0.0) { hitPoint = origin + direction * 60.0; normal = vec3(0.0, 1.0, 0.0); return sky(direction); }
-    hitPoint = origin + direction * travelled;
+    if (traveled < 0.0) { hitPoint = origin + direction * 60.0; normal = vec3(0.0, 1.0, 0.0); return sky(direction); }
+    hitPoint = origin + direction * traveled;
     normal = surfaceNormal(hitPoint);
     vec3 lightDirection = normalize(vec3(0.6, 0.8, -0.4));
     vec3 albedo = material < 0.5
@@ -105,7 +105,7 @@
     float diffuse = max(dot(normal, lightDirection), 0.0) * softShadow(hitPoint + normal * 0.01, lightDirection);
     float specular = pow(max(dot(reflect(direction, normal), lightDirection), 0.0), 48.0);
     vec3 lit = albedo * (0.12 + 0.95 * diffuse) + vec3(1.0) * specular * 0.8;
-    float fog = 1.0 - exp(-0.0016 * travelled * travelled);
+    float fog = 1.0 - exp(-0.0016 * traveled * traveled);
     return mix(lit, sky(direction), fog);
   }
 

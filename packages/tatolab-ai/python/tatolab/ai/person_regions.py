@@ -18,7 +18,7 @@ __all__ = [
 ]
 
 #: How many steps each region's label grows between the checks of whether every region is
-#: labelled whole; each check waits for the GPU.
+#: labeled whole; each check waits for the GPU.
 PERSON_REGION_GROWTH_STEPS_BETWEEN_CHECKS = 4
 
 #: How many pixels of the segmenter's side a region's soft edge, its pixels under 0.5, reaches
@@ -34,7 +34,7 @@ def regions_cut_out_of(
     region's, and on its soft edge, and 0 elsewhere. A region beside a pixel of `split_by`,
     `[height, width]` of 0 or 1, may have been cut off from a larger one by it, so it is cut out
     only where at least half its pixels are in `mostly_in`, also of 0 or 1. A region is pixels
-    joined through their eight neighbours. `smallest_kept_share` 0 cuts out nothing."""
+    joined through their eight neighbors. `smallest_kept_share` 0 cuts out nothing."""
     import torch
     import torch.nn.functional as functional
 
@@ -45,7 +45,7 @@ def regions_cut_out_of(
     # Each pixel inside starts as a label of its own, its index 1 on. Each step, each takes the
     # largest label beside it, then the label of the pixel its label is the index of, which is
     # in its region and holds as large a label or larger: a label crosses a region in a few
-    # steps, not one pixel a step. Each region ends up labelled by the largest label in it.
+    # steps, not one pixel a step. Each region ends up labeled by the largest label in it.
     numbers = torch.arange(1, height * width + 1, device=person.device, dtype=torch.long)
     labels = torch.where(inside.flatten(), numbers, 0)
     while True:

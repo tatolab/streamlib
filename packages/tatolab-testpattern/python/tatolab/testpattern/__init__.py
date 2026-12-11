@@ -42,7 +42,7 @@ __all__ = ["TestPatternSource"]
 
 _THIS_PACKAGE = "tatolab.testpattern"
 
-TEST_PATTERN_FRAME_COLOUR = ColorInfo(primaries="bt709", transfer="srgb", range="full")
+TEST_PATTERN_FRAME_COLOR = ColorInfo(primaries="bt709", transfer="srgb", range="full")
 
 LARGEST_TEST_PATTERN_FRAME_SIDE_PIXELS = 16_384
 """The largest frame side the source renders: 16K, far past any frame a stream asks for."""
@@ -299,7 +299,7 @@ def TestPatternSource(
         )
         next_frame_index += 1
         video.write(
-            TextureToWrite.of_texture(frame_texture, TEST_PATTERN_FRAME_COLOUR),
+            TextureToWrite.of_texture(frame_texture, TEST_PATTERN_FRAME_COLOR),
             timestamp_ns=monotonic_now_ns(),
         )
 

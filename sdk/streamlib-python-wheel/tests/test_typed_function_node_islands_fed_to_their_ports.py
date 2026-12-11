@@ -97,7 +97,7 @@ def a_node_of_an_island(node_id: str, breadcrumb_number: int, function_name: str
     }
 
 
-def test_a_type_parameter_passes_the_colour_linked_into_it_on_to_the_next_node():
+def test_a_type_parameter_passes_the_color_linked_into_it_on_to_the_next_node():
     data_plane = _engine.open_node_link_data_access_for_helper_process()
     data_plane.declare_ports(["dimmed"], [])
     island = {
@@ -155,7 +155,7 @@ def test_a_vector_of_four_into_a_vector_of_two_keeps_its_first_two_components():
     assert the_numbers_read_from(data_plane, "spot", 1) == (5.25,)
 
 
-def test_one_number_into_a_colour_is_an_opaque_grey():
+def test_one_number_into_a_color_is_an_opaque_gray():
     data_plane = _engine.open_node_link_data_access_for_helper_process()
     data_plane.declare_ports(["dimmed"], [])
     island = an_island_of_two_nodes_feeding("dimmed", "a_level", "dim_a_tint", "tint")
@@ -163,6 +163,6 @@ def test_one_number_into_a_colour_is_an_opaque_grey():
         data_plane, [island], _FUNCTION_NODES_BY_IMPORT_PATH.__getitem__
     )
     assert fed.ran_compiled_by_node_id == {"first-1": True, "second-1": True}, (
-        "a node of Colours compiles"
+        "a node of Colors compiles"
     )
     assert the_numbers_read_from(data_plane, "dimmed", 4) == (0.25, 0.25, 0.25, 1.0)

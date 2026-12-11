@@ -59,7 +59,7 @@ pub struct CapturedVideoFrameFromDevice<'a> {
     pub width: u32,
     /// Frame height in pixels.
     pub height: u32,
-    /// The frame's colour as the device described it. An axis the device left
+    /// The frame's color as the device described it. An axis the device left
     /// unspecified is absent.
     pub color: H273ColorVui,
     /// The instant the device captured the frame, in nanoseconds on the

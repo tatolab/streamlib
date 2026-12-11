@@ -18,6 +18,7 @@ import sys
 from typing import Annotated
 
 from tatolab.stream import (
+    FormerlyNamed,
     Description,
     Input,
     Label,
@@ -55,9 +56,9 @@ def _log_the_camera_opened(capture: "_CameraCapture") -> None:
         f"CameraSource: {capture.device_path} ({capture.card_name}) opened in "
         f"{capture.fourcc} {capture.width}x{capture.height} at "
         f"{capture.nominal_frames_per_second} fps, {capture.bytes_per_line} bytes "
-        f"a row, colour primaries={capture.colour_primaries} "
-        f"transfer={capture.colour_transfer} matrix={capture.colour_matrix} "
-        f"range={capture.colour_range}"
+        f"a row, color primaries={capture.colour_primaries} "
+        f"transfer={capture.color_transfer} matrix={capture.color_matrix} "
+        f"range={capture.color_range}"
     )
 
 
@@ -100,22 +101,23 @@ def CameraSource(
             Label("Frame pool size"),
         ]
     ] = Input(4),
-    input_colour_space: Input[
+    input_color_space: Input[
         Annotated[
             str,
             Description(
-                "The colour space the camera shoots in, by its name in OCIO's ACES studio config, "
+                "The color space the camera shoots in, by its name in OCIO's ACES studio config, "
                 "such as `S-Log3 S-Gamut3.Cine`: each frame names it, so the next transform reads "
                 "it as what it is. Unset, a frame names none"
             ),
-            Label("Input colour space"),
+            Label("Input color space"),
+            FormerlyNamed("input_colour_space"),
         ]
     ] = Input(""),
     video: OutputPin[
         Annotated[
             Texture,
             TexturePixelFormats(CONVERTED_FRAME_TEXTURE_FORMAT),
-            Description("RGBA frames from the camera, each colour as captured"),
+            Description("RGBA frames from the camera, each color as captured"),
         ]
     ],
     ctx: RuntimeContextFullAccess,
@@ -127,7 +129,7 @@ def CameraSource(
     once. A camera that fails to open, or stops serving the node after it opened, shows on the
     node, and the runtime opens it again with doubling waits until it is back.
 
-    `input_colour_space` names the colour space the camera shoots in, such as
+    `input_color_space` names the color space the camera shoots in, such as
     `S-Log3 S-Gamut3.Cine`, on every frame, so the next transform reads it as what it is.
     """
     del video  # Lent to the native half, which publishes on it.
@@ -137,7 +139,7 @@ def CameraSource(
 
     def open_the_camera() -> "_CameraCapture":
         # A name the table lacks is refused before the capture running now is closed.
-        _native.refuse_a_colour_space_the_table_lacks(input_colour_space.get())
+        _native.refuse_a_color_space_the_table_lacks(input_color_space.get())
         # The capture this one replaces closes first, so two cameras never publish on `video`.
         while open_now:
             open_now.pop().close()
@@ -148,7 +150,7 @@ def CameraSource(
             max_width.get(),
             max_height.get(),
             output_pool_rotation_depth.get(),
-            input_colour_space.get(),
+            input_color_space.get(),
         )
         open_now.append(capture)
         _log_the_camera_opened(capture)

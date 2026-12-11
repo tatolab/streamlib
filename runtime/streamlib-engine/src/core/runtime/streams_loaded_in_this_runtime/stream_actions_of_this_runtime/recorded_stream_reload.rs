@@ -808,7 +808,7 @@ impl Runner {
                 let why_it_was_abandoned = if is_the_machines_shutdown_requested() {
                     "the machine is shutting every stream down"
                 } else {
-                    "its stream action was cancelled"
+                    "its stream action was canceled"
                 };
                 return Err(Error::Runtime(format!(
                     "the stream `{stream_id}` was not loaded: {why_it_was_abandoned}"

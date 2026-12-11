@@ -1,8 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A mesh whose blended material is partly transparent is drawn after the rest, so the colour
-//! pass lays it over what shows through it.
+//! A mesh whose blended material is partly transparent, and a camera card, see-through along its
+//! soft edge, are drawn after the rest, so the color pass lays each over what shows through it.
 
 use super::tests::{a_drawing_with_blend_shapes, a_read_of, texel};
 use super::*;
@@ -80,7 +80,7 @@ fn a_partly_transparent_blended_mesh_is_drawn_after_the_opaque_ones_in_stage_ord
 fn each_corner_names_the_record_of_its_mesh_where_that_mesh_is_drawn() {
     let textures = DrawingTextures::of(&glasses(), EarlierLayout::default());
 
-    let mesh_of_corner = |corner: usize| textures.vertices.floats[corner * FLOATS_PER_CORNER + 3];
+    let mesh_of_corner = |corner: usize| record_of_corner(&textures, corner);
     assert_eq!(mesh_of_corner(0), 0.0, "the leaf, first");
     assert_eq!(mesh_of_corner(6), 2.0, "the lenses, after the frame");
     let lenses_material = texel(&textures.records, 2 * TEXELS_PER_MESH + 7)[0];
@@ -103,20 +103,27 @@ fn a_blended_mesh_driven_to_fully_opaque_is_drawn_in_stage_order_again() {
     );
 }
 
-#[test]
-fn a_see_through_mesh_is_drawn_after_each_camera_card_and_its_shadow() {
+/// How far back the presenter's camera card stands behind the glasses.
+const PRESENTER_DEPTH: f64 = -2.0;
+
+/// The glasses before a presenter's camera card, which casts a shadow.
+fn the_glasses_before_a_presenter() -> SceneDrawing {
     let mut drawing = glasses();
     drawing.cards = vec![DrawnCard {
         path: "/World/Presenter".to_owned(),
-        world: Mat4d::translation([0.0, 0.0, -2.0]),
+        world: Mat4d::translation([0.0, 0.0, PRESENTER_DEPTH]),
         height: 1.7,
         relief: 0.15,
         cast_shadow: true,
         shadow_strength: 1.0,
         video_gain: [1.0; 3],
     }];
+    drawing
+}
 
-    let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
+#[test]
+fn a_camera_card_is_drawn_with_the_see_through_meshes_after_its_shadow() {
+    let textures = DrawingTextures::of(&the_glasses_before_a_presenter(), EarlierLayout::default());
 
     assert_eq!(
         textures.mesh_paths,
@@ -124,10 +131,50 @@ fn a_see_through_mesh_is_drawn_after_each_camera_card_and_its_shadow() {
             "/World/Leaf",
             "/World/Frame",
             "/World/Presenter",
-            "/World/Presenter",
             "/World/Lenses",
-            "/World/Veil"
+            "/World/Veil",
+            "/World/Presenter"
         ]
+    );
+}
+
+/// The see-through span `the_glasses_before_a_presenter`'s card is drawn in, the last.
+fn the_presenters_corners(textures: &DrawingTextures) -> &SeeThroughCorners {
+    textures
+        .see_through
+        .last()
+        .expect("the card is drawn see-through, after the lenses and the veil")
+}
+
+#[test]
+fn a_camera_card_names_its_corners_and_where_it_stands() {
+    let textures = DrawingTextures::of(&the_glasses_before_a_presenter(), EarlierLayout::default());
+
+    let card = the_presenters_corners(&textures);
+    assert_eq!(card.first_corner + card.corner_count, textures.corner_count);
+    assert!(
+        (card.middle[2] - PRESENTER_DEPTH).abs() < 1e-9,
+        "where the card stands: {card:?}"
+    );
+    let card_record = textures.mesh_paths.len() - 1;
+    assert_eq!(textures.mesh_paths[card_record], "/World/Presenter");
+    assert!(
+        (card.first_corner..textures.corner_count)
+            .all(|corner| record_of_corner(&textures, corner) == card_record as f32),
+        "each of its corners names the card's record"
+    );
+}
+
+#[test]
+fn a_camera_card_is_laid_out_once_however_it_is_sided() {
+    let textures = DrawingTextures::of(&the_glasses_before_a_presenter(), EarlierLayout::default());
+
+    let card = the_presenters_corners(&textures);
+    assert!(
+        faces_of_each_corner(&textures)[card.first_corner..]
+            .iter()
+            .all(|&faces| faces == FACES_OF_THE_MESH),
+        "a card is laid out once, its faces as its grid has them"
     );
 }
 
@@ -182,6 +229,14 @@ fn a_drawing_whose_see_through_mesh_turns_opaque_keeps_the_deformations_laid_out
     );
 }
 
+/// Where in a corner's floats the index of its mesh's record is, after its position.
+const RECORD_OFFSET: usize = 3;
+
+/// The record `corner` of `textures` names.
+fn record_of_corner(textures: &DrawingTextures, corner: usize) -> f32 {
+    textures.vertices.floats[corner * FLOATS_PER_CORNER + RECORD_OFFSET]
+}
+
 /// The faces drawn by each corner of `textures`.
 fn faces_of_each_corner(textures: &DrawingTextures) -> Vec<f32> {
     (0..textures.corner_count)
@@ -199,7 +254,7 @@ fn a_double_sided_see_through_mesh_is_laid_out_twice_its_faces_turned_away_first
     assert_eq!(faces[..6], [FACES_OF_THE_MESH; 6]);
     assert_eq!(faces[6..9], [FACES_TURNED_AWAY; 3]);
     assert_eq!(faces[9..12], [FACES_TURNED_TOWARD; 3]);
-    let mesh_of_corner = |corner: usize| textures.vertices.floats[corner * FLOATS_PER_CORNER + 3];
+    let mesh_of_corner = |corner: usize| record_of_corner(&textures, corner);
     assert_eq!(
         (6..12).map(mesh_of_corner).collect::<Vec<_>>(),
         [2.0; 6],

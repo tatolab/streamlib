@@ -260,7 +260,7 @@ pub(crate) fn stream_action_state_on_the_wire(
         StreamActionState::InProgress => StreamActionStateOnTheWire::InProgress,
         StreamActionState::Done => StreamActionStateOnTheWire::Done,
         StreamActionState::Failed => StreamActionStateOnTheWire::Failed,
-        StreamActionState::Cancelled => StreamActionStateOnTheWire::Cancelled,
+        StreamActionState::Canceled => StreamActionStateOnTheWire::Canceled,
     }
 }
 
@@ -379,7 +379,7 @@ impl ServerHandler for LocalApiMcpServerHandler {
     }
 
     /// No list ever changes under a host; a listen subscribes only to projects' change feeds
-    /// and the stream action resources, and is held until it is cancelled.
+    /// and the stream action resources, and is held until it is canceled.
     fn accepted_subscription_filter(
         &self,
         requested: &SubscriptionFilter,

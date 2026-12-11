@@ -11,7 +11,7 @@
 use super::TransferId;
 
 /// Engine-internal color-primaries id. Mirrors H.273
-/// `ColourPrimaries` variants — an H.273 primaries byte is
+/// `ColorPrimaries` variants — an H.273 primaries byte is
 /// translated into this by [`super::H273ColorVui::resolve_defaults`].
 #[repr(u32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

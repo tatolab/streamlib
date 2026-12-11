@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The formats, usages and colour of what a Scene Render draws into and hands on, and the vertex
+"""The formats, usages and color of what a Scene Render draws into and hands on, and the vertex
 layout every pass drawing its scene reads."""
 
 from __future__ import annotations
@@ -45,23 +45,23 @@ DEPTH_ATTACHMENT_FORMAT = "depth32_float"
 PICK_TEXTURE_FORMAT = "rgba32_float"
 DEPTH_ATTACHMENT_USAGE = ["depth_attachment"]
 
-#: The colour pass lays a camera card's shadow, and a surface whose blended material is partly
+#: The color pass lays a camera card's shadow, and a surface whose blended material is partly
 #: transparent, over what is drawn before it; everything else it draws is opaque. What it draws
 #: is premultiplied by its coverage, so clear glass that covers nothing still adds its reflection.
-COLOUR_BLEND = {
+COLOR_BLEND = {
     "src_color_factor": "one",
     "dst_color_factor": "one_minus_src_alpha",
     "src_alpha_factor": "one",
     "dst_alpha_factor": "one_minus_src_alpha",
 }
 
-#: The colour picture: the tone map writes sRGB-encoded values into a unorm texture.
-SCENE_RENDER_COLOUR = ColorInfo(primaries="bt709", transfer="srgb", range="full")
+#: The color picture: the tone map writes sRGB-encoded values into a unorm texture.
+SCENE_RENDER_COLOR = ColorInfo(primaries="bt709", transfer="srgb", range="full")
 
 #: The scene-linear picture: the light reaching the camera, scaled by exposure, with the glow,
 #: the backdrop and the light wrap laid in as the tone map lays them, but neither tone mapped nor
 #: encoded, for an output transform to take to a display.
 SCENE_LINEAR_FORMAT = "rgba16_float"
-#: Scene Render's working space: its textures, light colours and display colours are in the
+#: Scene Render's working space: its textures, light colors and display colors are in the
 #: sRGB primaries, decoded to light.
-SCENE_LINEAR_COLOUR = ColorInfo(primaries="bt709", transfer="linear", range="full", space="Linear Rec.709 (sRGB)")
+SCENE_LINEAR_COLOR = ColorInfo(primaries="bt709", transfer="linear", range="full", space="Linear Rec.709 (sRGB)")

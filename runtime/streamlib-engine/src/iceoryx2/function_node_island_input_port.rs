@@ -142,13 +142,13 @@ impl FunctionNodeIslandEvaluatedAtEachRead for PinValueReadByAnUnlinkedInputPort
 }
 
 /// One input port an island feeds, how many reads it has answered, and the
-/// output a readiness judgement evaluated that no read has taken yet.
+/// output a readiness judgment evaluated that no read has taken yet.
 pub(crate) struct InputPortFedByAFunctionNodeIsland {
     island: Arc<dyn FunctionNodeIslandEvaluatedAtEachRead>,
     reads_answered: AtomicU64,
     /// Held for the next read, so judging readiness neither steps a stateful
     /// node a second time nor drops a message the island hands on unread.
-    output_evaluated_by_a_readiness_judgement:
+    output_evaluated_by_a_readiness_judgment:
         parking_lot::Mutex<Option<FunctionNodeIslandOutputForOneRead>>,
 }
 
@@ -157,7 +157,7 @@ impl InputPortFedByAFunctionNodeIsland {
         Self {
             island,
             reads_answered: AtomicU64::new(0),
-            output_evaluated_by_a_readiness_judgement: parking_lot::Mutex::new(None),
+            output_evaluated_by_a_readiness_judgment: parking_lot::Mutex::new(None),
         }
     }
 
@@ -175,7 +175,7 @@ impl InputPortFedByAFunctionNodeIsland {
                     .reads_answered
                     .load(Ordering::Relaxed),
             ),
-            output_evaluated_by_a_readiness_judgement: parking_lot::Mutex::new(None),
+            output_evaluated_by_a_readiness_judgment: parking_lot::Mutex::new(None),
         }
     }
 
@@ -191,16 +191,16 @@ impl InputPortFedByAFunctionNodeIsland {
     }
 
     /// Whether a read now would hand out a message, the island evaluated at
-    /// most once for the judgement and the read that follows it.
+    /// most once for the judgment and the read that follows it.
     /// `a_message_waits_at_a_reader_input_port` says whether a message arrived
     /// that the island has not yet read.
     pub(crate) fn a_read_would_return_something(
         &self,
         a_message_waits_at_a_reader_input_port: bool,
     ) -> Result<bool> {
-        let mut output_evaluated_by_a_readiness_judgement =
-            self.output_evaluated_by_a_readiness_judgement.lock();
-        let judged_output = match output_evaluated_by_a_readiness_judgement.take() {
+        let mut output_evaluated_by_a_readiness_judgment =
+            self.output_evaluated_by_a_readiness_judgment.lock();
+        let judged_output = match output_evaluated_by_a_readiness_judgment.take() {
             Some(judged_output)
                 if judged_output
                     .still_stands_for_the_next_read(a_message_waits_at_a_reader_input_port) =>
@@ -211,7 +211,7 @@ impl InputPortFedByAFunctionNodeIsland {
         };
         let a_read_would_return_something =
             !matches!(judged_output.value, FunctionNodeIslandOutputValue::Nothing);
-        *output_evaluated_by_a_readiness_judgement = Some(judged_output);
+        *output_evaluated_by_a_readiness_judgment = Some(judged_output);
         Ok(a_read_would_return_something)
     }
 
@@ -227,7 +227,7 @@ impl InputPortFedByAFunctionNodeIsland {
             return self.a_read_would_return_something(true);
         }
         Ok(self
-            .output_evaluated_by_a_readiness_judgement
+            .output_evaluated_by_a_readiness_judgment
             .lock()
             .as_ref()
             .is_some_and(|judged_output| {
@@ -239,7 +239,7 @@ impl InputPortFedByAFunctionNodeIsland {
     }
 
     /// The island's output for this read, or `None` when it hands out nothing:
-    /// the output a readiness judgement evaluated while it still stands, or
+    /// the output a readiness judgment evaluated while it still stands, or
     /// else the island evaluated now. A control value is carried as a control
     /// message, one f64 sample on each of its channels at rate 0, which states
     /// no regular rate; a `dict` as a Records message; a message handed on
@@ -249,7 +249,7 @@ impl InputPortFedByAFunctionNodeIsland {
         a_message_waits_at_a_reader_input_port: bool,
     ) -> Result<Option<MessageReadFromInputPort>> {
         let judged_output = self
-            .output_evaluated_by_a_readiness_judgement
+            .output_evaluated_by_a_readiness_judgment
             .lock()
             .take()
             .filter(|judged_output| {
@@ -362,7 +362,7 @@ mod tests {
     }
 
     #[test]
-    fn a_colour_is_one_f64_sample_on_each_of_four_channels_in_its_order() {
+    fn a_color_is_one_f64_sample_on_each_of_four_channels_in_its_order() {
         let port =
             InputPortFedByAFunctionNodeIsland::evaluated_by(Arc::new(IslandAnsweringOneValue(
                 FunctionNodeIslandOutputValue::ControlValue(vec![1.0, 0.5, 0.2, 0.75]),

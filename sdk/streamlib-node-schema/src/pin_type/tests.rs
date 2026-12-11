@@ -340,7 +340,7 @@ fn each_stored_value_reads_the_json_form_the_code_saves() {
     serde_json::from_value::<ColorPinValue>(
         json!({ "red": 1.0, "green": 0.5, "blue": 0.2, "alpha": 1.0 }),
     )
-    .expect("a colour");
+    .expect("a color");
     serde_json::from_value::<VectorPinValue>(json!({ "x": 0.5, "y": 0.5 })).expect("two");
     serde_json::from_value::<VectorPinValue>(json!({ "x": 0, "y": 0, "z": 0, "w": 1 }))
         .expect("four");
@@ -825,7 +825,7 @@ fn a_declaration_of_several_types_takes_a_value_any_of_them_takes() {
 
 /// A picture with a level and a label beside it: a Texture member beside two small ones, the
 /// label holding a default.
-fn a_labelled_metered_picture() -> PinType {
+fn a_labeled_metered_picture() -> PinType {
     PinType::Bundle {
         name: None,
         members: vec![
@@ -857,7 +857,7 @@ fn a_member(name: &str, member_type: PinType) -> BundleMember {
 /// Make Bundle beside a wired picture is typed.
 #[test]
 fn a_bundle_holding_a_texture_holds_the_values_of_its_small_members() {
-    let bundle = a_labelled_metered_picture();
+    let bundle = a_labeled_metered_picture();
 
     assert!(bundle.holds_a_stored_value());
     assert!(bundle.check_value(&json!({ "level": 0.5 })).is_ok());

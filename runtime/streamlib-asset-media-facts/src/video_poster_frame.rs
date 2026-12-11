@@ -87,9 +87,9 @@ impl RgbaPictureFromThePosterFrameHelper {
     }
 }
 
-/// The colour an NV12 picture's samples are coded in.
+/// The color an NV12 picture's samples are coded in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Nv12PictureColour {
+pub struct Nv12PictureColor {
     /// The H.273 `matrix_coefficients` code point: 1 BT.709, 5 or 6 BT.601, 9 BT.2020; any other
     /// is read as BT.709.
     pub h273_matrix_coefficients: Option<u8>,
@@ -106,15 +106,15 @@ pub fn rgba_of_an_nv12_picture(
     luma_row_stride_bytes: usize,
     chroma_plane: &[u8],
     chroma_row_stride_bytes: usize,
-    colour: Nv12PictureColour,
+    color: Nv12PictureColor,
 ) -> Option<Vec<u8>> {
     let (red_from_cr, green_from_cb, green_from_cr, blue_from_cb) =
-        match colour.h273_matrix_coefficients {
+        match color.h273_matrix_coefficients {
             Some(5 | 6) => (1.402, 0.344_136, 0.714_136, 1.772),
             Some(9) => (1.4746, 0.164_553, 0.571_353, 1.8814),
             _ => (1.5748, 0.187_324, 0.468_124, 1.8556),
         };
-    let (luma_offset, luma_scale, chroma_scale) = if colour.full_range {
+    let (luma_offset, luma_scale, chroma_scale) = if color.full_range {
         (0.0, 1.0, 1.0)
     } else {
         (16.0, 255.0 / 219.0, 255.0 / 224.0)
@@ -269,19 +269,19 @@ mod tests {
     fn limited_range_bt709_white_black_and_red_convert_to_rgba() {
         let luma_plane = [235, 16, 63, 63];
         let chroma_plane = [128, 128, 102, 240];
-        let colour = Nv12PictureColour {
+        let color = Nv12PictureColor {
             h273_matrix_coefficients: Some(1),
             full_range: false,
         };
         let top_row =
-            rgba_of_an_nv12_picture(2, 1, &luma_plane[..2], 2, &chroma_plane[..2], 2, colour)
+            rgba_of_an_nv12_picture(2, 1, &luma_plane[..2], 2, &chroma_plane[..2], 2, color)
                 .unwrap();
         assert_eq!(top_row, [255, 255, 255, 255, 0, 0, 0, 255]);
-        let red = rgba_of_an_nv12_picture(2, 1, &luma_plane[2..], 2, &chroma_plane[2..], 2, colour)
+        let red = rgba_of_an_nv12_picture(2, 1, &luma_plane[2..], 2, &chroma_plane[2..], 2, color)
             .unwrap();
         assert!(red[0] > 250 && red[1] < 5 && red[2] < 5, "{red:?}");
         assert_eq!(
-            rgba_of_an_nv12_picture(4, 1, &luma_plane, 4, &chroma_plane[..2], 4, colour),
+            rgba_of_an_nv12_picture(4, 1, &luma_plane, 4, &chroma_plane[..2], 4, color),
             None
         );
     }

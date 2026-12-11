@@ -13,7 +13,7 @@ import numpy
 from device_exchange_probe_shared_surfaces_and_reporting import (
     FILL_CONSTANT_SLANG,
     NATURAL_DLPACK_DEVICE,
-    OPAQUE_FD_FLAVOUR_USAGE,
+    OPAQUE_FD_FLAVOR_USAGE,
     PADDED_SURFACE_HEIGHT,
     PADDED_SURFACE_WIDTH,
     SURFACE_HEIGHT,
@@ -75,8 +75,8 @@ def DmaBufExportProbe(
 
 
 # A render-attachment usage set that takes the explicit-DRM-modifier DMA-BUF
-# arm (storage included so the same kernel can write both flavours).
-RENDER_TARGET_FLAVOUR_USAGE = [
+# arm (storage included so the same kernel can write both flavors).
+RENDER_TARGET_FLAVOR_USAGE = [
     "render_attachment",
     "storage_binding",
     "texture_binding",
@@ -91,7 +91,7 @@ def TextureHandleRoundTripProbe(
 ) -> None:
     """A kernel output crosses the process boundary as the texture itself.
 
-    Both handle flavours where the format allows: an OPAQUE_FD storage
+    Both handle flavors where the format allows: an OPAQUE_FD storage
     texture an engine kernel wrote, and an explicit-DRM-modifier DMA-BUF
     render target whose fd goes to native code. The resolve is the
     cross-process import — the child rebuilds the engine's tiled image on
@@ -110,7 +110,7 @@ def TextureHandleRoundTripProbe(
             bindings={"output_image": "storage_image"},
         )
         with ctx.gpu_full_access.acquire_texture(
-            SURFACE_WIDTH, SURFACE_HEIGHT, "rgba8_unorm", OPAQUE_FD_FLAVOUR_USAGE
+            SURFACE_WIDTH, SURFACE_HEIGHT, "rgba8_unorm", OPAQUE_FD_FLAVOR_USAGE
         ) as kernel_output:
             fill_kernel.dispatch(
                 bindings={"output_image": kernel_output},
@@ -174,7 +174,7 @@ def TextureHandleRoundTripProbe(
                 except RuntimeError as refusal:
                     observation["opaque_export_refusal"] = str(refusal)
 
-                # The raw-handle door for the flavour: the fd plus the
+                # The raw-handle door for the flavor: the fd plus the
                 # allocation-stable shape a foreign import reproduces.
                 export = ctx.gpu_full_access.export_opaque_fd(resolved_texture)
                 observation["opaque_export_fd_is_real"] = export.fd >= 0
@@ -197,7 +197,7 @@ def TextureHandleRoundTripProbe(
                 )
 
             # The frame is still usable after a consumer's release: the
-            # release republished the layout and signalled its edge.
+            # release republished the layout and signaled its edge.
             with ctx.gpu_limited_access.resolve_surface(
                 kernel_output.surface_id
             ) as resolved_again:
@@ -207,7 +207,7 @@ def TextureHandleRoundTripProbe(
                 ]
 
         with ctx.gpu_full_access.acquire_texture(
-            SURFACE_WIDTH, SURFACE_HEIGHT, "rgba8_unorm", RENDER_TARGET_FLAVOUR_USAGE
+            SURFACE_WIDTH, SURFACE_HEIGHT, "rgba8_unorm", RENDER_TARGET_FLAVOR_USAGE
         ) as render_target:
             # The demo shape: an engine kernel writes the texture, and the
             # texture handle itself — the fd native code imports — crosses
@@ -226,18 +226,18 @@ def TextureHandleRoundTripProbe(
                 observation["rt_export_byte_size"] = byte_size
                 observation["rt_fd_closes_cleanly"] = os.close(fd) is None
 
-                # The mirror of the redirect: a DMA-BUF-flavoured texture
+                # The mirror of the redirect: a DMA-BUF-flavored texture
                 # refuses the OPAQUE_FD spelling, pointing back.
                 try:
-                    flavour_export = ctx.gpu_full_access.export_opaque_fd(
+                    flavor_export = ctx.gpu_full_access.export_opaque_fd(
                         resolved_render_target
                     )
-                    observation["dma_buf_flavour_export_refusal"] = (
-                        f"no refusal: export answered {flavour_export!r}"
+                    observation["dma_buf_flavor_export_refusal"] = (
+                        f"no refusal: export answered {flavor_export!r}"
                     )
-                    os.close(flavour_export.fd)
+                    os.close(flavor_export.fd)
                 except RuntimeError as refusal:
-                    observation["dma_buf_flavour_export_refusal"] = str(refusal)
+                    observation["dma_buf_flavor_export_refusal"] = str(refusal)
 
         with ctx.gpu_limited_access.acquire_pixel_buffer(
             SURFACE_WIDTH, SURFACE_HEIGHT
@@ -308,7 +308,7 @@ def PooledTextureExportProbe(
 
         outcomes = {}
         with ctx.gpu_limited_access.acquire_texture(
-            SURFACE_WIDTH, SURFACE_HEIGHT, "rgba8_unorm", OPAQUE_FD_FLAVOUR_USAGE
+            SURFACE_WIDTH, SURFACE_HEIGHT, "rgba8_unorm", OPAQUE_FD_FLAVOR_USAGE
         ) as texture_handle:
             outcomes["texture_surface_id"] = texture_handle.surface_id
             device = texture_handle.__dlpack_device__()
@@ -354,7 +354,7 @@ def OpaqueFdExportHandoffProbe(
             bindings={"output_image": "storage_image"},
         )
         with ctx.gpu_full_access.acquire_texture(
-            SURFACE_WIDTH, SURFACE_HEIGHT, "rgba8_unorm", OPAQUE_FD_FLAVOUR_USAGE
+            SURFACE_WIDTH, SURFACE_HEIGHT, "rgba8_unorm", OPAQUE_FD_FLAVOR_USAGE
         ) as kernel_output:
             fill_kernel.dispatch(
                 bindings={"output_image": kernel_output},
@@ -645,7 +645,7 @@ def IOSurfaceExportProbe(
             PADDED_SURFACE_WIDTH,
             PADDED_SURFACE_HEIGHT,
             "rgba8_unorm",
-            RENDER_TARGET_FLAVOUR_USAGE,
+            RENDER_TARGET_FLAVOR_USAGE,
         ) as texture:
             observation["texture"] = _export_iosurface_and_read_it_natively(ctx, shim, texture)
         return observation
@@ -666,7 +666,7 @@ def RawHandleOffItsPlatformRefusesProbe(
     *,
     ctx: RuntimeContextFullAccess,
 ) -> None:
-    """Every raw-handle flavour exists on both floors; off its own it refuses,
+    """Every raw-handle flavor exists on both floors; off its own it refuses,
     naming its peer."""
 
     def probe(ctx: RuntimeContextFullAccess) -> dict:

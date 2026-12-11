@@ -17,7 +17,7 @@ use crate::iceoryx2::{ChannelsBlockSampleType, DeliveryProfile};
 /// A window contract with every value settled — what the stage reads.
 ///
 /// Built only through [`ResolvedAudioWindowContract::from_declared_values`],
-/// which refuses a declaration the stage could not honour: there is no way to
+/// which refuses a declaration the stage could not honor: there is no way to
 /// hand the stage a hop above its window or a zero rate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ResolvedAudioWindowContract {
@@ -90,9 +90,9 @@ impl ResolvedAudioWindowContract {
     pub fn from_declared_values(
         values: &AudioWindowContractDeclaredValues,
     ) -> std::result::Result<Self, String> {
-        values.refuse_if_unhonourable()?;
+        values.refuse_if_unhonorable()?;
 
-        // `refuse_if_unhonourable` already rejects every dtype outside the
+        // `refuse_if_unhonorable` already rejects every dtype outside the
         // declaration vocabulary, so this cannot fail — but the stage reads the
         // parsed value rather than the string, and an unwrap here would be a
         // panic in the wiring path if that ever stopped being true.
@@ -390,9 +390,9 @@ mod tests {
     }
 
     /// A device stream reaches the same validator a written declaration does:
-    /// the stage has one set of values it can honour, whoever stated them.
+    /// the stage has one set of values it can honor, whoever stated them.
     #[test]
-    fn a_device_stream_format_the_stage_could_not_honour_is_refused_too() {
+    fn a_device_stream_format_the_stage_could_not_honor_is_refused_too() {
         let refusal = ResolvedAudioWindowContract::from_a_device_stream_format(
             &AudioWindowContractMatchingADeviceStream {
                 device_stream_format: crate::core::context::AudioStreamFormat {
@@ -413,7 +413,7 @@ mod tests {
     }
 
     #[test]
-    fn a_declaration_the_stage_could_not_honour_is_refused_naming_the_port() {
+    fn a_declaration_the_stage_could_not_honor_is_refused_naming_the_port() {
         let refusal = resolve(&AudioWindowContract::Declaration(
             AudioWindowContractDeclaredValues {
                 hop: 1_024,

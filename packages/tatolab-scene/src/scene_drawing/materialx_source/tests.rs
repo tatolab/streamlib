@@ -11,7 +11,7 @@ fn a_documents_image_files_are_named_after_the_fileprefix_in_force_each_once() {
         &document,
         r#"<?xml version="1.0"?>
 <materialx version="1.39" fileprefix="./">
-  <image name="colour" type="color3">
+  <image name="color" type="color3">
     <input name="file" type="filename" value="parquet_diff.jpg" />
   </image>
   <nodegraph name="detail" fileprefix="textures/">
@@ -20,7 +20,7 @@ fn a_documents_image_files_are_named_after_the_fileprefix_in_force_each_once() {
       <input name="default" type="vector3" value="0.5, 0.5, 1.0" />
     </image>
   </nodegraph>
-  <image name="colour_again" type="color3">
+  <image name="color_again" type="color3">
     <input name="file" type="filename" value="parquet_diff.jpg" />
   </image>
   <image name="unset" type="float">

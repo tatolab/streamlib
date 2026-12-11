@@ -706,7 +706,7 @@ fn read_audio_window_contract(
                 hop: read_audio_window_numeric_field(audio_window, "hop", port_name)?,
             };
             values
-                .refuse_if_unhonourable()
+                .refuse_if_unhonorable()
                 .map_err(|refusal| format!("input port {port_name:?}: {refusal}"))?;
             Ok(AudioWindowContract::Declaration(values))
         }

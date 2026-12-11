@@ -236,7 +236,7 @@ pub trait RuntimeOperations: Send + Sync {
     /// judged as [`Self::what_a_live_connect_makes_of_the_link`] judges a link, the port by what
     /// it declares, and made nowhere; each refused as its connect would be refused. Nothing is
     /// described: a node type the stream has not described yet is answered
-    /// [`WhatALiveConnectMakesOfALink::JudgesItOnlyOnceItsNodeTypeIsDescribed`]. The judgement
+    /// [`WhatALiveConnectMakesOfALink::JudgesItOnlyOnceItsNodeTypeIsDescribed`]. The judgment
     /// runs in this stream's log route, so what it logs reaches the stream's log.
     fn what_a_live_connect_makes_of_links_with_node_types_ports<'a>(
         &'a self,
@@ -353,8 +353,8 @@ pub trait RuntimeOperations: Send + Sync {
     /// Hold Texture output `port_name` of the node whose UUID, as `graph` lists it under `id`, is
     /// `node_id` open for a viewer that reads each frame through the view onto the display
     /// `display_view` names, of the project's OCIO config: as an Output
-    /// transform node on the port hands it on, or as written where the frame names no colour
-    /// space or is already display colour. The runtime runs a display view for the viewer that
+    /// transform node on the port hands it on, or as written where the frame names no color
+    /// space or is already display color. The runtime runs a display view for the viewer that
     /// neither `graph` nor the stream's document holds, until what this answers drops. Refused as
     /// [`Self::open_a_viewer_of_an_output_port`] is, for a port carrying no Texture, and for a
     /// display or view the config does not hold.

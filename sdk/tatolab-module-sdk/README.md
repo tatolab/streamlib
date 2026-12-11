@@ -34,7 +34,7 @@ without a copy:
 - import a linear DMA-BUF fd with its plane layout, as written by a foreign
   device;
 - acquire a texture from one of the node's output pools;
-- convert a YCbCr surface into an RGBA texture with the engine's colour
+- convert a YCbCr surface into an RGBA texture with the engine's color
   converter;
 - read the surface id a message names a surface by, and release it.
 
@@ -51,7 +51,7 @@ Version 1.3 adds playback through the same backend:
 - read whether the device still serves the stream, and close it.
 Version 1.4 adds the macOS twin of the DMA-BUF import: an `IOSurfaceRef`, such
 as a camera's or a decoder's, adopted as a surface written by a foreign device,
-which the colour conversion reads where it sits.
+which the color conversion reads where it sits.
 Version 1.5 lends native code the surface a message names by id, such as an
 upstream node's frame, and on macOS converts an RGBA texture into an adopted
 NV12 IOSurface, the direction a VideoToolbox encoder feeds from.

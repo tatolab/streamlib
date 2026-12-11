@@ -10,7 +10,7 @@ use crate::core::{Error, Result};
 use super::SURFACE_HANDLE_TYPE_DMA_BUF;
 use super::registration_payloads::{
     SURFACE_REPLY_HAS_CONSUME_DONE_FD, SURFACE_REPLY_HAS_PRODUCE_DONE_FD,
-    external_plane_handles_for_flavour,
+    external_plane_handles_for_flavor,
 };
 
 /// Adopt the fds a surface-share reply delivered over SCM_RIGHTS.
@@ -129,7 +129,7 @@ fn leave_plane_fds_to_the_import(plane_fds: Vec<OwnedFd>) {
 }
 
 /// Import the pixel buffer a surface-share `operation` reply carries, under
-/// the external-handle flavour the service says it registered; a reply
+/// the external-handle flavor the service says it registered; a reply
 /// naming an error is refused under `operation`'s name.
 pub(super) fn pixel_buffer_imported_from_surface_share_reply(
     operation: &str,
@@ -143,12 +143,12 @@ pub(super) fn pixel_buffer_imported_from_surface_share_reply(
     }
     let plane_fds = plane_fds_of_reply(operation, response, reply_fds)?;
 
-    // The two flavours are different Vulkan external-handle types, so
+    // The two flavors are different Vulkan external-handle types, so
     // importing an OPAQUE_FD fd as DMA-BUF is a driver-level wrong-import
     // rather than a clean failure.
     let plane_sizes = plane_sizes_of_reply(response, plane_fds.len());
     let raw_plane_fds: Vec<std::os::fd::RawFd> = plane_fds.iter().map(OwnedFd::as_raw_fd).collect();
-    let handles = external_plane_handles_for_flavour(
+    let handles = external_plane_handles_for_flavor(
         operation,
         response
             .get("handle_type")

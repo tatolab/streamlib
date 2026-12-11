@@ -9,9 +9,9 @@ use streamlib_consumer_rhi::H273ColorVui;
 
 use crate::VIDEO_PORT;
 use streamlib_consumer_rhi::h273_color_vui::{matrix, primaries, transfer};
-use tatolab_module_sdk::colour_space_names::{ColourSpaceName, colour_space_id_of};
+use tatolab_module_sdk::color_space_names::{ColorSpaceName, color_space_id_of};
 use tatolab_module_sdk::{
-    MODULE_HOST_H273_UNSPECIFIED, ModuleHostImageFrame, ModuleHostImageFrameH273Colour,
+    MODULE_HOST_H273_UNSPECIFIED, ModuleHostImageFrame, ModuleHostImageFrameH273Color,
     ModuleHostReadMessage, ModuleHostSurface, ModuleHostTablePayloadDescriptor,
 };
 
@@ -42,7 +42,7 @@ impl ImageFrameReadByTheEncoder {
             width: image_frame.width,
             height: image_frame.height,
             timestamp_ns: message.timestamp_ns(),
-            color_vui: color_vui_of_the_image_frame_colour(image_frame.colour),
+            color_vui: color_vui_of_the_image_frame_color(image_frame.color),
         })
     }
 
@@ -59,7 +59,7 @@ impl ImageFrameReadByTheEncoder {
 
 /// The Image frame `payload_descriptor` states, as an encoder reads it: refused when it is no
 /// Image frame, and, as an encoder takes 8-bit display pictures, when it is a float picture or
-/// one in a linear colour space, in the words a Python node's input uses, before its frame is
+/// one in a linear color space, in the words a Python node's input uses, before its frame is
 /// lent.
 pub fn image_frame_an_encoder_reads(
     payload_descriptor: &ModuleHostTablePayloadDescriptor,
@@ -72,16 +72,16 @@ pub fn image_frame_an_encoder_reads(
     }
 }
 
-/// The colour an Image frame's H.273 code points state, an unspecified axis
+/// The color an Image frame's H.273 code points state, an unspecified axis
 /// `None`.
-pub fn color_vui_of_the_image_frame_colour(colour: ModuleHostImageFrameH273Colour) -> H273ColorVui {
+pub fn color_vui_of_the_image_frame_color(color: ModuleHostImageFrameH273Color) -> H273ColorVui {
     let stated =
         |code_point: u8| (code_point != MODULE_HOST_H273_UNSPECIFIED).then_some(code_point);
     H273ColorVui {
-        primaries: stated(colour.primaries),
-        transfer: stated(colour.transfer),
-        matrix: stated(colour.matrix),
-        full_range: match colour.range {
+        primaries: stated(color.primaries),
+        transfer: stated(color.transfer),
+        matrix: stated(color.matrix),
+        full_range: match color.range {
             0 => Some(false),
             1 => Some(true),
             _ => None,
@@ -91,10 +91,10 @@ pub fn color_vui_of_the_image_frame_colour(colour: ModuleHostImageFrameH273Colou
 
 /// The H.273 code points `color_vui` states, an axis it leaves `None`
 /// unspecified.
-pub fn image_frame_colour_of_the_color_vui(
+pub fn image_frame_color_of_the_color_vui(
     color_vui: &H273ColorVui,
-) -> ModuleHostImageFrameH273Colour {
-    ModuleHostImageFrameH273Colour {
+) -> ModuleHostImageFrameH273Color {
+    ModuleHostImageFrameH273Color {
         primaries: color_vui.primaries.unwrap_or(MODULE_HOST_H273_UNSPECIFIED),
         transfer: color_vui.transfer.unwrap_or(MODULE_HOST_H273_UNSPECIFIED),
         matrix: color_vui.matrix.unwrap_or(MODULE_HOST_H273_UNSPECIFIED),
@@ -106,21 +106,21 @@ pub fn image_frame_colour_of_the_color_vui(
 
 /// The Image frame descriptor of a decoded picture converted into
 /// `decoded_picture_texture`, an output-pool texture of
-/// `texture_format_wire_name`, naming `colour_space`.
+/// `texture_format_wire_name`, naming `color_space`.
 pub fn image_frame_payload_descriptor_of_a_decoded_picture(
     decoded_picture_texture: &ModuleHostSurface,
     texture_format_wire_name: &str,
     width: u32,
     height: u32,
     color_vui: &H273ColorVui,
-    colour_space: Option<&ColourSpaceName>,
+    color_space: Option<&ColorSpaceName>,
 ) -> Result<ModuleHostTablePayloadDescriptor, String> {
     let image_frame = image_frame_of_a_decoded_picture(
         texture_format_wire_name,
         width,
         height,
         color_vui,
-        colour_space,
+        color_space,
     )?;
     let gpu_pool_slot_frame = decoded_picture_texture
         .gpu_pool_slot_frame()
@@ -130,14 +130,14 @@ pub fn image_frame_payload_descriptor_of_a_decoded_picture(
         .map_err(|refusal| refusal.to_string())
 }
 
-/// The Image frame a decoded picture of `texture_format_wire_name` is, its colour read from the
-/// stream's `color_vui`, naming `colour_space`.
+/// The Image frame a decoded picture of `texture_format_wire_name` is, its color read from the
+/// stream's `color_vui`, naming `color_space`.
 fn image_frame_of_a_decoded_picture(
     texture_format_wire_name: &str,
     width: u32,
     height: u32,
     color_vui: &H273ColorVui,
-    colour_space: Option<&ColourSpaceName>,
+    color_space: Option<&ColorSpaceName>,
 ) -> Result<ModuleHostImageFrame, String> {
     let texture_format =
         ModuleHostImageFrame::texture_format_of_the_wire_name(texture_format_wire_name)
@@ -146,8 +146,8 @@ fn image_frame_of_a_decoded_picture(
         width,
         height,
         texture_format,
-        colour: image_frame_colour_of_the_color_vui(color_vui),
-        colour_space: colour_space_id_of(colour_space),
+        color: image_frame_color_of_the_color_vui(color_vui),
+        color_space: color_space_id_of(color_space),
     })
 }
 
@@ -210,7 +210,7 @@ fn wire_name_of_byte(wire_names: &[(&'static str, u8)], byte: u8) -> Option<&'st
         .map(|&(name, _)| name)
 }
 
-/// A colour's `ColorInfo` wire names, which the engine's colour conversion
+/// A color's `ColorInfo` wire names, which the engine's color conversion
 /// reads; an axis H.273 leaves unspecified or the vocabulary does not name is
 /// `None`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -244,11 +244,11 @@ impl H273ColorVuiWireNames {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tatolab_module_sdk::MODULE_HOST_NO_COLOUR_SPACE;
-    use tatolab_module_sdk::colour_space_names::colour_space_of_name;
+    use tatolab_module_sdk::MODULE_HOST_NO_COLOR_SPACE;
+    use tatolab_module_sdk::color_space_names::color_space_of_name;
 
-    /// The Image frame descriptor of an `rgba8_unorm` picture naming `colour_space`.
-    fn an_8_bit_picture_naming(colour_space: u16) -> ModuleHostTablePayloadDescriptor {
+    /// The Image frame descriptor of an `rgba8_unorm` picture naming `color_space`.
+    fn an_8_bit_picture_naming(color_space: u16) -> ModuleHostTablePayloadDescriptor {
         use tatolab_module_sdk::module_host_table_abi::{
             MODULE_HOST_TABLE_PAYLOAD_DESCRIPTOR_BODY_BYTES,
             MODULE_HOST_TABLE_PAYLOAD_KIND_GPU_POOL_SLOT_FRAME,
@@ -262,18 +262,18 @@ mod tests {
             height: 36,
             texture_format: ModuleHostImageFrame::texture_format_of_the_wire_name("rgba8_unorm")
                 .unwrap(),
-            colour: image_frame_colour_of_the_color_vui(&H273ColorVui::default()),
-            colour_space,
+            color: image_frame_color_of_the_color_vui(&H273ColorVui::default()),
+            color_space,
         }
         .payload_descriptor_in_the_slot(&slot)
         .unwrap()
     }
 
     /// Fail-without-fix: read the frame without the check, and an encoder encodes light as
-    /// display colour.
+    /// display color.
     #[test]
-    fn a_decoded_picture_names_the_colour_space_its_footage_was_shot_in() {
-        let s_log3 = colour_space_of_name("S-Log3 S-Gamut3.Cine").unwrap();
+    fn a_decoded_picture_names_the_color_space_its_footage_was_shot_in() {
+        let s_log3 = color_space_of_name("S-Log3 S-Gamut3.Cine").unwrap();
         let named = image_frame_of_a_decoded_picture(
             "rgba8_unorm",
             64,
@@ -282,17 +282,16 @@ mod tests {
             Some(s_log3),
         )
         .unwrap();
-        assert_eq!(named.colour_space, s_log3.id);
+        assert_eq!(named.color_space, s_log3.id);
         let unnamed =
             image_frame_of_a_decoded_picture("rgba8_unorm", 64, 36, &H273ColorVui::default(), None)
                 .unwrap();
-        assert_eq!(unnamed.colour_space, MODULE_HOST_NO_COLOUR_SPACE);
+        assert_eq!(unnamed.color_space, MODULE_HOST_NO_COLOR_SPACE);
     }
 
     #[test]
-    fn an_encoder_refuses_a_picture_in_a_linear_colour_space_in_the_words_a_python_input_uses() {
-        let acescg =
-            tatolab_module_sdk::colour_space_names::colour_space_of_name("ACEScg").unwrap();
+    fn an_encoder_refuses_a_picture_in_a_linear_color_space_in_the_words_a_python_input_uses() {
+        let acescg = tatolab_module_sdk::color_space_names::color_space_of_name("ACEScg").unwrap();
 
         let refusal =
             image_frame_an_encoder_reads(&an_8_bit_picture_naming(acescg.id)).unwrap_err();
@@ -300,34 +299,34 @@ mod tests {
         assert!(
             refusal.contains(
                 "input port \"video\" takes 8-bit display pictures, and a frame arrived in \
-                 \"ACEScg\", a linear colour space"
+                 \"ACEScg\", a linear color space"
             ),
             "{refusal}"
         );
         assert!(
-            image_frame_an_encoder_reads(&an_8_bit_picture_naming(MODULE_HOST_NO_COLOUR_SPACE))
+            image_frame_an_encoder_reads(&an_8_bit_picture_naming(MODULE_HOST_NO_COLOR_SPACE))
                 .is_ok()
         );
     }
 
     #[test]
-    fn a_colour_reads_back_through_its_code_points_with_unspecified_axes_kept_absent() {
+    fn a_color_reads_back_through_its_code_points_with_unspecified_axes_kept_absent() {
         let color_vui = H273ColorVui {
             primaries: Some(primaries::BT709),
             transfer: None,
             matrix: Some(matrix::SMPTE170M),
             full_range: Some(false),
         };
-        let colour = image_frame_colour_of_the_color_vui(&color_vui);
-        assert_eq!(colour.transfer, MODULE_HOST_H273_UNSPECIFIED);
-        assert_eq!(color_vui_of_the_image_frame_colour(colour), color_vui);
+        let color = image_frame_color_of_the_color_vui(&color_vui);
+        assert_eq!(color.transfer, MODULE_HOST_H273_UNSPECIFIED);
+        assert_eq!(color_vui_of_the_image_frame_color(color), color_vui);
     }
 
     #[test]
-    fn a_colour_with_no_range_stated_reads_as_unspecified() {
-        let colour = image_frame_colour_of_the_color_vui(&H273ColorVui::default());
-        assert_eq!(colour.range, MODULE_HOST_H273_UNSPECIFIED);
-        assert_eq!(color_vui_of_the_image_frame_colour(colour).full_range, None);
+    fn a_color_with_no_range_stated_reads_as_unspecified() {
+        let color = image_frame_color_of_the_color_vui(&H273ColorVui::default());
+        assert_eq!(color.range, MODULE_HOST_H273_UNSPECIFIED);
+        assert_eq!(color_vui_of_the_image_frame_color(color).full_range, None);
     }
 
     #[test]
@@ -358,7 +357,7 @@ mod tests {
     }
 
     #[test]
-    fn a_colours_wire_names_name_each_stated_axis() {
+    fn a_colors_wire_names_name_each_stated_axis() {
         let wire_names = H273ColorVuiWireNames::of_h273_color_vui(&H273ColorVui {
             primaries: Some(primaries::BT709),
             transfer: Some(transfer::SRGB),

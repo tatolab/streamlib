@@ -4,7 +4,7 @@
 //! The module host table a Tatolab module's native half reaches its node
 //! through: the node's lent ports, its log, the engine's monotonic clock, its
 //! stop flag, the host's capabilities, the engine's audio capture and playback
-//! devices, surface import, output textures, colour conversion, host-memory
+//! devices, surface import, output textures, color conversion, host-memory
 //! pixel writes, leases on the runtime's shared native services and a PipeWire
 //! virtual camera, from any thread, without Python.
 //!
@@ -17,7 +17,7 @@
 //! A `#[function_node]` function (feature `function-node`) is a function node
 //! written in Rust: [`function_node`] carries its grammar.
 
-pub mod colour_space_names;
+pub mod color_space_names;
 pub mod function_node;
 #[cfg(feature = "pyo3")]
 mod function_node_python_declaration;
@@ -62,8 +62,8 @@ pub use module_host_device_refusal::{DEVICE_REFUSED_PYTHON_MODULE, ModuleHostWhy
 #[cfg(feature = "pyo3")]
 pub use module_host_device_refusal::{raised_as_a_device_refusal, the_device_refusal_raised};
 pub use module_host_payload_descriptor::{
-    MODULE_HOST_H273_UNSPECIFIED, MODULE_HOST_NO_COLOUR_SPACE, ModuleHostChannelsBlock,
-    ModuleHostChannelsBlockSampleType, ModuleHostImageFrame, ModuleHostImageFrameH273Colour,
+    MODULE_HOST_H273_UNSPECIFIED, MODULE_HOST_NO_COLOR_SPACE, ModuleHostChannelsBlock,
+    ModuleHostChannelsBlockSampleType, ModuleHostImageFrame, ModuleHostImageFrameH273Color,
     ModuleHostPayloadDescriptorRefusal, codec_of_a_packets_unit, packets_unit_payload_descriptor,
     records_message_payload_descriptor,
 };

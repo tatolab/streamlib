@@ -97,7 +97,7 @@ async fn an_asset_action_sent_over_mcp_is_the_action_its_commit_records() {
     let source = served.a_file_outside_the_project("intro.mp4", b"video");
     let import = json!({
         "source": source, "asset_path": "media/intro.mp4", "kind": "media",
-        "import_settings": { "colour_space": "rec709" },
+        "import_settings": { "color_space": "rec709" },
     });
     let imported = served.answered("import_asset", import.clone()).await;
     let asset = imported["asset"]["asset"].as_str().unwrap().to_owned();
@@ -108,7 +108,7 @@ async fn an_asset_action_sent_over_mcp_is_the_action_its_commit_records() {
             json!({ "asset": asset, "to_path": "archive/opening.mp4", "idempotency_key": "drag-1" }),
         )
         .await;
-    let set_settings = json!({ "asset": asset, "import_settings": { "colour_space": "srgb" } });
+    let set_settings = json!({ "asset": asset, "import_settings": { "color_space": "srgb" } });
     served
         .answered("set_asset_settings", set_settings.clone())
         .await;

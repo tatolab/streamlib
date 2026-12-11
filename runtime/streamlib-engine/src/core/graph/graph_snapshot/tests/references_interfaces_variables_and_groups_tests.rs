@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Node references under config keys, links to other streams, wide integers, interface and variable nodes, labelled groups and config-field inputs.
+//! Node references under config keys, links to other streams, wide integers, interface and variable nodes, labeled groups and config-field inputs.
 
 use super::*;
 use crate::core::descriptors::{PinDeclaration, PinType};
@@ -602,7 +602,7 @@ fn a_camera_graph_document(groups: serde_json::Value) -> serde_json::Value {
 fn a_graph_with_groups_compiles_to_the_graph_it_compiles_to_without_them() {
     let grouped = GraphSnapshot::from_graph_document(a_camera_graph_document(
         serde_json::json!([{"id": A_GROUP_UUID, "title": "sources",
-                            "description": "every camera", "colour": "#3b82f6"}]),
+                            "description": "every camera", "color": "#3b82f6"}]),
     ))
     .unwrap();
     let ungrouped =

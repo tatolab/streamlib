@@ -16,6 +16,7 @@ from __future__ import annotations
 from typing import Annotated
 
 from tatolab.stream import (
+    FormerlyNamed,
     Description,
     EncodedCodecs,
     EncodedVideo,
@@ -145,7 +146,7 @@ def H264Encoder(
     """Video frames in, H.264 access units out, encoded with Vulkan Video or VideoToolbox.
 
     `video` takes 8-bit RGBA or BGRA Image frames, buffer-backed (camera) or
-    texture-backed (a test pattern, a GPU effect, a decoder), the colour their
+    texture-backed (a test pattern, a GPU effect, a decoder), the color their
     descriptor states written into the stream's VUI; any other format, and a
     message that is not an Image frame, is refused by name and dropped.
     `encoded_video` publishes one bare Annex-B access unit per message, stamped
@@ -218,15 +219,16 @@ def H264Decoder(
             Description("Upper bound on the coded height, paired with `max_width`."),
         ]
     ] = Input(None),
-    input_colour_space: Input[
+    input_color_space: Input[
         Annotated[
             str,
             Description(
-                "The colour space the footage was shot in, by its name in OCIO's ACES studio "
+                "The color space the footage was shot in, by its name in OCIO's ACES studio "
                 "config, such as `S-Log3 S-Gamut3.Cine`: each picture names it, so the next "
                 "transform reads it as what it is. Unset, a picture names none"
             ),
-            Label("Input colour space"),
+            Label("Input color space"),
+            FormerlyNamed("input_colour_space"),
         ]
     ] = Input(""),
     encoded_video: InputPin[
@@ -258,7 +260,7 @@ def H264Decoder(
 
     `video` publishes an Image frame on an RGBA texture from this node's output
     pool at the conformance-windowed extent, carrying the access unit's
-    timestamp and the colour the picture was converted with: the SPS
+    timestamp and the color the picture was converted with: the SPS
     VUI's, its matrix and range filled when the stream leaves them out (BT.709
     for HD, BT.601 for SD, limited range). The host converts each picture from
     the NV12 buffer the decoder exports on Linux, or the NV12 IOSurface
@@ -269,14 +271,14 @@ def H264Decoder(
     nothing else; a device without Vulkan Video decode refuses the device once.
     On macOS it runs on VideoToolbox's hardware decoder.
 
-    `input_colour_space` names the colour space the footage was shot in, such
+    `input_color_space` names the color space the footage was shot in, such
     as `S-Log3 S-Gamut3.Cine`, on every picture, so the next transform reads it
-    as what it is. Pictures are converted as the stream states; a Colour
+    as what it is. Pictures are converted as the stream states; a Color
     transform or Output transform takes a log picture decoded from video
     levels back to the code values its camera recorded, on which its curve is
     defined.
 
-    Every input is live: a new bound or colour space opens a session of it beside the one
+    Every input is live: a new bound or color space opens a session of it beside the one
     decoding, off the frame thread, and the next group start is decoded with it.
     A session the codec refuses raises `VideoCodingSessionRefused` on the node,
     and the one before keeps decoding; while no session is open, every access
@@ -294,7 +296,7 @@ def H264Decoder(
     def open_a_session() -> "_native.H264DecodeSession":
         bound_width, bound_height = decoded_picture_buffer_bound(max_width.get(), max_height.get())
         return decoding_thread.open_session(
-            max_width=bound_width, max_height=bound_height, colour_space=input_colour_space.get()
+            max_width=bound_width, max_height=bound_height, color_space=input_color_space.get()
         )
 
     computed(open_a_session)

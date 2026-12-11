@@ -219,7 +219,7 @@ fn a_claimed_promotion_is_waited_on_past_the_deadline_until_it_settles() {
 /// that link does. Leave it behind and the next setup re-sends it beside
 /// the reconnect's own entry — two subscribers, two notifiers, one link.
 #[test]
-fn a_removed_link_leaves_the_envelope_and_its_neighbours_stay() {
+fn a_removed_link_leaves_the_envelope_and_its_neighbors_stay() {
     let envelope =
         OutOfProcessLinkWiringEnvelope::for_a_far_side_driven_in(ProcessExecution::Reactive);
     record(&envelope, PortDirection::Input, "L-gone");

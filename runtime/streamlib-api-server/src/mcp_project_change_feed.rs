@@ -236,7 +236,7 @@ pub(crate) fn accepted_project_transactions_subscriptions(
 }
 
 /// Send `context` an update for each transaction on a project it subscribed to, until it is
-/// cancelled or the local API stops.
+/// canceled or the local API stops.
 pub(crate) async fn announce_project_transactions_until_the_listen_ends(
     project_repositories: &ProjectRepositoriesOpenInThisRuntime,
     context: &SubscriptionContext,

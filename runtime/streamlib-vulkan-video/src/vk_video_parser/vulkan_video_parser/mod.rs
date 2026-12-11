@@ -148,7 +148,7 @@ impl DpbSlots {
         s
     }
 
-    /// Initialise or reconfigure the DPB slots.
+    /// Initialize or reconfigure the DPB slots.
     /// Returns the final DPB max size.
     pub fn init(&mut self, new_dpb_max_size: u32, reconfigure: bool) -> u32 {
         debug_assert!(new_dpb_max_size <= MAX_DPB_REF_AND_SETUP_SLOTS);
@@ -408,7 +408,7 @@ impl VulkanVideoParser {
         }
     }
 
-    /// De-initialise the parser.
+    /// De-initialize the parser.
     /// Mirrors C++ `VulkanVideoParser::Deinitialize`.
     pub fn deinitialize(&mut self) {
         // In the full port, this would release the vkParser and handler

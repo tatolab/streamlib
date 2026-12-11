@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Convert between a YCbCr surface and an RGBA texture through the engine's
-/// colour converter, matrix and range only, keeping the transfer curve: a
+/// color converter, matrix and range only, keeping the transfer curve: a
 /// YCbCr pixel buffer into an RGBA texture, or on macOS an RGBA texture into
 /// an NV12 IOSurface. The host records, submits and waits before it answers.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -17,7 +17,7 @@ pub(crate) struct EscalateRequestConvertSurfaceInto {
     /// Correlates request with response. UUID string.
     pub(crate) request_id: String,
 
-    /// The YCbCr side's colour, as `ColorInfo` axis names; an absent axis is
+    /// The YCbCr side's color, as `ColorInfo` axis names; an absent axis is
     /// unspecified and takes the engine's YCbCr default.
     pub(crate) ycbcr_side_color: EscalateRequestColorInfoAxisNames,
 

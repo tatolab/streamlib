@@ -19,7 +19,7 @@ pub struct NodeSpec {
     /// The node's UUID from its graph document; `None` generates one as the node is placed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub node_uuid: Option<uuid::Uuid>,
-    /// What the studio draws the node with: canvas position, group, comment, colour.
+    /// What the studio draws the node with: canvas position, group, comment, color.
     #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub studio: serde_json::Map<String, serde_json::Value>,
 }

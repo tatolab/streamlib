@@ -220,7 +220,7 @@ fn a_refill_of_a_surface_this_staging_does_not_export_is_refused_by_name() {
 
 /// A staging nobody has read a frame into holds whatever the
 /// allocator handed back. Publishing it would replace a live frame's
-/// picture with uninitialised memory.
+/// picture with uninitialized memory.
 ///
 /// Reachable only because this change made it so: at main the op
 /// answered "no bridge registered" and touched nothing.

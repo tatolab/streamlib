@@ -334,7 +334,7 @@ fn a_declaration_with_its_entry(
 }
 
 /// Send `<label> <n>` group after group through `send` until three of them reach `received`.
-fn send_until_three_labelled_arrive(
+fn send_until_three_labeled_arrive(
     send: &mut MoqTrackSendPublisher,
     received: &Arc<Mutex<WhatTheReceiveWrote>>,
     label: &str,
@@ -394,7 +394,7 @@ fn a_track_renamed_and_its_gateways_moved_to_another_relay_carry_the_send_on_unr
     let received = Arc::new(Mutex::new(WhatTheReceiveWrote::default()));
     let mut receive = a_receive_reading(&ipc, "first", &received);
     let mut sent = 0;
-    send_until_three_labelled_arrive(&mut send, &received, "first", &mut sent);
+    send_until_three_labeled_arrive(&mut send, &received, "first", &mut sent);
 
     // The track node and the receive each start a thread for the new name while the one before
     // still runs, as a computed value builds its next value; the new one takes their services.
@@ -408,7 +408,7 @@ fn a_track_renamed_and_its_gateways_moved_to_another_relay_carry_the_send_on_unr
         receive.stop_and_join(Duration::ZERO),
         "the receive before has ended"
     );
-    send_until_three_labelled_arrive(&mut send, &received, "second", &mut sent);
+    send_until_three_labeled_arrive(&mut send, &received, "second", &mut sent);
 
     let mut moved_gateway = a_gateway_dialing(&ipc, "gateway", "studio", &second_relay);
     let mut moved_receiving_gateway =
@@ -421,7 +421,7 @@ fn a_track_renamed_and_its_gateways_moved_to_another_relay_carry_the_send_on_unr
         receiving_gateway.stop_and_join(Duration::ZERO),
         "the receiving gateway before has ended"
     );
-    send_until_three_labelled_arrive(&mut send, &received, "moved", &mut sent);
+    send_until_three_labeled_arrive(&mut send, &received, "moved", &mut sent);
 
     assert!(renamed_receive.stop_and_join(Duration::from_secs(2)));
     assert!(renamed_declaration.stop_and_join(Duration::from_secs(2)));
@@ -474,7 +474,7 @@ fn a_track_renamed_keeps_the_entry_its_stream_facts_built_and_its_objects_wrappe
             !received.lock().unwrap().packets_stream_facts.is_empty()
         },
     );
-    send_until_three_labelled_arrive(&mut send, &received, "first", &mut sent);
+    send_until_three_labeled_arrive(&mut send, &received, "first", &mut sent);
     let facts_read_for_the_first_name =
         std::mem::take(&mut received.lock().unwrap().packets_stream_facts);
 
@@ -484,7 +484,7 @@ fn a_track_renamed_keeps_the_entry_its_stream_facts_built_and_its_objects_wrappe
     let mut renamed_receive = a_receive_reading(&ipc, "second", &received);
     assert!(declaration.stop_and_join(Duration::ZERO));
     assert!(receive.stop_and_join(Duration::ZERO));
-    send_until_three_labelled_arrive(&mut send, &received, "second", &mut sent);
+    send_until_three_labeled_arrive(&mut send, &received, "second", &mut sent);
     assert_eq!(
         received.lock().unwrap().packets_stream_facts.first(),
         facts_read_for_the_first_name.first(),

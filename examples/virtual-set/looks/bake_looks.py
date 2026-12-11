@@ -4,7 +4,7 @@
 """Bakes the example's looks into .cube files with OpenColorIO's baker.
 
 Each look is a grade made of OCIO's grading transforms in video style, the transforms the
-Colour Grade node runs, so OCIO computes every value of each table. Run it from this folder:
+Color Grade node runs, so OCIO computes every value of each table. Run it from this folder:
 `python bake_looks.py`, with OpenColorIO installed.
 """
 
@@ -49,12 +49,12 @@ def _group(*transforms: OCIO.Transform) -> OCIO.GroupTransform:
 
 #: Each look by its file name.
 LOOKS = {
-    # Golden hour: a strong warm cast, warm highlights, soft lifted blacks and fuller colour.
+    # Golden hour: a strong warm cast, warm highlights, soft lifted blacks and fuller color.
     "evening_news": _group(
         _primary(saturation=1.3, lift=0.04, gain=(1.22, 1.0, 0.74)),
         _tone(highlights=(1.25, 1.05, 0.8, 1.0), s_contrast=1.2),
     ),
-    # Cold steel: a strong blue cast, hard contrast and colours held back.
+    # Cold steel: a strong blue cast, hard contrast and colors held back.
     "cool_broadcast": _group(
         _primary(saturation=0.8, gain=(0.8, 0.97, 1.25)),
         _tone(shadows=(0.8, 0.95, 1.3, 1.0), s_contrast=1.5),
@@ -64,7 +64,7 @@ LOOKS = {
         _primary(saturation=1.3, gain=(1.1, 1.0, 0.86), lift_tint=(-0.05, 0.02, 0.08)),
         _tone(shadows=(0.4, 1.1, 1.7, 1.0), highlights=(1.55, 1.05, 0.5, 1.0), s_contrast=1.35),
     ),
-    # Bleach bypass: most of the colour gone, crushed blacks and hard contrast.
+    # Bleach bypass: most of the color gone, crushed blacks and hard contrast.
     "bleach_bypass": _group(
         _primary(saturation=0.4, gamma=0.9),
         _tone(s_contrast=1.7),

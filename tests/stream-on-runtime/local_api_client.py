@@ -183,11 +183,11 @@ class LocalApiClient:
         self, action: str, *, timeout: float = STREAM_ACTION_FOLLOW_DEADLINE_SECONDS
     ) -> "dict[str, Any]":
         """MCP `describe_stream_action` of `action`, once its `state` is `done`, `failed` or
-        `cancelled`."""
+        `canceled`."""
         deadline = time.monotonic() + timeout
         while True:
             described = self.call_tool("describe_stream_action", {"action": action})
-            if described["state"] in ("done", "failed", "cancelled"):
+            if described["state"] in ("done", "failed", "canceled"):
                 return described
             assert time.monotonic() < deadline, (
                 f"the stream action {action} did not end within {timeout}s: {described}"

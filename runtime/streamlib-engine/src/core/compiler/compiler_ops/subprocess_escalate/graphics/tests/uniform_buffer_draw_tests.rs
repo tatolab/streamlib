@@ -72,7 +72,7 @@ fn a_draw_fills_the_uniform_buffer_its_shader_reads_from_its_own_bytes() {
             full.register_texture("uniforms-target", target.texture().clone());
             Ok(target)
         })
-        .expect("a colour target");
+        .expect("a color target");
 
     let mut run = make_run_req("run-uniforms", &kernel_id, "uniforms-target");
     run.extent_width = 8;
@@ -93,7 +93,7 @@ fn a_draw_fills_the_uniform_buffer_its_shader_reads_from_its_own_bytes() {
             )?;
             Ok(readback.wait_and_read(ticket, 2_000_000_000)?.to_vec())
         })
-        .expect("the colour target reads back");
+        .expect("the color target reads back");
     // 0.8 × 0.5, 0.25 + 0.5, 0.25 and 128 / 255, each in eight bits.
     let expected = [102u8, 191, 64, 128];
     for (index, pixel) in rendered.as_chunks::<4>().0.iter().enumerate() {
@@ -158,7 +158,7 @@ fn a_draw_that_leaves_out_misnames_or_underfills_a_uniform_buffer_is_refused_nam
     );
 }
 
-/// An 8×8 colour target registered under `surface_id`, held for the test.
+/// An 8×8 color target registered under `surface_id`, held for the test.
 fn registered_target(
     sandbox: &GpuContextLimitedAccess,
     surface_id: &str,
@@ -172,7 +172,7 @@ fn registered_target(
             full.register_texture(surface_id, target.texture().clone());
             Ok(target)
         })
-        .expect("a colour target")
+        .expect("a color target")
 }
 
 /// The first pixel `target` holds.
@@ -191,7 +191,7 @@ fn first_pixel_of(
             let pixels = readback.wait_and_read(ticket, 2_000_000_000)?;
             Ok([pixels[0], pixels[1], pixels[2], pixels[3]])
         })
-        .expect("the colour target reads back")
+        .expect("the color target reads back")
 }
 
 /// A draw of `kernel_id` into `surface_id`, filling `values` with `bytes`.
@@ -279,10 +279,10 @@ fn a_second_draw_through_the_same_slot_reads_its_own_bytes_and_longer_bytes_too(
 const OTHER_UNIFORM_VALUES_FRAGMENT_SLANG: &str = "\
 cbuffer values
 {
-    float4 colour;
+    float4 color;
 };
 float4 main(float4 position : SV_Position) : SV_Target {
-    return colour.wzyx;
+    return color.wzyx;
 }
 ";
 
@@ -307,7 +307,7 @@ fn a_batch_of_two_kernels_fills_each_ones_uniform_buffer_from_its_own_draw() {
     .handle_id;
     let first_target = registered_target(&sandbox, "uniforms-first-target");
     let second_target = registered_target(&sandbox, "uniforms-second-target");
-    let colour: Vec<u8> = [0.25f32, 0.5, 0.75, 1.0]
+    let color: Vec<u8> = [0.25f32, 0.5, 0.75, 1.0]
         .iter()
         .flat_map(|value| value.to_le_bytes())
         .collect();
@@ -320,7 +320,7 @@ fn a_batch_of_two_kernels_fills_each_ones_uniform_buffer_from_its_own_draw() {
             "run-uniforms-batch",
             vec![
                 a_draw_filling(&first, "uniforms-first-target", &the_values_bytes()),
-                a_draw_filling(&second, "uniforms-second-target", &colour),
+                a_draw_filling(&second, "uniforms-second-target", &color),
             ],
         ),
     )

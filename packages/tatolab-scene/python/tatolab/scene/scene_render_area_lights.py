@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""How the colour pass lights a scene from a rect or disk light: across the light's whole face.
+"""How the color pass lights a scene from a rect or disk light: across the light's whole face.
 
 The light a polygon sends towards the eye off a GGX surface is integrated with linearly
 transformed cosines (Heitz, Dupuy, Hill and Neubelt, "Real-Time Polygonal-Light Shading with
@@ -12,7 +12,7 @@ surface's horizon is left out as Hill and Heitz do in "Real-Time Area Lighting: 
 Research to Production" (2016): by the horizon-clipped light of a sphere with the same vector
 form factor, with the sphere's closed form Lagarde and de Rousiers give in "Moving Frostbite to
 Physically Based Rendering" (2014). A disk is integrated as a regular octagon of the same area.
-A rect light's image colours its light by the image's texel where the polygon's plane is
+A rect light's image colors its light by the image's texel where the polygon's plane is
 nearest the shaded point, read from the mip level its distance blurs it to, as Heitz et al. do.
 
 The matrices are fitted ahead of time by `scripts/fit_area_light_table.py`, which writes
@@ -37,7 +37,7 @@ AREA_LIGHT_TABLE_SIDE = 64
 AREA_LIGHT_TABLE_FILE = Path(__file__).with_name("area_light_table.f16")
 #: The format the table is drawn into and read through.
 AREA_LIGHT_TABLE_FORMAT = "rgba16_float"
-#: The binding the colour pass reads the table through.
+#: The binding the color pass reads the table through.
 AREA_LIGHT_TABLE_BINDING = "area_light_table"
 #: The table, drawn into once and then only read.
 _HELD_USAGE = ["render_attachment", "texture_binding"]
@@ -75,7 +75,7 @@ class AreaLightTable:
         self._held: Any = None
 
     def binding(self, gpu: Any) -> "dict[str, Any]":
-        """The colour pass's binding of the table, drawn first if it is not yet. Raises
+        """The color pass's binding of the table, drawn first if it is not yet. Raises
         `RuntimeError` when the GPU refuses a texture, leaving nothing held."""
         if self._held is None:
             side = AREA_LIGHT_TABLE_SIDE
@@ -106,8 +106,8 @@ class AreaLightTable:
         return {AREA_LIGHT_TABLE_BINDING: self._held}
 
 
-#: The colour pass's reading of a rect or disk light, with `THE_AREA_LIGHT_TABLE_NUMBER` for the
-#: table's binding. It reads the records, the images and the DFG table the colour pass declares
+#: The color pass's reading of a rect or disk light, with `THE_AREA_LIGHT_TABLE_NUMBER` for the
+#: table's binding. It reads the records, the images and the DFG table the color pass declares
 #: before it.
 #: How far past its radius a disk light's polygon reaches, at most: its corners are stretched
 #: out so the polygon's area is the disk's.
@@ -154,7 +154,7 @@ float3 taken(float3 corner, float4 m) {
 }
 
 // The vector form factor of the rect light whose face, from the shaded point in its frame, has
-// centre `c` and half sides `a` and `u`, after `m` takes it to the cosine's space. Its corners
+// center `c` and half sides `a` and `u`, after `m` takes it to the cosine's space. Its corners
 // run counter-clockwise about the light's +Z, so the vector points at the light from in front.
 float3 rect_form_factor(float3 c, float3 a, float3 u, float4 m) {
     float3 first = taken(c - a - u, m);
@@ -165,7 +165,7 @@ float3 rect_form_factor(float3 c, float3 a, float3 u, float4 m) {
          + edge_form_factor(third, fourth) + edge_form_factor(fourth, first);
 }
 
-// The vector form factor of the disk light of centre `c` and radius vectors `a` and `u`, as a
+// The vector form factor of the disk light of center `c` and radius vectors `a` and `u`, as a
 // regular polygon of its area, after `m` takes it to the cosine's space.
 float3 disk_form_factor(float3 c, float3 a, float3 u, float4 m) {
     float stretch = sqrt(2.0 * PI / (float(DISK_CORNERS) * sin(2.0 * PI / float(DISK_CORNERS))));
@@ -182,14 +182,14 @@ float3 disk_form_factor(float3 c, float3 a, float3 u, float4 m) {
     return f + edge_form_factor(previous, first);
 }
 
-// The colour of a rect light's image, `image` of the images, as the light that reaches the
-// shaded point at the origin carries it, the light's face given by its centre `c` and half
+// The color of a rect light's image, `image` of the images, as the light that reaches the
+// shaded point at the origin carries it, the light's face given by its center `c` and half
 // sides `a` and `u`: its texel where the face's plane is nearest the point, blurred, and drawn
 // towards the image's middle, the farther the point is from the face for the face's size.
-float3 light_image_colour(float3 c, float3 a, float3 u, uint image, bool srgb) {
+float3 light_image_color(float3 c, float3 a, float3 u, uint image, bool srgb) {
     float3 across = cross(a, u);
     float area_squared = max(dot(across, across), 1e-12);
-    // The point's offset from the centre in the plane, by the half sides.
+    // The point's offset from the center in the plane, by the half sides.
     float3 off = -c + dot(across, c) * across / area_squared;
     float a_squared = max(dot(a, a), 1e-12);
     float a_u = dot(a, u);
@@ -226,7 +226,7 @@ float3 in_frame(float3 d, float3 t1, float3 t2, float3 n) {
 // what `disk` says. Read only where `face_cannot_land` says the face can.
 float3 area_light_reflected(uint at, bool disk, float3 p, float3 n, float3 v, float3 radiance,
                             float3 diffuse, float3 f0, float roughness) {
-    float3 centre = texel_of(records, at + 2).xyz;
+    float3 center = texel_of(records, at + 2).xyz;
     float4 across_and_srgb = texel_of(records, at + 4);
     float3 up = texel_of(records, at + 5).xyz;
     // The frame the table is fitted in: z the normal, and the eye in the xz plane.
@@ -237,7 +237,7 @@ float3 area_light_reflected(uint at, bool disk, float3 p, float3 n, float3 v, fl
     }
     t1 = normalize(t1);
     float3 t2 = cross(n, t1);
-    float3 c = in_frame(centre - p, t1, t2, n);
+    float3 c = in_frame(center - p, t1, t2, n);
     float3 a = in_frame(across_and_srgb.xyz, t1, t2, n);
     float3 u = in_frame(up, t1, t2, n);
     float2 table_at = float2(roughness, sqrt(1.0 - n_dot_v));
@@ -253,12 +253,12 @@ float3 area_light_reflected(uint at, bool disk, float3 p, float3 n, float3 v, fl
     if (!disk && image.z > 0.0) {
         bool srgb = across_and_srgb.w > 0.5;
         uint index = uint(image.x + 0.5);
-        scattered_light *= light_image_colour(c, a, u, index, srgb);
-        // Linear, so the face taken to the cosine's space is its centre and half sides taken.
+        scattered_light *= light_image_color(c, a, u, index, srgb);
+        // Linear, so the face taken to the cosine's space is its center and half sides taken.
         float3 mc = float3(m.x * c.x + m.y * c.z, c.y, m.z * c.x + m.w * c.z);
         float3 ma = float3(m.x * a.x + m.y * a.z, a.y, m.z * a.x + m.w * a.z);
         float3 mu = float3(m.x * u.x + m.y * u.z, u.y, m.z * u.x + m.w * u.z);
-        reflected_light *= light_image_colour(mc, ma, mu, index, srgb);
+        reflected_light *= light_image_color(mc, ma, mu, index, srgb);
     }
     float2 dfg = THE_DFG_BINDING.SampleLevel(float2(n_dot_v, roughness), 0.0).xy;
     float3 compensation = 1.0 + f0 * (1.0 / max(dfg.x + dfg.y, 1e-4) - 1.0);

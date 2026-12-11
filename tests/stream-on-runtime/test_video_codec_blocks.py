@@ -176,7 +176,7 @@ def test_the_codec_round_trip_publishes_decoded_frames_at_the_source_extent(
 
     The pattern publishes 320×180, both codecs code it at 320×192, and the
     probe must see 320×180 back — the conformance crop — as an Image frame
-    carrying the stream's colour. That the stamp is the encoded frame's own rather
+    carrying the stream's color. That the stamp is the encoded frame's own rather
     than re-stamped at publication is the sibling test's, which has the
     encoded side's frame-header stamps to compare against."""
     tatolabd = start_the_codec_round_trip(start_tatolabd_running_stream, codec)
@@ -203,8 +203,8 @@ def test_the_codec_round_trip_publishes_decoded_frames_at_the_source_extent(
     )
     assert first_decoded_message["surface_id"], "surface_id names the decoder's pooled frame"
     assert first_decoded_message["format"] == "rgba8_unorm"
-    assert any(axis is not None for axis in first_decoded_message["colour"].values()), (
-        "the decoded frame carries the stream's colour"
+    assert any(axis is not None for axis in first_decoded_message["color"].values()), (
+        "the decoded frame carries the stream's color"
     )
     assert second_decoded_message["timestamp_ns"] > first_decoded_message["timestamp_ns"], (
         "timestamps are the ordering primitive and must advance"

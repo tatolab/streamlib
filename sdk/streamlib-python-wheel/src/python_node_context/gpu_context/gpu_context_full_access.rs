@@ -88,7 +88,7 @@ impl PythonGpuContextFullAccess {
     /// by `color_target_array_layers`, and a kernel samples it by direction.
     ///
     /// `depth` makes it a volume of `depth` slices, each `width` x `height`,
-    /// with one mip level, such as a colour transform's 3D lookup table. A
+    /// with one mip level, such as a color transform's 3D lookup table. A
     /// volume stays in the engine too: a draw renders into one slice, named by
     /// `color_target_array_layers`, and a kernel samples it as a `Sampler3D`.
     #[allow(

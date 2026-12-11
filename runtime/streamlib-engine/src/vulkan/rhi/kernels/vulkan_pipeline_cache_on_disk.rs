@@ -53,7 +53,7 @@ impl PipelineCacheKernelKind {
 /// Order: `STREAMLIB_PIPELINE_CACHE_DIR` env override → the building stream's
 /// own directory under its project → the machine runtime's state directory's
 /// `cache/pipeline-cache` for a kernel the engine builds for no stream, such as
-/// a colour converter every stream shares → the streamlib data directory's
+/// a color converter every stream shares → the streamlib data directory's
 /// `cache/pipeline-cache` only when no state directory resolves (neither
 /// `$HOME` nor, on Linux, `$XDG_STATE_HOME` is set). The state directory comes
 /// before the streamlib home because the home is the working directory, which

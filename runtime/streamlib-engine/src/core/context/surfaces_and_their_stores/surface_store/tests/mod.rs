@@ -15,7 +15,7 @@ use crate::core::context::surfaces_and_their_stores::surface_share_wire_verbs::{
 #[cfg(target_os = "linux")]
 mod dma_buf_registration_payload_tests;
 #[cfg(target_os = "linux")]
-mod external_handle_flavour_tests;
+mod external_handle_flavor_tests;
 #[cfg(target_os = "linux")]
 mod fd_ownership_tests;
 #[cfg(target_pointer_width = "64")]

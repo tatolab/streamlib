@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """Probes for draws that keep what their targets hold, and a pass that writes
-two colour targets, each a producer whose frame `RenderedFrameCpuReader` reads
+two color targets, each a producer whose frame `RenderedFrameCpuReader` reads
 downstream."""
 
 import traceback
@@ -40,9 +40,9 @@ def KeptTargetsFrameProducer(
     ctx: RuntimeContextFullAccess,
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Draws the near left-half quad, then in a second draw that keeps its
-    colour and depth targets the far whole-frame quad, once, and sends that
+    color and depth targets the far whole-frame quad, once, and sends that
     frame downstream on every tick: the two halves read back only if the second
-    draw kept both, since a cleared colour target loses the left half and a
+    draw kept both, since a cleared color target loses the left half and a
     cleared depth target lets the far quad paint over it."""
 
     _color_target = None
@@ -86,7 +86,7 @@ def KeptTargetsFrameProducer(
     return _send_the_rendered_frame_each_tick(video_to_downstream, _color_target)
 
 
-# The first output paints its whole target one colour; the second paints the
+# The first output paints its whole target one color; the second paints the
 # two halves, so the frame read downstream from the second target shows them
 # only if the second output landed in the second target.
 FIRST_OUTPUT_SOLID_SECOND_OUTPUT_TWO_HALVES_FRAGMENT_SLANG = f"""\
@@ -106,12 +106,12 @@ Outputs main(float4 fragment_position : SV_Position) {{
 
 
 @node(execution="continuous", interval_ms=10)
-def TwoColourTargetsFrameProducer(
+def TwoColorTargetsFrameProducer(
     *,
     video_to_downstream: OutputPin[Annotated[Texture, TexturePixelFormats("rgba8_unorm")]],
     ctx: RuntimeContextFullAccess,
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
-    """Draws one pass into two colour targets, once, and sends the second
+    """Draws one pass into two color targets, once, and sends the second
     downstream on every tick: it holds the two halves only if the fragment
     stage's second output landed in it."""
 
@@ -123,7 +123,7 @@ def TwoColourTargetsFrameProducer(
             color_attachment_formats=[COLOR_ATTACHMENT_FORMAT, COLOR_ATTACHMENT_FORMAT],
             vertex_source=FULL_SCREEN_TRIANGLE_VERTEX_SLANG,
             fragment_source=FIRST_OUTPUT_SOLID_SECOND_OUTPUT_TWO_HALVES_FRAGMENT_SLANG,
-            label="python-two-colour-targets",
+            label="python-two-color-targets",
         )
         first_target = gpu.acquire_texture(
             SURFACE_WIDTH,

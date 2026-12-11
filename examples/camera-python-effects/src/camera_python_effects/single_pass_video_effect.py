@@ -4,7 +4,7 @@
 """One fullscreen graphics pass over one incoming frame.
 
 The shape both full-frame effects in this stream share: build the kernel once
-in the node's body where the capability is Full, then per frame take a colour
+in the node's body where the capability is Full, then per frame take a color
 target from the output ring, draw the incoming frame into it, and publish the
 target's texture. An effect supplies its fragment shader and packs its own push
 constants; everything else — the pin types, kernel construction, the ring, the
@@ -105,7 +105,7 @@ def each_frame_of_a_single_pass_video_effect(
             push_constants=push_constants_for(frame, elapsed_seconds),
         )
         video_to_downstream.write(
-            TextureToWrite.of_texture(color_target, frame.colour),
+            TextureToWrite.of_texture(color_target, frame.color),
             timestamp_ns=frame.timestamp_ns,
         )
 

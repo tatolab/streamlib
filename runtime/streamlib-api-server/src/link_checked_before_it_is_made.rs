@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! `check_link`: what `connect` would answer for one link, judged against the stream's running
-//! graph, or the placed stream's level it is inside, by the engine's own judgement of a
-//! connect, and made nowhere; and that one judgement of a link on a running graph, which
+//! graph, or the placed stream's level it is inside, by the engine's own judgment of a
+//! connect, and made nowhere; and that one judgment of a link on a running graph, which
 //! `check_link_candidates` makes of each candidate.
 
 use std::collections::HashMap;
@@ -153,13 +153,13 @@ impl ControlOperationDispatcher {
 
     /// What `connect` would answer for the link `request` names: the stream it names resolved
     /// as a graph edit resolves it, the link read as a transaction's `connect` reads it, and
-    /// the rest judged by the engine's own judgement of a live connect. A link `connect` carries
+    /// the rest judged by the engine's own judgment of a live connect. A link `connect` carries
     /// through the convert node it places answers that node. Neither the graph nor the project's
     /// history is changed, and no refusal is kept on the project's change feed.
     ///
     /// A link inside a placed stream, under a non-empty `level`, is read from the project's
     /// documents as a transaction's `connect` reads it, and judged among that level's nodes by
-    /// the engine's own judgement of a link there.
+    /// the engine's own judgment of a link there.
     ///
     /// Each link [`LinkNotCheckedYet`] names is refused unchecked.
     pub(crate) async fn check_link(
@@ -273,7 +273,7 @@ impl TheRunningGraphLinksAreCheckedOn {
     }
 
     /// What `connect` would answer for the link from `source` to `target`: read as a
-    /// transaction's `connect` reads it, then judged by the engine's own judgement of a live
+    /// transaction's `connect` reads it, then judged by the engine's own judgment of a live
     /// connect, a link `connect` carries through the convert node it places answering that node.
     /// A refusal of a port a node does not have suggests the ports of the node's type, where the
     /// stream's project is listed.
@@ -350,7 +350,7 @@ impl TheRunningGraphLinksAreCheckedOn {
     /// What `connect` would answer for the link from `source` to `target` at `level`, a
     /// non-empty level of placed streams inside this stream: read from the project's documents,
     /// each as `project_repositories` holds it, as a transaction's `connect` reads it, and judged
-    /// among that level's nodes by the engine's own judgement of a link there; refused itself
+    /// among that level's nodes by the engine's own judgment of a link there; refused itself
     /// when the read does not finish.
     async fn check_inside_a_placed_stream(
         &self,
@@ -421,7 +421,7 @@ impl TheRunningGraphLinksAreCheckedOn {
 
     /// What `connect` would answer for each link between `held`, a placed end of
     /// `held_direction`, and one of `node_types_ports`, in their order, once an `add_node` with
-    /// no input values had placed a node of the type: judged by the engine's own judgement of a
+    /// no input values had placed a node of the type: judged by the engine's own judgment of a
     /// live connect, the port by what it declares, and nothing described or registered, so a
     /// type the stream has not described yet is not checked yet. A refusal names no link,
     /// since no node holds the port yet.

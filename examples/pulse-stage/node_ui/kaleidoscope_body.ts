@@ -62,14 +62,14 @@ export default class KaleidoscopeBody extends HTMLElement implements NodeBodyEle
     this.#drawing.ariaLabel = words;
     const context = this.#drawing.getContext("2d");
     if (context === null) return;
-    const centre = DRAWING_SIZE_PIXELS / 2;
+    const center = DRAWING_SIZE_PIXELS / 2;
     const wedge = TURN_RADIANS / this.#segments;
     context.clearRect(0, 0, DRAWING_SIZE_PIXELS, DRAWING_SIZE_PIXELS);
     for (let index = 0; index < this.#segments; index += 1) {
       const from = this.#turns * TURN_RADIANS + index * wedge;
       context.beginPath();
-      context.moveTo(centre, centre);
-      context.arc(centre, centre, centre - 2, from, from + wedge);
+      context.moveTo(center, center);
+      context.arc(center, center, center - 2, from, from + wedge);
       context.closePath();
       context.fillStyle = index % 2 === 0 ? "rgb(255 214 140)" : "rgb(120 160 255)";
       context.fill();

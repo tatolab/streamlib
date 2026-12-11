@@ -43,7 +43,7 @@ fn persistent_pool_count_stays_at_one_across_repeated_acquires() {
         "trigger should not have created its persistent pool before the first acquire"
     );
 
-    // First acquire materialises the pool exactly once.
+    // First acquire materializes the pool exactly once.
     {
         let _guard = fixture
             .ctx
@@ -53,14 +53,14 @@ fn persistent_pool_count_stays_at_one_across_repeated_acquires() {
     assert_eq!(
         fixture.trigger.submit_pool_create_count(),
         1,
-        "first submit must materialise the persistent pool exactly once"
+        "first submit must materialize the persistent pool exactly once"
     );
 
     // N additional acquires + write-release cycles must not grow the
     // live pool count. Each `acquire_read` triggers an image→buffer
     // submit; each `acquire_write` + drop triggers a buffer→image
     // submit. Both go through the persistent pool — neither should
-    // re-materialise it.
+    // re-materialize it.
     let cycles = 32usize;
     for i in 0..cycles {
         {

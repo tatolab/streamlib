@@ -56,17 +56,17 @@ impl Runner {
 
     /// Cancel the stream action `action_id`. One still queued is dropped,
     /// its pending marks taken off its streams' records, and finished
-    /// cancelled. A running load stops at the step it is on and
-    /// finishes cancelled once it sees the cancel: a stream it was loading is
+    /// canceled. A running load stops at the step it is on and
+    /// finishes canceled once it sees the cancel: a stream it was loading is
     /// recorded failed, and the streams it had not reached stay as recorded.
     /// Refused for a running close, removal or delete, whose unload cannot be cut
     /// short, and for an action already finished or not held.
     pub fn cancel_stream_action(&self, action_id: &str) -> Result<StreamAction> {
-        let cancelled = self
+        let canceled = self
             .stream_actions
             .stream_action_queue_of_each_project
             .cancel_the_stream_action(action_id, refuse_the_cancel_of_a_running_unload)?;
-        let action = match cancelled {
+        let action = match canceled {
             StreamActionCancelOutcome::DroppedFromItsQueue(action) => {
                 for stream in &action.streams {
                     self.finish_the_pending_stream_action_on_the_record(

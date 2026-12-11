@@ -74,7 +74,7 @@ fn a_texture_import_the_driver_refuses_leaves_no_fd_behind_and_closes_none_twice
 }
 
 /// `DRM_FORMAT_MOD_LINEAR` is zero, so a modifier-tiled image is not
-/// recognisable by its modifier's value. Keying the aspect choice on
+/// recognizable by its modifier's value. Keying the aspect choice on
 /// that value routes a linear-modifier image down the COLOR branch and
 /// trips `VUID-vkGetImageSubresourceLayout-tiling-09433`.
 #[test]
@@ -525,7 +525,7 @@ fn test_ring_texture_lifecycle() {
 }
 
 /// A node output pool's worth of 1080p DMA-BUF render targets, each cleared
-/// to its own colour and imported onto a consumer device that holds every
+/// to its own color and imported onto a consumer device that holds every
 /// import at once — as the encoder's per-slot import cache does — reads
 /// back on the consumer as the exporter wrote it, never as zeros.
 #[cfg_attr(
@@ -537,7 +537,7 @@ fn every_dma_buf_render_target_of_a_held_pool_reads_back_on_a_consumer_as_the_ex
     use std::os::fd::{FromRawFd as _, OwnedFd};
 
     use super::opaque_fd_export_and_import_tests::{
-        submit_one_shot_commands_and_wait, whole_colour_image_barrier,
+        submit_one_shot_commands_and_wait, whole_color_image_barrier,
     };
     use crate::vulkan::rhi::HostVulkanBuffer;
     use crate::vulkan::rhi::device::drm_modifier_probe::fourcc;
@@ -601,14 +601,14 @@ fn every_dma_buf_render_target_of_a_held_pool_reads_back_on_a_consumer_as_the_ex
             | TextureUsages::COPY_SRC
             | TextureUsages::COPY_DST,
     );
-    let slot_colour = |slot: u8| [slot.wrapping_mul(7).wrapping_add(40), 200, 255 - slot, 255];
+    let slot_color = |slot: u8| [slot.wrapping_mul(7).wrapping_add(40), 200, 255 - slot, 255];
     let mut held_pool = Vec::new();
     for slot in 0..POOL_SLOTS {
         let exported =
             HostVulkanTexture::new_render_target_dma_buf(&device, &descriptor, &modifiers)
                 .expect("a DMA-BUF render target");
         let exported_image = exported.image().expect("an allocated image");
-        let [red, green, blue, alpha] = slot_colour(slot).map(|channel| f32::from(channel) / 255.0);
+        let [red, green, blue, alpha] = slot_color(slot).map(|channel| f32::from(channel) / 255.0);
         submit_one_shot_commands_and_wait(
             device.device(),
             device.queue(),
@@ -621,7 +621,7 @@ fn every_dma_buf_render_target_of_a_held_pool_reads_back_on_a_consumer_as_the_ex
                     vk::DependencyFlags::empty(),
                     &[] as &[vk::MemoryBarrier],
                     &[] as &[vk::BufferMemoryBarrier],
-                    &[whole_colour_image_barrier(
+                    &[whole_color_image_barrier(
                         exported_image,
                         vk::ImageLayout::UNDEFINED,
                         vk::ImageLayout::TRANSFER_DST_OPTIMAL,
@@ -647,7 +647,7 @@ fn every_dma_buf_render_target_of_a_held_pool_reads_back_on_a_consumer_as_the_ex
                     vk::DependencyFlags::empty(),
                     &[] as &[vk::MemoryBarrier],
                     &[] as &[vk::BufferMemoryBarrier],
-                    &[whole_colour_image_barrier(
+                    &[whole_color_image_barrier(
                         exported_image,
                         vk::ImageLayout::TRANSFER_DST_OPTIMAL,
                         vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
@@ -697,7 +697,7 @@ fn every_dma_buf_render_target_of_a_held_pool_reads_back_on_a_consumer_as_the_ex
                     vk::DependencyFlags::empty(),
                     &[] as &[vk::MemoryBarrier],
                     &[] as &[vk::BufferMemoryBarrier],
-                    &[whole_colour_image_barrier(
+                    &[whole_color_image_barrier(
                         imported.image(),
                         vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
                         vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
@@ -729,7 +729,7 @@ fn every_dma_buf_render_target_of_a_held_pool_reads_back_on_a_consumer_as_the_ex
                     vk::DependencyFlags::empty(),
                     &[] as &[vk::MemoryBarrier],
                     &[] as &[vk::BufferMemoryBarrier],
-                    &[whole_colour_image_barrier(
+                    &[whole_color_image_barrier(
                         imported.image(),
                         vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
                         vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
@@ -745,7 +745,7 @@ fn every_dma_buf_render_target_of_a_held_pool_reads_back_on_a_consumer_as_the_ex
                 READBACK_BYTE_SIZE as usize,
             )
         };
-        let expected = slot_colour(*slot);
+        let expected = slot_color(*slot);
         let (pixels_read_back, _) = read_back.as_chunks::<4>();
         let pixels_read_back_wrong = pixels_read_back
             .iter()

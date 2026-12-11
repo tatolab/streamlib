@@ -32,7 +32,7 @@ const SERVICE: &str = "org.freedesktop.RealtimeKit1";
 const PATH: &str = "/org/freedesktop/RealtimeKit1";
 const INTERFACE: &str = "org.freedesktop.RealtimeKit1";
 
-/// Lazily-initialised connection + proxy pair: one for rtkit's own
+/// Lazily-initialized connection + proxy pair: one for rtkit's own
 /// methods, one for the standard `org.freedesktop.DBus.Properties`
 /// interface so we can call `Get` directly.
 ///
@@ -118,7 +118,7 @@ fn ensure_rttime_limit_set(props: &Proxy<'static>) -> zbus::Result<()> {
         rlim_max: max_usec,
     };
     // SAFETY: `RLIMIT_RTTIME` accepts a `rlimit` by pointer; struct is
-    // fully initialised above.
+    // fully initialized above.
     let rc = unsafe { libc::setrlimit(libc::RLIMIT_RTTIME, &rl) };
     if rc != 0 {
         let err = std::io::Error::last_os_error();

@@ -1,15 +1,15 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Labelled groups and canvas notes in a stream's graph document, through a reload and an undo.
+//! Labeled groups and canvas notes in a stream's graph document, through a reload and an undo.
 
 use super::*;
 
-/// A labelled group is made, edited and taken out, each as one transaction kept in the graph
+/// A labeled group is made, edited and taken out, each as one transaction kept in the graph
 /// document and rendered by `graph`; a fresh runtime loading the document renders it too, and
 /// undo of its removal brings it back with every node that belonged to it.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_labelled_group_survives_a_reload_and_undo_of_its_removal_restores_its_nodes() {
+async fn a_labeled_group_survives_a_reload_and_undo_of_its_removal_restores_its_nodes() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_one_source();
     let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
@@ -22,7 +22,7 @@ async fn a_labelled_group_survives_a_reload_and_undo_of_its_removal_restores_its
     let added = call(
         "add_group",
         json!({ "stream": stream_asset, "title": "sources", "description": "every camera",
-                "colour": "#3b82f6", "nodes": [SOURCE_NODE_UUID],
+                "color": "#3b82f6", "nodes": [SOURCE_NODE_UUID],
                 "author": an_agent_named("alice") }),
     )
     .await
@@ -34,14 +34,14 @@ async fn a_labelled_group_survives_a_reload_and_undo_of_its_removal_restores_its
     assert_eq!(added["added_groups"][0]["title"], "sources", "{added}");
     call(
         "set_group_fields",
-        json!({ "stream": stream_asset, "group": group, "colour": "#22c55e",
+        json!({ "stream": stream_asset, "group": group, "color": "#22c55e",
                 "author": an_agent_named("alice") }),
     )
     .await
     .expect("the group's fields are set");
 
     let the_group_as = json!([{ "id": group, "title": "sources",
-                                "description": "every camera", "colour": "#22c55e" }]);
+                                "description": "every camera", "color": "#22c55e" }]);
     let source_of = |graph: &Value| {
         graph["nodes"]
             .as_array()

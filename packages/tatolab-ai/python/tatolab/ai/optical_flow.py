@@ -80,7 +80,7 @@ def loaded_flow_model() -> LoadedFlowModel:
 
 
 def flow_model_input_kernel(ctx: RuntimeContextFullAccess) -> ModelInputTensorKernel:
-    """The kernel that stretches a frame to RAFT's input, normalised to -1 to 1."""
+    """The kernel that stretches a frame to RAFT's input, normalized to -1 to 1."""
     return ModelInputTensorKernel.compile(
         ctx.gpu_limited_access,
         width=OPTICAL_FLOW_MODEL_INPUT_WIDTH,

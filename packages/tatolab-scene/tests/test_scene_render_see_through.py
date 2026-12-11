@@ -115,8 +115,8 @@ def test_the_render_and_the_editor_view_each_draw_the_veils_farthest_from_their_
     editor.camera.value = a_camera_at((0.0, 0.5, -8.0), (0.0, 0.5, 0.0))
     each_frame(ctx)
 
-    colour_kernel, depth_kernel, _ = ctx.gpu_full_access.kernels[:3]
-    rendered, in_the_editor = colour_kernel.draws
+    color_kernel, depth_kernel, _ = ctx.gpu_full_access.kernels[:3]
+    rendered, in_the_editor = color_kernel.draws
     order = lambda draw: drawn_in(bytes(draw["index_buffer"].data))
     assert order(rendered) == [*range(6), 9, 10, 11, 6, 7, 8], "the far veil first, seen from the front"
     assert order(in_the_editor) == list(range(12)), "the near veil first, seen from behind"
@@ -156,9 +156,9 @@ def test_the_pick_pass_draws_through_the_editor_views_index_buffer(tmp_path: Pat
     editor.pick_at.value = Vector3(24.0, 18.0, 0.0)
     each_frame(ctx)
 
-    colour_kernel, _, pick_kernel = ctx.gpu_full_access.kernels[:3]
+    color_kernel, _, pick_kernel = ctx.gpu_full_access.kernels[:3]
     (picked,) = pick_kernel.draws
-    assert picked["index_buffer"] is colour_kernel.draws[-1]["index_buffer"]
+    assert picked["index_buffer"] is color_kernel.draws[-1]["index_buffer"]
 
 
 def test_each_corner_tells_the_shaders_which_of_its_meshs_faces_it_draws():

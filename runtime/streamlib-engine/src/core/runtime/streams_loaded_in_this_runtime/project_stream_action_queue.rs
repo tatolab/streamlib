@@ -87,7 +87,7 @@ pub enum StreamActionState {
     Failed,
     /// Ended early by `cancel_stream_action`: dropped from its queue, or stopped
     /// at the step it was on.
-    Cancelled,
+    Canceled,
 }
 
 impl StreamActionState {
@@ -98,13 +98,13 @@ impl StreamActionState {
             Self::InProgress => "in_progress",
             Self::Done => "done",
             Self::Failed => "failed",
-            Self::Cancelled => "cancelled",
+            Self::Canceled => "canceled",
         }
     }
 
-    /// Whether the action has finished, done, failed or cancelled.
+    /// Whether the action has finished, done, failed or canceled.
     pub fn is_finished(self) -> bool {
-        matches!(self, Self::Done | Self::Failed | Self::Cancelled)
+        matches!(self, Self::Done | Self::Failed | Self::Canceled)
     }
 }
 
@@ -221,10 +221,10 @@ struct StreamActionsHeld {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum StreamActionCancelOutcome {
     /// The action was waiting in its queue: it is dropped and finished
-    /// cancelled, never having run.
+    /// canceled, never having run.
     DroppedFromItsQueue(StreamAction),
     /// The action is running: it stops at its current step, finishing
-    /// cancelled.
+    /// canceled.
     AskedOfTheRunningAction(StreamAction),
 }
 
@@ -446,7 +446,7 @@ impl StreamActionQueueOfEachProject {
     }
 
     /// Cancel the action `action_id`: one waiting in its queue is dropped and
-    /// finished cancelled; a running one is asked to stop at its current step
+    /// finished canceled; a running one is asked to stop at its current step
     /// once `refuse_the_cancel_of_a_running_action` lets it through. Refused
     /// for an action the engine does not hold or that has finished.
     pub(crate) fn cancel_the_stream_action(
@@ -465,7 +465,7 @@ impl StreamActionQueueOfEachProject {
         if dropped_from_its_queue {
             drop(queues);
             self.change_the_held_stream_action(action_id, |action| {
-                action.state = StreamActionState::Cancelled;
+                action.state = StreamActionState::Canceled;
                 action.step = None;
             });
             return self
@@ -580,7 +580,7 @@ impl<'runner> StreamActionProgress<'runner> {
     }
 
     /// Whether the action's cancel was asked for; once it was, the action
-    /// finishes cancelled.
+    /// finishes canceled.
     pub(crate) fn is_cancelled(&self) -> bool {
         let its_cancel_is_asked = self
             .queue_of_each_project
@@ -597,7 +597,7 @@ impl<'runner> StreamActionProgress<'runner> {
         is_the_machines_shutdown_requested() || self.is_cancelled()
     }
 
-    /// Whether the action saw its cancel, so it finishes cancelled.
+    /// Whether the action saw its cancel, so it finishes canceled.
     pub(crate) fn saw_its_cancel(&self) -> bool {
         self.its_cancel_was_seen.load(Ordering::Relaxed)
     }
@@ -619,7 +619,7 @@ impl<'runner> StreamActionProgress<'runner> {
     }
 
     /// Finish the action: done, each of its streams named in `streams_once_done`
-    /// given the state it ended in; or failed for why; or cancelled, once it
+    /// given the state it ended in; or failed for why; or canceled, once it
     /// saw its cancel, with the states of the streams it reached.
     pub(crate) fn finish(
         &self,
@@ -631,10 +631,10 @@ impl<'runner> StreamActionProgress<'runner> {
                 action.step = None;
                 match (streams_once_done, saw_its_cancel) {
                     (Ok(streams_reached), true) => {
-                        action.state = StreamActionState::Cancelled;
+                        action.state = StreamActionState::Canceled;
                         give_each_stream_the_state_it_ended_in(action, streams_reached);
                     }
-                    (Err(_), true) => action.state = StreamActionState::Cancelled,
+                    (Err(_), true) => action.state = StreamActionState::Canceled,
                     (Ok(streams_once_done), false) => {
                         action.state = StreamActionState::Done;
                         give_each_stream_the_state_it_ended_in(action, streams_once_done);
@@ -804,19 +804,19 @@ mod tests {
     }
 
     #[test]
-    fn a_waiting_action_cancelled_is_dropped_from_its_queue_and_finished_cancelled() {
+    fn a_waiting_action_canceled_is_dropped_from_its_queue_and_finished_canceled() {
         let queue_of_each_project = StreamActionQueueOfEachProject::default();
         hold_waiting(&queue_of_each_project, an_action_of("/srv/desk", "R-1"));
         hold_waiting(&queue_of_each_project, an_action_of("/srv/desk", "R-2"));
 
-        let cancelled = queue_of_each_project
+        let canceled = queue_of_each_project
             .cancel_the_stream_action("R-1", |_running| panic!("R-1 never ran"))
-            .expect("a waiting action is cancelled");
+            .expect("a waiting action is canceled");
 
-        let StreamActionCancelOutcome::DroppedFromItsQueue(dropped) = cancelled else {
-            panic!("a waiting action is dropped: {cancelled:?}");
+        let StreamActionCancelOutcome::DroppedFromItsQueue(dropped) = canceled else {
+            panic!("a waiting action is dropped: {canceled:?}");
         };
-        assert_eq!(dropped.state, StreamActionState::Cancelled);
+        assert_eq!(dropped.state, StreamActionState::Canceled);
         assert_eq!(
             queue_of_each_project
                 .stream_action_queue_of_each_project
@@ -831,7 +831,7 @@ mod tests {
             .cancel_the_stream_action("R-1", |_running| Ok(()))
             .expect_err("a finished action has nothing to cancel")
             .to_string();
-        assert!(refusal.contains("already cancelled"), "{refusal}");
+        assert!(refusal.contains("already canceled"), "{refusal}");
         let refusal = queue_of_each_project
             .cancel_the_stream_action("R-9", |_running| Ok(()))
             .expect_err("an action never held is refused")
@@ -840,7 +840,7 @@ mod tests {
     }
 
     #[test]
-    fn a_running_action_cancelled_finishes_cancelled_with_the_streams_it_reached_once_it_sees_it() {
+    fn a_running_action_canceled_finishes_canceled_with_the_streams_it_reached_once_it_sees_it() {
         let queue_of_each_project = StreamActionQueueOfEachProject::default();
         let mut running = an_action_of("/srv/desk", "R-1");
         running.state = StreamActionState::InProgress;
@@ -861,12 +861,12 @@ mod tests {
         let progress = StreamActionProgress::of_the_stream_action(&queue_of_each_project, "R-1");
         assert!(!progress.is_cancelled());
 
-        let cancelled = queue_of_each_project
+        let canceled = queue_of_each_project
             .cancel_the_stream_action("R-1", |_running| Ok(()))
             .expect("a running action is asked to cancel");
 
         assert!(matches!(
-            cancelled,
+            canceled,
             StreamActionCancelOutcome::AskedOfTheRunningAction(StreamAction {
                 state: StreamActionState::InProgress,
                 ..
@@ -879,7 +879,7 @@ mod tests {
             StreamListingState::Running,
         )]));
         let finished = queue_of_each_project.held_stream_action("R-1").unwrap();
-        assert_eq!(finished.state, StreamActionState::Cancelled);
+        assert_eq!(finished.state, StreamActionState::Canceled);
         assert_eq!(
             finished
                 .streams
@@ -906,12 +906,12 @@ mod tests {
             .by_action_id
             .insert("R-1".to_string(), an_action_of("/srv/desk", "R-1"));
 
-        let cancelled = queue_of_each_project
+        let canceled = queue_of_each_project
             .cancel_the_stream_action("R-1", |_running| Ok(()))
             .expect("a taken action is asked to cancel");
 
-        let StreamActionCancelOutcome::AskedOfTheRunningAction(asked) = cancelled else {
-            panic!("a taken action is running: {cancelled:?}");
+        let StreamActionCancelOutcome::AskedOfTheRunningAction(asked) = canceled else {
+            panic!("a taken action is running: {canceled:?}");
         };
         assert_eq!(asked.state, StreamActionState::InProgress);
         assert_eq!(

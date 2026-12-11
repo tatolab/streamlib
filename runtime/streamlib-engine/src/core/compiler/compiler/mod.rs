@@ -43,8 +43,8 @@ use crate::core::compiler::compiler_ops::unlinked_input_values_delivery::deliver
 use crate::core::compiler::compiler_transaction::CompilerTransactionHandle;
 use crate::core::compiler::node_thread_shutdown::{
     AbandonedNodeThreadStillRunning, DescriptionOfTheAbandonedNodeThreads, NodeDisplayNameAndId,
-    NodeThreadJoinBudgets, remove_nodes_signalling_every_thread_before_joining_any,
-    stop_node_threads_signalling_every_thread_before_joining_any,
+    NodeThreadJoinBudgets, remove_nodes_signaling_every_thread_before_joining_any,
+    stop_node_threads_signaling_every_thread_before_joining_any,
 };
 use crate::core::context::RuntimeContext;
 use crate::core::error::{Error, Result};
@@ -360,16 +360,15 @@ impl Compiler {
                 }
             }
 
-            let abandoned_by_this_removal =
-                remove_nodes_signalling_every_thread_before_joining_any(
-                    &graph_arc,
-                    the_stream_the_compile_belongs_to,
-                    &plan.nodes_to_remove,
-                    NodeThreadJoinBudgets::ENGINE_CHOSEN,
-                    || runtime_ctx.this_streams_shutdown_escalation().is_forced(),
-                    runtime_ctx.this_streams_teardown_progress_note(),
-                    abandoned_node_threads,
-                )?;
+            let abandoned_by_this_removal = remove_nodes_signaling_every_thread_before_joining_any(
+                &graph_arc,
+                the_stream_the_compile_belongs_to,
+                &plan.nodes_to_remove,
+                NodeThreadJoinBudgets::ENGINE_CHOSEN,
+                || runtime_ctx.this_streams_shutdown_escalation().is_forced(),
+                runtime_ctx.this_streams_teardown_progress_note(),
+                abandoned_node_threads,
+            )?;
             result.nodes_removed += plan.nodes_to_remove.len();
             abandoned_by_this_removal
         } else {
@@ -585,7 +584,7 @@ fn stop_each_node_restarted(
         );
     }
     unwire_each_link_of_the_nodes_restarted(&mut graph_arc.write(), nodes_restarted)?;
-    stop_node_threads_signalling_every_thread_before_joining_any(
+    stop_node_threads_signaling_every_thread_before_joining_any(
         graph_arc,
         runtime_ctx.loaded_stream_identity(),
         &nodes_restarted.nodes,

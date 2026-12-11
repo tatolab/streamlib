@@ -38,7 +38,7 @@ def test_the_test_pattern_source_produces_frames_a_python_node_reads(
     assert (first_message["width"], first_message["height"]) == (320, 180)
     assert first_message["surface_id"], "surface_id names the frame's pooled texture"
     assert first_message["format"] == "rgba8_unorm"
-    assert first_message["colour"]["transfer"] == "srgb"
+    assert first_message["color"]["transfer"] == "srgb"
 
     assert second_message["surface_id"] != first_message["surface_id"], (
         "each frame renders into the next texture of the node's output pool, published under "

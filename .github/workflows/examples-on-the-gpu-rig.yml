@@ -6,7 +6,7 @@ name: Examples on the GPU rig
 # what a hosted runner lacks: a real GPU, a camera and an audio device, so the examples needing
 # them play here too.
 #
-# The rig is a self-hosted runner labelled `tatolab-gpu-rig`, running as the owner's own user so
+# The rig is a self-hosted runner labeled `tatolab-gpu-rig`, running as the owner's own user so
 # it has the toolchains, the camera and the audio session. This repository is public, and a pull
 # request runs the workflow files on its own branch, so the job's `if` below only spares a fork's
 # pull request a run; what keeps an outside contributor's code off the owner's machine is the

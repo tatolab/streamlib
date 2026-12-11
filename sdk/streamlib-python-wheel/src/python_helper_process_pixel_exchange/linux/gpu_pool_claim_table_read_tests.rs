@@ -99,7 +99,7 @@ fn a_pooled_frame_read_after_its_slot_set_crossed_makes_no_surface_share_request
             POOL_SLOT_KEY,
         )
         .expect("the pool leases its slot a row");
-    let exchange_client = share.exchange_client_labelled_importing_on(
+    let exchange_client = share.exchange_client_labeled_importing_on(
         "claim-table-read-under-test",
         Ok(host_device.physical_device_uuid()),
     );
@@ -228,7 +228,7 @@ fn a_frame_a_read_holds_uncast_is_never_rehanded_before_it_is_cast() {
             POOL_SLOT_KEY,
         )
         .expect("the pool leases its slot a row");
-    let exchange_client = share.exchange_client_labelled_importing_on(
+    let exchange_client = share.exchange_client_labeled_importing_on(
         "claim-table-uncast-under-test",
         Ok(host_device.physical_device_uuid()),
     );
@@ -294,7 +294,7 @@ fn a_slot_the_pool_grew_crosses_the_first_time_a_frame_names_it() {
             POOL_SLOT_KEY,
         )
         .expect("the pool leases its first slot a row");
-    let exchange_client = share.exchange_client_labelled_importing_on(
+    let exchange_client = share.exchange_client_labeled_importing_on(
         "claim-table-grown-under-test",
         Ok(host_device.physical_device_uuid()),
     );
@@ -377,7 +377,7 @@ fn a_claim_table_request_that_failed_is_asked_again_on_the_next_frame() {
         )
         .expect("the pool leases its slot a row");
     let exchange_client =
-        share.exchange_client_labelled_importing_on("claim-table-request-failed", Ok([0; 16]));
+        share.exchange_client_labeled_importing_on("claim-table-request-failed", Ok([0; 16]));
     std::fs::remove_file(&share.socket_path).expect("the socket is removed");
 
     for generation in 1..=2 {

@@ -80,7 +80,7 @@ pub(crate) fn v4l2_color_to_h273_color_vui(
     }
 }
 
-/// The four `v4l2_pix_format` colour fields a writer sets at `S_FMT`.
+/// The four `v4l2_pix_format` color fields a writer sets at `S_FMT`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct V4l2PixFormatColorFields {
     pub colorspace: u32,

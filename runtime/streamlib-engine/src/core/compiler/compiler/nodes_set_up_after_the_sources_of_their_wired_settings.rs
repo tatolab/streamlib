@@ -75,7 +75,7 @@ pub(super) fn the_next_wave(
     }
 }
 
-/// Signal each node of `wave` to set up, answering the nodes signalled.
+/// Signal each node of `wave` to set up, answering the nodes signaled.
 fn let_each_set_up(wave: Vec<(NodeRunId, NodeReadyBarrierHandle)>) -> Vec<NodeRunId> {
     wave.into_iter()
         .map(|(node, handle)| {

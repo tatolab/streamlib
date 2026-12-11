@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Built-in `TextureFormatConvert`: each 8-bit RGBA or BGRA Image frame as one `rgba8_unorm`
-//! Image frame, through the colour converter's image-to-image kernel.
+//! Image frame, through the color converter's image-to-image kernel.
 
 use streamlib::sdk::context::{
     RgbaOrBgraImageFrameToPooledRgbaConversionStage, RuntimeContextFullAccess,
@@ -14,7 +14,7 @@ use streamlib::sdk::iceoryx2::{
     InputMailboxes, OutputWriter,
 };
 
-use streamlib::sdk::color::colour_space_names::refusal_of_a_picture_an_8_bit_display_input_cannot_read;
+use streamlib::sdk::color::color_space_names::refusal_of_a_picture_an_8_bit_display_input_cannot_read;
 use streamlib::sdk::error::Error;
 
 use super::messages_read_by_a_conversion::refuse_unless_the_descriptor_is;
@@ -42,7 +42,7 @@ const RGBA_IMAGE_OUTPUT_PORT: &str = "rgba_image";
 #[meta(
     conversion = true,
     description = "Converts each `rgba8_unorm` or `bgra8_unorm` Image frame on `image` into one \
-                   `rgba8_unorm` Image frame on `rgba_image`, of the same size and colour, its \
+                   `rgba8_unorm` Image frame on `rgba_image`, of the same size and color, its \
                    channels in RGBA order. One GPU dispatch samples the frame into a texture, \
                    which one copy writes into a pixel buffer from this node's own output pool; \
                    a frame held in a pixel buffer is first copied into a texture. Each frame is \
@@ -97,12 +97,12 @@ pub fn the_image_frame_a_message_carries(
         DataChannelPayloadDescriptorKind::ImageFrame,
     )?;
     let image = ImageFrameDescriptorBody::from_descriptor_body(&payload_descriptor.body);
-    // `image` takes 8-bit display pictures: one in a linear colour space, or a float one, is
+    // `image` takes 8-bit display pictures: one in a linear color space, or a float one, is
     // refused in the words a Python node's input uses.
     if let Some(refusal) = refusal_of_a_picture_an_8_bit_display_input_cannot_read(
         IMAGE_INPUT_PORT,
         image.format,
-        image.colour_space,
+        image.color_space,
     ) {
         return Err(Error::Configuration(refusal));
     }

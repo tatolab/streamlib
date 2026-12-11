@@ -107,7 +107,7 @@ class MoqTrackConnection(Connection):
 )
 @dataclass(frozen=True)
 class MoqRecord:
-    """One JSON object, travelling between nodes and through a relay as its UTF-8 JSON text."""
+    """One JSON object, traveling between nodes and through a relay as its UTF-8 JSON text."""
 
     members: Mapping[str, Any]
     """The object's members, each a value JSON holds: text, a number, a boolean, None, a list or

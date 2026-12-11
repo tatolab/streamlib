@@ -408,7 +408,7 @@ fn a_group_titled(title: &str) -> StreamGraphDocumentGroup {
         fields: StreamGraphGroupFields {
             title: title.to_owned(),
             description: "what these nodes do".to_owned(),
-            colour: "#3b82f6".to_owned(),
+            color: "#3b82f6".to_owned(),
         },
     }
 }
@@ -455,7 +455,7 @@ fn a_group_operation_and_its_inverse_leave_the_document_as_it_was() {
             to: StreamGraphGroupFields {
                 title: "every source".to_owned(),
                 description: String::new(),
-                colour: "#22c55e".to_owned(),
+                color: "#22c55e".to_owned(),
             },
         },
     ];
@@ -553,7 +553,7 @@ fn a_generators_group_takes_a_uuid_kept_by_its_title_and_marks_each_node_it_name
                 {"name": "tint", "type": "nodes.tint:Tint"},
             ],
             "links": [],
-            "groups": [{"title": title, "colour": "#f97316", "nodes": ["blur", "tint"]}],
+            "groups": [{"title": title, "color": "#f97316", "nodes": ["blur", "tint"]}],
         })
     };
     let first_run = fragment_with_each_node_uuid_kept_by_its_name(
@@ -566,7 +566,7 @@ fn a_generators_group_takes_a_uuid_kept_by_its_title_and_marks_each_node_it_name
 
     assert_eq!(
         first_run["groups"],
-        json!([{"id": group_uuid, "title": "soften", "colour": "#f97316"}])
+        json!([{"id": group_uuid, "title": "soften", "color": "#f97316"}])
     );
     for node in first_run["nodes"].as_array().unwrap() {
         assert_eq!(node["studio"]["group"], group_uuid);

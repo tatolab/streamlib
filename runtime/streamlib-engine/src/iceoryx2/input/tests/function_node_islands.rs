@@ -143,14 +143,14 @@ fn a_closed_gate_wakes_no_reader_and_reports_no_data_however_many_messages_arriv
     );
     assert!(
         !mailboxes.any_port_has_data(),
-        "and it does not wake the reader on the next judgement either"
+        "and it does not wake the reader on the next judgment either"
     );
     assert!(!mailboxes.has_data("value"));
     assert!(mailboxes.read_raw("value").unwrap().is_none());
     assert_eq!(
         gate_island.evaluations(),
         1,
-        "only the judgement the messages arrived for evaluates the island; the has_data \
+        "only the judgment the messages arrived for evaluates the island; the has_data \
          and the read after it take what it evaluated"
     );
 }
@@ -178,7 +178,7 @@ fn an_open_gate_wakes_its_reader_until_a_read_takes_the_message_it_judged() {
     assert_eq!(
         gate_island.evaluations(),
         evaluations_before_the_read,
-        "the read takes the message the judgement evaluated rather than dropping it"
+        "the read takes the message the judgment evaluated rather than dropping it"
     );
     assert!(!mailboxes.any_port_has_data());
     assert!(mailboxes.read_raw("value").unwrap().is_none());

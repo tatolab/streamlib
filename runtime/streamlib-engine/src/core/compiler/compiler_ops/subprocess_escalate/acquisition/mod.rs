@@ -307,9 +307,9 @@ fn allocate_registered_storage_buffer_for_helper(
     use crate::host_rhi::HostSurfaceStoreExt as _;
 
     let host = full.host_inner();
-    let buffer = host.acquire_storage_buffer_of_flavour(
+    let buffer = host.acquire_storage_buffer_of_flavor(
         tensor_layout,
-        crate::core::context::StorageBufferAllocationFlavour::CrossesToAHelperProcess,
+        crate::core::context::StorageBufferAllocationFlavor::CrossesToAHelperProcess,
     )?;
     let handle_id = uuid::Uuid::new_v4().to_string();
     if let Some(store) = full.surface_store() {
@@ -465,8 +465,8 @@ pub(super) fn parse_texture_format(s: &str) -> std::result::Result<TextureFormat
 /// texture asked of a node output pool.
 ///
 /// A depth texture is one pass's own attachment: it is drawn into, never
-/// sampled, written as a storage image or used as a colour target, and never
-/// published downstream. A colour format cannot be a depth attachment.
+/// sampled, written as a storage image or used as a color target, and never
+/// published downstream. A color format cannot be a depth attachment.
 pub(super) fn refuse_a_depth_mismatch(
     format: TextureFormat,
     usage: TextureUsages,

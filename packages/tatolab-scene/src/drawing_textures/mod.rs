@@ -9,7 +9,7 @@
 //!   faces of its triangle that are drawn, the index of the mesh's point it is at, and its
 //!   tangent;
 //! - the records texture, RGBA float texels holding each mesh's transforms, material index,
-//!   camera card or background number, display colour and kind and where its blend shapes
+//!   camera card or background number, display color and kind and where its blend shapes
 //!   and joints are, then each material's inputs, then each light, then each mesh's blend
 //!   shape weights, four to a texel, then each skinned mesh's joint transforms;
 //! - the deformations texture, each blend shape's offset of each point of its mesh and of
@@ -88,7 +88,7 @@ pub const FACES_TURNED_TOWARD: f32 = 2.0;
 pub const MOST_TRIANGLES: usize = 2_000_000;
 
 /// How many texels a mesh takes in the records texture: four rows of its transform, three of
-/// the transform its normals take, its material, its display colour, its blend shapes: their
+/// the transform its normals take, its material, its display color, its blend shapes: their
 /// first texel in the deformations texture, the mesh's point count, how many it has and the
 /// first texel of their weights in the records texture; and its skin: the first texel of its
 /// points' joints in the deformations texture, how many joints it has and the first texel of
@@ -478,11 +478,12 @@ fn mesh_record_count(drawing: &SceneDrawing) -> usize {
         + card_grid_count(drawing)
 }
 
-/// The faces `mesh` is laid out to draw, once for each layout: a double-sided see-through mesh
-/// is laid out twice, its faces turned away from the eye first, so its faces turned toward the
-/// eye are laid over them.
-fn faces_drawn(mesh: &DrawnMesh, see_through: bool) -> &'static [f32] {
-    if see_through && mesh.double_sided {
+/// The faces `mesh`, a grid of `kind`, is laid out to draw, once for each layout: a double-sided
+/// mesh `drawn_see_through` is laid out twice, its faces turned away from the eye first, so its
+/// faces turned toward the eye are laid over them. A camera card is laid out once: it shows its
+/// video from either side.
+fn faces_drawn(mesh: &DrawnMesh, kind: DrawnGridKind, drawn_see_through: bool) -> &'static [f32] {
+    if drawn_see_through && mesh.double_sided && matches!(kind, DrawnGridKind::Mesh) {
         &[FACES_TURNED_AWAY, FACES_TURNED_TOWARD]
     } else {
         &[FACES_OF_THE_MESH]
@@ -495,7 +496,10 @@ fn corner_count(drawing: &SceneDrawing) -> usize {
     drawing
         .meshes
         .iter()
-        .map(|mesh| mesh.positions.len() * faces_drawn(mesh, is_see_through(drawing, mesh)).len())
+        .map(|mesh| {
+            mesh.positions.len()
+                * faces_drawn(mesh, DrawnGridKind::Mesh, is_see_through(drawing, mesh)).len()
+        })
         .chain(
             drawing
                 .occluders
@@ -584,7 +588,7 @@ fn card_grid(card: &DrawnCard, up_axis: UpAxis) -> DrawnMesh {
         positions: positions.into(),
         texture_coordinates: texture_coordinates.into(),
         material: None,
-        // The record's colour, which a card's video is multiplied by.
+        // The record's color, which a card's video is multiplied by.
         display_color: card.video_gain,
         double_sided: true,
         corner_points: Vec::new().into(),
@@ -747,7 +751,7 @@ impl DrawingTextures {
             deformations_at.push([blend_shapes_at, skin_at]);
         }
         let is_drawn_see_through = |(mesh, grid_kind): &(&DrawnMesh, DrawnGridKind)| {
-            matches!(grid_kind, DrawnGridKind::Mesh) && is_see_through(drawing, mesh)
+            grid_kind.is_drawn_see_through(is_see_through(drawing, mesh))
         };
         let (last, first): (Vec<_>, Vec<_>) = in_stage_order
             .iter()
@@ -807,7 +811,7 @@ impl DrawingTextures {
             let material = mesh.material.map_or(-1.0, |index| index as f32);
             let [card, relief] = grid_kind.card_and_relief();
             records.push([material, flag(mesh.double_sided), card, relief]);
-            let [r, g, b] = grid_kind.record_colour(mesh);
+            let [r, g, b] = grid_kind.record_color(mesh);
             records.push([r, g, b, grid_kind.grid_kind_number()]);
             match &mesh.blend_shapes {
                 Some(shapes) => {

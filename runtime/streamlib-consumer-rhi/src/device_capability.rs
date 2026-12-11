@@ -430,7 +430,7 @@ mod terminal_layout_for_shader_read_access_tests {
 
     /// The shape a scissored-draw target takes.
     #[test]
-    fn a_colour_attachment_only_usage_terminates_in_general() {
+    fn a_color_attachment_only_usage_terminates_in_general() {
         assert_eq!(
             terminal_layout_for_shader_read_access_of_image_usage(
                 vk::ImageUsageFlags::COLOR_ATTACHMENT

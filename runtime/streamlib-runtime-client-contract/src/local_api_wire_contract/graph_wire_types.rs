@@ -76,7 +76,7 @@ pub enum GraphTransactionNodeInsertedBecause {
     ForAnotherReason,
 }
 
-/// A labelled group a graph transaction made.
+/// A labeled group a graph transaction made.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct GraphTransactionAddedGroup {
@@ -114,7 +114,7 @@ pub struct GraphTransactionConnectedLink {
     /// Why a link reading `error` will carry nothing, in the refusing end's own words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_reason: Option<String>,
-    /// What the link converts and warns of, as the judgement of its two typed ends says.
+    /// What the link converts and warns of, as the judgment of its two typed ends says.
     #[serde(flatten)]
     pub marks: PinLinkMarksOnTheWire,
     /// Why the link was saved without its two ends being judged, when it was: inside a placed
@@ -189,7 +189,7 @@ pub struct GraphTransactionToolResult {
     pub added_nodes: Vec<GraphTransactionAddedNode>,
     /// Each link it made.
     pub connected_links: Vec<GraphTransactionConnectedLink>,
-    /// Each labelled group it made.
+    /// Each labeled group it made.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub added_groups: Vec<GraphTransactionAddedGroup>,
     /// Each canvas note it placed.

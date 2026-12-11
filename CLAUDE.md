@@ -15,6 +15,10 @@ ONE core system per concern — extend the existing system, never build a parall
 
 A node is one unit in a stream's graph.
 
+Write American English everywhere, names and the wire included: `color`, not the British spelling.
+`cargo xtask check-american-spelling` fails CI on a British spelling; a name someone else owns
+goes in `lint-exceptions/british-spelling.txt`.
+
 ## How work usually flows
 
 Skills describe how the owner likes work reasoned about; adapt or skip them as needed.

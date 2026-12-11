@@ -14,16 +14,16 @@ from pathlib import Path
 import numpy
 import PyOpenColorIO as OCIO
 import pytest
-from scene_render_stand_ins import ValueInput, a_scene_render, kernel_labelled, the_room
-from tatolab.stream.colour_config import DEFAULT_DISPLAY, DEFAULT_VIEW, STUDIO_CONFIG
+from scene_render_stand_ins import ValueInput, a_scene_render, kernel_labeled, the_room
+from tatolab.stream.color_config import DEFAULT_DISPLAY, DEFAULT_VIEW, STUDIO_CONFIG
 
 from tatolab.scene import SceneState, scene_render_card_view
 from tatolab.scene.scene_render_card_view import inverse_of_the_view
 from tatolab.scene.scene_render_frame_passes import TONE_MAP_PUSH_CONSTANT_FORMAT, create_tone_map_kernel
-from tatolab.scene.scene_render_targets import SCENE_LINEAR_COLOUR
+from tatolab.scene.scene_render_targets import SCENE_LINEAR_COLOR
 
-#: Colours a card shows, in 8-bit sRGB: skin, greys, near white and saturated primaries.
-CARD_COLOURS = [
+#: Colors a card shows, in 8-bit sRGB: skin, grays, near white and saturated primaries.
+CARD_COLORS = [
     (224, 172, 140), (141, 85, 36), (128, 128, 128), (40, 40, 40), (235, 235, 235),
     (200, 40, 40), (40, 160, 60), (50, 80, 200), (255, 255, 255), (0, 0, 0),
 ]
@@ -34,16 +34,16 @@ def card_view_requests(ctx):
 
 
 def card_through_the_view(ctx) -> float:
-    linear_draw = kernel_labelled(ctx, "scene-render-scene-linear").draws[-1]
+    linear_draw = kernel_labeled(ctx, "scene-render-scene-linear").draws[-1]
     return struct.unpack(TONE_MAP_PUSH_CONSTANT_FORMAT, linear_draw["push_constants"])[3]
 
 
-def test_a_card_colour_through_the_inverse_and_then_the_view_comes_back_within_one_level():
+def test_a_card_color_through_the_inverse_and_then_the_view_comes_back_within_one_level():
     config = OCIO.Config.CreateFromFile(STUDIO_CONFIG)
-    view = OCIO.DisplayViewTransform(src=SCENE_LINEAR_COLOUR.space, display=DEFAULT_DISPLAY, view=DEFAULT_VIEW)
+    view = OCIO.DisplayViewTransform(src=SCENE_LINEAR_COLOR.space, display=DEFAULT_DISPLAY, view=DEFAULT_VIEW)
     inverse = config.getProcessor(inverse_of_the_view(DEFAULT_DISPLAY, DEFAULT_VIEW)).getDefaultCPUProcessor()
     forward = config.getProcessor(view).getDefaultCPUProcessor()
-    shown = numpy.array(CARD_COLOURS, dtype=numpy.float32) / 255.0
+    shown = numpy.array(CARD_COLORS, dtype=numpy.float32) / 255.0
     light = numpy.ascontiguousarray(shown.copy())
     inverse.applyRGB(light)
     # Held in 16-bit float, as the scene-linear picture is.
@@ -65,7 +65,7 @@ def test_the_scene_linear_tone_map_takes_a_covered_pixel_whole_from_the_inverse_
     create_tone_map_kernel(Gpu(), "rgba8_unorm")
     linear, mapped = (arguments["fragment_source"] for arguments in made)
 
-    blend = linear.index("float3 mapped = lerp(pbr_neutral(exposed), video, shown_as_it_arrives);")
+    blend = linear.index("float3 mapped = set_and_video_mapped(")
     taken_whole = linear.index("if (card.a > 0.0) mapped = card.rgb / card.a;")
     assert blend < taken_whole, "the inverse replaces the blended pixel, so the set is not mixed in twice"
     assert "Sampler2D card_light;" in linear and "Sampler2D card_light;" not in mapped
@@ -96,11 +96,11 @@ def test_once_built_the_scene_linear_picture_reads_its_cards_through_the_inverse
     (card_light,) = card_draw["color_targets"]
     assert card_light.format == "rgba16_float"
     assert card_draw["bindings"]["ocio_picture"].surface_id == render.writes[-1].surface_id, "Scene Render's own picture"
-    linear_draw = kernel_labelled(ctx, "scene-render-scene-linear").draws[-1]
+    linear_draw = kernel_labeled(ctx, "scene-render-scene-linear").draws[-1]
     assert linear_draw["bindings"]["card_light"] is card_light
     assert card_through_the_view(ctx) == 1.0
     (batch,) = ctx.gpu_limited_access.batches[-1:]
-    assert batch.index(card_view) < batch.index(kernel_labelled(ctx, "scene-render-scene-linear"))
+    assert batch.index(card_view) < batch.index(kernel_labeled(ctx, "scene-render-scene-linear"))
 
 
 def test_a_refused_inverse_is_warned_about_once_and_the_card_decoded_to_light(

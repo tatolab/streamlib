@@ -7,7 +7,7 @@
 /// A prompt answers something the user did: a stream they loaded or started
 /// may ask, and a stream the runtime re-loaded by itself at its start may not,
 /// so the user is never asked out of nowhere. An access already granted or
-/// refused is honoured either way.
+/// refused is honored either way.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CaptureDeviceAccessPrompting {
     /// Someone loaded or started the stream, so the platform may ask them.

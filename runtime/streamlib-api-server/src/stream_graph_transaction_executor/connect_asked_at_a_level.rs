@@ -22,7 +22,7 @@ pub(crate) struct AConnectJudgedInsideAPlacedStream {
 /// transaction's `connect` reads it, `rendered_graph` the running stream's `graph` render and
 /// `stream_operations` its operations; the link is made on a copy of the level's own document,
 /// refused as that document refuses it, and judged there as
-/// [`the_judgement_of_each_link_at_a_placed_level`] judges it.
+/// [`the_judgment_of_each_link_at_a_placed_level`] judges it.
 pub(crate) fn a_connect_judged_inside_a_placed_stream(
     source: StreamGraphActionLinkEnd,
     target: StreamGraphActionLinkEnd,
@@ -60,7 +60,7 @@ pub(crate) fn a_connect_judged_inside_a_placed_stream(
         let StreamGraphOperation::Connect { link } = connect else {
             return Err("a connect was made no link on the level's document".into());
         };
-        let made = the_judgement_of_each_link_at_a_placed_level(
+        let made = the_judgment_of_each_link_at_a_placed_level(
             stream_operations,
             &reached.document,
             std::slice::from_ref(&link),
@@ -77,10 +77,10 @@ pub(crate) fn a_connect_judged_inside_a_placed_stream(
 }
 
 /// What a `connect` would make of each of `links`, in their order, at `level`, a level of a
-/// placed stream as its document holds it, by the engine's judgement of each link there among
+/// placed stream as its document holds it, by the engine's judgment of each link there among
 /// the ones before it; a link only a convert node bridges is refused, since `connect` places
 /// that node itself only at a stream's own level. Refused at the first link refused.
-fn the_judgement_of_each_link_at_a_placed_level(
+fn the_judgment_of_each_link_at_a_placed_level(
     stream_operations: &dyn RuntimeOperations,
     level: &StreamGraphDocument,
     links: &[StreamGraphDocumentLink],
@@ -105,7 +105,7 @@ fn the_judgement_of_each_link_at_a_placed_level(
 
 /// Why each link `edit` makes at `level`, a level of a placed stream as its document held it
 /// before the edit, is made without being judged, in the order the edit makes them, `None` for
-/// one judged: each judged as [`the_judgement_of_each_link_at_a_placed_level`] judges it, a
+/// one judged: each judged as [`the_judgment_of_each_link_at_a_placed_level`] judges it, a
 /// node `edit` adds placed first and each link judged among the ones made before it, as a
 /// running stream makes them. Refused as a connect of a refused link is.
 pub(super) fn why_each_link_an_edit_makes_at_a_placed_level_goes_unjudged(
@@ -116,7 +116,7 @@ pub(super) fn why_each_link_an_edit_makes_at_a_placed_level_goes_unjudged(
     let why_each_goes_unjudged =
         |level: &StreamGraphDocument, links: &[StreamGraphDocumentLink]| {
             Ok(
-                the_judgement_of_each_link_at_a_placed_level(stream_operations, level, links)?
+                the_judgment_of_each_link_at_a_placed_level(stream_operations, level, links)?
                     .into_iter()
                     .map(|made| made.the_verdict_it_judges_by().err())
                     .collect(),

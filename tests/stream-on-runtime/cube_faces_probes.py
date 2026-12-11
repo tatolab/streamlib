@@ -4,7 +4,7 @@
 """Probes for a cube texture drawn face by face and sampled by direction from
 Python.
 
-A producer draws each face of a chained cube its own colour, has the engine
+A producer draws each face of a chained cube its own color, has the engine
 fill the chain for all six faces, and draws a strip that samples the cube
 along each axis into the frame it sends downstream, where `CubeAxesCpuReader`
 reads one pixel per axis and level.
@@ -42,9 +42,9 @@ CUBE_SIDE = 16
 # 16 halves down to 1 in four steps: five levels.
 FULL_CHAIN_OF_THE_CUBE = 5
 
-# Each face's colour, in face order +X, -X, +Y, -Y, +Z, -Z: six exactly
-# representable colours no two alike.
-FACE_COLOURS = [
+# Each face's color, in face order +X, -X, +Y, -Y, +Z, -Z: six exactly
+# representable colors no two alike.
+FACE_COLORS = [
     (255, 0, 0, 255),
     (0, 255, 255, 255),
     (0, 255, 0, 255),
@@ -61,20 +61,20 @@ STRIP_CELL_SIDE = 16
 # and a level the fill made.
 SAMPLED_LEVELS = [0, 3]
 
-STRIP_WIDTH = STRIP_CELL_SIDE * len(FACE_COLOURS)
+STRIP_WIDTH = STRIP_CELL_SIDE * len(FACE_COLORS)
 STRIP_HEIGHT = STRIP_CELL_SIDE * len(SAMPLED_LEVELS)
 
-FACE_COLOUR_FRAGMENT_SLANG = """\
-struct FaceColour {
-    float4 colour;
+FACE_COLOR_FRAGMENT_SLANG = """\
+struct FaceColor {
+    float4 color;
 };
-[[vk::push_constant]] ConstantBuffer<FaceColour> face;
+[[vk::push_constant]] ConstantBuffer<FaceColor> face;
 float4 main(float4 fragment_position : SV_Position) : SV_Target {
-    return face.colour;
+    return face.color;
 }
 """
 
-# Each cell samples the cube straight through the centre of one face, the
+# Each cell samples the cube straight through the center of one face, the
 # cell's column naming the face and its row the level.
 SAMPLE_EACH_AXIS_FRAGMENT_SLANG = """\
 [[vk::binding(0, 0)]] SamplerCube cube;
@@ -94,11 +94,11 @@ float4 main(float4 fragment_position : SV_Position) : SV_Target {
 """
 
 
-FACE_COLOUR_PUSH_CONSTANT_SIZE = struct.calcsize("<4f")
+FACE_COLOR_PUSH_CONSTANT_SIZE = struct.calcsize("<4f")
 
 
-def _face_colour_push_constants(face: int) -> bytes:
-    return struct.pack("<4f", *(channel / 255.0 for channel in FACE_COLOURS[face]))
+def _face_color_push_constants(face: int) -> bytes:
+    return struct.pack("<4f", *(channel / 255.0 for channel in FACE_COLORS[face]))
 
 
 @node(execution="continuous", interval_ms=10)
@@ -124,20 +124,20 @@ def CubeAxesFrameProducer(
             mip_level_count=FULL_CHAIN_OF_THE_CUBE,
             cube=True,
         )
-        face_colour = gpu.create_graphics_kernel(
+        face_color = gpu.create_graphics_kernel(
             color_attachment_formats=[COLOR_ATTACHMENT_FORMAT],
             vertex_source=FULL_SCREEN_TRIANGLE_VERTEX_SLANG,
-            fragment_source=FACE_COLOUR_FRAGMENT_SLANG,
-            push_constant_size=FACE_COLOUR_PUSH_CONSTANT_SIZE,
-            label="python-cube-face-colour",
+            fragment_source=FACE_COLOR_FRAGMENT_SLANG,
+            push_constant_size=FACE_COLOR_PUSH_CONSTANT_SIZE,
+            label="python-cube-face-color",
         )
-        for face in range(len(FACE_COLOURS)):
-            face_colour.draw(
+        for face in range(len(FACE_COLORS)):
+            face_color.draw(
                 bindings={},
                 color_targets=[cube],
                 extent=(CUBE_SIDE, CUBE_SIDE),
                 vertex_count=3,
-                push_constants=_face_colour_push_constants(face),
+                push_constants=_face_color_push_constants(face),
                 color_target_array_layers=[face],
             )
         gpu.fill_mip_chain(cube)
@@ -170,7 +170,7 @@ def CubeAxesCpuReader(
     video_from_upstream: InputPin[Annotated[Texture, StreamDelivery("ordered")]],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Reads the first strip it is handed through `cpu()` and reports the
-    centre pixel of each cell, by sampled level and then by face."""
+    center pixel of each cell, by sampled level and then by face."""
 
     reported = False
 
@@ -186,16 +186,16 @@ def CubeAxesCpuReader(
         def observe() -> dict:
             with frame.cpu() as host_pixels:
                 pixels = numpy.array(host_pixels, copy=True)
-            centre = STRIP_CELL_SIDE // 2
+            center = STRIP_CELL_SIDE // 2
             return {
                 "shape": list(pixels.shape),
-                "colour_by_level_and_face": [
+                "color_by_level_and_face": [
                     [
                         pixels[
-                            row * STRIP_CELL_SIDE + centre,
-                            face * STRIP_CELL_SIDE + centre,
+                            row * STRIP_CELL_SIDE + center,
+                            face * STRIP_CELL_SIDE + center,
                         ].tolist()
-                        for face in range(len(FACE_COLOURS))
+                        for face in range(len(FACE_COLORS))
                     ]
                     for row in range(len(SAMPLED_LEVELS))
                 ],
@@ -222,21 +222,21 @@ def CubeRefusalProbe(*, ctx: RuntimeContextFullAccess) -> None:
             ["render_attachment", "texture_binding"],
             cube=True,
         )
-        face_colour = gpu.create_graphics_kernel(
+        face_color = gpu.create_graphics_kernel(
             color_attachment_formats=[COLOR_ATTACHMENT_FORMAT],
             vertex_source=FULL_SCREEN_TRIANGLE_VERTEX_SLANG,
-            fragment_source=FACE_COLOUR_FRAGMENT_SLANG,
-            push_constant_size=FACE_COLOUR_PUSH_CONSTANT_SIZE,
+            fragment_source=FACE_COLOR_FRAGMENT_SLANG,
+            push_constant_size=FACE_COLOR_PUSH_CONSTANT_SIZE,
             label="python-cube-refusals",
         )
 
         def draw_into_faces(faces: list[int]) -> None:
-            face_colour.draw(
+            face_color.draw(
                 bindings={},
                 color_targets=[cube],
                 extent=(CUBE_SIDE, CUBE_SIDE),
                 vertex_count=3,
-                push_constants=_face_colour_push_constants(0),
+                push_constants=_face_color_push_constants(0),
                 color_target_array_layers=faces,
             )
 

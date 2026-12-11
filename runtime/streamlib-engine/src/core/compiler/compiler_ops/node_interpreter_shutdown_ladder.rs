@@ -596,7 +596,7 @@ signal.signal(signal.SIGINT, leave_through_the_interrupt)
     }
 
     #[test]
-    fn a_helper_that_leaves_on_its_own_is_never_signalled_at_all() {
+    fn a_helper_that_leaves_on_its_own_is_never_signaled_at_all() {
         // The self-exit grace, which is what keeps a cooperative shutdown from
         // ending in a SIGTERM through the middle of interpreter finalization —
         // and from leaving the iceoryx2 node that finalization drops
@@ -622,7 +622,7 @@ raise SystemExit(0)
         assert_eq!(
             terminating_signal_of(&outcome),
             None,
-            "a helper on its way out was signalled before it got there: {outcome:?}"
+            "a helper on its way out was signaled before it got there: {outcome:?}"
         );
         assert_eq!(exit_code_of(&outcome), Some(0));
     }
@@ -657,7 +657,7 @@ raise SystemExit(0)
         assert_ne!(
             exit_code_of(&outcome),
             Some(EXIT_CODE_OF_A_STUB_THAT_TOOK_THE_INTERRUPT),
-            "a helper that answered inside its budget must never be signalled"
+            "a helper that answered inside its budget must never be signaled"
         );
         assert_eq!(
             terminating_signal_of(&outcome),
@@ -690,7 +690,7 @@ raise SystemExit(0)
         assert_ne!(
             exit_code_of(&outcome),
             Some(EXIT_CODE_OF_A_STUB_THAT_TOOK_THE_INTERRUPT),
-            "a helper that answered its command after a stray reply must never be signalled"
+            "a helper that answered its command after a stray reply must never be signaled"
         );
     }
 
@@ -726,7 +726,7 @@ time.sleep(120)
 
         assert!(
             a_pid_is_gone_within(worker_pid, Duration::from_secs(5)),
-            "the worker survived a ladder that signalled only the helper's pid"
+            "the worker survived a ladder that signaled only the helper's pid"
         );
     }
 

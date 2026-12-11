@@ -18,15 +18,15 @@ import pytest
 import tensor_storage_buffer_streams
 from runtime_process_under_test import RuntimeProcessUnderTest
 from tensor_storage_buffer_probes import (
-    CONTROL_PAINT_COLOUR,
+    CONTROL_PAINT_COLOR,
     FRAMES_PUBLISHED_WHILE_THE_FIRST_IS_HELD,
     INDEX_PATTERN_TENSOR_BINDING,
     KERNEL_WRITTEN_TENSOR_SHAPE,
     MODEL_INPUT_TENSOR_SHAPE,
     NATURAL_TORCH_DEVICE_TYPE,
     ODD_TENSOR_SHAPE,
-    PAINT_COLOUR,
-    PAINT_COLOUR_BINDING,
+    PAINT_COLOR,
+    PAINT_COLOR_BINDING,
     POOL_ROTATION_DEPTH,
     TENSOR_PIN_SHAPE,
 )
@@ -197,8 +197,8 @@ def test_a_kernel_writes_a_tensor_bound_by_surface_id_and_a_draw_reads_one(
 ):
     """A compute kernel fills a tensor with an index pattern and
     `torch.from_dlpack` sees exactly that pattern; a tensor the kernel never
-    named keeps its sentinel. A draw paints the colour its bound tensor holds,
-    and a second tensor paints a second colour."""
+    named keeps its sentinel. A draw paints the color its bound tensor holds,
+    and a second tensor paints a second color."""
     reports = run_scenario(
         start_tatolabd_running_stream, "a_kernel_binds_a_tensor_by_surface_id", 1
     )
@@ -221,15 +221,15 @@ def test_a_kernel_writes_a_tensor_bound_by_surface_id_and_a_draw_reads_one(
     )
     assert "was requested" in observed["foreign_device_refusal"]
 
-    def rgba8(colour):
-        return [round(channel * 255) for channel in colour]
+    def rgba8(color):
+        return [round(channel * 255) for channel in color]
 
-    assert observed["graphics_binding_names"] == [PAINT_COLOUR_BINDING]
+    assert observed["graphics_binding_names"] == [PAINT_COLOR_BINDING]
     assert observed["distinct_pixels_painted_from_the_tensor"] == [
-        rgba8(PAINT_COLOUR)
+        rgba8(PAINT_COLOR)
     ]
     assert observed["distinct_pixels_painted_from_the_control_tensor"] == [
-        rgba8(CONTROL_PAINT_COLOUR)
+        rgba8(CONTROL_PAINT_COLOR)
     ]
 
 

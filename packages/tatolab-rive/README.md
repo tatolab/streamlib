@@ -43,5 +43,5 @@ VIRTUAL_ENV=.venv uvx maturin@1.9.6 develop
 .venv/bin/python -m mypy.stubtest tatolab.rive._native && uvx pyright@1.1.411
 ```
 
-rive-runtime and the C++ projects it builds are under their own licences; see
+rive-runtime and the C++ projects it builds are under their own licenses; see
 `THIRD-PARTY-NOTICES.md`.

@@ -137,7 +137,7 @@ impl WhepPlayerSessionDialer for ScriptedDialer {
     fn dial(&self) -> Result<Self::Session, WebRtcExtensionError> {
         *self.dials.borrow_mut() += 1;
         match self.dial_outcomes.borrow_mut().pop_front().flatten() {
-            Some(refusal) => Err(WebRtcExtensionError::Signalling {
+            Some(refusal) => Err(WebRtcExtensionError::Signaling {
                 protocol: "WHEP",
                 what: refusal,
             }),
@@ -609,7 +609,7 @@ impl WhepPlayerSessionDialer for RefCell<EndpointOfScriptedSessions> {
         endpoint
             .sessions
             .pop_front()
-            .ok_or(WebRtcExtensionError::Signalling {
+            .ok_or(WebRtcExtensionError::Signaling {
                 protocol: "WHEP",
                 what: "404 Not Found".to_owned(),
             })
@@ -854,7 +854,7 @@ fn an_endpoint_refused_beside_a_playing_one_is_the_openings_to_raise() {
     );
     assert!(matches!(
         refused,
-        Err(WebRtcExtensionError::Signalling { what, .. }) if what == "404 Not Found"
+        Err(WebRtcExtensionError::Signaling { what, .. }) if what == "404 Not Found"
     ));
 }
 

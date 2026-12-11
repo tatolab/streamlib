@@ -23,7 +23,7 @@ pub(super) fn a_read_of(texture: usize, channel: TextureChannel) -> TextureRead 
     }
 }
 
-/// One triangle moved 2 along X, its base colour read from the second of two textures, under a
+/// One triangle moved 2 along X, its base color read from the second of two textures, under a
 /// distant light turned to face down.
 fn a_drawing() -> SceneDrawing {
     SceneDrawing {
@@ -123,7 +123,7 @@ fn each_corner_holds_its_position_mesh_normal_coordinates_its_triangles_front_it
 }
 
 #[test]
-fn a_mesh_record_holds_its_transforms_its_material_and_its_colour() {
+fn a_mesh_record_holds_its_transforms_its_material_and_its_color() {
     let textures = DrawingTextures::of(&a_drawing(), EarlierLayout::default());
     assert_eq!(texel(&textures.records, 3), [2.0, 0.0, 0.0, 1.0]);
     assert_eq!(texel(&textures.records, 4), [1.0, 0.0, 0.0, 0.0]);
@@ -143,7 +143,7 @@ fn a_material_record_holds_each_input_as_a_value_or_a_texture_read() {
         )
     };
     assert_eq!(texel(&textures.records, first), [0.5, 0.0, 0.0, 0.0]);
-    // The base colour is read from the second texture, sRGB, clamped across and mirrored down.
+    // The base color is read from the second texture, sRGB, clamped across and mirrored down.
     assert_eq!(input(0, 0)[3], 1.0);
     assert_eq!(
         input(0, 1),
@@ -248,10 +248,10 @@ fn device_coordinates(view: &DrawingView, point: [f32; 3]) -> [f32; 3] {
 fn a_scene_without_a_camera_is_framed_whole_from_its_front() {
     let textures = DrawingTextures::of(&a_drawing(), EarlierLayout::default());
     let view = drawing_view(&textures, 1280, 720, None, None);
-    let centre = device_coordinates(&view, [2.5, 0.5, 0.0]);
+    let center = device_coordinates(&view, [2.5, 0.5, 0.0]);
     assert!(
-        centre[0].abs() < 1e-4 && centre[1].abs() < 1e-4,
-        "{centre:?}"
+        center[0].abs() < 1e-4 && center[1].abs() < 1e-4,
+        "{center:?}"
     );
     assert!(
         view.eye[2] > 0.0,
@@ -302,7 +302,7 @@ fn a_stage_camera_is_looked_through_with_up_on_top() {
     assert_eq!(view.forward, [0.0, 0.0, -1.0]);
     let ahead = device_coordinates(&view, [2.5, 0.5, 0.0]);
     assert!(ahead[0].abs() < 1e-5 && ahead[1].abs() < 1e-5, "{ahead:?}");
-    // Vulkan's y points down, so a point above the centre lands at a negative y.
+    // Vulkan's y points down, so a point above the center lands at a negative y.
     assert!(device_coordinates(&view, [2.5, 1.0, 0.0])[1] < 0.0);
     // The depths drawn hug the scene: its one depth sits well inside them.
     assert!(view.near > 9.0 && view.far < 11.0, "{view:?}");
@@ -474,12 +474,12 @@ fn an_editor_view_looks_through_its_view_camera_and_leaves_the_stage_camera_as_i
     let editor_view = editor_drawing_view(&textures, 600, 400, &camera);
 
     assert_eq!(editor_view.forward, [-1.0, 0.0, 0.0]);
-    let centre = device_coordinates(&editor_view, [2.5, 0.5, 0.0]);
+    let center = device_coordinates(&editor_view, [2.5, 0.5, 0.0]);
     assert!(
-        centre[0].abs() < 1e-5 && centre[1].abs() < 1e-5,
-        "{centre:?}"
+        center[0].abs() < 1e-5 && center[1].abs() < 1e-5,
+        "{center:?}"
     );
-    assert!((0.0..=1.0).contains(&centre[2]), "{centre:?}");
+    assert!((0.0..=1.0).contains(&center[2]), "{center:?}");
     // A vertical field of 40 degrees: a point at its top edge, 20 degrees up, lands at y = -1.
     let rise = 5.5 * 20f64.to_radians().tan();
     let top = device_coordinates(&editor_view, [2.5, 0.5 + rise as f32, 0.0]);
@@ -527,7 +527,7 @@ fn mesh_record(textures: &DrawingTextures, record: usize, texel_within: usize) -
 }
 
 #[test]
-fn each_camera_card_is_a_grid_after_the_meshes_and_each_shadow_is_drawn_last() {
+fn each_camera_card_is_a_grid_drawn_last_after_the_meshes_and_each_shadow() {
     let textures = DrawingTextures::of(&a_drawing_with_cards(), EarlierLayout::default());
 
     assert_eq!(textures.corner_count, 3 + 3 * CORNERS_PER_CARD);
@@ -537,48 +537,48 @@ fn each_camera_card_is_a_grid_after_the_meshes_and_each_shadow_is_drawn_last() {
         [
             "/World/Shard",
             "/World/Presenter",
-            "/World/Guest",
-            "/World/Presenter"
+            "/World/Presenter",
+            "/World/Guest"
         ],
         "the shadow names the card it falls from"
     );
-    assert_eq!(mesh_record(&textures, 1, 7), [-1.0, 1.0, 1.0, 0.25]);
-    assert_eq!(mesh_record(&textures, 2, 7), [-1.0, 1.0, 2.0, 0.25]);
+    assert_eq!(mesh_record(&textures, 2, 7), [-1.0, 1.0, 1.0, 0.25]);
+    assert_eq!(mesh_record(&textures, 3, 7), [-1.0, 1.0, 2.0, 0.25]);
     assert_eq!(
-        mesh_record(&textures, 2, 8),
+        mesh_record(&textures, 3, 8),
         [0.5, 1.0, 2.0, 0.0],
-        "a card's colour is what its video is multiplied by"
+        "a card's color is what its video is multiplied by"
     );
     assert_eq!(
-        mesh_record(&textures, 3, 7),
+        mesh_record(&textures, 1, 7),
         [-1.0, 1.0, -1.0, 0.25],
         "the only shadow is the first card's, as its negated number"
     );
     assert_eq!(
-        mesh_record(&textures, 3, 8),
+        mesh_record(&textures, 1, 8),
         [0.75, 0.0, 0.0, 0.0],
-        "a shadow's colour is its strength"
+        "a shadow's color is its strength"
     );
     assert_eq!(
         textures.card_shadow_casters,
-        3 + 2 * CORNERS_PER_CARD..3 + 3 * CORNERS_PER_CARD,
-        "the shadow's caster is laid out after both cards"
+        3..3 + CORNERS_PER_CARD,
+        "the shadow's caster is laid out before both cards, which are drawn see-through"
     );
-    assert_eq!(mesh_record(&textures, 1, 3), [0.0, 0.0, 1.0, 1.0]);
+    assert_eq!(mesh_record(&textures, 2, 3), [0.0, 0.0, 1.0, 1.0]);
     assert_eq!(textures.first_material_texel, 4 * TEXELS_PER_MESH);
 }
 
 #[test]
 fn a_card_stands_on_its_origin_as_tall_as_its_height_with_its_video_upright() {
     let textures = DrawingTextures::of(&a_drawing_with_cards(), EarlierLayout::default());
-    let first_corner_of_the_card = 3;
+    let first_corner_of_the_card = textures.see_through[0].first_corner;
     let corners = || {
         (first_corner_of_the_card..first_corner_of_the_card + CORNERS_PER_CARD)
             .map(|index| corner(&textures, index))
     };
 
     for corner in corners() {
-        assert_eq!(corner[3], 1.0, "every corner is the card's");
+        assert_eq!(corner[3], 2.0, "every corner is the card's");
         assert_eq!(corner[4..7], [0.0, 0.0, 1.0], "it faces +Z in a Y-up stage");
         let front = &corner[9..12];
         assert!(
@@ -610,7 +610,9 @@ fn a_card_in_a_z_up_stage_stands_along_z_and_faces_minus_y() {
     };
     let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
 
-    let corners: Vec<&[f32]> = (3..3 + CORNERS_PER_CARD)
+    let first_corner_of_the_card = textures.see_through[0].first_corner;
+    let corners: Vec<&[f32]> = (first_corner_of_the_card
+        ..first_corner_of_the_card + CORNERS_PER_CARD)
         .map(|index| corner(&textures, index))
         .collect();
     assert!(
@@ -695,8 +697,8 @@ fn a_background_is_drawn_first_then_each_occluder_then_the_meshes_and_cards() {
             "/World/Face/Head",
             "/World/Shard",
             "/World/Presenter",
-            "/World/Guest",
-            "/World/Presenter"
+            "/World/Presenter",
+            "/World/Guest"
         ]
     );
     assert_eq!(

@@ -44,7 +44,7 @@ use streamlib_video_bitstream::annex_b_access_unit::{
 
 use super::{
     CORE_VIDEO_NV12_VIDEO_RANGE, adopt_created_core_foundation_object, cf_dictionary_of_booleans,
-    core_media_codec_type_of, ensure_core_video_pixel_format_dictionary_is_initialised,
+    core_media_codec_type_of, ensure_core_video_pixel_format_dictionary_is_initialized,
     videotoolbox_call_failure,
 };
 use crate::encoded_video_publication::EncodedVideoAccessUnit;
@@ -67,7 +67,7 @@ pub struct VideoToolboxCompressionSessionRequest {
     pub keyframe_interval_seconds: u32,
     /// Average bitrate; `None` codes at a balanced constant quality.
     pub bitrate_bps: Option<u32>,
-    /// The colour the parameter sets signal and the pool's pixels are written
+    /// The color the parameter sets signal and the pool's pixels are written
     /// in.
     pub color_vui: H273ColorVui,
 }
@@ -101,7 +101,7 @@ impl VideoToolboxCompressionSession {
     /// Open a hardware session for `request`, refusing by name a property the
     /// hardware encoder does not take.
     pub fn open(request: &VideoToolboxCompressionSessionRequest) -> Result<Self, String> {
-        ensure_core_video_pixel_format_dictionary_is_initialised();
+        ensure_core_video_pixel_format_dictionary_is_initialized();
         if request.keyframe_interval_seconds == 0 {
             return Err(format!(
                 "{:?} encode on VideoToolbox refuses keyframe_interval_seconds = 0: the \
@@ -173,7 +173,7 @@ impl VideoToolboxCompressionSession {
             frames_per_second_timescale,
         };
         session.set_the_streaming_shape_and_rate(request)?;
-        session.set_the_colour_the_parameter_sets_signal(request.color_vui)?;
+        session.set_the_color_the_parameter_sets_signal(request.color_vui)?;
         // SAFETY: a live session.
         let prepare_os_status = unsafe { session.compression_session.prepare_to_encode_frames() };
         if prepare_os_status != 0 {
@@ -333,9 +333,9 @@ impl VideoToolboxCompressionSession {
         }
     }
 
-    /// The colour VideoToolbox writes into the parameter sets' VUI. The range
+    /// The color VideoToolbox writes into the parameter sets' VUI. The range
     /// is the pool's pixel format's, which VideoToolbox states for itself.
-    fn set_the_colour_the_parameter_sets_signal(
+    fn set_the_color_the_parameter_sets_signal(
         &self,
         color_vui: H273ColorVui,
     ) -> Result<(), String> {
@@ -372,7 +372,7 @@ impl VideoToolboxCompressionSession {
                 core_video_string_for(c_int::from(code_point)).ok_or_else(|| {
                     format!(
                         "VideoToolbox cannot signal H.273 {axis_name} {code_point}: CoreVideo \
-                         names no colour for it"
+                         names no color for it"
                     )
                 })?;
             self.set_property(property_key, &core_video_string)?;

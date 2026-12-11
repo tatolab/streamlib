@@ -47,7 +47,7 @@ float4 main(float4 fragment_position : SV_Position) : SV_Target {
 }
 ";
 
-/// Every pixel the bound texture's centre, read from the level the push
+/// Every pixel the bound texture's center, read from the level the push
 /// constant names alone.
 const SAMPLE_A_CHOSEN_LEVEL_FRAGMENT_SLANG: &str = "\
 [[vk::binding(0, 0)]] Sampler2D chain;
@@ -60,8 +60,8 @@ float4 main(float4 fragment_position : SV_Position) : SV_Target {
 }
 ";
 
-/// Every pixel a quarter grey.
-const QUARTER_GREY_FRAGMENT_SLANG: &str = "\
+/// Every pixel a quarter gray.
+const QUARTER_GRAY_FRAGMENT_SLANG: &str = "\
 float4 main(float4 fragment_position : SV_Position) : SV_Target {
     return float4(0.25, 0.25, 0.25, 1.0);
 }
@@ -172,7 +172,7 @@ fn registered_target(
             full.register_texture(surface_id, target.texture().clone());
             Ok(target)
         })
-        .expect("a colour target")
+        .expect("a color target")
 }
 
 /// One draw of a full-screen kernel into one level of a target.
@@ -251,9 +251,9 @@ fn red_mean_and_deviation_of_row(pixels: &[u8], row: u32) -> (f64, f64) {
 /// A checkerboard drawn into level 0 of a texture a helper acquired with a
 /// full chain, the chain filled by the op, and a floor at a grazing angle
 /// sampling it through the trilinear anisotropic sampler the helper chose:
-/// the far rows are an even grey, where level 0 alone aliases into noise.
+/// the far rows are an even gray, where level 0 alone aliases into noise.
 #[test]
-fn a_helper_drawn_checkerboard_floor_comes_out_an_even_grey_far_away_through_its_chain() {
+fn a_helper_drawn_checkerboard_floor_comes_out_an_even_gray_far_away_through_its_chain() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
         println!("a_helper_drawn_checkerboard_floor: no GPU — skipping");
         return;
@@ -308,7 +308,7 @@ fn a_helper_drawn_checkerboard_floor_comes_out_an_even_grey_far_away_through_its
         let (mean, deviation) = red_mean_and_deviation_of_row(&filtered, row);
         assert!(
             deviation < 3.0,
-            "far floor row {row} through the chain must be an even grey, but its red channel \
+            "far floor row {row} through the chain must be an even gray, but its red channel \
              deviates by {deviation:.2}"
         );
         assert!(
@@ -339,8 +339,8 @@ fn a_helper_drawn_checkerboard_floor_comes_out_an_even_grey_far_away_through_its
 }
 
 /// A draw into one level of a chain changes that level alone: the filled
-/// level below it keeps its grey, and the level drawn reads back the draw's
-/// colour.
+/// level below it keeps its gray, and the level drawn reads back the draw's
+/// color.
 #[test]
 fn a_helper_draws_into_one_level_and_the_filled_levels_around_it_keep_theirs() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
@@ -365,16 +365,16 @@ fn a_helper_draws_into_one_level_and_the_filled_levels_around_it_keep_theirs() {
         fill_mip_chain(&sandbox, &registry, &chain),
         "filling the chain",
     );
-    let quarter_grey = full_screen_kernel(
+    let quarter_gray = full_screen_kernel(
         &sandbox,
         &registry,
-        "quarter-grey",
-        QUARTER_GREY_FRAGMENT_SLANG,
+        "quarter-gray",
+        QUARTER_GRAY_FRAGMENT_SLANG,
         0,
         Vec::new(),
     );
     succeeded(
-        LevelDraw::of(&quarter_grey, &chain, 3, 8).drawn(&sandbox, &registry),
+        LevelDraw::of(&quarter_gray, &chain, 3, 8).drawn(&sandbox, &registry),
         "drawing into level 3",
     );
 
@@ -407,13 +407,13 @@ fn a_helper_draws_into_one_level_and_the_filled_levels_around_it_keep_theirs() {
     let quarter = red_of_level(3);
     assert!(
         quarter.abs_diff(64) <= 2,
-        "level 3 must read back the quarter grey drawn into it, but reads {quarter}"
+        "level 3 must read back the quarter gray drawn into it, but reads {quarter}"
     );
     for level in [2, 4] {
         let red = red_of_level(level);
         assert!(
             red.abs_diff(128) <= 3,
-            "level {level} must keep the grey the fill left, but reads {red}"
+            "level {level} must keep the gray the fill left, but reads {red}"
         );
     }
 }

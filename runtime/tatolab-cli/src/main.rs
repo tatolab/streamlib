@@ -226,10 +226,10 @@ enum TatolabVerb {
     #[command(
         long_about = "Cancel the stream action ACTION, the id `open`, `reload`, `close`, `dev` or `rm` \
                       printed. A queued action is dropped and its streams' records stay as \
-                      they were; prints `<action> cancelled`. A running open or load stops at \
+                      they were; prints `<action> canceled`. A running open or load stops at \
                       the step it is on — a running uv sync is killed and a half-made \
                       .venv removed — and the streams it had not reached stay as recorded; \
-                      prints `<action> cancelling` and ends cancelled. A running close or rm has \
+                      prints `<action> canceling` and ends canceled. A running close or rm has \
                       begun unloading and cannot be cut short: it is refused, and ends done."
     )]
     Cancel {

@@ -47,7 +47,7 @@ fn little_endian(values: &[f32]) -> Vec<u8> {
 }
 
 /// A .gltf of one triangle with normals and texture coordinates, under a node moved 2 along X,
-/// its material reading the red-and-blue image for its base colour and its metallic-roughness,
+/// its material reading the red-and-blue image for its base color and its metallic-roughness,
 /// beside a node holding a directional light and a camera.
 fn a_lit_textured_triangle_gltf() -> String {
     a_lit_textured_triangle_gltf_with_tangent(None)
@@ -217,7 +217,7 @@ fn a_gltf_hands_on_its_triangle_its_textured_material_its_light_and_its_camera()
 
     let material = &drawing.materials[mesh.material.unwrap()];
     let MaterialInput::Texture(base_color) = &material.base_color else {
-        panic!("the base colour is not textured: {material:?}");
+        panic!("the base color is not textured: {material:?}");
     };
     assert_eq!(base_color.channel, TextureChannel::Rgb);
     assert!(base_color.srgb);
@@ -306,7 +306,7 @@ fn a_usdz_hands_on_its_quad_as_two_triangles_textured_from_inside_the_package() 
     assert_eq!(material.texture_coordinates_primvar, "uv");
     assert_eq!(material.roughness, MaterialInput::Value(0.75));
     let MaterialInput::Texture(base) = &material.base_color else {
-        panic!("the base colour is not textured: {material:?}");
+        panic!("the base color is not textured: {material:?}");
     };
     assert_eq!(
         base.wrap,
@@ -314,7 +314,7 @@ fn a_usdz_hands_on_its_quad_as_two_triangles_textured_from_inside_the_package() 
         "a texture that names no wrap reads black past its edges, as the Preview Surface says"
     );
     let MaterialInput::Texture(base_color) = &material.base_color else {
-        panic!("the base colour is not textured: {material:?}");
+        panic!("the base color is not textured: {material:?}");
     };
     let texture = &drawing.textures[base_color.texture];
     assert!(

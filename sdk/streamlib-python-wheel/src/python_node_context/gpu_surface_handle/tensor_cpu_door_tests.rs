@@ -210,7 +210,7 @@ fn a_read_only_lock_reads_a_tensors_numbers_through_its_readback_staging() {
         .expect("the fake parent constructs")
         .unbind()
     });
-    let exchange_client = share.exchange_client_labelled_importing_on_answered_by(
+    let exchange_client = share.exchange_client_labeled_importing_on_answered_by(
         "tensor-cpu-door",
         Ok(host_device.physical_device_uuid()),
         Python::attach(|python| parent.clone_ref(python)),

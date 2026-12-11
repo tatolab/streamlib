@@ -13,8 +13,8 @@
       "title": "Amazon Lumberyard Bistro (exterior)",
       "notice": "© 2017 Amazon Lumberyard; from the NVIDIA Open Research Content Archive (ORCA)",
       "source": "https://developer.nvidia.com/orca/amazon-lumberyard-bistro",
-      "licence": "CC BY 4.0",
-      "licence_url": "https://creativecommons.org/licenses/by/4.0/"
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/"
     }
   },
   "scene": {
@@ -107,7 +107,7 @@
       "angle_degrees": 0.526
     }
   },
-  "colour_management": {
+  "color_management": {
     "display_device": "sRGB",
     "view_transform": "Khronos PBR Neutral",
     "look": "None",

@@ -68,7 +68,7 @@ fn an_unused_deviceless_pacing_clock() -> SharedAudioClock {
     Arc::new(SoftwareAudioClock::new(AudioClockConfig::new(48_000, 512)))
 }
 
-/// Power of `frequency_hz` in `samples` by the Goertzel recurrence, normalised
+/// Power of `frequency_hz` in `samples` by the Goertzel recurrence, normalized
 /// by length so windows of different lengths compare.
 fn goertzel_power(samples: &[f32], sample_rate: u32, frequency_hz: f64) -> f64 {
     let coefficient =

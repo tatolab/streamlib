@@ -30,7 +30,7 @@ LIGHT_ORBIT_RADIUS = 7.0
 LIGHT_HEIGHT = 4.6
 LIGHT_ORBIT_RADIANS_PER_SECOND = 0.89
 
-# How much of the floor's colour comes from what it reflects. Only the
+# How much of the floor's color comes from what it reflects. Only the
 # ray-traced half can answer that.
 FLOOR_MIRROR_STRENGTH = 0.38
 
@@ -48,9 +48,9 @@ FAR_PLANE = 500.0
 
 NANOSECONDS_PER_SECOND = 1_000_000_000
 
-# What both renderers' `rgba8_unorm` frames hold: the shaders' colours as
+# What both renderers' `rgba8_unorm` frames hold: the shaders' colors as
 # display-referred sRGB, which the compositor carries through untouched.
-SHOWCASE_RENDERED_FRAME_COLOUR = ColorInfo(primaries="bt709", transfer="srgb", range="full")
+SHOWCASE_RENDERED_FRAME_COLOR = ColorInfo(primaries="bt709", transfer="srgb", range="full")
 
 SKY_BOX_INDEX = 0
 FLOOR_BOX_INDEX = 1
@@ -65,16 +65,16 @@ DRAW_ORDER_WORD_BITS = 32
 
 @dataclasses.dataclass(frozen=True)
 class ShowcaseBox:
-    """One axis-aligned box: where it sits, how big it is, what colour it is."""
+    """One axis-aligned box: where it sits, how big it is, what color it is."""
 
-    centre: tuple[float, float, float]
+    center: tuple[float, float, float]
     size: tuple[float, float, float]
-    colour: tuple[float, float, float]
+    color: tuple[float, float, float]
 
 
-# Each ring cube's size and colour. A pillar throws a long shadow and a slab a
+# Each ring cube's size and color. A pillar throws a long shadow and a slab a
 # short one, which is what makes the light's orbit legible on the traced side.
-_RING_CUBE_SIZES_AND_COLOURS: tuple[
+_RING_CUBE_SIZES_AND_COLORS: tuple[
     tuple[tuple[float, float, float], tuple[float, float, float]], ...
 ] = (
     ((1.10, 1.10, 1.10), (0.95, 0.27, 0.31)),
@@ -87,7 +87,7 @@ _RING_CUBE_SIZES_AND_COLOURS: tuple[
     ((1.02, 1.55, 1.02), (0.96, 0.39, 0.79)),
 )
 
-RING_CUBE_COUNT = len(_RING_CUBE_SIZES_AND_COLOURS)
+RING_CUBE_COUNT = len(_RING_CUBE_SIZES_AND_COLORS)
 # A shift past the word's width is undefined in the shader, so a ninth cube would
 # scramble a draw slot rather than fail; it is refused here instead.
 if RING_CUBE_COUNT * DRAW_ORDER_BITS_PER_CUBE > DRAW_ORDER_WORD_BITS:
@@ -106,30 +106,30 @@ RING_CUBE_AZIMUTHS: tuple[float, ...] = tuple(
 
 def _ring_cube(index: int) -> ShowcaseBox:
     """The ring's `index`-th cube, sitting on the floor at its own azimuth."""
-    size, colour = _RING_CUBE_SIZES_AND_COLOURS[index]
+    size, color = _RING_CUBE_SIZES_AND_COLORS[index]
     azimuth = RING_CUBE_AZIMUTHS[index]
     return ShowcaseBox(
-        centre=(
+        center=(
             RING_RADIUS * math.sin(azimuth),
             size[1] / 2.0,
             RING_RADIUS * math.cos(azimuth),
         ),
         size=size,
-        colour=colour,
+        color=color,
     )
 
 
 SHOWCASE_BOXES: tuple[ShowcaseBox, ...] = (
     # The sky, drawn only by the rasterizer, which has no miss shader: it
-    # paints the inside of a box big enough to hold the scene. Its colour goes
-    # unread — both halves take the gradient from `sky_colour_towards`.
+    # paints the inside of a box big enough to hold the scene. Its color goes
+    # unread — both halves take the gradient from `sky_color_towards`.
     ShowcaseBox(
-        centre=(0.0, 0.0, 0.0), size=(320.0, 320.0, 320.0), colour=(0.0, 0.0, 0.0)
+        center=(0.0, 0.0, 0.0), size=(320.0, 320.0, 320.0), color=(0.0, 0.0, 0.0)
     ),
     # The mirror floor, its top face at y = 0, light enough to read a shadow
     # against.
     ShowcaseBox(
-        centre=(0.0, -0.2, 0.0), size=(26.0, 0.4, 26.0), colour=(0.20, 0.21, 0.25)
+        center=(0.0, -0.2, 0.0), size=(26.0, 0.4, 26.0), color=(0.20, 0.21, 0.25)
     ),
     *(_ring_cube(index) for index in range(RING_CUBE_COUNT)),
 )
@@ -179,7 +179,7 @@ def showcase_tlas_instances(cube_structure: object) -> list[dict[str, object]]:
 
     Each places the same bottom-level structure through the row-major 3×4
     affine that stretches the unit cube into its box. `custom_index` is the
-    box's index in `SHOWCASE_BOXES`, which is how a hit shader reads its colour
+    box's index in `SHOWCASE_BOXES`, which is how a hit shader reads its color
     back out of the generated table.
     """
     return [
@@ -196,12 +196,12 @@ def showcase_tlas_instances(cube_structure: object) -> list[dict[str, object]]:
 def _row_major_scale_and_translation(box: ShowcaseBox) -> list[float]:
     """The row-major 3×4 affine mapping the unit cube onto `box`."""
     width, height, depth = box.size
-    centre_x, centre_y, centre_z = box.centre
+    center_x, center_y, center_z = box.center
     # fmt: off
     return [
-        width, 0.0, 0.0, centre_x,
-        0.0, height, 0.0, centre_y,
-        0.0, 0.0, depth, centre_z,
+        width, 0.0, 0.0, center_x,
+        0.0, height, 0.0, center_y,
+        0.0, 0.0, depth, center_z,
     ]
     # fmt: on
 
@@ -236,14 +236,14 @@ def packed_ring_draw_order_furthest_first(camera_azimuth: float) -> int:
 
     The rasterizing pass has no depth attachment, so its picture is right only
     if the boxes are painted back to front. Sorting by distance to each cube's
-    centre is exact for this ring — convex cubes on one radius, none touching —
+    center is exact for this ring — convex cubes on one radius, none touching —
     and needs re-checking for a box moved off it.
     """
     eye = camera_position_at(camera_azimuth)
     furthest_first = sorted(
         range(RING_CUBE_COUNT),
         key=lambda cube: (
-            -math.dist(eye, SHOWCASE_BOXES[FIRST_RING_CUBE_BOX_INDEX + cube].centre)
+            -math.dist(eye, SHOWCASE_BOXES[FIRST_RING_CUBE_BOX_INDEX + cube].center)
         ),
     )
     packed = 0
@@ -291,8 +291,8 @@ static const int FLOOR_BOX_INDEX = {FLOOR_BOX_INDEX};
 static const int FIRST_RING_CUBE_BOX_INDEX = {FIRST_RING_CUBE_BOX_INDEX};
 static const int RING_CUBE_COUNT = {RING_CUBE_COUNT};
 static const int DRAW_ORDER_BITS_PER_CUBE = {DRAW_ORDER_BITS_PER_CUBE};
-static const float3 SKY_ZENITH_COLOUR = float3(0.05, 0.1, 0.4);
-static const float3 SKY_HORIZON_COLOUR = float3(0.85, 0.55, 0.35);
+static const float3 SKY_ZENITH_COLOR = float3(0.05, 0.1, 0.4);
+static const float3 SKY_HORIZON_COLOR = float3(0.85, 0.55, 0.35);
 
 """
 
@@ -319,38 +319,38 @@ void showcase_camera_basis(float camera_azimuth, out float3 eye, out float3 forw
     up = cross(right, forward);
 }
 
-float3 sky_colour_towards(float3 direction) {
+float3 sky_color_towards(float3 direction) {
     float height = clamp(direction.y * 0.5 + 0.5, 0.0, 1.0);
-    return lerp(SKY_HORIZON_COLOUR, SKY_ZENITH_COLOUR, height);
+    return lerp(SKY_HORIZON_COLOR, SKY_ZENITH_COLOR, height);
 }
 
 // From the object-space position rather than a hit's barycentrics, which a
 // rasterized fragment does not have.
 float box_edge_darkening(float3 in_unit_cube) {
-    float3 from_centre = abs(in_unit_cube);
+    float3 from_center = abs(in_unit_cube);
     // On a face one axis is at 0.5, so the median of the three says how far
     // across the face the point is.
-    float across_the_face = max(min(from_centre.x, from_centre.y),
-                                min(max(from_centre.x, from_centre.y), from_centre.z));
+    float across_the_face = max(min(from_center.x, from_center.y),
+                                min(max(from_center.x, from_center.y), from_center.z));
     return lerp(1.0, BOX_EDGE_DARKENING, smoothstep(0.46, 0.5, across_the_face));
 }
 
 // `lit_fraction` is how much of the light reaches this point. The rasterizer
 // can only ever pass 1.0.
-float3 directly_lit_colour(float3 base_colour, float3 world_position, float3 world_normal,
+float3 directly_lit_color(float3 base_color, float3 world_position, float3 world_normal,
                            float light_azimuth, float lit_fraction) {
     float3 towards_light = normalize(light_position_at(light_azimuth) - world_position);
     float lambert = max(dot(world_normal, towards_light), 0.0);
-    return base_colour * (AMBIENT_LIGHT + (1.0 - AMBIENT_LIGHT) * lambert * lit_fraction);
+    return base_color * (AMBIENT_LIGHT + (1.0 - AMBIENT_LIGHT) * lambert * lit_fraction);
 }
 
 // The outward normal of the unit-cube face a point sits on.
 float3 unit_cube_face_normal(float3 in_unit_cube) {
-    float3 from_centre = abs(in_unit_cube);
-    if (from_centre.x > from_centre.y && from_centre.x > from_centre.z) {
+    float3 from_center = abs(in_unit_cube);
+    if (from_center.x > from_center.y && from_center.x > from_center.z) {
         return float3(sign(in_unit_cube.x), 0.0, 0.0);
     }
-    if (from_centre.y > from_centre.z) {
+    if (from_center.y > from_center.z) {
         return float3(0.0, sign(in_unit_cube.y), 0.0);
     }
     return float3(0.0, 0.0, sign(in_unit_cube.z));
@@ -359,9 +359,9 @@ float3 unit_cube_face_normal(float3 in_unit_cube) {
 
 SHOWCASE_SCENE_SLANG = (
     _SHOWCASE_SCENE_CONSTANTS
-    + _slang_float3_array("SHOWCASE_BOX_CENTRES", [box.centre for box in SHOWCASE_BOXES])
+    + _slang_float3_array("SHOWCASE_BOX_CENTERS", [box.center for box in SHOWCASE_BOXES])
     + _slang_float3_array("SHOWCASE_BOX_SIZES", [box.size for box in SHOWCASE_BOXES])
-    + _slang_float3_array("SHOWCASE_BOX_COLOURS", [box.colour for box in SHOWCASE_BOXES])
+    + _slang_float3_array("SHOWCASE_BOX_COLORS", [box.color for box in SHOWCASE_BOXES])
     + _SHOWCASE_SCENE_FUNCTIONS
 )
 

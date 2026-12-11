@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """The Instances node: adds many copies of one shape to the scene on the scene wire, each placed,
-sized and coloured by the values wired in, and passes the scene on.
+sized and colored by the values wired in, and passes the scene on.
 
 The shape is added once, as a Model adds its object, marked to be drawn as copies, and the copies'
 values travel beside it as the scene's `copies`. Scene Render lays the shape out once and draws
@@ -17,6 +17,7 @@ from typing import Annotated, Any, Callable
 import numpy
 
 from tatolab.stream import (
+    FormerlyNamed,
     Asset,
     AssetMedia,
     Description,
@@ -46,7 +47,7 @@ MOST_COPIES = 100_000
 _VALUES = {
     "positions": ((3,), (0.0, 0.0, 0.0)),
     "sizes": ((1, 3), (1.0, 1.0, 1.0)),
-    "colours": ((3, 4), (1.0, 1.0, 1.0)),
+    "colors": ((3, 4), (1.0, 1.0, 1.0)),
 }
 
 
@@ -74,16 +75,16 @@ def values_of(arrived: Tensor, widths: "tuple[int, ...]") -> "numpy.ndarray":
 
 
 def copies_numbers(
-    count: int, positions: "numpy.ndarray | None", sizes: "numpy.ndarray | None", colours: "numpy.ndarray | None"
+    count: int, positions: "numpy.ndarray | None", sizes: "numpy.ndarray | None", colors: "numpy.ndarray | None"
 ) -> "tuple[bytes, int, str | None]":
     """The numbers of `count` copies, each where `positions` puts it, sized by `sizes` along each
-    axis and coloured by `colours`, as `ObjectCopies` holds them; each input holds one value per copy or
+    axis and colored by `colors`, as `ObjectCopies` holds them; each input holds one value per copy or
     one for all, and one left out gives every copy its default. Hands back the numbers, how many
     copies they are, and why fewer than `count` are drawn, where an input holds fewer values than
     copies but more than one."""
     why = None
     columns: "list[numpy.ndarray]" = []
-    for name, values in (("positions", positions), ("sizes", sizes), ("colours", colours)):
+    for name, values in (("positions", positions), ("sizes", sizes), ("colors", colors)):
         widths, default = _VALUES[name]
         if values is None:
             values = numpy.array([default], dtype=numpy.float32)
@@ -113,21 +114,21 @@ def scene_with_the_copies(arrived: "SceneState | None", added: "AddedObject | No
     category="Sources",
     description=(
         "Add many copies of one 3D shape to the scene and pass the scene on: each copy placed, "
-        "sized and coloured by the values wired in, and drawn by Scene Render in one draw.\n\n"
+        "sized and colored by the values wired in, and drawn by Scene Render in one draw.\n\n"
         "Pick a .usd, .usda, .usdc, .usdz, .gltf or .glb file you imported in its `shape` "
         "input. Link a Scene node's `stage`, or a Model's or another Instances node's `stage`, "
         "to its `scene`, and its own `stage` on to a Scene Render node.\n\n"
         "Wire a Tensor into `positions` to place each copy, one row of x, y and z for each, in "
         "the scene's units; `count` follows how many rows it holds unless `count` is set. "
         "`sizes` scales each copy along each axis, one number for every axis or three, and "
-        "`colours` multiplies each copy's colour, red, green and blue (a fourth number is "
+        "`colors` multiplies each copy's color, red, green and blue (a fourth number is "
         "ignored). Each takes one row for each copy, or one row for all of them, from its "
         "Tensor's first attribute, and the count and the values can change every frame. With "
         "nothing in `positions` every copy sits at the origin, at size 1 and in the shape's "
-        "own colours.\n\n"
+        "own colors.\n\n"
         "The node reports its live count. Scene Render draws the copies with shadows, and "
         "names the copy a pick lands on. The copies are drawn in the shape's own materials; one "
-        "drawn through MaterialX is drawn in its preview colours."
+        "drawn through MaterialX is drawn in its preview colors."
     ),
 )
 @node(execution="continuous", interval_ms=SCENE_INTERVAL_BETWEEN_DRIVES_MS)
@@ -157,11 +158,12 @@ def Instances(
             ),
         ]
     ],
-    colours: InputPin[
+    colors: InputPin[
         Annotated[
             Tensor,
             StreamDelivery("newest"),
-            Description("What each copy's colour is multiplied by: red, green and blue, for each copy or for all"),
+            Description("What each copy's color is multiplied by: red, green and blue, for each copy or for all"),
+            FormerlyNamed("colours"),
         ]
     ],
     count: Input[
@@ -180,16 +182,16 @@ def Instances(
     ],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Sends on as `stage`, at every look, the newest scene arrived on `scene` with `shape` added
-    to be drawn as copies, each placed, sized and coloured by the newest values that arrived;
+    to be drawn as copies, each placed, sized and colored by the newest values that arrived;
     the scene as it arrived while no shape is picked. Each input keeps its newest values until
     new ones arrive; values it cannot read are said once and leave the ones before."""
     newest: "SceneState | None" = None
-    held: "dict[str, numpy.ndarray | None]" = {"positions": None, "sizes": None, "colours": None}
-    refused: "dict[str, str | None]" = {"positions": None, "sizes": None, "colours": None}
+    held: "dict[str, numpy.ndarray | None]" = {"positions": None, "sizes": None, "colors": None}
+    refused: "dict[str, str | None]" = {"positions": None, "sizes": None, "colors": None}
     read_shape: "tuple[str, str | None] | None" = None
     not_ready: "str | None" = None
     reported: "int | None" = None
-    pins = {"positions": positions, "sizes": sizes, "colours": colours}
+    pins = {"positions": positions, "sizes": sizes, "colors": colors}
 
     def take_up_the_values() -> None:
         for name, pin in pins.items():
@@ -230,7 +232,7 @@ def Instances(
                         positions_held.shape[0] if positions_held is not None else 1
                     )
                     numbers, drawn, short = copies_numbers(
-                        min(copies_wanted, MOST_COPIES), positions_held, held["sizes"], held["colours"]
+                        min(copies_wanted, MOST_COPIES), positions_held, held["sizes"], held["colors"]
                     )
                     why = why or short
                     added = AddedObject(ctx.node_name, path, None, visible.get(), None, instanced=True)

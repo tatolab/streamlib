@@ -62,9 +62,9 @@ const CONTROLS: readonly StageControl[] = [
   { label: "Brush size", min: 4, max: 30, step: 0.5, value: 11, sets: [["stroke_from_bass", "to_low"], ["stroke_from_bass", "to_high", (value) => value * 2]] },
   { label: "Paint", min: 0, max: 1, step: 0.01, value: 1, sets: [["painterly", "amount"]] },
   { label: "Canvas", min: 0, max: 0.1, step: 0.005, value: 0.03, sets: [["painterly", "canvas"]] },
-  { group: "Colour" },
+  { group: "Color" },
   { label: "Saturation", min: 0.5, max: 2, step: 0.05, value: 1.5, sets: [["saturation_from_energy", "to_high"]] },
-  { label: "Warmth", min: -1, max: 1, step: 0.01, value: 0, sets: [["colour", "temperature"]] },
+  { label: "Warmth", min: -1, max: 1, step: 0.01, value: 0, sets: [["color", "temperature"]] },
   { label: "Kick split", min: 0, max: 0.03, step: 0.001, value: 0.008, sets: [["split_from_beat", "to_high"]] },
   { label: "Vignette", min: 0, max: 1, step: 0.01, value: 0.55, sets: [["vignette", "amount"]] },
 ];

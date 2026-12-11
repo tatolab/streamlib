@@ -624,7 +624,7 @@ def the_parts_read_from(data_plane: Any, input_port: str, part_count: int) -> "t
     return struct.unpack(f"<{part_count}d", bytes(payload))
 
 
-def test_a_colour_vector_rectangle_and_transform_set_on_inputs_reach_the_body_as_set():
+def test_a_color_vector_rectangle_and_transform_set_on_inputs_reach_the_body_as_set():
     import_path = f"{__name__}:place_a_tint"
     island = an_island_of_one_node("tint", import_path, None, "place-1")
     island["nodes"][0]["pins"] = {
@@ -659,7 +659,7 @@ def test_an_input_of_parts_with_no_pin_reads_its_declared_default():
     assert the_parts_read_from(data_plane, "tint", 4) == (1.0, 0.5, 0.25, 1.0)
 
 
-def test_a_colour_travels_from_one_node_to_the_next_unchanged():
+def test_a_color_travels_from_one_node_to_the_next_unchanged():
     data_plane = _engine.open_node_link_data_access_for_helper_process()
     data_plane.declare_ports(["dimmed"], [])
     island = {

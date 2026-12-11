@@ -37,7 +37,7 @@ def CaptureToDownstreamLatencyProbe(
         Annotated[str, Description("Names the camera under test in every report.")]
     ] = Input("camera"),
     frames_between_reports: Input[
-        Annotated[int, NumberRange(minimum=1), Description("How many frames one report summarises.")]
+        Annotated[int, NumberRange(minimum=1), Description("How many frames one report summarizes.")]
     ] = Input(600),
     video_from_upstream: InputPin[
         Annotated[

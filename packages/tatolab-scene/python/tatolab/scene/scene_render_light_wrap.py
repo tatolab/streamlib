@@ -12,6 +12,7 @@ it reaches only the band along the card's edge, and by the strength the Scene Re
 
 from __future__ import annotations
 
+import struct
 from typing import Any
 
 from tatolab.stream import log
@@ -19,38 +20,50 @@ from tatolab.stream import log
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 from .scene_render_frame_passes import (
     DRAWN_AND_READ_USAGE,
-    HDR_COLOUR_FORMAT,
-    SHOWN_AS_IT_ARRIVES,
+    HDR_COLOR_FORMAT,
+    FinishedLight,
     FramePass,
-    PassTargets,
 )
 
 #: How many times the set's light is halved before the tone map reads it.
 LIGHT_WRAP_LEVELS = 2
 
-#: The bindings the first step reads the light and the share of it that is video through, and
-#: the second step reads the first's picture through. Each step's own numbers keep its kernel
-#: apart from the other's: the engine shares one kernel between identical shaders, and a batch
-#: draws a kernel once.
+#: The bindings the first step reads the light, the share of it that is video and that video's
+#: light through, and the second step reads the first's picture through. Each step's own numbers
+#: keep its kernel apart from the other's: the engine shares one kernel between identical
+#: shaders, and a batch draws a kernel once.
 LIGHT_WRAP_LIGHT_BINDING = "light_wrap_light"
 LIGHT_WRAP_SHOWN_BINDING = "light_wrap_shown"
+LIGHT_WRAP_VIDEO_BINDING = "light_wrap_video"
 LIGHT_WRAP_ABOVE_BINDING = "light_wrap_above"
+#: `float share_in_video_alpha;`, the first step's: 1 where the video's share of each pixel is
+#: read from the video's alpha rather than the share shown as it arrives.
+LIGHT_WRAP_PUSH_CONSTANT_FORMAT = "<f"
 
 
 def light_wrap_down_slang(level: int) -> str:
     """A step of the light wrap going down: thirteen bilinear reads of the picture above,
-    weighted as Jimenez weighs them, into a picture half as wide and tall. The first step weighs
-    each read by the share of its pixel that is the set rather than a card's video, and keeps
-    that share in alpha, so each later read holds the set's light premultiplied by how much of
-    the set it covers."""
+    weighted as Jimenez weighs them, into a picture half as wide and tall. The first step reads
+    the set's light alone, the light less a card's video, and keeps in alpha the share of each
+    pixel that is not video, so each later read holds the set's light premultiplied by how much
+    of the set it covers."""
     if level == 0:
         bindings = f"""
+struct LightWrapSettings {{
+    float share_in_video_alpha;
+}};
+[[vk::push_constant]] ConstantBuffer<LightWrapSettings> wrap;
+
 [[vk::binding(0, 0)]] Sampler2D {LIGHT_WRAP_LIGHT_BINDING};
 [[vk::binding(1, 0)]] Sampler2D {LIGHT_WRAP_SHOWN_BINDING};
+[[vk::binding(3, 0)]] Sampler2D {LIGHT_WRAP_VIDEO_BINDING};
 
 float4 read(float2 uv) {{
-    float set = 1.0 - saturate({LIGHT_WRAP_SHOWN_BINDING}.SampleLevel(uv, 0).r);
-    return float4(max({LIGHT_WRAP_LIGHT_BINDING}.SampleLevel(uv, 0).rgb, 0.0) * set, set);
+    float4 video = {LIGHT_WRAP_VIDEO_BINDING}.SampleLevel(uv, 0);
+    float video_share = saturate(wrap.share_in_video_alpha > 0.0
+        ? video.a : {LIGHT_WRAP_SHOWN_BINDING}.SampleLevel(uv, 0).r);
+    float3 set = max({LIGHT_WRAP_LIGHT_BINDING}.SampleLevel(uv, 0).rgb - max(video.rgb, 0.0), 0.0);
+    return float4(set, 1.0 - video_share);
 }}
 
 void source_size(out uint width, out uint height) {{
@@ -112,10 +125,12 @@ class LightWrap:
     def __init__(self, gpu: Any) -> None:
         self.kernels = [
             gpu.create_graphics_kernel(
-                color_attachment_formats=[HDR_COLOUR_FORMAT],
+                color_attachment_formats=[HDR_COLOR_FORMAT],
                 vertex_source=FULL_SCREEN_TRIANGLE_SLANG,
                 fragment_source=light_wrap_down_slang(level),
-                push_constant_size=0,
+                # Only the first step reads the settings, and a kernel whose shaders read no push
+                # constants is refused one.
+                push_constant_size=struct.calcsize(LIGHT_WRAP_PUSH_CONSTANT_FORMAT) if level == 0 else 0,
                 label=f"scene-render-light-wrap-{level}",
             )
             for level in range(LIGHT_WRAP_LEVELS)
@@ -124,17 +139,17 @@ class LightWrap:
         self._refused_at: "tuple[int, int] | None" = None
 
     def passes(
-        self, gpu: Any, light: Any, drawn: PassTargets, extent: "tuple[int, int]"
+        self, gpu: Any, finished: FinishedLight, extent: "tuple[int, int]"
     ) -> "tuple[list[FramePass], Any]":
-        """The steps blurring the set's light around each pixel of `light`, leaving out the
-        video the colour pass drew into `drawn`, and the picture the tone map reads; none, and
-        `None`, where the GPU refuses a step's picture, warning once for that size."""
+        """The steps blurring the set's light around each pixel of `finished`, its video left
+        out, and the picture the tone map reads; none, and `None`, where the GPU refuses a step's
+        picture, warning once for that size."""
         sizes = light_wrap_sizes(extent)
         if [(step.width, step.height) for step in self.steps] != sizes:
             acquired: "list[Any]" = []
             try:
                 for size in sizes:
-                    acquired.append(gpu.acquire_texture(*size, HDR_COLOUR_FORMAT, DRAWN_AND_READ_USAGE))
+                    acquired.append(gpu.acquire_texture(*size, HDR_COLOR_FORMAT, DRAWN_AND_READ_USAGE))
             except BaseException as refusal:
                 for texture in acquired:
                     texture.close()
@@ -148,17 +163,23 @@ class LightWrap:
             self.turned_off()
             self.steps = acquired
             self._refused_at = None
-        first = {LIGHT_WRAP_LIGHT_BINDING: light, LIGHT_WRAP_SHOWN_BINDING: drawn[SHOWN_AS_IT_ARRIVES]}
+        first = {
+            LIGHT_WRAP_LIGHT_BINDING: finished.light,
+            LIGHT_WRAP_SHOWN_BINDING: finished.video_share,
+            LIGHT_WRAP_VIDEO_BINDING: finished.video,
+        }
+        settings = struct.pack(LIGHT_WRAP_PUSH_CONSTANT_FORMAT, 1.0 if finished.video_share_in_alpha else 0.0)
         passes = []
         for level, (kernel, target) in enumerate(zip(self.kernels, self.steps)):
-            bindings = first if level == 0 else {LIGHT_WRAP_ABOVE_BINDING: self.steps[level - 1]}
-            passes.append(
-                FramePass(
-                    "light wrap",
-                    kernel,
-                    {"bindings": bindings, "color_targets": [target], "extent": sizes[level], "vertex_count": 3},
-                )
-            )
+            arguments: "dict[str, Any]" = {
+                "bindings": first if level == 0 else {LIGHT_WRAP_ABOVE_BINDING: self.steps[level - 1]},
+                "color_targets": [target],
+                "extent": sizes[level],
+                "vertex_count": 3,
+            }
+            if level == 0:
+                arguments["push_constants"] = settings
+            passes.append(FramePass("light wrap", kernel, arguments))
         return passes, self.steps[-1]
 
     def turned_off(self) -> None:

@@ -31,7 +31,7 @@ DEFAULT_MODEL_INPUT_SIZE = 518
 #: what it reads are whole multiples of it.
 DEPTH_ANYTHING_PATCH_SIZE = 14
 
-#: The per-channel mean and standard deviation a 0-1 RGB pixel is normalised by, as Depth Anything
+#: The per-channel mean and standard deviation a 0-1 RGB pixel is normalized by, as Depth Anything
 #: was trained: ImageNet's.
 DEPTH_ANYTHING_IMAGE_MEAN = (0.485, 0.456, 0.406)
 DEPTH_ANYTHING_IMAGE_STD = (0.229, 0.224, 0.225)
@@ -43,7 +43,7 @@ class DepthModel:
 
     repository: str
     revision: str
-    licence: str
+    license: str
 
 
 DEPTH_MODEL_BY_SIZE: dict[DepthModelSize, DepthModel] = {

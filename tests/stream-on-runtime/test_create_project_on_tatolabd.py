@@ -317,4 +317,4 @@ def test_create_project_with_no_directory_draws_an_adjective_noun_folder_under_t
         )
     )
     create_once_ended = local_api.stream_action_once_ended(created["action"])
-    assert create_once_ended["state"] in ("cancelled", "done"), create_once_ended
+    assert create_once_ended["state"] in ("canceled", "done"), create_once_ended

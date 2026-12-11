@@ -24,7 +24,7 @@ STRENGTH_OUTSIDE_THE_AREA = 0.25
 )
 @node
 def Spotlight(
-    tint: Annotated[Color, Description("The colour the spot takes inside the area.")] = Color(
+    tint: Annotated[Color, Description("The color the spot takes inside the area.")] = Color(
         1.0, 0.6, 0.2
     ),
     spot: Annotated[Vector2, Description("Where the spot is, as a share of the frame.")] = Vector2(

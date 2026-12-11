@@ -9,7 +9,7 @@ with `CEF_PATH` naming the CEF distribution the build linked (the directory
 `lib/tatolab/browser-host/`, which `cargo xtask build-runtime` passes.
 
 On Linux it copies both executables, the runtime libraries, resources, locales
-and CEF's licence into that directory, and strips the debug sections CEF's
+and CEF's license into that directory, and strips the debug sections CEF's
 distribution ships in its shared libraries; both executables find `libcef.so`
 beside themselves. On macOS it builds `tatolab-browser-host.app` there: the
 host as the bundle's executable, CEF's framework under `Frameworks/`, and the
@@ -170,10 +170,10 @@ def stage_macos_app_bundle(cef_directory: Path, host_executable: Path, subproces
     shutil.copytree(cef_directory / CEF_FRAMEWORK_DIRECTORY_NAME, staged_framework, symlinks=True)
     resources_directory = app_bundle / "Contents" / "Resources"
     resources_directory.mkdir()
-    for licence_name in RUNTIME_FILE_NAMES:
-        licence = cef_directory / licence_name
-        if licence.is_file():
-            shutil.copy2(licence, resources_directory / licence_name)
+    for license_name in RUNTIME_FILE_NAMES:
+        license = cef_directory / license_name
+        if license.is_file():
+            shutil.copy2(license, resources_directory / license_name)
     sign_ad_hoc(staged_framework)
     for helper_name_suffix, helper_identifier_suffix in CEF_HELPER_APP_NAME_SUFFIXES:
         helper_executable_name = f"{HOST_EXECUTABLE_NAME} {helper_name_suffix}"

@@ -6,7 +6,7 @@ use streamlib::sdk::error::Result;
 use streamlib::sdk::iceoryx2::{
     ArrayFrameAttributeResidency, ArrayFrameAttributeRow, ArrayFrameCpuAttributeToPack,
     ArrayFrameDescriptorBody, DataChannelPayloadDescriptor, DataChannelPayloadDescriptorKind,
-    GpuPoolSlotFrameDescriptorBody, ImageFrameDescriptorBody, ImageFrameH273Colour,
+    GpuPoolSlotFrameDescriptorBody, ImageFrameDescriptorBody, ImageFrameH273Color,
     array_frame_payload_of_cpu_attributes,
 };
 use streamlib::sdk::rhi::{PixelFormat, TextureFormat};
@@ -66,7 +66,7 @@ fn a_gpu_attribute_becomes_the_image_frames_own_slot() {
     assert_eq!(image.slot, gpu_attribute_slot());
     assert_eq!((image.width, image.height), (64, 16));
     assert_eq!(image.format, TextureFormat::Bgra8Unorm as u32);
-    assert_eq!(image.colour, ImageFrameH273Colour::UNSPECIFIED);
+    assert_eq!(image.color, ImageFrameH273Color::UNSPECIFIED);
 }
 
 /// A one-channel float32 tensor becomes an `r32_float` image and a two-channel float16 tensor an

@@ -4,7 +4,7 @@
 //! Playing encoded media back from a WHEP endpoint.
 
 use crate::error::{Result, WebRtcExtensionError};
-use crate::http_signalling::WhipWhepSignallingClient;
+use crate::http_signaling::WhipWhepSignalingClient;
 use crate::received_media_assembly::{
     OpusPacketAssembler, ReceivedOpusPacket, ReceivedVideoAccessUnit, VideoAccessUnitAssembler,
 };
@@ -58,7 +58,7 @@ impl TrackMediumsAlreadyTaken {
 
 /// One connected WHEP session, draining into an assembled-media queue.
 pub(crate) struct WhepPlayingSession {
-    signalling: WhipWhepSignallingClient,
+    signaling: WhipWhepSignalingClient,
     peer_connection: Arc<RTCPeerConnection>,
     session_url: String,
     received_media: mpsc::Receiver<ReceivedMedia>,
@@ -70,7 +70,7 @@ impl WhepPlayingSession {
         endpoint_url: String,
         bearer_token: Option<String>,
     ) -> Result<Self> {
-        let signalling = WhipWhepSignallingClient::new(endpoint_url, bearer_token, PROTOCOL)?;
+        let signaling = WhipWhepSignalingClient::new(endpoint_url, bearer_token, PROTOCOL)?;
         let peer_connection = Arc::new(build_peer_connection(played_codecs()).await?);
 
         let (received_media_sender, received_media) = mpsc::channel(RECEIVED_MEDIA_QUEUE_DEPTH);
@@ -84,7 +84,7 @@ impl WhepPlayingSession {
         add_receive_only_transceivers(&peer_connection).await?;
 
         let sdp_offer = create_offer_once_ice_has_gathered(&peer_connection, PROTOCOL).await?;
-        let opened = signalling.post_offer(&sdp_offer).await?;
+        let opened = signaling.post_offer(&sdp_offer).await?;
 
         // Before the answer is applied, because applying it is what fires the
         // track handlers that read this.
@@ -93,7 +93,7 @@ impl WhepPlayingSession {
 
         tracing::info!(session_url = opened.session_url, "WHEP session connected");
         Ok(Self {
-            signalling,
+            signaling,
             peer_connection,
             session_url: opened.session_url,
             received_media,
@@ -130,7 +130,7 @@ impl WhepPlayingSession {
     pub(crate) async fn close(&self) {
         close_the_session(
             &self.peer_connection,
-            &self.signalling,
+            &self.signaling,
             &self.session_url,
             PROTOCOL,
         )

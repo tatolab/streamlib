@@ -9,9 +9,9 @@ unit's own `bin/uv` makes the venv, from the project's `pyproject.toml` and
 `.python-version`. The project's one graph document names a node whose module
 raises as it imports, so the describe of its type runs in the venv uv made and
 answers its traceback, and no stream starts: needs no GPU.
-A load whose sync waits on a package index that never answers is cancelled with
+A load whose sync waits on a package index that never answers is canceled with
 `tatolab cancel`: uv is killed, no `.venv` is left, and the action ends
-`cancelled`.
+`canceled`.
 """
 
 from __future__ import annotations
@@ -196,8 +196,8 @@ def test_an_open_project_answers_at_once_and_its_action_makes_the_venv_loads_and
     ), records_of_the_action
 
 
-#: How long a cancelled sync may take to be killed and its action to end.
-A_CANCELLED_SYNC_ENDS_WITHIN_SECONDS = 15.0
+#: How long a canceled sync may take to be killed and its action to end.
+A_CANCELED_SYNC_ENDS_WITHIN_SECONDS = 15.0
 
 #: How long the test waits for uv to ask the package index for the project's dependency.
 UV_ASKS_THE_INDEX_WITHIN_SECONDS = 120.0
@@ -248,7 +248,7 @@ def a_project_whose_sync_waits_on(index: PackageIndexThatNeverAnswers, project_d
     project_directory.mkdir()
     (project_directory / "pyproject.toml").write_text(
         "[project]\n"
-        'name = "venv-sync-cancelled"\n'
+        'name = "venv-sync-canceled"\n'
         'version = "0"\n'
         'requires-python = ">=3.12"\n'
         'dependencies = ["a-package-only-the-index-that-never-answers-has"]\n'
@@ -277,7 +277,7 @@ def the_step_once_uv_asked_the_index(
     return local_api.call_tool("describe_stream_action", {"action": action})
 
 
-def test_tatolab_cancel_during_a_sync_kills_uv_and_the_load_ends_cancelled_with_no_venv(
+def test_tatolab_cancel_during_a_sync_kills_uv_and_the_load_ends_canceled_with_no_venv(
     runtime_unit: RuntimeUnitUnderTest,
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
     run_tatolab_observation_verb: "Callable[..., subprocess.CompletedProcess[str]]",
@@ -302,22 +302,22 @@ def test_tatolab_cancel_during_a_sync_kills_uv_and_the_load_ends_cancelled_with_
         "making_the_venv",
     ), while_uv_waits
 
-    cancelled_at = time.monotonic()
+    canceled_at = time.monotonic()
     cancel = run_tatolab_observation_verb("cancel", action)
-    ended = local_api.stream_action_once_ended(action, timeout=A_CANCELLED_SYNC_ENDS_WITHIN_SECONDS)
+    ended = local_api.stream_action_once_ended(action, timeout=A_CANCELED_SYNC_ENDS_WITHIN_SECONDS)
 
     assert cancel.returncode == 0, cancel.stderr
     assert cancel.stdout == (
-        f"{action} cancelling: it stops at the step it is on, then ends cancelled\n"
+        f"{action} canceling: it stops at the step it is on, then ends canceled\n"
     ), cancel.stdout
     assert (ended["state"], ended["step"], ended["failed_because"]) == (
-        "cancelled",
+        "canceled",
         None,
         None,
     ), ended
-    assert time.monotonic() - cancelled_at < A_CANCELLED_SYNC_ENDS_WITHIN_SECONDS
+    assert time.monotonic() - canceled_at < A_CANCELED_SYNC_ENDS_WITHIN_SECONDS
     assert not (project_directory / ".venv").exists(), "the half-made venv was left"
-    assert local_api.list_streams() == [], "a cancelled load recorded a stream"
+    assert local_api.list_streams() == [], "a canceled load recorded a stream"
     again = run_tatolab_observation_verb("cancel", action)
     assert again.returncode == 1, again.stdout
-    assert "is already cancelled" in again.stderr, again.stderr
+    assert "is already canceled" in again.stderr, again.stderr

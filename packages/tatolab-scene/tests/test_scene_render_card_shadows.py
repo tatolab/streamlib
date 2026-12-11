@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from scene_render_stand_ins import a_scene_render, kernel_labelled
+from scene_render_stand_ins import a_scene_render, kernel_labeled
 from tatolab.scene import SceneState, scene_render_card_shadows
 from tatolab.scene.scene_render_shadows import (
     CARD_SHADOW_ATLAS_BINDING,
@@ -64,8 +64,8 @@ def test_a_card_s_shadow_is_drawn_every_frame_through_each_tile_from_its_caster_
     states.waiting.append(SceneState(the_lit_room_with_a_presenter(tmp_path)))
     each_frame(ctx)
     each_frame(ctx)
-    card_shadow_kernel = kernel_labelled(ctx, "scene-render-card-shadows")
-    colour_kernel = ctx.gpu_full_access.kernels[0]
+    card_shadow_kernel = kernel_labeled(ctx, "scene-render-card-shadows")
+    color_kernel = ctx.gpu_full_access.kernels[0]
 
     assert card_shadow_kernel.arguments["color_attachment_formats"] == [CARD_SHADOW_ATLAS_FORMAT]
     assert card_shadow_kernel.arguments["samplers"] == {}, "its shaders read no material atlas"
@@ -74,11 +74,11 @@ def test_a_card_s_shadow_is_drawn_every_frame_through_each_tile_from_its_caster_
     assert draw["instance_count"] == 6, "the bulb's six views"
     assert draw["extent"] == (CARD_SHADOW_ATLAS_SIZE, CARD_SHADOW_ATLAS_SIZE)
     assert draw["index_count"] > 0
-    assert draw["first_index"] == FLOOR_CORNERS + draw["index_count"], "after the floor and the card"
+    assert draw["first_index"] == FLOOR_CORNERS, "after the floor, ahead of the card drawn see-through after it"
     assert SHADOW_VIEWS_BINDING in draw["bindings"]
     assert set(draw["bindings"]) <= set(card_shadow_kernel.binding_names)
     (atlas,) = draw["color_targets"]
-    assert colour_kernel.draws[-1]["bindings"][CARD_SHADOW_ATLAS_BINDING] is atlas
+    assert color_kernel.draws[-1]["bindings"][CARD_SHADOW_ATLAS_BINDING] is atlas
 
 
 def test_a_card_that_casts_no_shadow_draws_no_card_shadow_atlas(tmp_path: Path):
@@ -86,9 +86,9 @@ def test_a_card_that_casts_no_shadow_draws_no_card_shadow_atlas(tmp_path: Path):
     states.waiting.append(SceneState(the_lit_room_with_a_presenter(tmp_path, "bool castShadow = 0")))
     each_frame(ctx)
 
-    assert kernel_labelled(ctx, "scene-render-card-shadows").draws == []
+    assert kernel_labeled(ctx, "scene-render-card-shadows").draws == []
     bound = ctx.gpu_full_access.kernels[0].draws[0]["bindings"]
-    assert bound[CARD_SHADOW_ATLAS_BINDING].width == 1, "a stand-in the colour pass reads as none"
+    assert bound[CARD_SHADOW_ATLAS_BINDING].width == 1, "a stand-in the color pass reads as none"
 
 
 def test_a_gpu_refusing_the_card_shadow_atlas_draws_the_cards_without_shadows_warning_once(
@@ -111,7 +111,7 @@ def test_a_gpu_refusing_the_card_shadow_atlas_draws_the_cards_without_shadows_wa
     states.waiting.append(SceneState(room))
     each_frame(ctx)
 
-    assert kernel_labelled(ctx, "scene-render-card-shadows").draws == []
+    assert kernel_labeled(ctx, "scene-render-card-shadows").draws == []
     assert len(render.writes) == 2, "the node keeps drawing"
     assert warned == ["Scene Render draws its camera cards without shadows: the GPU refused a rg16_float texture"]
     held = [texture for texture in ctx.gpu_limited_access.acquired if texture.width == CARD_SHADOW_ATLAS_SIZE]

@@ -126,7 +126,7 @@ pub struct GpuCapabilitiesSnapshot {
 /// Which allocation a storage buffer takes, derived from where it goes.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum StorageBufferAllocationFlavour {
+pub(crate) enum StorageBufferAllocationFlavor {
     /// HOST_VISIBLE and mapped: the Rust caller that acquired it keeps it.
     CallerHeldHostVisible,
     /// It crosses to a helper process and from there to the floor's array

@@ -43,7 +43,7 @@ pub struct MaterialXImage {
 /// The MaterialX source of the material at `material_path`, or `None` for a material whose
 /// `mtlx` render context names none. Each image the document reads is decoded into `textures`
 /// once; one that cannot be is recorded in `unreadable_textures` and left out of the images, so
-/// the material keeps the colour pass's shading, as does a document that does not read.
+/// the material keeps the color pass's shading, as does a document that does not read.
 pub fn drawn_materialx(
     stage: &usd::Stage,
     material_path: &str,

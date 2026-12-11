@@ -62,43 +62,43 @@ float4 main(FullscreenTriangleVertexToFragment fragment) : SV_Target0 {
                       * sin(0.7 * pc.elapsed_seconds + uv.y * 29.0)
                       * sin(0.3 + 0.33 * pc.elapsed_seconds + uv.y * 31.0) * 0.0017;
 
-    float3 colour;
-    colour.r = video_from_upstream.Sample(float2(scan_wobble + uv.x + aberration, uv.y + aberration * 0.5)).r;
-    colour.g = video_from_upstream.Sample(float2(scan_wobble + uv.x, uv.y - aberration)).g;
-    colour.b = video_from_upstream.Sample(float2(scan_wobble + uv.x - aberration, uv.y + aberration * 0.3)).b;
+    float3 color;
+    color.r = video_from_upstream.Sample(float2(scan_wobble + uv.x + aberration, uv.y + aberration * 0.5)).r;
+    color.g = video_from_upstream.Sample(float2(scan_wobble + uv.x, uv.y - aberration)).g;
+    color.b = video_from_upstream.Sample(float2(scan_wobble + uv.x - aberration, uv.y + aberration * 0.3)).b;
 
     // A lightly-weighted second tap per channel — the bloom that sells the
     // aberration as a phosphor smear rather than a channel offset.
-    colour.r += 0.08 * video_from_upstream.Sample(0.75 * float2(scan_wobble + 0.025, -0.027) + float2(uv.x + aberration, uv.y + aberration * 0.5)).r;
-    colour.g += 0.05 * video_from_upstream.Sample(0.75 * float2(scan_wobble - 0.022, -0.020) + float2(uv.x, uv.y - aberration)).g;
-    colour.b += 0.08 * video_from_upstream.Sample(0.75 * float2(scan_wobble - 0.020, -0.018) + float2(uv.x - aberration, uv.y + aberration * 0.3)).b;
+    color.r += 0.08 * video_from_upstream.Sample(0.75 * float2(scan_wobble + 0.025, -0.027) + float2(uv.x + aberration, uv.y + aberration * 0.5)).r;
+    color.g += 0.05 * video_from_upstream.Sample(0.75 * float2(scan_wobble - 0.022, -0.020) + float2(uv.x, uv.y - aberration)).g;
+    color.b += 0.08 * video_from_upstream.Sample(0.75 * float2(scan_wobble - 0.020, -0.018) + float2(uv.x - aberration, uv.y + aberration * 0.3)).b;
 
-    colour = clamp(colour * 0.6 + 0.4 * colour * colour, 0.0, 1.0);
+    color = clamp(color * 0.6 + 0.4 * color * color, 0.0, 1.0);
 
     float vignette = 16.0 * uv.x * uv.y * (1.0 - uv.x) * (1.0 - uv.y);
-    colour *= pow(max(vignette, 0.0), 0.3 + pc.vignette_intensity * 0.4);
+    color *= pow(max(vignette, 0.0), 0.3 + pc.vignette_intensity * 0.4);
 
-    colour *= float3(0.95, 1.05, 0.95);
-    colour *= pc.brightness;
+    color *= float3(0.95, 1.05, 0.95);
+    color *= pc.brightness;
 
     // Phase scales with the frame height so the cycles-per-pixel ratio is
     // resolution-independent.
     float scanline_phase = 3.5 * pc.elapsed_seconds + uv.y * pc.frame_extent_in_pixels.y * 1.5;
     float scanlines = pow(clamp(0.35 + 0.35 * sin(scanline_phase), 0.0, 1.0), 1.7);
-    colour *= 0.4 + (1.0 - pc.scanline_intensity) * 0.6 + pc.scanline_intensity * 0.6 * scanlines;
+    color *= 0.4 + (1.0 - pc.scanline_intensity) * 0.6 + pc.scanline_intensity * 0.6 * scanlines;
 
-    colour *= 1.0 + 0.01 * sin(110.0 * pc.elapsed_seconds);
+    color *= 1.0 + 0.01 * sin(110.0 * pc.elapsed_seconds);
 
     float pixel_grid = clamp((fmod(fragment.clip_position.x, 2.0) - 1.0) * 2.0, 0.0, 1.0);
-    colour *= 1.0 - 0.3 * pc.scanline_intensity * pixel_grid;
+    color *= 1.0 - 0.3 * pc.scanline_intensity * pixel_grid;
 
     float grain = film_grain(original_uv, pc.elapsed_seconds, pc.grain_speed);
-    float luminance = dot(colour, float3(0.299, 0.587, 0.114));
-    colour += (grain - 0.5) * pc.grain_intensity * (1.0 - luminance * 0.5);
+    float luminance = dot(color, float3(0.299, 0.587, 0.114));
+    color += (grain - 0.5) * pc.grain_intensity * (1.0 - luminance * 0.5);
 
     if (outside_the_tube) {
-        colour = float3(0.0);
+        color = float3(0.0);
     }
 
-    return float4(clamp(colour, 0.0, 1.0), 1.0);
+    return float4(clamp(color, 0.0, 1.0), 1.0);
 }

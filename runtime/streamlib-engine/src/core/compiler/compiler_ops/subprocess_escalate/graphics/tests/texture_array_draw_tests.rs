@@ -20,14 +20,14 @@ float4 main(float4 fragment_position : SV_Position) : SV_Target {
 }
 ";
 
-/// The colour each element's texture is filled with.
+/// The color each element's texture is filled with.
 const ELEMENT_RGBA: [[u8; 4]; 3] = [[200, 10, 10, 255], [10, 200, 10, 255], [10, 10, 200, 255]];
 
 /// The side of the target, and of each element's texture.
 const SIDE: u32 = 48;
 
-/// Three textures each filled with its element's colour, registered as
-/// `element-<n>`, and a colour target registered as `array-target`; held so no
+/// Three textures each filled with its element's color, registered as
+/// `element-<n>`, and a color target registered as `array-target`; held so no
 /// slot is recycled under its registration.
 fn three_filled_textures_and_a_target(
     sandbox: &GpuContextLimitedAccess,
@@ -67,7 +67,7 @@ fn three_filled_textures_and_a_target(
             held.push(target);
             Ok(held)
         })
-        .expect("three filled textures and a colour target")
+        .expect("three filled textures and a color target")
 }
 
 /// The draw's entries for `textures`, one per element in `elements`, each

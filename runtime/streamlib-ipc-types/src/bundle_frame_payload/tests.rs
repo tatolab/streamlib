@@ -4,7 +4,7 @@
 use super::*;
 use crate::{
     ChannelsBlockDescriptorBody, ChannelsBlockSampleType, GpuPoolSlotFrameDescriptorBody,
-    ImageFrameDescriptorBody, ImageFrameH273Colour,
+    ImageFrameDescriptorBody, ImageFrameH273Color,
 };
 
 fn a_texture_descriptor() -> DataChannelPayloadDescriptor {
@@ -19,8 +19,8 @@ fn a_texture_descriptor() -> DataChannelPayloadDescriptor {
         width: 640,
         height: 360,
         format: 4,
-        colour: ImageFrameH273Colour::UNSPECIFIED,
-        colour_space: 0,
+        color: ImageFrameH273Color::UNSPECIFIED,
+        color_space: 0,
     })
 }
 

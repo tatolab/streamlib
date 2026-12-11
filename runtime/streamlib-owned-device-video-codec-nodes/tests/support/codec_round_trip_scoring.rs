@@ -36,7 +36,7 @@ pub(crate) struct Rgba8Picture {
 }
 
 impl Rgba8Picture {
-    /// A PNG's pixels, whatever its colour type.
+    /// A PNG's pixels, whatever its color type.
     pub(crate) fn read_png(path: &Path) -> Self {
         let mut decoder = png::Decoder::new(std::fs::File::open(path).expect("the PNG opens"));
         decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);

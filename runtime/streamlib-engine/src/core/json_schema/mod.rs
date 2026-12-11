@@ -28,7 +28,7 @@ pub use streamlib_runtime_client_contract::local_api_wire_contract::{
     GraphLinkComponentsOnTheWire, GraphLinkOnTheWire, GraphLinkPortRefOnTheWire,
     GraphLinkStateOnTheWire, GraphNodeComponentsOnTheWire, GraphNodeKindOnTheWire,
     GraphNodeOnTheWire, GraphNodePortOnTheWire, GraphNodePortsOnTheWire,
-    InputValueComesFromOnTheWire, InputValueReadOnTheWire, LabelledNodeGroup,
+    InputValueComesFromOnTheWire, InputValueReadOnTheWire, LabeledNodeGroup,
     LinkCarriedThroughTheFunctionNodePoolOnTheWire, MachineWideGraphOnTheWire,
     PinGroupSlotOnTheWire, PinLinkMarksOnTheWire, PortKindOnTheWire, PortStreamFactsOnTheWire,
     StreamGraphOnTheWire,
@@ -487,7 +487,7 @@ impl From<&crate::core::graph::GraphNodePorts> for GraphNodePortsOnTheWire {
 }
 
 /// `link` as `graph` answers it, each end on this runtime named by its node's name, saying what
-/// it converts and warns of as `verdict`, the judgement of its two typed ends, does.
+/// it converts and warns of as `verdict`, the judgment of its two typed ends, does.
 pub(crate) fn rendered_link(
     link: &crate::core::graph::Link,
     node_names: &NodeNamesByNodeRunId,
@@ -526,7 +526,7 @@ pub(crate) fn rendered_link(
     rendered
 }
 
-/// Mark `rendered` with what `verdict`, the judgement of its two typed ends, says it does: a
+/// Mark `rendered` with what `verdict`, the judgment of its two typed ends, says it does: a
 /// free conversion, and the warnings it gave. A link no verdict judged, one whose end is untyped,
 /// is marked with neither.
 pub(crate) fn mark_what_a_link_converts_and_warns_of(

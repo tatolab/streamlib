@@ -76,7 +76,7 @@ void main(uint3 invocation : SV_DispatchThreadID)
 
     // Chroma: filter in RGB domain (linear transform is commutative with
     // linear filtering), then convert to CbCr.
-    // 6-tap weights: center pair 0.25 each, neighbours 0.125 each.
+    // 6-tap weights: center pair 0.25 each, neighbors 0.125 each.
     float3 rgb = rgb10 * 0.25 + rgb11 * 0.25 +
         rgb00 * 0.125 + rgb01 * 0.125 +
         rgb20 * 0.125 + rgb21 * 0.125;

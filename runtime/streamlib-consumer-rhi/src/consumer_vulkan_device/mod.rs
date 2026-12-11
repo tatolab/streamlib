@@ -394,7 +394,7 @@ unsafe impl Sync for ConsumerVulkanDevice {}
 
 /// Refuse a stated memory type index an imported resource's own
 /// `VkMemoryRequirements::memoryTypeBits` cannot take — binding it anyway is
-/// undefined behaviour rather than a Vulkan error.
+/// undefined behavior rather than a Vulkan error.
 ///
 /// `checked_shl` rather than a bare shift: an index at or past
 /// VK_MAX_MEMORY_TYPES names no memory type on any device, and must be
@@ -412,6 +412,6 @@ pub(crate) fn refuse_unless_the_imported_resource_can_bind_the_stated_memory_typ
         "{importing_resource}: the exporter states memory type index \
          {stated_memory_type_index}, which the imported resource cannot bind \
          (memoryTypeBits=0x{memory_type_bits:x}) — the exporter and importer disagree \
-         on its shape, and binding anyway is undefined behaviour"
+         on its shape, and binding anyway is undefined behavior"
     )))
 }

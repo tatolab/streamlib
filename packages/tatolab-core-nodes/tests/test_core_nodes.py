@@ -18,8 +18,8 @@ PROJECT_DIRECTORY = Path(__file__).resolve().parent.parent
 NODE_MODULES = (
     "animation",
     "color",
-    "colour_grade",
-    "colour_transform",
+    "color_grade",
+    "color_transform",
     "combine_and_separate",
     "composite",
     "depth_to_points",

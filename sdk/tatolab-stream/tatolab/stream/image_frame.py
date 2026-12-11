@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The `Texture` a Texture pin's read returns: a borrowed GPU surface with its size, format, colour.
+"""The `Texture` a Texture pin's read returns: a borrowed GPU surface with its size, format, color.
 
 Built from the message's Image descriptor. It holds its
 surface against producer reuse while it lives and speaks `__dlpack__`, with
@@ -28,7 +28,7 @@ class Texture(ClaimedSurfacePixelAccess):
     """A Texture, as a Texture input pin's `read()` returns it.
 
     `surface_id` names the pooled GPU surface, `format` is its texture format's
-    wire name such as `rgba16_float`, and `colour` its H.273 description.
+    wire name such as `rgba16_float`, and `color` its H.273 description.
     A Texture output pin's `write(frame)` publishes it again.
     """
 
@@ -39,7 +39,7 @@ class Texture(ClaimedSurfacePixelAccess):
     width: int
     height: int
     format: str
-    colour: ColorInfo
+    color: ColorInfo
     timestamp_ns: int
 
     def __init__(
@@ -48,7 +48,7 @@ class Texture(ClaimedSurfacePixelAccess):
         width: int,
         height: int,
         format: str,
-        colour: ColorInfo,
+        color: ColorInfo,
         timestamp_ns: int,
     ) -> None:
         """Hold the fields a read's descriptor states, then claim the surface."""
@@ -57,7 +57,7 @@ class Texture(ClaimedSurfacePixelAccess):
             width=width,
             height=height,
             format=format,
-            colour=colour,
+            color=color,
             timestamp_ns=timestamp_ns,
         )
 
@@ -67,7 +67,7 @@ class TextureToWrite:
     """A Texture a node publishes from a texture it acquired from a pool.
 
     A Texture output pin's `write(frame_to_write)` publishes the texture's
-    slot with this extent, format and colour; the write's own `timestamp_ns`
+    slot with this extent, format and color; the write's own `timestamp_ns`
     stamps it.
     """
 
@@ -75,15 +75,15 @@ class TextureToWrite:
     width: int
     height: int
     format: str
-    colour: ColorInfo
+    color: ColorInfo
 
     @classmethod
-    def of_texture(cls, texture: "GpuSurfaceHandle", colour: ColorInfo) -> "TextureToWrite":
-        """The frame `texture` holds, described by `colour`."""
+    def of_texture(cls, texture: "GpuSurfaceHandle", color: ColorInfo) -> "TextureToWrite":
+        """The frame `texture` holds, described by `color`."""
         return cls(
             surface_id=texture.surface_id,
             width=texture.width,
             height=texture.height,
             format=texture.format,
-            colour=colour,
+            color=color,
         )

@@ -799,7 +799,7 @@ impl TexturePool {
                 .create_texture_iosurface_backed(&texture_desc)?,
             other => {
                 return Err(Error::TextureError(format!(
-                    "pooled texture importability {other:?} is not a flavour this platform \
+                    "pooled texture importability {other:?} is not a flavor this platform \
                      allocates"
                 )));
             }

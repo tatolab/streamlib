@@ -119,7 +119,7 @@ def DecodedVideoFrameProbe(
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Reports the decoder's first two Texture frames whole, then every frame's stamp.
 
-    The first two carry the whole frame because that is what the extent, colour
+    The first two carry the whole frame because that is what the extent, color
     and surface assertions read; the stamps keep coming so the encoded side's
     report has something to overlap with.
     """
@@ -137,7 +137,7 @@ def DecodedVideoFrameProbe(
             "width": frame.width,
             "height": frame.height,
             "format": frame.format,
-            "colour": dataclasses.asdict(frame.colour),
+            "color": dataclasses.asdict(frame.color),
             "timestamp_ns": frame.timestamp_ns,
         }
         if len(messages_seen) < 2:

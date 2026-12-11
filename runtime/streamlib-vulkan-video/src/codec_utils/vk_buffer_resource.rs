@@ -51,7 +51,7 @@ struct DeviceMemory {
 }
 
 // Safety: the raw pointer (`mapped_ptr`) is only dereferenced while the
-// VMA allocation is live and properly synchronised by the caller.
+// VMA allocation is live and properly synchronized by the caller.
 unsafe impl Send for DeviceMemory {}
 unsafe impl Sync for DeviceMemory {}
 
@@ -77,7 +77,7 @@ impl DeviceMemory {
             ptr::null_mut()
         };
 
-        // Optional initialisation
+        // Optional initialization
         if !mapped_ptr.is_null() {
             if let Some(data) = init_data {
                 let copy_len = data.len().min(requirements.size as usize);

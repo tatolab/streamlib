@@ -107,7 +107,7 @@ fn a_helper_exit_reclaims_the_iceoryx2_nodes_it_left_whatever_ended_it() {
             "streamlib-test/host-sweep-placement",
         )
         .expect("a node opens in the engine-owned domain");
-        // SAFETY: this process signalling itself, which is what leaves the
+        // SAFETY: this process signaling itself, which is what leaves the
         // node registered with no process behind it.
         unsafe { libc::kill(std::process::id() as libc::pid_t, libc::SIGKILL) };
         // Darwin can return from `kill` before a self-directed SIGKILL has

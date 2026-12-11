@@ -136,7 +136,7 @@ fn rgba16f_columns_of_a_limited_range_p010_luma_row(
         .collect()
 }
 
-/// Half the step between neighbouring half floats around `value`: what a
+/// Half the step between neighboring half floats around `value`: what a
 /// conversion rounding to the nearest half float may be off by.
 fn half_a_half_float_step_around(value: f32) -> f32 {
     let normal_exponent = value.abs().log2().floor().max(-14.0);
@@ -164,7 +164,7 @@ fn assert_columns_land_on_their_ten_bit_codes(luma_codes: &[u16], columns: &[[f3
     }
 }
 
-/// A limited-range BT.709 P010 grey ramp, one 10-bit luma code a column,
+/// A limited-range BT.709 P010 gray ramp, one 10-bit luma code a column,
 /// lands in an RGBA16F texture on `(code − 64) / 876` in every channel —
 /// codes one apart stay apart, which an 8-bit destination cannot hold.
 #[cfg_attr(

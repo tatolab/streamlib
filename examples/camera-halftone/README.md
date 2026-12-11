@@ -7,29 +7,29 @@ bright. The pixels never leave the GPU.
 ## What the shader does
 
 Halftone is the trick newspapers print photographs with. Dice the picture into
-cells; measure each cell's brightness from a single sample at its centre; draw
+cells; measure each cell's brightness from a single sample at its center; draw
 one dot there whose size is that brightness. Light regions get fat dots that
-touch their neighbours, dark ones get specks, and the eye averages the two back
+touch their neighbors, dark ones get specks, and the eye averages the two back
 into a picture.
 
 ```hlsl
 int2 cell = at / dial.cell_size;
-int2 centre = min(cell * dial.cell_size + dial.cell_size / 2, extent - 1);
-float4 ink = camera_frame.Load(int3(centre, 0));
+int2 center = min(cell * dial.cell_size + dial.cell_size / 2, extent - 1);
+float4 ink = camera_frame.Load(int3(center, 0));
 ```
 
 What scales with brightness is the dot's **area**, not its radius — a cell
 twice as bright is twice as covered in ink — so the radius takes a square
-root. A radius scaled by brightness directly loses the shadows: a quarter grey
+root. A radius scaled by brightness directly loses the shadows: a quarter gray
 inks one texel of the sixty-four, against nine here. The edge gets one texel of
 feather for a reason worth knowing too, and the shader says which.
 
 **Every invocation reads a texel it does not write.** That is the one line
 worth carrying away, and it is what separates this from a per-texel grade like
 `camera-compute-kernel`'s: 64 invocations in an 8×8 cell all sample the same
-centre texel, and each writes only its own. A gather like that cannot run in
+center texel, and each writes only its own. A gather like that cannot run in
 place — an invocation early in the cell would overwrite the sample its
-neighbours have not read yet — so the effect needs a texture to read and a
+neighbors have not read yet — so the effect needs a texture to read and a
 different texture to write, which is exactly the two-binding shape the kernel
 declares.
 
@@ -107,8 +107,8 @@ self.halftone_kernel.dispatch(
   writes are visible. This effect is one pass, so it needs no
   `kernel_dispatch_batch()` scope.
 - **The kernel's output is an engine-owned texture named by surface id.** The
-  node writes it with `TextureToWrite.of_texture(texture, frame.colour)`, so
-  the frame downstream carries that id, an extent, the camera's colour and its
+  node writes it with `TextureToWrite.of_texture(texture, frame.color)`, so
+  the frame downstream carries that id, an extent, the camera's color and its
   timestamp. Pixels never ride a link.
 
 ### The three dials, and how they reach the shader
@@ -222,17 +222,17 @@ Four edits worth making, in rising order of how much they teach:
   drop it to 3 and the picture comes back. No shader change — it is a push
   constant.
 - **Scale the radius by luma directly** — drop the `sqrt` — and watch the
-  shadows collapse. Against a colour-bar pattern the magenta, red and blue bars
+  shadows collapse. Against a color-bar pattern the magenta, red and blue bars
   go to near-black while the four brighter than them screen fine. It is the
   clearest demonstration here that a halftone's tone lives in dot *area*.
 - **Drop the feather.** Replace the `smoothstep` coverage with
-  `float coverage = distance_from_centre <= radius ? 1.0 : 0.0;`. Still
+  `float coverage = distance_from_center <= radius ? 1.0 : 0.0;`. Still
   recognisably halftone on a still frame, and visibly crawling once you move —
   a dot's radius changes by a fraction of a texel per frame, and a hard edge can
   only move a whole texel at a time.
-- **Screen the dots monochrome.** Replace `ink.rgb` in `dot_colour` with
+- **Screen the dots monochrome.** Replace `ink.rgb` in `dot_color` with
   `float3(luma)` and the picture becomes true black-and-white newsprint rather
-  than a colour screen.
+  than a color screen.
 
 Two edits that fail on purpose, because each failure is the contract stating
 itself:
@@ -267,5 +267,5 @@ records the edit in the project's history and applies it to the running stream.
 | `device_id` | `camerasource` | Capture device — a V4L2 path (`/dev/video2`) on Linux, an AVFoundation unique ID on macOS. Absent picks the first device found. |
 | `max_width` / `max_height` | `camerasource` | Resolution cap; the negotiated format is clamped to fit. |
 | `cell_size` | `halftonecompute` | Pixels across one dot cell; bigger is a coarser screen. At least 2. |
-| `dot_boost` | `halftonecompute` | How far a dot's ink is lifted above the colour it sampled; above 0.0. |
-| `background_level` | `halftonecompute` | The grey the paper is, 0.0 black to 1.0 white. |
+| `dot_boost` | `halftonecompute` | How far a dot's ink is lifted above the color it sampled; above 0.0. |
+| `background_level` | `halftonecompute` | The gray the paper is, 0.0 black to 1.0 white. |

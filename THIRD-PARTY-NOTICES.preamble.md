@@ -1,7 +1,7 @@
 # Third-party notices
 
 StreamLib distributes third-party code. This file reproduces each dependency's
-copyright notice and licence text as of its last regeneration, as BSD-3 and MIT
+copyright notice and license text as of its last regeneration, as BSD-3 and MIT
 require of a binary distribution and as Apache-2.0 §4(d) requires of upstream
 `NOTICE` contents. Regeneration is a manual step, so a dependency added since
 then may not be listed — please report one rather than assume it was excluded
@@ -13,7 +13,7 @@ rather than a per-artifact subset, because over-attribution costs a longer file
 and under-attribution is a term unmet.
 
 **Generated — do not edit.** Regenerate with
-`scripts/generate-third-party-notices.sh`; the licence policy that decides what may appear
+`scripts/generate-third-party-notices.sh`; the license policy that decides what may appear
 here lives in `deny.toml` and is enforced on every pull request. StreamLib's own
 terms are in [`LICENSE`](LICENSE) and are not reproduced below.
 

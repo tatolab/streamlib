@@ -3,7 +3,7 @@
 
 """A Scene Render node lights a stage's dome light from its image: it draws the image into a
 cube turned as the dome is, prefilters it on the GPU into the reflections and irradiance cubes
-the colour pass binds, once when the stage is taken up and again only when the image or the
+the color pass binds, once when the stage is taken up and again only when the image or the
 dome's turn changes, and binds small placeholders while there is none. Each image its materials
 read is drawn into a texture with a mip chain the engine fills."""
 
@@ -80,7 +80,7 @@ def a_room_lit_by_a_sky(tmp_path: Path) -> Path:
     return room
 
 
-def kernel_labelled(ctx, name: str):
+def kernel_labeled(ctx, name: str):
     (kernel,) = [
         kernel
         for kernel in ctx.gpu_full_access.kernels
@@ -89,17 +89,17 @@ def kernel_labelled(ctx, name: str):
     return kernel
 
 
-def the_colour_bindings(ctx) -> dict:
+def the_color_bindings(ctx) -> dict:
     return ctx.gpu_full_access.kernels[0].draws[-1]["bindings"]
 
 
-def test_a_dome_lights_the_colour_pass_from_cubes_prefiltered_from_its_image(tmp_path: Path):
+def test_a_dome_lights_the_color_pass_from_cubes_prefiltered_from_its_image(tmp_path: Path):
     each_frame, ctx, states, _, _ = a_scene_render()
     states.waiting.append(SceneState(str(a_room_lit_by_a_sky(tmp_path))))
     each_frame(ctx)
 
     assert not ctx.not_ready, ctx.not_ready
-    image_to_cube = kernel_labelled(ctx, "image-to-cube")
+    image_to_cube = kernel_labeled(ctx, "image-to-cube")
     source_side = source_side_for(64)
     assert [draw["color_target_array_layers"] for draw in image_to_cube.draws] == [
         [face] for face in range(CUBE_FACES)
@@ -115,7 +115,7 @@ def test_a_dome_lights_the_colour_pass_from_cubes_prefiltered_from_its_image(tmp
     assert unpacked[:12] == (1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0)
     assert unpacked[12:] == (3, 0)
 
-    specular_draws = kernel_labelled(ctx, "specular").draws
+    specular_draws = kernel_labeled(ctx, "specular").draws
     assert [(draw["color_target_mip_levels"], draw["color_target_array_layers"]) for draw in specular_draws] == [
         ([level], [face]) for level in range(SPECULAR_LEVELS) for face in range(CUBE_FACES)
     ]
@@ -126,14 +126,14 @@ def test_a_dome_lights_the_colour_pass_from_cubes_prefiltered_from_its_image(tmp
     assert [draw["extent"] for draw in specular_draws[::CUBE_FACES]] == [
         (SPECULAR_SIDE >> level, SPECULAR_SIDE >> level) for level in range(SPECULAR_LEVELS)
     ]
-    bound = the_colour_bindings(ctx)
+    bound = the_color_bindings(ctx)
     specular, irradiance = bound["environment_specular"], bound["environment_irradiance"]
     assert specular is specular_draws[0]["color_targets"][0]
     assert (specular.cube, specular.width, specular.mip_level_count) == (True, SPECULAR_SIDE, SPECULAR_LEVELS)
     assert (irradiance.cube, irradiance.width) == (True, IRRADIANCE_SIDE)
-    assert len(kernel_labelled(ctx, "irradiance").draws) == CUBE_FACES
-    assert len(kernel_labelled(ctx, "dfg").draws) == 1
-    assert image.closed, "only the cubes the colour pass and the tone map read are kept"
+    assert len(kernel_labeled(ctx, "irradiance").draws) == CUBE_FACES
+    assert len(kernel_labeled(ctx, "dfg").draws) == 1
+    assert image.closed, "only the cubes the color pass and the tone map read are kept"
     assert not specular.closed and not irradiance.closed and not source.closed
     (tone_map,) = [
         draw
@@ -154,9 +154,9 @@ def test_the_cubes_are_made_again_only_when_the_dome_turns(tmp_path: Path):
     states.waiting.append(SceneState(room, THE_FLOOR_RAISED))
     each_frame(ctx)
 
-    image_to_cube = kernel_labelled(ctx, "image-to-cube")
+    image_to_cube = kernel_labeled(ctx, "image-to-cube")
     assert len(image_to_cube.draws) == CUBE_FACES, "no frame and no moved prim prefilters again"
-    first = the_colour_bindings(ctx)["environment_specular"]
+    first = the_color_bindings(ctx)["environment_specular"]
 
     states.waiting.append(SceneState(room, THE_SKY_TURNED))
     each_frame(ctx)
@@ -167,8 +167,8 @@ def test_the_cubes_are_made_again_only_when_the_dome_turns(tmp_path: Path):
         0.0, 0.0, -1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0,
     ]
     assert first.closed
-    assert the_colour_bindings(ctx)["environment_specular"] is not first
-    assert len(kernel_labelled(ctx, "dfg").draws) == 1, "the table is drawn once for the node"
+    assert the_color_bindings(ctx)["environment_specular"] is not first
+    assert len(kernel_labeled(ctx, "dfg").draws) == 1, "the table is drawn once for the node"
 
 
 def test_a_stage_without_a_dome_image_binds_placeholders_and_prefilters_nothing(tmp_path: Path):
@@ -176,11 +176,11 @@ def test_a_stage_without_a_dome_image_binds_placeholders_and_prefilters_nothing(
     states.waiting.append(SceneState(str(the_room(tmp_path))))
     each_frame(ctx)
 
-    bound = the_colour_bindings(ctx)
+    bound = the_color_bindings(ctx)
     assert bound["environment_specular"] is bound["environment_irradiance"]
     assert (bound["environment_specular"].cube, bound["environment_specular"].width) == (True, PLACEHOLDER_SIDE)
-    assert len(kernel_labelled(ctx, "placeholder").draws) == CUBE_FACES
-    assert kernel_labelled(ctx, "image-to-cube").draws == []
+    assert len(kernel_labeled(ctx, "placeholder").draws) == CUBE_FACES
+    assert kernel_labeled(ctx, "image-to-cube").draws == []
 
 
 def test_a_dome_image_the_gpu_refuses_is_warned_about_and_the_scene_is_still_drawn(
@@ -201,7 +201,7 @@ def test_a_dome_image_the_gpu_refuses_is_warned_about_and_the_scene_is_still_dra
     assert not ctx.not_ready, ctx.not_ready
     assert len(render.writes) == 3
     assert len(warned) == 1 and "sky.hdr" in warned[0], warned
-    assert the_colour_bindings(ctx)["environment_specular"].width == PLACEHOLDER_SIDE
+    assert the_color_bindings(ctx)["environment_specular"].width == PLACEHOLDER_SIDE
 
 
 def test_each_image_is_drawn_into_a_full_chain_the_engine_fills_once(tmp_path: Path):
@@ -215,7 +215,7 @@ def test_each_image_is_drawn_into_a_full_chain_the_engine_fills_once(tmp_path: P
     (copied,) = image_copy_draws(ctx)
     (chained,) = copied["color_targets"]
     assert copied["color_target_mip_levels"] == [0]
-    assert chained is the_colour_bindings(ctx)["images"][0] is the_colour_bindings(ctx)["clamped_images"][0]
+    assert chained is the_color_bindings(ctx)["images"][0] is the_color_bindings(ctx)["clamped_images"][0]
     assert copied["bindings"]["staged_image"].closed, "the written image is let go once copied"
     levels = max(chained.width, chained.height).bit_length()
     assert (chained.mip_level_count, chained.fills) == (levels, 0 if levels == 1 else 1)

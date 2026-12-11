@@ -16,7 +16,7 @@ table. Linux only.
     select, with no kernel module and no grant; `auto` (the default), the
     loopback camera where it is permitted and PipeWire otherwise.
   - The engine converts each RGBA frame into YUYV on the GPU; the camera's
-    format follows the first frame's extent and colour, and an extent change
+    format follows the first frame's extent and color, and an extent change
     re-negotiates it. A frame of odd width drops every later frame.
   - Without write access to `/dev/v4l2loopback` the loopback backend refuses,
     naming `tatolab enable-virtual-camera`, the one-time command that loads the

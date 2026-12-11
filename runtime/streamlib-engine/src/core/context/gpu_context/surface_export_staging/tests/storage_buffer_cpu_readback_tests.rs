@@ -80,9 +80,9 @@ fn a_device_local_tensor_crossing_to_a_helper_is_read_through_its_staging() {
     };
     let layout = face_points_layout();
     let tensor = gpu
-        .acquire_storage_buffer_of_flavour(
+        .acquire_storage_buffer_of_flavor(
             &layout,
-            crate::core::context::StorageBufferAllocationFlavour::CrossesToAHelperProcess,
+            crate::core::context::StorageBufferAllocationFlavor::CrossesToAHelperProcess,
         )
         .expect("acquire a tensor that crosses to a helper");
     // Stamped on the device, as a producer's write lands: copied in from a

@@ -312,7 +312,7 @@ fn a_type_outside_the_stream_package_is_refused() {
 /// imports `Label` beside `Description`; a port without one renders no `Label`, and a label this
 /// generator cannot quote is refused naming its port.
 #[test]
-fn a_labelled_built_in_port_renders_its_label_beside_its_description() {
+fn a_labeled_built_in_port_renders_its_label_beside_its_description() {
     let mut descriptor = texture_tinter_descriptor_with_settings();
     descriptor["inputs"][0]["label"] = json!("Picture to tint");
     descriptor["outputs"][0]["label"] = json!("Tinted picture");

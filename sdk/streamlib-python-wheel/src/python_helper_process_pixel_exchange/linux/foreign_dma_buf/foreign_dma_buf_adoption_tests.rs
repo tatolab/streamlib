@@ -42,7 +42,7 @@ fn check_in_request() -> serde_json::Value {
 #[test]
 fn an_adopted_foreign_fd_is_resolvable_with_its_declared_geometry() {
     let share = SurfaceShareUnderTest::start("adoption");
-    let exchange_client = share.exchange_client_labelled("adoption-under-test");
+    let exchange_client = share.exchange_client_labeled("adoption-under-test");
     let foreign_fd = a_foreign_memory_fd();
 
     let (check_in_response, _no_fds) = exchange_client
@@ -97,7 +97,7 @@ fn an_adopted_foreign_fd_is_resolvable_with_its_declared_geometry() {
 #[test]
 fn releasing_an_adoption_removes_the_registration() {
     let share = SurfaceShareUnderTest::start("adoption-release");
-    let exchange_client = share.exchange_client_labelled("adoption-under-test");
+    let exchange_client = share.exchange_client_labeled("adoption-under-test");
     let foreign_fd = a_foreign_memory_fd();
 
     let (check_in_response, _no_fds) = exchange_client
@@ -165,7 +165,7 @@ fn a_pixel_registration_of(
 #[test]
 fn a_multi_plane_opaque_fd_pixel_buffer_is_refused_by_name() {
     let share = SurfaceShareUnderTest::start("opaque-pixel-multi-plane");
-    let exchange_client = share.exchange_client_labelled("adoption-under-test");
+    let exchange_client = share.exchange_client_labeled("adoption-under-test");
     let surface_id = a_pixel_registration_of(
         &exchange_client,
         "opaque_fd",
@@ -184,7 +184,7 @@ fn a_multi_plane_opaque_fd_pixel_buffer_is_refused_by_name() {
     );
     assert!(
         refusal.contains("opaque_fd") && refusal.contains("2 planes"),
-        "the refusal must name the flavour and the plane count: {refusal:?}"
+        "the refusal must name the flavor and the plane count: {refusal:?}"
     );
 }
 
@@ -194,7 +194,7 @@ fn a_multi_plane_opaque_fd_pixel_buffer_is_refused_by_name() {
 #[test]
 fn an_opaque_fd_pixel_buffer_without_a_memory_type_index_is_refused_by_name() {
     let share = SurfaceShareUnderTest::start("opaque-pixel-no-index");
-    let exchange_client = share.exchange_client_labelled("adoption-under-test");
+    let exchange_client = share.exchange_client_labeled("adoption-under-test");
     let surface_id =
         a_pixel_registration_of(&exchange_client, "opaque_fd", 1, serde_json::json!({}));
 
@@ -216,7 +216,7 @@ fn an_opaque_fd_pixel_buffer_without_a_memory_type_index_is_refused_by_name() {
 #[test]
 fn a_pixel_buffer_of_an_unknown_handle_type_is_refused_by_name() {
     let share = SurfaceShareUnderTest::start("unknown-pixel-handle");
-    let exchange_client = share.exchange_client_labelled("adoption-under-test");
+    let exchange_client = share.exchange_client_labeled("adoption-under-test");
     let surface_id = a_pixel_registration_of(
         &exchange_client,
         "win32_kmt",
@@ -258,7 +258,7 @@ fn a_padded_nv12_layout() -> (u64, PixelPlanesWithinOneAllocation) {
 #[test]
 fn an_adopted_padded_nv12_frame_checks_out_with_its_plane_layout() {
     let share = SurfaceShareUnderTest::start("adoption-nv12-layout");
-    let exchange_client = share.exchange_client_labelled("adoption-under-test");
+    let exchange_client = share.exchange_client_labeled("adoption-under-test");
     let (allocation_byte_size, planes) = a_padded_nv12_layout();
     let foreign_fd = a_foreign_memory_fd();
 
@@ -393,7 +393,7 @@ fn a_tiled_bgra_texture() -> ForeignDmaBufTextureWithATiledModifier {
 #[test]
 fn a_tiled_bgra_dma_buf_registers_as_a_texture_with_its_modifier() {
     let share = SurfaceShareUnderTest::start("adoption-tiled-texture");
-    let exchange_client = share.exchange_client_labelled("adoption-under-test");
+    let exchange_client = share.exchange_client_labeled("adoption-under-test");
     let foreign_fd = a_foreign_memory_fd();
 
     let adopted_surface_id = exchange_client

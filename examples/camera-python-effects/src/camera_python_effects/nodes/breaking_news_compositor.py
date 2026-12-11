@@ -174,7 +174,7 @@ def BreakingNewsCompositor(
             ),
         )
         video_to_downstream.write(
-            TextureToWrite.of_texture(composited, video.colour),
+            TextureToWrite.of_texture(composited, video.color),
             timestamp_ns=video.timestamp_ns,
         )
 

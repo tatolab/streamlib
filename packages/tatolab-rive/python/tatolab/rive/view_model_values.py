@@ -18,10 +18,10 @@ from tatolab.stream import named_pin_type
 )
 @dataclass(frozen=True)
 class ViewModelValues:
-    """A map from view-model property path to the value assigned to it, travelling as UTF-8 JSON.
+    """A map from view-model property path to the value assigned to it, traveling as UTF-8 JSON.
 
     A number goes to a number property, text to a string or enum property, a boolean to a
-    boolean property, `0xAARRGGBB` or `"#RRGGBB"` to a colour property, and anything but `False`
+    boolean property, `0xAARRGGBB` or `"#RRGGBB"` to a color property, and anything but `False`
     fires a trigger.
     """
 

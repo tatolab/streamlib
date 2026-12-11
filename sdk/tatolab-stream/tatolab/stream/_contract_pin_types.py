@@ -134,7 +134,7 @@ class MenuPinType(TypedDict):
 
 
 class ColorPinType(TypedDict):
-    """An sRGB colour with alpha."""
+    """An sRGB color with alpha."""
 
     type: Literal["color"]
 
@@ -743,7 +743,7 @@ BUILT_IN_PIN_TYPES: tuple[PinTypeDescription, ...] = (
     PinTypeDescription(
         name="color",
         label="Color",
-        documentation="An sRGB colour with alpha, four numbers from 0 to 1.",
+        documentation="An sRGB color with alpha, four numbers from 0 to 1.",
         flows=("value", "stream"),
         annotations=("meaning", "control"),
         python_forms=("Color",),

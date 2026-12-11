@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """Scene Render finds each pixel's ambient occlusion after its depth and normals pass, in two
-passes the same every frame, and the colour pass dims the dome's light by it; turned off, or in
+passes the same every frame, and the color pass dims the dome's light by it; turned off, or in
 the editor view, the dome's light is left whole."""
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from scene_render_stand_ins import (
     ValueInput,
     a_camera_at,
     a_scene_render,
-    kernel_labelled,
+    kernel_labeled,
     the_room,
 )
 from tatolab.scene import SceneState, _native, scene_render_occlusion
@@ -104,14 +104,14 @@ def test_the_occlusion_passes_read_in_one_block_of_push_constants():
     assert numbers[15] == 1.0, "a perspective view"
 
 
-def test_each_frame_finds_the_occlusion_from_its_depth_and_normals_and_the_colour_pass_reads_it(tmp_path: Path):
+def test_each_frame_finds_the_occlusion_from_its_depth_and_normals_and_the_color_pass_reads_it(tmp_path: Path):
     each_frame, ctx, states, _, _ = a_scene_render()
     states.waiting.append(SceneState(str(the_room(tmp_path))))
     each_frame(ctx)
     each_frame(ctx)
-    colour_kernel, depth_kernel = ctx.gpu_full_access.kernels[:2]
-    scan_kernel = kernel_labelled(ctx, "scene-render-occlusion-scan")
-    smoothing_kernel = kernel_labelled(ctx, "scene-render-occlusion-smoothing")
+    color_kernel, depth_kernel = ctx.gpu_full_access.kernels[:2]
+    scan_kernel = kernel_labeled(ctx, "scene-render-occlusion-scan")
+    smoothing_kernel = kernel_labeled(ctx, "scene-render-occlusion-smoothing")
 
     nearness, normals = depth_kernel.draws[-1]["color_targets"]
     scan = scan_kernel.draws[-1]
@@ -122,7 +122,7 @@ def test_each_frame_finds_the_occlusion_from_its_depth_and_normals_and_the_colou
     assert smoothing["bindings"] == {SCANNED_BINDING: scanned}
     assert smoothing["push_constants"] == scan["push_constants"]
     (occlusion,) = smoothing["color_targets"]
-    assert colour_kernel.draws[-1]["bindings"][AMBIENT_OCCLUSION_BINDING] is occlusion
+    assert color_kernel.draws[-1]["bindings"][AMBIENT_OCCLUSION_BINDING] is occlusion
     assert scan_kernel.draws[0]["push_constants"] == scan["push_constants"], "a still view scans the same"
 
 
@@ -131,17 +131,17 @@ def test_turned_off_the_occlusion_is_not_drawn_its_targets_are_let_go_and_the_do
     each_frame, ctx, states, _, _ = a_scene_render(ambient_occlusion=turned_on)
     states.waiting.append(SceneState(str(the_room(tmp_path))))
     each_frame(ctx)
-    colour_kernel = ctx.gpu_full_access.kernels[0]
-    occlusion = colour_kernel.draws[-1]["bindings"][AMBIENT_OCCLUSION_BINDING]
-    scan_kernel = kernel_labelled(ctx, "scene-render-occlusion-scan")
+    color_kernel = ctx.gpu_full_access.kernels[0]
+    occlusion = color_kernel.draws[-1]["bindings"][AMBIENT_OCCLUSION_BINDING]
+    scan_kernel = kernel_labeled(ctx, "scene-render-occlusion-scan")
     (scanned,) = scan_kernel.draws[-1]["color_targets"]
 
     turned_on.value = False
     each_frame(ctx)
 
-    assert len(scan_kernel.draws) == 1 and len(kernel_labelled(ctx, "scene-render-occlusion-smoothing").draws) == 1
+    assert len(scan_kernel.draws) == 1 and len(kernel_labeled(ctx, "scene-render-occlusion-smoothing").draws) == 1
     assert occlusion.closed and scanned.closed
-    stand_in = colour_kernel.draws[-1]["bindings"][AMBIENT_OCCLUSION_BINDING]
+    stand_in = color_kernel.draws[-1]["bindings"][AMBIENT_OCCLUSION_BINDING]
     assert (stand_in.width, stand_in.height) == (1, 1)
 
 
@@ -153,8 +153,9 @@ def test_a_gpu_refusing_the_occlusion_draws_the_picture_without_it_warning_once(
     # The reflections, whose pictures are of the format too, are left out.
     each_frame, ctx, states, render, _ = a_scene_render(reflections=ValueInput(False))
     acquire_texture = ctx.gpu_limited_access.acquire_texture
-    # The frame's normals, light and card light are the first three of the format at its size.
-    granted = [3]
+    # The frame's normals, light, video light and card light are the first four of the format at
+    # its size.
+    granted = [4]
 
     def refusing_the_occlusion(width: int, height: int, texture_format: str, *rest: Any, **keywords: Any) -> Any:
         if (width, height, texture_format) == (64, 32, OCCLUSION_FORMAT):
@@ -169,7 +170,7 @@ def test_a_gpu_refusing_the_occlusion_draws_the_picture_without_it_warning_once(
     each_frame(ctx)
 
     assert len(render.writes) == 2, "the picture is still drawn"
-    assert kernel_labelled(ctx, "scene-render-occlusion-scan").draws == []
+    assert kernel_labeled(ctx, "scene-render-occlusion-scan").draws == []
     assert ctx.gpu_full_access.kernels[0].draws[-1]["bindings"][AMBIENT_OCCLUSION_BINDING].width == 1
     assert warned == ["Scene Render draws without ambient occlusion at 64x32: the GPU refused a rgba16_float texture"]
 

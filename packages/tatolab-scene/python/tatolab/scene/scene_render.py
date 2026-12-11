@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """`SceneRender`: a Scene node's stage drawn from its camera, with its lights and materials, into
-a colour picture and a depth picture, and into an editor view from a view camera an editor
+a color picture and a depth picture, and into an editor view from a view camera an editor
 steers, with the prim drawn at a point of that view picked.
 
 The node opens the same stage the Scene node linked to it holds, from the `SceneState` it sends,
@@ -17,7 +17,7 @@ a dome sends is dimmed where the scene hides the sky, by the ambient occlusion
 rest of the scene in place of the dome where `scene_render_reflections` finds it in the picture.
 A rect or disk light lights
 from its whole face, through the table `scene_render_area_lights` holds. The stage camera's
-picture is anti-aliased and blooms between its colour pass and its tone map, as
+picture is anti-aliased and blooms between its color pass and its tone map, as
 `scene_render_finish` draws it.
 
 Each call reports the time the node spends on it as the timing `whole frame`, and on each part of
@@ -53,7 +53,7 @@ from tatolab.stream import (
     log,
     node,
 )
-from tatolab.stream.colour_config import DEFAULT_DISPLAY, DEFAULT_VIEW
+from tatolab.stream.color_config import DEFAULT_DISPLAY, DEFAULT_VIEW
 
 from . import _native
 from .scene_render_area_lights import AreaLightTable
@@ -69,13 +69,16 @@ from .scene_render_frame_passes import (
     CARD_LIGHT_FORMAT,
     DEPTH_ATTACHMENT,
     DRAWN_AND_READ_USAGE,
-    HDR_COLOUR,
-    HDR_COLOUR_FORMAT,
+    HDR_COLOR,
+    HDR_COLOR_FORMAT,
     NEARNESS,
     NORMALS,
     NORMALS_FORMAT,
     SHOWN_AS_IT_ARRIVES,
     SHOWN_AS_IT_ARRIVES_FORMAT,
+    VIDEO_LIGHT,
+    VIDEO_LIGHT_FORMAT,
+    FinishedLight,
     FramePass,
     PassTargets,
     create_tone_map_kernel,
@@ -94,7 +97,7 @@ from .scene_render_time_samples import CameraTimeSamplesPlayed
 from .scene_render_timings import timed
 from .scene_render_card_slots import CARD_IMAGE_SLOTS, MOST_CARDS_MAPPED
 from .scene_render_shaders import (
-    SCENE_RENDER_COLOUR_FRAGMENT_SLANG,
+    SCENE_RENDER_COLOR_FRAGMENT_SLANG,
     SCENE_RENDER_DEPTH_FRAGMENT_SLANG,
     SCENE_RENDER_PICK_FRAGMENT_SLANG,
     SCENE_RENDER_PUSH_CONSTANT_SIZE,
@@ -105,7 +108,7 @@ from .scene_render_card_images import CameraCardImages, CardImages, card_slots_o
 from .scene_render_instances import CopiesDrawn
 from .scene_render_push_constants import push_constants
 from .scene_render_targets import (
-    COLOUR_BLEND,
+    COLOR_BLEND,
     DEPTH_ATTACHMENT_FORMAT,
     DEPTH_ATTACHMENT_USAGE,
     DEPTH_DRAWN_USAGE,
@@ -114,9 +117,9 @@ from .scene_render_targets import (
     DRAWN_AND_SAMPLED_USAGE,
     PICK_TEXTURE_FORMAT,
     RENDER_TEXTURE_FORMAT,
-    SCENE_LINEAR_COLOUR,
+    SCENE_LINEAR_COLOR,
     SCENE_LINEAR_FORMAT,
-    SCENE_RENDER_COLOUR,
+    SCENE_RENDER_COLOR,
     VERTEX_INPUT,
 )
 from .scene_state import SceneState
@@ -157,7 +160,7 @@ EDITOR_VIEW_ROW_KIND = "EditorView"
         "wide as its video, facing +Z (-Y in a Z-up stage); its nearest part comes `relief` "
         "toward its front (0.15 unless set), and unless `castShadow` is false it casts a soft "
         "shadow of its cut-out onto the set from each light that casts one, keeping "
-        "`shadowStrength` (1) of the light. Its video is matched to the set by its `exposure` in stops (0), `whiteBalance`, the colour "
+        "`shadowStrength` (1) of the light. Its video is matched to the set by its `exposure` in stops (0), `whiteBalance`, the color "
         "temperature it was shot under in kelvin (6504, lower cools it), and `tint` (white). Wire those "
         "through the Scene node's `prim_inputs`. The first four elements of `cards` are drawn, "
         "for the first eight camera cards and backgrounds of the stage.\n\n"
@@ -172,7 +175,7 @@ EDITOR_VIEW_ROW_KIND = "EditorView"
         "63 degrees tall field of view Face landmarks sees through, so props land on the face "
         "in the background. With no face in sight, the anchor holds where it last was. A "
         "`HeadOccluder` prim under the anchor hides what is behind the head, such as the arms "
-        "of glasses, and is not drawn itself: it sits just behind the head's centre, `radii` "
+        "of glasses, and is not drawn itself: it sits just behind the head's center, `radii` "
         "long (7.2, 11 and 7 cm unless set), inside the temples and behind the eyes and the "
         "nose's bridge, and is as square as a head seen from above, flat at its sides and back, "
         "so glasses arms resting on the temples hide on the far side; its own "
@@ -407,7 +410,7 @@ def SceneRender(
 
     While `view_camera` is set it also draws `editor_view` and reports the `EditorView` row; a
     GPU that refuses the editor view's targets skips that view alone, warning once. A new
-    `pick_at` draws the pick pass, which drops what the colour pass drops, and reads back the
+    `pick_at` draws the pick pass, which drops what the color pass drops, and reads back the
     mesh drawn at its pixel.
 
     Each frame copies in the newest images wired into each of the first four elements of
@@ -423,11 +426,11 @@ def SceneRender(
         "cull_mode": "none",
         "samplers": IMAGE_SAMPLERS,
     }
-    colour_kernel = ctx.gpu_full_access.create_graphics_kernel(
-        color_attachment_formats=[HDR_COLOUR_FORMAT, SHOWN_AS_IT_ARRIVES_FORMAT],
-        fragment_source=SCENE_RENDER_COLOUR_FRAGMENT_SLANG,
-        color_blend=COLOUR_BLEND,
-        label="scene-render-colour",
+    color_kernel = ctx.gpu_full_access.create_graphics_kernel(
+        color_attachment_formats=[HDR_COLOR_FORMAT, SHOWN_AS_IT_ARRIVES_FORMAT, VIDEO_LIGHT_FORMAT],
+        fragment_source=SCENE_RENDER_COLOR_FRAGMENT_SLANG,
+        color_blend=COLOR_BLEND,
+        label="scene-render-color",
         **{
             **kernel_arguments,
             "samplers": {
@@ -473,12 +476,13 @@ def SceneRender(
     scene_linear_ring = NodeOutputTextureRing(SCENE_LINEAR_FORMAT, DRAWN_AND_SAMPLED_USAGE)
     depth_ring = NodeOutputTextureRing(DEPTH_TEXTURE_FORMAT, DEPTH_HANDED_ON_USAGE)
     editor_ring = NodeOutputTextureRing(RENDER_TEXTURE_FORMAT, DRAWN_AND_SAMPLED_USAGE)
-    # What a picture's light is drawn into before the tone map: its depth attachment, the light
-    # and the share of it shown as it arrives.
+    # What a picture's light is drawn into before the tone map: its depth attachment, the light,
+    # the share of it shown as it arrives and that video's light.
     light_targets = {
         DEPTH_ATTACHMENT: (DEPTH_ATTACHMENT_FORMAT, DEPTH_ATTACHMENT_USAGE),
-        HDR_COLOUR: (HDR_COLOUR_FORMAT, DRAWN_AND_READ_USAGE),
+        HDR_COLOR: (HDR_COLOR_FORMAT, DRAWN_AND_READ_USAGE),
         SHOWN_AS_IT_ARRIVES: (SHOWN_AS_IT_ARRIVES_FORMAT, DRAWN_AND_READ_USAGE),
+        VIDEO_LIGHT: (VIDEO_LIGHT_FORMAT, DRAWN_AND_READ_USAGE),
     }
     editor_targets = PassTargets(light_targets)
     # The stage camera's picture adds the depth and normals pass's targets, its nearness copied
@@ -488,8 +492,9 @@ def SceneRender(
             DEPTH_ATTACHMENT: light_targets[DEPTH_ATTACHMENT],
             NEARNESS: (DEPTH_TEXTURE_FORMAT, DEPTH_DRAWN_USAGE),
             NORMALS: (NORMALS_FORMAT, DRAWN_AND_READ_USAGE),
-            HDR_COLOUR: light_targets[HDR_COLOUR],
+            HDR_COLOR: light_targets[HDR_COLOR],
             SHOWN_AS_IT_ARRIVES: light_targets[SHOWN_AS_IT_ARRIVES],
+            VIDEO_LIGHT: light_targets[VIDEO_LIGHT],
             CARD_LIGHT: (CARD_LIGHT_FORMAT, DRAWN_AND_READ_USAGE),
         }
     )
@@ -512,7 +517,7 @@ def SceneRender(
     # What every draw of this frame takes: the drawing's, with the camera cards' images bound,
     # and which image slot each card draws from.
     drawn_this_frame: "dict[str, Any]" = {}
-    # What the colour pass binds beside them: the light of the scene's dome light.
+    # What the color pass binds beside them: the light of the scene's dome light.
     lit_by: "dict[str, Any]" = {}
     card_slots: "tuple[int, int]" = (0, 0)
     held_face_points = FacePoints()
@@ -584,7 +589,7 @@ def SceneRender(
         draw_arguments: "dict[str, Any]",
     ) -> "tuple[str | None, int | None]":
         """The path of the mesh the pick pass draws at `pick`'s pixel of the editor view, drawn
-        with `draw_arguments` as the colour pass draws it there, and which copy of an instanced
+        with `draw_arguments` as the color pass draws it there, and which copy of an instanced
         object it is, from 0; `None` for each where none is. Raises `RuntimeError` when the GPU
         refuses the pick target."""
         nonlocal pick_target
@@ -671,21 +676,20 @@ def SceneRender(
             gpu,
             [
                 *instanced_copies.with_the_copies(
-                    colour_pass(editor_targets, view_size, constants, draw_arguments,
+                    color_pass(editor_targets, view_size, constants, draw_arguments,
                                 {**occlusion.binding(gpu, False), **scene_reflections.binding(gpu, False)})
                 ),
                 tone_map_pass(
                     tone_map_kernel,
-                    editor_targets,
                     target,
                     view_size,
                     exposure.get(),
-                    (editor_targets[HDR_COLOUR], editor_targets[HDR_COLOUR], 0.0, editor_targets[HDR_COLOUR], 0.0),
+                    (FinishedLight.drawn_into(editor_targets), editor_targets[HDR_COLOR], 0.0, editor_targets[HDR_COLOR], 0.0),
                     environment_light.backdrop(gpu, view),
                 ),
             ],
         )
-        editor_view.write(TextureToWrite.of_texture(target, SCENE_RENDER_COLOUR), timestamp_ns=ctx.time)
+        editor_view.write(TextureToWrite.of_texture(target, SCENE_RENDER_COLOR), timestamp_ns=ctx.time)
         pick = pick_at.get()
         if pick is not None and pick != pick_taken:
             try:
@@ -713,7 +717,7 @@ def SceneRender(
             properties["shown"] = placement_of(shown_path)
         return [{"path": EDITOR_VIEW_ROW_PATH, "kind": EDITOR_VIEW_ROW_KIND, "properties": properties}]
 
-    def colour_pass(
+    def color_pass(
         targets: PassTargets,
         extent: "tuple[int, int]",
         constants: bytes,
@@ -724,12 +728,12 @@ def SceneRender(
         shadows, the area lights' table, and the ambient occlusion and reflections
         `occluded_and_reflected_by` holds bound beside `draw_arguments`."""
         return FramePass(
-            "colour",
-            colour_kernel,
+            "color",
+            color_kernel,
             {
                 **draw_arguments,
                 "bindings": {**draw_arguments["bindings"], **lit_by, **occluded_and_reflected_by},
-                "color_targets": [targets[HDR_COLOUR], targets[SHOWN_AS_IT_ARRIVES]],
+                "color_targets": [targets[HDR_COLOR], targets[SHOWN_AS_IT_ARRIVES], targets[VIDEO_LIGHT]],
                 "extent": extent,
                 "push_constants": constants,
                 "depth_target": targets[DEPTH_ATTACHMENT],
@@ -879,11 +883,11 @@ def SceneRender(
             depth_texture = depth_ring.next_texture_for_this_frame(gpu, frame_width, frame_height)
         extent = (frame_width, frame_height)
         # The passes in the order they draw, recorded into one submission the engine waits on
-        # once: the shadows first, only in the frame after a change was taken up. The colour
+        # once: the shadows first, only in the frame after a change was taken up. The color
         # pass clears the depth attachment the depth and normals pass drew, since a surface
         # partly see-through is drawn there and hides nothing behind it.
         occlusion_passes = occlusion.passes(gpu, frame_targets, extent, view) if occluded else []
-        # The finish after the colour pass: its light anti-aliased, the colour pass drawing with
+        # The finish after the color pass: its light anti-aliased, the color pass drawing with
         # the anti-aliasing's jitter, then bloom's chain from that.
         if anti_aliasing.get():
             anti_aliasing_passes, finished_light = finish.anti_aliasing_passes(
@@ -891,22 +895,22 @@ def SceneRender(
             )
         else:
             finish.turned_off_anti_aliasing()
-            anti_aliasing_passes, finished_light = [], frame_targets[HDR_COLOUR]
+            anti_aliasing_passes, finished_light = [], FinishedLight.drawn_into(frame_targets)
         reflection_passes, light_kept = (
-            scene_reflections.passes(gpu, frame_targets, view, finish, finished_light) if reflected else ([], [])
+            scene_reflections.passes(gpu, frame_targets, view, finish, finished_light.light) if reflected else ([], [])
         )
-        colour_constants = push_constants(
-            drawing_textures, finish.colour_view(view, extent), card_slots, held_face_points.count
+        color_constants = push_constants(
+            drawing_textures, finish.color_view(view, extent), card_slots, held_face_points.count
         )
         if bloom.get():
             bloom_passes, glow = finish.bloom_passes(
-                gpu, finished_light, extent, exposure.get(), bloom_threshold.get()
+                gpu, finished_light.light, extent, exposure.get(), bloom_threshold.get()
             )
         else:
             finish.turned_off_bloom()
-            bloom_passes, glow = [], finished_light
+            bloom_passes, glow = [], finished_light.light
         # Strength 0 let its pictures go before the fit; a refused picture lets them go too.
-        wrap_passes, around = wrap.passes(gpu, finished_light, frame_targets, extent) if light_wrap.get() > 0 else ([], None)
+        wrap_passes, around = wrap.passes(gpu, finished_light, extent) if light_wrap.get() > 0 else ([], None)
         card_pass = cards_through_the_view.pass_for(
             gpu, shown_on_display.get(), shown_through_view.get(), render_texture, frame_targets[CARD_LIGHT], extent
         )
@@ -934,22 +938,21 @@ def SceneRender(
             *occlusion_passes,
             *reflection_passes,
             *instanced_copies.with_the_copies(
-                colour_pass(
+                color_pass(
                     frame_targets,
                     extent,
-                    colour_constants,
+                    color_constants,
                     draw_arguments,
                     {**occlusion.binding(gpu, bool(occlusion_passes)),
                      **scene_reflections.binding(gpu, bool(reflection_passes))},
                 )
             ),
-            *materialx.passes(gpu, drawing_textures, draw_arguments, frame_targets, extent, colour_constants, lit_by, view[1]),
+            *materialx.passes(gpu, drawing_textures, draw_arguments, frame_targets, extent, color_constants, lit_by, view[1]),
             *anti_aliasing_passes,
             *bloom_passes,
             *wrap_passes,
             tone_mapped := tone_map_pass(
                 tone_map_kernel,
-                frame_targets,
                 render_texture,
                 extent,
                 exposure.get(),
@@ -957,7 +960,7 @@ def SceneRender(
                     finished_light,
                     glow,
                     bloom_strength.get() / BLOOM_LEVELS if bloom_passes else 0.0,
-                    around if wrap_passes else finished_light,
+                    around if wrap_passes else finished_light.light,
                     light_wrap.get() if wrap_passes else 0.0,
                 ),
                 environment_light.backdrop(gpu, view),
@@ -978,8 +981,8 @@ def SceneRender(
         shadows.drawn()
         finish.drawn()
         report_the_passes(ctx, timed_passes)
-        render.write(TextureToWrite.of_texture(render_texture, SCENE_RENDER_COLOUR), timestamp_ns=ctx.time)
-        scene_linear.write(TextureToWrite.of_texture(linear_texture, SCENE_LINEAR_COLOUR), timestamp_ns=ctx.time)
+        render.write(TextureToWrite.of_texture(render_texture, SCENE_RENDER_COLOR), timestamp_ns=ctx.time)
+        scene_linear.write(TextureToWrite.of_texture(linear_texture, SCENE_LINEAR_COLOR), timestamp_ns=ctx.time)
         depth.write(TextureToWrite.of_texture(depth_texture, ColorInfo()), timestamp_ns=ctx.time)
         if camera is None:
             return True

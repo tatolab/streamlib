@@ -443,7 +443,7 @@ def AudioConsumer(
     /// otherwise be refused by the Python decorator before the bridge that
     /// accepts it ever runs.
     #[test]
-    fn both_languages_legalise_the_same_window_dtypes() {
+    fn both_languages_legalize_the_same_window_dtypes() {
         Python::initialize();
         Python::attach(|python| {
             let namespace = declaration_module_namespace(python);

@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The timeline edges and export flavours a helper's textures and images carry,
+//! The timeline edges and export flavors a helper's textures and images carry,
 //! by what this machine's device can export.
 
 use super::*;
@@ -130,9 +130,9 @@ fn a_helpers_texture_and_image_carry_timeline_edges_exactly_where_the_device_exp
     live_service.stop();
 }
 
-/// A render-target texture a helper acquires crosses on the flavour its
+/// A render-target texture a helper acquires crosses on the flavor its
 /// device can carry: tiled DMA-BUF where the device exports DMA-BUF, and
-/// OPAQUE_FD — stating its colour-attachment usage and the memory type an
+/// OPAQUE_FD — stating its color-attachment usage and the memory type an
 /// import must bind — where it does not.
 #[cfg(target_os = "linux")]
 #[cfg_attr(
@@ -140,7 +140,7 @@ fn a_helpers_texture_and_image_carry_timeline_edges_exactly_where_the_device_exp
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
 )]
 #[test]
-fn a_helpers_render_target_texture_registers_the_flavour_its_device_can_carry() {
+fn a_helpers_render_target_texture_registers_the_flavor_its_device_can_carry() {
     use super::super::super::handle_escalate_op;
     use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateRequest;
     use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
@@ -191,7 +191,7 @@ fn a_helpers_render_target_texture_registers_the_flavour_its_device_can_carry() 
         assert_eq!(registered.handle_type, "dma_buf", "{device_name}");
         assert_ne!(
             registered.drm_format_modifier, 0,
-            "{device_name}: a render target on a DMA-BUF device takes the tiled flavour"
+            "{device_name}: a render target on a DMA-BUF device takes the tiled flavor"
         );
         assert_eq!(registered.vk_memory_type_index, None, "{device_name}");
     } else {
@@ -199,7 +199,7 @@ fn a_helpers_render_target_texture_registers_the_flavour_its_device_can_carry() 
         assert_ne!(
             registered.vk_image_usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
             0,
-            "{device_name}: the registration states the colour-attachment usage the import \
+            "{device_name}: the registration states the color-attachment usage the import \
              rebuilds the image with, got {:#x}",
             registered.vk_image_usage
         );

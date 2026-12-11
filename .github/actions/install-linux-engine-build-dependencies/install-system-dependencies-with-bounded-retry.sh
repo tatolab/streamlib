@@ -45,7 +45,7 @@
 
 set -euo pipefail
 
-# `timeout` reports 124 when the command honoured the signal and exited, and 137
+# `timeout` reports 124 when the command honored the signal and exited, and 137
 # (128 + SIGKILL) when `--kill-after` had to escalate. Both mean the bound fired.
 readonly TIMEOUT_EXIT_STATUS=124
 readonly SIGKILL_ESCALATION_EXIT_STATUS=137
@@ -197,7 +197,7 @@ switch_apt_to_fallback_mirror() {
 # fallback attempt fail deterministically and turn the escape hatch into a no-op.
 #
 # Bounded like everything else, and for the same reason: this runs right after a
-# root apt-get was signalled, so it is exactly when /var/lib/dpkg/lock-frontend
+# root apt-get was signaled, so it is exactly when /var/lib/dpkg/lock-frontend
 # is most likely to still be held. An unbounded repair here would blow the
 # worst case the header states and hand the kill back to `timeout-minutes`.
 # 60s because it is local work with no network in it.

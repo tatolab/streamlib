@@ -487,7 +487,7 @@ def _the_writer_of_a_value_on_an_output_port(
 
 def _the_pixel_formats_of(pin_types: "list[dict[str, Any]]") -> "list[str] | None":
     """The pixel formats a pin of `pin_types` declares for the Texture it reads, so a picture it
-    cannot read as display colour is refused as it arrives; `None` for a pin reading no Texture,
+    cannot read as display color is refused as it arrives; `None` for a pin reading no Texture,
     or more than one type."""
     if len(pin_types) != 1 or pin_types[0]["type"] != "texture":
         return None

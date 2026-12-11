@@ -14,7 +14,7 @@ use streamlib_consumer_rhi::{
 use streamlib_gpu_frame_import_client::{GpuPoolFrameImporterOfAViewer, GpuPoolSlotOfAViewer};
 use streamlib_ipc_types::{
     DataChannelPayloadDescriptor, GpuPoolSlotFrameDescriptorBody, ImageFrameDescriptorBody,
-    ImageFrameH273Colour, OutputPortViewerReader,
+    ImageFrameH273Color, OutputPortViewerReader,
 };
 use streamlib_surface_client::ViewedFrameReadBy;
 
@@ -241,8 +241,8 @@ fn a_viewer_of_an_rgba16_float_output_reads_its_frames_by_cpu_and_by_display_imp
                 width: WIDTH,
                 height: HEIGHT,
                 format: TextureFormat::Rgba16Float as u32,
-                colour: ImageFrameH273Colour::UNSPECIFIED,
-                colour_space: 0,
+                color: ImageFrameH273Color::UNSPECIFIED,
+                color_space: 0,
             }),
         )
         .expect("the node writes the frame");
