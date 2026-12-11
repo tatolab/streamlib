@@ -208,10 +208,9 @@ float march_offset(float2 pixel) {{
 // from the normals the eye sees (Heitz, "Sampling the GGX Distribution of Visible Normals",
 // 2018) by the pixel's own two numbers, which move with the march's phase. A ray meets the scene
 // for the share of the lobe the scene fills and the dome for the rest, so a thin piece in a rough
-// surface's reflection takes as little of its highlight as it covers of its lobe. The mirror
-// direction where the drawn one still dips below the surface.
+// surface's reflection takes as little of its highlight as it covers of its lobe. The drawn way
+// may still dip below the surface at a grazing view; the trace takes the dome for that ray.
 float3 drawn_from_the_lobe(float2 pixel, float3 n, float3 v, float alpha) {{
-    float3 mirrored = reflect(-v, n);
     float3 up = abs(n.z) < 0.999 ? float3(0.0, 0.0, 1.0) : float3(1.0, 0.0, 0.0);
     float3 tangent = normalize(cross(up, n));
     float3 bitangent = cross(n, tangent);
@@ -231,8 +230,7 @@ float3 drawn_from_the_lobe(float2 pixel, float3 n, float3 v, float alpha) {{
     float3 visible = t1 * first + t2 * second + sqrt(max(1.0 - t1 * t1 - t2 * t2, 0.0)) * stretched;
     float3 h_local = normalize(float3(alpha * visible.x, alpha * visible.y, max(visible.z, 0.0)));
     float3 h = tangent * h_local.x + bitangent * h_local.y + n * h_local.z;
-    float3 drawn = reflect(-v, h);
-    return dot(drawn, n) > 0.0 ? drawn : mirrored;
+    return reflect(-v, h);
 }}
 
 float fade_at_the_edge(float2 uv) {{
@@ -255,6 +253,8 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     float3 v = perspective() ? normalize(origin.xyz - p) : -normalize(direction.xyz);
     float alpha = roughness * roughness;
     float3 r = roughness < MIRROR_ROUGHNESS ? reflect(-v, n) : drawn_from_the_lobe(pixel, n, v, alpha);
+    // A way drawn below the surface leaves nothing the surface can see: the dome stands for it.
+    if (dot(r, n) <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);
     // A ray running back towards the camera soon leaves what the picture holds.
     float facing_away = 1.0 - smoothstep(0.55, 0.9, dot(r, v));
     if (facing_away <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);
