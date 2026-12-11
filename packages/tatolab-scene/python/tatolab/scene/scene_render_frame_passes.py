@@ -368,15 +368,30 @@ def scene_linear_tone_map_pass(kernel: Any, tone_mapped: FramePass, picture: Any
     )
 
 
+#: The timing Scene Render reports how long its frame's submission waited on the GPU under.
+GPU_WAIT_TIMING = "gpu wait"
+
+
+@dataclass(frozen=True)
+class PassesDrawn:
+    """How one submission of a frame's passes went: the GPU's time on each pass, by its name,
+    empty where the GPU's queue writes no timestamps; and the engine's CPU time up to the
+    submission and its wait on the GPU after it, `None` where the engine said neither."""
+
+    gpu_time_of_each_pass: "list[tuple[str, float]]"
+    cpu_ms_through_the_submit: "float | None" = None
+    gpu_wait_ms: "float | None" = None
+
+
 def draw_the_passes(
     gpu: Any,
     passes: Sequence[FramePass],
     copies_before: "Sequence[tuple[Any, Any]]" = (),
     copies_after: "Sequence[tuple[Any, Any]]" = (),
-) -> "list[tuple[str, float]]":
+) -> PassesDrawn:
     """Draw `passes` in order as one submission, with each `(source, destination)` of
-    `copies_before` copied ahead of them and of `copies_after` after them, handing back how long
-    the GPU spent on each pass, by its name; nothing where the GPU's queue writes no timestamps."""
+    `copies_before` copied ahead of them and of `copies_after` after them, handing back how it
+    went."""
     with gpu.graphics_draw_batch() as frame:
         for source, destination in copies_before:
             frame.copy_before_the_draws(source, destination)
@@ -385,19 +400,23 @@ def draw_the_passes(
         for source, destination in copies_after:
             frame.copy_after_the_draws(source, destination)
     times = frame.gpu_time_of_each_draw_ms
-    if times is None:
-        return []
-    return [(each.name, milliseconds) for each, milliseconds in zip(passes, times)]
+    return PassesDrawn(
+        [] if times is None else [(each.name, milliseconds) for each, milliseconds in zip(passes, times)],
+        frame.cpu_ms_through_the_submit,
+        frame.gpu_wait_ms,
+    )
 
 
-def report_the_passes(ctx: RuntimeContextLimitedAccess, timed: "list[tuple[str, float]]") -> None:
+def report_the_passes(ctx: RuntimeContextLimitedAccess, drawn: PassesDrawn) -> None:
     """Report each pass's GPU time as a timing under its name, the times of passes of one name
-    added together."""
+    added together, and the submission's wait on the GPU as `GPU_WAIT_TIMING`."""
     totals: "dict[str, float]" = {}
-    for name, milliseconds in timed:
+    for name, milliseconds in drawn.gpu_time_of_each_pass:
         totals[name] = totals.get(name, 0.0) + milliseconds
     for name, milliseconds in totals.items():
         ctx.report_timing(name, milliseconds)
+    if drawn.gpu_wait_ms is not None:
+        ctx.report_timing(GPU_WAIT_TIMING, drawn.gpu_wait_ms)
 
 
 #: The names `PassTargets` holds its textures under.

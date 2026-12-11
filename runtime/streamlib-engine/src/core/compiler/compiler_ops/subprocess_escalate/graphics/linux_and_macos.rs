@@ -335,16 +335,15 @@ pub(in super::super) fn handle_run_graphics_draw_batch(
     match draw_the_graphics_batch(sandbox.host_inner(), registry, &req) {
         Ok(GraphicsBatchDrawn {
             texture_layouts_after_the_run,
-            gpu_time_of_each_draw,
+            times,
         }) => EscalateResponse::Ok(EscalateResponseOk {
             request_id: rid,
             texture_layouts_after_the_run: Some(texture_layouts_after_the_run),
-            gpu_time_of_each_draw_ms: gpu_time_of_each_draw.map(|times| {
-                times
-                    .iter()
-                    .map(|time| time.as_secs_f64() * 1000.0)
-                    .collect()
-            }),
+            gpu_time_of_each_draw_ms: times
+                .gpu_time_of_each_draw
+                .map(|draw_times| draw_times.into_iter().map(milliseconds_of).collect()),
+            cpu_ms_through_the_submit: Some(milliseconds_of(times.cpu_time_through_the_submit)),
+            gpu_wait_ms: Some(milliseconds_of(times.gpu_wait)),
             ..Default::default()
         }),
         Err(e) => EscalateResponse::Err(EscalateResponseErr {
@@ -355,10 +354,15 @@ pub(in super::super) fn handle_run_graphics_draw_batch(
 }
 
 /// What a batch drawn hands back: the layout each surface it names landed in,
-/// and how long the GPU spent on each draw, when the queue writes timestamps.
+/// and how long it took on the CPU and on the GPU.
 struct GraphicsBatchDrawn {
     texture_layouts_after_the_run: Vec<EscalateResponseTextureLayoutAfterTheRun>,
-    gpu_time_of_each_draw: Option<Vec<std::time::Duration>>,
+    times: crate::core::context::GraphicsBatchTimes,
+}
+
+/// `duration` in milliseconds, as the escalate reply carries times.
+fn milliseconds_of(duration: std::time::Duration) -> f64 {
+    duration.as_secs_f64() * 1000.0
 }
 
 /// Resolve every draw of the batch, draw them as one recording, and publish
@@ -419,7 +423,7 @@ fn draw_the_graphics_batch(
         .map_err(in_this_batch)?;
         batch.push(resolved);
     }
-    let gpu_time_of_each_draw = host_gpu_context.draw_graphics_kernel_batch_with_copies(
+    let times = host_gpu_context.draw_graphics_kernel_batch_with_copies(
         &copies_before,
         &batch,
         &copies_after,
@@ -438,7 +442,7 @@ fn draw_the_graphics_batch(
             host_gpu_context.surface_store(),
             &bound_surfaces,
         ),
-        gpu_time_of_each_draw,
+        times,
     })
 }
 

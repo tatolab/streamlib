@@ -576,7 +576,7 @@ impl<'a> RuntimeContextFullAccess<'a> {
     /// Report that the node spent `milliseconds` on what `name` names, such as its frame or
     /// one pass of it: the graph shows each name's average over the last second in the node's
     /// metrics, in the order the node first reported each. Refused for an empty name, a name
-    /// over 32 bytes of UTF-8 or holding a zero byte, a 17th name, and a time that is negative
+    /// over 32 bytes of UTF-8 or holding a zero byte, a 25th name, and a time that is negative
     /// or not a number.
     pub fn report_timing(&self, name: &str, milliseconds: f64) -> crate::core::error::Result<()> {
         self.host_base()

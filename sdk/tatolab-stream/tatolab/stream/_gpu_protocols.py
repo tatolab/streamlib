@@ -915,18 +915,26 @@ class GraphicsDrawBatch(Protocol):
     A frame of four passes drawn one by one pays the round trip, the submission
     and the fence wait four times; inside this scope it pays each once. Leaving
     the scope normally runs the batch; leaving it by a raise runs nothing,
-    because half a frame is not what the author wrote.
-
-    Nothing about the synchronous contract changes: the scope returns when the
-    GPU work has retired and every target's pixels are written.
+    because half a frame is not what the author wrote. The scope returns when
+    the GPU work has retired and every target's pixels are written; until then,
+    and after a raise, its times are `None`.
     """
 
     @property
     def gpu_time_of_each_draw_ms(self) -> list[float] | None:
-        """How long the GPU spent on each draw, in milliseconds and the order
-        they were recorded: from the draw before it finishing, or the batch
-        starting, to this one finishing. `None` until the scope has run, after
-        a raise discarded it, or when the GPU's queue writes no timestamps."""
+        """How long the GPU spent on each draw, in milliseconds, in order:
+        from the draw before it, or the batch's start, to this one finishing.
+        `None` also when the GPU's queue writes no timestamps."""
+        ...
+
+    @property
+    def cpu_ms_through_the_submit(self) -> float | None:
+        """The engine's CPU milliseconds on the batch through its submission."""
+        ...
+
+    @property
+    def gpu_wait_ms(self) -> float | None:
+        """The engine's milliseconds waiting on the GPU after the submission."""
         ...
 
     def __enter__(self) -> GraphicsDrawBatch: ...
@@ -941,11 +949,9 @@ class GraphicsDrawBatch(Protocol):
     ) -> None:
         """Add a copy of `source`'s pixels into `destination`, run ahead of
         every draw of this batch in the same submission, so a draw reads what
-        it copied.
-
-        A copy of one format and extent, as `copy_surface_to_surface` makes
-        one: a frame's first copies in cost no request of their own. It adds
-        no entry to `gpu_time_of_each_draw_ms`.
+        it copied: one format and extent, as `copy_surface_to_surface` makes
+        one, a frame's first copies in costing no request of their own. It
+        adds no entry to `gpu_time_of_each_draw_ms`.
         """
         ...
 
@@ -953,12 +959,10 @@ class GraphicsDrawBatch(Protocol):
         self, source: GpuSurfaceHandle | str, destination: GpuSurfaceHandle | str
     ) -> None:
         """Add a copy of `source`'s pixels into `destination`, run after every
-        draw of this batch in the same submission.
-
-        A copy of one format and extent, as `copy_surface_to_surface` makes
-        one, whose source may be a surface this batch's draws write: a frame's
-        last copy out costs no request of its own. It adds no entry to
-        `gpu_time_of_each_draw_ms`.
+        draw of this batch in the same submission: one format and extent, as
+        `copy_surface_to_surface` makes one, whose source may be a surface this
+        batch's draws write, a frame's last copy out costing no request of its
+        own. It adds no entry to `gpu_time_of_each_draw_ms`.
         """
         ...
 
