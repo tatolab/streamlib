@@ -760,7 +760,6 @@ float3 reflected(float3 n, float3 v, float3 l, float3 radiance, float3 diffuse, 
     return ((1.0 - fresnel) * diffuse / PI + specular) * radiance * n_dot_l;
 }
 
-THE_DOME_SUN_READ
 THE_CARD_EDGE_READ
 
 // What the colour pass draws: the light reaching the eye, linear and unscaled by exposure, and
@@ -857,7 +856,7 @@ Drawn main(VertexToFragment fragment) {
     bool fades_all = fades_all_of_its_light(fragment);
     // A see-through surface that keeps its reflection scatters light only where it is opaque.
     if (!fades_all) diffuse *= opacity;
-    float3 colour = float3(0.0, 0.0, 0.0);
+    float3 colour = float3(0.0, 0.0, 0.0), dome_suns_radiance = colour;
     float4 reflection = scene_reflection_reaching(fragment.clip_position, fragment.camera_depth);
     if (view.light_count == 0u) {
         // A scene without lights is lit as a viewer opens a model: a soft light all around and
@@ -879,8 +878,7 @@ Drawn main(VertexToFragment fragment) {
         if (kind_intensity_cone_size.x > 3.5) {
             colour += dome_reflected(n, v, radiance, colour_from_the_image.w > 0.5, diffuse, f0,
                                      roughness, reflection.a) * occlusion;
-            if (colour_from_the_image.w > 0.5) colour += dome_suns_shadowed(fragment, surface_normal,
-                n, v, radiance, diffuse, f0, roughness, reflection.a, occlusion);
+            if (colour_from_the_image.w > 0.5) dome_suns_radiance = radiance;
             continue;
         }
         float3 l = -facing;
@@ -910,12 +908,14 @@ Drawn main(VertexToFragment fragment) {
         }
     }
     colour += scene_reflected(n, v, f0, roughness, reflection);
+    colour += dome_suns_shadowed(fragment, surface_normal, n, v, dome_suns_radiance, diffuse, f0,
+                                 roughness, reflection.a, occlusion, colour + emissive);
     // A blended material is laid over what is drawn behind it, which the drawing orders before it.
     if (fades_all) return drawn(colour + emissive, 0.0, opacity);
     return drawn_over(colour + emissive, 0.0, opacity);
 }
-""".replace("THE_CARD_EDGE_READ", CARD_EDGE_READ_SLANG).replace(
-    "THE_DOME_SUN_READ", dome_sun_read_slang(SUNS_SPECULAR_BINDING_NUMBER, SHADOW_VIEWS_BINDING)
+""".replace(
+    "THE_CARD_EDGE_READ", dome_sun_read_slang(SUNS_SPECULAR_BINDING_NUMBER, SHADOW_VIEWS_BINDING) + CARD_EDGE_READ_SLANG
 ).replace(
     "THE_HDR_BRIGHTEST", repr(HDR_BRIGHTEST)
 ).replace(

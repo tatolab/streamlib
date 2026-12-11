@@ -41,7 +41,7 @@ import numpy
 from tatolab.stream import log
 
 from . import _native
-from .scene_render_dome_suns import MOST_DOME_SUNS, DomeSun, DomeSuns
+from .scene_render_dome_suns import LUMINANCE, MOST_DOME_SUNS, DomeSun, DomeSuns
 from .scene_render_images import write_texels_into
 from .scene_render_frame_passes import DRAWN_AND_READ_USAGE, FramePass
 
@@ -168,17 +168,57 @@ def lights_of(textures: Any) -> "list[ShadowedLight]":
     return lights
 
 
+def light_reaching_the_scene(light: ShadowedLight, sphere: "tuple[numpy.ndarray, float] | None") -> float:
+    """About how much light `light` sends onto the scene, up to the constant every light shares:
+    its power over the square of its distance from the middle of `sphere`, the scene's bounds,
+    or its power alone without bounds. A distant light outshines every other."""
+    if light.kind == DISTANT:
+        return math.inf
+    if sphere is None:
+        return light.power
+    center, radius = sphere
+    distance = max(float(numpy.linalg.norm(light.position - center)), 0.5 * radius, 1e-3)
+    return light.power / (distance * distance)
+
+
+def sun_reaching_the_scene(sun: DomeSun, dome_radiance: "Sequence[float]") -> float:
+    """How much light `sun` sends onto a surface facing it, its dome's color and intensity
+    scaling it, by its brightness, on the scale `light_reaching_the_scene` measures."""
+    return float(numpy.dot(sun.irradiance * numpy.asarray(dome_radiance, float), LUMINANCE))
+
+
+def casting_shadows(
+    lights: "Sequence[ShadowedLight]",
+    suns: "Sequence[DomeSun]" = (),
+    sphere: "tuple[numpy.ndarray, float] | None" = None,
+    dome_radiance: "Sequence[float]" = (0.0, 0.0, 0.0),
+) -> "tuple[list[ShadowedLight], list[int]]":
+    """The lights, and the dome's suns by their number, that cast a shadow: the ones sending the
+    scene the most light first, while their tiles fit in the atlas."""
+    candidates = [(light_reaching_the_scene(light, sphere), 0, light.index, light) for light in lights]
+    candidates += [
+        (sun_reaching_the_scene(sun, dome_radiance), 1, number, number)
+        for number, sun in enumerate(suns[:MOST_DOME_SUNS])
+    ]
+    chosen_lights: "list[ShadowedLight]" = []
+    chosen_suns: "list[int]" = []
+    tiles = 0
+    for reach, is_sun, order, candidate in sorted(candidates, key=lambda c: (-c[0], c[1], c[2])):
+        needed = 1 if is_sun else candidate.tiles
+        if tiles + needed > MOST_SHADOW_TILES or reach <= 0.0:
+            continue
+        if is_sun:
+            chosen_suns.append(candidate)
+        else:
+            chosen_lights.append(candidate)
+        tiles += needed
+    return chosen_lights, chosen_suns
+
+
 def shadowed(lights: "Sequence[ShadowedLight]") -> "list[ShadowedLight]":
     """The lights that cast a shadow: the most powerful first, while their tiles fit in the
     atlas."""
-    chosen: "list[ShadowedLight]" = []
-    tiles = 0
-    for light in sorted(lights, key=lambda light: (-light.power, light.index)):
-        if tiles + light.tiles > MOST_SHADOW_TILES:
-            continue
-        chosen.append(light)
-        tiles += light.tiles
-    return chosen
+    return casting_shadows(lights)[0]
 
 
 def _axes_facing(forward: "numpy.ndarray") -> "tuple[numpy.ndarray, numpy.ndarray]":
@@ -281,27 +321,31 @@ class ShadowViews:
 
 
 def shadow_views_of(textures: Any, suns: "Sequence[DomeSun]" = (), casting: bool = True) -> ShadowViews:
-    """The views of `textures`' shadowed lights and of the suns of its dome, `suns`, which take
-    the tiles the lights leave; with `casting` false, every light and sun without a shadow."""
+    """The views of `textures`' shadowed lights and of the suns of its dome, `suns`, which share
+    the atlas's tiles by how much light each sends the scene; with `casting` false, every light
+    and sun without a shadow."""
     entries = numpy.zeros((textures.light_count, 4), numpy.float32)
     entries[:, 0] = -1.0
     sun_texels = numpy.zeros((FIRST_TILE_AFTER_THE_LIGHTS, 4), numpy.float32)
     tile_texels: "list[list[float]]" = []
     bounds = textures.bounds
     sphere = None
+    chosen_lights: "list[ShadowedLight]" = []
+    chosen_suns: "list[int]" = []
     if casting and bounds is not None:
         lowest, highest = (numpy.array(corner, float) for corner in bounds)
         sphere = ((lowest + highest) / 2.0, float(numpy.linalg.norm(highest - lowest)) / 2.0)
-        for light in shadowed(lights_of(textures)):
-            entries[light.index] = (len(tile_texels) // TEXELS_PER_SHADOW_TILE, light.tiles, light.softness, 0.0)
-            for tile in tiles_of(light, sphere):
-                tile_texels.extend(tile)
+        dome_radiance = textures.environment_radiance or (0.0, 0.0, 0.0)
+        chosen_lights, chosen_suns = casting_shadows(lights_of(textures), suns, sphere, dome_radiance)
+    for light in chosen_lights:
+        entries[light.index] = (len(tile_texels) // TEXELS_PER_SHADOW_TILE, light.tiles, light.softness, 0.0)
+        for tile in tiles_of(light, sphere):
+            tile_texels.extend(tile)
     for number, sun in enumerate(suns[:MOST_DOME_SUNS]):
         at = number * TEXELS_PER_DOME_SUN
         softness = math.tan(sun.half_angle)
-        first_tile = len(tile_texels) // TEXELS_PER_SHADOW_TILE
-        if sphere is not None and first_tile < MOST_SHADOW_TILES:
-            sun_texels[at] = (first_tile, 1.0, softness, 1.0)
+        if number in chosen_suns:
+            sun_texels[at] = (len(tile_texels) // TEXELS_PER_SHADOW_TILE, 1.0, softness, 1.0)
             tile_texels.extend(orthographic_tile(-sun.towards, sphere))
         else:
             sun_texels[at] = (-1.0, 0.0, softness, 1.0)

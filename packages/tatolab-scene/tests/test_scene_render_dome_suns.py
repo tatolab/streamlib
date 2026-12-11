@@ -28,7 +28,15 @@ from tatolab.scene.scene_render_dome_suns import (
 )
 from tatolab.scene.scene_render_environment import CUBE_FACES, PLACEHOLDER_SIDE, SPECULAR_LEVELS
 from tatolab.scene.scene_render_frame_passes import BACKDROP_BINDING
-from tatolab.scene.scene_render_shadows import SHADOW_VIEWS_BINDING, TEXELS_PER_DOME_SUN
+from tatolab.scene.scene_render_shadows import (
+    MOST_SHADOW_TILES,
+    SHADOW_VIEWS_BINDING,
+    SPHERE,
+    TEXELS_PER_DOME_SUN,
+    ShadowedLight,
+    casting_shadows,
+    light_reaching_the_scene,
+)
 
 WIDTH, HEIGHT = 64, 32
 #: Where the bright patch lies on the image: rows and columns.
@@ -232,7 +240,7 @@ def test_a_dome_without_suns_binds_placeholders_for_their_cubes(tmp_path: Path):
     assert len(kernel_labelled(ctx, "image-to-cube").draws) == CUBE_FACES
 
 
-def test_the_lights_take_their_tiles_first_and_a_sun_the_ones_they_leave(tmp_path: Path):
+def test_a_sun_casts_its_shadow_beside_the_lights(tmp_path: Path):
     each_frame, ctx, states, _, _ = a_scene_render()
     room = a_floor_under_a_studio_dome(tmp_path, bulb=True)
     states.waiting.append(SceneState(room))
@@ -243,3 +251,19 @@ def test_the_lights_take_their_tiles_first_and_a_sun_the_ones_they_leave(tmp_pat
     assert ctx.gpu_full_access.kernels[4].draws[-1]["instance_count"] == 7, "the bulb's six views and the sun's"
     entry, _, _ = a_sun_entry(ctx, light_count=2)
     assert entry[:2].tolist() == [6.0, 1.0]
+
+
+def test_lights_and_suns_share_the_tiles_by_how_much_light_they_send_the_scene():
+    scene = (numpy.zeros(3), 1.0)
+    lights = [
+        ShadowedLight(index, SPHERE, 1.0 + index, 0.8, 0.1, numpy.array([0.0, 2.0, 0.0]), numpy.array([0.0, -1.0, 0.0]))
+        for index in range(MOST_SHADOW_TILES)
+    ]
+    bright = DomeSun(numpy.array([0.0, 1.0, 0.0]), 0.1, numpy.full(3, 100.0))
+    faint = DomeSun(numpy.array([1.0, 0.0, 0.0]), 0.1, numpy.full(3, 0.01))
+
+    chosen_lights, chosen_suns = casting_shadows(lights, [bright, faint], scene, (1.0, 1.0, 1.0))
+
+    assert chosen_suns == [0], "the bright sun outshines every light, the faint one none"
+    assert [light.index for light in chosen_lights] == list(range(MOST_SHADOW_TILES - 1, 0, -1))
+    assert light_reaching_the_scene(lights[3], scene) == pytest.approx(4.0 / 4.0)

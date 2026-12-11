@@ -33,7 +33,7 @@ SMALLEST_DOME_SUN_SHARE = 0.01
 WIDEST_PATCH_GRID = 512
 
 #: How a texel's red, green and blue weigh in its brightness.
-_LUMINANCE = numpy.array([0.2126, 0.7152, 0.0722])
+LUMINANCE = numpy.array([0.2126, 0.7152, 0.0722])
 
 
 @dataclass(frozen=True)
@@ -98,7 +98,7 @@ def suns_of_an_image(light: "numpy.ndarray") -> "tuple[list[DomeSun], numpy.ndar
     taken_by_sun = numpy.zeros((height, width, MOST_DOME_SUNS))
     latitude, longitude = _directions_of(height, width)
     solid_angle = numpy.cos(latitude)[:, None] * (2.0 * math.pi / width) * (math.pi / height)
-    brightness = light @ _LUMINANCE
+    brightness = light @ LUMINANCE
     power = brightness * solid_angle
     whole = float(power.sum())
     if whole <= 0.0:
@@ -147,7 +147,7 @@ def suns_of_an_image(light: "numpy.ndarray") -> "tuple[list[DomeSun], numpy.ndar
         seen_across = float(solid_angle[patch_rows, 0].sum())
         half_angle = math.acos(max(1.0 - seen_across / (2.0 * math.pi), -1.0))
         suns.append(DomeSun(towards, half_angle, irradiance))
-        taken_by_sun[patch_rows, patch_columns, number] = taken @ _LUMINANCE
+        taken_by_sun[patch_rows, patch_columns, number] = taken @ LUMINANCE
     return suns, taken_by_sun
 
 
@@ -199,22 +199,30 @@ class DomeSuns:
         return [turned_into_the_stage(sun, environment[4]) for sun in self.of_the_image(textures).suns]
 
 
+#: The least share of a pixel's light a sun's shadow is read for: below it, the dome's ambient
+#: occlusion stands for its shadow, a difference too small to show.
+SMALLEST_VISIBLE_SUN_SHARE = 0.01
 #: The bindings of the cubes of the suns' light, prefiltered as the dome's are, a sun to each
 #: channel.
 SUNS_SPECULAR_BINDING = "dome_suns_specular"
 SUNS_IRRADIANCE_BINDING = "dome_suns_irradiance"
 
 _DOME_SUN_READ_SLANG = f"""
+static const float SMALLEST_VISIBLE_SUN_SHARE = {SMALLEST_VISIBLE_SUN_SHARE};
 [[vk::binding(THE_SUNS_SPECULAR_BINDING_NUMBER, 0)]] SamplerCube {SUNS_SPECULAR_BINDING};
 [[vk::binding(THE_SUNS_IRRADIANCE_BINDING_NUMBER, 0)]] SamplerCube {SUNS_IRRADIANCE_BINDING};
 
 // What the dome's suns change of the light `dome_reflected` gives a surface dimmed by
-// `occlusion`: each sun's share of it, read by the split sum from the suns' cubes and colored
-// as the sun is, dimmed by the sun's shadow instead. A sun without a tile of the atlas keeps
-// the dome's occlusion, and changes nothing.
+// `occlusion`, from a dome sending `radiance`: each sun's share of it, read by the split sum
+// from the suns' cubes and colored as the sun is, dimmed by the sun's shadow instead. A sun
+// without a tile of the atlas keeps the dome's occlusion, and changes nothing; so does one whose
+// share is too small a part of the light `lit` the pixel already has to show, which spares
+// its shadow's reading.
 float3 dome_suns_shadowed(VertexToFragment fragment, float3 surface_normal, float3 n, float3 v,
                           float3 radiance, float3 diffuse, float3 f0, float roughness,
-                          float scene_share, float occlusion) {{
+                          float scene_share, float occlusion, float3 lit) {{
+    if (!any(radiance > 0.0)) return float3(0.0, 0.0, 0.0);
+    float visible = SMALLEST_VISIBLE_SUN_SHARE * dot(lit, float3(0.2126, 0.7152, 0.0722));
     float n_dot_v = saturate(dot(n, v));
     float2 dfg = THE_DFG_BINDING.SampleLevel(float2(n_dot_v, roughness), 0.0).xy;
     float3 compensation = 1.0 + f0 * (1.0 / max(dfg.x + dfg.y, 1e-4) - 1.0);
@@ -231,7 +239,7 @@ float3 dome_suns_shadowed(VertexToFragment fragment, float3 surface_normal, floa
         float3 irradiance = texel_of(THE_SHADOW_VIEWS_BINDING, entry_texel + 2u).rgb;
         float3 tint = irradiance / max(dot(irradiance, float3(0.2126, 0.7152, 0.0722)), 1e-12);
         float3 share = radiance * tint * (diffuse * scattered[sun] + reflected[sun] * reflected_share);
-        if (!any(share > 0.0)) continue;
+        if (dot(share, float3(0.2126, 0.7152, 0.0722)) <= visible) continue;
         float3 l = texel_of(THE_SHADOW_VIEWS_BINDING, entry_texel + 1u).xyz;
         float3 world = fragment.world_position;
         float lit = shadow_reaching(entry_texel, world, surface_normal, l, world);
