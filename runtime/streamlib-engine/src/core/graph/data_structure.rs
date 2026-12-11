@@ -19,6 +19,9 @@ use crate::core::compiler::compiler_ops::function_node_pool::{
     is_the_function_node_pool_type, the_links_carried_through_the_function_node_pool_of,
 };
 use crate::core::compiler::compiler_ops::input_port_pin_values::the_inputs_a_function_node_has_no_value_for;
+use crate::core::graph::display_view_of_a_viewer::{
+    is_a_link_of_a_display_view_of_a_viewer, is_a_node_type_the_runtime_runs_for_itself,
+};
 use crate::core::graph::input_values::{
     LiveInputValuesOfAStream, ValuesWiresCarryIntoSettings, the_value_an_input_reads,
 };
@@ -539,7 +542,8 @@ impl Graph {
     /// Render this graph as the `graph` operation answers it, on the machine named
     /// `machine`: the graph as it was given, so the stream's function node pool
     /// renders under `function_node_pool` rather than as a node, and each link
-    /// it carries renders once, as the link it was given.
+    /// it carries renders once, as the link it was given. A viewer's display view and its
+    /// links, the viewer's rather than the stream's, render not at all.
     pub(crate) fn to_graph_response(&self, machine: String) -> GraphResponse {
         let node_names = NodeNamesByNodeRunId::of(self.digraph.node_weights());
         let fed_by_input = super::WhatTheLinksIntoAnInputFeed::of_each_input_of(self);
@@ -593,7 +597,7 @@ impl Graph {
             nodes: self
                 .digraph
                 .node_weights()
-                .filter(|node| !is_the_pool(node))
+                .filter(|node| !is_a_node_type_the_runtime_runs_for_itself(&node.node_type))
                 .map(render_a_node)
                 .collect(),
             links: self.links_rendered_as_given(&node_names),
@@ -613,7 +617,8 @@ impl Graph {
     /// Every link, in the order the graph holds them, each pair of links that
     /// carries one link through the function node pool rendered once as that
     /// link, where the link into the pool stands; each says what it converts
-    /// and warns of as the judgement of its two typed ends does.
+    /// and warns of as the judgement of its two typed ends does. A link of a viewer's display
+    /// view is the viewer's, not the stream's, and is left out.
     fn links_rendered_as_given(&self, node_names: &NodeNamesByNodeRunId) -> Vec<LinkOutput> {
         let carried_links = the_links_carried_through_the_function_node_pool_of(self);
         let carried_link_wired_as = |link: &Link| {
@@ -628,6 +633,7 @@ impl Graph {
         };
         self.digraph
             .edge_weights()
+            .filter(|link| !is_a_link_of_a_display_view_of_a_viewer(self, link))
             .filter_map(|link| match carried_link_wired_as(link) {
                 None => Some(rendered_link(
                     link,

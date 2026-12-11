@@ -381,7 +381,7 @@ impl LoadedStreamInThisRuntime {
     /// one, so a refused operation leaves the live graph as it was. An add of a type nothing
     /// resolves places its node with nothing to compile, so that node is dropped as it stands;
     /// one the compile could not build is removed as any node is.
-    async fn take_out_the_node_a_refused_add_left(&self, node: Uuid, refusal: &Error) {
+    pub(super) async fn take_out_the_node_a_refused_add_left(&self, node: Uuid, refusal: &Error) {
         let Ok(node_run_id) = self.the_node_of_the_node(node) else {
             return;
         };

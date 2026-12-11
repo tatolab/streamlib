@@ -25,22 +25,22 @@ const ARRIVES_WITHIN: Duration = Duration::from_secs(5);
 
 /// A stream `a` whose node `camera` runs, writing through the output
 /// writer handed back, with no link out of either port.
-struct ARunningCameraWithNoLinks {
-    _runner: Arc<Runner>,
-    stream: Arc<LoadedStreamInThisRuntime>,
-    camera_id: crate::core::NodeRunId,
-    camera_node_uuid: String,
-    camera_output: Arc<OutputWriterInner>,
-    async_runtime: tokio::runtime::Runtime,
+pub(super) struct ARunningCameraWithNoLinks {
+    pub(super) _runner: Arc<Runner>,
+    pub(super) stream: Arc<LoadedStreamInThisRuntime>,
+    pub(super) camera_id: crate::core::NodeRunId,
+    pub(super) camera_node_uuid: String,
+    pub(super) camera_output: Arc<OutputWriterInner>,
+    pub(super) async_runtime: tokio::runtime::Runtime,
     _project_directory: tempfile::TempDir,
 }
 
 impl ARunningCameraWithNoLinks {
-    fn load() -> Self {
+    pub(super) fn load() -> Self {
         Self::load_running::<MockOutputOnlyNode::Node>(MockOutputOnlyNode::node_class_import_path())
     }
 
-    fn load_running<P>(import_path: NodeClassImportPath) -> Self
+    pub(super) fn load_running<P>(import_path: NodeClassImportPath) -> Self
     where
         P: crate::core::GeneratedNode + 'static,
         P::Config: Default,
@@ -117,7 +117,9 @@ fn the_links_of(stream: &LoadedStreamInThisRuntime) -> Value {
     stream.to_json().unwrap()["links"].clone()
 }
 
-fn the_next_message_read(reader: &mut OutputPortViewerReader) -> MessageReadFromAReservedSlot {
+pub(super) fn the_next_message_read(
+    reader: &mut OutputPortViewerReader,
+) -> MessageReadFromAReservedSlot {
     let gave_up_at = Instant::now() + ARRIVES_WITHIN;
     loop {
         if let Some(message) = reader.read_the_latest_message().expect("the viewer reads") {

@@ -132,6 +132,7 @@ impl ControlOperationDispatcher {
             node_id,
             port,
             viewer_process_id,
+            display_view,
         }: OpenViewerRequest,
         request_origin: &ControlRequestOrigin,
     ) -> Result<OpenViewerToolResult, ControlOperationRefusal> {
@@ -145,9 +146,23 @@ impl ControlOperationDispatcher {
             .into());
         }
         let stream_operations = self.the_stream_a_call_names("open_viewer", &stream)?;
-        let viewer_held_open = stream_operations
-            .open_a_viewer_of_an_output_port(node_id, port, viewer_process_id)
-            .await;
+        let viewer_held_open = match display_view {
+            None => {
+                stream_operations
+                    .open_a_viewer_of_an_output_port(node_id, port, viewer_process_id)
+                    .await
+            }
+            Some(display_view) => {
+                stream_operations
+                    .open_a_viewer_of_an_output_port_through_a_display_view(
+                        node_id,
+                        port,
+                        viewer_process_id,
+                        display_view,
+                    )
+                    .await
+            }
+        };
         let viewer_held_open = match viewer_held_open {
             Ok(viewer_held_open) => viewer_held_open,
             Err(refusal) => {
@@ -185,6 +200,7 @@ impl ControlOperationDispatcher {
             pin_type: hand_off.pin_type,
             viewer_reads: hand_off.viewer_reads,
             surface_share_address: hand_off.surface_share_address,
+            display_view: hand_off.display_view,
         })
     }
 

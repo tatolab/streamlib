@@ -6,6 +6,7 @@ mod components;
 mod config_node_reference_edges;
 pub mod connection_wire_lowering;
 mod data_structure;
+pub(crate) mod display_view_of_a_viewer;
 
 mod edges;
 pub mod graph_fragment_flattening;

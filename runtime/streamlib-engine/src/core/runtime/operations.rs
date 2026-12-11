@@ -350,6 +350,22 @@ pub trait RuntimeOperations: Send + Sync {
         process_id_of_the_viewer: Option<u32>,
     ) -> BoxFuture<'_, Result<crate::core::runtime::OutputPortViewerHeldOpen>>;
 
+    /// Hold Texture output `port_name` of the node whose UUID, as `graph` lists it under `id`, is
+    /// `node_id` open for a viewer that reads each frame through the view onto the display
+    /// `display_view` names, of the project's OCIO config: as an Output
+    /// transform node on the port hands it on, or as written where the frame names no colour
+    /// space or is already display colour. The runtime runs a display view for the viewer that
+    /// neither `graph` nor the stream's document holds, until what this answers drops. Refused as
+    /// [`Self::open_a_viewer_of_an_output_port`] is, for a port carrying no Texture, and for a
+    /// display or view the config does not hold.
+    fn open_a_viewer_of_an_output_port_through_a_display_view(
+        &self,
+        node_id: String,
+        port_name: String,
+        process_id_of_the_viewer: Option<u32>,
+        display_view: streamlib_runtime_client_contract::local_api_wire_contract::DisplayViewAViewerAsksFor,
+    ) -> BoxFuture<'_, Result<crate::core::runtime::OutputPortViewerHeldOpen>>;
+
     /// The UUID of the running view node whose UUID, as `graph` lists it under `id`, is
     /// `node_id`, and one of whose outputs a panel writes `value` onto, as `port_name`: the node
     /// whose input of that output's name the write sets, live, which it publishes on the output.

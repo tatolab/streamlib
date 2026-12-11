@@ -407,6 +407,38 @@ pub struct OpenViewerToolResult {
     /// named no `viewer_process_id`, since the service admits only a named process.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub surface_share_address: Option<String>,
+    /// The display and view the viewer's frames are taken through, as the open asked; absent
+    /// for a viewer of the port's messages as written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_view: Option<DisplayViewOfAViewer>,
+}
+
+/// The display and view `open_viewer` takes a port's frames through.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct DisplayViewAViewerAsksFor {
+    /// The display, by its name in the project's OpenColorIO setup, such as `sRGB - Display`.
+    pub display: String,
+    /// The view onto the display, by its name in the project's OpenColorIO setup, such as
+    /// `ACES 2.0 - SDR 100 nits (Rec.709)`.
+    pub view: String,
+}
+
+/// The display and view of the project's OpenColorIO setup a viewer's frames are taken through,
+/// and the colour space a frame drawn through the view names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct DisplayViewOfAViewer {
+    /// The display, by its name in the setup.
+    pub display: String,
+    /// The view onto the display, by its name in the setup.
+    pub view: String,
+    /// The colour space a frame drawn through the view names, such as `sRGB - Display`. A frame
+    /// naming no colour space, or another display colour space, was handed on unchanged; one
+    /// naming this was drawn through the view, or was already in it, as an 8-bit picture that
+    /// names none is read.
+    pub colour_space: String,
 }
 
 /// The `close_viewer` tool's result.

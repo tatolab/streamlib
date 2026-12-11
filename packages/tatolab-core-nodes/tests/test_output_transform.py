@@ -77,6 +77,7 @@ def running_node(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNames
     )
     not_ready: "list[str]" = []
     ready: "list[bool]" = []
+    timings: "list[str]" = []
 
     def one_frame(space: "str | None" = None, range: "str | None" = None) -> None:
         picture.next_frame = SimpleNamespace(
@@ -85,14 +86,14 @@ def running_node(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNames
         each_frame(
             SimpleNamespace(
                 gpu_limited_access=gpu,
-                report_timing=lambda name, ms: None,
+                report_timing=lambda name, ms: timings.append(name),
                 report_not_ready=not_ready.append,
                 report_ready=lambda: ready.append(True),
             )
         )
 
     return SimpleNamespace(
-        one_frame=one_frame, gpu=gpu, displayed=displayed, view=view, not_ready=not_ready, ready=ready
+        one_frame=one_frame, gpu=gpu, displayed=displayed, view=view, not_ready=not_ready, ready=ready, timings=timings
     )
 
 
@@ -115,15 +116,17 @@ def test_it_hands_nothing_on_until_its_transform_is_built_then_draws_display_col
     (label, arguments), = [draw for draw in running_node.gpu.draws if draw[0] == "output-transform"]
     assert arguments["bindings"][ocio_gpu.PICTURE_BINDING] == "light-1"
     assert running_node.ready == [True]
+    assert running_node.timings == ["output transform"], "the GPU time is reported as its own"
+
 
 
 def test_each_colour_space_a_picture_names_gets_its_own_transform_and_one_naming_none_reads_as_linear_rec709(
     running_node, monkeypatch: pytest.MonkeyPatch
 ):
     asked: "list[tuple[str, str, str]]" = []
-    real = output_transform.display_view_transform
+    real = ocio_gpu.display_view_transform
     monkeypatch.setattr(
-        output_transform,
+        ocio_gpu,
         "display_view_transform",
         lambda config, space, display, view: asked.append((space, display, view)) or real(config, space, display, view),
     )

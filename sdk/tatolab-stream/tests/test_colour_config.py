@@ -113,6 +113,9 @@ def test_the_listing_entry_prints_what_the_studio_config_offers_by_name_and_fami
     assert "Linear Rec.709 (sRGB)" in spaces
     displays = {display["name"]: display["views"] for display in listing["displays"]}
     assert "ACES 2.0 - SDR 100 nits (Rec.709)" in displays["sRGB - Display"]
+    (srgb,) = [display for display in listing["displays"] if display["name"] == "sRGB - Display"]
+    assert srgb["colour_space_of_each_view"]["ACES 2.0 - SDR 100 nits (Rec.709)"] == "sRGB - Display"
+    assert set(srgb["colour_space_of_each_view"]) == set(srgb["views"])
     assert listing["default_display"] == "sRGB - Display"
     assert json.loads(json.dumps(document)) == document, "it prints as JSON"
 

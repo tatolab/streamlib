@@ -118,7 +118,8 @@ pub use stream_condition_wire_types::{
 };
 pub use stream_wire_types::{
     CancelStreamActionToolResult, CaptureDeviceOnTheWire, CloseViewerToolResult,
-    DescribeStreamActionToolResult, DescribeStreamActionToolResultStream, ListStreamsToolResult,
+    DescribeStreamActionToolResult, DescribeStreamActionToolResultStream,
+    DisplayViewAViewerAsksFor, DisplayViewOfAViewer, ListStreamsToolResult,
     ListStreamsToolResultStream, ListedStreamState, OpenViewerToolResult, OutputPortViewerReads,
     ProjectStreamActionQueuedToolResult, ProjectVenvSyncOnTheWire,
     ProjectVenvSyncPackageKindOnTheWire, ProjectVenvSyncPackageOnTheWire,

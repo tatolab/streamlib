@@ -13,11 +13,9 @@ until it is ready, nothing is handed on.
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Annotated, Any
+from typing import Annotated
 
-import PyOpenColorIO as OCIO
 from tatolab.stream import (
-    ColorInfo,
     Description,
     Input,
     InputPin,
@@ -36,8 +34,9 @@ from tatolab.stream import (
 from tatolab.stream.colour_config import DEFAULT_DISPLAY, DEFAULT_VIEW, FollowedColourConfig
 
 from tatolab.stream import ocio_gpu
+from tatolab.stream.ocio_gpu import display_colour, display_view_transform
 
-__all__ = ["DEFAULT_DISPLAY", "DEFAULT_VIEW", "OutputTransform"]
+__all__ = ["DEFAULT_DISPLAY", "DEFAULT_VIEW", "OutputTransform", "display_colour", "display_view_transform"]
 
 #: The colour space a picture that names none is read as: Scene Render's working space.
 UNNAMED_PICTURE_SPACE = "Linear Rec.709 (sRGB)"
@@ -48,33 +47,6 @@ _DRAWN_AND_SAMPLED_USAGE = ["render_attachment", "texture_binding"]
 #: How many transforms it keeps built, one for each colour space, display and view it was asked
 #: for lately, so switching back and forth builds nothing again.
 MOST_TRANSFORMS_KEPT = 4
-
-
-def display_view_transform(config: Any, space: str, display: str, view: str) -> Any:
-    """OCIO's transform from `space` to `display` through `view` in `config`. Raises
-    `ValueError` naming what the config holds where it holds no such colour space, display or
-    view."""
-    if config.getColorSpace(space) is None:
-        raise ValueError(f"the picture is in {space!r}, a colour space the config does not hold")
-    displays = list(config.getDisplays())
-    if display not in displays:
-        raise ValueError(f"the config has no display {display!r}; it has {', '.join(displays)}")
-    views = list(config.getViews(display))
-    if view not in views:
-        raise ValueError(f"the display {display!r} has no view {view!r}; it has {', '.join(views)}")
-    return OCIO.DisplayViewTransform(src=space, display=display, view=view)
-
-
-def display_colour(config: Any, display: str, view: str) -> ColorInfo:
-    """The colour of the picture `view` on `display` writes: the display's colour space by name,
-    and for an sRGB display, its H.273 axes."""
-    space = config.getDisplayViewColorSpaceName(display, view)
-    if space == OCIO.OCIO_VIEW_USE_DISPLAY_NAME:
-        # A view shared by every display writes the display's own colour space.
-        space = display
-    if space == "sRGB - Display":
-        return ColorInfo(primaries="bt709", transfer="srgb", range="full", space=space)
-    return ColorInfo(range="full", space=space or None)
 
 
 @node.meta(
@@ -149,27 +121,18 @@ def OutputTransform(
         if frame is None:
             return
         try:
-            config_known_by, config = followed.opened()
+            followed_config = followed.opened()
         except ValueError as why:
             transforms.report_why_nothing_is_handed_on(frame_ctx, str(why))
             return
-        space, wanted_display, wanted_view = frame.colour.space or UNNAMED_PICTURE_SPACE, display.get(), view.get()
-        ready = transforms.ready_transform(
+        transforms.draw_through_the_display_view(
             frame_ctx,
-            (config_known_by, getattr(frame.colour, "range", None), space, wanted_display, wanted_view),
-            config,
-            lambda: (
-                ocio_gpu.from_the_recorded_code_values(
-                    config, space, frame.colour, display_view_transform(config, space, wanted_display, wanted_view)
-                ),
-                "",
-            ),
-            f"its transform to {wanted_display} through {wanted_view} is still being built",
+            frame,
+            frame.colour.space or UNNAMED_PICTURE_SPACE,
+            (display.get(), view.get()),
+            followed_config,
+            output_ring,
+            displayed,
         )
-        if ready is None:
-            return
-        output = output_ring.next_texture_for_this_frame(frame_ctx.gpu_limited_access, frame.width, frame.height)
-        transforms.draw(frame_ctx, ready[0], frame, output, "output transform")
-        transforms.hand_on(displayed, output, display_colour(config, wanted_display, wanted_view), frame.timestamp_ns)
 
     return each_frame

@@ -3531,6 +3531,11 @@ export interface DisplayInAnOcio {
    * The views onto it, by name, the default first.
    */
   views: Array<string>;
+  /**
+   * The colour space each view writes, by the view's name, such as `sRGB - Display` for an
+   * SDR view onto the sRGB display: what a picture Output transform takes through it names.
+   */
+  colour_space_of_each_view?: { [key: string]: string };
 }
 
 /**
@@ -6080,6 +6085,25 @@ export interface OpenViewerRequest {
    * The process id of the viewer that imports the port's Texture frames. On macOS the surface-sharing service admits only that process, a running process of the runtime's user, to new connections while the viewer stays open, and without it the answer names no `surface_share_address`; Linux admits whoever may open its socket.
    */
   viewer_process_id?: number | null;
+  /**
+   * The display and view of the project's OpenColorIO setup to take a Texture port's frames through, by their names as `list_colour_spaces` lists them, so the viewer gets each frame as an Output transform node on the port hands it on; a frame naming no colour space, or already display colour, comes through unchanged. Omitted, the viewer reads the port's frames as written.
+   */
+  display_view?: DisplayViewAViewerAsksFor | null;
+}
+
+/**
+ * The display and view `open_viewer` takes a port's frames through.
+ */
+export interface DisplayViewAViewerAsksFor {
+  /**
+   * The display, by its name in the project's OpenColorIO setup, such as `sRGB - Display`.
+   */
+  display: string;
+  /**
+   * The view onto the display, by its name in the project's OpenColorIO setup, such as
+   * `ACES 2.0 - SDR 100 nits (Rec.709)`.
+   */
+  view: string;
 }
 
 /**
@@ -6135,12 +6159,39 @@ export interface OpenViewerToolResult {
    * named no `viewer_process_id`, since the service admits only a named process.
    */
   surface_share_address?: string | null;
+  /**
+   * The display and view the viewer's frames are taken through, as the open asked; absent
+   * for a viewer of the port's messages as written.
+   */
+  display_view?: DisplayViewOfAViewer | null;
 }
 
 /**
  * Which messages of an output port a viewer reads off the channel's reserved slot.
  */
 export type OutputPortViewerReads = "latest_message" | "every_message";
+
+/**
+ * The display and view of the project's OpenColorIO setup a viewer's frames are taken through,
+ * and the colour space a frame drawn through the view names.
+ */
+export interface DisplayViewOfAViewer {
+  /**
+   * The display, by its name in the setup.
+   */
+  display: string;
+  /**
+   * The view onto the display, by its name in the setup.
+   */
+  view: string;
+  /**
+   * The colour space a frame drawn through the view names, such as `sRGB - Display`. A frame
+   * naming no colour space, or another display colour space, was handed on unchanged; one
+   * naming this was drawn through the view, or was already in it, as an 8-bit picture that
+   * names none is read.
+   */
+  colour_space: string;
+}
 
 /**
  * `close_viewer`'s params.
@@ -7000,8 +7051,10 @@ export interface ControlContractComponents {
   LogsRequest: LogsRequest;
   LogsToolResult: LogsToolResult;
   OpenViewerRequest: OpenViewerRequest;
+  DisplayViewAViewerAsksFor: DisplayViewAViewerAsksFor;
   OpenViewerToolResult: OpenViewerToolResult;
   OutputPortViewerReads: OutputPortViewerReads;
+  DisplayViewOfAViewer: DisplayViewOfAViewer;
   CloseViewerRequest: CloseViewerRequest;
   CloseViewerToolResult: CloseViewerToolResult;
   SetStreamClockScaleRequest: SetStreamClockScaleRequest;
@@ -7873,7 +7926,7 @@ export interface ControlOperations {
   /**
    * Open a viewer of a node's output port, held open for the connection that opened it.
    *
-   * Open a viewer of any output port of a running node, adding no node and changing no graph: the runtime holds the port's channel open and answers the `viewer` id, the `iceoryx2_domain_root`, the `channel` whose reserved subscriber slot the viewer takes from its own process, and the `wake_service` the node notifies on each write, whose one listener the viewer takes so it waits for a message rather than reading on a timer. The answer's `pin_type` is the port's pin type, resolved as `graph` serves it on the port, absent on a port with none, and `viewer_reads` says which messages the viewer reads: `every_message` for a port carrying samples, an Audio port or one with no pin type whose messages are sample blocks, in order as far back as the channel holds them for it, so a viewer can play the sound, and `latest_message` for every other port, a port of a number type included, skipping what it falls behind on; either way the channel overwrites what the viewer has not read, so it never slows the stream; a Texture message names a pooled frame rather than carrying its pixels, and the viewer imports that frame's surface from the `surface_share_address` the way a helper process does. The viewer stays open until `close_viewer` or the end of the connection that opened it, so it is opened only over a connection that stays open: `/mcp/stdio` or `/control/ws`. Refused for a node that is not running, with `structuredContent.refusal.not_running_because` naming why: `held_from_its_document`, `preparing` or `node_failed`, the runtime's words beside it in `runtime_words`.
+   * Open a viewer of any output port of a running node, adding no node and changing no graph: the runtime holds the port's channel open and answers the `viewer` id, the `iceoryx2_domain_root`, the `channel` whose reserved subscriber slot the viewer takes from its own process, and the `wake_service` the node notifies on each write, whose one listener the viewer takes so it waits for a message rather than reading on a timer. The answer's `pin_type` is the port's pin type, resolved as `graph` serves it on the port, absent on a port with none, and `viewer_reads` says which messages the viewer reads: `every_message` for a port carrying samples, an Audio port or one with no pin type whose messages are sample blocks, in order as far back as the channel holds them for it, so a viewer can play the sound, and `latest_message` for every other port, a port of a number type included, skipping what it falls behind on; either way the channel overwrites what the viewer has not read, so it never slows the stream; a Texture message names a pooled frame rather than carrying its pixels, and the viewer imports that frame's surface from the `surface_share_address` the way a helper process does. The viewer stays open until `close_viewer` or the end of the connection that opened it, so it is opened only over a connection that stays open: `/mcp/stdio` or `/control/ws`. With `display_view`, a Texture port's frames reach the viewer through that view onto that display of the project's OpenColorIO setup, each as an Output transform node on the port hands it on: the runtime runs, for the viewer alone, a display view linked from the port that `graph` never lists, and `channel` and `wake_service` are its output's, while the answer echoes `display_view` with the `colour_space` a frame drawn through the view names. A frame naming no colour space, or one of the setup's display colour spaces, comes through unchanged, naming what it is read as (an 8-bit picture naming none is read as `sRGB - Display`), so the viewer tells which happened from each frame's colour space; the answer's `pin_type` is then the display view's output's, a Texture of any format. Refused for a port carrying no Texture, and for a display or view the setup does not hold, naming those it does. Refused for a node that is not running, with `structuredContent.refusal.not_running_because` naming why: `held_from_its_document`, `preparing` or `node_failed`, the runtime's words beside it in `runtime_words`.
    *
    * Since contract version 1, stable.
    */
@@ -8015,7 +8068,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 6;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 17;
+export declare const CONTROL_CONTRACT_REVISION: 18;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

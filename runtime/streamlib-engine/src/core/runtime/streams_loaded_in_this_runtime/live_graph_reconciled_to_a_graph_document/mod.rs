@@ -11,10 +11,11 @@ use uuid::Uuid;
 use crate::core::compiler::compiler_ops::function_node_island::{
     link_in, the_island_links_into_a_reactive_reader_only_islands_feed,
 };
-use crate::core::compiler::compiler_ops::function_node_pool::{
-    is_the_function_node_pool_type, the_links_carried_through_the_function_node_pool_of,
-};
+use crate::core::compiler::compiler_ops::function_node_pool::the_links_carried_through_the_function_node_pool_of;
 use crate::core::descriptors::NodeClassImportPath;
+use crate::core::graph::display_view_of_a_viewer::{
+    is_a_link_of_a_display_view_of_a_viewer, is_a_node_type_the_runtime_runs_for_itself,
+};
 use crate::core::graph::graph_snapshot::{
     GraphSnapshot, GraphSnapshotLink, GraphSnapshotNode, GraphSnapshotWithGraphOnlyNodesResolved,
     LinkSetAside,
@@ -858,7 +859,8 @@ fn the_live_nodes_of(graph: &Graph) -> Vec<LiveNodeAsTheGraphHoldsIt> {
         .collect()
 }
 
-/// Each link `graph` holds that is not pending deletion, each end its node's UUID.
+/// Each link `graph` holds that is not pending deletion, each end its node's UUID; a link of a
+/// viewer's display view, the viewer's and not the stream's, left out.
 fn the_live_links_by_node_uuid_of(
     graph: &Graph,
 ) -> Vec<(LinkUniqueId, RunningLinkBetweenTwoNodesByUuid)> {
@@ -873,6 +875,7 @@ fn the_live_links_by_node_uuid_of(
         .e(())
         .iter()
         .filter(|link| graph.stands(link))
+        .filter(|link| !is_a_link_of_a_display_view_of_a_viewer(graph, link))
         .filter_map(|link| {
             Some((
                 link.id.clone(),
@@ -890,13 +893,14 @@ fn the_live_links_by_node_uuid_of(
 }
 
 /// Each node `graph` holds as it was given, as [`the_live_nodes_of`] reads them: the stream's
-/// function node pool, a compile result, left out.
+/// function node pool, a compile result, and each viewer's display view, the viewer's and not
+/// the stream's, left out.
 pub(in crate::core::runtime) fn the_live_nodes_as_given_of(
     graph: &Graph,
 ) -> Vec<LiveNodeAsTheGraphHoldsIt> {
     the_live_nodes_of(graph)
         .into_iter()
-        .filter(|live_node| !is_the_function_node_pool_type(&live_node.node_type))
+        .filter(|live_node| !is_a_node_type_the_runtime_runs_for_itself(&live_node.node_type))
         .collect()
 }
 

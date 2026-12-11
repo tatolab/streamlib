@@ -45,6 +45,10 @@ pub struct DisplayInAnOcio {
     pub name: String,
     /// The views onto it, by name, the default first.
     pub views: Vec<String>,
+    /// The colour space each view writes, by the view's name, such as `sRGB - Display` for an
+    /// SDR view onto the sRGB display: what a picture Output transform takes through it names.
+    #[serde(default)]
+    pub colour_space_of_each_view: std::collections::BTreeMap<String, String>,
 }
 
 /// One look of an OpenColorIO setup.
