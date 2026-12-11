@@ -31,6 +31,10 @@ SHOWN_AS_IT_ARRIVES_FORMAT = "rgba8_unorm"
 #: Each pixel's surface normal in world space, facing the eye, with the roughness its reflection
 #: is read by in alpha, -1 for a glowing surface, for the passes that shade from the scene's shape.
 NORMALS_FORMAT = "rgba16_float"
+#: The part of each pixel's light its surface scatters the same every way it is seen from, its
+#: highlights left out, premultiplied by coverage as the light is: what a pass reading the frame
+#: before takes as the light that surface sends any way, as a reflection or a bounce does.
+SCATTERED_LIGHT_FORMAT = "rgba16_float"
 #: A camera card's video taken back through the inverse of the view the scene-linear picture is
 #: shown through: light, premultiplied by coverage as the picture it was read from.
 CARD_LIGHT_FORMAT = "rgba16_float"
@@ -339,6 +343,7 @@ DEPTH_ATTACHMENT = "depth attachment"
 NEARNESS = "nearness"
 NORMALS = "normals"
 HDR_COLOUR = "hdr colour"
+SCATTERED_LIGHT = "scattered light"
 SHOWN_AS_IT_ARRIVES = "shown as it arrives"
 CARD_LIGHT = "card light"
 

@@ -7,9 +7,11 @@ place of the dome's light where the picture holds what the surface reflects.
 One pass after the depth and normals pass finds them. Each pixel's ray is mirrored about its
 surface's normal and marched across the picture through this frame's depth until it passes behind
 a surface, as McGuire and Mara march it ("Efficient GPU Screen-Space Ray Tracing", 2014). The
-point it meets is found again in the frame before's light, as EEVEE reads its reflections from the
-frame before (Hoarau, "Screen Space Reflections in EEVEE", 2017), and read there blurred by the
-surface's roughness over the length of the ray. Each pixel's march starts at its own offset
+point it meets is found again in the light the frame before's surfaces scattered, as EEVEE reads
+its reflections from the frame before (Hoarau, "Screen Space Reflections in EEVEE", 2017), and
+read there blurred by the surface's roughness over the length of the ray. The scattered light
+leaves out each surface's highlights, which belong to the camera's view of it alone: a glossy
+object seen in the floor shows the light it scatters, not the highlights the camera sees on it. Each pixel's march starts at its own offset
 between its first two steps, so the steps' bands break into grain; a second pass smooths that
 grain over the pixels around each one that lie on its surface, more widely the rougher it is,
 and the anti-aliasing averages the rest as the offsets move from frame to frame. Its share fades
@@ -28,7 +30,6 @@ import numpy
 
 from tatolab.stream import log
 
-from .scene_render_finish import PictureFinish
 from .scene_render_frame_passes import (
     DRAWN_AND_READ_USAGE,
     HDR_BRIGHTEST,
@@ -391,8 +392,7 @@ float4 scene_reflection_reaching(float4 position, float depth) {{
 
 class SceneReflections:
     """The trace's and the smoothing's kernels and their targets, held only while the reflections
-    are drawn, and the one-texel stand-ins a picture without them binds in their place. The
-    frame before's light they read is the one the picture's finish keeps."""
+    are drawn, and the one-texel stand-ins a picture without them binds in their place."""
 
     def __init__(self, gpu: Any) -> None:
         self.trace_kernel = gpu.create_graphics_kernel(
@@ -419,21 +419,18 @@ class SceneReflections:
         gpu: Any,
         drawn: PassTargets,
         view: Any,
-        finish: PictureFinish,
-        finished_light: Any,
-    ) -> "tuple[list[FramePass], list[tuple[Any, Any]]]":
+        before: "tuple[Any, Any] | None",
+        anti_aliased: bool,
+    ) -> "list[FramePass]":
         """The trace and its smoothing for a picture drawn through `view`, from the depth and
-        normals pass's targets in `drawn` and the frame before's light `finish` keeps, with the
-        copy keeping this frame's `finished_light` for the next where `finish` asks for one. The
-        march's starting offsets move from frame to frame while the picture is anti-aliased,
-        which averages them, and hold still otherwise. No passes on a first frame, nor, warning
-        once for the size, where the GPU refuses their targets."""
+        normals pass's targets in `drawn` and the frame before's scattered light and view
+        `before`. The march's starting offsets move from frame to frame while the picture is
+        `anti_aliased`, which averages them, and hold still otherwise. No passes on a first
+        frame, nor, warning once for the size, where the GPU refuses their targets."""
         extent = drawn.size
         assert extent is not None
-        before = finish.light_the_frame_before(extent)
-        keeping = finish.keep_this_frames_light(gpu, finished_light, extent, view)
         if before is None:
-            return [], keeping
+            return []
         try:
             self.targets.fit(gpu, *extent)
         except RuntimeError as refusal:
@@ -441,7 +438,7 @@ class SceneReflections:
                 self._refused_at = extent
                 log.warning(f"Scene Render draws without reflections at {extent[0]}x{extent[1]}: {refusal}")
             self.targets.close()
-            return [], keeping
+            return []
         self._refused_at = None
         light_before, viewed_before = before
         self._frames_traced += 1
@@ -456,7 +453,7 @@ class SceneReflections:
                         **surface,
                         REFLECTIONS_LIGHT_THE_FRAME_BEFORE_BINDING: light_before,
                         REFLECTIONS_VIEW_BINDING: reflections_view(
-                            view, viewed_before, extent, self._frames_traced if finish.anti_aliases_this_frame else 0
+                            view, viewed_before, extent, self._frames_traced if anti_aliased else 0
                         ),
                     },
                     "color_targets": [self.targets[REFLECTIONS_TRACED]],
@@ -475,12 +472,11 @@ class SceneReflections:
                     "vertex_count": 3,
                 },
             ),
-        ], keeping
+        ]
 
-    def turned_off(self, finish: PictureFinish) -> None:
-        """Let go of the reflections' targets, and of the light `finish` keeps for them."""
+    def turned_off(self) -> None:
+        """Let go of the reflections' targets."""
         self.targets.close()
-        finish.let_go_of_the_light_kept()
 
     def binding(self, gpu: Any, traced: bool) -> "dict[str, Any]":
         """What the colour pass binds: the reflections this frame's passes trace and the

@@ -61,7 +61,7 @@ def test_a_stage_is_drawn_into_colour_and_depth_from_its_corners_vertex_and_inde
     each_frame(ctx)
 
     colour_kernel, depth_kernel, _ = ctx.gpu_full_access.kernels[:3]
-    assert colour_kernel.arguments["color_attachment_formats"] == ["rgba16_float", "rgba8_unorm"]
+    assert colour_kernel.arguments["color_attachment_formats"] == ["rgba16_float", "rgba8_unorm", "rgba16_float"]
     assert depth_kernel.arguments["color_attachment_formats"] == ["r32_float", "rgba16_float"]
     vertices, instances = geometry(ctx, "vertex")
     indices, editor_indices = geometry(ctx, "index")

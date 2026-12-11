@@ -1,8 +1,8 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Scene Render finds the scene's reflections after its depth and normals pass, from the frame
-before's light its finish keeps, and the colour pass takes them in place of the dome's; turned
+"""Scene Render finds the scene's reflections after its depth and normals pass, from the light the
+frame before's surfaces scattered, and the color pass takes them in place of the dome's; turned
 off, in the editor view, or on a first frame, the dome's reflected light is left whole."""
 
 from __future__ import annotations
@@ -40,10 +40,8 @@ from tatolab.scene.scene_render_reflections import (
     SCENE_REFLECTIONS_NEARNESS_BINDING,
     reflections_view,
 )
-from tatolab.scene.scene_render_shaders import (
-    SCENE_RENDER_COLOUR_FRAGMENT_SLANG,
-    SCENE_RENDER_DEPTH_FRAGMENT_SLANG,
-)
+from tatolab.scene.scene_render_depth_and_pick_shaders import SCENE_RENDER_DEPTH_FRAGMENT_SLANG
+from tatolab.scene.scene_render_shaders import SCENE_RENDER_COLOUR_FRAGMENT_SLANG
 
 NEAR, FAR = 0.5, 40.0
 TRACE = "scene-render-reflections"
@@ -119,27 +117,26 @@ def test_each_frame_traces_from_its_depth_and_normals_and_the_light_kept_from_th
     colour_bindings = colour_kernel.draws[-1]["bindings"]
     assert colour_bindings[SCENE_REFLECTIONS_BINDING] is smoothed
     assert colour_bindings[SCENE_REFLECTIONS_NEARNESS_BINDING] is nearness, "the surface they were traced for"
-    # Not anti-aliased, the colour pass's own light is what the finish keeps for the next frame.
-    colour_light = colour_kernel.draws[-1]["color_targets"][0]
-    assert kept.copied_from == colour_light.surface_id
+    # The light the color pass's surfaces scattered is what is kept for the next frame.
+    scattered = colour_kernel.draws[-1]["color_targets"][2]
+    assert kept.copied_from == scattered.surface_id
     assert block_of(trace)[16 + 24 : LAST_ROW] == pytest.approx(block_of(trace)[:16]), (
         "the frame before's view, a still camera's"
     )
 
 
-def test_anti_aliased_the_trace_reads_the_history_the_anti_aliasing_drew_the_frame_before(tmp_path: Path):
+def test_anti_aliased_the_trace_still_reads_the_scattered_light_not_the_anti_aliasing_history(tmp_path: Path):
     each_frame, ctx, states, _, _ = a_scene_render(anti_aliasing=ValueInput(True))
     states.waiting.append(SceneState(str(the_room(tmp_path))))
     each_frame(ctx)
     each_frame(ctx)
-    anti_aliasing = kernel_labelled(ctx, "scene-render-anti-aliasing")
+    colour_kernel = ctx.gpu_full_access.kernels[0]
 
-    (drawn_the_frame_before,) = anti_aliasing.draws[0]["color_targets"]
     (trace,) = kernel_labelled(ctx, TRACE).draws
-    assert trace["bindings"][REFLECTIONS_LIGHT_THE_FRAME_BEFORE_BINDING] is drawn_the_frame_before
-    assert all(
-        destination is not drawn_the_frame_before for _, destination in ctx.gpu_limited_access.copies
-    ), "the history is kept already, so no light is copied to keep it"
+    _, _, scattered = colour_kernel.draws[-1]["color_targets"]
+    kept = trace["bindings"][REFLECTIONS_LIGHT_THE_FRAME_BEFORE_BINDING]
+    assert kept.copied_from == scattered.surface_id, "the history holds the camera's highlights"
+    assert all(kept is not history for draw in kernel_labelled(ctx, "scene-render-anti-aliasing").draws for history in draw["color_targets"])
 
 
 def test_a_new_size_starts_without_a_frame_before(tmp_path: Path):
@@ -188,9 +185,9 @@ def test_a_gpu_refusing_the_reflections_draws_the_picture_without_them_warning_o
     monkeypatch.setattr(scene_render_reflections.log, "warning", lambda message, **attrs: warned.append(message))
     each_frame, ctx, states, render, _ = a_scene_render(ambient_occlusion=ValueInput(False))
     acquire_texture = ctx.gpu_limited_access.acquire_texture
-    # The frame's normals, light and card light, then the light kept from the first frame, are
-    # the first four of the format at its size.
-    granted = [4]
+    # The frame's normals, light, scattered light and card light, then the scattered light kept
+    # from the first frame, are the first five of the format at its size.
+    granted = [5]
 
     def refusing_the_reflections(width: int, height: int, texture_format: str, *rest: Any, **keywords: Any) -> Any:
         if (width, height, texture_format) == (64, 32, REFLECTIONS_FORMAT):
@@ -236,21 +233,6 @@ def test_the_marchs_offsets_move_each_frame_only_while_the_anti_aliasing_average
     phases = [block_of(draw)[LAST_ROW + 3] for draw in kernel_labelled(ctx, TRACE).draws]
 
     assert phases == ([1.0, 2.0, 3.0] if anti_aliased else [0.0, 0.0, 0.0])
-
-
-def test_the_light_kept_is_let_go_once_the_picture_is_anti_aliased(tmp_path: Path):
-    anti_aliasing = ValueInput(False)
-    each_frame, ctx, states, _, _ = a_scene_render(anti_aliasing=anti_aliasing)
-    states.waiting.append(SceneState(str(the_room(tmp_path))))
-    each_frame(ctx)
-    each_frame(ctx)
-    (trace,) = kernel_labelled(ctx, TRACE).draws
-    kept = trace["bindings"][REFLECTIONS_LIGHT_THE_FRAME_BEFORE_BINDING]
-
-    anti_aliasing.value = True
-    each_frame(ctx)
-
-    assert kept.closed, "the anti-aliasing's history is the frame before from now on"
 
 
 @pytest.mark.parametrize(

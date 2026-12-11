@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy
 from scene_render_stand_ins import EditorViewInputs, a_camera_at, a_scene_render, geometry
 from tatolab.scene import SceneState
-from tatolab.scene.scene_render import VERTEX_INPUT
+from tatolab.scene.scene_render_targets import VERTEX_INPUT
 from tatolab.scene.scene_render_see_through import corners_in_order, see_through_farthest_first
 from tatolab.scene.scene_render_shaders import SCENE_RENDER_VERTEX_SLANG
 from tatolab.stream import Vector3

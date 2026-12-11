@@ -219,9 +219,9 @@ float3 in_frame(float3 d, float3 t1, float3 t2, float3 n) {
 
 // The light reflected towards the eye from the rect or disk light whose record starts at `at`,
 // sending `radiance` from every point of its face, at `p` facing `n` seen along `v`. A disk is
-// what `disk` says.
+// what `disk` says. The share of it scattered the same every way is also added to `scattered`.
 float3 area_light_reflected(uint at, bool disk, float3 p, float3 n, float3 v, float3 radiance,
-                            float3 diffuse, float3 f0, float roughness) {
+                            float3 diffuse, float3 f0, float roughness, inout float3 scattered) {
     float3 centre = texel_of(records, at + 2).xyz;
     float3 facing = texel_of(records, at + 3).xyz;
     // A light shines from its front only.
@@ -248,7 +248,7 @@ float3 area_light_reflected(uint at, bool disk, float3 p, float3 n, float3 v, fl
              + 0.5 / THE_AREA_LIGHT_TABLE_SIDE;
     float4 m = THE_AREA_LIGHT_TABLE_BINDING.SampleLevel(table_at, 0.0);
     float4 plain = float4(1.0, 0.0, 0.0, 1.0);
-    float scattered = horizon_clipped(disk ? disk_form_factor(c, a, u, plain) : rect_form_factor(c, a, u, plain));
+    float scattered_share = horizon_clipped(disk ? disk_form_factor(c, a, u, plain) : rect_form_factor(c, a, u, plain));
     float reflected_share = horizon_clipped(disk ? disk_form_factor(c, a, u, m) : rect_form_factor(c, a, u, m));
     float3 scattered_light = radiance;
     float3 reflected_light = radiance;
@@ -265,8 +265,9 @@ float3 area_light_reflected(uint at, bool disk, float3 p, float3 n, float3 v, fl
     }
     float2 dfg = THE_DFG_BINDING.SampleLevel(float2(n_dot_v, roughness), 0.0).xy;
     float3 compensation = 1.0 + f0 * (1.0 / max(dfg.x + dfg.y, 1e-4) - 1.0);
-    return diffuse * scattered_light * scattered
-         + reflected_light * reflected_share * (f0 * dfg.x + dfg.y) * compensation;
+    float3 scattered_here = diffuse * scattered_light * scattered_share;
+    scattered += scattered_here;
+    return scattered_here + reflected_light * reflected_share * (f0 * dfg.x + dfg.y) * compensation;
 }
 """
     .replace("THE_AREA_LIGHT_TABLE_SIDE", f"{AREA_LIGHT_TABLE_SIDE}.0")

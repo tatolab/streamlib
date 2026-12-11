@@ -39,7 +39,7 @@ def test_the_light_wrap_halves_the_set_s_light_twice_for_the_tone_map(tmp_path: 
     each_frame(ctx)
 
     colour_kernel, _, _, tone_map_kernel = ctx.gpu_full_access.kernels[:4]
-    light, shown = colour_kernel.draws[-1]["color_targets"]
+    light, shown, _ = colour_kernel.draws[-1]["color_targets"]
     (first,) = kernel_labelled(ctx, "scene-render-light-wrap-0").draws
     (second,) = kernel_labelled(ctx, "scene-render-light-wrap-1").draws
     assert first["bindings"] == {LIGHT_WRAP_LIGHT_BINDING: light, LIGHT_WRAP_SHOWN_BINDING: shown}

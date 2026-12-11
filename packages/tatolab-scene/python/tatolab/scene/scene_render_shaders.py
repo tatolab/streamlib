@@ -716,9 +716,11 @@ THE_AREA_LIGHT_READ
 // hemisphere for the diffuse part. A dome lit from its image reads it from the cubes in the
 // stage's space; one without an image, or the soft light a scene without lights is lit by,
 // sends `radiance` from every direction. Its reflected light gives way by `scene_share` to the
-// scene's own, which `scene_reflected` adds once.
+// scene's own, which `scene_reflected` adds once. All of it is dimmed by `occlusion`, and the
+// light it scatters, the same every way it is seen from, is added to `scattered` too.
 float3 dome_reflected(float3 n, float3 v, float3 radiance, bool from_the_image, float3 diffuse,
-                      float3 f0, float roughness, float scene_share) {
+                      float3 f0, float roughness, float scene_share, float occlusion,
+                      inout float3 scattered) {
     float n_dot_v = saturate(dot(n, v));
     float2 dfg = THE_DFG_BINDING.SampleLevel(float2(n_dot_v, roughness), 0.0).xy;
     float3 reflected_light = radiance;
@@ -732,8 +734,10 @@ float3 dome_reflected(float3 n, float3 v, float3 radiance, bool from_the_image, 
     // The light the single-scattering lobe loses comes back as Filament's multiple-scattering
     // compensation does.
     float3 compensation = 1.0 + f0 * (1.0 / max(dfg.x + dfg.y, 1e-4) - 1.0);
-    return diffuse * scattered_light
-         + reflected_light * (1.0 - scene_share) * (f0 * dfg.x + dfg.y) * compensation;
+    float3 scattered_here = diffuse * scattered_light * occlusion;
+    scattered += scattered_here;
+    return scattered_here
+         + reflected_light * (1.0 - scene_share) * (f0 * dfg.x + dfg.y) * compensation * occlusion;
 }
 
 // The scene's own light `reflection` holds, reflected towards the eye by the split sum's same
@@ -745,8 +749,10 @@ float3 scene_reflected(float3 n, float3 v, float3 f0, float roughness, float4 re
     return reflection.rgb * reflection.a * (f0 * dfg.x + dfg.y) * compensation;
 }
 
-// The light reflected towards the eye from one light arriving along `l` with `radiance`.
-float3 reflected(float3 n, float3 v, float3 l, float3 radiance, float3 diffuse, float3 f0, float alpha) {
+// The light reflected towards the eye from one light arriving along `l` with `radiance`, the
+// share of it scattered the same every way also added to `scattered`.
+float3 reflected(float3 n, float3 v, float3 l, float3 radiance, float3 diffuse, float3 f0, float alpha,
+                 inout float3 scattered) {
     float n_dot_l = dot(n, l);
     if (n_dot_l <= 0.0) return float3(0.0, 0.0, 0.0);
     float3 h = normalize(l + v);
@@ -754,31 +760,38 @@ float3 reflected(float3 n, float3 v, float3 l, float3 radiance, float3 diffuse, 
     float3 fresnel = fresnel_schlick(dot(h, v), f0);
     float3 specular = fresnel * distribution_ggx(max(dot(n, h), 0.0), alpha)
                     * visibility_smith(n_dot_v, n_dot_l, alpha);
-    return ((1.0 - fresnel) * diffuse / PI + specular) * radiance * n_dot_l;
+    float3 scattered_here = (1.0 - fresnel) * diffuse / PI * radiance * n_dot_l;
+    scattered += scattered_here;
+    return scattered_here + specular * radiance * n_dot_l;
 }
 
 THE_CARD_EDGE_READ
 
-// What the colour pass draws: the light reaching the eye, linear and unscaled by exposure, and
-// how much of it is video shown as it arrives, each premultiplied by the coverage the blend
-// lays it over by, which hides that share of what is behind.
+// What the color pass draws: the light reaching the eye, linear and unscaled by exposure, how
+// much of it is video shown as it arrives, and the part of it the surface scatters the same every
+// way it is seen from, which the passes reading the frame before take as the light it sends any
+// way; each premultiplied by the coverage the blend lays it over by, which hides that share of
+// what is behind.
 struct Drawn {
     float4 light : SV_Target0;
     float4 shown_as_it_arrives : SV_Target1;
+    float4 scattered : SV_Target2;
 };
 
-// `light` already scaled by what of it shows, which may be more than `coverage`: clear glass
-// covers nothing and still reflects.
-Drawn drawn_over(float3 light, float shown_as_it_arrives, float coverage) {
+// `light` and `scattered` already scaled by what of them shows, which may be more than
+// `coverage`: clear glass covers nothing and still reflects.
+Drawn drawn_over(float3 light, float3 scattered, float shown_as_it_arrives, float coverage) {
     Drawn result;
     result.light = float4(min(light, THE_HDR_BRIGHTEST), coverage);
     result.shown_as_it_arrives = float4(shown_as_it_arrives * coverage, 0.0, 0.0, coverage);
+    result.scattered = float4(min(scattered, THE_HDR_BRIGHTEST), coverage);
     return result;
 }
 
-// `light` faded with the share of the pixel it covers.
-Drawn drawn(float3 light, float shown_as_it_arrives, float coverage) {
-    return drawn_over(min(light, THE_HDR_BRIGHTEST) * coverage, shown_as_it_arrives, coverage);
+// `light` and `scattered` faded with the share of the pixel they cover.
+Drawn drawn(float3 light, float3 scattered, float shown_as_it_arrives, float coverage) {
+    return drawn_over(min(light, THE_HDR_BRIGHTEST) * coverage, min(scattered, THE_HDR_BRIGHTEST) * coverage,
+                      shown_as_it_arrives, coverage);
 }
 
 Drawn main(VertexToFragment fragment) {
@@ -788,7 +801,7 @@ Drawn main(VertexToFragment fragment) {
     if (fragment.kind == GRID_KIND_OCCLUDER) {
         // Nothing of it shows: the blend keeps what is drawn, and its depth hides what is
         // behind it.
-        return drawn(float3(0.0, 0.0, 0.0), 0.0, 0.0);
+        return drawn(float3(0.0, 0.0, 0.0), float3(0.0, 0.0, 0.0), 0.0, 0.0);
     }
     if (fragment.card != 0) {
         uint slot = uint(abs(fragment.card));
@@ -802,7 +815,7 @@ Drawn main(VertexToFragment fragment) {
         float3 video = card_video_within_its_mask(slot, st, mask);
         float3 light = float3(srgb_to_linear(video.r), srgb_to_linear(video.g), srgb_to_linear(video.b))
                      * fragment.display_color;
-        return drawn(light, 1.0, coverage);
+        return drawn(light, light, 1.0, coverage);
     }
     float2 st = fragment.texture_coordinates;
     float3 base = fragment.display_color;
@@ -854,15 +867,16 @@ Drawn main(VertexToFragment fragment) {
     // A see-through surface that keeps its reflection scatters light only where it is opaque.
     if (!fades_all) diffuse *= opacity;
     float3 colour = float3(0.0, 0.0, 0.0);
+    float3 scattered = emissive;
     float4 reflection = scene_reflection_reaching(fragment.clip_position, fragment.camera_depth);
     if (view.light_count == 0u) {
         // A scene without lights is lit as a viewer opens a model: a soft light all around and
         // a key light from above the camera.
         float3 up = (view.flags & FLAG_Z_UP) != 0u ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0);
         colour += dome_reflected(n, v, float3(0.6, 0.6, 0.6), false, diffuse, f0, roughness,
-                                 reflection.a) * occlusion;
+                                 reflection.a, occlusion, scattered);
         colour += reflected(n, v, normalize(-view.forward + up * 0.6), float3(2.4, 2.4, 2.4),
-                            diffuse, f0, alpha);
+                            diffuse, f0, alpha, scattered);
     }
     for (uint light = 0u; light < view.light_count; light++) {
         uint at = view.first_light_texel + light * TEXELS_PER_LIGHT;
@@ -874,7 +888,7 @@ Drawn main(VertexToFragment fragment) {
         float3 facing = texel_of(records, at + 3).xyz;
         if (kind_intensity_cone_size.x > 3.5) {
             colour += dome_reflected(n, v, radiance, colour_from_the_image.w > 0.5, diffuse, f0,
-                                     roughness, reflection.a) * occlusion;
+                                     roughness, reflection.a, occlusion, scattered);
             continue;
         }
         float3 l = -facing;
@@ -898,15 +912,15 @@ Drawn main(VertexToFragment fragment) {
         }
         if (area) {
             colour += area_light_reflected(at, kind_intensity_cone_size.x > 2.5, fragment.world_position,
-                                           n, v, radiance, diffuse, f0, roughness);
+                                           n, v, radiance, diffuse, f0, roughness, scattered);
         } else {
-            colour += reflected(n, v, l, radiance, diffuse, f0, alpha);
+            colour += reflected(n, v, l, radiance, diffuse, f0, alpha, scattered);
         }
     }
     colour += scene_reflected(n, v, f0, roughness, reflection);
     // A blended material is laid over what is drawn behind it, which the drawing orders before it.
-    if (fades_all) return drawn(colour + emissive, 0.0, opacity);
-    return drawn_over(colour + emissive, 0.0, opacity);
+    if (fades_all) return drawn(colour + emissive, scattered, 0.0, opacity);
+    return drawn_over(colour + emissive, scattered, 0.0, opacity);
 }
 """.replace("THE_CARD_EDGE_READ", CARD_EDGE_READ_SLANG).replace(
     "THE_HDR_BRIGHTEST", repr(HDR_BRIGHTEST)
@@ -935,57 +949,3 @@ Drawn main(VertexToFragment fragment) {
     "THE_AREA_LIGHT_READ",
     AREA_LIGHT_SLANG.replace("THE_AREA_LIGHT_TABLE_NUMBER", str(AREA_LIGHT_TABLE_BINDING_NUMBER)),
 )
-
-SCENE_RENDER_DEPTH_FRAGMENT_SLANG = _SHARED_SLANG + """
-// The roughness the reflections read a surface's reflection by, as the colour pass shades it:
-// -1 for a glowing surface, which lights nothing and so is not reflected, and 1 for a camera
-// card, whose video reflects nothing.
-float reflected_roughness(VertexToFragment fragment) {
-    if (fragment.card != 0) return 1.0;
-    if (fragment.material < 0) return 0.5;
-    uint record = material_record(fragment.material);
-    float2 st = fragment.texture_coordinates;
-    float3 glow = material_input(input_texel(record, 4), st).rgb;
-    if (max(glow.r, max(glow.g, glow.b)) > 0.0) return -1.0;
-    return saturate(material_input(input_texel(record, 3), st).x);
-}
-
-// What the depth and normals pass draws: each pixel's nearness, and its surface's normal with
-// the roughness it reflects by in alpha.
-struct DepthAndNormal {
-    float nearness : SV_Target0;
-    float4 normal : SV_Target1;
-};
-
-DepthAndNormal main(VertexToFragment fragment) {
-    st_slopes = float4(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
-    discard_what_is_not_drawn(fragment);
-    // A card's shadow is how light falls, a background is behind everything, and an occluder
-    // is not seen: none is something drawn at a depth.
-    if (!stands_in_the_scene(fragment)) discard;
-    // A surface mostly see-through is the depth of what shows through it.
-    if (blended_opacity(fragment) < 0.5) discard;
-    float ahead = max(fragment.camera_depth, 1e-6);
-    DepthAndNormal result;
-    // Nearness, 1 at near and 0 at far, linear in inverse distance as a depth model's, for
-    // either projection.
-    result.nearness = saturate((1.0 / ahead - 1.0 / view.far) / (1.0 / view.near - 1.0 / view.far));
-    // In world space, turned to the side the eye sees, as the colour pass lights it.
-    float3 n = normalize(fragment.world_normal);
-    if (dot(n, towards_the_eye(fragment)) < 0.0) n = -n;
-    result.normal = float4(n, reflected_roughness(fragment));
-    return result;
-}
-"""
-
-SCENE_RENDER_PICK_FRAGMENT_SLANG = _SHARED_SLANG + """
-// Which mesh is drawn at each pixel, as the colour pass draws it: its index in the drawing plus
-// one, and 0 where none is; then which copy of an instanced object it is of, plus one, and 0
-// for a mesh drawn once.
-float4 main(VertexToFragment fragment) : SV_Target0 {
-    st_slopes = float4(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
-    discard_what_is_not_drawn(fragment);
-    if (!stands_in_the_scene(fragment)) discard;
-    return float4(fragment.mesh, fragment.copy, 0.0, 0.0);
-}
-"""

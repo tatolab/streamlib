@@ -61,7 +61,7 @@ def test_the_colour_pass_draws_light_the_tone_map_turns_into_the_picture(tmp_pat
     (tone_map,) = tone_map_kernel.draws
     nearness, normals = prepass["color_targets"]
     assert (nearness.format, normals.format) == ("r32_float", "rgba16_float")
-    light, shown_as_it_arrives = colour["color_targets"]
+    light, shown_as_it_arrives, scattered = colour["color_targets"]
     assert (light.format, shown_as_it_arrives.format) == ("rgba16_float", "rgba8_unorm")
     assert prepass["depth_target"] is colour["depth_target"], "one depth attachment, cleared by each"
     backdrop = tone_map["bindings"].pop(BACKDROP_BINDING)
@@ -137,7 +137,7 @@ def test_the_editor_view_is_tone_mapped_into_its_own_picture_and_reports_no_pass
         ],
         [colour_kernel, tone_map_kernel],
     ]
-    editor_light, _ = colour_kernel.draws[-1]["color_targets"]
+    editor_light, _, _ = colour_kernel.draws[-1]["color_targets"]
     assert (editor_light.width, editor_light.height) == (48, 36)
     (picture,) = tone_map_kernel.draws[-1]["color_targets"]
     assert handed_on(ctx, picture) and (picture.width, picture.height) == (48, 36)

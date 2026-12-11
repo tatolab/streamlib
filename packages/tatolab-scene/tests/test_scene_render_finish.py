@@ -80,7 +80,7 @@ def test_the_finish_draws_between_the_colour_pass_and_the_tone_map(tmp_path: Pat
     assert batch[at + 1 :] == [anti_aliasing, *downs, *reversed(ups), tone_map_kernel, scene_linear]
 
     (resolved,) = anti_aliasing.draws
-    light, shown = colour_kernel.draws[0]["color_targets"]
+    light, shown, _ = colour_kernel.draws[0]["color_targets"]
     assert resolved["bindings"][FINISH_LIGHT_BINDING] is light
     assert resolved["bindings"][FINISH_SHOWN_BINDING] is shown
     assert resolved["bindings"][FINISH_NEARNESS_BINDING].format == "r32_float"
@@ -158,7 +158,7 @@ def test_turned_off_the_tone_map_reads_the_colour_pass_unmoved_and_without_glow(
     assert kernel_labelled(ctx, "scene-render-bloom-down-0").draws == []
     assert clip_columns_of(colour_kernel.draws[0]) == clip_columns_of(depth_kernel.draws[0])
     (tone_map,) = tone_map_kernel.draws
-    light, _ = colour_kernel.draws[0]["color_targets"]
+    light, _, _ = colour_kernel.draws[0]["color_targets"]
     assert tone_map["bindings"][HDR_COLOUR_BINDING] is light
     assert tone_map["bindings"][BLOOM_BINDING] is light
     assert struct.unpack(TONE_MAP_PUSH_CONSTANT_FORMAT, tone_map["push_constants"])[1] == 0.0
@@ -196,7 +196,7 @@ def test_a_gpu_refusing_the_anti_aliasing_draws_the_picture_without_it_warning_o
 
     assert len(render.writes) == 3, "the picture is still drawn"
     colour_kernel, _, _, tone_map_kernel = ctx.gpu_full_access.kernels[:4]
-    light, _ = colour_kernel.draws[-1]["color_targets"]
+    light, _, _ = colour_kernel.draws[-1]["color_targets"]
     assert tone_map_kernel.draws[1]["bindings"][HDR_COLOUR_BINDING] is light
     assert warned == ["Scene Render draws without anti-aliasing at 64x32: the GPU refused a rgba16_float texture"]
 
