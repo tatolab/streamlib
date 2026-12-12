@@ -131,7 +131,7 @@ pub use project_store::{
 pub use project_stream_document::{
     PROJECT_ROOT_GRAPH_DOCUMENT_KEY, PROJECT_ROOT_GRAPH_DOCUMENT_PATH, ProjectStreamDocument,
     STREAM_DOCUMENT_ASSET_KEY, STREAM_DOCUMENT_DISPLAY_NAME_KEY, project_stream_documents,
-    the_project_root_graph_document,
+    the_project_root_graph_document, the_top_level_ones_of, the_top_level_stream_documents,
 };
 pub use project_transaction::{
     AppliedProjectTransaction, PROJECT_TRANSACTION_FORMAT_VERSION, ProjectAction,

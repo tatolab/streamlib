@@ -415,6 +415,7 @@ impl ControlOperationDispatcher {
     > {
         let operation = StreamGraphAction::UseDependencyStream {
             stream,
+            level: Vec::new(),
             project,
             dependency_stream,
             name,

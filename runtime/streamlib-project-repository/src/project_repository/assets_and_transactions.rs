@@ -270,6 +270,23 @@ impl ProjectRepository {
         &self,
         stream: Uuid,
     ) -> Result<StreamGraphDocument, ProjectRepositoryRefusal> {
+        let project_file = self.project_file();
+        if stream == project_file.project {
+            let root = crate::ProjectStreamDocument::project_root(
+                project_file.project,
+                &project_file.name,
+                &crate::the_top_level_stream_documents(&self.project_directory, stream)?,
+            );
+            let bytes = root
+                .bytes
+                .expect("the project root's document is written in memory");
+            return StreamGraphDocument::from_bytes(&bytes).map_err(|why| {
+                ProjectRepositoryRefusal::GraphDocumentUnreadable {
+                    path: root.path.to_string(),
+                    why,
+                }
+            });
+        }
         self.read_stream_graph_document(&self.every_asset()?, stream)
             .map(|(_, document)| document)
     }

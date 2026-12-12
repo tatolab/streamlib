@@ -391,15 +391,10 @@ fn the_graph_document_of_the_stream_at(
     let stream_documents = project_stream_documents(project_directory)
         .map_err(|refusal| format!("its project's graph documents do not read: {refusal}"))?;
     if location.stream_asset == project_file.project {
-        let stream_assets_another_stream_places =
-            stream_assets_another_stream_of_the_project_places(&stream_documents);
-        let top_level: Vec<ProjectStreamDocument> = stream_documents
-            .into_iter()
-            .filter(|stream_document| {
-                !stream_assets_another_stream_places
-                    .contains(&stream_document.stream_asset(project_file.project))
-            })
-            .collect();
+        let top_level = streamlib_project_repository::the_top_level_ones_of(
+            stream_documents,
+            project_file.project,
+        );
         let root = ProjectStreamDocument::project_root(
             project_file.project,
             &project_file.name,

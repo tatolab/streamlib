@@ -283,6 +283,9 @@ pub enum StreamGraphAction<Stream = Uuid> {
     ImportGraphGenerator {
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
         stream: Stream,
+        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        level: Vec<Uuid>,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = IMPORT_GRAPH_GENERATOR_GENERATOR_ARGUMENT_DESCRIPTION))]
         generator: String,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = IMPORT_GRAPH_GENERATOR_NAME_ARGUMENT_DESCRIPTION))]
@@ -344,6 +347,9 @@ pub enum StreamGraphAction<Stream = Uuid> {
     UseDependencyStream {
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
         stream: Stream,
+        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        level: Vec<Uuid>,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = DEPENDENCY_PROJECT_ARGUMENT_DESCRIPTION))]
         project: String,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = DEPENDENCY_STREAM_ARGUMENT_DESCRIPTION))]
@@ -414,6 +420,9 @@ pub enum StreamGraphAction<Stream = Uuid> {
     AddNote {
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
         stream: Stream,
+        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        level: Vec<Uuid>,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = NOTE_TEXT_ARGUMENT_DESCRIPTION))]
         text: String,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = NOTE_POSITION_ARGUMENT_DESCRIPTION, with = "[f64; 2]"))]
@@ -425,6 +434,9 @@ pub enum StreamGraphAction<Stream = Uuid> {
     SetNoteFields {
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
         stream: Stream,
+        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        level: Vec<Uuid>,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = NOTE_ARGUMENT_DESCRIPTION))]
         note: String,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = NOTE_TEXT_ARGUMENT_DESCRIPTION))]
@@ -441,6 +453,9 @@ pub enum StreamGraphAction<Stream = Uuid> {
     RemoveNote {
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
         stream: Stream,
+        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        level: Vec<Uuid>,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = NOTE_ARGUMENT_DESCRIPTION))]
         note: String,
     },
@@ -565,13 +580,41 @@ impl<Stream> StreamGraphAction<Stream> {
             | Self::SetGroupFields { level, .. }
             | Self::RemoveGroup { level, .. }
             | Self::CollapseSelectionIntoSubgraph { level, .. }
-            | Self::UnlockSubgraph { level, .. } => level,
-            Self::ImportGraphGenerator { .. }
-            | Self::UseDependencyStream { .. }
-            | Self::AddNote { .. }
-            | Self::SetNoteFields { .. }
-            | Self::RemoveNote { .. } => &[],
+            | Self::UnlockSubgraph { level, .. }
+            | Self::ImportGraphGenerator { level, .. }
+            | Self::UseDependencyStream { level, .. }
+            | Self::AddNote { level, .. }
+            | Self::SetNoteFields { level, .. }
+            | Self::RemoveNote { level, .. } => level,
         }
+    }
+
+    /// The same action, its level reached through the placement `placing` first: the action as
+    /// the level placing that node sees it.
+    pub fn under_the_placement(mut self, placing: Uuid) -> Self {
+        let level = match &mut self {
+            Self::AddNode { level, .. }
+            | Self::RemoveNode { level, .. }
+            | Self::Connect { level, .. }
+            | Self::Disconnect { level, .. }
+            | Self::SetNodeInputValue { level, .. }
+            | Self::EditNodeContents { level, .. }
+            | Self::EditPinGroup { level, .. }
+            | Self::RenameNode { level, .. }
+            | Self::SetStudioFields { level, .. }
+            | Self::AddGroup { level, .. }
+            | Self::SetGroupFields { level, .. }
+            | Self::RemoveGroup { level, .. }
+            | Self::CollapseSelectionIntoSubgraph { level, .. }
+            | Self::UnlockSubgraph { level, .. }
+            | Self::ImportGraphGenerator { level, .. }
+            | Self::UseDependencyStream { level, .. }
+            | Self::AddNote { level, .. }
+            | Self::SetNoteFields { level, .. }
+            | Self::RemoveNote { level, .. } => level,
+        };
+        level.insert(0, placing);
+        self
     }
 
     /// The stream whose graph the action is to.
@@ -675,11 +718,13 @@ impl<Stream> StreamGraphAction<Stream> {
             },
             Self::ImportGraphGenerator {
                 stream,
+                level,
                 generator,
                 name,
                 label,
             } => StreamGraphAction::ImportGraphGenerator {
                 stream: name_the_stream(stream),
+                level,
                 generator,
                 name,
                 label,
@@ -716,12 +761,14 @@ impl<Stream> StreamGraphAction<Stream> {
             },
             Self::UseDependencyStream {
                 stream,
+                level,
                 project,
                 dependency_stream,
                 name,
                 label,
             } => StreamGraphAction::UseDependencyStream {
                 stream: name_the_stream(stream),
+                level,
                 project,
                 dependency_stream,
                 name,
@@ -751,29 +798,38 @@ impl<Stream> StreamGraphAction<Stream> {
             },
             Self::AddNote {
                 stream,
+                level,
                 text,
                 position,
                 size,
             } => StreamGraphAction::AddNote {
                 stream: name_the_stream(stream),
+                level,
                 text,
                 position,
                 size,
             },
             Self::SetNoteFields {
                 stream,
+                level,
                 note,
                 text,
                 position,
                 size,
             } => StreamGraphAction::SetNoteFields {
                 stream: name_the_stream(stream),
+                level,
                 note,
                 text,
                 position,
                 size,
             },
-            Self::RemoveNote { stream, note } => StreamGraphAction::RemoveNote {
+            Self::RemoveNote {
+                stream,
+                level,
+                note,
+            } => StreamGraphAction::RemoveNote {
+                level,
                 stream: name_the_stream(stream),
                 note,
             },

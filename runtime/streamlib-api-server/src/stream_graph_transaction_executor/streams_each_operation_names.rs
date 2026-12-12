@@ -61,6 +61,17 @@ pub(super) fn the_stream_each_operation_names(
                 Ok((stream_asset, stream_id)) => {
                     Ok((operation.map_stream(|_| stream_asset), stream_id))
                 }
+                Err(_)
+                    if let GraphEditStream::StreamAsset(comp) = operation.stream()
+                        && let Some((project, stream_id)) =
+                            streams.the_open_project_placing_the_comp(*comp) =>
+                {
+                    let comp = *comp;
+                    Ok((
+                        operation.map_stream(|_| project).under_the_placement(comp),
+                        stream_id,
+                    ))
+                }
                 Err(runtime_words) => Err(GraphTransactionRefusal::of_the_operation(
                     operation_index,
                     what_a_graph_action_names(&operation),
@@ -99,6 +110,25 @@ impl<'listed> StreamsTheRuntimeHolds<'listed> {
             listings,
             stream_id_of_each_stream_asset,
         }
+    }
+
+    /// The project whose open graph places the comp `comp` at its top level, and the id it
+    /// runs under, when an open project does.
+    pub(crate) fn the_open_project_placing_the_comp(&self, comp: Uuid) -> Option<(Uuid, String)> {
+        self.listings.iter().find_map(|listing| {
+            let location = listing.stream_location.as_ref()?;
+            if listing.node_count.is_none() || location.stream_asset != location.project {
+                return None;
+            }
+            streamlib_project_repository::the_top_level_stream_documents(
+                &location.project_directory,
+                location.project,
+            )
+            .ok()?
+            .iter()
+            .any(|comp_document| comp_document.stream_asset(location.project) == comp)
+            .then(|| (location.project, listing.stream_id.clone()))
+        })
     }
 
     /// Where the stream listed under the stream id `stream_id` lives, when it is listed with a

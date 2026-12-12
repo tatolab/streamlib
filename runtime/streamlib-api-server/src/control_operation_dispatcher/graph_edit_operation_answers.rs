@@ -121,6 +121,7 @@ impl ControlOperationDispatcher {
             "import_graph_generator",
             vec![StreamGraphAction::ImportGraphGenerator {
                 stream,
+                level: Vec::new(),
                 generator,
                 name,
                 label: None,
@@ -450,6 +451,7 @@ impl ControlOperationDispatcher {
             "add_note",
             vec![StreamGraphAction::AddNote {
                 stream,
+                level: Vec::new(),
                 text,
                 position,
                 size,
@@ -482,6 +484,7 @@ impl ControlOperationDispatcher {
             "set_note_fields",
             vec![StreamGraphAction::SetNoteFields {
                 stream,
+                level: Vec::new(),
                 note,
                 text,
                 position,
@@ -510,7 +513,11 @@ impl ControlOperationDispatcher {
         } = remove_note_request;
         self.apply_a_graph_transaction(
             "remove_note",
-            vec![StreamGraphAction::RemoveNote { stream, note }],
+            vec![StreamGraphAction::RemoveNote {
+                stream,
+                level: Vec::new(),
+                note,
+            }],
             mode,
             author,
             idempotency_key,

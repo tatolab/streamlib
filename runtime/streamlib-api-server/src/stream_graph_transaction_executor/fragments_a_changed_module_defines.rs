@@ -83,6 +83,7 @@ pub(crate) fn the_refresh_of_each_fragment_a_changed_module_defines(
             }
             refreshes.push(StreamGraphAction::ImportGraphGenerator {
                 stream: stream_location.stream_asset,
+                level: Vec::new(),
                 generator: fragment_node.node_type,
                 name: Some(fragment_node.name),
                 label: None,

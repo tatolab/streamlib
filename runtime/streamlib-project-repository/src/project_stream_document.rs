@@ -143,6 +143,32 @@ impl ProjectStreamDocument {
     }
 }
 
+/// The graph document of each top-level comp of the project `project` at `project_directory`,
+/// sorted by path: each one no other graph document of the project places.
+pub fn the_top_level_stream_documents(
+    project_directory: &Path,
+    project: Uuid,
+) -> Result<Vec<ProjectStreamDocument>, ProjectRepositoryRefusal> {
+    Ok(the_top_level_ones_of(
+        project_stream_documents(project_directory)?,
+        project,
+    ))
+}
+
+/// Each of `stream_documents`, the graph documents of the project `project`, that no other of
+/// them places.
+pub fn the_top_level_ones_of(
+    mut stream_documents: Vec<ProjectStreamDocument>,
+    project: Uuid,
+) -> Vec<ProjectStreamDocument> {
+    let placed_by_another =
+        crate::stream_assets_another_stream_of_the_project_places(&stream_documents);
+    stream_documents.retain(|stream_document| {
+        !placed_by_another.contains(&stream_document.stream_asset(project))
+    });
+    stream_documents
+}
+
 /// Every stream asset's graph document in the project at `project_directory`, sorted by path; a
 /// document that does not read is kept with why, so the others still load.
 pub fn project_stream_documents(
