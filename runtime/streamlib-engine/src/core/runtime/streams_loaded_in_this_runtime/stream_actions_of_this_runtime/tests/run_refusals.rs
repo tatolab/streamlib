@@ -21,7 +21,7 @@ fn a_run_on_a_runtime_given_no_state_directory_is_refused_by_name() {
 #[serial]
 fn a_second_streams_directory_is_refused_naming_the_first() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let first = state_directory.path().join("streams");
+    let first = state_directory.path().join("projects");
     let runner = a_runner_recording_its_streams_in(Some(&first));
 
     let refusal = refusal_of(
@@ -255,7 +255,7 @@ fn a_second_copy_of_a_project_is_refused_while_the_first_still_holds_it() {
 #[serial]
 fn a_run_whose_record_is_not_written_unloads_its_stream_and_records_nothing() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let streams_directory = state_directory.path().join("streams");
+    let streams_directory = state_directory.path().join("projects");
     let runner = a_runner_recording_its_streams_in(Some(&streams_directory));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
 
@@ -277,7 +277,7 @@ fn a_run_whose_record_is_not_written_unloads_its_stream_and_records_nothing() {
 #[serial]
 fn a_replace_whose_record_is_not_written_leaves_the_running_stream_as_it_was() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let streams_directory = state_directory.path().join("streams");
+    let streams_directory = state_directory.path().join("projects");
     let runner = a_runner_recording_its_streams_in(Some(&streams_directory));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let camera = project.stream_id_of("camera");

@@ -17,18 +17,18 @@ fn the_node_uuids_a_project_holds_take_each_placed_streams_nodes_under_their_pla
     let held_stream_asset = Uuid::new_v4();
     let node_inside_the_placed_stream = Uuid::new_v4();
     let placement_of_the_held_stream = Uuid::new_v4();
-    let streams_directory = project_directory.path().join("streams");
+    let streams_directory = project_directory.path().join("comps");
     create_directory_and_its_missing_parents_at_the_process_umask(&streams_directory)
         .expect("a streams directory");
     std::fs::write(
-        streams_directory.join("held.graph.json"),
+        streams_directory.join("held.comp.json"),
         serde_json::json!({ "asset": held_stream_asset, "links": [], "nodes": [{
             "id": node_inside_the_placed_stream, "name": "lfo", "type": "nodes.lfo:Lfo" }] })
         .to_string(),
     )
     .expect("the held stream's document");
     std::fs::write(
-        streams_directory.join("main.graph.json"),
+        streams_directory.join("main.comp.json"),
         serde_json::json!({ "asset": main.stream_asset, "links": [], "nodes": [{
             "id": placement_of_the_held_stream, "name": "held",
             "type": streamlib_project_repository::STREAM_FRAGMENT_NODE_TYPE,
@@ -67,7 +67,7 @@ fn a_comp_whose_document_does_not_load_is_left_out_and_the_project_runs_naming_i
     let left_out = the_comps_the_project_leaves_out(&runner, &project_id);
     assert!(
         matches!(left_out.as_slice(), [(comp, words)]
-            if comp == "camera" && words.contains("`streams/camera.graph.json` does not load")),
+            if comp == "camera" && words.contains("`comps/camera.comp.json` does not load")),
         "{left_out:?}"
     );
     let listed = runner.list_open_projects();
@@ -107,7 +107,7 @@ fn a_graph_document_holding_an_integer_wider_than_64_bits_is_recorded_failed_nam
 
     let (_, failed_because) = the_one_failed_stream_of(&run);
     assert!(
-        failed_because.contains("`streams/camera.graph.json` does not load")
+        failed_because.contains("`comps/camera.comp.json` does not load")
             && failed_because.contains("18446744073709551616"),
         "{failed_because}"
     );
@@ -130,8 +130,7 @@ fn a_graph_document_holding_a_node_with_no_uuid_is_recorded_failed_naming_the_no
 
     let (_, failed_because) = the_one_failed_stream_of(&run);
     assert!(
-        failed_because
-            .contains("`streams/camera.graph.json` holds no UUID as the `id` of `source`"),
+        failed_because.contains("`comps/camera.comp.json` holds no UUID as the `id` of `source`"),
         "{failed_because}"
     );
     assert!(runner.ids_of_the_loaded_streams().is_empty());
@@ -157,8 +156,8 @@ fn a_project_two_of_whose_graph_documents_share_a_node_uuid_is_refused_naming_bo
     let (_, refusal) = the_one_failed_stream_of(&run);
 
     assert!(
-        refusal.contains("`streams/camera.graph.json`")
-            && refusal.contains("`streams/camera-copy.graph.json`")
+        refusal.contains("`comps/camera.comp.json`")
+            && refusal.contains("`comps/camera-copy.comp.json`")
             && refusal.contains(camera_document["nodes"][0]["id"].as_str().unwrap()),
         "{refusal}"
     );
@@ -473,7 +472,7 @@ fn a_run_takes_in_every_graph_document_and_places_no_comp_whose_document_is_gone
     let left_out = the_comps_the_project_leaves_out(&runner, &project_id);
     assert!(
         matches!(left_out.as_slice(), [(comp, words)]
-            if comp == "broken" && words.contains("`streams/broken.graph.json` does not load")),
+            if comp == "broken" && words.contains("`comps/broken.comp.json` does not load")),
         "{left_out:?}"
     );
     assert_eq!(records_in(state_directory.path()).read_every().len(), 1);
@@ -600,7 +599,7 @@ fn a_comp_whose_document_names_a_clock_is_left_out_saying_the_clock_is_the_proje
     assert!(
         matches!(left_out.as_slice(), [(comp, words)]
             if comp == "camera"
-                && words.contains("`streams/camera.graph.json` names a `clock`")
+                && words.contains("`comps/camera.comp.json` names a `clock`")
                 && words.contains("its project's clock")),
         "{left_out:?}"
     );

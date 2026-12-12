@@ -156,7 +156,7 @@ pub struct ListSamplesRequest {}
 pub struct CreateProjectRequest {
     /// Where to create the project, by absolute path.
     #[schemars(
-        description = "Where to create the project, by absolute path: created when missing, and holding none of the files a new project starts with. Omit it to create the project in a folder named `<adjective>-<noun>`, drawn at random, under `~/streams`."
+        description = "Where to create the project, by absolute path: created when missing, and holding none of the files a new project starts with. Omit it to create the project in a folder named `<adjective>-<noun>`, drawn at random, under `~/tatolab-projects`."
     )]
     #[serde(default)]
     pub project_directory: Option<PathBuf>,

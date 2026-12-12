@@ -17,7 +17,7 @@ const NEW_PROJECT_NAME_DRAWS_BEFORE_REFUSING: usize = 8;
 
 /// The folder under `$HOME` new projects are drawn into.
 #[cfg(not(feature = "machine-directories-under-a-test-root"))]
-const STREAMS_ROOT_FOLDER_INSIDE_HOME: &str = "streams";
+const STREAMS_ROOT_FOLDER_INSIDE_HOME: &str = "tatolab-projects";
 
 const NEW_PROJECT_NAME_ADJECTIVES: &[&str] = &[
     "amber", "ample", "azure", "balmy", "bold", "brave", "breezy", "bright", "brisk", "bronze",
@@ -64,7 +64,7 @@ const NEW_PROJECT_NAME_NOUNS: &[&str] = &[
 ];
 
 /// Draw a new project's folder under the streams root, created owner-
-/// writable: `$HOME/streams`, or `<root>/streams` under a test build's machine
+/// writable: `$HOME/tatolab-projects`, or `<root>/tatolab-projects` under a test build's machine
 /// root, created when missing.
 pub(crate) fn draw_new_project_directory_under_the_streams_root() -> Result<PathBuf> {
     let streams_root = the_streams_root_new_projects_are_drawn_under()?;
@@ -149,7 +149,7 @@ fn the_streams_root_new_projects_are_drawn_under() -> Result<PathBuf> {
 #[cfg(feature = "machine-directories-under-a-test-root")]
 fn the_streams_root_new_projects_are_drawn_under() -> Result<PathBuf> {
     streamlib_runtime_client_contract::machine_directories_test_root::TestMachineRoot::from_the_environment()
-        .map(|test_machine_root| test_machine_root.path().join("streams"))
+        .map(|test_machine_root| test_machine_root.path().join("tatolab-projects"))
         .map_err(|refused| Error::Configuration(refused.to_string()))
 }
 

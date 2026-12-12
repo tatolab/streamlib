@@ -32,7 +32,7 @@ fn a_pin_type_named(name: BuiltInPinTypeName) -> PinType {
         BuiltInPinTypeName::EncodedAudio => PinType::EncodedAudio { codecs: vec![] },
         BuiltInPinTypeName::Tensor => PinType::Tensor {},
         BuiltInPinTypeName::Asset => PinType::Asset {
-            media: vec![ProjectAssetMedia::Stream],
+            media: vec![ProjectAssetMedia::Comp],
         },
         BuiltInPinTypeName::Trigger => PinType::Trigger {},
         BuiltInPinTypeName::ListOf => PinType::ListOf {

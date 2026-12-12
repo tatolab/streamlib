@@ -21,11 +21,11 @@ use crate::core::{Error, Result};
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 /// Where a new project's one stream asset's graph document sits in it.
-const NEW_PROJECT_SCAFFOLD_STREAM_DOCUMENT_PATH: &str = "streams/main.graph.json";
+const NEW_PROJECT_SCAFFOLD_STREAM_DOCUMENT_PATH: &str = "comps/main.comp.json";
 
 /// The graph a new project's stream asset starts as, its nodes and links named by node name.
 const MAIN_GRAPH_DOCUMENT_TEMPLATE: &str =
-    include_str!("../../../../../../sdk/tatolab-stream/scaffold_template/streams/main.graph.json");
+    include_str!("../../../../../../sdk/tatolab-stream/scaffold_template/comps/main.comp.json");
 const PYPROJECT_TOML_TEMPLATE: &str =
     include_str!("../../../../../../sdk/tatolab-stream/scaffold_template/pyproject.toml");
 const PYTHON_VERSION_TEMPLATE: &str =
@@ -103,7 +103,7 @@ impl NewProjectScaffold {
         self.stream_location_in(project_directory).stream_id_named(
             &self.project_name,
             streamlib_project_repository::PROJECT_ROOT_GRAPH_DOCUMENT_PATH
-                .trim_end_matches(".graph.json"),
+                .trim_end_matches(".comp.json"),
         )
     }
 

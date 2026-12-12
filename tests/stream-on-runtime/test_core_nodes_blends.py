@@ -259,7 +259,7 @@ def test_the_lighting_blends_lay_b_s_light_where_a_is_see_through_and_multiply_k
     (project_directory / "nodes" / "pictures.py").write_text(
         NODES_OF_THE_PROJECT, encoding="utf-8"
     )
-    (project_directory / "streams" / "main.graph.json").write_text(
+    (project_directory / "streams" / "main.comp.json").write_text(
         json.dumps(a_stream_of_each_blend_over_a_see_through_dot(), indent=2) + "\n",
         encoding="utf-8",
     )

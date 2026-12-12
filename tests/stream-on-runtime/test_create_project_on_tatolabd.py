@@ -4,7 +4,7 @@
 """`create_project` end to end: an MCP host creates a project through `tatolab mcp`.
 
 The runtime writes the scaffold `tatolab new` writes, loads its graph document
-`streams/main.graph.json` under the folder's name, and records it, so a later
+`comps/main.comp.json` under the folder's name, and records it, so a later
 connection finds it in `list_open_projects`. A second graph document whose node module
 raises is listed failed beside the running one, with its traceback in the
 project's log, and a start of a stream
@@ -62,7 +62,7 @@ SECOND_STREAM_WHOSE_NODE_MODULE_RAISES = {
 
 FILES_A_NEW_PROJECT_STARTS_WITH = (
     "tatolab-project.json",
-    "streams/main.graph.json",
+    "comps/main.comp.json",
     "pyproject.toml",
     ".python-version",
     ".gitignore",

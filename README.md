@@ -16,7 +16,7 @@ Wire cameras, models and your own code into a stream. Send an output to a MoQ re
 
 ---
 
-- **A stream is a graph document.** `streams/<name>.graph.json` wires nodes together, and a Python
+- **A stream is a graph document.** `comps/<name>.comp.json` wires nodes together, and a Python
   node is a function or a class marked `@node`, each pin typed, in a module of its own. There is no registration file and no build step
   between an edit and a run.
 - **Every Python node runs in its own process**, with its own interpreter started from your stream's
@@ -180,7 +180,7 @@ tatolab dev                 # watch `testpatternsource`'s `video` in Tato Studio
 
 `tatolab new` asks the runtime to create the project: it writes the files, makes the `.venv` and
 runs the stream under the folder's name, and `new` prints the action doing it and returns. With
-no directory, the runtime creates the project in a new folder under `~/streams` named
+no directory, the runtime creates the project in a new folder under `~/tatolab-projects` named
 `<adjective>-<noun>`.
 
 `tatolabd` is the one runtime on this machine, and every stream runs inside it; no `tatolab` verb
@@ -204,8 +204,8 @@ begun runs to the end.
 
 ## Writing a stream
 
-A stream is a graph document, `streams/<name>.graph.json`: its nodes and the links between
-them, and nothing that runs. `tatolab new` writes `streams/main.graph.json`:
+A stream is a graph document, `comps/<name>.comp.json`: its nodes and the links between
+them, and nothing that runs. `tatolab new` writes `comps/main.comp.json`:
 
 ```json
 {

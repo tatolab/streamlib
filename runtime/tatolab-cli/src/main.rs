@@ -108,8 +108,8 @@ enum TatolabVerb {
     /// Create a new stream project on the runtime, print the action, and return.
     #[command(
         long_about = "Create a project in DIRECTORY, or with none in a folder <adjective>-<noun> \
-                      the runtime draws under ~/streams, and queue its open: the runtime writes \
-                      the starter — tatolab-project.json, streams/main.graph.json holding the \
+                      the runtime draws under ~/tatolab-projects, and queue its open: the runtime writes \
+                      the starter — tatolab-project.json, comps/main.comp.json holding the \
                       test pattern's one source, pyproject.toml, .python-version and \
                       .gitignore — or, with --sample, copies that sample project the runtime \
                       carries, commits it as the project's first revision, then makes its .venv \
@@ -118,7 +118,7 @@ enum TatolabVerb {
                       refused, naming the ones it does. Needs the runtime running."
     )]
     New {
-        /// Where to create the project (default: a new folder under ~/streams).
+        /// Where to create the project (default: a new folder under ~/tatolab-projects).
         directory: Option<PathBuf>,
         /// The sample project the runtime carries to start from, by name.
         #[arg(long = "sample", value_name = "NAME")]

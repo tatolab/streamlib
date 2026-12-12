@@ -74,7 +74,7 @@ impl AProjectOnDisk {
             .assets()
             .unwrap()
             .into_iter()
-            .filter(|asset| asset.kind == ProjectAssetKind::Stream)
+            .filter(|asset| asset.kind == ProjectAssetKind::Comp)
             .map(|asset| asset.asset)
             .collect()
     }
@@ -100,7 +100,7 @@ fn a_person() -> ProjectTransactionAuthor {
 fn a_created_stream_is_a_stream_asset_shown_under_its_display_name_until_its_undo() {
     let mut project = AProjectOnDisk::new();
 
-    let stream = project.created_stream("streams/preview.graph.json", "  Preview  ");
+    let stream = project.created_stream("comps/preview.comp.json", "  Preview  ");
 
     assert_eq!(project.stream_assets(), vec![stream]);
     assert_eq!(project.display_name_of(stream).as_deref(), Some("Preview"));
@@ -115,7 +115,7 @@ fn a_created_stream_is_a_stream_asset_shown_under_its_display_name_until_its_und
         !project
             .repository
             .project_directory()
-            .join("streams/preview.graph.json")
+            .join("comps/preview.comp.json")
             .exists()
     );
 }
@@ -123,7 +123,7 @@ fn a_created_stream_is_a_stream_asset_shown_under_its_display_name_until_its_und
 #[test]
 fn a_deleted_stream_leaves_the_project_and_its_undo_restores_it_as_it_was() {
     let mut project = AProjectOnDisk::new();
-    let stream = project.created_stream("streams/preview.graph.json", "Preview");
+    let stream = project.created_stream("comps/preview.comp.json", "Preview");
 
     project
         .apply(ProjectAssetAction::DeleteComp {
@@ -141,7 +141,7 @@ fn a_deleted_stream_leaves_the_project_and_its_undo_restores_it_as_it_was() {
 #[test]
 fn a_display_name_is_written_in_the_graph_document_and_its_undo_writes_the_earlier_one() {
     let mut project = AProjectOnDisk::new();
-    let stream = project.created_stream("streams/preview.graph.json", "Preview");
+    let stream = project.created_stream("comps/preview.comp.json", "Preview");
 
     project
         .apply(ProjectAssetAction::SetCompDisplayName {
@@ -162,7 +162,7 @@ fn a_display_name_is_written_in_the_graph_document_and_its_undo_writes_the_earli
 #[test]
 fn a_display_name_that_shows_nothing_and_a_stream_the_project_does_not_hold_are_refused() {
     let mut project = AProjectOnDisk::new();
-    let stream = project.created_stream("streams/preview.graph.json", "Preview");
+    let stream = project.created_stream("comps/preview.comp.json", "Preview");
 
     assert!(matches!(
         project.apply(ProjectAssetAction::SetCompDisplayName {
@@ -173,7 +173,7 @@ fn a_display_name_that_shows_nothing_and_a_stream_the_project_does_not_hold_are_
     ));
     assert!(matches!(
         project.apply(ProjectAssetAction::CreateComp {
-            path: "streams/empty.graph.json".to_owned(),
+            path: "comps/empty.comp.json".to_owned(),
             display_name: String::new(),
         }),
         Err(ProjectRepositoryRefusal::DisplayNameShowsNothing(_))

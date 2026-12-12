@@ -28,7 +28,7 @@ features = ["pyo3/extension-module"]
 macos-deployment-target = "26.0"
 
 [tool.pyright]
-include = ["python", "streams"]
+include = ["python", "examples"]
 extraPaths = ["python"]
 pythonVersion = "3.12"
 typeCheckingMode = "standard"

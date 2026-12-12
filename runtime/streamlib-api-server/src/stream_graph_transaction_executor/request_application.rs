@@ -1046,7 +1046,7 @@ impl StreamGraphTransactionExecutor<'_> {
         let mut stream_assets_of_the_project: BTreeSet<Uuid> = project_repository
             .assets()?
             .into_iter()
-            .filter(|asset| asset.kind == ProjectAssetKind::Stream)
+            .filter(|asset| asset.kind == ProjectAssetKind::Comp)
             .map(|asset| asset.asset)
             .collect();
         stream_assets_of_the_project.extend(staged_graph_of_each_stream_not_running.keys());

@@ -12,7 +12,7 @@ fn a_stream_is_an_asset_its_graph_document_names_and_it_moves_and_deletes_as_one
     let stream_asset = Uuid::new_v4();
     write_stream_document(
         &fixture.project_directory,
-        "streams/arm-control.graph.json",
+        "comps/arm-control.comp.json",
         &json!({"asset": stream_asset.to_string(), "nodes": [], "links": []}),
     );
     let mut repository =
@@ -22,12 +22,12 @@ fn a_stream_is_an_asset_its_graph_document_names_and_it_moves_and_deletes_as_one
             .history()
             .files_at_head()
             .unwrap()
-            .contains_key("streams/arm-control.graph.json")
+            .contains_key("comps/arm-control.comp.json")
     );
 
     let listed = repository.asset(stream_asset).unwrap();
-    assert_eq!(listed.kind, ProjectAssetKind::Stream);
-    assert_eq!(listed.path.as_str(), "streams/arm-control.graph.json");
+    assert_eq!(listed.kind, ProjectAssetKind::Comp);
+    assert_eq!(listed.path.as_str(), "comps/arm-control.comp.json");
 
     assert!(matches!(
         repository.apply_asset_changes(
@@ -35,7 +35,7 @@ fn a_stream_is_an_asset_its_graph_document_names_and_it_moves_and_deletes_as_one
             None,
             vec![ProjectAssetAction::RelocateAsset {
                 asset: stream_asset,
-                to_path: "streams/arm-control.json".to_owned(),
+                to_path: "comps/arm-control.json".to_owned(),
             }],
         ),
         Err(ProjectRepositoryRefusal::AssetPathRefused { .. })
@@ -57,25 +57,25 @@ fn a_stream_is_an_asset_its_graph_document_names_and_it_moves_and_deletes_as_one
             None,
             vec![ProjectAssetAction::RelocateAsset {
                 asset: stream_asset,
-                to_path: "streams/cell/arm-control.graph.json".to_owned(),
+                to_path: "comps/cell/arm-control.comp.json".to_owned(),
             }],
         )
         .unwrap()
         .into_applied_transaction();
     let moved = repository.asset(stream_asset).unwrap();
-    assert_eq!(moved.path.as_str(), "streams/cell/arm-control.graph.json");
+    assert_eq!(moved.path.as_str(), "comps/cell/arm-control.comp.json");
     let files_at_head = repository.history().files_at_head().unwrap();
-    assert!(files_at_head.contains_key("streams/cell/arm-control.graph.json"));
-    assert!(!files_at_head.contains_key("streams/arm-control.graph.json"));
+    assert!(files_at_head.contains_key("comps/cell/arm-control.comp.json"));
+    assert!(!files_at_head.contains_key("comps/arm-control.comp.json"));
     assert!(
         !files_at_head
             .keys()
-            .any(|path| path.ends_with(".graph.json.asset.json"))
+            .any(|path| path.ends_with(".comp.json.asset.json"))
     );
 
     write_stream_document(
         &fixture.project_directory,
-        "streams/reader.graph.json",
+        "comps/reader.comp.json",
         &json!({
             "asset": Uuid::new_v4().to_string(),
             "nodes": [{"name": "player",
@@ -92,10 +92,10 @@ fn a_stream_is_an_asset_its_graph_document_names_and_it_moves_and_deletes_as_one
         Err(ProjectRepositoryRefusal::AssetStillReferenced {
             referencing_documents,
             ..
-        }) => assert_eq!(referencing_documents, ["streams/reader.graph.json"]),
+        }) => assert_eq!(referencing_documents, ["comps/reader.comp.json"]),
         other => panic!("expected the referenced stream to be kept, got {other:?}"),
     }
-    std::fs::remove_file(fixture.project_directory.join("streams/reader.graph.json")).unwrap();
+    std::fs::remove_file(fixture.project_directory.join("comps/reader.comp.json")).unwrap();
 
     let deleted = repository
         .apply_asset_changes(
@@ -110,7 +110,7 @@ fn a_stream_is_an_asset_its_graph_document_names_and_it_moves_and_deletes_as_one
     assert!(
         !fixture
             .project_directory
-            .join("streams/cell/arm-control.graph.json")
+            .join("comps/cell/arm-control.comp.json")
             .exists()
     );
     assert!(matches!(
@@ -137,14 +137,14 @@ fn a_stream_document_whose_asset_cannot_be_read_is_still_one_stream_asset() {
     let fixture = ProjectBesideItsImportSources::new();
     write_stream_document(
         &fixture.project_directory,
-        "streams/main.graph.json",
+        "comps/main.comp.json",
         &json!({"nodes": []}),
     );
     let repository =
         ProjectRepository::create(&fixture.project_directory, "robot-cell", &agent()).unwrap();
     let assets = repository.assets().unwrap();
     assert_eq!(assets.len(), 1);
-    assert_eq!(assets[0].kind, ProjectAssetKind::Stream);
+    assert_eq!(assets[0].kind, ProjectAssetKind::Comp);
     assert_eq!(
         ProjectRepository::open(&fixture.project_directory)
             .unwrap()

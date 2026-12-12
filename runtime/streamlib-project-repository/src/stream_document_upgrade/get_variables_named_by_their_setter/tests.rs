@@ -60,7 +60,7 @@ fn a_get_inside_a_fragment_names_the_setter_of_the_fragments_level() {
     let (_, document) = upgraded(json!({
         "nodes": [{
             "name": "look",
-            "type": "tatolab.project:StreamFragment",
+            "type": "tatolab.project:Comp",
             "fragment": a_level_whose_gets_name_their_variables()
         }]
     }));

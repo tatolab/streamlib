@@ -711,7 +711,7 @@ fn a_placed_stream_renders_its_stream_setting_as_an_input_reading_the_asset_it_p
     assert_eq!(
         stream.pin.as_ref().map(|pin| &pin.pin_type),
         Some(&crate::core::descriptors::PinType::Asset {
-            media: vec![crate::core::descriptors::ProjectAssetMedia::Stream],
+            media: vec![crate::core::descriptors::ProjectAssetMedia::Comp],
         })
     );
     assert_eq!(

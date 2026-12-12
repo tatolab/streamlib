@@ -173,7 +173,7 @@ def write_the_project(project_directory: Path) -> None:
     (project_directory / ".python-version").write_text("3.12\n", encoding="utf-8")
     (project_directory / "nodes" / "__init__.py").write_text("", encoding="utf-8")
     (project_directory / "nodes" / "grain.py").write_text(NODES_OF_THE_PROJECT, encoding="utf-8")
-    (project_directory / "streams" / "main.graph.json").write_text(
+    (project_directory / "streams" / "main.comp.json").write_text(
         json.dumps(a_stream_of_grain_at_two_rates(), indent=2) + "\n", encoding="utf-8"
     )
 

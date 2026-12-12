@@ -16,7 +16,7 @@ use crate::project_views::place_each_own_view_of_a_copy_by_its_type_in_the_copy;
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 /// Where a sample's one stream asset that a new project runs first sits in it.
-pub const SAMPLE_PROJECT_MAIN_STREAM_DOCUMENT_PATH: &str = "streams/main.graph.json";
+pub const SAMPLE_PROJECT_MAIN_STREAM_DOCUMENT_PATH: &str = "comps/main.comp.json";
 
 /// Folders a sample's copy never carries, beside every hidden folder.
 const FOLDERS_A_SAMPLE_COPY_NEVER_CARRIES: [&str; 1] = ["__pycache__"];
@@ -41,7 +41,7 @@ pub struct SampleProjectTheRuntimeUnitCarries {
     pub listed: SampleProjectListed,
     /// Its project file as the sample writes it.
     pub project_file: TatolabProjectFile,
-    /// The UUID of its `streams/main.graph.json` stream asset.
+    /// The UUID of its `comps/main.comp.json` stream asset.
     pub main_stream_asset: Uuid,
 }
 
@@ -231,10 +231,8 @@ mod tests {
 
     fn a_sample_in(samples_directory: &Path, name: &str, description: Option<&str>) -> PathBuf {
         let sample_folder = samples_directory.join(name);
-        create_directory_and_its_missing_parents_at_the_process_umask(
-            sample_folder.join("streams"),
-        )
-        .unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(sample_folder.join("comps"))
+            .unwrap();
         create_directory_and_its_missing_parents_at_the_process_umask(
             sample_folder.join("nodes/__pycache__"),
         )
@@ -340,8 +338,8 @@ mod tests {
             every_file_a_sample_copy_carries(project_directory.path()).unwrap(),
             [
                 ".python-version",
+                "comps/main.comp.json",
                 "nodes/lens.py",
-                "streams/main.graph.json",
                 "tatolab-project.json"
             ]
         );

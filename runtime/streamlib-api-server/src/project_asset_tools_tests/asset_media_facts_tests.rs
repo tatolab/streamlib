@@ -159,14 +159,14 @@ async fn a_stream_asset_carries_no_media_facts_and_has_no_preview() {
     served
         .answered(
             "create_comp",
-            json!({ "path": "streams/main.graph.json", "display_name": "Main" }),
+            json!({ "path": "comps/main.comp.json", "display_name": "Main" }),
         )
         .await;
     let listed = served
-        .answered("list_assets", json!({ "kind": "stream" }))
+        .answered("list_assets", json!({ "kind": "comp" }))
         .await;
     let main = &listed["assets"][0];
-    assert_eq!(main["kind"], "stream", "{listed}");
+    assert_eq!(main["kind"], "comp", "{listed}");
     assert_eq!(main["media_facts_state"], Value::Null);
     let refused = served
         .tool_call("read_asset_preview", json!({ "asset": main["asset"] }))

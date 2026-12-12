@@ -36,11 +36,11 @@ impl ZippedProject {
             ProjectRepository::create(&project_directory, "robot-cell", &a_person()).unwrap();
         let stream = Uuid::new_v4();
         create_directory_and_its_missing_parents_at_the_process_umask(
-            project_directory.join("streams"),
+            project_directory.join("comps"),
         )
         .unwrap();
         std::fs::write(
-            project_directory.join("streams/main.graph.json"),
+            project_directory.join("comps/main.comp.json"),
             json!({ "asset": stream, "nodes": [], "links": [] }).to_string(),
         )
         .unwrap();
@@ -367,6 +367,6 @@ fn a_zip_that_followed_the_link_to_core_nodes_unpacks_without_the_copy() {
     )
     .unwrap();
 
-    assert!(project_directory.join("streams/main.graph.json").is_file());
+    assert!(project_directory.join("comps/main.comp.json").is_file());
     assert!(!project_directory.join("imports").exists());
 }

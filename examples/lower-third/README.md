@@ -19,7 +19,7 @@ RiveSource (station_bug.riv) ─────────────────
 - `templates/station_bug.riv` plays its state machine in `tatolab-rive`.
 - `AlphaOverCompositor` stacks the three. The runtime opens no windows; its
   `video` is seen in Tato Studio's viewer.
-- `streams/main.graph.json` is the stream. `BrowserSource`'s `url` and
+- `comps/main.comp.json` is the stream. `BrowserSource`'s `url` and
   `RiveSource`'s `riv_path` name `templates/` relative to the project, the
   directory every node's process runs in.
 

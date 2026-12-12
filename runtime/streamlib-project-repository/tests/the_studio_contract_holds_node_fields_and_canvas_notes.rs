@@ -12,9 +12,9 @@ use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener
 use uuid::Uuid;
 
 const A_FREE_STUDIO_MAP_DOCUMENT: &str =
-    include_str!("fixtures/studio-contract/a_graph_document_with_a_free_studio_map.graph.json");
+    include_str!("fixtures/studio-contract/a_graph_document_with_a_free_studio_map.comp.json");
 const A_STUDIO_CONTRACT_1_DOCUMENT: &str =
-    include_str!("fixtures/studio-contract/a_graph_document_under_studio_contract_1.graph.json");
+    include_str!("fixtures/studio-contract/a_graph_document_under_studio_contract_1.comp.json");
 const CAMERA_NODE_UUID: &str = "0b7e4c1a-2d3f-4a5b-8c6d-9e0f1a2b3c4d";
 const DISPLAY_NODE_UUID: &str = "1c8f5d2b-3e4a-4b6c-9d7e-0f1a2b3c4d5e";
 const FIXTURE_NOTE_UUID: &str = "7d3e9a1b-5c2f-4e8d-a6b0-1f2e3d4c5b6a";
@@ -189,11 +189,11 @@ impl ProjectHoldingOneStream {
         .unwrap();
         let stream = Uuid::new_v4();
         create_directory_and_its_missing_parents_at_the_process_umask(
-            project_directory.join("streams"),
+            project_directory.join("comps"),
         )
         .unwrap();
         std::fs::write(
-            project_directory.join("streams/main.graph.json"),
+            project_directory.join("comps/main.comp.json"),
             json!({ "asset": stream, "nodes": [], "links": [] }).to_string(),
         )
         .unwrap();
@@ -249,7 +249,7 @@ impl ProjectHoldingOneStream {
         let bytes = std::fs::read(
             self.repository
                 .project_directory()
-                .join("streams/main.graph.json"),
+                .join("comps/main.comp.json"),
         )
         .unwrap();
         serde_json::from_slice::<Map<String, Value>>(&bytes)

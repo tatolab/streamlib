@@ -35,7 +35,7 @@ declares.
 
 ## The stream
 
-`streams/main.graph.json` is the stream: two nodes and the link between them.
+`comps/main.comp.json` is the stream: two nodes and the link between them.
 
 ```json
 {
@@ -258,7 +258,7 @@ The nodes are `camerasource` and `halftonecompute`.
 
 ## Knobs
 
-Each knob is a node's config in `streams/main.graph.json`. Change it in Tato
+Each knob is a node's config in `comps/main.comp.json`. Change it in Tato
 Studio's inspector or with the runtime's `set_node_input_value` MCP tool, which
 records the edit in the project's history and applies it to the running stream.
 

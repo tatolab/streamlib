@@ -201,7 +201,7 @@ async fn a_graph_generator_seeds_a_stream_create_stream_just_made() {
         "create_comp",
         json!({
             "project_directory": project.path(),
-            "path": "streams/looks.graph.json",
+            "path": "comps/looks.comp.json",
             "display_name": "Looks",
         }),
     )

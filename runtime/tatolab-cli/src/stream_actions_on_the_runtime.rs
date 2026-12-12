@@ -249,7 +249,7 @@ fn queue_a_project_stream_action_given(
 
 /// `tatolab new [DIRECTORY] [--sample NAME]`: create a project in `requested_project_directory`
 /// resolved against `caller_working_directory`, or with none in a folder the runtime draws under
-/// `~/streams`, from the starter or the sample `requested_sample_name` names, print the action
+/// `~/tatolab-projects`, from the starter or the sample `requested_sample_name` names, print the action
 /// that writes and loads it and how to follow it, and return.
 pub(crate) fn create_project(
     caller_working_directory: &Path,

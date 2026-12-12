@@ -438,9 +438,9 @@ fn dev_reloads_a_project_already_open_and_reloads_it_on_each_save() {
         &scratch_project.canonical_path(),
     ));
 
-    let streams_directory = scratch_project.canonical_path().join("streams");
+    let streams_directory = scratch_project.canonical_path().join("comps");
     std::fs::create_dir_all(&streams_directory).unwrap();
-    std::fs::write(streams_directory.join("main.graph.json"), "{}").unwrap();
+    std::fs::write(streams_directory.join("main.comp.json"), "{}").unwrap();
     running_tatolab.wait_for_standard_error_line_containing(&queued_note(
         "Rabc-2",
         &scratch_project.canonical_path(),
@@ -507,9 +507,9 @@ fn a_saved_python_file_refreshes_the_fragments_it_defines_before_the_load() {
         "Rabc-2",
         &scratch_project.canonical_path(),
     ));
-    let streams_directory = scratch_project.canonical_path().join("streams");
+    let streams_directory = scratch_project.canonical_path().join("comps");
     std::fs::create_dir_all(&streams_directory).unwrap();
-    std::fs::write(streams_directory.join("main.graph.json"), "{}").unwrap();
+    std::fs::write(streams_directory.join("main.comp.json"), "{}").unwrap();
     running_tatolab.wait_for_standard_error_line_containing(&queued_note(
         "Rabc-3",
         &scratch_project.canonical_path(),
@@ -571,10 +571,10 @@ fn a_graph_document_saved_during_a_fragment_refresh_is_read_by_the_load_that_fol
     wait_until("the runtime is asked to refresh the fragments", || {
         calls_to(&stub_local_api_server, "refresh_fragments") == 1
     });
-    let streams_directory = scratch_project.canonical_path().join("streams");
+    let streams_directory = scratch_project.canonical_path().join("comps");
     std::fs::create_dir_all(&streams_directory).unwrap();
     std::fs::write(
-        streams_directory.join("main.graph.json"),
+        streams_directory.join("main.comp.json"),
         r#"{"saved": "during the refresh"}"#,
     )
     .unwrap();

@@ -124,7 +124,7 @@ impl AssetMediaFactsReadsInThisRuntime {
         project_directory: &Path,
         asset: &ProjectAsset,
     ) -> AssetMediaFactsNow {
-        if asset.kind == ProjectAssetKind::Stream {
+        if asset.kind == ProjectAssetKind::Comp {
             return AssetMediaFactsNow::NotRead;
         }
         let asset_file_path = asset.path.on_disk_under(project_directory);

@@ -177,7 +177,7 @@ fn the_fold_reaches_every_level_of_a_fragment() {
 
 #[test]
 fn each_renamed_node_type_takes_its_new_type_and_keeps_everything_else() {
-    assert_eq!(RENAMED_NODE_TYPES.len(), 37);
+    assert_eq!(RENAMED_NODE_TYPES.len(), 38);
     for (from, to) in RENAMED_NODE_TYPES
         .iter()
         .filter(|(_, to)| *to != CONSTANT_NODE_TYPE)

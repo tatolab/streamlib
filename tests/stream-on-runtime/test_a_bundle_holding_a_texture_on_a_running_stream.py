@@ -180,7 +180,7 @@ def test_a_class_node_sends_a_texture_with_its_region_as_one_bundle_on_a_running
     (project_directory / ".python-version").write_text("3.12\n", encoding="utf-8")
     (project_directory / "nodes" / "__init__.py").write_text("", encoding="utf-8")
     (project_directory / "nodes" / "framed.py").write_text(NODES_OF_THE_PROJECT, encoding="utf-8")
-    (project_directory / "streams" / "main.graph.json").write_text(
+    (project_directory / "streams" / "main.comp.json").write_text(
         json.dumps(a_stream_of_a_framed_picture(), indent=2) + "\n",
         encoding="utf-8",
     )

@@ -177,8 +177,8 @@ mod tests {
 
         assert_eq!(named("nodes/blur.py").as_deref(), Some("nodes/blur.py"));
         assert_eq!(
-            named("streams/main.graph.json").as_deref(),
-            Some("streams/main.graph.json")
+            named("comps/main.comp.json").as_deref(),
+            Some("comps/main.comp.json")
         );
         for left_out in [
             ".git/index",

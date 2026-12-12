@@ -32,7 +32,7 @@ PROJECT_FILE_NAME = "tatolab-project.json"
 GRAPH_DOCUMENTS_DIRECTORY_NAME = "streams"
 
 #: What every graph document's file name ends with; the stream's name is what comes before it.
-GRAPH_DOCUMENT_FILE_SUFFIX = ".graph.json"
+GRAPH_DOCUMENT_FILE_SUFFIX = ".comp.json"
 
 #: The top-level key of a graph document holding its stream asset's UUID.
 GRAPH_DOCUMENT_ASSET_KEY = "asset"
@@ -243,7 +243,7 @@ def write_a_one_stream_project_of_a_suite_stream_function(
     project_directory: Path, stream_function: "Callable[..., Any]"
 ) -> TatolabRunOfAProject:
     """Write a project at `project_directory` holding one graph document,
-    `streams/<function>.graph.json`, the graph `stream_function` compiles to in this
+    `comps/<function>.comp.json`, the graph `stream_function` compiles to in this
     process; return the `tatolab open` of it.
 
     Refused by name for a function whose node classes the project could not import:
@@ -413,7 +413,7 @@ def write_a_hand_written_graph_project(
 
 def write_the_graph_documents_the_stream_py_compiles_to(project_directory: Path) -> "list[str]":
     """Compile every `@graph_generator` of the `stream.py` at `project_directory` in the suite venv and
-    write each graph as `streams/<function>.graph.json` beside the project file, keeping the
+    write each graph as `comps/<function>.comp.json` beside the project file, keeping the
     stream asset of a document already there and removing each document no `@graph_generator` gives
     now; return the stream names. A `stream.py` that does not import, defines no `@graph_generator` or
     holds one that raises fails the test with why."""

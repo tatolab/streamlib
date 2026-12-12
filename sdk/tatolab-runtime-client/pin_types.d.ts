@@ -154,7 +154,7 @@ export type TexturePixelFormat = "rgba8_unorm" | "rgba8_unorm_srgb" | "bgra8_uno
 /**
  * What an asset holds, as its media facts or its kind name it.
  */
-export type ProjectAssetMedia = "image" | "video" | "audio" | "lut" | "scene" | "stream";
+export type ProjectAssetMedia = "image" | "video" | "audio" | "lut" | "scene" | "comp";
 
 /**
  * One member of a bundle.

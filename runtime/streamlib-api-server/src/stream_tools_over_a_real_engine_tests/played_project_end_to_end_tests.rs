@@ -11,8 +11,8 @@ impl ProjectWithGraphDocuments {
     fn remove_the_graph_document(&self, stream_name: &str) {
         std::fs::remove_file(
             self.path()
-                .join("streams")
-                .join(format!("{stream_name}.graph.json")),
+                .join("comps")
+                .join(format!("{stream_name}.comp.json")),
         )
         .expect("the graph document is removed");
     }

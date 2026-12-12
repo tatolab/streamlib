@@ -86,7 +86,7 @@ def write_a_module_wheel(directory, distribution_name, platform_tag, entry_point
 def write_a_module_package(workspace_root, directory_name, distribution_name, title, catalog_table='category = "Sources"\n'):
     """`packages/<directory_name>/` as a module project: a pyproject naming the distribution and `catalog_table` under `[tool.tatolab.catalog]`, a project file, a README and one stream."""
     module_directory = Path(workspace_root) / "packages" / directory_name
-    (module_directory / "streams").mkdir(parents=True)
+    (module_directory / "comps").mkdir(parents=True)
     (module_directory / "pyproject.toml").write_text(
         f'[project]\nname = "{distribution_name}"\nversion = "0.0.0"\n\n[tool.tatolab.catalog]\n{catalog_table}'
     )
@@ -96,7 +96,7 @@ def write_a_module_package(workspace_root, directory_name, distribution_name, ti
         )
     )
     (module_directory / "README.md").write_text(f"# {title}\n")
-    (module_directory / "streams" / "loop.graph.json").write_text(
+    (module_directory / "comps" / "loop.comp.json").write_text(
         json.dumps({"asset": "1f9d2c3e-4b5a-4c6d-8e7f-0a1b2c3d4e5f", "display_name": "Loop", "nodes": [], "links": []})
     )
     return module_directory
@@ -172,7 +172,7 @@ class ModuleProjectArchives(unittest.TestCase):
             )
         return tatolab_module_projects.assemble_every_module_project(self.workspace_root, self.wheels_directory, RELEASE_VERSION, self.output_root)
 
-    def test_an_archive_carries_the_project_its_wheels_and_its_streams_and_names_its_sha256(self):
+    def test_an_archive_carries_the_project_its_wheels_and_its_comps_and_names_its_sha256(self):
         [archive_path] = self.assemble_the_camera()
         self.assertEqual(archive_path.name, f"tatolab-camera-{RELEASE_VERSION}.zip")
         with zipfile.ZipFile(archive_path) as archive:
@@ -180,8 +180,8 @@ class ModuleProjectArchives(unittest.TestCase):
                 sorted(archive.namelist()),
                 [
                     "README.md",
+                    "comps/loop.comp.json",
                     "pyproject.toml",
-                    "streams/loop.graph.json",
                     "tatolab-project.json",
                     f"wheels/tatolab_camera-{RELEASE_VERSION}-cp312-abi3-{MACOS_ARM64_PLATFORM_TAG}.whl",
                     f"wheels/tatolab_camera-{RELEASE_VERSION}-cp312-abi3-{LINUX_X86_64_PLATFORM_TAG}.whl",
@@ -245,7 +245,7 @@ class ModuleProjectArchives(unittest.TestCase):
             entry["platforms"],
             [{"sys_platform": "darwin", "platform_machine": "arm64"}, {"sys_platform": "linux", "platform_machine": "x86_64"}],
         )
-        self.assertEqual(entry["streams"], [{"name": "Loop", "import_path": "1f9d2c3e-4b5a-4c6d-8e7f-0a1b2c3d4e5f", "summary": ""}])
+        self.assertEqual(entry["comps"], [{"name": "Loop", "import_path": "1f9d2c3e-4b5a-4c6d-8e7f-0a1b2c3d4e5f", "summary": ""}])
         self.assertEqual(entry["lowest_runtime_version"], RELEASE_VERSION)
 
     def test_an_archive_carries_the_modules_views_and_the_catalog_lists_each_by_its_own_uuid(self):

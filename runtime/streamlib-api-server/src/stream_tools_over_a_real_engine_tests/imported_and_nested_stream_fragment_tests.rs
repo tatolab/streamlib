@@ -87,7 +87,7 @@ async fn an_imported_stream_placed_as_a_fragment_follows_its_folder_through_an_u
         .to_owned();
     let import_folder = cell.path().join("imports").join(&folder);
     assert!(
-        import_folder.join("streams/main.graph.json").is_file(),
+        import_folder.join("comps/main.comp.json").is_file(),
         "{added}"
     );
     let first_version = added["dependency"]["version"].clone();

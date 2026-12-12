@@ -156,7 +156,8 @@ const GRAPH_DOCUMENT_KEYS: GraphDocumentObjectKeys = GraphDocumentObjectKeys {
         "groups",
         "studio",
     ],
-    // `runtime_name` stays so the graphs recorded while `graph` rendered it still load.
+    // `runtime_name` stays so the graphs recorded while `graph` rendered it still load, and
+    // `stream`, the id an earlier runtime rendered a graph's running unit under.
     live_keys: &[
         "condition",
         "extensions",
@@ -164,6 +165,7 @@ const GRAPH_DOCUMENT_KEYS: GraphDocumentObjectKeys = GraphDocumentObjectKeys {
         "machine",
         "references",
         "runtime_name",
+        "stream",
     ],
 };
 

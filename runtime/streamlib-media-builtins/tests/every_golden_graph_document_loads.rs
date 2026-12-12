@@ -25,19 +25,19 @@ use golden_test_support::is_taken_out_before_a_load;
 /// Each golden graph document's SHA-256, pinned as it was added.
 const GOLDEN_GRAPH_DOCUMENT_SHA256_BY_FILE_NAME: &[(&str, &str)] = &[
     (
-        "0001-every-media-module-with-node-uuids-links-by-uuid-and-studio-fields.graph.json",
+        "0001-every-media-module-with-node-uuids-links-by-uuid-and-studio-fields.comp.json",
         "65d56576a429a4951b289a6b04685b0e7248f68660edca460bdb74991b032f9c",
     ),
     (
-        "0002-a-labelled-group-of-nodes.graph.json",
+        "0002-a-labelled-group-of-nodes.comp.json",
         "26d953f39e76c4d76e34194bb5e6779a6e6c5594f2662eae84423e29e3d19d40",
     ),
     (
-        "0003-every-value-of-a-node-in-its-input-values.graph.json",
+        "0003-every-value-of-a-node-in-its-input-values.comp.json",
         "ac6aee4e2959aaedbecc8ede1c09203f4c319d81f3ec8385fafc1a98196389c7",
     ),
     (
-        "0004-an-exposed-config-field-and-a-fragment-holding-input-values.graph.json",
+        "0004-an-exposed-config-field-and-a-fragment-holding-input-values.comp.json",
         "41ba25ac58f53aa28dade98a5ea048f6577a366159d0f9cf3e5b21215f42589f",
     ),
 ];
@@ -51,7 +51,7 @@ fn golden_graph_document_paths() -> Vec<PathBuf> {
         .filter(|path| {
             path.file_name()
                 .and_then(|file_name| file_name.to_str())
-                .is_some_and(|file_name| file_name.ends_with(".graph.json"))
+                .is_some_and(|file_name| file_name.ends_with(".comp.json"))
         })
         .collect();
     paths.sort();

@@ -299,12 +299,10 @@ fn a_stage_view_and_a_stream_placing_it_as(project_directory: &Path, stage_place
         br#"{"contract": "1.1", "title": "Stage", "entry": "index.html", "placement": "node"}"#,
     )
     .unwrap();
-    create_directory_and_its_missing_parents_at_the_process_umask(
-        project_directory.join("streams"),
-    )
-    .unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(project_directory.join("comps"))
+        .unwrap();
     std::fs::write(
-        project_directory.join("streams/show.graph.json"),
+        project_directory.join("comps/show.comp.json"),
         serde_json::to_vec_pretty(&serde_json::json!({
             "asset": Uuid::new_v4(),
             "nodes": [{ "id": Uuid::new_v4(), "name": "stage", "type": stage_placed_as }],
@@ -317,7 +315,7 @@ fn a_stage_view_and_a_stream_placing_it_as(project_directory: &Path, stage_place
 
 fn the_type_the_show_stream_places_its_stage_by(project_directory: &Path) -> String {
     let show: serde_json::Value = serde_json::from_slice(
-        &std::fs::read(project_directory.join("streams/show.graph.json")).unwrap(),
+        &std::fs::read(project_directory.join("comps/show.comp.json")).unwrap(),
     )
     .unwrap();
     show["nodes"][0]["type"].as_str().unwrap().to_owned()
@@ -408,7 +406,7 @@ fn an_edit_of_a_stream_placing_its_stage_saves_it_placed_by_the_views_uuid(
         "the UUID the view is given is committed on its own"
     );
     let show: serde_json::Value = serde_json::from_slice(
-        &std::fs::read(project.project_directory.join("streams/show.graph.json")).unwrap(),
+        &std::fs::read(project.project_directory.join("comps/show.comp.json")).unwrap(),
     )
     .unwrap();
     let stream: Uuid = show["asset"].as_str().unwrap().parse().unwrap();

@@ -527,7 +527,7 @@ pub(super) fn graph_operation_for_the_request(
                 .map_err(|why| GraphRequestRefusal::kept_in_or(&kept, why))?;
             let path = ProjectRelativeAssetPath::parse(&format!(
                 "{}/{name}{GRAPH_DOCUMENT_FILE_SUFFIX}",
-                ProjectAssetKind::Stream.standard_folder_in_a_project()
+                ProjectAssetKind::Comp.standard_folder_in_a_project()
             ))?;
             *placed_stream_a_collapse_saves = Some(PlacedStreamACollapseSaves {
                 placed_stream,

@@ -286,7 +286,7 @@ def tatolabd_with_no_vulkan_driver(
 def write_a_project_holding_the_graph(
     project_directory: Path, stream_name: str, graph: "dict[str, Any]"
 ) -> None:
-    """A project whose one graph document, `streams/<stream_name>.graph.json`, holds `graph`,
+    """A project whose one graph document, `comps/<stream_name>.comp.json`, holds `graph`,
     each node given a UUID as the runtime gives one, and whose `.venv/bin/python` execs this
     test's interpreter, which holds the extension."""
     streams_directory = project_directory / "streams"
@@ -300,7 +300,7 @@ def write_a_project_holding_the_graph(
         "asset": str(uuid.uuid4()),
         "nodes": [{"id": str(uuid.uuid4()), **node} for node in graph["nodes"]],
     }
-    (streams_directory / f"{stream_name}.graph.json").write_text(
+    (streams_directory / f"{stream_name}.comp.json").write_text(
         json.dumps(graph_document), encoding="utf-8"
     )
     venv_interpreter = project_directory / ".venv" / "bin" / "python"

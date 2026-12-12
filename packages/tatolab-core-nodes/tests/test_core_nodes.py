@@ -139,7 +139,7 @@ def audio_video_preview_view_ports(side: str) -> set[str]:
 
 @pytest.mark.parametrize(
     "stream_document",
-    sorted((PROJECT_DIRECTORY / "streams").glob("*.graph.json")),
+    sorted((PROJECT_DIRECTORY / "streams").glob("*.comp.json")),
     ids=lambda path: path.name,
 )
 def test_each_stream_names_only_nodes_and_ports_the_project_brings(stream_document: Path):

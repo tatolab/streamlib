@@ -222,7 +222,7 @@ mod tests {
             "pyproject.toml",
             "core_nodes/color.py",
             "views/audio_video_preview/tatolab_view.json",
-            "streams/main.graph.json",
+            "comps/main.comp.json",
         ] {
             assert!(staged_directory.join(carried).is_file(), "{carried}");
         }

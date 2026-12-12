@@ -504,13 +504,13 @@ fn a_file_another_verb_changes_or_history_does_not_record_is_never_written() {
     let commits_before = project.repository.history().commits_newest_first().unwrap();
 
     for refused in [
-        "streams/main.graph.json",
+        "comps/main.comp.json",
         "media/intro.mp4.asset.json",
         "media/intro.mp4",
         "tatolab-project.json",
         "Tatolab-Project.json",
         "Media/Intro.mp4",
-        "Streams/Main.Graph.json",
+        "Comps/Main.Comp.json",
         "imports/other/stream.py",
         "Imports/other/stream.py",
         ".venv/lib/site.py",

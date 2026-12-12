@@ -117,13 +117,13 @@ mod tests {
     fn a_graph_document_an_asset_or_a_venv_edit_leaves_the_hash_as_it_was() {
         let project = a_project_holding(&[
             ("nodes/blur.py", "class Blur: pass\n"),
-            ("streams/main.graph.json", "{}"),
+            ("comps/main.comp.json", "{}"),
             (".venv/pyvenv.cfg", "home = /usr\n"),
             (".venv/lib/site.py", "x = 1\n"),
         ]);
         let before = ProjectNodeCodeContentHash::of_the_project_at(project.path());
         std::fs::write(
-            project.path().join("streams/main.graph.json"),
+            project.path().join("comps/main.comp.json"),
             "{\"nodes\": []}",
         )
         .unwrap();

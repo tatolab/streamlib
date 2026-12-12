@@ -139,8 +139,8 @@ def write_the_record_run_leaves(
     starting it, so from here on the runtime treats it exactly as one it closed
     itself. A record not closed is one a `tatolabd` start re-loads running.
     """
-    [graph_document_path] = sorted((project_directory / "streams").glob("*.graph.json"))
-    stream_name = graph_document_path.name.removesuffix(".graph.json")
+    [graph_document_path] = sorted((project_directory / "streams").glob("*.comp.json"))
+    stream_name = graph_document_path.name.removesuffix(".comp.json")
     record = {
         "schema_version": STREAM_RECORD_SCHEMA_VERSION,
         "stream_id": stream_id_of_the_stream_in(project_directory, stream_name),

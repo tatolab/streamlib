@@ -158,7 +158,7 @@ The nodes are `camerasource` and `grayscalecompute`.
 
 ## Knobs
 
-Each knob is a node's config in `streams/main.graph.json`. Change it in Tato
+Each knob is a node's config in `comps/main.comp.json`. Change it in Tato
 Studio's inspector or with the runtime's `set_node_input_value` MCP tool, which
 records the edit in the project's history and applies it to the running stream.
 

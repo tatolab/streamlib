@@ -140,7 +140,7 @@ def a_copy_of_the_core_nodes_project(directory: Path) -> Path:
         ignore=NOT_COPIED_WITH_THE_PROJECT,
     )
     (
-        project_directory / "streams" / f"{EVERY_SHADER_NODE_STREAM_NAME}.graph.json"
+        project_directory / "streams" / f"{EVERY_SHADER_NODE_STREAM_NAME}.comp.json"
     ).write_text(
         json.dumps(
             a_stream_of_canvases_into_one_of_each_shader_node(),
@@ -211,10 +211,10 @@ def test_each_stream_of_the_core_nodes_project_and_each_shader_node_keeps_runnin
 ):
     project_directory = a_copy_of_the_core_nodes_project(tmp_path)
     stream_documents = {
-        stream_document_path.name.removesuffix(".graph.json"): json.loads(
+        stream_document_path.name.removesuffix(".comp.json"): json.loads(
             stream_document_path.read_text(encoding="utf-8")
         )
-        for stream_document_path in (project_directory / "streams").glob("*.graph.json")
+        for stream_document_path in (project_directory / "streams").glob("*.comp.json")
     }
     tatolabd = start_tatolabd_running_stream(
         TatolabRunOfAProject(working_directory=project_directory)
@@ -326,7 +326,7 @@ def test_a_project_with_no_node_of_its_own_places_core_nodes_from_the_runtimes_c
         PYPROJECT_OF_A_PROJECT_WITH_NO_NODE_OF_ITS_OWN, encoding="utf-8"
     )
     (project_directory / ".python-version").write_text("3.12\n", encoding="utf-8")
-    (project_directory / "streams" / "main.graph.json").write_text(
+    (project_directory / "streams" / "main.comp.json").write_text(
         json.dumps(a_stream_of_core_nodes_placed_from_the_runtimes_copy(), indent=2)
         + "\n",
         encoding="utf-8",
@@ -395,7 +395,7 @@ def write_a_project_placing_core_nodes(
         encoding="utf-8",
     )
     (project_directory / ".python-version").write_text("3.12\n", encoding="utf-8")
-    (project_directory / "streams" / "main.graph.json").write_text(
+    (project_directory / "streams" / "main.comp.json").write_text(
         json.dumps(a_stream_of_core_nodes_placed_from_the_runtimes_copy(), indent=2)
         + "\n",
         encoding="utf-8",

@@ -635,7 +635,7 @@ mod tests {
 
             for file_a_sample_needs in [
                 PROJECT_FILE_NAME,
-                "streams/main.graph.json",
+                "comps/main.comp.json",
                 "pyproject.toml",
                 ".python-version",
             ] {

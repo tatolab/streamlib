@@ -4,7 +4,7 @@
 """The scaffold templates `tatolab new` embeds and writes, checked as files.
 
 The tree is the project `new` writes: one stream asset, the graph document
-`streams/main.graph.json`, holding the one source a new project starts with, and
+`comps/main.comp.json`, holding the one source a new project starts with, and
 no node code of its own. Rendering it — the project file, the UUIDs the runtime
 mints into the document, the project name, the overwrite refusal — is the
 runtime's, and tested there.
@@ -23,7 +23,7 @@ from tatolab.stream._cross_floor_check import (
 )
 
 SCAFFOLD_TEMPLATE_DIRECTORY = Path(__file__).resolve().parents[1] / "scaffold_template"
-MAIN_GRAPH_DOCUMENT_PATH = "streams/main.graph.json"
+MAIN_GRAPH_DOCUMENT_PATH = "comps/main.comp.json"
 # Stored without their dot so no packaging walk skips them as hidden or reads the
 # template's `.gitignore` as its own ignore rules; `new` writes them dotted.
 SCAFFOLD_TEMPLATE_FILE_NAMES = {

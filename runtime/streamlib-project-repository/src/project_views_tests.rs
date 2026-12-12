@@ -310,7 +310,7 @@ fn a_copy_of_acme_dj_places_its_deck_in_each_of_its_streams_as(
     let sample_directory = samples_directory.join("acme-dj");
     let sample = a_project_named(&sample_directory, "Acme DJ");
     a_view_folder_holding(&sample_directory, "deck", deck_manifest);
-    create_directory_and_its_missing_parents_at_the_process_umask(sample_directory.join("streams"))
+    create_directory_and_its_missing_parents_at_the_process_umask(sample_directory.join("comps"))
         .unwrap();
     let deck_in_the_sample = the_view_type_of(sample.project, "deck");
     for (stream, node_types) in [
@@ -325,18 +325,18 @@ fn a_copy_of_acme_dj_places_its_deck_in_each_of_its_streams_as(
         ("plain", vec!["tatolab.testpattern:TestPatternSource"]),
     ] {
         std::fs::write(
-            sample_directory.join(format!("streams/{stream}.graph.json")),
+            sample_directory.join(format!("comps/{stream}.comp.json")),
             serde_json::to_vec_pretty(&a_stream_placing(&node_types)).unwrap(),
         )
         .unwrap();
     }
-    let plain_before = std::fs::read(sample_directory.join("streams/plain.graph.json")).unwrap();
+    let plain_before = std::fs::read(sample_directory.join("comps/plain.comp.json")).unwrap();
     let copy_directory = workspace.path().join("my-set");
-    create_directory_and_its_missing_parents_at_the_process_umask(copy_directory.join("streams"))
+    create_directory_and_its_missing_parents_at_the_process_umask(copy_directory.join("comps"))
         .unwrap();
     let already_there = serde_json::to_vec_pretty(&a_stream_placing(&["Acme DJ:deck"])).unwrap();
     std::fs::write(
-        copy_directory.join("streams/already-there.graph.json"),
+        copy_directory.join("comps/already-there.comp.json"),
         &already_there,
     )
     .unwrap();
@@ -350,8 +350,7 @@ fn a_copy_of_acme_dj_places_its_deck_in_each_of_its_streams_as(
     let node_types_of_the_copys = |stream: &str| {
         the_node_types_of(
             &serde_json::from_slice(
-                &std::fs::read(copy_directory.join(format!("streams/{stream}.graph.json")))
-                    .unwrap(),
+                &std::fs::read(copy_directory.join(format!("comps/{stream}.comp.json"))).unwrap(),
             )
             .unwrap(),
         )
@@ -373,12 +372,12 @@ fn a_copy_of_acme_dj_places_its_deck_in_each_of_its_streams_as(
         [deck_in_the_copy.as_str()]
     );
     assert_eq!(
-        std::fs::read(copy_directory.join("streams/plain.graph.json")).unwrap(),
+        std::fs::read(copy_directory.join("comps/plain.comp.json")).unwrap(),
         plain_before,
         "a stream placing none of the views is copied as it was"
     );
     assert_eq!(
-        std::fs::read(copy_directory.join("streams/already-there.graph.json")).unwrap(),
+        std::fs::read(copy_directory.join("comps/already-there.comp.json")).unwrap(),
         already_there,
         "a stream the copy did not write is left as it was"
     );

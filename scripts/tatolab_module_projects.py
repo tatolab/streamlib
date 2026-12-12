@@ -82,8 +82,8 @@ MODULES_DIRECTORY_NAME = "modules"
 CATALOG_RELATIVE_PATH = Path("catalog") / "v1.json"
 CATALOG_VERSION = 1
 ARCHIVE_WHEELS_DIRECTORY_NAME = "wheels"
-STREAMS_DIRECTORY_NAME = "streams"
-STREAM_DOCUMENT_SUFFIX = ".graph.json"
+COMPS_DIRECTORY_NAME = "comps"
+COMP_DOCUMENT_SUFFIX = ".comp.json"
 ARCHIVE_SHA256_SIDECAR_SUFFIX = ".sha256"
 ARCHIVE_LISTING_SIDECAR_SUFFIX = ".entry.json"
 FILES_A_MODULE_PROJECT_CARRIES_BESIDE_ITS_PROJECT_FILE = ("README.md", "LICENSE", "THIRD-PARTY-NOTICES.md")
@@ -354,8 +354,8 @@ def assemble_one_module_project(module_project_directory, wheels_directory, vers
         carried_file = module_project_directory / carried_file_name
         if carried_file.is_file():
             member_bytes_by_name[carried_file_name] = carried_file.read_bytes()
-    for stream_document in sorted((module_project_directory / STREAMS_DIRECTORY_NAME).glob(f"*{STREAM_DOCUMENT_SUFFIX}")):
-        member_bytes_by_name[f"{STREAMS_DIRECTORY_NAME}/{stream_document.name}"] = stream_document.read_bytes()
+    for stream_document in sorted((module_project_directory / COMPS_DIRECTORY_NAME).glob(f"*{COMP_DOCUMENT_SUFFIX}")):
+        member_bytes_by_name[f"{COMPS_DIRECTORY_NAME}/{stream_document.name}"] = stream_document.read_bytes()
     views_directory = module_project_directory / VIEWS_DIRECTORY_NAME
     if views_directory.is_dir():
         for relative_path in files_under_the_folder_an_import_carries(views_directory):
@@ -414,14 +414,14 @@ def assemble_every_module_project(workspace_root, wheels_directory, version, out
     return assembled
 
 
-def stream_members_of_the_archive(archive):
-    """Each stream the archive's `streams/*.graph.json` holds, as a catalog member names it: its name, its asset UUID."""
+def comp_members_of_the_archive(archive):
+    """Each comp the archive's `comps/*.comp.json` holds, as a catalog member names it: its name, its asset UUID."""
     members = []
     for member_name in sorted(archive.namelist()):
-        if not re.fullmatch(rf"{STREAMS_DIRECTORY_NAME}/[^/]+{re.escape(STREAM_DOCUMENT_SUFFIX)}", member_name):
+        if not re.fullmatch(rf"{COMPS_DIRECTORY_NAME}/[^/]+{re.escape(COMP_DOCUMENT_SUFFIX)}", member_name):
             continue
         graph_document = json.loads(archive.read(member_name))
-        file_stem = Path(member_name).name[: -len(STREAM_DOCUMENT_SUFFIX)]
+        file_stem = Path(member_name).name[: -len(COMP_DOCUMENT_SUFFIX)]
         members.append({"name": graph_document.get("display_name") or file_stem, "import_path": graph_document["asset"], "summary": ""})
     return members
 
@@ -545,7 +545,7 @@ def catalog_entry_of_the_archive(archive_path, uv, tatolab_stream_wheel):
     listing_document = run_the_runtime_listing_over_the_archive(archive_path, uv, tatolab_stream_wheel)
     entry["nodes"] = node_members_the_listing_names(listing_document, entry["name"])
     with zipfile.ZipFile(archive_path) as archive:
-        entry["streams"] = stream_members_of_the_archive(archive)
+        entry["comps"] = comp_members_of_the_archive(archive)
         entry["views"] = view_members_of_the_archive(archive)
     return entry
 

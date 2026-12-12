@@ -46,6 +46,11 @@ pub const NODE_KEYS_FOLDED_INTO_INPUT_VALUES: [&str; 2] =
 /// Each node type that was renamed, from its old import path to its new one. A retired name is
 /// never reused, which is what makes finding a node by its type sound.
 const RENAMED_NODE_TYPES: &[(&str, &str)] = &[
+    // The node that places one comp in another, once named for the stream it placed.
+    (
+        "tatolab.project:StreamFragment",
+        crate::stream_graph_document::STREAM_FRAGMENT_NODE_TYPE,
+    ),
     // The `tatolab-ops` node types, moved to Core Nodes under the same name, ports and config.
     (
         "tatolab.ops:Lfo",

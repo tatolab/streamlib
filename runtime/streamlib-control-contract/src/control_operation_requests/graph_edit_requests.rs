@@ -509,7 +509,7 @@ pub struct CollapseSelectionIntoSubgraphRequest {
     pub nodes: Vec<String>,
     /// The subgraph node's name, and the new stream's.
     #[schemars(
-        description = "The subgraph node's name, cast to lowercase URL-safe, and the new stream's, `streams/<name>.graph.json`; refused when a node outside the selection or a stream of the project has it."
+        description = "The subgraph node's name, cast to lowercase URL-safe, and the new stream's, `comps/<name>.comp.json`; refused when a node outside the selection or a stream of the project has it."
     )]
     pub name: String,
     /// Whether the edit is kept.

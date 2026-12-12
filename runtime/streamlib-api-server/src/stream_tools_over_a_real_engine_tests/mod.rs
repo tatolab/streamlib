@@ -224,11 +224,11 @@ impl ProjectWithGraphDocuments {
 
     /// The name of the comp whose graph document on disk holds `asset`.
     fn the_comp_whose_asset_is(&self, asset: &Value) -> String {
-        std::fs::read_dir(self.path().join("streams"))
+        std::fs::read_dir(self.path().join("comps"))
             .expect("the project's comps read")
             .filter_map(|entry| {
                 let file_name = entry.ok()?.file_name().into_string().ok()?;
-                let comp_name = file_name.strip_suffix(".graph.json")?.to_owned();
+                let comp_name = file_name.strip_suffix(".comp.json")?.to_owned();
                 (&self.the_graph_document_of(&comp_name)["asset"] == asset).then_some(comp_name)
             })
             .next()
@@ -246,11 +246,11 @@ impl ProjectWithGraphDocuments {
     }
 
     fn write_the_graph_document_text(&self, stream_name: &str, document: &str) {
-        let streams_directory = self.path().join("streams");
+        let streams_directory = self.path().join("comps");
         create_directory_and_its_missing_parents_at_the_process_umask(&streams_directory)
             .expect("the streams directory");
         std::fs::write(
-            streams_directory.join(format!("{stream_name}.graph.json")),
+            streams_directory.join(format!("{stream_name}.comp.json")),
             document,
         )
         .expect("the graph document");
@@ -287,7 +287,7 @@ impl ProjectWithGraphDocuments {
         .stream_id_named(
             TEST_PROJECT_NAME,
             streamlib_project_repository::PROJECT_ROOT_GRAPH_DOCUMENT_PATH
-                .trim_end_matches(".graph.json"),
+                .trim_end_matches(".comp.json"),
         )
     }
 
@@ -316,7 +316,7 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
             .expect("the lend directory is handed over");
         let state_directory =
             a_temporary_directory_at_owner_only_mode().expect("a state directory");
-        let streams_directory = state_directory.path().join("streams");
+        let streams_directory = state_directory.path().join("projects");
         engine
             .record_streams_in_the_state_directory(&streams_directory)
             .expect("the engine records its streams there");
@@ -510,8 +510,8 @@ impl ProjectWithGraphDocuments {
         serde_json::from_slice(
             &std::fs::read(
                 self.path()
-                    .join("streams")
-                    .join(format!("{stream_name}.graph.json")),
+                    .join("comps")
+                    .join(format!("{stream_name}.comp.json")),
             )
             .expect("the graph document reads"),
         )

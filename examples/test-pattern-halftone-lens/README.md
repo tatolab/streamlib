@@ -6,7 +6,7 @@ It needs no camera and no display.
 
 ## The stream
 
-`streams/main.graph.json` is the stream: three nodes and the two links between them.
+`comps/main.comp.json` is the stream: three nodes and the two links between them.
 
 - `TestPatternSource` comes from the **`tatolab-testpattern` module**, a dependency in
   `pyproject.toml`.

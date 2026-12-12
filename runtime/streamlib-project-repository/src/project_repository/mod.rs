@@ -345,7 +345,7 @@ fn refuse_project_settings_the_project_cannot_hold(
                 ProjectAssetKind::Media => "media",
                 ProjectAssetKind::Scene => "scene",
                 ProjectAssetKind::Data => "data",
-                ProjectAssetKind::Stream => "stream",
+                ProjectAssetKind::Comp => "comp",
             },
         });
     }
@@ -418,7 +418,7 @@ fn refuse_a_stream_document_path_without_its_suffix(
     if !is_a_stream_document(path) {
         return Err(ProjectRepositoryRefusal::AssetPathRefused {
             path: path.to_string(),
-            why: "a stream asset's graph document is named `<name>.graph.json`",
+            why: "a stream asset's graph document is named `<name>.comp.json`",
         });
     }
     Ok(())

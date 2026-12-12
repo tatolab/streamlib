@@ -19,7 +19,7 @@ static THE_SETTINGS_OF_A_PLACED_STREAM: LazyLock<Vec<PortDescriptor>> = LazyLock
         "The stream it places: one of the project's streams, or a stream of a project it \
          imports.",
         PinType::Asset {
-            media: vec![ProjectAssetMedia::Stream],
+            media: vec![ProjectAssetMedia::Comp],
         },
         false,
         None,

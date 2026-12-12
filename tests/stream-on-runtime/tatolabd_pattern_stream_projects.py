@@ -159,7 +159,7 @@ def listing_of(
 
 
 def stream_record_path(machine_directories: MachineDirectoriesUnderATestRoot, stream_id: str) -> Path:
-    """`<state>/streams/<stream id>.json`."""
+    """`<state>/projects/<stream id>.json`."""
     return machine_directories.streams_directory / f"{stream_id}.json"
 
 

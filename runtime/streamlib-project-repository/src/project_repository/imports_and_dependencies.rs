@@ -357,7 +357,7 @@ impl ProjectRepository {
         let mut referencing_nodes = Vec::new();
         for stream_asset in staged_assets
             .values()
-            .filter(|asset| asset.kind == ProjectAssetKind::Stream)
+            .filter(|asset| asset.kind == ProjectAssetKind::Comp)
         {
             let document: Value = match staged_documents.get(&stream_asset.asset) {
                 Some(staged_document) => {

@@ -26,7 +26,7 @@ real thing.
 
 ## The model this example teaches
 
-**A Tatolab stream is a graph asset in a project.** `streams/main.graph.json`
+**A Tatolab stream is a graph asset in a project.** `comps/main.comp.json`
 holds the stream's nodes, their fields and the links between them; `tatolab dev`
 loads it into this machine's runtime, `tatolabd`. `CameraSource` comes from the
 `tatolab-camera` module. `SyntheticFisheyeLens` and
@@ -312,7 +312,7 @@ The nodes are `camerasource`, `syntheticfisheyelens` and
 
 ## Knobs
 
-Each knob is an input of its node, stored in `streams/main.graph.json`. Change it in Tato
+Each knob is an input of its node, stored in `comps/main.comp.json`. Change it in Tato
 Studio's inspector, which records the edit in the project's history and applies it to the
 running stream. The lens's coefficients and the confidence threshold are read on every frame; a change to the
 detector's coefficients or weights builds again only what reads them, while frames go on with

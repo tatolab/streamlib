@@ -17,7 +17,7 @@ other application's point of view a stream starting is a USB camera being
 plugged in, and Ctrl-C is it being pulled back out.
 
 **As many as the stream adds.** Two cameras is two sink nodes in
-`streams/main.graph.json` and one more link; there is no registry, no device number to reserve, and no limit in
+`comps/main.comp.json` and one more link; there is no registry, no device number to reserve, and no limit in
 the module:
 
 ```json
@@ -195,7 +195,7 @@ and `inverted-virtual-camera`.
 
 ## Knobs
 
-Each knob is a node's config in `streams/main.graph.json`. Change it in Tato
+Each knob is a node's config in `comps/main.comp.json`. Change it in Tato
 Studio's inspector or with the runtime's `set_node_input_value` MCP tool, which
 records the edit in the project's history and applies it to the running stream.
 

@@ -362,7 +362,7 @@ type TexturePixelFormat = Literal[
 """A texture format, spelled as the escalate wire spells it."""
 
 
-type ProjectAssetMedia = Literal["image", "video", "audio", "lut", "scene", "stream"]
+type ProjectAssetMedia = Literal["image", "video", "audio", "lut", "scene", "comp"]
 """What an asset holds, as its media facts or its kind name it."""
 
 

@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Writes the project's graph: `streams/main.graph.json`.
+"""Writes the project's graph: `comps/main.comp.json`.
 
     python write_graph.py live
     python write_graph.py stage
@@ -254,7 +254,7 @@ def main(arguments: list[str]) -> None:
         steps = int(arguments[5]) if len(arguments) > 5 else 24 * FPS
         tap = arguments[6] if len(arguments) > 6 else None
         document = graph(width, height, fov, output, steps, tap)
-    path = PROJECT / "streams" / "main.graph.json"
+    path = PROJECT / "streams" / "main.comp.json"
     path.write_text(json.dumps(document, indent=2) + "\n")
     print(f"wrote {path}: {len(document['nodes'])} nodes, {len(document['links'])} links")
 

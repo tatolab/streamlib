@@ -7,7 +7,7 @@ stream.
 
 **A Tatolab stream is a graph asset in a project.** The project is this folder:
 `tatolab-project.json` names it, `pyproject.toml` holds its Python
-dependencies, and `streams/main.graph.json` is its one stream, `main`. The
+dependencies, and `comps/main.comp.json` is its one stream, `main`. The
 graph document is the stream's source of truth — nodes by UUID, their config,
 and the links between their ports — and the runtime is its one writer:
 
@@ -67,7 +67,7 @@ stay in engine-owned GPU memory that the surface id names.
 
 ## Knobs
 
-Each knob is a node's config in `streams/main.graph.json`. Change it in Tato
+Each knob is a node's config in `comps/main.comp.json`. Change it in Tato
 Studio's inspector or with the runtime's `set_node_input_value` MCP tool, which
 records the edit in the project's history and applies it to the running stream.
 

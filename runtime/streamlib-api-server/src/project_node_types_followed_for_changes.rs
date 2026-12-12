@@ -579,7 +579,7 @@ mod tests {
             "imports/robot-arm/tatolab-project.json"
         ));
         assert!(!can_a_file_change_the_node_types("media/intro.mp4"));
-        assert!(!can_a_file_change_the_node_types("streams/main.json"));
+        assert!(!can_a_file_change_the_node_types("comps/main.json"));
     }
 
     #[test]

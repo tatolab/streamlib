@@ -42,7 +42,7 @@ fn file_names_in(directory: &Path) -> Vec<String> {
 fn a_written_record_reads_back_whole_from_a_file_named_after_its_stream_id() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let records =
-        StreamRecordsInTheStateDirectory::open(&state_directory.path().join("streams")).unwrap();
+        StreamRecordsInTheStateDirectory::open(&state_directory.path().join("projects")).unwrap();
     let mut record = a_record_of("camera-app", "preview");
     record.closed = true;
     let stream_id = record.stream_id.clone();
@@ -293,7 +293,7 @@ fn a_record_holds_its_id_and_location_under_the_current_schema_and_no_display_na
 #[test]
 fn the_streams_directory_is_owner_only_and_each_record_is_its_owners_alone() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let streams_directory = state_directory.path().join("streams");
+    let streams_directory = state_directory.path().join("projects");
     let records = StreamRecordsInTheStateDirectory::open(&streams_directory).unwrap();
     let record = a_record_of("camera-app", "preview");
 
@@ -659,7 +659,7 @@ fn a_name_that_is_not_a_stream_id_names_no_record() {
 #[test]
 fn a_streams_path_that_is_not_a_directory_is_refused_by_name() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let not_a_directory = state_directory.path().join("streams");
+    let not_a_directory = state_directory.path().join("projects");
     std::fs::write(&not_a_directory, b"").unwrap();
 
     let refusal = StreamRecordsInTheStateDirectory::open(&not_a_directory)

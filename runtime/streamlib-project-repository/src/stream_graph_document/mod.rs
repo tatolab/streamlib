@@ -933,9 +933,9 @@ fn link_end_names_the_node(end: &Value, node_text: &str, node_name: &str) -> boo
         .is_some_and(|named| named == node_text || named == node_name)
 }
 
-/// The `type` of a fragment node that references a stream, this project's or an import's, whose
-/// graph each load reads from that stream's document.
-pub const STREAM_FRAGMENT_NODE_TYPE: &str = "tatolab.project:StreamFragment";
+/// The `type` of the node that places a comp, this project's or an import's, whose graph each
+/// load reads from that comp's document.
+pub const STREAM_FRAGMENT_NODE_TYPE: &str = "tatolab.project:Comp";
 
 /// The type of the built-in function node a loop of function nodes closes through: it hands
 /// out its input as it was at the last evaluation.

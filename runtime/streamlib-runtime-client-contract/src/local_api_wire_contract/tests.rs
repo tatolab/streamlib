@@ -186,9 +186,9 @@ fn every_stream_action_result_serializes_its_keys_in_wire_order() {
         wire_text(&CreateProjectToolResult {
             action: "Rabc-4".to_owned(),
             project_id: "brisk-otter-main-0a1b2c".to_owned(),
-            project_directory: PathBuf::from("/home/me/streams/brisk-otter"),
+            project_directory: PathBuf::from("/home/me/tatolab-projects/brisk-otter"),
         }),
-        r#"{"action":"Rabc-4","project_id":"brisk-otter-main-0a1b2c","project_directory":"/home/me/streams/brisk-otter"}"#
+        r#"{"action":"Rabc-4","project_id":"brisk-otter-main-0a1b2c","project_directory":"/home/me/tatolab-projects/brisk-otter"}"#
     );
     assert_eq!(
         wire_text(&ListSamplesToolResult {

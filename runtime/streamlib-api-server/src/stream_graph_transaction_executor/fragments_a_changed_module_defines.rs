@@ -75,7 +75,7 @@ pub(crate) fn the_refresh_of_each_fragment_a_changed_module_defines(
     for comp in project_repository
         .assets()?
         .into_iter()
-        .filter(|asset| asset.kind == ProjectAssetKind::Stream)
+        .filter(|asset| asset.kind == ProjectAssetKind::Comp)
     {
         let staged_graph = project_repository.stream_graph_document(comp.asset)?;
         for fragment_node in staged_graph.fragment_nodes() {

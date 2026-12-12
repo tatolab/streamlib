@@ -186,7 +186,7 @@ Example params:
 ```json
 {
   "project_directory": "/home/ada/Tatolab/night-show",
-  "path": "streams/preview.graph.json",
+  "path": "comps/preview.comp.json",
   "display_name": "Preview"
 }
 ```
@@ -318,7 +318,7 @@ Example params:
 
 Place an imported project's stream in a loaded stream's graph as a fragment node, as one transaction.
 
-Place a stream of an imported project in a loaded stream's graph, as one committed transaction: a fragment node of type `tatolab.project:StreamFragment` whose input `stream`, `{"asset", "from"}`, references the stream. The graph document stores the reference alone; each load, and each change to the stream or its import, places the stream's nodes and links as its graph document under `imports/<folder>/` is on disk, each node under the UUID UUIDv5(fragment node's UUID, its own). Its Graph Input and Output nodes are the fragment's ports. Answers as `transact` does. Refused for a name a node of the graph already holds, and for a stream that holds the stream it is placed in, naming each stream of the cycle.
+Place a stream of an imported project in a loaded stream's graph, as one committed transaction: a fragment node of type `tatolab.project:Comp` whose input `stream`, `{"asset", "from"}`, references the stream. The graph document stores the reference alone; each load, and each change to the stream or its import, places the stream's nodes and links as its graph document under `imports/<folder>/` is on disk, each node under the UUID UUIDv5(fragment node's UUID, its own). Its Graph Input and Output nodes are the fragment's ports. Answers as `transact` does. Refused for a name a node of the graph already holds, and for a stream that holds the stream it is placed in, naming each stream of the cycle.
 
 - Since contract version 7, stable.
 - Params: `UseDependencyCompRequest`
@@ -1118,7 +1118,7 @@ Example params:
 
 Collapse nodes of one level of a loaded stream, its own or the subgraph `level` names, into one subgraph node, as one transaction.
 
-Collapse nodes of one level of a loaded stream, its own or the subgraph `level` names, into one subgraph node, as one transaction with `mode` `commit`: the nodes and the links between them are saved as a new stream of the project, `streams/<name>.graph.json`, and placed by reference where they were, so editing inside the subgraph edits that stream everywhere it is placed, and it runs only where it is placed. Each link that crossed the selection is carried through a `GraphInput` or `GraphOutput` of the new stream, named `<node>-<port>` and carrying what the running stream declares at the link's source, so the stream runs the same nodes, each under the subgraph's name (`sub/blur`) and the UUID its placement gives it. Answers as `transact` does, the subgraph node under `added_nodes`; undo gives back the exact earlier graph document and takes the new stream out again, refused while another stream places it.
+Collapse nodes of one level of a loaded stream, its own or the subgraph `level` names, into one subgraph node, as one transaction with `mode` `commit`: the nodes and the links between them are saved as a new stream of the project, `comps/<name>.comp.json`, and placed by reference where they were, so editing inside the subgraph edits that stream everywhere it is placed, and it runs only where it is placed. Each link that crossed the selection is carried through a `GraphInput` or `GraphOutput` of the new stream, named `<node>-<port>` and carrying what the running stream declares at the link's source, so the stream runs the same nodes, each under the subgraph's name (`sub/blur`) and the UUID its placement gives it. Answers as `transact` does, the subgraph node under `added_nodes`; undo gives back the exact earlier graph document and takes the new stream out again, refused while another stream places it.
 
 - Since contract version 1, stable.
 - Params: `CollapseSelectionIntoSubgraphRequest`
@@ -2167,7 +2167,7 @@ Example params:
 
 Queue the creation of a project from the starter or a sample.
 
-Create a project — the one `tatolab new` creates: the starter, its `tatolab-project.json`, one stream asset `streams/main.graph.json` holding the test pattern's one source, `pyproject.toml`, `.python-version` and `.gitignore`, or, given a `sample` that `list_samples` lists, a copy of that sample project under a new project UUID — committed as the first commit of the project's history, in `project_directory`, or with none in a folder `<adjective>-<noun>` drawn under `~/streams`, and queue its open, answering at once with the action's id as `action`, the stream id its `main` runs under as `stream`, and the resolved `project_directory`. The action writes the project's files, then opens it as `open_project` does — reads its graph documents, makes its `.venv`, however long uv takes, and starts its stream — the project named after its folder and its `main` stream shown under the folder's name. A directory already holding a file the create writes fails the action with nothing written. Follow it with `describe_project_action` and `logs`; the project is recorded and re-loaded whenever the runtime starts, so a later session finds it in `list_open_projects`. Refused only for a `sample` the runtime unit does not carry, naming the ones it does, a relative `project_directory`, one that cannot be created, or, with none, a `HOME` that is unset or not absolute or a draw that finds no free folder.
+Create a project — the one `tatolab new` creates: the starter, its `tatolab-project.json`, one stream asset `comps/main.comp.json` holding the test pattern's one source, `pyproject.toml`, `.python-version` and `.gitignore`, or, given a `sample` that `list_samples` lists, a copy of that sample project under a new project UUID — committed as the first commit of the project's history, in `project_directory`, or with none in a folder `<adjective>-<noun>` drawn under `~/tatolab-projects`, and queue its open, answering at once with the action's id as `action`, the stream id its `main` runs under as `stream`, and the resolved `project_directory`. The action writes the project's files, then opens it as `open_project` does — reads its graph documents, makes its `.venv`, however long uv takes, and starts its stream — the project named after its folder and its `main` stream shown under the folder's name. A directory already holding a file the create writes fails the action with nothing written. Follow it with `describe_project_action` and `logs`; the project is recorded and re-loaded whenever the runtime starts, so a later session finds it in `list_open_projects`. Refused only for a `sample` the runtime unit does not carry, naming the ones it does, a relative `project_directory`, one that cannot be created, or, with none, a `HOME` that is unset or not absolute or a draw that finds no free folder.
 
 - Since contract version 1, stable.
 - Params: `CreateProjectRequest`

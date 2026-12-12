@@ -660,7 +660,7 @@ def test_an_imports_node_code_is_read_from_the_files_its_folder_holds(tmp_path: 
         "version": "ab" * 32,
         "files": {
             "nodes/gripper.py": DEPENDENCY_NODE_SOURCE,
-            "streams/cell.graph.json": "{}",
+            "comps/cell.comp.json": "{}",
         },
     }
 

@@ -31,11 +31,11 @@ impl ProjectHoldingOneStream {
         .unwrap();
         let stream = Uuid::new_v4();
         create_directory_and_its_missing_parents_at_the_process_umask(
-            project_directory.join("streams"),
+            project_directory.join("comps"),
         )
         .unwrap();
         std::fs::write(
-            project_directory.join("streams/main.graph.json"),
+            project_directory.join("comps/main.comp.json"),
             json!({ "asset": stream, "nodes": [], "links": [] }).to_string(),
         )
         .unwrap();
@@ -833,7 +833,7 @@ fn an_asset_only_a_fragments_inner_node_references_is_held_against_deletion() {
         matches!(
             &refusal,
             ProjectRepositoryRefusal::AssetStillReferenced { asset, referencing_documents }
-                if *asset == lut && referencing_documents == &["streams/main.graph.json"]
+                if *asset == lut && referencing_documents == &["comps/main.comp.json"]
         ),
         "{refusal}"
     );

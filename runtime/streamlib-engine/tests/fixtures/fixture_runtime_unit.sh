@@ -572,7 +572,7 @@ lines = [
 
 # Writes at <project directory> a project of one stream, the way a user's
 # project is laid out: a `tatolab-project.json` naming the project after its
-# folder; `streams/<stream name>.graph.json`, the graph the `@graph_generator`
+# folder; `streams/<stream name>.comp.json`, the graph the `@graph_generator`
 # <graph function> of <module file> builds, run in <venv directory>'s Python
 # and in the caller's environment, so a setting the generator reads from the
 # environment must be in it at this call; every module beside <module file>
@@ -627,7 +627,7 @@ graph_document = {
     **nodes_holding_a_uuid_each(graph, stream_asset, ""),
     "stream": stream_name,
 }
-(graph_documents_directory / (stream_name + ".graph.json")).write_text(
+(graph_documents_directory / (stream_name + ".comp.json")).write_text(
     json.dumps(graph_document, indent=2, allow_nan=False))
 ' "$module_directory" "$module_name" "$graph_function" "$project_directory" "$stream_name"
 }
@@ -637,7 +637,7 @@ graph_document = {
 stream_asset_of_the_fixture_project() {
     "$FIXTURE_PYTHON" -c '
 import json, pathlib, sys
-graph_documents = list((pathlib.Path(sys.argv[1]) / "streams").glob("*.graph.json"))
+graph_documents = list((pathlib.Path(sys.argv[1]) / "streams").glob("*.comp.json"))
 if len(graph_documents) != 1:
     sys.exit(f"{sys.argv[1]} holds {len(graph_documents)} graph documents, not one")
 print(json.loads(graph_documents[0].read_text())["asset"])

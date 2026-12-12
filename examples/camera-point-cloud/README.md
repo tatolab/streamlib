@@ -8,7 +8,7 @@ A blur added back on top makes it glow. Nothing leaves the GPU.
 
 ## The stream
 
-`streams/main.graph.json` wires nine nodes:
+`comps/main.comp.json` wires nine nodes:
 
 | Node | Type | What it does here |
 | --- | --- | --- |
@@ -65,7 +65,7 @@ The nodes are `camera`, `estimate_depth`, `segment_body_parts`, `depth_to_points
 
 ## Knobs
 
-Each knob is an input of its node, stored in `streams/main.graph.json`. Change it in Tato
+Each knob is an input of its node, stored in `comps/main.comp.json`. Change it in Tato
 Studio's inspector, which records the edit in the project's history and applies it to the
 running stream.
 

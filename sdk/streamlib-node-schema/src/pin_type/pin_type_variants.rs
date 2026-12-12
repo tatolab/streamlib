@@ -292,8 +292,8 @@ pub enum ProjectAssetMedia {
     Lut,
     /// A 3D scene.
     Scene,
-    /// A stream's graph document, matched against the asset's kind.
-    Stream,
+    /// A comp's graph document, matched against the asset's kind.
+    Comp,
 }
 
 impl ProjectAssetMedia {
@@ -305,7 +305,7 @@ impl ProjectAssetMedia {
             Self::Audio => "audio",
             Self::Lut => "lut",
             Self::Scene => "scene",
-            Self::Stream => "stream",
+            Self::Comp => "comp",
         }
     }
 }

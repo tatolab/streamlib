@@ -7,7 +7,7 @@ the GPU.
 
 ## The stream
 
-`streams/main.graph.json` wires eight nodes:
+`comps/main.comp.json` wires eight nodes:
 
 | Node | Type | What it does here |
 | --- | --- | --- |
@@ -88,7 +88,7 @@ The nodes are `camera`, `face_landmarks`, `smile`, `lens_tint`, `scene`,
 
 ## Knobs
 
-Each knob is an input of its node, stored in `streams/main.graph.json`. Change it in Tato
+Each knob is an input of its node, stored in `comps/main.comp.json`. Change it in Tato
 Studio's inspector, which records the edit in the project's history and applies it to the
 running stream.
 

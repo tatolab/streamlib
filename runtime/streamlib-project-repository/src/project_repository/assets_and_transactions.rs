@@ -53,7 +53,7 @@ impl ProjectRepository {
                     .canonical_bytes()?;
                 Ok(ProjectAsset {
                     asset: *stream,
-                    kind: ProjectAssetKind::Stream,
+                    kind: ProjectAssetKind::Comp,
                     content_sha256: content_sha256_of(&bytes),
                     content_byte_len: bytes.len() as u64,
                     import_settings: serde_json::Map::new(),
@@ -87,7 +87,7 @@ impl ProjectRepository {
             };
             let stream_asset = ProjectAsset {
                 asset: stream_document.stream_asset(self.project_file.project),
-                kind: ProjectAssetKind::Stream,
+                kind: ProjectAssetKind::Comp,
                 content_sha256: content_sha256_of(bytes),
                 content_byte_len: bytes.len() as u64,
                 import_settings: serde_json::Map::new(),
@@ -298,7 +298,7 @@ impl ProjectRepository {
     ) -> Result<(ProjectRelativeAssetPath, StreamGraphDocument), ProjectRepositoryRefusal> {
         let stream_asset = assets
             .get(&stream)
-            .filter(|asset| asset.kind == ProjectAssetKind::Stream)
+            .filter(|asset| asset.kind == ProjectAssetKind::Comp)
             .ok_or(ProjectRepositoryRefusal::NoSuchStream(stream))?;
         let bytes = std::fs::read(stream_asset.path.on_disk_under(&self.project_directory))?;
         let mut document = StreamGraphDocument::from_bytes(&bytes).map_err(|why| {
@@ -656,7 +656,7 @@ impl ProjectRepository {
         }
         self.remove_what_import_effects_set_aside(performed_import_effects);
         remove_what_asset_effects_set_aside(performed_effects);
-        staged_assets.retain(|_, asset| asset.kind != ProjectAssetKind::Stream);
+        staged_assets.retain(|_, asset| asset.kind != ProjectAssetKind::Comp);
         self.assets_by_uuid = staged_assets;
         tracing::info!(
             project = %self.project_directory.display(),

@@ -236,7 +236,7 @@ impl ProjectWithGraphDocuments {
                 .stream_id_named(
                     TEST_PROJECT_NAME,
                     streamlib_project_repository::PROJECT_ROOT_GRAPH_DOCUMENT_PATH
-                        .trim_end_matches(".graph.json"),
+                        .trim_end_matches(".comp.json"),
                 );
                 project_by_stream_id
                     .insert(stream_id, project)
@@ -300,8 +300,8 @@ impl ProjectWithGraphDocuments {
     /// Where this project's graph document of the stream `stream_name` sits.
     fn graph_document_path_of(&self, stream_name: &str) -> PathBuf {
         self.path()
-            .join("streams")
-            .join(format!("{stream_name}.graph.json"))
+            .join("comps")
+            .join(format!("{stream_name}.comp.json"))
     }
 
     /// Where this project runs, the comp `_comp_name` among the comps it runs as one unit.
@@ -318,7 +318,7 @@ impl ProjectWithGraphDocuments {
         self.location_of(comp_name).stream_id_named(
             TEST_PROJECT_NAME,
             streamlib_project_repository::PROJECT_ROOT_GRAPH_DOCUMENT_PATH
-                .trim_end_matches(".graph.json"),
+                .trim_end_matches(".comp.json"),
         )
     }
 
@@ -379,7 +379,7 @@ impl ProjectWithGraphDocuments {
     /// Make the graph documents under `streams/` exactly those of `streams_loading`, each
     /// its stream's graph, and of `streams_unloadable`, each one that does not load.
     fn hold_the_streams(&self, streams_loading: &[&str], streams_unloadable: &[&str]) {
-        let _ = std::fs::remove_dir_all(self.path().join("streams"));
+        let _ = std::fs::remove_dir_all(self.path().join("comps"));
         for stream_name in streams_loading {
             self.write_the_graph_document(the_graph_of_a_stream_named(stream_name));
         }

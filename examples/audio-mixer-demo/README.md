@@ -130,7 +130,7 @@ lockstep.
 
 ## Knobs
 
-Each knob is an input of its node, stored in `streams/main.graph.json`. Change it in Tato
+Each knob is an input of its node, stored in `comps/main.comp.json`. Change it in Tato
 Studio's inspector, which records the edit in the project's history and applies it to the
 running stream. A pitch, a peak or the mixer's gain is read as the stream plays, and so are a
 voice's rate, channel count and block size: a new rate starts the voice on a new run.

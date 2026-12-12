@@ -107,9 +107,9 @@ impl TatolabStateDirectory {
         &self.path
     }
 
-    /// `<state>/streams/`, one record per stream the runtime runs.
+    /// `<state>/projects/`, one record per project the runtime runs.
     pub fn stream_records_directory(&self) -> PathBuf {
-        self.path.join("streams")
+        self.path.join("projects")
     }
 
     /// `<state>/logs/`, the runtime's own log, which belongs to no stream.
@@ -332,7 +332,7 @@ mod tests {
         }
         assert_eq!(
             state_directory.stream_records_directory(),
-            path.join("streams")
+            path.join("projects")
         );
         assert_eq!(state_directory.runtime_log_directory(), path.join("logs"));
         assert_eq!(

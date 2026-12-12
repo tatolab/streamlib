@@ -275,7 +275,7 @@ def write_the_project(project_directory: Path) -> "tuple[str, Path]":
         + "\n",
         encoding="utf-8",
     )
-    (project_directory / "streams" / "main.graph.json").write_text(
+    (project_directory / "streams" / "main.comp.json").write_text(
         json.dumps(a_stream_of_a_ramp_graded_three_ways(look_asset), indent=2) + "\n", encoding="utf-8"
     )
     return look_asset, look

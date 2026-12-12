@@ -261,7 +261,7 @@ impl ProjectRepository {
         &self,
         asset: &ProjectAsset,
     ) -> Result<(), ProjectRepositoryRefusal> {
-        if asset.kind == ProjectAssetKind::Stream {
+        if asset.kind == ProjectAssetKind::Comp {
             return Ok(());
         }
         write_file_whole(&self.sidecar_on_disk(&asset.path), &asset.sidecar_bytes()?)
@@ -271,7 +271,7 @@ impl ProjectRepository {
         &self,
         asset: &ProjectAsset,
     ) -> Result<(), ProjectRepositoryRefusal> {
-        if asset.kind == ProjectAssetKind::Stream {
+        if asset.kind == ProjectAssetKind::Comp {
             return Ok(());
         }
         Ok(std::fs::remove_file(self.sidecar_on_disk(&asset.path))?)
@@ -289,7 +289,7 @@ impl ProjectRepository {
     ) -> Result<BTreeMap<String, Vec<u8>>, ProjectRepositoryRefusal> {
         let asset_paths_recorded_by_their_sidecar: BTreeSet<&str> = assets
             .values()
-            .filter(|asset| asset.kind != ProjectAssetKind::Stream)
+            .filter(|asset| asset.kind != ProjectAssetKind::Comp)
             .map(|asset| asset.path.as_str())
             .collect();
         let mut tracked_files = BTreeMap::new();
@@ -305,14 +305,14 @@ impl ProjectRepository {
             self.project_file.canonical_bytes()?,
         );
         for asset in assets.values() {
-            if asset.kind != ProjectAssetKind::Stream {
+            if asset.kind != ProjectAssetKind::Comp {
                 tracked_files.insert(asset.path.sidecar_path(), asset.sidecar_bytes()?);
             }
         }
         Ok(tracked_files)
     }
 
-    /// The project's `*.graph.json` files, leaving out any path an asset holds.
+    /// The project's `*.comp.json` files, leaving out any path an asset holds.
     pub(super) fn graph_documents_beside(
         &self,
         assets: &BTreeMap<Uuid, ProjectAsset>,

@@ -517,7 +517,7 @@ def test_the_sample_declaring_each_kind_of_pin_opens_plays_saves_and_reopens(
             },
         )
     await_the_values_saved_in_the_document(
-        Path(project_directory) / "streams" / "main.graph.json"
+        Path(project_directory) / "streams" / "main.comp.json"
     )
 
     queued_close = local_api.call_tool("close_project", {"project_directory": project_directory})

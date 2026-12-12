@@ -177,7 +177,7 @@ fn a_project_file_is_imported_as_its_dotted_path_and_a_package_as_its_folder() {
         ("/rig/generators/looks.py", Some("generators.looks")),
         ("generators/__init__.py", Some("generators")),
         ("stream.py", Some("stream")),
-        ("streams/main.graph.json", None),
+        ("comps/main.comp.json", None),
         ("/elsewhere/looks.py", None),
     ] {
         assert_eq!(

@@ -48,12 +48,10 @@ impl ProjectPlacingTitleInMain {
             main_links,
         );
         let project_directory = project.project_directory();
-        std::fs::remove_file(project_directory.join("streams/title_card.graph.json")).unwrap();
+        std::fs::remove_file(project_directory.join("comps/title_card.comp.json")).unwrap();
         let import_folder = project_directory.join("imports/titles");
-        create_directory_and_its_missing_parents_at_the_process_umask(
-            import_folder.join("streams"),
-        )
-        .unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(import_folder.join("comps"))
+            .unwrap();
         std::fs::write(
             import_folder.join("tatolab-project.json"),
             json!({ "project": IMPORTED_PROJECT, "name": "titles", "dependencies": [] })
@@ -85,12 +83,12 @@ impl ProjectPlacingTitleInMain {
         )
         .unwrap();
         create_directory_and_its_missing_parents_at_the_process_umask(
-            project_directory.join("streams"),
+            project_directory.join("comps"),
         )
         .unwrap();
         write_title(&project_directory, video_in_port);
         std::fs::write(
-            project_directory.join("streams/main.graph.json"),
+            project_directory.join("comps/main.comp.json"),
             json!({
                 "asset": MAIN,
                 "nodes": [
@@ -98,7 +96,7 @@ impl ProjectPlacingTitleInMain {
                     {
                         "id": PLACING_NODE,
                         "name": "title",
-                        "type": "tatolab.project:StreamFragment",
+                        "type": "tatolab.project:Comp",
                         "input_values": { "comp": held_stream }
                     },
                     { "id": PREVIEW, "name": "preview", "type": "nodes.preview:Preview" }
@@ -120,7 +118,7 @@ impl ProjectPlacingTitleInMain {
 
     fn main_on_disk(&self) -> Value {
         serde_json::from_slice(
-            &std::fs::read(self.project_directory().join("streams/main.graph.json")).unwrap(),
+            &std::fs::read(self.project_directory().join("comps/main.comp.json")).unwrap(),
         )
         .unwrap()
     }
@@ -177,7 +175,7 @@ impl ProjectPlacingTitleInMain {
 
 fn write_title(project_directory: &Path, video_in_port: &str) {
     std::fs::write(
-        project_directory.join("streams/title_card.graph.json"),
+        project_directory.join("comps/title_card.comp.json"),
         json!({
             "asset": TITLE,
             "nodes": [
@@ -483,7 +481,7 @@ fn a_stream_created_and_placed_in_one_transaction_is_linked_by_its_interface_nod
     let mut placing_node = StreamGraphDocumentNode {
         id: uuid(placing_lower_third),
         name: "lower third".to_owned(),
-        node_type: "tatolab.project:StreamFragment".to_owned(),
+        node_type: "tatolab.project:Comp".to_owned(),
         input_values: Default::default(),
         exposed_config_fields: Vec::new(),
         studio: Default::default(),
@@ -497,7 +495,7 @@ fn a_stream_created_and_placed_in_one_transaction_is_linked_by_its_interface_nod
         ProjectOperation::StreamDocument(ProjectCompDocumentOperation::CreateCompDocument {
             comp: uuid(lower_third),
             path: streamlib_project_repository::ProjectRelativeAssetPath::parse(
-                "streams/lower_third.graph.json",
+                "comps/lower_third.comp.json",
             )
             .unwrap(),
             document: json!({
@@ -560,7 +558,7 @@ fn a_link_inside_a_placed_stream_onto_a_stream_it_places_runs_by_its_port_name()
     let outer_in = "8c2e6a4f-1d9b-4f37-a5e0-c7b3d1f9e862";
     let title_inside_outer = "b5d9e3a1-7f4c-4a26-9e08-f2c6a1d8b394";
     std::fs::write(
-        project.project_directory().join("streams/outer.graph.json"),
+        project.project_directory().join("comps/outer.comp.json"),
         json!({
             "asset": outer,
             "nodes": [
@@ -570,7 +568,7 @@ fn a_link_inside_a_placed_stream_onto_a_stream_it_places_runs_by_its_port_name()
                 },
                 {
                     "id": title_inside_outer, "name": "title",
-                    "type": "tatolab.project:StreamFragment",
+                    "type": "tatolab.project:Comp",
                     "input_values": { "comp": { "asset": TITLE } }
                 }
             ],
@@ -584,7 +582,7 @@ fn a_link_inside_a_placed_stream_onto_a_stream_it_places_runs_by_its_port_name()
         "nodes": [
             { "id": CAMERA, "name": "camera", "type": "nodes.camera:Camera" },
             {
-                "id": PLACING_NODE, "name": "outer", "type": "tatolab.project:StreamFragment",
+                "id": PLACING_NODE, "name": "outer", "type": "tatolab.project:Comp",
                 "input_values": { "comp": { "asset": outer } }
             }
         ],
@@ -697,7 +695,7 @@ fn a_stream_an_edit_staged_is_placed_as_staged_rather_than_as_its_document_on_di
         &std::fs::read(
             project
                 .project_directory()
-                .join("streams/title_card.graph.json"),
+                .join("comps/title_card.comp.json"),
         )
         .unwrap(),
     )

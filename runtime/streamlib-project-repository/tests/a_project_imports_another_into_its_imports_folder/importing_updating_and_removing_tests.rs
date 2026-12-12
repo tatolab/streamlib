@@ -22,7 +22,7 @@ fn a_module_is_copied_whole_into_its_imports_folder_and_recorded_with_its_versio
 
     let import_folder = imports.cell.directory().join("imports/robot-arm");
     assert!(import_folder.join("tatolab-project.json").is_file());
-    assert!(import_folder.join("streams/main.graph.json").is_file());
+    assert!(import_folder.join("comps/main.comp.json").is_file());
     assert_eq!(
         std::fs::read(import_folder.join("grade.cube")).unwrap(),
         b"LUT 1"
@@ -49,7 +49,7 @@ fn a_module_is_copied_whole_into_its_imports_folder_and_recorded_with_its_versio
         "an import's assets are never the cell's own"
     );
     let recorded = imports.cell.repository.history().files_at_head().unwrap();
-    assert!(recorded.contains_key("imports/robot-arm/streams/main.graph.json"));
+    assert!(recorded.contains_key("imports/robot-arm/comps/main.comp.json"));
     assert!(recorded.contains_key("imports/robot-arm/grade.cube.asset.json"));
     assert!(
         !recorded.contains_key("imports/robot-arm/grade.cube"),
@@ -73,7 +73,7 @@ fn a_zip_and_a_github_archive_of_a_module_are_imported_like_its_folder() {
 
         let import_folder = imports.cell.directory().join("imports/robot-arm");
         assert!(
-            import_folder.join("streams/main.graph.json").is_file(),
+            import_folder.join("comps/main.comp.json").is_file(),
             "{top_folder:?}"
         );
         assert!(!import_folder.join(".tatolab").exists(), "{top_folder:?}");
@@ -112,7 +112,7 @@ fn a_module_archive_named_by_its_url_is_fetched_copied_and_recorded_by_that_url(
         imports
             .cell
             .directory()
-            .join("imports/robot-arm/streams/main.graph.json")
+            .join("imports/robot-arm/comps/main.comp.json")
             .is_file()
     );
     let import = imports
@@ -214,7 +214,7 @@ fn module_archives_are_added_and_moved_as_one_transaction_an_undo_reverses() {
         imports
             .cell
             .directory()
-            .join("imports/gripper/streams/main.graph.json")
+            .join("imports/gripper/comps/main.comp.json")
             .is_file()
     );
 
@@ -435,7 +435,7 @@ fn an_import_is_removed_only_once_nothing_references_it_and_undo_puts_it_back() 
     assert!(imports.cell.repository.import(arm).is_err());
 
     imports.cell.undo();
-    assert!(import_folder.join("streams/main.graph.json").is_file());
+    assert!(import_folder.join("comps/main.comp.json").is_file());
     assert!(import_folder.join("grade.cube.asset.json").is_file());
     assert!(
         !import_folder.join("grade.cube").exists(),
@@ -462,7 +462,7 @@ fn undo_of_an_import_takes_its_folder_out_and_redo_puts_it_back_from_history() {
     );
 
     imports.cell.redo();
-    assert!(import_folder.join("streams/main.graph.json").is_file());
+    assert!(import_folder.join("comps/main.comp.json").is_file());
     assert_eq!(imports.cell.repository.project_file().dependencies.len(), 1);
 }
 
@@ -475,7 +475,7 @@ fn an_update_over_edited_files_answers_them_and_overwrites_once_confirmed() {
     let edited_in_the_cell = imports
         .cell
         .directory()
-        .join("imports/robot-arm/streams/main.graph.json");
+        .join("imports/robot-arm/comps/main.comp.json");
     std::fs::write(&edited_in_the_cell, b"{\"asset\": \"edited\"}").unwrap();
 
     let refusal = imports
@@ -485,7 +485,7 @@ fn an_update_over_edited_files_answers_them_and_overwrites_once_confirmed() {
         .unwrap_err();
     match refusal {
         ProjectRepositoryRefusal::ImportEditedSinceItsCopy { edited_files, .. } => {
-            assert_eq!(edited_files, vec!["streams/main.graph.json".to_owned()]);
+            assert_eq!(edited_files, vec!["comps/main.comp.json".to_owned()]);
         }
         refusal => panic!("{refusal}"),
     }
@@ -545,11 +545,11 @@ fn a_listing_checked_for_newer_answers_the_version_the_source_holds_now() {
 #[test]
 fn finder_metadata_is_never_copied_nor_answered_as_an_edit() {
     let mut imports = CellImportingArm::new();
-    std::fs::write(imports.arm.directory().join("streams/.DS_Store"), b"finder").unwrap();
+    std::fs::write(imports.arm.directory().join("comps/.DS_Store"), b"finder").unwrap();
     imports.import_the_arm();
     let arm = imports.arm.project();
     let import_folder = imports.cell.directory().join("imports/robot-arm");
-    assert!(!import_folder.join("streams/.DS_Store").exists());
+    assert!(!import_folder.join("comps/.DS_Store").exists());
 
     std::fs::write(import_folder.join(".DS_Store"), b"finder").unwrap();
     let import = imports.cell.repository.import(arm).unwrap();
@@ -581,7 +581,7 @@ fn a_zipped_module_holding_pyvenv_cfg_at_its_root_is_still_copied() {
         imports
             .cell
             .directory()
-            .join("imports/robot-arm/streams/main.graph.json")
+            .join("imports/robot-arm/comps/main.comp.json")
             .is_file()
     );
 }

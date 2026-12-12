@@ -29,7 +29,7 @@ COMPILE_ENTRY_TIMEOUT_SECONDS = 60.0
 
 SCAFFOLDED_FILE_PATHS = {
     "tatolab-project.json",
-    "streams/main.graph.json",
+    "comps/main.comp.json",
     "pyproject.toml",
     ".python-version",
     ".gitignore",
@@ -103,7 +103,7 @@ def test_the_scaffolded_graph_document_holds_its_stream_asset_and_a_uuid_on_each
     app_directory = scaffold_with_tatolab_new(make_scaffolded_tatolab_project, start_tatolabd)
 
     project_file = json.loads((app_directory / "tatolab-project.json").read_text())
-    graph_document = json.loads((app_directory / "streams" / "main.graph.json").read_text())
+    graph_document = json.loads((app_directory / "streams" / "main.comp.json").read_text())
 
     assert project_file["name"] == "demo"
     uuid.UUID(project_file["project"])
@@ -129,6 +129,6 @@ def test_the_starter_stream_runs_no_camera_and_names_no_window(
         assert "window" not in contents.lower(), (
             f"the scaffolded {path_in_project} names a window:\n{contents}"
         )
-    graph_document = (app_directory / "streams" / "main.graph.json").read_text()
+    graph_document = (app_directory / "streams" / "main.comp.json").read_text()
     assert "tatolab.testpattern:TestPatternSource" in graph_document
     assert "Camera" not in graph_document, graph_document

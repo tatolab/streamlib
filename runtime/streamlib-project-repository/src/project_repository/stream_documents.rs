@@ -119,7 +119,7 @@ impl ProjectRepository {
                     *stream,
                     ProjectAsset {
                         asset: *stream,
-                        kind: ProjectAssetKind::Stream,
+                        kind: ProjectAssetKind::Comp,
                         content_sha256: content_sha256_of(&bytes),
                         content_byte_len: bytes.len() as u64,
                         import_settings: serde_json::Map::new(),
@@ -136,7 +136,7 @@ impl ProjectRepository {
             } => {
                 let stream_asset = staged_assets
                     .get(stream)
-                    .filter(|asset| asset.kind == ProjectAssetKind::Stream && asset.path == *path)
+                    .filter(|asset| asset.kind == ProjectAssetKind::Comp && asset.path == *path)
                     .cloned()
                     .ok_or(ProjectRepositoryRefusal::NoSuchStream(*stream))?;
                 let document_as_it_is = match staged_documents.get(stream) {
@@ -173,7 +173,7 @@ impl ProjectRepository {
                 to,
             } => {
                 if !staged_assets.get(stream).is_some_and(|asset| {
-                    asset.kind == ProjectAssetKind::Stream && asset.path == *path
+                    asset.kind == ProjectAssetKind::Comp && asset.path == *path
                 }) {
                     return Err(ProjectRepositoryRefusal::NoSuchStream(*stream));
                 }

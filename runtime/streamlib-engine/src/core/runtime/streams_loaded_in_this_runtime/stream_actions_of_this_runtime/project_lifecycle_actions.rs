@@ -319,7 +319,7 @@ impl Runner {
     /// Create a project from the starter `tatolab new` writes, or from the sample project
     /// `request` names, and queue its open, answering the action's id and the id its stream
     /// asset `main` loads as at once. The directory is `request`'s, created when missing, or one
-    /// drawn under `$HOME/streams`. The action writes the starter's files or copies the
+    /// drawn under `$HOME/tatolab-projects`. The action writes the starter's files or copies the
     /// sample's under a new project UUID, has the host commit them as the first commit of the
     /// project's history, then opens it as [`Runner::open_project`] does, the stream asset
     /// `main` shown under the folder's name and running; a directory already holding a file

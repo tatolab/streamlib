@@ -12,7 +12,7 @@ use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener
 /// new project.
 fn a_directory_for_create_project() -> ProjectWithGraphDocuments {
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("main"));
-    std::fs::remove_dir_all(project.path().join("streams")).unwrap();
+    std::fs::remove_dir_all(project.path().join("comps")).unwrap();
     std::fs::remove_file(project.path().join("tatolab-project.json")).unwrap();
     std::fs::remove_file(project.path().join("pyproject.toml")).unwrap();
     project
@@ -41,7 +41,7 @@ async fn create_project_in(
 }
 
 /// `create_project` in a named directory writes a new project's files and loads its
-/// `streams/main.graph.json` under the folder's name, answering the stream's id before it
+/// `comps/main.comp.json` under the folder's name, answering the stream's id before it
 /// runs.
 #[tokio::test(flavor = "multi_thread")]
 async fn create_project_in_a_directory_writes_the_project_and_runs_its_stream_under_the_folders_name()
@@ -85,7 +85,7 @@ async fn create_project_in_a_directory_writes_the_project_and_runs_its_stream_un
     );
     for file_a_new_project_starts_with in [
         "tatolab-project.json",
-        "streams/main.graph.json",
+        "comps/main.comp.json",
         "pyproject.toml",
         ".python-version",
         ".gitignore",
@@ -100,7 +100,7 @@ async fn create_project_in_a_directory_writes_the_project_and_runs_its_stream_un
     }
     assert!(engine.current_record_of(&stream_id).is_some());
     let main_graph_document: Value = serde_json::from_slice(
-        &std::fs::read(project.path().join("streams/main.graph.json")).unwrap(),
+        &std::fs::read(project.path().join("comps/main.comp.json")).unwrap(),
     )
     .unwrap();
     assert_eq!(main_graph_document["display_name"], json!(folder_name));
@@ -114,10 +114,10 @@ async fn create_project_over_a_file_a_new_project_starts_with_fails_its_action_w
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let operations_on_the_loaded_streams = &engine.operations_on_the_loaded_streams();
     let project = a_directory_for_create_project();
-    create_directory_and_its_missing_parents_at_the_process_umask(project.path().join("streams"))
+    create_directory_and_its_missing_parents_at_the_process_umask(project.path().join("comps"))
         .unwrap();
     std::fs::write(
-        project.path().join("streams/main.graph.json"),
+        project.path().join("comps/main.comp.json"),
         "# the user's own\n",
     )
     .unwrap();
@@ -129,12 +129,12 @@ async fn create_project_over_a_file_a_new_project_starts_with_fails_its_action_w
     assert!(
         finished["failed_because"]
             .as_str()
-            .is_some_and(|why| why.contains("already has streams/main.graph.json")),
+            .is_some_and(|why| why.contains("already has comps/main.comp.json")),
         "{finished}"
     );
     assert!(!project.path().join("pyproject.toml").exists());
     assert_eq!(
-        std::fs::read_to_string(project.path().join("streams/main.graph.json")).unwrap(),
+        std::fs::read_to_string(project.path().join("comps/main.comp.json")).unwrap(),
         "# the user's own\n"
     );
 }
@@ -371,7 +371,7 @@ exit 1
     })
     .await;
 
-    std::fs::remove_file(project.path().join("streams/screen.graph.json"))
+    std::fs::remove_file(project.path().join("comps/screen.comp.json"))
         .expect("the screen stream's graph document is deleted");
     std::fs::write(&uv_released, "").expect("uv is released");
     the_stream_action_once_finished(operations_on_the_loaded_streams, &action).await;

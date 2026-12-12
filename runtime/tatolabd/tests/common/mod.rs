@@ -262,9 +262,9 @@ impl TatolabTestMachineRoot {
         self.path().join("state")
     }
 
-    /// `<state>/streams/`, one `<stream id>.json` record per recorded stream.
+    /// `<state>/projects/`, one `<stream id>.json` record per recorded stream.
     pub(crate) fn streams_directory(&self) -> PathBuf {
-        self.state_directory().join("streams")
+        self.state_directory().join("projects")
     }
 
     /// `<state>/runtime-run-in-progress`, which a crash leaves behind.
@@ -452,11 +452,11 @@ pub(crate) fn a_stream_record(
         }
     }
     graph_document["asset"] = serde_json::json!(location.stream_asset);
-    let streams_directory = project_directory.join("streams");
+    let streams_directory = project_directory.join("comps");
     create_directory_and_its_missing_parents_at_the_process_umask(&streams_directory)
         .expect("the streams directory");
     std::fs::write(
-        streams_directory.join(format!("{stream_name}.graph.json")),
+        streams_directory.join(format!("{stream_name}.comp.json")),
         graph_document.to_string(),
     )
     .expect("the graph document");

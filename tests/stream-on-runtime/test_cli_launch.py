@@ -642,7 +642,7 @@ def test_a_run_takes_in_every_graph_document_and_forgets_a_stream_whose_document
     failed_stream = stream_run.failed_stream()
     assert failed_stream is not None, ended_open
     assert failed_stream[0] == stream_id_of("broken"), failed_stream
-    assert "`streams/broken.graph.json` does not load" in failed_stream[1], failed_stream[1]
+    assert "`comps/broken.comp.json` does not load" in failed_stream[1], failed_stream[1]
 
     graph_document_path_of(app_directory, "preview").unlink()
     reload = load_the_projects_stream(tatolabd, app_directory, verb="reload")
@@ -656,4 +656,4 @@ def test_a_run_takes_in_every_graph_document_and_forgets_a_stream_whose_document
         stream_id_of("camera"): "running",
         stream_id_of("broken"): "failed",
     }, states
-    assert (app_directory / GRAPH_DOCUMENTS_DIRECTORY_NAME / "camera.graph.json").is_file()
+    assert (app_directory / GRAPH_DOCUMENTS_DIRECTORY_NAME / "camera.comp.json").is_file()

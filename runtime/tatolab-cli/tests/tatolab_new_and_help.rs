@@ -150,7 +150,7 @@ fn new_in_a_directory_creates_the_project_there_through_the_runtime_and_says_how
 #[test]
 fn new_with_no_directory_leaves_the_folder_to_the_runtime() {
     let working_directory = tempfile::tempdir().unwrap();
-    let drawn_project_directory = Path::new("/home/me/streams/brisk-otter");
+    let drawn_project_directory = Path::new("/home/me/tatolab-projects/brisk-otter");
     let (isolated_machine_directories, stub_local_api_server) =
         a_runtime_answering_create_project(StubToolAnswer::tool_result(
             &create_project_tool_result_text("Rabc-2", drawn_project_directory),
@@ -170,8 +170,8 @@ fn new_with_no_directory_leaves_the_folder_to_the_runtime() {
     );
     assert_eq!(
         standard_output_text(&finished),
-        "Rabc-2 queued: create of /home/me/streams/brisk-otter\n  follow it: tatolab logs -f \
-         --dir /home/me/streams/brisk-otter\n"
+        "Rabc-2 queued: create of /home/me/tatolab-projects/brisk-otter\n  follow it: tatolab logs -f \
+         --dir /home/me/tatolab-projects/brisk-otter\n"
     );
     assert_eq!(
         stub_local_api_server.recorded_arguments_of("create_project"),
@@ -182,7 +182,7 @@ fn new_with_no_directory_leaves_the_folder_to_the_runtime() {
 #[test]
 fn new_with_a_sample_names_it_to_the_runtime() {
     let working_directory = tempfile::tempdir().unwrap();
-    let drawn_project_directory = Path::new("/home/me/streams/brisk-otter");
+    let drawn_project_directory = Path::new("/home/me/tatolab-projects/brisk-otter");
     let (isolated_machine_directories, stub_local_api_server) =
         a_runtime_answering_create_project(StubToolAnswer::tool_result(
             &create_project_tool_result_text("Rabc-5", drawn_project_directory),
@@ -209,10 +209,11 @@ fn new_with_a_sample_names_it_to_the_runtime() {
 #[test]
 fn a_refused_create_prints_the_runtimes_refusal_and_exits_one() {
     let working_directory = tempfile::tempdir().unwrap();
-    let (isolated_machine_directories, _stub_local_api_server) =
-        a_runtime_answering_create_project(StubToolAnswer::tool_failure(
-            "no folder for a new project could be created under /home/me/streams in 8 draws",
-        ));
+    let (isolated_machine_directories, _stub_local_api_server) = a_runtime_answering_create_project(
+        StubToolAnswer::tool_failure(
+            "no folder for a new project could be created under /home/me/tatolab-projects in 8 draws",
+        ),
+    );
 
     let finished = run_tatolab_in(
         &isolated_machine_directories,
@@ -225,7 +226,7 @@ fn a_refused_create_prints_the_runtimes_refusal_and_exits_one() {
     assert_eq!(
         standard_error_text(&finished),
         "error: create_project failed: no folder for a new project could be created under \
-         /home/me/streams in 8 draws\n"
+         /home/me/tatolab-projects in 8 draws\n"
     );
 }
 

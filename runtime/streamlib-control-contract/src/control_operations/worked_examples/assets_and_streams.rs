@@ -91,7 +91,7 @@ pub(in crate::control_operations) const CREATE_STREAM: ControlOperationExample =
         params: || {
             json!({
                 "project_directory": PROJECT_DIRECTORY,
-                "path": "streams/preview.graph.json",
+                "path": "comps/preview.comp.json",
                 "display_name": "Preview",
             })
         },

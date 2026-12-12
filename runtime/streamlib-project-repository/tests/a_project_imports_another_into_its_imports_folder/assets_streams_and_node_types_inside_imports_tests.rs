@@ -64,7 +64,7 @@ fn a_transaction_in_an_import_opened_as_its_own_project_commits_on_the_enclosing
         cell_commits[0].message
     );
     let recorded: Value = serde_json::from_slice(
-        &cell.history().files_at_head().unwrap()["imports/robot-arm/streams/main.graph.json"],
+        &cell.history().files_at_head().unwrap()["imports/robot-arm/comps/main.comp.json"],
     )
     .unwrap();
     assert_eq!(recorded["nodes"][1]["name"], "tint");
@@ -101,7 +101,7 @@ fn a_created_stream_document_referencing_an_asset_the_project_does_not_hold_is_r
             vec![ProjectOperation::StreamDocument(
                 ProjectCompDocumentOperation::CreateCompDocument {
                     comp: stream,
-                    path: ProjectRelativeAssetPath::parse("streams/made.graph.json").unwrap(),
+                    path: ProjectRelativeAssetPath::parse("comps/made.comp.json").unwrap(),
                     document: json!({ "asset": stream, "links": [], "nodes": [{
                         "id": Uuid::new_v4(), "name": "generated", "type": "generators:Look",
                         "fragment": { "links": [], "nodes": [{
@@ -121,7 +121,7 @@ fn a_created_stream_document_referencing_an_asset_the_project_does_not_hold_is_r
         ),
         "{refusal}"
     );
-    assert!(!cell.directory().join("streams/made.graph.json").exists());
+    assert!(!cell.directory().join("comps/made.comp.json").exists());
 }
 
 #[test]
@@ -402,7 +402,7 @@ fn a_fragment_holds_a_reference_and_each_load_reads_the_stream_it_names() {
     let imported_stream = imports
         .cell
         .directory()
-        .join("imports/robot-arm/streams/main.graph.json");
+        .join("imports/robot-arm/comps/main.comp.json");
     let mut edited: Value =
         serde_json::from_slice(&std::fs::read(&imported_stream).unwrap()).unwrap();
     edited["nodes"][0]["name"] = json!("grade-edited");
@@ -425,7 +425,7 @@ fn a_stream_that_holds_itself_through_another_is_refused_at_load_by_name() {
     let mut cell = ProjectWithOneStream::created_in(root.path(), "cell");
     let other = Uuid::new_v4();
     std::fs::write(
-        cell.directory().join("streams/other.graph.json"),
+        cell.directory().join("comps/other.comp.json"),
         json!({ "asset": other, "links": [], "nodes": [{
             "id": Uuid::new_v4(), "name": "back", "type": STREAM_FRAGMENT_NODE_TYPE,
             "input_values": { "comp": { "asset": cell.stream } } }] })

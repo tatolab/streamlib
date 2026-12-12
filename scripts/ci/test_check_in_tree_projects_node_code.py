@@ -59,7 +59,7 @@ class InTreeProjectsTest(unittest.TestCase):
             write(repository / "examples/no-project/pyproject.toml", '[project]\nname = "paint"\n')
             write(repository / "packages/tatolab-camera/tatolab-project.json", "{}")
             write(repository / "packages/tatolab-camera/pyproject.toml", '[project]\nname = "tatolab-camera"\n')
-            write(repository / "packages/tatolab-camera/streams/module-camera/tatolab-project.json", "{}")
+            write(repository / "packages/tatolab-camera/examples/module-camera/tatolab-project.json", "{}")
             write(repository / "packages/tatolab-camera/.venv/lib/x/tatolab-project.json", "{}")
             write(repository / "packages/tatolab-compositor/pyproject.toml", '[project]\nname = "tatolab-compositor"\n')
             write(repository / "packages/test-fixtures/Cargo.toml")
@@ -72,7 +72,7 @@ class InTreeProjectsTest(unittest.TestCase):
             [
                 ("examples/sample", True),
                 ("packages/tatolab-camera", True),
-                ("packages/tatolab-camera/streams/module-camera", True),
+                ("packages/tatolab-camera/examples/module-camera", True),
                 ("packages/tatolab-compositor", False),
             ],
         )
@@ -101,7 +101,7 @@ class InTreeProjectsTest(unittest.TestCase):
             package = Path(scratch) / "packages/tatolab-compositor"
             write(package / "pyproject.toml", '[project]\nname = "tatolab-compositor"\n')
             write(package / "python/tatolab/compositor/node.py")
-            write(package / "streams/s/main.graph.json", "{}")
+            write(package / "streams/s/main.comp.json", "{}")
             write(package / "tests/test_node.py")
             scratch_projects = Path(scratch) / "scratch"
             scratch_projects.mkdir()
@@ -112,7 +112,7 @@ class InTreeProjectsTest(unittest.TestCase):
 
             self.assertEqual(checked, scratch_projects / "tatolab-compositor")
             self.assertTrue((checked / "python/tatolab/compositor/node.py").is_file())
-            self.assertTrue((checked / "streams/s/main.graph.json").is_file())
+            self.assertTrue((checked / "streams/s/main.comp.json").is_file())
             self.assertFalse((checked / "tests").exists())
             self.assertEqual(json.loads((checked / "tatolab-project.json").read_text())["name"], "tatolab-compositor")
             self.assertFalse((package / "tatolab-project.json").exists())

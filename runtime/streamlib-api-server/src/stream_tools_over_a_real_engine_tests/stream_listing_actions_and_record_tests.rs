@@ -413,7 +413,7 @@ async fn the_stream_tools_name_delete_and_create_a_projects_streams_in_their_gra
             named["asset"]["asset"],
             json!(project.stream_asset_of(stream_name))
         );
-        assert_eq!(named["asset"]["kind"], "stream");
+        assert_eq!(named["asset"]["kind"], "comp");
     }
     assert_eq!(
         shown_as(&call("list_open_projects", json!({})).await.unwrap()),
@@ -446,13 +446,13 @@ async fn the_stream_tools_name_delete_and_create_a_projects_streams_in_their_gra
         "create_comp",
         json!({
             "project_directory": project.path(),
-            "path": "streams/preview.graph.json",
+            "path": "comps/preview.comp.json",
             "display_name": "Preview",
         }),
     )
     .await
     .unwrap();
-    assert_eq!(created["asset"]["path"], "streams/preview.graph.json");
+    assert_eq!(created["asset"]["path"], "comps/preview.comp.json");
     let load_of_the_project = call(
         "describe_project_action",
         json!({ "action": created["action"] }),
@@ -530,7 +530,7 @@ async fn undoing_a_stream_tool_brings_the_loaded_streams_back_in_line() {
         "create_comp",
         json!({
             "project_directory": project.path(),
-            "path": "streams/preview.graph.json",
+            "path": "comps/preview.comp.json",
             "display_name": "Preview",
         }),
     )
@@ -770,9 +770,9 @@ async fn a_run_whose_comp_does_not_load_runs_the_project_naming_the_comp_left_ou
             .flatten()
             .any(
                 |diagnostic| diagnostic["place"] == json!({ "on": "comp", "comp": "camera" })
-                    && diagnostic["words"].as_str().is_some_and(
-                        |why| why.contains("`streams/camera.graph.json` does not load")
-                    )
+                    && diagnostic["words"]
+                        .as_str()
+                        .is_some_and(|why| why.contains("`comps/camera.comp.json` does not load"))
             ),
         "{listing}"
     );

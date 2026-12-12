@@ -54,7 +54,7 @@ impl ProjectRepository {
     ) -> Option<StreamGraphDocument> {
         let stream_asset = assets
             .get(&stream)
-            .filter(|asset| asset.kind == ProjectAssetKind::Stream)?;
+            .filter(|asset| asset.kind == ProjectAssetKind::Comp)?;
         let bytes = std::fs::read(stream_asset.path.on_disk_under(&self.project_directory)).ok()?;
         StreamGraphDocument::from_bytes(&bytes).ok()
     }

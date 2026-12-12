@@ -557,7 +557,7 @@ pub(crate) fn bring_the_loaded_streams_in_line_with_the_stream_documents_of(
                 comp_changed = Some(*stream);
             }
             ProjectOperation::Asset(ProjectAssetOperation::DeleteAsset { asset })
-                if asset.kind == ProjectAssetKind::Stream =>
+                if asset.kind == ProjectAssetKind::Comp =>
             {
                 operations_on_the_loaded_streams
                     .forget_the_stream_of_a_deleted_stream_asset(project, asset.asset)?;
@@ -620,7 +620,7 @@ pub(crate) fn project_asset_on_the_wire(asset: &ProjectAsset) -> ProjectAssetOnT
 
 fn project_asset_kind_on_the_wire(kind: ProjectAssetKind) -> &'static str {
     match kind {
-        ProjectAssetKind::Stream => "stream",
+        ProjectAssetKind::Comp => "comp",
         ProjectAssetKind::Media => "media",
         ProjectAssetKind::Scene => "scene",
         ProjectAssetKind::Data => "data",

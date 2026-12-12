@@ -34,11 +34,11 @@ impl ProjectHoldingOneStream {
         )
         .unwrap();
         create_directory_and_its_missing_parents_at_the_process_umask(
-            project_directory.join("streams"),
+            project_directory.join("comps"),
         )
         .unwrap();
         std::fs::write(
-            project_directory.join("streams/main.graph.json"),
+            project_directory.join("comps/main.comp.json"),
             json!({ "asset": stream, "nodes": [], "links": [] }).to_string(),
         )
         .unwrap();
@@ -223,7 +223,7 @@ const TRAILER_RECORDED_BEFORE_FORMAT_VERSIONS: &str = r#"{"transaction":"5a4b3c2
 /// Commit, as a runtime before format versions did, the edit the recorded trailer names: the
 /// graph document written with `grade` added and the trailer as that runtime wrote it.
 fn commit_the_edit_recorded_before_format_versions(project: &ProjectHoldingOneStream) {
-    let stream_document_path = "streams/main.graph.json";
+    let stream_document_path = "comps/main.comp.json";
     let on_disk = project
         .repository
         .project_directory()

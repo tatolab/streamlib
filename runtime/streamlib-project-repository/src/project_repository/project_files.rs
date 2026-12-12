@@ -273,7 +273,7 @@ impl ProjectRepository {
             ));
         }
         if assets.values().any(|asset| {
-            asset.kind != ProjectAssetKind::Stream && asset.path.as_str().to_lowercase() == spelled
+            asset.kind != ProjectAssetKind::Comp && asset.path.as_str().to_lowercase() == spelled
         }) {
             return Err(refuse("an asset's bytes are replaced with replace_asset"));
         }

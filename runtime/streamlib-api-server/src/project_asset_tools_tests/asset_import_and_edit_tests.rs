@@ -285,11 +285,11 @@ async fn each_refusal_is_the_runtimes_own_words_and_writes_nothing() {
     assert!(bad_source.contains("`source` must be"), "{bad_source}");
 
     create_directory_and_its_missing_parents_at_the_process_umask(
-        served.project_directory().join("streams"),
+        served.project_directory().join("comps"),
     )
     .unwrap();
     std::fs::write(
-        served.project_directory().join("streams/main.graph.json"),
+        served.project_directory().join("comps/main.comp.json"),
         serde_json::to_vec(
             &json!({ "nodes": [{ "input_values": { "video": { "asset": asset } } }] }),
         )
@@ -301,10 +301,7 @@ async fn each_refusal_is_the_runtimes_own_words_and_writes_nothing() {
             .tool_call("delete_asset", json!({ "asset": asset }))
             .await,
     );
-    assert!(
-        referenced.contains("streams/main.graph.json"),
-        "{referenced}"
-    );
+    assert!(referenced.contains("comps/main.comp.json"), "{referenced}");
 
     let not_an_asset = the_error_text_of(
         &served

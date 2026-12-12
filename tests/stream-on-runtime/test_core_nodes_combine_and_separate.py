@@ -147,7 +147,7 @@ def test_numbers_wired_through_the_combine_nodes_drive_a_color_and_a_vector_of_t
     (project_directory / ".python-version").write_text("3.12\n", encoding="utf-8")
     (project_directory / "nodes" / "__init__.py").write_text("", encoding="utf-8")
     (project_directory / "nodes" / "levels.py").write_text(NODES_OF_THE_PROJECT, encoding="utf-8")
-    (project_directory / "streams" / "main.graph.json").write_text(
+    (project_directory / "streams" / "main.comp.json").write_text(
         json.dumps(a_stream_of_numbers_through_the_combine_nodes(), indent=2) + "\n",
         encoding="utf-8",
     )

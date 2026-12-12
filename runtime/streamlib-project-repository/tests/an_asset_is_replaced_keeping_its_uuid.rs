@@ -264,7 +264,7 @@ fn a_stream_asset_and_an_asset_the_project_does_not_hold_are_never_replaced() {
             &a_person(),
             None,
             vec![ProjectAssetAction::CreateComp {
-                path: "streams/preview.graph.json".to_owned(),
+                path: "comps/preview.comp.json".to_owned(),
                 display_name: "Preview".to_owned(),
             }],
         )

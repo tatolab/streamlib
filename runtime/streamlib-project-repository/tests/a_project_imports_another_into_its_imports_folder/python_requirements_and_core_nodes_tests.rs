@@ -208,7 +208,7 @@ fn a_copy_of_core_nodes_inside_the_source_is_never_copied_from_a_folder_or_a_zip
             .into_applied_transaction();
 
         let import_folder = imports.cell.directory().join("imports/robot-arm");
-        assert!(import_folder.join("streams/main.graph.json").is_file());
+        assert!(import_folder.join("comps/main.comp.json").is_file());
         assert!(
             !import_folder.join("imports").exists(),
             "from_a_zip: {from_a_zip}"

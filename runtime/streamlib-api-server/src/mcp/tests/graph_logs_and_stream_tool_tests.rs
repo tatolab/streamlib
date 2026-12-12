@@ -189,7 +189,7 @@ async fn every_stream_tool_refuses_malformed_arguments_before_any_stream_action(
         ),
         (
             "create_comp",
-            json!({ "project_directory": absolute_project_directory, "path": "streams/a.graph.json" }),
+            json!({ "project_directory": absolute_project_directory, "path": "comps/a.comp.json" }),
             "display_name",
         ),
         (

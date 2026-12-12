@@ -25,14 +25,14 @@ pub const STREAM_DOCUMENT_DISPLAY_NAME_KEY: &str = "display_name";
 /// they do not read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProjectStreamDocument {
-    /// Where the document sits in the project: `streams/main.graph.json`.
+    /// Where the document sits in the project: `comps/main.comp.json`.
     pub path: ProjectRelativeAssetPath,
     /// The document's bytes, as read, or why they do not read.
     pub bytes: Result<Vec<u8>, String>,
 }
 
 impl ProjectStreamDocument {
-    /// The stream's name: the document's file name without `.graph.json`.
+    /// The stream's name: the document's file name without `.comp.json`.
     pub fn stream_name(&self) -> &str {
         self.path.stream_name()
     }
@@ -88,7 +88,7 @@ impl ProjectStreamDocument {
 pub const PROJECT_ROOT_GRAPH_DOCUMENT_KEY: &str = "project_root";
 
 /// Where an open project's root graph document would sit, were it written: no file holds it.
-pub const PROJECT_ROOT_GRAPH_DOCUMENT_PATH: &str = "project.graph.json";
+pub const PROJECT_ROOT_GRAPH_DOCUMENT_PATH: &str = "project.comp.json";
 
 /// The key a graph document names the clock it runs on under: a project's root carries the
 /// project's clock there, and a comp's own document names none.
@@ -262,11 +262,21 @@ pub fn the_top_level_ones_of(
     stream_documents
 }
 
-/// Every stream asset's graph document in the project at `project_directory`, sorted by path; a
-/// document that does not read is kept with why, so the others still load.
+/// The folder an earlier runtime kept a project's graph documents in, as streams; a project
+/// that still holds it is refused.
+pub(crate) const RETIRED_STREAMS_DIRECTORY: &str = "streams";
+
+/// Every comp's graph document in the project at `project_directory`, sorted by path; a
+/// document that does not read is kept with why, so the others still load. Refused for a
+/// project that still holds a `streams` folder.
 pub fn project_stream_documents(
     project_directory: &Path,
 ) -> Result<Vec<ProjectStreamDocument>, ProjectRepositoryRefusal> {
+    if project_directory.join(RETIRED_STREAMS_DIRECTORY).is_dir() {
+        return Err(ProjectRepositoryRefusal::HoldsRetiredStreams {
+            project_directory: project_directory.to_owned(),
+        });
+    }
     let mut stream_documents = Vec::new();
     for relative_path in project_files_ending_with(project_directory, GRAPH_DOCUMENT_FILE_SUFFIX)? {
         let path = ProjectRelativeAssetPath::parse(&relative_path)?;
@@ -293,7 +303,7 @@ mod tests {
     fn a_document_names_its_stream_asset_and_its_stream() {
         let asset = Uuid::new_v4();
         let document = document_at(
-            "streams/arm-control.graph.json",
+            "comps/arm-control.comp.json",
             &format!("{{\"asset\": \"{asset}\", \"nodes\": []}}"),
         );
         assert_eq!(document.stream_name(), "arm-control");
@@ -305,16 +315,16 @@ mod tests {
     fn a_document_holding_no_readable_asset_still_has_one_stable_identity() {
         let project = Uuid::new_v4();
         for unreadable in ["{", "{\"nodes\": []}", "{\"asset\": \"not-a-uuid\"}"] {
-            let document = document_at("streams/main.graph.json", unreadable);
+            let document = document_at("comps/main.comp.json", unreadable);
             assert!(document.asset_written_in_it().is_err(), "{unreadable}");
             assert_eq!(
                 document.stream_asset(project),
-                document_at("streams/main.graph.json", "[]").stream_asset(project)
+                document_at("comps/main.comp.json", "[]").stream_asset(project)
             );
         }
         assert_ne!(
-            document_at("streams/main.graph.json", "{").stream_asset(project),
-            document_at("streams/other.graph.json", "{").stream_asset(project)
+            document_at("comps/main.comp.json", "{").stream_asset(project),
+            document_at("comps/other.comp.json", "{").stream_asset(project)
         );
     }
 
@@ -322,14 +332,14 @@ mod tests {
     fn a_document_that_does_not_read_says_why_and_keeps_a_stable_identity() {
         let project = Uuid::new_v4();
         let unread = ProjectStreamDocument {
-            path: ProjectRelativeAssetPath::parse("streams/main.graph.json").unwrap(),
+            path: ProjectRelativeAssetPath::parse("comps/main.comp.json").unwrap(),
             bytes: Err("Permission denied (os error 13)".to_owned()),
         };
         let why = unread.asset_written_in_it().unwrap_err();
         assert!(why.contains("does not read"), "{why}");
         assert_eq!(
             unread.stream_asset(project),
-            document_at("streams/main.graph.json", "{").stream_asset(project)
+            document_at("comps/main.comp.json", "{").stream_asset(project)
         );
     }
 
@@ -337,11 +347,11 @@ mod tests {
     fn the_project_scan_finds_every_document_outside_what_the_runtime_keeps() {
         let project_directory = tempfile::tempdir().unwrap();
         for path in [
-            "streams/main.graph.json",
-            "streams/nested/second.graph.json",
-            ".tatolab/hidden.graph.json",
-            "node_modules/skipped.graph.json",
-            "streams/notes.json",
+            "comps/main.comp.json",
+            "comps/nested/second.comp.json",
+            ".tatolab/hidden.comp.json",
+            "node_modules/skipped.comp.json",
+            "comps/notes.json",
         ] {
             let on_disk = project_directory.path().join(path);
             create_directory_and_its_missing_parents_at_the_process_umask(
@@ -357,10 +367,25 @@ mod tests {
             .collect();
         assert_eq!(
             found,
-            [
-                "streams/main.graph.json",
-                "streams/nested/second.graph.json"
-            ]
+            ["comps/main.comp.json", "comps/nested/second.comp.json"]
+        );
+    }
+
+    #[test]
+    fn a_project_holding_a_streams_folder_is_refused_saying_streams_are_no_longer_supported() {
+        let project_directory = tempfile::tempdir().unwrap();
+        let retired = project_directory.path().join("streams");
+        create_directory_and_its_missing_parents_at_the_process_umask(&retired).unwrap();
+        std::fs::write(retired.join("main.graph.json"), "{}").unwrap();
+
+        let refusal = project_stream_documents(project_directory.path())
+            .expect_err("a project holding streams is refused")
+            .to_string();
+
+        assert!(
+            refusal.contains("streams are no longer supported")
+                && refusal.contains("comps/<name>.comp.json"),
+            "{refusal}"
         );
     }
 }

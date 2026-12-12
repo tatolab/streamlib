@@ -74,7 +74,7 @@ pub struct ProjectSettingsTransactionToolResult {
 pub struct CreateProjectToolResult {
     /// The queued action's id, which `describe_project_action` and `logs` take.
     pub action: String,
-    /// The id the new project's `streams/main.graph.json` loads as.
+    /// The id the new project's `comps/main.comp.json` loads as.
     pub project_id: String,
     /// The project's directory, symlinks resolved.
     pub project_directory: PathBuf,

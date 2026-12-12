@@ -41,7 +41,7 @@ exclude = ["python/tatolab/browser/cef/**"]
 macos-deployment-target = "26.0"
 
 [tool.pyright]
-include = ["python", "streams"]
+include = ["python", "examples"]
 extraPaths = [
     "python",
     "../tatolab-camera/python",

@@ -36,8 +36,8 @@ pub enum ProjectAssetKindArgument {
     Scene,
     /// Everything else a node reads: an FMU, a LUT, model weights, a font.
     Data,
-    /// A stream's graph document; listed, never imported.
-    Stream,
+    /// A comp's graph document; listed, never imported.
+    Comp,
 }
 
 /// `list_assets`'s params.
@@ -210,9 +210,9 @@ pub struct CreateCompRequest {
     #[schemars(description = ASSET_PROJECT_DIRECTORY_ARGUMENT_DESCRIPTION)]
     pub project_directory: PathBuf,
     /// Where the stream's graph document sits in the project, `/`-separated and relative to the
-    /// project directory and ending `.graph.json`, such as `streams/preview.graph.json`.
+    /// project directory and ending `.comp.json`, such as `comps/preview.comp.json`.
     #[schemars(
-        description = "Where the stream's graph document sits in the project, `/`-separated and relative to the project directory and ending `.graph.json`, such as `streams/preview.graph.json`."
+        description = "Where the stream's graph document sits in the project, `/`-separated and relative to the project directory and ending `.comp.json`, such as `comps/preview.comp.json`."
     )]
     pub path: String,
     /// The name the stream is shown under, written in its graph document.
@@ -273,7 +273,7 @@ impl From<ProjectAssetKindArgument> for ProjectAssetKind {
             ProjectAssetKindArgument::Media => Self::Media,
             ProjectAssetKindArgument::Scene => Self::Scene,
             ProjectAssetKindArgument::Data => Self::Data,
-            ProjectAssetKindArgument::Stream => Self::Stream,
+            ProjectAssetKindArgument::Comp => Self::Comp,
         }
     }
 }

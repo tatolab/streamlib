@@ -23,7 +23,7 @@ each frame:
 | `RayTracedSceneRenderer` | ray tracing | traces it, with shadow and reflection rays |
 | `SplitScreenCompositor` | compute | cuts the two halves together and labels them |
 
-`streams/main.graph.json` links both renderers into the compositor, each
+`comps/main.comp.json` links both renderers into the compositor, each
 renderer at the same `width` and `height`.
 
 **The runtime opens no windows.** The cut is the compositor's
@@ -250,7 +250,7 @@ The nodes are `rasterizedscenerenderer`, `raytracedscenerenderer` and
 
 ## Knobs
 
-Each knob is an input of its node, stored in `streams/main.graph.json`. Change it in Tato
+Each knob is an input of its node, stored in `comps/main.comp.json`. Change it in Tato
 Studio's inspector, which records the edit in the project's history and applies it to the
 running stream. `split_fraction` and the extents are read on every frame; a new label builds the
 compositor's kernel again.

@@ -413,7 +413,7 @@ fn start_the_probe_stream_and_accept_its_handoff(
             );
         }
         let streams_listed = Command::new(&tatolab)
-            .arg("streams")
+            .arg("projects")
             .env(TEST_MACHINE_ROOT_ENVIRONMENT_VARIABLE, &test_machine_root)
             .stdin(Stdio::null())
             .output()

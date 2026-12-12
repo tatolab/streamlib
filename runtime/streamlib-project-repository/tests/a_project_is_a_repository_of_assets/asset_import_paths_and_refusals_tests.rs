@@ -290,16 +290,16 @@ fn a_stream_asset_is_never_imported_and_a_project_is_never_created_twice() {
     let fixture = ProjectBesideItsImportSources::new();
     let mut repository =
         ProjectRepository::create(&fixture.project_directory, "robot-cell", &agent()).unwrap();
-    let graph = fixture.import_source("main.graph.json", b"{}");
+    let graph = fixture.import_source("main.comp.json", b"{}");
     assert!(matches!(
         repository.apply_asset_changes(
             &agent(),
             None,
             vec![ProjectAssetAction::ImportAsset {
                 source: ProjectAssetImportSource::FileOnThisMachine(graph),
-                asset_path: Some("streams/main.graph.json".to_owned()),
+                asset_path: Some("comps/main.comp.json".to_owned()),
                 file_name: None,
-                kind: Some(ProjectAssetKind::Stream),
+                kind: Some(ProjectAssetKind::Comp),
                 import_settings: Map::new(),
             }],
         ),
@@ -348,7 +348,7 @@ fn a_graph_document_path_is_never_an_imported_or_relocated_asset() {
             None,
             vec![ProjectAssetAction::ImportAsset {
                 source: ProjectAssetImportSource::FileOnThisMachine(data.clone()),
-                asset_path: Some("data/table.graph.json".to_owned()),
+                asset_path: Some("data/table.comp.json".to_owned()),
                 file_name: None,
                 kind: Some(ProjectAssetKind::Data),
                 import_settings: Map::new(),
@@ -368,7 +368,7 @@ fn a_graph_document_path_is_never_an_imported_or_relocated_asset() {
             None,
             vec![ProjectAssetAction::RelocateAsset {
                 asset,
-                to_path: "streams/table.json".to_owned(),
+                to_path: "comps/table.json".to_owned(),
             }],
         )
         .unwrap()
@@ -379,7 +379,7 @@ fn a_graph_document_path_is_never_an_imported_or_relocated_asset() {
             None,
             vec![ProjectAssetAction::RelocateAsset {
                 asset,
-                to_path: "streams/main.graph.json".to_owned(),
+                to_path: "comps/main.comp.json".to_owned(),
             }],
         ),
         Err(ProjectRepositoryRefusal::AssetPathRefused { .. })
@@ -421,11 +421,11 @@ fn an_unreadable_graph_document_refuses_every_delete() {
             .into_applied_transaction(),
     );
     create_directory_and_its_missing_parents_at_the_process_umask(
-        fixture.project_directory.join("streams"),
+        fixture.project_directory.join("comps"),
     )
     .unwrap();
     std::fs::write(
-        fixture.project_directory.join("streams/main.graph.json"),
+        fixture.project_directory.join("comps/main.comp.json"),
         b"{ half written",
     )
     .unwrap();
@@ -514,11 +514,11 @@ fn an_asset_a_graph_document_references_cannot_be_deleted() {
             .into_applied_transaction(),
     );
     create_directory_and_its_missing_parents_at_the_process_umask(
-        fixture.project_directory.join("streams"),
+        fixture.project_directory.join("comps"),
     )
     .unwrap();
     std::fs::write(
-        fixture.project_directory.join("streams/main.graph.json"),
+        fixture.project_directory.join("comps/main.comp.json"),
         serde_json::to_vec(
             &json!({"nodes": [{"input_values": {"overlay": {"asset": image_asset.to_string()}}}]}),
         )
@@ -537,7 +537,7 @@ fn an_asset_a_graph_document_references_cannot_be_deleted() {
         ProjectRepositoryRefusal::AssetStillReferenced {
             referencing_documents,
             ..
-        } => assert_eq!(referencing_documents, vec!["streams/main.graph.json"]),
+        } => assert_eq!(referencing_documents, vec!["comps/main.comp.json"]),
         other => panic!("expected the reference to refuse the delete, got {other}"),
     }
     assert!(repository.asset(image_asset).is_ok());

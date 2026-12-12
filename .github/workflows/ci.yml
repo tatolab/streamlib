@@ -781,7 +781,7 @@ jobs:
           import sys
 
           assert importlib.util.find_spec("tatolab.runtime") is None, "a runtime is installed"
-          graph = json.load(open("streams/main.graph.json"))
+          graph = json.load(open("comps/main.comp.json"))
           for node in graph["nodes"]:
               module_name, class_name = node["type"].split(":")
               getattr(importlib.import_module(module_name), class_name)

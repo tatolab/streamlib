@@ -122,7 +122,7 @@ pub struct ProjectLoadedFromScratch {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CreateProjectRequest {
     /// Where the project is created, by absolute path; `None` draws an
-    /// `<adjective>-<noun>` folder under `$HOME/streams`.
+    /// `<adjective>-<noun>` folder under `$HOME/tatolab-projects`.
     pub project_directory: Option<PathBuf>,
     /// The sample project the runtime unit carries to copy, by name; `None` renders the starter.
     pub sample: Option<String>,
@@ -135,7 +135,7 @@ pub struct ProjectCreationQueued {
     pub action_id: String,
     /// The project's directory, symlinks resolved.
     pub project_directory: PathBuf,
-    /// The id of the stream the new project's `streams/main.graph.json` loads as.
+    /// The id of the stream the new project's `comps/main.comp.json` loads as.
     pub stream_id: String,
 }
 

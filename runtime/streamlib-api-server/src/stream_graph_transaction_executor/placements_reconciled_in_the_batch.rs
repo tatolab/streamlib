@@ -275,7 +275,7 @@ fn the_stream_documents_the_transaction_changes(
     let name_of_each_stream: HashMap<Uuid, String> = project_repository
         .assets()?
         .into_iter()
-        .filter(|asset| asset.kind == ProjectAssetKind::Stream)
+        .filter(|asset| asset.kind == ProjectAssetKind::Comp)
         .map(|asset| (asset.asset, asset.path.stream_name().to_owned()))
         .collect();
     // A stream not running staged beside a loaded one of the same stream asset holds the

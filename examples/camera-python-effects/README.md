@@ -14,7 +14,7 @@ CameraSource ─┬─ CameraFrameToTexture ─ CyberpunkGlitch ─ CrtFilmGrain
 
 ## The model this example teaches
 
-**A stream with many nodes is still one graph asset.** `streams/main.graph.json`
+**A stream with many nodes is still one graph asset.** `comps/main.comp.json`
 holds the seven nodes, their input values and their links; the nodes, the code they
 share and their shaders live in an ordinary installable package,
 `src/camera_python_effects/`.
@@ -169,7 +169,7 @@ The nodes are `camerasource`, `cameraframetotexture`, `cyberpunkglitch`,
 
 ## Knobs
 
-Each knob is a node's setting in `streams/main.graph.json`. Change it in its row
+Each knob is a node's setting in `comps/main.comp.json`. Change it in its row
 in Tato Studio, which records the edit in the project's history and applies it
 to the running stream.
 

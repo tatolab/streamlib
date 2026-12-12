@@ -181,7 +181,7 @@ async fn a_collapsed_selection_is_saved_as_a_stream_running_where_it_is_placed_a
         )
         .await
         .expect_err("a stream's name is not taken twice");
-    assert!(refused.contains("streams/main.graph.json"), "{refused}");
+    assert!(refused.contains("comps/main.comp.json"), "{refused}");
 
     engine
         .the_answer_of_the_tool(
@@ -220,7 +220,7 @@ async fn a_collapsed_selection_is_saved_as_a_stream_running_where_it_is_placed_a
     }
     assert_eq!(project.the_graph_document_of("main"), before_the_collapse);
     assert!(
-        !project.path().join("streams/sub.graph.json").exists(),
+        !project.path().join("comps/sub.comp.json").exists(),
         "the undo of the collapse takes the saved stream out"
     );
     let live_once_undone = engine.the_live_graph_of(&stream_id);
@@ -287,8 +287,8 @@ async fn the_undo_of_a_collapse_is_refused_while_another_stream_places_its_subgr
         .await
         .expect_err("alice's collapse is not undone while other places sub");
 
-    assert!(refused.contains("streams/other.graph.json"), "{refused}");
-    assert!(project.path().join("streams/sub.graph.json").exists());
+    assert!(refused.contains("comps/other.comp.json"), "{refused}");
+    assert!(project.path().join("comps/sub.comp.json").exists());
     engine
         .the_undo_by(&project, "bob")
         .await
@@ -298,7 +298,7 @@ async fn the_undo_of_a_collapse_is_refused_while_another_stream_places_its_subgr
         .await
         .expect("alice's collapse undoes once nothing else places sub");
     assert_eq!(project.the_graph_document_of("main"), before_the_collapse);
-    assert!(!project.path().join("streams/sub.graph.json").exists());
+    assert!(!project.path().join("comps/sub.comp.json").exists());
 }
 
 /// A node added, wired and renamed at the level of a stream `main` places twice is made on that

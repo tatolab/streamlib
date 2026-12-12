@@ -368,7 +368,7 @@ pub enum StreamGraphAction<Comp = Uuid> {
         label: Option<String>,
     },
     /// Save nodes of one level of the comp, and the links between them, as a new comp of the
-    /// project, `streams/<name>.graph.json`, and place it where they were, each link that crossed
+    /// project, `comps/<name>.comp.json`, and place it where they were, each link that crossed
     /// the selection carried through a `GraphInput` or `GraphOutput` of the new comp.
     CollapseSelectionIntoSubgraph {
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
@@ -386,7 +386,7 @@ pub enum StreamGraphAction<Comp = Uuid> {
         #[cfg_attr(
             feature = "mcp-tool-json-schema",
             schemars(
-                description = "The subgraph node's name, lowercase URL-safe, and the new comp's, `streams/<name>.graph.json`; refused when a node outside the selection or a comp of the project has it."
+                description = "The subgraph node's name, lowercase URL-safe, and the new comp's, `comps/<name>.comp.json`; refused when a node outside the selection or a comp of the project has it."
             )
         )]
         name: String,

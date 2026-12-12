@@ -67,7 +67,7 @@ fn a_create_project_writes_the_scaffold_commits_it_and_loads_its_stream_under_th
     );
     for scaffolded_file in [
         PROJECT_FILE_NAME,
-        "streams/main.graph.json",
+        "comps/main.comp.json",
         "pyproject.toml",
         ".python-version",
         ".gitignore",
@@ -101,10 +101,10 @@ fn a_create_over_a_scaffold_file_fails_its_action_with_nothing_written() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = a_directory_holding_only_a_venv();
-    create_directory_and_its_missing_parents_at_the_process_umask(project.path().join("streams"))
+    create_directory_and_its_missing_parents_at_the_process_umask(project.path().join("comps"))
         .unwrap();
     std::fs::write(
-        project.path().join("streams/main.graph.json"),
+        project.path().join("comps/main.comp.json"),
         "# the user's own\n",
     )
     .unwrap();
@@ -126,13 +126,13 @@ fn a_create_over_a_scaffold_file_fails_its_action_with_nothing_written() {
         failed
             .failed_because
             .as_deref()
-            .is_some_and(|why| why.contains("already has streams/main.graph.json")),
+            .is_some_and(|why| why.contains("already has comps/main.comp.json")),
         "{failed:?}"
     );
     assert!(!project.path().join("pyproject.toml").exists());
     assert!(!project.path().join(PROJECT_FILE_NAME).exists());
     assert_eq!(
-        std::fs::read_to_string(project.path().join("streams/main.graph.json")).unwrap(),
+        std::fs::read_to_string(project.path().join("comps/main.comp.json")).unwrap(),
         "# the user's own\n"
     );
     assert!(runner.list_open_projects().is_empty());
@@ -157,7 +157,7 @@ fn a_create_in_a_relative_directory_is_refused_with_nothing_created() {
 const SAMPLE_MAIN_STREAM_ASSET_FOR_TEST: &str = "0eaf9ee2-0f73-4154-a3f6-a99c261b850d";
 
 /// A runner whose runtime unit, in the returned folder, carries the samples `lens` and
-/// `chord` beside its lend, each a project whose `streams/main.graph.json` holds one node.
+/// `chord` beside its lend, each a project whose `comps/main.comp.json` holds one node.
 fn a_runner_whose_unit_carries_two_samples(
     streams_directory: &Path,
 ) -> (Arc<Runner>, tempfile::TempDir) {
@@ -168,10 +168,8 @@ fn a_runner_whose_unit_carries_two_samples(
     let samples_directory = sample_projects_directory_beside_the_lend(&lend_directory).unwrap();
     for (sample_name, title) in [("lens", "Halftone lens"), ("chord", "A chord")] {
         let sample_folder = samples_directory.join(sample_name);
-        create_directory_and_its_missing_parents_at_the_process_umask(
-            sample_folder.join("streams"),
-        )
-        .unwrap();
+        create_directory_and_its_missing_parents_at_the_process_umask(sample_folder.join("comps"))
+            .unwrap();
         create_directory_and_its_missing_parents_at_the_process_umask(sample_folder.join("nodes"))
             .unwrap();
         let mut project_file = TatolabProjectFile::of_a_new_project(title);
@@ -185,7 +183,7 @@ fn a_runner_whose_unit_carries_two_samples(
         main_graph["asset"] = serde_json::json!(SAMPLE_MAIN_STREAM_ASSET_FOR_TEST);
         main_graph["nodes"][0]["id"] = serde_json::json!(Uuid::new_v4());
         std::fs::write(
-            sample_folder.join("streams/main.graph.json"),
+            sample_folder.join("comps/main.comp.json"),
             serde_json::to_vec_pretty(&main_graph).unwrap(),
         )
         .unwrap();
@@ -777,8 +775,8 @@ fn a_graph_document_given_another_documents_node_uuid_while_its_project_prepares
         .failed_because
         .unwrap_or_default();
     assert!(
-        failed_because.contains("`streams/camera.graph.json`")
-            && failed_because.contains("`streams/camera-copy.graph.json`"),
+        failed_because.contains("`comps/camera.comp.json`")
+            && failed_because.contains("`comps/camera-copy.comp.json`"),
         "{failed_because}"
     );
 }

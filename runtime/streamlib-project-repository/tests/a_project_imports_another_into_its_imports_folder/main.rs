@@ -28,7 +28,7 @@ fn a_person() -> ProjectTransactionAuthor {
     }
 }
 
-/// A project of one stream, `streams/main.graph.json`.
+/// A project of one stream, `comps/main.comp.json`.
 struct ProjectWithOneStream {
     repository: ProjectRepository,
     stream: Uuid,
@@ -45,11 +45,11 @@ impl ProjectWithOneStream {
         .unwrap();
         let stream = Uuid::new_v4();
         create_directory_and_its_missing_parents_at_the_process_umask(
-            project_directory.join("streams"),
+            project_directory.join("comps"),
         )
         .unwrap();
         std::fs::write(
-            project_directory.join("streams/main.graph.json"),
+            project_directory.join("comps/main.comp.json"),
             json!({ "asset": stream, "nodes": [], "links": [] }).to_string(),
         )
         .unwrap();
@@ -156,7 +156,7 @@ impl ProjectWithOneStream {
 
     fn main_document(&self) -> Value {
         serde_json::from_slice(
-            &std::fs::read(self.directory().join("streams/main.graph.json")).unwrap(),
+            &std::fs::read(self.directory().join("comps/main.comp.json")).unwrap(),
         )
         .unwrap()
     }

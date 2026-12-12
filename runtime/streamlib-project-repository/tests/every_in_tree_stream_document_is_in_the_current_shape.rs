@@ -30,7 +30,7 @@ fn every_stream_document_under(directory: &Path, found: &mut Vec<PathBuf>) {
             if !path.is_symlink() && !DIRECTORIES_LEFT_OUT.contains(&name) {
                 every_stream_document_under(&path, found);
             }
-        } else if name.ends_with(".graph.json") {
+        } else if name.ends_with(".comp.json") {
             found.push(path);
         }
     }
