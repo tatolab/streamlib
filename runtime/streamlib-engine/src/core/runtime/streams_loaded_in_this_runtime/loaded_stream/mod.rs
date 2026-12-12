@@ -727,32 +727,50 @@ fn the_value_of_each_graph_input(
 }
 
 /// Render the value of each `GraphInput`'s `value` input: the one it reads under its
-/// `graph_interface` component, as `current_value`, and its saved one on its `value` input.
+/// `graph_interface` component, as `current_value`, and its saved one on its `value` input. An
+/// open project's top-level comps run their own `GraphInput` nodes as a top level's, under their
+/// own UUIDs, so each is rendered where its comp's placement draws it.
 fn render_the_value_of_each_graph_input_into(
     nodes: &mut [crate::core::json_schema::GraphNodeOutput],
     mut value_of_each_graph_input: HashMap<String, ValueOfAGraphInputRendered>,
 ) {
+    for node in nodes {
+        if let Some(rendered) = value_of_each_graph_input.remove(&node.id) {
+            render_the_value_of_a_graph_input_into(node, rendered);
+        }
+        for drawn in node
+            .fragment
+            .iter_mut()
+            .flat_map(|fragment| fragment.nodes.iter_mut())
+        {
+            if let Some(rendered) = value_of_each_graph_input.remove(&drawn.id) {
+                render_the_value_of_a_graph_input_into(drawn, rendered);
+            }
+        }
+    }
+}
+
+/// Render `rendered` on the `GraphInput` `node`.
+fn render_the_value_of_a_graph_input_into(
+    node: &mut crate::core::json_schema::GraphNodeOutput,
+    rendered: ValueOfAGraphInputRendered,
+) {
     use crate::core::graph::graph_interface_resolution::{
         GRAPH_INPUT_VALUE_FORMER_NAME, GRAPH_INTERFACE_VALUE_PORT_NAME,
     };
-    for node in nodes {
-        let Some(rendered) = value_of_each_graph_input.remove(&node.id) else {
-            continue;
-        };
-        if let Some(graph_interface) = &mut node.components.graph_interface
-            && let Some(current_value) = rendered.current_value
-        {
-            graph_interface.current_value = Some(current_value);
-        }
-        match &rendered.saved_value {
-            Some(saved_value) => node.input_values.insert(
-                GRAPH_INTERFACE_VALUE_PORT_NAME.to_string(),
-                saved_value.clone(),
-            ),
-            None => node.input_values.remove(GRAPH_INTERFACE_VALUE_PORT_NAME),
-        };
-        node.input_values.remove(GRAPH_INPUT_VALUE_FORMER_NAME);
+    if let Some(graph_interface) = &mut node.components.graph_interface
+        && let Some(current_value) = rendered.current_value
+    {
+        graph_interface.current_value = Some(current_value);
     }
+    match &rendered.saved_value {
+        Some(saved_value) => node.input_values.insert(
+            GRAPH_INTERFACE_VALUE_PORT_NAME.to_string(),
+            saved_value.clone(),
+        ),
+        None => node.input_values.remove(GRAPH_INTERFACE_VALUE_PORT_NAME),
+    };
+    node.input_values.remove(GRAPH_INPUT_VALUE_FORMER_NAME);
 }
 
 /// A task ended once it is let go.
