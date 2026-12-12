@@ -529,7 +529,9 @@ impl StreamGraphTransactionExecutor<'_> {
         };
         let the_stream_takes_its_edits_through_its_staged_graph =
             streams_taking_their_edits_through_their_staged_graph.contains(stream_id);
-        let judged_by_node_types_before_commit = if !reached.is_the_streams_own_level() {
+        // A comp's own level runs as a top level does, so a link there is judged, and bridged
+        // by a convert node, as one on a stream's own level is.
+        let judged_by_node_types_before_commit = if !reached.runs_as_a_top_level() {
             Some(WhyConnectPlacesNoConvertNode::TheLinkIsAtAPlacedLevel)
         } else if the_stream_takes_its_edits_through_its_staged_graph {
             Some(WhyConnectPlacesNoConvertNode::TheStreamTakesItsEditsThroughItsStagedGraph)
@@ -547,7 +549,7 @@ impl StreamGraphTransactionExecutor<'_> {
             })
         };
         let convert_node_a_link_needs = |link: &StreamGraphDocumentLink| {
-            if !reached.is_the_streams_own_level() {
+            if !reached.runs_as_a_top_level() {
                 // Judged once the edit is made on the level's document, which refuses a link
                 // only a convert node bridges there.
                 return Ok(None);
