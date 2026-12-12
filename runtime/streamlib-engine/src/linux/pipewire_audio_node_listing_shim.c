@@ -276,7 +276,7 @@ int streamlib_pipewire_list_audio_nodes(const void *const *entry_points,
     }
 
     resolved->pw_thread_loop_lock(listing.thread_loop);
-    if (resolved->pw_thread_loop_start(listing.thread_loop) < 0) {
+    if (streamlib_pipewire_start_the_thread_loop(resolved, listing.thread_loop) != 0) {
         listing.failure_reason = "libpipewire's thread loop would not start";
     } else {
         struct pw_context *pipewire_context =

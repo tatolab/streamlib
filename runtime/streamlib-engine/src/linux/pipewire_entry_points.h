@@ -21,6 +21,7 @@
 
 #include <pipewire/proxy.h>
 #include <pipewire/stream.h>
+#include <pipewire/loop.h>
 #include <pipewire/thread-loop.h>
 
 #ifdef __cplusplus
@@ -144,6 +145,59 @@ static inline void streamlib_pipewire_copy_failure_text(char *failure_text,
     if (failure_text == NULL || failure_text_capacity == 0)
         return;
     snprintf(failure_text, failure_text_capacity, "%s", text);
+}
+
+/// How long each wait for a started thread loop's thread to run the loop lasts before it is
+/// checked again.
+#define STREAMLIB_PIPEWIRE_THREAD_LOOP_START_WAIT_SECONDS 1
+
+/// Whether a thread loop's thread runs the loop, set from the loop itself.
+struct StreamLibPipeWireLoopThreadRuns {
+    const struct StreamLibPipeWireEntryPoints *resolved;
+    struct pw_thread_loop *thread_loop;
+    bool runs;
+};
+
+/// Dispatched on the loop's thread once it runs the loop, with the loop's lock held.
+static inline void streamlib_pipewire_note_the_loop_thread_runs(void *data, uint64_t count)
+{
+    struct StreamLibPipeWireLoopThreadRuns *loop_thread = data;
+    (void)count;
+    loop_thread->runs = true;
+    loop_thread->resolved->pw_thread_loop_signal(loop_thread->thread_loop, false);
+}
+
+/// Start `thread_loop`, whose lock the caller holds, and wait until its thread runs the loop.
+/// Returns 0 once it does, non-zero when it would not start.
+///
+/// A stop before the loop's thread runs the loop may not wake that thread: libpipewire asks the
+/// loop to quit with an invoke, and an invoke on a loop no thread has entered runs on the calling
+/// thread without waking it, so a thread entering in that moment polls forever while the stop
+/// joins it. An event only the running loop can dispatch proves it runs; a thread that never runs
+/// it would block the stop's join all the same, so the wait has no end of its own.
+static inline int
+streamlib_pipewire_start_the_thread_loop(const struct StreamLibPipeWireEntryPoints *resolved,
+                                         struct pw_thread_loop *thread_loop)
+{
+    struct pw_loop *loop = resolved->pw_thread_loop_get_loop(thread_loop);
+    struct StreamLibPipeWireLoopThreadRuns loop_thread = {
+        .resolved = resolved,
+        .thread_loop = thread_loop,
+        .runs = false,
+    };
+    struct spa_source *loop_runs =
+        pw_loop_add_event(loop, streamlib_pipewire_note_the_loop_thread_runs, &loop_thread);
+    if (loop_runs == NULL)
+        return -1;
+    pw_loop_signal_event(loop, loop_runs);
+    int started = resolved->pw_thread_loop_start(thread_loop);
+    if (started >= 0) {
+        while (!loop_thread.runs)
+            resolved->pw_thread_loop_timed_wait(thread_loop,
+                                                STREAMLIB_PIPEWIRE_THREAD_LOOP_START_WAIT_SECONDS);
+    }
+    pw_loop_destroy_source(loop, loop_runs);
+    return started < 0 ? -1 : 0;
 }
 
 #ifdef __cplusplus
