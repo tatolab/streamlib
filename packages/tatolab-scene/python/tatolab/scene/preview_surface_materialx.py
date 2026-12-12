@@ -14,8 +14,9 @@ material's is:
 - light passing through a transmissive surface is how much of what lies behind it shows, written
   into alpha for the blend to lay the surface over it with, as MaterialX's own opacity method for
   transmission does, rather than the dome's light bent through it;
-- the dome's light is dimmed by the surface's own occlusion and the ambient occlusion the color
-  pass reads, as the color pass dims it.
+- the share of the sky the surface sees, its own occlusion times the ambient occlusion the color
+  pass reads, dims the dome's light it scatters, and its reflection only by the color pass's
+  `specular_occlusion`, as the color pass dims them.
 """
 
 from __future__ import annotations
@@ -81,10 +82,20 @@ _RENAMED_OCCLUSION_PARAMETER = "float displacement, float surface_occlusion_inpu
 #: Where the generator lays the light the view direction passes through the surface into.
 _TRANSMISSION_SECTION = "// Calculate the BSDF transmission for viewing direction"
 
+#: Where MaterialX's prefiltered environment lighting hands back the light a surface scatters,
+#: which the surface's share of the sky it sees dims.
+_IRRADIANCE_RETURNED = "    return Li * u_envLightIntensity;\n}"
+
+#: How much of the dome's reflected light the surface's share of the sky lets through, as
+#: `scene_render_fragment` takes it within MaterialX's prefiltered reflection, where `NdotV` and
+#: `avgAlpha` are the reflection's: the scene's own reflected light is left whole.
+DOME_REFLECTION_OCCLUSION = "specular_occlusion(NdotV, sky_visible, avgAlpha)"
+
 #: The Slang the fragment reads the ambient occlusion with: where the fragment is in the picture
-#: and how far ahead, which its entry point keeps.
+#: and how far ahead, which its entry point keeps, and the share of the sky the surface sees.
 OCCLUSION_DECLARATIONS = """static float4 fragment_clip_position;
 static float fragment_camera_depth;
+static float sky_visible = 1.0;
 """
 
 #: The push-constant flag saying the MaterialX passes draw every Preview Surface this frame, so the
@@ -214,8 +225,9 @@ def generated_preview_surface_shader(
     """The pixel shader MaterialX's Slang generator writes for a `UsdPreviewSurface` of `shape`,
     every input a value of its `cbuffer` and each texture the drawing's image at an index a value
     of its own holds, `{texture}_image`; with `see_through`, the share of what is behind it the
-    surface covers in alpha. The light passing through it is that share, and the dome's light is
-    dimmed by its occlusion and the ambient occlusion."""
+    surface covers in alpha. The light passing through it is that share, and the dome's light it
+    scatters is dimmed by the share of the sky it sees; the dome's light it reflects is dimmed by
+    `DOME_REFLECTION_OCCLUSION` where `scene_render_fragment` reads it."""
     shader = generated_shader_of(
         preview_surface_document(shape),
         "a Preview Surface",
@@ -318,18 +330,25 @@ def _transmission_as_coverage(source: str) -> str:
 
 
 def _occlusion_dims_the_dome(source: str) -> str:
-    """`source` with the dome's light dimmed by the surface's own occlusion and the ambient
-    occlusion at its fragment, by the color pass's `ambient_occlusion_reaching`, in place of
-    MaterialX's ambient occlusion map."""
-    if source.count(_OCCLUSION_LINE) != 1 or source.count(_OCCLUSION_PARAMETER) != 1:
+    """`source` with the share of the sky the surface sees, its own occlusion times the ambient
+    occlusion at its fragment by the color pass's `ambient_occlusion_reaching`, in place of
+    MaterialX's ambient occlusion map: it dims the dome's light the surface scatters, and
+    `DOME_REFLECTION_OCCLUSION` the dome's light it reflects."""
+    if (
+        source.count(_OCCLUSION_LINE) != 1
+        or source.count(_OCCLUSION_PARAMETER) != 1
+        or source.count(_IRRADIANCE_RETURNED) != 1
+    ):
         raise MaterialXShaderNotGenerated("the generated shader reads its ambient occlusion otherwise")
     source = source.replace(_OCCLUSION_PARAMETER, _RENAMED_OCCLUSION_PARAMETER)
-    return source.replace(
+    source = source.replace(
         _OCCLUSION_LINE,
-        "occlusion = lerp(1.0, saturate(surface_occlusion_input) * ambient_occlusion_reaching("
+        "sky_visible = lerp(1.0, saturate(surface_occlusion_input) * ambient_occlusion_reaching("
         "fragment_clip_position, fragment_camera_depth, "
-        "dot(diffuseColor * (1.0 - metallic), float3(0.2126, 0.7152, 0.0722))), u_ambOccGain);",
+        "dot(diffuseColor * (1.0 - metallic), float3(0.2126, 0.7152, 0.0722))), u_ambOccGain);\n"
+        "        occlusion = 1.0;",
     )
+    return source.replace(_IRRADIANCE_RETURNED, "    return Li * u_envLightIntensity * sky_visible;\n}")
 
 
 def seen_from_the_eye(
