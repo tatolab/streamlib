@@ -769,8 +769,8 @@ fn shader_nodes_in_a_cycle_fail_on_their_nodes_and_the_stream_runs() {
 #[serial]
 fn a_saved_graph_placing_a_built_in_this_runtime_lacks_opens_holding_it_in_error() {
     for removed_node_type in [
-        "tatolab.stream:ChannelsToRecords",
-        "tatolab.stream:RecordsToChannels",
+        "tatolab.sdk:ChannelsToRecords",
+        "tatolab.sdk:RecordsToChannels",
     ] {
         let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
         let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));

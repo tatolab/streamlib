@@ -77,11 +77,11 @@ jobs:
       - name: Build the runtime unit
         run: cargo xtask build-runtime --machine-directories-under-a-test-root 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
 
-      # The runtime syncs each sample's venv, which requires this checkout's `tatolab-stream`.
-      - name: Build this checkout's tatolab-stream
+      # The runtime syncs each sample's venv, which requires this checkout's `tatolab-sdk`.
+      - name: Build this checkout's tatolab-sdk
         run: |
-          rm -rf "$RUNNER_TEMP/tatolab-stream-dist"
-          uv build --wheel --out-dir "$RUNNER_TEMP/tatolab-stream-dist" sdk/tatolab-stream 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
+          rm -rf "$RUNNER_TEMP/tatolab-sdk-dist"
+          uv build --wheel --out-dir "$RUNNER_TEMP/tatolab-sdk-dist" sdk/tatolab-sdk 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
 
       - name: The suite's venv, from its lockfile
         working-directory: tests/stream-on-runtime
@@ -94,7 +94,7 @@ jobs:
       - name: Every shipped example plays, shows in each view and stops
         working-directory: tests/stream-on-runtime
         env:
-          UV_FIND_LINKS: ${{ runner.temp }}/tatolab-stream-dist
+          UV_FIND_LINKS: ${{ runner.temp }}/tatolab-sdk-dist
           # The WebRTC example's endpoint, a credential; unset, that example is skipped naming it.
           STREAMLIB_WHIP_URL: ${{ secrets.STREAMLIB_WHIP_URL }}
           STREAMLIB_WHIP_BEARER_TOKEN: ${{ secrets.STREAMLIB_WHIP_BEARER_TOKEN }}

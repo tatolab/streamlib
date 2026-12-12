@@ -23,7 +23,7 @@ fn refusal_of(descriptor: Value) -> String {
 /// and an output.
 fn texture_tinter_descriptor_with_settings() -> Value {
     json!({
-        "type": "tatolab.stream:TextureTinter",
+        "type": "tatolab.sdk:TextureTinter",
         "description": "Tints textures",
         "inputs": [
             {
@@ -87,7 +87,7 @@ class TextureTinter(BuiltInNode):
         `tinted`: One tinted texture each.
     """
 
-    type: ClassVar[str] = "tatolab.stream:TextureTinter"
+    type: ClassVar[str] = "tatolab.sdk:TextureTinter"
 
     image: InputPin[
         Annotated[
@@ -137,7 +137,7 @@ fn a_typed_built_ins_setting_with_no_default_is_refused_naming_it() {
 #[test]
 fn an_image_outputs_frame_rate_renders_under_the_port() {
     let descriptor = json!({
-        "type": "tatolab.stream:FrameSource",
+        "type": "tatolab.sdk:FrameSource",
         "description": "Frames",
         "inputs": [],
         "outputs": [{
@@ -202,7 +202,7 @@ fn a_long_description_wraps_before_the_column_and_list_items_hang() {
 fn a_port_typed_by_a_setting_renders_as_a_pin_typed_by_that_setting() {
     let typed_by_the_setting = json!({"kind": "set_by_input", "input_name": "bundle_type"});
     let rendered = render_built_in_node_classes_module(&[descriptor_from(json!({
-        "type": "tatolab.stream:Carrier",
+        "type": "tatolab.sdk:Carrier",
         "description": "Carries a bundle",
         "inputs": [
             {"name": "carried", "description": "What is carried", "delivery_profile": "ordered",
@@ -267,7 +267,7 @@ fn a_built_in_with_a_port_of_no_pin_type_is_refused_by_name() {
 #[test]
 fn a_test_named_class_opts_out_of_pytest() {
     let mut descriptor = texture_tinter_descriptor_with_settings();
-    descriptor["type"] = json!("tatolab.stream:TestTinter");
+    descriptor["type"] = json!("tatolab.sdk:TestTinter");
     let rendered = rendered_of(descriptor);
     assert!(
         rendered.contains("class TestTinter(BuiltInNode):"),
@@ -305,7 +305,7 @@ fn a_type_outside_the_stream_package_is_refused() {
     let mut descriptor = texture_tinter_descriptor_with_settings();
     descriptor["type"] = json!("streamlib_media_builtins::TextureTinter");
     let refusal = refusal_of(descriptor);
-    assert!(refusal.contains("tatolab.stream:"), "{refusal}");
+    assert!(refusal.contains("tatolab.sdk:"), "{refusal}");
 }
 
 /// A built-in's port whose author set a label renders it beside its description, and the module

@@ -140,12 +140,12 @@ fn an_import_naming_first_party_modules(
 #[test]
 fn each_first_party_module_an_import_names_is_linked_in_the_import_and_its_files_are_untouched() {
     let project = ProjectAndAStubUv::whose_uv_runs(MAKES_A_VENV_WHOSE_INTERPRETER_RUNS);
-    let stream = a_first_party_module_beside(&project, "tatolab-stream");
+    let stream = a_first_party_module_beside(&project, "tatolab-sdk");
     let (import_folder, import_pyproject) = an_import_naming_first_party_modules(
         &project,
         "imports/lib",
         &[
-            ("tatolab-stream", "tatolab_stream-0.68.50-py3-none-any.whl"),
+            ("tatolab-sdk", "tatolab_sdk-0.68.50-py3-none-any.whl"),
             (
                 "tatolab-not-carried",
                 "tatolab_not_carried-0.68.50-py3-none-any.whl",
@@ -155,7 +155,7 @@ fn each_first_party_module_an_import_names_is_linked_in_the_import_and_its_files
     let (nested_import_folder, _) = an_import_naming_first_party_modules(
         &project,
         "imports/lib/imports/base",
-        &[("tatolab_stream", "tatolab_stream-0.68.51-py3-none-any.whl")],
+        &[("tatolab_sdk", "tatolab_sdk-0.68.51-py3-none-any.whl")],
     );
     let stale_link = import_folder.join(".tatolab/first-party-imports/tatolab_gone.whl");
     create_directory_and_its_missing_parents_at_the_process_umask(stale_link.parent().unwrap())
@@ -168,8 +168,7 @@ fn each_first_party_module_an_import_names_is_linked_in_the_import_and_its_files
 
     assert_eq!(
         std::fs::read_link(
-            import_folder
-                .join(".tatolab/first-party-imports/tatolab_stream-0.68.50-py3-none-any.whl")
+            import_folder.join(".tatolab/first-party-imports/tatolab_sdk-0.68.50-py3-none-any.whl")
         )
         .unwrap(),
         stream,
@@ -178,7 +177,7 @@ fn each_first_party_module_an_import_names_is_linked_in_the_import_and_its_files
     assert_eq!(
         std::fs::read_link(
             nested_import_folder
-                .join(".tatolab/first-party-imports/tatolab_stream-0.68.51-py3-none-any.whl")
+                .join(".tatolab/first-party-imports/tatolab_sdk-0.68.51-py3-none-any.whl")
         )
         .unwrap(),
         stream
@@ -200,11 +199,11 @@ fn each_first_party_module_an_import_names_is_linked_in_the_import_and_its_files
 #[test]
 fn a_lock_links_each_first_party_module_an_import_names_before_uv_locks() {
     let project = ProjectAndAStubUv::whose_uv_runs("exit 0");
-    let stream = a_first_party_module_beside(&project, "tatolab-stream");
+    let stream = a_first_party_module_beside(&project, "tatolab-sdk");
     let (import_folder, _) = an_import_naming_first_party_modules(
         &project,
         "imports/lib",
-        &[("tatolab-stream", "tatolab_stream-0.68.51-py3-none-any.whl")],
+        &[("tatolab-sdk", "tatolab_sdk-0.68.51-py3-none-any.whl")],
     );
 
     lock_the_projects_python_requirements_with_the_runtime_unit_uv(
@@ -216,8 +215,7 @@ fn a_lock_links_each_first_party_module_an_import_names_before_uv_locks() {
 
     assert_eq!(
         std::fs::read_link(
-            import_folder
-                .join(".tatolab/first-party-imports/tatolab_stream-0.68.51-py3-none-any.whl")
+            import_folder.join(".tatolab/first-party-imports/tatolab_sdk-0.68.51-py3-none-any.whl")
         )
         .unwrap(),
         stream

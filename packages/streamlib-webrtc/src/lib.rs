@@ -580,7 +580,7 @@ fn whep_session_not_opened(refusal: WebRtcExtensionError) -> PyErr {
 }
 
 /// Nanoseconds on the clock this wheel stamps media frames with, which is the
-/// engine's — so a reading compares with `tatolab.stream.monotonic_now_ns()`.
+/// engine's — so a reading compares with `tatolab.sdk.monotonic_now_ns()`.
 #[pyfunction(name = "monotonic_now_ns")]
 fn this_wheels_monotonic_now_ns() -> i64 {
     monotonic_clock::monotonic_now_ns()

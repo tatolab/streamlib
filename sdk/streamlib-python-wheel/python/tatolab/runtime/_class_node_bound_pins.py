@@ -19,8 +19,8 @@ import json
 import struct
 from typing import Any, Callable, Optional
 
-from tatolab.stream._class_node_declaration import ClassNodeMember
-from tatolab.stream._node_context_protocols import (
+from tatolab.sdk._class_node_declaration import ClassNodeMember
+from tatolab.sdk._node_context_protocols import (
     LinkInputDataReader,
     LinkOutputDataWriter,
     NodeLinkDataAccess,
@@ -520,7 +520,7 @@ def _the_number_as_its_pin_type(pin_type_name: str, number: float) -> Any:
 
 
 def _value_class_of_parts(pin_type: "dict[str, Any]") -> Any:
-    from tatolab.stream._pin_types import PIN_VALUE_CLASSES
+    from tatolab.sdk._pin_types import PIN_VALUE_CLASSES
 
     return next(value_class for value_class in PIN_VALUE_CLASSES if value_class.pin_type == pin_type)
 

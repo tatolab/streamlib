@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A captured `CVPixelBuffer`'s color, named the way `tatolab.stream.ColorInfo` names it.
+//! A captured `CVPixelBuffer`'s color, named the way `tatolab.sdk.ColorInfo` names it.
 //!
 //! The primaries, transfer and matrix come off the buffer's CoreVideo
 //! attachments through CoreVideo's own string-to-code-point table; the range

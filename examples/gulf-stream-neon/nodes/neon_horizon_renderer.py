@@ -21,7 +21,7 @@ import math
 import struct
 from typing import Annotated, Callable, Literal
 
-from tatolab.stream import (
+from tatolab.sdk import (
     Description,
     Input,
     InputPin,
@@ -585,7 +585,7 @@ def NeonHorizonRenderer(
         if frame_ns == last_rendered_ns:
             return
         # On a stepped take every layer of a step lands before it is drawn; live, the newest of each will do.
-        if ctx.stream_clock.mode == "stepped" and latest["contours"].timestamp_ns != frame_ns:
+        if ctx.project_clock.mode == "stepped" and latest["contours"].timestamp_ns != frame_ns:
             return
         last_rendered_ns = frame_ns
 

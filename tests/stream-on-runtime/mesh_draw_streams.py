@@ -4,16 +4,16 @@
 """One stream per mesh-draw probe: each acquires its own targets and reports
 from its body, so its stream is the probe alone."""
 
-from tatolab.stream import StreamBuilder, graph_generator
+from tatolab.sdk import CompBuilder, graph_generator
 
 from mesh_draw_probes import DepthTestedCubeDrawProbe, TensorDeformedCubeDrawProbe
 
 
 @graph_generator
-def depth_tested_cube_draw_probe_alone(stream_builder: StreamBuilder) -> None:
-    stream_builder.add(DepthTestedCubeDrawProbe)
+def depth_tested_cube_draw_probe_alone(comp_builder: CompBuilder) -> None:
+    comp_builder.add(DepthTestedCubeDrawProbe)
 
 
 @graph_generator
-def tensor_deformed_cube_draw_probe_alone(stream_builder: StreamBuilder) -> None:
-    stream_builder.add(TensorDeformedCubeDrawProbe)
+def tensor_deformed_cube_draw_probe_alone(comp_builder: CompBuilder) -> None:
+    comp_builder.add(TensorDeformedCubeDrawProbe)

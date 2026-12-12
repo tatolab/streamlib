@@ -10,13 +10,13 @@ import json
 import traceback
 from typing import Any
 
-from tatolab.stream._function_node_declaration import (
+from tatolab.sdk._function_node_declaration import (
     NODE_DECLARATION_FUNCTION_SIGNATURE_STAMP,
     NODE_DECLARATION_FUNCTION_STATE_FIELDS_STAMP,
     NODE_DECLARATION_LANGUAGE_STAMP,
     FunctionNode,
 )
-from tatolab.stream._node_declaration import (
+from tatolab.sdk._node_declaration import (
     NODE_DECLARATION_DECLARED_STAMP,
     NODE_DECLARATION_DESCRIPTION_STAMP,
     NODE_DECLARATION_EXECUTION_STAMP,
@@ -41,9 +41,9 @@ from tatolab.runtime._helper_process_environment_variables import ENTRYPOINT_ENV
 from tatolab.runtime._node_hosting import is_a_node_function
 from tatolab.runtime._parent_process_bridge import HelperProcessProtocolError
 
-import tatolab.stream._retired_declarations as _retired_declarations_of_the_installed_sdk
+import tatolab.sdk._retired_declarations as _retired_declarations_of_the_installed_sdk
 
-# A `tatolab-stream` older than the one-function form's own words says it this shortly.
+# A `tatolab-sdk` older than the one-function form's own words says it this shortly.
 _A_NODE_WRITTEN_AS_ONE_FUNCTION: str = getattr(
     _retired_declarations_of_the_installed_sdk,
     "A_NODE_WRITTEN_AS_ONE_FUNCTION",
@@ -57,7 +57,7 @@ def load_node_class(import_path: str) -> type:
     when the class is in that import's own node code.
 
     The qualname is walked attribute by attribute, so a class nested inside
-    another resolves — `stream_builder.add` deliberately admits `Outer.Inner`, because
+    another resolves — `comp_builder.add` deliberately admits `Outer.Inner`, because
     a fresh interpreter can reach it.
     """
     import_folder, class_import_path = import_folder_and_class_import_path(import_path)
@@ -113,7 +113,7 @@ DESCRIBED_FUNCTION_NODE_TYPE_KEYS_AND_THEIR_NODE_STAMPS = (
 
 
 #: Each key of a described shader node type its `@node.shader` stamp fills, in wire order.
-#: The shader stamps are spelled here, not imported, because the `tatolab-stream` in a
+#: The shader stamps are spelled here, not imported, because the `tatolab-sdk` in a
 #: project's venv may predate `@node.shader`, and their attribute names are the wire
 #: contract both sides hold.
 DESCRIBED_SHADER_NODE_TYPE_KEYS_AND_THEIR_NODE_STAMPS = (
@@ -131,7 +131,7 @@ SHADER_NODE_KIND = "shader"
 
 #: Each key of a described node type of any kind, filled from a stamp not every node carries,
 #: and left out when the node carries none: the engine reads an absent key as undeclared. An
-#: older `tatolab-stream` writes no category, conversion or pin groups. Spelled here, not imported, because the `tatolab-stream` in a
+#: older `tatolab-sdk` writes no category, conversion or pin groups. Spelled here, not imported, because the `tatolab-sdk` in a
 #: project's venv may predate the stamp, and its attribute name is the wire contract both sides hold.
 DESCRIBED_NODE_TYPE_KEYS_AND_THE_STAMPS_NOT_EVERY_NODE_CARRIES = (
     ("category", "__tatolab_node_category__"),

@@ -10,7 +10,7 @@ proves a node type registers from its description alone.
 
 from typing import Annotated, Callable
 
-from tatolab.stream import (
+from tatolab.sdk import (
     InputPin,
     OutputPin,
     RuntimeContextLimitedAccess,

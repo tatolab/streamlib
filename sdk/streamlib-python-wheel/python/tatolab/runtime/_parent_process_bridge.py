@@ -14,7 +14,7 @@ import threading
 import uuid
 from typing import Any, Optional
 
-from tatolab.stream import (
+from tatolab.sdk import (
     log,
 )
 from tatolab.runtime._engine import wait_until_readable

@@ -30,7 +30,7 @@ from __future__ import annotations
 import time
 from typing import Annotated, Any, Callable
 
-from tatolab.stream import (
+from tatolab.sdk import (
     ColorInfo,
     Description,
     FinishOff,
@@ -53,7 +53,7 @@ from tatolab.stream import (
     log,
     node,
 )
-from tatolab.stream.color_config import DEFAULT_DISPLAY, DEFAULT_VIEW
+from tatolab.sdk.color_config import DEFAULT_DISPLAY, DEFAULT_VIEW
 
 from . import _native
 from .scene_render_area_lights import AreaLightTable
@@ -467,7 +467,7 @@ def SceneRender(
     wrap = LightWrap(ctx.gpu_full_access)
     environment_light = EnvironmentLight(EnvironmentKernels(ctx.gpu_full_access))
     scene_linear_kernel = create_tone_map_kernel(ctx.gpu_full_access, SCENE_LINEAR_FORMAT, scene_linear=True)
-    cards_through_the_view = CardsThroughTheView(ctx.stream_project_directory)
+    cards_through_the_view = CardsThroughTheView(ctx.project_directory)
     render_ring = NodeOutputTextureRing(RENDER_TEXTURE_FORMAT, DRAWN_AND_SAMPLED_USAGE)
     scene_linear_ring = NodeOutputTextureRing(SCENE_LINEAR_FORMAT, DRAWN_AND_SAMPLED_USAGE)
     depth_ring = NodeOutputTextureRing(DEPTH_TEXTURE_FORMAT, DEPTH_HANDED_ON_USAGE)

@@ -22,7 +22,7 @@ classifiers = ["Development Status :: 7 - Inactive"]
 Homepage = "https://tatolab.com"
 Documentation = "https://tatolab.com/docs"
 Install = "https://tatolab.com/docs/install"
-"Python SDK" = "https://pypi.org/project/tatolab-stream/"
+"Python SDK" = "https://pypi.org/project/tatolab-sdk/"
 Source = "https://github.com/tatolab/streamlib"
 
 [tool.hatch.build.targets.wheel]

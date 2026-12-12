@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import dataclasses
 
-from tatolab.stream import ColorInfo
+from tatolab.sdk import ColorInfo
 
 V4L2_COLORSPACE_DEFAULT = 0
 V4L2_COLORSPACE_SMPTE170M = 1

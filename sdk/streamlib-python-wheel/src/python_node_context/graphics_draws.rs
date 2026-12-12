@@ -371,7 +371,7 @@ pub(super) struct GraphicsDrawBatchRecording {
 /// Nothing about the synchronous contract changes: the scope returns when the
 /// GPU work has retired and every target's pixels are written. Once it has,
 /// `gpu_time_of_each_draw_ms` says how long the GPU spent on each draw.
-#[pyclass(name = "GraphicsDrawBatch", module = "tatolab.stream", frozen)]
+#[pyclass(name = "GraphicsDrawBatch", module = "tatolab.sdk", frozen)]
 pub(crate) struct PythonGraphicsDrawBatch {
     /// `None` means this helper was started without its GPU channels.
     #[cfg_attr(

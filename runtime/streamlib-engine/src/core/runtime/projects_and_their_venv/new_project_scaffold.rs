@@ -25,22 +25,22 @@ const NEW_PROJECT_SCAFFOLD_STREAM_DOCUMENT_PATH: &str = "comps/main.comp.json";
 
 /// The graph a new project's stream asset starts as, its nodes and links named by node name.
 const MAIN_GRAPH_DOCUMENT_TEMPLATE: &str =
-    include_str!("../../../../../../sdk/tatolab-stream/scaffold_template/comps/main.comp.json");
+    include_str!("../../../../../../sdk/tatolab-sdk/scaffold_template/comps/main.comp.json");
 const PYPROJECT_TOML_TEMPLATE: &str =
-    include_str!("../../../../../../sdk/tatolab-stream/scaffold_template/pyproject.toml");
+    include_str!("../../../../../../sdk/tatolab-sdk/scaffold_template/pyproject.toml");
 const PYTHON_VERSION_TEMPLATE: &str =
-    include_str!("../../../../../../sdk/tatolab-stream/scaffold_template/python-version");
+    include_str!("../../../../../../sdk/tatolab-sdk/scaffold_template/python-version");
 const GITIGNORE_TEMPLATE: &str =
-    include_str!("../../../../../../sdk/tatolab-stream/scaffold_template/gitignore");
+    include_str!("../../../../../../sdk/tatolab-sdk/scaffold_template/gitignore");
 
-const PYPROJECT_TOML_DISTRIBUTION_NAME_PLACEHOLDER: &str = "name = \"tatolab-stream-project\"";
+const PYPROJECT_TOML_DISTRIBUTION_NAME_PLACEHOLDER: &str = "name = \"tatolab-sdk-project\"";
 
-/// The template's `tatolab-stream` requirement, raised on render to this runtime's own version:
-/// a project depending on an older `tatolab-stream` is refused by the runtime that created it.
-const PYPROJECT_TOML_TATOLAB_STREAM_REQUIREMENT_PLACEHOLDER: &str = "\"tatolab-stream>=0.54.2\"";
+/// The template's `tatolab-sdk` requirement, raised on render to this runtime's own version:
+/// a project depending on an older `tatolab-sdk` is refused by the runtime that created it.
+const PYPROJECT_TOML_TATOLAB_STREAM_REQUIREMENT_PLACEHOLDER: &str = "\"tatolab-sdk>=0.54.2\"";
 
 /// The distribution name a directory whose name casts to nothing is given.
-const FALLBACK_DISTRIBUTION_NAME: &str = "tatolab-stream-project";
+const FALLBACK_DISTRIBUTION_NAME: &str = "tatolab-sdk-project";
 
 /// One file a new project starts with: its path inside the project and its rendered contents.
 pub(crate) struct ScaffoldedProjectFile {
@@ -160,7 +160,7 @@ pub(crate) fn render_scaffold_template_files(
         )
         .replace(
             PYPROJECT_TOML_TATOLAB_STREAM_REQUIREMENT_PLACEHOLDER,
-            &format!("\"tatolab-stream>={}\"", env!("CARGO_PKG_VERSION")),
+            &format!("\"tatolab-sdk>={}\"", env!("CARGO_PKG_VERSION")),
         );
 
     Ok(vec![
@@ -330,8 +330,8 @@ mod tests {
 
     #[test]
     fn the_scaffold_template_directory_holds_no_python() {
-        let scaffold_template_directory = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../sdk/tatolab-stream/scaffold_template");
+        let scaffold_template_directory =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sdk/tatolab-sdk/scaffold_template");
         let mut pending_directories = vec![scaffold_template_directory];
         while let Some(walked_directory) = pending_directories.pop() {
             for directory_entry in fs::read_dir(&walked_directory).unwrap() {
@@ -357,7 +357,7 @@ mod tests {
     }
 
     #[test]
-    fn the_tatolab_stream_requirement_placeholder_is_present_in_its_template() {
+    fn the_tatolab_sdk_requirement_placeholder_is_present_in_its_template() {
         assert!(
             PYPROJECT_TOML_TEMPLATE.contains(PYPROJECT_TOML_TATOLAB_STREAM_REQUIREMENT_PLACEHOLDER)
         );
@@ -405,11 +405,11 @@ mod tests {
         let rendered_pyproject_toml = the_rendered_file_at(&rendered_files, "pyproject.toml");
         assert!(
             rendered_pyproject_toml.contains(&format!(
-                "dependencies = [\"tatolab-stream>={}\"]",
+                "dependencies = [\"tatolab-sdk>={}\"]",
                 env!("CARGO_PKG_VERSION")
             )),
-            "a new project floors tatolab-stream at the version of the runtime that created \
-             it; tatolab-stream and each core first-party module, tatolab-testpattern among them, \
+            "a new project floors tatolab-sdk at the version of the runtime that created \
+             it; tatolab-sdk and each core first-party module, tatolab-testpattern among them, \
              are declared by the runtime when it makes the project's .venv, through a link to the \
              wheel it carries"
         );

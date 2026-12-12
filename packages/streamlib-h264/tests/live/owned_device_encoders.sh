@@ -26,7 +26,7 @@
 # The streams load as a user's do: this script writes a project — a
 # `pyproject.toml` and a `stream.py` defining one `@stream` per encoder over
 # `owned_device_encoder_streams.py` — whose `.venv` is this package's own
-# (`tatolab-stream` and a current `maturin develop` of this wheel), and queues
+# (`tatolab-sdk` and a current `maturin develop` of this wheel), and queues
 # its load with `tatolab start --dir` on a `tatolabd` this script starts and stops
 # itself through the engine fixtures' `fixture_runtime_unit.sh`, so it refuses
 # to run while another runtime holds the machine. The relay each stream's
@@ -98,7 +98,7 @@ refuse_while_a_runtime_answers_at_the_local_api_socket \
 
 VENV_PYTHON="$PACKAGE_DIR/.venv/bin/python"
 [ -x "$VENV_PYTHON" ] || cannot_run \
-    "no venv at $PACKAGE_DIR/.venv — create it with tatolab-stream and tatolab-testpattern, and \`maturin develop\` this wheel into it"
+    "no venv at $PACKAGE_DIR/.venv — create it with tatolab-sdk and tatolab-testpattern, and \`maturin develop\` this wheel into it"
 
 # Each stream sends its encoder's port through the MoQ gateway module, built
 # from this checkout into that venv when it cannot import it.
@@ -114,7 +114,7 @@ from tatolab.testpattern import TestPatternSource
 _ = (TestPatternSource, H264Encoder, MoqGateway, MoqTrack, MoqTrackSend)
 ' 2>&1)"; then
     say "$IMPORT_FAILURE" >&2
-    cannot_run "the venv cannot import this wheel beside tatolab-stream. Rebuild with \`maturin develop --release\`."
+    cannot_run "the venv cannot import this wheel beside tatolab-sdk. Rebuild with \`maturin develop --release\`."
 fi
 
 mkdir -p "$OUTPUT_DIR"
@@ -149,14 +149,14 @@ version = "0.0.0"
 requires-python = ">=3.12"
 TOML
 {
-    echo "from tatolab.stream import StreamBuilder, stream"
+    echo "from tatolab.sdk import CompBuilder, stream"
     echo "from owned_device_encoder_streams import test_pattern_through_an_owned_device_encoder"
     for stream_number in $(seq 1 "$STREAM_COUNT"); do
         echo ""
         echo ""
         echo "@stream"
-        echo "def owned_device_encoder_$stream_number(stream_builder: StreamBuilder) -> None:"
-        echo "    test_pattern_through_an_owned_device_encoder(stream_builder, $stream_number)"
+        echo "def owned_device_encoder_$stream_number(comp_builder: CompBuilder) -> None:"
+        echo "    test_pattern_through_an_owned_device_encoder(comp_builder, $stream_number)"
     done
 } > "$PROJECT_DIR/stream.py"
 
@@ -170,7 +170,7 @@ TOML
 stream_id_of_encoder_stream() {
     "$VENV_PYTHON" -c '
 import hashlib, pathlib, sys
-from tatolab.stream._exposed_name_cast import cast_exposed_name_to_url_safe
+from tatolab.sdk._exposed_name_cast import cast_exposed_name_to_url_safe
 project_directory = pathlib.Path(sys.argv[1]).resolve()
 function_name = "owned_device_encoder_" + sys.argv[2]
 location_hash = hashlib.sha256(

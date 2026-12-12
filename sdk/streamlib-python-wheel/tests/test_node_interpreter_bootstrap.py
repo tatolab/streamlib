@@ -30,7 +30,7 @@ import pytest
 import tatolab.runtime
 from tatolab.runtime import _node_interpreter_bootstrap as node_interpreter_bootstrap
 from tatolab.runtime._engine import engine_build_id_compiled_into_this_extension
-from tatolab.stream._node_declaration import (
+from tatolab.sdk._node_declaration import (
     NODE_DECLARATION_CATEGORY_STAMP,
     NODE_DECLARATION_CONVERSION_STAMP,
     NODE_DECLARATION_PIN_GROUPS_STAMP,
@@ -46,7 +46,7 @@ SECONDS_A_BOOTSTRAP_HAS_TO_ANSWER = 60.0
 DESCRIBED_NODES_SOURCE = '''
 from typing import Annotated
 
-from tatolab.stream import (
+from tatolab.sdk import (
     Audio,
     AudioWindowContract,
     Description,
@@ -251,7 +251,7 @@ def test_a_node_paced_by_real_time_is_described_as_one(project_directory: Path):
     assert live_capture["paced_by_real_time"] is True
 
 
-def test_the_bootstrap_spells_each_stamp_not_every_node_carries_as_tatolab_stream_does():
+def test_the_bootstrap_spells_each_stamp_not_every_node_carries_as_tatolab_sdk_does():
     assert dict(
         node_interpreter_bootstrap.DESCRIBED_NODE_TYPE_KEYS_AND_THE_STAMPS_NOT_EVERY_NODE_CARRIES
     ) == {
@@ -266,7 +266,7 @@ def test_a_node_stating_a_conversion_is_described_as_one(tmp_path: Path):
         tmp_path,
         "described_nodes",
         """
-        from tatolab.stream import node
+        from tatolab.sdk import node
 
 
         @node.meta(conversion=True)
@@ -283,7 +283,7 @@ def test_a_node_stating_a_conversion_is_described_as_one(tmp_path: Path):
     assert level_as_text["conversion"] is True
 
 
-def test_a_node_its_tatolab_stream_stamped_no_category_is_described_without_one(
+def test_a_node_its_tatolab_sdk_stamped_no_category_is_described_without_one(
     tmp_path: Path,
 ):
     write_project_module(
@@ -351,7 +351,7 @@ def test_a_module_that_logs_at_import_is_described_with_its_records_on_stderr(
         """
         from typing import Annotated
 
-        from tatolab.stream import EncodedVideo, InputPin, StreamDelivery, log, node
+        from tatolab.sdk import EncodedVideo, InputPin, StreamDelivery, log, node
 
         log.info("module imported", phase="import")
 
@@ -442,7 +442,7 @@ def test_what_a_module_prints_at_import_reaches_stderr_and_never_the_document(
         import subprocess
         import sys
 
-        from tatolab.stream import EncodedVideo, OutputPin, node
+        from tatolab.sdk import EncodedVideo, OutputPin, node
 
         print("printed at import")
         sys.stdout.write("written to sys.stdout at import\\n")
@@ -487,7 +487,7 @@ def test_a_describe_exits_once_its_document_is_out_whatever_a_module_left_runnin
         import threading
         import time
 
-        from tatolab.stream import EncodedVideo, OutputPin, node
+        from tatolab.sdk import EncodedVideo, OutputPin, node
 
         threading.Thread(target=time.sleep, args=(30,)).start()
         atexit.register(time.sleep, 30)
@@ -786,7 +786,7 @@ def test_the_bootstrap_drops_its_own_directory_from_the_import_path(project_dire
         """
         import importlib.util
 
-        from tatolab.stream import EncodedVideo, OutputPin, node
+        from tatolab.sdk import EncodedVideo, OutputPin, node
 
         BESIDE_THE_BOOTSTRAP = (
             "_node_hosting",

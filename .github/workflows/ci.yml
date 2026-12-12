@@ -281,7 +281,7 @@ jobs:
           paths_affecting_the_workspace_rust_build="$(
             printf '%s\n' "$paths_ci_checks" \
               | grep -Ev '^packages/[^/]+/' \
-              | grep -Ev '^(tests/stream-on-runtime|sdk/tatolab-stream)/' \
+              | grep -Ev '^(tests/stream-on-runtime|sdk/tatolab-sdk)/' \
               | grep -Ev '\.pyi?$' \
               | grep -v '^$' || true
           )"
@@ -563,13 +563,13 @@ jobs:
       - name: Stream package tests (Python 3.12)
         run: |
           (
-            cd sdk/tatolab-stream
+            cd sdk/tatolab-sdk
             uv venv --python 3.12 .venv
             VIRTUAL_ENV="$PWD/.venv" uv pip install . --group test
             .venv/bin/pytest tests -q
             uvx pyright@1.1.411
           )
-          uv build --wheel --out-dir "$RUNNER_TEMP/tatolab-stream-dist" sdk/tatolab-stream
+          uv build --wheel --out-dir "$RUNNER_TEMP/tatolab-sdk-dist" sdk/tatolab-sdk
 
       - name: Cache the Linux bundled Vulkan driver build
         if: steps.restore.outputs.cache-hit != 'true'
@@ -648,8 +648,8 @@ jobs:
 
       # The wheel's own suite on the unit's own wheel: the casts, a node
       # interpreter's bootstrap and helper process, and the
-      # conformance gate that holds the binary to `tatolab.stream`'s Protocols.
-      # The gate imports every module of `tatolab.stream`, so the venv carries
+      # conformance gate that holds the binary to `tatolab.sdk`'s Protocols.
+      # The gate imports every module of `tatolab.sdk`, so the venv carries
       # what each one imports: `ocio_gpu` imports OpenColorIO.
       # stubtest compares the rest of `_engine.pyi` to the binary.
       - name: Wheel stubs and Python suite (GPU-free half)
@@ -657,7 +657,7 @@ jobs:
         run: |
           uv venv --python 3.12 .venv
           VIRTUAL_ENV="$PWD/.venv" uv pip install pytest mypy numpy numba pydantic typing_extensions opencolorio
-          VIRTUAL_ENV="$PWD/.venv" uv pip install -e ../tatolab-stream
+          VIRTUAL_ENV="$PWD/.venv" uv pip install -e ../tatolab-sdk
           VIRTUAL_ENV="$PWD/.venv" uv pip install "$GITHUB_WORKSPACE"/target/tatolab-runtime/wheel/*.whl
           .venv/bin/python tests/runtime_backed_protocol_conformance.py --print-stubtest-allowlist > "$RUNNER_TEMP/engine-stubtest-allowlist.txt"
           .venv/bin/python -m mypy.stubtest tatolab.runtime._engine --allowlist "$RUNNER_TEMP/engine-stubtest-allowlist.txt"
@@ -699,32 +699,32 @@ jobs:
           cargo test --locked
           cargo clippy --locked --all-targets -- -D warnings
           uv venv --python 3.12 .venv
-          VIRTUAL_ENV="$PWD/.venv" uv pip install pytest mypy typing_extensions -e ../../sdk/tatolab-stream
+          VIRTUAL_ENV="$PWD/.venv" uv pip install pytest mypy typing_extensions -e ../../sdk/tatolab-sdk
           VIRTUAL_ENV="$PWD/.venv" uvx maturin@1.9.6 develop
           .venv/bin/python -m mypy.stubtest tatolab.scene._native
           .venv/bin/python -m pytest tests -v
 
       - name: Driver-search tests against the lend
         run: |
-          uv build --wheel --out-dir "$RUNNER_TEMP/tatolab-stream-dist" sdk/tatolab-stream
+          uv build --wheel --out-dir "$RUNNER_TEMP/tatolab-sdk-dist" sdk/tatolab-sdk
           uv venv --python 3.12 "$RUNNER_TEMP/lend-check-venv"
-          VIRTUAL_ENV="$RUNNER_TEMP/lend-check-venv" uv pip install "$RUNNER_TEMP"/tatolab-stream-dist/*.whl pytest
+          VIRTUAL_ENV="$RUNNER_TEMP/lend-check-venv" uv pip install "$RUNNER_TEMP"/tatolab-sdk-dist/*.whl pytest
           cd sdk/streamlib-python-wheel
           PYTHONPATH="$GITHUB_WORKSPACE/target/tatolab-runtime/lib/tatolab/lend" \
             "$RUNNER_TEMP/lend-check-venv/bin/python" -m pytest -v \
             tests_against_the_runtime_unit_lend/
 
-      # A runtime at least as new as a stream's `tatolab-stream` runs it: the lent
+      # A runtime at least as new as a stream's `tatolab-sdk` runs it: the lent
       # bootstrap describes a project's nodes with the newest release on PyPI.
-      - name: The lend describes nodes with the released tatolab-stream
+      - name: The lend describes nodes with the released tatolab-sdk
         run: |
           uv venv --python 3.12 "$RUNNER_TEMP/released-sdk-venv"
-          VIRTUAL_ENV="$RUNNER_TEMP/released-sdk-venv" uv pip install --refresh-package tatolab-stream \
-            tatolab-stream pytest
+          VIRTUAL_ENV="$RUNNER_TEMP/released-sdk-venv" uv pip install --refresh-package tatolab-sdk \
+            tatolab-sdk pytest
           cd sdk/streamlib-python-wheel
           PYTHONPATH="$GITHUB_WORKSPACE/target/tatolab-runtime/lib/tatolab/lend" \
             "$RUNNER_TEMP/released-sdk-venv/bin/python" -m pytest -v \
-            tests_against_the_runtime_unit_lend/test_lent_bootstrap_describes_with_the_installed_tatolab_stream.py
+            tests_against_the_runtime_unit_lend/test_lent_bootstrap_describes_with_the_installed_tatolab_sdk.py
 
       - name: Unpack the runtime unit under a test root
         run: |
@@ -750,7 +750,7 @@ jobs:
         run: uv sync --frozen
 
       # The runtime syncs each scaffolded project's venv, which requires this
-      # checkout's `tatolab-stream`; once `main`'s version is ahead of PyPI's,
+      # checkout's `tatolab-sdk`; once `main`'s version is ahead of PyPI's,
       # only this run's build has it. Its core modules are the wheels the unit
       # carries.
       # Every shipped example is played on the GPU rig, for each pull request, by
@@ -758,20 +758,20 @@ jobs:
       - name: Integration suite (all but rig-only)
         working-directory: tests/stream-on-runtime
         env:
-          UV_FIND_LINKS: ${{ runner.temp }}/tatolab-stream-dist
+          UV_FIND_LINKS: ${{ runner.temp }}/tatolab-sdk-dist
         run: >-
           .venv/bin/pytest -v -m "not rig_only_capability"
           --deselect test_every_shipped_example_plays.py::test_the_example_opens_plays_shows_in_each_view_and_stops
 
       # A scaffolded stream's one node imports with no runtime installed, in
-      # what a user's `.venv` holds: `tatolab-stream` from its `uv sync`, and
+      # what a user's `.venv` holds: `tatolab-sdk` from its `uv sync`, and
       # the test-pattern wheel the unit carries.
       - name: Scaffolded stream's node types import (Python 3.12)
         run: |
-          cp -R sdk/tatolab-stream/scaffold_template "$RUNNER_TEMP/scaffold"
+          cp -R sdk/tatolab-sdk/scaffold_template "$RUNNER_TEMP/scaffold"
           uv venv --python 3.12 "$RUNNER_TEMP/scaffold-venv"
           VIRTUAL_ENV="$RUNNER_TEMP/scaffold-venv" uv pip install \
-            "$RUNNER_TEMP"/tatolab-stream-dist/*.whl \
+            "$RUNNER_TEMP"/tatolab-sdk-dist/*.whl \
             "$GITHUB_WORKSPACE"/target/tatolab-runtime/lib/tatolab/imports/tatolab_testpattern-*.whl
           cd "$RUNNER_TEMP/scaffold"
           "$RUNNER_TEMP/scaffold-venv/bin/python" - <<'EOF'
@@ -874,10 +874,10 @@ jobs:
         with:
           prune-cache: true
 
-      # Each project's venv requires this checkout's `tatolab-stream`, which
+      # Each project's venv requires this checkout's `tatolab-sdk`, which
       # only this run's build has once `main`'s version is ahead of PyPI's.
-      - name: Build this checkout's tatolab-stream
-        run: uv build --wheel --out-dir "$RUNNER_TEMP/tatolab-stream-dist" sdk/tatolab-stream
+      - name: Build this checkout's tatolab-sdk
+        run: uv build --wheel --out-dir "$RUNNER_TEMP/tatolab-sdk-dist" sdk/tatolab-sdk
 
       - name: Fetch the runtime unit the integration suite ran on
         uses: actions/download-artifact@v8
@@ -895,15 +895,15 @@ jobs:
       # with that refusal's code, or a green run below proves nothing.
       - name: A planted declaration error fails the check
         env:
-          UV_FIND_LINKS: ${{ runner.temp }}/tatolab-stream-dist
+          UV_FIND_LINKS: ${{ runner.temp }}/tatolab-sdk-dist
         run: |
           planted="$RUNNER_TEMP/planted-declaration-error"
           mkdir -p "$planted/nodes"
           printf '%s\n' '{"dependencies": [], "description": "A declaration the reader refuses", "name": "planted-declaration-error", "project": "5b0c7f0e-2a4d-4e8b-9a51-6f1d3c2b8e47"}' \
             > "$planted/tatolab-project.json"
           printf '%s\n' '[project]' 'name = "planted-declaration-error"' 'version = "0.1.0"' \
-            'requires-python = ">=3.12"' 'dependencies = ["tatolab-stream"]' > "$planted/pyproject.toml"
-          printf '%s\n' 'from tatolab.stream import node' '' '' '@node' \
+            'requires-python = ">=3.12"' 'dependencies = ["tatolab-sdk"]' > "$planted/pyproject.toml"
+          printf '%s\n' 'from tatolab.sdk import node' '' '' '@node' \
             'def PlantedLevel(level: float) -> float:' '    return level' > "$planted/nodes/planted_level.py"
           exit_code=0
           python3 scripts/ci/check_in_tree_projects_node_code.py --runtime-unit target/tatolab-runtime \
@@ -916,15 +916,15 @@ jobs:
       # A node declared in a retired form fails too, or a green run below lets one land.
       - name: A planted retired declaration fails the check
         env:
-          UV_FIND_LINKS: ${{ runner.temp }}/tatolab-stream-dist
+          UV_FIND_LINKS: ${{ runner.temp }}/tatolab-sdk-dist
         run: |
           planted="$RUNNER_TEMP/planted-retired-declaration"
           mkdir -p "$planted/nodes"
           printf '%s\n' '{"dependencies": [], "description": "A node in a retired form", "name": "planted-retired-declaration", "project": "8d2e4a61-3f7b-4c09-b1e5-2a6c9d0f7e38"}' \
             > "$planted/tatolab-project.json"
           printf '%s\n' '[project]' 'name = "planted-retired-declaration"' 'version = "0.1.0"' \
-            'requires-python = ">=3.12"' 'dependencies = ["tatolab-stream"]' > "$planted/pyproject.toml"
-          printf '%s\n' 'from tatolab.stream import node' '' '' '@node.function' \
+            'requires-python = ">=3.12"' 'dependencies = ["tatolab-sdk"]' > "$planted/pyproject.toml"
+          printf '%s\n' 'from tatolab.sdk import node' '' '' '@node.function' \
             'def PlantedLevel(level: float = 0.0) -> float:' '    return level' > "$planted/nodes/planted_level.py"
           exit_code=0
           python3 scripts/ci/check_in_tree_projects_node_code.py --runtime-unit target/tatolab-runtime \
@@ -936,7 +936,7 @@ jobs:
 
       - name: Check the node code of every in-tree project
         env:
-          UV_FIND_LINKS: ${{ runner.temp }}/tatolab-stream-dist
+          UV_FIND_LINKS: ${{ runner.temp }}/tatolab-sdk-dist
         run: python3 scripts/ci/check_in_tree_projects_node_code.py --runtime-unit target/tatolab-runtime
 
   # The Apple path on every change that can break it: macOS is a supported
@@ -1052,7 +1052,7 @@ jobs:
             --test videotoolbox_sessions_round_trip_the_psnr_references --no-run
 
       # The tests embed the interpreter setup-python installed and import
-      # `tatolab.stream` from source, so its one dependency goes there.
+      # `tatolab.sdk` from source, so its one dependency goes there.
       - name: Wheel crate unit tests
         if: github.event_name != 'pull_request'
         run: |
@@ -1236,8 +1236,8 @@ jobs:
 
       # The wheel's own suite on the unit's own wheel: the casts, a node
       # interpreter's bootstrap and helper process, and the
-      # conformance gate that holds the binary to `tatolab.stream`'s Protocols.
-      # The gate imports every module of `tatolab.stream`, so the venv carries
+      # conformance gate that holds the binary to `tatolab.sdk`'s Protocols.
+      # The gate imports every module of `tatolab.sdk`, so the venv carries
       # what each one imports: `ocio_gpu` imports OpenColorIO.
       # stubtest compares the rest of `_engine.pyi` to the binary.
       - name: Wheel stubs and Python suite (GPU-free half)
@@ -1245,7 +1245,7 @@ jobs:
         run: |
           uv venv --python 3.12 .venv
           VIRTUAL_ENV="$PWD/.venv" uv pip install pytest mypy numpy numba pydantic typing_extensions opencolorio
-          VIRTUAL_ENV="$PWD/.venv" uv pip install -e ../tatolab-stream
+          VIRTUAL_ENV="$PWD/.venv" uv pip install -e ../tatolab-sdk
           VIRTUAL_ENV="$PWD/.venv" uv pip install "$GITHUB_WORKSPACE"/target/tatolab-runtime/wheel/*.whl
           .venv/bin/python tests/runtime_backed_protocol_conformance.py --print-stubtest-allowlist > "$RUNNER_TEMP/engine-stubtest-allowlist.txt"
           .venv/bin/python -m mypy.stubtest tatolab.runtime._engine --allowlist "$RUNNER_TEMP/engine-stubtest-allowlist.txt"
@@ -1253,13 +1253,13 @@ jobs:
 
       # The H.264 module on VideoToolbox: the wheel the WebRTC extension below
       # depends on, its stub against the binary, and its GPU-free tests.
-      - name: "Extension: build streamlib-h264 into a venv holding tatolab-stream"
+      - name: "Extension: build streamlib-h264 into a venv holding tatolab-sdk"
         working-directory: packages/streamlib-h264
         run: |
-          uv build --wheel --out-dir "$RUNNER_TEMP/tatolab-stream-dist" "$GITHUB_WORKSPACE/sdk/tatolab-stream"
+          uv build --wheel --out-dir "$RUNNER_TEMP/tatolab-sdk-dist" "$GITHUB_WORKSPACE/sdk/tatolab-sdk"
           uv venv --python 3.12 .venv
           VIRTUAL_ENV="$PWD/.venv" uv pip install pytest mypy typing_extensions
-          VIRTUAL_ENV="$PWD/.venv" uv pip install "$RUNNER_TEMP"/tatolab-stream-dist/*.whl
+          VIRTUAL_ENV="$PWD/.venv" uv pip install "$RUNNER_TEMP"/tatolab-sdk-dist/*.whl
           uvx maturin@1.9.6 build --out "$RUNNER_TEMP/tatolab-h264-dist"
           VIRTUAL_ENV="$PWD/.venv" uv pip install "$RUNNER_TEMP"/tatolab-h264-dist/*.whl
           .venv/bin/python -m mypy.stubtest tatolab.h264._native
@@ -1269,19 +1269,19 @@ jobs:
       - name: The scaffolded stream runs on the driver the lend carries
         run: |
           bash scripts/check_scaffolded_stream_runs_on_the_driver_the_macos_lend_carries.sh \
-            "$GITHUB_WORKSPACE/target/tatolab-runtime" "$RUNNER_TEMP/tatolab-stream-dist"
+            "$GITHUB_WORKSPACE/target/tatolab-runtime" "$RUNNER_TEMP/tatolab-sdk-dist"
 
       # A stream's venv exactly as a third party's holds the extension:
-      # `tatolab-stream` and the extension, and no engine. Its tests wire the
+      # `tatolab-sdk` and the extension, and no engine. Its tests wire the
       # test pattern to the publisher and the publisher to the H.264 and Opus
       # nodes, so the venv holds those three modules too.
-      - name: "Extension: build streamlib-webrtc into a venv holding tatolab-stream"
+      - name: "Extension: build streamlib-webrtc into a venv holding tatolab-sdk"
         working-directory: packages/streamlib-webrtc
         run: |
-          uv build --wheel --out-dir "$RUNNER_TEMP/tatolab-stream-dist" "$GITHUB_WORKSPACE/sdk/tatolab-stream"
+          uv build --wheel --out-dir "$RUNNER_TEMP/tatolab-sdk-dist" "$GITHUB_WORKSPACE/sdk/tatolab-sdk"
           uv venv --python 3.12 .venv
           VIRTUAL_ENV="$PWD/.venv" uv pip install pytest mypy typing_extensions
-          VIRTUAL_ENV="$PWD/.venv" uv pip install "$RUNNER_TEMP"/tatolab-stream-dist/*.whl "$RUNNER_TEMP"/tatolab-h264-dist/*.whl
+          VIRTUAL_ENV="$PWD/.venv" uv pip install "$RUNNER_TEMP"/tatolab-sdk-dist/*.whl "$RUNNER_TEMP"/tatolab-h264-dist/*.whl
           VIRTUAL_ENV="$PWD/.venv" uv pip install "$GITHUB_WORKSPACE/packages/tatolab-opus" "$GITHUB_WORKSPACE/packages/tatolab-testpattern"
           VIRTUAL_ENV="$PWD/.venv" uvx maturin@1.9.6 develop
 
@@ -1303,12 +1303,12 @@ jobs:
           PYTHONPATH="$GITHUB_WORKSPACE/target/tatolab-runtime/lib/tatolab/lend" \
             .venv/bin/python -m pytest tests/ -v -m "not requires_gpu"
 
-      - name: "Extension: build tatolab-microphone into a venv holding tatolab-stream"
+      - name: "Extension: build tatolab-microphone into a venv holding tatolab-sdk"
         working-directory: packages/tatolab-microphone
         run: |
           uv venv --python 3.12 .venv
           VIRTUAL_ENV="$PWD/.venv" uv pip install pytest mypy typing_extensions
-          VIRTUAL_ENV="$PWD/.venv" uv pip install "$RUNNER_TEMP"/tatolab-stream-dist/*.whl
+          VIRTUAL_ENV="$PWD/.venv" uv pip install "$RUNNER_TEMP"/tatolab-sdk-dist/*.whl
           VIRTUAL_ENV="$PWD/.venv" uvx maturin@1.9.6 develop
 
       - name: "Extension: tatolab-microphone crate tests and clippy"
@@ -1326,12 +1326,12 @@ jobs:
           PYTHONPATH="$GITHUB_WORKSPACE/target/tatolab-runtime/lib/tatolab/lend" \
             .venv/bin/python -m pytest tests/ -v
 
-      - name: "Extension: build tatolab-speaker into a venv holding tatolab-stream"
+      - name: "Extension: build tatolab-speaker into a venv holding tatolab-sdk"
         working-directory: packages/tatolab-speaker
         run: |
           uv venv --python 3.12 .venv
           VIRTUAL_ENV="$PWD/.venv" uv pip install pytest mypy typing_extensions
-          VIRTUAL_ENV="$PWD/.venv" uv pip install "$RUNNER_TEMP"/tatolab-stream-dist/*.whl
+          VIRTUAL_ENV="$PWD/.venv" uv pip install "$RUNNER_TEMP"/tatolab-sdk-dist/*.whl
           VIRTUAL_ENV="$PWD/.venv" uvx maturin@1.9.6 develop
 
       - name: "Extension: tatolab-speaker crate tests and clippy"
@@ -1349,12 +1349,12 @@ jobs:
           PYTHONPATH="$GITHUB_WORKSPACE/target/tatolab-runtime/lib/tatolab/lend" \
             .venv/bin/python -m pytest tests/ -v
 
-      - name: "Extension: build tatolab-opus into a venv holding tatolab-stream"
+      - name: "Extension: build tatolab-opus into a venv holding tatolab-sdk"
         working-directory: packages/tatolab-opus
         run: |
           uv venv --python 3.12 .venv
           VIRTUAL_ENV="$PWD/.venv" uv pip install pytest mypy typing_extensions
-          VIRTUAL_ENV="$PWD/.venv" uv pip install "$RUNNER_TEMP"/tatolab-stream-dist/*.whl
+          VIRTUAL_ENV="$PWD/.venv" uv pip install "$RUNNER_TEMP"/tatolab-sdk-dist/*.whl
           VIRTUAL_ENV="$PWD/.venv" uvx maturin@1.9.6 develop
 
       - name: "Extension: tatolab-opus crate tests and clippy"
@@ -1376,7 +1376,7 @@ jobs:
 
       # The stream package on this floor, with nothing of the runtime installed.
       - name: Stream suite
-        working-directory: sdk/tatolab-stream
+        working-directory: sdk/tatolab-sdk
         run: |
           rm -rf .venv
           uv venv --python 3.12 .venv
@@ -1384,12 +1384,12 @@ jobs:
           .venv/bin/pytest tests -q
 
       # The runtime syncs each scaffolded project's venv, which requires this
-      # checkout's `tatolab-stream`; once `main`'s version is ahead of PyPI's,
+      # checkout's `tatolab-sdk`; once `main`'s version is ahead of PyPI's,
       # only this run's build has it. Its core modules are the wheels the unit
       # carries.
       - name: Integration suite (GPU-free half)
         env:
-          UV_FIND_LINKS: ${{ runner.temp }}/tatolab-stream-dist
+          UV_FIND_LINKS: ${{ runner.temp }}/tatolab-sdk-dist
         run: |
           rm -rf target/tatolab-runtime
           mkdir -p target/tatolab-runtime

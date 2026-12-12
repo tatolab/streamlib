@@ -115,7 +115,7 @@ class ParentProcessLogSink:
                 "attrs": attrs,
             }
             # Named only where there is one to name: the two columns an engine
-            # record fills are absent from every `tatolab.stream.log` document,
+            # record fills are absent from every `tatolab.sdk.log` document,
             # which is the document helpers have always sent.
             if target is not None:
                 record["target"] = target

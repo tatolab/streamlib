@@ -297,9 +297,9 @@ fn the_child_is_told_which_class_to_import_and_who_it_is() {
         value_of(&environment, "STREAMLIB_NODE_NAME"),
         Some(spawn_host.node_display_name.as_str())
     );
-    assert_eq!(value_of(&environment, "STREAMLIB_STREAM_ID"), Some("desk"));
+    assert_eq!(value_of(&environment, "STREAMLIB_PROJECT_ID"), Some("desk"));
     assert_eq!(
-        value_of(&environment, "STREAMLIB_STREAM_PROJECT_DIRECTORY"),
+        value_of(&environment, "STREAMLIB_PROJECT_DIRECTORY"),
         spawn_host.stream_environment.project_directory.to_str()
     );
 }

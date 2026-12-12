@@ -231,7 +231,7 @@ GAPPED_AUDIO_NODES_SOURCE = '''\
 from typing import Annotated, Callable
 
 import numpy
-from tatolab.stream import (
+from tatolab.sdk import (
     Audio,
     AudioWindowContract,
     InputPin,
@@ -291,16 +291,16 @@ def WindowedMonoConsumer(
 '''
 
 GAPPED_AUDIO_STREAM_SOURCE = '''\
-from tatolab.stream import StreamBuilder, graph_generator
+from tatolab.sdk import CompBuilder, graph_generator
 
 from nodes.gapped_audio import GappedMonoSource, WindowedMonoConsumer
 
 
 @graph_generator
-def main(stream_builder: StreamBuilder) -> None:
-    source = stream_builder.add(GappedMonoSource, name="gapped-source")
-    consumer = stream_builder.add(WindowedMonoConsumer, name="windowed-consumer")
-    stream_builder.connect(source.output("audio"), consumer.input("audio"))
+def main(comp_builder: CompBuilder) -> None:
+    source = comp_builder.add(GappedMonoSource, name="gapped-source")
+    consumer = comp_builder.add(WindowedMonoConsumer, name="windowed-consumer")
+    comp_builder.connect(source.output("audio"), consumer.input("audio"))
 '''
 
 

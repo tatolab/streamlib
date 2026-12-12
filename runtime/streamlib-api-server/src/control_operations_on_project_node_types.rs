@@ -70,7 +70,7 @@ async fn the_node_type_sources_the_projects_interpreter_lists(
     .map_err(|not_a_source| {
         ControlOperationRefusal::failed(format!(
             "{method_name} failed: the project's interpreter listed a source this runtime does \
-             not read ({not_a_source}); its `tatolab-stream` may differ from the runtime's"
+             not read ({not_a_source}); its `tatolab-sdk` may differ from the runtime's"
         ))
     })
 }

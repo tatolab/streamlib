@@ -9,7 +9,7 @@ import math
 from dataclasses import dataclass
 from typing import Annotated
 
-from tatolab.stream import Label, NumberRange, NumberUnit, State, Stateful, Time, node
+from tatolab.sdk import Label, NumberRange, NumberUnit, State, Stateful, Time, node
 
 # A rate in cycles a second.
 Hertz = Annotated[float, NumberUnit("Hz")]

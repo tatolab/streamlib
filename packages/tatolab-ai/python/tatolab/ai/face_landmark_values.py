@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 import numpy
-from tatolab.stream import Transform
+from tatolab.sdk import Transform
 
 __all__ = [
     "FACE_POINT_COUNT",

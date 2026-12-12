@@ -684,7 +684,7 @@ impl StubRuntimeUnitUv {
 }
 
 const UV_RESOLUTION_FAILURE: &str =
-    "error: No solution found when resolving dependencies: tatolab-stream==99 is unavailable";
+    "error: No solution found when resolving dependencies: tatolab-sdk==99 is unavailable";
 
 /// A uv whose sync waits for its gate file before it puts back `project`'s
 /// `.venv`, moved aside here, and the gate that releases it.

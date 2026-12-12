@@ -79,8 +79,8 @@ jobs:
 
       # The stream package every venv below holds, at a version no index
       # carries before release.
-      - name: Build the tatolab-stream wheel the venvs below install
-        run: uv build --wheel --out-dir sdk/tatolab-stream/dist sdk/tatolab-stream
+      - name: Build the tatolab-sdk wheel the venvs below install
+        run: uv build --wheel --out-dir sdk/tatolab-sdk/dist sdk/tatolab-sdk
 
       # The signature is file content, so the zip round-trip and pip should
       # both preserve it — but a binary whose signature did not survive fails
@@ -102,16 +102,16 @@ jobs:
             target/tatolab-runtime/bin/tatolab-video-poster-frame target/tatolab-runtime/bin/uv
 
       # Against the lend a node interpreter borrows, from a venv holding
-      # `tatolab-stream` and pytest and nothing of the runtime: the lend is the
+      # `tatolab-sdk` and pytest and nothing of the runtime: the lend is the
       # only `tatolab.runtime` on the path. The portability proof reads every
       # Mach-O the lend carries, and the macOS floor from its `.dist-info`.
       - name: Portability and driver-search tests against the lend
         run: |
           python3 -m venv /tmp/lend-check
-          # `--no-index` keeps `tatolab-stream` to this run's build, so its one
+          # `--no-index` keeps `tatolab-sdk` to this run's build, so its one
           # dependency comes from PyPI first.
           /tmp/lend-check/bin/pip install 'msgpack>=1.0'
-          /tmp/lend-check/bin/pip install --no-index --find-links sdk/tatolab-stream/dist tatolab-stream
+          /tmp/lend-check/bin/pip install --no-index --find-links sdk/tatolab-sdk/dist tatolab-sdk
           /tmp/lend-check/bin/pip install pytest
           cd sdk/streamlib-python-wheel
           PYTHONPATH="$GITHUB_WORKSPACE/target/tatolab-runtime/lib/tatolab/lend" \
@@ -122,10 +122,10 @@ jobs:
         run: |
           python3 -m venv /tmp/wheel-check
           # The engine wheel declares no dependency; the notices tests' conftest
-          # imports `tatolab.stream`.
+          # imports `tatolab.sdk`.
           /tmp/wheel-check/bin/pip install 'msgpack>=1.0'
-          /tmp/wheel-check/bin/pip install --no-index --find-links sdk/tatolab-stream/dist \
-            tatolab-stream target/tatolab-runtime/wheel/*.whl
+          /tmp/wheel-check/bin/pip install --no-index --find-links sdk/tatolab-sdk/dist \
+            tatolab-sdk target/tatolab-runtime/wheel/*.whl
           # The scaffolded effect's own declared dependency, and the tests'.
           /tmp/wheel-check/bin/pip install 'numpy>=2.1' pytest
           # Compared against the venv's own site-packages, resolved on both
@@ -154,7 +154,7 @@ jobs:
       # the machine's `tatolabd` on the Vulkan driver the lend carries. The
       # runtime takes the machine lock with nothing made by root first.
       # The scaffold depends on the H.264 module, which a user's `uv sync`
-      # installs beside `tatolab-stream`.
+      # installs beside `tatolab-sdk`.
       - name: Build the tatolab-h264 wheel the scaffold depends on
         working-directory: packages/streamlib-h264
         run: uvx maturin@1.9.6 build --release --out "$RUNNER_TEMP/tatolab-h264-dist"
@@ -162,7 +162,7 @@ jobs:
       - name: The scaffolded stream runs on the driver the lend carries
         run: >-
           bash scripts/check_scaffolded_stream_runs_on_the_driver_the_macos_lend_carries.sh
-          "$GITHUB_WORKSPACE/target/tatolab-runtime" sdk/tatolab-stream/dist
+          "$GITHUB_WORKSPACE/target/tatolab-runtime" sdk/tatolab-sdk/dist
           "$RUNNER_TEMP/tatolab-h264-dist"
 
       - name: Keep the wheel for a clean-machine run

@@ -9,7 +9,7 @@ import time
 from contextlib import contextmanager
 from typing import Iterator
 
-from tatolab.stream import RuntimeContextLimitedAccess, log
+from tatolab.sdk import RuntimeContextLimitedAccess, log
 
 from .scene_render_frame_passes import GPU_WAIT_TIMING, PassesDrawn
 

@@ -11,7 +11,7 @@ import traceback
 from collections.abc import Collection
 from typing import TYPE_CHECKING, Any, Optional
 
-from tatolab.stream import (
+from tatolab.sdk import (
     NodeLinkDataAccess,
     RuntimeContextFullAccess,
     log,
@@ -35,7 +35,7 @@ from tatolab.runtime._node_the_wheel_hosts import (
 from tatolab.runtime._parent_process_bridge import ParentProcessBridge
 
 if TYPE_CHECKING:
-    from tatolab.stream._class_node_declaration import ClassNodeMember
+    from tatolab.sdk._class_node_declaration import ClassNodeMember
     from tatolab.runtime._class_node_fields import ClassNodeFields
 
 
@@ -321,7 +321,7 @@ def construct_hosted_node(
         raise TypeError(
             f"`{node_class.__module__}:{node_class.__qualname__}` is not a node written as one "
             f"function, so nothing runs it. To fix: declare it with `@node(...)` on a `def`, "
-            f"through a `tatolab-stream` that declares one."
+            f"through a `tatolab-sdk` that declares one."
         )
     return HostedNode(
         construct_node_instance(node_class, configuration),

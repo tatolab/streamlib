@@ -3,7 +3,7 @@
 
 """The shader nodes the shader-node scenarios run: Slang the runtime compiles, with no Python behind it."""
 
-from tatolab.stream import Color, Texture, Vector3, node
+from tatolab.sdk import Color, Texture, Vector3, node
 
 TINT_AMOUNT = 0.5
 

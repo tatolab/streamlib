@@ -9,7 +9,7 @@ scratch project holding a copy of its package. An example names its `tatolab-*` 
 Tatolab's index, as a person's project does, and this checkout's packages under
 `[tool.tatolab.workspace-sources]`: it is checked in a scratch copy that builds them from this
 checkout. A project whose own code holds no Python is listed and not checked. Each project's `.venv` is made with `uv sync`, as the runtime makes a
-project's, with `tatolab-stream` held at this checkout's version, so `UV_FIND_LINKS` reaches the
+project's, with `tatolab-sdk` held at this checkout's version, so `UV_FIND_LINKS` reaches the
 one built from this checkout even while PyPI holds a later release, or this version built from
 older code.
 
@@ -76,8 +76,8 @@ VENV_SYNC_TIMEOUT_SECONDS = 1800.0
 WORKSPACE_SOURCES_TABLE_PATH = ("tool", "tatolab", "workspace-sources")
 """Where an example's `pyproject.toml` names the checkout's packages it builds its modules from."""
 
-TATOLAB_STREAM_PYPROJECT = Path("sdk") / "tatolab-stream" / "pyproject.toml"
-"""Where, under the repository's root, this checkout's `tatolab-stream` states its version."""
+TATOLAB_STREAM_PYPROJECT = Path("sdk") / "tatolab-sdk" / "pyproject.toml"
+"""Where, under the repository's root, this checkout's `tatolab-sdk` states its version."""
 
 CHECK_TIMEOUT_SECONDS = 180.0
 """The longest one `tatolab check` may take; the runtime bounds its own check at 60 seconds."""
@@ -318,13 +318,13 @@ def the_directory_to_check(project: InTreeProject, scratch_directory: Path) -> P
     return scratch_project
 
 
-def this_checkouts_tatolab_stream_version(repository: Path) -> str:
-    """The version this checkout's `tatolab-stream` states."""
+def this_checkouts_tatolab_sdk_version(repository: Path) -> str:
+    """The version this checkout's `tatolab-sdk` states."""
     return tomllib.loads((repository / TATOLAB_STREAM_PYPROJECT).read_text(encoding="utf-8"))["project"]["version"]
 
 
-def the_venv_sync_command(directory: Path, tatolab_stream_version: str) -> list[str]:
-    """`uv sync` of the project in `directory`, its `tatolab-stream` held at `tatolab_stream_version`."""
+def the_venv_sync_command(directory: Path, tatolab_sdk_version: str) -> list[str]:
+    """`uv sync` of the project in `directory`, its `tatolab-sdk` held at `tatolab_sdk_version`."""
     return [
         "uv",
         "sync",
@@ -332,19 +332,19 @@ def the_venv_sync_command(directory: Path, tatolab_stream_version: str) -> list[
         "--project",
         str(directory),
         "--upgrade-package",
-        f"tatolab-stream=={tatolab_stream_version}",
+        f"tatolab-sdk=={tatolab_sdk_version}",
     ]
 
 
 def check_a_project(
-    runtime_unit: RuntimeUnit, project: InTreeProject, directory: Path, tatolab_stream_version: str
+    runtime_unit: RuntimeUnit, project: InTreeProject, directory: Path, tatolab_sdk_version: str
 ) -> ProjectCheckOutcome:
     """Make the project's `.venv` and ask the runtime to check its code; a step that fails or runs
     out of time leaves the project not fully checked, and the run goes on to the next."""
     outcome = ProjectCheckOutcome(project)
     try:
         synced = subprocess.run(
-            the_venv_sync_command(directory, tatolab_stream_version),
+            the_venv_sync_command(directory, tatolab_sdk_version),
             capture_output=True,
             text=True,
             timeout=VENV_SYNC_TIMEOUT_SECONDS,
@@ -386,7 +386,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     arguments = parser.parse_args(argv)
     runtime_unit = RuntimeUnit(arguments.runtime_unit.resolve())
-    tatolab_stream_version = this_checkouts_tatolab_stream_version(arguments.repository.resolve())
+    tatolab_sdk_version = this_checkouts_tatolab_sdk_version(arguments.repository.resolve())
     projects = (
         [InTreeProject(str(directory), directory.resolve(), True) for directory in arguments.project]
         if arguments.project
@@ -400,7 +400,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"checking {project.name}", file=sys.stderr, flush=True)
             outcomes.append(
                 check_a_project(
-                    runtime_unit, project, the_directory_to_check(project, Path(scratch)), tatolab_stream_version
+                    runtime_unit, project, the_directory_to_check(project, Path(scratch)), tatolab_sdk_version
                 )
             )
     sys.stdout.write(the_report(outcomes, unchecked))

@@ -6,7 +6,7 @@ no format, carries the pictures linked into its input, and they reach the reader
 the test pattern.
 
 The declaration and its refusals are tested with no runtime in
-`sdk/tatolab-stream/tests/test_node_function_type_parameter.py`.
+`sdk/tatolab-sdk/tests/test_node_function_type_parameter.py`.
 """
 
 from collections.abc import Callable

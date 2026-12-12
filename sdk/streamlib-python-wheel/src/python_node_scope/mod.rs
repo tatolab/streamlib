@@ -189,7 +189,7 @@ fn build_with_the_python_function(
     }
 }
 
-/// The device refusal `raised` carries when it is a `tatolab.stream.DeviceRefused`.
+/// The device refusal `raised` carries when it is a `tatolab.sdk.DeviceRefused`.
 fn the_device_refusal_raised(python: Python<'_>, raised: &PyErr) -> Option<DeviceRefusal> {
     let (why, words) = tatolab_module_sdk::the_device_refusal_raised(python, raised)?;
     Some(DeviceRefusal::new(the_engines_reason(why), words))
@@ -213,7 +213,7 @@ impl PythonNodeScopeInput {
 }
 
 /// A value computed from a Python node's inputs, read with `get()` in a build or a frame.
-#[pyclass(frozen, name = "NodeScopeComputedValue", module = "tatolab.stream")]
+#[pyclass(frozen, name = "NodeScopeComputedValue", module = "tatolab.sdk")]
 pub(crate) struct PythonNodeScopeComputedValue {
     declared_in: NodeScopeIdentity,
     computed: Computed<PythonValueInANodeScope>,

@@ -11,7 +11,7 @@ from typing import Annotated, Any, cast
 import pytest
 
 from tatolab.runtime._class_node_bound_pins import bind_the_pins_of_a_class_node
-from tatolab.stream import Audio, EncodedVideo, InputPin, StreamDelivery, node
+from tatolab.sdk import Audio, EncodedVideo, InputPin, StreamDelivery, node
 
 
 @node(execution="manual")

@@ -35,7 +35,7 @@ pub(super) fn node_module(
                 Node::node(config)
             }
 
-            /// This node type's identity: its class in `tatolab.stream` for a
+            /// This node type's identity: its class in `tatolab.sdk` for a
             /// built-in, else the module path captured where the macro expanded.
             #[allow(dead_code, reason = "the identity function is emitted for every node, and not every crate calls it")]
             #member_visibility fn node_class_import_path()
@@ -105,7 +105,7 @@ pub(super) fn node_inherent_impl(
         impl Node {
             #member_visibility const NAME: &'static str = #node_class_short_name;
 
-            /// This node type's identity: its class in `tatolab.stream` for a
+            /// This node type's identity: its class in `tatolab.sdk` for a
             /// built-in, else the module path captured where the macro expanded.
             #member_visibility fn node_class_import_path()
                 -> __streamlib_sdk::descriptors::NodeClassImportPath

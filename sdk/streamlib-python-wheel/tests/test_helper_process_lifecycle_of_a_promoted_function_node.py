@@ -15,7 +15,7 @@ from tatolab.runtime._node_interpreter_bootstrap import (
     HelperProcessLifecycle,
     ParentProcessBridge,
 )
-from tatolab.stream import node
+from tatolab.sdk import node
 
 pytestmark = pytest.mark.usefixtures(
     "private_iceoryx2_domain_for_this_test_process",

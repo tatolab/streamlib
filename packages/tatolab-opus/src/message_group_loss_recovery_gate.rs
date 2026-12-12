@@ -10,7 +10,7 @@
 //! loss sits before it, and a group start decodes on its own.
 //!
 //! The engine's own gate, spelled again here because an extension links no
-//! engine crate; it reads the `starts_group` flag a `tatolab.stream.Message`
+//! engine crate; it reads the `starts_group` flag a `tatolab.sdk.Message`
 //! carries.
 
 /// What a reader does with one arriving message.

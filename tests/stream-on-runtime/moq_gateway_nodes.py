@@ -7,7 +7,7 @@ import json
 from typing import Annotated, Callable
 
 from tatolab.moq import MoqRecord
-from tatolab.stream import InputPin, OutputPin, RuntimeContextLimitedAccess, StreamDelivery, log, node
+from tatolab.sdk import InputPin, OutputPin, RuntimeContextLimitedAccess, StreamDelivery, log, node
 
 #: The marker the sink logs each record it reads under, with the record's count.
 RECORD_RECEIVED_THROUGH_THE_RELAY_MARKER = "RECORD_RECEIVED_THROUGH_THE_RELAY"

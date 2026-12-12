@@ -22,7 +22,7 @@ from collections.abc import Sequence
 from typing import Annotated, Callable
 
 import numpy
-from tatolab.stream import (
+from tatolab.sdk import (
     ColorInfo,
     GpuContextFullAccess,
     InputPin,

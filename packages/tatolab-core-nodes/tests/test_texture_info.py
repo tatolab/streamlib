@@ -9,8 +9,8 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any
 
-from tatolab.stream import Vector2
-from tatolab.stream.stream_facts import ImageStreamFacts, ImageStreamFrameRate, PacketsStreamFacts
+from tatolab.sdk import Vector2
+from tatolab.sdk.stream_facts import ImageStreamFacts, ImageStreamFrameRate, PacketsStreamFacts
 
 from core_nodes.texture_info import TextureInfo
 

@@ -216,7 +216,7 @@ fn a_get_inside_a_fragment_reads_the_enclosing_setter_its_uuid_names() {
         )],
         serde_json::json!([
             {"name": "palette", "type": "rig:Palette"},
-            {"id": SET_SHADE_UUID, "name": "set-shade", "type": "tatolab.stream:SetVariable",
+            {"id": SET_SHADE_UUID, "name": "set-shade", "type": "tatolab.sdk:SetVariable",
              "input_values": {"variable": "tone"}},
         ]),
         serde_json::json!([

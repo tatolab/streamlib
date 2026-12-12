@@ -9,12 +9,12 @@ import sys
 import traceback
 from typing import Any, Optional
 
-from tatolab.stream import (
+from tatolab.sdk import (
     DeviceRefused,
     NodeLinkDataAccess,
     log,
 )
-from tatolab.stream._node_declaration import (
+from tatolab.sdk._node_declaration import (
     NODE_DECLARATION_INPUT_PORTS_STAMP,
     NODE_DECLARATION_OUTPUT_PORTS_STAMP,
     NODE_DECLARATION_PACED_BY_REAL_TIME_STAMP,
@@ -107,7 +107,7 @@ def computed_value_builds_on_the_escalate_wire(
 
 def setup_refusal_reply_for(setup_failure: Exception) -> "dict[str, Any]":
     """The parent's answer to a `setup()` that raised `setup_failure`: its words and traceback,
-    and, for a `tatolab.stream.DeviceRefused`, why the device refused and the device's own words,
+    and, for a `tatolab.sdk.DeviceRefused`, why the device refused and the device's own words,
     so the node shows the device's kind rather than a refused setup."""
     reply: "dict[str, Any]" = {
         "rpc": "error",

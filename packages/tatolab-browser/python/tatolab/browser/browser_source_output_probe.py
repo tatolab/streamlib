@@ -20,7 +20,7 @@ from __future__ import annotations
 from typing import Annotated, Callable
 
 import numpy
-from tatolab.stream import (
+from tatolab.sdk import (
     Audio,
     Description,
     Input,
@@ -34,7 +34,7 @@ from tatolab.stream import (
     log,
     node,
 )
-from tatolab.stream.clock import monotonic_now_ns
+from tatolab.sdk.clock import monotonic_now_ns
 
 from ._duration_samples import DurationSamplesInOneReportingWindow
 from .page_message import PageMessage

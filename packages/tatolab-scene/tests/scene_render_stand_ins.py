@@ -13,7 +13,7 @@ from typing import Any
 
 import numpy
 from tatolab.scene import SceneRender
-from tatolab.stream import Transform
+from tatolab.sdk import Transform
 
 A_ROOM_WITH_A_FLOOR_USDA = """#usda 1.0
 (
@@ -394,7 +394,7 @@ class ContextStandIn:
         # A Scene Render's `scene_linear` picture, as each frame writes it.
         self.scene_linear = RecordingOutputPin()
         # A project holding no project file, so its color config is OCIO's ACES studio config.
-        self.stream_project_directory = "/a/project/holding/no/project/file"
+        self.project_directory = "/a/project/holding/no/project/file"
 
     def report_not_ready(self, reason: str, **keywords: Any) -> None:
         del keywords

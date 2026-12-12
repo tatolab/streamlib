@@ -17,7 +17,7 @@ from __future__ import annotations
 import sys
 from typing import Annotated
 
-from tatolab.stream import (
+from tatolab.sdk import (
     FormerlyNamed,
     Description,
     Input,

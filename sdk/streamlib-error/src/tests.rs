@@ -44,13 +44,13 @@ fn a_describe_refusal_names_every_type_it_refused_and_why() {
 #[test]
 fn an_unknown_node_type_names_this_runtimes_own_version() {
     let msg = Error::UnknownNodeType {
-        ident: NodeClassImportPath::new("tatolab.stream:NewThing").unwrap(),
+        ident: NodeClassImportPath::new("tatolab.sdk:NewThing").unwrap(),
     }
     .to_string();
     assert_eq!(
         msg,
         format!(
-            "this runtime ({}) has no node type `tatolab.stream:NewThing`",
+            "this runtime ({}) has no node type `tatolab.sdk:NewThing`",
             env!("CARGO_PKG_VERSION")
         )
     );

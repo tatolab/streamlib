@@ -69,7 +69,7 @@ async fn a_link_into_a_setting_is_refused_as_taking_no_wire() {
     let project = a_project_whose_main_stream_holds_a_mixer();
     let mut graph = project.the_graph_document_of("main");
     graph["nodes"].as_array_mut().expect("nodes").push(json!({
-        "id": VOLUME_GRAPH_INPUT_NODE_UUID, "name": "volume", "type": "tatolab.stream:GraphInput",
+        "id": VOLUME_GRAPH_INPUT_NODE_UUID, "name": "volume", "type": "tatolab.sdk:GraphInput",
         "input_values": { "port": "volume", "pin_type": { "type": "float" } },
     }));
     project.write_the_graph_document(graph);
@@ -125,15 +125,15 @@ async fn a_link_into_a_setting_of_a_node_type_of_the_graph_itself_is_refused_as_
     let nodes = graph["nodes"].as_array_mut().expect("nodes");
     nodes.push(json!({
         "id": LEVEL_GRAPH_OUTPUT_NODE_UUID, "name": "level-out",
-        "type": "tatolab.stream:GraphOutput", "input_values": { "port": "level" },
+        "type": "tatolab.sdk:GraphOutput", "input_values": { "port": "level" },
     }));
     nodes.push(json!({
         "id": GAIN_SET_VARIABLE_NODE_UUID, "name": "gain-set",
-        "type": "tatolab.stream:SetVariable", "input_values": { "variable": "gain" },
+        "type": "tatolab.sdk:SetVariable", "input_values": { "variable": "gain" },
     }));
     nodes.push(json!({
         "id": GAIN_GET_VARIABLE_NODE_UUID, "name": "gain-get",
-        "type": "tatolab.stream:GetVariable", "input_values": { "variable": "gain" },
+        "type": "tatolab.sdk:GetVariable", "input_values": { "variable": "gain" },
     }));
     let links = graph["links"].as_array_mut().expect("links");
     for target in ["level-out", "gain-set"] {
@@ -292,7 +292,7 @@ async fn a_link_inside_a_placed_stream_saved_unjudged_says_why() {
         .the_answer_or_the_refusal_of(
             "add_node",
             json!({ "comp": stream_asset, "level": [inside.subgraph],
-                    "type": "tatolab.stream:GraphOutput", "name": "level-out",
+                    "type": "tatolab.sdk:GraphOutput", "name": "level-out",
                     "author": an_agent_named("alice") }),
         )
         .await

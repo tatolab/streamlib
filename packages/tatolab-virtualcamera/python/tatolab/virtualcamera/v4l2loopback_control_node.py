@@ -11,7 +11,7 @@ import fcntl
 import os
 from typing import Callable, Protocol, TypeVar
 
-from tatolab.stream import DeviceRefused, WhyTheDeviceRefused, log
+from tatolab.sdk import DeviceRefused, WhyTheDeviceRefused, log
 
 from .v4l2_output_device_abi import (
     V4L2LOOPBACK_CARD_LABEL_BYTES,

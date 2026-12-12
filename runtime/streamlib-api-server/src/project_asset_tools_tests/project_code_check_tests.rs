@@ -34,7 +34,7 @@ async fn a_declaration_error_is_answered_with_its_check_place_and_code() {
     the_projects_interpreter_prints(
         &served.project_directory(),
         &[
-            r#"{"modules":[{"module":"nodes.blur","path":"nodes/blur.py"}],"checked_with":["tatolab-stream 1.0"]}"#,
+            r#"{"modules":[{"module":"nodes.blur","path":"nodes/blur.py"}],"checked_with":["tatolab-sdk 1.0"]}"#,
             r#"{"path":"nodes/blur.py","content_sha256":"ab","findings":[{"finding_code":"value_input_has_no_default","severity":"error","words":"To fix: give it one.","path":"nodes/blur.py","line":4,"column":null,"node_type":"nodes.blur:Blur","port":"radius"}]}"#,
         ],
     );
@@ -48,7 +48,7 @@ async fn a_declaration_error_is_answered_with_its_check_place_and_code() {
             {
                 "check": "python_node_declarations",
                 "state": "failed",
-                "checked_with": ["tatolab-stream 1.0"],
+                "checked_with": ["tatolab-sdk 1.0"],
             },
             { "check": "extension_manifest", "state": "passed" },
             { "check": "extension_types", "state": "passed" },
@@ -98,7 +98,7 @@ async fn a_views_port_declared_by_family_fails_the_verdict_naming_the_port_and_t
     let served = AssetToolsServedOverAProject::over_a_new_project().await;
     the_projects_interpreter_prints(
         &served.project_directory(),
-        &[r#"{"modules":[],"checked_with":["tatolab-stream 1.0"]}"#],
+        &[r#"{"modules":[],"checked_with":["tatolab-sdk 1.0"]}"#],
     );
     let view_folder = served.project_directory().join("views/monitor");
     create_directory_and_its_missing_parents_at_the_process_umask(&view_folder).unwrap();
@@ -138,7 +138,7 @@ async fn a_view_made_of_js_files_fails_the_verdict_naming_each_file_and_ts() {
     let served = AssetToolsServedOverAProject::over_a_new_project().await;
     the_projects_interpreter_prints(
         &served.project_directory(),
-        &[r#"{"modules":[],"checked_with":["tatolab-stream 1.0"]}"#],
+        &[r#"{"modules":[],"checked_with":["tatolab-sdk 1.0"]}"#],
     );
     let view_folder = served.project_directory().join("views/monitor");
     create_directory_and_its_missing_parents_at_the_process_umask(view_folder.join("vendor"))
@@ -187,7 +187,7 @@ async fn a_views_manifest_among_the_paths_is_read_by_the_manifest_check_alone() 
         &interpreter,
         "#!/bin/sh\n\
          if grep -q tatolab_view.json; then echo 'the request named a view manifest' >&2; exit 3; fi\n\
-         printf '%s\\n' '{\"modules\":[],\"checked_with\":[\"tatolab-stream 1.0\"]}'\n",
+         printf '%s\\n' '{\"modules\":[],\"checked_with\":[\"tatolab-sdk 1.0\"]}'\n",
     )
     .unwrap();
     std::fs::set_permissions(&interpreter, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -245,7 +245,7 @@ async fn a_node_ui_manifest_that_registers_floats_default_control_fails_the_chec
     let served = AssetToolsServedOverAProject::over_a_new_project().await;
     the_projects_interpreter_prints(
         &served.project_directory(),
-        &[r#"{"modules":[],"checked_with":["tatolab-stream 1.0"]}"#],
+        &[r#"{"modules":[],"checked_with":["tatolab-sdk 1.0"]}"#],
     );
     let node_ui_folder = served.project_directory().join("node_ui");
     create_directory_and_its_missing_parents_at_the_process_umask(&node_ui_folder).unwrap();
@@ -291,7 +291,7 @@ async fn a_node_body_whose_node_types_do_not_list_is_not_judged_and_the_check_is
     let served = AssetToolsServedOverAProject::over_a_new_project().await;
     the_projects_interpreter_prints(
         &served.project_directory(),
-        &[r#"{"modules":[],"checked_with":["tatolab-stream 1.0"]}"#],
+        &[r#"{"modules":[],"checked_with":["tatolab-sdk 1.0"]}"#],
     );
     let node_ui_folder = served.project_directory().join("node_ui");
     create_directory_and_its_missing_parents_at_the_process_umask(&node_ui_folder).unwrap();
@@ -332,7 +332,7 @@ async fn a_node_body_for_a_node_type_the_projects_own_code_does_not_declare_fail
 cat > /dev/null
 case "$*" in
   *_project_node_type_listing_entry*) printf '%s\n' '{"sources":[{"source":"project","node_types":[{"type":"crossfade:Crossfade","kind":"process","description":"","category":null,"inputs":[],"outputs":[],"path":"crossfade.py","line":3}],"graph_generators":[],"unreadable_modules":[]}]}' ;;
-  *) printf '%s\n' '{"modules":[],"checked_with":["tatolab-stream 1.0"]}' ;;
+  *) printf '%s\n' '{"modules":[],"checked_with":["tatolab-sdk 1.0"]}' ;;
 esac
 "#,
     )
@@ -398,7 +398,7 @@ fn the_projects_listing_declares_the_sweep_in(project_directory: &Path, listed_s
 cat > /dev/null
 case "$*" in
   *_project_node_type_listing_entry*) printf '%s\n' '{{"sources":[{{{listed_source},"node_types":[],"graph_generators":[],{named_pin_types},"unreadable_modules":[]}}]}}' ;;
-  *) printf '%s\n' '{{"modules":[],"checked_with":["tatolab-stream 1.0"]}}' ;;
+  *) printf '%s\n' '{{"modules":[],"checked_with":["tatolab-sdk 1.0"]}}' ;;
 esac
 "#
         ),

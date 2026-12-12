@@ -16,7 +16,7 @@ from typing import Annotated, Any, Callable
 
 import numpy
 
-from tatolab.stream import (
+from tatolab.sdk import (
     FormerlyNamed,
     Asset,
     AssetMedia,

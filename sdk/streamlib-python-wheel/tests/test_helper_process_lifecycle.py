@@ -73,10 +73,10 @@ def test_a_node_that_cannot_set_itself_up_reports_the_failure(stand_in_parent):
     lifecycle_thread.join(timeout=5.0)
 
 
-def test_a_class_an_older_tatolab_stream_declared_is_refused_at_setup_naming_the_node_function(
+def test_a_class_an_older_tatolab_sdk_declared_is_refused_at_setup_naming_the_node_function(
     stand_in_parent,
 ):
-    """A class an older `tatolab-stream` declared with `@node.process` describes, and nothing
+    """A class an older `tatolab-sdk` declared with `@node.process` describes, and nothing
     runs it: its setup fails naming the node written as one function.
 
     Mental-revert: building it as a class again constructs it with nothing bound.

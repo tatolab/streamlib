@@ -694,7 +694,7 @@ mod rig_only_capability_skip_closed_list_tests {
     #[test]
     fn the_helpers_reasons_are_the_python_rig_only_closed_list() {
         let platform_markers_test = std::fs::read_to_string(
-            repository_root().join("sdk/tatolab-stream/tests/test_platform_markers.py"),
+            repository_root().join("sdk/tatolab-sdk/tests/test_platform_markers.py"),
         )
         .expect("the stream suite's platform-marker test reads");
         assert_eq!(

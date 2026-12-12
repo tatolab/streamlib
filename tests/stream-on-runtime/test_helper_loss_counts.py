@@ -39,7 +39,7 @@ import time
 
 from typing import Annotated, Callable
 
-from tatolab.stream import (
+from tatolab.sdk import (
     EncodedVideo,
     InputPin,
     OutputPin,
@@ -137,18 +137,18 @@ def NewestSink(
 '''
 
 LOSS_COUNTING_STREAM_SOURCE = f'''\
-from tatolab.stream import StreamBuilder, graph_generator
+from tatolab.sdk import CompBuilder, graph_generator
 
 from {LOSS_COUNTING_NODES_MODULE} import FastBagSource, NewestSink, SlowOrderedSink
 
 
 @graph_generator
-def main(stream_builder: StreamBuilder) -> None:
-    source = stream_builder.add(FastBagSource, name="source")
-    slow_sink = stream_builder.add(SlowOrderedSink, name="slow-sink")
-    oversized_sink = stream_builder.add(NewestSink, name="oversized-sink")
-    stream_builder.connect(source.output("bags"), slow_sink.input("bags"))
-    stream_builder.connect(source.output("oversized_bags"), oversized_sink.input("bags"))
+def main(comp_builder: CompBuilder) -> None:
+    source = comp_builder.add(FastBagSource, name="source")
+    slow_sink = comp_builder.add(SlowOrderedSink, name="slow-sink")
+    oversized_sink = comp_builder.add(NewestSink, name="oversized-sink")
+    comp_builder.connect(source.output("bags"), slow_sink.input("bags"))
+    comp_builder.connect(source.output("oversized_bags"), oversized_sink.input("bags"))
 '''
 
 APP_PROCESS_METRICS_KEYS = {

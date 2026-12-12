@@ -23,9 +23,9 @@ use crate::core::error::Result;
 use crate::core::runtime::StreamEnvironment;
 use crate::iceoryx2::spawn_outside_every_iceoryx2_listener_bind;
 
-/// The `tatolab.stream` module whose `-m` run prints the cross-floor warning block of the
+/// The `tatolab.sdk` module whose `-m` run prints the cross-floor warning block of the
 /// project directory it is handed on standard error.
-pub(crate) const CROSS_FLOOR_CHECK_MODULE: &str = "tatolab.stream._cross_floor_check";
+pub(crate) const CROSS_FLOOR_CHECK_MODULE: &str = "tatolab.sdk._cross_floor_check";
 
 /// How long the check may read the project's source before it is killed and skipped.
 pub(crate) const CROSS_FLOOR_CHECK_BOUND: Duration = Duration::from_secs(15);

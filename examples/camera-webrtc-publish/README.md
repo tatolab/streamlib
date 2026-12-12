@@ -69,7 +69,7 @@ and the WHIP URL in *its* environment (see below):
 tatolab dev
 ```
 
-The runtime makes the project's `.venv` on its first load: it installs `tatolab-stream` from PyPI and builds `tatolab-camera`, `tatolab-h264`, `tatolab-microphone`, `tatolab-opus` and `tatolab-webrtc` from this checkout, as editable path dependencies
+The runtime makes the project's `.venv` on its first load: it installs `tatolab-sdk` from PyPI and builds `tatolab-camera`, `tatolab-h264`, `tatolab-microphone`, `tatolab-opus` and `tatolab-webrtc` from this checkout, as editable path dependencies
 (`[tool.uv.sources]` in `pyproject.toml`); each module is a maturin project,
 so the build needs a Rust toolchain.
 

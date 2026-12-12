@@ -1,7 +1,7 @@
 # tatolab-browser
 
 A web page as a stream source, built the way a third party builds a node: a
-standalone maturin wheel that depends on `tatolab-stream`, `pyo3` and
+standalone maturin wheel that depends on `tatolab-sdk`, `pyo3` and
 `tatolab-module-sdk`, and on no engine crate.
 
 - `BrowserSource` renders `url` offscreen with Chromium, through CEF, as a tab

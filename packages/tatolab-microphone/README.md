@@ -5,7 +5,7 @@ The microphone node for Tatolab streams.
 ```python
 from tatolab.microphone import MicrophoneSource
 
-microphone = stream_builder.add(MicrophoneSource, config={"device_id": None})
+microphone = comp_builder.add(MicrophoneSource, config={"device_id": None})
 ```
 
 `MicrophoneSource` publishes timestamped f32 Channels blocks on `audio`, at
@@ -20,4 +20,4 @@ attached. A stream without this node opens no microphone and never asks for
 microphone access.
 
 Built as a third party builds a module: a standalone maturin project depending
-on `tatolab-stream` and `tatolab-module-sdk`, never on an engine crate.
+on `tatolab-sdk` and `tatolab-module-sdk`, never on an engine crate.

@@ -37,7 +37,7 @@ PYPROJECT = """\
 name = "a-bundle"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["tatolab-stream"]
+dependencies = ["tatolab-sdk"]
 """
 
 NODES_OF_THE_PROJECT = '''\
@@ -45,7 +45,7 @@ import json
 from dataclasses import dataclass
 from typing import Annotated, Callable
 
-from tatolab.stream import InputPin, PinMeaning, RuntimeContextLimitedAccess, log, node
+from tatolab.sdk import InputPin, PinMeaning, RuntimeContextLimitedAccess, log, node
 
 
 @dataclass(frozen=True)

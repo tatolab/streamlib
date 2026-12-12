@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Annotated, Callable
 
 import torch
-from tatolab.stream import (
+from tatolab.sdk import (
     Description,
     Input,
     InputPin,

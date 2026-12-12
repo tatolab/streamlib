@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from tatolab.stream import log
+from tatolab.sdk import log
 
 from .scene_render_frame_passes import DRAWN_AND_READ_USAGE, FramePass
 from .scene_render_shadow_shaders import SCENE_RENDER_CARD_SHADOW_FRAGMENT_SLANG, SCENE_RENDER_SHADOW_VERTEX_SLANG

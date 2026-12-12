@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A typed built-in, rendered as a class node is declared: each value input a field with its
-//! type and default, each stream a pin, each described, so `stream_builder.add` checks the
+//! type and default, each stream a pin, each described, so `comp_builder.add` checks the
 //! values it is given against them. A built-in takes no config, and each of its ports states
 //! exactly one pin type or carries the type one of its settings chooses.
 

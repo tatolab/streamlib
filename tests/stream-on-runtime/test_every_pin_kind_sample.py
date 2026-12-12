@@ -275,7 +275,7 @@ def assert_the_color_bars_connect_through_a_texture_format_convert(
         },
     )
     (inserted,) = connected["added_nodes"]
-    assert inserted["node_type"] == "tatolab.stream:TextureFormatConvert", connected
+    assert inserted["node_type"] == "tatolab.sdk:TextureFormatConvert", connected
     assert inserted["inserted_because"] == "converts_pin_types", connected
     assert len(connected["connected_links"]) == 2, connected
 
@@ -472,7 +472,7 @@ def test_the_sample_declaring_each_kind_of_pin_opens_plays_saves_and_reopens(
         }
         for node_name in PIN_TYPE_OF_EACH_PORT_BY_NODE_NAME
     } == PIN_TYPE_OF_EACH_PORT_BY_NODE_NAME
-    assert node_named(graph, "brightness")["type"] == "tatolab.stream:GraphInput"
+    assert node_named(graph, "brightness")["type"] == "tatolab.sdk:GraphInput"
     choosing = node_named(graph, GRAPH_INPUT_CHOOSING_A_TYPE)
     assert choosing["components"]["graph_interface"]["pin_type"] == {"type": "float"}, choosing
     assert input_port_named(choosing, "pin_type")["value"] == {"type": "float"}, choosing

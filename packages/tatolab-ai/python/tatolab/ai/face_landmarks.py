@@ -16,7 +16,7 @@ from collections.abc import Callable
 from typing import Annotated, Any
 
 import numpy
-from tatolab.stream import (
+from tatolab.sdk import (
     Description,
     InputPin,
     Label,

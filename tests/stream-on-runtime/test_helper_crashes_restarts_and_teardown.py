@@ -41,7 +41,7 @@ from helper_process_observation import (
 )
 from local_api_client import RUNNING_NODE_STATE
 from runtime_unit_under_test import STREAM_ON_RUNTIME_SUITE_DIRECTORY
-from tatolab.stream import StreamBuilder, run_graph_generator
+from tatolab.sdk import CompBuilder, run_graph_generator
 
 
 pytestmark = pytest.mark.requires_gpu
@@ -65,7 +65,7 @@ ENGINE_BUILD_ID_OF_ANOTHER_BUILD = (
 
 def run_until_marker_then_interrupt(
     start_tatolabd_running_stream: StartTatolabdRunningStream,
-    stream_function: Callable[[StreamBuilder], None],
+    stream_function: Callable[[CompBuilder], None],
     marker_name: str,
 ) -> TatolabdUnderTest:
     """Run a stream until `marker_name` shows up, then Ctrl-C and require a clean exit.

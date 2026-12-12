@@ -271,7 +271,7 @@ fn an_unregistered_type_is_refused_as_unknown() {
 #[test]
 fn a_built_in_type_this_runtime_lacks_is_refused_naming_it_and_this_runtimes_version() {
     let graph = GraphSnapshot::from_graph_document(serde_json::json!({
-        "nodes": [{"name": "newthing", "type": "tatolab.stream:NewThing"}]
+        "nodes": [{"name": "newthing", "type": "tatolab.sdk:NewThing"}]
     }))
     .unwrap();
 
@@ -283,7 +283,7 @@ fn a_built_in_type_this_runtime_lacks_is_refused_naming_it_and_this_runtimes_ver
     assert_eq!(
         refusal,
         format!(
-            "this runtime ({}) has no node type `tatolab.stream:NewThing`",
+            "this runtime ({}) has no node type `tatolab.sdk:NewThing`",
             env!("CARGO_PKG_VERSION")
         )
     );

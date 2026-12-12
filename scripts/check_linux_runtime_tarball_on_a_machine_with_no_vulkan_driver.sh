@@ -77,15 +77,15 @@ tatolabd_executable="$runtime_unit_root/bin/tatolabd"
 tatolab_executable="$runtime_unit_root/bin/tatolab"
 
 # Copied with its LICENSE symlink resolved: the workspace is mounted read-only.
-cp -rL /workspace/sdk/tatolab-stream /tmp/tatolab-stream-source
+cp -rL /workspace/sdk/tatolab-sdk /tmp/tatolab-sdk-source
 python3 -m pip install --quiet uv
-python3 -m uv build --quiet --wheel --out-dir /tmp/tatolab-stream-wheel /tmp/tatolab-stream-source
+python3 -m uv build --quiet --wheel --out-dir /tmp/tatolab-sdk-wheel /tmp/tatolab-sdk-source
 
 # The runtime syncs the project's venv on the load, and the scaffold requires
-# the `tatolab-stream` this runtime was built beside, which no index carries
+# the `tatolab-sdk` this runtime was built beside, which no index carries
 # before the release publishes it. uv reads this from the environment the sync
 # inherits; the first-party modules are the wheels the tarball carries.
-export UV_FIND_LINKS=/tmp/tatolab-stream-wheel
+export UV_FIND_LINKS=/tmp/tatolab-sdk-wheel
 
 "$tatolabd_executable" >/tmp/tatolabd.log 2>&1 &
 tatolabd_pid=$!
@@ -104,12 +104,12 @@ until "$tatolab_executable" streams >/dev/null 2>&1; do
 	sleep 1
 done
 
-# The venv is made first, from this checkout's `tatolab-stream`, so the load
+# The venv is made first, from this checkout's `tatolab-sdk`, so the load
 # `tatolab new` queues finds an interpreter that runs. uv brings the CPython
 # 3.12 `requires-python` floors it at: Ubuntu 22.04's own python3 is 3.10.
 mkdir -p /tmp/stream-on-the-software-device
 python3 -m uv venv --quiet --seed --python 3.12 /tmp/stream-on-the-software-device/.venv
-/tmp/stream-on-the-software-device/.venv/bin/pip install --quiet /tmp/tatolab-stream-source
+/tmp/stream-on-the-software-device/.venv/bin/pip install --quiet /tmp/tatolab-sdk-source
 /tmp/stream-on-the-software-device/.venv/bin/pip install --quiet --no-deps \
 	"$runtime_unit_root"/lib/tatolab/imports/tatolab_testpattern-*.whl
 

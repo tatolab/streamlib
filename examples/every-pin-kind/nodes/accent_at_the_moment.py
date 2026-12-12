@@ -11,7 +11,7 @@ to a String gives way to the String's default, and the retype's answer says why.
 
 from __future__ import annotations
 
-from tatolab.stream import Time, node
+from tatolab.sdk import Time, node
 
 NANOSECONDS_PER_SECOND = 1_000_000_000
 

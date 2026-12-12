@@ -3,7 +3,7 @@
 
 """A function node whose pins are a Color, a Vector, a Rectangle and a Transform.
 
-Each is declared in the typed grammar of bare `@node` with a value class of `tatolab.stream`,
+Each is declared in the typed grammar of bare `@node` with a value class of `tatolab.sdk`,
 so a value set on an input reaches the body as that class, and the Color it returns travels on
 a link as its four parts.
 """
@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from tatolab.stream import Color, Description, PinMeaning, Rectangle, Transform, Vector2, node
+from tatolab.sdk import Color, Description, PinMeaning, Rectangle, Transform, Vector2, node
 
 #: How much of the tint a spot outside its area keeps.
 STRENGTH_OUTSIDE_THE_AREA = 0.25

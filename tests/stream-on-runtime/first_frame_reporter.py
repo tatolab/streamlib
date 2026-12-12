@@ -13,7 +13,7 @@ the pipeline live.
 import os
 from typing import Annotated, Callable
 
-from tatolab.stream import InputPin, RuntimeContextLimitedAccess, StreamDelivery, Texture, log, node
+from tatolab.sdk import InputPin, RuntimeContextLimitedAccess, StreamDelivery, Texture, log, node
 
 
 @node(execution="reactive")

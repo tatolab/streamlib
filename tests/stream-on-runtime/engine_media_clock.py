@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The engine's media clock, read through the `time` module rather than `tatolab.stream`.
+"""The engine's media clock, read through the `time` module rather than `tatolab.sdk`.
 
 A bracket built on this cannot pass by agreeing with the clock it checks.
 """

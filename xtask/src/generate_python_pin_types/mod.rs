@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! `cargo xtask generate-python-pin-types`: writes `tatolab.stream`'s
+//! `cargo xtask generate-python-pin-types`: writes `tatolab.sdk`'s
 //! `_contract_pin_types.py` from the committed control contract file, so it runs on any OS. The
 //! module names the built-in pin types, the pin declaration's wire form and the types it
 //! reaches, in standard `typing` only. `--check` is the CI gate that fails when the checked-in
@@ -28,7 +28,7 @@ use crate::generate_built_in_node_classes::{
 };
 
 pub const GENERATED_PYTHON_PIN_TYPES_PATH: &str =
-    "sdk/tatolab-stream/tatolab/stream/_contract_pin_types.py";
+    "sdk/tatolab-sdk/tatolab/sdk/_contract_pin_types.py";
 
 /// The components the module renders, with every component they reach.
 const PYTHON_PIN_TYPE_ROOT_COMPONENT_NAMES: &[&str] = &[

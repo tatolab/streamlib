@@ -6,7 +6,7 @@
 The templates are checked as files in the stream suite; this checks what the
 runtime renders from them, as a user receives it: the starter's files and no node
 code, the project file and the stream's graph document holding the UUIDs the
-runtime minted, and a venv holding `tatolab-stream` and no runtime. The create
+runtime minted, and a venv holding `tatolab-sdk` and no runtime. The create
 loads the starter's stream, its one test pattern source.
 """
 
@@ -76,7 +76,7 @@ def test_the_scaffolded_venv_holds_no_runtime(
     make_scaffolded_tatolab_project: "Callable[..., Path]",
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
 ):
-    """The project's own venv holds `tatolab-stream`; the runtime stays the runtime's."""
+    """The project's own venv holds `tatolab-sdk`; the runtime stays the runtime's."""
     app_directory = scaffold_with_tatolab_new(make_scaffolded_tatolab_project, start_tatolabd)
 
     runtime_probe = subprocess.run(

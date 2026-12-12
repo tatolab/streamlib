@@ -123,14 +123,11 @@ fn a_wheel_carrying_tatolab_init_is_refused_by_the_namespace_gate_naming_the_len
 #[test]
 fn a_wheel_carrying_the_stream_package_is_refused() {
     let mut members = runtime_unit_members();
-    members.push(("tatolab/stream/__init__.py", 0o644));
+    members.push(("tatolab/sdk/__init__.py", 0o644));
 
     let (refusal, _) = lend_refusal_for_members(&members);
 
-    assert!(
-        refusal.contains("`tatolab/stream/__init__.py`"),
-        "{refusal}"
-    );
+    assert!(refusal.contains("`tatolab/sdk/__init__.py`"), "{refusal}");
 }
 
 #[test]

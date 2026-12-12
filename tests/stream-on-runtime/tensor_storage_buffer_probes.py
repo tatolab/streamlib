@@ -11,7 +11,7 @@ import traceback
 import uuid
 
 from json_messages import JsonMessagesInOrder, json_bytes, json_read
-from tatolab.stream import EncodedVideo, Input, InputPin, OutputPin, RuntimeContextFullAccess, RuntimeContextLimitedAccess, StreamDelivery, Tensor, clock, log, node
+from tatolab.sdk import EncodedVideo, Input, InputPin, OutputPin, RuntimeContextFullAccess, RuntimeContextLimitedAccess, StreamDelivery, Tensor, clock, log, node
 
 MODEL_INPUT_TENSOR_SHAPE = [1, 3, 640, 640]
 ODD_TENSOR_SHAPE = [3, 7, 11]

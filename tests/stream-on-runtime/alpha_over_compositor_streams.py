@@ -10,7 +10,7 @@ from the same description the stream was wired from.
 from dataclasses import dataclass
 
 from tatolab.compositor import AlphaOverCompositor
-from tatolab.stream import StreamBuilder, graph_generator
+from tatolab.sdk import CompBuilder, graph_generator
 
 import alpha_over_compositor_probes
 from alpha_over_compositor_probes import (
@@ -87,14 +87,14 @@ REPORT_EVERY_SECONDS_WHILE_A_LAYER_JOINS = 0.5
 
 
 def _wire_the_scenario(
-    stream_builder: StreamBuilder,
+    comp_builder: CompBuilder,
     scenario: str,
     *,
     layers: "list[CompositedLayerUnderTest] | None" = None,
     report_every_seconds: float = 0.0,
 ) -> None:
     layers = LAYERS_BY_SCENARIO[scenario] if layers is None else layers
-    compositor = stream_builder.add(
+    compositor = comp_builder.add(
         AlphaOverCompositor,
         input_values={
             "width": alpha_over_compositor_probes.CANVAS_WIDTH,
@@ -108,9 +108,9 @@ def _wire_the_scenario(
     )
     for layer_index, layer in enumerate(layers):
         if layer.premultiplied_rgba is None:
-            source = stream_builder.add(NeverPublishingVideoSource)
+            source = comp_builder.add(NeverPublishingVideoSource)
         else:
-            source = stream_builder.add(
+            source = comp_builder.add(
                 SolidPremultipliedColorSource,
                 input_values={
                     "width": layer.width,
@@ -118,49 +118,49 @@ def _wire_the_scenario(
                     "premultiplied_rgba": list(layer.premultiplied_rgba),
                 },
             )
-        stream_builder.connect(source.output("video"), compositor.input(f"layers.{layer_index}.picture"))
-    probe = stream_builder.add(
+        comp_builder.connect(source.output("video"), compositor.input(f"layers.{layer_index}.picture"))
+    probe = comp_builder.add(
         AlphaOverCompositeProbe, input_values={"report_every_seconds": report_every_seconds}
     )
-    stream_builder.connect(compositor.output("video"), probe.input("composite_from_upstream"))
+    comp_builder.connect(compositor.output("video"), probe.input("composite_from_upstream"))
 
 
 @graph_generator
-def premultiplied_layers_into_the_compositor(stream_builder: StreamBuilder) -> None:
-    _wire_the_scenario(stream_builder, "premultiplied_alpha")
+def premultiplied_layers_into_the_compositor(comp_builder: CompBuilder) -> None:
+    _wire_the_scenario(comp_builder, "premultiplied_alpha")
 
 
 @graph_generator
-def red_on_layer_1_and_blue_on_layer_2_into_the_compositor(stream_builder: StreamBuilder) -> None:
-    _wire_the_scenario(stream_builder, "red_on_layer_1_blue_on_layer_2")
+def red_on_layer_1_and_blue_on_layer_2_into_the_compositor(comp_builder: CompBuilder) -> None:
+    _wire_the_scenario(comp_builder, "red_on_layer_1_blue_on_layer_2")
 
 
 @graph_generator
-def blue_on_layer_1_and_red_on_layer_2_into_the_compositor(stream_builder: StreamBuilder) -> None:
-    _wire_the_scenario(stream_builder, "blue_on_layer_1_red_on_layer_2")
+def blue_on_layer_1_and_red_on_layer_2_into_the_compositor(comp_builder: CompBuilder) -> None:
+    _wire_the_scenario(comp_builder, "blue_on_layer_1_red_on_layer_2")
 
 
 @graph_generator
-def a_layer_1_that_never_sends_into_the_compositor(stream_builder: StreamBuilder) -> None:
-    _wire_the_scenario(stream_builder, "layer_1_never_sends")
+def a_layer_1_that_never_sends_into_the_compositor(comp_builder: CompBuilder) -> None:
+    _wire_the_scenario(comp_builder, "layer_1_never_sends")
 
 
 @graph_generator
-def a_layer_0_that_never_sends_into_the_compositor(stream_builder: StreamBuilder) -> None:
-    _wire_the_scenario(stream_builder, "layer_0_never_sends")
+def a_layer_0_that_never_sends_into_the_compositor(comp_builder: CompBuilder) -> None:
+    _wire_the_scenario(comp_builder, "layer_0_never_sends")
 
 
 @graph_generator
-def ten_layers_into_the_compositor(stream_builder: StreamBuilder) -> None:
-    _wire_the_scenario(stream_builder, "ten_layers")
+def ten_layers_into_the_compositor(comp_builder: CompBuilder) -> None:
+    _wire_the_scenario(comp_builder, "ten_layers")
 
 
 @graph_generator
-def gray_and_red_into_the_compositor_reporting_until_stopped(stream_builder: StreamBuilder) -> None:
+def gray_and_red_into_the_compositor_reporting_until_stopped(comp_builder: CompBuilder) -> None:
     """The first two layers of `red_on_layer_1_blue_on_layer_2`, its blue layer left to wire
     while the stream plays, the probe reporting the newest composite over and over."""
     _wire_the_scenario(
-        stream_builder,
+        comp_builder,
         "red_on_layer_1_blue_on_layer_2",
         layers=LAYERS_BY_SCENARIO["red_on_layer_1_blue_on_layer_2"][:2],
         report_every_seconds=REPORT_EVERY_SECONDS_WHILE_A_LAYER_JOINS,

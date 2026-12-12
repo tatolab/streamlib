@@ -24,7 +24,7 @@ from pathlib import Path
 from numbers import Real
 from typing import Annotated, Any, Callable, Mapping, NamedTuple
 
-from tatolab.stream import (
+from tatolab.sdk import (
     Asset,
     AssetMedia,
     Description,

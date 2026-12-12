@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Callable, NamedTuple
 
-from tatolab.stream import (
+from tatolab.sdk import (
     Description,
     InputPin,
     OutputPin,
@@ -17,7 +17,7 @@ from tatolab.stream import (
     Vector2,
     node,
 )
-from tatolab.stream.stream_facts import ImageStreamFacts
+from tatolab.sdk.stream_facts import ImageStreamFacts
 
 
 class _TextureInfoValues(NamedTuple):

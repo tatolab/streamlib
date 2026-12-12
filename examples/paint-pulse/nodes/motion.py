@@ -13,7 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Annotated, NamedTuple
 
-from tatolab.stream import Description, node
+from tatolab.sdk import Description, node
 
 BAND_COUNT = 24
 

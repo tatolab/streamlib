@@ -15,7 +15,7 @@ from tatolab.runtime._function_node_compilation import (
     FunctionNodeRunAsPythonInItsReader,
     prepare_function_node_to_evaluate,
 )
-from tatolab.stream import State, Stateful, Time, node
+from tatolab.sdk import State, Stateful, Time, node
 
 
 @node

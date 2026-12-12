@@ -4,23 +4,23 @@
 """The `@graph_generator` functions `test_opus_blocks.py` runs from the suite project."""
 
 from tatolab.opus import OpusDecoder, OpusEncoder
-from tatolab.stream import StreamBuilder, graph_generator
+from tatolab.sdk import CompBuilder, graph_generator
 
 from opus_blocks_probes import DecodedAudioBlockProbe, EncodedOpusMediaFrameProbe, StereoToneSource
 
 
 @graph_generator
-def an_opus_encoder_alone(stream_builder: StreamBuilder) -> None:
-    stream_builder.add(OpusEncoder)
+def an_opus_encoder_alone(comp_builder: CompBuilder) -> None:
+    comp_builder.add(OpusEncoder)
 
 
 @graph_generator
-def an_opus_decoder_alone(stream_builder: StreamBuilder) -> None:
-    stream_builder.add(OpusDecoder)
+def an_opus_decoder_alone(comp_builder: CompBuilder) -> None:
+    comp_builder.add(OpusDecoder)
 
 
 @graph_generator
-def stereo_tone_through_the_opus_pair_probed_on_both_links(stream_builder: StreamBuilder) -> None:
+def stereo_tone_through_the_opus_pair_probed_on_both_links(comp_builder: CompBuilder) -> None:
     """A stereo tone encoded and decoded back, with no Python in the codec path.
 
     `StereoToneSource → OpusEncoder → OpusDecoder`, a probe fanned off each of
@@ -39,16 +39,16 @@ def stereo_tone_through_the_opus_pair_probed_on_both_links(stream_builder: Strea
     packet — there is no rechunker between them and no configuration that
     could add one.
     """
-    source = stream_builder.add(StereoToneSource)
-    encoder = stream_builder.add(OpusEncoder)
-    decoder = stream_builder.add(OpusDecoder)
-    encoded_probe = stream_builder.add(EncodedOpusMediaFrameProbe)
-    decoded_probe = stream_builder.add(DecodedAudioBlockProbe)
+    source = comp_builder.add(StereoToneSource)
+    encoder = comp_builder.add(OpusEncoder)
+    decoder = comp_builder.add(OpusDecoder)
+    encoded_probe = comp_builder.add(EncodedOpusMediaFrameProbe)
+    decoded_probe = comp_builder.add(DecodedAudioBlockProbe)
 
-    stream_builder.connect(source.output("audio"), encoder.input("audio"))
-    stream_builder.connect(encoder.output("encoded_audio"), decoder.input("encoded_audio"))
-    stream_builder.connect(
+    comp_builder.connect(source.output("audio"), encoder.input("audio"))
+    comp_builder.connect(encoder.output("encoded_audio"), decoder.input("encoded_audio"))
+    comp_builder.connect(
         encoder.output("encoded_audio"),
         encoded_probe.input("encoded_audio_from_upstream"),
     )
-    stream_builder.connect(decoder.output("audio"), decoded_probe.input("audio_from_upstream"))
+    comp_builder.connect(decoder.output("audio"), decoded_probe.input("audio_from_upstream"))

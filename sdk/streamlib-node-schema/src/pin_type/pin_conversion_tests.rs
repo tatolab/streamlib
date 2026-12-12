@@ -154,7 +154,7 @@ fn a_conversion_of_any_other_shape_is_refused_naming_the_node_type() {
             .expect_err("a conversion of another shape")
             .to_string();
         assert!(
-            refusal.contains("`tatolab.stream:TensorToTexture` states that it is a conversion"),
+            refusal.contains("`tatolab.sdk:TensorToTexture` states that it is a conversion"),
             "{refusal}"
         );
         assert!(refusal.contains(why), "{refusal}");

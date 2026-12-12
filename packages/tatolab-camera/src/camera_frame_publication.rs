@@ -62,7 +62,7 @@ impl fmt::Display for CameraCaptureRefusal {
 impl std::error::Error for CameraCaptureRefusal {}
 
 impl From<CameraCaptureRefusal> for PyErr {
-    /// The camera's own refusal as `tatolab.stream.DeviceRefused`, so the node shows the
+    /// The camera's own refusal as `tatolab.sdk.DeviceRefused`, so the node shows the
     /// camera's kind; any other refusal as an `OSError`.
     fn from(refusal: CameraCaptureRefusal) -> Self {
         match refusal.why_the_camera_refused {

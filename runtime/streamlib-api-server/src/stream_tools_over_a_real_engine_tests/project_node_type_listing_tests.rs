@@ -9,7 +9,7 @@ use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener
 
 /// A venv interpreter whose node type listing keeps the request it was sent in
 /// `listing-request.json` and prints `listing.json`, which a test writes first.
-pub(super) const STUB_VENV_INTERPRETER_PRINTING_THE_PROJECTS_NODE_TYPE_LISTING: &str = "#!/bin/sh\ncase \"$*\" in\n  *tatolab.stream._project_node_type_listing_entry*) cat > listing-request.json; cat listing.json ;;\nesac\nexit 0\n";
+pub(super) const STUB_VENV_INTERPRETER_PRINTING_THE_PROJECTS_NODE_TYPE_LISTING: &str = "#!/bin/sh\ncase \"$*\" in\n  *tatolab.sdk._project_node_type_listing_entry*) cat > listing-request.json; cat listing.json ;;\nesac\nexit 0\n";
 
 /// Project `cell` imports project `arm`: the listing is sent the Python files of `arm`'s folder
 /// under `imports/` as they are on disk and nothing else of it, and answers each source as the
@@ -23,7 +23,7 @@ async fn a_projects_node_types_are_listed_with_each_imports_python_sources_in_it
         .expect("the arm's nodes directory");
     std::fs::write(
         arm.path().join("nodes/gripper.py"),
-        "from tatolab.stream import node\n",
+        "from tatolab.sdk import node\n",
     )
     .expect("the arm's node code");
     let cell = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("main"));
@@ -113,7 +113,7 @@ async fn a_projects_node_types_are_listed_with_each_imports_python_sources_in_it
         request,
         json!({ "dependencies": [{
             "project": arm.project, "folder": folder, "version": version,
-            "files": { "nodes/gripper.py": "from tatolab.stream import node\n" },
+            "files": { "nodes/gripper.py": "from tatolab.sdk import node\n" },
         }] })
     );
 }

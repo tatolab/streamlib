@@ -18,7 +18,7 @@ from typing import Any, Sequence
 
 import numpy
 
-from tatolab.stream import RuntimeContextLimitedAccess
+from tatolab.sdk import RuntimeContextLimitedAccess
 
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 

@@ -20,7 +20,7 @@ the fixture started.
 import os
 
 from tatolab.moq import MoqGateway, MoqTrack, MoqTrackSend
-from tatolab.stream import StreamBuilder
+from tatolab.sdk import CompBuilder
 from tatolab.testpattern import TestPatternSource
 
 from tatolab.h264 import H264Encoder
@@ -41,21 +41,21 @@ def broadcast_of_owned_device_encoder_stream(stream_number: int) -> str:
 
 
 def test_pattern_through_an_owned_device_encoder(
-    stream_builder: StreamBuilder, stream_number: int
+    comp_builder: CompBuilder, stream_number: int
 ) -> None:
     """Add `test_pattern_<n>` → `encoder_<n>` and send the encoder's `encoded_video` to the relay."""
     relay_url = os.environ.get(FIXTURE_RELAY_URL_VARIABLE)
     if not relay_url:
         raise SystemExit(f"{FIXTURE_RELAY_URL_VARIABLE} is unset, so the stream names no relay")
-    test_pattern = stream_builder.add(
+    test_pattern = comp_builder.add(
         TestPatternSource, name=f"test_pattern_{stream_number}"
     )
-    encoder = stream_builder.add(
+    encoder = comp_builder.add(
         H264Encoder,
         name=f"encoder_{stream_number}",
         input_values={"keyframe_interval_seconds": ENCODER_KEYFRAME_INTERVAL_SECONDS},
     )
-    gateway = stream_builder.add(
+    gateway = comp_builder.add(
         MoqGateway,
         name=f"gateway_{stream_number}",
         input_values={
@@ -64,13 +64,13 @@ def test_pattern_through_an_owned_device_encoder(
             "broadcast": broadcast_of_owned_device_encoder_stream(stream_number),
         },
     )
-    encoded_video_track = stream_builder.add(
+    encoded_video_track = comp_builder.add(
         MoqTrack,
         name=f"encoded_video_track_{stream_number}",
         input_values={"track": ENCODED_VIDEO_TRACK},
     )
-    stream_builder.connect(gateway.output("connection"), encoded_video_track.input("gateway"))
-    send = stream_builder.add(MoqTrackSend, name=f"send_{stream_number}")
-    stream_builder.connect(encoded_video_track.output("connection"), send.input("track"))
-    stream_builder.connect(test_pattern.output("video"), encoder.input("video"))
-    stream_builder.connect(encoder.output("encoded_video"), send.input("content"))
+    comp_builder.connect(gateway.output("connection"), encoded_video_track.input("gateway"))
+    send = comp_builder.add(MoqTrackSend, name=f"send_{stream_number}")
+    comp_builder.connect(encoded_video_track.output("connection"), send.input("track"))
+    comp_builder.connect(test_pattern.output("video"), encoder.input("video"))
+    comp_builder.connect(encoder.output("encoded_video"), send.input("content"))

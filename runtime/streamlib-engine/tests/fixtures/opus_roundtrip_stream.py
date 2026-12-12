@@ -35,7 +35,7 @@ import known_audio_signal_source
 from captured_audio_waveform_recorder import SECONDS_TO_RECORD, CapturedAudioWaveformRecorder
 from known_audio_signal_source import KnownAudioSignalSource
 from tatolab.opus import OpusDecoder, OpusEncoder
-from tatolab.stream import StreamBuilder, graph_generator
+from tatolab.sdk import CompBuilder, graph_generator
 
 # What the source will ever publish, derived rather than named so it cannot
 # drift when the signal changes.
@@ -55,7 +55,7 @@ LONGEST_RECORDABLE_SECONDS = PUBLISHED_SECONDS - 0.02
 
 
 @graph_generator
-def known_signal_through_opus_and_back(stream_builder: StreamBuilder) -> None:
+def known_signal_through_opus_and_back(comp_builder: CompBuilder) -> None:
     if not os.environ.get("STREAMLIB_CAPTURED_WAVEFORM"):
         raise ValueError("STREAMLIB_CAPTURED_WAVEFORM names no file to write the decoded audio to")
     # Refused here rather than left to the recorder, which would simply never
@@ -69,11 +69,11 @@ def known_signal_through_opus_and_back(stream_builder: StreamBuilder) -> None:
             "the decoder discards the encoder's lookahead on top of that"
         )
 
-    signal = stream_builder.add(KnownAudioSignalSource)
-    encoder = stream_builder.add(OpusEncoder)
-    decoder = stream_builder.add(OpusDecoder)
-    recorder = stream_builder.add(CapturedAudioWaveformRecorder)
+    signal = comp_builder.add(KnownAudioSignalSource)
+    encoder = comp_builder.add(OpusEncoder)
+    decoder = comp_builder.add(OpusDecoder)
+    recorder = comp_builder.add(CapturedAudioWaveformRecorder)
 
-    stream_builder.connect(signal.output("audio"), encoder.input("audio"))
-    stream_builder.connect(encoder.output("encoded_audio"), decoder.input("encoded_audio"))
-    stream_builder.connect(decoder.output("audio"), recorder.input("audio_from_upstream"))
+    comp_builder.connect(signal.output("audio"), encoder.input("audio"))
+    comp_builder.connect(encoder.output("encoded_audio"), decoder.input("encoded_audio"))
+    comp_builder.connect(decoder.output("audio"), recorder.input("audio_from_upstream"))

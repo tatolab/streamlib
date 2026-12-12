@@ -24,7 +24,7 @@ from __future__ import annotations
 import os
 from typing import Annotated
 
-from tatolab.stream import (
+from tatolab.sdk import (
     Description,
     Input,
     InputPin,

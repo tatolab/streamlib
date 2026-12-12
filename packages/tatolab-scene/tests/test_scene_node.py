@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tatolab.stream import Asset, Transform
+from tatolab.sdk import Asset, Transform
 
 import tatolab.scene
 import tatolab.scene.scene_render_opened_stage

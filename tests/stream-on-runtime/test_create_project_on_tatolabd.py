@@ -98,11 +98,11 @@ UV_SOURCES_TABLE_HEADER = "[tool.uv.sources]"
 
 
 def point_the_scaffolds_tatolab_distributions_at_this_checkout(project_directory: Path) -> None:
-    """Have uv take `tatolab-stream` from this checkout, as the suite tests it, in the one
+    """Have uv take `tatolab-sdk` from this checkout, as the suite tests it, in the one
     `[tool.uv.sources]` table the project holds; its core modules stay the wheels the runtime
     unit carries."""
     checkout_path_of_each_distribution = {
-        "tatolab-stream": str(REPOSITORY_ROOT / "sdk" / "tatolab-stream"),
+        "tatolab-sdk": str(REPOSITORY_ROOT / "sdk" / "tatolab-sdk"),
     }
     pyproject_path = project_directory / "pyproject.toml"
     pyproject_lines = [
@@ -129,13 +129,13 @@ FIRST_PARTY_MODULE_LINKS_DIRECTORY = ".tatolab/first-party-imports"
 
 
 def assert_every_first_party_package_came_from_the_runtime_unit(project_directory: Path) -> None:
-    """The project's `tatolab-stream` and core modules are path sources through links to the
+    """The project's `tatolab-sdk` and core modules are path sources through links to the
     wheels the runtime unit carries, installed in its `.venv`."""
     pyproject = tomllib.loads((project_directory / "pyproject.toml").read_text(encoding="utf-8"))
     uv_sources = pyproject["tool"]["uv"]["sources"]
     site_packages = next((project_directory / ".venv" / "lib").glob("python3*/site-packages"))
     for escaped_distribution_name in (
-        "tatolab_stream",
+        "tatolab_sdk",
         "tatolab_testpattern",
         "tatolab_compositor",
     ):

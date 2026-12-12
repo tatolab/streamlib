@@ -11,7 +11,7 @@ fn each_reason_reads_back_as_itself_across_the_engine_and_the_table() {
     }
 }
 
-/// The engine and the table spell each reason alike, as `tatolab.stream.DeviceRefused` does.
+/// The engine and the table spell each reason alike, as `tatolab.sdk.DeviceRefused` does.
 #[test]
 fn each_reason_is_spelled_alike_by_the_engine_and_the_table() {
     for why in WhyTheDeviceRefused::EVERY {

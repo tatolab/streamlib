@@ -43,7 +43,7 @@ async fn two_textures_of_different_formats_connect_through_a_texture_format_conv
     let inserted = the_inserted_node_in(&saved);
     let inserted_uuid = inserted["id"].as_str().expect("a UUID").to_owned();
     assert_eq!(
-        inserted["type"], "tatolab.stream:TextureFormatConvert",
+        inserted["type"], "tatolab.sdk:TextureFormatConvert",
         "{saved}"
     );
     assert_eq!(inserted["studio"]["collapsed"], true, "{saved}");
@@ -69,7 +69,7 @@ async fn two_textures_of_different_formats_connect_through_a_texture_format_conv
     let added_nodes = applied["added_nodes"].as_array().expect("added_nodes");
     assert_eq!(added_nodes.len(), 1, "{applied}");
     assert_eq!(
-        added_nodes[0]["node_type"], "tatolab.stream:TextureFormatConvert",
+        added_nodes[0]["node_type"], "tatolab.sdk:TextureFormatConvert",
         "{applied}"
     );
     assert_eq!(
@@ -165,7 +165,7 @@ fn a_project_whose_main_stream_holds_a_graph_input_saved_with_a_default()
             { "id": MODEL_NODE_UUID, "name": "model", "type": node_type.as_str(),
               "studio": { "position": [200.0, 100.0] } },
             { "id": GRAPH_INPUT_NODE_UUID, "name": "brightness",
-              "type": "tatolab.stream:GraphInput",
+              "type": "tatolab.sdk:GraphInput",
               "input_values": { "port": "brightness", "pin_type": { "type": "float" },
                                 "default": 0.5, "range": [0.0, 1.0] } },
         ],

@@ -58,7 +58,7 @@ def write_the_stream_whose_node_module_raises(project_directory: Path) -> None:
 
 
 def a_project_with_no_venv(project_directory: Path) -> Path:
-    """A project depending on this checkout's `tatolab-stream`, pinned to this
+    """A project depending on this checkout's `tatolab-sdk`, pinned to this
     interpreter's Python, with no `.venv`."""
     project_directory.mkdir()
     (project_directory / "pyproject.toml").write_text(
@@ -66,13 +66,13 @@ def a_project_with_no_venv(project_directory: Path) -> Path:
         'name = "venv-made-by-the-runtime-unit-uv"\n'
         'version = "0"\n'
         'requires-python = ">=3.12"\n'
-        'dependencies = ["tatolab-stream"]\n'
+        'dependencies = ["tatolab-sdk"]\n'
         "\n"
         "[tool.uv]\n"
         "package = false\n"
         "\n"
         "[tool.uv.sources]\n"
-        f'tatolab-stream = {{ path = "{REPOSITORY_ROOT / "sdk" / "tatolab-stream"}" }}\n',
+        f'tatolab-sdk = {{ path = "{REPOSITORY_ROOT / "sdk" / "tatolab-sdk"}" }}\n',
         encoding="utf-8",
     )
     (project_directory / ".python-version").write_text(
@@ -96,7 +96,7 @@ def assert_uv_made_a_venv_whose_interpreter_runs(project_directory: Path) -> Non
     assert "\nuv = " in venv_configuration, venv_configuration
     interpreter = project_directory / ".venv" / "bin" / "python"
     probed = subprocess.run(
-        [str(interpreter), "-I", "-c", "import tatolab.stream"],
+        [str(interpreter), "-I", "-c", "import tatolab.sdk"],
         capture_output=True,
         text=True,
         timeout=VENV_INTERPRETER_PROBE_TIMEOUT_SECONDS,

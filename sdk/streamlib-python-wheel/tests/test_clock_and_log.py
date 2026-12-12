@@ -4,16 +4,16 @@
 """The clock surface against the runtime that backs it, without an engine.
 
 `monotonic_now_ns` and `start_monotonic_timer` are pure kernel-facing calls,
-so none of this needs a GPU. What `tatolab.stream` declares about them, and
+so none of this needs a GPU. What `tatolab.sdk` declares about them, and
 where `log.*` sends its records, is the stream suite's
-(`sdk/tatolab-stream/tests/test_clock_and_log.py`).
+(`sdk/tatolab-sdk/tests/test_clock_and_log.py`).
 """
 
 import pytest
 
 from engine_media_clock import engine_media_clock_now_ns
 from tatolab.runtime import _engine
-from tatolab.stream import monotonic_now_ns, start_monotonic_timer
+from tatolab.sdk import monotonic_now_ns, start_monotonic_timer
 
 # Small, so the one wiring test below returns at once.
 TIMER_TEST_INTERVAL_NS = 1_000_000
@@ -63,7 +63,7 @@ def test_a_timer_is_started_by_a_function_that_builds_the_native_timer():
 
 def test_the_runtime_exports_exactly_one_name_for_the_monotonic_clock():
     """The native module's half of the one-clock rule the stream suite holds
-    `tatolab.stream` to.
+    `tatolab.sdk` to.
     """
     assert {name for name in dir(_engine) if name.endswith("_now_ns")} == {
         "monotonic_now_ns"

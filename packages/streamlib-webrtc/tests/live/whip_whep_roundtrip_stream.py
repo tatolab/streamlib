@@ -37,7 +37,7 @@ from tatolab.moq import MoqGateway, MoqTrack, MoqTrackSend
 from tatolab.speaker import SpeakerSink
 from tatolab.opus import OpusDecoder, OpusEncoder
 from tatolab.webrtc import WhepPlayer, WhipPublisher
-from tatolab.stream import StreamBuilder, graph_generator
+from tatolab.sdk import CompBuilder, graph_generator
 from tatolab.testpattern import TestPatternSource
 
 # Stated rather than left to the encoder's own default, so the baseline is
@@ -78,77 +78,77 @@ def _session_configuration(url_variable: str, token_variable: str) -> dict[str, 
 
 
 @graph_generator
-def test_pattern_and_microphone_published_over_whip(stream_builder: StreamBuilder) -> None:
+def test_pattern_and_microphone_published_over_whip(comp_builder: CompBuilder) -> None:
     audio_capture_device = os.environ.get("STREAMLIB_AUDIO_CAPTURE_DEVICE_ID")
 
-    publisher = stream_builder.add(
+    publisher = comp_builder.add(
         WhipPublisher,
         input_values=_session_configuration(
             PUBLISH_URL_VARIABLE, "STREAMLIB_WHIP_BEARER_TOKEN"
         ),
         name="publisher",
     )
-    test_pattern = stream_builder.add(
+    test_pattern = comp_builder.add(
         TestPatternSource, name="test_pattern"
     )
-    video_encoder = stream_builder.add(
+    video_encoder = comp_builder.add(
         H264Encoder,
         input_values={"keyframe_interval_seconds": ENCODER_KEYFRAME_INTERVAL_SECONDS},
         name="video_encoder",
     )
-    microphone = stream_builder.add(
+    microphone = comp_builder.add(
         MicrophoneSource,
         input_values={"device_id": audio_capture_device} if audio_capture_device else {},
         name="microphone",
     )
-    audio_encoder = stream_builder.add(OpusEncoder, name="audio_encoder")
+    audio_encoder = comp_builder.add(OpusEncoder, name="audio_encoder")
 
-    stream_builder.connect(test_pattern.output("video"), video_encoder.input("video"))
-    stream_builder.connect(video_encoder.output("encoded_video"), publisher.input("tracks"))
-    stream_builder.connect(microphone.output("audio"), audio_encoder.input("audio"))
-    stream_builder.connect(audio_encoder.output("encoded_audio"), publisher.input("tracks"))
+    comp_builder.connect(test_pattern.output("video"), video_encoder.input("video"))
+    comp_builder.connect(video_encoder.output("encoded_video"), publisher.input("tracks"))
+    comp_builder.connect(microphone.output("audio"), audio_encoder.input("audio"))
+    comp_builder.connect(audio_encoder.output("encoded_audio"), publisher.input("tracks"))
 
 
 @graph_generator
 def the_same_input_played_back_over_whep_through_the_decoders(
-    stream_builder: StreamBuilder,
+    comp_builder: CompBuilder,
 ) -> None:
-    player = stream_builder.add(
+    player = comp_builder.add(
         WhepPlayer,
         input_values=_session_configuration(
             PLAYBACK_URL_VARIABLE, "STREAMLIB_WHEP_BEARER_TOKEN"
         ),
         name="player",
     )
-    video_decoder = stream_builder.add(H264Decoder, name="video_decoder")
-    audio_decoder = stream_builder.add(OpusDecoder, name="audio_decoder")
-    speaker = stream_builder.add(SpeakerSink, name="speaker")
+    video_decoder = comp_builder.add(H264Decoder, name="video_decoder")
+    audio_decoder = comp_builder.add(OpusDecoder, name="audio_decoder")
+    speaker = comp_builder.add(SpeakerSink, name="speaker")
 
-    stream_builder.connect(
+    comp_builder.connect(
         player.output("encoded_video"), video_decoder.input("encoded_video")
     )
-    stream_builder.connect(
+    comp_builder.connect(
         player.output("encoded_audio"), audio_decoder.input("encoded_audio")
     )
-    stream_builder.connect(audio_decoder.output("audio"), speaker.input("audio"))
+    comp_builder.connect(audio_decoder.output("audio"), speaker.input("audio"))
 
     relay_url = os.environ.get(FIXTURE_RELAY_URL_VARIABLE)
     if not relay_url:
         raise SystemExit(f"{FIXTURE_RELAY_URL_VARIABLE} is unset, so the receiver names no relay")
-    gateway = stream_builder.add(
+    gateway = comp_builder.add(
         MoqGateway,
         input_values={"kind": "moq-relay", "relay_url": relay_url, "broadcast": RECEIVER_BROADCAST},
         name="gateway",
     )
-    player_encoded_video_track = stream_builder.add(
+    player_encoded_video_track = comp_builder.add(
         MoqTrack,
         input_values={"track": PLAYER_ENCODED_VIDEO_TRACK},
         name="player_encoded_video_track",
     )
-    stream_builder.connect(gateway.output("connection"), player_encoded_video_track.input("gateway"))
-    send = stream_builder.add(MoqTrackSend, name="send")
-    stream_builder.connect(player_encoded_video_track.output("connection"), send.input("track"))
-    sink = stream_builder.add(DecodedVideoFrameSink, name="sink")
+    comp_builder.connect(gateway.output("connection"), player_encoded_video_track.input("gateway"))
+    send = comp_builder.add(MoqTrackSend, name="send")
+    comp_builder.connect(player_encoded_video_track.output("connection"), send.input("track"))
+    sink = comp_builder.add(DecodedVideoFrameSink, name="sink")
 
-    stream_builder.connect(player.output("encoded_video"), send.input("content"))
-    stream_builder.connect(video_decoder.output("video"), sink.input("video_from_upstream"))
+    comp_builder.connect(player.output("encoded_video"), send.input("content"))
+    comp_builder.connect(video_decoder.output("video"), sink.input("video_from_upstream"))

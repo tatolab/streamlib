@@ -31,23 +31,23 @@ use crate::error::{SchemaError, SchemaResult};
 pub struct NodeClassImportPath(String);
 
 /// The module a stream imports every built-in node's class from, so a
-/// built-in's type is `tatolab.stream:<Class>`.
-pub const BUILT_IN_NODE_CLASS_MODULE: &str = "tatolab.stream";
+/// built-in's type is `tatolab.sdk:<Class>`.
+pub const BUILT_IN_NODE_CLASS_MODULE: &str = "tatolab.sdk";
 
 /// The import path a graph names `GraphInput` by, in the built-in node module.
-pub const GRAPH_INPUT_NODE_TYPE: &str = "tatolab.stream:GraphInput";
+pub const GRAPH_INPUT_NODE_TYPE: &str = "tatolab.sdk:GraphInput";
 
 /// The import path a graph names `GraphOutput` by, in the built-in node module.
-pub const GRAPH_OUTPUT_NODE_TYPE: &str = "tatolab.stream:GraphOutput";
+pub const GRAPH_OUTPUT_NODE_TYPE: &str = "tatolab.sdk:GraphOutput";
 
 /// The import path a graph names `SetVariable` by, in the built-in node module.
-pub const SET_VARIABLE_NODE_TYPE: &str = "tatolab.stream:SetVariable";
+pub const SET_VARIABLE_NODE_TYPE: &str = "tatolab.sdk:SetVariable";
 
 /// The import path a graph names `GetVariable` by, in the built-in node module.
-pub const GET_VARIABLE_NODE_TYPE: &str = "tatolab.stream:GetVariable";
+pub const GET_VARIABLE_NODE_TYPE: &str = "tatolab.sdk:GetVariable";
 
 /// The import path a graph names `Constant` by, in the built-in node module.
-pub const CONSTANT_NODE_TYPE: &str = "tatolab.stream:Constant";
+pub const CONSTANT_NODE_TYPE: &str = "tatolab.sdk:Constant";
 
 /// Whether `node_type` is `GraphInput` or `GraphOutput`.
 pub fn is_a_graph_interface_node_type(node_type: &str) -> bool {
@@ -212,7 +212,7 @@ mod tests {
     fn a_built_in_nodes_type_is_its_class_in_the_stream_package() {
         let audio_to_tensor = NodeClassImportPath::of_built_in_node("AudioToTensor");
 
-        assert_eq!(audio_to_tensor.as_str(), "tatolab.stream:AudioToTensor");
+        assert_eq!(audio_to_tensor.as_str(), "tatolab.sdk:AudioToTensor");
         assert!(audio_to_tensor.names_a_built_in_node());
     }
 
@@ -222,7 +222,7 @@ mod tests {
             PYTHON_PATH,
             RUST_PATH,
             "tatolab.streaming:CameraSource",
-            "tatolab.stream.nodes:CameraSource",
+            "tatolab.sdk.nodes:CameraSource",
             "streamlib_media_builtins::camera_source::CameraSource",
         ] {
             assert!(
@@ -257,7 +257,7 @@ mod tests {
         for not_in_an_import in [
             PYTHON_PATH,
             RUST_PATH,
-            "tatolab.stream:CameraSource",
+            "tatolab.sdk:CameraSource",
             "/nodes.gripper:Gripper",
             "imports/robot-arm/nodes.gripper",
             "imports/robot-arm/:Gripper",

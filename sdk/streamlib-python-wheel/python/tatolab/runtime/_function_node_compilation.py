@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
-from tatolab.stream import NodeLinkDataAccess
+from tatolab.sdk import NodeLinkDataAccess
 
 from tatolab.runtime._function_node_carried_values import (
     FunctionNodeCompiledToItsEvaluateEntry,

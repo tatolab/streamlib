@@ -25,7 +25,7 @@ from tatolab.runtime._function_node_compilation import (
     compile_function_node_to_its_evaluate_entry,
     prepare_function_node_to_evaluate,
 )
-from tatolab.stream import (
+from tatolab.sdk import (
     NodeDeclarationRefusal,
     NumberRange,
     NumberUnit,
@@ -34,7 +34,7 @@ from tatolab.stream import (
     Stateful,
     node,
 )
-from tatolab.stream import _function_node_declaration
+from tatolab.sdk import _function_node_declaration
 
 from function_node_test_nodes import (
     Phase,
@@ -349,7 +349,7 @@ def test_a_body_run_as_python_answers_each_number_output_as_a_float():
     assert spelled == [4.0] and isinstance(spelled[0], float)
 
 
-def test_the_runtime_spells_the_unread_message_value_type_as_tatolab_stream_does():
+def test_the_runtime_spells_the_unread_message_value_type_as_tatolab_sdk_does():
     assert UNREAD_MESSAGE_VALUE_TYPE == _function_node_declaration.UNREAD_MESSAGE_VALUE_TYPE
 
 

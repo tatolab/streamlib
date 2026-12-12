@@ -17,10 +17,10 @@ use crate::core::compiler::compiler_ops::entry_run_in_the_projects_interpreter::
 use crate::core::compiler::compiler_ops::project_node_types_listed_from_source::PROJECT_NODE_TYPE_LISTING_BOUND;
 use crate::core::runtime::the_projects_venv_interpreter;
 
-/// The `tatolab.stream` module whose `-m` run checks a project's node declarations and prints
+/// The `tatolab.sdk` module whose `-m` run checks a project's node declarations and prints
 /// one line of JSON per module it finishes.
 pub const PYTHON_NODE_DECLARATION_CHECK_ENTRY_MODULE: &str =
-    "tatolab.stream._project_node_declaration_check_entry";
+    "tatolab.sdk._project_node_declaration_check_entry";
 
 /// The most of a check's standard output read.
 const PYTHON_NODE_DECLARATION_CHECK_STANDARD_OUTPUT_KEPT_BYTES: usize = 64 * 1024 * 1024;
@@ -196,7 +196,7 @@ fn the_check_a_run_wrote(
             Err(not_json) => {
                 why_it_did_not_finish = Some(format!(
                     "`{interpreter}` printed a line that is not JSON ({not_json}); its \
-                     `tatolab-stream` may differ from the runtime's. {quoted_standard_error}"
+                     `tatolab-sdk` may differ from the runtime's. {quoted_standard_error}"
                 ));
                 break;
             }
@@ -217,7 +217,7 @@ fn the_check_a_run_wrote(
         if let Err(not_read) = read_as_expected {
             why_it_did_not_finish = Some(format!(
                 "`{interpreter}` printed a line this runtime does not read ({not_read}); its \
-                 `tatolab-stream` may differ from the runtime's. {quoted_standard_error}"
+                 `tatolab-sdk` may differ from the runtime's. {quoted_standard_error}"
             ));
             break;
         }
@@ -245,7 +245,7 @@ fn the_check_a_run_wrote(
     let why_it_did_not_finish = why_it_did_not_finish.or_else(|| {
         if the_first_line {
             Some(format!(
-                "`{interpreter}` exited with {} and printed no check; its `tatolab-stream` may \
+                "`{interpreter}` exited with {} and printed no check; its `tatolab-sdk` may \
                  predate the declaration check. {quoted_standard_error}",
                 run.exit_status_rendered
             ))

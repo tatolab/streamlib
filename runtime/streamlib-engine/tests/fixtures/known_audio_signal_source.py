@@ -35,7 +35,7 @@ import os
 import numpy
 
 import known_audio_signal
-from tatolab.stream import Audio, OutputPin, RuntimeContextLimitedAccess, monotonic_now_ns, node
+from tatolab.sdk import Audio, OutputPin, RuntimeContextLimitedAccess, monotonic_now_ns, node
 
 # PipeWire's fixture sink is created with `audio.position=[FL FR]` and its arm
 # asks for `F32_LE`; a Mac's built-in speakers are two channels, and the

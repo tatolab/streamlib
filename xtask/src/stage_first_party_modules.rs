@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The first-party packages the runtime unit carries, `tatolab-stream` and the core
+//! The first-party packages the runtime unit carries, `tatolab-sdk` and the core
 //! modules, each built from its package in the workspace into one wheel in the unit's
 //! `lib/tatolab/imports/` beside the lend, from where the runtime installs it into every
 //! project's `.venv`.
@@ -15,10 +15,10 @@ use crate::build_runtime::{
 };
 
 /// The first-party packages the runtime unit carries, as the workspace-relative packages their
-/// wheels are built from: `tatolab-stream`, at the runtime's own commit, and the core modules.
+/// wheels are built from: `tatolab-sdk`, at the runtime's own commit, and the core modules.
 /// Each is pure Python; every other module is a project a project imports.
 pub const FIRST_PARTY_PACKAGES_THE_RUNTIME_UNIT_CARRIES_RELATIVE_TO_WORKSPACE: [&str; 3] = [
-    "sdk/tatolab-stream",
+    "sdk/tatolab-sdk",
     "packages/tatolab-compositor",
     "packages/tatolab-testpattern",
 ];

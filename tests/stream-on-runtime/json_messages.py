@@ -11,7 +11,7 @@ one unit of a plain byte stream instead, and reads it off an `InputPin[JsonMessa
 import json
 from typing import Annotated
 
-from tatolab.stream import EncodedVideo, StreamDelivery
+from tatolab.sdk import EncodedVideo, StreamDelivery
 
 #: An input that takes every message in order.
 JsonMessagesInOrder = Annotated[EncodedVideo, StreamDelivery("ordered")]

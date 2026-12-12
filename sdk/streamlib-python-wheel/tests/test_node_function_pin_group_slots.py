@@ -19,8 +19,8 @@ from tatolab.runtime._node_hosting import (
     class_node_pin_groups_of,
     the_slots_its_pin_groups_are_built_with,
 )
-from tatolab.stream import PinGroup, node
-from tatolab.stream._class_node_pins import InputPin, OutputPin
+from tatolab.sdk import PinGroup, node
+from tatolab.sdk._class_node_pins import InputPin, OutputPin
 
 
 @dataclass(frozen=True)

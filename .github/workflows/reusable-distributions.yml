@@ -1,7 +1,7 @@
 name: Distributions
 
 # The release channel: tatolab/release tags every release with cut-the-release.yml
-# and calls this to publish the core of it at that tag's version — the runtime, `tatolab-stream` to
+# and calls this to publish the core of it at that tag's version — the runtime, `tatolab-sdk` to
 # PyPI and the core modules the runtime unit carries to Tatolab's own package
 # index, https://get.tatolab.com/simple/. Every other first-party module
 # publishes after it, from reusable-module-distributions.yml, and a module that
@@ -21,7 +21,7 @@ name: Distributions
 # runtime tarball and for the credentials that publish it, so nothing uploads
 # unless everything built. This workflow builds and publishes and runs no tests:
 # distribution-checks.yml gates these same builds nightly on `main`. The Linux runtime
-# publishes after both, because a stream it scaffolds locks the `tatolab-stream`
+# publishes after both, because a stream it scaffolds locks the `tatolab-sdk`
 # PyPI holds; its core modules are wheels the tarball itself carries. A failed publish is
 # recovered by re-running the original run's failed job: PyPI and the index both
 # skip a file they hold byte for byte, and the Linux runtime overwrites a partial
@@ -63,8 +63,8 @@ env:
   PINNED_UV_VERSION: "0.12.23"
 
 jobs:
-  build-tatolab-stream-distribution:
-    name: tatolab-stream wheel and sdist
+  build-tatolab-sdk-distribution:
+    name: tatolab-sdk wheel and sdist
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
@@ -86,18 +86,18 @@ jobs:
       # Pure Python, so this one wheel serves every platform a stream runs on.
       # uv builds the sdist first and the wheel from it, so a file the sdist
       # drops is missing from the wheel too.
-      - name: Build the tatolab-stream wheel and sdist
-        run: uv build --out-dir sdk/tatolab-stream/dist sdk/tatolab-stream
+      - name: Build the tatolab-sdk wheel and sdist
+        run: uv build --out-dir sdk/tatolab-sdk/dist sdk/tatolab-sdk
 
-      # `release-distribution-tatolab-stream` is what publish-to-pypi uploads;
+      # `release-distribution-tatolab-sdk` is what publish-to-pypi uploads;
       # every other `release-distribution-*` artifact goes to Tatolab's index.
       - name: Keep the distributions for the upload
         uses: actions/upload-artifact@v7
         with:
-          name: release-distribution-tatolab-stream
+          name: release-distribution-tatolab-sdk
           path: |
-            sdk/tatolab-stream/dist/*.whl
-            sdk/tatolab-stream/dist/*.tar.gz
+            sdk/tatolab-sdk/dist/*.whl
+            sdk/tatolab-sdk/dist/*.tar.gz
           if-no-files-found: error
 
   # Pure Python, so one wheel serves every platform. A wheel only, as for every
@@ -197,11 +197,11 @@ jobs:
           done
 
   publish-to-pypi:
-    name: Publish tatolab-stream to PyPI
+    name: Publish tatolab-sdk to PyPI
     # A dry run skips the credentials check, and runs this regardless.
     if: ${{ !cancelled() && !failure() }}
     needs:
-      - build-tatolab-stream-distribution
+      - build-tatolab-sdk-distribution
       - build-tatolab-testpattern-distribution
       - build-tatolab-compositor-distribution
       - build-linux-runtime-tarball
@@ -218,10 +218,10 @@ jobs:
           # No checkout and nothing to resolve, so nothing to cache.
           enable-cache: false
 
-      - name: Collect the tatolab-stream this run built
+      - name: Collect the tatolab-sdk this run built
         uses: actions/download-artifact@v8
         with:
-          name: release-distribution-tatolab-stream
+          name: release-distribution-tatolab-sdk
           path: dist
 
       # Neither PyPI nor the index ever takes a file name twice, so a distribution
@@ -252,13 +252,13 @@ jobs:
           exit 1
 
       # Reads every file's metadata as the upload would, and uploads nothing.
-      - name: Check tatolab-stream without uploading
+      - name: Check tatolab-sdk without uploading
         if: inputs.dry_run
         run: uv publish --dry-run --trusted-publishing never dist/*
 
       # `--check-url` skips a file PyPI already holds byte for byte, so re-running
       # this job in the original run after a partial upload sends only the rest.
-      - name: Upload tatolab-stream to PyPI
+      - name: Upload tatolab-sdk to PyPI
         if: ${{ !inputs.dry_run }}
         env:
           UV_PUBLISH_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
@@ -272,7 +272,7 @@ jobs:
     name: Publish the core modules to get.tatolab.com/simple/
     if: ${{ !cancelled() && !failure() }}
     needs:
-      - build-tatolab-stream-distribution
+      - build-tatolab-sdk-distribution
       - build-tatolab-testpattern-distribution
       - build-tatolab-compositor-distribution
       - build-linux-runtime-tarball
@@ -309,8 +309,8 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Leave tatolab-stream to PyPI
-        run: rm -f dist/tatolab_stream-*
+      - name: Leave tatolab-sdk to PyPI
+        run: rm -f dist/tatolab_sdk-*
 
       # Neither PyPI nor the index ever takes a file name twice, so a distribution
       # uploaded at the wrong version cannot be replaced by the right one.

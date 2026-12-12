@@ -10,7 +10,7 @@ its input, so the pictures the test pattern renders reach the reader as they lef
 import json
 from typing import Annotated, Any, Callable
 
-from tatolab.stream import (
+from tatolab.sdk import (
     InputPin,
     OutputPin,
     RuntimeContextLimitedAccess,

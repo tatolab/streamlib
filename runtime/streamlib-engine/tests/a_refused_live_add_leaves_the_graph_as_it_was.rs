@@ -93,7 +93,7 @@ fn an_add_whose_node_the_running_stream_cannot_build_leaves_no_node() {
         serde_json::json!({
             "id": Uuid::new_v4(),
             "name": "leak_probe",
-            "type": "tatolab.stream:GraphInput",
+            "type": "tatolab.sdk:GraphInput",
             "input_values": {"port": "leak_probe", "pin_type": {"type": "video"}},
         }),
     )

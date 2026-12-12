@@ -26,7 +26,7 @@ __all__ = [
 ]
 
 #: The value types a function node's signature gives a String, a Menu, an Asset, a List and a
-#: bundle. Spelled here, not imported, because the `tatolab-stream` in a project's venv may
+#: bundle. Spelled here, not imported, because the `tatolab-sdk` in a project's venv may
 #: predate them, and the strings are the wire contract both sides hold.
 STORED_VALUE_TYPES = ("string", "menu", "asset", "list_of", "bundle")
 
@@ -78,7 +78,7 @@ def the_value_a_body_takes(
                 )
             return stored_value
         case {"type": "asset"}:
-            from tatolab.stream._pin_types import Asset
+            from tatolab.sdk._pin_types import Asset
 
             try:
                 return Asset.from_stored_value(stored_value)
@@ -113,7 +113,7 @@ def the_stored_value_of(pin_type: "dict[str, Any]", value: Any, what_it_is: str)
         case {"type": "boolean" | "integer" | "float" | "string" | "menu"}:
             return the_value_a_body_takes(pin_type, value, what_it_is)
         case {"type": "asset"}:
-            from tatolab.stream._pin_types import Asset
+            from tatolab.sdk._pin_types import Asset
 
             if type(value) is not Asset:
                 raise TypeError(f"{what_it_is} is an `Asset`, and the body gave {type(value).__name__}")
@@ -213,12 +213,12 @@ def _the_members_a_body_takes(
 
 
 def _the_value_class_of_parts_of(pin_type: "dict[str, Any]") -> Any:
-    """The `tatolab.stream` value class of `pin_type`, a Color, a Vector, a Rectangle or a Transform.
+    """The `tatolab.sdk` value class of `pin_type`, a Color, a Vector, a Rectangle or a Transform.
 
-    Imported here, not at the top, because the `tatolab-stream` in a project's venv may predate
+    Imported here, not at the top, because the `tatolab-sdk` in a project's venv may predate
     the value classes; only a node that declares one names its type.
     """
-    from tatolab.stream._pin_types import PIN_VALUE_CLASSES
+    from tatolab.sdk._pin_types import PIN_VALUE_CLASSES
 
     for value_class in PIN_VALUE_CLASSES:
         if value_class.pin_type == pin_type:

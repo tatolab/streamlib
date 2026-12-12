@@ -15,7 +15,7 @@ from typing import Any, cast
 import pytest
 
 from tatolab.runtime._class_node_fields import ClassNodeFields
-from tatolab.stream import Connection, Input, SoleReferrer, connection_type, node
+from tatolab.sdk import Connection, Input, SoleReferrer, connection_type, node
 
 
 @connection_type

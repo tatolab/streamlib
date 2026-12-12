@@ -1,11 +1,11 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A captured frame's color, each axis named the way `tatolab.stream.ColorInfo` names it.
+//! A captured frame's color, each axis named the way `tatolab.sdk.ColorInfo` names it.
 
 use tatolab_module_sdk::{MODULE_HOST_H273_UNSPECIFIED, ModuleHostImageFrameH273Color};
 
-/// The H.273 four-tuple, each axis spelled as `tatolab.stream.ColorInfo` spells it.
+/// The H.273 four-tuple, each axis spelled as `tatolab.sdk.ColorInfo` spells it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct CapturedFrameColorDescription {
     pub primaries: Option<&'static str>,

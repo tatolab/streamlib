@@ -4,7 +4,7 @@ name: Module Distributions
 # release's tag and published to Tatolab's own package index,
 # https://get.tatolab.com/simple/, at that release's version. It runs after
 # reusable-distributions.yml has published the core, so nothing here withholds
-# the runtime or `tatolab-stream`; a module that fails to build is left out
+# the runtime or `tatolab-sdk`; a module that fails to build is left out
 # and the rest still publish. A module missing from a release is recovered by
 # re-running its failed job in the original run: a new dispatch rebuilds every
 # module, whose compiled `_native` differs byte for byte from the files the
@@ -50,10 +50,10 @@ env:
   PINNED_UV_VERSION: "0.12.23"
 
 jobs:
-  # The catalog describes each module through the `tatolab-stream` of its own
+  # The catalog describes each module through the `tatolab-sdk` of its own
   # ref, built here; this one is never uploaded.
-  build-the-tatolab-stream-the-catalog-describes-with:
-    name: tatolab-stream wheel the catalog describes with
+  build-the-tatolab-sdk-the-catalog-describes-with:
+    name: tatolab-sdk wheel the catalog describes with
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
@@ -72,14 +72,14 @@ jobs:
           prune-cache: true
           version: ${{ env.PINNED_UV_VERSION }}
 
-      - name: Build the tatolab-stream wheel
-        run: uv build --wheel --out-dir sdk/tatolab-stream/dist sdk/tatolab-stream
+      - name: Build the tatolab-sdk wheel
+        run: uv build --wheel --out-dir sdk/tatolab-sdk/dist sdk/tatolab-sdk
 
       - name: Keep the wheel for the catalog
         uses: actions/upload-artifact@v7
         with:
-          name: catalog-tatolab-stream
-          path: sdk/tatolab-stream/dist/*.whl
+          name: catalog-tatolab-sdk
+          path: sdk/tatolab-sdk/dist/*.whl
           if-no-files-found: error
 
   # An extension is a standalone project built from the same ref. A named block
@@ -347,7 +347,7 @@ jobs:
     name: Publish the modules that built to get.tatolab.com/simple/
     if: ${{ !cancelled() }}
     needs:
-      - build-the-tatolab-stream-the-catalog-describes-with
+      - build-the-tatolab-sdk-the-catalog-describes-with
       - build-tatolab-webrtc-distribution
       - build-tatolab-microphone-distribution
       - build-tatolab-speaker-distribution
@@ -382,7 +382,7 @@ jobs:
           sparse-checkout: |
             scripts
             packages
-            sdk/tatolab-stream
+            sdk/tatolab-sdk
 
       - name: Install uv
         uses: astral-sh/setup-uv@v10.4.0
@@ -535,11 +535,11 @@ jobs:
             fi
           done
 
-      - name: Collect the tatolab-stream whose listing describes each module
+      - name: Collect the tatolab-sdk whose listing describes each module
         uses: actions/download-artifact@v8
         with:
-          name: catalog-tatolab-stream
-          path: /tmp/catalog-tatolab-stream
+          name: catalog-tatolab-sdk
+          path: /tmp/catalog-tatolab-sdk
 
       # Each module project's archive carries every wheel this run built for it, and the
       # catalog lists the nodes the runtime's own listing reads from the Linux one. A module
@@ -551,12 +551,12 @@ jobs:
           set -euo pipefail
           release_version="${RELEASE_TAG_NAME#v}"
           if [ -z "$release_version" ]; then
-            release_version="$(python3 -c "import tomllib; print(tomllib.load(open('sdk/tatolab-stream/pyproject.toml', 'rb'))['project']['version'])")"
+            release_version="$(python3 -c "import tomllib; print(tomllib.load(open('sdk/tatolab-sdk/pyproject.toml', 'rb'))['project']['version'])")"
           fi
           python3 scripts/tatolab_module_projects.py assemble . dist "$release_version" module-projects
           curl -fsSL "$GET_TATOLAB_COM_URL/catalog/v1.json" -o /tmp/catalog-it-replaces.json || rm -f /tmp/catalog-it-replaces.json
           python3 scripts/tatolab_module_projects.py write-catalog module-projects "$(command -v uv)" \
-            "$(ls /tmp/catalog-tatolab-stream/*.whl)" /tmp/catalog-it-replaces.json
+            "$(ls /tmp/catalog-tatolab-sdk/*.whl)" /tmp/catalog-it-replaces.json
           find module-projects -type f | sort
           cat module-projects/catalog/v1.json
 

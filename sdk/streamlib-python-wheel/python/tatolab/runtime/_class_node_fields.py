@@ -16,9 +16,9 @@ import time
 from collections.abc import Callable, Collection, Mapping
 from typing import Any, Optional
 
-from tatolab.stream import log
-from tatolab.stream._class_node_declaration import NO_DEFAULT, ClassNodeMember
-from tatolab.stream._node_context_protocols import LinkInputDataReader, NodeLinkDataAccess
+from tatolab.sdk import log
+from tatolab.sdk._class_node_declaration import NO_DEFAULT, ClassNodeMember
+from tatolab.sdk._node_context_protocols import LinkInputDataReader, NodeLinkDataAccess
 
 from tatolab.runtime._class_node_bound_pins import (
     ValueReadAtAnInputPort,
@@ -190,7 +190,7 @@ class ClassNodeFields:
             return stored_value
         pin_type = declared_pin_type["pin_type"]
         if pin_type["type"] == "pin_type_choice":
-            from tatolab.stream._pin_type_choice import PinTypeChoice
+            from tatolab.sdk._pin_type_choice import PinTypeChoice
 
             if not isinstance(stored_value, dict):
                 raise ValueError(f"{what_it_is} is {stored_value!r}, which names no pin type")
@@ -205,7 +205,7 @@ class ClassNodeFields:
 
 def _the_node_a_connection_brings(connection_type: str, stored_value: Any, what_it_is: str) -> Any:
     """The `Connection` naming the node a connection field's wire comes from, as the runtime stores it, `{"node": name}`."""
-    from tatolab.stream._connection_type_declaration import the_connection_to
+    from tatolab.sdk._connection_type_declaration import the_connection_to
 
     node_name = stored_value.get("node") if isinstance(stored_value, dict) else None
     if not isinstance(node_name, str):

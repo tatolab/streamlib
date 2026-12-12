@@ -17,9 +17,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from tatolab.stream import log
-from tatolab.stream.color_config import FollowedColorConfig
-from tatolab.stream.ocio_gpu import OCIO, TransformsDrawnFromTheFrame
+from tatolab.sdk import log
+from tatolab.sdk.color_config import FollowedColorConfig
+from tatolab.sdk.ocio_gpu import OCIO, TransformsDrawnFromTheFrame
 
 from .scene_render_frame_passes import CARD_LIGHT_FORMAT, FramePass
 from .scene_render_targets import SCENE_LINEAR_COLOR

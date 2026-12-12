@@ -31,7 +31,7 @@ from microphone_source_streams import (
     microphone_source_naming_an_unopenable_device,
     one_microphone_source_left_unnamed,
 )
-from tatolab.stream import run_graph_generator
+from tatolab.sdk import run_graph_generator
 
 READINESS_TIMEOUT_SECONDS = 10.0
 MICROPHONE_NODE_NAME = "microphonesource"
@@ -68,7 +68,7 @@ def test_the_microphone_publishes_blocks_a_python_node_reads_as_numpy(
     Channels block read as a numpy view by a Python node in its own
     node interpreter.
 
-    `stream_builder.add` with no `input_values` records `{}`, so this is also the
+    `comp_builder.add` with no `input_values` records `{}`, so this is also the
     added-without-values proof: every setting of the node has a
     default.
     """

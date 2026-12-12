@@ -20,7 +20,7 @@ import traceback
 
 from engine_media_clock import engine_media_clock_now_ns
 from json_messages import JsonMessagesInOrder, json_bytes, json_read
-from tatolab.stream import (
+from tatolab.sdk import (
     EncodedVideo,
     GpuContextFullAccess,
     GpuContextLimitedAccess,

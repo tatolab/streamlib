@@ -22,8 +22,8 @@ from typing import Any
 import pytest
 from tatolab.h264 import H264Decoder, H264Encoder
 from tatolab.opus import OpusDecoder, OpusEncoder
-from tatolab.stream import (
-    StreamBuilder,
+from tatolab.sdk import (
+    CompBuilder,
     graph_generator,
     run_graph_generator,
 )
@@ -33,52 +33,52 @@ pytestmark = pytest.mark.usefixtures("private_iceoryx2_domain_for_this_test_proc
 
 
 @graph_generator
-def the_whip_publisher_alone(stream_builder: StreamBuilder) -> None:
-    stream_builder.add(WhipPublisher, input_values={"url": "https://example.invalid/x"})
+def the_whip_publisher_alone(comp_builder: CompBuilder) -> None:
+    comp_builder.add(WhipPublisher, input_values={"url": "https://example.invalid/x"})
 
 
 @graph_generator
-def the_whep_player_alone(stream_builder: StreamBuilder) -> None:
-    stream_builder.add(WhepPlayer, input_values={"url": "https://example.invalid/x"})
+def the_whep_player_alone(comp_builder: CompBuilder) -> None:
+    comp_builder.add(WhepPlayer, input_values={"url": "https://example.invalid/x"})
 
 
 @graph_generator
-def the_publisher_fed_by_both_encoders(stream_builder: StreamBuilder) -> None:
-    video_encoder = stream_builder.add(H264Encoder)
-    audio_encoder = stream_builder.add(OpusEncoder)
-    publisher = stream_builder.add(
+def the_publisher_fed_by_both_encoders(comp_builder: CompBuilder) -> None:
+    video_encoder = comp_builder.add(H264Encoder)
+    audio_encoder = comp_builder.add(OpusEncoder)
+    publisher = comp_builder.add(
         WhipPublisher, input_values={"url": "https://example.invalid/whip"}
     )
 
-    stream_builder.connect(video_encoder.output("encoded_video"), publisher.input("tracks"))
-    stream_builder.connect(audio_encoder.output("encoded_audio"), publisher.input("tracks"))
+    comp_builder.connect(video_encoder.output("encoded_video"), publisher.input("tracks"))
+    comp_builder.connect(audio_encoder.output("encoded_audio"), publisher.input("tracks"))
 
 
 @graph_generator
-def the_player_feeding_both_decoders(stream_builder: StreamBuilder) -> None:
-    player = stream_builder.add(WhepPlayer, input_values={"url": "https://example.invalid/whep"})
-    video_decoder = stream_builder.add(H264Decoder)
-    audio_decoder = stream_builder.add(OpusDecoder)
+def the_player_feeding_both_decoders(comp_builder: CompBuilder) -> None:
+    player = comp_builder.add(WhepPlayer, input_values={"url": "https://example.invalid/whep"})
+    video_decoder = comp_builder.add(H264Decoder)
+    audio_decoder = comp_builder.add(OpusDecoder)
 
-    stream_builder.connect(
+    comp_builder.connect(
         player.output("encoded_video"), video_decoder.input("encoded_video")
     )
-    stream_builder.connect(
+    comp_builder.connect(
         player.output("encoded_audio"), audio_decoder.input("encoded_audio")
     )
 
 
 @graph_generator
-def a_publish_and_play_round_trip(stream_builder: StreamBuilder) -> None:
-    encoder = stream_builder.add(H264Encoder)
-    publisher = stream_builder.add(
+def a_publish_and_play_round_trip(comp_builder: CompBuilder) -> None:
+    encoder = comp_builder.add(H264Encoder)
+    publisher = comp_builder.add(
         WhipPublisher, input_values={"url": "https://example.invalid/whip"}
     )
-    player = stream_builder.add(WhepPlayer, input_values={"url": "https://example.invalid/whep"})
-    decoder = stream_builder.add(H264Decoder)
+    player = comp_builder.add(WhepPlayer, input_values={"url": "https://example.invalid/whep"})
+    decoder = comp_builder.add(H264Decoder)
 
-    stream_builder.connect(encoder.output("encoded_video"), publisher.input("tracks"))
-    stream_builder.connect(player.output("encoded_video"), decoder.input("encoded_video"))
+    comp_builder.connect(encoder.output("encoded_video"), publisher.input("tracks"))
+    comp_builder.connect(player.output("encoded_video"), decoder.input("encoded_video"))
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
@@ -312,7 +312,7 @@ def write_a_project_holding_the_graph(
 
 
 def node_names_loaded_by_tatolabd(
-    stream_function: "Callable[[StreamBuilder], None]",
+    stream_function: "Callable[[CompBuilder], None]",
     working_directory: Path,
     tatolabd: TatolabdWithNoVulkanDriver,
 ) -> "list[str]":

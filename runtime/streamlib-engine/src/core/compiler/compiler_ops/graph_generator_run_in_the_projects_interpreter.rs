@@ -17,10 +17,9 @@ use super::entry_run_in_the_projects_interpreter::{
 use crate::core::error::{Error, Result};
 use crate::core::runtime::StreamEnvironment;
 
-/// The `tatolab.stream` module whose `-m` run runs one graph generator and prints the
+/// The `tatolab.sdk` module whose `-m` run runs one graph generator and prints the
 /// document of that run on standard output.
-pub(crate) const GRAPH_GENERATOR_RUN_ENTRY_MODULE: &str =
-    "tatolab.stream._graph_generator_run_entry";
+pub(crate) const GRAPH_GENERATOR_RUN_ENTRY_MODULE: &str = "tatolab.sdk._graph_generator_run_entry";
 
 /// How long one generator run may take before it is killed and refused.
 pub(crate) const GRAPH_GENERATOR_RUN_BOUND: Duration = Duration::from_secs(60);

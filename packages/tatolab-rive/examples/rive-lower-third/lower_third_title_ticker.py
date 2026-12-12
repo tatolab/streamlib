@@ -6,7 +6,7 @@
 from typing import Annotated, Callable
 
 from tatolab.rive import ViewModelValues
-from tatolab.stream import Description, Input, Label, OutputPin, RuntimeContextLimitedAccess, node
+from tatolab.sdk import Description, Input, Label, OutputPin, RuntimeContextLimitedAccess, node
 
 
 @node(execution="continuous", interval_ms=1000)

@@ -11,7 +11,7 @@ swap the mean for a call to a model server and the app keeps its frame rate.
 from typing import Annotated, Callable
 
 import numpy
-from tatolab.stream import (
+from tatolab.sdk import (
     Description,
     InputPin,
     Label,

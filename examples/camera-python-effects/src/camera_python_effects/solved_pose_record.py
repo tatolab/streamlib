@@ -14,7 +14,7 @@ from collections.abc import Buffer
 from dataclasses import dataclass
 from typing import Any, Literal, Self, TypedDict, get_args
 
-from tatolab.stream import named_pin_type
+from tatolab.sdk import named_pin_type
 
 __all__ = [
     "POSE_PROVENANCES",

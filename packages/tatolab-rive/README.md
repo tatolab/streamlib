@@ -1,7 +1,7 @@
 # tatolab-rive
 
 A Rive animation as a stream source, built the way a third party builds one: a
-standalone maturin wheel that depends on `tatolab-stream`, `pyo3`,
+standalone maturin wheel that depends on `tatolab-sdk`, `pyo3`,
 `tatolab-module-sdk` and the consumer RHI, and on no engine crate.
 
 It runs on Linux and on macOS, where its Vulkan draws through MoltenVK.
@@ -38,7 +38,7 @@ The compositor's `video` is seen in Tato Studio's viewer, and the source's threa
 
 ```bash
 cargo fmt --all --check && cargo test --locked --lib && cargo clippy --locked --lib --all-targets -- -D warnings
-uv venv --python 3.12 .venv && VIRTUAL_ENV=.venv uv pip install ../../sdk/tatolab-stream mypy
+uv venv --python 3.12 .venv && VIRTUAL_ENV=.venv uv pip install ../../sdk/tatolab-sdk mypy
 VIRTUAL_ENV=.venv uvx maturin@1.9.6 develop
 .venv/bin/python -m mypy.stubtest tatolab.rive._native && uvx pyright@1.1.411
 ```

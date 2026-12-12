@@ -6,7 +6,7 @@
 from typing import Annotated, Callable
 
 from tatolab.browser import PageMessage
-from tatolab.stream import Description, Label, OutputPin, RuntimeContextLimitedAccess, node
+from tatolab.sdk import Description, Label, OutputPin, RuntimeContextLimitedAccess, node
 
 from ..lower_third_template import DEMO_RUNDOWN
 

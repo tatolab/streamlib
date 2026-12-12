@@ -20,7 +20,7 @@ import pytest
 
 from tatolab.runtime._node_the_wheel_hosts import link_input_data_reader_of
 from tatolab.runtime import _engine
-from tatolab.stream import (
+from tatolab.sdk import (
     Message,
     NodeLinkDataAccess,
     PortPayloadBorrow,

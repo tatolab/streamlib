@@ -41,7 +41,7 @@ tatolab dev
 ```
 
 On its first load the runtime makes the project's `.venv`. It installs
-`tatolab-stream`, `tatolab-camera` and `tatolab-ai` from Tatolab's package
+`tatolab-sdk`, `tatolab-camera` and `tatolab-ai` from Tatolab's package
 index, the modules of the runtime's own release. The core nodes come from the
 `core-nodes` import. `tatolab dev` follows the project's log and loads the
 project again whenever you save an edit. Ctrl-C ends it and leaves the stream

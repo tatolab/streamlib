@@ -27,7 +27,7 @@ pytestmark = pytest.mark.requires_gpu
 
 CORE_NODES_IMPORT_FOLDER = "imports/core-nodes"
 
-CONSTANT_NODE_TYPE = "tatolab.stream:Constant"
+CONSTANT_NODE_TYPE = "tatolab.sdk:Constant"
 
 #: The project's first load makes its venv.
 PROJECT_LOAD_TIMEOUT_SECONDS = 900.0
@@ -41,14 +41,14 @@ PYPROJECT = """\
 name = "a-mix"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["tatolab-stream"]
+dependencies = ["tatolab-sdk"]
 """
 
 NODES_OF_THE_PROJECT = '''\
 from typing import Callable
 import json
 
-from tatolab.stream import InputPin, RuntimeContextLimitedAccess, Vector2, log, node
+from tatolab.sdk import InputPin, RuntimeContextLimitedAccess, Vector2, log, node
 
 
 @node.meta(description="A Vector of two as one number: x plus ten times y.")

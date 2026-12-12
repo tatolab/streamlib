@@ -82,7 +82,7 @@ tatolab dev
 
 You should hear a steady C major chord.
 
-The runtime makes the project's `.venv` on its first load: it installs `tatolab-stream` from PyPI — the authoring surface — and
+The runtime makes the project's `.venv` on its first load: it installs `tatolab-sdk` from PyPI — the authoring surface — and
 `numpy`, which the nodes use, and builds `tatolab-speaker` from this checkout,
 as an editable path dependency (`[tool.uv.sources]` in `pyproject.toml`); the
 module is a maturin project, so the build needs a Rust toolchain. The runtime

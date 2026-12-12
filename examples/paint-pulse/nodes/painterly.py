@@ -11,7 +11,7 @@ finish it. Every number is a pin, so it can be driven by any Float, the music in
 
 from __future__ import annotations
 
-from tatolab.stream import Texture, node
+from tatolab.sdk import Texture, node
 
 
 @node.meta(

@@ -1,7 +1,7 @@
 # tatolab-testpattern
 
 The sample stream's test pattern, built the way a third party builds a node: an
-ordinary Python package that depends on `tatolab-stream` and on no engine crate.
+ordinary Python package that depends on `tatolab-sdk` and on no engine crate.
 Its GPU work is one compute kernel built through `create_compute_kernel`, the
 surface every node is handed.
 
@@ -19,13 +19,13 @@ surface every node is handed.
 ```python
 from tatolab.testpattern import TestPatternSource
 
-source = stream_builder.add(TestPatternSource, config={"width": 1920, "height": 1080})
+source = comp_builder.add(TestPatternSource, config={"width": 1920, "height": 1080})
 ```
 
 ## Check it
 
 ```bash
-uv venv --python 3.12 .venv && VIRTUAL_ENV=.venv uv pip install ../../sdk/tatolab-stream -e . pytest
+uv venv --python 3.12 .venv && VIRTUAL_ENV=.venv uv pip install ../../sdk/tatolab-sdk -e . pytest
 .venv/bin/pytest tests && uvx pyright@1.1.411
 ```
 

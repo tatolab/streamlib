@@ -18,7 +18,7 @@ import struct
 from importlib import resources
 from typing import Annotated, Callable
 
-from tatolab.stream import (
+from tatolab.sdk import (
     ColorInfo,
     Description,
     GpuContextFullAccess,

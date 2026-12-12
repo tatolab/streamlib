@@ -53,11 +53,11 @@ fn an_image_variable_read_by_two_readers(
         "project_id": "image-variable",
         "nodes": [
             {"name": "camera", "type": camera.as_str()},
-            {"name": "set-camera", "type": "tatolab.stream:SetVariable",
+            {"name": "set-camera", "type": "tatolab.sdk:SetVariable",
              "input_values": {"variable": "camera"}},
-            {"name": "get-camera", "type": "tatolab.stream:GetVariable",
+            {"name": "get-camera", "type": "tatolab.sdk:GetVariable",
              "input_values": {"variable": "camera"}},
-            {"name": "get-camera-2", "type": "tatolab.stream:GetVariable",
+            {"name": "get-camera-2", "type": "tatolab.sdk:GetVariable",
              "input_values": {"variable": "camera"}},
             {"name": "front", "type": camera.as_str().replace("VariableCamera", "VariableDisplay")},
             {"name": "back", "type": second_reader.as_str()}
@@ -184,9 +184,9 @@ fn a_variable_holding_a_gateway_reference_renders_a_reference_edge_and_loads_bac
         "project_id": "gateway-variable",
         "nodes": [
             {"name": "cloudflare", "type": gateway.as_str()},
-            {"name": "set-connection", "type": "tatolab.stream:SetVariable",
+            {"name": "set-connection", "type": "tatolab.sdk:SetVariable",
              "input_values": {"variable": "connection", "node_reference": {"node": "cloudflare"}}},
-            {"name": "get-connection", "type": "tatolab.stream:GetVariable",
+            {"name": "get-connection", "type": "tatolab.sdk:GetVariable",
              "input_values": {"variable": "connection"}},
             {"name": "camera-track", "type": track_import_path.as_str(),
              "input_values": {"gateway": {"node": "get-connection"}}}
@@ -254,9 +254,9 @@ fn a_streams_interface_renders_as_drawn_loads_back_and_a_type_that_does_not_conn
             "project_id": "interface",
             "nodes": [
                 {"name": "camera", "type": camera.as_str()},
-                {"name": "camera-out", "type": "tatolab.stream:GraphOutput",
+                {"name": "camera-out", "type": "tatolab.sdk:GraphOutput",
                  "input_values": {"port": "Camera", "pin_type": output_pin_type}},
-                {"name": "overlay-in", "type": "tatolab.stream:GraphInput",
+                {"name": "overlay-in", "type": "tatolab.sdk:GraphInput",
                  "input_values": {"port": "overlay", "pin_type": {"type": "texture"}}},
                 {"name": "display", "type": display.as_str()}
             ],

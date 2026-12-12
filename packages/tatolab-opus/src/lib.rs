@@ -27,7 +27,7 @@ use crate::encoded_packet_to_audio_block_decoder::{
 use crate::opus_codec_refusal::OpusCodecNotice;
 
 /// What a node logs, as `(level, message)` with `level` naming the
-/// `tatolab.stream.log` function to log it through.
+/// `tatolab.sdk.log` function to log it through.
 type OpusCodecNoticeForPython = (&'static str, String);
 
 fn notices_for_python(notices: Vec<OpusCodecNotice>) -> Vec<OpusCodecNoticeForPython> {

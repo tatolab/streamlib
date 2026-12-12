@@ -3,7 +3,7 @@
 
 //! First-party media built-ins: native pre-built blocks statically linked
 //! into the wheel and instantiated from Python by configuration
-//! (`stream_builder.add(AudioToTensor)`), whose per-frame paths never enter the
+//! (`comp_builder.add(AudioToTensor)`), whose per-frame paths never enter the
 //! interpreter.
 //!
 //! Written against the SDK's handle-shaped primitives only — pixel-buffer
@@ -143,7 +143,7 @@ mod built_in_node_type_tests {
     use super::*;
 
     /// Every built-in this floor registers, each held to its class in
-    /// `tatolab.stream` — its authored name, which the descriptor carries.
+    /// `tatolab.sdk` — its authored name, which the descriptor carries.
     fn every_built_in_registered_on_this_floor() -> Vec<NodeClassImportPath> {
         register_media_builtin_node_types();
         let built_ins: Vec<NodeClassImportPath> = NODE_REGISTRY
@@ -156,7 +156,7 @@ mod built_in_node_type_tests {
                     NodeClassImportPath::of_built_in_node(
                         descriptor.node_class_short_name.as_str()
                     ),
-                    "a built-in's type is its authored name in `tatolab.stream`"
+                    "a built-in's type is its authored name in `tatolab.sdk`"
                 );
                 descriptor.node_class_import_path
             })

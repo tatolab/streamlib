@@ -21,7 +21,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Annotated
 
-from tatolab.stream import (
+from tatolab.sdk import (
     ComputeKernel,
     Description,
     GpuContextLimitedAccess,

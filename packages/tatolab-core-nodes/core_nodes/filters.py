@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from tatolab.stream import Color, FinishOff, Texture, node
+from tatolab.sdk import Color, FinishOff, Texture, node
 
 
 @node.meta(

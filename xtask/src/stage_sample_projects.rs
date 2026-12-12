@@ -386,7 +386,7 @@ mod tests {
     #[test]
     fn a_samples_first_party_requirements_are_floored_and_resolved_from_the_tatolab_index() {
         let staged = pyproject_of_a_sample_standing_on_its_own(
-            "[project]\nname = \"lens\"\ndependencies = [\n    \"tatolab-stream>=0.54.3\",\n    \
+            "[project]\nname = \"lens\"\ndependencies = [\n    \"tatolab-sdk>=0.54.3\",\n    \
              # The camera.\n    \"tatolab-camera\",\n    \"numpy>=2.1\",\n]\n\n\
              [tool.uv.sources]\ntatolab-camera = { path = \"../../packages/tatolab-camera\", \
              editable = true }\n",
@@ -400,7 +400,7 @@ mod tests {
         assert_eq!(
             staged_pyproject["project"]["dependencies"],
             toml::Value::try_from([
-                "tatolab-stream>=0.70.1",
+                "tatolab-sdk>=0.70.1",
                 "tatolab-camera>=0.70.1",
                 "numpy>=2.1"
             ])
@@ -426,7 +426,7 @@ mod tests {
     #[test]
     fn a_sample_of_a_unit_proven_under_a_test_root_keeps_its_workspace_path_sources_absolute() {
         let staged = pyproject_of_a_sample_standing_on_its_own(
-            "[project]\nname = \"lens\"\ndependencies = [\"tatolab-stream>=0.54.3\", \
+            "[project]\nname = \"lens\"\ndependencies = [\"tatolab-sdk>=0.54.3\", \
              \"tatolab-camera\"]\n\n\
              [tool.uv.sources]\ntorch = { index = \"pytorch\" }\n\n\
              [tool.tatolab.workspace-sources]\ntatolab-camera = { path = \
@@ -440,7 +440,7 @@ mod tests {
         let staged_pyproject: toml::Table = staged.parse().unwrap();
         assert_eq!(
             staged_pyproject["project"]["dependencies"],
-            toml::Value::try_from(["tatolab-stream>=0.70.1", "tatolab-camera>=0.70.1"]).unwrap()
+            toml::Value::try_from(["tatolab-sdk>=0.70.1", "tatolab-camera>=0.70.1"]).unwrap()
         );
         let sources = &staged_pyproject["tool"]["uv"]["sources"];
         assert_eq!(

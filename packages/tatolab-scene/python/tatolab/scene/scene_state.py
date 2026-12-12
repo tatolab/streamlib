@@ -12,7 +12,7 @@ from collections.abc import Buffer
 from dataclasses import dataclass, field
 from typing import Any, Self
 
-from tatolab.stream import named_pin_type
+from tatolab.sdk import named_pin_type
 
 #: How often a `Scene` drives its prims with the numbers wired into `prim_inputs` and sends its
 #: stage, and a `Model` sends the scene on: once a frame at 60 frames a second, so a prop a wire

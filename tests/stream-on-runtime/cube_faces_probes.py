@@ -16,7 +16,7 @@ from collections.abc import Callable
 from typing import Annotated
 
 import numpy
-from tatolab.stream import (
+from tatolab.sdk import (
     InputPin,
     NodeOutputTextureRing,
     OutputPin,

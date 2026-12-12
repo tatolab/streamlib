@@ -126,7 +126,7 @@
         ]
       },
       "name": "brightness",
-      "type": "tatolab.stream:GraphInput"
+      "type": "tatolab.sdk:GraphInput"
     },
     {
       "id": "5c0d7e2a-8b14-4f39-a6e1-3d92b07c4f58",
@@ -142,7 +142,7 @@
         "value": 0.1
       },
       "name": "warmth_base",
-      "type": "tatolab.stream:GraphInput"
+      "type": "tatolab.sdk:GraphInput"
     },
     {
       "id": "e3a91c5f-62d8-4b7e-9f14-8c0b5d2a7e63",
@@ -159,7 +159,7 @@
         "value": 2
       },
       "name": "caption_lines",
-      "type": "tatolab.stream:GraphInput"
+      "type": "tatolab.sdk:GraphInput"
     },
     {
       "id": "2f44fe9c-94cb-4bf0-af2c-b91345adc7c9",
@@ -222,7 +222,7 @@
         "value": 0.1
       },
       "name": "level_saved",
-      "type": "tatolab.stream:GraphInput"
+      "type": "tatolab.sdk:GraphInput"
     },
     {
       "id": "4a7f1d38-c26e-4b95-8e03-1f6b9d2c7a50",
@@ -239,7 +239,7 @@
         "value": true
       },
       "name": "accent_saved",
-      "type": "tatolab.stream:GraphInput"
+      "type": "tatolab.sdk:GraphInput"
     },
     {
       "id": "6d3e9a15-b84c-4f27-a1d6-5c8f0e3b9a72",

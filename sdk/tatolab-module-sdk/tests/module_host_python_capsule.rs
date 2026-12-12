@@ -491,7 +491,7 @@ fn a_device_refusal_raises_as_device_refused_and_reads_back_as_itself_for_each_r
         let device_refused_module = PyModule::from_code(
             python,
             &std::ffi::CString::new(include_str!(
-                "../../tatolab-stream/tatolab/stream/_device_refused.py"
+                "../../tatolab-sdk/tatolab/sdk/_device_refused.py"
             ))
             .unwrap(),
             c"_device_refused.py",

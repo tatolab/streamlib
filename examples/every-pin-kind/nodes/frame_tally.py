@@ -9,7 +9,7 @@ Its picture input is a Texture, and its `tally` output is a `Tally` bundle.
 from dataclasses import dataclass
 from typing import Annotated, Callable
 
-from tatolab.stream import (
+from tatolab.sdk import (
     Description,
     Input,
     InputPin,

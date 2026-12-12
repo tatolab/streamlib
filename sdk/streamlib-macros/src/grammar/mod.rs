@@ -324,7 +324,7 @@ pub(crate) struct ParsedNodeAttr {
     pub execution: NodeSchemaExecution,
     pub scheduling: Option<ThreadPriority>,
     /// Whether this is one of the runtime's built-in nodes, typed
-    /// `tatolab.stream:<node name>` rather than by its module path.
+    /// `tatolab.sdk:<node name>` rather than by its module path.
     pub built_in_node: bool,
     pub paced_by_real_time: bool,
     pub inputs: Vec<ParsedPort>,

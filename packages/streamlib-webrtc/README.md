@@ -14,7 +14,7 @@ In a stream project:
 uv add tatolab-webrtc
 ```
 
-It installs from PyPI with the `tatolab-stream` package it depends on. Once it is installed, the
+It installs from PyPI with the `tatolab-sdk` package it depends on. Once it is installed, the
 node catalog lists both nodes under the stream's `installed` section, before a graph names one.
 
 ```python

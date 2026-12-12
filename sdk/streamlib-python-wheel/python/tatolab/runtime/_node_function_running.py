@@ -24,11 +24,11 @@ import time
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Callable, Optional, TypeVar
 
-from tatolab.stream._class_node_construction import build_pin_group_slot
-from tatolab.stream._class_node_pin_group import PIN_GROUP_SLOT_PORT_NAME_SEPARATOR
+from tatolab.sdk._class_node_construction import build_pin_group_slot
+from tatolab.sdk._class_node_pin_group import PIN_GROUP_SLOT_PORT_NAME_SEPARATOR
 
-from tatolab.stream._node_declaration import NODE_DECLARATION_EXECUTION_STAMP
-from tatolab.stream._pin_declaration import NO_DEFAULT
+from tatolab.sdk._node_declaration import NODE_DECLARATION_EXECUTION_STAMP
+from tatolab.sdk._pin_declaration import NO_DEFAULT
 
 from tatolab.runtime._engine import (
     BuildsOfANodeScopeComputedValue,
@@ -38,8 +38,8 @@ from tatolab.runtime._engine import (
 )
 
 if TYPE_CHECKING:
-    from tatolab.stream._class_node_declaration import ClassNodeMember, ClassNodePinGroup
-    from tatolab.stream._node_function import NodeFunction
+    from tatolab.sdk._class_node_declaration import ClassNodeMember, ClassNodePinGroup
+    from tatolab.sdk._node_function import NodeFunction
 
     BindPins = Callable[["tuple[ClassNodeMember, ...]"], "Mapping[str, object]"]
     """The pin object of each pin of the members given, by its port's name."""
@@ -132,7 +132,7 @@ class NodeFunctionRunning:
             self._arguments[member.attribute] = scope_input
         self._slots_of_each_group: "dict[str, _SlotsOfAPinGroup]" = {}
         self._input_of_each_group: "dict[str, NodeScopeInput]" = {}
-        # A `NodeFunction` of a `tatolab-stream` that predates pin groups holds none.
+        # A `NodeFunction` of a `tatolab-sdk` that predates pin groups holds none.
         for pin_group in getattr(node_function, "pin_groups", ()):
             slots = _SlotsOfAPinGroup(node_function, pin_group, bind_pins)
             slots.take_values(values_to_build_with)

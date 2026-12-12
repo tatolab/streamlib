@@ -74,7 +74,7 @@ evaluation, starting at 0, so Add with 1 on its other input counts up through on
 ```bash
 cd packages/tatolab-core-nodes
 uv venv --python 3.12 .venv
-VIRTUAL_ENV="$PWD/.venv" uv pip install pytest numpy pillow -e ../../sdk/tatolab-stream
+VIRTUAL_ENV="$PWD/.venv" uv pip install pytest numpy pillow -e ../../sdk/tatolab-sdk
 .venv/bin/python -m pytest tests -v
 ```
 

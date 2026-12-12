@@ -22,7 +22,7 @@ const TREMOLO_TEMPLATE_SHA256: &str =
 const TREMOLO_WRITTEN_SHA256: &str =
     "dee38b6e167bbb9c5c32c30cce07d5845cf553971ce025df3f0c6f4bd7e3ffea";
 /// The Tremolo node the agent writes.
-const TREMOLO_SOURCE: &str = "from tatolab.stream import node\n\n\n@node\ndef Tremolo(level: float = 1.0, depth: float = 0.5) -> float:\n    \"\"\"`level` dipped by `depth`.\"\"\"\n    return level * (1.0 - depth)\n";
+const TREMOLO_SOURCE: &str = "from tatolab.sdk import node\n\n\n@node\ndef Tremolo(level: float = 1.0, depth: float = 0.5) -> float:\n    \"\"\"`level` dipped by `depth`.\"\"\"\n    return level * (1.0 - depth)\n";
 
 pub(in crate::control_operations) const LIST_PROJECT_FILES: ControlOperationExample =
     ControlOperationExample {

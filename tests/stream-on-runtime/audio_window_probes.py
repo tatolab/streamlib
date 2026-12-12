@@ -19,7 +19,7 @@ import math
 from typing import Annotated, Callable, Optional
 
 import numpy
-from tatolab.stream import (
+from tatolab.sdk import (
     Audio,
     AudioWindowContract,
     InputPin,

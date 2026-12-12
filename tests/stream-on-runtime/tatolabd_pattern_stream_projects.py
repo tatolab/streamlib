@@ -34,22 +34,22 @@ BRAVO_STREAM_FUNCTION = "bravo_pattern"
 #: Every project stream here: a test pattern into a node that reads its frames.
 PROJECT_STREAM_SOURCE_TEMPLATE = '''\
 from frame_reader import PatternFrameReader
-from tatolab.stream import StreamBuilder, graph_generator
+from tatolab.sdk import CompBuilder, graph_generator
 from tatolab.testpattern import TestPatternSource
 
 
 @graph_generator
-def {stream_function_name}(stream_builder: StreamBuilder) -> None:
-    pattern = stream_builder.add(
+def {stream_function_name}(comp_builder: CompBuilder) -> None:
+    pattern = comp_builder.add(
         TestPatternSource, name="pattern", input_values={{"width": 320, "height": 180}}
     )
-    reader = stream_builder.add(PatternFrameReader, name="reader")
-    stream_builder.connect(pattern.output("video"), reader.input("video_from_upstream"))
+    reader = comp_builder.add(PatternFrameReader, name="reader")
+    comp_builder.connect(pattern.output("video"), reader.input("video_from_upstream"))
 '''
 PROJECT_FRAME_READER_SOURCE = '''\
 from typing import Annotated, Callable
 
-from tatolab.stream import InputPin, RuntimeContextLimitedAccess, StreamDelivery, Texture, node
+from tatolab.sdk import InputPin, RuntimeContextLimitedAccess, StreamDelivery, Texture, node
 
 
 @node(execution="reactive")

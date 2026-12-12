@@ -34,14 +34,14 @@ pub fn run(workspace_root: &Path) -> Result<()> {
     for repository_path in &report.repository_paths_holding_an_init {
         failure_lines.push(format!(
             "{repository_path}: makes `tatolab` a regular package — it must stay a PEP 420 \
-             namespace, or the lent `tatolab.runtime` and the venv's `tatolab.stream` stop \
+             namespace, or the lent `tatolab.runtime` and the venv's `tatolab.sdk` stop \
              merging"
         ));
     }
     for lend_path in &report.lend_paths_holding_an_init {
         failure_lines.push(format!(
             "{}: the runtime unit's lend holds a `tatolab/__init__.py` — every node \
-             interpreter borrowing it would lose the venv's `tatolab.stream`",
+             interpreter borrowing it would lose the venv's `tatolab.sdk`",
             lend_path.display()
         ));
     }
@@ -108,7 +108,7 @@ pub fn ensure_lend_directory_keeps_tatolab_a_namespace(lend_directory: &Path) ->
     anyhow::ensure!(
         lend_paths_holding_an_init.is_empty(),
         "the lend at {} holds {} — `tatolab` must stay a PEP 420 namespace package, or every \
-         node interpreter borrowing this lend loses the venv's `tatolab.stream`",
+         node interpreter borrowing this lend loses the venv's `tatolab.sdk`",
         lend_directory.display(),
         lend_paths_holding_an_init
             .iter()
@@ -144,7 +144,7 @@ mod tests {
         write_file(
             &workspace
                 .path()
-                .join("sdk/tatolab-stream/tatolab/stream/__init__.py"),
+                .join("sdk/tatolab-sdk/tatolab/sdk/__init__.py"),
             "",
         );
         std::process::Command::new("git")
@@ -187,16 +187,14 @@ mod tests {
     fn a_tatolab_init_in_the_tree_is_refused_naming_the_path() {
         let workspace = workspace_with_namespace_portions();
         write_file(
-            &workspace
-                .path()
-                .join("sdk/tatolab-stream/tatolab/__init__.py"),
+            &workspace.path().join("sdk/tatolab-sdk/tatolab/__init__.py"),
             "",
         );
 
         let gate_failure = run(workspace.path()).unwrap_err().to_string();
 
         assert!(
-            gate_failure.contains("sdk/tatolab-stream/tatolab/__init__.py"),
+            gate_failure.contains("sdk/tatolab-sdk/tatolab/__init__.py"),
             "{gate_failure}"
         );
     }

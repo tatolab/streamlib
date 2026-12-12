@@ -17,30 +17,27 @@ use super::link_data_access::{PythonLinkInputDataReader, PythonLinkOutputDataWri
 use super::store_scoped_to_this_node::PythonStoreScopedToThisNode;
 use streamlib::sdk::node_interpreter::{
     NODE_INTERPRETER_NODE_NAME_ENVIRONMENT_VARIABLE,
-    NODE_INTERPRETER_STREAM_ID_ENVIRONMENT_VARIABLE,
-    NODE_INTERPRETER_STREAM_PROJECT_DIRECTORY_ENVIRONMENT_VARIABLE,
-    SURFACE_SHARE_CHANNEL_ENVIRONMENT_VARIABLE,
+    NODE_INTERPRETER_PROJECT_DIRECTORY_ENVIRONMENT_VARIABLE,
+    NODE_INTERPRETER_PROJECT_ID_ENVIRONMENT_VARIABLE, SURFACE_SHARE_CHANNEL_ENVIRONMENT_VARIABLE,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::NodeContentsRowOnTheWire;
 
-/// The stream and node a helper's node is, as its parent named them at spawn;
+/// The project and node a helper's node is, as its parent named them at spawn;
 /// each is empty in a process no parent spawned.
 #[derive(Clone)]
-struct StreamAndNodeTheHelperHosts {
+struct ProjectAndNodeTheHelperHosts {
     node_name: String,
-    stream_id: String,
-    stream_project_directory: String,
+    project_id: String,
+    project_directory: String,
 }
 
-impl StreamAndNodeTheHelperHosts {
+impl ProjectAndNodeTheHelperHosts {
     fn named_by_the_parent_at_spawn() -> Self {
         let named = |variable: &str| std::env::var(variable).unwrap_or_default();
         Self {
             node_name: named(NODE_INTERPRETER_NODE_NAME_ENVIRONMENT_VARIABLE),
-            stream_id: named(NODE_INTERPRETER_STREAM_ID_ENVIRONMENT_VARIABLE),
-            stream_project_directory: named(
-                NODE_INTERPRETER_STREAM_PROJECT_DIRECTORY_ENVIRONMENT_VARIABLE,
-            ),
+            project_id: named(NODE_INTERPRETER_PROJECT_ID_ENVIRONMENT_VARIABLE),
+            project_directory: named(NODE_INTERPRETER_PROJECT_DIRECTORY_ENVIRONMENT_VARIABLE),
         }
     }
 
@@ -53,7 +50,7 @@ impl StreamAndNodeTheHelperHosts {
             })
         };
         let asset = uuid_named_by(asset, "an asset")?;
-        let project_directory = std::path::Path::new(&self.stream_project_directory);
+        let project_directory = std::path::Path::new(&self.project_directory);
         let content_path = match from_project {
             None => streamlib_project_repository::the_file_of_an_asset(project_directory, asset),
             Some(from_project) => streamlib_project_repository::the_file_of_an_imported_asset(
@@ -203,11 +200,11 @@ fn record_a_contents_editor(
     Ok(())
 }
 
-#[pyclass(name = "RuntimeContextFullAccess", module = "tatolab.stream", frozen)]
+#[pyclass(name = "RuntimeContextFullAccess", module = "tatolab.sdk", frozen)]
 pub(crate) struct PythonRuntimeContextFullAccess {
     runtime_id: String,
     node_run_id: String,
-    stream_and_node: StreamAndNodeTheHelperHosts,
+    project_and_node: ProjectAndNodeTheHelperHosts,
     link_input_data_reader: Py<PythonLinkInputDataReader>,
     link_output_data_writer: Py<PythonLinkOutputDataWriter>,
     gpu_limited_access_context: Py<PythonGpuContextLimitedAccess>,
@@ -279,7 +276,7 @@ pub(crate) fn open_runtime_context_full_access_for_helper_process(
     Ok(PythonRuntimeContextFullAccess {
         runtime_id,
         node_run_id: node_id,
-        stream_and_node: StreamAndNodeTheHelperHosts::named_by_the_parent_at_spawn(),
+        project_and_node: ProjectAndNodeTheHelperHosts::named_by_the_parent_at_spawn(),
         link_input_data_reader: Py::new(
             python,
             PythonLinkInputDataReader {
@@ -335,7 +332,7 @@ pub(crate) fn limited_access_view_of_runtime_context_for_helper_process(
     PythonRuntimeContextLimitedAccess {
         runtime_id: full_access_context.runtime_id.clone(),
         node_run_id: full_access_context.node_run_id.clone(),
-        stream_and_node: full_access_context.stream_and_node.clone(),
+        project_and_node: full_access_context.project_and_node.clone(),
         link_input_data_reader: full_access_context.link_input_data_reader.clone_ref(python),
         link_output_data_writer: full_access_context
             .link_output_data_writer
@@ -437,7 +434,7 @@ impl PythonRuntimeContextFullAccess {
 
     /// Which clock the node's stream runs on and where it stands.
     #[getter]
-    fn stream_clock(&self) -> PythonStreamClockReading {
+    fn project_clock(&self) -> PythonStreamClockReading {
         PythonStreamClockReading::now()
     }
 
@@ -482,24 +479,25 @@ impl PythonRuntimeContextFullAccess {
 
     #[getter]
     fn node_name(&self) -> String {
-        self.stream_and_node.node_name.clone()
+        self.project_and_node.node_name.clone()
     }
 
     #[getter]
-    fn stream_id(&self) -> String {
-        self.stream_and_node.stream_id.clone()
+    fn project_id(&self) -> String {
+        self.project_and_node.project_id.clone()
     }
 
     #[getter]
-    fn stream_project_directory(&self) -> String {
-        self.stream_and_node.stream_project_directory.clone()
+    fn project_directory(&self) -> String {
+        self.project_and_node.project_directory.clone()
     }
 
     /// Where the bytes of the asset `asset` sit, the project's own or with `from_project` the
     /// dependency's at its pin, to open and read but never write.
     #[pyo3(signature = (asset, from_project = None))]
     fn asset_content_path(&self, asset: &str, from_project: Option<&str>) -> PyResult<String> {
-        self.stream_and_node.asset_content_path(asset, from_project)
+        self.project_and_node
+            .asset_content_path(asset, from_project)
     }
 
     /// Report the node running but not ready, in `reason`'s words, in place of
@@ -583,15 +581,11 @@ impl PythonRuntimeContextFullAccess {
 ///
 /// `gpu_full_access` is deliberately absent — reaching for it raises
 /// `AttributeError`, mirroring the Rust capability split.
-#[pyclass(
-    name = "RuntimeContextLimitedAccess",
-    module = "tatolab.stream",
-    frozen
-)]
+#[pyclass(name = "RuntimeContextLimitedAccess", module = "tatolab.sdk", frozen)]
 pub(crate) struct PythonRuntimeContextLimitedAccess {
     runtime_id: String,
     node_run_id: String,
-    stream_and_node: StreamAndNodeTheHelperHosts,
+    project_and_node: ProjectAndNodeTheHelperHosts,
     link_input_data_reader: Py<PythonLinkInputDataReader>,
     link_output_data_writer: Py<PythonLinkOutputDataWriter>,
     gpu_limited_access_context: Py<PythonGpuContextLimitedAccess>,
@@ -617,7 +611,7 @@ impl PythonRuntimeContextLimitedAccess {
 
     /// Which clock the node's stream runs on and where it stands.
     #[getter]
-    fn stream_clock(&self) -> PythonStreamClockReading {
+    fn project_clock(&self) -> PythonStreamClockReading {
         PythonStreamClockReading::now()
     }
 
@@ -657,24 +651,25 @@ impl PythonRuntimeContextLimitedAccess {
 
     #[getter]
     fn node_name(&self) -> String {
-        self.stream_and_node.node_name.clone()
+        self.project_and_node.node_name.clone()
     }
 
     #[getter]
-    fn stream_id(&self) -> String {
-        self.stream_and_node.stream_id.clone()
+    fn project_id(&self) -> String {
+        self.project_and_node.project_id.clone()
     }
 
     #[getter]
-    fn stream_project_directory(&self) -> String {
-        self.stream_and_node.stream_project_directory.clone()
+    fn project_directory(&self) -> String {
+        self.project_and_node.project_directory.clone()
     }
 
     /// Where the bytes of the asset `asset` sit, the project's own or with `from_project` the
     /// dependency's at its pin, to open and read but never write.
     #[pyo3(signature = (asset, from_project = None))]
     fn asset_content_path(&self, asset: &str, from_project: Option<&str>) -> PyResult<String> {
-        self.stream_and_node.asset_content_path(asset, from_project)
+        self.project_and_node
+            .asset_content_path(asset, from_project)
     }
 
     /// Report the node running but not ready, in `reason`'s words, in place of

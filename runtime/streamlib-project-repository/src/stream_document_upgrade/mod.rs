@@ -165,7 +165,7 @@ const RENAMED_NODE_TYPES: &[(&str, &str)] = &[
         "tatolab.ops:HoldFrame",
         "imports/core-nodes/core_nodes.logic:HoldFrame",
     ),
-    ("tatolab.ops:Feedback", "tatolab.stream:PreviousValue"),
+    ("tatolab.ops:Feedback", "tatolab.sdk:PreviousValue"),
     // The OpenColorIO nodes, renamed to American spelling under the same ports and config.
     (
         "imports/core-nodes/core_nodes.colour_grade:ColourGrade",
@@ -181,22 +181,10 @@ const RENAMED_NODE_TYPES: &[(&str, &str)] = &[
     ),
     // The built-in conversions with a typed form, named for the pin types they convert between,
     // under the same ports and config.
-    (
-        "tatolab.stream:ImageToArray",
-        "tatolab.stream:TextureToTensor",
-    ),
-    (
-        "tatolab.stream:ArrayToImage",
-        "tatolab.stream:TensorToTexture",
-    ),
-    (
-        "tatolab.stream:ChannelsToArray",
-        "tatolab.stream:AudioToTensor",
-    ),
-    (
-        "tatolab.stream:ArrayToChannels",
-        "tatolab.stream:TensorToAudio",
-    ),
+    ("tatolab.sdk:ImageToArray", "tatolab.sdk:TextureToTensor"),
+    ("tatolab.sdk:ArrayToImage", "tatolab.sdk:TensorToTexture"),
+    ("tatolab.sdk:ChannelsToArray", "tatolab.sdk:AudioToTensor"),
+    ("tatolab.sdk:ArrayToChannels", "tatolab.sdk:TensorToAudio"),
 ];
 
 /// Upgrade `document` in place to the shape this runtime writes; whether it was in an older one.

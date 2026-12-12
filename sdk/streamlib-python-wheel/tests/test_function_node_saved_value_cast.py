@@ -16,7 +16,7 @@ from tatolab.runtime._function_node_saved_value_cast import (
     SavedValueNotCast,
     the_saved_value_a_function_node_casts,
 )
-from tatolab.stream import Color, State, Stateful, Time, node
+from tatolab.sdk import Color, State, Stateful, Time, node
 
 
 @node.meta(conversion=True)

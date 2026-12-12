@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from tatolab.stream import Color, Description, FormerlyNamed, Texture, NumberRange, NumberStep, node
+from tatolab.sdk import Color, Description, FormerlyNamed, Texture, NumberRange, NumberStep, node
 
 ORBIT_LIGHTS_SLANG = """
 static const float OrbitLights_WIDTH_IN_HEIGHTS = 1.7777778;

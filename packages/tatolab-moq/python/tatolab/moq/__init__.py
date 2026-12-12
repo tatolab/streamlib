@@ -26,7 +26,7 @@ from collections.abc import Buffer, Mapping
 from dataclasses import dataclass
 from typing import Annotated, Any, Callable, Final, Literal, Self, TypeVar
 
-from tatolab.stream import (
+from tatolab.sdk import (
     Audio,
     Connection,
     Description,
@@ -292,7 +292,7 @@ def MoqGateway(
     del settings, connection
     module_host_table = ctx.open_module_host_table(input_ports=[GATEWAY_SETTINGS_INPUT_PORT])
     settings_input = _native.MoqGatewaySettingsInput(module_host_table)
-    runtime_id, stream_id, gateway_node = ctx.runtime_id, ctx.stream_id, ctx.node_name
+    runtime_id, stream_id, gateway_node = ctx.runtime_id, ctx.project_id, ctx.node_name
     relay_settings = {
         "kind": kind,
         "broadcast": broadcast,
@@ -365,7 +365,7 @@ def MoqTrack(
     """One track of a gateway's broadcast: its declaration is computed from its inputs."""
     del connection
     module_host_table = ctx.open_module_host_table()
-    runtime_id, stream_id, track_node = ctx.runtime_id, ctx.stream_id, ctx.node_name
+    runtime_id, stream_id, track_node = ctx.runtime_id, ctx.project_id, ctx.node_name
 
     def declare_the_track() -> _native.MoqTrackDeclarationThread:
         declared_catalog = catalog.get()
@@ -423,7 +423,7 @@ def MoqTrackSend(
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """A port's messages, out to a track: its publisher is computed from the track it is wired."""
     module_host_table = ctx.open_module_host_table()
-    runtime_id, stream_id = ctx.runtime_id, ctx.stream_id
+    runtime_id, stream_id = ctx.runtime_id, ctx.project_id
     publisher = computed(
         lambda: _native.MoqTrackSendPublisher(
             module_host_table,
@@ -554,7 +554,7 @@ def MoqTrackReceive(
     """A track at a relay, into the graph: its read is computed from the track it names."""
     del content
     module_host_table = ctx.open_module_host_table(output_ports=[RECEIVE_CONTENT_OUTPUT_PORT])
-    runtime_id, stream_id, receive_node = ctx.runtime_id, ctx.stream_id, ctx.node_name
+    runtime_id, stream_id, receive_node = ctx.runtime_id, ctx.project_id, ctx.node_name
 
     def read_the_track() -> _native.MoqTrackReceiveThread:
         for key, name in (("broadcast", broadcast.get()), ("track", track.get())):

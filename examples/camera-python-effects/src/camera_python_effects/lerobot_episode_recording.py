@@ -20,7 +20,7 @@ The schema, per frame:
 - `action` — the same pose vector: the target a retargeting consumer servos
   toward, which is what a teleoperation recording means by action
 
-Kept free of `tatolab.stream` so the format contract is testable with nothing
+Kept free of `tatolab.sdk` so the format contract is testable with nothing
 but a temporary directory.
 """
 

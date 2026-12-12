@@ -44,7 +44,7 @@ from typing import Annotated, Callable, ClassVar
 
 import numpy
 
-from tatolab.stream import (
+from tatolab.sdk import (
     Texture,
     InputPin,
     RuntimeContextLimitedAccess,

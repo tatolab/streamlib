@@ -34,7 +34,7 @@ CLEAN_EXIT_TIMEOUT_SECONDS = 60.0
 #: The function node `build_a_graph`'s task names as `nodes.clamp:Clamp`, whose number input a
 #: picture output does not connect to.
 CLAMP_SOURCE = '''\
-from tatolab.stream import node
+from tatolab.sdk import node
 
 
 @node

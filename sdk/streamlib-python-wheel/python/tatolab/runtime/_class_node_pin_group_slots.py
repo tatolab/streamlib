@@ -14,7 +14,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
-from tatolab.stream._class_node_pin_group import (
+from tatolab.sdk._class_node_pin_group import (
     PIN_GROUP_SLOT_PORT_NAME_SEPARATOR,
     ClassNodePinGroup,
 )

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
-from tatolab.stream import Color, Vector4, node
+from tatolab.sdk import Color, Vector4, node
 
 
 class ColorComponents(NamedTuple):

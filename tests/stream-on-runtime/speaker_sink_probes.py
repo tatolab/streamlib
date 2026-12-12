@@ -15,7 +15,7 @@ seconds of blocks can.
 
 from typing import Annotated, Callable
 
-from tatolab.stream import Audio, InputPin, RuntimeContextLimitedAccess, StreamDelivery, log, node
+from tatolab.sdk import Audio, InputPin, RuntimeContextLimitedAccess, StreamDelivery, log, node
 
 RESULT_MARKER = "MARKER:BLOCKS_COUNTED "
 

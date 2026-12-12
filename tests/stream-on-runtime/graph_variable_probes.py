@@ -7,7 +7,7 @@ import json
 import os
 from typing import Annotated, Callable
 
-from tatolab.stream import Input, InputPin, RuntimeContextLimitedAccess, StreamDelivery, Texture, log, node
+from tatolab.sdk import Input, InputPin, RuntimeContextLimitedAccess, StreamDelivery, Texture, log, node
 
 READ_MARKER_PREFIX = "MARKER:GRAPH_VARIABLE_READ_"
 

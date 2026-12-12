@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""A stream's Python nodes run from a venv holding only `tatolab-stream`.
+"""A stream's Python nodes run from a venv holding only `tatolab-sdk`.
 
 The suite venv has no `tatolab.runtime` of its own: a node interpreter
 started from it borrows the runtime through the runtime unit's lend, and
@@ -170,7 +170,7 @@ def test_an_interpreter_that_cannot_load_the_lent_runtime_is_refused_naming_what
         """
         from typing import Callable
 
-        from tatolab.stream import EncodedVideo, OutputPin, RuntimeContextLimitedAccess, node
+        from tatolab.sdk import EncodedVideo, OutputPin, RuntimeContextLimitedAccess, node
 
 
         @node(execution="manual")
@@ -210,7 +210,7 @@ def test_a_type_that_describes_registers_without_its_module_entering_this_proces
         """
         from typing import Callable
 
-        from tatolab.stream import EncodedVideo, OutputPin, RuntimeContextLimitedAccess, node
+        from tatolab.sdk import EncodedVideo, OutputPin, RuntimeContextLimitedAccess, node
 
 
         @node(execution="continuous", interval_ms=50)
@@ -247,7 +247,7 @@ def test_a_type_described_against_the_lend_imports_the_runtime_the_runtime_unit_
         import tatolab.runtime
         from typing import Callable
 
-        from tatolab.stream import EncodedVideo, OutputPin, RuntimeContextLimitedAccess, node
+        from tatolab.sdk import EncodedVideo, OutputPin, RuntimeContextLimitedAccess, node
 
         Path({str(lent_runtime_file_record)!r}).write_text(tatolab.runtime.__file__)
 
@@ -289,7 +289,7 @@ def test_a_relative_dir_names_the_project_from_the_callers_directory(
         """
         from typing import Callable
 
-        from tatolab.stream import EncodedVideo, OutputPin, RuntimeContextLimitedAccess, node
+        from tatolab.sdk import EncodedVideo, OutputPin, RuntimeContextLimitedAccess, node
 
 
         @node(execution="continuous", interval_ms=50)
@@ -348,7 +348,7 @@ def test_tatolabd_maps_no_python_while_a_node_interpreter_describes_a_node_type(
 
 
 @pytest.mark.requires_gpu
-def test_a_node_runs_in_a_node_interpreter_started_from_a_venv_holding_only_tatolab_stream(
+def test_a_node_runs_in_a_node_interpreter_started_from_a_venv_holding_only_tatolab_sdk(
     start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
     runtime_unit: RuntimeUnitUnderTest,
 ):

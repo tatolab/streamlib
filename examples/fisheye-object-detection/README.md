@@ -216,7 +216,7 @@ With this machine's runtime running (`tatolabd`, which Tato Studio starts):
 tatolab dev
 ```
 
-The runtime makes the project's `.venv` on its first load: it installs `tatolab-stream` from PyPI — the authoring surface — beside
+The runtime makes the project's `.venv` on its first load: it installs `tatolab-sdk` from PyPI — the authoring surface — beside
 `torch` and `ultralytics`, and builds `tatolab-camera` from this checkout, as an editable path dependency
 (`[tool.uv.sources]` in `pyproject.toml`); the module is a maturin project,
 so the build needs a Rust toolchain. The runtime is not on pip.

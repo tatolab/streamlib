@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A V4L2 capture format's color fields, named the way `tatolab.stream.ColorInfo` names them.
+//! A V4L2 capture format's color fields, named the way `tatolab.sdk.ColorInfo` names them.
 //!
 //! V4L2 reports four orthogonal fields on `v4l2_pix_format`. A field reported as
 //! `*_DEFAULT` (0) is derived from `colorspace` by the `V4L2_MAP_*_DEFAULT` rules

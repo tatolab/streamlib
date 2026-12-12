@@ -13,7 +13,7 @@ import os
 import traceback
 from typing import Annotated, Callable
 
-from tatolab.stream import (
+from tatolab.sdk import (
     Color,
     ColorInfo,
     Input,

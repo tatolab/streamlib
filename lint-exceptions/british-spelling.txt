@@ -23,4 +23,4 @@ scripts/render_slog3_reference.py colour
 scripts/render_slog3_clip_reference.json colour
 
 # The name the Python SDK released the mastering display's class under, kept for node code.
-sdk/tatolab-stream/tatolab/stream/stream_facts.py colour
+sdk/tatolab-sdk/tatolab/sdk/stream_facts.py colour

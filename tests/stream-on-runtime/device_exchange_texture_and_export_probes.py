@@ -20,7 +20,7 @@ from device_exchange_probe_shared_surfaces_and_reporting import (
     SURFACE_WIDTH,
     report_device_exchange_probe_observation,
 )
-from tatolab.stream import (
+from tatolab.sdk import (
     RuntimeContextFullAccess,
     node,
 )

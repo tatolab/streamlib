@@ -119,9 +119,9 @@ fn read_as_the_type_of_its_kind<'py>(
 
 /// The stream distribution's source root on `sys.path`, where the types
 /// of each kind of message a read builds live; a `cargo test` run has no installed
-/// `tatolab-stream`.
+/// `tatolab-sdk`.
 fn put_the_stream_distribution_source_on_sys_path(python: Python<'_>) {
-    let stream_distribution_source_root = concat!(env!("CARGO_MANIFEST_DIR"), "/../tatolab-stream");
+    let stream_distribution_source_root = concat!(env!("CARGO_MANIFEST_DIR"), "/../tatolab-sdk");
     let sys_path = python.import("sys").unwrap().getattr("path").unwrap();
     if !sys_path.contains(stream_distribution_source_root).unwrap() {
         sys_path
@@ -165,7 +165,7 @@ fn withdraw_the_lent_typed_read_gpu_offer(python: Python<'_>) {
             c"import sys\n\
               sys.modules.pop('tatolab.runtime._engine', None)\n\
               sys.modules.pop('tatolab.runtime', None)\n\
-              import tatolab.stream._runtime_lend as lend\n\
+              import tatolab.sdk._runtime_lend as lend\n\
               lend._native_callables_resolved_by_name.clear()\n",
             None,
             None,

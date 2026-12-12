@@ -4,7 +4,7 @@
 """Nodes that report the interpreter they run in and the runtime it borrowed.
 
 The node interpreters hosting them run from a venv holding only
-`tatolab-stream`, so this module imports nothing but `tatolab.stream` and the
+`tatolab-sdk`, so this module imports nothing but `tatolab.sdk` and the
 standard library at module scope.
 """
 
@@ -13,7 +13,7 @@ import os
 import sys
 from typing import Annotated, Callable
 
-from tatolab.stream import EncodedVideo, InputPin, OutputPin, RuntimeContextLimitedAccess, StreamDelivery, log, node
+from tatolab.sdk import EncodedVideo, InputPin, OutputPin, RuntimeContextLimitedAccess, StreamDelivery, log, node
 
 BAGS_THE_SINK_COUNTS_BEFORE_IT_REPORTS = 20
 

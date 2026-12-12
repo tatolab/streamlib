@@ -49,7 +49,7 @@ enum GraphicsKernelBuild {
 /// `GraphicsKernelRefused` once it was refused, so a frame polls `state` and draws something
 /// else meanwhile. A graphics kernel lives as long as the GPU context, so a request dropped while
 /// building owes nothing.
-#[pyclass(name = "GraphicsKernelRequest", module = "tatolab.stream", frozen)]
+#[pyclass(name = "GraphicsKernelRequest", module = "tatolab.sdk", frozen)]
 pub(crate) struct PythonGraphicsKernelRequest {
     build: Arc<Mutex<GraphicsKernelBuild>>,
 }

@@ -14,7 +14,7 @@ import random
 import struct
 from typing import Callable
 
-from tatolab.stream import RuntimeContextFullAccess, RuntimeContextLimitedAccess, Texture, node
+from tatolab.sdk import RuntimeContextFullAccess, RuntimeContextLimitedAccess, Texture, node
 
 from ..single_pass_video_effect import (
     VideoFromUpstream,

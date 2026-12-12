@@ -23,6 +23,6 @@ ignores:
   # log record source_ts: stamps the record at its Python origin, before the relay hop
   - sdk/streamlib-python-wheel/python/tatolab/runtime/_helper_process_log_forwarding.py
   # never-called bodies the @node.function side-effect check is tested against refusing
-  - sdk/tatolab-stream/tests/test_function_node_side_effect_check.py
+  - sdk/tatolab-sdk/tests/test_function_node_side_effect_check.py
 rule:
   matches: wall-clock-read-in-python

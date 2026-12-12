@@ -12,7 +12,7 @@ from typing import Callable
 import json
 
 from json_messages import JsonMessagesInOrder, json_bytes, json_read
-from tatolab.stream import (
+from tatolab.sdk import (
     EncodedVideo,
     Input,
     InputPin,

@@ -20,7 +20,7 @@ from tatolab.scene.scene_render_shaders import (
     FLAG_Z_UP,
     SCENE_RENDER_PUSH_CONSTANT_FORMAT,
 )
-from tatolab.stream import Tensor
+from tatolab.sdk import Tensor
 
 #: Where `flags` is among the push constants.
 FLAGS_AT = 16 + 3 + 1 + 3 + 1 + 1 + 1 + 1

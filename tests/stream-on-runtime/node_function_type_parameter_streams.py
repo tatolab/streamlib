@@ -3,7 +3,7 @@
 
 """The `@graph_generator` functions `test_node_function_type_parameter.py` runs from the suite project."""
 
-from tatolab.stream import StreamBuilder, graph_generator
+from tatolab.sdk import CompBuilder, graph_generator
 from tatolab.testpattern import TestPatternSource
 
 from node_function_type_parameter_probes import HandsOnEachPicture, ReportsThePicturesItReads
@@ -11,10 +11,10 @@ from node_function_type_parameter_probes import HandsOnEachPicture, ReportsThePi
 
 @graph_generator
 def a_test_pattern_handed_on_by_a_node_function_typed_by_its_parameter(
-    stream_builder: StreamBuilder,
+    comp_builder: CompBuilder,
 ) -> None:
-    pattern = stream_builder.add(TestPatternSource, input_values={"width": 320, "height": 180})
-    hand_on = stream_builder.add(HandsOnEachPicture, name="hand-on")
-    reader = stream_builder.add(ReportsThePicturesItReads, name="reader")
-    stream_builder.connect(pattern.output("video"), hand_on.input("picture_in"))
-    stream_builder.connect(hand_on.output("picture_out"), reader.input("pictures"))
+    pattern = comp_builder.add(TestPatternSource, input_values={"width": 320, "height": 180})
+    hand_on = comp_builder.add(HandsOnEachPicture, name="hand-on")
+    reader = comp_builder.add(ReportsThePicturesItReads, name="reader")
+    comp_builder.connect(pattern.output("video"), hand_on.input("picture_in"))
+    comp_builder.connect(hand_on.output("picture_out"), reader.input("pictures"))

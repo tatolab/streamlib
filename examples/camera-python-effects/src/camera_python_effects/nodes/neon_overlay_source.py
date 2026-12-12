@@ -15,7 +15,7 @@ from typing import Annotated, Callable
 
 import numpy
 import skia
-from tatolab.stream import (
+from tatolab.sdk import (
     Description,
     Input,
     Label,

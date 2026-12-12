@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from tatolab.stream import (
+from tatolab.sdk import (
     Asset,
     Description,
     NumberRange,

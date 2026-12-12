@@ -956,7 +956,7 @@ fn the_graph_of_a_stream_holding_a_graph_input_saving(
 ) -> serde_json::Value {
     serde_json::json!({
         "project_id": "levels",
-        "nodes": [{ "id": LEVEL_NODE_UUID, "name": "level", "type": "tatolab.stream:GraphInput",
+        "nodes": [{ "id": LEVEL_NODE_UUID, "name": "level", "type": "tatolab.sdk:GraphInput",
                     "input_values": { "port": "level", "pin_type": pin_type, "value": value } }],
         "links": [],
     })

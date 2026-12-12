@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! One bounded run of a `tatolab.stream` entry module in a project's own interpreter: what it
+//! One bounded run of a `tatolab.sdk` entry module in a project's own interpreter: what it
 //! wrote on standard output, how it ended and the tail of its standard error.
 
 use std::io::Write;
@@ -138,7 +138,7 @@ pub(crate) trait EntryAnswerDocument: serde::de::DeserializeOwned {
 pub(crate) struct EntryAnswerWords {
     /// What it prints: `listing`, or `run document`.
     pub(crate) what_it_prints: &'static str,
-    /// What a `tatolab-stream` without the entry predates: `the node type listing`.
+    /// What a `tatolab-sdk` without the entry predates: `the node type listing`.
     pub(crate) what_an_older_sdk_predates: &'static str,
     /// What a document holding neither names neither: `its sources`.
     pub(crate) what_it_answers: &'static str,
@@ -178,7 +178,7 @@ pub(crate) fn the_answer_of_an_entry_run<Document: EntryAnswerDocument>(
         serde_json::from_slice(&run.standard_output).map_err(|not_a_document| {
             refused(format!(
                 "`{interpreter}` exited with {} and printed no {} ({not_a_document}); its \
-             `tatolab-stream` may predate {}. {quoted_standard_error}",
+             `tatolab-sdk` may predate {}. {quoted_standard_error}",
                 run.exit_status_rendered, words.what_it_prints, words.what_an_older_sdk_predates
             ))
         })?;

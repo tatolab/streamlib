@@ -12,7 +12,7 @@ import json
 from dataclasses import dataclass
 from typing import Annotated, Callable
 
-from tatolab.stream import InputPin, OutputPin, RuntimeContextLimitedAccess, StreamDelivery, Texture, log, node
+from tatolab.sdk import InputPin, OutputPin, RuntimeContextLimitedAccess, StreamDelivery, Texture, log, node
 
 #: The level the source writes into the bundle's `level` member.
 LEVEL_WRITTEN = 0.25

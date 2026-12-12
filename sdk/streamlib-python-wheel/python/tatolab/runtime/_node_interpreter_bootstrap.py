@@ -107,17 +107,17 @@ def _import_the_lent_runtime_or_refuse() -> None:
 
 if __name__ == "__main__":
     _drop_this_bootstraps_own_directory_from_sys_path()
-    # Before the lent runtime and `tatolab.stream` import, so nothing their
+    # Before the lent runtime and `tatolab.sdk` import, so nothing their
     # imports print reaches the document; only the interpreter's own site hooks
     # run earlier.
     if sys.argv[1:2] and sys.argv[1] in OUT_OF_STREAM_RUN_ARGUMENTS:
         _reserve_stdout_for_the_described_document()
     _import_the_lent_runtime_or_refuse()
 
-from tatolab.stream import (
+from tatolab.sdk import (
     log,
 )
-from tatolab.stream._function_node_declaration import (
+from tatolab.sdk._function_node_declaration import (
     FunctionNode,
 )
 
@@ -292,10 +292,10 @@ def node_classes_the_projects_own_code_declares() -> "list[str]":
     directory the bootstrap runs in."""
     from pathlib import Path
 
-    from tatolab.stream._node_type_source_reader import (
+    from tatolab.sdk._node_type_source_reader import (
         read_node_types_and_graph_generators_from_module_sources,
     )
-    from tatolab.stream._project_node_type_listing_entry import project_module_sources
+    from tatolab.sdk._project_node_type_listing_entry import project_module_sources
 
     read_from_source = read_node_types_and_graph_generators_from_module_sources(
         project_module_sources(Path.cwd())

@@ -282,7 +282,7 @@ impl MessageAFunctionNodeIslandHolds {
 
 /// A message of any kind a function node was handed to pass on without
 /// reading it: the body can only hand it on, or keep it in its state.
-#[pyclass(name = "UnreadMessage", module = "tatolab.stream", frozen)]
+#[pyclass(name = "UnreadMessage", module = "tatolab.sdk", frozen)]
 pub(crate) struct UnreadMessageAFunctionNodeHandsOn {
     message: Arc<MessageAFunctionNodeIslandHolds>,
 }

@@ -390,7 +390,7 @@ const WATCHER_TYPE: &str = "nodes.watcher:Watcher";
 const WATCHER_SOURCE: &str = "\
 from typing import Annotated, Callable
 
-from tatolab.stream import InputPin, RuntimeContextLimitedAccess, StreamDelivery, Texture, node
+from tatolab.sdk import InputPin, RuntimeContextLimitedAccess, StreamDelivery, Texture, node
 
 
 @node(execution=\"reactive\")

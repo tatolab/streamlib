@@ -7,7 +7,7 @@ import time
 import weakref
 from typing import Annotated, Any, Callable, TypedDict
 
-from tatolab.stream import (
+from tatolab.sdk import (
     Color,
     DeviceRefused,
     EncodedVideo,
@@ -22,7 +22,7 @@ from tatolab.stream import (
     computed,
     node,
 )
-from tatolab.stream._node_declaration import (
+from tatolab.sdk._node_declaration import (
     NODE_DECLARATION_DECLARED_STAMP,
     NODE_DECLARATION_INPUT_PORTS_STAMP,
     NODE_DECLARATION_OUTPUT_PORTS_STAMP,
@@ -428,7 +428,7 @@ def FieldsProbe(
 
 
 class DeclaredByAnOlderTatolabStreamProbe:
-    """A class stamped as an older `tatolab-stream`'s `@node.process` stamped one: declared,
+    """A class stamped as an older `tatolab-sdk`'s `@node.process` stamped one: declared,
     with its ports, and none of the fields and pins bare `@node` declares."""
 
     def process(self, ctx) -> None:

@@ -9,7 +9,7 @@ import os
 import time
 from typing import Annotated, Any, Callable
 
-from tatolab.stream import (
+from tatolab.sdk import (
     EncodedVideo,
     Input,
     InputPin,
@@ -499,7 +499,7 @@ def ReportsTheLfoValueOfEachStepSink(
     value_read_at_each_step: "dict[int, float]" = {}
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
-        step_index = ctx.stream_clock.step_index
+        step_index = ctx.project_clock.step_index
         if step_index in value_read_at_each_step:
             return
         if len(value_read_at_each_step) >= STEPPED_LFO_STEPS_REPORTED:

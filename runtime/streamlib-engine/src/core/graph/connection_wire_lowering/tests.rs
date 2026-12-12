@@ -183,8 +183,8 @@ fn a_reference_set_into_a_variable_and_got_reaches_the_same_node() {
     let resolution = resolved(json!({
         "nodes": [
             {"name": "cloudflare", "type": RELAY},
-            {"name": "set-relay", "type": "tatolab.stream:SetVariable", "config": {"variable": "relay"}},
-            {"name": "get-relay", "type": "tatolab.stream:GetVariable", "config": {"variable": "relay"}},
+            {"name": "set-relay", "type": "tatolab.sdk:SetVariable", "config": {"variable": "relay"}},
+            {"name": "get-relay", "type": "tatolab.sdk:GetVariable", "config": {"variable": "relay"}},
             {"name": "camera-track", "type": TRACK}
         ],
         "links": [

@@ -23,7 +23,7 @@ from tatolab.runtime._node_interpreter_bootstrap import (
     ParentProcessBridge,
     load_node_class,
 )
-from tatolab.stream import NodeLinkDataAccess
+from tatolab.sdk import NodeLinkDataAccess
 
 pytestmark = pytest.mark.usefixtures(
     "private_iceoryx2_domain_for_this_test_process",

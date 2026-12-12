@@ -15,7 +15,7 @@ from tatolab.scene import SceneState
 from tatolab.scene.scene_render import VERTEX_INPUT
 from tatolab.scene.scene_render_see_through import corners_in_order, see_through_farthest_first
 from tatolab.scene.scene_render_shaders import SCENE_RENDER_VERTEX_SLANG
-from tatolab.stream import Vector3
+from tatolab.sdk import Vector3
 
 #: Two veils of one see-through material, the near one first on the stage, three corners each
 #: after a solid floor's six.

@@ -27,13 +27,13 @@ from tatolab.runtime._class_node_bound_pins import bind_the_pins_of_a_class_node
 from tatolab.runtime._class_node_fields import ClassNodeFields
 from tatolab.runtime._node_function_running import NodeFunctionRunning
 from tatolab.runtime._node_interpreter_bootstrap import ParentProcessBridge, load_node_class
-from tatolab.stream import Audio, Color, Input, computed, node
-from tatolab.stream._class_node_pins import InputPin, OutputPin
-from tatolab.stream._node_declaration import (
+from tatolab.sdk import Audio, Color, Input, computed, node
+from tatolab.sdk._class_node_pins import InputPin, OutputPin
+from tatolab.sdk._node_declaration import (
     NODE_DECLARATION_INPUT_PORTS_STAMP,
     NODE_DECLARATION_OUTPUT_PORTS_STAMP,
 )
-from tatolab.stream._pin_types import Trigger
+from tatolab.sdk._pin_types import Trigger
 
 from helper_process_test_support import PROBE_MODULE, drive_lifecycle_on_a_thread
 

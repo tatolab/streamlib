@@ -7,14 +7,14 @@ A type checker and an editor can read nothing out of `_engine.abi3.so`, so this
 file describes the native names only the runtime's own Python reaches — the
 bootstrap's calls and the tapped-bag decoder.
 
-What a node is handed while it runs is declared once, in `tatolab.stream`: its
+What a node is handed while it runs is declared once, in `tatolab.sdk`: its
 classes as `typing.Protocol`s and its functions as runtime-backed functions.
 None of it is declared here: the bootstrap reaches those classes only through
 the functions that open them, typed as their Protocols.
 
 Two gates keep this honest against the built module in CI.
 `tests/runtime_backed_protocol_conformance.py` holds every native class and
-function `tatolab.stream` declares to its declaration member for member, and
+function `tatolab.sdk` declares to its declaration member for member, and
 holds every name the module exports to exactly one declaration, here or
 there. `mypy.stubtest` checks the rest of this file, skipping the names the
 conformance gate prints as its allowlist.
@@ -24,8 +24,8 @@ import sys
 from collections.abc import Callable, Sequence
 from typing import Any, Literal, final
 
-from tatolab.stream import _node_context_protocols as _stream_protocols
-from tatolab.stream import _node_function as _stream_node_function
+from tatolab.sdk import _node_context_protocols as _stream_protocols
+from tatolab.sdk import _node_function as _stream_node_function
 
 __all__ = [
     "MODULE_HOST_TABLE_ABI_MAJOR",

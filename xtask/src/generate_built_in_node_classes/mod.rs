@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Renders `tatolab.stream`'s built-in node classes from the runtime's own
+//! Renders `tatolab.sdk`'s built-in node classes from the runtime's own
 //! descriptors: one class per built-in, whose `type` is the path the runtime
 //! registers it under, declaring its fields and pins as a class node does. A built-in that
 //! takes a config, or has a port stating no one pin type, is refused by name. The Rust
@@ -142,10 +142,10 @@ fn python_spelling_of_a_frame_rate(frame_rate: &BuiltInNodeImageOutputFrameRate)
 
 /// The generated module, relative to the workspace root.
 pub const GENERATED_BUILT_IN_NODE_CLASSES_PATH: &str =
-    "sdk/tatolab-stream/tatolab/stream/_built_in_nodes.py";
+    "sdk/tatolab-sdk/tatolab/sdk/_built_in_nodes.py";
 
 /// What every built-in's `type` starts with; the rest is its class name.
-const BUILT_IN_NODE_TYPE_PREFIX: &str = "tatolab.stream:";
+const BUILT_IN_NODE_TYPE_PREFIX: &str = "tatolab.sdk:";
 
 /// The column a docstring line wraps before.
 const DOCSTRING_WRAP_COLUMN: usize = 88;

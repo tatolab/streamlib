@@ -20,12 +20,12 @@ from tatolab.runtime._node_the_wheel_hosts import link_input_data_reader_of, lin
 from tatolab.runtime import _engine
 from tatolab.runtime._class_node_bound_pins import bind_the_pins_of_a_class_node
 from tatolab.runtime._node_function_running import NodeFunctionRunning
-from tatolab.stream import (
+from tatolab.sdk import (
     Message,
     log,
 )
-from tatolab.stream._node_declaration import NODE_DECLARATION_INPUT_PORTS_STAMP
-from tatolab.stream.stream_facts import PacketsStreamFacts
+from tatolab.sdk._node_declaration import NODE_DECLARATION_INPUT_PORTS_STAMP
+from tatolab.sdk.stream_facts import PacketsStreamFacts
 from tatolab.webrtc import WhepPlayer, WhipPublisher, WhipSessionPublishing
 from tatolab.webrtc.nodes import (
     ENCODED_AUDIO_OUTPUT_PORT,

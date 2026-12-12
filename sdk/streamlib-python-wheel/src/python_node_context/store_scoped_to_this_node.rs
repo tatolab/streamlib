@@ -10,7 +10,7 @@ use crate::python_bag_conversion::{json_value_to_python_object, python_object_to
 /// The values this node keeps in its project's store, by key, as `ctx.store()`.
 ///
 /// A value outlives the run and a restart of the runtime.
-#[pyclass(name = "StoreScopedToThisNode", module = "tatolab.stream", frozen)]
+#[pyclass(name = "StoreScopedToThisNode", module = "tatolab.sdk", frozen)]
 pub(crate) struct PythonStoreScopedToThisNode {
     pub(super) escalate_request_to_parent: Option<Py<PyAny>>,
 }

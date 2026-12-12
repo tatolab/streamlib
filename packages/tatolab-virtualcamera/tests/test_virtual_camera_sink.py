@@ -13,14 +13,14 @@ import importlib.metadata
 import sys
 
 import pytest
-from tatolab.stream import (
+from tatolab.sdk import (
     ColorInfo,
     DeviceRefused,
-    StreamBuilder,
+    CompBuilder,
     graph_generator,
     run_graph_generator,
 )
-from tatolab.stream._node_declaration import (
+from tatolab.sdk._node_declaration import (
     NODE_DECLARATION_EXECUTION_STAMP,
     NODE_DECLARATION_INPUT_PORTS_STAMP,
     NODE_DECLARATION_OUTPUT_PORTS_STAMP,
@@ -83,8 +83,8 @@ def test_the_only_pin_is_one_newest_texture_input_showing_a_preview_and_the_node
 
 
 @graph_generator
-def a_virtual_camera(stream_builder: StreamBuilder) -> None:
-    stream_builder.add(VirtualCameraSink, input_values={"name": "Desk cam"})
+def a_virtual_camera(comp_builder: CompBuilder) -> None:
+    comp_builder.add(VirtualCameraSink, input_values={"name": "Desk cam"})
 
 
 def test_a_stream_names_the_sink_by_the_type_the_module_publishes():
@@ -220,8 +220,8 @@ def test_auto_with_neither_backend_names_both_refusals_and_the_verb_for_the_loop
 
 def the_node_named(node_name: str) -> TheNodeAVirtualCameraIsNamedFor:
     return TheNodeAVirtualCameraIsNamedFor(
-        stream_project_directory="/home/someone/apps/desk",
-        stream_id="main",
+        project_directory="/home/someone/apps/desk",
+        project_id="main",
         node_name=node_name,
     )
 

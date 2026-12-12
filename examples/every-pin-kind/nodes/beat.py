@@ -15,7 +15,7 @@ from __future__ import annotations
 import math
 from typing import Annotated, NamedTuple
 
-from tatolab.stream import Description, NumberRange, NumberStep, PinMeaning, Time, node
+from tatolab.sdk import Description, NumberRange, NumberStep, PinMeaning, Time, node
 
 NANOSECONDS_PER_SECOND = 1_000_000_000
 

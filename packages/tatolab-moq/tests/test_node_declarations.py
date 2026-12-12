@@ -22,17 +22,17 @@ from tatolab.moq import (
     _track_name_declared,
     _what_a_receive_carries,
 )
-from tatolab.stream import (
+from tatolab.sdk import (
     EncodedCodecs,
     EncodedVideo,
     GetVariable,
     PinTypeChoice,
     SetVariable,
-    StreamBuilder,
+    CompBuilder,
     graph_generator,
     run_graph_generator,
 )
-from tatolab.stream._node_declaration import (
+from tatolab.sdk._node_declaration import (
     NODE_DECLARATION_INPUT_PORTS_STAMP,
     NODE_DECLARATION_OUTPUT_PORTS_STAMP,
 )
@@ -42,20 +42,20 @@ H264 = {"type": "encoded_video", "codecs": ["h264"]}
 
 
 @graph_generator
-def a_track_sent_through_a_variable_and_read_back(stream_builder: StreamBuilder) -> None:
-    gateway = stream_builder.add(
+def a_track_sent_through_a_variable_and_read_back(comp_builder: CompBuilder) -> None:
+    gateway = comp_builder.add(
         MoqGateway,
         name="gateway",
         input_values={"kind": "moq-relay", "relay_url": "https://localhost:4443", "broadcast": "Studio A"},
     )
-    camera_track = stream_builder.add(MoqTrack, name="camera-track", input_values={"track": "camera"})
-    stream_builder.connect(gateway.output("connection"), camera_track.input("gateway"))
-    setter = stream_builder.add(SetVariable, input_values={"variable": "camera"})
-    stream_builder.connect(camera_track.output("connection"), setter.input("value"))
-    getter = stream_builder.add(GetVariable, name="get-camera-track", input_values={"variable": "camera"})
-    send = stream_builder.add(MoqTrackSend, name="send")
-    stream_builder.connect(getter.output("value"), send.input("track"))
-    receive = stream_builder.add(
+    camera_track = comp_builder.add(MoqTrack, name="camera-track", input_values={"track": "camera"})
+    comp_builder.connect(gateway.output("connection"), camera_track.input("gateway"))
+    setter = comp_builder.add(SetVariable, input_values={"variable": "camera"})
+    comp_builder.connect(camera_track.output("connection"), setter.input("value"))
+    getter = comp_builder.add(GetVariable, name="get-camera-track", input_values={"variable": "camera"})
+    send = comp_builder.add(MoqTrackSend, name="send")
+    comp_builder.connect(getter.output("value"), send.input("track"))
+    receive = comp_builder.add(
         MoqTrackReceive,
         name="receive",
         input_values={
@@ -64,7 +64,7 @@ def a_track_sent_through_a_variable_and_read_back(stream_builder: StreamBuilder)
             "content_type": PinTypeChoice(Annotated[EncodedVideo, EncodedCodecs("h264")]),
         },
     )
-    stream_builder.connect(gateway.output("connection"), receive.input("gateway"))
+    comp_builder.connect(gateway.output("connection"), receive.input("gateway"))
 
 
 def the_port(node_class: Any, ports_stamp: str, port_name: str) -> "dict[str, Any]":

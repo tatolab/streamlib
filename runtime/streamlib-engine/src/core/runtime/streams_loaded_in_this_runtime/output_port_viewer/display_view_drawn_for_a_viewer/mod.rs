@@ -407,7 +407,7 @@ pub(super) fn the_color_space_a_listed_view_writes(
         .ok_or_else(|| {
             Error::Configuration(format!(
                 "the listing of the OCIO config {} names no color space the view {view:?} onto \
-                 {display:?} writes: the project's tatolab-stream predates it",
+                 {display:?} writes: the project's tatolab-sdk predates it",
                 listing.ocio
             ))
         })

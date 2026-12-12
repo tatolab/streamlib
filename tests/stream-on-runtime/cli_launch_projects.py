@@ -28,16 +28,16 @@ FIRST_FRAME_REPORTER_MODULE = STREAM_ON_RUNTIME_SUITE_DIRECTORY / "first_frame_r
 
 STREAM_WITH_HELPER_PLACED_NODES_TEMPLATE = '''\
 from first_frame_reporter import ReportsItsProcessOnFirstFrame
-from tatolab.stream import StreamBuilder, graph_generator
+from tatolab.sdk import CompBuilder, graph_generator
 from tatolab.testpattern import TestPatternSource
 
 
 @graph_generator
-def main(stream_builder: StreamBuilder) -> None:
-    source = stream_builder.add(TestPatternSource, input_values={"width": 320, "height": 180})
+def main(comp_builder: CompBuilder) -> None:
+    source = comp_builder.add(TestPatternSource, input_values={"width": 320, "height": 180})
     for _ in range(%d):
-        reporter = stream_builder.add(ReportsItsProcessOnFirstFrame)
-        stream_builder.connect(source.output("video"), reporter.input("video_from_upstream"))
+        reporter = comp_builder.add(ReportsItsProcessOnFirstFrame)
+        comp_builder.connect(source.output("video"), reporter.input("video_from_upstream"))
 '''
 
 LIVE_HELPER_MARKER_NAME = "LIVE"

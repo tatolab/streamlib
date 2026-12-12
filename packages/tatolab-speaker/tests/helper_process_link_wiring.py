@@ -3,7 +3,7 @@
 
 """One link between two helper-process link endpoints, wired directly with no runtime."""
 
-from tatolab.stream import NodeLinkDataAccess
+from tatolab.sdk import NodeLinkDataAccess
 
 CHANNEL_SERVICE_CREATION_DEPTH = 8
 INPUT_PORT_RING_DEPTH = 8

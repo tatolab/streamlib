@@ -719,7 +719,7 @@ fn ensure_wheel_members_are_the_runtime_package_and_its_dist_info(
                 || is_a_directory_on_the_way_to_the_runtime_package,
             "{} carries `{member_name}`, outside `{lent_runtime_package_prefix}` and its \
              .dist-info — a lend holds the runtime package and nothing else, and \
-             `tatolab/stream/` is the stream venv's own",
+             `tatolab/sdk/` is the stream venv's own",
             runtime_unit_wheel.display()
         );
     }
@@ -727,7 +727,7 @@ fn ensure_wheel_members_are_the_runtime_package_and_its_dist_info(
     anyhow::ensure!(
         carries_the_runtime_package_init,
         "{} carries no `{lent_runtime_package_prefix}__init__.py` — `tatolab.runtime` must be a \
-         regular package for the lend to merge with the venv's `tatolab.stream`",
+         regular package for the lend to merge with the venv's `tatolab.sdk`",
         runtime_unit_wheel.display()
     );
     anyhow::ensure!(

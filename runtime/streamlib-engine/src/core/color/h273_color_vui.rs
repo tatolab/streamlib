@@ -113,7 +113,7 @@ fn h273_byte_of_axis_name(
 }
 
 /// The description `ColorInfo`'s axis names spell — the names
-/// `tatolab.stream.video_frame` declares — with an absent axis left
+/// `tatolab.sdk.video_frame` declares — with an absent axis left
 /// unspecified and an unknown name refused.
 pub fn h273_color_vui_from_color_info_axis_names(
     primaries_name: Option<&str>,

@@ -14,7 +14,7 @@ import signal
 import subprocess
 import time
 
-from tatolab.stream import OutputPin, RuntimeContextLimitedAccess, Trigger, computed, log, node
+from tatolab.sdk import OutputPin, RuntimeContextLimitedAccess, Trigger, computed, log, node
 
 # How long a probe's teardown takes when it is meant to be slow but still inside
 # the ladder's five-second teardown budget.

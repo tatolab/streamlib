@@ -36,7 +36,7 @@ from opus_blocks_streams import (
 )
 from runtime_process_under_test import RuntimeProcessUnderTest
 from tatolab.opus import OpusDecoder, OpusEncoder
-from tatolab.stream import run_graph_generator
+from tatolab.sdk import run_graph_generator
 
 TWO_OPUS_MARKERS = [OpusEncoder, OpusDecoder]
 
@@ -95,8 +95,8 @@ def test_the_round_trip_wires_without_an_adapter(
     run_stream_on_tatolabd_with_no_vulkan_driver: "Callable[..., StreamRunWithNoVulkanDriverOutcome]",
 ):
     """Source into encoder, encoder into decoder — the port names compose as
-    published, which is what makes three `stream_builder.add` calls and two
-    `stream_builder.connect` calls the whole of an audio codec round trip. No rechunker
+    published, which is what makes three `comp_builder.add` calls and two
+    `comp_builder.connect` calls the whole of an audio codec round trip. No rechunker
     between the source and the encoder: the encoder's own window contract
     frames. The builder checks no port names, so the engine accepting the load
     is the proof."""

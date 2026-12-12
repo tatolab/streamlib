@@ -45,14 +45,14 @@ pub const NODE_INTERPRETER_NODE_RUN_ID_ENVIRONMENT_VARIABLE: &str = "STREAMLIB_N
 
 pub const NODE_INTERPRETER_NODE_NAME_ENVIRONMENT_VARIABLE: &str = "STREAMLIB_NODE_NAME";
 
-/// The environment variable carrying the id of the stream the hosted node
-/// belongs to.
-pub const NODE_INTERPRETER_STREAM_ID_ENVIRONMENT_VARIABLE: &str = "STREAMLIB_STREAM_ID";
+/// The environment variable carrying the id of the open project the
+/// hosted node runs in.
+pub const NODE_INTERPRETER_PROJECT_ID_ENVIRONMENT_VARIABLE: &str = "STREAMLIB_PROJECT_ID";
 
-/// The environment variable carrying the project directory of the stream the
-/// hosted node belongs to.
-pub const NODE_INTERPRETER_STREAM_PROJECT_DIRECTORY_ENVIRONMENT_VARIABLE: &str =
-    "STREAMLIB_STREAM_PROJECT_DIRECTORY";
+/// The environment variable carrying the directory of the project the
+/// hosted node runs in.
+pub const NODE_INTERPRETER_PROJECT_DIRECTORY_ENVIRONMENT_VARIABLE: &str =
+    "STREAMLIB_PROJECT_DIRECTORY";
 
 #[cfg(not(target_os = "macos"))]
 pub const SURFACE_SHARE_CHANNEL_ENVIRONMENT_VARIABLE: &str = "STREAMLIB_SURFACE_SOCKET";
@@ -109,7 +109,7 @@ pub fn node_interpreter_bootstrap_path(lend_directory: &Path) -> PathBuf {
 ///
 /// The lend directory holds `tatolab/runtime/` and no `tatolab/__init__.py`,
 /// so PEP 420 merges the lent `tatolab.runtime` with the venv's own
-/// `tatolab.stream`. A directory holding the path-list separator is refused by
+/// `tatolab.sdk`. A directory holding the path-list separator is refused by
 /// name: Python would split it into entries naming other directories.
 pub(crate) fn node_interpreter_python_path(
     lend_directory: &Path,

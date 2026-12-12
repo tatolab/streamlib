@@ -18,8 +18,8 @@ from pathlib import Path
 
 import numpy
 import PyOpenColorIO as OCIO
-from tatolab.stream import RuntimeContextFullAccess, RuntimeContextLimitedAccess, node
-from tatolab.stream import ocio_gpu
+from tatolab.sdk import RuntimeContextFullAccess, RuntimeContextLimitedAccess, node
+from tatolab.sdk import ocio_gpu
 
 from graphics_kernel_probes import COLOR_ATTACHMENT_FORMAT, FULL_SCREEN_TRIANGLE_VERTEX_SLANG, _report
 

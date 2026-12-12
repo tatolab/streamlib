@@ -9,7 +9,7 @@ import uuid
 from tatolab.camera import CameraSource
 from tatolab.microphone import MicrophoneSource
 from tatolab.speaker import SpeakerSink
-from tatolab.stream import StreamBuilder, graph_generator
+from tatolab.sdk import CompBuilder, graph_generator
 from tatolab.testpattern import TestPatternSource
 from tatolab.virtualcamera import VirtualCameraSink
 
@@ -42,41 +42,41 @@ REPLUGGED_CAMERA_NAME = "Device suite replugged camera"
 REPLUGGED_CAMERA_DEVICE_ID = tato_studio_camera_device_id(REPLUGGED_CAMERA_NAME)
 
 
-def a_microphone_counted_and_a_silent_speaker(stream_builder: StreamBuilder) -> None:
+def a_microphone_counted_and_a_silent_speaker(comp_builder: CompBuilder) -> None:
     """Each on its default device. The microphone's blocks are counted, and the speaker is
     wired to nothing, so it plays no sound."""
-    microphone = stream_builder.add(MicrophoneSource, name=MICROPHONE_NODE_NAME)
-    probe = stream_builder.add(CountsTheAudioBlocksItReads)
-    stream_builder.connect(microphone.output("audio"), probe.input("audio_from_upstream"))
-    stream_builder.add(SpeakerSink, name=SPEAKER_NODE_NAME)
+    microphone = comp_builder.add(MicrophoneSource, name=MICROPHONE_NODE_NAME)
+    probe = comp_builder.add(CountsTheAudioBlocksItReads)
+    comp_builder.connect(microphone.output("audio"), probe.input("audio_from_upstream"))
+    comp_builder.add(SpeakerSink, name=SPEAKER_NODE_NAME)
 
 
 @graph_generator
-def a_microphone_and_a_speaker(stream_builder: StreamBuilder) -> None:
+def a_microphone_and_a_speaker(comp_builder: CompBuilder) -> None:
     """A microphone whose blocks are counted, and a speaker that plays no sound."""
-    a_microphone_counted_and_a_silent_speaker(stream_builder)
+    a_microphone_counted_and_a_silent_speaker(comp_builder)
 
 
 @graph_generator
-def a_camera_a_microphone_a_speaker_and_a_second_camera(stream_builder: StreamBuilder) -> None:
+def a_camera_a_microphone_a_speaker_and_a_second_camera(comp_builder: CompBuilder) -> None:
     """As `a_microphone_and_a_speaker`, with a camera on its default device, the Mac's own, whose
     frames are counted, and a test pattern shown as the second camera for it to switch to."""
-    camera = stream_builder.add(CameraSource, name=CAMERA_NODE_NAME)
-    probe = stream_builder.add(CountsTheVideoFramesItReads)
-    stream_builder.connect(camera.output("video"), probe.input("video_from_upstream"))
-    a_microphone_counted_and_a_silent_speaker(stream_builder)
-    pattern = stream_builder.add(TestPatternSource, input_values=TEST_PATTERN_EXTENT)
-    second_camera = stream_builder.add(VirtualCameraSink, input_values={"name": SECOND_CAMERA_NAME})
-    stream_builder.connect(pattern.output("video"), second_camera.input("video"))
+    camera = comp_builder.add(CameraSource, name=CAMERA_NODE_NAME)
+    probe = comp_builder.add(CountsTheVideoFramesItReads)
+    comp_builder.connect(camera.output("video"), probe.input("video_from_upstream"))
+    a_microphone_counted_and_a_silent_speaker(comp_builder)
+    pattern = comp_builder.add(TestPatternSource, input_values=TEST_PATTERN_EXTENT)
+    second_camera = comp_builder.add(VirtualCameraSink, input_values={"name": SECOND_CAMERA_NAME})
+    comp_builder.connect(pattern.output("video"), second_camera.input("video"))
 
 
 @graph_generator
-def a_camera_naming_the_replugged_camera(stream_builder: StreamBuilder) -> None:
+def a_camera_naming_the_replugged_camera(comp_builder: CompBuilder) -> None:
     """A camera naming the replugged camera, which is not plugged in, its frames counted."""
-    camera = stream_builder.add(
+    camera = comp_builder.add(
         CameraSource,
         name=CAMERA_NODE_NAME,
         input_values={"device_id": REPLUGGED_CAMERA_DEVICE_ID},
     )
-    probe = stream_builder.add(CountsTheVideoFramesItReads)
-    stream_builder.connect(camera.output("video"), probe.input("video_from_upstream"))
+    probe = comp_builder.add(CountsTheVideoFramesItReads)
+    comp_builder.connect(camera.output("video"), probe.input("video_from_upstream"))

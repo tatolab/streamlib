@@ -13,7 +13,7 @@ the GPU.
 | --- | --- | --- |
 | `camera` | `CameraSource` (`tatolab-camera`) | Your webcam, capped at 1280×720. |
 | `face_landmarks` | `FaceLandmarks` (`tatolab-ai`) | Finds the face. Hands on where the head is (`head_transform`), how much each expression shows (`blendshapes`) and the face's 478 points (`face_points`). |
-| `smile` | `BreakBundle` (`tatolab-stream`) | Splits `blendshapes` into one pin per expression. |
+| `smile` | `BreakBundle` (`tatolab-sdk`) | Splits `blendshapes` into one pin per expression. |
 | `lens_tint` | `Remap` (core nodes) | Turns `mouth_smile_left`, 0 to 1, into a lens opacity of 0 to 0.45. |
 | `scene` | `Scene` (`tatolab-scene`) | Loads `scenes/face_filter.usda`. Its wired prim input sets the lens material's `inputs:opacity`. |
 | `glasses` | `Model` (`tatolab-scene`) | Its `part` is `/World/Face`, the face anchor, so its `place_at` moves everything under it to the head. |
@@ -52,7 +52,7 @@ tatolab dev
 ```
 
 On its first load the runtime makes the project's `.venv`. It installs
-`tatolab-stream`, `tatolab-camera`, `tatolab-ai` and `tatolab-scene` from
+`tatolab-sdk`, `tatolab-camera`, `tatolab-ai` and `tatolab-scene` from
 Tatolab's package index, the modules of the runtime's own release. The core
 nodes come from the `core-nodes` import. `tatolab dev` follows the project's
 log and loads the project again whenever you save an edit. Ctrl-C ends it and

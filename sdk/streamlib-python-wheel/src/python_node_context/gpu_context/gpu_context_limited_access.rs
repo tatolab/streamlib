@@ -58,7 +58,7 @@ pub(crate) struct PooledGpuFrameClaimHeldByARead(
     Arc<crate::python_helper_process_pixel_exchange::GpuPoolSlotFrameClaimOfThisImporter>,
 );
 
-#[pyclass(name = "GpuContextLimitedAccess", module = "tatolab.stream", frozen)]
+#[pyclass(name = "GpuContextLimitedAccess", module = "tatolab.sdk", frozen)]
 pub(crate) struct PythonGpuContextLimitedAccess {
     helper_process_exchange_client: Option<Arc<HelperProcessGpuExchangeClient>>,
     /// Each graphics kernel asked for in a frame, by its registration, so asking again hands

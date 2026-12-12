@@ -36,14 +36,14 @@ sha256_of_standard_input() {
     ':(exclude)tests/**' \
     ':(exclude)packages/**' \
     ':(exclude)sdk/tatolab-pypi-placeholder/**' \
-    ':(exclude)sdk/tatolab-stream/**' \
+    ':(exclude)sdk/tatolab-sdk/**' \
     ':(exclude).github/ISSUE_TEMPLATE/**' \
     ':(exclude)*.md'
   # The runtime compiles the scaffold `tatolab new` writes, the wheel ships the
   # notices, and the unit carries the stream package and its core modules as
   # wheels and the Core Nodes project as a folder; each sits under an exclusion
   # above.
-  git ls-files -s -- 'sdk/tatolab-stream/**' ':(exclude)sdk/tatolab-stream/tests/**' 'THIRD-PARTY-NOTICES.md' 'sdk/streamlib-python-wheel/THIRD-PARTY-NOTICES.md' 'packages/tatolab-testpattern/**' 'packages/tatolab-compositor/**' 'packages/tatolab-core-nodes/**' ':(exclude)packages/tatolab-core-nodes/tests/**'
+  git ls-files -s -- 'sdk/tatolab-sdk/**' ':(exclude)sdk/tatolab-sdk/tests/**' 'THIRD-PARTY-NOTICES.md' 'sdk/streamlib-python-wheel/THIRD-PARTY-NOTICES.md' 'packages/tatolab-testpattern/**' 'packages/tatolab-compositor/**' 'packages/tatolab-core-nodes/**' ':(exclude)packages/tatolab-core-nodes/tests/**'
   rustc -Vv
   printf '%s\n' "$@"
 } | sha256_of_standard_input | cut -d ' ' -f 1

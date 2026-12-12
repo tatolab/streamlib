@@ -13,7 +13,7 @@ import pytest
 
 from tatolab.runtime._class_node_bound_pins import BoundOutputPin, bind_the_pins_of_a_class_node
 from tatolab.runtime._class_node_fields import ClassNodeFields
-from tatolab.stream import (
+from tatolab.sdk import (
     Connection,
     EncodedAudio,
     EncodedCodecs,

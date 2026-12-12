@@ -9,7 +9,7 @@ or which numbers and strings it holds, names this node.
 
 from typing import Annotated, Callable
 
-from tatolab.stream import Input, InputPin, RuntimeContextLimitedAccess, StreamDelivery, Texture, node
+from tatolab.sdk import Input, InputPin, RuntimeContextLimitedAccess, StreamDelivery, Texture, node
 
 
 @node(execution="reactive")

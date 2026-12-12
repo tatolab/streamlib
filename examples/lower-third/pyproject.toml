@@ -3,7 +3,7 @@ name = "lower-third"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
-    "tatolab-stream>=0.68.8",
+    "tatolab-sdk>=0.68.8",
     "tatolab-camera",
     "tatolab-browser",
     "tatolab-rive",

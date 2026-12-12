@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Annotated, NamedTuple
 
-from tatolab.stream import NumberRange, State, Stateful, Texture, UnreadMessage, node
+from tatolab.sdk import NumberRange, State, Stateful, Texture, UnreadMessage, node
 
 
 class Comparison(NamedTuple):

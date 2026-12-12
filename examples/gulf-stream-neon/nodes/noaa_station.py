@@ -22,7 +22,7 @@ import urllib.parse
 import urllib.request
 from typing import Annotated, Callable, Literal
 
-from tatolab.stream import (
+from tatolab.sdk import (
     Description,
     Input,
     Label,

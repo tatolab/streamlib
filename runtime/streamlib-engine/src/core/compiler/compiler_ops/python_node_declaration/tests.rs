@@ -8,7 +8,7 @@ fn requested(import_path: &str) -> NodeClassImportPath {
     NodeClassImportPath::new(import_path).expect("the test path names a class")
 }
 
-/// A described node type carrying what bare `@tatolab.stream.node` stamps on a class,
+/// A described node type carrying what bare `@tatolab.sdk.node` stamps on a class,
 /// with `input_ports` as given.
 pub(super) fn described_node_type_with_input_ports(
     input_ports: serde_json::Value,
@@ -644,7 +644,7 @@ fn an_unknown_execution_mode_is_refused_naming_it() {
 ///
 /// Mental-revert: refusing the key refuses every node of such a module.
 #[test]
-fn a_config_schema_an_older_tatolab_stream_stamped_is_read_past() {
+fn a_config_schema_an_older_tatolab_sdk_stamped_is_read_past() {
     let mut described = described_node_type_with_input_ports(serde_json::json!([]));
     described["config_schema"] = serde_json::json!({"type": "object"});
 

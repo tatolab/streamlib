@@ -31,7 +31,7 @@ fn a_project_whose_main_stream_holds_a_float_input(linked: bool) -> ProjectWithG
         "comp": "main",
         "nodes": [
             { "id": WARMTH_BASE_NODE_UUID, "name": "warmth_base",
-              "type": "tatolab.stream:GraphInput",
+              "type": "tatolab.sdk:GraphInput",
               "input_values": { "port": "warmth_base", "pin_type": { "type": "float" },
                           "value": 0.1, "range": [0, 1] } },
             { "id": WARMTH_NODE_UUID, "name": "warmth",
@@ -180,7 +180,7 @@ pub(super) fn a_project_whose_main_stream_holds_an_input_saving(
     ProjectWithGraphDocuments::holding(json!({
         "comp": "main",
         "nodes": [{ "id": WARMTH_BASE_NODE_UUID, "name": "warmth_base",
-                    "type": "tatolab.stream:GraphInput", "input_values": config }],
+                    "type": "tatolab.sdk:GraphInput", "input_values": config }],
         "links": [],
     }))
 }
@@ -248,7 +248,7 @@ async fn a_float_input_choosing_an_integer_casts_its_saved_value_and_one_undo_pu
     assert_eq!(
         retyped["saved_values_retyped"],
         json!([{ "project_id": stream_id, "node": WARMTH_BASE_NODE_UUID, "value_before": 0.1,
-                 "value": 0, "cast_by": "tatolab.stream:FloatToInteger" }]),
+                 "value": 0, "cast_by": "tatolab.sdk:FloatToInteger" }]),
         "{retyped}"
     );
     assert!(
@@ -301,7 +301,7 @@ async fn an_integer_input_choosing_a_float_saves_the_same_value_as_a_float() {
     .await
     .expect("the retype casts the saved value");
     assert_eq!(
-        retyped["saved_values_retyped"][0]["cast_by"], "tatolab.stream:IntegerToFloat",
+        retyped["saved_values_retyped"][0]["cast_by"], "tatolab.sdk:IntegerToFloat",
         "{retyped}"
     );
     let (live, saved, pin_type) = what_warmth_base_holds(&engine, &project, &stream_id);

@@ -295,7 +295,7 @@
           0
         ]
       },
-      "type": "tatolab.stream:SetVariable"
+      "type": "tatolab.sdk:SetVariable"
     },
     {
       "id": "cd97112b-52a7-51fc-b1cd-9e7fe606b05b",
@@ -311,7 +311,7 @@
           150
         ]
       },
-      "type": "tatolab.stream:SetVariable"
+      "type": "tatolab.sdk:SetVariable"
     },
     {
       "id": "e1b33500-3e00-5eb1-b09a-57271b472a76",
@@ -324,7 +324,7 @@
           150
         ]
       },
-      "type": "tatolab.stream:PreviousValue"
+      "type": "tatolab.sdk:PreviousValue"
     },
     {
       "id": "b6dd460b-1f0e-532d-be3e-22700d84e059",
@@ -407,7 +407,7 @@
           520
         ]
       },
-      "type": "tatolab.stream:GraphInput"
+      "type": "tatolab.sdk:GraphInput"
     },
     {
       "id": "e9655b02-2a64-514e-ae45-16302409591d",
@@ -431,7 +431,7 @@
           670
         ]
       },
-      "type": "tatolab.stream:GraphInput"
+      "type": "tatolab.sdk:GraphInput"
     },
     {
       "id": "3a31e146-2669-5aec-9ced-321c3e4fc041",
@@ -447,7 +447,7 @@
           370
         ]
       },
-      "type": "tatolab.stream:GetVariable"
+      "type": "tatolab.sdk:GetVariable"
     },
     {
       "id": "c87ab3e6-cd7a-57fc-946e-421612ae046e",
@@ -463,7 +463,7 @@
           520
         ]
       },
-      "type": "tatolab.stream:GetVariable"
+      "type": "tatolab.sdk:GetVariable"
     },
     {
       "id": "3434b568-ec32-51b4-9a91-766d2c34af93",
@@ -565,7 +565,7 @@
               "port": "video_in"
             },
             "name": "video_in",
-            "type": "tatolab.stream:GraphInput"
+            "type": "tatolab.sdk:GraphInput"
           },
           {
             "id": "13c7603b-6344-5725-87bf-ae45cf4547f1",
@@ -608,7 +608,7 @@
               "port": "video_out"
             },
             "name": "video_out",
-            "type": "tatolab.stream:GraphOutput"
+            "type": "tatolab.sdk:GraphOutput"
           }
         ],
         "settings": [

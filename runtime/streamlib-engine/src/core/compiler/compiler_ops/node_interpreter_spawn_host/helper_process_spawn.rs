@@ -32,8 +32,8 @@ use super::{
     NODE_INTERPRETER_ENTRYPOINT_ENVIRONMENT_VARIABLE,
     NODE_INTERPRETER_NODE_NAME_ENVIRONMENT_VARIABLE,
     NODE_INTERPRETER_NODE_RUN_ID_ENVIRONMENT_VARIABLE,
-    NODE_INTERPRETER_STREAM_ID_ENVIRONMENT_VARIABLE,
-    NODE_INTERPRETER_STREAM_PROJECT_DIRECTORY_ENVIRONMENT_VARIABLE, NodeInterpreterSpawnHost,
+    NODE_INTERPRETER_PROJECT_DIRECTORY_ENVIRONMENT_VARIABLE,
+    NODE_INTERPRETER_PROJECT_ID_ENVIRONMENT_VARIABLE, NodeInterpreterSpawnHost,
     REGISTRATION_DEADLINE, REGISTRATION_SHUTDOWN_OBSERVATION_INTERVAL,
     SURFACE_SHARE_CHANNEL_ENVIRONMENT_VARIABLE, SurfaceShareChannelNamedToTheHelperProcess,
     lifecycle_reply_tag, node_interpreter_bootstrap_command, node_interpreter_bootstrap_path,
@@ -119,9 +119,9 @@ impl NodeInterpreterSpawnHost {
                 NODE_INTERPRETER_NODE_NAME_ENVIRONMENT_VARIABLE,
                 &self.node_display_name,
             )
-            .env(NODE_INTERPRETER_STREAM_ID_ENVIRONMENT_VARIABLE, stream_id)
+            .env(NODE_INTERPRETER_PROJECT_ID_ENVIRONMENT_VARIABLE, stream_id)
             .env(
-                NODE_INTERPRETER_STREAM_PROJECT_DIRECTORY_ENVIRONMENT_VARIABLE,
+                NODE_INTERPRETER_PROJECT_DIRECTORY_ENVIRONMENT_VARIABLE,
                 &self.stream_environment.project_directory,
             )
             .env(
@@ -405,7 +405,7 @@ impl NodeInterpreterSpawnHost {
             );
         }
 
-        // fd1/fd2 carry anything that bypasses `tatolab.stream.log` — a raw
+        // fd1/fd2 carry anything that bypasses `tatolab.sdk.log` — a raw
         // `os.write`, a C extension's `printf`, an interpreter-level fatal —
         // and each line becomes an `intercepted` record in the unified JSONL.
         if let Some(child_stdout) = child.stdout.take() {

@@ -151,7 +151,7 @@ With this machine's runtime running (`tatolabd`, which Tato Studio starts):
 tatolab dev
 ```
 
-The runtime makes the project's `.venv` on its first load: it installs `tatolab-stream` from PyPI — the authoring surface — beside
+The runtime makes the project's `.venv` on its first load: it installs `tatolab-sdk` from PyPI — the authoring surface — beside
 `numpy`, and builds `tatolab-camera` and `tatolab-virtualcamera` from this
 checkout, as editable path dependencies (`[tool.uv.sources]` in
 `pyproject.toml`); each module is a maturin project, so the build needs a Rust

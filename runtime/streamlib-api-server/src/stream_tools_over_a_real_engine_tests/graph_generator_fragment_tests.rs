@@ -9,7 +9,7 @@ use super::*;
 
 /// A venv interpreter that answers the runtime's probe and, run as the graph generator run
 /// entry, prints the project's `generator-run.json` as the run's document.
-const STUB_VENV_INTERPRETER_PRINTING_THE_PROJECTS_GENERATOR_RUN: &str = "#!/bin/sh\ncase \"$*\" in\n  *tatolab.stream._graph_generator_run_entry*) cat generator-run.json ;;\nesac\nexit 0\n";
+const STUB_VENV_INTERPRETER_PRINTING_THE_PROJECTS_GENERATOR_RUN: &str = "#!/bin/sh\ncase \"$*\" in\n  *tatolab.sdk._graph_generator_run_entry*) cat generator-run.json ;;\nesac\nexit 0\n";
 
 /// The import path of the graph generator the stub interpreter's runs answer for.
 const LOOK_GENERATOR: &str = "generators.look:look";
@@ -343,7 +343,7 @@ async fn a_link_connected_to_a_fragments_port_feeds_the_nodes_its_input_feeds() 
     let sink_type = StreamToolsTestSink::node_class_import_path();
     project.next_look_run_places(json!({
         "nodes": [
-            { "name": "graphinput", "type": "tatolab.stream:GraphInput",
+            { "name": "graphinput", "type": "tatolab.sdk:GraphInput",
               "input_values": { "port": "video", "pin_type": { "type": "texture" } } },
             { "name": "pass-sink", "type": sink_type.as_str() },
         ],
@@ -391,7 +391,7 @@ async fn a_link_connected_to_a_fragments_port_feeds_the_nodes_its_input_feeds() 
 
 /// A venv interpreter that, run as the graph generator run entry, records its arguments in the
 /// project's `generator-run-arguments.txt` and prints the project's `generator-run.json`.
-const STUB_VENV_INTERPRETER_RECORDING_EACH_GENERATOR_RUN: &str = "#!/bin/sh\ncase \"$*\" in\n  *tatolab.stream._graph_generator_run_entry*) printf '%s\\n' \"$*\" > generator-run-arguments.txt; cat generator-run.json ;;\nesac\nexit 0\n";
+const STUB_VENV_INTERPRETER_RECORDING_EACH_GENERATOR_RUN: &str = "#!/bin/sh\ncase \"$*\" in\n  *tatolab.sdk._graph_generator_run_entry*) printf '%s\\n' \"$*\" > generator-run-arguments.txt; cat generator-run.json ;;\nesac\nexit 0\n";
 
 /// `passes`, an Integer setting of `look` read at setup, as a generator's run declares it.
 fn the_passes_setting_a_run_declares() -> Value {
@@ -527,7 +527,7 @@ async fn a_generators_setting_is_an_input_of_its_node_and_setting_it_runs_the_ge
 /// A venv interpreter that, run as the graph generator run entry, records its arguments as
 /// [`STUB_VENV_INTERPRETER_RECORDING_EACH_GENERATOR_RUN`] does and prints the project's
 /// `generator-run-holding-5.json` for a run given `passes` 5, else its `generator-run.json`.
-const STUB_VENV_INTERPRETER_ANSWERING_A_RUN_GIVEN_FIVE_PASSES: &str = "#!/bin/sh\ncase \"$*\" in\n  *tatolab.stream._graph_generator_run_entry*'\"passes\":5'*) printf '%s\\n' \"$*\" > generator-run-arguments.txt; cat generator-run-holding-5.json ;;\n  *tatolab.stream._graph_generator_run_entry*) printf '%s\\n' \"$*\" > generator-run-arguments.txt; cat generator-run.json ;;\nesac\nexit 0\n";
+const STUB_VENV_INTERPRETER_ANSWERING_A_RUN_GIVEN_FIVE_PASSES: &str = "#!/bin/sh\ncase \"$*\" in\n  *tatolab.sdk._graph_generator_run_entry*'\"passes\":5'*) printf '%s\\n' \"$*\" > generator-run-arguments.txt; cat generator-run-holding-5.json ;;\n  *tatolab.sdk._graph_generator_run_entry*) printf '%s\\n' \"$*\" > generator-run-arguments.txt; cat generator-run.json ;;\nesac\nexit 0\n";
 
 /// A re-import of a generator given no settings, and a refresh after its module changes, each
 /// run it again with the values its fragment node holds, so a setting set on the node stays.

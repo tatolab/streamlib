@@ -100,15 +100,15 @@ then `systemctl --user enable --now tatolabd`, and `loginctl enable-linger $USER
 running while you are logged out. After an upgrade, `systemctl --user restart tatolabd` runs the
 new build.
 
-**Your stream** is an ordinary Python project. Its venv holds `tatolab-stream` — the Python API,
-`import tatolab.stream` — and whatever your nodes import, and never the runtime. `tatolab-stream` is
+**Your stream** is an ordinary Python project. Its venv holds `tatolab-sdk` — the Python API,
+`import tatolab.sdk` — and whatever your nodes import, and never the runtime. `tatolab-sdk` is
 on PyPI:
 
 ```bash
-uv add tatolab-stream
+uv add tatolab-sdk
 ```
 
-A new project's `pyproject.toml` depends on `tatolab-stream`, at least as new as the runtime that
+A new project's `pyproject.toml` depends on `tatolab-sdk`, at least as new as the runtime that
 created it, and names Tatolab's own package index, `https://get.tatolab.com/simple/`, which serves
 the first-party modules the runtime does not carry. A project created before 0.68.33 names no
 index, so uv keeps resolving those modules to their last PyPI copies, 0.68.32. Before its next
@@ -120,7 +120,7 @@ name = "tatolab"
 url = "https://get.tatolab.com/simple/"
 ```
 
-The runtime carries a wheel of `tatolab-stream`
+The runtime carries a wheel of `tatolab-sdk`
 and of its core modules — `tatolab-testpattern` and `tatolab-compositor` — built at
 its own commit, and each time it makes a project's `.venv` it links them into
 `.tatolab/first-party-imports/` and declares each as a uv path source, so they always match the
@@ -605,8 +605,8 @@ Not built yet: the macOS app and Windows.
   own words, usually a dependency that does not resolve. Fix `pyproject.toml` and run or save
   again. **`… the runtime unit carries no uv`** — the runtime was built without it; rebuild with
   `cargo xtask build-runtime`.
-- **``… cannot import `tatolab.stream`: add `tatolab-stream` to the project's dependencies``** —
-  the project does not depend on `tatolab-stream` yet: `uv add tatolab-stream`.
+- **``… cannot import `tatolab.sdk`: add `tatolab-sdk` to the project's dependencies``** —
+  the project does not depend on `tatolab-sdk` yet: `uv add tatolab-sdk`.
 - **``the stream `<id>` failed: <traceback>``** in the project's log, shown by `dev` and
   `tatolab logs` — the stream's graph document does not load, a node raised, or its load was
   refused; the runtime lists it `failed` with that reason. Fix it and save again;

@@ -19,7 +19,7 @@ from typing import Annotated, Callable, Literal
 
 import numpy
 
-from tatolab.stream import (
+from tatolab.sdk import (
     Audio,
     AudioWindowContract,
     Description,
@@ -36,7 +36,7 @@ from tatolab.stream import (
     log,
     node,
 )
-from tatolab.stream.stream_facts import PacketsStreamFacts
+from tatolab.sdk.stream_facts import PacketsStreamFacts
 
 from . import _native
 

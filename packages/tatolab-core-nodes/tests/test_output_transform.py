@@ -14,10 +14,10 @@ from typing import Any
 import PyOpenColorIO as OCIO
 import pytest
 
-from tatolab.stream.color_config import STUDIO_CONFIG
+from tatolab.sdk.color_config import STUDIO_CONFIG
 
-from tatolab.stream import ocio_gpu
-from tatolab.stream._node_declaration import NODE_DECLARATION_INPUT_PORTS_STAMP
+from tatolab.sdk import ocio_gpu
+from tatolab.sdk._node_declaration import NODE_DECLARATION_INPUT_PORTS_STAMP
 
 from core_nodes import color_grade, output_transform
 from core_nodes.output_transform import DEFAULT_DISPLAY, DEFAULT_VIEW, OutputTransform, display_view_transform
@@ -69,7 +69,7 @@ def running_node(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNames
     picture, displayed = PictureInputPin(), RecordingOutputPin()
     display, view = ValueInput(DEFAULT_DISPLAY), ValueInput(DEFAULT_VIEW)
     each_frame = OutputTransform.__wrapped__(
-        ctx=SimpleNamespace(stream_project_directory=str(tmp_path)),
+        ctx=SimpleNamespace(project_directory=str(tmp_path)),
         picture=picture,
         display=display,
         view=view,

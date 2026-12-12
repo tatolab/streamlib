@@ -3,7 +3,7 @@ name = "camera-webrtc-publish"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
-    "tatolab-stream>=0.54.3",
+    "tatolab-sdk>=0.54.3",
     "tatolab-camera",
     "tatolab-h264",
     "tatolab-microphone",

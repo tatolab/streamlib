@@ -12,7 +12,7 @@ import json
 from dataclasses import dataclass
 from typing import Annotated, Callable
 
-from tatolab.stream import (
+from tatolab.sdk import (
     Description,
     EncodedVideo,
     InputPin,
@@ -23,7 +23,7 @@ from tatolab.stream import (
     log,
     node,
 )
-from tatolab.stream.stream_facts import ImageStreamFacts, ImageStreamFrameRate, PacketsStreamFacts
+from tatolab.sdk.stream_facts import ImageStreamFacts, ImageStreamFrameRate, PacketsStreamFacts
 
 DECLARED_FRAMES_PER_SECOND = 30
 REPLACEMENT_STREAM_FACTS = PacketsStreamFacts(

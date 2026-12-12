@@ -5,11 +5,11 @@
 
 from identity_stable_node import IdentityStableNode
 from second_identity_stable_node import SecondIdentityStableNode
-from tatolab.stream import StreamBuilder, graph_generator
+from tatolab.sdk import CompBuilder, graph_generator
 
 
 @graph_generator
-def two_identity_stable_nodes(stream_builder: StreamBuilder) -> None:
+def two_identity_stable_nodes(comp_builder: CompBuilder) -> None:
     """Both nodes, in one stream."""
-    stream_builder.add(IdentityStableNode)
-    stream_builder.add(SecondIdentityStableNode)
+    comp_builder.add(IdentityStableNode)
+    comp_builder.add(SecondIdentityStableNode)

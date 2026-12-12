@@ -2,7 +2,7 @@
 name = "audio-mixer-demo"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["tatolab-stream>=0.54.3", "tatolab-speaker", "numpy>=2.1"]
+dependencies = ["tatolab-sdk>=0.54.3", "tatolab-speaker", "numpy>=2.1"]
 
 # Each `tatolab-*` module comes from Tatolab's index, as it does for a person's project, so this
 # example opened with any installed Tato Studio runs the modules of that runtime's release. A unit

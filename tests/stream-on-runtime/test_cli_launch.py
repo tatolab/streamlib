@@ -5,7 +5,7 @@
 
 The runtime reads each graph document of the project, runs its Python nodes in
 the project's own venv — here a symlink to the suite venv, holding
-`tatolab-stream` and nothing of the runtime — loads each stream and records it: the local API names it by its stream id, every
+`tatolab-sdk` and nothing of the runtime — loads each stream and records it: the local API names it by its stream id, every
 observation verb reaches it through the one socket, and it runs on once the
 `tatolab` that loaded it has returned or been stopped, until `tatolab close`.
 Starting a stream initializes a GPU context, so the module needs a device.
@@ -63,13 +63,13 @@ LOCAL_API_SOCKET_FILE_MODE = 0o600
 TEST_PATTERN_SOURCE_NODE_TYPE = "tatolab.testpattern:TestPatternSource"
 
 STREAM_WITH_ONE_TEST_PATTERN_SOURCE = '''\
-from tatolab.stream import StreamBuilder, graph_generator
+from tatolab.sdk import CompBuilder, graph_generator
 from tatolab.testpattern import TestPatternSource
 
 
 @graph_generator
-def main(stream_builder: StreamBuilder) -> None:
-    stream_builder.add(TestPatternSource, input_values={"width": 320, "height": 180})
+def main(comp_builder: CompBuilder) -> None:
+    comp_builder.add(TestPatternSource, input_values={"width": 320, "height": 180})
 '''
 
 
@@ -446,7 +446,7 @@ def test_a_native_block_added_without_config_reaches_a_running_graph(
     make_tatolab_project: "Callable[..., Path]",
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
 ):
-    """`stream_builder.add(TestPatternSource)` with no `config` — the spelling the plan
+    """`comp_builder.add(TestPatternSource)` with no `config` — the spelling the plan
     blesses for a block that needs no configuration.
 
     The config travels to the engine as JSON and every field of a built-in's
@@ -457,13 +457,13 @@ def test_a_native_block_added_without_config_reaches_a_running_graph(
     app_directory = make_tatolab_project(
         {
             "stream.py": (
-                "from tatolab.stream import StreamBuilder, graph_generator\n"
+                "from tatolab.sdk import CompBuilder, graph_generator\n"
     "from tatolab.testpattern import TestPatternSource\n"
                 "\n"
                 "\n"
                 "@graph_generator\n"
-                "def main(stream_builder: StreamBuilder) -> None:\n"
-                "    stream_builder.add(TestPatternSource)\n"
+                "def main(comp_builder: CompBuilder) -> None:\n"
+                "    comp_builder.add(TestPatternSource)\n"
             )
         }
     )
@@ -491,16 +491,16 @@ def test_a_bad_config_is_reported_without_a_launcher_traceback(
     app_directory = make_tatolab_project(
         {
             "stream.py": (
-                "from tatolab.stream import StreamBuilder, graph_generator\n"
+                "from tatolab.sdk import CompBuilder, graph_generator\n"
                 "\n"
                 "\n"
                 "class TensorToAudioByItsType:\n"
-                '    type = "tatolab.stream:TensorToAudio"\n'
+                '    type = "tatolab.sdk:TensorToAudio"\n'
                 "\n"
                 "\n"
                 "@graph_generator\n"
-                "def main(stream_builder: StreamBuilder) -> None:\n"
-                '    stream_builder.add(TensorToAudioByItsType, input_values={"widht": 640})\n'
+                "def main(comp_builder: CompBuilder) -> None:\n"
+                '    comp_builder.add(TensorToAudioByItsType, input_values={"widht": 640})\n'
             )
         }
     )
@@ -515,7 +515,7 @@ def test_a_bad_config_is_reported_without_a_launcher_traceback(
         f"an engine-side failure must not arrive as a launcher traceback; it was:\n{failed_because}"
     )
     assert failed_stream_id == stream_id_of_the_project(app_directory)
-    assert "`tatolab.stream:TensorToAudio`" in failed_because, failed_because
+    assert "`tatolab.sdk:TensorToAudio`" in failed_because, failed_because
     assert "`widht`" in failed_because, failed_because
     assert ENGINE_STARTED_LOG_LINE not in tatolabd.stderr_text
     [listed] = tatolabd.local_api_client().list_open_projects()
@@ -523,18 +523,18 @@ def test_a_bad_config_is_reported_without_a_launcher_traceback(
 
 
 STREAM_PY_WITH_TWO_STREAMS = (
-    "from tatolab.stream import StreamBuilder, graph_generator\n"
+    "from tatolab.sdk import CompBuilder, graph_generator\n"
     "from tatolab.testpattern import TestPatternSource\n"
     "\n"
     "\n"
     "@graph_generator\n"
-    "def camera(stream_builder: StreamBuilder) -> None:\n"
-    "    stream_builder.add(TestPatternSource)\n"
+    "def camera(comp_builder: CompBuilder) -> None:\n"
+    "    comp_builder.add(TestPatternSource)\n"
     "\n"
     "\n"
     "@graph_generator\n"
-    "def preview(stream_builder: StreamBuilder) -> None:\n"
-    "    stream_builder.add(TestPatternSource)\n"
+    "def preview(comp_builder: CompBuilder) -> None:\n"
+    "    comp_builder.add(TestPatternSource)\n"
 )
 
 

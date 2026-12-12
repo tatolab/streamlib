@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Annotated, Callable
 
 import numpy
-from tatolab.stream import (
+from tatolab.sdk import (
     Description,
     InputPin,
     NumberRange,

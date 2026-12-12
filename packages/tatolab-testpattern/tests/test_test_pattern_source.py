@@ -12,13 +12,13 @@ import struct
 from pathlib import Path
 
 import tatolab.testpattern
-from tatolab.stream._node_declaration import (
+from tatolab.sdk._node_declaration import (
     NODE_DECLARATION_EXECUTION_STAMP,
     NODE_DECLARATION_INPUT_PORTS_STAMP,
     NODE_DECLARATION_OUTPUT_PORTS_STAMP,
 )
-from tatolab.stream._node_type_source_reader import read_retired_declarations_from_module_source
-from tatolab.stream import StreamBuilder, run_graph_generator, graph_generator
+from tatolab.sdk._node_type_source_reader import read_retired_declarations_from_module_source
+from tatolab.sdk import CompBuilder, run_graph_generator, graph_generator
 from tatolab.testpattern import (
     LARGEST_TEST_PATTERN_FRAME_SIDE_PIXELS,
     POTATO_SPRITE,
@@ -66,8 +66,8 @@ def test_the_module_declares_its_node_in_no_retired_form():
 
 
 @graph_generator
-def a_test_pattern(stream_builder: StreamBuilder) -> None:
-    stream_builder.add(TestPatternSource, input_values={"width": 640})
+def a_test_pattern(comp_builder: CompBuilder) -> None:
+    comp_builder.add(TestPatternSource, input_values={"width": 640})
 
 
 def test_a_stream_names_the_source_by_the_type_the_module_publishes():

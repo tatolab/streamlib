@@ -525,11 +525,11 @@ fn a_from_scratch_open_whose_first_party_packages_do_not_move_fails_and_leaves_t
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     std::fs::write(
         project.path().join("uv.lock"),
-        "version = 1\nrequires-python = \">=3.12\"\n\n[[package]]\nname = \"tatolab-stream\"\n\
+        "version = 1\nrequires-python = \">=3.12\"\n\n[[package]]\nname = \"tatolab-sdk\"\n\
          version = \"0.0.1\"\nsource = { registry = \"https://get.tatolab.com/simple/\" }\n",
     )
     .unwrap();
-    let stub_uv = StubRuntimeUnitUv::failing_writing("error: no version of tatolab-stream");
+    let stub_uv = StubRuntimeUnitUv::failing_writing("error: no version of tatolab-sdk");
     stub_uv.handed_to(&runner);
     let updated_with_before = the_runtime_version_last_updated_with(&project);
 
@@ -541,7 +541,7 @@ fn a_from_scratch_open_whose_first_party_packages_do_not_move_fails_and_leaves_t
     assert_eq!(
         stub_uv.runs(),
         [format!(
-            "lock --upgrade-package tatolab-stream<={}",
+            "lock --upgrade-package tatolab-sdk<={}",
             env!("CARGO_PKG_VERSION")
         )],
         "the move fails before any sync"
@@ -556,7 +556,7 @@ fn a_from_scratch_open_whose_first_party_packages_do_not_move_fails_and_leaves_t
             && listed.iter().all(|listing| listing
                 .failed_because
                 .as_deref()
-                .is_some_and(|why| why.contains("no version of tatolab-stream"))),
+                .is_some_and(|why| why.contains("no version of tatolab-sdk"))),
         "each stream is failed in uv's words: {listed:?}"
     );
 }

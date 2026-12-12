@@ -19,11 +19,11 @@ from runtime_unit_under_test import (
     SUITE_VENV_INTERPRETER,
     SUITE_VENV_PREFIX,
 )
-from tatolab.stream._exposed_name_cast import (
+from tatolab.sdk._exposed_name_cast import (
     ExposedNameCastsToNothingError,
     cast_exposed_name_to_url_safe,
 )
-from tatolab.stream._stream_graph_builder import run_graph_generator
+from tatolab.sdk._comp_graph_builder import run_graph_generator
 
 #: The file that makes a directory a project: its UUID and its name.
 PROJECT_FILE_NAME = "tatolab-project.json"
@@ -47,8 +47,8 @@ STREAM_PY_COMPILE_INVOCATION = (
     "-c",
     "import json, runpy, sys\n"
     "sys.path.insert(0, '.')\n"
-    "from tatolab.stream import run_graph_generator\n"
-    "from tatolab.stream._stream_graph_builder import is_graph_generator\n"
+    "from tatolab.sdk import run_graph_generator\n"
+    "from tatolab.sdk._comp_graph_builder import is_graph_generator\n"
     "namespace = runpy.run_path('stream.py', run_name='stream')\n"
     "print(json.dumps([\n"
     "    {'generator': name, 'graph': run_graph_generator(value)}\n"

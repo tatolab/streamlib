@@ -26,7 +26,7 @@ fn a_project_whose_main_stream_holds_a_mixer_and_a_graph_input() -> ProjectWithG
     let project = a_project_whose_main_stream_holds_a_mixer();
     let mut graph = project.the_graph_document_of("main");
     graph["nodes"].as_array_mut().expect("nodes").push(json!({
-        "id": VOLUME_GRAPH_INPUT_NODE_UUID, "name": "volume", "type": "tatolab.stream:GraphInput",
+        "id": VOLUME_GRAPH_INPUT_NODE_UUID, "name": "volume", "type": "tatolab.sdk:GraphInput",
         "input_values": { "port": "volume", "pin_type": { "type": "float" } },
     }));
     project.write_the_graph_document(graph);
@@ -560,7 +560,7 @@ async fn check_link_refuses_unchecked_a_link_connect_closes_through_a_previous_v
         .await
         .unwrap_or_else(|refusal| panic!("connect closes the loop: {refusal:?}"));
     assert_eq!(
-        closed["added_nodes"][0]["node_type"], "tatolab.stream:PreviousValue",
+        closed["added_nodes"][0]["node_type"], "tatolab.sdk:PreviousValue",
         "{closed}"
     );
     assert_eq!(

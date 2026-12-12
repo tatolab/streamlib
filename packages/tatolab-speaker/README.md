@@ -5,8 +5,8 @@ The speaker node for Tatolab streams.
 ```python
 from tatolab.speaker import SpeakerSink
 
-speaker = stream_builder.add(SpeakerSink, config={"device_id": None})
-stream_builder.connect(microphone.output("audio"), speaker.input("audio"))
+speaker = comp_builder.add(SpeakerSink, config={"device_id": None})
+comp_builder.connect(microphone.output("audio"), speaker.input("audio"))
 ```
 
 `SpeakerSink` plays the Channels blocks it reads on `audio`, at any rate,
@@ -21,4 +21,4 @@ module host table exports, and a native thread feeds the device with no Python
 attached.
 
 Built as a third party builds a module: a standalone maturin project depending
-on `tatolab-stream` and `tatolab-module-sdk`, never on an engine crate.
+on `tatolab-sdk` and `tatolab-module-sdk`, never on an engine crate.

@@ -211,7 +211,7 @@ async fn a_float_constant_choosing_an_integer_casts_its_value_and_one_undo_puts_
     assert_eq!(
         retyped["saved_values_retyped"],
         json!([{ "project_id": stream_id, "node": CONSTANT_NODE_UUID, "value_before": 0.1,
-                 "value": 0, "cast_by": "tatolab.stream:FloatToInteger" }]),
+                 "value": 0, "cast_by": "tatolab.sdk:FloatToInteger" }]),
         "{retyped}"
     );
     let (live, saved, chosen, output) = what_the_constant_holds(&engine, &project, &stream_id);
@@ -316,7 +316,7 @@ async fn a_constant_inside_a_placed_stream_choosing_an_integer_casts_its_value()
     .await
     .expect("the retype inside the placed stream casts the saved value");
     assert_eq!(
-        retyped["saved_values_retyped"][0]["cast_by"], "tatolab.stream:FloatToInteger",
+        retyped["saved_values_retyped"][0]["cast_by"], "tatolab.sdk:FloatToInteger",
         "{retyped}"
     );
     assert_eq!(what_sub_saves(), (json!(0), json!({ "type": "integer" })));

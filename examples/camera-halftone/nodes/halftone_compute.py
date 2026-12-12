@@ -10,7 +10,7 @@ engine spawns this node's child interpreter with.
 import struct
 from typing import Annotated, Callable
 
-from tatolab.stream import (
+from tatolab.sdk import (
     Description,
     Input,
     InputPin,

@@ -25,14 +25,14 @@ from decoded_video_frame_sink import DecodedVideoFrameSink
 from tatolab.h264 import H264Decoder, H264Encoder
 from tatolab.h265 import H265Decoder, H265Encoder
 from tatolab.moq import MoqGateway, MoqTrack, MoqTrackReceive, MoqTrackSend
-from tatolab.stream import (
+from tatolab.sdk import (
     EncodedCodecs,
     EncodedVideo,
     PinTypeChoice,
-    StreamBuilder,
+    CompBuilder,
     graph_generator,
 )
-from tatolab.stream._node_function import NodeFunction
+from tatolab.sdk._node_function import NodeFunction
 from tatolab.testpattern import TestPatternSource
 
 _ENCODER_AND_DECODER_MARKERS_BY_CODEC: dict[str, tuple[NodeFunction, NodeFunction]] = {
@@ -77,42 +77,42 @@ def _fixture_relay_url() -> str:
 
 
 @graph_generator
-def test_pattern_through_the_encoder_sent_to_the_relay(stream_builder: StreamBuilder) -> None:
+def test_pattern_through_the_encoder_sent_to_the_relay(comp_builder: CompBuilder) -> None:
     encoder_marker, _ = _ENCODER_AND_DECODER_MARKERS_BY_CODEC[_codec()]
 
-    test_pattern = stream_builder.add(TestPatternSource, name="test_pattern")
-    encoder = stream_builder.add(
+    test_pattern = comp_builder.add(TestPatternSource, name="test_pattern")
+    encoder = comp_builder.add(
         encoder_marker,
         name="encoder",
         input_values={"keyframe_interval_seconds": ENCODER_KEYFRAME_INTERVAL_SECONDS},
     )
-    gateway = stream_builder.add(
+    gateway = comp_builder.add(
         MoqGateway,
         name="gateway",
         input_values={"kind": "moq-relay", "relay_url": _fixture_relay_url(), "broadcast": SENDER_BROADCAST},
     )
-    encoded_track = stream_builder.add(
+    encoded_track = comp_builder.add(
         MoqTrack, name="encoded_track", input_values={"track": SENDER_ENCODED_TRACK}
     )
-    stream_builder.connect(gateway.output("connection"), encoded_track.input("gateway"))
-    send = stream_builder.add(MoqTrackSend, name="send")
-    stream_builder.connect(encoded_track.output("connection"), send.input("track"))
+    comp_builder.connect(gateway.output("connection"), encoded_track.input("gateway"))
+    send = comp_builder.add(MoqTrackSend, name="send")
+    comp_builder.connect(encoded_track.output("connection"), send.input("track"))
 
-    stream_builder.connect(test_pattern.output("video"), encoder.input("video"))
-    stream_builder.connect(encoder.output("encoded_video"), send.input("content"))
+    comp_builder.connect(test_pattern.output("video"), encoder.input("video"))
+    comp_builder.connect(encoder.output("encoded_video"), send.input("content"))
 
 
 @graph_generator
-def the_senders_encoded_track_through_the_decoder(stream_builder: StreamBuilder) -> None:
+def the_senders_encoded_track_through_the_decoder(comp_builder: CompBuilder) -> None:
     codec = _codec()
     _, decoder_marker = _ENCODER_AND_DECODER_MARKERS_BY_CODEC[codec]
 
-    gateway = stream_builder.add(
+    gateway = comp_builder.add(
         MoqGateway,
         name="gateway",
         input_values={"kind": "moq-relay", "relay_url": _fixture_relay_url(), "broadcast": RECEIVER_BROADCAST},
     )
-    receive = stream_builder.add(
+    receive = comp_builder.add(
         MoqTrackReceive,
         name="sender",
         input_values={
@@ -122,9 +122,9 @@ def the_senders_encoded_track_through_the_decoder(stream_builder: StreamBuilder)
             "max_age": RECEIVER_MAX_AGE_MILLISECONDS,
         },
     )
-    stream_builder.connect(gateway.output("connection"), receive.input("gateway"))
-    decoder = stream_builder.add(decoder_marker, name="decoder")
-    sink = stream_builder.add(DecodedVideoFrameSink, name="sink")
+    comp_builder.connect(gateway.output("connection"), receive.input("gateway"))
+    decoder = comp_builder.add(decoder_marker, name="decoder")
+    sink = comp_builder.add(DecodedVideoFrameSink, name="sink")
 
-    stream_builder.connect(receive.output("content"), decoder.input("encoded_video"))
-    stream_builder.connect(decoder.output("video"), sink.input("video_from_upstream"))
+    comp_builder.connect(receive.output("content"), decoder.input("encoded_video"))
+    comp_builder.connect(decoder.output("video"), sink.input("video_from_upstream"))

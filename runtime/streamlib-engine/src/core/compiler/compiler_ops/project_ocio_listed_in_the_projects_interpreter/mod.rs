@@ -20,10 +20,10 @@ use super::entry_run_in_the_projects_interpreter::{
 use crate::core::error::{Error, Result};
 use crate::core::runtime::the_projects_venv_interpreter;
 
-/// The `tatolab.stream` module whose `-m` run lists the project's color config on standard
+/// The `tatolab.sdk` module whose `-m` run lists the project's color config on standard
 /// output.
 pub const PROJECT_COLOR_CONFIG_LISTING_ENTRY_MODULE: &str =
-    "tatolab.stream._color_config_listing_entry";
+    "tatolab.sdk._color_config_listing_entry";
 
 const PROJECT_COLOR_CONFIG_LISTING_RUN_BOUNDS: EntryRunBounds = EntryRunBounds {
     bound: Duration::from_secs(30),

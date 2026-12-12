@@ -292,7 +292,7 @@ fn read_execution_config(
         unknown => {
             return Err(format!(
                 "unknown execution mode {unknown:?} — the decorator validates this, so a class \
-                 reaching here was built by hand rather than by bare @tatolab.stream.node"
+                 reaching here was built by hand rather than by bare @tatolab.sdk.node"
             ));
         }
     };

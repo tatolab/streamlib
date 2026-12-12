@@ -939,7 +939,7 @@ pub const STREAM_FRAGMENT_NODE_TYPE: &str = "tatolab.project:Comp";
 
 /// The type of the built-in function node a loop of function nodes closes through: it hands
 /// out its input as it was at the last evaluation.
-pub const PREVIOUS_VALUE_NODE_TYPE: &str = "tatolab.stream:PreviousValue";
+pub const PREVIOUS_VALUE_NODE_TYPE: &str = "tatolab.sdk:PreviousValue";
 
 /// The input port of a `PreviousValue` node.
 pub const PREVIOUS_VALUE_NODE_INPUT_PORT: &str = "value";

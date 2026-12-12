@@ -17,7 +17,7 @@ from testpattern_module_streams import (
     a_test_pattern_into_an_image_frame_probe,
     a_test_pattern_source_alone,
 )
-from tatolab.stream import run_graph_generator
+from tatolab.sdk import run_graph_generator
 
 
 @pytest.mark.requires_gpu

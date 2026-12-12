@@ -9,7 +9,7 @@ after a device switch off the markers that come after it.
 
 from typing import Annotated, Callable
 
-from tatolab.stream import (
+from tatolab.sdk import (
     Audio,
     InputPin,
     RuntimeContextLimitedAccess,

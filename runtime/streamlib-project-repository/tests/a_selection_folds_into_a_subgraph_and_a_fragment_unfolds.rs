@@ -276,11 +276,11 @@ fn an_unlocked_placed_stream_keeps_each_getter_naming_its_setters_copy() {
     let mut saved = collapse.placed_stream_document.clone();
     let nodes = saved["nodes"].as_array_mut().unwrap();
     nodes.push(
-        json!({ "id": SETTER, "name": "set_glow", "type": "tatolab.stream:SetVariable",
+        json!({ "id": SETTER, "name": "set_glow", "type": "tatolab.sdk:SetVariable",
                        "input_values": { "variable": "glow" } }),
     );
     nodes.push(
-        json!({ "id": GETTER, "name": "get_glow", "type": "tatolab.stream:GetVariable",
+        json!({ "id": GETTER, "name": "get_glow", "type": "tatolab.sdk:GetVariable",
                        "input_values": { "set_variable": SETTER } }),
     );
     let saved = StreamGraphDocument::from_value(saved).unwrap();
@@ -327,13 +327,13 @@ fn an_unlocked_placed_streams_nested_getter_names_its_enclosing_setters_copy() {
     let mut saved = collapse.placed_stream_document.clone();
     let nodes = saved["nodes"].as_array_mut().unwrap();
     nodes.push(
-        json!({ "id": SETTER, "name": "set_glow", "type": "tatolab.stream:SetVariable",
+        json!({ "id": SETTER, "name": "set_glow", "type": "tatolab.sdk:SetVariable",
                 "input_values": { "variable": "glow" } }),
     );
     nodes.push(
         json!({ "id": GENERATED, "name": "look", "type": "looks.generators:look",
         "fragment": { "nodes": [
-            { "id": GETTER, "name": "get_glow", "type": "tatolab.stream:GetVariable",
+            { "id": GETTER, "name": "get_glow", "type": "tatolab.sdk:GetVariable",
               "input_values": { "set_variable": SETTER } }
         ], "links": [] } }),
     );

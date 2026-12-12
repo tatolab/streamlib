@@ -631,7 +631,7 @@ fn a_link_one_built_in_conversion_bridges_goes_through_its_node() {
     assert!(
         refusal
             .to_string()
-            .contains("place a `tatolab.stream:TextureToTensor` node between them"),
+            .contains("place a `tatolab.sdk:TextureToTensor` node between them"),
         "{refusal}"
     );
 }

@@ -32,7 +32,7 @@ import sys
 import threading
 from typing import Annotated, Callable, Literal, NoReturn
 
-from tatolab.stream import (
+from tatolab.sdk import (
     Description,
     FormerlyNamed,
     DeviceRefused,
@@ -663,8 +663,8 @@ def VirtualCameraSink(
     removed is left in place and reclaimed by its name when it is next created.
     """
     named_for = TheNodeAVirtualCameraIsNamedFor(
-        stream_project_directory=ctx.stream_project_directory,
-        stream_id=ctx.stream_id,
+        project_directory=ctx.project_directory,
+        project_id=ctx.project_id,
         node_name=ctx.node_name or VIRTUAL_CAMERA_SINK_NODE_NAME,
     )
     module_host_table = ctx.open_module_host_table()

@@ -30,7 +30,7 @@ from block_wiring_streams import (
 from conftest import StreamRunWithNoVulkanDriverOutcome, TatolabdUnderTest
 from tatolab.h264 import H264Decoder, H264Encoder
 from tatolab.h265 import H265Decoder, H265Encoder
-from tatolab.stream import run_graph_generator
+from tatolab.sdk import run_graph_generator
 from video_codec_blocks_probes import DECODED_STAMPS_REPORTED, ENCODED_FRAMES_REPORTED
 from video_codec_blocks_streams import (
     an_h264_decoder_alone,
@@ -124,8 +124,8 @@ def test_the_round_trip_wires_without_an_adapter(
     run_stream_on_tatolabd_with_no_vulkan_driver: "Callable[..., StreamRunWithNoVulkanDriverOutcome]", codec
 ):
     """Pattern into encoder, encoder into decoder — the port names compose as
-    published, which is what makes three `stream_builder.add` calls and two
-    `stream_builder.connect` calls the whole of a codec round trip. The builder checks no port name, so the proof is
+    published, which is what makes three `comp_builder.add` calls and two
+    `comp_builder.connect` calls the whole of a codec round trip. The builder checks no port name, so the proof is
     the engine's load."""
     outcome = run_stream_on_tatolabd_with_no_vulkan_driver(CODEC_ROUND_TRIPS[codec]["stream"])
     assert outcome.loaded and outcome.loaded_node_count == 3, outcome.tatolab_run_stderr_text

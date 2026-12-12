@@ -10,7 +10,7 @@ real app looks like.
 """
 
 from typing import Callable
-from tatolab.stream import RuntimeContextLimitedAccess, node
+from tatolab.sdk import RuntimeContextLimitedAccess, node
 
 
 @node(execution="continuous", interval_ms=1)

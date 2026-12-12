@@ -23,7 +23,7 @@ import sys
 import traceback
 
 import numpy
-from tatolab.stream import GpuContextFullAccess, RuntimeContextFullAccess, log, node
+from tatolab.sdk import GpuContextFullAccess, RuntimeContextFullAccess, log, node
 
 RESULT_MARKER = "MARKER:PROBE_RESULT "
 

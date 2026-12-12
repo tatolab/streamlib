@@ -26,7 +26,7 @@ MACOS_ARM64_PLATFORM_TAG = "macosx_26_0_arm64"
 NODE_MODULE_SOURCE = '''
 from typing import Annotated, Callable
 
-from tatolab.stream import Description, InputPin, OutputPin, RuntimeContextLimitedAccess, Texture, node
+from tatolab.sdk import Description, InputPin, OutputPin, RuntimeContextLimitedAccess, Texture, node
 
 
 @node.meta(description="Makes frames out of nothing.\\n\\nA second paragraph.")
@@ -53,7 +53,7 @@ PROGRAM_VIEW_MANIFEST = {
 }
 
 
-def write_a_module_wheel(directory, distribution_name, platform_tag, entry_points, runtime_requirement=f"tatolab-stream>={RELEASE_VERSION}"):
+def write_a_module_wheel(directory, distribution_name, platform_tag, entry_points, runtime_requirement=f"tatolab-sdk>={RELEASE_VERSION}"):
     """A wheel of `distribution_name` at the release's version holding one node module, declaring `entry_points` under `tatolab.nodes` and requiring `runtime_requirement`, none when it is `None`."""
     underscored_name = distribution_name.replace("-", "_")
     package_name = distribution_name.split("-", 1)[1]
@@ -137,16 +137,16 @@ class ModuleProjectArchives(unittest.TestCase):
         cls.uv = shutil.which("uv")
         if cls.uv is None:
             raise unittest.SkipTest("uv is not on PATH")
-        cls.tatolab_stream_wheel_directory = Path(tempfile.mkdtemp())
+        cls.tatolab_sdk_wheel_directory = Path(tempfile.mkdtemp())
         subprocess.run(
-            [cls.uv, "build", "--quiet", "--wheel", "--out-dir", str(cls.tatolab_stream_wheel_directory), str(WORKSPACE_ROOT / "sdk" / "tatolab-stream")],
+            [cls.uv, "build", "--quiet", "--wheel", "--out-dir", str(cls.tatolab_sdk_wheel_directory), str(WORKSPACE_ROOT / "sdk" / "tatolab-sdk")],
             check=True,
         )
-        cls.tatolab_stream_wheel = next(cls.tatolab_stream_wheel_directory.glob("*.whl"))
+        cls.tatolab_sdk_wheel = next(cls.tatolab_sdk_wheel_directory.glob("*.whl"))
 
     @classmethod
     def tearDownClass(cls):
-        shutil.rmtree(cls.tatolab_stream_wheel_directory)
+        shutil.rmtree(cls.tatolab_sdk_wheel_directory)
 
     def setUp(self):
         self.working_directory = Path(tempfile.mkdtemp())
@@ -158,7 +158,7 @@ class ModuleProjectArchives(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.working_directory)
 
-    def assemble_the_camera(self, entry_points=None, runtime_requirements=(f"tatolab-stream>={RELEASE_VERSION}",) * 2, before_assembling=None):
+    def assemble_the_camera(self, entry_points=None, runtime_requirements=(f"tatolab-sdk>={RELEASE_VERSION}",) * 2, before_assembling=None):
         module_directory = write_a_module_package(self.workspace_root, "tatolab-camera", "tatolab-camera", "Camera")
         if before_assembling is not None:
             before_assembling(module_directory)
@@ -198,16 +198,16 @@ class ModuleProjectArchives(unittest.TestCase):
         )
 
     def test_an_import_of_the_archive_syncs_offline_installing_the_wheel_its_platform_names(self):
-        the_runtimes_version = self.tatolab_stream_wheel.name.split("-")[1]
-        [archive_path] = self.assemble_the_camera(runtime_requirements=(f"tatolab-stream>={the_runtimes_version}",) * 2)
+        the_runtimes_version = self.tatolab_sdk_wheel.name.split("-")[1]
+        [archive_path] = self.assemble_the_camera(runtime_requirements=(f"tatolab-sdk>={the_runtimes_version}",) * 2)
         importing_project = self.working_directory / "show"
         with zipfile.ZipFile(archive_path) as archive:
             archive.extractall(importing_project / "imports" / "camera")
         (importing_project / "pyproject.toml").write_text(
             '[project]\nname = "show"\nversion = "0.1.0"\nrequires-python = ">=3.12"\n'
-            'dependencies = ["tatolab-camera-module-project", "tatolab-stream"]\n\n'
+            'dependencies = ["tatolab-camera-module-project", "tatolab-sdk"]\n\n'
             '[tool.uv.sources]\ntatolab-camera-module-project = { path = "imports/camera", package = false }\n'
-            f'tatolab-stream = {{ path = "{self.tatolab_stream_wheel}" }}\n'
+            f'tatolab-sdk = {{ path = "{self.tatolab_sdk_wheel}" }}\n'
         )
         synced = subprocess.run([self.uv, "sync", "--offline", "--python", "3.12"], cwd=importing_project, capture_output=True, text=True)
         self.assertEqual(synced.returncode, 0, synced.stderr)
@@ -215,7 +215,7 @@ class ModuleProjectArchives(unittest.TestCase):
 
     def test_the_catalog_lists_each_archive_with_the_nodes_the_runtime_listing_reads(self):
         self.assemble_the_camera()
-        catalog_path = tatolab_module_projects.write_the_catalog(self.output_root, self.uv, self.tatolab_stream_wheel)
+        catalog_path = tatolab_module_projects.write_the_catalog(self.output_root, self.uv, self.tatolab_sdk_wheel)
         catalog = json.loads(catalog_path.read_text())
         self.assertEqual(catalog["catalog_version"], 1)
         [entry] = catalog["entries"]
@@ -267,7 +267,7 @@ class ModuleProjectArchives(unittest.TestCase):
                 sorted(name for name in archive.namelist() if name.startswith("views/")),
                 ["views/program/index.html", "views/program/tatolab_view.json"],
             )
-        [entry] = json.loads(tatolab_module_projects.write_the_catalog(self.output_root, self.uv, self.tatolab_stream_wheel).read_text())["entries"]
+        [entry] = json.loads(tatolab_module_projects.write_the_catalog(self.output_root, self.uv, self.tatolab_sdk_wheel).read_text())["entries"]
         self.assertEqual(
             entry["views"],
             [
@@ -288,7 +288,7 @@ class ModuleProjectArchives(unittest.TestCase):
             (module_directory / "views" / "program" / "tatolab_view.json").write_text(json.dumps(manifest))
 
         self.assemble_the_camera(before_assembling=write_a_view)
-        [entry] = json.loads(tatolab_module_projects.write_the_catalog(self.output_root, self.uv, self.tatolab_stream_wheel).read_text())["entries"]
+        [entry] = json.loads(tatolab_module_projects.write_the_catalog(self.output_root, self.uv, self.tatolab_sdk_wheel).read_text())["entries"]
         self.assertEqual([view["view_type"] for view in entry["views"]], ["8b0a5a52-3d5d-4f43-8f43-0b6c7b0d1e2f:program"])
 
     def test_a_view_whose_manifest_misses_what_the_view_contract_requires_fails_the_catalog(self):
@@ -305,16 +305,16 @@ class ModuleProjectArchives(unittest.TestCase):
 
                 self.assemble_the_camera(before_assembling=write_the_view)
                 with self.assertRaises(tatolab_module_projects.ModuleProjectNotDescribed):
-                    tatolab_module_projects.write_the_catalog(self.output_root, self.uv, self.tatolab_stream_wheel)
+                    tatolab_module_projects.write_the_catalog(self.output_root, self.uv, self.tatolab_sdk_wheel)
 
     def test_the_catalog_names_the_lowest_runtime_the_modules_wheels_require(self):
-        self.assemble_the_camera(runtime_requirements=("tatolab-stream (>=0.69.44)", "tatolab-stream>=0.69.44,<1; python_version >= '3.12'"))
-        catalog = json.loads(tatolab_module_projects.write_the_catalog(self.output_root, self.uv, self.tatolab_stream_wheel).read_text())
+        self.assemble_the_camera(runtime_requirements=("tatolab-sdk (>=0.69.44)", "tatolab-sdk>=0.69.44,<1; python_version >= '3.12'"))
+        catalog = json.loads(tatolab_module_projects.write_the_catalog(self.output_root, self.uv, self.tatolab_sdk_wheel).read_text())
         [entry] = catalog["entries"]
         self.assertEqual(entry["lowest_runtime_version"], "0.69.44")
 
     def test_a_module_whose_lowest_runtime_is_unknown_or_differs_between_its_wheels_is_left_out(self):
-        for runtime_requirements in ((None, None), ("tatolab-stream", "tatolab-stream"), ("tatolab-stream>=0.69.44", "tatolab-stream>=0.69.45")):
+        for runtime_requirements in ((None, None), ("tatolab-sdk", "tatolab-sdk"), ("tatolab-sdk>=0.69.44", "tatolab-sdk>=0.69.45")):
             with self.subTest(runtime_requirements=runtime_requirements):
                 shutil.rmtree(self.workspace_root, ignore_errors=True)
                 for wheel in self.wheels_directory.glob("*.whl"):
@@ -325,19 +325,19 @@ class ModuleProjectArchives(unittest.TestCase):
         write_a_module_package(self.workspace_root, "tatolab-browser", "tatolab-browser", "Web page")
         write_a_module_wheel(self.wheels_directory, "tatolab-browser", LINUX_X86_64_PLATFORM_TAG, {"FrameMaker": "tatolab.browser:FrameMaker"})
         tatolab_module_projects.assemble_every_module_project(self.workspace_root, self.wheels_directory, RELEASE_VERSION, self.output_root)
-        catalog = json.loads(tatolab_module_projects.write_the_catalog(self.output_root, self.uv, self.tatolab_stream_wheel).read_text())
+        catalog = json.loads(tatolab_module_projects.write_the_catalog(self.output_root, self.uv, self.tatolab_sdk_wheel).read_text())
         [entry] = catalog["entries"]
         self.assertEqual(entry["platforms"], [{"sys_platform": "linux", "platform_machine": "x86_64"}])
 
     def test_an_archive_whose_module_declares_no_node_fails_the_catalog(self):
         self.assemble_the_camera(entry_points={})
         with self.assertRaises(tatolab_module_projects.ModuleProjectNotDescribed):
-            tatolab_module_projects.write_the_catalog(self.output_root, self.uv, self.tatolab_stream_wheel)
+            tatolab_module_projects.write_the_catalog(self.output_root, self.uv, self.tatolab_sdk_wheel)
 
     def test_an_entry_point_naming_no_node_fails_the_catalog(self):
         self.assemble_the_camera(entry_points={"Missing": "tatolab.camera:Missing"})
         with self.assertRaises(tatolab_module_projects.ModuleProjectNotDescribed):
-            tatolab_module_projects.write_the_catalog(self.output_root, self.uv, self.tatolab_stream_wheel)
+            tatolab_module_projects.write_the_catalog(self.output_root, self.uv, self.tatolab_sdk_wheel)
 
 
 class ModuleProjectListingDetails(unittest.TestCase):

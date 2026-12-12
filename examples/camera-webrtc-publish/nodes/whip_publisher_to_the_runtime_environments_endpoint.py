@@ -11,7 +11,7 @@ environment, so the variables are set where the runtime starts.
 import os
 from collections.abc import Callable
 
-from tatolab.stream import RuntimeContextLimitedAccess, computed, node
+from tatolab.sdk import RuntimeContextLimitedAccess, computed, node
 from tatolab.webrtc import PublishedTracks, WhipSessionPublishing
 
 WHIP_URL_ENVIRONMENT_VARIABLE = "STREAMLIB_WHIP_URL"

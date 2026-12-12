@@ -22,8 +22,8 @@ from camera_source_streams import (
 )
 from conftest import StreamRunWithNoVulkanDriverOutcome, TatolabdUnderTest
 from tatolab.camera import CameraSource
-from tatolab.stream import run_graph_generator
-from tatolab.stream._node_declaration import NODE_DECLARATION_INPUT_PORTS_STAMP
+from tatolab.sdk import run_graph_generator
+from tatolab.sdk._node_declaration import NODE_DECLARATION_INPUT_PORTS_STAMP
 
 READINESS_TIMEOUT_SECONDS = 10.0
 CAMERA_NODE_NAME = "camerasource"

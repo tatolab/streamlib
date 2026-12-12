@@ -162,14 +162,14 @@ def pytest_sessionstart(session: pytest.Session) -> None:
         pytest.exit(
             f"the suite venv at {SUITE_VENV_PREFIX} imports `tatolab.runtime` from "
             f"{lent_runtime_spec.origin or lent_runtime_spec.submodule_search_locations}: the "
-            f"integration suite's venv holds `tatolab-stream` only, and node interpreters "
+            f"integration suite's venv holds `tatolab-sdk` only, and node interpreters "
             f"borrow the runtime from the lend. Unset PYTHONPATH, or rebuild the venv with "
             f"`uv sync` in {STREAM_ON_RUNTIME_SUITE_DIRECTORY}.",
             returncode=4,
         )
-    if importlib.util.find_spec("tatolab.stream") is None:
+    if importlib.util.find_spec("tatolab.sdk") is None:
         pytest.exit(
-            f"the suite venv at {SUITE_VENV_PREFIX} cannot import `tatolab.stream`. Build it "
+            f"the suite venv at {SUITE_VENV_PREFIX} cannot import `tatolab.sdk`. Build it "
             f"with `uv sync` in {STREAM_ON_RUNTIME_SUITE_DIRECTORY}.",
             returncode=4,
         )

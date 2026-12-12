@@ -462,7 +462,7 @@ enum Commands {
     /// repository file ending in `tatolab/__init__.py`, and on any under the
     /// runtime unit's lend (`target/tatolab-runtime/lib/tatolab/lend`) when one
     /// is built. A node interpreter merges the lent `tatolab.runtime` with
-    /// its venv's `tatolab.stream` only while no portion of the namespace is a
+    /// its venv's `tatolab.sdk` only while no portion of the namespace is a
     /// regular package.
     CheckNoTatolabNamespacePackageInit,
 
@@ -575,7 +575,7 @@ enum Commands {
         render_score::reference_suite::fetch_scene::RenderScoreFetchSceneArguments,
     ),
 
-    /// Regenerate `tatolab/stream/_built_in_nodes.py` — one Python class per
+    /// Regenerate `tatolab/sdk/_built_in_nodes.py` — one Python class per
     /// built-in, each setting a field and each port a pin — from the runtime's own
     /// descriptors. `--check` is the CI gate: it fails when the checked-in
     /// module differs from a regeneration. Linux only, the floor that compiles
@@ -622,7 +622,7 @@ enum Commands {
         check: bool,
     },
 
-    /// Regenerate `tatolab/stream/_contract_pin_types.py`, the built-in pin types and a pin
+    /// Regenerate `tatolab/sdk/_contract_pin_types.py`, the built-in pin types and a pin
     /// declaration's wire form in Python, from the committed contract file, on any OS.
     /// `--check` is the CI gate: it fails when the checked-in module differs from a
     /// regeneration. See [`generate_python_pin_types`].

@@ -35,7 +35,7 @@ from typing import Callable
 import json
 import os
 
-from tatolab.stream import (
+from tatolab.sdk import (
     OutputPin,
     RuntimeContextLimitedAccess,
     Trigger,
@@ -78,15 +78,15 @@ def KeepsRunning(
 '''
 
 CRASHING_STREAM_SOURCE = '''\
-from tatolab.stream import StreamBuilder, graph_generator
+from tatolab.sdk import CompBuilder, graph_generator
 
 from nodes.crashing import ExitsSoonAfterEveryStart, KeepsRunning
 
 
 @graph_generator
-def main(stream_builder: StreamBuilder) -> None:
-    stream_builder.add(ExitsSoonAfterEveryStart, name="exits-soon")
-    stream_builder.add(KeepsRunning, name="keeps-running")
+def main(comp_builder: CompBuilder) -> None:
+    comp_builder.add(ExitsSoonAfterEveryStart, name="exits-soon")
+    comp_builder.add(KeepsRunning, name="keeps-running")
 '''
 
 
@@ -161,7 +161,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from tatolab.stream import (
+from tatolab.sdk import (
     InputPin,
     OutputPin,
     RuntimeContextLimitedAccess,
@@ -211,15 +211,15 @@ def DiesInItsSecondSetup(
 '''
 
 DIES_IN_ITS_SECOND_SETUP_STREAM_SOURCE = '''\
-from tatolab.stream import StreamBuilder, graph_generator
+from tatolab.sdk import CompBuilder, graph_generator
 
 from nodes.dying_reader import DiesInItsSecondSetup, KeepsRunning
 
 
 @graph_generator
-def main(stream_builder: StreamBuilder) -> None:
-    stream_builder.add(KeepsRunning, name="source")
-    stream_builder.add(DiesInItsSecondSetup, name="reader")
+def main(comp_builder: CompBuilder) -> None:
+    comp_builder.add(KeepsRunning, name="source")
+    comp_builder.add(DiesInItsSecondSetup, name="reader")
 '''
 
 #: The second start's setup, the death that ends it, the two-second wait before the third start,

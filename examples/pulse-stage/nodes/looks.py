@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from tatolab.stream import (
+from tatolab.sdk import (
     Description,
     GraphInput,
     GraphOutput,
@@ -22,7 +22,7 @@ from tatolab.stream import (
     NumberRange,
     NumberStep,
     PinTypeChoice,
-    StreamBuilder,
+    CompBuilder,
     graph_generator,
     node,
 )
@@ -87,31 +87,31 @@ def GlowAdd(
 
 @graph_generator
 def glow_look(
-    stream_builder: StreamBuilder,
+    comp_builder: CompBuilder,
     passes: Annotated[int, Description("How many times the picture is blurred.")] = 3,
     strength: Annotated[float, Description("How much of the blur is added back.")] = 0.9,
 ) -> None:
     """A bloom: the picture into `video_in` blurred `passes` times and added back at `strength`."""
-    picture = stream_builder.add(
+    picture = comp_builder.add(
         GraphInput,
         name="video_in",
         input_values={"port": "video_in", "pin_type": PinTypeChoice(Texture)},
     )
     blurred = picture.output("value")
     for pass_index in range(max(1, passes)):
-        blur = stream_builder.add(
+        blur = comp_builder.add(
             GlowBlur,
             name=f"blur_{pass_index + 1}",
             input_values={"radius": FIRST_PASS_RADIUS * 2**pass_index},
         )
-        stream_builder.connect(blurred, blur.input("image"))
+        comp_builder.connect(blurred, blur.input("image"))
         blurred = blur.output("result")
-    bloom = stream_builder.add(GlowAdd, name="bloom", input_values={"amount": strength})
-    stream_builder.connect(picture.output("value"), bloom.input("picture"))
-    stream_builder.connect(blurred, bloom.input("light"))
-    glowing = stream_builder.add(
+    bloom = comp_builder.add(GlowAdd, name="bloom", input_values={"amount": strength})
+    comp_builder.connect(picture.output("value"), bloom.input("picture"))
+    comp_builder.connect(blurred, bloom.input("light"))
+    glowing = comp_builder.add(
         GraphOutput,
         name="video_out",
         input_values={"port": "video_out", "pin_type": PinTypeChoice(Texture)},
     )
-    stream_builder.connect(bloom.output("result"), glowing.input("value"))
+    comp_builder.connect(bloom.output("result"), glowing.input("value"))

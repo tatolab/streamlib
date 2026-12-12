@@ -13,7 +13,7 @@ use crate::core::graph::{Graph, Link, NodeRunId};
 
 /// The node type a viewer's display view runs as.
 pub(crate) const DISPLAY_VIEW_OF_A_VIEWER_NODE_TYPE: &str =
-    "tatolab.stream._display_view_of_a_viewer:DisplayViewOfAViewer";
+    "tatolab.sdk._display_view_of_a_viewer:DisplayViewOfAViewer";
 
 /// The input the viewed port links into.
 pub(crate) const DISPLAY_VIEW_OF_A_VIEWER_PICTURE_INPUT: &str = "picture";

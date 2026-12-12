@@ -387,7 +387,7 @@ fn a_cast_that_did_not_run_gives_way_to_the_default_saying_why() {
     };
     assert_eq!(
         why.to_string(),
-        "`tatolab.stream:LevelAsPercent` cannot cast it with no stream started: this stream \
+        "`tatolab.sdk:LevelAsPercent` cannot cast it with no stream started: this stream \
          cannot run its body out of stream, and the new type does not take the value as it is"
     );
 }

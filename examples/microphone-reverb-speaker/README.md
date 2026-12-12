@@ -106,7 +106,7 @@ tatolab dev
 
 Speak into your microphone and you should hear yourself, wet.
 
-The runtime makes the project's `.venv` on its first load: it installs `tatolab-stream` and `numpy` from PyPI — `tatolab-stream` is
+The runtime makes the project's `.venv` on its first load: it installs `tatolab-sdk` and `numpy` from PyPI — `tatolab-sdk` is
 the authoring surface — and builds `tatolab-microphone` and `tatolab-speaker` from this checkout, as editable path dependencies
 (`[tool.uv.sources]` in `pyproject.toml`); each module is a maturin project,
 so the build needs a Rust toolchain. The

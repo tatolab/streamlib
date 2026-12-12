@@ -179,7 +179,7 @@ fn a_captured_engine_record_lands_as_rust_with_its_own_target() {
 }
 
 /// A record naming no target keeps the one its source implies — the
-/// shape every `tatolab.stream.log` call takes, and the only shape helpers
+/// shape every `tatolab.sdk.log` call takes, and the only shape helpers
 /// sent before engine records rode this op.
 #[test]
 fn a_record_naming_no_target_takes_its_sources_own() {

@@ -15,7 +15,7 @@ import struct
 from collections.abc import Sequence
 from typing import Annotated, Callable
 
-from tatolab.stream import (
+from tatolab.sdk import (
     Description,
     Input,
     Label,

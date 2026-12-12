@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from typing import Annotated, Any
 
 import PyOpenColorIO as OCIO
-from tatolab.stream import (
+from tatolab.sdk import (
     Asset,
     AssetMedia,
     Description,
@@ -48,7 +48,7 @@ from tatolab.stream import (
     node,
 )
 
-from tatolab.stream import ocio_gpu
+from tatolab.sdk import ocio_gpu
 
 __all__ = ["CONTROL_RANGES", "ColorGrade", "GradeControls", "white_balance_gains"]
 

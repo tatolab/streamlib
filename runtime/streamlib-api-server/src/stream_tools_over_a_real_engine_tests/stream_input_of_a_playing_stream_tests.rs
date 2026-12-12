@@ -53,7 +53,7 @@ fn a_project_whose_cue_input_a_recorder_reads(lifetime: &str) -> ProjectWithGrap
     ProjectWithGraphDocuments::holding(json!({
         "comp": "main",
         "nodes": [
-            { "id": CUE_NODE_UUID, "name": "cue", "type": "tatolab.stream:GraphInput",
+            { "id": CUE_NODE_UUID, "name": "cue", "type": "tatolab.sdk:GraphInput",
               "input_values": { "port": "cue", "pin_type": { "type": "string" }, "default": "intro",
                           "lifetime": lifetime } },
             { "id": RECORDER_NODE_UUID, "name": "recorder",

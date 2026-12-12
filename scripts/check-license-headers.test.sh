@@ -97,7 +97,7 @@ echo "scripts/check-license-headers.sh"
 
 new_repo
 gpl_rust | plant runtime/streamlib-engine/src/lib.rs
-gpl_python | plant sdk/tatolab-stream/tatolab/stream/__init__.py
+gpl_python | plant sdk/tatolab-sdk/tatolab/sdk/__init__.py
 expect_pass "first-party Rust and Python carrying the GPL header pass"
 
 new_repo

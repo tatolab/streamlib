@@ -243,7 +243,7 @@ fn a_node_type_an_imports_own_code_defines_is_led_by_its_folder_at_every_depth()
     arm.add_a_node("grade", "nodes.arm:Grade", json!({}));
     arm.add_a_node("helped", "arm_helpers:Helped", json!({}));
     arm.add_a_node("pattern", "tatolab.testpattern:TestPattern", json!({}));
-    arm.add_a_node("display", "tatolab.stream:Display", json!({}));
+    arm.add_a_node("display", "tatolab.sdk:Display", json!({}));
     arm.repository
         .add_dependency(
             &a_person(),
@@ -312,10 +312,7 @@ fn a_node_type_an_imports_own_code_defines_is_led_by_its_folder_at_every_depth()
         "tatolab.testpattern:TestPattern",
         "a type the import's own code does not define resolves in the project's venv"
     );
-    assert_eq!(
-        type_named(arm_fragment, "display"),
-        "tatolab.stream:Display"
-    );
+    assert_eq!(type_named(arm_fragment, "display"), "tatolab.sdk:Display");
     assert_eq!(type_named(arm_fragment, "claw"), STREAM_FRAGMENT_NODE_TYPE);
     let claw_fragment = &arm_fragment["nodes"]
         .as_array()

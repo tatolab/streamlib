@@ -66,7 +66,7 @@ fn a_rendered_graph_inputs_default_is_not_folded_and_a_legacy_one_is() {
         let mut node = json!({
             "id": "00000000-0000-0000-0000-000000000001",
             "name": "warmth_base",
-            "type": "tatolab.stream:GraphInput",
+            "type": "tatolab.sdk:GraphInput",
         });
         node.as_object_mut()
             .unwrap()
@@ -267,29 +267,29 @@ fn a_constant_of_the_runtimes_own_type_is_left_as_it_is() {
 fn each_built_in_conversion_takes_the_name_of_the_pin_types_it_converts_between() {
     for (old_type, new_type, input_port, output_port, config) in [
         (
-            "tatolab.stream:ImageToArray",
-            "tatolab.stream:TextureToTensor",
+            "tatolab.sdk:ImageToArray",
+            "tatolab.sdk:TextureToTensor",
             "image",
             "array",
             json!({}),
         ),
         (
-            "tatolab.stream:ArrayToImage",
-            "tatolab.stream:TensorToTexture",
+            "tatolab.sdk:ArrayToImage",
+            "tatolab.sdk:TensorToTexture",
             "array",
             "image",
             json!({"attribute": "image", "format": "bgra8_unorm"}),
         ),
         (
-            "tatolab.stream:ChannelsToArray",
-            "tatolab.stream:AudioToTensor",
+            "tatolab.sdk:ChannelsToArray",
+            "tatolab.sdk:AudioToTensor",
             "channels",
             "array",
             json!({}),
         ),
         (
-            "tatolab.stream:ArrayToChannels",
-            "tatolab.stream:TensorToAudio",
+            "tatolab.sdk:ArrayToChannels",
+            "tatolab.sdk:TensorToAudio",
             "array",
             "channels",
             json!({"channel_names": ["left", "right"], "sample_rate": 44100}),
@@ -346,7 +346,7 @@ fn a_type_never_renamed_is_left_alone() {
         "tatolab.opsy:Lfo",
         "tatolab.ops.other:Lfo",
         "imports/core-nodes/core_nodes.animation:Lfo",
-        "tatolab.stream:PreviousValue",
+        "tatolab.sdk:PreviousValue",
         "nodes.tone:Tone",
     ] {
         assert_eq!(the_type_a_node_type_was_renamed_to(node_type), None);

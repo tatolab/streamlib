@@ -15,10 +15,10 @@ import numpy
 import PyOpenColorIO as OCIO
 import pytest
 
-from tatolab.stream import color_config, ocio_gpu
-from tatolab.stream.color_config import STUDIO_CONFIG
-from tatolab.stream.color_config import open_color_config as config_named
-from tatolab.stream._node_declaration import NODE_DECLARATION_INPUT_PORTS_STAMP
+from tatolab.sdk import color_config, ocio_gpu
+from tatolab.sdk.color_config import STUDIO_CONFIG
+from tatolab.sdk.color_config import open_color_config as config_named
+from tatolab.sdk._node_declaration import NODE_DECLARATION_INPUT_PORTS_STAMP
 
 from core_nodes import color_grade, color_transform
 from core_nodes.color_transform import ColorTransform, color_transform_of
@@ -86,7 +86,7 @@ def running_node(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNames
         "config": ValueInput(""),
     }
     each_frame = ColorTransform.__wrapped__(
-        ctx=SimpleNamespace(stream_project_directory=str(tmp_path)), picture=picture, changed=changed, **inputs
+        ctx=SimpleNamespace(project_directory=str(tmp_path)), picture=picture, changed=changed, **inputs
     )
     not_ready: "list[str]" = []
 

@@ -20,7 +20,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from tatolab.stream import log
+from tatolab.sdk import log
 
 from . import _native
 from .materialx_shaders import (

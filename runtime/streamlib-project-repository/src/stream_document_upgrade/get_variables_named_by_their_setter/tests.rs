@@ -16,13 +16,13 @@ fn upgraded(mut document: Value) -> (bool, Value) {
 fn a_level_whose_gets_name_their_variables() -> Value {
     json!({
         "nodes": [
-            {"id": SET_PULSE, "name": "set-pulse", "type": "tatolab.stream:SetVariable",
+            {"id": SET_PULSE, "name": "set-pulse", "type": "tatolab.sdk:SetVariable",
              "input_values": {"variable": "pulse"}},
-            {"id": SET_GLOW, "name": "set-glow", "type": "tatolab.stream:SetVariable",
+            {"id": SET_GLOW, "name": "set-glow", "type": "tatolab.sdk:SetVariable",
              "input_values": {"variable": "glow"}},
-            {"name": "get-pulse", "type": "tatolab.stream:GetVariable",
+            {"name": "get-pulse", "type": "tatolab.sdk:GetVariable",
              "input_values": {"variable": "pulse"}},
-            {"name": "get-outer", "type": "tatolab.stream:GetVariable",
+            {"name": "get-outer", "type": "tatolab.sdk:GetVariable",
              "input_values": {"variable": "outer"}}
         ]
     })
@@ -85,9 +85,9 @@ fn a_get_naming_a_variable_two_setters_of_its_level_set_keeps_it() {
 fn a_get_whose_setter_reference_is_null_names_its_variables_setter() {
     let (changed, document) = upgraded(json!({
         "nodes": [
-            {"id": SET_PULSE, "name": "set-pulse", "type": "tatolab.stream:SetVariable",
+            {"id": SET_PULSE, "name": "set-pulse", "type": "tatolab.sdk:SetVariable",
              "input_values": {"variable": "pulse"}},
-            {"name": "get-pulse", "type": "tatolab.stream:GetVariable",
+            {"name": "get-pulse", "type": "tatolab.sdk:GetVariable",
              "input_values": {"set_variable": null, "variable": "pulse"}}
         ]
     }));
@@ -102,9 +102,9 @@ fn a_get_whose_setter_reference_is_null_names_its_variables_setter() {
 fn a_get_of_a_setter_whose_id_is_no_uuid_keeps_its_variable() {
     let (_, document) = upgraded(json!({
         "nodes": [
-            {"id": "set-pulse", "name": "set-pulse", "type": "tatolab.stream:SetVariable",
+            {"id": "set-pulse", "name": "set-pulse", "type": "tatolab.sdk:SetVariable",
              "input_values": {"variable": "pulse"}},
-            {"name": "get-pulse", "type": "tatolab.stream:GetVariable",
+            {"name": "get-pulse", "type": "tatolab.sdk:GetVariable",
              "input_values": {"variable": "pulse"}}
         ]
     }));

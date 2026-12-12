@@ -342,7 +342,7 @@ fn the_graph_of_a_stream_whose_cue_input_two_nodes_read(default: Value) -> Value
     json!({
         "comp": "main",
         "nodes": [
-            { "id": CUE_GRAPH_INPUT_NODE_UUID, "name": "cue", "type": "tatolab.stream:GraphInput",
+            { "id": CUE_GRAPH_INPUT_NODE_UUID, "name": "cue", "type": "tatolab.sdk:GraphInput",
               "input_values": { "port": "cue", "pin_type": { "type": "string" }, "default": default } },
             { "name": "left", "type": reader_type.as_str() },
             { "name": "right", "type": reader_type.as_str() },

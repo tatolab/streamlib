@@ -18,7 +18,7 @@ import os
 from pathlib import Path
 from typing import Annotated, Callable
 
-from tatolab.stream import (
+from tatolab.sdk import (
     Asset,
     AssetMedia,
     Description,

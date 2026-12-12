@@ -436,7 +436,7 @@ fn a_registered_type_refuses_an_input_value_naming_none_of_its_inputs_and_a_pyth
 #[test]
 fn a_built_in_that_moved_to_a_module_is_refused_naming_the_module_to_install() {
     let factory = NodeInstanceFactory::new();
-    let moved_out = class_import_path("tatolab.stream:MovedOut");
+    let moved_out = class_import_path("tatolab.sdk:MovedOut");
     let module_node_type = class_import_path("tatolab.moved:MovedOut");
     factory.register_built_in_node_type_moved_to_a_module(
         moved_out.clone(),

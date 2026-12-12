@@ -173,7 +173,7 @@ fn a_saved_float_link_into_the_old_channels_to_array_loads_and_is_kept() {
     let links = the_links_a_saved_graph_loads_with(
         float_source.as_str(),
         "value",
-        "tatolab.stream:ChannelsToArray",
+        "tatolab.sdk:ChannelsToArray",
         "channels",
     );
 
@@ -186,7 +186,7 @@ fn a_saved_link_from_the_old_array_to_channels_into_a_float_loads_and_is_kept() 
     let (_, float_sink) = the_float_source_and_sink_registered();
 
     let links = the_links_a_saved_graph_loads_with(
-        "tatolab.stream:ArrayToChannels",
+        "tatolab.sdk:ArrayToChannels",
         "channels",
         float_sink.as_str(),
         "value",

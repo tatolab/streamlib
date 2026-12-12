@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping, Optional, Sequence
 
-from tatolab.stream import NodeLinkDataAccess, log
+from tatolab.sdk import NodeLinkDataAccess, log
 
 from tatolab.runtime._engine import (
     an_unread_message_carries_what_another_does,

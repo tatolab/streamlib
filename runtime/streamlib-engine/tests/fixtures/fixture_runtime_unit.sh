@@ -31,7 +31,7 @@
 # The fixture venv is `<this directory>/.venv`, which a fixture project's
 # `.venv` links to, because the runtime runs a project's Python nodes in its
 # `.venv`, and in which the fixture builds each stream's graph. It holds
-# `tatolab-stream` from this checkout, editable, and numpy, which the fixture
+# `tatolab-sdk` from this checkout, editable, and numpy, which the fixture
 # nodes import; never the runtime, which a node interpreter borrows from
 # the lend. It is made with uv the first time a driver needs it; delete the
 # directory to have it made again. To use a venv prepared elsewhere instead,
@@ -102,13 +102,13 @@ require_the_fixture_venv() {
         echo "making the fixture venv at $FIXTURE_VENV_DIRECTORY" >&2
         if ! uv venv --quiet --python 3.12 "$FIXTURE_VENV_DIRECTORY" >&2 \
             || ! VIRTUAL_ENV="$FIXTURE_VENV_DIRECTORY" uv pip install --quiet \
-                -e "$FIXTURE_REPOSITORY_ROOT/sdk/tatolab-stream" 'numpy>=2.1' >&2; then
+                -e "$FIXTURE_REPOSITORY_ROOT/sdk/tatolab-sdk" 'numpy>=2.1' >&2; then
             echo "ERROR: could not make the fixture venv at $FIXTURE_VENV_DIRECTORY" >&2
             exit 1
         fi
     fi
-    if ! "$FIXTURE_PYTHON" -c 'import numpy, tatolab.stream' >/dev/null 2>&1; then
-        echo "SKIP: $FIXTURE_PYTHON cannot import tatolab.stream and numpy — delete" \
+    if ! "$FIXTURE_PYTHON" -c 'import numpy, tatolab.sdk' >/dev/null 2>&1; then
+        echo "SKIP: $FIXTURE_PYTHON cannot import tatolab.sdk and numpy — delete" \
             "$FIXTURE_VENV_DIRECTORY to have it made again, or fix the venv STREAMLIB_FIXTURE_VENV names" >&2
         exit 77
     fi
@@ -117,7 +117,7 @@ import importlib.util, sys
 sys.exit(0 if importlib.util.find_spec("tatolab.runtime") is not None else 1)
 ' 2>/dev/null; then
         echo "ERROR: $FIXTURE_VENV_DIRECTORY carries tatolab.runtime, so a fixture stream would" \
-            "not be running from a venv holding only tatolab-stream and its own dependencies" >&2
+            "not be running from a venv holding only tatolab-sdk and its own dependencies" >&2
         exit 1
     fi
 }
@@ -596,7 +596,7 @@ write_a_one_stream_fixture_project() {
     write_the_fixture_projects_pyproject "$project_directory" "$venv_directory"
     "$venv_directory/bin/python" -I -c '
 import importlib, json, pathlib, sys, uuid
-from tatolab.stream._stream_graph_builder import run_graph_generator
+from tatolab.sdk._comp_graph_builder import run_graph_generator
 
 module_directory, module_name, graph_function_name, project_directory, stream_name = sys.argv[1:]
 project_directory = pathlib.Path(project_directory)

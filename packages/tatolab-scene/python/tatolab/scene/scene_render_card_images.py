@@ -15,7 +15,7 @@ from collections import deque
 from dataclasses import dataclass
 from typing import Annotated, Any, Callable
 
-from tatolab.stream import (
+from tatolab.sdk import (
     Description,
     InputPin,
     Label,

@@ -24,7 +24,7 @@ classifiers = [
 # interpreter, which borrows `tatolab.runtime` from the runtime that starts it.
 # A minimum, never an exact pin, as a third party's package depends on it.
 dependencies = [
-    "tatolab-stream>=0.68.82",  # x-release-version
+    "tatolab-sdk>=0.68.82",  # x-release-version
     "numpy>=2.1",
     # MaterialX writes the shader of each material drawn through it.
     "materialx>=1.39.6",

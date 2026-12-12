@@ -39,7 +39,7 @@ PYPROJECT = """\
 name = "a-framed-picture"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["tatolab-stream"]
+dependencies = ["tatolab-sdk"]
 """
 
 NODES_OF_THE_PROJECT = '''\
@@ -47,7 +47,7 @@ from typing import Callable
 import json
 from dataclasses import dataclass
 
-from tatolab.stream import (
+from tatolab.sdk import (
     ColorInfo,
     InputPin,
     NodeOutputTextureRing,

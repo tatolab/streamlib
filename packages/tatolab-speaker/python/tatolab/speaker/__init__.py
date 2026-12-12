@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from tatolab.stream import (
+from tatolab.sdk import (
     Audio,
     AudioWindowContract,
     Description,

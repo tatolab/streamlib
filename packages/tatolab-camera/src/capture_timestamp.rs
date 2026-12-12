@@ -3,7 +3,7 @@
 
 //! When a captured frame was taken, on the clock the runtime stamps every message with.
 
-/// Nanoseconds on `CLOCK_MONOTONIC`, the clock `tatolab.stream.clock.monotonic_now_ns` reads on Linux.
+/// Nanoseconds on `CLOCK_MONOTONIC`, the clock `tatolab.sdk.clock.monotonic_now_ns` reads on Linux.
 #[cfg(target_os = "linux")]
 pub fn monotonic_now_ns() -> i64 {
     let mut timespec = libc::timespec {
@@ -19,7 +19,7 @@ pub fn monotonic_now_ns() -> i64 {
 }
 
 /// Nanoseconds on `CLOCK_UPTIME_RAW` — `mach_absolute_time` in nanoseconds —
-/// the clock `tatolab.stream.clock.monotonic_now_ns` reads on macOS.
+/// the clock `tatolab.sdk.clock.monotonic_now_ns` reads on macOS.
 #[cfg(target_os = "macos")]
 pub fn monotonic_now_ns() -> i64 {
     let mut timespec = libc::timespec {

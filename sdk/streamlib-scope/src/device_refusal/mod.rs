@@ -29,7 +29,7 @@ impl WhyTheDeviceRefused {
         Self::ListNotRead,
     ];
 
-    /// The reason as `tatolab.stream.DeviceRefused` spells it: `missing`, `busy`,
+    /// The reason as `tatolab.sdk.DeviceRefused` spells it: `missing`, `busy`,
     /// `not_permitted` or `list_not_read`.
     #[must_use]
     pub const fn as_python_spells_it(self) -> &'static str {
@@ -41,7 +41,7 @@ impl WhyTheDeviceRefused {
         }
     }
 
-    /// The reason `tatolab.stream.DeviceRefused` spells as `spelled`; `None` for a spelling that
+    /// The reason `tatolab.sdk.DeviceRefused` spells as `spelled`; `None` for a spelling that
     /// names no reason.
     #[must_use]
     pub fn of_the_python_spelling(spelled: &str) -> Option<Self> {

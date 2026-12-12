@@ -111,7 +111,7 @@ fn a_retype_refused_after_a_set_answers_and_hands_the_node_back_its_value() {
             { "id": BLUR_NODE_UUID, "name": "blur",
               "type": the_node_type_reading_its_settings_at_setup().as_str(),
               "input_values": { "kernel_size": 3 } },
-            { "id": LEVEL_NODE_UUID, "name": "level", "type": "tatolab.stream:GraphInput",
+            { "id": LEVEL_NODE_UUID, "name": "level", "type": "tatolab.sdk:GraphInput",
               "input_values": { "port": "level", "pin_type": { "type": "float" }, "value": 0.1,
                           "range": [0, 1] } },
         ],

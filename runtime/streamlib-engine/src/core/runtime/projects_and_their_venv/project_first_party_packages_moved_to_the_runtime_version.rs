@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Moving a project's first-party packages up to this runtime's version before it loads. A
-//! package the project's `uv.lock` takes from an index — `tatolab-stream` or a `tatolab-*`
+//! package the project's `uv.lock` takes from an index — `tatolab-sdk` or a `tatolab-*`
 //! module — at a release below the runtime's is locked again at the newest release the index
 //! serves up to the runtime's version, since a module is not republished at every runtime
 //! release, and nothing else is let move, so a person's other dependencies change only where the
@@ -127,7 +127,7 @@ pub(crate) fn the_first_party_package_move_key_to(runtime_version: &str) -> Stri
     format!("tatolab-runtime-moves-first-party-packages-to-{runtime_version}")
 }
 
-/// Whether `name` is one of Tatolab's own: `tatolab-stream` or a `tatolab-*` module.
+/// Whether `name` is one of Tatolab's own: `tatolab-sdk` or a `tatolab-*` module.
 fn is_a_first_party_package_name(name: &str) -> bool {
     name.starts_with("tatolab-")
 }
@@ -445,7 +445,7 @@ mod tests {
                 "{ registry = \"https://pypi.org/simple\" }",
             ),
             a_locked_package(
-                "tatolab-stream",
+                "tatolab-sdk",
                 "0.68.27",
                 "{ registry = \"https://pypi.org/simple\" }",
             ),
@@ -457,7 +457,7 @@ mod tests {
             first_party_packages_locked_below(&uv_lock, "", RUNTIME_VERSION),
             vec![
                 FirstPartyPackageLockedBelowTheRuntimeVersion {
-                    name: "tatolab-stream".to_owned(),
+                    name: "tatolab-sdk".to_owned(),
                     locked_version: "0.68.27".to_owned(),
                 },
                 FirstPartyPackageLockedBelowTheRuntimeVersion {
@@ -471,7 +471,7 @@ mod tests {
     #[test]
     fn a_first_party_package_from_a_path_or_the_project_itself_is_never_moved() {
         let uv_lock = a_uv_lock_of(&[
-            a_locked_package("tatolab-stream-project", "0.1.0", "{ editable = \".\" }"),
+            a_locked_package("tatolab-sdk-project", "0.1.0", "{ editable = \".\" }"),
             a_locked_package(
                 "tatolab-compositor",
                 "0.68.27",
@@ -523,9 +523,9 @@ mod tests {
     #[test]
     fn a_first_party_package_locked_from_the_runtimes_links_folder_is_never_moved() {
         let uv_lock = a_uv_lock_of(&[a_locked_package(
-            "tatolab-stream",
+            "tatolab-sdk",
             "0.68.27",
-            "{ path = \".tatolab/first-party-imports/tatolab_stream-0.68.27-py3-none-any.whl\" }",
+            "{ path = \".tatolab/first-party-imports/tatolab_sdk-0.68.27-py3-none-any.whl\" }",
         )]);
 
         assert!(first_party_packages_locked_below(&uv_lock, "", RUNTIME_VERSION).is_empty());
@@ -534,7 +534,7 @@ mod tests {
     #[test]
     fn a_package_at_or_above_the_runtime_version_is_current() {
         let uv_lock = a_uv_lock_of(&[
-            a_locked_package("tatolab-stream", "0.68.29", FROM_AN_INDEX),
+            a_locked_package("tatolab-sdk", "0.68.29", FROM_AN_INDEX),
             a_locked_package("tatolab-opus", "0.69.0", FROM_AN_INDEX),
             a_locked_package("tatolab-h265", "0.68.29.post1", FROM_AN_INDEX),
         ]);
@@ -545,7 +545,7 @@ mod tests {
     #[test]
     fn releases_compare_by_their_numbers_not_their_spelling() {
         let uv_lock = a_uv_lock_of(&[
-            a_locked_package("tatolab-stream", "0.9.0", FROM_AN_INDEX),
+            a_locked_package("tatolab-sdk", "0.9.0", FROM_AN_INDEX),
             a_locked_package("tatolab-opus", "0.68", FROM_AN_INDEX),
             a_locked_package("tatolab-h264", "0.68.29rc1", FROM_AN_INDEX),
         ]);
@@ -556,7 +556,7 @@ mod tests {
                 "",
                 RUNTIME_VERSION
             )),
-            vec!["tatolab-stream", "tatolab-opus"]
+            vec!["tatolab-sdk", "tatolab-opus"]
         );
     }
 
@@ -671,11 +671,11 @@ mod tests {
         }
     }
 
-    fn a_project_locking_tatolab_stream_at_0_68_27(body: &str) -> ProjectLockingWithAStubUv {
+    fn a_project_locking_tatolab_sdk_at_0_68_27(body: &str) -> ProjectLockingWithAStubUv {
         ProjectLockingWithAStubUv::holding(
             &a_uv_lock_of(&[
                 a_locked_package("numpy", "2.1.0", FROM_AN_INDEX),
-                a_locked_package("tatolab-stream", "0.68.27", FROM_AN_INDEX),
+                a_locked_package("tatolab-sdk", "0.68.27", FROM_AN_INDEX),
                 a_locked_package("tatolab-testpattern", "0.68.27", FROM_AN_INDEX),
             ]),
             body,
@@ -686,13 +686,13 @@ mod tests {
 
     #[test]
     fn only_the_first_party_packages_below_the_runtime_are_let_move_each_to_its_version() {
-        let project = a_project_locking_tatolab_stream_at_0_68_27(WRITES_THE_MOVED_LOCK);
+        let project = a_project_locking_tatolab_sdk_at_0_68_27(WRITES_THE_MOVED_LOCK);
 
         project.move_with(None).expect("the move");
 
         assert_eq!(
             project.uv_runs(),
-            "lock --upgrade-package tatolab-stream<=0.68.29 \
+            "lock --upgrade-package tatolab-sdk<=0.68.29 \
              --upgrade-package tatolab-testpattern<=0.68.29\n"
         );
         assert_eq!(project.uv_lock(), "the moved lock\n");
@@ -700,7 +700,7 @@ mod tests {
 
     #[test]
     fn the_move_is_recorded_as_one_transaction_under_the_runtime_versions_key() {
-        let project = a_project_locking_tatolab_stream_at_0_68_27(WRITES_THE_MOVED_LOCK);
+        let project = a_project_locking_tatolab_sdk_at_0_68_27(WRITES_THE_MOVED_LOCK);
         let lock_as_it_was = project.uv_lock();
         let history = HistoryRecordingInMemory::default();
 
@@ -722,7 +722,7 @@ mod tests {
 
     #[test]
     fn a_move_the_history_already_holds_is_not_made_again_so_its_undo_holds() {
-        let project = a_project_locking_tatolab_stream_at_0_68_27(WRITES_THE_MOVED_LOCK);
+        let project = a_project_locking_tatolab_sdk_at_0_68_27(WRITES_THE_MOVED_LOCK);
         let lock_as_it_was = project.uv_lock();
         let history = HistoryRecordingInMemory {
             moves_recorded_before: vec![the_first_party_package_move_key_to(RUNTIME_VERSION)],
@@ -738,7 +738,7 @@ mod tests {
 
     #[test]
     fn a_move_the_history_will_not_record_is_still_written() {
-        let project = a_project_locking_tatolab_stream_at_0_68_27(WRITES_THE_MOVED_LOCK);
+        let project = a_project_locking_tatolab_sdk_at_0_68_27(WRITES_THE_MOVED_LOCK);
         let history = HistoryRecordingInMemory {
             refuses_to_record: true,
             ..HistoryRecordingInMemory::default()
@@ -751,8 +751,8 @@ mod tests {
 
     #[test]
     fn a_failed_lock_leaves_the_uv_lock_as_it_was_and_the_load_goes_on() {
-        let project = a_project_locking_tatolab_stream_at_0_68_27(
-            "echo 'half written' > uv.lock\necho 'error: no version of tatolab-stream==0.68.29' >&2\nexit 1",
+        let project = a_project_locking_tatolab_sdk_at_0_68_27(
+            "echo 'half written' > uv.lock\necho 'error: no version of tatolab-sdk==0.68.29' >&2\nexit 1",
         );
         let lock_as_it_was = project.uv_lock();
         let history = HistoryRecordingInMemory::default();
@@ -765,7 +765,7 @@ mod tests {
 
     #[test]
     fn a_from_scratch_move_is_made_though_the_history_holds_the_runtime_versions_move() {
-        let project = a_project_locking_tatolab_stream_at_0_68_27(WRITES_THE_MOVED_LOCK);
+        let project = a_project_locking_tatolab_sdk_at_0_68_27(WRITES_THE_MOVED_LOCK);
         let key_of_the_runtime_versions_move = the_first_party_package_move_key_to(RUNTIME_VERSION);
         let history = HistoryRecordingInMemory {
             moves_recorded_before: vec![key_of_the_runtime_versions_move.clone()],
@@ -790,8 +790,8 @@ mod tests {
 
     #[test]
     fn a_from_scratch_move_that_fails_fails_in_uvs_words_with_the_uv_lock_as_it_was() {
-        let project = a_project_locking_tatolab_stream_at_0_68_27(
-            "echo 'half written' > uv.lock\necho 'error: no version of tatolab-stream==0.68.29' >&2\nexit 1",
+        let project = a_project_locking_tatolab_sdk_at_0_68_27(
+            "echo 'half written' > uv.lock\necho 'error: no version of tatolab-sdk==0.68.29' >&2\nexit 1",
         );
         let lock_as_it_was = project.uv_lock();
 
@@ -802,7 +802,7 @@ mod tests {
         };
         assert!(
             failed_because.contains("were not moved to 0.68.29")
-                && failed_because.contains("no version of tatolab-stream==0.68.29"),
+                && failed_because.contains("no version of tatolab-sdk==0.68.29"),
             "{failed_because}"
         );
         assert_eq!(project.uv_lock(), lock_as_it_was);
@@ -811,7 +811,7 @@ mod tests {
     #[test]
     fn a_project_whose_first_party_packages_are_current_runs_no_uv() {
         let project = ProjectLockingWithAStubUv::holding(
-            &a_uv_lock_of(&[a_locked_package("tatolab-stream", "0.68.29", FROM_AN_INDEX)]),
+            &a_uv_lock_of(&[a_locked_package("tatolab-sdk", "0.68.29", FROM_AN_INDEX)]),
             WRITES_THE_MOVED_LOCK,
         );
 
@@ -823,7 +823,7 @@ mod tests {
     #[test]
     fn an_interrupted_move_is_refused_with_the_uv_lock_as_it_was() {
         let project =
-            a_project_locking_tatolab_stream_at_0_68_27("echo 'half written' > uv.lock\nsleep 30");
+            a_project_locking_tatolab_sdk_at_0_68_27("echo 'half written' > uv.lock\nsleep 30");
         let lock_as_it_was = project.uv_lock();
 
         let refused = move_the_projects_first_party_packages_to_the_runtime_version(

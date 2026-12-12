@@ -18,7 +18,7 @@ fn an_image_or_array_interface_node_chooses_the_type_its_family_implied() {
         ("array", json!({"type": "tensor"})),
     ] {
         let (changed, node) = upgraded(json!({
-            "type": "tatolab.stream:GraphOutput",
+            "type": "tatolab.sdk:GraphOutput",
             "input_values": {"port": "out", "family": family},
         }));
         assert!(changed);
@@ -36,7 +36,7 @@ fn a_channels_graph_input_chooses_the_type_of_the_value_it_saved() {
         (json!(true), json!({"type": "boolean"})),
     ] {
         let (_, node) = upgraded(json!({
-            "type": "tatolab.stream:GraphInput",
+            "type": "tatolab.sdk:GraphInput",
             "input_values": {"port": "level", "family": "channels", "value": saved},
         }));
         assert_eq!(node["input_values"]["pin_type"], pin_type);
@@ -48,7 +48,7 @@ fn a_channels_graph_input_chooses_the_type_of_the_value_it_saved() {
 fn a_family_that_implied_no_one_type_is_dropped_so_its_first_link_types_the_port() {
     for family in ["records", "packets", "channels"] {
         let (changed, node) = upgraded(json!({
-            "type": "tatolab.stream:GraphInput",
+            "type": "tatolab.sdk:GraphInput",
             "input_values": {"port": "in", "family": family},
         }));
         assert!(changed);
@@ -59,7 +59,7 @@ fn a_family_that_implied_no_one_type_is_dropped_so_its_first_link_types_the_port
 #[test]
 fn a_chosen_pin_type_is_kept_and_any_other_node_is_left_as_written() {
     let (_, chosen) = upgraded(json!({
-        "type": "tatolab.stream:GraphInput",
+        "type": "tatolab.sdk:GraphInput",
         "input_values": {"port": "in", "family": "image", "pin_type": {"type": "string"}},
     }));
     assert_eq!(

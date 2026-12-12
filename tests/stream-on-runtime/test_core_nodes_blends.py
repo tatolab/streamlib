@@ -101,7 +101,7 @@ PYPROJECT = """\
 name = "blends-over-a-see-through-picture"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["tatolab-stream", "numpy>=2.1"]
+dependencies = ["tatolab-sdk", "numpy>=2.1"]
 """
 
 NODES_OF_THE_PROJECT = f"""\
@@ -110,7 +110,7 @@ from typing import Annotated, Callable
 
 import numpy
 
-from tatolab.stream import (
+from tatolab.sdk import (
     ColorInfo,
     InputPin,
     NodeOutputTextureRing,

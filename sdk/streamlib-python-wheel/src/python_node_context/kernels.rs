@@ -66,7 +66,7 @@ create_exception!(
 /// Defined on every platform so the stub's surface is honest everywhere;
 /// off Linux it is unconstructible, because `create_compute_kernel` refuses
 /// before reaching it.
-#[pyclass(name = "ComputeKernel", module = "tatolab.stream", frozen)]
+#[pyclass(name = "ComputeKernel", module = "tatolab.sdk", frozen)]
 pub(crate) struct PythonComputeKernel {
     #[cfg_attr(
         not(any(target_os = "linux", target_os = "macos")),
@@ -275,7 +275,7 @@ pub(super) struct KernelDispatchBatchRecording {
 /// Nothing about the synchronous contract changes: the scope returns when the
 /// GPU work has retired and the writes are visible, and no fence or timeline
 /// value reaches Python.
-#[pyclass(name = "KernelDispatchBatch", module = "tatolab.stream", frozen)]
+#[pyclass(name = "KernelDispatchBatch", module = "tatolab.sdk", frozen)]
 pub(crate) struct PythonKernelDispatchBatch {
     /// `None` means this helper was started without its GPU channels.
     #[cfg_attr(
@@ -450,7 +450,7 @@ impl PythonKernelDispatchBatch {
 /// Defined on every platform so the stub's surface is honest everywhere; off
 /// Linux it is unconstructible, because `create_graphics_kernel` refuses before
 /// reaching it.
-#[pyclass(name = "GraphicsKernel", module = "tatolab.stream", frozen)]
+#[pyclass(name = "GraphicsKernel", module = "tatolab.sdk", frozen)]
 pub(crate) struct PythonGraphicsKernel {
     #[cfg_attr(
         not(any(target_os = "linux", target_os = "macos")),
@@ -611,7 +611,7 @@ impl PythonGraphicsKernel {
 /// Defined on every platform so the stub's surface is honest everywhere; off
 /// Linux it is unconstructible, because `create_ray_tracing_kernel` refuses
 /// before reaching it.
-#[pyclass(name = "RayTracingKernel", module = "tatolab.stream", frozen)]
+#[pyclass(name = "RayTracingKernel", module = "tatolab.sdk", frozen)]
 pub(crate) struct PythonRayTracingKernel {
     #[cfg_attr(
         not(any(target_os = "linux", target_os = "macos")),
@@ -683,11 +683,7 @@ impl PythonRayTracingKernel {
     }
 }
 
-#[pyclass(
-    name = "AccelerationStructureHandle",
-    module = "tatolab.stream",
-    frozen
-)]
+#[pyclass(name = "AccelerationStructureHandle", module = "tatolab.sdk", frozen)]
 pub(crate) struct PythonAccelerationStructureHandle {
     #[cfg_attr(
         not(any(target_os = "linux", target_os = "macos")),

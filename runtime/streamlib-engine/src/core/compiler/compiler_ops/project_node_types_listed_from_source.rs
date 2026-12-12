@@ -19,10 +19,10 @@ use super::entry_run_in_the_projects_interpreter::{
 use crate::core::error::{Error, Result};
 use crate::core::runtime::the_projects_venv_interpreter;
 
-/// The `tatolab.stream` module whose `-m` run reads a project's node types and graph
+/// The `tatolab.sdk` module whose `-m` run reads a project's node types and graph
 /// generators from source and prints the listing on standard output.
 pub const PROJECT_NODE_TYPE_LISTING_ENTRY_MODULE: &str =
-    "tatolab.stream._project_node_type_listing_entry";
+    "tatolab.sdk._project_node_type_listing_entry";
 
 /// How long one listing may take before it is killed and refused.
 pub(crate) const PROJECT_NODE_TYPE_LISTING_BOUND: Duration = Duration::from_secs(60);

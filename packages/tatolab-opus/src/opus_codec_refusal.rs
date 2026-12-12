@@ -5,7 +5,7 @@
 //!
 //! A helper process has no `tracing` subscriber, so nothing here logs: a
 //! refusal reaches Python as a `ValueError`, and a notice is handed back for
-//! the node to log through `tatolab.stream.log`.
+//! the node to log through `tatolab.sdk.log`.
 
 use pyo3::PyErr;
 use pyo3::exceptions::PyValueError;
@@ -32,7 +32,7 @@ pub enum OpusCodecNoticeLevel {
 }
 
 impl OpusCodecNoticeLevel {
-    /// The level's name as `tatolab.stream.log` spells its function.
+    /// The level's name as `tatolab.sdk.log` spells its function.
     pub fn as_log_function_name(self) -> &'static str {
         match self {
             Self::Info => "info",

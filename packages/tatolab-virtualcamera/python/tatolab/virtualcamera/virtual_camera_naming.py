@@ -40,19 +40,19 @@ def four_base36_characters_of(hash_value: int) -> str:
 
 @dataclasses.dataclass(frozen=True)
 class TheNodeAVirtualCameraIsNamedFor:
-    """What a camera's stable id is derived from: the same on every run of the same stream."""
+    """What a camera's stable id is derived from: the same on every run of the same project."""
 
-    stream_project_directory: str
-    stream_id: str
+    project_directory: str
+    project_id: str
     node_name: str
 
 
 def stable_camera_id(node: TheNodeAVirtualCameraIsNamedFor) -> str:
-    """Four base-36 characters of a hash over the project directory, the stream's id and the node's name."""
+    """Four base-36 characters of a hash over the project directory, the open project's id and the node's name."""
     hash_value = fnv1a_64_hash_of(
-        node.stream_project_directory.encode("utf-8", "surrogateescape")
+        node.project_directory.encode("utf-8", "surrogateescape")
     )
-    for name in (node.stream_id, node.node_name):
+    for name in (node.project_id, node.node_name):
         hash_value = fnv1a_64_hash_of(
             hash_value.to_bytes(8, "little") + name.encode("utf-8")
         )

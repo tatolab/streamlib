@@ -11,7 +11,7 @@ import statistics
 import time
 from typing import Callable
 
-from tatolab.stream import (
+from tatolab.sdk import (
     ComputeKernel,
     Input,
     RuntimeContextFullAccess,

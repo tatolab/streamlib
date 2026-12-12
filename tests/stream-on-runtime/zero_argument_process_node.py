@@ -10,7 +10,7 @@ would be seen there.
 
 from typing import Callable
 
-from tatolab.stream import log, node
+from tatolab.sdk import log, node
 
 
 @node(execution="continuous", interval_ms=1)

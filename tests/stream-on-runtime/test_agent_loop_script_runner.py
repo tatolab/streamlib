@@ -36,9 +36,9 @@ from runtime_unit_under_test import REPOSITORY_ROOT
 CONTROL_CONTRACT_FILE = REPOSITORY_ROOT / "runtime" / "streamlib-control-contract" / "contract.json"
 COMPONENT_SCHEMA_REFERENCE_PREFIX = "#/components/schemas/"
 BUILD_A_GRAPH_SCRIPT_NAME = "build_a_graph"
-TEXTURE_TO_TENSOR_NODE_TYPE = "tatolab.stream:TextureToTensor"
+TEXTURE_TO_TENSOR_NODE_TYPE = "tatolab.sdk:TextureToTensor"
 #: The runtime's own node types the stand-in catalog lists beside the installed modules' ones.
-BUILT_IN_NODE_TYPES = {"tatolab.stream:TensorToAudio", TEXTURE_TO_TENSOR_NODE_TYPE}
+BUILT_IN_NODE_TYPES = {"tatolab.sdk:TensorToAudio", TEXTURE_TO_TENSOR_NODE_TYPE}
 PACKAGES_DIRECTORY = REPOSITORY_ROOT / "packages"
 INSTALLED_MODULE_NODES_ENTRY_POINT_GROUP = "tatolab.nodes"
 #: A project's own node types live under `nodes/`; the runtime describes one when it is placed.

@@ -33,7 +33,7 @@ import pytest
 
 from conftest import StreamRunWithNoVulkanDriverOutcome, TatolabdUnderTest
 from runtime_process_under_test import RuntimeProcessUnderTest
-from tatolab.stream import StreamBuilder, run_graph_generator, graph_generator
+from tatolab.sdk import CompBuilder, run_graph_generator, graph_generator
 from tatolab.testpattern import TestPatternSource
 from tatolab.virtualcamera import VirtualCameraSink
 
@@ -297,7 +297,7 @@ def read_yuyv_frames(video_node: Path, count: int):
 
 
 def _add_a_test_pattern_into_virtual_cameras(
-    stream_builder: StreamBuilder,
+    comp_builder: CompBuilder,
     camera_names: "list[str]",
     backend: 'Literal["auto", "v4l2loopback", "pipewire"]',
     width: int = 640,
@@ -305,53 +305,53 @@ def _add_a_test_pattern_into_virtual_cameras(
 ) -> None:
     """The test pattern presented as one virtual camera per name, each taking `backend`.
 
-    Two cameras from one graph is a second `stream_builder.add` and a second
-    `stream_builder.connect`, nothing more. A loopback stream names its backend,
+    Two cameras from one graph is a second `comp_builder.add` and a second
+    `comp_builder.connect`, nothing more. A loopback stream names its backend,
     so a machine without the permission refuses by name rather than quietly
     taking the other backend.
     """
-    pattern = stream_builder.add(
+    pattern = comp_builder.add(
         TestPatternSource, input_values={"width": width, "height": height}
     )
     for camera_name in camera_names:
-        sink = stream_builder.add(
+        sink = comp_builder.add(
             VirtualCameraSink, input_values={"name": camera_name, "backend": backend}
         )
-        stream_builder.connect(pattern.output("video"), sink.input("video"))
+        comp_builder.connect(pattern.output("video"), sink.input("video"))
 
 
 @graph_generator
-def a_virtual_camera_sink_alone(stream_builder: StreamBuilder) -> None:
-    stream_builder.add(VirtualCameraSink)
+def a_virtual_camera_sink_alone(comp_builder: CompBuilder) -> None:
+    comp_builder.add(VirtualCameraSink)
 
 
 @graph_generator
 def a_test_pattern_into_a_loopback_camera_this_machine_may_refuse(
-    stream_builder: StreamBuilder,
+    comp_builder: CompBuilder,
 ) -> None:
-    _add_a_test_pattern_into_virtual_cameras(stream_builder, [REFUSED_CAMERA_NAME], "v4l2loopback")
+    _add_a_test_pattern_into_virtual_cameras(comp_builder, [REFUSED_CAMERA_NAME], "v4l2loopback")
 
 
 @graph_generator
-def a_test_pattern_into_a_camera_on_the_pipewire_backend(stream_builder: StreamBuilder) -> None:
+def a_test_pattern_into_a_camera_on_the_pipewire_backend(comp_builder: CompBuilder) -> None:
     _add_a_test_pattern_into_virtual_cameras(
-        stream_builder, [PIPEWIRE_BACKEND_CAMERA_NAME], "pipewire"
+        comp_builder, [PIPEWIRE_BACKEND_CAMERA_NAME], "pipewire"
     )
 
 
 @graph_generator
-def a_test_pattern_into_two_loopback_cameras(stream_builder: StreamBuilder) -> None:
+def a_test_pattern_into_two_loopback_cameras(comp_builder: CompBuilder) -> None:
     _add_a_test_pattern_into_virtual_cameras(
-        stream_builder, [FIRST_LOOPBACK_CAMERA_NAME, SECOND_LOOPBACK_CAMERA_NAME], "v4l2loopback"
+        comp_builder, [FIRST_LOOPBACK_CAMERA_NAME, SECOND_LOOPBACK_CAMERA_NAME], "v4l2loopback"
     )
 
 
 @graph_generator
 def a_test_pattern_into_a_loopback_camera_read_back_as_yuyv(
-    stream_builder: StreamBuilder,
+    comp_builder: CompBuilder,
 ) -> None:
     _add_a_test_pattern_into_virtual_cameras(
-        stream_builder,
+        comp_builder,
         [FRAMES_CAMERA_NAME],
         "v4l2loopback",
         width=FRAMES_CAMERA_WIDTH,

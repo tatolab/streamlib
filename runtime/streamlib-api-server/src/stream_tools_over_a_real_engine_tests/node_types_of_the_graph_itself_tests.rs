@@ -68,10 +68,10 @@ async fn the_four_node_types_of_the_graph_itself_are_listed_in_the_graph_categor
             .map(|listed| listed["node_type"].as_str().expect("a type"))
             .collect::<Vec<_>>(),
         [
-            "tatolab.stream:GraphInput",
-            "tatolab.stream:GraphOutput",
-            "tatolab.stream:SetVariable",
-            "tatolab.stream:GetVariable",
+            "tatolab.sdk:GraphInput",
+            "tatolab.sdk:GraphOutput",
+            "tatolab.sdk:SetVariable",
+            "tatolab.sdk:GetVariable",
         ],
         "{listing}"
     );
@@ -96,7 +96,7 @@ async fn the_variable_node_types_are_described_with_typed_inputs_and_outputs() {
             engine.operations_on_the_loaded_streams(),
             "describe_node_types",
             json!({ "project_directory": project.path(),
-                    "node_types": ["tatolab.stream:SetVariable", "tatolab.stream:GetVariable"] }),
+                    "node_types": ["tatolab.sdk:SetVariable", "tatolab.sdk:GetVariable"] }),
         )
         .await,
     )
@@ -298,10 +298,10 @@ async fn renaming_a_variable_keeps_every_getter_reading_it() {
     let answer = tool_answer(
         &transact(json!([
             { "operation": "add_node", "comp": stream, "as": "set_level", "name": "set_level",
-              "type": "tatolab.stream:SetVariable" },
+              "type": "tatolab.sdk:SetVariable" },
             set_on("set_level", "variable", json!("level")),
             { "operation": "add_node", "comp": stream, "as": "get_level", "name": "get_level",
-              "type": "tatolab.stream:GetVariable" },
+              "type": "tatolab.sdk:GetVariable" },
             set_on("get_level", "variable", json!("level")),
             { "operation": "connect", "comp": stream,
               "source": { "node": MIXER_NODE_UUID, "port": "level" },
@@ -382,10 +382,10 @@ async fn clearing_a_getters_variable_is_refused_rather_than_kept_reading_its_set
     tool_answer(
         &transact(json!([
             { "operation": "add_node", "comp": stream, "as": "set_level", "name": "set_level",
-              "type": "tatolab.stream:SetVariable" },
+              "type": "tatolab.sdk:SetVariable" },
             set_on("set_level", "variable", json!("level")),
             { "operation": "add_node", "comp": stream, "as": "get_level", "name": "get_level",
-              "type": "tatolab.stream:GetVariable" },
+              "type": "tatolab.sdk:GetVariable" },
             set_on("get_level", "variable", json!("level")),
         ]))
         .await,

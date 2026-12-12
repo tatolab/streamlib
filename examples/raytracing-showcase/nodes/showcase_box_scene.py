@@ -15,7 +15,7 @@ import dataclasses
 import math
 from collections.abc import Sequence
 
-from tatolab.stream import ColorInfo
+from tatolab.sdk import ColorInfo
 
 # The camera laps the scene about every twenty seconds and the light about
 # every seven, so the shadows sweep the floor on a period that is not the

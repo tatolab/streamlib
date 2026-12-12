@@ -16,7 +16,7 @@ Every `@graph_generator` function of the suite is run as a one-stream project wh
 `.venv` and modules link to the suite directory's, so the suite's `.venv` is the
 interpreter that compiles each stream and that every node interpreter
 starts from: a venv holding
-`tatolab-stream`, the fixture streams' own dependencies and the test tooling,
+`tatolab-sdk`, the fixture streams' own dependencies and the test tooling,
 and no `tatolab.runtime` — a node interpreter borrows that from the lend.
 """
 

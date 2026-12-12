@@ -15,7 +15,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Annotated
 
-from tatolab.stream import (
+from tatolab.sdk import (
     Description,
     Input,
     InputPin,
@@ -31,10 +31,10 @@ from tatolab.stream import (
     node,
 )
 
-from tatolab.stream.color_config import DEFAULT_DISPLAY, DEFAULT_VIEW, FollowedColorConfig
+from tatolab.sdk.color_config import DEFAULT_DISPLAY, DEFAULT_VIEW, FollowedColorConfig
 
-from tatolab.stream import ocio_gpu
-from tatolab.stream.ocio_gpu import display_color, display_view_transform
+from tatolab.sdk import ocio_gpu
+from tatolab.sdk.ocio_gpu import display_color, display_view_transform
 
 __all__ = ["DEFAULT_DISPLAY", "DEFAULT_VIEW", "OutputTransform", "display_color", "display_view_transform"]
 
@@ -110,7 +110,7 @@ def OutputTransform(
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Takes each frame of `picture` to `display` through `view` into `displayed`, once the
     transform from the color space the frame names is built."""
-    followed = FollowedColorConfig(ctx.stream_project_directory)
+    followed = FollowedColorConfig(ctx.project_directory)
     transforms = ocio_gpu.TransformsDrawnFromTheFrame(
         "Output transform", DISPLAY_FORMAT, "output-transform", MOST_TRANSFORMS_KEPT
     )

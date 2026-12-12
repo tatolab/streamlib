@@ -4,7 +4,7 @@
 """One stream per mip-chain probe: each floor producer feeding the reader
 that reads its far rows, and the refusal probe alone."""
 
-from tatolab.stream import StreamBuilder, graph_generator
+from tatolab.sdk import CompBuilder, graph_generator
 
 from mip_chain_floor_probes import (
     FloorFromLevelZeroFrameProducer,
@@ -15,23 +15,23 @@ from mip_chain_floor_probes import (
 
 
 @graph_generator
-def floor_through_the_chain_read_downstream(stream_builder: StreamBuilder) -> None:
-    producer = stream_builder.add(FloorThroughTheChainFrameProducer)
-    reader = stream_builder.add(FloorRowsCpuReader)
-    stream_builder.connect(
+def floor_through_the_chain_read_downstream(comp_builder: CompBuilder) -> None:
+    producer = comp_builder.add(FloorThroughTheChainFrameProducer)
+    reader = comp_builder.add(FloorRowsCpuReader)
+    comp_builder.connect(
         producer.output("video_to_downstream"), reader.input("video_from_upstream")
     )
 
 
 @graph_generator
-def floor_from_level_zero_read_downstream(stream_builder: StreamBuilder) -> None:
-    producer = stream_builder.add(FloorFromLevelZeroFrameProducer)
-    reader = stream_builder.add(FloorRowsCpuReader)
-    stream_builder.connect(
+def floor_from_level_zero_read_downstream(comp_builder: CompBuilder) -> None:
+    producer = comp_builder.add(FloorFromLevelZeroFrameProducer)
+    reader = comp_builder.add(FloorRowsCpuReader)
+    comp_builder.connect(
         producer.output("video_to_downstream"), reader.input("video_from_upstream")
     )
 
 
 @graph_generator
-def mip_chain_refusal_probe_alone(stream_builder: StreamBuilder) -> None:
-    stream_builder.add(MipChainRefusalProbe)
+def mip_chain_refusal_probe_alone(comp_builder: CompBuilder) -> None:
+    comp_builder.add(MipChainRefusalProbe)

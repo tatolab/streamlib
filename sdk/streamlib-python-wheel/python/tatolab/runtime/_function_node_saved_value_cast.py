@@ -20,8 +20,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from tatolab.stream._function_node_declaration import FunctionNode
-from tatolab.stream._rust_function_node_declaration import RustFunctionNode
+from tatolab.sdk._function_node_declaration import FunctionNode
+from tatolab.sdk._rust_function_node_declaration import RustFunctionNode
 
 from tatolab.runtime._function_node_body_run_as_python import FunctionNodeBodyRunAsPython
 from tatolab.runtime._function_node_carried_values import (

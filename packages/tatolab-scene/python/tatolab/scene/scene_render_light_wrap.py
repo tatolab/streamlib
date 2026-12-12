@@ -15,7 +15,7 @@ from __future__ import annotations
 import struct
 from typing import Any
 
-from tatolab.stream import log
+from tatolab.sdk import log
 
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 from .scene_render_frame_passes import (

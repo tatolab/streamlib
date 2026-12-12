@@ -10,7 +10,7 @@ import sys
 import traceback
 from typing import Annotated
 
-from tatolab.stream import (
+from tatolab.sdk import (
     Texture,
     InputPin,
     RuntimeContextLimitedAccess,

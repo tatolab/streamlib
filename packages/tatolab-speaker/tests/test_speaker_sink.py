@@ -30,8 +30,8 @@ from tatolab.speaker import (
     SPEAKER_WINDOW_SIZE,
     SpeakerSink,
 )
-from tatolab.stream import RuntimeContextFullAccess, log
-from tatolab.stream._node_declaration import NODE_DECLARATION_INPUT_PORTS_STAMP
+from tatolab.sdk import RuntimeContextFullAccess, log
+from tatolab.sdk._node_declaration import NODE_DECLARATION_INPUT_PORTS_STAMP
 
 
 #: Long enough for any arm to drain a few blocks, which first opens a device or

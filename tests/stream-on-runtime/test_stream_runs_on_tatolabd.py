@@ -37,13 +37,13 @@ from stream_runs_on_tatolabd import (
     write_a_one_stream_project_of_a_suite_stream_function,
     write_the_graph_documents_the_stream_py_compiles_to,
 )
-from tatolab.stream import StreamBuilder
-from tatolab.stream._stream_graph_builder import run_graph_generator
+from tatolab.sdk import CompBuilder
+from tatolab.sdk._comp_graph_builder import run_graph_generator
 
 WRAPPER_INVOCATION_TIMEOUT_SECONDS = 30.0
 
 
-def a_stream_function_defined_in_this_test_module(stream_builder: StreamBuilder) -> None:
+def a_stream_function_defined_in_this_test_module(comp_builder: CompBuilder) -> None:
     """Never run: a test module is no place a node interpreter imports."""
 
 
@@ -144,7 +144,7 @@ def test_a_stream_function_in_a_test_module_is_refused_naming_where_to_move_it(t
 def test_a_stream_function_defined_inside_a_function_is_refused_as_not_importable(
     tmp_path: Path,
 ):
-    def built_at_run_time(stream_builder: StreamBuilder) -> None: ...
+    def built_at_run_time(comp_builder: CompBuilder) -> None: ...
 
     with pytest.raises(StreamFunctionNotRunnableFromTheSuiteProject) as refusal:
         write_a_one_stream_project_of_a_suite_stream_function(
@@ -217,17 +217,17 @@ def test_a_stream_py_compiles_to_one_graph_document_per_stream_keeping_each_asse
     tmp_path: Path,
 ):
     (tmp_path / "stream.py").write_text(
-        "from tatolab.stream import StreamBuilder, graph_generator\n\n\n"
-        "@graph_generator\ndef camera(stream_builder: StreamBuilder) -> None: ...\n\n\n"
-        "@graph_generator\ndef preview(stream_builder: StreamBuilder) -> None: ...\n",
+        "from tatolab.sdk import CompBuilder, graph_generator\n\n\n"
+        "@graph_generator\ndef camera(comp_builder: CompBuilder) -> None: ...\n\n\n"
+        "@graph_generator\ndef preview(comp_builder: CompBuilder) -> None: ...\n",
         encoding="utf-8",
     )
 
     assert write_the_graph_documents_the_stream_py_compiles_to(tmp_path) == ["camera", "preview"]
     camera_id = json.loads(graph_document_path_of(tmp_path, "camera").read_text())["asset"]
     (tmp_path / "stream.py").write_text(
-        "from tatolab.stream import StreamBuilder, graph_generator\n\n\n"
-        "@graph_generator\ndef camera(stream_builder: StreamBuilder) -> None: ...\n",
+        "from tatolab.sdk import CompBuilder, graph_generator\n\n\n"
+        "@graph_generator\ndef camera(comp_builder: CompBuilder) -> None: ...\n",
         encoding="utf-8",
     )
 

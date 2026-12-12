@@ -22,7 +22,7 @@ fn an_import_named(project_directory: &Path, folder: &str, name: &str) -> Projec
 }
 
 const SCAFFOLDED_PYPROJECT: &str = "[project]\nname = \"cell\"\nversion = \"0.1.0\"\n\
-    dependencies = [\"tatolab-stream>=0.68\", \"numpy>=2.1\"]\n\n\
+    dependencies = [\"tatolab-sdk>=0.68\", \"numpy>=2.1\"]\n\n\
     [[tool.uv.index]]\nname = \"tatolab\"\nurl = \"https://get.tatolab.com/simple/\"\n";
 
 #[test]
@@ -40,7 +40,7 @@ fn an_import_becomes_a_requirement_and_a_path_source_that_never_builds_it() {
     let pyproject: toml::Value = toml::from_str(&written).unwrap();
     assert_eq!(
         pyproject["project"]["dependencies"],
-        toml::Value::try_from(["tatolab-stream>=0.68", "numpy>=2.1", "robot-arm"]).unwrap()
+        toml::Value::try_from(["tatolab-sdk>=0.68", "numpy>=2.1", "robot-arm"]).unwrap()
     );
     assert_eq!(
         pyproject["tool"]["uv"]["sources"]["robot-arm"],
@@ -70,7 +70,7 @@ fn a_removed_import_takes_its_requirement_and_source_out_and_leaves_the_rest() {
     let pyproject: toml::Value = toml::from_str(&without).unwrap();
     assert_eq!(
         pyproject["project"]["dependencies"],
-        toml::Value::try_from(["tatolab-stream>=0.68", "numpy>=2.1"]).unwrap()
+        toml::Value::try_from(["tatolab-sdk>=0.68", "numpy>=2.1"]).unwrap()
     );
     assert!(
         pyproject["tool"]["uv"].get("sources").is_none(),
@@ -178,7 +178,7 @@ fn a_manifest_with_no_project_table_is_left_as_it_is() {
 
 /// The shipped camera examples' manifest, which builds `tatolab-camera` from the workspace.
 const A_PROJECT_SOURCING_THE_CAMERA_FROM_THE_WORKSPACE: &str = "[project]\nname = \"camera-compute-kernel\"\n\
-    version = \"0.1.0\"\ndependencies = [\"tatolab-stream>=0.54.3\", \"tatolab-camera\"]\n\n\
+    version = \"0.1.0\"\ndependencies = [\"tatolab-sdk>=0.54.3\", \"tatolab-camera\"]\n\n\
     [tool.uv.sources]\ntatolab-camera = { path = \"../../packages/tatolab-camera\", editable = true }\n";
 
 /// The Camera module as the Marketplace copies it into `imports/camera`: a project
@@ -213,7 +213,7 @@ fn an_import_bringing_a_distribution_from_its_folder_replaces_the_projects_own_s
     let pyproject: toml::Value = toml::from_str(&written).unwrap();
     assert_eq!(
         pyproject["project"]["dependencies"],
-        toml::Value::try_from(["tatolab-stream>=0.54.3", "tatolab-camera-module-project"]).unwrap()
+        toml::Value::try_from(["tatolab-sdk>=0.54.3", "tatolab-camera-module-project"]).unwrap()
     );
     let sources = pyproject["tool"]["uv"]["sources"].as_table().unwrap();
     assert_eq!(
@@ -241,7 +241,7 @@ fn a_removed_module_import_takes_the_distribution_it_brought_out_with_it() {
     let pyproject: toml::Value = toml::from_str(&without).unwrap();
     assert_eq!(
         pyproject["project"]["dependencies"],
-        toml::Value::try_from(["tatolab-stream>=0.54.3"]).unwrap()
+        toml::Value::try_from(["tatolab-sdk>=0.54.3"]).unwrap()
     );
     assert!(pyproject.get("tool").is_none(), "{without}");
 }
@@ -253,9 +253,9 @@ fn an_import_whose_first_party_links_name_the_projects_packages_leaves_the_proje
     std::fs::write(
         project.path().join("imports/lib").join(PYPROJECT_FILE_NAME),
         "[project]\nname = \"lib\"\nversion = \"0.1.0\"\n\
-         dependencies = [\"tatolab-stream\", \"tatolab-camera\"]\n\n\
+         dependencies = [\"tatolab-sdk\", \"tatolab-camera\"]\n\n\
          [tool.uv.sources]\n\
-         tatolab-stream = { path = \".tatolab/first-party-imports/tatolab_stream-0.71.2-py3-none-any.whl\" }\n\
+         tatolab-sdk = { path = \".tatolab/first-party-imports/tatolab_sdk-0.71.2-py3-none-any.whl\" }\n\
          tatolab-camera = { path = \"imports/camera/wheels/tatolab_camera-0.71.2-cp312-abi3-macosx_26_0_arm64.whl\" }\n",
     )
     .unwrap();
@@ -272,7 +272,7 @@ fn an_import_whose_first_party_links_name_the_projects_packages_leaves_the_proje
     let pyproject: toml::Value = toml::from_str(&once).unwrap();
     assert_eq!(
         pyproject["project"]["dependencies"],
-        toml::Value::try_from(["tatolab-stream>=0.54.3", "tatolab-camera", "lib"]).unwrap()
+        toml::Value::try_from(["tatolab-sdk>=0.54.3", "tatolab-camera", "lib"]).unwrap()
     );
     assert_eq!(
         pyproject["tool"]["uv"]["sources"]["tatolab-camera"]["path"].as_str(),
@@ -310,7 +310,7 @@ fn an_import_sourcing_a_distribution_outside_its_folder_leaves_the_projects_sour
     );
     assert_eq!(
         pyproject["project"]["dependencies"],
-        toml::Value::try_from(["tatolab-stream>=0.54.3", "tatolab-camera", "robot-arm"]).unwrap()
+        toml::Value::try_from(["tatolab-sdk>=0.54.3", "tatolab-camera", "robot-arm"]).unwrap()
     );
 }
 
@@ -335,8 +335,7 @@ fn a_first_party_module_becomes_a_requirement_and_a_path_source_through_its_link
     let pyproject: toml::Value = toml::from_str(&written).unwrap();
     assert_eq!(
         pyproject["project"]["dependencies"],
-        toml::Value::try_from(["tatolab-stream>=0.68", "numpy>=2.1", "tatolab-compositor"])
-            .unwrap()
+        toml::Value::try_from(["tatolab-sdk>=0.68", "numpy>=2.1", "tatolab-compositor"]).unwrap()
     );
     assert_eq!(
         pyproject["tool"]["uv"]["sources"]["tatolab-compositor"],
@@ -360,16 +359,16 @@ fn a_first_party_module_becomes_a_requirement_and_a_path_source_through_its_link
 #[test]
 fn the_stream_package_the_runtime_carries_keeps_the_scaffolds_floor_and_gains_a_link_source() {
     let project = tempfile::tempdir().unwrap();
-    let tatolab_stream_as_a_first_party_package = FirstPartyModuleDeclaredByAProject {
-        distribution_name: "tatolab-stream".to_owned(),
-        link_file_name: "tatolab_stream-0.68.56-py3-none-any.whl".to_owned(),
+    let tatolab_sdk_as_a_first_party_package = FirstPartyModuleDeclaredByAProject {
+        distribution_name: "tatolab-sdk".to_owned(),
+        link_file_name: "tatolab_sdk-0.68.56-py3-none-any.whl".to_owned(),
     };
 
     let written = pyproject_with_each_first_party_module_as_a_uv_path_source(
         SCAFFOLDED_PYPROJECT,
         project.path(),
         &[
-            tatolab_stream_as_a_first_party_package,
+            tatolab_sdk_as_a_first_party_package,
             tatolab_compositor_as_a_first_party_module(),
         ],
     )
@@ -378,12 +377,11 @@ fn the_stream_package_the_runtime_carries_keeps_the_scaffolds_floor_and_gains_a_
     let pyproject: toml::Value = toml::from_str(&written).unwrap();
     assert_eq!(
         pyproject["project"]["dependencies"],
-        toml::Value::try_from(["tatolab-stream>=0.68", "numpy>=2.1", "tatolab-compositor"])
-            .unwrap()
+        toml::Value::try_from(["tatolab-sdk>=0.68", "numpy>=2.1", "tatolab-compositor"]).unwrap()
     );
     assert_eq!(
-        pyproject["tool"]["uv"]["sources"]["tatolab-stream"]["path"].as_str(),
-        Some(".tatolab/first-party-imports/tatolab_stream-0.68.56-py3-none-any.whl")
+        pyproject["tool"]["uv"]["sources"]["tatolab-sdk"]["path"].as_str(),
+        Some(".tatolab/first-party-imports/tatolab_sdk-0.68.56-py3-none-any.whl")
     );
 }
 
@@ -529,7 +527,7 @@ fn a_first_party_module_the_runtime_no_longer_carries_is_taken_out_and_imports_a
     let pyproject: toml::Value = toml::from_str(&without_ops).unwrap();
     assert_eq!(
         pyproject["project"]["dependencies"],
-        toml::Value::try_from(["tatolab-stream>=0.68", "numpy>=2.1", "robot-arm"]).unwrap()
+        toml::Value::try_from(["tatolab-sdk>=0.68", "numpy>=2.1", "robot-arm"]).unwrap()
     );
     assert_eq!(
         pyproject["tool"]["uv"]["sources"]
@@ -545,7 +543,7 @@ fn a_first_party_module_the_runtime_no_longer_carries_is_taken_out_and_imports_a
 fn the_first_party_module_links_a_pyproject_names_are_each_one_file_in_the_links_folder() {
     let named = first_party_module_links_a_pyproject_names(
         "[project]\nname = \"lib\"\n\n[tool.uv.sources]\n\
-         tatolab-stream = { path = \".tatolab/first-party-imports/tatolab_stream-0.68.59-py3-none-any.whl\" }\n\
+         tatolab-sdk = { path = \".tatolab/first-party-imports/tatolab_sdk-0.68.59-py3-none-any.whl\" }\n\
          tatolab-compositor = { path = \".tatolab/first-party-imports/tatolab-compositor/inner\" }\n\
          robot-arm = { path = \"imports/robot-arm\", package = false }\n",
         Path::new("/lib"),
@@ -555,8 +553,8 @@ fn the_first_party_module_links_a_pyproject_names_are_each_one_file_in_the_links
     assert_eq!(
         named,
         [FirstPartyModuleDeclaredByAProject {
-            distribution_name: "tatolab-stream".to_owned(),
-            link_file_name: "tatolab_stream-0.68.59-py3-none-any.whl".to_owned(),
+            distribution_name: "tatolab-sdk".to_owned(),
+            link_file_name: "tatolab_sdk-0.68.59-py3-none-any.whl".to_owned(),
         }]
     );
     assert!(
@@ -567,15 +565,12 @@ fn the_first_party_module_links_a_pyproject_names_are_each_one_file_in_the_links
         .unwrap()
         .is_empty()
     );
-    assert!(distribution_names_are_one(
-        "tatolab_stream",
-        "Tatolab-Stream"
-    ));
+    assert!(distribution_names_are_one("tatolab_sdk", "Tatolab-Stream"));
 }
 
 #[test]
 fn each_tatolab_module_required_from_an_index_is_found_but_the_sdk_and_sourced_ones() {
-    let pyproject = "[project]\nname = \"lower-third\"\ndependencies = [\n  \"tatolab-stream>=0.72\",\n  \"tatolab_Camera==0.72.13; sys_platform == 'linux'\",\n  \"tatolab-rive\",\n  \"tatolab-compositor\",\n  \"numpy\",\n  \"tatolab-rive>=0.70\",\n  \"tatolab-opus @ https://example.com/tatolab_opus-0.72.14-py3-none-any.whl\",\n]\n\n[tool.uv.sources]\ntatolab-compositor = { path = \".tatolab/first-party-imports/tatolab_compositor-0.72.14-py3-none-any.whl\" }\n";
+    let pyproject = "[project]\nname = \"lower-third\"\ndependencies = [\n  \"tatolab-sdk>=0.72\",\n  \"tatolab_Camera==0.72.13; sys_platform == 'linux'\",\n  \"tatolab-rive\",\n  \"tatolab-compositor\",\n  \"numpy\",\n  \"tatolab-rive>=0.70\",\n  \"tatolab-opus @ https://example.com/tatolab_opus-0.72.14-py3-none-any.whl\",\n]\n\n[tool.uv.sources]\ntatolab-compositor = { path = \".tatolab/first-party-imports/tatolab_compositor-0.72.14-py3-none-any.whl\" }\n";
 
     assert_eq!(
         module_requirements_an_index_serves(pyproject),

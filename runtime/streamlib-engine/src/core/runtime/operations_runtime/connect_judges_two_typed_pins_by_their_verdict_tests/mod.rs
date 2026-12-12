@@ -454,7 +454,7 @@ fn a_link_a_built_in_conversion_bridges_is_refused_naming_that_conversion() {
     );
     assert!(
         refusal.to_string().contains(&format!(
-            "place a `tatolab.stream:{CELSIUS_TO_FAHRENHEIT}` node between them"
+            "place a `tatolab.sdk:{CELSIUS_TO_FAHRENHEIT}` node between them"
         )),
         "{refusal}"
     );

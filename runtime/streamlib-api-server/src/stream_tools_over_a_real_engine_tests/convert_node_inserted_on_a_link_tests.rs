@@ -161,10 +161,7 @@ async fn a_link_a_built_in_conversion_bridges_gets_its_convert_node_in_one_edit(
     let saved = project.the_graph_document_of("main");
     let inserted = the_inserted_node_in(&saved);
     let inserted_uuid = inserted["id"].as_str().expect("a UUID").to_owned();
-    assert_eq!(
-        inserted["type"], "tatolab.stream:TextureToTensor",
-        "{saved}"
-    );
+    assert_eq!(inserted["type"], "tatolab.sdk:TextureToTensor", "{saved}");
     assert_eq!(inserted["studio"]["collapsed"], true, "{saved}");
     assert_eq!(
         inserted["studio"]["position"],
@@ -182,7 +179,7 @@ async fn a_link_a_built_in_conversion_bridges_gets_its_convert_node_in_one_edit(
     assert_eq!(added_nodes.len(), 1, "{applied}");
     assert_eq!(added_nodes[0]["node"], inserted_uuid.as_str(), "{applied}");
     assert_eq!(
-        added_nodes[0]["node_type"], "tatolab.stream:TextureToTensor",
+        added_nodes[0]["node_type"], "tatolab.sdk:TextureToTensor",
         "{applied}"
     );
     assert_eq!(
@@ -337,7 +334,7 @@ async fn a_convert_node_holds_the_setting_it_picks_for_the_input_and_none_is_pla
     );
     let inserted = the_inserted_node_in(&project.the_graph_document_of("main"));
     assert_eq!(
-        inserted["type"], "tatolab.stream:TensorToTexture",
+        inserted["type"], "tatolab.sdk:TensorToTexture",
         "{inserted}"
     );
     assert_eq!(
@@ -362,7 +359,7 @@ async fn a_convert_node_holds_the_setting_it_picks_for_the_input_and_none_is_pla
         .expect("added_nodes");
     assert_eq!(second_added_nodes.len(), 1, "{second_applied}");
     assert_eq!(
-        second_added_nodes[0]["node_type"], "tatolab.stream:TextureFormatConvert",
+        second_added_nodes[0]["node_type"], "tatolab.sdk:TextureFormatConvert",
         "{second_applied}"
     );
 }
@@ -386,7 +383,7 @@ async fn a_tensor_to_texture_holding_no_format_is_judged_by_the_format_it_writes
             "transact",
             json!({ "operations": [
                 { "operation": "add_node", "comp": stream_asset, "as": "by_hand",
-                  "type": "tatolab.stream:TensorToTexture" },
+                  "type": "tatolab.sdk:TensorToTexture" },
                 { "operation": "connect", "comp": stream_asset,
                   "source": { "node": "by_hand", "port": "image" },
                   "target": { "node": MODEL_NODE_UUID, "port": "bgra_video" } },
@@ -422,7 +419,7 @@ async fn a_tensor_to_texture_format_its_wired_link_no_longer_fits_is_taken_keepi
             "transact",
             json!({ "operations": [
                 { "operation": "add_node", "comp": stream_asset, "as": "by_hand",
-                  "type": "tatolab.stream:TensorToTexture" },
+                  "type": "tatolab.sdk:TensorToTexture" },
                 { "operation": "connect", "comp": stream_asset,
                   "source": { "node": "by_hand", "port": "image" },
                   "target": { "node": MODEL_NODE_UUID, "port": "rgba_video" } },
@@ -490,7 +487,7 @@ async fn check_link_answers_the_convert_node_connect_would_place() {
         json!({
             "outcome": "connects_through_convert_node",
             "convert_node": {
-                "node_type": "tatolab.stream:TensorToTexture",
+                "node_type": "tatolab.sdk:TensorToTexture",
                 "input_port": "array",
                 "input_pin_type": { "type": "tensor" },
                 "output_port": "image",
@@ -648,7 +645,7 @@ async fn a_link_needing_a_convert_node_on_a_stream_taking_its_edits_later_is_ref
     assert!(
         refusal
             .runtime_words
-            .contains("`tatolab.stream:TensorToTexture`")
+            .contains("`tatolab.sdk:TensorToTexture`")
             && refusal
                 .runtime_words
                 .contains("in a transaction of its own"),
@@ -746,7 +743,7 @@ async fn a_link_needing_a_convert_node_inside_a_placed_stream_is_refused() {
     assert!(
         refusal
             .runtime_words
-            .contains("`tatolab.stream:TensorToTexture`")
+            .contains("`tatolab.sdk:TensorToTexture`")
             && refusal.runtime_words.contains("inside a placed stream"),
         "{refusal:?}"
     );

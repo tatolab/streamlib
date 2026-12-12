@@ -23,7 +23,7 @@ from captured_audio_waveform_recorder import CapturedAudioWaveformRecorder
 from known_audio_signal_source import KnownAudioSignalSource
 from tatolab.microphone import MicrophoneSource
 from tatolab.speaker import SpeakerSink
-from tatolab.stream import StreamBuilder, graph_generator
+from tatolab.sdk import CompBuilder, graph_generator
 
 
 def _sink_and_capture_device_from_the_environment() -> tuple[str | None, str]:
@@ -38,13 +38,13 @@ def _sink_and_capture_device_from_the_environment() -> tuple[str | None, str]:
 
 
 @graph_generator
-def known_signal_played_and_captured_back(stream_builder: StreamBuilder) -> None:
+def known_signal_played_and_captured_back(comp_builder: CompBuilder) -> None:
     sink, capture_device_id = _sink_and_capture_device_from_the_environment()
 
-    signal = stream_builder.add(KnownAudioSignalSource)
-    speaker = stream_builder.add(SpeakerSink, input_values={"device_id": sink} if sink else {})
-    stream_builder.connect(signal.output("audio"), speaker.input("audio"))
+    signal = comp_builder.add(KnownAudioSignalSource)
+    speaker = comp_builder.add(SpeakerSink, input_values={"device_id": sink} if sink else {})
+    comp_builder.connect(signal.output("audio"), speaker.input("audio"))
 
-    microphone = stream_builder.add(MicrophoneSource, input_values={"device_id": capture_device_id})
-    recorder = stream_builder.add(CapturedAudioWaveformRecorder)
-    stream_builder.connect(microphone.output("audio"), recorder.input("audio_from_upstream"))
+    microphone = comp_builder.add(MicrophoneSource, input_values={"device_id": capture_device_id})
+    recorder = comp_builder.add(CapturedAudioWaveformRecorder)
+    comp_builder.connect(microphone.output("audio"), recorder.input("audio_from_upstream"))

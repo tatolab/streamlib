@@ -25,7 +25,7 @@ from typing import Any
 
 import numpy
 
-from tatolab.stream import log
+from tatolab.sdk import log
 
 from .scene_render_frame_passes import Backdrop
 from .scene_render_occlusion import rays_of

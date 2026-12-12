@@ -13,7 +13,7 @@ from tatolab.runtime._class_node_bound_pins import BoundOutputPin, bind_the_pins
 from tatolab.runtime._node_interpreter_bootstrap import (
     HelperProcessLifecycle,
 )
-from tatolab.stream import EncodedVideo, OutputPin, node
+from tatolab.sdk import EncodedVideo, OutputPin, node
 
 
 PROBE_MODULE = "helper_process_probes"

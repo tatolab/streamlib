@@ -266,7 +266,7 @@ PYPROJECT_OF_A_PROJECT_WITH_NO_NODE_OF_ITS_OWN = """\
 name = "a-show"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["tatolab-stream"]
+dependencies = ["tatolab-sdk"]
 """
 
 

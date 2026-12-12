@@ -49,7 +49,7 @@
           0
         ]
       },
-      "type": "tatolab.stream:GraphInput"
+      "type": "tatolab.sdk:GraphInput"
     },
     {
       "id": "53d259e5-6b73-565b-be79-0794683b34ce",
@@ -64,7 +64,7 @@
           150
         ]
       },
-      "type": "tatolab.stream:GraphInput"
+      "type": "tatolab.sdk:GraphInput"
     },
     {
       "id": "65807237-516d-55ea-8ead-ac5a4a0ba52d",
@@ -97,7 +97,7 @@
           0
         ]
       },
-      "type": "tatolab.stream:GraphOutput"
+      "type": "tatolab.sdk:GraphOutput"
     }
   ]
 }

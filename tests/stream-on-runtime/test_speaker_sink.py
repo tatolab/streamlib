@@ -37,7 +37,7 @@ from tatolab.speaker import (
     SPEAKER_SAMPLE_RATE,
     SPEAKER_WINDOW_SIZE,
 )
-from tatolab.stream import run_graph_generator
+from tatolab.sdk import run_graph_generator
 
 READINESS_TIMEOUT_SECONDS = 10.0
 PLAYBACK_READINESS_TIMEOUT_SECONDS = 20.0
@@ -81,7 +81,7 @@ def test_the_speaker_declares_the_input_a_microphone_can_be_wired_to(
     run_stream_on_tatolabd_with_no_vulkan_driver: "Callable[..., StreamRunWithNoVulkanDriverOutcome]",
 ):
     """The two audio nodes have to compose without an adapter between them,
-    which is what makes one `stream_builder.connect(microphone.output("audio"),
+    which is what makes one `comp_builder.connect(microphone.output("audio"),
     speaker.input("audio"))` the whole of wiring audio through. The builder
     checks no port names, so the engine accepting the load is the proof."""
     outcome = run_stream_on_tatolabd_with_no_vulkan_driver(microphone_wired_straight_into_a_speaker)
@@ -102,7 +102,7 @@ def test_a_microphone_wired_to_a_speaker_runs_and_plays_what_it_captured(
     the probed backend's playback stream, fed over a real link by the capture
     module, with no interpreter anywhere in the sample path.
 
-    `stream_builder.add` with no `input_values` records `{}`, so this is also the
+    `comp_builder.add` with no `input_values` records `{}`, so this is also the
     added-without-values proof.
 
     On the ALSA arm the default source captures mono, and the speaker's port

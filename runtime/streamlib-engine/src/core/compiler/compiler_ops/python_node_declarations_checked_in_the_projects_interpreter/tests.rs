@@ -20,7 +20,7 @@ fn a_project_whose_interpreter_runs(script: &str) -> tempfile::TempDir {
     project_directory
 }
 
-const TWO_MODULES_LINE: &str = r#"{"modules":[{"module":"nodes.a","path":"nodes/a.py"},{"module":"nodes.b","path":"nodes/b.py"}],"checked_with":["tatolab-stream 1.0"]}"#;
+const TWO_MODULES_LINE: &str = r#"{"modules":[{"module":"nodes.a","path":"nodes/a.py"},{"module":"nodes.b","path":"nodes/b.py"}],"checked_with":["tatolab-sdk 1.0"]}"#;
 
 const MODULE_A_CHECKED_LINE: &str = r#"{"path":"nodes/a.py","content_sha256":"aa","findings":[{"finding_code":"value_input_has_no_default","severity":"error","words":"To fix: give it one.","path":"nodes/a.py","line":4,"column":null,"node_type":"nodes.a:Blur","port":"radius"}]}"#;
 
@@ -60,7 +60,7 @@ fn a_check_that_runs_to_its_end_answers_each_module_and_its_findings() {
     let check = check_of(project_directory.path(), Duration::from_secs(30));
 
     assert_eq!(check.not_finished, None);
-    assert_eq!(check.checked_with, ["tatolab-stream 1.0"]);
+    assert_eq!(check.checked_with, ["tatolab-sdk 1.0"]);
     assert_eq!(
         check
             .modules_checked

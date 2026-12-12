@@ -30,8 +30,8 @@ from tatolab.runtime._function_node_run_as_a_standalone_node import (
 )
 from tatolab.runtime._node_hosting import construct_node_instance
 from tatolab.runtime._function_node_compilation import FunctionNodeDoesNotCompile
-from tatolab.stream import node
-from tatolab.stream._node_declaration import (
+from tatolab.sdk import node
+from tatolab.sdk._node_declaration import (
     NODE_DECLARATION_INPUT_PORTS_STAMP,
     NODE_DECLARATION_OUTPUT_PORTS_STAMP,
 )

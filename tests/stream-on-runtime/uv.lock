@@ -1249,11 +1249,11 @@ name = "rust-function-node-fixture"
 version = "0.0.0"
 source = { directory = "../../packages/test-fixtures/rust-function-node-module" }
 dependencies = [
-    { name = "tatolab-stream" },
+    { name = "tatolab-sdk" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "tatolab-stream", specifier = ">=0.68.34" }]
+requires-dist = [{ name = "tatolab-sdk", specifier = ">=0.68.34" }]
 
 [[package]]
 name = "setuptools"
@@ -1311,7 +1311,7 @@ dependencies = [
     { name = "tatolab-moq" },
     { name = "tatolab-opus" },
     { name = "tatolab-speaker" },
-    { name = "tatolab-stream" },
+    { name = "tatolab-sdk" },
     { name = "tatolab-testpattern" },
     { name = "tatolab-virtualcamera" },
 ]
@@ -1340,7 +1340,7 @@ requires-dist = [
     { name = "tatolab-moq", directory = "../../packages/tatolab-moq" },
     { name = "tatolab-opus", directory = "../../packages/tatolab-opus" },
     { name = "tatolab-speaker", directory = "../../packages/tatolab-speaker" },
-    { name = "tatolab-stream", editable = "../../sdk/tatolab-stream" },
+    { name = "tatolab-sdk", editable = "../../sdk/tatolab-sdk" },
     { name = "tatolab-testpattern", directory = "../../packages/tatolab-testpattern" },
     { name = "tatolab-virtualcamera", directory = "../../packages/tatolab-virtualcamera" },
 ]
@@ -1368,22 +1368,22 @@ name = "tatolab-camera"
 version = "0.68.82"
 source = { directory = "../../packages/tatolab-camera" }
 dependencies = [
-    { name = "tatolab-stream" },
+    { name = "tatolab-sdk" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "tatolab-stream", specifier = ">=0.68.82" }]
+requires-dist = [{ name = "tatolab-sdk", specifier = ">=0.68.82" }]
 
 [[package]]
 name = "tatolab-compositor"
 version = "0.68.82"
 source = { editable = "../../packages/tatolab-compositor" }
 dependencies = [
-    { name = "tatolab-stream" },
+    { name = "tatolab-sdk" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "tatolab-stream", specifier = ">=0.68.82" }]
+requires-dist = [{ name = "tatolab-sdk", specifier = ">=0.68.82" }]
 
 [package.metadata.requires-dev]
 test = [{ name = "pytest", specifier = ">=7.0" }]
@@ -1393,44 +1393,44 @@ name = "tatolab-h264"
 version = "0.68.82"
 source = { directory = "../../packages/streamlib-h264" }
 dependencies = [
-    { name = "tatolab-stream" },
+    { name = "tatolab-sdk" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "tatolab-stream", specifier = ">=0.68.82" }]
+requires-dist = [{ name = "tatolab-sdk", specifier = ">=0.68.82" }]
 
 [[package]]
 name = "tatolab-h265"
 version = "0.68.82"
 source = { directory = "../../packages/streamlib-h265" }
 dependencies = [
-    { name = "tatolab-stream" },
+    { name = "tatolab-sdk" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "tatolab-stream", specifier = ">=0.68.82" }]
+requires-dist = [{ name = "tatolab-sdk", specifier = ">=0.68.82" }]
 
 [[package]]
 name = "tatolab-microphone"
 version = "0.68.82"
 source = { directory = "../../packages/tatolab-microphone" }
 dependencies = [
-    { name = "tatolab-stream" },
+    { name = "tatolab-sdk" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "tatolab-stream", specifier = ">=0.68.82" }]
+requires-dist = [{ name = "tatolab-sdk", specifier = ">=0.68.82" }]
 
 [[package]]
 name = "tatolab-moq"
 version = "0.68.82"
 source = { directory = "../../packages/tatolab-moq" }
 dependencies = [
-    { name = "tatolab-stream" },
+    { name = "tatolab-sdk" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "tatolab-stream", specifier = ">=0.68.82" }]
+requires-dist = [{ name = "tatolab-sdk", specifier = ">=0.68.82" }]
 
 [[package]]
 name = "tatolab-opus"
@@ -1438,13 +1438,13 @@ version = "0.68.82"
 source = { directory = "../../packages/tatolab-opus" }
 dependencies = [
     { name = "numpy" },
-    { name = "tatolab-stream" },
+    { name = "tatolab-sdk" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "numpy", specifier = ">=2.1" },
-    { name = "tatolab-stream", specifier = ">=0.68.82" },
+    { name = "tatolab-sdk", specifier = ">=0.68.82" },
 ]
 
 [[package]]
@@ -1452,16 +1452,16 @@ name = "tatolab-speaker"
 version = "0.68.82"
 source = { directory = "../../packages/tatolab-speaker" }
 dependencies = [
-    { name = "tatolab-stream" },
+    { name = "tatolab-sdk" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "tatolab-stream", specifier = ">=0.68.82" }]
+requires-dist = [{ name = "tatolab-sdk", specifier = ">=0.68.82" }]
 
 [[package]]
-name = "tatolab-stream"
+name = "tatolab-sdk"
 version = "0.68.82"
-source = { editable = "../../sdk/tatolab-stream" }
+source = { editable = "../../sdk/tatolab-sdk" }
 
 [package.metadata]
 
@@ -1478,11 +1478,11 @@ name = "tatolab-testpattern"
 version = "0.68.82"
 source = { directory = "../../packages/tatolab-testpattern" }
 dependencies = [
-    { name = "tatolab-stream" },
+    { name = "tatolab-sdk" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "tatolab-stream", specifier = ">=0.68.82" }]
+requires-dist = [{ name = "tatolab-sdk", specifier = ">=0.68.82" }]
 
 [package.metadata.requires-dev]
 test = [{ name = "pytest", specifier = ">=7.0" }]
@@ -1492,11 +1492,11 @@ name = "tatolab-virtualcamera"
 version = "0.68.82"
 source = { directory = "../../packages/tatolab-virtualcamera" }
 dependencies = [
-    { name = "tatolab-stream" },
+    { name = "tatolab-sdk" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "tatolab-stream", specifier = ">=0.68.82" }]
+requires-dist = [{ name = "tatolab-sdk", specifier = ">=0.68.82" }]
 
 [package.metadata.requires-dev]
 test = [{ name = "pytest", specifier = ">=7.0" }]

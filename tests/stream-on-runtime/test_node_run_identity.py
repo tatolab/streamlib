@@ -27,29 +27,29 @@ IDENTITY_STABILITY_STREAM_SOURCE = '''\
 """One stream, adding one class."""
 
 from identity_stable_node import IdentityStableNode
-from tatolab.stream import StreamBuilder, graph_generator
+from tatolab.sdk import CompBuilder, graph_generator
 
 
 @graph_generator
-def identity_stability(stream_builder: StreamBuilder) -> None:
+def identity_stability(comp_builder: CompBuilder) -> None:
     """The stream the project loads."""
-    stream_builder.add(IdentityStableNode)
+    comp_builder.add(IdentityStableNode)
 '''
 
 IMPORTABLE_NODE_STREAM_SOURCE = '''\
-from tatolab.stream import StreamBuilder, graph_generator
+from tatolab.sdk import CompBuilder, graph_generator
 
 
 @graph_generator
-def an_importable_node(stream_builder: StreamBuilder) -> None:
+def an_importable_node(comp_builder: CompBuilder) -> None:
     """The same stream, one import line different — the fix the refusal names."""
     from zero_argument_process_node import ZeroArgumentProcess
 
-    stream_builder.add(ZeroArgumentProcess)
+    comp_builder.add(ZeroArgumentProcess)
 '''
 
 ZERO_ARGUMENT_PROCESS_NODE_SOURCE = '''\
-from tatolab.stream import node
+from tatolab.sdk import node
 
 
 @node(execution="continuous", interval_ms=1)

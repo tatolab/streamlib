@@ -118,7 +118,7 @@ def test_the_projects_own_node_classes_are_described_as_its_own(project_director
         project_directory,
         "broken_nodes",
         """
-        from tatolab.stream import EncodedVideo, OutputPin, node
+        from tatolab.sdk import EncodedVideo, OutputPin, node
 
         raise RuntimeError("broken_nodes refuses to import")
 

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import math
 
-from tatolab.stream import Time, node
+from tatolab.sdk import Time, node
 
 # The low 32 bits, the width every hash below works in so a compiled body and
 # the same body run as Python agree bit for bit.

@@ -136,7 +136,7 @@ fn helper_stream_clock_reading() -> ProjectClockReading {
 }
 
 /// Which clock the node's stream runs on and where it stands, read when asked.
-#[pyclass(name = "ProjectClockReading", module = "tatolab.stream", frozen)]
+#[pyclass(name = "ProjectClockReading", module = "tatolab.sdk", frozen)]
 pub(crate) struct PythonStreamClockReading {
     reading: ProjectClockReading,
 }

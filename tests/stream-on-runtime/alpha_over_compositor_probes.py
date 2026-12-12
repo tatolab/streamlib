@@ -14,7 +14,7 @@ import struct
 import traceback
 from typing import Annotated, Any, Callable
 
-from tatolab.stream import (
+from tatolab.sdk import (
     ColorInfo,
     ComputeKernel,
     GpuContextLimitedAccess,

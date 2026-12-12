@@ -8,7 +8,7 @@ acquires its own storage image and reports from `setup`, so its stream is one
 node.
 """
 
-from tatolab.stream import StreamBuilder, graph_generator
+from tatolab.sdk import CompBuilder, graph_generator
 
 from ray_tracing_kernel_probes import (
     AccelerationStructureHandleRefusalProbe,
@@ -21,30 +21,30 @@ from ray_tracing_kernel_probes import (
 
 
 @graph_generator
-def traced_triangle_probe_alone(stream_builder: StreamBuilder) -> None:
-    stream_builder.add(TracedTriangleProbe)
+def traced_triangle_probe_alone(comp_builder: CompBuilder) -> None:
+    comp_builder.add(TracedTriangleProbe)
 
 
 @graph_generator
-def ray_tracing_binding_refusal_probe_alone(stream_builder: StreamBuilder) -> None:
-    stream_builder.add(RayTracingBindingRefusalProbe)
+def ray_tracing_binding_refusal_probe_alone(comp_builder: CompBuilder) -> None:
+    comp_builder.add(RayTracingBindingRefusalProbe)
 
 
 @graph_generator
-def ray_tracing_stage_mismatch_probe_alone(stream_builder: StreamBuilder) -> None:
-    stream_builder.add(RayTracingStageMismatchProbe)
+def ray_tracing_stage_mismatch_probe_alone(comp_builder: CompBuilder) -> None:
+    comp_builder.add(RayTracingStageMismatchProbe)
 
 
 @graph_generator
-def ray_tracing_buffer_binding_refusal_probe_alone(stream_builder: StreamBuilder) -> None:
-    stream_builder.add(RayTracingBufferBindingRefusalProbe)
+def ray_tracing_buffer_binding_refusal_probe_alone(comp_builder: CompBuilder) -> None:
+    comp_builder.add(RayTracingBufferBindingRefusalProbe)
 
 
 @graph_generator
-def acceleration_structure_handle_refusal_probe_alone(stream_builder: StreamBuilder) -> None:
-    stream_builder.add(AccelerationStructureHandleRefusalProbe)
+def acceleration_structure_handle_refusal_probe_alone(comp_builder: CompBuilder) -> None:
+    comp_builder.add(AccelerationStructureHandleRefusalProbe)
 
 
 @graph_generator
-def ray_tracing_tier_absent_refusal_probe_alone(stream_builder: StreamBuilder) -> None:
-    stream_builder.add(RayTracingTierAbsentRefusalProbe)
+def ray_tracing_tier_absent_refusal_probe_alone(comp_builder: CompBuilder) -> None:
+    comp_builder.add(RayTracingTierAbsentRefusalProbe)

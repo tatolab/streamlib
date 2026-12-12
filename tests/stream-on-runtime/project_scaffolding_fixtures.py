@@ -26,7 +26,7 @@ def make_tatolab_project(tmp_path: Path) -> "Callable[..., Path]":
     `make_tatolab_project(files={relative_path: text}, directory_name="app",
     runs_in_the_suite_venv=True) -> Path`: each file is written under the project, and
     `.venv` points at the suite venv's root, so the project's Python nodes run in
-    `<project>/.venv/bin/python`, holding `tatolab-stream` and nothing of the runtime. A
+    `<project>/.venv/bin/python`, holding `tatolab-sdk` and nothing of the runtime. A
     `stream.py` among the files is compiled in the suite venv to the project's graph
     documents. With `runs_in_the_suite_venv=False` the project gets no `.venv`, and the
     runtime makes one of its own from the `pyproject.toml` the project holds or is

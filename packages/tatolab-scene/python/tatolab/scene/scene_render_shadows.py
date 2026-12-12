@@ -34,7 +34,7 @@ from typing import Any, Sequence
 
 import numpy
 
-from tatolab.stream import log
+from tatolab.sdk import log
 
 from . import _native
 from .scene_render_images import write_texels_into

@@ -17,7 +17,7 @@ from device_exchange_probe_shared_surfaces_and_reporting import (
     FramesInOrder,
     report_device_exchange_probe_observation,
 )
-from tatolab.stream import (
+from tatolab.sdk import (
     InputPin,
     RuntimeContextFullAccess,
     RuntimeContextLimitedAccess,

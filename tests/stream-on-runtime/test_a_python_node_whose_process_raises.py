@@ -34,7 +34,7 @@ RAISING_NODES_SOURCE = f'''\
 from typing import Callable
 import time
 
-from tatolab.stream import OutputPin, RuntimeContextLimitedAccess, Trigger, node
+from tatolab.sdk import OutputPin, RuntimeContextLimitedAccess, Trigger, node
 
 
 @node(execution="continuous", interval_ms=10)
@@ -58,14 +58,14 @@ def RaisesForItsFirstSeconds(
 '''
 
 RAISING_STREAM_SOURCE = '''\
-from tatolab.stream import StreamBuilder, graph_generator
+from tatolab.sdk import CompBuilder, graph_generator
 
 from nodes.raising import RaisesForItsFirstSeconds
 
 
 @graph_generator
-def main(stream_builder: StreamBuilder) -> None:
-    stream_builder.add(RaisesForItsFirstSeconds, name="raises-for-a-while")
+def main(comp_builder: CompBuilder) -> None:
+    comp_builder.add(RaisesForItsFirstSeconds, name="raises-for-a-while")
 '''
 
 

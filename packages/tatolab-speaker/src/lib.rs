@@ -336,7 +336,7 @@ impl SpeakerPlayback {
 }
 
 /// What `refusal`, the module host's, raises in Python: a device's refusal as
-/// `tatolab.stream.DeviceRefused`, so the node shows its device's kind, and any other as the
+/// `tatolab.sdk.DeviceRefused`, so the node shows its device's kind, and any other as the
 /// speaker's own error.
 fn raised_by_the_speaker(refusal: ModuleHostError) -> PyErr {
     match refusal {

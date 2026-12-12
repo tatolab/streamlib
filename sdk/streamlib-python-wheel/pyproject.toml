@@ -100,10 +100,10 @@ macos-deployment-target = "26.0"
 include = ["python", "tests", "tests_against_the_runtime_unit_lend"]
 # The packages are checked from source, not from an install, so `tests/` needs
 # both package roots on the search path: this project's `tatolab.runtime` and
-# the stream distribution's `tatolab.stream`. Without them a checkout that has
+# the stream distribution's `tatolab.sdk`. Without them a checkout that has
 # not run `maturin develop` reports every such import unresolved — which is
 # precisely the state the no-build job runs in.
-extraPaths = ["python", "../tatolab-stream"]
+extraPaths = ["python", "../tatolab-sdk"]
 pythonVersion = "3.12"
 # Standard rather than strict: strict turns on `reportPrivateUsage`, which
 # fights the private `_engine` names this package is built on, and
@@ -114,5 +114,5 @@ venv = ".venv"
 # The engine module is a compiled artifact, so a checkout has the stub and
 # not the `.so` it describes. That is the intended shape here, not a gap —
 # `mypy.stubtest` and `tests/runtime_backed_protocol_conformance.py` are what
-# check the stub and the `tatolab.stream` Protocols against the real binary.
+# check the stub and the `tatolab.sdk` Protocols against the real binary.
 reportMissingModuleSource = "none"

@@ -182,7 +182,7 @@ fn a_setter_no_get_reads_still_holds_a_node_the_graph_holds() {
             {"name": "cloudflare", "type": GATEWAY_CLASS_FOR_THE_REFERENCE_TESTS},
             {
                 "name": "set-gateway",
-                "type": "tatolab.stream:SetVariable",
+                "type": "tatolab.sdk:SetVariable",
                 "input_values": {"variable": "gateway", "node_reference": {"node": "nowhere"}}
             }
         ]
@@ -418,9 +418,9 @@ fn a_graph_offering_the_source_and_feeding_the_sink(
     GraphSnapshot::from_graph_document(serde_json::json!({
         "nodes": [
             {"name": "source", "type": IMAGE_SOURCE_CLASS_FOR_THE_INTERFACE_TESTS},
-            {"name": "video", "type": "tatolab.stream:GraphOutput",
+            {"name": "video", "type": "tatolab.sdk:GraphOutput",
              "input_values": {"port": "video", "pin_type": {"type": output_pin_type}}},
-            {"name": "encoded", "type": "tatolab.stream:GraphInput",
+            {"name": "encoded", "type": "tatolab.sdk:GraphInput",
              "input_values": {"port": "encoded", "pin_type": {"type": input_pin_type}}},
             {"name": "sink", "type": PACKETS_SINK_CLASS_FOR_THE_INTERFACE_TESTS},
         ],
@@ -490,11 +490,11 @@ fn an_interface_node_linked_to_a_port_its_node_does_not_have_is_refused_naming_t
 fn a_variable_set_from_a_graph_input_validates() {
     let graph = GraphSnapshot::from_graph_document(serde_json::json!({
         "nodes": [
-            {"name": "encoded", "type": "tatolab.stream:GraphInput",
+            {"name": "encoded", "type": "tatolab.sdk:GraphInput",
              "input_values": {"port": "encoded", "pin_type": {"type": "encoded_video"}}},
-            {"name": "set-encoded", "type": "tatolab.stream:SetVariable",
+            {"name": "set-encoded", "type": "tatolab.sdk:SetVariable",
              "input_values": {"variable": "encoded"}},
-            {"name": "get-encoded", "type": "tatolab.stream:GetVariable",
+            {"name": "get-encoded", "type": "tatolab.sdk:GetVariable",
              "input_values": {"variable": "encoded"}},
             {"name": "sink", "type": PACKETS_SINK_CLASS_FOR_THE_INTERFACE_TESTS},
         ],
@@ -515,11 +515,11 @@ fn a_variable_set_from(held_node: &str, held_port: &str) -> GraphSnapshot {
     GraphSnapshot::from_graph_document(serde_json::json!({
         "nodes": [
             {"name": "source", "type": IMAGE_SOURCE_CLASS_FOR_THE_INTERFACE_TESTS},
-            {"name": "video", "type": "tatolab.stream:GraphOutput",
+            {"name": "video", "type": "tatolab.sdk:GraphOutput",
              "input_values": {"port": "video", "pin_type": {"type": "texture"}}},
-            {"name": "encoded", "type": "tatolab.stream:GraphInput",
+            {"name": "encoded", "type": "tatolab.sdk:GraphInput",
              "input_values": {"port": "encoded", "pin_type": {"type": "encoded_video"}}},
-            {"name": "set-unread", "type": "tatolab.stream:SetVariable",
+            {"name": "set-unread", "type": "tatolab.sdk:SetVariable",
              "input_values": {"variable": "unread"}},
         ],
         "links": [
@@ -679,7 +679,7 @@ fn a_node_of_a_type_taking_no_config_opens_exposing_none_of_the_fields_it_was_sa
         "nodes": [
             {"id": Uuid::new_v4(), "name": "mixer", "type": typed.as_str(),
              "exposed_config_fields": ["gain", "alpha"]},
-            {"id": Uuid::new_v4(), "name": "level", "type": "tatolab.stream:GraphInput",
+            {"id": Uuid::new_v4(), "name": "level", "type": "tatolab.sdk:GraphInput",
              "input_values": {"port": "level", "pin_type": {"type": "float"}, "range": [0, 1]}},
         ],
         "links": [

@@ -4,20 +4,20 @@
 """One stream per cube probe: the producer feeding the reader that reads its
 strip, and the refusal probe alone."""
 
-from tatolab.stream import StreamBuilder, graph_generator
+from tatolab.sdk import CompBuilder, graph_generator
 
 from cube_faces_probes import CubeAxesCpuReader, CubeAxesFrameProducer, CubeRefusalProbe
 
 
 @graph_generator
-def cube_axes_read_downstream(stream_builder: StreamBuilder) -> None:
-    producer = stream_builder.add(CubeAxesFrameProducer)
-    reader = stream_builder.add(CubeAxesCpuReader)
-    stream_builder.connect(
+def cube_axes_read_downstream(comp_builder: CompBuilder) -> None:
+    producer = comp_builder.add(CubeAxesFrameProducer)
+    reader = comp_builder.add(CubeAxesCpuReader)
+    comp_builder.connect(
         producer.output("video_to_downstream"), reader.input("video_from_upstream")
     )
 
 
 @graph_generator
-def cube_refusal_probe_alone(stream_builder: StreamBuilder) -> None:
-    stream_builder.add(CubeRefusalProbe)
+def cube_refusal_probe_alone(comp_builder: CompBuilder) -> None:
+    comp_builder.add(CubeRefusalProbe)

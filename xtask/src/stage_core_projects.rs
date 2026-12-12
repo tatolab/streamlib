@@ -237,12 +237,12 @@ mod tests {
     #[test]
     fn what_a_runtime_wrote_into_the_pyproject_is_left_out_of_the_units_copy() {
         let rewritten_by_a_runtime = "[project]\nname = \"tatolab-core-nodes\"\ndependencies = [\
-             \"tatolab-stream>=0.54.3\", \"numba>=0.61\", \"tatolab-testpattern\", \"tatolab-stream\"]\n\n\
+             \"tatolab-sdk>=0.54.3\", \"numba>=0.61\", \"tatolab-testpattern\", \"tatolab-sdk\"]\n\n\
              [tool.pytest.ini_options]\ntestpaths = [\"tests\"]\n\n\
              [tool.uv]\nfind-links = [\".tatolab/carried-wheels\"]\n\n\
              [tool.uv.sources]\n\
              tatolab-testpattern = { path = \".tatolab/first-party-imports/tatolab_testpattern-0.68.87-py3-none-any.whl\" }\n\
-             tatolab-stream = { path = \".tatolab/first-party-imports/tatolab_stream-0.68.87-py3-none-any.whl\" }\n";
+             tatolab-sdk = { path = \".tatolab/first-party-imports/tatolab_sdk-0.68.87-py3-none-any.whl\" }\n";
 
         let staged: toml::Table =
             pyproject_without_what_a_runtime_wrote_into_it(rewritten_by_a_runtime)
@@ -252,7 +252,7 @@ mod tests {
 
         assert_eq!(
             staged["project"]["dependencies"],
-            toml::Value::try_from(["tatolab-stream>=0.54.3", "numba>=0.61"]).unwrap()
+            toml::Value::try_from(["tatolab-sdk>=0.54.3", "numba>=0.61"]).unwrap()
         );
         assert!(staged["tool"].get("uv").is_none(), "{staged}");
         assert!(staged["tool"].get("pytest").is_some());

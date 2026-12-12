@@ -16,10 +16,10 @@
       "clamp_node_type": "nodes.clamp:Clamp",
       "clamp_label": "clamp",
       "clamp_input": "x",
-      "tensor_sink_node_type": "tatolab.stream:TensorToAudio",
+      "tensor_sink_node_type": "tatolab.sdk:TensorToAudio",
       "tensor_sink_label": "audio_from_tensor",
       "tensor_sink_input": "array",
-      "convert_node_type": "tatolab.stream:TextureToTensor"
+      "convert_node_type": "tatolab.sdk:TextureToTensor"
     }
   },
   "steps": [

@@ -41,7 +41,7 @@
 #
 # The streams (`whip_whep_roundtrip_stream.py`) are loaded each as a project of
 # its own with `tatolab start --dir`, each graph built in this package's own
-# `.venv`, which each project's `.venv` links to — `tatolab-stream` and a current
+# `.venv`, which each project's `.venv` links to — `tatolab-sdk` and a current
 # `maturin develop` of this wheel, and no engine — on a `tatolabd` this script
 # starts and stops itself. The runtime unit, its `tatolab` verbs and the
 # runtime's start and stop are the engine fixtures' `fixture_runtime_unit.sh`,
@@ -134,7 +134,7 @@ refuse_while_a_runtime_answers_at_the_local_api_socket \
 
 VENV_PYTHON="$PACKAGE_DIR/.venv/bin/python"
 [ -x "$VENV_PYTHON" ] || cannot_run \
-    "no venv at $PACKAGE_DIR/.venv — create it with tatolab-stream and tatolab-opus, and \`maturin develop\` this wheel into it"
+    "no venv at $PACKAGE_DIR/.venv — create it with tatolab-sdk and tatolab-opus, and \`maturin develop\` this wheel into it"
 
 # The streams draw, capture, play, code and send video through the test
 # pattern, microphone, speaker, H.264 and MoQ gateway modules, built from this
@@ -158,7 +158,7 @@ from tatolab.webrtc import WhepPlayer, WhipPublisher
 _ = (TestPatternSource, tatolab.h264.H264Decoder, OpusEncoder, OpusDecoder, WhepPlayer, WhipPublisher)
 ' 2>&1)"; then
     say "$IMPORT_FAILURE" >&2
-    cannot_run "the venv cannot import this wheel beside tatolab-stream. Rebuild with \`maturin develop\` — this arm measures the extension, not the tree."
+    cannot_run "the venv cannot import this wheel beside tatolab-sdk. Rebuild with \`maturin develop\` — this arm measures the extension, not the tree."
 fi
 
 # ── The credentials, from the environment and never from the tree ────

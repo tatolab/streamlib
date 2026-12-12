@@ -119,7 +119,7 @@ This is also the one place the stream builds a shader out of its own inputs:
 the kernel source is a function of `left_label` and `right_label`, not a module
 constant, so changing `splitscreencompositor`'s `left_label` changes the Slang the runtime
 compiles when the labels are set. It is why the project depends on nothing but
-`tatolab-stream`.
+`tatolab-sdk`.
 
 ### What the rasterized half cannot do, and why
 
@@ -200,7 +200,7 @@ With this machine's runtime running (`tatolabd`, which Tato Studio starts):
 tatolab dev
 ```
 
-The runtime makes the project's `.venv` on its first load: it installs `tatolab-stream` from PyPI — the authoring surface — and
+The runtime makes the project's `.venv` on its first load: it installs `tatolab-sdk` from PyPI — the authoring surface — and
 needs nothing built. The runtime itself is not on pip.
 
 `tatolab dev` follows the project's log and loads the project again on every

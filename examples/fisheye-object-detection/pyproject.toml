@@ -3,7 +3,7 @@ name = "fisheye-object-detection"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
-    "tatolab-stream>=0.54.3",
+    "tatolab-sdk>=0.54.3",
     "tatolab-camera",
     # The tensor the detector runs on and the slice assignments that draw the
     # boxes. 2.10 is the floor where a frame's Metal DLPack capsule imports,

@@ -17,7 +17,7 @@ import json
 import os
 import traceback
 
-from tatolab.stream import (
+from tatolab.sdk import (
     ComputeKernel,
     GpuContextFullAccess,
     GpuContextLimitedAccess,

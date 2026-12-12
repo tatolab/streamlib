@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy
-from tatolab.stream import ColorInfo
+from tatolab.sdk import ColorInfo
 
 PROJECT_FOLDER = Path(__file__).resolve().parent.parent
 DATA_FOLDER = PROJECT_FOLDER / "data"
@@ -419,7 +419,7 @@ class TakeClock:
 
     def origin(self, ctx) -> int:
         if self.origin_ns is None:
-            reading = ctx.stream_clock
+            reading = ctx.project_clock
             step_index = reading.step_index
             if reading.mode == "stepped" and step_index is not None and reading.step_ns:
                 self.origin_ns = ctx.time - step_index * reading.step_ns

@@ -37,7 +37,7 @@ from tatolab.scene.scene_render_shaders import (
     SCENE_RENDER_PUSH_CONSTANT_FORMAT,
     SCENE_RENDER_VERTEX_SLANG,
 )
-from tatolab.stream import Vector3
+from tatolab.sdk import Vector3
 
 
 def test_the_scene_render_declares_a_scene_input_and_a_render_and_a_depth_picture():

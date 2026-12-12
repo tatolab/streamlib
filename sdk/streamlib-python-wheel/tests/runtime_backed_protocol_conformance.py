@@ -1,14 +1,14 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Hold the engine's native classes and functions to what `tatolab.stream` declares.
+"""Hold the engine's native classes and functions to what `tatolab.sdk` declares.
 
-What a node is handed while it runs is declared once, in `tatolab.stream`: a
+What a node is handed while it runs is declared once, in `tatolab.sdk`: a
 class as a `typing.Protocol`, a function as a runtime-backed function. The
 native module implements them. This gate compares the two through the
 signatures pyo3 publishes (`__text_signature__`), member for member, and holds
 every class and callable `tatolab.runtime._engine` exports to exactly one
-declaration — a `tatolab.stream` Protocol or runtime-backed function, or an
+declaration — a `tatolab.sdk` Protocol or runtime-backed function, or an
 entry in `_engine.pyi` — never both and never neither. pyo3 publishes no
 annotations, so return and property types are not compared.
 
@@ -324,10 +324,10 @@ def conformance_findings_for_runtime_backed_function(
     )
 
 
-def runtime_backed_protocols_tatolab_stream_declares(
+def runtime_backed_protocols_tatolab_sdk_declares(
     stream_package: ModuleType,
 ) -> dict[str, type]:
-    """Every Protocol a module of `tatolab.stream` declares `@runtime_backed_protocol`, by name.
+    """Every Protocol a module of `tatolab.sdk` declares `@runtime_backed_protocol`, by name.
 
     Every module is imported first, so a Protocol no import chain reaches is
     registered all the same.
@@ -387,27 +387,27 @@ def holding_findings(
         for exported_name in vars(engine_module)
         if not exported_name.startswith("_")
     }
-    held_by_tatolab_stream = set(protocols_by_name) | set(
+    held_by_tatolab_sdk = set(protocols_by_name) | set(
         native_names_runtime_backed_functions_forward_to
     )
     held_by_stub = names_declared_in_engine_stub(stub_source)
     findings: list[ConformanceFinding] = []
     for exported_name in sorted(exported_names):
-        in_stream = exported_name in held_by_tatolab_stream
+        in_stream = exported_name in held_by_tatolab_sdk
         in_stub = exported_name in held_by_stub
         if not in_stream and not in_stub:
             findings.append(
                 ConformanceFinding(
                     exported_name,
                     "exported by the engine and declared nowhere: neither a "
-                    "tatolab.stream Protocol or runtime-backed function nor _engine.pyi",
+                    "tatolab.sdk Protocol or runtime-backed function nor _engine.pyi",
                 )
             )
         elif in_stream and in_stub:
             findings.append(
-                ConformanceFinding(exported_name, "declared in tatolab.stream and in _engine.pyi")
+                ConformanceFinding(exported_name, "declared in tatolab.sdk and in _engine.pyi")
             )
-    for declared_name in sorted((held_by_tatolab_stream | held_by_stub) - exported_names):
+    for declared_name in sorted((held_by_tatolab_sdk | held_by_stub) - exported_names):
         findings.append(
             ConformanceFinding(
                 declared_name,
@@ -423,8 +423,8 @@ def all_conformance_findings(
     native_callable_name_of_each_runtime_backed_function: Mapping[Callable[..., Any], str],
     stub_source: str,
 ) -> list[ConformanceFinding]:
-    """Every finding for the engine against `tatolab.stream` and `_engine.pyi`."""
-    protocols_by_name = runtime_backed_protocols_tatolab_stream_declares(stream_package)
+    """Every finding for the engine against `tatolab.sdk` and `_engine.pyi`."""
+    protocols_by_name = runtime_backed_protocols_tatolab_sdk_declares(stream_package)
     native_names_runtime_backed_functions_forward_to = set(
         native_callable_name_of_each_runtime_backed_function.values()
     )
@@ -464,12 +464,12 @@ def all_conformance_findings(
     return findings
 
 
-def stubtest_allowlist_of_names_held_by_tatolab_stream(
+def stubtest_allowlist_of_names_held_by_tatolab_sdk(
     protocols_by_name: Mapping[str, type],
     native_names_runtime_backed_functions_forward_to: Iterable[str],
     stub_source: str,
 ) -> list[str]:
-    """The `mypy.stubtest` allowlist: each name `tatolab.stream` alone declares, and `__all__`.
+    """The `mypy.stubtest` allowlist: each name `tatolab.sdk` alone declares, and `__all__`.
 
     The stub's `__all__` lists only what the stub declares, so it never matches
     the module's; this gate's holding check is what keeps the exports whole.
@@ -483,13 +483,13 @@ def stubtest_allowlist_of_names_held_by_tatolab_stream(
 
 
 def _real_inputs() -> tuple[ModuleType, ModuleType, dict[Callable[..., Any], str], str]:
-    import tatolab.stream
-    from tatolab.stream._runtime_lend import runtime_backed_function_registry
+    import tatolab.sdk
+    from tatolab.sdk._runtime_lend import runtime_backed_function_registry
 
     engine_module = importlib.import_module(ENGINE_MODULE_NAME)
     return (
         engine_module,
-        tatolab.stream,
+        tatolab.sdk,
         dict(runtime_backed_function_registry),
         ENGINE_STUB_PATH.read_text(),
     )
@@ -500,7 +500,7 @@ def main(arguments: list[str] | None = None) -> int:
     parser.add_argument(
         "--print-stubtest-allowlist",
         action="store_true",
-        help="print the mypy.stubtest allowlist of the names tatolab.stream holds",
+        help="print the mypy.stubtest allowlist of the names tatolab.sdk holds",
     )
     parsed = parser.parse_args(arguments)
     (
@@ -510,8 +510,8 @@ def main(arguments: list[str] | None = None) -> int:
         stub_source,
     ) = _real_inputs()
     if parsed.print_stubtest_allowlist:
-        for allowlist_entry in stubtest_allowlist_of_names_held_by_tatolab_stream(
-            runtime_backed_protocols_tatolab_stream_declares(stream_package),
+        for allowlist_entry in stubtest_allowlist_of_names_held_by_tatolab_sdk(
+            runtime_backed_protocols_tatolab_sdk_declares(stream_package),
             native_callable_name_of_each_runtime_backed_function.values(),
             stub_source,
         ):

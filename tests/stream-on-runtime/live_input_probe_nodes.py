@@ -8,7 +8,7 @@ import json
 import os
 from typing import Callable, Optional
 
-from tatolab.stream import (
+from tatolab.sdk import (
     Input,
     RuntimeContextLimitedAccess,
     computed,

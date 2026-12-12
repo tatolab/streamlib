@@ -43,7 +43,7 @@ use crate::opus_stream_layout::OpusStreamLayoutForSourceChannelCount;
 /// The node's class name, which every refusal and notice names itself by.
 pub const OPUS_DECODER_NODE_NAME: &str = "OpusDecoder";
 
-/// One message off the decoder's input link: a `tatolab.stream.Message`'s
+/// One message off the decoder's input link: a `tatolab.sdk.Message`'s
 /// fields, borrowed.
 #[derive(Debug, Clone, Copy)]
 pub struct ArrivingEncodedAudioMessage<'payload> {

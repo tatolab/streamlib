@@ -9,7 +9,7 @@
 #
 # The tarball is unpacked inside the manylinux_2_28 image it was built in, and
 # `tests_against_the_runtime_unit_lend/` runs against its lend from a venv that
-# holds this checkout's `tatolab-stream` and nothing of the runtime. Needs docker.
+# holds this checkout's `tatolab-sdk` and nothing of the runtime. Needs docker.
 
 set -euo pipefail
 
@@ -39,12 +39,12 @@ tar -xzf /linux-runtime-tarball.tar.gz -C "$runtime_unit_root"
 
 python_3_12=/opt/python/cp312-cp312/bin/python3
 # Copied with its LICENSE symlink resolved: the workspace is mounted read-only.
-cp -rL /workspace/sdk/tatolab-stream /tmp/tatolab-stream-source
+cp -rL /workspace/sdk/tatolab-sdk /tmp/tatolab-sdk-source
 mkdir -p /tmp/streamlib-python-wheel
 cp -L /workspace/sdk/streamlib-python-wheel/pyproject.toml /tmp/streamlib-python-wheel/
 cp -rL /workspace/sdk/streamlib-python-wheel/tests_against_the_runtime_unit_lend /tmp/streamlib-python-wheel/
 "$python_3_12" -m venv /tmp/runtime-unit-gate-venv
-/tmp/runtime-unit-gate-venv/bin/pip install --quiet /tmp/tatolab-stream-source pytest
+/tmp/runtime-unit-gate-venv/bin/pip install --quiet /tmp/tatolab-sdk-source pytest
 
 cd /tmp/streamlib-python-wheel
 PYTHONPATH="$runtime_unit_root/lib/tatolab/lend" \

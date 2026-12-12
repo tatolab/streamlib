@@ -16,7 +16,7 @@ import math
 from dataclasses import dataclass
 from typing import NamedTuple
 
-from tatolab.stream import State, Stateful, Time, node
+from tatolab.sdk import State, Stateful, Time, node
 
 from nodes.neon_world import (
     STAGE_CAMERA_AT_HOME,

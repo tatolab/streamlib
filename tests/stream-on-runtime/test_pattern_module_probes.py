@@ -12,7 +12,7 @@ import dataclasses
 import json
 from typing import Annotated, Callable
 
-from tatolab.stream import InputPin, RuntimeContextLimitedAccess, StreamDelivery, Texture, log, node
+from tatolab.sdk import InputPin, RuntimeContextLimitedAccess, StreamDelivery, Texture, log, node
 
 RESULT_MARKER = "MARKER:FRAMES_SEEN "
 

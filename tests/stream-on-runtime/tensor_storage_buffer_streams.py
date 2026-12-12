@@ -7,7 +7,7 @@ them."""
 
 from typing import Any
 
-from tatolab.stream import StreamBuilder, graph_generator
+from tatolab.sdk import CompBuilder, graph_generator
 from tensor_storage_buffer_probes import (
     FRAMES_PUBLISHED_WHILE_THE_FIRST_IS_HELD,
     MINIMUM_INTERVAL_BETWEEN_HELD_TENSOR_PUBLISHES_NS,
@@ -22,24 +22,24 @@ from tensor_storage_buffer_probes import (
 
 
 def _wire_the_publishing_source_into(
-    stream_builder: StreamBuilder,
+    comp_builder: CompBuilder,
     source_input_values: dict[str, Any],
     sink_class: type,
     sink_input_values: dict[str, Any] | None = None,
 ) -> None:
-    source = stream_builder.add(TensorStorageBufferPublishingSource, input_values=source_input_values)
-    sink = stream_builder.add(sink_class, input_values=sink_input_values)
-    stream_builder.connect(
+    source = comp_builder.add(TensorStorageBufferPublishingSource, input_values=source_input_values)
+    sink = comp_builder.add(sink_class, input_values=sink_input_values)
+    comp_builder.connect(
         source.output("tensors_to_downstream"), sink.input("tensors_from_upstream")
     )
 
 
 @graph_generator
-def a_written_tensor_is_read_by_another_process(stream_builder: StreamBuilder) -> None:
+def a_written_tensor_is_read_by_another_process(comp_builder: CompBuilder) -> None:
     """Exactly the pool's depth of tensors, so no slot is republished while
     the consumer may still be resolving it."""
     _wire_the_publishing_source_into(
-        stream_builder,
+        comp_builder,
         {"tensor_name": "model_input", "frames_to_publish": POOL_ROTATION_DEPTH},
         PublishedTensorReadingSink,
         {"tensor_name": "model_input"},
@@ -47,9 +47,9 @@ def a_written_tensor_is_read_by_another_process(stream_builder: StreamBuilder) -
 
 
 @graph_generator
-def an_odd_shaped_tensor_round_trips(stream_builder: StreamBuilder) -> None:
+def an_odd_shaped_tensor_round_trips(comp_builder: CompBuilder) -> None:
     _wire_the_publishing_source_into(
-        stream_builder,
+        comp_builder,
         {"tensor_name": "odd", "frames_to_publish": POOL_ROTATION_DEPTH},
         PublishedTensorReadingSink,
         {"tensor_name": "odd"},
@@ -57,9 +57,9 @@ def an_odd_shaped_tensor_round_trips(stream_builder: StreamBuilder) -> None:
 
 
 @graph_generator
-def a_reader_resolving_a_different_id_sees_different_values(stream_builder: StreamBuilder) -> None:
+def a_reader_resolving_a_different_id_sees_different_values(comp_builder: CompBuilder) -> None:
     _wire_the_publishing_source_into(
-        stream_builder,
+        comp_builder,
         {"tensor_name": "model_input", "frames_to_publish": POOL_ROTATION_DEPTH},
         PublishedTensorReadingSink,
         {"tensor_name": "model_input", "resolve_the_previous_frames_id": True},
@@ -67,9 +67,9 @@ def a_reader_resolving_a_different_id_sees_different_values(stream_builder: Stre
 
 
 @graph_generator
-def a_held_tensor_is_never_rewritten(stream_builder: StreamBuilder) -> None:
+def a_held_tensor_is_never_rewritten(comp_builder: CompBuilder) -> None:
     _wire_the_publishing_source_into(
-        stream_builder,
+        comp_builder,
         {
             "tensor_name": "model_input",
             "frames_to_publish": FRAMES_PUBLISHED_WHILE_THE_FIRST_IS_HELD + 1,
@@ -82,17 +82,17 @@ def a_held_tensor_is_never_rewritten(stream_builder: StreamBuilder) -> None:
 
 
 @graph_generator
-def a_kernel_binds_a_tensor_by_surface_id(stream_builder: StreamBuilder) -> None:
+def a_kernel_binds_a_tensor_by_surface_id(comp_builder: CompBuilder) -> None:
     """One node interpreter, no link: the probe acquires its tensors and reports from
     `setup`."""
-    stream_builder.add(TensorStorageBufferKernelBindingProbe)
+    comp_builder.add(TensorStorageBufferKernelBindingProbe)
 
 
 @graph_generator
-def a_tensor_on_a_typed_pin_is_read_in_place(stream_builder: StreamBuilder) -> None:
-    source = stream_builder.add(TensorPinPublishingSource)
-    sink = stream_builder.add(TensorPinReadingSink)
-    stream_builder.connect(source.output("tensor"), sink.input("tensor"))
+def a_tensor_on_a_typed_pin_is_read_in_place(comp_builder: CompBuilder) -> None:
+    source = comp_builder.add(TensorPinPublishingSource)
+    sink = comp_builder.add(TensorPinReadingSink)
+    comp_builder.connect(source.output("tensor"), sink.input("tensor"))
 
 
 STREAM_BY_SCENARIO = {

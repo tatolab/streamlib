@@ -247,11 +247,11 @@ fn a_fragment_linking_its_interface_to_ports_under_names_they_had_loads_under_th
             { "name": "look", "type": "looks.generators:look",
               "fragment": {
                   "nodes": [
-                      { "name": "in", "type": "tatolab.stream:GraphInput",
+                      { "name": "in", "type": "tatolab.sdk:GraphInput",
                         "input_values": { "port": "video", "pin_type": { "type": "texture" } } },
                       { "name": "mixer", "type": renamed.as_str(),
                         "input_values": { "level": 0.5 } },
-                      { "name": "out", "type": "tatolab.stream:GraphOutput",
+                      { "name": "out", "type": "tatolab.sdk:GraphOutput",
                         "input_values": { "port": "video", "pin_type": { "type": "texture" } } },
                   ],
                   "links": [
@@ -320,7 +320,7 @@ fn a_set_variable_holding_an_output_under_a_name_it_had_holds_it_under_its_name(
     let document = json!({
         "nodes": [
             { "name": "mixer", "type": MockRenamedPortsNode::node_class_import_path().as_str() },
-            { "name": "set-frames", "type": "tatolab.stream:SetVariable",
+            { "name": "set-frames", "type": "tatolab.sdk:SetVariable",
               "input_values": { "variable": "frames" } },
         ],
         "links": [
@@ -384,7 +384,7 @@ fn an_input_holding_values_under_several_names_reads_the_current_then_the_first_
     assert_eq!(moved[0].other_names_held, ["volume"]);
 }
 
-/// What the Python node `Hum` declares under bare `@node`, as `tatolab-stream`'s own test reads
+/// What the Python node `Hum` declares under bare `@node`, as `tatolab-sdk`'s own test reads
 /// it off the decorator: its input `frequency` was `frequency_hz` and, before that, `Pitch`; its
 /// input `detune` may be unset; its output `result` was `level`.
 const RENAMED_PYTHON_PIN_DECLARATION: &str =

@@ -3,7 +3,7 @@
 
 # The integration suite: compile a fixture stream, start `tatolabd` on it, and
 # drive it over its local API. Its venv is the venv every fixture stream's
-# node interpreters start from, so it holds `tatolab-stream`, the stream's
+# node interpreters start from, so it holds `tatolab-sdk`, the stream's
 # own dependencies and the test tooling — and never `tatolab.runtime`, which a
 # node interpreter borrows from the runtime unit's lend.
 [project]
@@ -11,7 +11,7 @@ name = "stream-on-runtime-integration-suite"
 version = "0"
 requires-python = ">=3.12"
 dependencies = [
-    "tatolab-stream",
+    "tatolab-sdk",
     # The audio nodes are modules: a fixture stream that captures or plays
     # imports them from these distributions, as any stream would.
     "tatolab-microphone",
@@ -64,7 +64,7 @@ rig = [
 package = false
 
 [tool.uv.sources]
-tatolab-stream = { path = "../../sdk/tatolab-stream", editable = true }
+tatolab-sdk = { path = "../../sdk/tatolab-sdk", editable = true }
 tatolab-microphone = { path = "../../packages/tatolab-microphone" }
 tatolab-speaker = { path = "../../packages/tatolab-speaker" }
 tatolab-compositor = { path = "../../packages/tatolab-compositor", editable = true }

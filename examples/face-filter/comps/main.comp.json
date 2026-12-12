@@ -514,7 +514,7 @@
           0
         ]
       },
-      "type": "tatolab.stream:BreakBundle"
+      "type": "tatolab.sdk:BreakBundle"
     },
     {
       "id": "7e729ad3-5e65-4cf2-94ab-921fc200eb3d",

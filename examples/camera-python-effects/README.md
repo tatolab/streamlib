@@ -44,7 +44,7 @@ With this machine's runtime running (`tatolabd`, which Tato Studio starts):
 tatolab dev
 ```
 
-The runtime makes the project's `.venv` on its first load: it installs `tatolab-stream` from PyPI — the authoring surface — beside
+The runtime makes the project's `.venv` on its first load: it installs `tatolab-sdk` from PyPI — the authoring surface — beside
 numpy, skia-python, MediaPipe, ModernGL and this project's own package, and
 builds `tatolab-camera` from this checkout, as an editable path dependency
 (`[tool.uv.sources]` in `pyproject.toml`); the module is a maturin project,
@@ -114,7 +114,7 @@ back with no new surface at all. That is the cheaper door whenever an effect
 does not need a shader; these effects do.
 
 **Output textures come from a ring, not a per-frame acquire.** Every node
-here publishes from a `tatolab.stream.NodeOutputTextureRing`: each frame asks
+here publishes from a `tatolab.sdk.NodeOutputTextureRing`: each frame asks
 the engine's node output pool for its next slot, and a slot a downstream node
 still holds is skipped, never rewritten — so the compositor holding the
 avatar's last stage frame keeps seeing its pixels. A one-off

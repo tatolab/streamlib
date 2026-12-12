@@ -5,17 +5,17 @@ name: Distribution Checks
 # only builds and publishes. Each distribution is built from this run's ref and
 # nothing is uploaded:
 #
-#   Core module distributions   `tatolab-stream`, `tatolab-compositor`
+#   Core module distributions   `tatolab-sdk`, `tatolab-compositor`
 #                               and `tatolab-testpattern` ship
 #                               `tatolab` as a namespace, install, import and
 #                               carry their license; a scaffold locks this
-#                               run's `tatolab-stream`
+#                               run's `tatolab-sdk`
 #   Linux runtime tarball       the portability gate at the glibc floor, and a
 #                               stream started on machines with no Vulkan driver
 #   macOS runtime unit          the release build proven on a runner with no
 #                               Vulkan SDK
 #   Module wheels               every module wheel installs beside this run's
-#                               `tatolab-stream`, imports and carries its notices;
+#                               `tatolab-sdk`, imports and carries its notices;
 #                               every binary in a macOS wheel is still signed
 #
 # A red scheduled run opens, or comments on, the open Linear issue
@@ -53,7 +53,7 @@ jobs:
       - name: Build the core module distributions as the release builds them
         run: |
           set -euo pipefail
-          uv build --out-dir sdk/tatolab-stream/dist sdk/tatolab-stream
+          uv build --out-dir sdk/tatolab-sdk/dist sdk/tatolab-sdk
           for core_module_directory in packages/tatolab-compositor packages/tatolab-testpattern; do
             uv build --wheel --out-dir "$core_module_directory/dist" "$core_module_directory"
           done
@@ -64,16 +64,16 @@ jobs:
       # Each listing is required to name the stream package's `__init__.py`, so
       # a distribution missing it, or an empty or unreadable listing, fails
       # rather than passing.
-      - name: The tatolab-stream wheel and sdist ship tatolab as a namespace package
+      - name: The tatolab-sdk wheel and sdist ship tatolab as a namespace package
         run: |
           set -euo pipefail
-          unzip -Z1 sdk/tatolab-stream/dist/*.whl > /tmp/stream-wheel-member-names.txt
+          unzip -Z1 sdk/tatolab-sdk/dist/*.whl > /tmp/stream-wheel-member-names.txt
           # An sdist's members sit under its `<name>-<version>/` directory.
-          tar -tzf sdk/tatolab-stream/dist/*.tar.gz | sed 's|^[^/]*/||' \
+          tar -tzf sdk/tatolab-sdk/dist/*.tar.gz | sed 's|^[^/]*/||' \
             > /tmp/stream-sdist-member-names.txt
           for member_names in /tmp/stream-wheel-member-names.txt /tmp/stream-sdist-member-names.txt; do
-            if ! grep -qx 'tatolab/stream/__init__.py' "$member_names"; then
-              echo "::error::$member_names does not list tatolab/stream/__init__.py"
+            if ! grep -qx 'tatolab/sdk/__init__.py' "$member_names"; then
+              echo "::error::$member_names does not list tatolab/sdk/__init__.py"
               exit 1
             fi
             if grep -q '^tatolab/runtime/' "$member_names"; then
@@ -86,31 +86,31 @@ jobs:
             fi
           done
 
-      # `tatolab-stream` installs on its own, nothing of the runtime with it.
+      # `tatolab-sdk` installs on its own, nothing of the runtime with it.
       # GPL-3.0 §4 conveys each copy with the license text, which its SPDX id
       # does not carry, so the text has to reach what a user installs; it is read through importlib.metadata, so
       # a license present in the checkout and absent from the wheel fails.
-      - name: tatolab-stream installs and carries its license
+      - name: tatolab-sdk installs and carries its license
         run: |
-          python3 -m venv /tmp/tatolab-stream-venv
-          # `--no-index` keeps `tatolab-stream` to this run's build, so its one
+          python3 -m venv /tmp/tatolab-sdk-venv
+          # `--no-index` keeps `tatolab-sdk` to this run's build, so its one
           # dependency comes from PyPI first.
-          /tmp/tatolab-stream-venv/bin/pip install 'msgpack>=1.0'
-          /tmp/tatolab-stream-venv/bin/pip install --no-index --find-links sdk/tatolab-stream/dist tatolab-stream
-          /tmp/tatolab-stream-venv/bin/python -c "
+          /tmp/tatolab-sdk-venv/bin/pip install 'msgpack>=1.0'
+          /tmp/tatolab-sdk-venv/bin/pip install --no-index --find-links sdk/tatolab-sdk/dist tatolab-sdk
+          /tmp/tatolab-sdk-venv/bin/python -c "
           from importlib.metadata import distribution
-          license_text = distribution('tatolab-stream').read_text('licenses/LICENSE') or ''
+          license_text = distribution('tatolab-sdk').read_text('licenses/LICENSE') or ''
           assert 'GNU GENERAL PUBLIC LICENSE' in license_text, 'LICENSE is absent from .dist-info/licenses/'
           "
 
-      # `--no-index` beside this run's `tatolab-stream`, which PyPI does not
+      # `--no-index` beside this run's `tatolab-sdk`, which PyPI does not
       # hold before a release, so the declared floor has to admit it.
-      - name: tatolab-compositor installs beside this run's tatolab-stream, imports, and carries its license
+      - name: tatolab-compositor installs beside this run's tatolab-sdk, imports, and carries its license
         run: |
           python3 -m venv /tmp/compositor-wheel-check
           /tmp/compositor-wheel-check/bin/pip install 'msgpack>=1.0'
           /tmp/compositor-wheel-check/bin/pip install \
-            --no-index --find-links sdk/tatolab-stream/dist \
+            --no-index --find-links sdk/tatolab-sdk/dist \
             packages/tatolab-compositor/dist/*.whl
           /tmp/compositor-wheel-check/bin/python -c "
           from importlib.metadata import distribution, entry_points
@@ -156,25 +156,25 @@ jobs:
       - name: The module project archives import and describe
         run: python3 scripts/test_tatolab_module_projects.py -v
 
-      # A user's `uv sync` resolves `tatolab-stream` from PyPI, where every
-      # release is a candidate. This run's `tatolab-stream` is not on PyPI, so
+      # A user's `uv sync` resolves `tatolab-sdk` from PyPI, where every
+      # release is a candidate. This run's `tatolab-sdk` is not on PyPI, so
       # it joins PyPI as find-links. `main` carries the version of an earlier
       # release, which a release tag raises, so PyPI can hold a newer one and the
       # scaffold locks that. A scaffold that capped its version would lock one
       # older than the one just built.
-      - name: A scaffolded stream locks the tatolab-stream this run built or a newer one
+      - name: A scaffolded stream locks the tatolab-sdk this run built or a newer one
         run: |
           set -euo pipefail
-          cp -R sdk/tatolab-stream/scaffold_template /tmp/scaffold-check
-          (cd /tmp/scaffold-check && UV_FIND_LINKS="$GITHUB_WORKSPACE/sdk/tatolab-stream/dist" uv lock)
+          cp -R sdk/tatolab-sdk/scaffold_template /tmp/scaffold-check
+          (cd /tmp/scaffold-check && UV_FIND_LINKS="$GITHUB_WORKSPACE/sdk/tatolab-sdk/dist" uv lock)
           built_version="$(python3 -c "
           import tomllib
-          print(tomllib.load(open('sdk/tatolab-stream/pyproject.toml', 'rb'))['project']['version'])
+          print(tomllib.load(open('sdk/tatolab-sdk/pyproject.toml', 'rb'))['project']['version'])
           ")"
           locked_version="$(python3 <<'EOF'
           import tomllib
           lock = tomllib.load(open('/tmp/scaffold-check/uv.lock', 'rb'))
-          print(next(package['version'] for package in lock['package'] if package['name'] == 'tatolab-stream'))
+          print(next(package['version'] for package in lock['package'] if package['name'] == 'tatolab-sdk'))
           EOF
           )"
           if ! python3 - "$locked_version" "$built_version" <<'EOF'
@@ -183,15 +183,15 @@ jobs:
           sys.exit(0 if locked >= built else 1)
           EOF
           then
-            echo "::error::a scaffolded stream locks tatolab-stream $locked_version, older than the $built_version this run built"
+            echo "::error::a scaffolded stream locks tatolab-sdk $locked_version, older than the $built_version this run built"
             exit 1
           fi
 
-      - name: Keep the tatolab-stream the module wheel checks install beside
+      - name: Keep the tatolab-sdk the module wheel checks install beside
         uses: actions/upload-artifact@v7
         with:
-          name: checked-tatolab-stream
-          path: sdk/tatolab-stream/dist/*.whl
+          name: checked-tatolab-sdk
+          path: sdk/tatolab-sdk/dist/*.whl
           if-no-files-found: error
 
   build-linux-runtime-tarball:
@@ -252,7 +252,7 @@ jobs:
   # license obligations only discharge if the files reach the artifact a user
   # installs. Both are asserted against the release build rather than trusted
   # from the test suite, which runs against `maturin develop`. Each wheel gets a
-  # venv of its own holding this run's `tatolab-stream`, installed first with
+  # venv of its own holding this run's `tatolab-sdk`, installed first with
   # `--no-index`, so the module's declared floor has to admit it; the wheel then
   # installs with the index on, so a third-party dependency it declares resolves.
   check-the-module-wheels:
@@ -285,11 +285,11 @@ jobs:
           path: ${{ runner.temp }}/module-wheels
           merge-multiple: true
 
-      - name: Collect the tatolab-stream this run checked
+      - name: Collect the tatolab-sdk this run checked
         uses: actions/download-artifact@v8
         with:
-          name: checked-tatolab-stream
-          path: ${{ runner.temp }}/checked-tatolab-stream
+          name: checked-tatolab-sdk
+          path: ${{ runner.temp }}/checked-tatolab-sdk
 
       # An arm64 binary whose signature did not survive the zip round-trip
       # loads nowhere.
@@ -307,7 +307,7 @@ jobs:
               -exec codesign --verify --strict --verbose=1 {} +
           done
 
-      - name: Every module wheel installs beside this run's tatolab-stream, imports, and carries its notices
+      - name: Every module wheel installs beside this run's tatolab-sdk, imports, and carries its notices
         env:
           WHEEL_GLOB: ${{ matrix.wheel_glob }}
         run: |
@@ -327,7 +327,7 @@ jobs:
             python3 -m venv "$module_venv"
             "$module_venv/bin/pip" install --quiet 'msgpack>=1.0'
             "$module_venv/bin/pip" install --quiet \
-              --no-index --find-links "$RUNNER_TEMP/checked-tatolab-stream" tatolab-stream
+              --no-index --find-links "$RUNNER_TEMP/checked-tatolab-sdk" tatolab-sdk
             "$module_venv/bin/pip" install --quiet "$module_wheel"
             # Read through importlib.metadata, so a file present in the repo and
             # absent from the wheel fails rather than passes.

@@ -192,7 +192,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
 ```
 
 ```python
-from tatolab.stream import node
+from tatolab.sdk import node
 from my_module import _native
 
 ScaleAndOffset = node.rust_function(_native.ScaleAndOffset)

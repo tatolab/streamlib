@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import Annotated, Any, Callable
 
 import numpy
-from tatolab.stream import (
+from tatolab.sdk import (
     Description,
     Input,
     InputPin,

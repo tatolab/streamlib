@@ -104,7 +104,7 @@ impl PythonNodeLinkDataAccess {
         }
     }
 
-    /// The next message on `port_name` as a `tatolab.stream.Message` — its
+    /// The next message on `port_name` as a `tatolab.sdk.Message` — its
     /// payload, stamp, group flag, losses and inbound link — or `None` when the
     /// mailbox is empty.
     pub(crate) fn read_message_from_input_port<'py>(
@@ -135,7 +135,7 @@ impl PythonNodeLinkDataAccess {
         message_fields.set_item("lost_since_last_read", message.lost_since_last_read)?;
         message_fields.set_item("inbound_link", inbound_link_name.as_str())?;
         TATOLAB_STREAM_MESSAGE_CLASS
-            .import(python, "tatolab.stream._message", "Message")?
+            .import(python, "tatolab.sdk._message", "Message")?
             .call((), Some(&message_fields))
             .map(Some)
     }
@@ -563,7 +563,7 @@ fn refuse_a_picture_an_8_bit_display_input_cannot_read(
     }
 }
 
-/// The `tatolab.stream.ColorInfo` an Image frame's H.273 codes and color space spell.
+/// The `tatolab.sdk.ColorInfo` an Image frame's H.273 codes and color space spell.
 fn color_info_of_the_image_frame_color<'py>(
     python: Python<'py>,
     color: ImageFrameH273Color,
@@ -587,7 +587,7 @@ fn color_info_of_the_image_frame_color<'py>(
     axes.set_item("range", range)?;
     axes.set_item("space", color_space.name())?;
     python
-        .import("tatolab.stream.color_info")?
+        .import("tatolab.sdk.color_info")?
         .getattr("ColorInfo")?
         .call((), Some(&axes))
 }
@@ -631,7 +631,7 @@ pub(crate) fn image_frame_of_the_read<'py>(
     fields.set_item("timestamp_ns", timestamp_ns)?;
     type_of_its_kind_built_offering_gpu_access(
         &python
-            .import("tatolab.stream.image_frame")?
+            .import("tatolab.sdk.image_frame")?
             .getattr("Texture")?,
         &fields,
         offered_gpu_limited_access,
@@ -653,7 +653,7 @@ fn array_frame_of_the_read<'py>(
     })?;
     let payload_base_address = payload.bytes().as_ptr() as usize;
     let borrowed_payload = Arc::new(parking_lot::Mutex::new(payload));
-    let array_frame_module = python.import("tatolab.stream.array_frame")?;
+    let array_frame_module = python.import("tatolab.sdk.array_frame")?;
     let attributes = PyDict::new(python);
     let mut claims_held_while_each_attribute_claims = Vec::new();
     for row in &rows {

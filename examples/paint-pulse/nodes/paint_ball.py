@@ -23,7 +23,7 @@ import struct
 from typing import Annotated, Callable
 
 import numpy
-from tatolab.stream import (
+from tatolab.sdk import (
     ColorInfo,
     Description,
     Input,

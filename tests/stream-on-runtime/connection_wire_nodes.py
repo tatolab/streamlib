@@ -11,7 +11,7 @@ declared inside a pytest module would have the child import the test suite.
 from typing import Callable
 import json
 
-from tatolab.stream import Connection, Input, OutputPin, RuntimeContextLimitedAccess, connection_type, log, node
+from tatolab.sdk import Connection, Input, OutputPin, RuntimeContextLimitedAccess, connection_type, log, node
 
 REACHED_MARKER_PREFIX = "MARKER:CONNECTION_REACHED_"
 

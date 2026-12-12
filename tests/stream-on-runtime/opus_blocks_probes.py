@@ -24,7 +24,7 @@ import struct
 from typing import Annotated, Callable
 
 import numpy
-from tatolab.stream import (
+from tatolab.sdk import (
     Audio,
     EncodedAudio,
     EncodedCodecs,
@@ -36,7 +36,7 @@ from tatolab.stream import (
     monotonic_now_ns,
     node,
 )
-from tatolab.stream.stream_facts import PacketsStreamFacts
+from tatolab.sdk.stream_facts import PacketsStreamFacts
 
 ENCODED_PACKET_MARKER = "MARKER:ENCODED_PACKET "
 ENCODED_PACKETS_COMPLETE_MARKER = "MARKER:ENCODED_PACKETS_COMPLETE"

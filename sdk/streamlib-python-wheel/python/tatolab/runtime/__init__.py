@@ -4,7 +4,7 @@
 """What the runtime lends a node interpreter.
 
 `_engine` is the native extension behind every runtime-backed name
-`tatolab.stream` declares, and `_node_interpreter_bootstrap` is the
+`tatolab.sdk` declares, and `_node_interpreter_bootstrap` is the
 script the runtime starts each node interpreter with.
 """
 

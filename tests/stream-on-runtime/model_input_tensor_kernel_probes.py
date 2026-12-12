@@ -14,7 +14,7 @@ import sys
 import traceback
 from typing import Annotated, Any, Callable, Tuple, TypedDict
 
-from tatolab.stream import (
+from tatolab.sdk import (
     GpuSurfaceHandle,
     Input,
     InputPin,

@@ -93,7 +93,7 @@ def test_a_body_giving_a_number_no_saved_value_holds_is_a_refused_value(tmp_path
     Mental-revert: writing NaN into the document fails after the cast, and the engine reads
     the missing document as a body that did not run."""
     (tmp_path / "levels.py").write_text(
-        "from tatolab.stream import node\n\n\n"
+        "from tatolab.sdk import node\n\n\n"
         "@node.meta(conversion=True)\n"
         "@node\n"
         "def TextAsALevel(text: str = '') -> float:\n"
@@ -120,7 +120,7 @@ def test_a_saved_value_too_long_for_one_argument_reaches_the_body_whole(tmp_path
     Mental-revert: reading the request from the argument itself reads a path, not JSON, and
     the cast prints no document."""
     (tmp_path / "lengths.py").write_text(
-        "from tatolab.stream import node\n\n\n"
+        "from tatolab.sdk import node\n\n\n"
         "@node.meta(conversion=True)\n"
         "@node\n"
         "def TextAsItsLength(text: str = '') -> int:\n"

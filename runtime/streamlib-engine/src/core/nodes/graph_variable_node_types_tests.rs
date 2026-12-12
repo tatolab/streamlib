@@ -70,9 +70,7 @@ fn a_set_variable_and_a_get_variable_declare_their_settings_as_inputs_read_at_se
             READ_AT_SETUP
         )]
     );
-    assert!(
-        the_settings_of_a_graph_variable_node(&node_type("tatolab.stream:GraphInput")).is_none()
-    );
+    assert!(the_settings_of_a_graph_variable_node(&node_type("tatolab.sdk:GraphInput")).is_none());
 }
 
 /// Mental-revert: finding a `SetVariable`'s reference by a key named in code, as before, rather

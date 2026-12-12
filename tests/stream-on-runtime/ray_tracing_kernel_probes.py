@@ -25,7 +25,7 @@ import os
 import traceback
 from collections.abc import Sequence
 
-from tatolab.stream import (
+from tatolab.sdk import (
     AccelerationStructureHandle,
     GpuContextFullAccess,
     GpuSurfaceHandle,

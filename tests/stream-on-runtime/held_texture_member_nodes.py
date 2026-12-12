@@ -12,7 +12,7 @@ import json
 from dataclasses import dataclass
 from typing import Annotated, Callable
 
-from tatolab.stream import (
+from tatolab.sdk import (
     ColorInfo,
     InputPin,
     NodeOutputTextureRing,

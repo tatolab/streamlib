@@ -114,7 +114,7 @@ async fn a_graph_input_added_with_no_port_takes_the_next_free_input_name() {
     let stream_asset = project.stream_asset_of("main");
     let add_a_graph_input = || {
         json!({ "operation": "add_node", "comp": stream_asset,
-                "type": "tatolab.stream:GraphInput" })
+                "type": "tatolab.sdk:GraphInput" })
     };
     let add_the_graph_inputs = |operations: Vec<Value>| {
         tool_call_result(
@@ -134,7 +134,7 @@ async fn a_graph_input_added_with_no_port_takes_the_next_free_input_name() {
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|node| node["type"] == "tatolab.stream:GraphInput")
+        .filter(|node| node["type"] == "tatolab.sdk:GraphInput")
         .filter_map(|node| node["input_values"]["port"].as_str())
         .collect();
     ports_declared.sort_unstable();
@@ -161,9 +161,9 @@ async fn an_interface_node_added_with_no_pin_type_takes_the_pin_type_of_its_firs
     tool_answer(
         &transact(json!([
             { "operation": "add_node", "comp": stream_asset,
-              "type": "tatolab.stream:GraphInput" },
+              "type": "tatolab.sdk:GraphInput" },
             { "operation": "add_node", "comp": stream_asset,
-              "type": "tatolab.stream:GraphOutput", "as": "output" },
+              "type": "tatolab.sdk:GraphOutput", "as": "output" },
         ]))
         .await,
     )
@@ -182,7 +182,7 @@ async fn an_interface_node_added_with_no_pin_type_takes_the_pin_type_of_its_firs
             .as_array()
             .into_iter()
             .flatten()
-            .find(|node| node["type"] == "tatolab.stream:GraphOutput")
+            .find(|node| node["type"] == "tatolab.sdk:GraphOutput")
             .cloned()
             .expect("the graph holds the GraphOutput")
     };
@@ -235,14 +235,14 @@ async fn a_graph_input_a_transaction_adds_renames_and_takes_out_renders_its_inte
             .as_array()
             .into_iter()
             .flatten()
-            .find(|node| node["type"] == "tatolab.stream:GraphInput")
+            .find(|node| node["type"] == "tatolab.sdk:GraphInput")
             .cloned()
     };
 
     tool_answer(
         &transact(json!([
             { "operation": "add_node", "comp": stream_asset,
-              "type": "tatolab.stream:GraphInput", "as": "t" },
+              "type": "tatolab.sdk:GraphInput", "as": "t" },
             set_on_t("port", json!("tint")),
             set_on_t("pin_type", json!({ "type": "tensor" })),
             set_on_t("default", json!([1, 0.5, 0.25])),

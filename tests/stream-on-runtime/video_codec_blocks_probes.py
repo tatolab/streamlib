@@ -23,7 +23,7 @@ import dataclasses
 import json
 from typing import Annotated, Callable
 
-from tatolab.stream import EncodedVideo, InputPin, RuntimeContextLimitedAccess, StreamDelivery, Texture, log, node
+from tatolab.sdk import EncodedVideo, InputPin, RuntimeContextLimitedAccess, StreamDelivery, Texture, log, node
 
 DECODED_FRAMES_MARKER = "MARKER:DECODED_FRAMES_SEEN "
 DECODED_FRAME_STAMP_MARKER = "MARKER:DECODED_FRAME_STAMP "

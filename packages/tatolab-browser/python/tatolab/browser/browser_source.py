@@ -40,7 +40,7 @@ from pathlib import Path
 from typing import Annotated
 from urllib.parse import urlsplit
 
-from tatolab.stream import (
+from tatolab.sdk import (
     Audio,
     Description,
     Input,

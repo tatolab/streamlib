@@ -36,8 +36,8 @@ from stream_runs_on_tatolabd import (
     stream_id_of_a_hand_written_graph,
     stream_id_of_a_one_stream_project,
 )
-from tatolab.stream import _built_in_nodes
-from tatolab.stream._built_in_node import BuiltInNode
+from tatolab.sdk import _built_in_nodes
+from tatolab.sdk._built_in_node import BuiltInNode
 
 #: The H.264 encoder module's node type, which the suite venv installs.
 H264_ENCODER_MODULE_TYPE = "tatolab.h264.nodes:H264Encoder"
@@ -394,7 +394,7 @@ def test_a_setting_a_built_in_does_not_take_is_refused_at_load_naming_the_node_a
     )
 
     assert "node `pattern`" in refusal
-    assert "`tatolab.stream:TensorToAudio`" in refusal
+    assert "`tatolab.sdk:TensorToAudio`" in refusal
     assert "`widht`" in refusal
 
 
@@ -413,7 +413,7 @@ def test_a_graph_that_does_not_parse_is_refused_with_the_engines_text(
 @pytest.mark.parametrize(
     ("unknown_type", "engine_refusal"),
     [
-        ("tatolab.stream:NoSuchNode", "has no node type"),
+        ("tatolab.sdk:NoSuchNode", "has no node type"),
         (
             "no_such_module_for_runtime_load:NoSuchNode",
             "No module named 'no_such_module_for_runtime_load'",

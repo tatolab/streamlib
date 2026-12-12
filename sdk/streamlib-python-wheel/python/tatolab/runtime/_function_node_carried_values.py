@@ -14,7 +14,7 @@ from typing import Any, Callable, Optional
 from tatolab.runtime._function_node_stored_values import STORED_VALUE_TYPES, the_record_an_island_carries
 
 #: The value type a function node signature gives an `UnreadMessage` input or output. Spelled
-#: here, not imported, because the `tatolab-stream` in a project's venv may predate it, and the
+#: here, not imported, because the `tatolab-sdk` in a project's venv may predate it, and the
 #: string is the wire contract both sides hold.
 UNREAD_MESSAGE_VALUE_TYPE = "unread_message"
 
@@ -255,12 +255,12 @@ def parts_a_value_type_reads(value_type: str, carried: Any) -> Any:
 
 
 def value_class_of_a_part_value_type(value_type: str) -> Any:
-    """The `tatolab.stream` value class a function node's signature names `value_type`, one of `PART_VALUE_TYPES`.
+    """The `tatolab.sdk` value class a function node's signature names `value_type`, one of `PART_VALUE_TYPES`.
 
-    Imported here, not at the top, because the `tatolab-stream` in a project's venv may predate
+    Imported here, not at the top, because the `tatolab-sdk` in a project's venv may predate
     the value classes; only a node that declares one names its value type.
     """
-    from tatolab.stream._pin_types import PIN_VALUE_CLASSES
+    from tatolab.sdk._pin_types import PIN_VALUE_CLASSES
 
     return next(value_class for value_class in PIN_VALUE_CLASSES if value_class.value_type == value_type)
 

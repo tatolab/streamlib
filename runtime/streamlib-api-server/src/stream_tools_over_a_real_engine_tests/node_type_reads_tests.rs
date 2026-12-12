@@ -369,10 +369,10 @@ async fn a_projects_node_types_are_listed_by_source_with_the_runtimes_own_last()
     assert_eq!(
         of_the_graph_itself,
         [
-            "tatolab.stream:GraphInput",
-            "tatolab.stream:GraphOutput",
-            "tatolab.stream:SetVariable",
-            "tatolab.stream:GetVariable",
+            "tatolab.sdk:GraphInput",
+            "tatolab.sdk:GraphOutput",
+            "tatolab.sdk:SetVariable",
+            "tatolab.sdk:GetVariable",
         ],
         "the graph's own node types come last"
     );

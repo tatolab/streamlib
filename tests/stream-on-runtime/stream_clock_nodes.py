@@ -9,7 +9,7 @@ import os
 import tempfile
 
 from json_messages import JsonMessagesInOrder, json_bytes, json_read
-from tatolab.stream import EncodedVideo, InputPin, OutputPin, RuntimeContextLimitedAccess, log, monotonic_now_ns, node
+from tatolab.sdk import EncodedVideo, InputPin, OutputPin, RuntimeContextLimitedAccess, log, monotonic_now_ns, node
 
 #: Messages the reporter reads before it reports the first and the last of them.
 MESSAGES_BETWEEN_THE_FIRST_AND_THE_LAST_REPORTED = 40
@@ -32,8 +32,8 @@ def StreamTimeWriterSource(
                 {
                     "stream_time_ns": ctx.time,
                     "machine_time_ns": monotonic_now_ns(),
-                    "mode": ctx.stream_clock.mode,
-                    "scale": ctx.stream_clock.scale,
+                    "mode": ctx.project_clock.mode,
+                    "scale": ctx.project_clock.scale,
                 }
             )
         )
@@ -65,7 +65,7 @@ def StreamTimeStampReporterSink(
             "writer_mode": written["mode"],
             "writer_scale": written["scale"],
             "reader_stream_time_ns": ctx.time,
-            "reader_mode": ctx.stream_clock.mode,
+            "reader_mode": ctx.project_clock.mode,
         }
         messages_read += 1
         if first is None:
@@ -101,7 +101,7 @@ class _TicksTimedOnBothClocksAtEachScale:
         if stream_time_ns < self.stream_time_ns_last_read:
             self.stream_time_went_backwards = True
         self.stream_time_ns_last_read = stream_time_ns
-        scale = ctx.stream_clock.scale
+        scale = ctx.project_clock.scale
         if self.ticks_at_this_scale and self.ticks_at_this_scale[0]["scale"] != scale:
             self.ticks_at_this_scale = []
         if len(self.scales_reported) >= self.SCALES_TIMED or (
@@ -180,7 +180,7 @@ def StepTimeWriterSource(
         step_times_to_downstream.write(
             json_bytes(
                 {
-                    "step_index": ctx.stream_clock.step_index,
+                    "step_index": ctx.project_clock.step_index,
                     "stream_time_ns": ctx.time,
                     "first_write_machine_time_ns": machine_time_ns_of_the_first_write,
                 }
@@ -235,7 +235,7 @@ def StepTimeReporterSink(
                 "relay_stream_time_ns": relayed["relay_stream_time_ns"],
                 "stamp_ns": message.timestamp_ns,
                 "lost_since_last_read": message.lost_since_last_read,
-                "reader_step_index": ctx.stream_clock.step_index,
+                "reader_step_index": ctx.project_clock.step_index,
             }
         )
         if len(seen) == STEPPED_STREAM_STEPS:
@@ -317,7 +317,7 @@ def TwoWritesPerStepSource(
             step_indices_to_downstream.write(
                 json_bytes(
                     {
-                        "step_index": ctx.stream_clock.step_index,
+                        "step_index": ctx.project_clock.step_index,
                         "message_in_the_step": message_in_the_step,
                     }
                 )

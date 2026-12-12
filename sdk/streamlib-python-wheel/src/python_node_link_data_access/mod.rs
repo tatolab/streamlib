@@ -57,7 +57,7 @@ pub(crate) use output_port_writes_and_loans::{
 /// Frozen because the engine hands the same object to the node's own
 /// thread and reads it from the wiring path; the interior `OnceLock`s are
 /// written once before the node's first callback.
-#[pyclass(name = "NodeLinkDataAccess", module = "tatolab.stream", frozen)]
+#[pyclass(name = "NodeLinkDataAccess", module = "tatolab.sdk", frozen)]
 pub(crate) struct PythonNodeLinkDataAccess {
     input_mailboxes: OnceLock<Arc<InputMailboxesInner>>,
     output_writer: OnceLock<Arc<OutputWriterInner>>,

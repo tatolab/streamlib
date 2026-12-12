@@ -38,7 +38,7 @@ use super::{
 ///
 /// What does not survive the process boundary is a *scope* spanning
 /// several ops — see this capability's `escalate` refusal.
-#[pyclass(name = "GpuContextFullAccess", module = "tatolab.stream", frozen)]
+#[pyclass(name = "GpuContextFullAccess", module = "tatolab.sdk", frozen)]
 pub(crate) struct PythonGpuContextFullAccess {
     /// `None` means this helper was started without its GPU channels, and
     /// every method refuses by name.

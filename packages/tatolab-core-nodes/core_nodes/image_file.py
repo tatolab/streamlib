@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Callable
 
-from tatolab.stream import (
+from tatolab.sdk import (
     Asset,
     AssetMedia,
     ColorInfo,

@@ -4,13 +4,13 @@
 """The cross-floor check over the runtime's own Python.
 
 Each finding kind and the block's rendering are the stream suite's
-(`sdk/tatolab-stream/tests/test_cross_floor_check.py`).
+(`sdk/tatolab-sdk/tests/test_cross_floor_check.py`).
 """
 
 from pathlib import Path
 
 import tatolab.runtime
-from tatolab.stream._cross_floor_check import (
+from tatolab.sdk._cross_floor_check import (
     check_app_directory_for_floor_bindings,
     render_cross_floor_warning_block,
 )

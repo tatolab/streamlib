@@ -6,7 +6,7 @@ valid:
   - "# print(value) is not allowed here"
   - |
     """Never print() from a node."""
-    import tatolab.stream.log as log
+    import tatolab.sdk.log as log
   - "stream = sys.stdin"
 invalid:
   - "pprint(value)"

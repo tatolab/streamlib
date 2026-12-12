@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from tatolab.stream import Texture, Vector2, node
+from tatolab.sdk import Texture, Vector2, node
 
 
 @node.meta(

@@ -13,12 +13,12 @@ import dataclasses
 import typing
 from typing import Any, Callable, Optional
 
-from tatolab.stream import log
-from tatolab.stream._function_node_declaration import (
+from tatolab.sdk import log
+from tatolab.sdk._function_node_declaration import (
     NODE_DECLARATION_FUNCTION_SIGNATURE_STAMP,
     FunctionNode,
 )
-from tatolab.stream._rust_function_node_declaration import (
+from tatolab.sdk._rust_function_node_declaration import (
     RustFunctionNode,
 )
 

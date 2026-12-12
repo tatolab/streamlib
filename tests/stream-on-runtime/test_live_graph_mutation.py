@@ -31,13 +31,13 @@ LINK_ANSWER_TIMEOUT_SECONDS = 15.0
 # The stream the test launches: one test pattern source and nothing else. Everything
 # downstream of it is added live.
 STREAM_WITH_ONE_PATTERN_SOURCE = '''\
-from tatolab.stream import StreamBuilder, graph_generator
+from tatolab.sdk import CompBuilder, graph_generator
 from tatolab.testpattern import TestPatternSource
 
 
 @graph_generator
-def main(stream_builder: StreamBuilder) -> None:
-    stream_builder.add(TestPatternSource, name="pattern", input_values={"width": 320, "height": 180})
+def main(comp_builder: CompBuilder) -> None:
+    comp_builder.add(TestPatternSource, name="pattern", input_values={"width": 320, "height": 180})
 '''
 
 # Written beside `stream.py` only after the stream is up, which is the shape an
@@ -50,7 +50,7 @@ LIVE_ADDED_EFFECT_SOURCE = '''\
 
 from typing import Annotated, Callable
 
-from tatolab.stream import (
+from tatolab.sdk import (
     Input,
     InputPin,
     NodeOutputTextureRing,
@@ -109,8 +109,8 @@ def LiveAddedEffect(
 '''
 
 # A native built-in is named over the control plane by the type `graph`
-# reports for one, its class in `tatolab.stream`.
-LIVE_ADDED_NATIVE_BUILT_IN_TYPE = "tatolab.stream:FloatToInteger"
+# reports for one, its class in `tatolab.sdk`.
+LIVE_ADDED_NATIVE_BUILT_IN_TYPE = "tatolab.sdk:FloatToInteger"
 
 
 def test_the_live_added_effect_written_as_a_source_string_still_declares():
@@ -466,7 +466,7 @@ import os
 import time
 from typing import Annotated, Callable
 
-from tatolab.stream import InputPin, RuntimeContextLimitedAccess, StreamDelivery, Texture, node
+from tatolab.sdk import InputPin, RuntimeContextLimitedAccess, StreamDelivery, Texture, node
 
 if "STREAMLIB_ENTRYPOINT" in os.environ:
     time.sleep({HELPER_IMPORT_SECONDS})

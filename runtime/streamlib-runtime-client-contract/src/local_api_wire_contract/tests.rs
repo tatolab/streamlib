@@ -467,7 +467,7 @@ fn a_graph_answer_reads_as_one_stream_or_every_stream_and_writes_back_as_it_was_
         "project_id": "rig-main-7bd4ff",
         "nodes": [{
             "id": "1c1c1c1c-1c1c-4c1c-8c1c-1c1c1c1c1c1c",
-            "type": "tatolab.stream:Mixer",
+            "type": "tatolab.sdk:Mixer",
             "kind": "process",
             "name": "mixer",
             "ports": {
@@ -724,7 +724,7 @@ fn a_node_inserted_for_a_reason_this_client_does_not_know_still_reads_as_inserte
         "project_id": "main-1a2b3c",
         "node": "7f3e2d1c-0000-4000-8000-000000000001",
         "name": "splitbundle",
-        "node_type": "tatolab.stream:SplitBundle",
+        "node_type": "tatolab.sdk:SplitBundle",
         "inserted_because": "splits_a_bundle",
     }))
     .unwrap();
@@ -732,7 +732,7 @@ fn a_node_inserted_for_a_reason_this_client_does_not_know_still_reads_as_inserte
     assert_eq!(
         added.inserted,
         Some(InsertedNodeOnTheWire {
-            node_type: "tatolab.stream:SplitBundle".to_owned(),
+            node_type: "tatolab.sdk:SplitBundle".to_owned(),
             inserted_because: GraphTransactionNodeInsertedBecause::ForAnotherReason,
         })
     );
