@@ -501,6 +501,37 @@ fn gpu_sandbox_or_skip(test_name: &str) -> Option<GpuContextLimitedAccess> {
     gpu_or_skip(test_name).map(GpuContextLimitedAccess::new)
 }
 
+/// Longest a dropped bridge's threads may take to end once its sockets are shut down.
+const A_DROPPED_BRIDGES_THREADS_END_WITHIN: Duration = Duration::from_secs(30);
+
+/// Drop `bridge` and wait for each of its threads to end. A bridge leaves its threads running
+/// when dropped, and the last of them to end may hold the last reference to the GPU context,
+/// releasing its device and memory as it ends; a test that returned first would race that release
+/// against the process's exit tearing the driver and the validation layer down.
+fn drop_the_bridge_and_wait_for_its_threads(mut bridge: SubprocessBridge) {
+    let threads = [
+        bridge.frame_demultiplexing_reader_thread.take(),
+        bridge.escalate_worker_thread.take(),
+        bridge.kernel_build_worker_thread.take(),
+        bridge.native_escalate_worker_thread.take(),
+    ];
+    drop(bridge);
+    let gave_up_at = std::time::Instant::now() + A_DROPPED_BRIDGES_THREADS_END_WITHIN;
+    for thread in threads.into_iter().flatten() {
+        while !thread.is_finished() {
+            assert!(
+                std::time::Instant::now() < gave_up_at,
+                "a dropped bridge's thread did not end within \
+                 {A_DROPPED_BRIDGES_THREADS_END_WITHIN:?} of its sockets being shut down"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        thread
+            .join()
+            .expect("a bridge thread ended without panicking");
+    }
+}
+
 fn log_frame() -> serde_json::Value {
     serde_json::json!({
         "rpc": "escalate_request",
@@ -566,6 +597,7 @@ fn log_frame_does_not_leak_to_lifecycle_channel() {
 
     // Hold the child side open until the assertion completes.
     drop(child_writer);
+    drop_the_bridge_and_wait_for_its_threads(bridge);
 }
 
 // Positive control: a genuine lifecycle frame MUST arrive on
@@ -603,6 +635,7 @@ fn lifecycle_frame_still_routes_to_lifecycle_channel() {
         .await_the_reply_to(setup_sent, Duration::from_millis(500))
         .expect("lifecycle frame must route through");
     assert_eq!(got.get("rpc").and_then(|v| v.as_str()), Some("ready"));
+    drop_the_bridge_and_wait_for_its_threads(bridge);
 }
 
 /// The native socket answers an escalate on its own, against the same
@@ -617,7 +650,7 @@ fn the_native_escalate_socket_answers_escalates_and_refuses_everything_else() {
 
     let (parent_end, _child_end) = UnixStream::pair().expect("socketpair");
     let (native_parent_end, native_child_end) = UnixStream::pair().expect("socketpair");
-    let _bridge = SubprocessBridge::new(
+    let bridge = SubprocessBridge::new(
         parent_end,
         Some(native_parent_end),
         sandbox,
@@ -669,6 +702,7 @@ fn the_native_escalate_socket_answers_escalates_and_refuses_everything_else() {
     let refused = read_frame(&mut native_reader).expect("refusal");
     assert_eq!(refused["request_id"], "r-not-an-escalate", "{refused}");
     assert_eq!(refused["result"], "err", "{refused}");
+    drop_the_bridge_and_wait_for_its_threads(bridge);
 }
 
 #[test]
@@ -801,7 +835,7 @@ fn bridge_drop_releases_a_crashed_helpers_surface_share_registrations() {
         // teardown is everything that runs.
         drop(child_writer);
         drop(child_reader);
-        drop(bridge);
+        drop_the_bridge_and_wait_for_its_threads(bridge);
 
         let mut expected_after_teardown = registered_after_acquire.clone();
         expected_after_teardown.remove(&pixel_buffer_handle_id);
