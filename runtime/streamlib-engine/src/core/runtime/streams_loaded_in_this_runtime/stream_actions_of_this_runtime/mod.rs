@@ -281,6 +281,21 @@ fn the_graph_a_stream_document_holds(
 ) -> std::result::Result<GraphSnapshot, String> {
     let why_it_holds_no_graph =
         |why: String| format!("its graph document `{}` {why}", stream_document.path);
+    // An open project's root holds no graph of its own: a comp it places that holds none is
+    // named by its own document.
+    if stream_document.is_the_project_root()
+        && let Ok(project) = stream_document.asset_written_in_it()
+        && let Ok(comps) =
+            streamlib_project_repository::the_top_level_stream_documents(project_directory, project)
+    {
+        for comp in &comps {
+            the_graph_a_stream_document_holds(
+                project_directory,
+                comp,
+                asset_uuids_the_project_holds,
+            )?;
+        }
+    }
     let bytes = stream_document
         .bytes
         .as_ref()

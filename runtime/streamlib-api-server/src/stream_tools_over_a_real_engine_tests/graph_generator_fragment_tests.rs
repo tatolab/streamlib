@@ -187,7 +187,7 @@ async fn a_graph_generator_seeds_a_stream_create_stream_just_made() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_one_source()
         .with_a_generator_run_printed_from_generator_run_json();
-    engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    engine.a_project_opened_by_its_run(&project).await;
     let call = |tool_name: &'static str, arguments: Value| {
         let operations_on_the_loaded_streams = engine.operations_on_the_loaded_streams();
         async move {

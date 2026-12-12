@@ -541,16 +541,16 @@ impl ControlOperationDispatcher {
 }
 
 /// Bring the streams this runtime loads in line with each graph document `transaction` changed
-/// in the project `project`, at `project_directory`: a document taken out unloads and forgets
-/// its stream, a document written is loaded while the project runs, and a new display name shows
-/// the loaded stream under it. Answers each load queued.
+/// in the project `project`, at `project_directory`: a comp created or taken out queues a load
+/// of the open project, which brings it in line with the comps its root places, and a new
+/// display name shows the loaded stream under it. Answers each load queued.
 pub(crate) fn bring_the_loaded_streams_in_line_with_the_stream_documents_of(
     operations_on_the_loaded_streams: &dyn OperationsOnTheStreamsLoadedInThisRuntime,
     project: Uuid,
     project_directory: &Path,
     transaction: &ProjectTransaction,
 ) -> StreamlibResult<Vec<StreamActionQueued>> {
-    let mut loads_queued = Vec::new();
+    let mut comp_changed = None;
     for operation in &transaction.operations {
         match operation {
             ProjectOperation::StreamDocument(
@@ -558,19 +558,18 @@ pub(crate) fn bring_the_loaded_streams_in_line_with_the_stream_documents_of(
             ) => {
                 operations_on_the_loaded_streams
                     .forget_the_stream_of_a_deleted_stream_asset(project, *stream)?;
+                comp_changed = Some(*stream);
             }
             ProjectOperation::Asset(ProjectAssetOperation::DeleteAsset { asset })
                 if asset.kind == ProjectAssetKind::Stream =>
             {
                 operations_on_the_loaded_streams
                     .forget_the_stream_of_a_deleted_stream_asset(project, asset.asset)?;
+                comp_changed = Some(asset.asset);
             }
             ProjectOperation::StreamDocument(
                 ProjectStreamDocumentOperation::CreateStreamDocument { stream, .. },
-            ) => loads_queued.extend(
-                operations_on_the_loaded_streams
-                    .load_the_stream_of_a_created_stream_asset(project_directory, *stream),
-            ),
+            ) => comp_changed = Some(*stream),
             ProjectOperation::StreamDocument(
                 ProjectStreamDocumentOperation::SetStreamDisplayName {
                     stream, path, to, ..
@@ -586,7 +585,15 @@ pub(crate) fn bring_the_loaded_streams_in_line_with_the_stream_documents_of(
             _ => {}
         }
     }
-    Ok(loads_queued)
+    // The open project's root places each of its comps, so a comp created or deleted brings
+    // the loaded project in line with them.
+    Ok(comp_changed
+        .and_then(|comp| {
+            operations_on_the_loaded_streams
+                .load_the_stream_of_a_created_stream_asset(project_directory, comp)
+        })
+        .into_iter()
+        .collect())
 }
 
 /// The asset UUID a call spells in its argument `argument_name`.

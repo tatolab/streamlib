@@ -227,7 +227,7 @@ async fn open_project_queues_an_open_followed_by_describe_stream_action() {
             "venv_sync": null,
             "streams": [{
                 "stream": project.stream_id_of("camera"),
-                "display_name": "camera",
+                "display_name": TEST_PROJECT_NAME,
                 "state": "failed",
             }],
             "failed_because": null,
@@ -300,7 +300,7 @@ exec sleep 30
             &Value::Null,
             &json!([{
                 "stream": project.stream_id_of("camera"),
-                "display_name": "camera",
+                "display_name": TEST_PROJECT_NAME,
                 "state": null,
             }]),
             &Value::Null

@@ -11,31 +11,18 @@ use super::*;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
-    /// Load `project`'s stream `stream_name` as its library host would, not started, under
-    /// the id its location computes to, which it returns.
+    /// Load `project`, placing its comp `stream_name`, as its library host would, not started,
+    /// under the id its location computes to, which it returns.
     fn a_stream_its_host_loaded_without_its_start(
         &self,
         project: &ProjectWithGraphDocuments,
         stream_name: &str,
     ) -> String {
-        let stream_id = project.stream_id_of(stream_name);
-        self.engine
-            .load_stream_from_graph_snapshot(
-                &GraphSnapshot::from_graph_document(the_graph_of_a_stream_named(stream_name))
-                    .expect("the graph parses"),
-                OptionsForLoadingOneStream::at_stream_location(
-                    stream_id.clone(),
-                    project.location_of(stream_name),
-                )
-                .in_stream_environment(project.stream_environment())
-                .with_display_name(stream_name),
-            )
-            .expect("the host loads its stream");
-        stream_id
+        self.a_stream_loaded_from_its_graph_document(project, stream_name)
     }
 
-    /// Record `project`'s stream `stream_name` with its graph document, closed when `closed`
-    /// says so, and not loaded; returns its id.
+    /// Record `project`, writing the graph document of its comp `stream_name`, closed when
+    /// `closed` says so, and not loaded; returns the id it runs under.
     fn a_stream_recorded_and_not_loaded(
         &self,
         project: &ProjectWithGraphDocuments,
@@ -45,7 +32,7 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
         project.write_the_graph_document(the_graph_of_a_stream_named(stream_name));
         let mut record = StreamRecord::of_a_running_stream(
             project.stream_id_of(stream_name),
-            project.location_of(stream_name),
+            project.the_location_of_the_project(),
             &project.stream_environment(),
         );
         record.closed = closed;
@@ -57,25 +44,36 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
 }
 
 impl ProjectWithGraphDocuments {
-    /// The location of this project's stream `stream_name` as the local API states it.
-    fn location_on_the_wire_of(&self, stream_name: &str) -> Value {
+    /// Where this project lives, as the unit it runs as.
+    fn the_location_of_the_project(&self) -> StreamLocation {
+        StreamLocation {
+            stream_asset: self.project,
+            ..self.location_of(TEST_PROJECT_NAME)
+        }
+    }
+
+    /// The location of this project as the local API states it.
+    fn location_on_the_wire(&self) -> Value {
         json!({
             "project_directory": self.path(),
             "project": self.project,
-            "stream_asset": self.stream_asset_of(stream_name),
+            "stream_asset": self.project,
         })
     }
 }
 
-/// `list_streams` lists each stream by its id with its display name and
-/// location, and every tool resolves a stream by that id exactly.
+/// `list_streams` lists each project the runtime holds by the id it runs under, with its display
+/// name and location, and every tool resolves a project by that id exactly.
 #[tokio::test(flavor = "multi_thread")]
 async fn list_streams_lists_each_stream_by_id_and_every_tool_resolves_that_id_exactly() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("live"));
+    let parked_project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("parked"));
+    let waiting_project =
+        ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("waiting"));
     let live = engine.a_stream_its_host_loaded_without_its_start(&project, "live");
-    let parked = engine.a_stream_recorded_and_not_loaded(&project, "parked", true);
-    let waiting = engine.a_stream_recorded_and_not_loaded(&project, "waiting", false);
+    let parked = engine.a_stream_recorded_and_not_loaded(&parked_project, "parked", true);
+    let waiting = engine.a_stream_recorded_and_not_loaded(&waiting_project, "waiting", false);
 
     let listed = tool_answer(
         &tool_call_result(
@@ -87,11 +85,10 @@ async fn list_streams_lists_each_stream_by_id_and_every_tool_resolves_that_id_ex
     )
     .expect("list_streams answers");
 
-    let location_of = |stream_name: &str| project.location_on_the_wire_of(stream_name);
     let mut expected_streams = vec![
-        json!({ "stream": live, "display_name": "live", "location": location_of("live"), "state": "running", "condition": { "load": "loaded", "health": "healthy", "diagnostics": [] }, "node_count": 1, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null, "action": null, "step": null, "time_held": false }),
-        json!({ "stream": parked, "display_name": "parked", "location": location_of("parked"), "state": "closed", "condition": { "load": "not_loaded", "health": "healthy", "diagnostics": [] }, "node_count": null, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null, "action": null, "step": null, "time_held": false }),
-        json!({ "stream": waiting, "display_name": "waiting", "location": location_of("waiting"), "state": "running", "condition": { "load": "not_loaded", "health": "healthy", "diagnostics": [] }, "node_count": null, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null, "action": null, "step": null, "time_held": false }),
+        json!({ "stream": live, "display_name": TEST_PROJECT_NAME, "location": project.location_on_the_wire(), "state": "running", "condition": { "load": "loaded", "health": "healthy", "diagnostics": [] }, "node_count": 1, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null, "action": null, "step": null, "time_held": false }),
+        json!({ "stream": parked, "display_name": TEST_PROJECT_NAME, "location": parked_project.location_on_the_wire(), "state": "closed", "condition": { "load": "not_loaded", "health": "healthy", "diagnostics": [] }, "node_count": null, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null, "action": null, "step": null, "time_held": false }),
+        json!({ "stream": waiting, "display_name": TEST_PROJECT_NAME, "location": waiting_project.location_on_the_wire(), "state": "running", "condition": { "load": "not_loaded", "health": "healthy", "diagnostics": [] }, "node_count": null, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null, "action": null, "step": null, "time_held": false }),
     ];
     expected_streams.sort_by_key(|listed| listed["stream"].as_str().unwrap().to_string());
     assert_eq!(listed, json!({ "streams": expected_streams }));
@@ -105,7 +102,7 @@ async fn list_streams_lists_each_stream_by_id_and_every_tool_resolves_that_id_ex
         .await,
     );
     assert_eq!(graph["stream"], live.as_str(), "{graph}");
-    for not_the_id in ["live", live.to_uppercase().as_str()] {
+    for not_the_id in [TEST_PROJECT_NAME, live.to_uppercase().as_str()] {
         let refusal = tool_answer(
             &tool_call_result(
                 engine.operations_on_the_loaded_streams(),
@@ -130,22 +127,11 @@ async fn open_viewer_is_refused_over_post_and_for_a_node_not_running() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("live"));
     let live = engine.a_stream_its_host_loaded_without_its_start(&project, "live");
-    let graph = first_text_block_json(
-        &tool_call_result(
-            engine.operations_on_the_loaded_streams(),
-            "graph",
-            json!({ "stream": live }),
-        )
-        .await,
-    );
-    let source_id = graph["nodes"]
-        .as_array()
-        .expect("the graph lists its nodes")
-        .iter()
-        .find(|node| node["name"] == "source")
-        .and_then(|node| node["id"].as_str())
-        .expect("the graph lists the source node's id")
-        .to_string();
+    // The project runs each comp's node under the UUID the comp's document gives it.
+    let source_id = the_graph_of_a_stream_named("live")["nodes"][0]["id"]
+        .as_str()
+        .expect("the comp's source has its UUID")
+        .to_owned();
     let the_ports_viewer = json!({ "stream": live, "node_id": source_id, "port": "video" });
 
     let over_post = tool_answer(
@@ -381,16 +367,15 @@ async fn close_project_and_remove_project_queue_actions_on_the_streams_the_runti
     );
 }
 
-/// `set_stream_display_name` writes a stream's display name in its graph document: a loaded
-/// stream is shown under it at once and keeps its id, and a stream recorded and not loaded is
-/// listed under it; `delete_stream` forgets a recorded stream, and `create_stream` in a
-/// project with a loaded stream queues the load of the stream it created.
+/// `set_stream_display_name` writes a comp's display name in its graph document, the project
+/// listed as it was; `delete_stream` and `create_stream` take a comp out of, and add one to, a
+/// running project, which a queued load brings in line with the comps its root places.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_stream_tools_name_delete_and_create_a_projects_streams_in_their_graph_documents() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("live"));
-    let live = engine.a_stream_its_host_loaded_without_its_start(&project, "live");
-    let parked = engine.a_stream_recorded_and_not_loaded(&project, "parked", true);
+    project.write_the_graph_document(the_graph_of_a_stream_named("parked"));
+    let live = engine.a_project_opened_by_its_run(&project).await;
     let call = |tool_name: &'static str, arguments: Value| {
         let operations_on_the_loaded_streams = engine.operations_on_the_loaded_streams();
         async move {
@@ -412,6 +397,7 @@ async fn the_stream_tools_name_delete_and_create_a_projects_streams_in_their_gra
             })
             .collect()
     };
+    let the_project_listed = vec![(live.clone(), TEST_PROJECT_NAME.to_owned())];
 
     for (stream_name, display_name) in [("parked", "Hello camera"), ("live", "Desk mic")] {
         let named = call(
@@ -430,17 +416,12 @@ async fn the_stream_tools_name_delete_and_create_a_projects_streams_in_their_gra
         );
         assert_eq!(named["asset"]["kind"], "stream");
     }
-    let mut expected = vec![
-        (live.clone(), "Desk mic".to_owned()),
-        (parked.clone(), "Hello camera".to_owned()),
-    ];
-    expected.sort_unstable();
     assert_eq!(
         shown_as(&call("list_streams", json!({})).await.unwrap()),
-        expected
+        the_project_listed
     );
 
-    call(
+    let deleted = call(
         "delete_stream",
         json!({
             "project_directory": project.path(),
@@ -449,11 +430,18 @@ async fn the_stream_tools_name_delete_and_create_a_projects_streams_in_their_gra
     )
     .await
     .unwrap();
+    the_stream_action_once_finished(
+        &engine.operations_on_the_loaded_streams(),
+        deleted["action"]
+            .as_str()
+            .expect("the deletion queues a load of the project"),
+    )
+    .await;
     assert_eq!(
         shown_as(&call("list_streams", json!({})).await.unwrap()),
-        vec![(live, "Desk mic".to_owned())]
+        the_project_listed
     );
-    assert!(engine.current_record_of(&parked).is_none());
+    assert_eq!(engine.the_comps_the_running_project_places(&live), ["live"]);
 
     let created = call(
         "create_stream",
@@ -466,26 +454,39 @@ async fn the_stream_tools_name_delete_and_create_a_projects_streams_in_their_gra
     .await
     .unwrap();
     assert_eq!(created["asset"]["path"], "streams/preview.graph.json");
-    let load_of_the_created_stream = call(
+    let load_of_the_project = call(
         "describe_stream_action",
         json!({ "action": created["action"] }),
     )
     .await
     .unwrap();
     assert_eq!(
-        load_of_the_created_stream["project_directory"],
+        load_of_the_project["project_directory"],
         json!(project.path()),
-        "a running project loads the stream it created: {load_of_the_created_stream}"
+        "a running project loads the comp it created: {load_of_the_project}"
+    );
+    the_stream_action_once_finished(
+        &engine.operations_on_the_loaded_streams(),
+        created["action"].as_str().unwrap(),
+    )
+    .await;
+    assert_eq!(
+        engine.the_comps_the_running_project_places(&live),
+        ["live", "preview"]
+    );
+    assert_eq!(
+        shown_as(&call("list_streams", json!({})).await.unwrap()),
+        the_project_listed
     );
 }
 
-/// An undo of `set_stream_display_name` shows the loaded stream under its former name again,
-/// and an undo of `create_stream` unloads and forgets the stream the creation loaded.
+/// An undo of `set_stream_display_name` leaves the project listed as it was, and an undo of
+/// `create_stream` takes the comp the creation placed out of the running project.
 #[tokio::test(flavor = "multi_thread")]
 async fn undoing_a_stream_tool_brings_the_loaded_streams_back_in_line() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("live"));
-    let live = engine.a_stream_its_host_loaded_without_its_start(&project, "live");
+    let live = engine.a_project_opened_by_its_run(&project).await;
     let call = |tool_name: &'static str, arguments: Value| {
         let operations_on_the_loaded_streams = engine.operations_on_the_loaded_streams();
         async move {
@@ -523,7 +524,7 @@ async fn undoing_a_stream_tool_brings_the_loaded_streams_back_in_line() {
     undo().await.expect("the display name change undoes");
     assert_eq!(
         listed_stream_ids_and_names().await,
-        vec![(live.clone(), "live".to_owned())]
+        vec![(live.clone(), TEST_PROJECT_NAME.to_owned())]
     );
 
     let created = call(
@@ -544,14 +545,22 @@ async fn undoing_a_stream_tool_brings_the_loaded_streams_back_in_line() {
     )
     .await;
     assert_eq!(
-        listed_stream_ids_and_names().await.len(),
-        2,
-        "the created stream is listed once its load ran"
+        engine.the_comps_the_running_project_places(&live),
+        ["live", "preview"],
+        "the created comp is placed once the load ran"
     );
     undo().await.expect("the creation undoes");
+    // The undo queues the load bringing the project in line with the comps it places.
+    let in_line_by = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while engine.the_comps_the_running_project_places(&live) != ["live"]
+        && std::time::Instant::now() < in_line_by
+    {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(engine.the_comps_the_running_project_places(&live), ["live"]);
     assert_eq!(
         listed_stream_ids_and_names().await,
-        vec![(live, "live".to_owned())]
+        vec![(live, TEST_PROJECT_NAME.to_owned())]
     );
 }
 
@@ -661,7 +670,7 @@ async fn a_run_of_a_project_an_earlier_runtime_recorded_replaces_that_record() {
     assert_eq!(listing["failed_because"], Value::Null, "{listing}");
     assert_eq!(
         listing["location"],
-        project.location_on_the_wire_of("main"),
+        project.location_on_the_wire(),
         "{listing}"
     );
 }
@@ -696,7 +705,7 @@ async fn a_record_an_earlier_runtime_wrote_from_another_directory_still_holds_it
 }
 
 /// On a runtime handed no uv, a run of a project with no venv records the project failed
-/// saying the runtime unit carries no uv, and its action is done.
+/// saying the runtime unit carries no uv, held loaded and not started, and its action is done.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_needing_a_venv_on_a_runtime_given_no_uv_records_it_failed_saying_so() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
@@ -721,7 +730,11 @@ async fn a_run_needing_a_venv_on_a_runtime_given_no_uv_records_it_failed_saying_
             .is_some_and(|failed_because| failed_because.contains("the runtime unit carries no uv")),
         "{listing}"
     );
-    assert!(engine.engine.ids_of_the_loaded_streams().is_empty());
+    // Held from its document, so its comps stay open to edits, and never started.
+    assert_eq!(
+        engine.engine.ids_of_the_loaded_streams(),
+        [project_failed["stream"].as_str().unwrap()]
+    );
 }
 
 /// A run whose graph document does not load finishes done with the stream failed, listed
@@ -744,7 +757,7 @@ async fn a_run_whose_graph_document_does_not_load_records_the_stream_failed_nami
         run["streams"],
         json!([{
             "stream": camera_stream_id,
-            "display_name": "camera",
+            "display_name": TEST_PROJECT_NAME,
             "state": "failed",
         }])
     );
@@ -760,10 +773,7 @@ async fn a_run_whose_graph_document_does_not_load_records_the_stream_failed_nami
             .is_some_and(|why| why.contains("`streams/camera.graph.json` does not load")),
         "{listing}"
     );
-    assert_eq!(
-        listing["location"],
-        project.location_on_the_wire_of("camera")
-    );
+    assert_eq!(listing["location"], project.location_on_the_wire());
 }
 
 /// A run of a folder holding no `tatolab-project.json` fails its action saying so, and

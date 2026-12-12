@@ -362,13 +362,13 @@ impl Runner {
         Some(loaded.stream_id().to_string())
     }
 
-    /// Queue the load of `stream_asset`, a stream asset just created in the project in
-    /// `project_directory`, alone on the project's stream action queue, running; `None`, with
-    /// nothing queued, when the project is not open.
+    /// Queue a load of the open project in `project_directory`, whose comps changed, on the
+    /// project's stream action queue: the project kept loaded is brought in line with the comps
+    /// its root places now. `None`, with nothing queued, when the project is not open.
     pub fn load_the_stream_of_a_created_stream_asset(
         &self,
         project_directory: &Path,
-        stream_asset: Uuid,
+        _stream_asset: Uuid,
     ) -> Option<StreamActionQueued> {
         let project_directory = std::fs::canonicalize(project_directory)
             .unwrap_or_else(|_| project_directory.to_path_buf());
@@ -377,7 +377,7 @@ impl Runner {
         }
         Some(self.queue_the_load_of_the_stream_assets_of_the_project(
             project_directory,
-            Some(BTreeSet::from([stream_asset])),
+            None,
             StreamActionKind::Load,
             None,
         ))

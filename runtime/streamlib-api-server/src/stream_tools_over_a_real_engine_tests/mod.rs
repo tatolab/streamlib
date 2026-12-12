@@ -123,6 +123,7 @@ fn the_graph_of_a_stream_named(stream_name: &str) -> Value {
     json!({
         "stream": stream_name,
         "nodes": [{
+            "id": Uuid::new_v5(&Uuid::NAMESPACE_OID, stream_name.as_bytes()),
             "name": "source",
             "type": StreamToolsTestSource::node_class_import_path().as_str(),
         }],
@@ -605,6 +606,35 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
     /// The live graph of the open project `stream_id` names, each comp its root places lifted
     /// to one level: the nodes and links of every comp it runs, as each comp's own level
     /// renders them.
+    /// Open `project` by a run, as a host opening it would; returns the id it runs under.
+    pub(super) async fn a_project_opened_by_its_run(
+        &self,
+        project: &ProjectWithGraphDocuments,
+    ) -> String {
+        let opened = the_run_of_the_project_once_finished(
+            &self.operations_on_the_loaded_streams(),
+            project.path(),
+        )
+        .await;
+        assert_eq!(opened["state"], "done", "{opened}");
+        project.stream_id_of(TEST_PROJECT_NAME)
+    }
+
+    /// The name of each comp the running project `stream_id` places at its root, sorted.
+    fn the_comps_the_running_project_places(&self, stream_id: &str) -> Vec<String> {
+        let root = self
+            .engine
+            .runtime_operations_of_the_stream_a_call_names(stream_id)
+            .expect("the project is loaded")
+            .to_json()
+            .expect("the graph renders");
+        let mut names: Vec<String> = the_entries_held_in(&root, "nodes")
+            .filter_map(|node| node["name"].as_str().map(str::to_owned))
+            .collect();
+        names.sort_unstable();
+        names
+    }
+
     fn the_live_graph_of(&self, stream_id: &str) -> Value {
         each_comp_of_a_project_render_lifted_into_one_level(
             self.engine

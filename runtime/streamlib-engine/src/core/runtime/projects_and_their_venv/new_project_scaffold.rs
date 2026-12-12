@@ -92,19 +92,22 @@ impl NewProjectScaffold {
         }
     }
 
-    /// Where its one stream asset lives once it is written into `project_directory`.
+    /// Where the project it writes runs, as the one unit it opens as.
     pub(crate) fn stream_location_in(&self, project_directory: &Path) -> StreamLocation {
         StreamLocation {
             project_directory: project_directory.to_path_buf(),
             project: self.project,
-            stream_asset: self.stream_asset,
+            stream_asset: self.project,
         }
     }
 
-    /// The id its one stream asset is first recorded under.
+    /// The id the project it writes is first recorded under.
     pub(crate) fn stream_id_in(&self, project_directory: &Path) -> String {
-        self.stream_location_in(project_directory)
-            .stream_id_named(&self.project_name, NEW_PROJECT_SCAFFOLD_STREAM_NAME)
+        self.stream_location_in(project_directory).stream_id_named(
+            &self.project_name,
+            streamlib_project_repository::PROJECT_ROOT_GRAPH_DOCUMENT_PATH
+                .trim_end_matches(".graph.json"),
+        )
     }
 
     /// Its `tatolab-project.json`, canonical.
