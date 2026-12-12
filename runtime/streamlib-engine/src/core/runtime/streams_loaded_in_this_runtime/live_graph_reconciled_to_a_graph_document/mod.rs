@@ -295,11 +295,15 @@ impl LoadedStreamInThisRuntime {
             }
         };
 
+        // Whether the reconcile changes the live graph, which a graph edit's reconcile that
+        // changes nothing announces no change of.
+        let mut it_changes_the_live_graph = false;
         for live_node in self.the_live_nodes() {
             let kept = document_node_by_uuid
                 .get(&live_node.node_uuid)
                 .is_some_and(|document_node| document_node.node_type == live_node.node_type);
             if !kept {
+                it_changes_the_live_graph = true;
                 remove_node_impl(self.live_graph_change(), live_node.node_run_id).await?;
             }
         }
@@ -308,6 +312,7 @@ impl LoadedStreamInThisRuntime {
                 continue;
             }
             for link_id in live_link.wired_as {
+                it_changes_the_live_graph = true;
                 disconnect_impl(self.live_graph_change(), link_id).await?;
             }
         }
@@ -382,6 +387,7 @@ impl LoadedStreamInThisRuntime {
             else {
                 continue;
             };
+            it_changes_the_live_graph = true;
             describe_the_type_an_add_names_when_it_must(
                 &self.node_interpreter_launch_record,
                 &document_node.node_type,
@@ -434,6 +440,8 @@ impl LoadedStreamInThisRuntime {
                 });
             }
         }
+        let it_changes_the_kept_nodes = !kept_live_nodes_to_rename.is_empty()
+            || !kept_nodes_whose_saved_values_change.is_empty();
         let nodes_whose_saved_values_change: Vec<NodeRunId> = kept_nodes_whose_saved_values_change
             .iter()
             .map(|kept_node| kept_node.node_run_id.clone())
@@ -472,6 +480,7 @@ impl LoadedStreamInThisRuntime {
             if live_links.contains(document_link) {
                 continue;
             }
+            it_changes_the_live_graph = true;
             let from = OutputLinkPortRef::new(
                 node_of(&document_link.source_node)?,
                 &document_link.source_port,
@@ -530,12 +539,20 @@ impl LoadedStreamInThisRuntime {
                     .flat_map(|live_link| live_link.wired_as),
             );
         }
+        let links_set_aside_before = self.graph_only_nodes_as_drawn.lock().links_set_aside.len();
         self.set_aside_each_link_the_engine_cannot_wire_now(
             &document_links,
             &live_links,
             &links_made_now,
         )?;
-        self.announce_the_graph_changed();
+        it_changes_the_live_graph |= it_changes_the_kept_nodes
+            || self.graph_only_nodes_as_drawn.lock().links_set_aside.len()
+                != links_set_aside_before;
+        if it_changes_the_live_graph
+            || what_drew_the_document == WhatDrewTheDocumentAReconcileTakes::ASavedGraph
+        {
+            self.announce_the_graph_changed();
+        }
         saved_values_handed_over
     }
 

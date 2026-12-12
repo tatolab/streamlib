@@ -220,6 +220,7 @@ impl StreamGraphTransactionExecutor<'_> {
             staged_graph_of_each_stream_not_running,
             streams_taking_their_edits_through_their_staged_graph: BTreeSet::new(),
             comps_taking_their_edits_through_their_staged_document: BTreeSet::new(),
+            comps_the_running_project_holds_as_staged: BTreeMap::new(),
             project_repository: project_repository_held.as_deref(),
             node_by_label: HashMap::new(),
             what_the_answer_names_of_each_added_node: HashMap::new(),
@@ -331,6 +332,7 @@ impl StreamGraphTransactionExecutor<'_> {
                 &stream_ids_in_order,
                 &staged.streams_taking_their_edits_through_their_staged_graph,
                 &staged.staged_graph_of_each_stream_not_running,
+                &staged.comps_the_running_project_holds_as_staged,
                 project_repository,
                 &mut placements_reconciled,
             )
@@ -534,6 +536,7 @@ impl StreamGraphTransactionExecutor<'_> {
             staged_graph_of_each_stream_not_running,
             streams_taking_their_edits_through_their_staged_graph,
             comps_taking_their_edits_through_their_staged_document,
+            comps_the_running_project_holds_as_staged,
             project_repository,
             node_by_label,
             what_the_answer_names_of_each_added_node,
@@ -848,6 +851,22 @@ impl StreamGraphTransactionExecutor<'_> {
             } else {
                 let mut comp_document = reached.document.clone();
                 comp_document.apply(&applied).map(|()| {
+                    // The running project holds the comp as staged while each of its edits so
+                    // far was made on the running project, starting from its document on disk.
+                    let held_as_staged_before = match comps_the_running_project_holds_as_staged
+                        .get(&reached.stream)
+                    {
+                        Some(held_as_staged) => held_as_staged.as_ref() == Some(&reached.document),
+                        None => project_repository
+                            .and_then(|repository| {
+                                repository.stream_graph_document(reached.stream).ok()
+                            })
+                            .is_some_and(|on_disk| on_disk == reached.document),
+                    };
+                    comps_the_running_project_holds_as_staged.insert(
+                        reached.stream,
+                        held_as_staged_before.then(|| comp_document.clone()),
+                    );
                     staged_graph_of_each_stream_not_running.insert(reached.stream, comp_document);
                 })
             };

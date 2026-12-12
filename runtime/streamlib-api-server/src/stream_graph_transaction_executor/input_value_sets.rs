@@ -24,6 +24,11 @@ pub(super) struct WhatTheTransactionHasStaged<'transaction> {
     /// The comps, of an open project running them, whose own level takes each later edit of the
     /// transaction through its staged document, by the comp's asset.
     pub(super) comps_taking_their_edits_through_their_staged_document: BTreeSet<Uuid>,
+    /// The document of each comp, of an open project running it, that every edit of the
+    /// transaction so far was made on the running project for, as those edits leave it; `None`
+    /// once one was not, so the running project is brought to it as staged.
+    pub(super) comps_the_running_project_holds_as_staged:
+        BTreeMap<Uuid, Option<StreamGraphDocument>>,
     pub(super) project_repository: Option<&'transaction ProjectRepository>,
     pub(super) node_by_label: HashMap<String, Uuid>,
     pub(super) what_the_answer_names_of_each_added_node:

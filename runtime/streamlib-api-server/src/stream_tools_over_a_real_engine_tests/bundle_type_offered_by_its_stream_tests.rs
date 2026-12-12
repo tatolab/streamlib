@@ -206,12 +206,13 @@ async fn a_bundle_only_a_class_a_view_shadows_declares_is_not_offered() {
         .loaded_stream_of_the_id(&stream_id)
         .expect("the stream is loaded");
     let node_types = loaded.node_types_this_stream_resolves();
-    let the_view_type = serde_json::from_slice::<Value>(
-        &std::fs::read(folder.join("tatolab_view.json")).expect("its manifest reads"),
-    )
-    .expect("its manifest is JSON")["view"]
-        .as_str()
-        .map_or_else(|| format!("{}:synth", project.project), str::to_owned);
+    // The view's type as the stream resolves it: its folder's, or the UUID its manifest is
+    // given once its project opens.
+    let [the_view] = node_types
+        .descriptors_of_the_view_types_this_streams_project_brings()
+        .try_into()
+        .expect("the stream resolves the project's one view");
+    let the_view_type = the_view.node_class_import_path.as_str().to_owned();
     for descriptor in [
         a_python_function_node_type(
             THERMOMETER_TYPE,

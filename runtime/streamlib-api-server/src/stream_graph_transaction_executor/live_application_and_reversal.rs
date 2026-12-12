@@ -266,6 +266,7 @@ impl StreamGraphTransactionExecutor<'_> {
             &stream_ids_named,
             &streams_taking_their_edits_through_their_staged_graph,
             &staged_graph_of_each_stream_asset,
+            &BTreeMap::new(),
             &project_repository,
             &mut placements_reconciled,
         ) {

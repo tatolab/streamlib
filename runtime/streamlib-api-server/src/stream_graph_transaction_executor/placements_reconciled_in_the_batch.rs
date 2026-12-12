@@ -89,6 +89,7 @@ impl StreamGraphTransactionExecutor<'_> {
         named: &[String],
         taking_their_edits_through_their_staged_graph: &BTreeSet<String>,
         staged_graph_of_each_stream_not_running: &BTreeMap<Uuid, StreamGraphDocument>,
+        comps_the_running_project_holds_as_staged: &BTreeMap<Uuid, Option<StreamGraphDocument>>,
         project_repository: &ProjectRepository,
         reconciled: &mut PlacementsReconciledInTheirBatches,
     ) -> Result<(), GraphTransactionRefusal> {
@@ -111,6 +112,12 @@ impl StreamGraphTransactionExecutor<'_> {
                             project_repository,
                             |project, stream_asset| {
                                 stream_documents_the_edit_changed.holds(project, stream_asset)
+                                    && !a_top_level_comp_the_running_project_holds_as_staged(
+                                        &stream.staged_graph,
+                                        stream_asset,
+                                        comps_the_running_project_holds_as_staged,
+                                        staged_graph_of_each_stream_not_running,
+                                    )
                             },
                         )
                     })
@@ -238,6 +245,23 @@ fn places_one_of_the_streams(
         }
     }
     false
+}
+
+/// Whether `comp` is a comp the open project whose root is `root` places at its top level, which
+/// no other comp places, and whose every edit of the transaction was made on the running
+/// project, so it holds the comp as the transaction staged it.
+fn a_top_level_comp_the_running_project_holds_as_staged(
+    root: &StreamGraphDocument,
+    comp: Uuid,
+    comps_the_running_project_holds_as_staged: &BTreeMap<Uuid, Option<StreamGraphDocument>>,
+    staged_graph_of_each_stream_not_running: &BTreeMap<Uuid, StreamGraphDocument>,
+) -> bool {
+    root.is_a_projects_root()
+        && root.node(comp).is_ok()
+        && comps_the_running_project_holds_as_staged
+            .get(&comp)
+            .and_then(Option::as_ref)
+            .is_some_and(|held| staged_graph_of_each_stream_not_running.get(&comp) == Some(held))
 }
 
 /// The graph document of each stream of the project `project_repository` holds that the
