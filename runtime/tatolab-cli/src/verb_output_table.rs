@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The table `streams` prints.
+//! The table `projects` prints.
 
 /// `table_rows` one line each, every column but the last padded to its widest cell and two
 /// spaces apart.

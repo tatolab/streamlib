@@ -13,7 +13,7 @@ use common::tatolab_binary_run::{
 };
 
 #[test]
-fn the_mcp_help_names_the_launch_line_and_that_a_stream_outlives_the_connection() {
+fn the_mcp_help_names_the_launch_line_and_that_a_project_outlives_the_connection() {
     let mcp_help = run_tatolab_reading_no_runtime_directory(&["mcp", "--help"]);
 
     assert!(

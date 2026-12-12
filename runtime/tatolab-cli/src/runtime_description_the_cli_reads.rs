@@ -9,8 +9,8 @@ use std::path::PathBuf;
 
 use serde::Deserialize;
 
+use crate::project_actions_on_the_runtime::tool_result_from;
 use crate::project_log_records_from_the_runtime::DESCRIBE_RUNTIME_TOOL_NAME;
-use crate::stream_actions_on_the_runtime::tool_result_from;
 
 /// The keys of `DescribeRuntimeToolResult` the CLI reads; every other key is ignored.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

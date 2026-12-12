@@ -46,7 +46,7 @@ Thumbs.db
 .uv/
 uv.lock
 # The integration suite's CI job syncs it with `uv sync --frozen`.
-!tests/stream-on-runtime/uv.lock
+!tests/project-on-runtime/uv.lock
 
 __internal__/
 

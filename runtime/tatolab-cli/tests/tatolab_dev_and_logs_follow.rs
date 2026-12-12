@@ -4,7 +4,7 @@
 //! `tatolab dev` and `tatolab logs -f` run as a user runs them, against a stub local API at an
 //! isolated machine's fixed socket: `dev` queues a load of the project over a `/mcp/stdio`
 //! connection of its own, follows the project's log and queues another load for each saved edit;
-//! Ctrl-C ends either verb and never stops a stream; a runtime that goes away ends `logs -f`
+//! Ctrl-C ends either verb and never stops a project; a runtime that goes away ends `logs -f`
 //! naming its log, while `dev` waits for it and follows the log again without queuing a load.
 
 #![cfg(any(target_os = "linux", feature = "machine-directories-under-a-test-root"))]
@@ -21,22 +21,22 @@ use common::isolated_machine_directories::IsolatedMachineDirectories;
 use common::running_tatolab::{RunningTatolab, wait_until};
 use common::runtime_log_line_fixtures::a_log_record;
 use common::stub_local_api_server::{
-    StubLocalApiScript, StubLocalApiServer, StubMcpStdioUpgradeAnswer, StubStreamLogRecords,
+    StubLocalApiScript, StubLocalApiServer, StubMcpStdioUpgradeAnswer, StubProjectLogRecords,
     StubToolAnswer, StubToolCallTransport, open_or_reload_project_tool_result_text,
 };
 
-/// The stream `logs -f` follows here.
-const STREAM_ID: &str = "cam";
+/// The project `logs -f` follows here.
+const PROJECT_ID: &str = "cam";
 
 /// Far inside the 30 s `dev`'s connection waits on an unanswered request: a stop signal that
 /// waited on one would not exit within it.
 const STOP_SIGNAL_EXIT_BOUND: Duration = Duration::from_secs(5);
 
 /// What `dev` notes when a stop signal ends its following.
-const STOPPED_FOLLOWING_NOTE: &str = "tatolab dev: stopped following; the project's streams keep \
-    running — `tatolab close` stops them, `tatolab rm` removes the project";
+const STOPPED_FOLLOWING_NOTE: &str = "tatolab dev: stopped following; the project keeps \
+    running — `tatolab close` stops it, `tatolab rm` removes the project";
 
-/// A project directory of a test's own, holding a `stream.py`, and its canonical path.
+/// A project directory of a test's own, holding a `project.py`, and its canonical path.
 struct ScratchProject {
     project_directory: tempfile::TempDir,
 }
@@ -45,7 +45,7 @@ impl ScratchProject {
     fn new() -> Self {
         let project_directory = tempfile::tempdir().unwrap();
         std::fs::write(
-            project_directory.path().join("stream.py"),
+            project_directory.path().join("project.py"),
             "# the first version\n",
         )
         .unwrap();
@@ -60,9 +60,9 @@ impl ScratchProject {
         self.project_directory.path().canonicalize().unwrap()
     }
 
-    fn save_stream_py(&self, new_contents: &str) {
+    fn save_project_py(&self, new_contents: &str) {
         std::fs::write(
-            self.project_directory.path().join("stream.py"),
+            self.project_directory.path().join("project.py"),
             new_contents,
         )
         .unwrap();
@@ -129,7 +129,7 @@ fn a_runtime_holding(
 ) -> StubLocalApiServer {
     isolated_machine_directories.serve_stub_local_api(StubLocalApiScript {
         tool_answers_by_name: HashMap::from(start_then_reload_answers(load_answers)),
-        stream_log_records: Some(StubStreamLogRecords {
+        project_log_records: Some(StubProjectLogRecords {
             records: project_log_records,
             page_size: 1,
             first_written_by_a_run: true,
@@ -281,10 +281,10 @@ fn dev_queues_a_load_of_the_project_and_prints_each_record_under_its_folder_name
     drop(running_tatolab);
 }
 
-/// Ctrl-C ends `dev`'s following and leaves the project's streams loaded: no `close_project`, no
+/// Ctrl-C ends `dev`'s following and leaves the project open: no `close_project`, no
 /// `remove_project`, exit 0.
 #[test]
-fn ctrl_c_on_dev_ends_the_following_and_never_stops_a_stream() {
+fn ctrl_c_on_dev_ends_the_following_and_never_stops_a_project() {
     for stop_signal in [libc::SIGINT, libc::SIGTERM] {
         let isolated_machine_directories = IsolatedMachineDirectories::new();
         let scratch_project = ScratchProject::new();
@@ -294,7 +294,7 @@ fn ctrl_c_on_dev_ends_the_following_and_never_stops_a_stream() {
             vec![a_log_record(json!({"message": "running"}))],
         );
         let running_tatolab = spawn_dev(&isolated_machine_directories, &scratch_project);
-        running_tatolab.next_standard_output_line("the stream's record");
+        running_tatolab.next_standard_output_line("the project's record");
 
         let (exit_status, standard_error_lines) =
             signal_and_wait_for_a_prompt_exit(running_tatolab, stop_signal);
@@ -337,12 +337,12 @@ fn ctrl_c_before_the_runtime_opens_the_connection_exits_zero_at_once() {
 
 /// A refused load ends nothing: a refused start is asked again as a reload, `dev` names the
 /// reload's refusal, follows the project's log on, and each save queues a reload over the same
-/// connection, never stopping a stream first.
+/// connection, never stopping a project first.
 #[test]
 fn dev_follows_on_after_a_refused_load_and_queues_another_load_for_each_save() {
     let isolated_machine_directories = IsolatedMachineDirectories::new();
     let scratch_project = ScratchProject::new();
-    let refusal = "the runtime holds no state directory, so it records no stream";
+    let refusal = "the runtime holds no state directory, so it records no project";
     let stub_local_api_server = a_runtime_holding(
         &isolated_machine_directories,
         vec![
@@ -364,19 +364,19 @@ fn dev_follows_on_after_a_refused_load_and_queues_another_load_for_each_save() {
         dev_rendered_line(&scratch_project, "written by the refused load")
     );
 
-    scratch_project.save_stream_py("# the second version, longer than the first\n");
+    scratch_project.save_project_py("# the second version, longer than the first\n");
     running_tatolab.wait_for_standard_error_line_containing(&queued_note(
         "Rabc-2",
         &scratch_project.canonical_path(),
     ));
-    stub_local_api_server.append_stream_log_records(vec![a_log_record(
-        json!({"message": "the stream `cam` failed: ValueError: bad wiring"}),
+    stub_local_api_server.append_project_log_records(vec![a_log_record(
+        json!({"message": "the project `cam` failed: ValueError: bad wiring"}),
     )]);
     assert_eq!(
         running_tatolab.next_standard_output_line("the failed load's record"),
         dev_rendered_line(
             &scratch_project,
-            "the stream `cam` failed: ValueError: bad wiring"
+            "the project `cam` failed: ValueError: bad wiring"
         ),
         "a save whose code fails is a record of the project's log, followed on"
     );
@@ -385,7 +385,7 @@ fn dev_follows_on_after_a_refused_load_and_queues_another_load_for_each_save() {
         "a failed load ends nothing"
     );
 
-    scratch_project.save_stream_py("# the fixed version, longer than every save before it\n");
+    scratch_project.save_project_py("# the fixed version, longer than every save before it\n");
     running_tatolab.wait_for_standard_error_line_containing(&queued_note(
         "Rabc-3",
         &scratch_project.canonical_path(),
@@ -405,7 +405,7 @@ fn dev_follows_on_after_a_refused_load_and_queues_another_load_for_each_save() {
             "reload_project"
         ],
         "each save of a `.py` file refreshes the fragments it defines, then queues a reload over \
-         the connection; nothing stops a stream"
+         the connection; nothing stops a project"
     );
     assert_eq!(
         stub_local_api_server
@@ -438,9 +438,9 @@ fn dev_reloads_a_project_already_open_and_reloads_it_on_each_save() {
         &scratch_project.canonical_path(),
     ));
 
-    let streams_directory = scratch_project.canonical_path().join("comps");
-    std::fs::create_dir_all(&streams_directory).unwrap();
-    std::fs::write(streams_directory.join("main.comp.json"), "{}").unwrap();
+    let projects_directory = scratch_project.canonical_path().join("comps");
+    std::fs::create_dir_all(&projects_directory).unwrap();
+    std::fs::write(projects_directory.join("main.comp.json"), "{}").unwrap();
     running_tatolab.wait_for_standard_error_line_containing(&queued_note(
         "Rabc-2",
         &scratch_project.canonical_path(),
@@ -486,7 +486,7 @@ fn a_saved_python_file_refreshes_the_fragments_it_defines_before_the_load() {
                     )],
                 ),
             ]),
-            stream_log_records: Some(StubStreamLogRecords {
+            project_log_records: Some(StubProjectLogRecords {
                 records: Vec::new(),
                 page_size: 1,
                 first_written_by_a_run: true,
@@ -499,7 +499,7 @@ fn a_saved_python_file_refreshes_the_fragments_it_defines_before_the_load() {
         &scratch_project.canonical_path(),
     ));
 
-    scratch_project.save_stream_py("# a generator edited, longer than the first version\n");
+    scratch_project.save_project_py("# a generator edited, longer than the first version\n");
     running_tatolab.wait_for_standard_error_line_containing(
         "tatolab dev: refreshed 1 fragment(s) whose graph generator changed",
     );
@@ -507,9 +507,9 @@ fn a_saved_python_file_refreshes_the_fragments_it_defines_before_the_load() {
         "Rabc-2",
         &scratch_project.canonical_path(),
     ));
-    let streams_directory = scratch_project.canonical_path().join("comps");
-    std::fs::create_dir_all(&streams_directory).unwrap();
-    std::fs::write(streams_directory.join("main.comp.json"), "{}").unwrap();
+    let projects_directory = scratch_project.canonical_path().join("comps");
+    std::fs::create_dir_all(&projects_directory).unwrap();
+    std::fs::write(projects_directory.join("main.comp.json"), "{}").unwrap();
     running_tatolab.wait_for_standard_error_line_containing(&queued_note(
         "Rabc-3",
         &scratch_project.canonical_path(),
@@ -519,7 +519,7 @@ fn a_saved_python_file_refreshes_the_fragments_it_defines_before_the_load() {
         stub_local_api_server.recorded_arguments_of("refresh_fragments"),
         [json!({
             "project_directory": scratch_project.canonical_path(),
-            "changed_files": [scratch_project.canonical_path().join("stream.py")],
+            "changed_files": [scratch_project.canonical_path().join("project.py")],
         })],
         "only the save of a `.py` file asks for a refresh"
     );
@@ -553,7 +553,7 @@ fn a_graph_document_saved_during_a_fragment_refresh_is_read_by_the_load_that_fol
                     vec![queued_answer("Rabc-2", &scratch_project.canonical_path())],
                 ),
             ]),
-            stream_log_records: Some(StubStreamLogRecords {
+            project_log_records: Some(StubProjectLogRecords {
                 records: Vec::new(),
                 page_size: 1,
                 first_written_by_a_run: true,
@@ -567,14 +567,14 @@ fn a_graph_document_saved_during_a_fragment_refresh_is_read_by_the_load_that_fol
         &scratch_project.canonical_path(),
     ));
 
-    scratch_project.save_stream_py("# a generator edited, longer than the first version\n");
+    scratch_project.save_project_py("# a generator edited, longer than the first version\n");
     wait_until("the runtime is asked to refresh the fragments", || {
         calls_to(&stub_local_api_server, "refresh_fragments") == 1
     });
-    let streams_directory = scratch_project.canonical_path().join("comps");
-    std::fs::create_dir_all(&streams_directory).unwrap();
+    let projects_directory = scratch_project.canonical_path().join("comps");
+    std::fs::create_dir_all(&projects_directory).unwrap();
     std::fs::write(
-        streams_directory.join("main.comp.json"),
+        projects_directory.join("main.comp.json"),
         r#"{"saved": "during the refresh"}"#,
     )
     .unwrap();
@@ -597,7 +597,7 @@ fn a_graph_document_saved_during_a_fragment_refresh_is_read_by_the_load_that_fol
     drop(running_tatolab);
 }
 
-/// A page `dev` cannot read leaves the streams running unfollowed, never replaying the project's
+/// A page `dev` cannot read leaves the projects running unfollowed, never replaying the project's
 /// whole log, and waits for a save rather than driving a load loop.
 #[test]
 fn dev_waits_for_a_save_when_the_runtime_answers_logs_with_a_page_it_cannot_read() {
@@ -635,7 +635,7 @@ fn dev_waits_for_a_save_when_the_runtime_answers_logs_with_a_page_it_cannot_read
          from an unknown end"
     );
 
-    scratch_project.save_stream_py("# the edited version, longer than the first\n");
+    scratch_project.save_project_py("# the edited version, longer than the first\n");
     wait_until("the load after the save", || {
         loads_queued(&stub_local_api_server) == 2
     });
@@ -664,7 +664,7 @@ fn dev_survives_a_dropped_runtime_and_follows_the_log_on_without_queuing_a_load(
                     vec![a_runtime_logging_in("/home/u/.local/state/tatolab/logs")],
                 ),
             ]),
-            stream_log_records: Some(StubStreamLogRecords {
+            project_log_records: Some(StubProjectLogRecords {
                 records: vec![a_log_record(json!({"message": "before the crash"}))],
                 page_size: 1,
                 first_written_by_a_run: true,
@@ -678,7 +678,7 @@ fn dev_survives_a_dropped_runtime_and_follows_the_log_on_without_queuing_a_load(
     );
 
     stub_local_api_server
-        .append_stream_log_records(vec![a_log_record(json!({"message": "after the re-load"}))]);
+        .append_project_log_records(vec![a_log_record(json!({"message": "after the re-load"}))]);
     stub_local_api_server.close_every_mcp_stdio_connection();
     running_tatolab.wait_for_standard_error_line_containing(
         "tatolab dev: the runtime went away — it crashed or was stopped; its log is under \
@@ -688,7 +688,7 @@ fn dev_survives_a_dropped_runtime_and_follows_the_log_on_without_queuing_a_load(
         "tatolab dev: the runtime answers again — following the project's log on",
     );
     assert_eq!(
-        running_tatolab.next_standard_output_line("the re-loaded stream's first record"),
+        running_tatolab.next_standard_output_line("the re-loaded project's first record"),
         dev_rendered_line(&scratch_project, "after the re-load")
     );
     let (exit_status, standard_error_lines) =
@@ -718,7 +718,7 @@ fn a_load_the_runtime_went_away_before_answering_is_queued_again_once_it_answers
     let stub_local_api_server =
         isolated_machine_directories.serve_stub_local_api(StubLocalApiScript {
             tools_that_never_answer: ["open_project".to_owned()].into_iter().collect(),
-            stream_log_records: Some(StubStreamLogRecords {
+            project_log_records: Some(StubProjectLogRecords {
                 records: Vec::new(),
                 page_size: 1,
                 first_written_by_a_run: true,
@@ -771,7 +771,7 @@ fn dev_follows_a_restarted_runtimes_project_log_from_where_it_read_up_to() {
     running_tatolab.wait_for_standard_error_line_containing("tatolab dev: the runtime went away");
     running_tatolab.wait_for_standard_error_line_containing("waiting for a runtime to answer");
     let restarted_runtime = isolated_machine_directories.serve_stub_local_api(StubLocalApiScript {
-        stream_log_records: Some(StubStreamLogRecords {
+        project_log_records: Some(StubProjectLogRecords {
             records: vec![
                 a_log_record(json!({"message": "before the crash"})),
                 a_log_record(json!({"message": "after the re-load"})),
@@ -783,7 +783,7 @@ fn dev_follows_a_restarted_runtimes_project_log_from_where_it_read_up_to() {
     });
 
     assert_eq!(
-        running_tatolab.next_standard_output_line("the re-loaded stream's first record"),
+        running_tatolab.next_standard_output_line("the re-loaded project's first record"),
         dev_rendered_line(&scratch_project, "after the re-load")
     );
     assert_eq!(
@@ -830,10 +830,10 @@ fn ctrl_c_while_dev_reconnects_to_a_runtime_that_never_opens_the_connection_exit
 }
 
 /// `list_open_projects`' answer: `cam`, loaded from `project_directory`, running with three nodes.
-fn the_stream_listed_running_from(project_directory: &Path) -> StubToolAnswer {
+fn the_project_listed_running_from(project_directory: &Path) -> StubToolAnswer {
     StubToolAnswer::tool_result(
         &json!({"projects": [{
-            "project_id": STREAM_ID, "display_name": "main", "state": "running",
+            "project_id": PROJECT_ID, "display_name": "main", "state": "running",
             "location": {"project_directory": project_directory, "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10"},
             "node_count": 3, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null,
             "condition": {"load": "loaded", "health": "healthy", "diagnostics": []},
@@ -853,14 +853,14 @@ fn a_runtime_logs_follows(
         tool_answers_by_name: HashMap::from([
             (
                 "list_open_projects".to_owned(),
-                vec![the_stream_listed_running_from(project_directory)],
+                vec![the_project_listed_running_from(project_directory)],
             ),
             (
                 "describe_runtime".to_owned(),
                 vec![a_runtime_logging_in("/home/u/.local/state/tatolab/logs")],
             ),
         ]),
-        stream_log_records: Some(StubStreamLogRecords {
+        project_log_records: Some(StubProjectLogRecords {
             records,
             page_size: 1,
             first_written_by_a_run: false,
@@ -869,9 +869,9 @@ fn a_runtime_logs_follows(
     })
 }
 
-/// Ctrl-C ends `logs -f` with exit 0 and leaves the stream loaded.
+/// Ctrl-C ends `logs -f` with exit 0 and leaves the project loaded.
 #[test]
-fn ctrl_c_on_logs_follow_exits_zero_and_never_stops_the_stream() {
+fn ctrl_c_on_logs_follow_exits_zero_and_never_stops_the_project() {
     let isolated_machine_directories = IsolatedMachineDirectories::new();
     let scratch_project = ScratchProject::new();
     let stub_local_api_server = a_runtime_logs_follows(
@@ -879,11 +879,14 @@ fn ctrl_c_on_logs_follow_exits_zero_and_never_stops_the_stream() {
         &scratch_project.canonical_path(),
         vec![a_log_record(json!({"message": "running"}))],
     );
-    let running_tatolab = RunningTatolab::spawn(
-        isolated_machine_directories.tatolab_command(&["logs", "-f", "--stream", STREAM_ID]),
-    );
+    let running_tatolab = RunningTatolab::spawn(isolated_machine_directories.tatolab_command(&[
+        "logs",
+        "-f",
+        "--project",
+        PROJECT_ID,
+    ]));
     assert_eq!(
-        running_tatolab.next_standard_output_line("the stream's record"),
+        running_tatolab.next_standard_output_line("the project's record"),
         rendered_line("running")
     );
 
@@ -909,10 +912,13 @@ fn a_runtime_gone_mid_follow_ends_logs_follow_with_one_naming_its_log() {
         &scratch_project.canonical_path(),
         vec![a_log_record(json!({"message": "running"}))],
     );
-    let running_tatolab = RunningTatolab::spawn(
-        isolated_machine_directories.tatolab_command(&["logs", "-f", "--stream", STREAM_ID]),
-    );
-    running_tatolab.next_standard_output_line("the stream's record");
+    let running_tatolab = RunningTatolab::spawn(isolated_machine_directories.tatolab_command(&[
+        "logs",
+        "-f",
+        "--project",
+        PROJECT_ID,
+    ]));
+    running_tatolab.next_standard_output_line("the project's record");
 
     drop(stub_local_api_server);
     let (exit_status, standard_error_lines) = running_tatolab.wait_for_exit();
@@ -925,10 +931,10 @@ fn a_runtime_gone_mid_follow_ends_logs_follow_with_one_naming_its_log() {
     );
 }
 
-/// `logs -f` reads a project's log on across a re-load of its stream — a `dev` save elsewhere —
+/// `logs -f` reads a project's log on across a re-load of its project — a `dev` save elsewhere —
 /// since the log is the project's, not the load's.
 #[test]
-fn logs_follow_reads_on_across_a_re_load_of_the_stream() {
+fn logs_follow_reads_on_across_a_re_load_of_the_project() {
     let isolated_machine_directories = IsolatedMachineDirectories::new();
     let scratch_project = ScratchProject::new();
     let stub_local_api_server = a_runtime_logs_follows(
@@ -939,9 +945,12 @@ fn logs_follow_reads_on_across_a_re_load_of_the_stream() {
             a_log_record(json!({"message": "second"})),
         ],
     );
-    let running_tatolab = RunningTatolab::spawn(
-        isolated_machine_directories.tatolab_command(&["logs", "-f", "--stream", STREAM_ID]),
-    );
+    let running_tatolab = RunningTatolab::spawn(isolated_machine_directories.tatolab_command(&[
+        "logs",
+        "-f",
+        "--project",
+        PROJECT_ID,
+    ]));
     for message in ["first", "second"] {
         assert_eq!(
             running_tatolab.next_standard_output_line(message),
@@ -950,10 +959,10 @@ fn logs_follow_reads_on_across_a_re_load_of_the_stream() {
     }
 
     stub_local_api_server
-        .append_stream_log_records(vec![a_log_record(json!({"message": "after the re-load"}))]);
+        .append_project_log_records(vec![a_log_record(json!({"message": "after the re-load"}))]);
 
     assert_eq!(
-        running_tatolab.next_standard_output_line("the re-loaded stream's first record"),
+        running_tatolab.next_standard_output_line("the re-loaded project's first record"),
         rendered_line("after the re-load")
     );
     let (exit_status, standard_error_lines) =
@@ -963,7 +972,7 @@ fn logs_follow_reads_on_across_a_re_load_of_the_stream() {
         stub_local_api_server
             .recorded_arguments_of("logs")
             .iter()
-            .all(|logs_arguments| logs_arguments["project_id"] == STREAM_ID),
-        "every page asks for the one stream"
+            .all(|logs_arguments| logs_arguments["project_id"] == PROJECT_ID),
+        "every page asks for the one project"
     );
 }

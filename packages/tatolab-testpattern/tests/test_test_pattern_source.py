@@ -4,7 +4,7 @@
 """`TestPatternSource`'s declaration, settings, placements and push-constant block, with no GPU.
 
 The pixels are proven on a runtime by the integration suite's
-`tests/stream-on-runtime/test_test_pattern_module.py`.
+`tests/project-on-runtime/test_test_pattern_module.py`.
 """
 
 import importlib.metadata

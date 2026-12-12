@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A runtime's local API stood in by a stub on a Unix socket: the official MCP SDK's server
-//! answering scripted tool calls — by tool name, and `logs` paging a stream's records by
-//! sequence number — beside the `/mcp/stdio` upgrade playing a scripted stream, each recording
+//! answering scripted tool calls — by tool name, and `logs` paging a project's records by
+//! sequence number — beside the `/mcp/stdio` upgrade playing a scripted project, each recording
 //! what it was sent. Shared by the integration tests and, through `#[path]`, the unit tests.
 
 #![allow(
@@ -61,7 +61,7 @@ const STUB_SERVED_MCP_PROTOCOL_VERSIONS: &[ProtocolVersion] = &[ProtocolVersion:
 const SHORT_SOCKET_DIRECTORY_PARENT: &str = "/tmp";
 
 /// How the stub answers one `tools/call`: the tool's text, whether the tool ran and failed, and
-/// the re-load of the stream the runtime made before answering, if it made one.
+/// the re-load of the project the runtime made before answering, if it made one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StubToolAnswer {
     pub text: String,
@@ -91,7 +91,7 @@ impl StubToolAnswer {
 pub(crate) enum StubToolCallTransport {
     /// One request over `POST /mcp`.
     StreamableHttpPost,
-    /// A `/mcp/stdio` connection's upgraded stream.
+    /// A `/mcp/stdio` connection's upgraded project.
     McpStdioConnection,
 }
 
@@ -108,7 +108,7 @@ pub(crate) struct RecordedToolCall {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) enum StubMcpStdioUpgradeAnswer {
     /// Answer `101` and serve the stub's MCP server — the handler `/mcp` serves — over the
-    /// upgraded stream until the client closes it, as a runtime does.
+    /// upgraded project until the client closes it, as a runtime does.
     #[default]
     ServeTheStubMcpServer,
     /// Answer `101`, write `written_once_upgraded`, echo every byte the client sends until it
@@ -117,7 +117,7 @@ pub(crate) enum StubMcpStdioUpgradeAnswer {
         written_once_upgraded: Vec<u8>,
         written_once_the_client_half_closed: Vec<u8>,
     },
-    /// Answer `101` and close the upgraded stream at once, whatever the client still sends.
+    /// Answer `101` and close the upgraded project at once, whatever the client still sends.
     CloseOnceUpgraded,
     /// Refuse the upgrade with `http_status` and an empty body.
     RefuseTheUpgrade { http_status: u16 },
@@ -139,14 +139,14 @@ pub(crate) struct RecordedHttpRequestHead {
 /// Records `first_written_by_a_run` reach the log once a `open_project` or `reload_project` call is answered, as the
 /// load's own writing does.
 #[derive(Debug, Clone)]
-pub(crate) struct StubStreamLogRecords {
+pub(crate) struct StubProjectLogRecords {
     pub records: Vec<serde_json::Value>,
     pub page_size: usize,
     pub first_written_by_a_run: bool,
 }
 
 /// What the stub answers. A tool named in `tool_answers_by_name` drains its own answers in order,
-/// the last repeating forever; `logs` pages `stream_log_records` when set; every other call
+/// the last repeating forever; `logs` pages `project_log_records` when set; every other call
 /// drains `queued_tool_answers` in order, then `fixed_tool_answer` answers forever, so a test
 /// names only the rounds it cares about.
 #[derive(Debug, Clone, Default)]
@@ -154,7 +154,7 @@ pub(crate) struct StubLocalApiScript {
     /// Answers by tool name, in order, the last repeating.
     pub tool_answers_by_name: HashMap<String, Vec<StubToolAnswer>>,
     /// The records `logs` pages through by `after`, when set.
-    pub stream_log_records: Option<StubStreamLogRecords>,
+    pub project_log_records: Option<StubProjectLogRecords>,
     /// Answers every call once the queue is drained; `{}` when unset.
     pub fixed_tool_answer: Option<StubToolAnswer>,
     pub queued_tool_answers: Vec<StubToolAnswer>,
@@ -193,9 +193,9 @@ impl StubLocalApiScript {
 
 struct StubLocalApiState {
     tool_answers_by_name: Mutex<HashMap<String, VecDeque<StubToolAnswer>>>,
-    stream_log_records: Mutex<Vec<serde_json::Value>>,
-    stream_log_records_a_run_writes: Mutex<Vec<serde_json::Value>>,
-    stream_log_page_size: Option<usize>,
+    project_log_records: Mutex<Vec<serde_json::Value>>,
+    project_log_records_a_run_writes: Mutex<Vec<serde_json::Value>>,
+    project_log_page_size: Option<usize>,
     mcp_stdio_connection_closing_generation: tokio::sync::watch::Sender<u64>,
     fixed_tool_answer: StubToolAnswer,
     queued_tool_answers: Mutex<VecDeque<StubToolAnswer>>,
@@ -330,8 +330,8 @@ impl StubLocalApiState {
     fn answer_for(&self, request: &CallToolRequestParams) -> StubToolAnswer {
         if OPEN_OR_RELOAD_PROJECT_TOOL_NAMES.contains(&request.name.as_ref()) {
             let written_by_the_run =
-                std::mem::take(&mut *self.stream_log_records_a_run_writes.lock().unwrap());
-            self.stream_log_records
+                std::mem::take(&mut *self.project_log_records_a_run_writes.lock().unwrap());
+            self.project_log_records
                 .lock()
                 .unwrap()
                 .extend(written_by_the_run);
@@ -349,9 +349,9 @@ impl StubLocalApiState {
             return next_answer;
         }
         if request.name == LOGS_TOOL_NAME
-            && let Some(stream_log_page_size) = self.stream_log_page_size
+            && let Some(project_log_page_size) = self.project_log_page_size
         {
-            return self.stream_log_records_page(request, stream_log_page_size);
+            return self.project_log_records_page(request, project_log_page_size);
         }
         self.queued_tool_answers
             .lock()
@@ -361,11 +361,11 @@ impl StubLocalApiState {
     }
 
     /// The `logs` page for `request`: the records after its cursor `after`, at most its `count`
-    /// and at most `stream_log_page_size` of them, in the local API's shape.
-    fn stream_log_records_page(
+    /// and at most `project_log_page_size` of them, in the local API's shape.
+    fn project_log_records_page(
         &self,
         request: &CallToolRequestParams,
-        stream_log_page_size: usize,
+        project_log_page_size: usize,
     ) -> StubToolAnswer {
         let arguments = request.arguments.clone().unwrap_or_default();
         let after = arguments
@@ -379,12 +379,12 @@ impl StubLocalApiState {
             .and_then(serde_json::Value::as_u64)
             .map_or(usize::MAX, |count| count as usize);
         let records: Vec<serde_json::Value> = self
-            .stream_log_records
+            .project_log_records
             .lock()
             .unwrap()
             .iter()
             .skip(after)
-            .take(stream_log_page_size.min(requested_count))
+            .take(project_log_page_size.min(requested_count))
             .cloned()
             .collect();
         let next_after = format!("1:{}", after + records.len());
@@ -400,7 +400,7 @@ impl StubLocalApiState {
     }
 }
 
-/// `/mcp/stdio`: record the head, then refuse or answer `101` and play the scripted stream.
+/// `/mcp/stdio`: record the head, then refuse or answer `101` and play the scripted project.
 async fn answer_mcp_stdio_upgrade_request(
     State(stub_state): State<Arc<StubLocalApiState>>,
     mut upgrade_request: axum::extract::Request,
@@ -437,7 +437,8 @@ async fn answer_mcp_stdio_upgrade_request(
     let pending_upgrade = hyper::upgrade::on(&mut upgrade_request);
     tokio::spawn(async move {
         if let Ok(upgraded_connection) = pending_upgrade.await {
-            play_the_upgraded_mcp_stdio_stream(stub_state, TokioIo::new(upgraded_connection)).await;
+            play_the_upgraded_mcp_stdio_project(stub_state, TokioIo::new(upgraded_connection))
+                .await;
         }
     });
     (
@@ -450,9 +451,9 @@ async fn answer_mcp_stdio_upgrade_request(
         .into_response()
 }
 
-async fn play_the_upgraded_mcp_stdio_stream(
+async fn play_the_upgraded_mcp_stdio_project(
     stub_state: Arc<StubLocalApiState>,
-    mut upgraded_mcp_stdio_stream: TokioIo<hyper::upgrade::Upgraded>,
+    mut upgraded_mcp_stdio_project: TokioIo<hyper::upgrade::Upgraded>,
 ) {
     match stub_state.mcp_stdio_upgrade_answer.clone() {
         StubMcpStdioUpgradeAnswer::ServeTheStubMcpServer => {
@@ -464,7 +465,7 @@ async fn play_the_upgraded_mcp_stdio_stream(
                 tool_call_transport: StubToolCallTransport::McpStdioConnection,
             };
             if let Ok(running_mcp_server) =
-                mcp_server_handler.serve(upgraded_mcp_stdio_stream).await
+                mcp_server_handler.serve(upgraded_mcp_stdio_project).await
             {
                 let cancellation_token = running_mcp_server.cancellation_token();
                 tokio::select! {
@@ -479,7 +480,7 @@ async fn play_the_upgraded_mcp_stdio_stream(
             written_once_upgraded,
             written_once_the_client_half_closed,
         } => {
-            if upgraded_mcp_stdio_stream
+            if upgraded_mcp_stdio_project
                 .write_all(&written_once_upgraded)
                 .await
                 .is_err()
@@ -488,7 +489,7 @@ async fn play_the_upgraded_mcp_stdio_stream(
             }
             let mut client_chunk = [0_u8; 4096];
             loop {
-                let read_byte_count = match upgraded_mcp_stdio_stream.read(&mut client_chunk).await
+                let read_byte_count = match upgraded_mcp_stdio_project.read(&mut client_chunk).await
                 {
                     Ok(0) | Err(_) => break,
                     Ok(read_byte_count) => read_byte_count,
@@ -498,7 +499,7 @@ async fn play_the_upgraded_mcp_stdio_stream(
                     .lock()
                     .unwrap()
                     .extend_from_slice(&client_chunk[..read_byte_count]);
-                if upgraded_mcp_stdio_stream
+                if upgraded_mcp_stdio_project
                     .write_all(&client_chunk[..read_byte_count])
                     .await
                     .is_err()
@@ -506,10 +507,10 @@ async fn play_the_upgraded_mcp_stdio_stream(
                     return;
                 }
             }
-            let _written_or_the_client_gone = upgraded_mcp_stdio_stream
+            let _written_or_the_client_gone = upgraded_mcp_stdio_project
                 .write_all(&written_once_the_client_half_closed)
                 .await;
-            let _closed_or_already_gone = upgraded_mcp_stdio_stream.shutdown().await;
+            let _closed_or_already_gone = upgraded_mcp_stdio_project.shutdown().await;
         }
         StubMcpStdioUpgradeAnswer::CloseOnceUpgraded
         | StubMcpStdioUpgradeAnswer::RefuseTheUpgrade { .. }
@@ -587,23 +588,23 @@ impl StubLocalApiServer {
                     .map(|(tool_name, answers)| (tool_name, answers.into()))
                     .collect(),
             ),
-            stream_log_page_size: stub_local_api_script
-                .stream_log_records
+            project_log_page_size: stub_local_api_script
+                .project_log_records
                 .as_ref()
-                .map(|stream_log_records| stream_log_records.page_size),
-            stream_log_records: Mutex::new(
+                .map(|project_log_records| project_log_records.page_size),
+            project_log_records: Mutex::new(
                 stub_local_api_script
-                    .stream_log_records
+                    .project_log_records
                     .as_ref()
-                    .filter(|stream_log_records| !stream_log_records.first_written_by_a_run)
-                    .map(|stream_log_records| stream_log_records.records.clone())
+                    .filter(|project_log_records| !project_log_records.first_written_by_a_run)
+                    .map(|project_log_records| project_log_records.records.clone())
                     .unwrap_or_default(),
             ),
-            stream_log_records_a_run_writes: Mutex::new(
+            project_log_records_a_run_writes: Mutex::new(
                 stub_local_api_script
-                    .stream_log_records
-                    .filter(|stream_log_records| stream_log_records.first_written_by_a_run)
-                    .map(|stream_log_records| stream_log_records.records)
+                    .project_log_records
+                    .filter(|project_log_records| project_log_records.first_written_by_a_run)
+                    .map(|project_log_records| project_log_records.records)
                     .unwrap_or_default(),
             ),
             mcp_stdio_connection_closing_generation: tokio::sync::watch::Sender::new(0),
@@ -707,9 +708,9 @@ impl StubLocalApiServer {
     }
 
     /// Append `appended_records` to the project log `logs` pages through, after its last record.
-    pub(crate) fn append_stream_log_records(&self, appended_records: Vec<serde_json::Value>) {
+    pub(crate) fn append_project_log_records(&self, appended_records: Vec<serde_json::Value>) {
         self.stub_state
-            .stream_log_records
+            .project_log_records
             .lock()
             .unwrap()
             .extend(appended_records);
@@ -732,7 +733,7 @@ impl StubLocalApiServer {
             .clone()
     }
 
-    /// Every byte a client sent over an echoing `/mcp/stdio` stream so far, in arrival order.
+    /// Every byte a client sent over an echoing `/mcp/stdio` project so far, in arrival order.
     pub(crate) fn recorded_mcp_stdio_client_bytes(&self) -> Vec<u8> {
         self.stub_state
             .recorded_mcp_stdio_client_bytes

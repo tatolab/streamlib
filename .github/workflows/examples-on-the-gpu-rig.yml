@@ -2,7 +2,7 @@ name: Examples on the GPU rig
 
 # Every shipped example, played on the owner's Linux GPU rig the way a person meets it: created
 # from its sample, played, watched through each view node the way Tato Studio's Preview watches
-# it, and stopped (tests/stream-on-runtime/test_every_shipped_example_plays.py). The rig has
+# it, and stopped (tests/project-on-runtime/test_every_shipped_example_plays.py). The rig has
 # what a hosted runner lacks: a real GPU, a camera and an audio device, so the examples needing
 # them play here too.
 #
@@ -84,7 +84,7 @@ jobs:
           uv build --wheel --out-dir "$RUNNER_TEMP/tatolab-sdk-dist" sdk/tatolab-sdk 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
 
       - name: The suite's venv, from its lockfile
-        working-directory: tests/stream-on-runtime
+        working-directory: tests/project-on-runtime
         run: uv sync --frozen 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
 
       # Each example's project and venv go under the runner's own temporary directory, on disk
@@ -92,7 +92,7 @@ jobs:
       # The runner is a service, so it is handed the owner's desktop session: PipeWire for the
       # audio examples and the display for the examples that open a window.
       - name: Every shipped example plays, shows in each view and stops
-        working-directory: tests/stream-on-runtime
+        working-directory: tests/project-on-runtime
         env:
           UV_FIND_LINKS: ${{ runner.temp }}/tatolab-sdk-dist
           # The WebRTC example's endpoint, a credential; unset, that example is skipped naming it.

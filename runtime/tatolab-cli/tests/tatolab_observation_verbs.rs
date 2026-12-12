@@ -14,7 +14,7 @@ use common::tatolab_binary_run::{run_tatolab_reading_no_runtime_directory, stand
 /// would pass whether or not the verb still took it.
 #[test]
 fn no_verb_takes_a_network_address_for_the_control_plane() {
-    for verb_arguments in [&["graph"][..], &["graph", "--stream", "pattern"][..]] {
+    for verb_arguments in [&["graph"][..], &["graph", "--project", "pattern"][..]] {
         let refused = run_tatolab_reading_no_runtime_directory(
             &[verb_arguments, &["--url", "http://127.0.0.1:9100"]].concat(),
         );
@@ -36,7 +36,7 @@ mod against_an_isolated_machine {
     use super::common::tatolab_binary_run::{standard_error_text, standard_output_text};
 
     #[test]
-    fn graph_prints_every_streams_graph_the_runtime_reports() {
+    fn graph_prints_every_projects_graph_the_runtime_reports() {
         let isolated_machine_directories = IsolatedMachineDirectories::new();
         let stub_local_api_server = isolated_machine_directories.serve_stub_local_api(
             StubLocalApiScript::answering_every_tool_call_with(StubToolAnswer::tool_result(
@@ -67,12 +67,12 @@ mod against_an_isolated_machine {
     }
 
     #[test]
-    fn graph_of_one_stream_names_it() {
+    fn graph_of_one_project_names_it() {
         let isolated_machine_directories = IsolatedMachineDirectories::new();
         let stub_local_api_server =
             isolated_machine_directories.serve_stub_local_api(StubLocalApiScript::default());
 
-        let graphed = isolated_machine_directories.run_tatolab(&["graph", "--stream", "camera"]);
+        let graphed = isolated_machine_directories.run_tatolab(&["graph", "--project", "camera"]);
 
         assert!(
             graphed.status.success(),
@@ -93,18 +93,18 @@ mod against_an_isolated_machine {
                 &serde_json::to_string_pretty(&serde_json::json!({
                     "refusal_code": "refused",
                     "action": "graph",
-                    "runtime_words": "no stream named `nope` is loaded",
+                    "runtime_words": "no project named `nope` is loaded",
                 }))
                 .unwrap(),
             )),
         );
 
-        let refused = isolated_machine_directories.run_tatolab(&["graph", "--stream", "nope"]);
+        let refused = isolated_machine_directories.run_tatolab(&["graph", "--project", "nope"]);
 
         assert_eq!(refused.status.code(), Some(1));
         assert_eq!(
             standard_error_text(&refused),
-            "error: graph failed: no stream named `nope` is loaded\n"
+            "error: graph failed: no project named `nope` is loaded\n"
         );
         assert_eq!(standard_output_text(&refused), "");
     }
@@ -139,7 +139,7 @@ mod against_an_isolated_machine {
 
     #[test]
     fn call_prints_the_runtimes_refusal_as_json_and_exits_one() {
-        let refusal = r#"{"refusal_code":"params_do_not_match_schema","action":"graph","refused_params_pointer":"/stream","runtime_words":"invalid type"}"#;
+        let refusal = r#"{"refusal_code":"params_do_not_match_schema","action":"graph","refused_params_pointer":"/project","runtime_words":"invalid type"}"#;
         let isolated_machine_directories = IsolatedMachineDirectories::new();
         let _stub_local_api_server = isolated_machine_directories.serve_stub_local_api(
             StubLocalApiScript::answering_every_tool_call_with(StubToolAnswer::tool_failure(

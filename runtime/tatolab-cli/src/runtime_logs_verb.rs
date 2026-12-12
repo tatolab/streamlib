@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! `tatolab logs`: a project's log as the machine's runtime reads it from the project's folder —
-//! every record its streams and their loads wrote, oldest first, or those of one stream or one
-//! stream action. `-f` follows until Ctrl-C, which leaves every stream as it is, and ends with an
+//! every record its projects and their loads wrote, oldest first, or those of one project or one
+//! project action. `-f` follows until Ctrl-C, which leaves every project as it is, and ends with an
 //! error naming the runtime's log when the runtime goes away.
 
 use std::io::{self, Write};
@@ -27,16 +27,16 @@ use crate::machine_runtime_local_api_socket::local_api_socket_of_the_running_run
 use crate::process_signal_handling::{
     an_interrupt_was_delivered_during_the_read, end_the_read_on_interrupt,
 };
+use crate::project_actions_on_the_runtime::{ProjectActionTool, call_one_project_action_tool};
+use crate::project_argument_resolution_through_the_listing::project_id_the_project_argument_names;
 use crate::project_log_records_from_the_runtime::{
     DESCRIBE_RUNTIME_TOOL_NAME, LOGS_TOOL_NAME, PROJECT_LOG_RECORDS_FOLLOW_POLL_INTERVAL,
     ProjectLogRecordsAsked, project_log_records_page_from, render_project_log_records_page,
 };
-use crate::runtime_gone_while_following_a_stream::{
+use crate::runtime_gone_while_following_a_project::{
     RuntimeLogDirectoryAsDescribed, the_runtime_is_gone,
 };
 use crate::runtime_log_record_decoding_and_filters::RuntimeLogRecordFilters;
-use crate::stream_actions_on_the_runtime::{StreamActionTool, call_one_stream_action_tool};
-use crate::stream_argument_resolution_through_the_listing::stream_id_the_stream_argument_names;
 use crate::verb_standard_output::standard_output_closed_or_failed;
 
 /// `tatolab logs`' flags.
@@ -45,11 +45,11 @@ pub(crate) struct RuntimeLogsVerbArguments {
     /// The project whose log is read (default: CWD, no walk-up).
     #[arg(long = "dir", value_name = "DIR")]
     pub(crate) requested_project_directory: Option<PathBuf>,
-    /// Only the records of this stream: its id, or a display name exactly one stream the runtime
+    /// Only the records of this project: its id, or a display name exactly one project the runtime
     /// lists holds (default: every record of the project).
-    #[arg(long = "stream", value_name = "STREAM")]
-    pub(crate) requested_stream: Option<String>,
-    /// Only the records of this stream action, by its action id.
+    #[arg(long = "project", value_name = "PROJECT")]
+    pub(crate) requested_project: Option<String>,
+    /// Only the records of this project action, by its action id.
     #[arg(long = "action", value_name = "ID")]
     pub(crate) requested_action: Option<String>,
     /// Follow as new records land (like `tail -F`), by the cursor each page answers.
@@ -121,32 +121,32 @@ pub(crate) fn run_runtime_logs_verb(
     logs_arguments: RuntimeLogsVerbArguments,
 ) -> Result<u8, TatolabCommandFailure> {
     let project_directory =
-        crate::stream_actions_on_the_runtime::the_project_directory_a_verb_names(
+        crate::project_actions_on_the_runtime::the_project_directory_a_verb_names(
             &crate::caller_working_directory()?,
             logs_arguments.requested_project_directory.as_deref(),
         )?;
     let local_api_socket_path = local_api_socket_of_the_running_runtime()?;
-    let stream_id = match logs_arguments.requested_stream.as_deref() {
+    let project_id = match logs_arguments.requested_project.as_deref() {
         None => None,
-        Some(stream_argument) => {
-            let list_streams_result: ListOpenProjectsToolResult = call_one_stream_action_tool(
-                StreamActionTool::ListOpenProjects,
+        Some(project_argument) => {
+            let list_projects_result: ListOpenProjectsToolResult = call_one_project_action_tool(
+                ProjectActionTool::ListOpenProjects,
                 serde_json::Map::new(),
             )?;
-            let streams_listed_from_the_project: Vec<ListOpenProjectsToolResultProject> =
-                list_streams_result
+            let projects_listed_from_the_project: Vec<ListOpenProjectsToolResultProject> =
+                list_projects_result
                     .projects
                     .into_iter()
-                    .filter(|listed_stream| {
-                        listed_stream
+                    .filter(|listed_project| {
+                        listed_project
                             .location
                             .as_ref()
                             .is_some_and(|location| location.project_directory == project_directory)
                     })
                     .collect();
-            Some(stream_id_the_logs_stream_argument_names(
-                &streams_listed_from_the_project,
-                stream_argument,
+            Some(project_id_the_logs_project_argument_names(
+                &projects_listed_from_the_project,
+                project_argument,
             )?)
         }
     };
@@ -162,7 +162,7 @@ pub(crate) fn run_runtime_logs_verb(
     };
     let project_log_records_asked = ProjectLogRecordsAsked {
         project_directory: &project_directory,
-        stream: stream_id.as_deref(),
+        project: project_id.as_deref(),
         action: logs_arguments.requested_action.as_deref(),
     };
     let standard_output = io::stdout();
@@ -188,22 +188,23 @@ pub(crate) fn run_runtime_logs_verb(
     )
 }
 
-/// The stream id `stream_argument` names among `listed_streams`, the project's — a listed id, else a display
-/// name only one of them holds — or, naming none of them, the argument itself: the id of a stream
+/// The project id `project_argument` names among `listed_projects`, the project's — a listed id, else a display
+/// name only one of them holds — or, naming none of them, the argument itself: the id of a project
 /// whose records outlive its record. A display name several hold is refused listing each.
-fn stream_id_the_logs_stream_argument_names(
-    listed_streams: &[ListOpenProjectsToolResultProject],
-    stream_argument: &str,
+fn project_id_the_logs_project_argument_names(
+    listed_projects: &[ListOpenProjectsToolResultProject],
+    project_argument: &str,
 ) -> Result<String, TatolabCommandFailure> {
-    let names_a_listed_stream = listed_streams.iter().any(|listed_stream| {
-        listed_stream.project_id == stream_argument || listed_stream.display_name == stream_argument
+    let names_a_listed_project = listed_projects.iter().any(|listed_project| {
+        listed_project.project_id == project_argument
+            || listed_project.display_name == project_argument
     });
-    if !stream_argument.is_empty() && !names_a_listed_stream {
-        return Ok(stream_argument.to_owned());
+    if !project_argument.is_empty() && !names_a_listed_project {
+        return Ok(project_argument.to_owned());
     }
-    stream_id_the_stream_argument_names(listed_streams, Some(stream_argument), || {
+    project_id_the_project_argument_names(listed_projects, Some(project_argument), || {
         Err(TatolabCommandFailure::refused(
-            "a named stream reads no working directory".to_owned(),
+            "a named project reads no working directory".to_owned(),
         ))
     })
 }
@@ -311,8 +312,8 @@ mod tests {
     use clap::Parser;
 
     use super::*;
+    use crate::project_actions_on_the_runtime::the_project_directory_a_verb_names;
     use crate::runtime_log_line_fixtures::a_log_record;
-    use crate::stream_actions_on_the_runtime::the_project_directory_a_verb_names;
     use std::path::Path;
 
     #[derive(Parser)]
@@ -506,9 +507,9 @@ mod tests {
         );
     }
 
-    fn a_listed_stream(stream: &str, display_name: &str) -> ListOpenProjectsToolResultProject {
+    fn a_listed_project(project: &str, display_name: &str) -> ListOpenProjectsToolResultProject {
         serde_json::from_value(serde_json::json!({
-            "project_id": stream, "display_name": display_name, "state": "running",
+            "project_id": project, "display_name": display_name, "state": "running",
             "location": null, "node_count": 1, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null,
             "condition": {"load": "loaded", "health": "healthy", "diagnostics": []},
         }))
@@ -516,32 +517,33 @@ mod tests {
     }
 
     #[test]
-    fn a_stream_argument_resolves_a_display_name_and_passes_an_unlisted_id_through() {
-        let listed_streams = [
-            a_listed_stream("desk-camera-0a1b", "camera"),
-            a_listed_stream("desk-preview-2c3d", "preview"),
-            a_listed_stream("hall-preview-4e5f", "preview"),
+    fn a_project_argument_resolves_a_display_name_and_passes_an_unlisted_id_through() {
+        let listed_projects = [
+            a_listed_project("desk-camera-0a1b", "camera"),
+            a_listed_project("desk-preview-2c3d", "preview"),
+            a_listed_project("hall-preview-4e5f", "preview"),
         ];
 
         assert_eq!(
-            stream_id_the_logs_stream_argument_names(&listed_streams, "camera").unwrap(),
+            project_id_the_logs_project_argument_names(&listed_projects, "camera").unwrap(),
             "desk-camera-0a1b"
         );
         assert_eq!(
-            stream_id_the_logs_stream_argument_names(&listed_streams, "desk-preview-2c3d").unwrap(),
+            project_id_the_logs_project_argument_names(&listed_projects, "desk-preview-2c3d")
+                .unwrap(),
             "desk-preview-2c3d"
         );
         assert_eq!(
-            stream_id_the_logs_stream_argument_names(&listed_streams, "removed-9a8b").unwrap(),
+            project_id_the_logs_project_argument_names(&listed_projects, "removed-9a8b").unwrap(),
             "removed-9a8b"
         );
         let ambiguous = TatolabCommandFailure::refusal_message_of(
-            stream_id_the_logs_stream_argument_names(&listed_streams, "preview"),
+            project_id_the_logs_project_argument_names(&listed_projects, "preview"),
         );
         assert!(
             ambiguous.contains("desk-preview-2c3d") && ambiguous.contains("hall-preview-4e5f"),
             "{ambiguous}"
         );
-        assert!(stream_id_the_logs_stream_argument_names(&listed_streams, "").is_err());
+        assert!(project_id_the_logs_project_argument_names(&listed_projects, "").is_err());
     }
 }

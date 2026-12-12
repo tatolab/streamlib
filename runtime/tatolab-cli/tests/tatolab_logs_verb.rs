@@ -21,7 +21,7 @@ fn the_logs_help_names_the_project_and_every_flag() {
     for named in [
         "--dir <DIR>",
         "default: CWD",
-        "--stream <STREAM>",
+        "--project <PROJECT>",
         "every record of the project",
         "--action <ID>",
         "-f, --follow",
@@ -37,7 +37,7 @@ fn the_logs_help_names_the_project_and_every_flag() {
     ] {
         assert!(help_text.contains(named), "{named}:\n{help_text}");
     }
-    for removed in ["RUNTIME_ID-STREAM", "--list"] {
+    for removed in ["RUNTIME_ID-PROJECT", "--list"] {
         assert!(!help_text.contains(removed), "{removed}:\n{help_text}");
     }
     assert!(!help_text.contains("StreamLib"), "{help_text}");
@@ -85,7 +85,7 @@ mod against_an_isolated_machine {
     use super::common::isolated_machine_directories::IsolatedMachineDirectories;
     use super::common::runtime_log_line_fixtures::a_log_record;
     use super::common::stub_local_api_server::{
-        StubLocalApiScript, StubStreamLogRecords, StubToolAnswer,
+        StubLocalApiScript, StubProjectLogRecords, StubToolAnswer,
     };
     use super::common::tatolab_binary_run::{standard_error_text, standard_output_text};
     use std::io::{BufRead, BufReader, Read};
@@ -147,10 +147,10 @@ mod against_an_isolated_machine {
         }
     }
 
-    fn lines_read_in_the_background(stream: impl Read + Send + 'static) -> Receiver<String> {
+    fn lines_read_in_the_background(project: impl Read + Send + 'static) -> Receiver<String> {
         let (line_sender, line_receiver) = mpsc::channel();
         std::thread::spawn(move || {
-            for line in BufReader::new(stream).lines() {
+            for line in BufReader::new(project).lines() {
                 let Ok(line) = line else { return };
                 if line_sender.send(line).is_err() {
                     return;
@@ -164,8 +164,8 @@ mod against_an_isolated_machine {
         format!("21:04:27.573 [{level_column}] [Rabc/rust] tatolabd — {message}")
     }
 
-    /// The id of the stream the stub runtime lists as `camera`.
-    const DESK_CAMERA_STREAM_ID: &str = "desk-camera-0a1b2c";
+    /// The id of the project the stub runtime lists as `camera`.
+    const DESK_CAMERA_PROJECT_ID: &str = "desk-camera-0a1b2c";
 
     fn records_saying(messages: &[&str]) -> Vec<serde_json::Value> {
         messages
@@ -181,7 +181,7 @@ mod against_an_isolated_machine {
         project_directory: &std::path::Path,
     ) -> StubLocalApiScript {
         StubLocalApiScript {
-            stream_log_records: Some(StubStreamLogRecords {
+            project_log_records: Some(StubProjectLogRecords {
                 records,
                 page_size: 2,
                 first_written_by_a_run: false,
@@ -190,7 +190,7 @@ mod against_an_isolated_machine {
                 "list_open_projects".to_owned(),
                 vec![StubToolAnswer::tool_result(
                     &json!({"projects": [{
-                        "project_id": DESK_CAMERA_STREAM_ID, "display_name": "camera", "state": "running",
+                        "project_id": DESK_CAMERA_PROJECT_ID, "display_name": "camera", "state": "running",
                         "location": {"project_directory": project_directory,
                                      "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10"},
                         "node_count": 3, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null,
@@ -243,12 +243,12 @@ mod against_an_isolated_machine {
         assert_eq!(
             stub_local_api_server.recorded_arguments_of("list_open_projects"),
             Vec::<serde_json::Value>::new(),
-            "every record of the project names no stream to resolve"
+            "every record of the project names no project to resolve"
         );
     }
 
     #[test]
-    fn logs_of_a_stream_by_display_name_asks_the_project_for_its_id_and_the_action() {
+    fn logs_of_a_project_by_display_name_asks_the_project_for_its_id_and_the_action() {
         let project_directory = tempfile::tempdir().unwrap();
         let canonical_project_directory = project_directory.path().canonicalize().unwrap();
         let isolated_machine_directories = IsolatedMachineDirectories::new();
@@ -263,7 +263,7 @@ mod against_an_isolated_machine {
             "logs",
             "--dir",
             project_directory.path().to_str().unwrap(),
-            "--stream",
+            "--project",
             "camera",
             "--action",
             "a7",
@@ -274,17 +274,17 @@ mod against_an_isolated_machine {
             stub_local_api_server.recorded_arguments_of("logs")[0],
             json!({
                 "project_directory": canonical_project_directory,
-                "project_id": DESK_CAMERA_STREAM_ID,
+                "project_id": DESK_CAMERA_PROJECT_ID,
                 "action": "a7",
             }),
             "the display name resolves to the id, which is all the tool sees"
         );
     }
 
-    /// A stream removed, or recorded by no runtime since a restart, still has its records in the
+    /// A project removed, or recorded by no runtime since a restart, still has its records in the
     /// project's log, read by the id it had.
     #[test]
-    fn logs_of_a_stream_the_runtime_no_longer_lists_reads_it_by_its_id() {
+    fn logs_of_a_project_the_runtime_no_longer_lists_reads_it_by_its_id() {
         let isolated_machine_directories = IsolatedMachineDirectories::new();
         let stub_local_api_server = isolated_machine_directories.serve_stub_local_api(
             a_runtime_holding_the_desk_camera_paging(
@@ -294,7 +294,7 @@ mod against_an_isolated_machine {
         );
 
         let read =
-            isolated_machine_directories.run_tatolab(&["logs", "--stream", "desk-gone-9a8b"]);
+            isolated_machine_directories.run_tatolab(&["logs", "--project", "desk-gone-9a8b"]);
 
         assert!(read.status.success(), "{}", standard_error_text(&read));
         assert_eq!(
@@ -331,9 +331,13 @@ mod against_an_isolated_machine {
                 std::path::Path::new("/srv/desk"),
             ),
         );
-        let following_tatolab = FollowingTatolab::spawn(
-            isolated_machine_directories.tatolab_command(&["logs", "--stream", "camera", "-f"]),
-        );
+        let following_tatolab =
+            FollowingTatolab::spawn(isolated_machine_directories.tatolab_command(&[
+                "logs",
+                "--project",
+                "camera",
+                "-f",
+            ]));
         for message in ["first", "second", "third"] {
             assert_eq!(
                 following_tatolab.next_standard_output_line(message),
@@ -341,7 +345,7 @@ mod against_an_isolated_machine {
             );
         }
 
-        stub_local_api_server.append_stream_log_records(records_saying(&["fourth", "fifth"]));
+        stub_local_api_server.append_project_log_records(records_saying(&["fourth", "fifth"]));
         for message in ["fourth", "fifth"] {
             assert_eq!(
                 following_tatolab.next_standard_output_line(message),

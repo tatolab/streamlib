@@ -281,7 +281,7 @@ jobs:
           paths_affecting_the_workspace_rust_build="$(
             printf '%s\n' "$paths_ci_checks" \
               | grep -Ev '^packages/[^/]+/' \
-              | grep -Ev '^(tests/stream-on-runtime|sdk/tatolab-sdk)/' \
+              | grep -Ev '^(tests/project-on-runtime|sdk/tatolab-sdk)/' \
               | grep -Ev '\.pyi?$' \
               | grep -v '^$' || true
           )"
@@ -746,7 +746,7 @@ jobs:
             --locked --no-default-features --features noq --root target/fixture-relay
 
       - name: The suite's venv, from its lockfile
-        working-directory: tests/stream-on-runtime
+        working-directory: tests/project-on-runtime
         run: uv sync --frozen
 
       # The runtime syncs each scaffolded project's venv, which requires this
@@ -756,7 +756,7 @@ jobs:
       # Every shipped example is played on the GPU rig, for each pull request, by
       # examples-on-the-gpu-rig.yml; this lane's software device is not where they are proven.
       - name: Integration suite (all but rig-only)
-        working-directory: tests/stream-on-runtime
+        working-directory: tests/project-on-runtime
         env:
           UV_FIND_LINKS: ${{ runner.temp }}/tatolab-sdk-dist
         run: >-
@@ -1394,7 +1394,7 @@ jobs:
           rm -rf target/tatolab-runtime
           mkdir -p target/tatolab-runtime
           tar -C target/tatolab-runtime -xzf "$RUNNER_TEMP/tatolab-runtime-unit-under-a-test-root.tar.gz"
-          cd tests/stream-on-runtime
+          cd tests/project-on-runtime
           uv sync --frozen
           .venv/bin/pytest -v -m "not requires_gpu"
 

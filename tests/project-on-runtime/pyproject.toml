@@ -1,0 +1,103 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+# The integration suite: compile a fixture stream, start `tatolabd` on it, and
+# drive it over its local API. Its venv is the venv every fixture stream's
+# node interpreters start from, so it holds `tatolab-sdk`, the stream's
+# own dependencies and the test tooling — and never `tatolab.runtime`, which a
+# node interpreter borrows from the runtime unit's lend.
+[project]
+name = "project-on-runtime-integration-suite"
+version = "0"
+requires-python = ">=3.12"
+dependencies = [
+    "tatolab-sdk",
+    # The audio nodes are modules: a fixture stream that captures or plays
+    # imports them from these distributions, as any stream would.
+    "tatolab-microphone",
+    "tatolab-speaker",
+    # The compositor module's pixel tests run here, on this suite's runtime.
+    "tatolab-compositor",
+    # The camera node the camera, cast-claim and device-exchange fixtures add.
+    "tatolab-camera",
+    # The video codec nodes the codec and wiring fixtures add.
+    "tatolab-h264",
+    "tatolab-h265",
+    # The Opus nodes the codec and wiring fixtures add.
+    "tatolab-opus",
+    # The gateway nodes the relay fixture's streams send and read through.
+    "tatolab-moq",
+    # The test pattern most fixture streams start from.
+    "tatolab-testpattern",
+    # Numba compiles the function nodes the helper placement fixtures wire into a class's read.
+    "numba>=0.61",
+    # The Rust function nodes the helper placement fixtures wire beside them.
+    "rust-function-node-fixture",
+    # The virtual camera the camera tests present.
+    "tatolab-virtualcamera",
+    "pytest>=7.0",
+    "numpy>=2.1",
+    # The OCIO probe runs Core Nodes' OCIO transform and checks it against OCIO's CPU result.
+    "opencolorio>=2.5",
+    # The official MCP Python SDK, whose streamable-HTTP client drives a
+    # node's local API over its Unix socket.
+    "mcp==2.3.0",
+    # The agent loop scripts' runner checks each call's arguments against the
+    # params schema `describe_operations` answered in that session.
+    "jsonschema>=4.26",
+    # A fixture stream's node takes a model as its config class.
+    "pydantic>=2.0",
+]
+
+[dependency-groups]
+# The device-tensor frameworks — torch, and MLX on macOS — installed on the rig with
+# `uv sync --group rig`. PyPI's Linux torch wheels are CUDA builds.
+rig = [
+    # 2.10 is the Metal capsule's floor on macOS: 2.9 maps kDLMetal, 2.10
+    # fixes a sliced import.
+    "torch>=2.10",
+    # The second consumer of the Metal capsule; Apple silicon only.
+    "mlx>=0.32; sys_platform == 'darwin'",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+tatolab-sdk = { path = "../../sdk/tatolab-sdk", editable = true }
+tatolab-microphone = { path = "../../packages/tatolab-microphone" }
+tatolab-speaker = { path = "../../packages/tatolab-speaker" }
+tatolab-compositor = { path = "../../packages/tatolab-compositor", editable = true }
+tatolab-camera = { path = "../../packages/tatolab-camera" }
+tatolab-h264 = { path = "../../packages/streamlib-h264" }
+tatolab-h265 = { path = "../../packages/streamlib-h265" }
+tatolab-opus = { path = "../../packages/tatolab-opus" }
+tatolab-moq = { path = "../../packages/tatolab-moq" }
+tatolab-testpattern = { path = "../../packages/tatolab-testpattern" }
+rust-function-node-fixture = { path = "../../packages/test-fixtures/rust-function-node-module" }
+tatolab-virtualcamera = { path = "../../packages/tatolab-virtualcamera" }
+
+[tool.pytest.ini_options]
+# The suite directory is on the import path, so a fixture stream's
+# `<module>:<Class>` node types import here and, as the project directory the
+# compile document names, in every node interpreter.
+pythonpath = ["."]
+testpaths = ["."]
+markers = [
+    # A runtime's first stream start builds its GPU context on a Vulkan device.
+    # On Linux CI that is the runtime unit's own software device.
+    "requires_gpu: needs a Vulkan device",
+    # What a CI runner cannot give, from the closed list the stream suite's
+    # `test_platform_markers.py` pins. Deselected on the Linux lane with
+    # `-m "not rig_only_capability"`; a test carrying it also carries `requires_gpu`.
+    "rig_only_capability(reason): needs a capability only the rig has — Vulkan Video, DMA-BUF modifiers, CUDA, a camera or an audio device",
+    # The closed list of what macOS does not have, each with its reason. The
+    # stream suite's `test_platform_markers.py` pins it. Skipped off Linux.
+    "linux_only_capability(reason): a capability the closed list names as absent off Linux",
+    # A capability a named open parity ticket brings to macOS. Strict xfail
+    # there, so the ticket's own fix turns it red until the mark comes off.
+    "awaiting_macos_parity(issue): red on macOS until the named parity ticket lands; not run there unless STREAMLIB_RUN_AWAITING_MACOS_PARITY=1",
+    # A test that makes sound through a Mac's real speakers. The standing sweep
+    # there stays silent, so it is skipped on macOS unless someone is listening.
+    "audible_on_macos(reason): plays through a Mac's speakers; skipped on macOS unless STREAMLIB_RUN_ATTENDED_AUDIBLE_TESTS=1",
+]

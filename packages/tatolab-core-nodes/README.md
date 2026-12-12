@@ -80,5 +80,5 @@ VIRTUAL_ENV="$PWD/.venv" uv pip install pytest numpy pillow -e ../../sdk/tatolab
 
 The suite checks each node's group, description and Slang signature, and each stream against
 the nodes and ports the project brings. It compiles no Slang and runs no stream: that takes a
-runtime, and `tests/stream-on-runtime/test_core_nodes_project.py` does it, starting each stream
+runtime, and `tests/project-on-runtime/test_core_nodes_project.py` does it, starting each stream
 here and one of each shader node on `tatolabd`.

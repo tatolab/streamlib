@@ -25,12 +25,12 @@ pub(crate) const DESCRIBE_RUNTIME_TOOL_NAME: &str = "describe_runtime";
 pub(crate) const PROJECT_LOG_RECORDS_FOLLOW_POLL_INTERVAL: std::time::Duration =
     std::time::Duration::from_millis(100);
 
-/// Which of a project's log records a `logs` call reads: the project's, narrowed to one stream
-/// and one stream action when they are given.
+/// Which of a project's log records a `logs` call reads: the project's, narrowed to one project
+/// and one project action when they are given.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ProjectLogRecordsAsked<'asked> {
     pub(crate) project_directory: &'asked Path,
-    pub(crate) stream: Option<&'asked str>,
+    pub(crate) project: Option<&'asked str>,
     pub(crate) action: Option<&'asked str>,
 }
 
@@ -47,7 +47,7 @@ impl ProjectLogRecordsAsked<'_> {
             self.project_directory.display().to_string().into(),
         );
         for (argument_name, argument_value) in [
-            ("project_id", self.stream),
+            ("project_id", self.project),
             ("action", self.action),
             ("after", after),
         ] {
@@ -130,20 +130,20 @@ mod tests {
     fn logs_is_asked_for_the_project_and_only_the_narrowing_given() {
         let every_record = ProjectLogRecordsAsked {
             project_directory: Path::new("/srv/desk"),
-            stream: None,
+            project: None,
             action: None,
         };
         assert_eq!(
             serde_json::Value::Object(every_record.logs_tool_arguments_after(None)),
             json!({"project_directory": "/srv/desk"})
         );
-        let one_stream_action = ProjectLogRecordsAsked {
-            stream: Some("camera-0a1b"),
+        let one_project_action = ProjectLogRecordsAsked {
+            project: Some("camera-0a1b"),
             action: Some("a7"),
             ..every_record
         };
         assert_eq!(
-            serde_json::Value::Object(one_stream_action.logs_tool_arguments_after(Some("2:41"))),
+            serde_json::Value::Object(one_project_action.logs_tool_arguments_after(Some("2:41"))),
             json!({
                 "project_directory": "/srv/desk",
                 "project_id": "camera-0a1b",

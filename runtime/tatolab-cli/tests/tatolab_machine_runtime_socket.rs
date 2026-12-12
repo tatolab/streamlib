@@ -22,7 +22,7 @@ fn the_retired_verbs_and_flags_are_usage_errors() {
             "unexpected argument '--node'",
         ),
         (
-            &["tap", "rig/cam/video", "--stream", "cam"][..],
+            &["tap", "rig/cam/video", "--project", "cam"][..],
             "unrecognized subcommand 'tap'",
         ),
         (
@@ -89,9 +89,9 @@ mod against_an_isolated_machine {
             &["rm", "--dir", project_directory][..],
             &["projects"][..],
             &["graph"][..],
-            &["graph", "--stream", "camera"][..],
-            &["logs", "--stream", "camera"][..],
-            &["logs", "--stream", "camera", "-f"][..],
+            &["graph", "--project", "camera"][..],
+            &["logs", "--project", "camera"][..],
+            &["logs", "--project", "camera", "-f"][..],
             &["mcp"][..],
         ] {
             let refused = isolated_machine_directories.run_tatolab(verb_arguments);

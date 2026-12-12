@@ -75,7 +75,7 @@ fn params_must_be_one_json_object() {
         Err("the params are one JSON object".to_owned())
     );
     assert!(
-        operation_params_argument("{stream")
+        operation_params_argument("{project")
             .unwrap_err()
             .starts_with("not JSON: ")
     );

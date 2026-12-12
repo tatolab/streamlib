@@ -4,7 +4,7 @@
 """`VirtualCameraSink`'s declaration, settings, backend rule, naming, color fields and kernel ABI, with no GPU and no module.
 
 The camera itself is proven on a runtime with the module loaded, by the
-integration suite's `tests/stream-on-runtime/test_virtual_camera_sink.py`.
+integration suite's `tests/project-on-runtime/test_virtual_camera_sink.py`.
 """
 
 import ctypes

@@ -1,11 +1,11 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! `tatolab open`, `reload`, `close`, `rm`, `streams` and
+//! `tatolab open`, `reload`, `close`, `rm`, `projects` and
 //! `clock` run as a user runs them, against a stub local API at an isolated machine's fixed
 //! socket: the tool each calls, the arguments it sends, the one line or table it prints, and how
 //! a refusal reads. A verb naming one
-//! stream resolves its argument through `list_open_projects` — by id, by a display name one stream
+//! project resolves its argument through `list_open_projects` — by id, by a display name one project
 //! holds, or by the working directory — and the tool sees the id alone.
 
 #![cfg(any(target_os = "linux", feature = "machine-directories-under-a-test-root"))]
@@ -24,23 +24,23 @@ use common::stub_local_api_server::{
 };
 use common::tatolab_binary_run::{standard_error_text, standard_output_text};
 
-/// One stream as `list_open_projects` lists it, loaded from `project_directory`.
-fn listed_stream(
-    stream_id: &str,
+/// One project as `list_open_projects` lists it, loaded from `project_directory`.
+fn listed_project(
+    project_id: &str,
     display_name: &str,
     project_directory: &Path,
 ) -> serde_json::Value {
     json!({
-        "project_id": stream_id, "display_name": display_name, "state": "running",
+        "project_id": project_id, "display_name": display_name, "state": "running",
         "location": {"project_directory": project_directory, "project": "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10"},
         "node_count": 3, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null,
             "condition": {"load": "loaded", "health": "healthy", "diagnostics": []},
     })
 }
 
-/// A machine whose runtime lists `listed_streams` and answers `tool_name` with `tool_answer`.
+/// A machine whose runtime lists `listed_projects` and answers `tool_name` with `tool_answer`.
 fn a_runtime_listing_and_answering(
-    listed_streams: Vec<serde_json::Value>,
+    listed_projects: Vec<serde_json::Value>,
     tool_name: &str,
     tool_answer: StubToolAnswer,
 ) -> (IsolatedMachineDirectories, StubLocalApiServer) {
@@ -51,7 +51,7 @@ fn a_runtime_listing_and_answering(
                 (
                     "list_open_projects".to_owned(),
                     vec![StubToolAnswer::tool_result(
-                        &json!({ "projects": listed_streams }).to_string(),
+                        &json!({ "projects": listed_projects }).to_string(),
                     )],
                 ),
                 (tool_name.to_owned(), vec![tool_answer]),
@@ -61,13 +61,13 @@ fn a_runtime_listing_and_answering(
     (isolated_machine_directories, stub_local_api_server)
 }
 
-/// A machine whose runtime holds the one stream `cam` and answers `tool_name` with `tool_answer`.
+/// A machine whose runtime holds the one project `cam` and answers `tool_name` with `tool_answer`.
 fn a_runtime_answering(
     tool_name: &str,
     tool_answer: StubToolAnswer,
 ) -> (IsolatedMachineDirectories, StubLocalApiServer) {
     a_runtime_listing_and_answering(
-        vec![listed_stream("cam", "Camera", Path::new("/srv/cam"))],
+        vec![listed_project("cam", "Camera", Path::new("/srv/cam"))],
         tool_name,
         tool_answer,
     )
@@ -167,7 +167,7 @@ fn a_reload_asked_to_remove_the_unrecorded_imports_without_from_scratch_is_refus
 
 #[test]
 fn open_reload_and_close_queue_their_action_print_it_and_how_to_follow_it_and_return() {
-    for (verb, start_or_reload_tool_name, stream_action_kind) in [
+    for (verb, start_or_reload_tool_name, project_action_kind) in [
         ("open", "open_project", "open"),
         ("reload", "reload_project", "load"),
         ("close", "close_project", "close"),
@@ -190,7 +190,7 @@ fn open_reload_and_close_queue_their_action_print_it_and_how_to_follow_it_and_re
         assert_eq!(
             printed,
             format!(
-                "Rabc-1 queued: {stream_action_kind} of {0}\n  follow it: tatolab logs -f --dir \
+                "Rabc-1 queued: {project_action_kind} of {0}\n  follow it: tatolab logs -f --dir \
                  {0}\n",
                 canonical_project_directory.display()
             )
@@ -218,7 +218,7 @@ fn open_takes_the_project_alone_never_a_function_a_file_a_name_or_a_detach_flag(
         a_runtime_answering("open_project", StubToolAnswer::tool_failure("unreached"));
 
     for refused_arguments in [
-        &["stream.py:main"][..],
+        &["project.py:main"][..],
         &["-f", "other.py"],
         &["--file", "other.py"],
         &["--name", "cam"],
@@ -307,7 +307,7 @@ fn a_refused_cancel_prints_the_runtimes_refusal_and_exits_one() {
     let (isolated_machine_directories, _stub_local_api_server) = a_runtime_answering(
         "cancel_project_action",
         StubToolAnswer::tool_failure(
-            "the stream action `R-1` is a running stop, which has begun unloading its streams \
+            "the project action `R-1` is a running stop, which has begun unloading its projects \
              and cannot be cut short; it ends done",
         ),
     );
@@ -317,8 +317,8 @@ fn a_refused_cancel_prints_the_runtimes_refusal_and_exits_one() {
     assert_eq!(refused.status.code(), Some(1));
     assert_eq!(
         standard_error_text(&refused),
-        "error: cancel_project_action failed: the stream action `R-1` is a running stop, which \
-         has begun unloading its streams and cannot be cut short; it ends done\n"
+        "error: cancel_project_action failed: the project action `R-1` is a running stop, which \
+         has begun unloading its projects and cannot be cut short; it ends done\n"
     );
 }
 
@@ -397,7 +397,7 @@ fn rm_of_a_deleted_project_names_it_as_given() {
 }
 
 #[test]
-fn streams_prints_the_table_of_what_the_runtime_holds() {
+fn projects_prints_the_table_of_what_the_runtime_holds() {
     let (isolated_machine_directories, stub_local_api_server) = a_runtime_answering(
         "list_open_projects",
         StubToolAnswer::tool_result(
@@ -430,7 +430,7 @@ fn streams_prints_the_table_of_what_the_runtime_holds() {
 }
 
 #[test]
-fn streams_says_so_when_the_runtime_holds_none() {
+fn projects_says_so_when_the_runtime_holds_none() {
     let (isolated_machine_directories, _stub_local_api_server) = a_runtime_answering(
         "list_open_projects",
         StubToolAnswer::tool_result(r#"{"projects":[]}"#),
@@ -438,12 +438,12 @@ fn streams_says_so_when_the_runtime_holds_none() {
 
     assert_eq!(
         printed_by_a_successful(&isolated_machine_directories, &["projects"]),
-        "No streams in this runtime.\n"
+        "No projects in this runtime.\n"
     );
 }
 
 #[test]
-fn clock_sends_the_scale_and_says_the_stream_runs_at_it() {
+fn clock_sends_the_scale_and_says_the_project_runs_at_it() {
     let (isolated_machine_directories, stub_local_api_server) = a_runtime_answering(
         "set_project_clock_scale",
         StubToolAnswer::tool_result(&json!({ "project_id": "cam", "scale": 0.25 }).to_string()),
@@ -488,7 +488,7 @@ fn a_scale_that_is_not_finite_is_refused_before_any_call() {
 
 #[test]
 fn a_scale_the_runtime_refused_exits_one_in_its_own_words() {
-    let refusal = "the stream `cam` runs on a real clock; only a scaled clock's scale changes";
+    let refusal = "the project `cam` runs on a real clock; only a scaled clock's scale changes";
     let (isolated_machine_directories, _stub_local_api_server) = a_runtime_answering(
         "set_project_clock_scale",
         StubToolAnswer::tool_failure(refusal),
@@ -505,7 +505,7 @@ fn a_scale_the_runtime_refused_exits_one_in_its_own_words() {
 }
 
 #[test]
-fn a_stream_the_runtime_does_not_hold_is_refused_listing_the_streams_before_any_action() {
+fn a_project_the_runtime_does_not_hold_is_refused_listing_the_projects_before_any_action() {
     let (isolated_machine_directories, stub_local_api_server) = a_runtime_answering(
         "set_project_clock_scale",
         StubToolAnswer::tool_result(&json!({ "project_id": "cam", "scale": 0.5 }).to_string()),
@@ -516,7 +516,7 @@ fn a_stream_the_runtime_does_not_hold_is_refused_listing_the_streams_before_any_
     assert_eq!(refused.status.code(), Some(1));
     assert_eq!(
         standard_error_text(&refused),
-        "error: no stream in this runtime has the id or the display name \"nope\":\n  cam  \
+        "error: no project in this runtime has the id or the display name \"nope\":\n  cam  \
          \"Camera\"\n"
     );
     assert_eq!(
@@ -526,11 +526,11 @@ fn a_stream_the_runtime_does_not_hold_is_refused_listing_the_streams_before_any_
 }
 
 #[test]
-fn an_empty_stream_argument_is_refused_and_never_falls_back_to_the_working_directory() {
+fn an_empty_project_argument_is_refused_and_never_falls_back_to_the_working_directory() {
     let project_directory = tempfile::tempdir().unwrap();
     let canonical_project_directory = project_directory.path().canonicalize().unwrap();
     let (isolated_machine_directories, stub_local_api_server) = a_runtime_listing_and_answering(
-        vec![listed_stream(
+        vec![listed_project(
             "hello-main-3f2a9c",
             "main",
             &canonical_project_directory,
@@ -549,7 +549,7 @@ fn an_empty_stream_argument_is_refused_and_never_falls_back_to_the_working_direc
 
     assert_eq!(refused.status.code(), Some(1));
     assert!(
-        standard_error_text(&refused).contains("an empty stream argument names no stream"),
+        standard_error_text(&refused).contains("an empty project argument names no project"),
         "{}",
         standard_error_text(&refused)
     );
@@ -560,11 +560,11 @@ fn an_empty_stream_argument_is_refused_and_never_falls_back_to_the_working_direc
 }
 
 #[test]
-fn a_display_name_one_stream_holds_reaches_the_tool_as_that_streams_id() {
+fn a_display_name_one_project_holds_reaches_the_tool_as_that_projects_id() {
     let (isolated_machine_directories, stub_local_api_server) = a_runtime_listing_and_answering(
         vec![
-            listed_stream("hello-main-3f2a9c", "Hello camera", Path::new("/srv/hello")),
-            listed_stream("desk-main-0a1b2c", "Desk", Path::new("/srv/desk")),
+            listed_project("hello-main-3f2a9c", "Hello camera", Path::new("/srv/hello")),
+            listed_project("desk-main-0a1b2c", "Desk", Path::new("/srv/desk")),
         ],
         "set_project_clock_scale",
         StubToolAnswer::tool_result(
@@ -583,16 +583,16 @@ fn a_display_name_one_stream_holds_reaches_the_tool_as_that_streams_id() {
     );
 }
 
-/// In a project directory one stream was loaded from, a verb naming a stream acts on it
+/// In a project directory one project was loaded from, a verb naming a project acts on it
 /// without naming it.
 #[test]
-fn a_stream_verb_acts_on_the_stream_loaded_from_the_working_directory_when_none_is_named() {
+fn a_project_verb_acts_on_the_project_loaded_from_the_working_directory_when_none_is_named() {
     let project_directory = tempfile::tempdir().unwrap();
     let canonical_project_directory = project_directory.path().canonicalize().unwrap();
     let (isolated_machine_directories, stub_local_api_server) = a_runtime_listing_and_answering(
         vec![
-            listed_stream("hello-main-3f2a9c", "main", &canonical_project_directory),
-            listed_stream("desk-main-0a1b2c", "main", Path::new("/srv/desk")),
+            listed_project("hello-main-3f2a9c", "main", &canonical_project_directory),
+            listed_project("desk-main-0a1b2c", "main", Path::new("/srv/desk")),
         ],
         "set_project_clock_scale",
         StubToolAnswer::tool_result(
@@ -619,13 +619,13 @@ fn a_stream_verb_acts_on_the_stream_loaded_from_the_working_directory_when_none_
 }
 
 #[test]
-fn a_directory_several_streams_were_loaded_from_is_refused_listing_them_and_nothing_is_called() {
+fn a_directory_several_projects_were_loaded_from_is_refused_listing_them_and_nothing_is_called() {
     let project_directory = tempfile::tempdir().unwrap();
     let canonical_project_directory = project_directory.path().canonicalize().unwrap();
     let (isolated_machine_directories, stub_local_api_server) = a_runtime_listing_and_answering(
         vec![
-            listed_stream("rig-front-0a1b2c", "front", &canonical_project_directory),
-            listed_stream("rig-back-9f8e7d", "back", &canonical_project_directory),
+            listed_project("rig-front-0a1b2c", "front", &canonical_project_directory),
+            listed_project("rig-back-9f8e7d", "back", &canonical_project_directory),
         ],
         "set_project_clock_scale",
         StubToolAnswer::tool_result(
@@ -643,7 +643,7 @@ fn a_directory_several_streams_were_loaded_from_is_refused_listing_them_and_noth
     assert_eq!(
         standard_error_text(&refused),
         format!(
-            "error: 2 streams in this runtime were loaded from {}; name one by its id:\n  \
+            "error: 2 projects in this runtime were loaded from {}; name one by its id:\n  \
              rig-front-0a1b2c  \"front\"\n  rig-back-9f8e7d  \"back\"\n",
             canonical_project_directory.display()
         )
@@ -655,11 +655,11 @@ fn a_directory_several_streams_were_loaded_from_is_refused_listing_them_and_noth
 }
 
 #[test]
-fn a_display_name_several_streams_hold_is_refused_listing_their_ids() {
+fn a_display_name_several_projects_hold_is_refused_listing_their_ids() {
     let (isolated_machine_directories, stub_local_api_server) = a_runtime_listing_and_answering(
         vec![
-            listed_stream("hello-main-3f2a9c", "main", Path::new("/srv/hello")),
-            listed_stream("desk-main-0a1b2c", "main", Path::new("/srv/desk")),
+            listed_project("hello-main-3f2a9c", "main", Path::new("/srv/hello")),
+            listed_project("desk-main-0a1b2c", "main", Path::new("/srv/desk")),
         ],
         "set_project_clock_scale",
         StubToolAnswer::tool_result("{}"),
@@ -670,7 +670,7 @@ fn a_display_name_several_streams_hold_is_refused_listing_their_ids() {
     assert_eq!(refused.status.code(), Some(1));
     assert_eq!(
         standard_error_text(&refused),
-        "error: 2 streams are shown as \"main\"; name one by its id:\n  hello-main-3f2a9c  \
+        "error: 2 projects are shown as \"main\"; name one by its id:\n  hello-main-3f2a9c  \
          \"main\"\n  desk-main-0a1b2c  \"main\"\n"
     );
     assert_eq!(

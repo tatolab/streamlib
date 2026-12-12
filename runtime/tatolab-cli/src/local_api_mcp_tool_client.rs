@@ -3,7 +3,7 @@
 
 //! `tatolab`'s MCP client of the machine's runtime: `rmcp`'s client over the runtime's local API
 //! socket, at the latest revision — one request per call over `POST /mcp`, or a connection of its
-//! own over the `/mcp/stdio` upgrade, which `dev` holds for as long as it follows a stream.
+//! own over the `/mcp/stdio` upgrade, which `dev` holds for as long as it follows a project.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -32,7 +32,7 @@ const CALL_OPERATION_TOOL_NAME: &str = "call_operation";
 /// address.
 const LOCAL_API_MCP_URI_AUTHORITY: &str = "localhost";
 
-/// Bounds every one-shot verb's tool call and connect: none waits for a stream action to run.
+/// Bounds every one-shot verb's tool call and connect: none waits for a project action to run.
 pub(crate) const ONE_SHOT_VERB_TOOL_CALL_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How long `tatolab check` waits for the runtime's answer: past the 60 seconds a check may run
@@ -737,7 +737,7 @@ mod tests {
     #[test]
     fn a_tool_level_error_is_raised_not_returned_as_a_result() {
         let stub_local_api_server = StubLocalApiServer::serve_answering_every_tool_call_with(
-            StubToolAnswer::tool_failure("no stream named `nope` is loaded"),
+            StubToolAnswer::tool_failure("no comp named `nope` is loaded"),
         );
 
         let tool_failure = call_one_local_api_tool(
@@ -751,7 +751,7 @@ mod tests {
         assert_eq!(
             tool_failure,
             LocalApiMcpToolClientFailure::tool_call_failed(
-                "graph failed: no stream named `nope` is loaded".to_owned()
+                "graph failed: no comp named `nope` is loaded".to_owned()
             )
         );
     }
@@ -808,7 +808,7 @@ mod tests {
             "refusal_code": "refused",
             "action": "graph",
             "suggested_call": { "operation": "list_open_projects", "params": {} },
-            "runtime_words": "no stream named \"nope\" is loaded",
+            "runtime_words": "no comp named \"nope\" is loaded",
         });
         assert_eq!(
             first_text_block_of_tool_result(
@@ -818,7 +818,7 @@ mod tests {
                 )])
             ),
             Err(LocalApiMcpToolClientFailure::tool_call_failed(
-                "graph failed: no stream named \"nope\" is loaded".to_owned()
+                "graph failed: no comp named \"nope\" is loaded".to_owned()
             ))
         );
         assert_eq!(

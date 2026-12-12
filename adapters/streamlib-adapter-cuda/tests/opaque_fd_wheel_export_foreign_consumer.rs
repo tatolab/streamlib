@@ -65,8 +65,8 @@ fn repository_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-fn stream_on_runtime_suite_directory() -> PathBuf {
-    repository_root().join("tests/stream-on-runtime")
+fn project_on_runtime_suite_directory() -> PathBuf {
+    repository_root().join("tests/project-on-runtime")
 }
 
 fn runtime_unit_directory() -> PathBuf {
@@ -318,11 +318,11 @@ fn start_the_probe_stream_and_accept_its_handoff(
     probe_stream: &str,
     display_name: &str,
 ) -> Option<ProbeHandoffUnderTest> {
-    let suite_venv_interpreter = stream_on_runtime_suite_directory().join(".venv/bin/python");
+    let suite_venv_interpreter = project_on_runtime_suite_directory().join(".venv/bin/python");
     assert!(
         suite_venv_interpreter.exists(),
         "no integration suite venv at {suite_venv_interpreter:?}; run `uv sync` in \
-         tests/stream-on-runtime"
+         tests/project-on-runtime"
     );
     let tatolabd = runtime_unit_directory().join("bin/tatolabd");
     let tatolab = runtime_unit_directory().join("bin/tatolab");
@@ -436,7 +436,7 @@ fn start_the_probe_stream_and_accept_its_handoff(
     let tatolab_run_process = Command::new(&tatolab)
         .arg("open")
         .arg("--dir")
-        .arg(stream_on_runtime_suite_directory())
+        .arg(project_on_runtime_suite_directory())
         .arg("--name")
         .arg(display_name)
         .arg(format!("device_exchange_streams.py:{probe_stream}"))
