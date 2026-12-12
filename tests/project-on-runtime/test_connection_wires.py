@@ -7,6 +7,7 @@ field reaches the spoke as the hub, straight and through Set Variable and Get Va
 import pytest
 
 import connection_wire_projects
+from tatolab.sdk._exposed_name_cast import cast_exposed_name_to_url_safe
 
 pytestmark = pytest.mark.requires_gpu
 
@@ -23,8 +24,9 @@ def test_a_hub_wired_into_a_spoke_reaches_it_straight_and_through_a_variable(
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
 
-    # The hub runs in the comp its function writes, so a spoke reads it by its path there.
-    hub_as_it_runs = (
+    # The hub runs in the comp its function writes, so a spoke reads it by the cast of its path
+    # there, the name it runs under.
+    hub_as_it_runs = cast_exposed_name_to_url_safe(
         f"{connection_wire_projects.a_hub_wired_into_one_spoke_and_through_a_variable_into_another.__name__}"
         f"/{connection_wire_projects.HUB_NAME}"
     )
