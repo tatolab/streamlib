@@ -551,7 +551,12 @@ impl LoadedStreamInThisRuntime {
             .machine_name
             .name()
             .to_string();
-        let (mut graph_response, stateful_function_nodes_by_node_uuid, value_of_each_graph_input) =
+        let (
+            mut graph_response,
+            stateful_function_nodes_by_node_uuid,
+            value_of_each_graph_input,
+            comp_of_each_running_node,
+        ) =
             self.compiler.scope(|graph, _tx| {
                 let stateful_function_nodes_by_node_uuid: HashMap<uuid::Uuid, Vec<String>> =
                     graph
@@ -575,6 +580,7 @@ impl LoadedStreamInThisRuntime {
                     graph.to_graph_response(machine_name),
                     stateful_function_nodes_by_node_uuid,
                     the_value_of_each_graph_input(graph),
+                    the_comp_of_each_running_node(graph),
                 )
             });
         graph_response.references = self.reference_edges_the_nodes_hold(&graph_response.nodes);
@@ -584,7 +590,10 @@ impl LoadedStreamInThisRuntime {
         );
         self.graph_only_nodes_as_drawn
             .lock()
-            .render_into(&mut graph_response);
+            .render_into_with_each_comps_running_nodes(
+                &mut graph_response,
+                &comp_of_each_running_node,
+            );
         render_the_value_of_each_graph_input_into(
             &mut graph_response.nodes,
             value_of_each_graph_input,
@@ -664,6 +673,26 @@ impl LoadedStreamInThisRuntime {
             })
             .collect()
     }
+}
+
+/// The comp each node of `graph`, an open project's, runs in, by its cast name: none for any
+/// other graph.
+fn the_comp_of_each_running_node(
+    graph: &crate::core::graph::Graph,
+) -> HashMap<String, crate::core::graph::graph_fragment_flattening::RunningNodeOfAComp> {
+    if !graph.is_a_projects_root() {
+        return HashMap::new();
+    }
+    graph
+        .nodes()
+        .filter_map(|node| {
+            let running = crate::core::graph::graph_fragment_flattening::RunningNodeOfAComp::of_the_running_name(
+                &node.display_name,
+            )?;
+            let cast = cast_exposed_name_to_url_safe(&node.display_name).ok()?.into_owned();
+            Some((cast, running))
+        })
+        .collect()
 }
 
 /// The message a caught panic carried, when it carried one as text.

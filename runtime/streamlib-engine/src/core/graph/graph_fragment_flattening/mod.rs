@@ -62,6 +62,31 @@ pub enum WhatAnOutputOfAFragmentReads {
     },
 }
 
+/// A running node of a comp an open project's root places: the comp's name, as the root
+/// places it, and the node's own name in the comp.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunningNodeOfAComp {
+    /// The name the root places the comp under.
+    pub comp: String,
+    /// The node's name in the comp.
+    pub own_name: String,
+}
+
+impl RunningNodeOfAComp {
+    /// The comp and own name a running node's name, `<comp>/<name>`, gives it; `None` for a
+    /// name holding no comp, and for one of a node inside a fragment the comp holds.
+    pub fn of_the_running_name(running_name: &str) -> Option<Self> {
+        let (comp, own_name) = running_name.split_once(GRAPH_FRAGMENT_NODE_PATH_SEPARATOR)?;
+        if own_name.contains(GRAPH_FRAGMENT_NODE_PATH_SEPARATOR) {
+            return None;
+        }
+        Some(Self {
+            comp: comp.to_owned(),
+            own_name: own_name.to_owned(),
+        })
+    }
+}
+
 /// One fragment as drawn, with what its interface declares, so `graph` renders it back.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GraphFragmentAsDrawn {
@@ -465,6 +490,86 @@ impl GraphFragmentAsDrawn {
         }
     }
 
+    /// Bring `container`, this comp as its stored document renders it, to what its comp runs
+    /// now: each running node of the comp an edit added live taken out of
+    /// `running_nodes_by_cast_name` and rendered in it, each node and link an edit took out
+    /// live left out, and each link between two of its running nodes an edit made live
+    /// rendered in it.
+    fn render_what_its_comp_runs_now_into(
+        &self,
+        container: &mut GraphNodeOutput,
+        running_nodes_by_cast_name: &mut HashMap<String, GraphNodeOutput>,
+        running_links: &[LinkOutput],
+        comp_of_each_running_node: &HashMap<String, RunningNodeOfAComp>,
+    ) {
+        if comp_of_each_running_node.is_empty() {
+            return;
+        }
+        let Some(fragment) = container.fragment.as_mut() else {
+            return;
+        };
+        let own_name_of_each_running_node: HashMap<&str, String> = comp_of_each_running_node
+            .iter()
+            .filter(|(_, running)| running.comp == self.path_of_names)
+            .map(|(cast_name, running)| (cast_name.as_str(), cast_or_as_written(&running.own_name)))
+            .collect();
+        let running_own_names: HashSet<&str> = own_name_of_each_running_node
+            .values()
+            .map(String::as_str)
+            .collect();
+        let stored = self.node.fragment.clone().unwrap_or_default();
+        let runs_nothing_of_its_own = |own_name: &str| {
+            stored.nodes.iter().any(|node| {
+                cast_or_as_written(&node.name) == own_name
+                    && (node.fragment.is_some()
+                        || streamlib_node_schema::is_a_node_type_of_the_graph_itself(
+                            node.node_type.as_str(),
+                        ))
+            })
+        };
+        fragment.nodes.retain(|node| {
+            running_own_names.contains(node.name.as_str()) || runs_nothing_of_its_own(&node.name)
+        });
+        let mut added_live: Vec<(&str, &String)> = own_name_of_each_running_node
+            .iter()
+            .filter(|(cast_name, _)| running_nodes_by_cast_name.contains_key(**cast_name))
+            .map(|(cast_name, own_name)| (*cast_name, own_name))
+            .collect();
+        added_live.sort();
+        for (cast_name, own_name) in added_live {
+            if let Some(mut running) = running_nodes_by_cast_name.remove(cast_name) {
+                running.name = own_name.clone();
+                fragment.nodes.push(running);
+            }
+        }
+        let own_name_of = |cast_name: &str| own_name_of_each_running_node.get(cast_name);
+        let between_two_running_nodes = |link: &LinkOutput| {
+            running_own_names.contains(link.source.node.as_str())
+                && running_own_names.contains(link.target.node.as_str())
+        };
+        let running_inside: Vec<LinkOutput> = running_links
+            .iter()
+            .filter_map(|running| {
+                let mut inside = running.clone();
+                inside.source.node = own_name_of(&running.source.node)?.clone();
+                inside.target.node = own_name_of(&running.target.node)?.clone();
+                Some(inside)
+            })
+            .collect();
+        let runs_as = |link: &LinkOutput, running: &LinkOutput| {
+            ends_match(&running.source, &link.source) && ends_match(&running.target, &link.target)
+        };
+        fragment.links.retain(|link| {
+            !between_two_running_nodes(link)
+                || running_inside.iter().any(|running| runs_as(link, running))
+        });
+        for running in running_inside {
+            if !fragment.links.iter().any(|link| runs_as(link, &running)) {
+                fragment.links.push(running);
+            }
+        }
+    }
+
     fn name_of_a_node_it_holds(&self, node_name: &str) -> String {
         format!(
             "{}{GRAPH_FRAGMENT_NODE_PATH_SEPARATOR}{node_name}",
@@ -771,6 +876,17 @@ impl GraphFragmentsAsDrawn {
     /// nodes and every link with an end on one taken out, and the fragment put back where it
     /// was drawn as one container holding them, with each drawn link to it.
     pub fn render_into(&self, graph_response: &mut GraphResponse) {
+        self.render_into_with_each_comps_running_nodes(graph_response, &HashMap::new());
+    }
+
+    /// [`Self::render_into`], each comp an open project's root places holding every running
+    /// node `comp_of_each_running_node` places in it, by its cast name, beside the name it
+    /// has in the comp: the ones an edit added live among them, and none an edit took out.
+    pub fn render_into_with_each_comps_running_nodes(
+        &self,
+        graph_response: &mut GraphResponse,
+        comp_of_each_running_node: &HashMap<String, RunningNodeOfAComp>,
+    ) {
         if self.fragments.is_empty() {
             return;
         }
@@ -778,6 +894,18 @@ impl GraphFragmentsAsDrawn {
         for fragment in &self.fragments {
             fragment.running_node_names_cast(&mut running_node_names_cast);
         }
+        let comps_placed: HashSet<&str> = self
+            .fragments
+            .iter()
+            .filter(|fragment| fragment.placed_by_a_projects_root)
+            .map(|fragment| fragment.path_of_names.as_str())
+            .collect();
+        running_node_names_cast.extend(
+            comp_of_each_running_node
+                .iter()
+                .filter(|(_, running)| comps_placed.contains(running.comp.as_str()))
+                .map(|(cast_name, _)| cast_name.clone()),
+        );
         let mut running_nodes_by_cast_name = HashMap::new();
         graph_response.nodes.retain(|node| {
             if running_node_names_cast.contains(&node.name) {
@@ -797,8 +925,16 @@ impl GraphFragmentsAsDrawn {
             true
         });
         for fragment in &self.fragments {
-            let container =
+            let mut container =
                 fragment.rendered_as_a_container(&mut running_nodes_by_cast_name, &running_links);
+            if fragment.placed_by_a_projects_root {
+                fragment.render_what_its_comp_runs_now_into(
+                    &mut container,
+                    &mut running_nodes_by_cast_name,
+                    &running_links,
+                    comp_of_each_running_node,
+                );
+            }
             let position = fragment
                 .position_among_its_levels_nodes
                 .min(graph_response.nodes.len());
