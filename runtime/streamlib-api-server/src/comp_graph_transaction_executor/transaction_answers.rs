@@ -8,8 +8,8 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 
 /// What the answer of a graph transaction names beside the operations it applied: the `as` of
 /// each node added, why a `connect` inserted each node it added on its link, each input value
-/// set that a link overrides, and why each link made without being judged was, by its stream id
-/// and the link as that stream draws it.
+/// set that a link overrides, and why each link made without being judged was, by its project id
+/// and the link as that project draws it.
 pub(super) struct WhatAnAnswerNamesBesideItsOperations<'named> {
     pub(super) what_the_answer_names_of_each_added_node:
         &'named HashMap<Uuid, WhatTheAnswerNamesOfAnAddedNode>,
@@ -32,7 +32,7 @@ pub(super) fn the_links_an_operation_makes(
 
 impl CompGraphTransactionExecutor<'_> {
     /// The answer of `applied_before`, the transaction of the project `project_repository` holds an action sent
-    /// again under its key first applied: each edit of a loaded stream under its stream id, each
+    /// again under its key first applied: each edit of a loaded project under its project id, each
     /// input value set that a link overrode, each node a `connect` inserted on its link, and why
     /// each link made without being judged was, as its first answer named them.
     pub(super) fn the_answer_of_a_graph_transaction_applied_before(
@@ -175,7 +175,7 @@ impl CompGraphTransactionExecutor<'_> {
                             Err(unreadable) => {
                                 tracing::warn!(
                                     stream = %project_id,
-                                    "a link was connected and its stream's graph could not \
+                                    "a link was connected and its comp's graph could not \
                                      be read to say what state it is in: {unreadable}"
                                 );
                                 None

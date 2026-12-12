@@ -44,7 +44,7 @@ class BeatCue:
 )
 @node
 def Beat(
-    seconds: Annotated[float, Description("The stream's clock, in seconds.")] = 0.0,
+    seconds: Annotated[float, Description("The project's clock, in seconds.")] = 0.0,
     beats_per_minute: Annotated[
         float,
         NumberRange(minimum=30.0, maximum=240.0),

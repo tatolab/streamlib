@@ -8,12 +8,12 @@ use streamlib::sdk::descriptors::NodeClassImportPath;
 
 use super::*;
 
-/// Why an edit inside a placed stream, or placing one, is refused live.
+/// Why an edit inside a placed comp, or placing one, is refused live.
 pub(super) const DOCUMENTS_FIRST: &str =
     "it is made on the project's graph documents, with `mode` `commit`";
 
 /// What a transaction has staged so far, which each of its actions reads and adds to: the
-/// loaded streams it edits, the graph of each stream it edits that is not running, the streams
+/// loaded comps it edits, the graph of each comp it edits that is not running, the comps
 /// taking their edits through their staged graph, the project it is committed to, and the
 /// node each `as` names, the `as` of each node added, and why a `connect` inserted each node it
 /// added on its link.
@@ -132,7 +132,7 @@ impl CompGraphTransactionExecutor<'_> {
         Ok(())
     }
 
-    /// The node `node`, a UUID, at `level` of the loaded stream `project_id`, as the graph
+    /// The node `node`, a UUID, at `level` of the loaded comp `project_id`, as the graph
     /// documents hold it before the transaction; `None` when they hold none.
     fn the_node_the_documents_hold(
         &self,
@@ -179,7 +179,7 @@ impl CompGraphTransactionExecutor<'_> {
     }
 }
 
-/// Whether the engine checks the input values of `node`: every node but a stream fragment and
+/// Whether the engine checks the input values of `node`: every node but a comp fragment and
 /// a node of a type the graph resolves itself, whose input values the runtime reads itself.
 pub(super) fn its_input_values_are_checked(node: &CompGraphDocumentNode) -> bool {
     node.fragment.is_none()
@@ -207,7 +207,7 @@ pub(super) fn the_link_overriding_the_input(
         })
 }
 
-/// What node `node` of a running stream holds on its input `input`: the input value it saves
+/// What node `node` of a running project holds on its input `input`: the input value it saves
 /// and the value set live over it; so a set made on the running node is reversed to the saved
 /// value with the live one set live again.
 pub(super) struct ValueARunningInputHolds {
@@ -215,7 +215,7 @@ pub(super) struct ValueARunningInputHolds {
     pub(super) live: Option<Value>,
 }
 
-/// What node `node` of `rendered_graph`, a running stream's `graph` render, holds on its input
+/// What node `node` of `rendered_graph`, a running comp's `graph` render, holds on its input
 /// `input`, saved and live; neither when the render holds no such node.
 pub(super) fn the_value_a_running_node_holds_on_the_input(
     rendered_graph: &Value,
@@ -284,7 +284,7 @@ fn the_node_type_of(node: &CompGraphDocumentNode) -> Result<NodeClassImportPath,
 }
 
 /// Refuse `value`, set on input `input` of `set_on`, or on its member `member` when one is
-/// named, with `None` taking it off, when the input does not take it, as the stream
+/// named, with `None` taking it off, when the input does not take it, as the project
 /// `project_runtime_operations` runs resolves the node's type; the value is at `refused_params_pointer`
 /// in the action's params, and in none when the runtime made the set itself, as an undo or redo
 /// does.

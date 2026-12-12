@@ -82,7 +82,7 @@ fn the_bundle_member_link_node_types_registered() {
     });
 }
 
-/// A project whose stream `main` holds the nodes `nodes`, each its UUID, name and type, linked by
+/// A project whose comp `main` holds the nodes `nodes`, each its UUID, name and type, linked by
 /// `links`.
 fn a_project_whose_main_comp_holds(
     nodes: &[(&str, &str, &str)],
@@ -96,7 +96,7 @@ fn a_project_whose_main_comp_holds(
     ProjectWithGraphDocuments::holding(json!({ "comp": "main", "nodes": nodes, "links": links }))
 }
 
-/// A project whose stream `main` holds a `sensor` giving a reading on `reading` and a `meter`
+/// A project whose comp `main` holds a `sensor` giving a reading on `reading` and a `meter`
 /// taking a Float on `level`, linked by `links`.
 fn a_project_whose_main_comp_holds_a_sensor_and_a_meter(links: Value) -> ProjectWithGraphDocuments {
     a_project_whose_main_comp_holds(

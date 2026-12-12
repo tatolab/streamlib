@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Loading streams into the engine, finding a loaded one, and the refusals a load can meet.
+//! Loading projects into the engine, finding a loaded one, and the refusals a load can meet.
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -26,11 +26,11 @@ impl Runner {
     /// Load `graph` as a stream: built in a scope of its own and published to
     /// the stream table only once every node and link is in.
     ///
-    /// The stream's id — `load_options`' key, else the graph's name, cast
+    /// The comp's id — `load_options`' key, else the graph's name, cast
     /// URL-safe — is refused when it casts to nothing, when there is none, and
-    /// when a stream of that id is loaded; a graph holding no node loads as an
-    /// empty stream. A load refused anywhere after that is torn down through the
-    /// stream's own stop and inserts nothing.
+    /// when a comp of that id is loaded; a graph holding no node loads as an
+    /// empty project. A load refused anywhere after that is torn down through the
+    /// project's own stop and inserts nothing.
     pub fn load_comp_from_graph_snapshot(
         &self,
         graph: &GraphSnapshot,
@@ -44,8 +44,8 @@ impl Runner {
         self.insert_a_complete_project(stream)
     }
 
-    /// Load `graph` as a stream on a thread of its own while this one watches
-    /// for a machine shutdown request. Once one is seen the stream being
+    /// Load `graph` as a comp on a thread of its own while this one watches
+    /// for a machine shutdown request. Once one is seen the project being
     /// loaded — which is in no table the machine's walk reaches — is walked to
     /// the machine's level and its describes interrupted. A load a machine
     /// shutdown cut short is abandoned without a refusal.
@@ -63,7 +63,7 @@ impl Runner {
     }
 
     /// [`Self::load_comp_from_graph_snapshot_unless_a_machine_shutdown_is_requested`],
-    /// the stream held as `holding` from the moment it enters the table, the
+    /// the project held as `holding` from the moment it enters the table, the
     /// load abandoned once `is_interrupted` reports true.
     pub(in crate::core::runtime) fn load_project_held_as_unless_interrupted(
         &self,
@@ -82,7 +82,7 @@ impl Runner {
             // the load rather than refusing it.
             Err(build_refusal) if is_interrupted() => {
                 tracing::info!(
-                    "{} before the stream loaded, so it was never loaded; building it reported: \
+                    "{} before the project loaded, so it was never loaded; building it reported: \
                      {build_refusal}",
                     what_interrupted_a_load()
                 );
@@ -132,7 +132,7 @@ impl Runner {
                 tear_down_a_project_that_never_entered_the_table(&stream);
             }
             Err(interrupted_load) => tracing::info!(
-                "{} while the stream loaded, so it was never started; the interrupted load \
+                "{} while the project loaded, so it was never started; the interrupted load \
                  reported: {interrupted_load}",
                 what_interrupted_a_load()
             ),
@@ -140,8 +140,8 @@ impl Runner {
         Ok(ProjectLoadObservingInterrupts::AbandonedForAnInterrupt)
     }
 
-    /// Load an empty stream a Rust host builds in code, published to the
-    /// stream table at once. `load_options` must name it.
+    /// Load an empty project a Rust host builds in code, published to the
+    /// project table at once. `load_options` must name it.
     pub fn load_an_empty_project(
         &self,
         load_options: OptionsForLoadingOneProject,
@@ -152,7 +152,7 @@ impl Runner {
         )
     }
 
-    /// Load an empty stream whose teardown watchdog fires after
+    /// Load an empty project whose teardown watchdog fires after
     /// `teardown_watchdog_budget` rather than the engine's budget.
     #[cfg(test)]
     pub(crate) fn load_an_empty_project_whose_teardown_watchdog_fires_after(
@@ -182,8 +182,8 @@ impl Runner {
         self.insert_a_complete_project(stream)
     }
 
-    /// The loaded stream whose id is exactly `project_id`, refused naming the
-    /// ids of the streams that are loaded.
+    /// The loaded project whose id is exactly `project_id`, refused naming the
+    /// ids of the projects that are loaded.
     pub fn loaded_project_of_the_id(
         &self,
         project_id: &str,
@@ -191,13 +191,13 @@ impl Runner {
         self.loaded_project_of_the_id_when_loaded(project_id)
             .ok_or_else(|| {
                 Error::NotFound(format!(
-                    "no stream with the id `{project_id}` is loaded in this runtime. Loaded: {}",
+                    "no project with the id `{project_id}` is loaded in this runtime. Loaded: {}",
                     self.loaded_project_ids_listed_for_a_refusal()
                 ))
             })
     }
 
-    /// The loaded stream whose id is exactly `project_id`, if one is loaded.
+    /// The loaded project whose id is exactly `project_id`, if one is loaded.
     pub(in crate::core::runtime) fn loaded_project_of_the_id_when_loaded(
         &self,
         project_id: &str,
@@ -206,7 +206,7 @@ impl Runner {
             .loaded_project_of_the_id_when_loaded(project_id)
     }
 
-    /// Every loaded stream, read under one lock of the stream table.
+    /// Every loaded project, read under one lock of the project table.
     pub fn every_loaded_project(&self) -> Vec<Arc<LoadedProjectInThisRuntime>> {
         self.engine_resources_shared_by_every_project
             .every_loaded_project()
@@ -359,7 +359,7 @@ impl Runner {
         }
         Err(Error::Runtime(format!(
             "the project `{requested_project_id}` was not loaded: the machine is shutting every \
-             stream down"
+             project down"
         )))
     }
 

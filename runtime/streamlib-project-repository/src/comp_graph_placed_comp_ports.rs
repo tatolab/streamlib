@@ -1,9 +1,9 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The ports of a node placing a stream are its stream's `GraphInput` and `GraphOutput` nodes.
+//! The ports of a node placing a comp are its comp's `GraphInput` and `GraphOutput` nodes.
 //! On disk, a link onto one names the interface node by its UUID, so a port renamed inside the
-//! placed stream keeps every link onto it; read, the link names the port by the name the
+//! placed comp keeps every link onto it; read, the link names the port by the name the
 //! interface node declares now.
 
 use std::collections::HashMap;
@@ -43,7 +43,7 @@ impl PlacedCompPortDirection {
     }
 }
 
-/// Each `GraphInput` and `GraphOutput` node of a placed stream, by UUID, with the port it
+/// Each `GraphInput` and `GraphOutput` node of a placed comp, by UUID, with the port it
 /// declares on the node placing the stream.
 pub(crate) struct PortsAPlacedCompDeclares {
     port_of_each_interface_node: Vec<(Uuid, PlacedCompPortDirection, String)>,
@@ -122,9 +122,9 @@ pub(crate) fn the_project_a_placing_node_holds(node_object: &Map<String, Value>)
         .filter(|held_project| !held_project.is_null())
 }
 
-/// Each end of `links`, links of the level holding `nodes`, on a node placing a stream, its
+/// Each end of `links`, links of the level holding `nodes`, on a node placing a comp, its
 /// port given the name `renamed_port` gives it from the ports `ports_of` reads that node's
-/// stream to declare; an end it gives none, or on a node whose stream does not read, is left as
+/// project to declare; an end it gives none, or on a node whose project does not read, is left as
 /// it is.
 pub(crate) fn each_end_on_a_placing_node_renamed<Refusal>(
     nodes: &[Value],
@@ -197,9 +197,9 @@ pub(crate) fn each_link_onto_a_placed_comp_named_by_its_interface_node(
     );
 }
 
-/// Each link end, at any depth of `value`, on a node placing a stream that names its port by
+/// Each link end, at any depth of `value`, on a node placing a comp that names its port by
 /// the UUID of an interface node, named by the port that node declares in the ports `ports_of`
-/// reads the node's stream to declare; an end naming an interface node the stream does not hold
+/// reads the node's comp to declare; an end naming an interface node the comp does not hold
 /// is left as it is. The placing nodes are those `value` holds and `placing_nodes_beside`.
 pub(crate) fn each_link_onto_a_placed_comp_named_by_its_port(
     value: &mut Value,
@@ -219,7 +219,7 @@ pub(crate) fn each_link_onto_a_placed_comp_named_by_its_port(
     );
 }
 
-/// Each node placing a stream that `value` holds at any depth, by its UUID, with the stream it
+/// Each node placing a comp that `value` holds at any depth, by its UUID, with the comp it
 /// holds.
 pub(crate) fn each_placing_node_in(value: &Value, placing_nodes: &mut Vec<(Uuid, Value)>) {
     match value {
@@ -388,7 +388,7 @@ pub(crate) fn the_refusal_of_an_interface_node_the_placed_comp_does_not_hold(
 ) -> String {
     format!(
         "a link onto node `{}` names its port by the `{}` node {interface_node}, which the \
-         stream it places does not hold",
+         comp it places does not hold",
         node_name_of(placing_node)
             .map(str::to_owned)
             .or_else(|| node_uuid_of(placing_node).map(|own| own.to_string()))

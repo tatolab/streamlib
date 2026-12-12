@@ -109,7 +109,7 @@ impl Runner {
 
     /// Hand this runtime the uv it makes every project's `.venv` with — the
     /// runtime unit's own. The host calls it once, before any load; a second
-    /// call is refused. A runtime never handed one records failed every stream
+    /// call is refused. A runtime never handed one records failed every project
     /// whose venv needs making.
     pub fn set_runtime_unit_uv_executable(&self, runtime_unit_uv: PathBuf) -> Result<()> {
         self.engine_resources_shared_by_every_project

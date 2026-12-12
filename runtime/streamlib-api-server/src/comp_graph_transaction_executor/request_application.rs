@@ -11,7 +11,7 @@ use streamlib::sdk::graph::graph_fragment_flattening::{
 };
 use streamlib::sdk::graph::input_values::InputValueToSetLive;
 
-/// The requests of one transaction, each with the stream id it names, and what becomes of each
+/// The requests of one transaction, each with the project id it names, and what becomes of each
 /// saved value they retype, worked out before the transaction took any lock.
 pub(super) struct TheRequestsOfATransaction<'worked_out> {
     pub(super) requests_and_the_project_id_each_names: Vec<(CompGraphAction, String)>,
@@ -22,7 +22,7 @@ pub(super) struct TheRequestsOfATransaction<'worked_out> {
 }
 
 impl CompGraphTransactionExecutor<'_> {
-    /// Apply each request, to the loaded stream it names, as one transaction by `author`, to the
+    /// Apply each request, to the loaded project it names, as one transaction by `author`, to the
     /// project `project_repository_held` holds when the transaction is committed.
     pub(super) fn apply_the_requests(
         &self,
@@ -152,7 +152,7 @@ impl CompGraphTransactionExecutor<'_> {
                 Some(project_repository) => {
                     if project_location.project != project_repository.project_file().project {
                         return Err(GraphTransactionRefusal::of_the_whole_transaction(format!(
-                            "a transaction edits the streams of one project, and `{project_id}` \
+                            "a transaction edits the projects of one project, and `{project_id}` \
                              is of the project {}, not {}",
                             project_location.project,
                             project_repository.project_file().project
@@ -196,8 +196,8 @@ impl CompGraphTransactionExecutor<'_> {
             )?,
             None => BTreeMap::new(),
         };
-        // Joined once the named streams' placed streams are staged, so a placement of a stream
-        // no stream the transaction names places is never staged as one a request reaches.
+        // Joined once the named comps' placed comps are staged, so a placement of a comp
+        // no comp the transaction names places is never staged as one a request reaches.
         streams.extend(placements);
 
         let mut staged = WhatTheTransactionHasStaged {
@@ -416,13 +416,13 @@ impl CompGraphTransactionExecutor<'_> {
         ))
     }
 
-    /// Apply `request`, an action on the loaded stream `project_id`: an edit of its own level
-    /// made on its running stream and staged on its document, and one that reaches a running
-    /// stream only through the documents — inside a placed stream, or placing one — staged on
-    /// the documents it changes, each loaded stream it changes brought to them in its batch
-    /// before the transaction commits. A stream of
+    /// Apply `request`, an action on the loaded project `project_id`: an edit of its own level
+    /// made on its running comp and staged on its document, and one that reaches a running
+    /// comp only through the documents — inside a placed comp, or placing one — staged on
+    /// the documents it changes, each loaded comp it changes brought to them in its batch
+    /// before the transaction commits. A project of
     /// `comps_taking_their_edits_through_their_staged_graph` takes each later edit that way
-    /// too, so its running stream takes the transaction's edits in order.
+    /// too, so its running project takes the transaction's edits in order.
     pub(super) fn apply_one_request(
         &self,
         request: CompGraphAction,
@@ -494,7 +494,7 @@ impl CompGraphTransactionExecutor<'_> {
             };
         let place_the_imported_project = |fragment_node: Uuid, held_comp: &Value| {
             let project_repository = project_repository.ok_or_else(|| {
-                "an imported stream is placed from the project's `imports/` folder; place it \
+                "an imported comp is placed from the project's `imports/` folder; place it \
                  with `mode` `commit`"
                     .to_owned()
             })?;
@@ -507,7 +507,7 @@ impl CompGraphTransactionExecutor<'_> {
         let document_of_a_placed_comp = |held_comp: &Value| {
             let project_repository = project_repository.ok_or_else(|| {
                 format!(
-                    "a placed stream is unlocked from its document: {}",
+                    "a placed comp is unlocked from its document: {}",
                     DOCUMENTS_FIRST
                 )
             })?;
@@ -622,7 +622,7 @@ impl CompGraphTransactionExecutor<'_> {
             }
             _ => None,
         };
-        // A comp's `GraphInput`, `GraphOutput` and variables are drawn, as a stream's own are,
+        // A comp's `GraphInput`, `GraphOutput` and variables are drawn, as a comp's own are,
         // so an edit of one is made on the comp's document.
         let of_a_node_type_of_the_graph_itself = |node: Uuid| {
             level_as_drawn
@@ -804,7 +804,7 @@ impl CompGraphTransactionExecutor<'_> {
 
         if project_repository.is_none() {
             return Err(format!(
-                "the edit places a stream, or is made inside one, and is refused live: {}",
+                "the edit places a comp, or is made inside one, and is refused live: {}",
                 DOCUMENTS_FIRST
             )
             .into());
@@ -824,7 +824,7 @@ impl CompGraphTransactionExecutor<'_> {
         let mut placed_document_after_the_edit = reached.document.clone();
         placed_document_after_the_edit.apply(&edit)?;
         // A link made on a comp's own level through its document is judged by the node types at
-        // each end, as a stream's own level judges one it draws first, its interface and
+        // each end, as a comp's own level judges one it draws first, its interface and
         // variables among them.
         if name_of_the_comp_running_the_level.is_some() {
             for link in the_links_an_operation_makes(&edit) {

@@ -33,7 +33,7 @@ pub(crate) struct JsonlSinkLayer {
 }
 
 impl JsonlSinkLayer {
-    /// A layer feeding a drain worker that writes each stream's log file as
+    /// A layer feeding a drain worker that writes each project's log file as
     /// `project_log_file_tunables` say.
     pub(crate) fn feeding_a_drain_worker_that_writes_project_log_files(
         record_queue: DrainWorkerRecordQueue,
@@ -46,7 +46,7 @@ impl JsonlSinkLayer {
     }
 
     /// A layer feeding a queue that something other than a drain worker
-    /// empties, so no stream log file is opened through it.
+    /// empties, so no project log file is opened through it.
     pub(crate) fn feeding_a_queue_that_writes_no_project_log_file(
         record_queue: DrainWorkerRecordQueue,
     ) -> Self {

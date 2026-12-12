@@ -1,8 +1,8 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""One stream per mesh-draw probe: each acquires its own targets and reports
-from its body, so its stream is the probe alone."""
+"""One project per mesh-draw probe: each acquires its own targets and reports
+from its body, so its project is the probe alone."""
 
 from tatolab.sdk import CompBuilder, graph_generator
 

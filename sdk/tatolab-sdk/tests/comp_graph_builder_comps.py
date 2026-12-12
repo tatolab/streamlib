@@ -1,9 +1,9 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The streams and stand-ins both stream graph builder test files use.
+"""The comps and stand-ins both comp graph builder test files use.
 
-A stream's identity is the import path of its function,
+A project's identity is the import path of its function,
 `comp_graph_builder_comps:<name>`.
 """
 

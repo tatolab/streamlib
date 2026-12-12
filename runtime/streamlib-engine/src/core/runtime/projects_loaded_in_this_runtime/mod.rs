@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The streams this runtime holds: their loads, status, actions and records, live graph edits,
+//! The comps this runtime holds: their loads, status, actions and records, live graph edits,
 //! steps and what their nodes write.
 
 pub(super) mod comp_graph_operation_applied_live;

@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Each edit of a playing stream is applied at once or refused whole: its graph document equals
+//! Each edit of a playing comp is applied at once or refused whole: its graph document equals
 //! its running graph after every kind of edit, and an edit its running graph refuses leaves the
 //! documents and the running graph as they were.
 
@@ -63,7 +63,7 @@ impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
     }
 }
 
-/// Every kind of edit, each an undo and a redo too, made on a playing stream leaves its graph
+/// Every kind of edit, each an undo and a redo too, made on a playing comp leaves its graph
 /// document equal to its running graph.
 ///
 /// Mental-revert: an edit kind staged on the document and not reconciled into the running
@@ -165,7 +165,7 @@ async fn every_kind_of_edit_leaves_a_playing_comps_document_equal_to_its_running
     engine.assert_mains_document_equals_its_running_graph_after(
         &project,
         &project_id,
-        "rename_node inside the stream it places",
+        "rename_node inside the comp it places",
     );
     let running = engine.the_live_graph_of(&project_id);
     let mut placed_as_it_runs =
@@ -201,10 +201,10 @@ async fn every_kind_of_edit_leaves_a_playing_comps_document_equal_to_its_running
 
     for (reversal, edit) in [
         ("undo", "the undo of an unlock"),
-        ("undo", "the undo of a rename inside a placed stream"),
+        ("undo", "the undo of a rename inside a placed comp"),
         ("undo", "the undo of a collapse"),
         ("redo", "the redo of a collapse"),
-        ("redo", "the redo of a rename inside a placed stream"),
+        ("redo", "the redo of a rename inside a placed comp"),
         ("redo", "the redo of an unlock"),
     ] {
         engine.alices_reversal(&project, reversal).await;
@@ -212,9 +212,9 @@ async fn every_kind_of_edit_leaves_a_playing_comps_document_equal_to_its_running
     }
 }
 
-/// A stream setting the variable `x` and placing `sub`, which sets its own `x` on its own level:
-/// an unlock of the placement, which leaves two setters of `x` on the stream's level that its
-/// running graph refuses, is refused whole: the stream's document, the placed stream's and the
+/// A comp setting the variable `x` and placing `sub`, which sets its own `x` on its own level:
+/// an unlock of the placement, which leaves two setters of `x` on the comp's level that its
+/// running graph refuses, is refused whole: the comp's document, the placed comp's and the
 /// running graph are as they were.
 ///
 /// Mental-revert: making the unlock live only once the documents are written commits the
@@ -365,6 +365,6 @@ async fn a_link_carried_onto_a_renamed_port_reaches_a_comp_the_transaction_does_
     engine.assert_mains_document_equals_its_running_graph_after(
         &project,
         &main_id,
-        "a port of a stream it places renamed from inside it",
+        "a port of a comp it places renamed from inside it",
     );
 }

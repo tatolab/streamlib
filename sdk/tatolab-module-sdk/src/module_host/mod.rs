@@ -329,7 +329,7 @@ impl ModuleHost {
     }
 
     /// Fail this node for good with `reason`, which the graph shows; the rest
-    /// of the stream keeps running and the node is not started again.
+    /// of the project keeps running and the node is not started again.
     pub fn fail_the_node_unrecoverably(&self, reason: &str) -> Result<(), ModuleHostError> {
         let mut error_message = ModuleHostTableErrorMessage::empty();
         // SAFETY: the node host is retained by `self`; every pointer is live

@@ -6,7 +6,7 @@
 //! value it holds before the stream starts is the one its first build reads; no frame runs
 //! before its computed value is first built; removing it drops every value it built, with no
 //! build after; stopping its stream drops every value it built; and a computed value still
-//! building its first value, or whose build failed, shows in the stream's diagnostics.
+//! building its first value, or whose build failed, shows in the project's diagnostics.
 
 use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 use std::time::Duration;
@@ -27,7 +27,7 @@ use crate::core::runtime::a_project_of_one_node_for_a_test::{
     AProjectOfOneNode, a_project_of_one_node, once_it_holds, set_the_input, start,
 };
 
-/// A stream holding one node written as one function, holding `input_values`: `Value::Null`
+/// A project holding one node written as one function, holding `input_values`: `Value::Null`
 /// leaves its `gain` at its default, 1.
 fn a_project_of_a_node_function(
     project_directory: &std::path::Path,
@@ -56,7 +56,7 @@ fn what_the_node_ran_once_it_holds(
 #[serial]
 #[cfg_attr(
     not(feature = "hardware-tests"),
-    ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
 )]
 fn a_value_set_while_the_project_plays_builds_what_read_it_once_and_runs_the_body_once() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
@@ -90,7 +90,7 @@ fn a_value_set_while_the_project_plays_builds_what_read_it_once_and_runs_the_bod
 #[serial]
 #[cfg_attr(
     not(feature = "hardware-tests"),
-    ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
 )]
 fn a_value_held_before_the_project_starts_is_the_one_the_first_build_reads() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
@@ -142,7 +142,7 @@ fn no_frame_runs_before_the_computed_value_is_first_built() {
 #[serial]
 #[cfg_attr(
     not(feature = "hardware-tests"),
-    ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
 )]
 fn removing_the_node_drops_every_value_it_built_and_builds_nothing_after() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
@@ -191,12 +191,12 @@ fn every_value_built_is_dropped(ran: &WhatTheNodeFunctionRan) -> bool {
 }
 
 /// Mental-revert: a stop that kept the node, or what its body made, would leave every value it
-/// built alive once the stream stops.
+/// built alive once the project stops.
 #[test]
 #[serial]
 #[cfg_attr(
     not(feature = "hardware-tests"),
-    ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
 )]
 fn stopping_the_project_drops_every_value_the_node_built() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
@@ -214,7 +214,7 @@ fn stopping_the_project_drops_every_value_the_node_built() {
     assert_eq!(stopped.bodies_run, 1, "{stopped:?}");
 }
 
-/// The diagnostics the stream's nodes carry once `settled` holds of them, or when the wait runs
+/// The diagnostics the project's nodes carry once `settled` holds of them, or when the wait runs
 /// out.
 fn the_diagnostics_once_they_hold(
     stream: &LoadedProjectInThisRuntime,
@@ -252,7 +252,7 @@ fn the_one_diagnostic_of(
 #[serial]
 #[cfg_attr(
     not(feature = "hardware-tests"),
-    ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
 )]
 fn a_computed_value_whose_first_build_is_pending_shows_the_node_not_ready_until_it_lands() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
@@ -281,7 +281,7 @@ fn a_computed_value_whose_first_build_is_pending_shows_the_node_not_ready_until_
 #[serial]
 #[cfg_attr(
     not(feature = "hardware-tests"),
-    ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
 )]
 fn a_computed_value_whose_first_build_fails_shows_its_error_and_a_recovery_until_an_input_changes()
 {
@@ -320,7 +320,7 @@ fn a_computed_value_whose_first_build_fails_shows_its_error_and_a_recovery_until
 #[serial]
 #[cfg_attr(
     not(feature = "hardware-tests"),
-    ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
 )]
 fn a_failed_rebuild_shows_its_error_while_the_node_runs_on_the_previous_value() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();

@@ -316,7 +316,7 @@ def test_the_edit_loop_survives_a_bad_save_and_runs_a_good_one(
     """The MVP edit loop: `dev` queuing another load of the project on every save.
 
     A save is a file write, and `dev` queues a load over its connection. A
-    broken save is never refused: the runtime unloads the running stream and
+    broken save is never refused: the runtime unloads the running project and
     records it failed with the traceback, which the project's log carries and
     `dev` prints, and the next good save loads the edited code. Both halves run
     against the same `dev` and the same `tatolabd` in sequence because the first

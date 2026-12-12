@@ -87,7 +87,7 @@ fn stopping_an_already_stopped_project_is_a_no_op() {
     );
 }
 
-/// One stream's shutdown ends that stream and takes it out of the table,
+/// One project's shutdown ends that project and takes it out of the table,
 /// and leaves the other loaded, unrequested and as it was.
 #[test]
 #[serial]
@@ -122,7 +122,7 @@ fn one_projects_shutdown_ends_it_and_leaves_the_other_loaded() {
     assert!(
         recorded_before_a_sentinel_on_the_topic_of(&left_running, &recorded_by_the_other)
             .is_empty(),
-        "the other stream heard the shut-down stream's events"
+        "the other project heard the shut-down project's events"
     );
 
     shut_down.ask_for_this_projects_shutdown("a second request");
@@ -192,8 +192,8 @@ fn one_comps_graph_change_reaches_only_its_own_compiler_and_topic() {
     );
 }
 
-/// A stream whose teardown outlives its watchdog is unloaded, its helper
-/// process groups killed and no other stream's, and every other stream is
+/// A project whose teardown outlives its watchdog is unloaded, its helper
+/// process groups killed and no other project's, and every other project is
 /// left alive. The budget is injected so the test never waits fifteen
 /// seconds.
 #[test]
@@ -211,7 +211,7 @@ fn the_watchdog_on_one_projects_teardown_unloads_it_and_leaves_the_other_alive()
             options_loading_a_comp_of_the_test_project_at(project_directory.path(), "hung"),
             Duration::from_millis(300),
         )
-        .expect("the stream loads");
+        .expect("the project loads");
     let alive = an_empty_project_loaded_into(&runner, project_directory.path(), "alive");
     let mut hung_projects_helper = a_process_parked_in_a_process_group_of_its_own();
     let mut alive_projects_helper = a_process_parked_in_a_process_group_of_its_own();
@@ -224,10 +224,10 @@ fn the_watchdog_on_one_projects_teardown_unloads_it_and_leaves_the_other_alive()
         alive.project_tag()
     ));
 
-    // The stop takes this lock after it marks the stream stopping, so
+    // The stop takes this lock after it marks the project stopping, so
     // holding it hangs the teardown where no budget of its own reaches.
     let the_hung_teardown_waits_on = hung.runtime_context.lock();
-    hung.ask_for_this_projects_shutdown("the test hangs this stream's teardown");
+    hung.ask_for_this_projects_shutdown("the test hangs this project's teardown");
     let ended = hung.wait_for_this_projects_end_within(A_PROJECT_ENDS_WITHIN);
     let how_it_ended = hung.how_this_stream_ended();
     let names_once_it_ended = runner.ids_of_the_loaded_projects();
@@ -280,12 +280,12 @@ fn the_watchdog_on_one_projects_teardown_unloads_it_and_leaves_the_other_alive()
             hung.how_this_stream_ended(),
             Some(HowALoadedStreamEnded::AbandonedByItsTeardownWatchdog { .. })
         ),
-        "a teardown that finished after its watchdog fired rewrote how the stream ended"
+        "a teardown that finished after its watchdog fired rewrote how the project ended"
     );
 }
 
-/// A call naming a stream that is not loaded is refused naming the loaded
-/// streams; a call's name is cast before it is looked up.
+/// A call naming a project that is not loaded is refused naming the loaded
+/// projects; a call's name is cast before it is looked up.
 #[test]
 #[serial]
 fn a_call_naming_a_project_not_loaded_is_refused_naming_the_loaded_projects() {
@@ -303,7 +303,7 @@ fn a_call_naming_a_project_not_loaded_is_refused_naming_the_loaded_projects() {
             .expect("an id no loaded stream holds is refused")
             .to_string();
         assert!(
-            refusal.contains(&format!("no stream with the id `{project_id_not_loaded}`"))
+            refusal.contains(&format!("no project with the id `{project_id_not_loaded}`"))
                 && refusal.contains("camera")
                 && refusal.contains("microphone"),
             "the refusal must name the id and the loaded streams: {refusal}"
@@ -328,7 +328,7 @@ fn a_call_naming_a_project_not_loaded_is_refused_naming_the_loaded_projects() {
 }
 
 /// The machine's shutdown request, seen by the engine that owns the
-/// machine's signals, walks every loaded stream to its end.
+/// machine's signals, walks every loaded project to its end.
 #[test]
 #[serial]
 fn the_machines_shutdown_walks_every_loaded_project_to_its_end() {
@@ -353,7 +353,7 @@ fn the_machines_shutdown_walks_every_loaded_project_to_its_end() {
     });
     every_project_has_ended
         .recv_timeout(A_PROJECT_ENDS_WITHIN)
-        .expect("the machine's shutdown never ended every stream")
+        .expect("the machine's shutdown never ended every project")
         .expect("every stream ended cleanly");
 
     for stream in [&first, &second] {
@@ -365,7 +365,7 @@ fn the_machines_shutdown_walks_every_loaded_project_to_its_end() {
     assert!(runner.ids_of_the_loaded_projects().is_empty());
 }
 
-/// A stream loaded while the wait for every stream runs is waited for and
+/// A project loaded while the wait for every project runs is waited for and
 /// returned with the others, so a teardown scanning what the wait returns
 /// cannot miss it.
 ///
@@ -423,12 +423,12 @@ fn a_project_loaded_while_every_project_is_awaited_is_among_the_projects_the_wai
     );
 }
 
-/// A stream out of the table whose end is not yet recorded — where its
+/// A project out of the table whose end is not yet recorded — where its
 /// shutdown thread leaves it between the two — is waited for and returned
 /// with the others.
 ///
-/// The wait holds every stream it has seen, so the stream's reference
-/// count rising says the wait has looked; the stream is only asked to end
+/// The wait holds every project it has seen, so the project's reference
+/// count rising says the wait has looked; the project is only asked to end
 /// after that, so a wait that returns first has returned past it.
 #[test]
 #[serial]
@@ -461,7 +461,7 @@ fn the_wait_for_every_project_returns_a_project_out_of_the_table_once_its_end_is
     while Arc::strong_count(&leaving) == references_before_the_wait_looked {
         if let Ok((how_it_ended_as_the_wait_returned, _)) = the_wait_has_returned.try_recv() {
             panic!(
-                "the wait returned while a stream out of the table had no end recorded \
+                "the wait returned while a project out of the table had no end recorded \
                  ({how_it_ended_as_the_wait_returned:?})"
             );
         }
@@ -471,7 +471,7 @@ fn the_wait_for_every_project_returns_a_project_out_of_the_table_once_its_end_is
         );
         std::thread::yield_now();
     }
-    leaving.ask_for_this_projects_shutdown("the test ends the stream out of the table");
+    leaving.ask_for_this_projects_shutdown("the test ends the project out of the table");
 
     let (how_it_ended_as_the_wait_returned, the_wait_saw_it) = the_wait_has_returned
         .recv_timeout(A_PROJECT_ENDS_WITHIN)
@@ -483,7 +483,7 @@ fn the_wait_for_every_project_returns_a_project_out_of_the_table_once_its_end_is
     assert!(the_wait_saw_it, "the wait returned no `leaving`");
 }
 
-/// The engine's shutdown ends a stream out of the table whose end is not
+/// The engine's shutdown ends a project out of the table whose end is not
 /// yet recorded, and returns only once it is.
 #[test]
 #[serial]
@@ -510,7 +510,7 @@ fn the_engines_shutdown_returns_only_once_a_project_out_of_the_table_has_its_end
 }
 
 /// The wait `tatolabd` blocks on returns only once the machine's shutdown
-/// is requested, and walks every loaded stream to it on the way.
+/// is requested, and walks every loaded project to it on the way.
 #[test]
 #[serial]
 fn the_wait_for_a_machine_shutdown_returns_once_one_is_requested_and_ends_every_project() {
@@ -611,7 +611,7 @@ fn the_wait_for_the_last_other_reference_stops_at_its_budget() {
 }
 
 /// The wait for the last other reference, inside a run that owns the
-/// machine's shutdown signals, walks every loaded stream to the machine's
+/// machine's shutdown signals, walks every loaded project to the machine's
 /// shutdown level while it waits.
 #[test]
 #[serial]
@@ -664,12 +664,12 @@ fn the_escalation_once_it_reaches(
     }
 }
 
-/// A machine shutdown forced while an unload waits on a stream forces
-/// that stream, though no thread owns the machine's shutdown signals to
+/// A machine shutdown forced while an unload waits on a project forces
+/// that project, though no thread owns the machine's shutdown signals to
 /// walk it there.
 ///
 /// Fail-without-fix: the unload's wait only ever asks for the graceful
-/// step, so the stream stays `Graceful` and a native callback it holds
+/// step, so the project stays `Graceful` and a native callback it holds
 /// keeps its whole graceful join budget.
 #[test]
 #[serial]
@@ -680,7 +680,7 @@ fn a_forced_machine_shutdown_forces_a_project_an_unload_is_waiting_on() {
     let runner = Runner::new().expect("Runner::new");
     let unloading = an_empty_project_loaded_into(&runner, project_directory.path(), "unloading");
 
-    // The stop takes this lock after it marks the stream stopping, so
+    // The stop takes this lock after it marks the project stopping, so
     // holding it keeps the unload waiting until the test lets go.
     let the_held_teardown_waits_on = unloading.runtime_context.lock();
     let (unload_returned, the_unload_has_returned) = std::sync::mpsc::channel();
@@ -709,7 +709,7 @@ fn a_forced_machine_shutdown_forces_a_project_an_unload_is_waiting_on() {
     assert_eq!(
         forced_to,
         RuntimeShutdownEscalation::Forced,
-        "the unload's wait left the stream at its graceful step after the machine's \
+        "the unload's wait left the project at its graceful step after the machine's \
          shutdown was forced"
     );
     assert!(
@@ -820,7 +820,7 @@ fn a_forced_machine_shutdown_abandons_a_held_native_callback_an_unload_is_waitin
     assert!(runner.ids_of_the_loaded_projects().is_empty());
 }
 
-/// A stream loaded while the machine is shutting every stream down is
+/// A project loaded while the machine is shutting every project down is
 /// refused by name.
 #[test]
 #[serial]
@@ -838,7 +838,7 @@ fn a_load_while_the_machine_shuts_down_is_refused_by_name() {
         project_directory.path(),
         "too-late",
     )) else {
-        panic!("a stream loaded while the machine shuts down");
+        panic!("a project loaded while the machine shuts down");
     };
 
     let refusal = refusal.to_string();
@@ -848,7 +848,7 @@ fn a_load_while_the_machine_shuts_down_is_refused_by_name() {
 }
 
 /// A watched load the machine's shutdown reaches before or while the
-/// stream is built is abandoned, never refused: its host exits as an
+/// project is built is abandoned, never refused: its host exits as an
 /// interrupt rather than as a refusal.
 #[test]
 #[serial]

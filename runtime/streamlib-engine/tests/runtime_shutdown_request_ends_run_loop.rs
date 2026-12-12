@@ -34,7 +34,7 @@ fn an_empty_project_loaded_into(
             project_directory,
             "main",
         ))
-        .expect("an empty stream loads")
+        .expect("an empty project loads")
 }
 
 /// Run `wait` on a thread of its own under a watchdog, and assert it ended
@@ -93,7 +93,7 @@ fn a_node_shutdown_request_ends_the_hosts_wait_on_its_project() {
             serde_json::json!({}),
         ))
         .expect("add the shutdown-requesting node");
-    stream.start().expect("stream start");
+    stream.start().expect("project start");
 
     let waiting_runner = Arc::clone(&runner);
     let waited_on = Arc::clone(&stream);
@@ -114,7 +114,7 @@ fn a_request_issued_before_the_host_waits_still_ends_the_wait() {
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
     let stream = an_empty_project_loaded_into(&runner, project_directory.path());
-    stream.start().expect("stream start");
+    stream.start().expect("project start");
 
     stream.ask_for_this_projects_shutdown("integration test: requested before the host waited");
 
@@ -132,7 +132,7 @@ fn a_request_issued_before_the_host_waits_still_ends_the_wait() {
 /// starts its stream. The machine's level is cleared when the signal owner's
 /// run ends, never when a stream starts, so the request survives to the wait
 /// instead of being discarded — otherwise the caller gets `Ok(())` and a
-/// stream that never stops.
+/// project that never stops.
 ///
 /// Mental revert: clear the machine's level at the top of
 /// `run_owning_the_machine_shutdown_signals` and the wait runs to the

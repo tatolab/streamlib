@@ -12,11 +12,11 @@ the machine runtime lock, the state directory and the runtime directory under
 `tatolabd` would take this machine's real lock. It is found at
 `$STREAMLIB_RUNTIME_UNIT_DIRECTORY`, else `<repository root>/target/tatolab-runtime`.
 
-Every `@graph_generator` function of the suite is run as a one-stream project whose
+Every `@graph_generator` function of the suite is run as a one-comp project whose
 `.venv` and modules link to the suite directory's, so the suite's `.venv` is the
-interpreter that compiles each stream and that every node interpreter
+interpreter that compiles each project and that every node interpreter
 starts from: a venv holding
-`tatolab-sdk`, the fixture streams' own dependencies and the test tooling,
+`tatolab-sdk`, the fixture projects' own dependencies and the test tooling,
 and no `tatolab.runtime` — a node interpreter borrows that from the lend.
 """
 
@@ -28,7 +28,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-#: The directory this suite's tests, fixture streams and node modules live in.
+#: The directory this suite's tests, fixture projects and node modules live in.
 PROJECT_ON_RUNTIME_SUITE_DIRECTORY = Path(__file__).resolve().parent
 
 REPOSITORY_ROOT = PROJECT_ON_RUNTIME_SUITE_DIRECTORY.parents[1]
@@ -97,12 +97,12 @@ class MachineDirectoriesUnderATestRoot:
 
     @property
     def state_directory(self) -> Path:
-        """`R/state/`: the recorded streams and the runtime's own log."""
+        """`R/state/`: the recorded projects and the runtime's own log."""
         return self.root / "state"
 
     @property
     def projects_directory(self) -> Path:
-        """`R/state/streams/`, one record per recorded stream."""
+        """`R/state/projects/`, one record per recorded project."""
         return self.state_directory / "projects"
 
     @property

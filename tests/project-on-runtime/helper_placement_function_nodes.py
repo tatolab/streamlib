@@ -13,7 +13,7 @@ from tatolab.sdk import State, Stateful, Time, node
 
 @dataclass(frozen=True)
 class LfoPhase:
-    """Where an `Lfo` is in its cycle, and the stream time it was last evaluated at."""
+    """Where an `Lfo` is in its cycle, and the project time it was last evaluated at."""
 
     cycles: float = 0.0
     last_evaluated_at_ns: int = 0
@@ -24,7 +24,7 @@ class LfoPhase:
 def Lfo(  # noqa: N802
     rate_hz: float = 1.0, *, now: Time, previous: State[LfoPhase]
 ) -> Stateful[float, LfoPhase]:
-    """A sine wave from -1 to 1 at `rate_hz`, advanced by the stream time between reads."""
+    """A sine wave from -1 to 1 at `rate_hz`, advanced by the project time between reads."""
     elapsed_seconds = (now - previous.last_evaluated_at_ns) * 1e-9 if previous.started else 0.0
     cycles = (previous.cycles + rate_hz * elapsed_seconds) % 1.0
     return math.sin(2.0 * math.pi * cycles), LfoPhase(cycles, now, True)
@@ -32,7 +32,7 @@ def Lfo(  # noqa: N802
 
 @node
 def Wave(rate_hz: float = 1.0, *, now: Time) -> float:  # noqa: N802
-    """A sine wave from -1 to 1 at `rate_hz`, at the stream time it is evaluated at; it keeps no state."""
+    """A sine wave from -1 to 1 at `rate_hz`, at the project time it is evaluated at; it keeps no state."""
     return math.sin(2.0 * math.pi * ((rate_hz * now * 1e-9) % 1.0))
 
 

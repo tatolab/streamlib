@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A stream whose start was refused stays loaded, its graph there to read and edit, and the
+//! A comp whose start was refused stays loaded, its graph there to read and edit, and the
 //! runtime starts it again by itself: after waits that double, and at once on each edit of it,
 //! always from the graph it holds then, until a start lands or nothing is left to start.
 
@@ -21,12 +21,12 @@ use crate::core::pubsub::{
 enum AStartAgain {
     /// It started.
     Landed,
-    /// It was refused again, and the stream still waits to start.
+    /// It was refused again, and the project still waits to start.
     RefusedAgain,
-    /// It was not tried, and the stream still waits to start: a close or removal queued on it may
+    /// It was not tried, and the project still waits to start: a close or removal queued on it may
     /// yet be canceled, or its record could not be read.
     NotYet,
-    /// Nothing is left to start: the stream ended or was taken out of the runtime, a close reached
+    /// Nothing is left to start: the project ended or was taken out of the runtime, a close reached
     /// it, or it was refused for a reason a start again does not cure.
     NothingLeftToStart,
 }
@@ -67,7 +67,7 @@ impl Runner {
     /// Start `stream` again, its start refused, unless nothing is left to start: it is the
     /// stream of its id this runtime holds, held from its document, and its record says the runtime starts
     /// it again by itself. A start that lands forgets the refused start on its record; one
-    /// refused again holds the stream as its first refusal did and records the new refusal.
+    /// refused again holds the project as its first refusal did and records the new refusal.
     fn start_again_a_project_whose_start_was_refused(
         &self,
         stream: &Arc<LoadedProjectInThisRuntime>,
@@ -193,7 +193,7 @@ async fn start_again_until_nothing_is_left_to_start(
             Ok(WhatComesNext::NothingMore) => return,
             Err(start_again_ended) => {
                 tracing::error!(
-                    "a stream whose start was refused is no longer started again: \
+                    "a project whose start was refused is no longer started again: \
                      {start_again_ended}"
                 );
                 return;
@@ -212,7 +212,7 @@ enum WhatComesNext {
     NothingMore,
 }
 
-/// The edits of one loaded stream — of its graph, or of a value one of its inputs reads —
+/// The edits of one loaded comp — of its graph, or of a value one of its inputs reads —
 /// announced after it began to hear them.
 struct EditsOfOneProjectFromNowOn {
     an_edit_landed: Arc<Notify>,
@@ -264,7 +264,7 @@ impl EditsOfOneProjectFromNowOn {
     }
 }
 
-/// Wakes the one waiting on [`EditsOfOneProjectFromNowOn`] at each edit its stream's topic
+/// Wakes the one waiting on [`EditsOfOneProjectFromNowOn`] at each edit its project's topic
 /// announces.
 struct EditsHeardOnAProjectsTopic {
     an_edit_landed: Arc<Notify>,

@@ -454,7 +454,7 @@ fn a_recorded_set_node_config_naming_no_value_undoes_and_redoes() {
     assert_eq!(undo(&mut project).len(), 1, "the redo undoes in turn");
 }
 
-/// The stream the newest recorded edit changed.
+/// The project the newest recorded edit changed.
 fn recorded_project_of(project: &ProjectRepository) -> Uuid {
     let newest = &project.applied_transactions_newest_first(1).unwrap()[0];
     match &newest.transaction.operations[0] {

@@ -143,7 +143,7 @@ impl ProjectRelativeAssetPath {
         self.0.rsplit('/').next().unwrap_or(&self.0)
     }
 
-    /// The name of the stream a graph document at this path holds: its file name without
+    /// The name of the comp a graph document at this path holds: its file name without
     /// `.comp.json`.
     pub fn comp_name(&self) -> &str {
         let file_name = self.file_name();

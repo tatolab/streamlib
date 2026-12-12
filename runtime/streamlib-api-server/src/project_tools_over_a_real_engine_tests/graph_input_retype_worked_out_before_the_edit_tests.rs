@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A module's conversion casts the value a `GraphInput`'s retype carries before the transaction
-//! takes the project's lock or opens a stream's edit batch, and never under either: a retype
+//! takes the project's lock or opens a comp's edit batch, and never under either: a retype
 //! that an earlier change in the same transaction touched runs no module's conversion and says
 //! why.
 
@@ -25,8 +25,8 @@ struct ARunOfTheCast {
 }
 
 /// Each run of the stand-in that casts as a percentage through each function node conversion
-/// the stream `project_id` describes from now on, recording what it ran under: the lock of
-/// `project` that `dispatcher`'s transactions take, and an edit batch of the stream, which a
+/// the project `project_id` describes from now on, recording what it ran under: the lock of
+/// `project` that `dispatcher`'s transactions take, and an edit batch of the project, which a
 /// batch its thread holds open refuses to open beside.
 fn the_runs_of_a_cast_checking_what_it_runs_under(
     engine: &AnEngineRecordingItsProjectsInATemporaryStateDirectory,
@@ -41,7 +41,7 @@ fn the_runs_of_a_cast_checking_what_it_runs_under(
     let project_runtime_operations = engine
         .operations_on_the_loaded_projects()
         .runtime_operations_of_the_project_a_call_names(project_id)
-        .expect("the stream is loaded");
+        .expect("the project is loaded");
     let runs = Arc::new(parking_lot::Mutex::new(Vec::new()));
     let runs_recorded = Arc::clone(&runs);
     a_function_node_conversions_body_standing_in_as(engine, project_id, move |value| {
@@ -146,7 +146,7 @@ async fn a_retype_casting_through_a_function_node_conversion_with_the_project_un
     );
 }
 
-/// On a stream not started, a module's conversion casts a retyped value with the project's lock
+/// On a comp not started, a module's conversion casts a retyped value with the project's lock
 /// free.
 ///
 /// Mental-revert: working out the casts after the transaction takes the project's lock runs the
@@ -156,11 +156,11 @@ async fn a_function_node_conversion_casts_a_retyped_value_with_the_project_unloc
     a_retype_casting_through_a_function_node_conversion_with_the_project_unlocked(false).await;
 }
 
-/// On a running stream, a module's conversion casts a retyped value with the project's lock free
-/// and no edit batch of the stream open, and the transaction answers: the running Input takes
+/// On a running comp, a module's conversion casts a retyped value with the project's lock free
+/// and no edit batch of the project open, and the transaction answers: the running Input takes
 /// its new type before it is handed `"10%"`.
 ///
-/// Mental-revert: as on a stream not started, and casting once the stream's batch is open runs
+/// Mental-revert: as on a project not started, and casting once the project's batch is open runs
 /// the conversion beside it. Handing the running Input `"10%"` before it takes its new type
 /// refuses it for the Channels its output still carries.
 #[tokio::test(flavor = "multi_thread")]

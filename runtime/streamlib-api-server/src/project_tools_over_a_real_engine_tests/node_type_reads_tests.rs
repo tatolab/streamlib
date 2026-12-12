@@ -305,7 +305,7 @@ async fn describing_no_node_type_is_refused() {
 }
 
 /// The project's sources are listed as its interpreter read them, each node type by the first
-/// line of its description and described from source while no loaded stream described it, a
+/// line of its description and described from source while no loaded project described it, a
 /// graph generator with the settings it promotes, and the runtime's own node types last.
 ///
 /// Mental-revert: leaving out the built-in source lists no `InputValueTestNode`.
@@ -440,7 +440,7 @@ async fn a_built_in_node_type_is_described_with_each_input_mode_value_schema_and
     );
 }
 
-/// Project node types no loaded stream described are described from source in the order named:
+/// Project node types no loaded project described are described from source in the order named:
 /// one whose source states its ports by annotation and literal default, and one that
 /// registers its ports in code carrying why it is not described, its file named; neither refuses
 /// the other.
@@ -533,7 +533,7 @@ async fn a_node_type_not_offered_refuses_the_call_suggesting_list_node_types() {
     );
 }
 
-/// A project node type a loaded stream described in its interpreter is described from that
+/// A project node type a loaded project described in its interpreter is described from that
 /// description, even where its source states no ports, keeping its source and where it is
 /// declared.
 ///

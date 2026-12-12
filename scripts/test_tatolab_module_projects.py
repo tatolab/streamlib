@@ -84,7 +84,7 @@ def write_a_module_wheel(directory, distribution_name, platform_tag, entry_point
 
 
 def write_a_module_package(workspace_root, directory_name, distribution_name, title, catalog_table='category = "Sources"\n'):
-    """`packages/<directory_name>/` as a module project: a pyproject naming the distribution and `catalog_table` under `[tool.tatolab.catalog]`, a project file, a README and one stream."""
+    """`packages/<directory_name>/` as a module project: a pyproject naming the distribution and `catalog_table` under `[tool.tatolab.catalog]`, a project file, a README and one project."""
     module_directory = Path(workspace_root) / "packages" / directory_name
     (module_directory / "comps").mkdir(parents=True)
     (module_directory / "pyproject.toml").write_text(
@@ -92,7 +92,7 @@ def write_a_module_package(workspace_root, directory_name, distribution_name, ti
     )
     (module_directory / "tatolab-project.json").write_text(
         json.dumps(
-            {"dependencies": [], "description": f"{title} for a stream.", "name": title, "project": "8b0a5a52-3d5d-4f43-8f43-0b6c7b0d1e2f"}
+            {"dependencies": [], "description": f"{title} for a project.", "name": title, "project": "8b0a5a52-3d5d-4f43-8f43-0b6c7b0d1e2f"}
         )
     )
     (module_directory / "README.md").write_text(f"# {title}\n")

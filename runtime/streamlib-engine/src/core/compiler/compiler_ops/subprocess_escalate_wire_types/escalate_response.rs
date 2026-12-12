@@ -190,7 +190,7 @@ pub(crate) struct EscalateResponseOk {
     pub(crate) timeline_value: Option<String>,
 
     /// The stream a shared native service lease was granted to, which the
-    /// service keeps that stream's state apart by. Set on
+    /// service keeps that project's state apart by. Set on
     /// `acquire_shared_native_service_lease` responses.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) tenant_project_id: Option<String>,

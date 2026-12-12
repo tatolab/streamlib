@@ -1,8 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A node of a playing stream failed for each cause a test can make it fail for, each read as
-//! the kind of its own the stream's diagnostics answer.
+//! A node of a playing project failed for each cause a test can make it fail for, each read as
+//! the kind of its own the project's diagnostics answer.
 
 use std::sync::Once;
 
@@ -254,7 +254,7 @@ fn the_failure_of_the_one_node_of(
     }
 }
 
-/// A node that fails as `how_it_fails` in a playing stream holding it alone, whose clock is
+/// A node that fails as `how_it_fails` in a playing project holding it alone, whose clock is
 /// `project_clock`, and the diagnostic its failure is answered as.
 fn the_failure_of_a_node_that(
     how_it_fails: HowTheNodeFails,
@@ -265,7 +265,7 @@ fn the_failure_of_a_node_that(
         .unwrap_or_else(|| panic!("the node that fails as {how_it_fails:?} never failed"))
 }
 
-/// A node of `node_type` in a playing stream holding it alone, whose clock is `project_clock`,
+/// A node of `node_type` in a playing project holding it alone, whose clock is `project_clock`,
 /// and the diagnostic its failure is answered as, or `None` when it did not fail.
 fn the_failure_of_the_one_node_of_type(
     node_type: NodeClassImportPath,
@@ -283,14 +283,14 @@ fn the_failure_of_the_one_node_of_type(
     let state_of_the_node = the_state_of_the_first_node_of(&stream);
     stream
         .start()
-        .expect("a stream starts whatever its nodes do");
+        .expect("a project starts whatever its nodes do");
     let failure = the_failure_of_the_one_node_of(&stream, state_of_the_node);
     runner.shut_down().expect("the engine shuts down");
     failure
 }
 
-/// Each cause a node of a playing stream fails for reads as its own kind, in the runtime's
-/// words, while the stream plays on.
+/// Each cause a node of a playing project fails for reads as its own kind, in the runtime's
+/// words, while the project plays on.
 ///
 /// Mental-revert: a node failure that kept one kind for every cause answers each as
 /// `node_failed`.
@@ -414,7 +414,7 @@ fn a_node_whose_device_stream_format_never_settled_reads_as_its_own_kind() {
         .expect("the link is queued");
     stream
         .start()
-        .expect("a stream starts whatever its nodes do");
+        .expect("a project starts whatever its nodes do");
     let failure = the_failure_of_the_one_node_of(&stream, None);
     runner.shut_down().expect("the engine shuts down");
     let failure = failure.expect("a node left awaiting its device's stream format fails");
@@ -427,11 +427,11 @@ fn a_node_whose_device_stream_format_never_settled_reads_as_its_own_kind() {
     assert!(failure.words.contains("match_device"), "{failure:?}");
 }
 
-/// A node refused at its setup, and a node that fails once it runs, each leave their stream
+/// A node refused at its setup, and a node that fails once it runs, each leave their project
 /// listed running, loaded and degraded, with the node's failure as its diagnostic at that node:
-/// what `tatolab streams` and Studio read to show the stream degraded.
+/// what `tatolab projects` and Studio read to show the project degraded.
 ///
-/// Mental-revert: listing a stream whose node failed as healthy, or as failed, answers neither
+/// Mental-revert: listing a project whose node failed as healthy, or as failed, answers neither
 /// `degraded` nor the node's diagnostic.
 #[test]
 #[serial]
@@ -462,7 +462,7 @@ fn a_node_refused_at_setup_or_failed_once_it_runs_lists_its_project_running_and_
         let state_of_the_node = the_state_of_the_first_node_of(&stream);
         stream
             .start()
-            .expect("a stream starts whatever its nodes do");
+            .expect("a project starts whatever its nodes do");
         the_failure_of_the_one_node_of(&stream, state_of_the_node)
             .unwrap_or_else(|| panic!("the node that fails as {how_it_fails:?} never failed"));
 
@@ -470,7 +470,7 @@ fn a_node_refused_at_setup_or_failed_once_it_runs_lists_its_project_running_and_
             .list_open_projects()
             .into_iter()
             .find(|listed| listed.project_id == stream.project_id())
-            .expect("the stream is listed");
+            .expect("the project is listed");
         runner.shut_down().expect("the engine shuts down");
 
         assert_eq!(

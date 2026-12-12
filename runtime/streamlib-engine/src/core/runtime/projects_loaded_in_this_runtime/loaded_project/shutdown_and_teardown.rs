@@ -13,7 +13,7 @@ use crate::core::runtime::projects_loaded_in_this_runtime::project_actions_of_th
 use crate::core::{Error, Result};
 
 impl LoadedProjectInThisRuntime {
-    /// Ask for this stream's shutdown: its level moves to graceful and its own
+    /// Ask for this project's shutdown: its level moves to graceful and its own
     /// shutdown thread starts, once. A second request escalates nothing
     /// further.
     pub fn ask_for_this_projects_shutdown(&self, reason: &str) {
@@ -51,7 +51,7 @@ impl LoadedProjectInThisRuntime {
             return;
         };
         let started = std::thread::Builder::new()
-            .name(format!("stream-shutdown-{}", self.project_id()))
+            .name(format!("project-shutdown-{}", self.project_id()))
             .spawn(move || this_project.shut_this_project_down_under_its_watchdog());
         if let Err(spawn_failure) = started {
             // Released so the next request, or the engine's next walk, retries.
@@ -72,7 +72,7 @@ impl LoadedProjectInThisRuntime {
             self.teardown_progress_note().clone(),
             {
                 // Weak, so a disarmed watchdog thread that has not yet seen
-                // its disarm holds nothing of the stream or the engine.
+                // its disarm holds nothing of the project or the engine.
                 let this_project = Arc::downgrade(&self);
                 move |what_its_teardown_was_waiting_on| {
                     if let Some(this_project) = this_project.upgrade() {
@@ -117,9 +117,9 @@ impl LoadedProjectInThisRuntime {
         self.let_go_of_this_project_then_mark_it_ended(how_it_ended);
     }
 
-    /// What this stream's watchdog does on expiry: kill the stream's helper
+    /// What this project's watchdog does on expiry: kill the project's helper
     /// process groups, count its hung teardown thread as abandoned, and unload
-    /// it. Every other stream is left running.
+    /// it. Every other project is left running.
     fn abandon_this_project_its_teardown_watchdog_fired_on(
         self: Arc<Self>,
         what_its_teardown_was_waiting_on: String,
@@ -138,7 +138,7 @@ impl LoadedProjectInThisRuntime {
             "the teardown of the project `{}` did not finish within {}s; it was still waiting on \
              {what_its_teardown_was_waiting_on}. Its {killed_helper_process_groups} helper \
              process group(s) were killed, its teardown thread was abandoned, and it was \
-             unloaded; every other stream keeps running.",
+             unloaded; every other project keeps running.",
             self.project_id(),
             self.teardown_watchdog_budget.as_secs_f64(),
         );
@@ -154,9 +154,9 @@ impl LoadedProjectInThisRuntime {
         );
     }
 
-    /// Write this stream's records to its project's log and its function-node
-    /// states to its project's store, let go of the stream, then mark it ended — so a
-    /// waiter that wakes finds them whole. A stream a restart loads again keeps every
+    /// Write this comp's records to its project's log and its function-node
+    /// states to its project's store, let go of the comp, then mark it ended — so a
+    /// waiter that wakes finds them whole. A project a restart loads again keeps every
     /// state to resume from; one that lives with its host process forgets them, since
     /// nothing loads it again.
     fn let_go_of_this_project_then_mark_it_ended(
@@ -182,17 +182,17 @@ impl LoadedProjectInThisRuntime {
         the_end_of_this_project.mark(how_it_ended);
     }
 
-    /// How this stream ended, `None` while it has not.
+    /// How this project ended, `None` while it has not.
     pub fn how_this_stream_ended(&self) -> Option<HowALoadedStreamEnded> {
         self.the_end_of_this_project.how_it_ended.lock().clone()
     }
 
-    /// Whether this stream has ended: shut down and out of the stream table.
+    /// Whether this project has ended: shut down and out of the project table.
     pub fn has_ended(&self) -> bool {
         self.the_end_of_this_project.is_recorded()
     }
 
-    /// Block for at most `budget` until this stream has ended, saying whether
+    /// Block for at most `budget` until this project has ended, saying whether
     /// it has.
     pub(crate) fn wait_for_this_projects_end_within(&self, budget: Duration) -> bool {
         let the_end = &self.the_end_of_this_project;
@@ -203,7 +203,7 @@ impl LoadedProjectInThisRuntime {
         how_it_ended.is_some()
     }
 
-    /// Free the shared pool entries a stream whose teardown panicked last
+    /// Free the shared pool entries a project whose teardown panicked last
     /// acquired, as its stop would have.
     fn free_the_shared_pool_entries_of_a_project_whose_teardown_panicked(
         &self,
@@ -235,7 +235,7 @@ impl LoadedProjectInThisRuntime {
             .release_every_surface_registered_by(&self.surface_owner_key());
     }
 
-    /// How this stream ended as its waiters report it: `Ok` for a clean stop,
+    /// How this project ended as its waiters report it: `Ok` for a clean stop,
     /// else the failure, and `Ok` while it has not ended.
     pub(crate) fn how_this_stream_ended_as_a_waiter_reports_it(&self) -> Result<()> {
         match self.how_this_stream_ended() {
@@ -250,7 +250,7 @@ impl LoadedProjectInThisRuntime {
                 what_its_teardown_was_waiting_on,
             }) => Err(Error::Runtime(format!(
                 "the teardown of the project `{}` outlived its watchdog while waiting on \
-                 {what_its_teardown_was_waiting_on}; the stream was abandoned and unloaded",
+                 {what_its_teardown_was_waiting_on}; the project was abandoned and unloaded",
                 self.project_id()
             ))),
         }
@@ -262,7 +262,7 @@ impl LoadedProjectInThisRuntime {
         self.compiler.node_threads_abandoned_and_still_running()
     }
 
-    /// Kill any describe or cast this stream's interpreter is running out of stream and refuse
+    /// Kill any describe or cast this project's interpreter is running out of project and refuse
     /// every later one — its host's user interrupted the load that started it.
     pub fn interrupt_every_node_interpreter_run_out_of_project(&self) {
         self.node_interpreter_launch_record

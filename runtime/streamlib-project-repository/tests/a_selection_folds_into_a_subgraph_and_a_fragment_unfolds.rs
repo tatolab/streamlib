@@ -257,11 +257,11 @@ fn an_unlocked_placed_comp_puts_a_copy_of_its_nodes_in_place_and_its_undo_places
     );
 }
 
-/// A placed stream holding a `SetVariable` and a `GetVariable` naming it, unlocked, puts the
+/// A placed comp holding a `SetVariable` and a `GetVariable` naming it, unlocked, puts the
 /// getter in place naming its setter's copy.
 ///
 /// Mental-revert: copying a node under a new UUID without its getters' `set_variable` leaves the
-/// getter naming the held stream's setter, which the level does not hold.
+/// getter naming the held project's setter, which the level does not hold.
 #[test]
 fn an_unlocked_placed_comp_keeps_each_getter_naming_its_setters_copy() {
     const SETTER: &str = "00000000-0000-4000-8000-0000000000f1";
@@ -307,11 +307,11 @@ fn an_unlocked_placed_comp_keeps_each_getter_naming_its_setters_copy() {
     );
 }
 
-/// A getter inside a subgraph of an unlocked placed stream, naming a setter the placed stream
+/// A getter inside a subgraph of an unlocked placed comp, naming a setter the placed comp
 /// holds a level out, names that setter's copy.
 ///
 /// Mental-revert: remapping a getter by its own level's setters alone leaves it naming the held
-/// stream's setter, which no level of the unlocked copy holds.
+/// project's setter, which no level of the unlocked copy holds.
 #[test]
 fn an_unlocked_placed_comps_nested_getter_names_its_enclosing_setters_copy() {
     const SETTER: &str = "00000000-0000-4000-8000-0000000000f3";

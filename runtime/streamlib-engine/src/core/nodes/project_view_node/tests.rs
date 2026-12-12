@@ -467,7 +467,7 @@ fn a_record_a_panel_writes_onto_a_bundle_output_is_one_records_map_of_its_member
 }
 
 /// Taking what waits on a view node's inputs returns while an unlinked setting is read as its
-/// value, as every run of a view node in a playing stream does, so its thread hears Stop.
+/// value, as every run of a view node in a playing project does, so its thread hears Stop.
 ///
 /// Mental-revert: reading each input until nothing answers never returns on the setting, which
 /// answers every read with its value, and the view node's thread spins until Stop abandons it.

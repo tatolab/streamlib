@@ -1,8 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The operations on the streams a runtime loads and on what they log: a project's log records
-//! read, a viewer of an output port opened and closed, and a stream's clock rescaled or its time
+//! The operations on the comps a runtime loads and on what they log: a project's log records
+//! read, a viewer of an output port opened and closed, and a project's clock rescaled or its time
 //! held.
 
 use std::sync::Arc;
@@ -29,7 +29,7 @@ use crate::control_operation_dispatcher::{
 /// `count`.
 const DEFAULT_LOGS_RECORD_COUNT: u32 = 256;
 
-/// The most log records one `logs` call returns: as many as a stream's log
+/// The most log records one `logs` call returns: as many as a project's log
 /// route holds in memory.
 const MAX_LOGS_RECORD_COUNT: u32 = 4096;
 

@@ -84,7 +84,7 @@ def test_a_written_project_holds_nothing_the_runtime_would_sync_the_suite_venv_f
     """The runtime syncs a project's `.venv` again from its own `pyproject.toml`, `uv.lock`
     and `.python-version`; the suite's, read from a project under the test's tmp directory,
     name path sources that are not there."""
-    one_comp_project = tmp_path / "one-stream"
+    one_comp_project = tmp_path / "one-project"
     write_a_one_comp_project_of_a_suite_comp_function(
         one_comp_project, named_pattern_into_a_named_sink
     )

@@ -3,7 +3,7 @@
 
 [package]
 name = "tatolabd"
-description = "The machine's runtime: hosts every stream loaded into it over its local API, and re-loads the kept ones at its start, in the foreground and with no Python in its process."
+description = "The machine's runtime: hosts every project loaded into it over its local API, and re-loads the kept ones at its start, in the foreground and with no Python in its process."
 version.workspace = true
 edition.workspace = true
 authors.workspace = true

@@ -29,7 +29,7 @@ from opus_blocks_probes import (
     ENCODED_PACKETS_REPORTED,
     SOURCE_CHANNELS,
 )
-from opus_blocks_streams import (
+from opus_blocks_projects import (
     an_opus_decoder_alone,
     an_opus_encoder_alone,
     stereo_tone_through_the_opus_pair_probed_on_both_links,

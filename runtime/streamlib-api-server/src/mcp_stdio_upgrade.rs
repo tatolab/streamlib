@@ -206,7 +206,7 @@ pub(crate) mod tests {
     }
 
     /// The arguments of the slow `add_node` call: a live edit, which reaches the stub's slow
-    /// `add_node`; a committed one is refused at once, as the stub's stream directory holds no
+    /// `add_node`; a committed one is refused at once, as the stub's project directory holds no
     /// project, and so is never the request still in flight.
     fn slow_add_node_arguments() -> Value {
         json!({ "comp": STUB_COMP_ASSET, "type": "nodes.slow:SlowNode", "mode": "live" })
@@ -317,7 +317,7 @@ pub(crate) mod tests {
             },
         )
         .await
-        .expect("the node answers `server/discover` over the upgraded stream")
+        .expect("the node answers `server/discover` over the upgraded project")
     }
 
     #[tokio::test]
@@ -513,7 +513,7 @@ pub(crate) mod tests {
         assert_eq!(
             lines.next_message().await["id"],
             3,
-            "the stream outlives the cancel, so the silence was the dropped answer"
+            "the project outlives the cancel, so the silence was the dropped answer"
         );
     }
 

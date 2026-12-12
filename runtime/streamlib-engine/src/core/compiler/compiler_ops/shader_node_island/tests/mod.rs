@@ -366,7 +366,7 @@ fn sorted<T: Ord + Clone>(items: &[T]) -> Vec<T> {
     sorted
 }
 
-/// The chain of [`source_into_tint_into_blur_into_tint_into_sink`], placed as a running stream
+/// The chain of [`source_into_tint_into_blur_into_tint_into_sink`], placed as a running comp
 /// places it.
 fn the_chain_placed_and_running() -> SourceIntoTintIntoBlurIntoTintIntoSink {
     let mut stream = source_into_tint_into_blur_into_tint_into_sink();
@@ -686,7 +686,7 @@ fn a_link_into_a_running_group_from_outside_it_places_nothing_anew() {
     assert_eq!(placed_anew, ShaderNodeIslandsALiveEditPlacesAnew::default());
 }
 
-/// Removing every node of a running stream places nothing anew.
+/// Removing every node of a running comp places nothing anew.
 #[test]
 fn a_teardown_places_nothing_anew() {
     let stream = the_chain_placed_and_running();
@@ -820,10 +820,10 @@ fn the_host_input_port_of_a_fused_input_is_already_in_cast_form() {
 }
 
 /// Shader nodes reading their own Image in a cycle are each failed with why on its node and
-/// placed on no island, so the compile goes on and the rest of the stream plays; a shader node
+/// placed on no island, so the compile goes on and the rest of the comp plays; a shader node
 /// outside the cycle is placed as ever.
 ///
-/// Mental-revert: refusing the placement fails the whole stream at its start.
+/// Mental-revert: refusing the placement fails the whole comp at its start.
 #[test]
 fn shader_nodes_reading_their_own_image_in_a_cycle_are_failed_on_their_nodes() {
     let mut graph = a_graph_resolving_shader_and_process_types();

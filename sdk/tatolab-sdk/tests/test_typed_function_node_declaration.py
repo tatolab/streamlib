@@ -468,7 +468,7 @@ def test_a_64_bit_integer_types_a_list_element() -> None:
             LevelsWithAUnitEach, "list_element_not_taken", "no annotation of its own", id="element unit"
         ),
         pytest.param(
-            LevelsOfPictures, "list_element_not_taken", "`Texture` is not", id="a List of a stream type"
+            LevelsOfPictures, "list_element_not_taken", "`Texture` is not", id="a List of a project type"
         ),
     ],
 )

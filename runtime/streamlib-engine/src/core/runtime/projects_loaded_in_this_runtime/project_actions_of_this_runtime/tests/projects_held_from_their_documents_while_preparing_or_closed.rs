@@ -109,7 +109,7 @@ fn a_load_waits_for_an_edit_made_through_a_comp_held_from_its_document() {
             .unwrap()
             .node_count(),
         2,
-        "the load reads the document only once the edit made through the stream held from it \
+        "the load reads the document only once the edit made through the comp held from it \
          is written"
     );
 }
@@ -259,7 +259,7 @@ fn the_node_catalog_of_a_project_this_runtime_does_not_hold_is_refused_naming_it
     assert!(
         refusal
             .to_string()
-            .contains("no stream with the id `nowhere`"),
+            .contains("no project with the id `nowhere`"),
         "{refusal}"
     );
 }

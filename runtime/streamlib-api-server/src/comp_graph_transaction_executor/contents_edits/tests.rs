@@ -126,7 +126,7 @@ fn a_contents_edit_of_a_node_named_by_a_label_or_inside_a_placed_comp_is_refused
         inside_a_placed_comp
             .refusal
             .runtime_words()
-            .contains("stream's own level")
+            .contains("project's own level")
     );
 }
 

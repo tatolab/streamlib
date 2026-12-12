@@ -511,7 +511,7 @@ impl crate::core::pubsub::EventListener for EveryStateChangeHeardOnOneTopic {
     }
 }
 
-/// Every write that changes a published state publishes it on its stream's topic, in order,
+/// Every write that changes a published state publishes it on its project's topic, in order,
 /// and a write that leaves the state as it was, or one before publication starts, publishes
 /// nothing.
 ///

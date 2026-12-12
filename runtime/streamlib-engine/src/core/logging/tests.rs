@@ -3,7 +3,7 @@
 
 //! Integration-style tests for the unified logging pathway. Each test
 //! installs its own thread-local tracing dispatcher, routing its thread's
-//! records into one stream's log file, so they don't collide with each other
+//! records into one project's log file, so they don't collide with each other
 //! or with the process pathway installed by production callers.
 
 use std::time::Duration;
@@ -826,8 +826,8 @@ fn a_project_logging_past_its_rotation_threshold_keeps_every_retained_record_who
     );
 }
 
-/// A stream's log, once closed, is whole on disk — every record queued
-/// before the close is in it — and a record the stream emits after reaches
+/// A project's log, once closed, is whole on disk — every record queued
+/// before the close is in it — and a record the project emits after reaches
 /// the pretty mirror only.
 #[test]
 #[serial]

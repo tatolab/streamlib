@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """The node interpreter bootstrap's `--cast-a-saved-value`, run by path the way the engine
-runs it: a function node conversion's body run once out of stream on a saved value."""
+runs it: a function node conversion's body run once out of project on a saved value."""
 
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ def a_request_file(directory: Path, input_port: str, saved_value: Any) -> str:
 
 def test_the_samples_own_conversion_casts_a_saved_value_out_of_project(tmp_path: Path):
     """The `every-pin-kind` sample's `LevelAsPercent` casts a saved 0.1 into the String `10%`,
-    its body run once with no stream started.
+    its body run once with no project started.
 
     Mental-revert: answering the saved value as it is prints `0.1`, which no String takes.
     """

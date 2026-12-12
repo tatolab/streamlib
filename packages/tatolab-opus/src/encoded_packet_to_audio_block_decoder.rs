@@ -432,7 +432,7 @@ fn mint_decoder_for_stream_format(
     let layout = OpusStreamLayoutForSourceChannelCount::resolve(stream_format.channels).map_err(
         |refusal| {
             OpusCodecRefusal(format!(
-                "{OPUS_DECODER_NODE_NAME}: this stream cannot be decoded — {refusal}"
+                "{OPUS_DECODER_NODE_NAME}: this project cannot be decoded — {refusal}"
             ))
         },
     )?;

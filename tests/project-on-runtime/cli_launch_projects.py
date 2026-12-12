@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The projects, and the stream loads, both CLI launch test files use."""
+"""The projects, and the comp loads, both CLI launch test files use."""
 
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ def main(comp_builder: CompBuilder) -> None:
 LIVE_HELPER_MARKER_NAME = "LIVE"
 
 
-#: The one stream every project here holds.
+#: The one project every project here holds.
 COMP_NAME_OF_EVERY_PROJECT = "main"
 
 
@@ -53,12 +53,12 @@ def project_id_of_the_project(app_directory: Path) -> str:
 
 
 def the_project_stopped_log_line(project_id: str) -> str:
-    """The engine's line once the stream's teardown has finished."""
+    """The engine's line once the project's teardown has finished."""
     return f"[stop] The project `{project_id}` stopped"
 
 
 def project_files_with_helper_placed_nodes(helper_count: int) -> "dict[str, str]":
-    """A project whose `stream.py` wires `helper_count` copies of the reporter to one test pattern source."""
+    """A project whose `comp.py` wires `helper_count` copies of the reporter to one test pattern source."""
     return {
         "stream.py": COMP_WITH_HELPER_PLACED_NODES_TEMPLATE % helper_count,
         FIRST_FRAME_REPORTER_MODULE.name: FIRST_FRAME_REPORTER_MODULE.read_text(encoding="utf-8"),

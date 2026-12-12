@@ -16,7 +16,7 @@ use streamlib::sdk::pin_value_packing::{PackedPinValueRef, unpack_pin_value};
 use super::stub_exclusive_device::{StubExclusiveDevice, StubExclusiveDeviceLease};
 use super::*;
 
-/// The Float input of [`NodeCountingItsBuilds`] a test sets while the stream plays.
+/// The Float input of [`NodeCountingItsBuilds`] a test sets while the project plays.
 pub(super) const THE_COUNTING_NODES_LEVEL: &str = "level";
 
 /// The setups and teardowns [`NodeCountingItsBuilds`] ran in one stream, the last `level` it
@@ -60,7 +60,7 @@ fn count_in<T>(project_id: &str, count: impl FnOnce(&mut BuildsCountedInOneProje
     )
 }
 
-/// Read what the [`NodeCountingItsBuilds`] of the stream `project_id` ran; fails the test when
+/// Read what the [`NodeCountingItsBuilds`] of the project `project_id` ran; fails the test when
 /// none ran in it.
 pub(super) fn the_builds_counted_in<T>(
     project_id: &str,

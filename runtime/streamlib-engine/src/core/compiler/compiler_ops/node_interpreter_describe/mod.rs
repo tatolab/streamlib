@@ -45,7 +45,7 @@ use crate::iceoryx2::{
 /// type it was asked for is refused.
 pub(crate) const NODE_INTERPRETER_DESCRIBE_BOUND: Duration = Duration::from_secs(60);
 
-/// How long the describe run at a stream's launch may run. Shorter than a named
+/// How long the describe run at a project's launch may run. Shorter than a named
 /// type's bound: no graph node waits on it, yet every load does.
 pub(crate) const LAUNCH_DESCRIBE_BOUND: Duration = Duration::from_secs(15);
 
@@ -69,7 +69,7 @@ const PER_NODE_ENVIRONMENT_VARIABLES: [&str; 9] = [
 
 const DESCRIBE_STANDARD_ERROR_LOG_LABEL: &str = "node-interpreter-describe";
 
-/// Why a run out of stream named `run_name` that the host interrupted is refused: every type
+/// Why a run outside a project named `run_name` that the host interrupted is refused: every type
 /// a describe was asked for, or the cast a cast was asked for.
 fn interrupted_by_the_host_refusal(run_name: &str) -> String {
     format!("the runtime's host interrupted the {run_name}")
@@ -159,7 +159,7 @@ pub(crate) fn node_interpreter_describe_installed_modules_command(
     )
 }
 
-/// The command that runs the stream's node interpreter out of stream with `bootstrap_arguments`,
+/// The command that runs the stream's node interpreter outside a project with `bootstrap_arguments`,
 /// as a describe or a cast runs it: holding a pipe on its standard input, its standard output
 /// and error read, and no per-node variable or descriptor beyond its standard streams.
 pub(crate) fn node_interpreter_out_of_project_command_with_arguments<'a>(
@@ -170,7 +170,7 @@ pub(crate) fn node_interpreter_out_of_project_command_with_arguments<'a>(
     let mut command = node_interpreter_bootstrap_command(project_environment, lend_directory)?;
     // A pipe this process holds open for the run's whole life: the bootstrap
     // reads its end-of-file as the app gone, which is the only parent-death
-    // signal a run out of stream has where `PR_SET_PDEATHSIG` does not exist.
+    // signal a run outside a project has where `PR_SET_PDEATHSIG` does not exist.
     command
         .args(bootstrap_arguments)
         .stdin(Stdio::piped())
@@ -327,7 +327,7 @@ fn register_the_described_node_type(
     )
 }
 
-/// Register the stream's function node pool, whose helper evaluates each
+/// Register the project's function node pool, whose helper evaluates each
 /// island no reader of it can evaluate, once the stream describes a function
 /// node type; its ports are the ones each carried island adds to its node.
 fn register_the_function_node_pool_once(
@@ -383,8 +383,8 @@ impl NodeTypesOneDescribeAnswered {
     }
 }
 
-/// Describe `import_paths` in one start of the stream's interpreter, bounded
-/// by `describe_bound` and cut short by the shutdown of the stream it belongs
+/// Describe `import_paths` in one start of the project's interpreter, bounded
+/// by `describe_bound` and cut short by the shutdown of the project it belongs
 /// to or by `is_interrupted_by_the_host` reporting true. A run that does not
 /// answer refuses every type; one that answers keeps each type it described
 /// beside the refusal of each it did not.
@@ -452,7 +452,7 @@ pub(crate) fn describe_node_types_in_a_node_interpreter_within(
     })
 }
 
-/// One [`Error::NodeTypesNotDescribed`] naming each of `refused` with the words the stream's
+/// One [`Error::NodeTypesNotDescribed`] naming each of `refused` with the words the project's
 /// interpreter `interpreter` gave for it; `None` when it refused none.
 fn the_refusal_of_the_types_a_describe_did_not_describe(
     interpreter: &impl std::fmt::Display,
@@ -462,11 +462,11 @@ fn the_refusal_of_the_types_a_describe_did_not_describe(
         [] => return None,
         [(_, the_only_refusal)] => {
             format!(
-                "the stream's interpreter `{interpreter}` did not describe it: {the_only_refusal}"
+                "the project's interpreter `{interpreter}` did not describe it: {the_only_refusal}"
             )
         }
         several_refused_node_types => format!(
-            "the stream's interpreter `{interpreter}` did not describe them:\n{}",
+            "the project's interpreter `{interpreter}` did not describe them:\n{}",
             several_refused_node_types
                 .iter()
                 .map(|(import_path, refusal)| format!("`{}`: {refusal}", import_path.as_str()))
@@ -483,7 +483,7 @@ fn the_refusal_of_the_types_a_describe_did_not_describe(
     })
 }
 
-/// What one out-of-stream run of the stream's node interpreter does, in the words its refusals
+/// What one out-of-project run of the project's node interpreter does, in the words its refusals
 /// name it by.
 pub(crate) struct NodeInterpreterRunOutOfProject {
     /// What the run is doing while it runs, such as "describing them".
@@ -501,8 +501,8 @@ const A_DESCRIBE: NodeInterpreterRunOutOfProject = NodeInterpreterRunOutOfProjec
     document_name: "describe document",
 };
 
-/// Start the run of the stream's node interpreter out of stream that `run_command` builds,
-/// bounded by `run_bound` and cut short by the stream's shutdown or the host's interrupt, and
+/// Start the run of the project's node interpreter out of project that `run_command` builds,
+/// bounded by `run_bound` and cut short by the project's shutdown or the host's interrupt, and
 /// read the document it printed, every failure refused through `refuse`, naming the run as
 /// `what_runs` does.
 pub(crate) fn run_the_node_interpreter_out_of_comp_reading_its_document<
@@ -535,11 +535,11 @@ pub(crate) fn run_the_node_interpreter_out_of_comp_reading_its_document<
                 return refuse(format!(
                     "the project's Python environment was not made: there is no interpreter at \
                      `{interpreter}`. A failed `uv sync` of the project keeps it from being made, \
-                     and the stream's failure quotes that sync's error when it ran"
+                     and the project's failure quotes that sync's error when it ran"
                 ));
             }
             refuse(format!(
-                "the stream's interpreter `{interpreter}` could not be started in `{}`: \
+                "the project's interpreter `{interpreter}` could not be started in `{}`: \
                  {spawn_failure}",
                 project_environment.project_directory.display()
             ))
@@ -594,7 +594,7 @@ pub(crate) fn run_the_node_interpreter_out_of_comp_reading_its_document<
         ProjectInterpreterExitAwaited::Exited => {}
         ProjectInterpreterExitAwaited::BoundElapsed => {
             return Err(refuse(format!(
-                "the stream's interpreter `{interpreter}` did not finish {activity} within {}s and \
+                "the project's interpreter `{interpreter}` did not finish {activity} within {}s and \
                  was killed. Work a module does at import time runs here — a module that blocks \
                  at import blocks its {run_name}. {quoted_standard_error}",
                 run_bound.as_secs_f64()
@@ -602,13 +602,13 @@ pub(crate) fn run_the_node_interpreter_out_of_comp_reading_its_document<
         }
         ProjectInterpreterExitAwaited::ItsProjectsShutdownRequested => {
             return Err(refuse(format!(
-                "the stream's shutdown began while its interpreter `{interpreter}` was still \
+                "the project's shutdown began while its interpreter `{interpreter}` was still \
                  {activity}, and it was killed. {quoted_standard_error}"
             )));
         }
         ProjectInterpreterExitAwaited::InterruptedByTheHost => {
             return Err(refuse(format!(
-                "{}: the stream's interpreter `{interpreter}` was killed. \
+                "{}: the project's interpreter `{interpreter}` was killed. \
                  {quoted_standard_error}",
                 interrupted_by_the_host_refusal(run_name)
             )));
@@ -625,7 +625,7 @@ pub(crate) fn run_the_node_interpreter_out_of_comp_reading_its_document<
         .unwrap_or_else(|| "an exit status that could not be collected".to_string());
     if standard_output_bytes.is_empty() {
         return Err(refuse(format!(
-            "the stream's interpreter `{interpreter}` printed no {document_name} and exited with \
+            "the comp's interpreter `{interpreter}` printed no {document_name} and exited with \
              {exit_status_rendered}. {quoted_standard_error}"
         )));
     }
@@ -633,9 +633,9 @@ pub(crate) fn run_the_node_interpreter_out_of_comp_reading_its_document<
         Ok(document) => document,
         Err(not_the_document) => {
             return Err(refuse(format!(
-                "the stream's interpreter `{interpreter}` exited with {exit_status_rendered}, and \
+                "the project's interpreter `{interpreter}` exited with {exit_status_rendered}, and \
                  its standard output is not a {document_name} ({not_the_document}); it began \
-                 {}. What a `sitecustomize`, `usercustomize` or `.pth` hook in the stream's \
+                 {}. What a `sitecustomize`, `usercustomize` or `.pth` hook in the project's \
                  environment prints lands ahead of the document. {quoted_standard_error}",
                 standard_output_head_as_a_refusal_quotes_it(&standard_output_bytes)
             )));
@@ -746,7 +746,7 @@ fn the_declaration_a_describe_document_reads_of(
 /// `node_types_of_the_project`, each recorded under the distribution declaring
 /// it, then every class of the project's own code the stream has not described.
 /// A class a natively compiled type already holds is skipped, and an installed
-/// one the stream already described keeps its registration and gains the record.
+/// one the project already described keeps its registration and gains the record.
 pub(crate) fn register_the_node_types_described_at_the_projects_launch(
     node_types_of_the_project: &NodeTypesOneProjectResolves,
     described_at_launch: NodeTypesDescribedAtTheProjectsLaunch,
@@ -758,7 +758,7 @@ pub(crate) fn register_the_node_types_described_at_the_projects_launch(
         tracing::warn!(
             node_class_import_path = import_path.as_str(),
             distribution = installed_module.distribution.as_str(),
-            "an installed module's node type was not described, so the stream cannot add it: \
+            "an installed module's node type was not described, so the project cannot add it: \
              {refusal}"
         );
     }
@@ -791,7 +791,7 @@ pub(crate) fn register_the_node_types_described_at_the_projects_launch(
     for (import_path, refusal) in described_at_launch.refused_of_the_projects_own_code {
         tracing::warn!(
             node_class_import_path = import_path.as_str(),
-            "a node type of the project's own code was not described, so the stream lists it \
+            "a node type of the project's own code was not described, so the comp lists it \
              only once a graph names it: {refusal}"
         );
     }
@@ -848,7 +848,7 @@ fn register_one_described_node_type_at_launch(
             tracing::warn!(
                 node_class_import_path = node_type.as_str(),
                 distribution = distribution.as_deref(),
-                "a node type described when the stream launched was refused: {refusal}"
+                "a node type described when the project launched was refused: {refusal}"
             );
             None
         }

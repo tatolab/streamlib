@@ -5,7 +5,7 @@
 //! project actions under way, each rendered at the moment it is read.
 //!
 //! Each is read-only. The graph is the `graph` operation's answer without a
-//! stream.
+//! project.
 
 use std::sync::Arc;
 
@@ -16,7 +16,7 @@ use streamlib::sdk::runtime::OperationsOnTheProjectsLoadedInThisRuntime;
 
 use crate::handlers::machine_wide_graph_json;
 
-/// Every loaded stream's running graph: nodes, links, states, metrics.
+/// Every loaded comp's running graph: nodes, links, states, metrics.
 pub(crate) const LIVE_GRAPH_RESOURCE_URI: &str = "streamlib://graph";
 
 const JSON_RESOURCE_MIME_TYPE: &str = "application/json";

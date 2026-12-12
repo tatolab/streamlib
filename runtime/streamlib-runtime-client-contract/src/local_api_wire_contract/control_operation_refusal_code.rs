@@ -53,7 +53,7 @@ pub enum ControlOperationRefusalCode {
     /// or an input of a `GraphInput`, `GraphOutput`, `SetVariable` or `GetVariable` that its node
     /// is handed; `refused_input` names it.
     InputTakesNoWire,
-    /// The link sent carries a Stream or a Trigger into an input its node is handed, which takes
+    /// The link sent carries a Project or a Trigger into an input its node is handed, which takes
     /// a Value wire only, since the engine reads each value the wire carries and hands it to the
     /// node; `refused_input` names the input, and the runtime's words the node to place between
     /// them.

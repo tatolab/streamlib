@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""What more than one helper placement test file reads a running stream with."""
+"""What more than one helper placement test file reads a running comp with."""
 
 from __future__ import annotations
 

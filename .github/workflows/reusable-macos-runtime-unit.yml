@@ -77,7 +77,7 @@ jobs:
       - name: Build the runtime unit
         run: cargo xtask build-runtime --release
 
-      # The stream package every venv below holds, at a version no index
+      # The project package every venv below holds, at a version no index
       # carries before release.
       - name: Build the tatolab-sdk wheel the venvs below install
         run: uv build --wheel --out-dir sdk/tatolab-sdk/dist sdk/tatolab-sdk

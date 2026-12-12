@@ -232,7 +232,7 @@ async fn a_link_inside_a_placed_comp_is_judged_by_its_pin_types() {
             link_inside((&inside.mixer, "level"), (&inside.mixer, "video")),
         )
         .await
-        .expect_err("a Float does not connect to a Texture inside a placed stream");
+        .expect_err("a Float does not connect to a Texture inside a placed comp");
     let setting_refused = engine
         .the_answer_or_the_refusal_of(
             "connect",

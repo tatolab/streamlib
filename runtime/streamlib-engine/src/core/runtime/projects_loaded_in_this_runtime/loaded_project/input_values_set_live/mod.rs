@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Values set live on inputs their nodes read each run: checked and held in the stream's live
+//! Values set live on inputs their nodes read each run: checked and held in the project's live
 //! values under the graph's read lock, handed to each node set on alone, wherever it is hosted,
 //! with the lock released, and announced as `InputValueDidChange`, so no node, link or port
 //! changes and nothing compiles. A set is whole or not at all: one a node or island is not handed
@@ -45,7 +45,7 @@ impl LoadedProjectInThisRuntime {
     /// is on an input its node reads each run; none when one is held on the graph, so the set
     /// takes the path a graph edit takes. Each value is checked before any is set, handed to the
     /// helper and the islands reading it, and announced, one change of an input value of this
-    /// stream at a time.
+    /// project at a time.
     pub(crate) fn set_input_values_live(
         &self,
         sets: &[InputValueToSetLive],
@@ -66,7 +66,7 @@ impl LoadedProjectInThisRuntime {
         })
     }
 
-    /// Run `change`, a change of one of this stream's input values, while no other is made.
+    /// Run `change`, a change of one of this project's input values, while no other is made.
     pub(in crate::core::runtime) fn with_no_other_input_value_change<T>(
         &self,
         change: impl FnOnce() -> T,

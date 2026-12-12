@@ -51,7 +51,7 @@ pub(in crate::core::runtime) use live_graph_edits::{
     SavedValuesOfAKeptNode, set_the_saved_values_of_each_kept_node_and_hand_them_over,
 };
 
-/// A loaded stream's process-unique tag: non-zero, never reused in one
+/// A loaded project's process-unique tag: non-zero, never reused in one
 /// process, so it tells two streams apart where several runtimes each load a
 /// stream of the same name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -59,7 +59,7 @@ pub(in crate::core::runtime) use live_graph_edits::{
 pub struct LoadedProjectTag(NonZeroU32);
 
 impl LoadedProjectTag {
-    /// A tag no stream of this process has carried; refused once every tag
+    /// A tag no project of this process has carried; refused once every tag
     /// has been handed out, rather than reusing one.
     pub fn next_in_this_process() -> Result<Self> {
         static NEXT_LOADED_PROJECT_TAG: AtomicU32 = AtomicU32::new(1);
@@ -79,10 +79,10 @@ impl LoadedProjectTag {
             })
     }
 
-    /// The tag numbered `tag`, for a test that names its stream's tag.
+    /// The tag numbered `tag`, for a test that names its project's tag.
     #[cfg(test)]
     pub(crate) fn numbered_for_a_test(tag: u32) -> Self {
-        Self(NonZeroU32::new(tag).expect("a test's stream tag is non-zero"))
+        Self(NonZeroU32::new(tag).expect("a test's project tag is non-zero"))
     }
 
     /// The tag's value.
@@ -101,13 +101,13 @@ impl std::fmt::Display for LoadedProjectTag {
 /// compiler, status, graph-change listener, runtime context, node types,
 /// shutdown and log, under the engine's shared resources.
 pub struct LoadedProjectInThisRuntime {
-    /// This stream's identity, project directory, shutdown escalation,
+    /// This project's identity, project directory, shutdown escalation,
     /// teardown progress note and log route — the one value every runtime
-    /// context of this stream is handed.
+    /// context of this project is handed.
     this_projects_identity_and_handles: Arc<LoadedProjectARuntimeContextBelongsTo>,
     engine_resources_shared_by_every_project: Arc<EngineResourcesSharedByEveryProject>,
     pub(crate) compiler: Arc<Compiler>,
-    /// This stream's runtime context, made at its start and cleared at its stop.
+    /// This project's runtime context, made at its start and cleared at its stop.
     pub(crate) runtime_context: Arc<Mutex<Option<Arc<RuntimeContext>>>>,
     pub(crate) status: Arc<Mutex<RuntimeStatus>>,
     /// Subscribed to this stream's topic only; held so the subscription lives
@@ -129,14 +129,14 @@ pub struct LoadedProjectInThisRuntime {
     /// running — because it failed before or at its start, until its next start, or because
     /// its project is closed or still being prepared and it is held to be read or edited alone.
     is_held_from_its_document: AtomicBool,
-    /// The task that starts this stream again by itself while its start was refused, until a
+    /// The task that starts this project again by itself while its start was refused, until a
     /// start lands or nothing is left to start; `None` before its first refusal. Ended with the
-    /// stream, or when a later refusal hands it another.
+    /// project, or when a later refusal hands it another.
     start_again_after_its_refusal: Mutex<Option<EndedWhenLetGo>>,
-    /// How long this stream's teardown has before its watchdog abandons it.
+    /// How long this project's teardown has before its watchdog abandons it.
     teardown_watchdog_budget: Duration,
     /// Held for the whole of a start or a stop, so a stop that lands while
-    /// the stream starts waits for the start rather than missing its context.
+    /// the project starts waits for the start rather than missing its context.
     one_start_or_stop_at_a_time: Mutex<()>,
     /// Held across each change of an input's value, live or saved, from its check to its
     /// announcement, so the values each helper and island holds, the live values `graph`
@@ -144,24 +144,24 @@ pub struct LoadedProjectInThisRuntime {
     /// connect holds it while it judges and makes its link, so a type choice a set puts back
     /// never meets a link made under the choice it replaced.
     pub(in crate::core::runtime) one_input_value_change_at_a_time: Arc<Mutex<()>>,
-    /// Set by the one request that starts this stream's shutdown thread.
+    /// Set by the one request that starts this project's shutdown thread.
     shutdown_thread_started: AtomicBool,
-    /// The step barrier while a stepped stream runs.
+    /// The step barrier while a stepped project runs.
     step_coordinator: Mutex<Option<ProjectStepCoordinatorOfOneProject>>,
     /// Set by whichever of the shutdown thread and the watchdog ends this
-    /// stream first.
+    /// project first.
     end_claimed: AtomicBool,
     the_end_of_this_project: Arc<TheEndOfOneLoadedProject>,
-    /// This stream, for the shutdown thread a `&self` request starts.
+    /// This project, for the shutdown thread a `&self` request starts.
     this_project: Weak<Self>,
-    /// Whether the runtime records this stream or it lives with its host
+    /// Whether the runtime records this project or it lives with its host
     /// process.
     holding: LoadedProjectHolding,
     /// The label the stream is shown under, which a rename replaces.
     display_name: RwLock<String>,
     /// The project and stream asset the stream is.
     project_location: ProjectLocation,
-    /// Whether its stream time is held, which every clock it starts on takes; held across a
+    /// Whether its project time is held, which every clock it starts on takes; held across a
     /// change of it and the start that applies it to the clock it starts on.
     project_time_held: Mutex<bool>,
     /// The task that hands each node what a Value wire into one of its settings carried, or
@@ -199,9 +199,9 @@ impl TheEndOfOneLoadedProject {
     }
 }
 
-/// A stream taken out of the stream table, kept by the engine until its end is
-/// recorded so a wait for every stream's end sees the stream between the two.
-/// The stream is held weakly: the thread ending it still lets go of it before
+/// A project taken out of the project table, kept by the engine until its end is
+/// recorded so a wait for every project's end sees the project between the two.
+/// The project is held weakly: the thread ending it still lets go of it before
 /// it records the end.
 pub(crate) struct LoadedProjectOutOfTheTableUntilItsEndIsRecorded {
     stream: Weak<LoadedProjectInThisRuntime>,
@@ -217,12 +217,12 @@ impl LoadedProjectOutOfTheTableUntilItsEndIsRecorded {
         }
     }
 
-    /// Whether the stream's end is recorded.
+    /// Whether the project's end is recorded.
     pub(crate) fn has_its_end_recorded(&self) -> bool {
         self.the_end_of_this_project.is_recorded()
     }
 
-    /// The stream, while anything still holds it.
+    /// The project, while anything still holds it.
     pub(crate) fn project_while_anything_still_holds_it(
         &self,
     ) -> Option<Arc<LoadedProjectInThisRuntime>> {
@@ -379,7 +379,7 @@ impl LoadedProjectInThisRuntime {
     // Identity
     // =========================================================================
 
-    /// The stream's id, its key in the stream table and its address.
+    /// The project's id, its key in the project table and its address.
     pub fn project_id(&self) -> &str {
         &self.this_projects_identity_and_handles.identity.project_id
     }
@@ -401,7 +401,7 @@ impl LoadedProjectInThisRuntime {
         &self.project_location
     }
 
-    /// The function-node states the stream `project_id` carries, each kept in its node's own
+    /// The function-node states the project `project_id` carries, each kept in its node's own
     /// keys of the store of the project at `project_directory`.
     fn the_function_node_states_of_the_project_kept_in_its_store(
         engine_resources_shared_by_every_project: &EngineResourcesSharedByEveryProject,
@@ -432,41 +432,41 @@ impl LoadedProjectInThisRuntime {
         self.node_interpreter_launch_record.project_environment()
     }
 
-    /// The stream's process-unique tag.
+    /// The project's process-unique tag.
     pub fn project_tag(&self) -> LoadedProjectTag {
         self.this_projects_identity_and_handles.identity.project_tag
     }
 
-    /// Whether the runtime records this stream or it lives with its host
+    /// Whether the runtime records this project or it lives with its host
     /// process.
     pub fn holding(&self) -> LoadedProjectHolding {
         self.holding
     }
 
-    /// The active JSONL segment of the stream's project log, `None` when it
+    /// The active JSONL segment of the project's project log, `None` when it
     /// writes none.
     pub fn jsonl_log_path(&self) -> Option<&Path> {
         self.log_route().jsonl_log_path()
     }
 
-    /// The entry the records this stream's threads emit go through into its
+    /// The entry the records this project's threads emit go through into its
     /// project's log.
     pub fn log_route(&self) -> &Arc<ProjectLogRouteEntry> {
         &self.this_projects_identity_and_handles.log_route
     }
 
-    /// The runtime id, stream name and tag this stream publishes its events
+    /// The runtime id, project name and tag this project publishes its events
     /// and registers its surfaces under.
     pub fn loaded_project_identity(&self) -> &LoadedProjectIdentity {
         &self.this_projects_identity_and_handles.identity
     }
 
-    /// How far this stream's own shutdown has gone.
+    /// How far this project's own shutdown has gone.
     pub fn this_projects_shutdown_escalation(&self) -> &ShutdownEscalationOfOneProject {
         &self.this_projects_identity_and_handles.shutdown_escalation
     }
 
-    /// What this stream's teardown is waiting on, read by its watchdog.
+    /// What this project's teardown is waiting on, read by its watchdog.
     pub(in crate::core::runtime) fn teardown_progress_note(
         &self,
     ) -> &TeardownProgressNoteOfOneProject {
@@ -482,7 +482,7 @@ impl LoadedProjectInThisRuntime {
         self.loaded_project_identity().to_string()
     }
 
-    /// The node types this stream resolves: the native ones, then the ones
+    /// The node types this project resolves: the native ones, then the ones
     /// described in its own interpreter.
     pub fn node_types_this_project_resolves(&self) -> &Arc<NodeTypesOneProjectResolves> {
         &self.node_types_this_project_resolves
@@ -494,7 +494,7 @@ impl LoadedProjectInThisRuntime {
         &self.engine_resources_shared_by_every_project
     }
 
-    /// This stream's step ledger as it stands: each node's step progress and
+    /// This project's step ledger as it stands: each node's step progress and
     /// each link's bags.
     pub(crate) fn step_ledger_reading(&self) -> StepLedgerReading {
         self.compiler.scope_reading(StepLedgerReading::read_off)
@@ -505,7 +505,7 @@ impl LoadedProjectInThisRuntime {
             .publish_on_this_projects_topic(event);
     }
 
-    /// This stream, held for a task that runs an edit made from synchronous code.
+    /// This project, held for a task that runs an edit made from synchronous code.
     pub(in crate::core::runtime) fn this_project_held_for_a_task(
         &self,
     ) -> crate::core::Result<Arc<Self>> {
@@ -517,31 +517,31 @@ impl LoadedProjectInThisRuntime {
         })
     }
 
-    /// The lifecycle status of this stream.
+    /// The lifecycle status of this project.
     pub fn status(&self) -> RuntimeStatus {
         *self.status.lock()
     }
 
-    /// How many operations are logged on this stream's graph for its next commit to compile,
+    /// How many operations are logged on this comp's graph for its next commit to compile,
     /// for a test that proves an operation logs none.
     #[cfg(any(test, feature = "test-support"))]
     pub fn pending_operations_logged_for_a_test(&self) -> usize {
         self.compiler.logged_pending_operations().len()
     }
 
-    /// How many nodes this stream's live graph holds.
+    /// How many nodes this comp's live graph holds.
     pub fn node_count(&self) -> usize {
         self.compiler
             .scope_reading(|graph| graph.traversal().v(()).iter().count())
     }
 
-    /// This stream's running graph as drawn, the graph every edit and check reads.
+    /// This comp's running graph as drawn, the graph every edit and check reads.
     pub fn to_json(&self) -> Result<serde_json::Value> {
         serde_json::to_value(self.the_running_graph_rendered())
             .map_err(|_| Error::GraphError("Unable to serialize graph".into()))
     }
 
-    /// This stream's running graph, rendered as `graph` answers it.
+    /// This comp's running graph, rendered as `graph` answers it.
     fn the_running_graph_rendered(&self) -> crate::core::json_schema::GraphResponse {
         #[cfg(any(test, feature = "test-support"))]
         crate::core::runtime::graph_renders_and_commits_counted_for_a_test::count_a_graph_render_of(
@@ -597,7 +597,7 @@ impl LoadedProjectInThisRuntime {
     }
 
     /// Render, under each stateful function node's `function_node_state`
-    /// component, each field of the state its stream carries now for the
+    /// component, each field of the state its project carries now for the
     /// state fields the node declares.
     fn render_the_state_of_each_stateful_function_node_into(
         &self,

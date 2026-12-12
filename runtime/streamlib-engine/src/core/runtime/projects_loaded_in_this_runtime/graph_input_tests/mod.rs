@@ -1,8 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A stream's graph inputs: the `value` input of each top-level `GraphInput`, a setting read
-//! each run, set live or saved like any input, published on its `value` output at the stream's
+//! A comp's graph inputs: the `value` input of each top-level `GraphInput`, a setting read
+//! each run, set live or saved like any input, published on its `value` output at the project's
 //! start and on each change, and kept across a close and a restart, or reset at the close, as its
 //! `lifetime` says.
 
@@ -66,7 +66,7 @@ fn an_async_runtime() -> tokio::runtime::Runtime {
         .unwrap()
 }
 
-/// A project `acme-show` on disk, its stream `a` loaded in a runner of its own.
+/// A project `acme-show` on disk, its project `a` loaded in a runner of its own.
 fn a_runner_holding_the_project_of_the_project_at(
     project_directory: &Path,
 ) -> (Arc<Runner>, Arc<LoadedProjectInThisRuntime>) {
@@ -81,7 +81,7 @@ fn a_runner_holding_the_project_of_the_project_at(
     (runner, stream)
 }
 
-/// A top-level `GraphInput` named `name` with the UUID `node`, as a stream document holds it.
+/// A top-level `GraphInput` named `name` with the UUID `node`, as a comp document holds it.
 fn a_graph_input_in_a_document(node: Uuid, name: &str, input_values: Value) -> Value {
     json!({ "id": node, "name": name, "type": GRAPH_INPUT_NODE_TYPE, "input_values": input_values })
 }
@@ -387,7 +387,7 @@ fn a_graph_inputs_saved_value_reaches_a_reader_opened_after_it_was_published() {
         json!({ "level": 0.75 }),
         "{rendered}"
     );
-    stream.stop().expect("the stream ends");
+    stream.stop().expect("the project ends");
 }
 
 /// An array set on a `GraphInput` reaches its reader as an array frame.
@@ -426,7 +426,7 @@ fn an_array_set_on_a_graph_input_reaches_its_reader_as_an_array_frame() {
         assert!(Instant::now() < gave_up_at, "0.25 never reached the reader");
         std::thread::sleep(Duration::from_millis(5));
     }
-    stream.stop().expect("the stream ends");
+    stream.stop().expect("the project ends");
 }
 
 /// A value the pin type of a `GraphInput` does not take, or a number outside its `range`, is
@@ -475,8 +475,8 @@ fn a_value_a_graph_input_does_not_carry_is_refused_naming_why() {
     stream.stop().expect("the stream ends");
 }
 
-/// A stream's input is found by the port its top-level `GraphInput` declares, compared as an
-/// exposed name is cast; one none declares is refused naming the inputs the stream has.
+/// A comp's input is found by the port its top-level `GraphInput` declares, compared as an
+/// exposed name is cast; one none declares is refused naming the inputs the project has.
 #[test]
 #[serial]
 fn a_stream_input_is_found_by_the_port_its_graph_input_declares() {
@@ -529,7 +529,7 @@ fn a_stream_input_is_found_by_the_port_its_graph_input_declares() {
         }
         other => panic!("the refusal names the stream's inputs: {other}"),
     }
-    stream.stop().expect("the stream ends");
+    stream.stop().expect("the project ends");
 }
 
 /// A `kept` `GraphInput`'s live value is handed to a new reader after a restart of the runtime,
@@ -570,11 +570,11 @@ fn a_kept_graph_input_reaches_a_new_reader_with_its_value_after_a_restart() {
         the_value_a_new_reader_is_handed(&stream, &async_runtime, lights),
         written
     );
-    stream.stop().expect("the stream ends");
+    stream.stop().expect("the project ends");
 }
 
 /// A `reset` `GraphInput` starts from its saved value at the next open of its project, though
-/// its live value lasted while the stream ran.
+/// its live value lasted while the project ran.
 ///
 /// Mental-revert: keeping a `reset` input's live value in the project's store hands the new
 /// reader `{ "on": true }`.
@@ -602,7 +602,7 @@ fn a_reset_graph_input_starts_from_its_saved_value_at_the_next_open() {
             the_value_a_new_reader_is_handed(&stream, &async_runtime, trigger),
             json!({ "on": true })
         );
-        stream.stop().expect("the stream ends");
+        stream.stop().expect("the project ends");
         the_project_store_of(&stream, project_directory.path())
             .commit_every_waiting_write_now()
             .expect("the store commits");
@@ -615,7 +615,7 @@ fn a_reset_graph_input_starts_from_its_saved_value_at_the_next_open() {
         the_value_a_new_reader_is_handed(&stream, &async_runtime, trigger),
         json!({ "on": false })
     );
-    stream.stop().expect("the stream ends");
+    stream.stop().expect("the project ends");
 }
 
 /// The value a top-level `GraphInput` kept in its own store before its value was an input is
@@ -662,7 +662,7 @@ fn the_value_a_graph_input_kept_under_its_old_key_is_carried_into_its_live_value
         the_value_a_new_reader_is_handed(&stream, &async_runtime, lights),
         kept_before
     );
-    stream.stop().expect("the stream ends");
+    stream.stop().expect("the project ends");
 }
 
 /// A running `GraphInput` whose `lifetime` changes holds its live value under the new one: kept
@@ -793,7 +793,7 @@ fn a_project_saved_with_one_map_of_input_values_renders_that_map_and_no_older_ke
             );
         }
     }
-    stream.stop().expect("the stream ends");
+    stream.stop().expect("the project ends");
 }
 
 /// A value the project's store keeps live for a `GraphInput` whose pin type no longer takes it is
@@ -840,7 +840,7 @@ fn a_kept_value_a_graph_inputs_pin_type_no_longer_takes_is_dropped_at_load() {
         message.payload_descriptor.known_kind().ok(),
         Some(DataChannelPayloadDescriptorKind::ChannelsBlock)
     );
-    stream.stop().expect("the stream ends");
+    stream.stop().expect("the project ends");
 }
 
 /// The run id of the node `node` of `stream`.
@@ -897,7 +897,7 @@ fn a_link_into_the_value_of_a_graph_input_is_refused() {
     assert_eq!(stream.to_json().unwrap()["links"], json!([]));
 }
 
-/// A stream document holding a link into the `value` of a top-level `GraphInput` is refused as
+/// A comp document holding a link into the `value` of a top-level `GraphInput` is refused as
 /// it is validated, naming the setting, before the load adds any node.
 ///
 /// Mental-revert: without the setting rule in the document's validation, the link is refused at

@@ -223,7 +223,7 @@ def test_a_function_with_two_inputs_is_refused_saying_each_takes_a_wire():
     assert str(refused.value) == (
         "`LevelAsText` states `conversion=True` and has two inputs that take a wire, `level` and "
         "`places`. To fix: drop `places`, as every input of a function node takes a wire, or "
-        "write it as one function under `@node(...)`, whose value inputs beside its stream a "
+        "write it as one function under `@node(...)`, whose value inputs beside its project a "
         "conversion does not count, or leave `conversion=True` out."
     )
 

@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The runtime's soft open-descriptor limit: raised to its ceiling for the
-//! runtime itself, and put back for every interpreter a stream starts.
+//! runtime itself, and put back for every interpreter a project starts.
 //!
 //! A service manager starts the runtime at a soft limit of 1024 (systemd) or 256
-//! (launchd), which a handful of streams exhaust. The interpreters go back to
+//! (launchd), which a handful of projects exhaust. The interpreters go back to
 //! the limit the runtime started with, because a program that still calls
 //! `select()` cannot watch a descriptor at or past `FD_SETSIZE` (1024).
 
@@ -59,7 +59,7 @@ impl fmt::Display for OpenDescriptorSoftLimitRaise {
 /// may take.
 ///
 /// The first call records the limit the process started with, which every
-/// interpreter a stream starts afterwards runs at; a later call never changes
+/// interpreter a project starts afterwards runs at; a later call never changes
 /// that record.
 #[must_use]
 pub fn raise_the_open_descriptor_soft_limit_to_its_ceiling() -> OpenDescriptorSoftLimitRaise {

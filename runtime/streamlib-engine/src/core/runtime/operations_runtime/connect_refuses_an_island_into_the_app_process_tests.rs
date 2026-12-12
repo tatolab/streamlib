@@ -4,7 +4,7 @@
 //! `connect` refuses, on a stream no commit builds, each link the engine cannot wire, in the
 //! words its wiring would refuse it in at play, so the link is never in the graph a stopped
 //! stream saves: among them a link from a function node into a node that runs in the app process
-//! and that the stream's function node pool does not evaluate. A saved graph holding such a link
+//! and that the project's function node pool does not evaluate. A saved graph holding such a link
 //! sets it aside, made nowhere, so the graph opens and plays without it. One test here covers
 //! each refusal a commit returns on a fresh start for a link the graph holds; the refusals a
 //! start leaves to one node are covered where that node is: a function node input no value
@@ -71,7 +71,7 @@ fn a_described_node_type(
     descriptor
 }
 
-/// A compiler of a stopped stream resolving a function node type, `switch`, a type its node code
+/// A compiler of a stopped project resolving a function node type, `switch`, a type its node code
 /// runs in a helper process, `meter`, and a view of its project, `program`, beside the natively
 /// compiled mocks.
 fn a_stopped_project_resolving_a_function_node_type() -> Arc<Compiler> {
@@ -169,7 +169,7 @@ fn a_node_of(compiler: &Compiler, node_type: &str) -> NodeRunId {
     })
 }
 
-/// A natively compiled node runs in the app process, which runs no node code, so the stream's
+/// A natively compiled node runs in the app process, which runs no node code, so the project's
 /// function node pool evaluates the island it reads and `connect` makes the link.
 ///
 /// Mental-revert: refusing every natively compiled reader refuses a link the pool carries at
@@ -188,7 +188,7 @@ fn a_function_node_into_a_natively_compiled_node_connects_for_the_pool_to_evalua
         OutputLinkPortRef::new(switch, "result"),
         InputLinkPortRef::new(converter, "in1"),
     )
-    .expect("the stream's function node pool evaluates the island");
+    .expect("the project's function node pool evaluates the island");
     assert_eq!(the_links_in(&compiler), 1);
 }
 
@@ -223,7 +223,7 @@ fn a_function_node_into_a_view_is_refused_and_never_made() {
 }
 
 /// A saved graph holding a link from a function node into a view opens, that link set aside
-/// with why the engine cannot wire it, so the person can see and remove it while the stream
+/// with why the engine cannot wire it, so the person can see and remove it while the project
 /// plays without it.
 ///
 /// Mental-revert: refusing the link on a saved graph's load too fails the whole graph's open.
@@ -278,10 +278,10 @@ fn a_function_node_into_another_function_node_connects() {
 }
 
 /// A link an island cannot take, a second link into a port an island feeds or one closing a
-/// cycle of function nodes, is refused by `connect` on a stream no commit builds, and the
+/// cycle of function nodes, is refused by `connect` on a project no commit builds, and the
 /// judgment a link check makes refuses it in the same words; neither makes it.
 ///
-/// Mental-revert: without the island's own refusals among connect's, a stopped stream would
+/// Mental-revert: without the island's own refusals among connect's, a stopped project would
 /// take both links and save them.
 #[test]
 fn a_link_an_island_cannot_take_is_refused_by_connect_and_its_check_alike() {
@@ -415,8 +415,8 @@ fn a_cycle_of_function_nodes_is_caught_at_the_edit() {
 /// An island into a view, a node in the app process the function node pool does not evaluate,
 /// is caught at the edit.
 ///
-/// Mental-revert: leaving this judgment to the commit that builds the stream connects the
-/// saved graph's link here and fails the stream at its start.
+/// Mental-revert: leaving this judgment to the commit that builds the project connects the
+/// saved graph's link here and fails the comp at its start.
 #[test]
 fn an_island_into_a_node_in_the_app_process_is_caught_at_the_edit() {
     let compiler = a_stopped_project_resolving_a_function_node_type();
@@ -629,7 +629,7 @@ fn the_function_node_pool_past_its_inbound_cap_is_caught_at_the_edit() {
         from,
         to,
         &format!(
-            "the stream's function node pool would hold {} inbound links",
+            "the project's function node pool would hold {} inbound links",
             (islands_the_pool_takes + 1) * READS_OF_EACH_ISLAND
         ),
     );
@@ -672,7 +672,7 @@ fn the_function_node_pool_past_its_inbound_cap_is_caught_at_a_link_into_an_islan
     let refused = refused.expect("a link into an island takes the pool past its cap");
     assert!(
         refused.to_string().contains(&format!(
-            "the stream's function node pool would hold {} inbound links",
+            "the project's function node pool would hold {} inbound links",
             streamlib_ipc_types::MAX_INBOUND_LINKS_PER_DESTINATION + 1
         )),
         "{refused}"

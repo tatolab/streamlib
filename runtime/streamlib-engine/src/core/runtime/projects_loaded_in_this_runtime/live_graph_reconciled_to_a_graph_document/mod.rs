@@ -95,10 +95,10 @@ pub(in crate::core::runtime) enum LinksAReconcileMakes {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum WhatDrewTheDocumentAReconcileTakes {
     /// A saved graph, read from disk or as the stream drew it: every type it names is described
-    /// anew, as a load does, and a kept link the engine cannot wire is set aside so the stream
+    /// anew, as a load does, and a kept link the engine cannot wire is set aside so the project
     /// still plays.
     ASavedGraph,
-    /// A graph edit: only a type the stream does not resolve yet is described, and a kept link
+    /// A graph edit: only a type the comp does not resolve yet is described, and a kept link
     /// the engine cannot wire refuses the edit, as a live add and a live removal do.
     AGraphEdit,
 }
@@ -139,7 +139,7 @@ pub(in crate::core::runtime) struct LiveNodeAsTheGraphHoldsIt {
 }
 
 /// A graph document a reconcile accepted: resolved and validated, each node's index in the graph
-/// the runtime runs by its UUID, its links, and each link the stream held set aside before it.
+/// the runtime runs by its UUID, its links, and each link the project held set aside before it.
 struct GraphDocumentAcceptedForAReconcile {
     resolution: GraphSnapshotWithGraphOnlyNodesResolved,
     document_node_index_by_uuid: HashMap<Uuid, usize>,
@@ -591,7 +591,7 @@ impl LoadedProjectInThisRuntime {
         }
     }
 
-    /// Describe each type `graph_whose_every_node_holds_a_uuid` names into this stream, as
+    /// Describe each type `graph_whose_every_node_holds_a_uuid` names into this comp, as
     /// `what_drew_the_document` says, then
     /// resolve its graph-only nodes and validate it, as a load does, touching no live node.
     async fn the_graph_document_described_resolved_and_validated(
@@ -715,7 +715,7 @@ fn the_live_nodes_of(graph: &Graph) -> Vec<LiveNodeAsTheGraphHoldsIt> {
 }
 
 /// Each link `graph` holds that is not pending deletion, each end its node's UUID; a link of a
-/// viewer's display view, the viewer's and not the stream's, left out.
+/// viewer's display view, the viewer's and not the project's, left out.
 fn the_live_links_by_node_uuid_of(
     graph: &Graph,
 ) -> Vec<(LinkUniqueId, RunningLinkBetweenTwoNodesByUuid)> {
@@ -747,9 +747,9 @@ fn the_live_links_by_node_uuid_of(
         .collect()
 }
 
-/// Each node `graph` holds as it was given, as [`the_live_nodes_of`] reads them: the stream's
+/// Each node `graph` holds as it was given, as [`the_live_nodes_of`] reads them: the comp's
 /// function node pool, a compile result, and each viewer's display view, the viewer's and not
-/// the stream's, left out.
+/// the project's, left out.
 pub(in crate::core::runtime) fn the_live_nodes_as_given_of(
     graph: &Graph,
 ) -> Vec<LiveNodeAsTheGraphHoldsIt> {

@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! `tatolabd` names no stream at its start: streams are loaded into it over its
+//! `tatolabd` names no project at its start: projects are loaded into it over its
 //! local API.
 
 /// `tatolabd`, with `--help`, `--version`, `--ends-with-its-standard-input` and

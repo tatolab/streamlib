@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A view node's output written by a panel on a playing stream, over a real engine:
+//! A view node's output written by a panel on a playing project, over a real engine:
 //! a live `set_node_input_value` on the view node's input of the output's name is what a panel
 //! writes, the node publishes each write on the output, a viewer opened later reads the last, and
 //! a value the output does not carry, or a saved value on that input, is refused naming why.
@@ -83,7 +83,7 @@ impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
         let viewer = self
             .engine
             .runtime_operations_of_the_project_a_call_names(&project.project_id_of("main"))
-            .expect("the stream is loaded")
+            .expect("the project is loaded")
             .open_a_viewer_of_an_output_port(DECK_NODE_UUID.to_owned(), port.to_owned(), None)
             .await
             .expect("a running view node's output opens a viewer");
@@ -118,7 +118,7 @@ fn the_record_of(message: &MessageReadFromAReservedSlot) -> Value {
     rmp_serde::from_slice(&message.payload).expect("a Records message decodes")
 }
 
-/// On a playing stream, a write onto a view node's output is the live value of its input of the
+/// On a playing project, a write onto a view node's output is the live value of its input of the
 /// output's name, a viewer opened after it reads it, the same write again is published again,
 /// and the graph document keeps none of it.
 ///
@@ -237,7 +237,7 @@ async fn a_document_saving_a_value_on_a_view_outputs_input_loads_with_the_value_
 }
 
 /// A graph document saved with a value on the input of the deck's output, reloaded onto the
-/// playing stream that holds the deck, reconciles with the value dropped: the deck is kept, and
+/// playing project that holds the deck, reconciles with the value dropped: the deck is kept, and
 /// its input renders no saved value.
 ///
 /// Mental-revert: a reconcile that sets each pin the document holds on a kept node saves a value
@@ -273,7 +273,7 @@ async fn a_reload_saving_a_value_on_a_view_outputs_input_reconciles_with_the_val
 
 /// A `live` transaction setting the deck's `cue` twice is refused at its second set before
 /// anything is applied, naming the node and the input, whatever else it holds: two sets alone,
-/// which the stream sets apart from the graph, and two sets of a deck an `add_node` names by its
+/// which the comp sets apart from the graph, and two sets of a deck an `add_node` names by its
 /// `as`, which takes the staged path. Without the refusal the
 /// second value would replace the first before the node is handed either, so the first would
 /// never be published.

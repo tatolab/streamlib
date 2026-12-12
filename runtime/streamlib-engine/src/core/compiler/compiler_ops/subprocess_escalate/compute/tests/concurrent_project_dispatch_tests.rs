@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Dispatches from two streams at once: submitted while the other's is still
+//! Dispatches from two projects at once: submitted while the other's is still
 //! running, each writing its own target.
 
 use super::*;
@@ -92,7 +92,7 @@ fn assert_each_holds_its_own_shade(
         assert_eq!(
             pixels[..4],
             [*shade, *shade, *shade, 255],
-            "{texture_id} holds another stream's shade"
+            "{texture_id} holds another project's shade"
         );
     }
 }
@@ -118,7 +118,7 @@ fn single_storage_image_dispatch(
     }
 }
 
-/// Two helpers' dispatches, as two streams make them: the second is
+/// Two helpers' dispatches, as two projects make them: the second is
 /// submitted while the first's work is still running, read off the queue
 /// completion timeline the first submission signals. A dispatch holding one
 /// shared lock through its wait would submit the second only after the
@@ -368,7 +368,7 @@ fn a_third_projects_dispatch_of_a_kernel_with_both_sets_in_flight_waits_for_one(
         ("busy-third", 40),
     ];
     let held = seeded_chain_textures(&sandbox, streams.map(|(texture_id, _)| texture_id));
-    // Every stream's texture is bound once first; see the warm-up in
+    // Every project's texture is bound once first; see the warm-up in
     // `a_second_projects_dispatch_is_submitted_while_the_firsts_is_still_running`.
     for (texture_id, _) in streams {
         let warm_up = handle_run_compute_kernel(
@@ -414,7 +414,7 @@ fn a_third_projects_dispatch_of_a_kernel_with_both_sets_in_flight_waits_for_one(
                 !device
                     .every_queue_submission_in_snapshot_has_completed(&submission)
                     .expect("reading the queue completion timelines"),
-                "stream {index}'s work finished before the next could submit behind it; \
+                "project {index}'s work finished before the next could submit behind it; \
                  the spin shader no longer holds the queue long enough"
             );
             first_projects_submission.get_or_insert(submission);

@@ -4,7 +4,7 @@
 //! A graph's fragments: each node holding a `fragment` places a graph generator's stored output.
 //!
 //! A fragment runs nothing itself. The graph the runtime runs holds its nodes instead, each
-//! named by its path of names from the stream (`look/soft/blur`), with each link into one of
+//! named by its path of names from the project (`look/soft/blur`), with each link into one of
 //! the fragment's ports carried to the nodes its `GraphInput` feeds and each link out of one
 //! carried from the port its `GraphOutput` reads. What was drawn is kept beside it, so `graph`
 //! renders each fragment back as one container.
@@ -199,7 +199,7 @@ impl GraphSnapshot {
     }
 }
 
-/// One level of a graph — the stream's, or a fragment's — with the fragments it holds
+/// One level of a graph — the comp's, or a fragment's — with the fragments it holds
 /// flattened into it.
 struct OneLevelFlattened {
     /// The level's own nodes, then every node of each fragment it holds.
@@ -918,8 +918,8 @@ fn rendered_as_drawn(link: &GraphSnapshotLink) -> LinkOutput {
     }
 }
 
-/// Refuse the placed stream at `path_of_names` when an Input the stream it places declares takes
-/// the name, as `graph` casts it, of one of the placed stream's own settings.
+/// Refuse the placed comp at `path_of_names` when an Input the comp it places declares takes
+/// the name, as `graph` casts it, of one of the placed comp's own settings.
 fn refuse_an_input_named_like_a_setting_of_the_placed_comp(
     path_of_names: &str,
     interface_as_drawn: &GraphInterfaceAsDrawn,
@@ -937,9 +937,9 @@ fn refuse_an_input_named_like_a_setting_of_the_placed_comp(
                 .and_then(|name| name.strip_prefix(GRAPH_FRAGMENT_NODE_PATH_SEPARATOR))
                 .unwrap_or(&declared.interface_node);
             return Err(Error::GraphError(format!(
-                "placed stream `{path_of_names}`: the stream it places declares the Input `{}` on \
-                 its Graph Input `{interface_node_as_the_comp_names_it}`, the name of the placed stream's own setting `{}`, so a link \
-                 into that Input would also feed the setting; rename the Input in the stream it \
+                "placed comp `{path_of_names}`: the comp it places declares the Input `{}` on \
+                 its Graph Input `{interface_node_as_the_comp_names_it}`, the name of the placed comp's own setting `{}`, so a link \
+                 into that Input would also feed the setting; rename the Input in the project it \
                  places",
                 declared.port, setting.name
             )));

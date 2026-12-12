@@ -364,7 +364,7 @@ class BoundOutputPin:
         sample_rate: Optional[int] = None,
         starts_group: bool = True,
     ) -> None:
-        """Send `value` on this pin, stamped `timestamp_ns` or stream time now."""
+        """Send `value` on this pin, stamped `timestamp_ns` or project time now."""
         if self._write_a_value is not None:
             self._write_a_value(value, timestamp_ns)
         elif self._writes == "trigger":

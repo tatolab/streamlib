@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! How many times each loaded stream's graph was rendered, and how many commits of it began,
+//! How many times each loaded comp's graph was rendered, and how many commits of it began,
 //! for a test that proves an operation renders none and compiles nothing.
 
 use std::collections::HashMap;

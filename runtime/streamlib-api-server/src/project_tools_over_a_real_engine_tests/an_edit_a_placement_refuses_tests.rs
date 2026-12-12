@@ -1,8 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! An edit inside a placed stream that a loaded stream placing it refuses is refused as a whole
-//! edit: the placing stream, the placed stream's document and the running graph are left as
+//! An edit inside a placed comp that a loaded comp placing it refuses is refused as a whole
+//! edit: the placing comp, the placed comp's document and the running graph are left as
 //! they were, and the caller gets the placement's own refusal.
 
 use super::*;
@@ -10,7 +10,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::ControlOperation
 
 const GAIN_NODE_UUID: &str = "6f6f6f6f-6f6f-4f6f-8f6f-6f6f6f6f6f6f";
 
-/// A loaded stream `main`, holding a source, placing the stream `sub`, which holds a node `gain`
+/// A loaded comp `main`, holding a source, placing the comp `sub`, which holds a node `gain`
 /// whose `gain` input holds 1.0: the project, `main`'s stream id and the UUID of the node
 /// placing `sub`.
 async fn main_placing_sub(
@@ -84,7 +84,7 @@ fn assert_mains_documents_equal_its_running_graph(
     );
 }
 
-/// A stream fragment placing `main`, added inside the stream `sub` that `main` places, is
+/// A comp fragment placing `main`, added inside the comp `sub` that `main` places, is
 /// refused by the loaded `main`, in which the two would hold one another: the transaction is
 /// refused whole in `main`'s words, `main`'s and `sub`'s documents and `main`'s running graph
 /// are as they were, and the documents still equal the running graph.
@@ -139,7 +139,7 @@ async fn an_edit_a_placement_refuses_is_refused_whole_and_leaves_every_project_a
 }
 
 /// `main` places `sub`, whose document was since written, outside any transaction, to hold a node
-/// of a type no stream resolves; an edit of the stream `other`, which places nothing, commits, as
+/// of a type no comp resolves; an edit of the comp `other`, which places nothing, commits, as
 /// no stream the edit changes is placed by `main`.
 ///
 /// Mental-revert: bringing every loaded stream holding a stream fragment to what it places

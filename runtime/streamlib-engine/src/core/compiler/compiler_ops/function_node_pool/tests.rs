@@ -300,7 +300,7 @@ fn an_island_a_shader_node_reads_is_carried_through_the_pool_to_its_islands_host
     .unwrap();
     place_each_shader_node_island_on_its_host(&mut graph, &nodes_to_add).unwrap();
 
-    let pool = the_function_node_pool_of(&graph).expect("the stream has a pool");
+    let pool = the_function_node_pool_of(&graph).expect("the project has a pool");
     let how_the_link_out_of_the_pool_is_wired = |carried_link_id: &LinkUniqueId| {
         let carried_as = the_links_a_link_is_wired_as(&graph, carried_link_id);
         assert_eq!(carried_as.len(), 2);
@@ -593,7 +593,7 @@ fn a_class_node_read_through_a_gate_by_the_app_process_is_read_at_the_pool_and_h
     )
     .unwrap();
 
-    let pool = the_function_node_pool_of(&graph).expect("the stream has a pool");
+    let pool = the_function_node_pool_of(&graph).expect("the project has a pool");
     let class_node_pin = graph
         .traversal()
         .v(&class_node)

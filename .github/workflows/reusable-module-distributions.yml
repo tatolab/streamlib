@@ -505,7 +505,7 @@ jobs:
           for wheel_path in index/packages/*/*.whl; do
             [ -e "$wheel_path" ] || continue
             wheel_key="${wheel_path#index/}"
-            put_object "$wheel_path" "$wheel_key" application/octet-stream "public, max-age=31536000, immutable"
+            put_object "$wheel_path" "$wheel_key" application/octet-project "public, max-age=31536000, immutable"
             put_object "$wheel_path.metadata" "$wheel_key.metadata" "text/plain; charset=utf-8" "public, max-age=31536000, immutable"
             put_object "$wheel_path.sha256" "$wheel_key.sha256" "text/plain; charset=utf-8" "public, max-age=31536000, immutable"
           done

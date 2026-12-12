@@ -17,10 +17,10 @@ use super::*;
 /// The UUID of the top-level `GraphInput` `volume` beside the mixer, whose `value` is a setting.
 const VOLUME_GRAPH_INPUT_NODE_UUID: &str = "71717171-7171-4171-8171-717171717171";
 
-/// The UUID no node of the mixer's stream holds.
+/// The UUID no node of the mixer's project holds.
 const NO_NODE_UUID: &str = "0e0e0e0e-0e0e-4e0e-8e0e-0e0e0e0e0e0e";
 
-/// A project whose stream `main` holds the mixer, its `monitor`, and a top-level `GraphInput`
+/// A project whose comp `main` holds the mixer, its `monitor`, and a top-level `GraphInput`
 /// `volume`.
 fn a_project_whose_main_comp_holds_a_mixer_and_a_graph_input() -> ProjectWithGraphDocuments {
     let project = a_project_whose_main_comp_holds_a_mixer();
@@ -103,7 +103,7 @@ async fn check_link_answers_the_refusal_connect_answers_for_each_link_it_refuses
             ),
         ),
         (
-            "a node the stream does not hold",
+            "a node the project does not hold",
             the_link(
                 stream.clone(),
                 (MIXER_NODE_UUID, "level"),
@@ -119,9 +119,9 @@ async fn check_link_answers_the_refusal_connect_answers_for_each_link_it_refuses
             ),
         ),
         (
-            "a stream the runtime does not hold",
+            "a project the runtime does not hold",
             the_link(
-                json!("no-such-stream-0a0a0a"),
+                json!("no-such-project-0a0a0a"),
                 (MIXER_NODE_UUID, "level"),
                 (MIXER_NODE_UUID, "gain"),
             ),
@@ -206,9 +206,9 @@ async fn check_link_answers_a_link_connect_makes_and_changes_nothing() {
     );
 }
 
-/// A link inside a placed stream, under a non-empty `level`, is checked as `connect` judges it
+/// A link inside a placed comp, under a non-empty `level`, is checked as `connect` judges it
 /// there: each link `connect` refuses inside is answered with the very refusal it answers, and
-/// one it makes with `connects`, the placed stream's document left as it was by the check.
+/// one it makes with `connects`, the placed comp's document left as it was by the check.
 ///
 /// Mental-revert: refusing a non-empty `level` unchecked fails `check_link` itself.
 #[tokio::test(flavor = "multi_thread")]
@@ -236,7 +236,7 @@ async fn check_link_answers_what_connect_answers_for_a_link_inside_a_placed_comp
             link_inside((&inside.mixer, "level"), (&inside.volume, "value")),
         ),
         (
-            "a node the placed stream does not hold",
+            "a node the placed comp does not hold",
             link_inside((&inside.mixer, "level"), (NO_NODE_UUID, "gain")),
         ),
     ] {
@@ -631,10 +631,10 @@ async fn a_connected_link_carries_the_warnings_its_verdict_gives() {
     );
 }
 
-/// A link closing a loop of function nodes inside a placed stream, which `connect` closes
+/// A link closing a loop of function nodes inside a placed comp, which `connect` closes
 /// through a `PreviousValue` node it adds, has each of that node's two links judged as the top
 /// level judges them: a second link into a port an island already feeds is refused there as it
-/// is at the stream's own level, and the placed stream's document is left as it was.
+/// is at the comp's own level, and the placed comp's document is left as it was.
 ///
 /// Mental-revert: judging only a plain connect at a placed level saves the `PreviousValue`
 /// node and its links.
@@ -654,7 +654,7 @@ async fn a_loop_closed_inside_a_placed_comp_has_its_previous_value_links_judged(
             )),
         )
         .await
-        .expect_err("the stream's own level refuses a second link into `mix.a`");
+        .expect_err("the project's own level refuses a second link into `mix.a`");
     let collapsed = engine
         .the_answer_or_the_refusal_of(
             "collapse_selection_into_subgraph",
@@ -767,7 +767,7 @@ async fn check_link_refuses_unchecked_a_link_reaching_a_fragment_node() {
     );
 }
 
-/// A saved graph holding a second link into a port an island feeds loads into a stream not started,
+/// A saved graph holding a second link into a port an island feeds loads into a comp not started,
 /// as a saved graph's link is judged leniently so the graph opens, while a fresh `connect` of
 /// that same link, once it is taken out, is refused.
 ///

@@ -1,8 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A `live` transaction of value sets alone, on one stream, each on an input its node reads each
-//! run: handed to the stream whole, which checks every value, sets each apart from the graph and
+//! A `live` transaction of value sets alone, on one project, each on an input its node reads each
+//! run: handed to the comp whole, which checks every value, sets each apart from the graph and
 //! announces it, with no graph write lock, no graph render, no compile and no document staged.
 
 use streamlib::sdk::graph::input_values::{
@@ -23,7 +23,7 @@ struct InputValuesALiveTransactionSets {
 }
 
 impl CompGraphTransactionExecutor<'_> {
-    /// Refuse `requests`, a `live` transaction whose actions name the loaded streams
+    /// Refuse `requests`, a `live` transaction whose actions name the loaded projects
     /// `project_id_of_each_request`, when two of its value sets name one input of one node, at
     /// the second, whatever else it holds and whichever path applies it: the second value would
     /// replace the first before the node is handed either, so the first would never be
@@ -31,10 +31,10 @@ impl CompGraphTransactionExecutor<'_> {
     /// fire of a Trigger input replaces nothing, so an input fired twice fires twice.
     ///
     /// A node is the one its UUID, or an earlier `add_node`'s `as`, names at its level. An input
-    /// is the one its name, or a name it had, finds: on a node of the stream's own level as the
-    /// stream runs it, and on a node an earlier `add_node` adds as its type declares. On any other
+    /// is the one its name, or a name it had, finds: on a node of the project's own level as the
+    /// project runs it, and on a node an earlier `add_node` adds as its type declares. On any other
     /// level an input is the one its name finds: a live transaction makes no edit inside a placed
-    /// stream, which is made on the graph documents, so a set there is refused as it is applied.
+    /// comp, which is made on the graph documents, so a set there is refused as it is applied.
     pub(super) fn refuse_an_input_set_twice_in_a_live_transaction(
         &self,
         requests: &[CompGraphAction],
@@ -102,9 +102,9 @@ impl CompGraphTransactionExecutor<'_> {
         Ok(())
     }
 
-    /// The node `node` names by UUID, at any level, as the stream runs it, its stream's graph
+    /// The node `node` names by UUID, at any level, as the comp runs it, its comp's graph
     /// rendered once into `render_of_each_project`; `None` for a node named by `as`, and for one
-    /// the stream does not run.
+    /// the project does not run.
     fn the_node_a_project_runs(
         &self,
         node: &NodeAValueSetNames,
@@ -118,7 +118,7 @@ impl CompGraphTransactionExecutor<'_> {
         the_node_at_any_level_of(render, node_uuid)
     }
 
-    /// The graph the loaded stream `project_id` runs, as `graph` renders it; `None` when it
+    /// The graph the loaded comp `project_id` runs, as `graph` renders it; `None` when it
     /// cannot be rendered.
     fn the_graph_a_comp_runs(&self, project_id: &str) -> Option<Value> {
         let project_runtime_operations = self
@@ -130,9 +130,9 @@ impl CompGraphTransactionExecutor<'_> {
             .ok()
     }
 
-    /// Apply `requests`, a `live` transaction whose actions name the loaded streams
-    /// `project_id_of_each_request`, when each is a value set at the stream's own level on one
-    /// stream, on an input its node reads each run: every value set live apart from the graph,
+    /// Apply `requests`, a `live` transaction whose actions name the loaded projects
+    /// `project_id_of_each_request`, when each is a value set at the project's own level on one
+    /// comp, on an input its node reads each run: every value set live apart from the graph,
     /// whole or not at all. `None` when one action is anything else, so the transaction takes
     /// the staged path.
     pub(super) fn apply_input_values_set_live_apart_from_the_graph(
@@ -270,7 +270,7 @@ fn the_value_a_live_set_replaced(
 }
 
 /// Each value `requests` sets live, in order, when every one is a `set_node_input_value` naming
-/// its node by the UUID it is drawn under, at any level, and all name one stream; `None`
+/// its node by the UUID it is drawn under, at any level, and all name one project; `None`
 /// otherwise.
 fn the_input_values_a_transaction_sets_live(
     requests: &[CompGraphAction],
@@ -368,9 +368,9 @@ fn the_value_set_of_each_request<'request>(
         .collect()
 }
 
-/// The type an `add_node` among `earlier_requests`, each on the loaded stream of
+/// The type an `add_node` among `earlier_requests`, each on the loaded project of
 /// `project_id_of_each_request` at its index, gives the node `node` names by its `as`, on its
-/// stream and level; `None` when none does.
+/// project and level; `None` when none does.
 fn the_type_an_earlier_add_gives(
     node: &NodeAValueSetNames,
     earlier_requests: &[CompGraphAction],

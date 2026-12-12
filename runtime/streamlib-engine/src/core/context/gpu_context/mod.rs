@@ -140,7 +140,7 @@ pub(crate) enum StorageBufferAllocationFlavor {
 
 /// The refusal of a surface-share call made through a GPU context no surface
 /// store is connected to.
-const NO_SURFACE_STORE_IS_CONNECTED_TO_THIS_GPU_CONTEXT: &str = "no surface store is connected to this GPU context: a stream's view of the engine's GPU \
+const NO_SURFACE_STORE_IS_CONNECTED_TO_THIS_GPU_CONTEXT: &str = "no surface store is connected to this GPU context: a project's view of the engine's GPU \
      context holds one from the stream's start until its stop, so start the stream first";
 
 #[derive(Clone)]
@@ -155,7 +155,7 @@ pub struct GpuContext {
     surface_store: Arc<Mutex<Option<SurfaceStore>>>,
     /// The engine's own surface store, owned by the runtime id for the
     /// engine's life and shared by every view: the pixel-buffer pools and the
-    /// export stagings — engine-wide state every stream reads — register
+    /// export stagings — engine-wide state every project reads — register
     /// through it, so a stream's stop never takes their registrations.
     engines_own_surface_store: Arc<std::sync::OnceLock<SurfaceStore>>,
     /// Where kernels this view builds keep their on-disk pipeline caches: the
@@ -266,7 +266,7 @@ pub struct GpuContext {
     /// Held by a dispatch from its first recorded command through publishing
     /// the layouts its bindings land in, and released before it waits on its
     /// work: so recordings see each other's layouts in submission order, while
-    /// one stream's dispatch never waits for another's GPU work to finish. A
+    /// one project's dispatch never waits for another's GPU work to finish. A
     /// dispatch records only through a set whose submission named here has
     /// retired, since Vulkan disallows rewriting a set still in use.
     #[cfg(any(target_os = "linux", target_os = "macos"))]

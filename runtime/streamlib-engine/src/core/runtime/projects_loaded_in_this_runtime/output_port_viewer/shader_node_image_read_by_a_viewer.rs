@@ -3,7 +3,7 @@
 
 //! A viewer's read of a shader node fused into another node's island: a fused node writes no
 //! Image of its own, so while a viewer reads it the node leaves the island and writes its Image,
-//! and it fuses again once no viewer has read it for a moment. The stream plays on through both,
+//! and it fuses again once no viewer has read it for a moment. The project plays on through both,
 //! as it does through a link that splits or joins a fused group.
 
 use std::sync::Arc;
@@ -90,7 +90,7 @@ impl Drop for ShaderNodeImageReadByAViewer {
         let fuse_again_unless_read_again = move || {
             std::thread::sleep(A_NODE_NO_VIEWER_READS_FUSES_AGAIN_AFTER);
             // A viewer opened since, or a later close, keeps the node out of its group for now;
-            // a node the stream no longer holds, or one that would fuse into no island, stays.
+            // a node the project no longer holds, or one that would fuse into no island, stays.
             let fuses_again = compiler.scope(|graph, tx| {
                 let fuses_again = the_last_viewer_closed_for_good(graph, &node_run_id, closed)
                     && is_fused_into_the_shader_node_island_of_another(graph, &node_run_id)

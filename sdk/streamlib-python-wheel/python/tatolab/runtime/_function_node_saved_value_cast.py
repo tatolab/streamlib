@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""A saved value cast by a function node conversion, its body run once out of stream.
+"""A saved value cast by a function node conversion, its body run once out of project.
 
 When a Graph Input is retyped, the runtime casts its saved value through the one conversion
 between the two types. A module's `@node` conversion computes its output
@@ -10,9 +10,9 @@ input holding the saved value, and its one output, in the stored JSON form a pin
 holds, is the cast.
 
 The cast runs the conversion's Python body, called the way `FunctionNodeBodyRunAsPython`
-calls it, even where the stream runs that body compiled with Numba; and it runs with the
-conversion's default config, since no node of it is placed yet. A body that takes the stream's
-time or keeps state gives no one value out of stream, and is refused saying so.
+calls it, even where the project runs that body compiled with Numba; and it runs with the
+conversion's default config, since no node of it is placed yet. A body that takes the comp's
+time or keeps state gives no one value out of project, and is refused saying so.
 """
 
 from __future__ import annotations
@@ -52,19 +52,19 @@ SAVED_VALUE_CAST_DOCUMENT_CAST_KEY = "cast"
 SAVED_VALUE_CAST_DOCUMENT_NOT_CAST_BECAUSE_KEY = "not_cast_because"
 SAVED_VALUE_CAST_DOCUMENT_NOT_RUN_BECAUSE_KEY = "not_run_because"
 
-# The stream time a body is called at out of stream; never read, since a body that takes the
-# stream's time is refused.
+# The project time a body is called at out of project; never read, since a body that takes the
+# project's time is refused.
 _NO_PROJECT_TIME = 0
 
 
 class SavedValueNotCast(Exception):
-    """Why a function node conversion's body, run out of stream, gives no cast of a saved
+    """Why a function node conversion's body, run out of project, gives no cast of a saved
     value: its input does not take it, or its body raised or gave no value a Graph Input
     saves."""
 
 
 class SavedValueCastDidNotRun(SavedValueNotCast):
-    """Why a function node conversion's body cannot run out of stream at all, whatever the
+    """Why a function node conversion's body cannot run out of project at all, whatever the
     value."""
 
 
@@ -76,18 +76,18 @@ def the_saved_value_a_function_node_casts(
     stored JSON form.
 
     Refused as `SavedValueCastDidNotRun`, saying why, when the conversion is no Python function
-    node, takes the stream's time or keeps state; as `SavedValueNotCast` when the value is not
+    node, takes the project's time or keeps state; as `SavedValueNotCast` when the value is not
     one its input takes, or its body raises or gives no value a Graph Input saves, among them
     a number JSON does not hold, NaN or an infinity.
     """
     if isinstance(function_node, RustFunctionNode):
         raise SavedValueCastDidNotRun(
             f"`{import_path}`'s body is Rust, which runs only through its evaluate entry inside "
-            f"a started stream"
+            f"a started project"
         )
     if not isinstance(function_node, FunctionNode):
         raise SavedValueCastDidNotRun(
-            f"`{import_path}` is no function node, so its body runs only inside a started stream"
+            f"`{import_path}` is no function node, so its body runs only inside a started project"
         )
     try:
         run_as_python = function_node_run_as_python_in_its_reader(function_node, import_path, "")
@@ -96,13 +96,13 @@ def the_saved_value_a_function_node_casts(
     signature = run_as_python.function_signature
     if signature["time_parameter"] is not None:
         raise SavedValueCastDidNotRun(
-            f"`{import_path}` takes the stream's time as `{signature['time_parameter']}`, which "
-            f"no stream gives out of stream"
+            f"`{import_path}` takes the project's time as `{signature['time_parameter']}`, which "
+            f"no project gives out of project"
         )
     if run_as_python.is_stateful:
         raise SavedValueCastDidNotRun(
-            f"`{import_path}` keeps state between calls, so one call out of stream does not give "
-            f"what it gives in a stream"
+            f"`{import_path}` keeps state between calls, so one call out of project does not give "
+            f"what it gives in a project"
         )
     [the_input] = signature["inputs"]
     if the_input["port"] != input_port:

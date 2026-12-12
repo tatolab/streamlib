@@ -42,7 +42,7 @@ fn the_pin_group_count_node_type_registered() {
     });
 }
 
-/// A project whose stream `main` holds one `taps` node holding no count.
+/// A project whose comp `main` holds one `taps` node holding no count.
 fn a_project_holding_a_taps_node() -> ProjectWithGraphDocuments {
     the_pin_group_count_node_type_registered();
     ProjectWithGraphDocuments::holding(json!({

@@ -1,10 +1,10 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""One stream per `AlphaOverCompositor` scenario: color sources into the compositor, then the probe.
+"""One project per `AlphaOverCompositor` scenario: color sources into the compositor, then the probe.
 
 Each scenario's layers are data, so the test builds its reference composite
-from the same description the stream was wired from.
+from the same description the project was wired from.
 """
 
 from dataclasses import dataclass
@@ -82,7 +82,7 @@ LAYERS_BY_SCENARIO: "dict[str, list[CompositedLayerUnderTest]]" = {
 #: The layer added to a playing two-layer compositor, over gray and red.
 BLUE_LAYER_WIRED_WHILE_PLAYING = LAYERS_BY_SCENARIO["red_on_layer_1_blue_on_layer_2"][2]
 
-#: How often the probe of the stream a layer joins while playing reports the newest composite.
+#: How often the probe of the project a layer joins while playing reports the newest composite.
 REPORT_EVERY_SECONDS_WHILE_A_LAYER_JOINS = 0.5
 
 
@@ -158,7 +158,7 @@ def ten_layers_into_the_compositor(comp_builder: CompBuilder) -> None:
 @graph_generator
 def gray_and_red_into_the_compositor_reporting_until_stopped(comp_builder: CompBuilder) -> None:
     """The first two layers of `red_on_layer_1_blue_on_layer_2`, its blue layer left to wire
-    while the stream plays, the probe reporting the newest composite over and over."""
+    while the project plays, the probe reporting the newest composite over and over."""
     _wire_the_scenario(
         comp_builder,
         "red_on_layer_1_blue_on_layer_2",

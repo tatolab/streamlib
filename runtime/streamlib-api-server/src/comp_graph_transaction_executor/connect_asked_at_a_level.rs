@@ -1,13 +1,13 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A `connect` inside a placed stream, judged among the nodes of the level it is made at as the
+//! A `connect` inside a placed comp, judged among the nodes of the level it is made at as the
 //! project's documents hold that level, and made nowhere.
 
 use super::levels_a_request_reaches::the_level_reached;
 use super::*;
 
-/// A `connect` inside a placed stream, judged and made nowhere: whether the level it is made at
+/// A `connect` inside a placed comp, judged and made nowhere: whether the level it is made at
 /// holds the node at each of its ends by UUID, and what it would make of its link.
 pub(crate) struct AConnectJudgedInsideAPlacedComp {
     /// Whether the level, as drawn, holds the node at each end by its UUID.
@@ -77,9 +77,9 @@ pub(crate) fn a_connect_judged_inside_a_placed_comp(
 }
 
 /// What a `connect` would make of each of `links`, in their order, at `level`, a level of a
-/// placed stream as its document holds it, by the engine's judgment of each link there among
+/// placed comp as its document holds it, by the engine's judgment of each link there among
 /// the ones before it; a link only a convert node bridges is refused, since `connect` places
-/// that node itself only at a stream's own level. Refused at the first link refused.
+/// that node itself only at a project's own level. Refused at the first link refused.
 fn the_judgment_of_each_link_at_a_placed_level(
     project_runtime_operations: &dyn RuntimeOperations,
     level: &CompGraphDocument,
@@ -103,11 +103,11 @@ fn the_judgment_of_each_link_at_a_placed_level(
         .collect()
 }
 
-/// Why each link `edit` makes at `level`, a level of a placed stream as its document held it
+/// Why each link `edit` makes at `level`, a level of a placed comp as its document held it
 /// before the edit, is made without being judged, in the order the edit makes them, `None` for
 /// one judged: each judged as [`the_judgment_of_each_link_at_a_placed_level`] judges it, a
 /// node `edit` adds placed first and each link judged among the ones made before it, as a
-/// running stream makes them. Refused as a connect of a refused link is.
+/// running project makes them. Refused as a connect of a refused link is.
 pub(super) fn why_each_link_an_edit_makes_at_a_placed_level_goes_unjudged(
     project_runtime_operations: &dyn RuntimeOperations,
     level: &CompGraphDocument,

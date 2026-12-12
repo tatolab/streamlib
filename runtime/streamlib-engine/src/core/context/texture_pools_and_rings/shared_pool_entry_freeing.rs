@@ -5,7 +5,7 @@
 //! pixel-buffer rings — is freed, once the pool has judged it unheld.
 //!
 //! Each pool decides "unheld" by its own holders. What both share is kept
-//! here: when the entry was first seen unheld, which stream last acquired it,
+//! here: when the entry was first seen unheld, which project last acquired it,
 //! whether its owner went away so it skips the idle window, which entries one
 //! acquire or release looks at, and the wait between taking an entry out of
 //! its pool and destroying it — until nothing else references its memory and
@@ -26,17 +26,17 @@ use crate::core::runtime::LoadedProjectTag;
 pub(crate) const SHARED_POOL_ENTRY_IDLE_WINDOW_BEFORE_IT_IS_FREED: Duration =
     Duration::from_secs(5);
 
-/// The longest a sweep of the shared pools — a stopping stream's, or a node
+/// The longest a sweep of the shared pools — a stopping project's, or a node
 /// output pool's size change — waits for the GPU work naming the entries it
 /// frees; entries whose work outlasts it are destroyed later.
 pub(crate) const LONGEST_A_SHARED_POOL_SWEEP_WAITS_FOR_ITS_ENTRIES_GPU_WORK: Duration =
     Duration::from_secs(1);
 
-/// The longest a stopping stream waits for the checkout leases naming the
+/// The longest a stopping project waits for the checkout leases naming the
 /// shared pool entries it last acquired to clear. Its helpers are reaped by
 /// then, and the surface-share service releases a closed connection's leases
 /// on its own thread; a lease outlasting the wait is a holder outside the
-/// stream, and its entry is freed by a later acquire or release.
+/// project, and its entry is freed by a later acquire or release.
 pub(crate) const LONGEST_A_STOPPING_PROJECT_WAITS_FOR_THE_CHECK_OUT_LEASES_ON_ITS_POOL_ENTRIES:
     Duration = Duration::from_secs(1);
 
@@ -87,7 +87,7 @@ pub(crate) struct SharedPoolEntryFreeingRecord {
     /// `None` for an entry the engine's own context acquired.
     project_that_last_acquired_the_entry: Option<LoadedProjectTag>,
     first_observed_unheld_at: Option<Instant>,
-    /// Set when the entry's stream stopped or its owner was torn down: once
+    /// Set when the entry's project stopped or its owner was torn down: once
     /// unheld it is freed without the idle window.
     freed_as_soon_as_unheld: bool,
 }

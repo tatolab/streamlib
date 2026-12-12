@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Labeled groups and canvas notes in a stream's graph document, through a reload and an undo.
+//! Labeled groups and canvas notes in a comp's graph document, through a reload and an undo.
 
 use super::*;
 

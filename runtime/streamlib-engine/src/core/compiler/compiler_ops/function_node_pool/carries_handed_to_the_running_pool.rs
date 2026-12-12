@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The carries a commit hands the stream's function node pool while it runs: its helper takes
+//! The carries a commit hands the project's function node pool while it runs: its helper takes
 //! them before the links into and out of their ports are wired, and a refusal leaves the pool
 //! as it was.
 

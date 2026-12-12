@@ -306,8 +306,8 @@ impl CompGraphDocument {
         Ok(document)
     }
 
-    /// Drop the `fragment` of each stream fragment node: a stream fragment is a reference, its
-    /// graph read from the stream it names at each load and never stored.
+    /// Drop the `fragment` of each comp fragment node: a comp fragment is a reference, its
+    /// graph read from the comp it names at each load and never stored.
     fn drop_the_graph_each_comp_fragment_places(&mut self) {
         for node_object in self.node_values.iter_mut().filter_map(Value::as_object_mut) {
             if node_object.get("type").and_then(Value::as_str) == Some(COMP_NODE_TYPE) {
@@ -917,7 +917,7 @@ fn studio_group_of(node_object: &Map<String, Value>) -> Option<Uuid> {
         .and_then(|group| Uuid::parse_str(group).ok())
 }
 
-/// The UUID the node or group `own` of a placed stream or fragment takes under the node
+/// The UUID the node or group `own` of a placed comp or fragment takes under the node
 /// `placing_node` placing it.
 pub(crate) fn uuid_placed_under(placing_node: Uuid, own: Uuid) -> Uuid {
     Uuid::new_v5(&placing_node, own.as_bytes())
@@ -953,7 +953,7 @@ const NODE_TYPE_NAMESPACE_THE_RUNTIME_DEFINES: &str = "tatolab.";
 
 /// Refused for a node at any level of `node_values` holding an inline `fragment` under a node
 /// type the runtime defines: only a graph generator's frozen output is held inline, and a
-/// subgraph is a stream of the project a stream fragment places.
+/// subgraph is a comp of the project a comp fragment places.
 fn refuse_a_node_of_a_tatolab_type_holding_an_inline_graph(
     node_values: &[Value],
 ) -> Result<(), String> {
@@ -970,7 +970,7 @@ fn refuse_a_node_of_a_tatolab_type_holding_an_inline_graph(
         {
             return Err(format!(
                 "node {} `{}` of type `{node_type}` holds an inline subgraph, which only a graph \
-                 generator's output holds; a subgraph is a stream of the project placed with a \
+                 generator's output holds; a subgraph is a comp of the project placed with a \
                  `{COMP_NODE_TYPE}` node",
                 node_object
                     .get("id")

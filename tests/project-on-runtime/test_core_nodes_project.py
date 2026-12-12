@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The Core Nodes project on `tatolabd`: its streams start, and each picture node keeps running;
+"""The Core Nodes project on `tatolabd`: its projects start, and each picture node keeps running;
 and a project that holds no node of its own places Core Nodes' nodes and its Program view from
 the copy the runtime unit carries.
 
@@ -132,7 +132,7 @@ def a_project_of_canvases_into_one_of_each_shader_node() -> "dict[str, Any]":
 
 
 def a_copy_of_the_core_nodes_project(directory: Path) -> Path:
-    """The project copied under `directory`, with the stream of every shader node added."""
+    """The project copied under `directory`, with the project of every shader node added."""
     project_directory = directory / "tatolab-core-nodes"
     shutil.copytree(
         CORE_NODES_PROJECT_DIRECTORY,

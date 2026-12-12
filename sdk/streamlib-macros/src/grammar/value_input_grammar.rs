@@ -114,7 +114,7 @@ pub(super) fn value_input_chosen_from(
             marker,
             format!(
                 "value input `{name}` is chosen from `options = […]` or among the bundles its \
-                 stream declares, not both"
+                 project declares, not both"
             ),
         )),
         (Some((span, options)), None) if options.is_empty() => Err(syn::Error::new(

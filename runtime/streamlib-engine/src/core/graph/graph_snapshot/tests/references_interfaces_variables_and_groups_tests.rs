@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Node references under config keys, links to other streams, wide integers, interface and variable nodes, labeled groups and config-field inputs.
+//! Node references under config keys, links to other comps, wide integers, interface and variable nodes, labeled groups and config-field inputs.
 
 use super::*;
 use crate::core::descriptors::{PinDeclaration, PinType};
@@ -63,7 +63,7 @@ fn node_types_with_a_track_naming_its_gateway_by_reference() -> NodeTypesOneProj
                     Box::new(|_node| Err(Error::NotSupported("never constructed".into()))),
                 ),
             )
-            .expect("the type is described into the stream");
+            .expect("the type is described into the project");
     }
     node_types
 }
@@ -406,7 +406,7 @@ fn node_types_with_an_image_source_and_a_packets_sink() -> NodeTypesOneProjectRe
                     Box::new(|_node| Err(Error::NotSupported("never constructed".into()))),
                 ),
             )
-            .expect("the type is described into the stream");
+            .expect("the type is described into the project");
     }
     node_types
 }

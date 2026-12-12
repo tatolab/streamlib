@@ -64,7 +64,7 @@ typedef int32_t ModuleHostTableStatus;
 /**
  * A function node's evaluate entry, called inside its reader's read: it reads
  * its input and config values, reads and rewrites its state values, and writes
- * its output values at stream time `now_ns`.
+ * its output values at project time `now_ns`.
  *
  * Every value is an f64 in its node's signature order: an int as its value, a
  * bool as 0 or 1. Answers `MODULE_HOST_TABLE_STATUS_OK`, or a refusal that
@@ -88,7 +88,7 @@ typedef ModuleHostTableStatus (*ModuleHostTableFunctionNodeEvaluateEntry)(const 
 #define MODULE_HOST_TABLE_STATUS_TIMED_OUT ((ModuleHostTableStatus)INT32_C(2))
 
 /**
- * The stream the verb asked about has ended; the error message says why.
+ * The project the verb asked about has ended; the error message says why.
  */
 #define MODULE_HOST_TABLE_STATUS_ENDED ((ModuleHostTableStatus)INT32_C(3))
 
@@ -852,7 +852,7 @@ typedef struct ModuleHostTable {
     void (*shared_native_service_lease_release)(void *node_host, ModuleHostTableSharedNativeServiceLeaseHandle lease);
     /**
      * Minor 7: fail this node for good with `reason`, which the graph shows;
-     * the rest of the stream keeps running and the node is not started
+     * the rest of the project keeps running and the node is not started
      * again. The first reason a node gives is the one kept.
      */
     ModuleHostTableStatus (*node_fail_unrecoverably)(void *node_host, ModuleHostTableUtf8 reason, ModuleHostTableErrorMessage *error_message);

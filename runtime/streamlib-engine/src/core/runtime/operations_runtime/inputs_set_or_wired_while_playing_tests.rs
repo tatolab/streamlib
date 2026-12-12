@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! An input of a playing node, set, wired, unwired or wired again, is handed to the node where
-//! it runs: its setup runs once, at the stream's start, and the stream stays started. A burst a
+//! it runs: its setup runs once, at the project's start, and the project stays started. A burst a
 //! wire carries ends on its last value, and a wire taken off hands the node its set value back.
 
 use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
@@ -159,7 +159,7 @@ fn the_kernel_size_once_handed_within(
 #[serial]
 #[cfg_attr(
     not(feature = "hardware-tests"),
-    ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
 )]
 fn a_setting_set_while_playing_is_handed_to_its_node_with_no_setup() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
@@ -182,7 +182,7 @@ fn a_setting_set_while_playing_is_handed_to_its_node_with_no_setup() {
 
 /// A wire into a setting hands its node each value it carries, a burst ending on its last; taken
 /// off, it hands back the value set while it was wired; wired again, it hands the node what it
-/// carries once more; and none of it runs the node's setup again or stops the stream.
+/// carries once more; and none of it runs the node's setup again or stops the project.
 ///
 /// Mental-revert: rebuilding the node for each value its wire carries runs its setup again;
 /// forgetting the wire's value without handing the node its set value leaves it with 50.
@@ -227,15 +227,15 @@ fn wiring_unwiring_and_rewiring_a_setting_while_playing_hands_its_node_each_valu
 }
 
 /// A value a wire carries that its node refuses leaves the node with the value it was last
-/// handed, and the stream started.
+/// handed, and the project started.
 ///
 /// Mental-revert: a refusal that stops the hand-over task hands the node nothing after it; one
-/// that fails the stream leaves it no longer started.
+/// that fails the project leaves it no longer started.
 #[test]
 #[serial]
 #[cfg_attr(
     not(feature = "hardware-tests"),
-    ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
 )]
 fn a_value_a_wire_carries_that_its_node_refuses_leaves_it_its_last_value_and_the_project_started() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
@@ -265,7 +265,7 @@ fn a_value_a_wire_carries_that_its_node_refuses_leaves_it_its_last_value_and_the
 #[serial]
 #[cfg_attr(
     not(feature = "hardware-tests"),
-    ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
 )]
 fn a_link_growing_a_playing_nodes_pin_group_runs_no_setup() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
@@ -300,7 +300,7 @@ fn a_link_growing_a_playing_nodes_pin_group_runs_no_setup() {
     playing.stream.stop().expect("the stream stops");
 }
 
-/// While the stream's time is held, a setting set and a wire made into it are handed to the
+/// While the project's time is held, a setting set and a wire made into it are handed to the
 /// node at once, as they are while it runs: holding time holds nothing else.
 ///
 /// Mental-revert: holding a stream's time by holding its nodes hands the reader neither value.
@@ -308,7 +308,7 @@ fn a_link_growing_a_playing_nodes_pin_group_runs_no_setup() {
 #[serial]
 #[cfg_attr(
     not(feature = "hardware-tests"),
-    ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
 )]
 fn a_setting_set_and_a_wire_made_while_the_projects_time_is_held_are_handed_to_its_node_at_once() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();

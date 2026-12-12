@@ -8,7 +8,7 @@ Each test drives the runtime unit's own `tatolabd` and `tatolab` under the
 test's machine root, as a user at a terminal does: `tatolab open` from two
 project directories, `tatolabd` restarted with a Ctrl-C and again after a
 SIGKILL, `close`, `rm` and `streams` one call at a time, and a `tatolab dev`
-ended by a Ctrl-C and by a SIGKILL leaving its stream running.
+ended by a Ctrl-C and by a SIGKILL leaving its project running.
 
 A started stream needs a GPU context, so most tests here are `requires_gpu`;
 their streams are a test pattern into a Python node that reads its frames, so
@@ -103,7 +103,7 @@ def assert_the_pattern_is_wired_to_the_reader_inside_the_project(
 
 
 def project_ids_in_the_machine_graph(local_api: LocalApiClient) -> "list[str]":
-    """Each loaded stream's id, from `graph` with no stream named."""
+    """Each loaded comp's id, from `graph` with no comp named."""
     return sorted(comp_graph["project_id"] for comp_graph in local_api.graph()["projects"])
 
 
@@ -129,13 +129,13 @@ def write_the_record_run_leaves(
     *,
     closed: bool,
 ) -> "dict[str, Any]":
-    """Write the stream record `tatolab open` leaves for the project's
-    one stream — and, `closed`, the one a `tatolab close` after it leaves —
+    """Write the comp record `tatolab open` leaves for the project's
+    one project — and, `closed`, the one a `tatolab close` after it leaves —
     its location read from the project file and its graph document, under the id
     they compute to; return the record.
 
-    Starting a stream needs a GPU context, so a GPU-free test cannot have the
-    runtime write it; a restart leaves a closed project's stream unloaded, never
+    Starting a project needs a GPU context, so a GPU-free test cannot have the
+    runtime write it; a restart leaves a closed project's comp unloaded, never
     starting it, so from here on the runtime treats it exactly as one it closed
     itself. A record not closed is one a `tatolabd` start re-loads running.
     """
@@ -220,7 +220,7 @@ def test_a_closed_project_stays_closed_across_restarts_and_rm_forgets_it(
     ) == "No streams in this runtime.\n"
     refused_rm = run_tatolab("rm", working_directory=project_directory)
     assert refused_rm.returncode == 1, refused_rm.stderr
-    assert "holds no stream of the project" in refused_rm.stderr, refused_rm.stderr
+    assert "does not hold the project" in refused_rm.stderr, refused_rm.stderr
 
     tatolabd = restart_tatolabd(tatolabd, start_tatolabd)
     await_the_reloads_queued_at_the_start(tatolabd, 0)
@@ -356,8 +356,8 @@ def test_a_project_dev_loaded_runs_on_past_a_ctrl_c_and_a_killed_cli(
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
 ):
     """Every load persists: a `tatolab dev` ended by a Ctrl-C, and another
-    killed outright, each leave the stream it loaded running and recorded,
-    beside a stream `tatolab open` loaded."""
+    killed outright, each leave the project it loaded running and recorded,
+    beside a project `tatolab open` loaded."""
     alpha_project = make_project_running_a_pattern_project(make_tatolab_project, ALPHA_PROJECT_FUNCTION)
     alpha_project_id = project_id_of_the_pattern_project(alpha_project, ALPHA_PROJECT_FUNCTION)
     bravo_project = make_project_running_a_pattern_project(make_tatolab_project, BRAVO_PROJECT_FUNCTION)
@@ -390,7 +390,7 @@ def test_a_project_dev_loaded_runs_on_past_a_ctrl_c_and_a_killed_cli(
     assert listed_projects_by_id(local_api) == {
         alpha_project_id: alpha_running,
         bravo_project_id: bravo_running,
-    }, "a Ctrl-C to `dev` ends the following, never the stream"
+    }, "a Ctrl-C to `dev` ends the following, never the project"
 
     dev_ended_by_sigkill = dev_alpha()
     os.kill(dev_ended_by_sigkill.pid, signal.SIGKILL)
@@ -406,12 +406,12 @@ def test_a_project_dev_loaded_runs_on_past_a_ctrl_c_and_a_killed_cli(
     stop_tatolabd_cleanly(tatolabd)
 
 
-#: The stream functions of the recorded streams a start re-loads ahead of the two
+#: The project functions of the recorded projects a start re-loads ahead of the two
 #: an owner changes while it re-loads; each is a GPU start of its own, which
 #: holds the window open.
 PROJECT_FUNCTIONS_RE_LOADED_AHEAD = tuple(f"a{index}_pattern" for index in range(6))
-#: Each named so its project folder, the leading part of its stream id, sorts
-#: after every stream re-loaded ahead, as a start re-loads in record-file order.
+#: Each named so its project folder, the leading part of its project id, sorts
+#: after every project re-loaded ahead, as a start re-loads in record-file order.
 CLOSED_WHILE_RE_LOADING_PROJECT_FUNCTION = "zz_closed_pattern"
 REMOVED_WHILE_RE_LOADING_PROJECT_FUNCTION = "zz_removed_pattern"
 #: How long the re-loads a start queued for eight projects may take to end.

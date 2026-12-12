@@ -3,7 +3,7 @@
 
 """The lent bootstrap describes a project's nodes with whatever `tatolab-sdk` its venv holds.
 
-A runtime at least as new as a stream's `tatolab-sdk` runs it, so CI runs this file twice:
+A runtime at least as new as a project's `tatolab-sdk` runs it, so CI runs this file twice:
 once with this commit's `tatolab-sdk` and once with the newest one PyPI holds. The node
 module uses only what every `tatolab-sdk` the runtime runs declares.
 """

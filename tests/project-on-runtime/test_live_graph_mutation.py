@@ -40,7 +40,7 @@ def main(comp_builder: CompBuilder) -> None:
     comp_builder.add(TestPatternSource, name="pattern", input_values={"width": 320, "height": 180})
 '''
 
-# Written beside `stream.py` only after the stream is up, which is the shape an
+# Written beside `project.py` only after the project is up, which is the shape an
 # agent produces: nothing imported it before, and the class is named to the
 # node by its import path alone.
 LIVE_ADDED_EFFECT_MODULE = "nodes.live_added_effect"
@@ -159,7 +159,7 @@ def add_node_live(
     name: str,
     input_values: "dict[str, Any] | None" = None,
 ) -> "dict[str, str]":
-    """Add a node to the running stream alone, holding `input_values`, in one live
+    """Add a node to the running project alone, holding `input_values`, in one live
     transaction, and answer its `node` UUID and `name`."""
     answered = local_api.call_tool(
         "transact",
@@ -196,7 +196,7 @@ def connect_live(
     source: "dict[str, str]",
     target: "dict[str, str]",
 ) -> str:
-    """Link `source` to `target` in the running stream alone, and answer the new link's id."""
+    """Link `source` to `target` in the running project alone, and answer the new link's id."""
     local_api.call_tool(
         "connect",
         {
@@ -264,7 +264,7 @@ def bags_written_on(
 
 @dataclass(frozen=True)
 class PatternProjectRunning:
-    """The one-source stream, run on this test's `tatolabd`."""
+    """The one-source project, run on this test's `tatolabd`."""
 
     app_directory: Path
     tatolabd: TatolabdUnderTest
@@ -278,10 +278,10 @@ def start_the_pattern_project(
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
     project_files: "dict[str, str]",
 ) -> PatternProjectRunning:
-    """`tatolab open` on a project holding the one-source stream and `project_files`,
+    """`tatolab open` on a project holding the one-source comp and `project_files`,
     once its engine has started and its source is running."""
     app_directory = make_tatolab_project(
-        {"stream.py": PROJECT_WITH_ONE_PATTERN_SOURCE, **project_files}
+        {"project.py": PROJECT_WITH_ONE_PATTERN_SOURCE, **project_files}
     )
     tatolabd = start_tatolabd()
     tatolab_run = tatolabd.run_project(TatolabRunOfAProject(working_directory=app_directory))

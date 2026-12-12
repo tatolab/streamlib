@@ -134,7 +134,7 @@ fn the_pin_type_followed_upstream<'graph>(
 }
 
 /// The conversion `output_port` of `node` is the output of when `node` is a node of a
-/// conversion whose output follows a setting, among those `graph`'s stream resolves.
+/// conversion whose output follows a setting, among those `graph`'s comp resolves.
 pub(crate) fn the_conversion_whose_output_follows_a_setting(
     graph: &Graph,
     node: &GraphNode,

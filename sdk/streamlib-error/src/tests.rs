@@ -39,8 +39,8 @@ fn a_describe_refusal_names_every_type_it_refused_and_why() {
     );
 }
 
-/// A stream names no runtime version, so the refusal of a type this runtime
-/// lacks names the runtime's own, to compare with the stream's library.
+/// A project names no runtime version, so the refusal of a type this runtime
+/// lacks names the runtime's own, to compare with the project's library.
 #[test]
 fn an_unknown_node_type_names_this_runtimes_own_version() {
     let msg = Error::UnknownNodeType {

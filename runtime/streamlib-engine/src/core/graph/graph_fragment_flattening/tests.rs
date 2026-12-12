@@ -15,7 +15,7 @@ const TINT_UUID: &str = "6f0a1c52-3d0e-4c1b-9a43-6a0c1f8f0a04";
 
 const TINT_NODE_TYPE: &str = "looks.nodes:Tint";
 
-/// A stream that described `Tint`, whose `reads_radius_of` input alone holds a node reference.
+/// A project that described `Tint`, whose `reads_radius_of` input alone holds a node reference.
 fn node_types_describing_a_tint_that_reads_a_radius_by_reference() -> NodeTypesOneProjectResolves {
     let node_types = NodeTypesOneProjectResolves::new();
     let descriptor = crate::core::descriptors::NodeDescriptor::new(
@@ -53,7 +53,7 @@ fn node_types_describing_a_tint_that_reads_a_radius_by_reference() -> NodeTypesO
                 Box::new(|_node| Err(Error::NotSupported("never constructed".into()))),
             ),
         )
-        .expect("the type is described into the stream");
+        .expect("the type is described into the project");
     node_types
 }
 
@@ -748,7 +748,7 @@ fn a_placed_comp_whose_input_is_named_like_its_comp_setting_is_refused_naming_bo
             .expect_err("an Input named like the placed stream's setting is refused")
             .to_string();
         for named in [
-            "placed stream `look`".to_string(),
+            "placed comp `look`".to_string(),
             format!("the Input `{input_port}`"),
             "Graph Input `source`".to_string(),
             "own setting `comp`".to_string(),

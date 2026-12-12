@@ -34,7 +34,7 @@ const SURFACE_HEIGHT_PIXELS: u32 = 32;
 const FILL_CONSTANT_RGBA: [u8; 4] = [64, 128, 192, 255];
 const IMAGE_BYTES: u64 = (SURFACE_WIDTH_PIXELS as u64) * (SURFACE_HEIGHT_PIXELS as u64) * 4;
 
-/// The `@stream` in the suite's `device_exchange_streams` that hosts the probe alone.
+/// The `@stream` in the suite's `device_exchange_projects` that hosts the probe alone.
 const OPAQUE_FD_EXPORT_HANDOFF_STREAM: &str = "opaque_fd_export_handoff_probe_alone";
 
 const RUNTIME_UNIT_DIRECTORY_ENVIRONMENT_VARIABLE: &str = "STREAMLIB_RUNTIME_UNIT_DIRECTORY";
@@ -312,7 +312,7 @@ fn finish_the_handoff_with_verdict(
 }
 
 /// Start the integration unit's `tatolabd`, load `probe_stream` from the
-/// suite's `device_exchange_streams` shown as `display_name`, and accept the
+/// suite's `device_exchange_projects` shown as `display_name`, and accept the
 /// probe's handoff. `None` when `tatolabd` finds no Vulkan driver.
 fn start_the_probe_stream_and_accept_its_handoff(
     probe_stream: &str,
@@ -439,7 +439,7 @@ fn start_the_probe_stream_and_accept_its_handoff(
         .arg(project_on_runtime_suite_directory())
         .arg("--name")
         .arg(display_name)
-        .arg(format!("device_exchange_streams.py:{probe_stream}"))
+        .arg(format!("device_exchange_projects.py:{probe_stream}"))
         .env(TEST_MACHINE_ROOT_ENVIRONMENT_VARIABLE, &test_machine_root)
         .stdin(Stdio::null())
         .stdout(Stdio::from(

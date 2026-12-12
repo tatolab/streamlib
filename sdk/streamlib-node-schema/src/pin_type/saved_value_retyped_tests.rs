@@ -341,7 +341,7 @@ fn a_value_the_new_type_takes_is_kept_when_the_one_fitting_conversions_cast_give
     };
     for not_cast in [
         SavedValueNotCast::RefusedTheValue("it takes no Menu".to_owned()),
-        SavedValueNotCast::DidNotRun("the stream has no interpreter".to_owned()),
+        SavedValueNotCast::DidNotRun("the project has no interpreter".to_owned()),
     ] {
         let conversions = [a_conversion(
             "MenuAsText",
@@ -373,7 +373,7 @@ fn a_cast_that_did_not_run_gives_way_to_the_default_saying_why() {
         float(),
         PinType::String {},
         Some(PinConversionSavedValueCast::that_does_not_run(
-            "this stream cannot run its body out of stream".to_owned(),
+            "this project cannot run its body outside a project".to_owned(),
         )),
     )];
     let SavedValueRetyped::TakesTheDefault(why) = the_saved_value_retyped(
@@ -387,7 +387,7 @@ fn a_cast_that_did_not_run_gives_way_to_the_default_saying_why() {
     };
     assert_eq!(
         why.to_string(),
-        "`tatolab.sdk:LevelAsPercent` cannot cast it with no stream started: this stream \
-         cannot run its body out of stream, and the new type does not take the value as it is"
+        "`tatolab.sdk:LevelAsPercent` cannot cast it with no project started: this project \
+         cannot run its body outside a project, and the new type does not take the value as it is"
     );
 }

@@ -93,7 +93,7 @@ pub struct GraphSnapshot {
     /// Every link, each end a node's port.
     pub links: Vec<GraphSnapshotLink>,
 
-    /// Every labeled group of the stream's own level, which nothing that runs reads.
+    /// Every labeled group of the project's own level, which nothing that runs reads.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<LabeledNodeGroup>,
 
@@ -298,7 +298,7 @@ pub struct GraphFragment {
     pub settings: Vec<serde_json::Value>,
 
     /// What Tato Studio draws beside the fragment's nodes, its canvas notes: the canvas of the
-    /// stream it places; nothing that runs reads it.
+    /// comp it places; nothing that runs reads it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub studio: Option<serde_json::Value>,
 }
@@ -447,7 +447,7 @@ impl GraphSnapshot {
             .map_err(|e| Error::GraphError(format!("the graph does not serialize: {e}")))
     }
 
-    /// Check the graph without loading it: every `type` one the stream
+    /// Check the graph without loading it: every `type` one the comp
     /// resolves on this floor, every config one its type takes, names unique
     /// once cast, every link end a port of the right direction on a node the
     /// graph holds, and every reference edge a node of the type its config key

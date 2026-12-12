@@ -9,7 +9,7 @@ const THE_REFUSAL_OF_THE_BROKEN_TYPE: &str = "nodes.broken:Broken's input `view`
 
 /// A project whose interpreter refuses one of its node types opens with the one beside it, and
 /// the one its imported folder holds, described, and only the refused type's node held, in the
-/// `Error` state; the stream's failure names the refused type and its refusal, and no other node
+/// `Error` state; the project's failure names the refused type and its refusal, and no other node
 /// or link.
 ///
 /// Mental-revert: refusing every type of the describe for the one it refused, or stopping at the

@@ -330,9 +330,9 @@ fn a_runtime_given_an_own_log_directory_names_it_as_its_log_folder() {
     );
 }
 
-/// With a runtime own-log directory, the records no stream emitted are
+/// With a runtime own-log directory, the records no project emitted are
 /// written to `tatolabd-<started_at_millis>.jsonl` there, stamped with the
-/// runtime's id and no stream, and a stream's records are not.
+/// runtime's id and no project, and a project's records are not.
 #[test]
 #[serial]
 fn the_records_no_project_emitted_land_in_the_runtimes_own_log_and_a_projects_do_not() {
@@ -369,7 +369,7 @@ fn the_records_no_project_emitted_land_in_the_runtimes_own_log_and_a_projects_do
             project_directory.path(),
             "main",
         ))
-        .expect("an empty stream loads");
+        .expect("an empty project loads");
     stream
         .log_route()
         .run_entered(|| tracing::info!("token-of-the-stream"));
@@ -386,7 +386,7 @@ fn the_records_no_project_emitted_land_in_the_runtimes_own_log_and_a_projects_do
             .any(|record| record.message == "token-no-stream-emitted"
                 && record.runtime_id == runtime_id
                 && record.project_id.is_none()),
-        "the runtime's own log lacks the record no stream emitted: {records:#?}"
+        "the runtime's own log lacks the record no project emitted: {records:#?}"
     );
     for record in &records {
         assert_eq!(record.project_id, None, "{record:?}");
@@ -395,7 +395,7 @@ fn the_records_no_project_emitted_land_in_the_runtimes_own_log_and_a_projects_do
 }
 
 /// The setup hooks run once, with the engine's GPU context and its own
-/// surface store, when the first stream's start creates it — every hook
+/// surface store, when the first project's start creates it — every hook
 /// even after one fails, that start reporting the failure — and a hook
 /// installed after them is refused.
 #[cfg_attr(

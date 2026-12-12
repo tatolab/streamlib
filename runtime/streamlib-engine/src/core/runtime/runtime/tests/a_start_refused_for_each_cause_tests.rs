@@ -8,8 +8,8 @@ use streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticKindOn
 use super::*;
 use crate::core::runtime::projects_loaded_in_this_runtime::machine_state_directory::ProjectFailureKind;
 
-/// A start its caller makes while it holds graph edits of the stream open is refused as
-/// `graph_edits_held_open`, and the stream starts once the edits close.
+/// A start its caller makes while it holds graph edits of the comp open is refused as
+/// `graph_edits_held_open`, and the comp starts once the edits close.
 ///
 /// Mental-revert: a start that kept one kind for every cause reads as `start_refused`.
 #[test]
@@ -39,7 +39,7 @@ fn a_start_inside_open_graph_edits_is_refused_as_graph_edits_held_open() {
     runner.shut_down().expect("the engine shuts down");
 }
 
-/// A start of a stream whose shutdown was requested is refused as `project_shutting_down`.
+/// A start of a project whose shutdown was requested is refused as `project_shutting_down`.
 #[test]
 #[serial]
 fn a_start_of_a_project_shutting_down_is_refused_as_project_shutting_down() {
@@ -120,7 +120,7 @@ fn each_cause_of_a_refused_start_reads_as_a_kind_of_its_own() {
 }
 
 /// Each kind of a refused start the runtime starts again by itself names waiting for that start,
-/// or fixing the code that keeps it refused, and a stream refused because its shutdown was
+/// or fixing the code that keeps it refused, and a project refused because its shutdown was
 /// requested is loaded again.
 #[test]
 fn each_kind_of_a_refused_start_names_its_recovery() {

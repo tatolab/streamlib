@@ -46,7 +46,7 @@ pub trait EventListener: Send {
     fn on_events_lost(&mut self, lost_event_count: u64) -> Result<()>;
 }
 
-/// The loaded stream an event belongs to: the runtime that loaded it, its
+/// The loaded project an event belongs to: the runtime that loaded it, its
 /// stream id, and its process-unique tag, which tells apart two streams loaded
 /// under one id — one abandoned by its watchdog and the one loaded after it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -60,7 +60,7 @@ pub struct LoadedProjectIdentity {
 }
 
 impl LoadedProjectIdentity {
-    /// Publish `event` on this stream's topic.
+    /// Publish `event` on this project's topic.
     pub fn publish_on_this_projects_topic(&self, event: RuntimeEvent) {
         let event = Event::OfALoadedProject {
             stream: self.clone(),
@@ -70,7 +70,7 @@ impl LoadedProjectIdentity {
     }
 }
 
-/// `<runtime id>/<stream id>#<stream tag>`, unique in the process.
+/// `<runtime id>/<project id>#<project tag>`, unique in the process.
 impl std::fmt::Display for LoadedProjectIdentity {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(

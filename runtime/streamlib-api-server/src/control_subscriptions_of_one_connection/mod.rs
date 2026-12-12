@@ -119,7 +119,7 @@ impl ProjectFollowed {
         }
     }
 
-    /// Follow `what` of the stream from now on.
+    /// Follow `what` of the project from now on.
     fn follow(&mut self, what: WhatAConnectionFollowsOfAProject) {
         match what {
             WhatAConnectionFollowsOfAProject::Graph => self.follows_its_graph = true,
@@ -303,7 +303,7 @@ impl ControlSubscriptionsOfOneConnection {
             .collect())
     }
 
-    /// Whether the connection is sent `change`, a change of the live graph of a stream it
+    /// Whether the connection is sent `change`, a change of the live graph of a comp it
     /// follows.
     pub(crate) fn is_sent_the_graph_change(&self, change: &GraphChangedNotificationParams) -> bool {
         self.followed_projects
@@ -312,7 +312,7 @@ impl ControlSubscriptionsOfOneConnection {
             .is_some_and(|followed| followed.is_sent_the_graph_change(change.change))
     }
 
-    /// Whether the connection follows `what` of the stream `project_id`.
+    /// Whether the connection follows `what` of the project `project_id`.
     pub(crate) fn follows(&self, project_id: &str, what: WhatAConnectionFollowsOfAProject) -> bool {
         self.followed_projects
             .lock()
@@ -429,7 +429,7 @@ impl ProjectChangesForwardedToOneConnection {
         {
             tracing::debug!(
                 project_id = self.project_id,
-                "a stream change was heard after its control connection ended"
+                "a project change was heard after its control connection ended"
             );
         }
     }

@@ -1,8 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Graph edits held for one commit on a stream of native nodes that build: a swap of what feeds
-//! one port judged by the graph it leaves, a refused batch leaving a playing stream as it was, a
+//! Graph edits held for one commit on a comp of native nodes that build: a swap of what feeds
+//! one port judged by the graph it leaves, a refused batch leaving a playing comp as it was, a
 //! lifecycle change waiting for an open batch, and a commit failing after it changed what runs.
 
 use std::sync::Arc;
@@ -68,7 +68,7 @@ fn a_project_holding(
             project_directory.path(),
             "a",
         ))
-        .expect("the stream loads");
+        .expect("the project loads");
     stream
         .load_graph_snapshot_into_this_comp(
             &GraphSnapshot::from_graph_document(a_document_of(nodes, links)).unwrap(),
@@ -239,7 +239,7 @@ fn is_built(stream: &LoadedProjectInThisRuntime, name: &str) -> bool {
 }
 
 /// A batch swapping which source feeds a windowed port, the old link out first, is taken on a
-/// stopped stream and on a playing one: the link leaving no longer counts toward the port.
+/// stopped project and on a playing one: the link leaving no longer counts toward the port.
 ///
 /// Mental-revert: counting the link pending deletion refuses the new one as a second link into
 /// a windowed port.
@@ -268,7 +268,7 @@ fn a_batch_swapping_the_source_of_a_windowed_port_is_taken_stopped_and_playing()
             "playing: {playing}"
         );
         if playing {
-            stream.stop().expect("the stream stops");
+            stream.stop().expect("the project stops");
         }
     }
 }
@@ -309,7 +309,7 @@ fn a_reconcile_swapping_the_source_of_a_windowed_port_sets_nothing_aside() {
     assert_eq!(the_links_standing(&stream), ["two -> windowed"]);
 }
 
-/// A batch on a playing stream refused part-way and dropped leaves the stream as it was: the
+/// A batch on a playing project refused part-way and dropped leaves the project as it was: the
 /// node it took out is still built, and the links are those before it.
 #[test]
 #[serial]
@@ -352,7 +352,7 @@ fn a_refused_batch_on_a_playing_project_leaves_it_as_it_was() {
     stream.stop().expect("the stream stops");
 }
 
-/// A stop of a playing stream while a batch is open on another thread waits for the batch to
+/// A stop of a playing project while a batch is open on another thread waits for the batch to
 /// close, or to be dropped, then tears every node down.
 ///
 /// Mental-revert: a stop that does not wait for the stream's one writer commits nothing under
@@ -424,10 +424,10 @@ fn a_stop_on_the_thread_holding_a_batch_is_refused() {
     );
     stream
         .stop()
-        .expect("the stream stops once the batch closed");
+        .expect("the project stops once the batch closed");
 }
 
-/// A batch whose one commit fails after it took a node out of the playing stream says it was
+/// A batch whose one commit fails after it took a node out of the playing project says it was
 /// taken back only as far as nothing built or wired holds it, so its caller reverses it.
 ///
 /// Mental-revert: reporting every refused close as taken back whole leaves the caller to
@@ -496,7 +496,7 @@ fn a_batch_whose_commit_fails_after_a_removal_says_it_was_not_taken_back_whole()
 ///
 /// Mental-revert: a stop that gives up while the batch still holds the compiler's transaction
 /// commits nothing under that hold, so every node keeps running, and the batch's later close
-/// compiles its edits onto the stopped stream.
+/// compiles its edits onto the stopped project.
 #[test]
 #[serial]
 fn a_forced_shutdown_ends_a_project_whose_batch_stays_open() {

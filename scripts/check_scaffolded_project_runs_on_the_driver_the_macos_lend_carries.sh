@@ -67,7 +67,7 @@ if /tmp/scaffold-check/.venv/bin/python -c '
 import importlib.util, sys
 sys.exit(0 if importlib.util.find_spec("tatolab.runtime") is not None else 1)
 '; then
-  echo "::error::the scaffold's venv can import tatolab.runtime — a stream's venv holds no runtime"
+  echo "::error::the scaffold's venv can import tatolab.runtime — a project's venv holds no runtime"
   exit 1
 fi
 
@@ -152,7 +152,7 @@ answer_of(
     {
         "protocolVersion": "2025-06-18",
         "capabilities": {},
-        "clientInfo": {"name": "scaffolded-stream-check", "version": "1"},
+        "clientInfo": {"name": "scaffolded-project-check", "version": "1"},
     },
 )
 tatolab_mcp.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n")

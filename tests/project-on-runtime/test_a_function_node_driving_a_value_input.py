@@ -3,7 +3,7 @@
 
 """A function node's output into a value input a node function builds a value from: the value
 is first built with the value the function node works out, and built again once with each value
-it works out after that, whether the stream's function node pool evaluates it or it runs in a
+it works out after that, whether the project's function node pool evaluates it or it runs in a
 process of its own.
 """
 

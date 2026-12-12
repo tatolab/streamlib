@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A selection collapsed into a stream placed where it was, and edits inside a stream placed once
+//! A selection collapsed into a comp placed where it was, and edits inside a comp placed once
 //! or twice, each undone exactly.
 
 use super::*;
@@ -95,8 +95,8 @@ fn the_comp_asset_placed_by(document: &Value, placing_node: &str) -> String {
         .to_owned()
 }
 
-/// A sink collapsed into a subgraph is saved as the project's stream `sub` and runs where `sub`
-/// is placed, fed through its port from the same source; a name a stream already holds is
+/// A sink collapsed into a subgraph is saved as the project's comp `sub` and runs where `sub`
+/// is placed, fed through its port from the same source; a name a comp already holds is
 /// refused; unlocking gives back a copy of the sink linked straight to the source; undoing the
 /// unlock and the collapse gives back the exact earlier document and takes `sub` out, and a redo
 /// saves it again.
@@ -208,7 +208,7 @@ async fn a_collapsed_selection_is_saved_as_a_comp_running_where_it_is_placed_and
     assert_eq!(
         project.the_graph_document_of("sub"),
         saved,
-        "the unlocked stream stays a stream of the project"
+        "the unlocked comp stays a comp of the project"
     );
 
     for _ in 0..2 {
@@ -300,7 +300,7 @@ async fn the_undo_of_a_collapse_is_refused_while_another_comp_places_its_subgrap
     assert!(!project.path().join("comps/sub.comp.json").exists());
 }
 
-/// A node added, wired and renamed at the level of a stream `main` places twice is made on that
+/// A node added, wired and renamed at the level of a comp `main` places twice is made on that
 /// stream's own document and runs in both placements; renaming one of its ports from inside
 /// carries the links onto it in both; each edit undoes to the exact earlier documents.
 #[tokio::test(flavor = "multi_thread")]
@@ -544,7 +544,7 @@ async fn an_add_inside_a_placed_comp_of_a_type_nothing_resolves_is_refused() {
     );
 }
 
-/// A transaction that collapses one placement of `sub` into a new stream and then renames a
+/// A transaction that collapses one placement of `sub` into a new comp and then renames a
 /// port of `sub` from inside its other placement carries the link onto that port in the new
 /// stream too.
 #[tokio::test(flavor = "multi_thread")]
@@ -654,7 +654,7 @@ async fn an_unlocked_placement_of_an_imports_project_keeps_each_project_it_place
                     "author": an_agent_named("alice") }),
         )
         .await
-        .expect("the arm's stream is placed");
+        .expect("the arm's comp is placed");
     let fragment = used["added_nodes"][0]["node"].as_str().unwrap().to_owned();
 
     engine

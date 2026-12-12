@@ -312,7 +312,7 @@ fn a_declaration_writes_its_defaults_as_nothing() {
 /// with or without a `read` beside it, that a graph document holding a fragment's stored output
 /// may write reads as the same mode.
 ///
-/// Mental-revert: dropping the old name refuses to load every stream whose document stores such
+/// Mental-revert: dropping the old name refuses to load every comp whose document stores such
 /// a fragment.
 #[test]
 fn an_input_mode_is_tagged_and_the_name_a_stored_fragment_holds_still_reads() {
@@ -712,7 +712,7 @@ fn a_bundle_writes_and_reads_back_the_name_its_class_gives_it() {
 /// other naming each it lists, and refuses every type while it lists none; a choice among any
 /// type takes any.
 ///
-/// Mental-revert: reading an empty list as any type takes a bundle of a stream that declares
+/// Mental-revert: reading an empty list as any type takes a bundle of a project that declares
 /// none.
 #[test]
 fn a_choice_among_the_bundles_its_project_declares_takes_only_a_bundle_it_lists() {

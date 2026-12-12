@@ -25,7 +25,7 @@ pub enum NodeSchedulingLoopControl {
 
 /// The clock a continuous loop paces on.
 pub trait ClockANodeSchedulingLoopPacesOn {
-    /// Its pace time now, in nanoseconds, which a held stream time does not stop.
+    /// Its pace time now, in nanoseconds, which a held project time does not stop.
     fn pace_now_ns(&self) -> i64;
     /// Machine nanoseconds until its pace reaches `deadline_ns`, as it runs now;
     /// zero or less once it has.
@@ -240,7 +240,7 @@ fn drain_input_listener(host: &impl NodeSchedulingLoopHost) {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ContinuousLoopLeftItsMode {
     Stopped,
-    /// The stream clock moved behind the step barrier or out of it.
+    /// The project clock moved behind the step barrier or out of it.
     TheClockChangedHowItAdvances,
 }
 

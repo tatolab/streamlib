@@ -107,7 +107,7 @@ pub(super) type FunctionNodeHandedOverByTheBootstrap = (
 );
 
 /// An island member starts from its own initial state: no island calls a
-/// stateful node, so none resumes from a state its stream carries.
+/// stateful node, so none resumes from a state its project carries.
 const RESUMES_FROM_NO_STATE_ITS_PROJECT_CARRIES: bool = false;
 
 impl FunctionNodeIslandEvaluatedInThisHelper {

@@ -496,7 +496,7 @@ const INHERITED_PYTHON_VARIABLES_CHILD_ENVIRONMENT_VARIABLE: &str =
     "STREAMLIB_TEST_INHERITED_PYTHON_VARIABLES_CHILD";
 
 /// The `PYTHON*` variables the re-run is started with, each of which would
-/// change what a stream's interpreter imports or runs at startup.
+/// change what a project's interpreter imports or runs at startup.
 const INHERITED_PYTHON_VARIABLES: [(&str, &str); 5] = [
     ("PYTHONHOME", "/inherited/home"),
     ("PYTHONSTARTUP", "/inherited/startup.py"),

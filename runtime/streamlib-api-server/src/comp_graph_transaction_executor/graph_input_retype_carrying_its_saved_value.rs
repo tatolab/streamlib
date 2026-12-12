@@ -9,13 +9,13 @@
 //! new type's default, which is no saved value, and the answer says why. One undo puts back both
 //! the type and the value.
 //!
-//! A module's conversion casts by running its body in the stream's interpreter, so each cast a
+//! A module's conversion casts by running its body in the project's interpreter, so each cast a
 //! transaction asks for is worked out before the transaction takes the project's lock or opens
-//! a stream's edit batch, from the documents as they stand then; the transaction takes the cast
+//! a comp's edit batch, from the documents as they stand then; the transaction takes the cast
 //! worked out for the value and types it finds. One they no longer match, as when an earlier
 //! change in the same transaction touched the Input, runs no module's conversion: it is worked
 //! out by the casts that start no process, and a module's says why it did not run. A retype
-//! inside a placed stream is worked out under the lock alone, so a module's conversion does not
+//! inside a placed comp is worked out under the lock alone, so a module's conversion does not
 //! run for it either.
 
 use streamlib::sdk::descriptors::{
@@ -123,7 +123,7 @@ fn what_a_retype_names(request: &CompGraphAction) -> Option<(Uuid, &[Uuid], &str
     ))
 }
 
-/// The retype of the value `retyped`, on a stream's own level when `on_the_top_level`, saves into
+/// The retype of the value `retyped`, on a comp's own level when `on_the_top_level`, saves into
 /// `chosen`: `None` unless `retyped` is a top-level `GraphInput` or a `Constant` saving a value
 /// of another type than `chosen`. A `Constant` choosing no type holds a Float, and has no range.
 fn the_retype_of_what_a_node_saves(
@@ -213,8 +213,8 @@ fn what_becomes_of_the_saved_value(
 impl CompGraphTransactionExecutor<'_> {
     /// What becomes of each saved value `requests_and_the_project_id_each_names` retype, worked
     /// out against the documents as they stand: read under `project_repository`'s lock, taken
-    /// only while they are read, or from each stream's live graph when there is none. A
-    /// retype whose node or document cannot be read now, or inside a placed stream, is left for
+    /// only while they are read, or from each comp's live graph when there is none. A
+    /// retype whose node or document cannot be read now, or inside a placed comp, is left for
     /// the transaction.
     pub(super) fn the_saved_value_retypes_worked_out_before_the_edit(
         &self,
@@ -224,7 +224,7 @@ impl CompGraphTransactionExecutor<'_> {
             &streamlib_project_repository::ProjectRepositoryOneWriterAtATime,
         >,
     ) -> SavedValueRetypesWorkedOutBeforeTheEdit {
-        // A retype on a stream's own level, or on a comp's own level, whose document is the
+        // A retype on a comp's own level, or on a comp's own level, whose document is the
         // comp's, as the project's root places it.
         let retypes: Vec<(&str, Uuid, Option<Uuid>, &str, &Value)> =
             requests_and_the_project_id_each_names
@@ -369,7 +369,7 @@ impl CompGraphTransactionExecutor<'_> {
     /// The saved value `request` carries into another type: `None` unless it sets a `pin_type`
     /// other than the one held on a top-level `GraphInput` or a `Constant` the transaction has
     /// staged, which
-    /// saves a value its new type is not to keep as it is, and the stream's conversions are read,
+    /// saves a value its new type is not to keep as it is, and the project's conversions are read,
     /// so a request whose carry cannot be worked out is applied as it is sent. What becomes of
     /// the value is the one worked out before the edit for the retype found here; when none
     /// was, it is worked out now by every conversion that casts without starting a process.

@@ -42,7 +42,7 @@ pub type ModuleHostTableStatus = i32;
 
 /// A function node's evaluate entry, called inside its reader's read: it reads
 /// its input and config values, reads and rewrites its state values, and writes
-/// its output values at stream time `now_ns`.
+/// its output values at project time `now_ns`.
 ///
 /// Every value is an f64 in its node's signature order: an int as its value, a
 /// bool as 0 or 1. Answers [`MODULE_HOST_TABLE_STATUS_OK`], or a refusal that
@@ -61,7 +61,7 @@ pub const MODULE_HOST_TABLE_STATUS_OK: ModuleHostTableStatus = 0;
 pub const MODULE_HOST_TABLE_STATUS_EMPTY: ModuleHostTableStatus = 1;
 /// A wait elapsed with no input port holding a message.
 pub const MODULE_HOST_TABLE_STATUS_TIMED_OUT: ModuleHostTableStatus = 2;
-/// The stream the verb asked about has ended; the error message says why.
+/// The project the verb asked about has ended; the error message says why.
 pub const MODULE_HOST_TABLE_STATUS_ENDED: ModuleHostTableStatus = 3;
 /// The verb was refused; the error message says why.
 pub const MODULE_HOST_TABLE_STATUS_REFUSED: ModuleHostTableStatus = -1;
@@ -721,7 +721,7 @@ pub struct ModuleHostTable {
         lease: ModuleHostTableSharedNativeServiceLeaseHandle,
     ),
     /// Minor 7: fail this node for good with `reason`, which the graph shows;
-    /// the rest of the stream keeps running and the node is not started
+    /// the rest of the project keeps running and the node is not started
     /// again. The first reason a node gives is the one kept.
     pub node_fail_unrecoverably: unsafe extern "C" fn(
         node_host: *mut c_void,

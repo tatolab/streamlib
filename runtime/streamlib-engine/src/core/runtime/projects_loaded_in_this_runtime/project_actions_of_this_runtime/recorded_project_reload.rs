@@ -136,7 +136,7 @@ impl Runner {
 
     /// Run the re-load at the start the project action `action_id` queued of
     /// the records `project_ids`, and finish the action done with each
-    /// stream's state; a stream left unloaded but not recorded failed — an
+    /// project's state; a project left unloaded but not recorded failed — an
     /// engine refusal or an interrupt, re-loaded at the next start — keeps
     /// no state.
     pub(super) fn reload_the_records_for_its_project_action(
@@ -185,7 +185,7 @@ impl Runner {
     /// disk. The local API serves while this runs, so each record is read again under the
     /// one-action lock and loaded from that read: a stream closed or removed since the
     /// listing stays unloaded, and one loaded since is left as it is. A document that gives
-    /// no graph records its stream failed. Once `is_interrupted`, the stream being re-loaded
+    /// no graph records its comp failed. Once `is_interrupted`, the comp being re-loaded
     /// and every one after it stay unloaded and are re-loaded at the runtime's next start. A
     /// venv is never made under the lock: a record that was closed at the first read and is not
     /// at the second is read again once its venv is made.
@@ -333,8 +333,8 @@ impl Runner {
                         "its start at the runtime's start was refused, {then}: {start_refusal}"
                     );
                     tracing::error!("the project `{project_id}` is failed: {failed_because}");
-                    // A start an interruption refused, ending the stream, leaves its record
-                    // as it was, and an ended stream already failed keeps its failure.
+                    // A start an interruption refused, ending the project, leaves its record
+                    // as it was, and an ended project already failed keeps its failure.
                     if !(ended && is_interrupted())
                         && let Err(not_written) =
                             project_records.change_the_record(&project_id, |recorded| {
@@ -459,7 +459,7 @@ impl Runner {
         reloads
     }
 
-    /// Add one to the crash count of the stream `project_id`, already failed for crashing the
+    /// Add one to the crash count of the project `project_id`, already failed for crashing the
     /// runtime, which a clean end never resets: past
     /// [`RUNTIME_CRASHES_IN_A_ROW_THAT_FAIL_A_PROJECT`] it crashed the runtime even held from
     /// its document, and is not loaded at a start at all.
@@ -566,12 +566,12 @@ impl Runner {
         projects_failed
     }
 
-    /// Load `graph` as the stream `project_record` records — writing the record once it is
+    /// Load `graph` as the comp `project_record` records — writing the record once it is
     /// loaded when `record_it_once_loaded`, and abandoning it once
     /// `is_interrupted` reports true — then start it or hold it from its document as
-    /// `start_after_the_load` says. A refused load or start records the stream failed with
+    /// `start_after_the_load` says. A refused load or start records the project failed with
     /// the reason, and a refused start holds it loaded for the runtime to start again by itself;
-    /// a record that cannot be written unloads the stream and is refused.
+    /// a record that cannot be written unloads the project and is refused.
     pub(super) fn load_a_recorded_project_recording_it_failed_when_refused(
         &self,
         project_records: &ProjectRecordsInTheStateDirectory,
@@ -761,7 +761,7 @@ impl Runner {
             }),
             Err(refused_even_so) => {
                 tracing::warn!(
-                    "the stream whose load was refused was not held from its document either: \
+                    "the comp whose load was refused was not held from its document either: \
                      {refused_even_so}"
                 );
                 Err(load_refusal)
@@ -808,7 +808,7 @@ impl Runner {
             ProjectLoadObservingInterrupts::Loaded(stream) => stream,
             ProjectLoadObservingInterrupts::AbandonedForAnInterrupt => {
                 let why_it_was_abandoned = if is_the_machines_shutdown_requested() {
-                    "the machine is shutting every stream down"
+                    "the machine is shutting every project down"
                 } else {
                     "its project action was canceled"
                 };
@@ -821,7 +821,7 @@ impl Runner {
     }
 }
 
-/// A stream a load took in: loaded as its document says, or held from its document reading
+/// A comp a load took in: loaded as its document says, or held from its document reading
 /// none of its node code because its load was refused.
 pub(super) enum LoadedOrHeldFromItsDocument {
     Loaded(Arc<LoadedProjectInThisRuntime>),
@@ -928,9 +928,9 @@ pub(super) fn finish_the_pending_project_actions_a_crash_left_on_the_records(
     }
 }
 
-/// Refuse a display name that is empty or only whitespace: a stream is always
+/// Refuse a display name that is empty or only whitespace: a project is always
 /// shown under something.
-/// Log what the runtime's previous run crashed on, a crash no stream owns as
+/// Log what the runtime's previous run crashed on, a crash no project owns as
 /// the runtime bug it is.
 pub(super) fn log_the_previous_runtime_runs_crash(crash: &CrashOfThePreviousRuntimeRun) {
     for (project_id, cause) in &crash.causes_by_implicated_project {
@@ -940,7 +940,7 @@ pub(super) fn log_the_previous_runtime_runs_crash(crash: &CrashOfThePreviousRunt
     }
     for cause in &crash.causes_on_threads_no_project_owns {
         tracing::error!(
-            "the runtime's previous run crashed on a thread no stream owns: {cause}; this is a \
+            "the runtime's previous run crashed on a thread no project owns: {cause}; this is a \
              runtime bug to file"
         );
     }

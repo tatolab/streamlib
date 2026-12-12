@@ -200,7 +200,7 @@ fn an_engine_error_reads_back_with_its_code_and_the_input_it_names() {
             None,
         ),
         (
-            Error::Runtime("the stream `live` is not started".to_owned()),
+            Error::Runtime("the project `live` is not started".to_owned()),
             ControlOperationRefusalCode::Refused,
             None,
         ),
@@ -230,7 +230,7 @@ fn an_engine_error_reads_back_with_its_code_and_the_input_it_names() {
 fn a_node_of_a_project_that_does_not_run_reads_back_as_node_not_running_saying_why() {
     let refusal = Error::NodeOfAProjectIsNotRunning {
         not_running_because: WhyANodeOfAProjectIsNotRunning::HeldFromItsDocument,
-        runtime_words: "the stream failed".to_owned(),
+        runtime_words: "the project failed".to_owned(),
     };
     let read = read_back(
         RefusalCodeAndPlace::of_an_engine_error(&refusal)
@@ -251,7 +251,7 @@ fn a_fused_group_that_does_not_build_reads_back_with_its_code_naming_its_evaluat
     let refusal = Error::ShaderNodeFusedGroupNotBuilt {
         evaluated_by: "vignette".to_owned(),
         why:
-            "shader node `blur` is of type `x:blur`, which this stream holds no shader program for"
+            "shader node `blur` is of type `x:blur`, which this project holds no shader program for"
                 .to_owned(),
     };
     let read = read_back(

@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! An `add_node` applied to a stream's live graph and refused leaves no node behind: the
+//! An `add_node` applied to a comp's live graph and refused leaves no node behind: the
 //! graph a client reads after the refusal is the graph it read before.
 
 use std::sync::Arc;
@@ -35,7 +35,7 @@ fn a_project_holding_one_node(
             project_directory.path(),
             "main",
         ))
-        .expect("an empty stream loads");
+        .expect("an empty project loads");
     stream
         .add_node(
             NodeSpec::new(
@@ -46,7 +46,7 @@ fn a_project_holding_one_node(
         )
         .expect("the node is added");
     if started {
-        stream.start().expect("the stream starts");
+        stream.start().expect("the project starts");
         stream
             .wait_until_every_node_is_running(Duration::from_secs(30))
             .expect("the node runs");

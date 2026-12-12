@@ -43,7 +43,7 @@ const FADER_NODE_UUID: &str = "9e9e9e9e-9e9e-4e9e-8e9e-9e9e9e9e9e9e";
 const LIVE_INPUT_VALUES_TABLE: ProjectStoreTableName =
     ProjectStoreTableName::named("live_input_values");
 
-/// A project whose stream `main` was saved before the rename: its [`RenamedPinTestNode`]
+/// A project whose comp `main` was saved before the rename: its [`RenamedPinTestNode`]
 /// `dimmer` holds `level` at 0.3, and a link runs from the dimmer's `out` into the `level` of
 /// its `fader`.
 fn a_project_saved_under_the_names_the_pins_had() -> ProjectWithGraphDocuments {
@@ -64,7 +64,7 @@ fn a_project_saved_under_the_names_the_pins_had() -> ProjectWithGraphDocuments {
 }
 
 impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
-    /// What input `input` of node `node` of the stream `project_id` renders: its value and where
+    /// What input `input` of node `node` of the project `project_id` renders: its value and where
     /// it comes from.
     fn what_the_input_reads(&self, project_id: &str, node: &str, input: &str) -> (Value, Value) {
         let rendered = the_input_named(
@@ -215,7 +215,7 @@ async fn a_request_naming_ports_by_their_old_names_is_answered_under_their_names
 }
 
 /// An edit recorded before the rename, naming the old input, is undone and redone onto the
-/// renamed input of the running stream.
+/// renamed input of the running project.
 ///
 /// Mental-revert: applying the recorded name as it is refuses the undo, the running node having
 /// no input `level`.
@@ -276,7 +276,7 @@ async fn an_edit_recorded_under_the_old_name_undoes_and_redoes_onto_the_renamed_
 }
 
 /// A live value kept under the old name of an input is the renamed input's live value once the
-/// stream loads, and the project's store keeps it under the input's name from then on, unless
+/// comp loads, and the project's store keeps it under the input's name from then on, unless
 /// it keeps one under that name already, which wins; of two old names, the one the input
 /// declares first wins, and every old name is forgotten.
 ///

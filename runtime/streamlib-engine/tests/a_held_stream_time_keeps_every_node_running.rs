@@ -3,8 +3,8 @@
 
 //! Holding a stream's time stops no node: while it is held, a continuous source keeps firing
 //! and a node writing from its own thread, as one fed by a live device does, keeps writing,
-//! every message stamped with the one stream time it was held at; nodes added and linked
-//! meanwhile run at once; and once released, stream time carries on from where it stood, never
+//! every message stamped with the one project time it was held at; nodes added and linked
+//! meanwhile run at once; and once released, project time carries on from where it stood, never
 //! jumping or running backwards.
 
 use std::path::Path;
@@ -167,7 +167,7 @@ fn a_held_projects_nodes_keep_running_and_carry_on_from_where_its_time_stood(
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
-    let stream = load(&runner, project_directory.path(), clock).expect("the stream loads");
+    let stream = load(&runner, project_directory.path(), clock).expect("the project loads");
     stream.start().expect("the stream starts");
     wait_for("ticks", 0, 5);
     wait_for("frames", 0, 5);
@@ -236,7 +236,7 @@ fn a_held_projects_nodes_keep_running_and_carry_on_from_where_its_time_stood(
     for pair in ticks.windows(2) {
         assert!(
             pair[0].1 <= pair[1].1,
-            "stream time never runs backwards: {ticks:?}"
+            "project time never runs backwards: {ticks:?}"
         );
     }
     let released = &ticks[ticks_released_from..];
@@ -246,7 +246,7 @@ fn a_held_projects_nodes_keep_running_and_carry_on_from_where_its_time_stood(
         project_ns_since(first_released_tick_seen_after + Duration::from_millis(20));
     assert!(
         released[0].1 > held_at && released[0].1 - held_at <= at_most_the_released_time_passed,
-        "released, stream time carries on from where it was held, advancing no further than \
+        "released, project time carries on from where it was held, advancing no further than \
          the time since the release ({at_most_the_released_time_passed} ns), not by the \
          {} ns held: held at {held_at}, then {:?}",
         project_ns_since(held_for),
@@ -254,7 +254,7 @@ fn a_held_projects_nodes_keep_running_and_carry_on_from_where_its_time_stood(
     );
     assert!(
         released.windows(2).all(|pair| pair[0].1 < pair[1].1),
-        "released, stream time moves again: {released:?}"
+        "released, project time moves again: {released:?}"
     );
 }
 

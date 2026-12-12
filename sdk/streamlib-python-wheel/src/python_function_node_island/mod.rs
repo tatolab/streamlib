@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A function node island evaluated inside this helper's reads: each node
-//! called in turn, once per stream time, through its compiled evaluate entry
+//! called in turn, once per project time, through its compiled evaluate entry
 //! or as Python in this helper's interpreter.
 
 use std::collections::HashMap;
@@ -430,7 +430,7 @@ struct FunctionNodeInAnIsland {
     output_values: Vec<FunctionNodeValue>,
 }
 
-/// The values every node of an island last took, and the stream time they were
+/// The values every node of an island last took, and the project time they were
 /// evaluated at.
 struct FunctionNodeIslandEvaluation {
     function_nodes_each_after_what_it_reads: Vec<FunctionNodeInAnIsland>,
@@ -653,7 +653,7 @@ fn call_noting_its_breadcrumb_on(
     called
 }
 
-/// The state a function node starts its first call from: the state its stream
+/// The state a function node starts its first call from: the state its project
 /// carries for it when that is one of the same length, its state record's
 /// defaults otherwise.
 fn the_state_a_function_node_starts_from(

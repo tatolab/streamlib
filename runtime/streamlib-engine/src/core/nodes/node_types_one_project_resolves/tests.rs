@@ -133,10 +133,10 @@ fn a_conversion_a_projects_node_type_states_is_registered_and_offered() {
 }
 
 /// A described conversion whose name a view of the project also has is never offered: the
-/// stream resolves that name as the view, which converts nothing.
+/// project resolves that name as the view, which converts nothing.
 ///
 /// Mental-revert: listing every described type's conversion offers the verdict one the view the
-/// stream resolves does not perform.
+/// project resolves does not perform.
 #[test]
 fn a_conversion_a_view_of_the_same_name_shadows_is_never_offered() {
     let node_types = NodeTypesOneProjectResolves::new();
@@ -159,7 +159,7 @@ fn a_conversion_a_view_of_the_same_name_shadows_is_never_offered() {
     assert!(!the_conversions_of(&node_types).contains(&class_import_path(path)));
 }
 
-/// A later describe of a type into one stream replaces what the earlier
+/// A later describe of a type into one comp replaces what the earlier
 /// one registered — the class's ports may have changed since.
 #[test]
 fn a_later_describe_into_a_project_replaces_the_earlier_ones_registration() {
@@ -227,7 +227,7 @@ fn a_describe_never_replaces_a_natively_compiled_node_type() {
     }
 }
 
-/// Two streams describing one class each resolve their own descriptor,
+/// Two projects describing one class each resolve their own descriptor,
 /// ports and constructor: neither starts its nodes from the other's
 /// interpreter, and neither registration reaches the machine's registry.
 #[test]
@@ -243,7 +243,7 @@ fn two_projects_describing_one_class_each_resolve_their_own() {
                 "the first stream's interpreter",
             )),
         )
-        .expect("the first stream describes the class");
+        .expect("the first project describes the class");
     second_project
         .register_a_type_described_in_this_projects_node_interpreter(
             descriptor_for(path.as_str()).with_input(port_named("frames")),
@@ -256,7 +256,7 @@ fn two_projects_describing_one_class_each_resolve_their_own() {
     let input_names_of = |node_types: &NodeTypesOneProjectResolves| -> Vec<String> {
         node_types
             .port_info(&path)
-            .expect("the stream resolves the class")
+            .expect("the project resolves the class")
             .inputs
             .into_iter()
             .map(|port| port.name)
@@ -286,7 +286,7 @@ fn two_projects_describing_one_class_each_resolve_their_own() {
             .node_catalog()
             .iter()
             .any(|descriptor| descriptor.node_class_import_path == path),
-        "the stream's node catalog leaves out the class it described"
+        "the project's node catalog leaves out the class it described"
     );
 }
 
@@ -341,12 +341,12 @@ fn why_it_does_not_run(cast: Option<PinConversionSavedValueCast>) -> String {
     }
 }
 
-/// A Python function node's conversion casts a saved value with the cast the stream gives
-/// each, which names it and its input; a Rust function node's does not run out of stream, and
-/// a node class's converts only inside a started stream.
+/// A Python function node's conversion casts a saved value with the cast the project gives
+/// each, which names it and its input; a Rust function node's does not run out of project, and
+/// a node class's converts only inside a started project.
 ///
 /// Mental-revert: giving every described conversion the cast runs a node class's or a Rust
-/// body out of stream; giving none leaves the Python function node's saved value to the
+/// body out of project; giving none leaves the Python function node's saved value to the
 /// default.
 #[test]
 fn a_python_function_node_conversion_casts_a_saved_value_and_no_other_conversion_does() {
@@ -399,8 +399,8 @@ fn a_python_function_node_conversion_casts_a_saved_value_and_no_other_conversion
     );
 }
 
-/// A Python function node's conversion in a stream that gives no run out of stream says so
-/// rather than running only inside a started stream.
+/// A Python function node's conversion in a project that gives no run out of project says so
+/// rather than running only inside a started project.
 ///
 /// Mental-revert: leaving it with no cast of its own gives the reason a node class's gives.
 #[test]
@@ -414,6 +414,6 @@ fn a_python_function_node_conversion_with_no_run_out_of_project_says_the_project
 
     assert!(
         why_it_does_not_run(the_conversion_of(&node_types, python_body).saved_value_cast)
-            .contains("this stream has no interpreter to run its body in out of stream"),
+            .contains("this stream has no interpreter to run its body in outside a project"),
     );
 }

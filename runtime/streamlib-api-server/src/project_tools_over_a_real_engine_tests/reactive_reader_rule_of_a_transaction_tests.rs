@@ -14,7 +14,7 @@ use streamlib::sdk::execution::ProcessExecution;
 
 use super::*;
 
-// Each type is named as a native one is, so an add resolves it as the stream registers it,
+// Each type is named as a native one is, so an add resolves it as the project registers it,
 // with no node interpreter to describe it.
 const SOURCE_TYPE: &str = "transaction_reader_rule::Source";
 const SWITCH_TYPE: &str = "transaction_reader_rule::Switch";
@@ -59,7 +59,7 @@ fn a_project_resolving_a_reactive_reader(
     let stream = engine
         .engine
         .loaded_project_of_the_id(&project_id)
-        .expect("the stream is loaded");
+        .expect("the project is loaded");
     let node_types = stream.node_types_this_project_resolves();
     for (descriptor, execution) in [
         (
@@ -84,7 +84,7 @@ fn a_project_resolving_a_reactive_reader(
     ] {
         node_types
             .register_a_described_type_that_runs_no_node_for_a_test(descriptor, execution)
-            .expect("the stream resolves the type");
+            .expect("the project resolves the type");
     }
     (project_id, project)
 }

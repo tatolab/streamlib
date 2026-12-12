@@ -3,11 +3,11 @@
 
 """`tatolab new` end to end: the project the runtime writes for the runtime unit's `tatolab`.
 
-The templates are checked as files in the stream suite; this checks what the
+The templates are checked as files in the project suite; this checks what the
 runtime renders from them, as a user receives it: the starter's files and no node
-code, the project file and the stream's graph document holding the UUIDs the
+code, the project file and the comp's graph document holding the UUIDs the
 runtime minted, and a venv holding `tatolab-sdk` and no runtime. The create
-loads the starter's stream, its one test pattern source.
+loads the starter's project, its one test pattern source.
 """
 
 from __future__ import annotations

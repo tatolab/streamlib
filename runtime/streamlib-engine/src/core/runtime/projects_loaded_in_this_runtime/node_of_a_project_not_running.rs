@@ -1,14 +1,14 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The refusal of a reach for a node of a stream that does not run, naming why.
+//! The refusal of a reach for a node of a project that does not run, naming why.
 
 use crate::core::error::{Error, WhyANodeOfAProjectIsNotRunning};
 use crate::core::graph::{GraphNode, GraphNodeWithComponents, NodeState, StateComponent};
 use crate::core::runtime::LoadedProjectInThisRuntime;
 
 impl LoadedProjectInThisRuntime {
-    /// Why a node of this stream that does not run, and has not failed, does not run now.
+    /// Why a node of this project that does not run, and has not failed, does not run now.
     pub(crate) fn why_a_node_of_this_project_that_has_not_failed_does_not_run(
         &self,
     ) -> WhyANodeOfAProjectIsNotRunning {
@@ -50,7 +50,7 @@ fn what_a_node_not_running_waits_on(
 ) -> &'static str {
     match not_running_because {
         WhyANodeOfAProjectIsNotRunning::HeldFromItsDocument => {
-            "its stream is held from its document: it failed, or its project is closed or still \
+            "its comp is held from its document: it failed, or its project is closed or still \
              being prepared, and `list_open_projects` says which and what runs it again"
         }
         WhyANodeOfAProjectIsNotRunning::Preparing => {

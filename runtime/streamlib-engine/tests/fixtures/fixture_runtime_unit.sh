@@ -30,7 +30,7 @@
 #
 # The fixture venv is `<this directory>/.venv`, which a fixture project's
 # `.venv` links to, because the runtime runs a project's Python nodes in its
-# `.venv`, and in which the fixture builds each stream's graph. It holds
+# `.venv`, and in which the fixture builds each comp's graph. It holds
 # `tatolab-sdk` from this checkout, editable, and numpy, which the fixture
 # nodes import; never the runtime, which a node interpreter borrows from
 # the lend. It is made with uv the first time a driver needs it; delete the
@@ -79,7 +79,7 @@ require_the_runtime_unit() {
 }
 
 # Makes the fixture venv when it is absent, then exits 77 unless it can build
-# a fixture stream's graph, and 1 if it carries a runtime of its own.
+# a fixture comp's graph, and 1 if it carries a runtime of its own.
 require_the_fixture_venv() {
     if [ -n "${STREAMLIB_FIXTURE_VENV:-}" ]; then
         local prepared_fixture_venv_directory
@@ -116,7 +116,7 @@ require_the_fixture_venv() {
 import importlib.util, sys
 sys.exit(0 if importlib.util.find_spec("tatolab.runtime") is not None else 1)
 ' 2>/dev/null; then
-        echo "ERROR: $FIXTURE_VENV_DIRECTORY carries tatolab.runtime, so a fixture stream would" \
+        echo "ERROR: $FIXTURE_VENV_DIRECTORY carries tatolab.runtime, so a fixture project would" \
             "not be running from a venv holding only tatolab-sdk and its own dependencies" >&2
         exit 1
     fi
@@ -157,7 +157,7 @@ require_the_codec_modules_in_the_fixture_venv() {
     fi
 }
 
-# Runs a verb of the runtime unit's `tatolab` (`graph`, `logs`, `streams`).
+# Runs a verb of the runtime unit's `tatolab` (`graph`, `logs`, `comps`).
 tatolab_observation_verb() {
     "$TATOLAB_EXECUTABLE" "$@"
 }
@@ -305,7 +305,7 @@ FIXTURE_RUNTIME_STOP_OUTCOME="never-started"
 FIXTURE_RUNTIME_EXIT_STATUS=""
 
 # Starts the runtime unit's `tatolabd` in the background as
-# FIXTURE_RUNTIME_PID, its output — the engine's log mirror, every stream's
+# FIXTURE_RUNTIME_PID, its output — the engine's log mirror, every project's
 # records among it — in <log file>, and returns once its local API answers.
 # Every setting a fixture node reads from the environment while it runs goes
 # here: the runtime starts its node interpreters with its own environment,
@@ -425,7 +425,7 @@ the_fixture_runtime_stopped_cleanly() {
     case "$FIXTURE_RUNTIME_STOP_OUTCOME" in
         stopped-cleanly)
             echo "the fixture's runtime exited $FIXTURE_RUNTIME_EXIT_STATUS on SIGINT, not 0" \
-                "(124 is a stream teardown its watchdog abandoned)" >&2 ;;
+                "(124 is a project teardown its watchdog abandoned)" >&2 ;;
         needed-sigkill)
             echo "the fixture's runtime did not exit on SIGINT and needed SIGKILL" >&2 ;;
         already-gone)
@@ -437,8 +437,8 @@ the_fixture_runtime_stopped_cleanly() {
     return 1
 }
 
-# Whether `graph --stream <stream id>` answers with every node `Running`: a
-# stream answers from its load, while its nodes are still `Pending`, and runs
+# Whether `graph --comp <comp id>` answers with every node `Running`: a
+# project answers from its load, while its nodes are still `Pending`, and runs
 # only once it has started.
 the_project_is_running() {
     "$TATOLAB_EXECUTABLE" graph --stream "$1" 2>/dev/null | "$FIXTURE_PYTHON" -c '
@@ -467,7 +467,7 @@ wait_until_the_project_is_running() {
     return 1
 }
 
-# Whether the runtime holds <stream id> loaded: its machine-wide graph names it.
+# Whether the runtime holds <comp id> loaded: its machine-wide graph names it.
 the_project_is_loaded() {
     "$TATOLAB_EXECUTABLE" graph 2>/dev/null | "$FIXTURE_PYTHON" -c '
 import json, sys
@@ -522,7 +522,7 @@ name_of_the_project_a_rig_serves_once_it_runs() {
 # The first-party packages the runtime unit carries are left to the runtime,
 # which declares them itself. The runtime's `uv sync` makes the venv hold
 # exactly what the project declares, so a module the fixture put in the venv
-# and the project left out would be uninstalled before its stream runs.
+# and the project left out would be uninstalled before its project runs.
 write_the_fixture_projects_pyproject() {
     local project_directory="$1" venv_directory="$2"
     local -a carried_wheels=("$RUNTIME_UNIT_DIRECTORY"/lib/tatolab/imports/*.whl)
@@ -570,9 +570,9 @@ lines = [
 ' "$project_directory" "${carried_wheels[@]}"
 }
 
-# Writes at <project directory> a project of one stream, the way a user's
+# Writes at <project directory> a project of one project, the way a user's
 # project is laid out: a `tatolab-project.json` naming the project after its
-# folder; `streams/<stream name>.comp.json`, the graph the `@graph_generator`
+# folder; `comps/<comp name>.comp.json`, the graph the `@graph_generator`
 # <graph function> of <module file> builds, run in <venv directory>'s Python
 # and in the caller's environment, so a setting the generator reads from the
 # environment must be in it at this call; every module beside <module file>
@@ -620,7 +620,7 @@ def nodes_holding_a_uuid_each(level, asset_namespace, path_of_names):
 comp_asset = uuid.uuid4()
 project_file = {"project": str(uuid.uuid4()), "name": project_directory.name, "dependencies": []}
 (project_directory / "tatolab-project.json").write_text(json.dumps(project_file, indent=2))
-graph_documents_directory = project_directory / "streams"
+graph_documents_directory = project_directory / "projects"
 graph_documents_directory.mkdir(exist_ok=True)
 graph_document = {
     "asset": str(comp_asset),
@@ -637,7 +637,7 @@ graph_document = {
 comp_asset_of_the_fixture_project() {
     "$FIXTURE_PYTHON" -c '
 import json, pathlib, sys
-graph_documents = list((pathlib.Path(sys.argv[1]) / "streams").glob("*.comp.json"))
+graph_documents = list((pathlib.Path(sys.argv[1]) / "projects").glob("*.comp.json"))
 if len(graph_documents) != 1:
     sys.exit(f"{sys.argv[1]} holds {len(graph_documents)} graph documents, not one")
 print(json.loads(graph_documents[0].read_text())["asset"])
@@ -656,9 +656,9 @@ FIXTURE_PROJECT_IDS=()
 FIXTURE_PROJECT_REMOVAL_TIMED_OUT=0
 
 # Queues a load of the project at <project directory> with `tatolab open --dir`,
-# its output in <run log>, and returns once the runtime lists its stream and
-# that stream runs, the stream id the runtime gave it in FIXTURE_PROJECT_ID;
-# 1 when the load is refused or the stream has not run within 60 s, with the
+# its output in <run log>, and returns once the runtime lists its project and
+# that project runs, the project id the runtime gave it in FIXTURE_PROJECT_ID;
+# 1 when the load is refused or the project has not run within 60 s, with the
 # runtime's stream listing and the project's log appended to <run log>.
 start_the_fixture_project() {
     local project_directory="$1" run_log_file="$2" comp_asset
@@ -685,7 +685,7 @@ start_the_fixture_project() {
 
 # Queues `tatolab rm --dir` of every project `start_the_fixture_project`
 # loaded, so each graph tears down the way a user's removal tears it down, and
-# waits up to 10 s for each stream to unload. A stream still loaded then is a
+# waits up to 10 s for each project to unload. A project still loaded then is a
 # hung teardown, not a slow unload: FIXTURE_PROJECT_REMOVAL_TIMED_OUT is set to
 # 1, so the runtime's stop taking it down never launders it into a pass.
 remove_the_fixture_projects() {
@@ -705,7 +705,7 @@ remove_the_fixture_projects() {
     FIXTURE_PROJECT_IDS=()
 }
 
-# Prints how many messages <node>'s output <port> in <stream> has written, off
+# Prints how many messages <node>'s output <port> in <project> has written, off
 # `graph`, which counts a port's writes once something reads it. Fails when the
 # graph does not answer or names no such node, so a broken read is never a 0.
 # The graph renders every node's config, so it is read in a pipe and never kept.

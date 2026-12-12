@@ -718,11 +718,11 @@ fn a_string_set_live_on_a_function_node_in_a_helper_of_its_own_is_refused() {
     ));
 }
 
-/// A node torn down with its stream's run keeps the live value of each input, `kept` or
+/// A node torn down with its project's run keeps the live value of each input, `kept` or
 /// `reset`, since a `reset` value lasts until its project closes; a removed node forgets every
 /// one.
 ///
-/// Mental-revert: forgetting the `reset` values of a node torn down with its stream's run drops
+/// Mental-revert: forgetting the `reset` values of a node torn down with its project's run drops
 /// `gain`'s; keeping the values of a removed node leaves `level`'s live after the removal.
 #[test]
 fn a_node_torn_down_with_its_projects_run_keeps_its_live_values_and_a_removal_forgets_them() {

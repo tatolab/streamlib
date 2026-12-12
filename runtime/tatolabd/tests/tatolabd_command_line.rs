@@ -12,7 +12,7 @@ fn any_argument_is_a_usage_error_naming_it() {
         (&["--graph", "graph.json"][..], "--graph"),
         (&["--project", "."][..], "--project"),
         (&["--interpreter", "/bin/sh"][..], "--interpreter"),
-        (&["stream.py"][..], "stream.py"),
+        (&["project.py"][..], "project.py"),
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_tatolabd"))
             .args(arguments)

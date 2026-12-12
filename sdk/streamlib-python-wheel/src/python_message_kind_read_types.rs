@@ -110,7 +110,7 @@ impl PythonAudio {
         channels_sample_type_wire_name(self.sample_type)
     }
 
-    /// The stream time the block was stamped with, in nanoseconds.
+    /// The project time the block was stamped with, in nanoseconds.
     #[getter]
     fn timestamp_ns(&self) -> i64 {
         self.timestamp_ns
@@ -279,7 +279,7 @@ impl PythonEncodedMedia {
         self.payload.clone_ref(python)
     }
 
-    /// The presentation stamp, in stream nanoseconds.
+    /// The presentation stamp, in project nanoseconds.
     #[getter]
     fn pts(&self) -> i64 {
         self.pts

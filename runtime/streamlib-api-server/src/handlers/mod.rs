@@ -107,7 +107,7 @@ async fn health() -> &'static str {
     "ok"
 }
 
-/// Every loaded stream's graph under the machine's name: what the `graph` operation and the
+/// Every loaded comp's graph under the machine's name: what the `graph` operation and the
 /// `streamlib://graph` resource answer when no stream is named. A stream unloaded while this
 /// renders is left out.
 pub(crate) async fn machine_wide_graph_json(
@@ -142,7 +142,9 @@ pub(crate) async fn give_the_comp_graphs_their_condition(
         tokio::task::spawn_blocking(move || operations_on_the_loaded_projects.list_open_projects())
             .await
             .map_err(|not_finished| {
-                Error::Runtime(format!("the stream listing did not finish: {not_finished}"))
+                Error::Runtime(format!(
+                    "the project listing did not finish: {not_finished}"
+                ))
             })?;
     for comp_graph in comp_graphs {
         give_the_comp_graph_its_listed_condition(comp_graph, &listings);
@@ -150,7 +152,7 @@ pub(crate) async fn give_the_comp_graphs_their_condition(
     Ok(())
 }
 
-/// Write into `comp_graph` the condition `listings` give the stream it names; a stream the
+/// Write into `comp_graph` the condition `listings` give the comp it names; a comp the
 /// listing no longer holds keeps none.
 pub(crate) fn give_the_comp_graph_its_listed_condition(
     comp_graph: &mut Value,

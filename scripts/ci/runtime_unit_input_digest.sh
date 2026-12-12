@@ -4,7 +4,7 @@
 #
 # Prints one digest of everything a runtime unit is built from, for `ci.yml` to
 # key the unit's cache on. A pull request that changes none of it — an extension,
-# the integration suite, the stream package's tests — runs on the unit `main`
+# the integration suite, the project package's tests — runs on the unit `main`
 # already built instead of compiling the engine again.
 #
 # The digest reads the git index (`git ls-files -s`: each file's blob id), so it
@@ -40,7 +40,7 @@ sha256_of_standard_input() {
     ':(exclude).github/ISSUE_TEMPLATE/**' \
     ':(exclude)*.md'
   # The runtime compiles the scaffold `tatolab new` writes, the wheel ships the
-  # notices, and the unit carries the stream package and its core modules as
+  # notices, and the unit carries the project package and its core modules as
   # wheels and the Core Nodes project as a folder; each sits under an exclusion
   # above.
   git ls-files -s -- 'sdk/tatolab-sdk/**' ':(exclude)sdk/tatolab-sdk/tests/**' 'THIRD-PARTY-NOTICES.md' 'sdk/streamlib-python-wheel/THIRD-PARTY-NOTICES.md' 'packages/tatolab-testpattern/**' 'packages/tatolab-compositor/**' 'packages/tatolab-core-nodes/**' ':(exclude)packages/tatolab-core-nodes/tests/**'

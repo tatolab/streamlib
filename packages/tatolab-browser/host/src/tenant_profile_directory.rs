@@ -1,17 +1,17 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Where a stream's CEF profile — its cookies, storage and cache — lives.
+//! Where a project's CEF profile — its cookies, storage and cache — lives.
 
 use std::path::{Path, PathBuf};
 
-/// What every stream's profile directory is named with, keeping it apart from
+/// What every project's profile directory is named with, keeping it apart from
 /// the directories Chromium keeps in its root cache itself.
-const TENANT_PROFILE_DIRECTORY_NAME_PREFIX: &str = "stream-profile-";
+const TENANT_PROFILE_DIRECTORY_NAME_PREFIX: &str = "project-profile-";
 
 /// The profile directory of `tenant_project_id`: directly in
 /// `root_cache_directory`, since CEF's Chrome runtime refuses a profile
-/// anywhere deeper, and named so no stream id can reach outside it.
+/// anywhere deeper, and named so no project id can reach outside it.
 pub fn tenant_profile_directory(root_cache_directory: &Path, tenant_project_id: &str) -> PathBuf {
     root_cache_directory.join(format!(
         "{TENANT_PROFILE_DIRECTORY_NAME_PREFIX}{}",

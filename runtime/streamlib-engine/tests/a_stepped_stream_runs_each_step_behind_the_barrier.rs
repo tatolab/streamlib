@@ -1,12 +1,12 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A stepped stream of native nodes runs behind its step barrier: a continuous
+//! A stepped project of native nodes runs behind its step barrier: a continuous
 //! source, a slow reactive middle and a sink run exactly the steps the clock
 //! names, faster than real time, every message stamped with its step's time and
 //! none dropped. A scaled clock faster than real time runs behind the same
 //! barrier, paced at its scale, from its load or from a live rescale across
-//! 1×. A manual node is refused in a stream whose clock steps unless it is
+//! 1×. A manual node is refused in a project whose clock steps unless it is
 //! paced by real time, and a node paced by real time never holds a step.
 
 use std::path::Path;
@@ -24,10 +24,10 @@ use streamlib::sdk::nodes::NODE_REGISTRY;
 use streamlib::sdk::runtime::{LoadedProjectInThisRuntime, Runner};
 use streamlib_engine::core::{ProjectClockSpec, Result, RuntimeContextLimitedAccess};
 
-/// Stream nanoseconds per step, and the source's interval.
+/// Project nanoseconds per step, and the source's interval.
 const STEP_NS: u64 = 50_000_000;
 
-/// The steps the stream runs before it stops itself.
+/// The steps the project runs before it stops itself.
 const STEPS_THE_PROJECT_RUNS: u64 = 12;
 
 /// How long the middle node takes over each message, on the machine clock.
@@ -180,7 +180,7 @@ fn load(
 ) -> Result<Arc<LoadedProjectInThisRuntime>> {
     let comp_name = graph_document["project_id"]
         .as_str()
-        .expect("a test's graph document names its stream")
+        .expect("a test's graph document names its comp")
         .to_owned();
     runner.load_comp_from_graph_snapshot(
         &GraphSnapshot::from_graph_document(graph_document).expect("a graph document is a graph"),
@@ -258,8 +258,8 @@ fn a_stepped_project_runs_exactly_its_steps_faster_than_real_time_stamped_on_eac
             ],
         }),
     )
-    .expect("a stepped stream of native nodes loads");
-    stream.start().expect("the stepped stream starts");
+    .expect("a stepped project of native nodes loads");
+    stream.start().expect("the stepped project starts");
     wait_for_the_project_to_end(&stream, Duration::from_secs(30));
     let ran_for = started.elapsed();
 
@@ -318,8 +318,8 @@ fn a_paced_stepped_project_takes_its_steps_share_of_real_time() {
             ],
         }),
     )
-    .expect("a paced stepped stream loads");
-    stream.start().expect("the paced stream starts");
+    .expect("a paced stepped project loads");
+    stream.start().expect("the paced project starts");
     let started = Instant::now();
     wait_for_the_project_to_end(&stream, Duration::from_secs(30));
     let ran_for = started.elapsed();
@@ -356,8 +356,8 @@ fn a_node_that_paces_itself_fails_a_stepped_project_naming_it() {
             ],
         }),
     )
-    .expect("the stream loads");
-    stream.start().expect("the stream starts");
+    .expect("the project loads");
+    stream.start().expect("the project starts");
 
     let refusal = stream
         .wait_until_every_node_is_running(Duration::from_secs(10))
@@ -398,8 +398,8 @@ fn a_continuous_consumer_slower_than_the_steps_takes_what_waited_for_it_at_its_d
             ],
         }),
     )
-    .expect("a stepped stream with a slow continuous consumer loads");
-    stream.start().expect("the stream starts");
+    .expect("a stepped project with a slow continuous consumer loads");
+    stream.start().expect("the project starts");
     wait_for_the_project_to_end(&stream, Duration::from_secs(30));
 
     let batches = TICK_BATCHES_THE_SLOW_SINK_TOOK.lock().clone();
@@ -450,12 +450,12 @@ fn nodes_paced_by_real_time_load_in_a_stepped_project_and_never_hold_its_steps()
             ],
         }),
     )
-    .expect("a stepped stream holding nodes paced by real time loads");
+    .expect("a stepped project holding nodes paced by real time loads");
     let started = Instant::now();
-    stream.start().expect("the stream starts");
+    stream.start().expect("the project starts");
     stream
         .wait_until_every_node_is_running(Duration::from_secs(10))
-        .expect("a manual node paced by real time runs in a stepped stream");
+        .expect("a manual node paced by real time runs in a stepped project");
     wait_for_the_project_to_end(&stream, Duration::from_secs(30));
     let ran_for = started.elapsed();
 
@@ -502,12 +502,12 @@ fn a_project_scaled_above_real_time_runs_its_steps_at_the_scale_stamped_on_each_
             "four-times-real-time",
         ),
     )
-    .expect("a stream scaled above real time loads");
-    stream.start().expect("the stream starts");
+    .expect("a project scaled above real time loads");
+    stream.start().expect("the project starts");
     let started = Instant::now();
     wait_for_the_sink_to_take(TICKS_TAKEN, Duration::from_secs(30));
     let ran_for = started.elapsed();
-    stream.stop().expect("the stream stops");
+    stream.stop().expect("the project stops");
 
     let ticks_the_sink_took = TICKS_THE_SINK_TOOK.lock().clone();
     let first_stamp = ticks_the_sink_took[0].1;
@@ -552,8 +552,8 @@ fn a_live_rescale_across_real_time_moves_a_running_project_into_its_steps_and_ou
             "crosses-real-time",
         ),
     )
-    .expect("a stream at half real time loads");
-    stream.start().expect("the stream starts");
+    .expect("a project at half real time loads");
+    stream.start().expect("the project starts");
     wait_for_the_sink_to_take(3, Duration::from_secs(30));
 
     let stepping = stream
@@ -571,7 +571,7 @@ fn a_live_rescale_across_real_time_moves_a_running_project_into_its_steps_and_ou
     assert_eq!((free.step_ns, free.step_index), (None, None));
     let ticks_before_running_free = TICKS_THE_SINK_TOOK.lock().len();
     wait_for_the_sink_to_take(ticks_before_running_free + 3, Duration::from_secs(30));
-    stream.stop().expect("the stream stops");
+    stream.stop().expect("the project stops");
 
     let ticks_the_sink_took = TICKS_THE_SINK_TOOK.lock().clone();
     for (index, (tick, _)) in ticks_the_sink_took.iter().enumerate() {
@@ -584,7 +584,7 @@ fn a_live_rescale_across_real_time_moves_a_running_project_into_its_steps_and_ou
         let stamp_gap = pair[1].1 - pair[0].1;
         assert!(
             0 < stamp_gap && stamp_gap <= 2 * STEP_NS as i64,
-            "stream time neither steps back nor jumps across a rescale: {ticks_the_sink_took:?}"
+            "project time neither steps back nor jumps across a rescale: {ticks_the_sink_took:?}"
         );
     }
     for pair in
@@ -626,11 +626,11 @@ fn a_scale_above_real_time_is_refused_naming_a_node_that_paces_itself() {
             ],
         }),
     )
-    .expect("the stream loads");
-    stream.start().expect("the stream starts");
+    .expect("the project loads");
+    stream.start().expect("the project starts");
     stream
         .wait_until_every_node_is_running(Duration::from_secs(10))
-        .expect("manual nodes run in a stream under real time");
+        .expect("manual nodes run in a project under real time");
 
     let refusal = stream
         .set_project_clock_scale(2.0)
@@ -654,8 +654,8 @@ fn a_scale_above_real_time_is_refused_naming_a_node_that_paces_itself() {
             ],
         }),
     )
-    .expect("the stream loads");
-    beside_real_time_only.start().expect("the stream starts");
+    .expect("the project loads");
+    beside_real_time_only.start().expect("the project starts");
     beside_real_time_only
         .wait_until_every_node_is_running(Duration::from_secs(10))
         .expect("a manual node paced by real time runs");
@@ -666,7 +666,7 @@ fn a_scale_above_real_time_is_refused_naming_a_node_that_paces_itself() {
             .step_ns,
         Some(16_666_667)
     );
-    beside_real_time_only.stop().expect("the stream stops");
+    beside_real_time_only.stop().expect("the project stops");
 }
 
 #[test]
@@ -688,8 +688,8 @@ fn a_node_that_paces_itself_fails_a_project_scaled_above_real_time_naming_it() {
             ],
         }),
     )
-    .expect("the stream loads");
-    stream.start().expect("the stream starts");
+    .expect("the project loads");
+    stream.start().expect("the project starts");
 
     let refusal = stream
         .wait_until_every_node_is_running(Duration::from_secs(10))

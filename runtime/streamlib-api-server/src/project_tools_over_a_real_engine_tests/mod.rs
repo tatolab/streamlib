@@ -9,9 +9,9 @@
 //! directory, `open_viewer` opens only over `/mcp/stdio`, and graph edits are
 //! transactions kept in a stream's graph document that each author's `undo` reverses.
 //!
-//! A stream's start creates the engine's GPU context, so the GPU-free tests
+//! A project's start creates the engine's GPU context, so the GPU-free tests
 //! load without starting — through the engine's own loads, or a runtime whose
-//! `open_project` loads an empty stream — and the tests that run a project's
+//! `open_project` loads an empty comp — and the tests that run a project's
 //! graph document end to end are gated on `hardware-tests`.
 
 use std::path::{Path, PathBuf};
@@ -120,7 +120,7 @@ fn register_the_project_tools_test_source_once() {
     REGISTERED.call_once(|| NODE_REGISTRY.register::<ProjectToolsTestSource::Node>());
 }
 
-/// The graph of a stream named `comp_name`: one [`ProjectToolsTestSource`] named `source`.
+/// The graph of a comp named `comp_name`: one [`ProjectToolsTestSource`] named `source`.
 fn the_graph_of_a_comp_named(comp_name: &str) -> Value {
     json!({
         "comp": comp_name,
@@ -158,7 +158,7 @@ const STUB_VENV_INTERPRETER_ANSWERING_THE_PROBE: &str = "#!/bin/sh\nexit 0\n";
 /// The name every test project's `tatolab-project.json` gives it.
 const TEST_PROJECT_NAME: &str = "rig";
 
-/// A project of its own UUID whose streams are the graph documents under `streams/`, and
+/// A project of its own UUID whose comps are the graph documents under `comps/`, and
 /// whose `.venv/bin/python` answers the runtime's probe.
 struct ProjectWithGraphDocuments {
     _project_directory_removed_on_drop: tempfile::TempDir,
@@ -250,7 +250,7 @@ impl ProjectWithGraphDocuments {
     fn write_the_graph_document_text(&self, comp_name: &str, document: &str) {
         let projects_directory = self.path().join("comps");
         create_directory_and_its_missing_parents_at_the_process_umask(&projects_directory)
-            .expect("the streams directory");
+            .expect("the projects directory");
         std::fs::write(
             projects_directory.join(format!("{comp_name}.comp.json")),
             document,
@@ -271,7 +271,7 @@ impl ProjectWithGraphDocuments {
         Uuid::new_v5(&self.project, comp_name.as_bytes())
     }
 
-    /// Where this project's stream `comp_name` lives.
+    /// Where this project's comp `comp_name` lives.
     fn location_of(&self, comp_name: &str) -> ProjectLocation {
         ProjectLocation {
             project_directory: self.path().to_path_buf(),
@@ -321,7 +321,7 @@ impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
         let projects_directory = state_directory.path().join("projects");
         engine
             .record_projects_in_the_state_directory(&projects_directory)
-            .expect("the engine records its streams there");
+            .expect("the engine records its projects there");
         Self {
             engine,
             projects_directory,
@@ -337,7 +337,7 @@ impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
 
     fn project_records(&self) -> ProjectRecordsInTheStateDirectory {
         ProjectRecordsInTheStateDirectory::open(&self.projects_directory)
-            .expect("the streams directory opens")
+            .expect("the projects directory opens")
     }
 
     /// The record of `project_id` this runtime wrote.
@@ -375,7 +375,7 @@ async fn tool_call_over_the_connection(
     .unwrap()
 }
 
-/// The one stream a finished project action took in.
+/// The one project a finished project action took in.
 fn the_one_project_of(action: &Value) -> &Value {
     match action["projects"].as_array().map(Vec::as_slice) {
         Some([stream]) => stream,
@@ -499,7 +499,7 @@ fn register_the_project_tools_test_sink_once() {
 /// one node.
 const SOURCE_NODE_UUID: &str = "5a5a5a5a-5a5a-4a5a-8a5a-5a5a5a5a5a5a";
 
-/// A project whose stream `main` holds one [`ProjectToolsTestSource`] named `source`, by
+/// A project whose comp `main` holds one [`ProjectToolsTestSource`] named `source`, by
 /// [`SOURCE_NODE_UUID`].
 fn a_project_whose_main_comp_holds_one_source() -> ProjectWithGraphDocuments {
     register_the_project_tools_test_sink_once();
@@ -509,7 +509,7 @@ fn a_project_whose_main_comp_holds_one_source() -> ProjectWithGraphDocuments {
 }
 
 impl ProjectWithGraphDocuments {
-    /// The graph document of this project's stream `comp_name`, as it is on disk now.
+    /// The graph document of this project's comp `comp_name`, as it is on disk now.
     fn the_graph_document_of(&self, comp_name: &str) -> Value {
         serde_json::from_slice(
             &std::fs::read(
@@ -522,8 +522,8 @@ impl ProjectWithGraphDocuments {
         .expect("the graph document is JSON")
     }
 
-    /// The graph document of this project's stream `comp_name` as its project reads it to
-    /// edit it, each link onto a placed stream naming the port by the name it is declared under.
+    /// The graph document of this project's comp `comp_name` as its project reads it to
+    /// edit it, each link onto a placed comp naming the port by the name it is declared under.
     fn the_graph_document_as_its_project_reads_it(&self, comp_name: &str) -> Value {
         streamlib_project_repository::ProjectRepository::open(self.path())
             .expect("the project opens")
@@ -539,7 +539,7 @@ impl ProjectWithGraphDocuments {
 }
 
 impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
-    /// Load `project`'s stream `comp_name` from its graph document on disk as its library
+    /// Load `project`'s comp `comp_name` from its graph document on disk as its library
     /// host would, not started; returns its id.
     fn a_comp_loaded_from_its_graph_document(
         &self,
@@ -553,7 +553,7 @@ impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
         )
     }
 
-    /// Load `project`'s stream `comp_name` from its graph document on disk, start it and wait
+    /// Load `project`'s comp `comp_name` from its graph document on disk, start it and wait
     /// until each of its nodes runs; returns its id.
     fn a_comp_started_from_its_graph_document(
         &self,
@@ -564,8 +564,8 @@ impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
         let stream = self
             .engine
             .loaded_project_of_the_id(&project_id)
-            .expect("the stream is loaded");
-        stream.start().expect("the stream starts");
+            .expect("the project is loaded");
+        stream.start().expect("the project starts");
         stream
             .wait_until_every_node_is_running(Duration::from_secs(30))
             .expect("every node runs");
@@ -680,7 +680,7 @@ impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
         each_comp_of_a_project_render_lifted_into_one_level(
             self.engine
                 .runtime_operations_of_the_project_a_call_names(project_id)
-                .expect("the stream is loaded")
+                .expect("the project is loaded")
                 .to_json()
                 .expect("the graph renders"),
         )
@@ -801,7 +801,7 @@ struct ConversionToPlace<'names> {
 
 impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
     /// The params of the `transact` placing `conversion` between the two ends of `link`, in the
-    /// loaded stream `project_id`: `connect` refuses `link` with `link_needs_a_module_conversion`,
+    /// loaded project `project_id`: `connect` refuses `link` with `link_needs_a_module_conversion`,
     /// naming `conversion`, and suggests that call, and `check_link` answers the same refusal and
     /// call. Each end of `link` is a node's UUID.
     async fn the_call_placing_the_conversion_a_refused_link_names(

@@ -270,8 +270,8 @@ async fn a_core_nodes_constant_saved_with_its_link_loads_as_the_runtimes_own() {
     assert_eq!(links[0]["source"]["port"], "value", "{live_graph}");
 }
 
-/// A Float Constant saving 0.1 inside a placed stream that chooses an Integer saves 0 in that
-/// stream's graph document, cast by `FloatToInteger`, and one undo puts back the Float and 0.1.
+/// A Float Constant saving 0.1 inside a placed comp that chooses an Integer saves 0 in that
+/// comp's graph document, cast by `FloatToInteger`, and one undo puts back the Float and 0.1.
 ///
 /// Mental-revert: carrying a saved value only on a stream's own level sets the Integer as sent,
 /// which is refused for the 0.1 it holds.

@@ -28,7 +28,7 @@ use crate::core::pubsub::{Event, LoadedProjectIdentity, PUBSUB, RuntimeEvent};
 use crate::core::test_support::CapturedTracingWarnings;
 use crate::core::{Error, Result};
 
-/// The stream every fixture compiler's events publish under.
+/// The project every fixture compiler's events publish under.
 fn the_fixtures_project() -> LoadedProjectIdentity {
     LoadedProjectIdentity {
         runtime_id: "Rconnectsilence".to_string(),

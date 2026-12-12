@@ -34,7 +34,7 @@ fn a_running_project_with_a_frame_width_taking_node() -> (
             project_directory.path(),
             "main",
         ))
-        .expect("an empty stream loads");
+        .expect("an empty project loads");
     let node_uuid = Uuid::new_v4();
     stream
         .add_node(
@@ -45,7 +45,7 @@ fn a_running_project_with_a_frame_width_taking_node() -> (
             .with_node_uuid(node_uuid),
         )
         .expect("the node is added");
-    stream.start().expect("the stream starts");
+    stream.start().expect("the project starts");
     stream
         .wait_until_every_node_is_running(Duration::from_secs(30))
         .expect("the node runs");

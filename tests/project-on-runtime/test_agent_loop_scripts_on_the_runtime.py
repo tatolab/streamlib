@@ -1,9 +1,9 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Each agent loop script, replayed over MCP against a runtime unit holding one running stream.
+"""Each agent loop script, replayed over MCP against a runtime unit holding one running project.
 
-The project carries every node file a script's task names, and its stream runs one test
+The project carries every node file a script's task names, and its project runs one test
 pattern source; the script learns everything else from the session.
 """
 
@@ -172,7 +172,7 @@ export default class InputValueInWords extends HTMLElement implements InputContr
 AGENT_LOOP_PROJECT_FILES = {
     "nodes/__init__.py": "",
     "nodes/clamp.py": CLAMP_SOURCE,
-    "stream.py": PROJECT_WITH_ONE_TEST_PATTERN_SOURCE,
+    "project.py": PROJECT_WITH_ONE_TEST_PATTERN_SOURCE,
     **{
         f"{PROJECT_INSTALLED_EXTENSION_SDK}/{kit_file}": text
         for kit_file, text in STAND_IN_EXTENSION_SDK_KIT_FILES.items()

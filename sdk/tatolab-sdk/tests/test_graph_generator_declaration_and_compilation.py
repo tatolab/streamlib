@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """`@graph_generator` and `run_graph_generator`, with no engine: what the
-decorator accepts and refuses, and the graph a stream compiles to.
+decorator accepts and refuses, and the graph a comp compiles to.
 
-A stream compiles to its graph as plain data, so every case is a literal
+A comp compiles to its graph as plain data, so every case is a literal
 expectation about that data or a refusal at the line the author wrote.
 """
 
@@ -91,7 +91,7 @@ def camera_rig(comp_builder: CompBuilder) -> None:
 
 @graph_generator
 def adds_nothing(comp_builder: CompBuilder) -> None:
-    """A stream whose function adds no node."""
+    """A project whose function adds no node."""
 
 
 @graph_generator
@@ -268,10 +268,10 @@ def test_a_nested_function_is_refused_as_not_module_level() -> None:
 
 def test_a_method_is_refused_as_not_module_level() -> None:
     namespace: "dict[str, Any]" = {"__name__": "rig_projects"}
-    exec("class Streams:\n    def main(comp_builder):\n        pass\n", namespace)
+    exec("class Projects:\n    def main(comp_builder):\n        pass\n", namespace)
 
     with pytest.raises(TypeError) as refusal:
-        graph_generator(namespace["Streams"].main)
+        graph_generator(namespace["Projects"].main)
 
     message = str(refusal.value)
     assert "a graph generator is a module-level function" in message
@@ -286,8 +286,8 @@ def test_a_method_is_refused_as_not_module_level() -> None:
         "def main(*, stream):\n    pass\n",
         "def main(**streams):\n    pass\n",
         "def main(stream, radius, /):\n    pass\n",
-        "def main(stream, *radii):\n    pass\n",
-        "def main(stream, **settings):\n    pass\n",
+        "def main(project, *radii):\n    pass\n",
+        "def main(project, **settings):\n    pass\n",
     ],
     ids=[
         "none",

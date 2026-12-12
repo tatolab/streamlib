@@ -166,7 +166,7 @@ def test_a_stateful_function_node_replays_the_same_values_on_a_stepped_clock(
     """The state a stateful node carries is a parameter, not a side effect.
 
     Two runs of the same `Lfo`, each in a helper of its own read by its own
-    class, each read a sine advanced by exactly one step of stream time per
+    class, each read a sine advanced by exactly one step of project time per
     step, whatever the machine took to run it. The LFO runs in a process of its
     own, so a reader takes the value its LFO wrote on this step or on the step
     before, never one off the step's sine.
@@ -187,7 +187,7 @@ def test_a_stateful_function_node_replays_the_same_values_on_a_stepped_clock(
         steps = run["steps"]
         assert the_steps_of_project_time_an_lfo_read_at_each_step_had_advanced(steps), (
             f"an LFO read at each step a value off the sine of the whole steps of stream "
-            f"time since it started, each one step of stream time on or behind the step: {steps}"
+            f"time since it started, each one step of project time on or behind the step: {steps}"
         )
 
 

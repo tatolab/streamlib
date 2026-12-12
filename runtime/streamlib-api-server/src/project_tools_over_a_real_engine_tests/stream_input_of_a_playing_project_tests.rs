@@ -131,7 +131,7 @@ impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
     }
 }
 
-/// On a playing stream, a live `set_node_input_value` naming no node reaches the node reading the
+/// On a playing project, a live `set_node_input_value` naming no node reaches the node reading the
 /// input, the same value set again reaching it again, and saves nothing in the graph document.
 ///
 /// Mental-revert: a set naming no node that is refused without its node, or that sets anything
@@ -147,7 +147,7 @@ async fn a_stream_input_set_on_a_playing_project_reaches_the_node_reading_it() {
     engine
         .set_the_cue_live(&project, set_live.clone())
         .await
-        .expect("a playing stream's input is set live naming no node");
+        .expect("a playing project's input is set live naming no node");
     a_recorder_reads(&record_read).await;
     engine
         .set_the_cue_live(&project, set_live.clone())

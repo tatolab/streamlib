@@ -55,7 +55,7 @@ fn a_running_project_with_a_node_that_ignores_shutdown(
             project_directory.path(),
             "main",
         ))
-        .expect("an empty stream loads");
+        .expect("an empty project loads");
     let node_run_id = stream
         .add_node(
             NodeSpec::new(
@@ -65,7 +65,7 @@ fn a_running_project_with_a_node_that_ignores_shutdown(
             .with_display_name(display_name),
         )
         .expect("add the node that ignores shutdown");
-    stream.start().expect("stream start");
+    stream.start().expect("project start");
     stream
         .wait_until_every_node_is_running(Duration::from_secs(30))
         .expect("the node starts");

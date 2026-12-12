@@ -1,9 +1,9 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The streams a read or an edit names: each loaded stream as it is loaded, and each stream the
+//! The projects a read or an edit names: each loaded project as it is loaded, and each project the
 //! runtime lists and has not loaded held from its graph document alone, so its graph is read
-//! and edited as a loaded stream's is.
+//! and edited as a loaded project's is.
 
 use super::recorded_project_reload::the_graph_the_document_of_the_comp_at_holds;
 use super::*;
@@ -12,7 +12,7 @@ use crate::core::runtime::RuntimeOperations;
 use crate::core::runtime::runtime::tear_down_a_project_that_never_entered_the_table;
 use parking_lot::MutexGuard;
 
-/// The streams a read or an edit names, each as the runtime operations it answers through:
+/// The projects a read or an edit names, each as the runtime operations it answers through:
 /// a loaded stream as it is loaded, and a stream the runtime lists and has not loaded held
 /// from its graph document alone. While it holds a stream from its document no project action
 /// runs, so no load reads that document, or enters that stream in the table, before an edit
@@ -37,7 +37,7 @@ impl ProjectsToReadOrEdit<'_> {
         }
     }
 
-    /// The runtime operations of the stream `project_id`; refused for a stream these were not
+    /// The runtime operations of the project `project_id`; refused for a project these were not
     /// asked for.
     pub fn runtime_operations_of(&self, project_id: &str) -> Result<Arc<dyn RuntimeOperations>> {
         self.runtime_operations_of_each_project
@@ -45,7 +45,7 @@ impl ProjectsToReadOrEdit<'_> {
             .cloned()
             .ok_or_else(|| {
                 Error::Runtime(format!(
-                    "the project `{project_id}` is not among the streams asked for to read or edit"
+                    "the project `{project_id}` is not among the projects asked for to read or edit"
                 ))
             })
     }
@@ -62,7 +62,7 @@ impl ProjectsToReadOrEdit<'_> {
             .map(|stream| stream.node_types_this_project_resolves().node_catalog())
             .ok_or_else(|| {
                 Error::Runtime(format!(
-                    "the project `{project_id}` is not among the streams asked for to read or edit"
+                    "the project `{project_id}` is not among the projects asked for to read or edit"
                 ))
             })
     }
@@ -97,9 +97,9 @@ struct CompHeldFromItsDocumentAlone {
 }
 
 impl Runner {
-    /// The streams `project_ids` names, to read or edit: each loaded stream as it is loaded, and
-    /// each stream this runtime lists and has not loaded held from its graph document alone.
-    /// Refused for a stream this runtime does not hold; for one an earlier runtime recorded,
+    /// The projects `project_ids` names, to read or edit: each loaded project as it is loaded, and
+    /// each comp this runtime lists and has not loaded held from its graph document alone.
+    /// Refused for a project this runtime does not hold; for one an earlier runtime recorded,
     /// which names no document; and for one whose document holds no graph.
     pub fn the_projects_to_read_or_edit(
         &self,
@@ -142,7 +142,7 @@ impl Runner {
         Ok(streams)
     }
 
-    /// The stream `project_id`, which this runtime lists and has not loaded, held from its graph
+    /// The comp `project_id`, which this runtime lists and has not loaded, held from its graph
     /// document on its own, built while no project action runs.
     fn the_comp_held_from_its_document_alone(
         &self,
@@ -186,7 +186,7 @@ impl Runner {
     }
 }
 
-/// Why a stream the runtime lists in `state`, and has not loaded, reads none of its node code
+/// Why a project the runtime lists in `state`, and has not loaded, reads none of its node code
 /// as it is held from its document; `failed_because` is why it failed, when it did.
 fn why_a_project_not_loaded_reads_none_of_its_node_code(
     state: OpenProjectListingState,

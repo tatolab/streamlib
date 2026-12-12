@@ -13,7 +13,7 @@ mod tests;
 
 impl CompGraphTransactionExecutor<'_> {
     /// `requests`, each `edit_node_contents` among them made by the running node it names on the
-    /// stream of the same place in `project_id_of_each_request`, as the `set_node_input_value`
+    /// comp of the same place in `project_id_of_each_request`, as the `set_node_input_value`
     /// its node answers; every other request as it is. Each node is asked before the
     /// transaction takes any lock, so a node making its edit never waits on the graph.
     pub(super) fn with_each_contents_edit_made_by_its_node(
@@ -40,7 +40,7 @@ impl CompGraphTransactionExecutor<'_> {
     }
 }
 
-/// Refuse an `edit_node_contents` that follows another operation on its node, on the stream of
+/// Refuse an `edit_node_contents` that follows another operation on its node, on the project of
 /// the same place in `project_id_of_each_request`: its node makes it from what it runs now,
 /// before the transaction applies anything, so the edit's answer would undo that operation. A
 /// node named by a UUID is the same node in any spelling of it.
@@ -80,7 +80,7 @@ pub(super) fn refuse_a_contents_edit_following_another_operation_on_its_node(
 
 /// `request`, the `request_index`th of its transaction, as the value set the node it names
 /// answers `edit_by_the_node` with when it is an `edit_node_contents`, and as it is otherwise.
-/// Refused for a node inside a placed stream or named by anything but its UUID, which no running
+/// Refused for a node inside a placed comp or named by anything but its UUID, which no running
 /// node is, for the node's refusal, and for an answer naming other than one input.
 pub(super) fn the_value_set_a_contents_edit_comes_to(
     request_index: usize,
@@ -110,9 +110,9 @@ pub(super) fn the_value_set_a_contents_edit_comes_to(
     };
     if !level.is_empty() {
         return Err(refused(
-            "an `edit_node_contents` is made by a node of the stream's own level, which runs; a \
-             node inside a placed stream is edited on its graph document. To fix: leave `level` \
-             out and name the node the stream runs"
+            "an `edit_node_contents` is made by a node of the project's own level, which runs; a \
+             node inside a placed comp is edited on its graph document. To fix: leave `level` \
+             out and name the node the project runs"
                 .into(),
         ));
     }

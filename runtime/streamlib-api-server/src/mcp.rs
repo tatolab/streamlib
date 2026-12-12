@@ -16,7 +16,7 @@
 //! `graph` and `logs` show rather than this call.
 //!
 //! Each call into the runtime runs on a blocking task. A project action answers
-//! at once, queued on its project's project action queue; every stream a run
+//! at once, queued on its project's project action queue; every comp a run
 //! loads is recorded, whichever connection carried the call, and outlives it.
 
 use std::borrow::Cow;

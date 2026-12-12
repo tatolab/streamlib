@@ -1,11 +1,11 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The clock of the stream this helper's node runs in, as `ctx.time`, the
+//! The clock of the project this helper's node runs in, as `ctx.time`, the
 //! implicit write stamp and `ctx.project_clock` read it.
 //!
 //! A helper process hosts one node of one stream, so the clock it adopts at
-//! `setup` is the process's own. Before it adopts one, stream time is the
+//! `setup` is the process's own. Before it adopts one, project time is the
 //! machine's monotonic clock.
 
 use std::sync::OnceLock;
@@ -30,14 +30,14 @@ pub(crate) fn adopt_the_project_clock_board(board: ProjectClockBoardReader) -> R
         .set(board)
         .map_err(|board| {
             format!(
-                "this helper already reads its stream's clock off a board, so the board {:?} \
+                "this helper already reads its project's clock off a board, so the board {:?} \
                  cannot be adopted as a second",
                 board.service_name()
             )
         })
 }
 
-/// Stream time now, in nanoseconds.
+/// Project time now, in nanoseconds.
 pub(crate) fn helper_project_clock_now_ns() -> i64 {
     on_the_adopted_board_or_the_machine_clock(
         machine_monotonic_now_ns,
@@ -46,7 +46,7 @@ pub(crate) fn helper_project_clock_now_ns() -> i64 {
     )
 }
 
-/// Stream time at `machine_instant_ns`, a reading of the machine's monotonic
+/// Project time at `machine_instant_ns`, a reading of the machine's monotonic
 /// clock, as the clock runs now.
 pub(crate) fn helper_project_time_ns_of_a_machine_instant(machine_instant_ns: i64) -> i64 {
     on_the_adopted_board_or_the_machine_clock(
@@ -56,7 +56,7 @@ pub(crate) fn helper_project_time_ns_of_a_machine_instant(machine_instant_ns: i6
     )
 }
 
-/// Pace time now, in nanoseconds: what this helper's scheduling runs on, which a held stream
+/// Pace time now, in nanoseconds: what this helper's scheduling runs on, which a held project
 /// time does not stop.
 fn helper_project_clock_pace_now_ns() -> i64 {
     on_the_adopted_board_or_the_machine_clock(
@@ -67,7 +67,7 @@ fn helper_project_clock_pace_now_ns() -> i64 {
 }
 
 /// `on_the_board` of the board this helper adopted at the machine time `machine_ns` reads, or
-/// `before_a_board` of that machine time before it adopts one, when its stream time is the
+/// `before_a_board` of that machine time before it adopts one, when its project time is the
 /// machine's clock.
 /// The machine time is read while the board holds one entry no hold, release or rescale is
 /// replacing, so one published meanwhile can never set a reading of now back.
@@ -86,7 +86,7 @@ fn machine_monotonic_now_ns() -> i64 {
     monotonic_clock_now_ns() as i64
 }
 
-/// Machine nanoseconds until this helper's stream clock reaches pace time
+/// Machine nanoseconds until this helper's project clock reaches pace time
 /// `pace_deadline_ns`, as the clock runs now; zero or less once it has.
 fn machine_nanoseconds_until_this_helpers_project_clock_reaches(pace_deadline_ns: i64) -> i64 {
     on_the_adopted_board_or_the_machine_clock(
@@ -99,7 +99,7 @@ fn machine_nanoseconds_until_this_helpers_project_clock_reaches(pace_deadline_ns
     )
 }
 
-/// This helper's stream clock, as its scheduling loop paces on it.
+/// This helper's project clock, as its scheduling loop paces on it.
 pub(crate) struct HelperProcessProjectClock;
 
 impl ClockANodeSchedulingLoopPacesOn for HelperProcessProjectClock {
@@ -116,13 +116,13 @@ impl ClockANodeSchedulingLoopPacesOn for HelperProcessProjectClock {
     }
 }
 
-/// The step this helper's stream clock has open; `None` when it runs free of
+/// The step this helper's project clock has open; `None` when it runs free of
 /// the step barrier.
 pub(crate) fn helper_project_clock_open_step_index() -> Option<u64> {
     helper_project_clock_reading().step_index
 }
 
-/// Which clock this helper's stream runs on and where it stands.
+/// Which clock this helper's project runs on and where it stands.
 fn helper_project_clock_reading() -> ProjectClockReading {
     match PROJECT_CLOCK_BOARD_THIS_HELPER_READS.get() {
         Some(board) => project_clock_reading_of_a_published_clock(&board.read()),
@@ -135,14 +135,14 @@ fn helper_project_clock_reading() -> ProjectClockReading {
     }
 }
 
-/// Which clock the node's stream runs on and where it stands, read when asked.
+/// Which clock the node's project runs on and where it stands, read when asked.
 #[pyclass(name = "ProjectClockReading", module = "tatolab.sdk", frozen)]
 pub(crate) struct PythonProjectClockReading {
     reading: ProjectClockReading,
 }
 
 impl PythonProjectClockReading {
-    /// The helper's stream clock as it stands now.
+    /// The helper's project clock as it stands now.
     pub(crate) fn now() -> Self {
         Self {
             reading: helper_project_clock_reading(),
@@ -158,13 +158,13 @@ impl PythonProjectClockReading {
         self.reading.mode
     }
 
-    /// Stream seconds per machine second; 1.0 when real.
+    /// Project seconds per machine second; 1.0 when real.
     #[getter]
     fn scale(&self) -> f64 {
         self.reading.scale
     }
 
-    /// Stream nanoseconds per step, or `None` when the clock does not step.
+    /// Project nanoseconds per step, or `None` when the clock does not step.
     #[getter]
     fn step_ns(&self) -> Option<u64> {
         self.reading.step_ns

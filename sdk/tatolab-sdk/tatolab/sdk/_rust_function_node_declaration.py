@@ -112,7 +112,7 @@ class RustFunctionNodeDeclaration:
 class RustFunctionNode(FunctionNode[..., Any]):
     """A `#[function_node]` Rust function: called through its evaluate entry, added to a comp as a node.
 
-    Called with its input pins positionally or by port, its stream time,
+    Called with its input pins positionally or by port, its project time,
     state and config by its Rust parameters' names, and each config field,
     an input of the node, by its own name too. It answers its output (a
     dict by port when it has several), and when stateful the output and the
@@ -169,7 +169,7 @@ class RustFunctionNode(FunctionNode[..., Any]):
         now_ns = _pop_the_parameter(arguments_by_name, declaration.project_time_parameter)
         if declaration.project_time_parameter is not None and now_ns is None:
             raise TypeError(
-                f"{self.__name__} takes the stream time as `{declaration.project_time_parameter}`, "
+                f"{self.__name__} takes the project time as `{declaration.project_time_parameter}`, "
                 f"and was handed none"
             )
         if arguments_by_name:

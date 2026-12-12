@@ -173,7 +173,7 @@ def OrbitLights(
     size_from: Annotated[
         Texture, Description("Any picture: the lights are drawn at its size.")
     ],
-    seconds: Annotated[float, Description("The stream's clock, in seconds.")] = 0.0,
+    seconds: Annotated[float, Description("The project's clock, in seconds.")] = 0.0,
     speed: Annotated[
         float,
         NumberRange(minimum=0.0, maximum=4.0),

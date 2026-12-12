@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A graph generator an import defines runs as a fragment, seeds a new stream, and reruns when its
+//! A graph generator an import defines runs as a fragment, seeds a new comp, and reruns when its
 //! module changes; an import under the name of a node that is no fragment is refused; and a link to
 //! a fragment's port feeds the nodes its input feeds.
 
@@ -129,7 +129,7 @@ async fn an_imported_graph_generator_runs_as_a_fragment_and_a_rerun_keeps_each_n
     assert_eq!(
         sorted_node_names_in(&engine.the_live_graph_of(&project_id)),
         ["look", "source"],
-        "the stream runs the fragment drawn as one node"
+        "the comp runs the fragment drawn as one node"
     );
 
     project.next_look_run_places(a_source_into_a_sink_fragment(true));
@@ -147,7 +147,7 @@ async fn an_imported_graph_generator_runs_as_a_fragment_and_a_rerun_keeps_each_n
     assert_eq!(
         the_uuid_of_each_node_of_look_in(&live),
         second_uuids,
-        "the running stream runs the refreshed fragment: {live}"
+        "the running comp runs the refreshed fragment: {live}"
     );
 
     project.next_look_run_fails_with("Traceback\nRuntimeError: the rig list is empty");
@@ -206,7 +206,7 @@ async fn a_graph_generator_seeds_a_comp_create_comp_just_made() {
         }),
     )
     .await
-    .expect("the stream is created");
+    .expect("the project is created");
     let load_of_the_created_project = the_project_action_once_finished(
         &engine.operations_on_the_loaded_projects(),
         created["action"]

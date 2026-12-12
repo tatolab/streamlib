@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A logging pathway installed on a test's thread, routing that thread's
-//! records into one stream's JSONL file.
+//! records into one project's JSONL file.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -15,10 +15,10 @@ use crate::core::logging::{
     StreamlibLoggingGuard,
 };
 
-/// The stream name a test's stream log file is written under.
+/// The project name a test's project log file is written under.
 pub(crate) const COMP_NAME_OF_A_TEST_COMP_LOG: &str = "main";
 
-/// A test pathway, and the stream route its thread carries until it
+/// A test pathway, and the project route its thread carries until it
 /// finishes.
 pub(crate) struct OneProjectLogFileWrittenOnThisTestThread {
     entered: Option<ProjectLogRouteEntryEnteredOnThisThread>,
@@ -57,11 +57,11 @@ impl OneProjectLogFileWrittenOnThisTestThread {
         }
     }
 
-    /// The stream's active JSONL segment.
+    /// The project's active JSONL segment.
     pub(crate) fn jsonl_log_path(&self) -> PathBuf {
         self.route
             .jsonl_log_path()
-            .expect("the test pathway opens the stream's log file")
+            .expect("the test pathway opens the project's log file")
             .to_path_buf()
     }
 
@@ -76,7 +76,7 @@ impl OneProjectLogFileWrittenOnThisTestThread {
     }
 
     /// Leave the route, then shut the pathway down: every queued record is
-    /// written and the stream file synced.
+    /// written and the project file synced.
     pub(crate) fn finish(mut self) {
         drop(self.entered.take());
         drop(self.guard.take());

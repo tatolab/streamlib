@@ -24,7 +24,7 @@ use super::{
 };
 
 impl Runner {
-    /// Shut the stream `project_id` names down and wait until it has ended —
+    /// Shut the project `project_id` names down and wait until it has ended —
     /// stopped and out of the table, or abandoned by its watchdog — reporting
     /// how it ended.
     pub fn unload_project(&self, project_id: &str) -> Result<()> {
@@ -44,7 +44,7 @@ impl Runner {
     }
 
     /// Run `run` while owning the machine's shutdown signals (SIGINT, SIGTERM,
-    /// SIGHUP) — the waits inside it walk every loaded stream to the machine's
+    /// SIGHUP) — the waits inside it walk every loaded project to the machine's
     /// shutdown level — then clear what this run's interrupts escalated. Fails
     /// if another owner in this process already holds them.
     pub fn run_owning_the_machine_shutdown_signals<R>(
@@ -72,7 +72,7 @@ impl Runner {
         stream.how_this_stream_ended_as_a_waiter_reports_it()
     }
 
-    /// Block until every loaded stream has ended, including each loaded while
+    /// Block until every loaded project has ended, including each loaded while
     /// the wait runs and each already out of the table whose end is not yet
     /// recorded, returning every stream it saw and the first that ended with a
     /// failure.
@@ -157,7 +157,7 @@ impl Runner {
         }
     }
 
-    /// Move every loaded stream to the machine's shutdown level at once:
+    /// Move every loaded project to the machine's shutdown level at once:
     /// graceful asks each for its shutdown, forced forces each.
     pub(super) fn walk_every_loaded_project_to_the_machines_shutdown_level(&self) {
         let machines_level = crate::core::runtime::the_machines_shutdown_escalation();
@@ -168,14 +168,14 @@ impl Runner {
             .engine_resources_shared_by_every_project
             .every_loaded_project()
         {
-            stream.ask_for_this_projects_shutdown("the machine is shutting down every stream");
+            stream.ask_for_this_projects_shutdown("the machine is shutting down every project");
             if machines_level >= RuntimeShutdownEscalation::Forced {
                 stream.force_this_projects_shutdown("the machine's shutdown was forced");
             }
         }
     }
 
-    /// Ask every loaded stream for its shutdown at once — each on its own
+    /// Ask every loaded project for its shutdown at once — each on its own
     /// thread, under its own watchdog — and wait until each has ended,
     /// including each already out of the table whose end is not yet recorded,
     /// reporting the first that ended with a failure.

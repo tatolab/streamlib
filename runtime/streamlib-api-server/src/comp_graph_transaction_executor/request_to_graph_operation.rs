@@ -417,13 +417,13 @@ pub(super) fn graph_operation_for_the_request(
                     && held.input_values == input_values
                 {
                     format!(
-                        "node {} `{name}` already places this stream, and follows its import's \
+                        "node {} `{name}` already places this comp, and follows its import's \
                          folder as it is on disk, so there is nothing to place again",
                         held.id
                     )
                 } else {
                     format!(
-                        "node {} `{name}` is a `{}`; give the stream another `name`",
+                        "node {} `{name}` is a `{}`; give the project another `name`",
                         held.id, held.node_type
                     )
                 }

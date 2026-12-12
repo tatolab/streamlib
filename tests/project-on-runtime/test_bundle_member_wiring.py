@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""A stream the Python builder wires at one member of a bundle plays on `tatolabd`: a number
+"""A project the Python builder wires at one member of a bundle plays on `tatolabd`: a number
 wired into `MakeBundle`'s `level` member, its `label` member set and reached by no wire, the
 bundle broken by `BreakBundle`, and a wire out of each of its members into one reporter. A
 bundle holding a Texture is made and broken the same way, the test pattern's picture beside a
@@ -79,7 +79,7 @@ def test_a_number_set_beside_a_wired_picture_comes_out_of_its_member_beside_the_
     wire reaches, beside the test pattern's picture wired into its `picture` member.
 
     Fail-without-fix: a bundle holding a Texture takes no value, so the set level is refused at
-    load and the stream plays nothing.
+    load and the project plays nothing.
     """
     tatolabd = start_tatolabd_running_project(
         a_picture_wired_and_a_number_set_into_members_and_each_member_out

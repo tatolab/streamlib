@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""`glow_look`: a graph generator, placed in a stream as a subgraph whose nodes it writes, and
+"""`glow_look`: a graph generator, placed in a comp as a subgraph whose nodes it writes, and
 the two shaders it writes them from.
 
 The look blurs its picture `passes` times, each pass reaching twice as far as the last, and

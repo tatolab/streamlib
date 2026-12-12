@@ -15,7 +15,7 @@ pub struct ProjectClockBoardKey {
 }
 
 impl ProjectClockBoardKey {
-    /// The key of the board's one entry, the stream clock.
+    /// The key of the board's one entry, the project clock.
     pub const PROJECT_CLOCK: Self = Self { entry_index: 0 };
 }
 
@@ -26,7 +26,7 @@ pub const PROJECT_CLOCK_BOARD_MODE_REAL: u32 = 0;
 /// the machine's monotonic clock.
 pub const PROJECT_CLOCK_BOARD_MODE_SCALED: u32 = 1;
 
-/// [`ProjectClockBoardEntry::mode`] for a stream whose time advances in steps.
+/// [`ProjectClockBoardEntry::mode`] for a project whose time advances in steps.
 pub const PROJECT_CLOCK_BOARD_MODE_STEPPED: u32 = 2;
 
 /// A stream's clock as its engine last wrote it, copied whole by every reader.
@@ -34,7 +34,7 @@ pub const PROJECT_CLOCK_BOARD_MODE_STEPPED: u32 = 2;
 /// The clock's pace time is `base_ns + scale × (machine monotonic now − anchor_ns)` when
 /// scaled, `base_ns + step_index × step_ns` when stepped, and the machine's monotonic now when
 /// real; all are in the machine's monotonic epoch, and every node's scheduling runs on it.
-/// Stream time is `held_at_project_ns` while `time_is_held`, and the pace time less
+/// Project time is `held_at_project_ns` while `time_is_held`, and the pace time less
 /// `project_ns_behind_the_pace` otherwise. The two `f64` fields travel as their IEEE-754 bits.
 ///
 /// Pinned under a type name of its own that no build before `about_to_be_replaced` used, so a
@@ -52,7 +52,7 @@ pub struct ProjectClockBoardEntry {
     pub step_index: u64,
     /// Stream nanoseconds per step; zero unless the clock steps.
     pub step_ns: u64,
-    /// Stream time at the anchor, in nanoseconds.
+    /// Project time at the anchor, in nanoseconds.
     pub base_ns: i64,
     /// The machine monotonic reading `base_ns` was taken at, in nanoseconds.
     pub anchor_ns: i64,
@@ -60,12 +60,12 @@ pub struct ProjectClockBoardEntry {
     pub scale_f64_bits: u64,
     /// Steps paced to this multiple of real time, as `f64::to_bits`; zero when unpaced.
     pub pace_f64_bits: u64,
-    /// Stream time while it is held, in nanoseconds; zero unless held.
+    /// Project time while it is held, in nanoseconds; zero unless held.
     pub held_at_project_ns: i64,
-    /// How far stream time runs behind the pace time: the pace time that passed while stream
+    /// How far project time runs behind the pace time: the pace time that passed while stream
     /// time was held, in nanoseconds.
     pub project_ns_behind_the_pace: i64,
-    /// One while stream time is held, zero otherwise.
+    /// One while project time is held, zero otherwise.
     pub time_is_held: u32,
     /// One while the engine is about to replace this entry with one taken at a machine time it
     /// reads after marking it, zero otherwise; a reader waits for the replacement rather than
@@ -74,7 +74,7 @@ pub struct ProjectClockBoardEntry {
 }
 
 impl ProjectClockBoardEntry {
-    /// Whether stream time is held.
+    /// Whether project time is held.
     pub fn project_time_is_held(&self) -> bool {
         self.time_is_held != 0
     }

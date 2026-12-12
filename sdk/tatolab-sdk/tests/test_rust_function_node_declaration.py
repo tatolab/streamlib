@@ -178,7 +178,7 @@ def test_a_call_its_evaluate_entry_refuses_raises():
 def test_a_call_naming_what_it_does_not_take_is_refused_by_name():
     with pytest.raises(TypeError, match="`velocity`"):
         Ramp(now=0, velocity=1.0)
-    with pytest.raises(TypeError, match="stream time"):
+    with pytest.raises(TypeError, match="project time"):
         Ramp()
 
 

@@ -25,7 +25,7 @@ use crate::refusal_code_and_place::RefusalCodeAndPlace;
 /// an operation on many nodes names the node it makes of them as
 /// `node_unless_the_refusal_names_one`, since a refusal naming one of the many is the more exact.
 ///
-/// It also names the stream and the level the operation edits, by the stream id and the path of
+/// It also names the project and the level the operation edits, by the project id and the path of
 /// placed streams, when its caller knows them, and whether that level holds, by UUID, the node
 /// at each end of the link it names, so a refusal can suggest a call into them.
 #[derive(Clone, Default)]
@@ -74,8 +74,8 @@ impl WhatAGraphOperationNames {
     }
 
     /// The `transact` that places a node of `conversion` between the two ends of the link this
-    /// operation names, in its stream and level, each end by its node's UUID; `None` when it
-    /// names no link or no stream, or the level does not hold the node at each end by UUID.
+    /// operation names, in its project and level, each end by its node's UUID; `None` when it
+    /// names no link or no project, or the level does not hold the node at each end by UUID.
     fn the_transact_placing_the_conversion_on_its_link(
         &self,
         conversion: &PinConversion,

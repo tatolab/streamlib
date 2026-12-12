@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A stream's graph inputs as a node reading one is linked again, as a reconcile changes the
+//! A comp's graph inputs as a node reading one is linked again, as a reconcile changes the
 //! lifetime of one, and as an Array value is checked against a range.
 
 use parking_lot::Mutex;
@@ -110,10 +110,10 @@ fn a_reader_linked_again_reads_the_value_a_graph_input_carries() {
         .expect("the reader is linked again");
 
     a_recorder_reads(&carried);
-    stream.stop().expect("the stream ends");
+    stream.stop().expect("the project ends");
 }
 
-/// A `GraphInput` whose `lifetime` a reconcile of its stream's document changes from `reset` to
+/// A `GraphInput` whose `lifetime` a reconcile of its comp's document changes from `reset` to
 /// `kept` holds its live value as kept: the project's store keeps it, so it outlives the
 /// project's close.
 ///
@@ -193,7 +193,7 @@ fn a_graph_input_refuses_an_array_value_holding_a_number_outside_its_range() {
         assert_eq!(the_live_value_of(&stream, fader), None);
     }
     set_live(&stream, fader, json!([0.25, 1])).expect("an Array value inside the range is taken");
-    stream.stop().expect("the stream ends");
+    stream.stop().expect("the project ends");
 }
 
 /// A live value the project's store holds for a `GraphInput` wins over the value it kept under

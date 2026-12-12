@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A `graph` document is a loadable graph: what a running stream renders loads
+//! A `graph` document is a loadable graph: what a running comp renders loads
 //! into a fresh one as the same graph, by name.
 
 use std::path::Path;
@@ -114,7 +114,7 @@ fn the_spec_naming_each_get_by_its_variable_in(graph_document: serde_json::Value
     without_node_uuids(graph)
 }
 
-/// Load options for the stream `project_id` of the project in `project_directory`.
+/// Load options for the comp `project_id` of the project in `project_directory`.
 fn in_the_project(project_directory: &Path, project_id: &str) -> OptionsForLoadingOneProject {
     options_loading_a_comp_of_the_test_project_at(project_directory, project_id)
 }
@@ -131,10 +131,10 @@ fn an_empty_project_loaded_into(
 ) -> Arc<LoadedProjectInThisRuntime> {
     runner
         .load_an_empty_project(in_the_project(project_directory, project_id))
-        .expect("an empty stream loads")
+        .expect("an empty project loads")
 }
 
-/// `graph` loaded into `runner` as a stream of the project in
+/// `graph` loaded into `runner` as a comp of the project in
 /// `project_directory`.
 fn load(
     runner: &Runner,

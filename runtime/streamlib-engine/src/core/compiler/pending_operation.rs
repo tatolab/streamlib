@@ -19,7 +19,7 @@ pub(crate) enum PendingOperation {
     /// Judge again each link the type choices of a node reach, since one of its inputs changed:
     /// a link whose two ends no longer connect is unwired and kept, carrying nothing, and one
     /// that connects again is wired again. Neither node is rebuilt. A link that is a call inside
-    /// an island has no channel to close: it is marked, and runs on until the stream starts again.
+    /// an island has no channel to close: it is marked, and runs on until the project starts again.
     JudgeTheLinksTheTypeChoicesOfTheNodeReach(NodeRunId),
 
     /// Place anew the island of a shader node whose first viewer opened or last viewer closed:

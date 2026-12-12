@@ -126,7 +126,7 @@ OUTPUT_DIR="$(cd "$OUTPUT_DIR" && pwd)"
 ENCODED_TRACK_DIR="$OUTPUT_DIR/encoded_track"
 MEASURED_DIR="$OUTPUT_DIR/measured"
 RELAY_LOG_FILE="$OUTPUT_DIR/relay.log"
-# The runtime's output — the engine's log mirror, every stream's records among
+# The runtime's output — the engine's log mirror, every project's records among
 # it — with each `tatolab open`'s beside it.
 LOG_FILE="$OUTPUT_DIR/runtime.log"
 SENDER_RUN_LOG_FILE="$OUTPUT_DIR/sender_run.log"

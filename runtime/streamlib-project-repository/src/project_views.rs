@@ -144,7 +144,7 @@ pub(crate) fn the_type_of_each_view_placed_by_its_folder(
 }
 
 /// The type each of the project at `project_directory`'s own views had in the project it was
-/// copied from, `project_before` named `name_before`, when a stream placed it by its folder in
+/// copied from, `project_before` named `name_before`, when a comp placed it by its folder in
 /// that project's UUID or name, mapped to the type it has in the copy: its own UUID, which the
 /// copy keeps, or its folder in the copy's.
 fn the_type_each_own_view_had_in_the_project_copied(

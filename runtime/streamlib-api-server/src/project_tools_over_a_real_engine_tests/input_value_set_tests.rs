@@ -17,7 +17,7 @@ pub(super) use super::input_value_test_node::{
 
 pub(super) const MIXER_NODE_UUID: &str = "6b6b6b6b-6b6b-4b6b-8b6b-6b6b6b6b6b6b";
 
-/// A project whose stream `main` holds an [`InputValueTestNode`] `mixer`, by
+/// A project whose comp `main` holds an [`InputValueTestNode`] `mixer`, by
 /// [`MIXER_NODE_UUID`], and a [`ProjectToolsTestSink`] `monitor`.
 pub(super) fn a_project_whose_main_comp_holds_a_mixer() -> ProjectWithGraphDocuments {
     register_the_input_value_test_node_once();
@@ -119,7 +119,7 @@ pub(super) fn the_input_named(rendered_node: &Value, input: &str) -> Value {
         .unwrap_or_else(|| panic!("the node renders no input `{input}`: {rendered_node}"))
 }
 
-/// Each operation `answer`, a graph edit's answer, reports it applied, without the stream it
+/// Each operation `answer`, a graph edit's answer, reports it applied, without the comp it
 /// names, as the project's history records it.
 fn the_operations_answered(answer: &Value) -> Vec<Value> {
     answer["operations"]
@@ -352,7 +352,7 @@ async fn a_staged_live_transaction_setting_one_input_twice_is_refused_at_the_sec
     );
 }
 
-/// A `live` transaction setting the mixer's `gain` twice inside the placed stream it was
+/// A `live` transaction setting the mixer's `gain` twice inside the placed comp it was
 /// collapsed into is refused `refused` at the second set, before anything is applied; neither
 /// graph document changes. A live transaction makes no edit inside a placed stream, so the
 /// sets there are told apart by the names they give.

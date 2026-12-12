@@ -13,13 +13,13 @@ use uuid::Uuid;
 
 use crate::core::graph::{EXPOSED_NAME_MAXIMUM_LENGTH, cast_exposed_name_to_url_safe};
 
-/// Longest a stream id is, in characters: the exposed-name cast's bound.
+/// Longest a project id is, in characters: the exposed-name cast's bound.
 pub(crate) const PROJECT_ID_MAXIMUM_LENGTH: usize = EXPOSED_NAME_MAXIMUM_LENGTH;
 
-/// How many hex digits of the SHA-256 over the two UUIDs a stream id carries.
+/// How many hex digits of the SHA-256 over the two UUIDs a project id carries.
 const PROJECT_ID_HASH_HEX_DIGITS: usize = 6;
 
-/// What joins the project's name, the stream's name and the hash in a stream id.
+/// What joins the project's name, the comp's name and the hash in a comp id.
 const PROJECT_ID_PART_SEPARATOR: char = '-';
 
 /// Where a stream lives: its project's UUID and its stream asset's UUID, which identify it,
@@ -27,7 +27,7 @@ const PROJECT_ID_PART_SEPARATOR: char = '-';
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectLocation {
-    /// The project directory's absolute path, symlinks resolved, as of the stream's last load.
+    /// The project directory's absolute path, symlinks resolved, as of the project's last load.
     pub project_directory: PathBuf,
     /// The project's UUID, from its `tatolab-project.json`.
     pub project: Uuid,

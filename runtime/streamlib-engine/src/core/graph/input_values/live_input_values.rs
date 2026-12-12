@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The values set live on a stream's inputs, held apart from its graph so a live set changes no
+//! The values set live on a comp's inputs, held apart from its graph so a live set changes no
 //! node, link or port, and the value each input reads while no link feeds it: its live value,
 //! else its saved one, else its declared default.
 
@@ -25,8 +25,8 @@ use crate::core::graph::{
 use crate::core::json_schema::GraphNodePortOnTheWire;
 use crate::core::pubsub::RuntimeEvent;
 
-/// The values set live on one stream's inputs, by node UUID and then input, each with the
-/// lifetime its input declares. A set takes no graph write lock, so a running stream's live
+/// The values set live on one project's inputs, by node UUID and then input, each with the
+/// lifetime its input declares. A set takes no graph write lock, so a running comp's live
 /// values change while its graph is read. Each value of a `kept` input is mirrored into the
 /// project's store when the stream names one.
 #[derive(Debug, Default)]
@@ -43,7 +43,7 @@ struct LiveInputValue {
 }
 
 impl LiveInputValuesOfAProject {
-    /// The live values of a stream that mirrors each value of a `kept` input into
+    /// The live values of a project that mirrors each value of a `kept` input into
     /// `project_store`, its project's store.
     pub(crate) fn mirrored_into(project_store: LiveInputValuesKeptInTheProjectStore) -> Self {
         Self {
@@ -52,7 +52,7 @@ impl LiveInputValuesOfAProject {
         }
     }
 
-    /// The project's store the values of `kept` inputs are mirrored into, when the stream
+    /// The project's store the values of `kept` inputs are mirrored into, when the comp
     /// names one.
     pub(crate) fn project_store_mirrored_into(
         &self,
@@ -199,7 +199,7 @@ impl LiveInputValuesOfAProject {
 
     /// Forget the values set live on inputs of `node` as it leaves the graph, as `why` it
     /// leaves says: removed, every one, the project's store forgetting each `kept` one; torn
-    /// down with its stream's run, none, each held for the node put back.
+    /// down with its project's run, none, each held for the node put back.
     pub fn forget_the_node(&self, node: Uuid, why: WhyTheNodeLeaves) {
         self.forget_the_node_but_the_inputs(node, why, &HashSet::new());
     }
@@ -316,7 +316,7 @@ pub(crate) enum TakesAWireRendered<'node_type> {
     /// is no port, so `connect` takes no link into it, as a view node's settings are.
     NoneOfThemTakesOne,
     /// Left out: `connect` judges a link into it by no setting's rule, as it judges one into a
-    /// placed stream, by the Inputs its stream declares.
+    /// placed comp, by the Inputs its comp declares.
     LeftOut,
 }
 

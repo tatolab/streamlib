@@ -19,7 +19,7 @@ fn the_node_uuids_a_project_holds_take_each_placed_comps_nodes_under_their_place
     let placement_of_the_held_comp = Uuid::new_v4();
     let projects_directory = project_directory.path().join("comps");
     create_directory_and_its_missing_parents_at_the_process_umask(&projects_directory)
-        .expect("a streams directory");
+        .expect("a projects directory");
     std::fs::write(
         projects_directory.join("held.comp.json"),
         serde_json::json!({ "asset": held_comp_asset, "links": [], "nodes": [{
@@ -103,7 +103,7 @@ fn a_graph_document_holding_an_integer_wider_than_64_bits_is_recorded_failed_nam
 
     let run = runner
         .load_the_project_off_its_queue(project.run_request())
-        .expect("an integer wider than 64 bits fails its stream, not the run");
+        .expect("an integer wider than 64 bits fails its project, not the run");
 
     let (_, failed_because) = the_one_failed_project_of(&run);
     assert!(
@@ -126,7 +126,7 @@ fn a_graph_document_holding_a_node_with_no_uuid_is_recorded_failed_naming_the_no
 
     let run = runner
         .load_the_project_off_its_queue(project.run_request())
-        .expect("a node with no UUID fails its stream, not the run");
+        .expect("a node with no UUID fails its project, not the run");
 
     let (_, failed_because) = the_one_failed_project_of(&run);
     assert!(

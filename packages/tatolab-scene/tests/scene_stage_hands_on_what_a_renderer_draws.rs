@@ -110,7 +110,7 @@ fn a_lit_textured_triangle_gltf_with_tangent(tangent: Option<[f32; 4]>) -> Strin
 }}"#,
         image = data_uri("image/png", &a_red_and_blue_png()),
         length = buffer.len(),
-        buffer = data_uri("application/octet-stream", &buffer),
+        buffer = data_uri("application/octet-project", &buffer),
     )
 }
 

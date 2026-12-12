@@ -9,12 +9,12 @@ Standard output and standard error are pumped by two reader threads into two
 line lists, so neither pipe can fill and wedge the runtime while a test waits.
 
 `tatolabd` writes every log line to standard error and nothing to standard
-output, every loaded stream's records included. A node reports with
+output, every loaded project's records included. A node reports with
 `log.info("MARKER:<NAME> <json>")`; the line reaches `tatolabd`'s standard error
 through the helper log drain, wrapped in a log record, and is matched anywhere
-in the line. `tatolab open` prints the line naming the stream it loaded on
+in the line. `tatolab open` prints the line naming the project it loaded on
 standard output and its refusal on standard error, and `tatolab dev` follows the
-stream's records on standard output, so the marker waits read `tatolabd`'s
+project's records on standard output, so the marker waits read `tatolabd`'s
 standard error.
 """
 
@@ -36,18 +36,18 @@ DEFAULT_RUNTIME_WAIT_TIMEOUT_SECONDS = 90.0
 
 MARKER_PREFIX = "MARKER:"
 
-#: The start of the engine's line once a stream's graceful stop has finished,
-#: before the stream's name.
+#: The start of the engine's line once a project's graceful stop has finished,
+#: before the project's name.
 ENGINE_GRACEFUL_STOP_LOG_LINE = "[stop] The project `"
 
-#: The start of the engine's line once a stream has started, before the
-#: stream's name.
+#: The start of the engine's line once a project has started, before the
+#: project's name.
 ENGINE_STARTED_LOG_LINE = "[start] The project `"
 
-#: The engine's line when an interrupt ended the load before the stream started.
-COMP_NEVER_STARTED_LOG_LINE_FRAGMENT = "a machine shutdown was requested while the stream"
+#: The engine's line when an interrupt ended the load before the project started.
+COMP_NEVER_STARTED_LOG_LINE_FRAGMENT = "a machine shutdown was requested while the project"
 
-#: The engine's line once a stream's graph has loaded and its start begins,
+#: The engine's line once a comp's graph has loaded and its start begins,
 #: before the engine's GPU context is reached.
 PROJECT_START_BEGAN_LOG_LINE_PATTERN = re.compile(r"\[start\] Starting the project `(?P<project_id>[^`]+)`")
 

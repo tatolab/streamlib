@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A `GraphInput` whose type a `transact` changes: a saved value is cast into the new type by the
-//! one conversion that fits, a module's function node by its body run once out of stream, held
+//! one conversion that fits, a module's function node by its body run once out of project, held
 //! within the Input's range, or gives way to the new type's
 //! default saying why, and one undo puts back both; a cleared value stays cleared, so a change of
 //! type that clears it first takes; a type a client does not write is refused for that reason;
@@ -16,7 +16,7 @@ use streamlib::sdk::descriptors::{PinConversionSavedValueCast, SavedValueNotCast
 pub(super) const WARMTH_BASE_NODE_UUID: &str = "7c7c7c7c-7c7c-4c7c-8c7c-7c7c7c7c7c7c";
 const WARMTH_NODE_UUID: &str = "8d8d8d8d-8d8d-4d8d-8d8d-8d8d8d8d8d8d";
 
-/// A project whose stream `main` holds a Float `GraphInput` `warmth_base`, saving 0.1 within
+/// A project whose comp `main` holds a Float `GraphInput` `warmth_base`, saving 0.1 within
 /// `[0, 1]`, by [`WARMTH_BASE_NODE_UUID`]; linked into the Float input `gain` of the
 /// [`InputValueTestNode`] `warmth` when `linked`.
 fn a_project_whose_main_comp_holds_a_float_input(linked: bool) -> ProjectWithGraphDocuments {
@@ -366,7 +366,7 @@ async fn a_retype_no_conversion_reaches_gives_way_to_the_default_saying_why() {
     assert!(
         answered["default_because"]
             .as_str()
-            .is_some_and(|why| why.contains("no conversion the stream registers")),
+            .is_some_and(|why| why.contains("no conversion the project registers")),
         "{retyped}"
     );
     let (live, saved, pin_type) = what_warmth_base_holds(&engine, &project, &project_id);
@@ -386,7 +386,7 @@ pub(super) fn a_projects_float_to_string_conversion(
     engine
         .engine
         .loaded_project_of_the_id(project_id)
-        .expect("the stream is loaded")
+        .expect("the project is loaded")
         .node_types_this_project_resolves()
         .register_a_described_type_that_runs_no_node_for_a_test(
             a_python_function_node_type(
@@ -397,11 +397,11 @@ pub(super) fn a_projects_float_to_string_conversion(
             .stating_a_conversion(),
             None,
         )
-        .expect("the stream resolves the project's node type");
+        .expect("the comp resolves the project's node type");
 }
 
 /// A retype that only a conversion a project's Python node declares reaches saves no value when
-/// its body does not run out of stream, and the answer names it and why: the stream's
+/// its body does not run out of project, and the answer names it and why: the project's
 /// interpreter, which the cast runs, is the test's, which prints no cast document.
 ///
 /// Mental-revert: treating the module's conversion as the built-in number cast casts 0.1 into a
@@ -438,8 +438,8 @@ async fn a_retype_only_a_modules_conversion_reaches_gives_way_to_the_default_nam
         answered["default_because"]
             .as_str()
             .is_some_and(|why| why.starts_with(
-                "`nodes.format:LevelAsText` cannot cast it with no stream started: its body did \
-                 not run out of stream:"
+                "`nodes.format:LevelAsText` cannot cast it with no project started: its body did \
+                 not run outside a project:"
             ) && why.contains("printed no cast document")),
         "{retyped}"
     );
@@ -450,7 +450,7 @@ async fn a_retype_only_a_modules_conversion_reaches_gives_way_to_the_default_nam
 }
 
 /// The stream `project_id` casting a saved value through each function node conversion it
-/// describes from now on with `cast`, standing in for its body's one run out of stream: a cast
+/// describes from now on with `cast`, standing in for its body's one run outside a project: a cast
 /// that starts a process, as the body's does.
 pub(super) fn a_function_node_conversions_body_standing_in_as(
     engine: &AnEngineRecordingItsProjectsInATemporaryStateDirectory,
@@ -461,7 +461,7 @@ pub(super) fn a_function_node_conversions_body_standing_in_as(
     engine
         .engine
         .loaded_project_of_the_id(project_id)
-        .expect("the stream is loaded")
+        .expect("the project is loaded")
         .node_types_this_project_resolves()
         .cast_a_saved_value_through_each_function_node_conversion_for_a_test(move |_conversion| {
             let cast = Arc::clone(&cast);
@@ -574,7 +574,7 @@ async fn a_retype_only_a_function_node_conversion_reaches_saves_what_its_body_gi
     );
 }
 
-/// A function node conversion whose body does not run out of stream saves no value, and the
+/// A function node conversion whose body does not run outside a project saves no value, and the
 /// answer names the conversion and why.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_function_node_conversion_that_cannot_run_out_of_project_gives_way_to_the_default_saying_why()
@@ -588,8 +588,8 @@ async fn a_function_node_conversion_that_cannot_run_out_of_project_gives_way_to_
     let project_id = engine.a_comp_loaded_from_its_graph_document(&project, "main");
     a_function_node_conversions_body_standing_in_as(&engine, &project_id, |_value| {
         Err(SavedValueNotCast::DidNotRun(
-            "`nodes.format:LevelAsPercent` takes the stream's time as `now`, which no stream \
-             gives out of stream"
+            "`nodes.format:LevelAsPercent` takes the project's time as `now`, which no project \
+             gives out of project"
                 .to_owned(),
         ))
     });
@@ -614,8 +614,8 @@ async fn a_function_node_conversion_that_cannot_run_out_of_project_gives_way_to_
     );
     assert!(
         answered["default_because"].as_str().is_some_and(|why| why
-            .starts_with("`nodes.format:LevelAsPercent` cannot cast it with no stream started:")
-            && why.contains("takes the stream's time")),
+            .starts_with("`nodes.format:LevelAsPercent` cannot cast it with no project started:")
+            && why.contains("takes the project's time")),
         "{retyped}"
     );
     assert_eq!(

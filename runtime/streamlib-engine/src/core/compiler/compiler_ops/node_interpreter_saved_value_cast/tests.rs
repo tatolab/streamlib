@@ -12,7 +12,7 @@ fn conversion() -> NodeClassImportPath {
     NodeClassImportPath::new(CONVERSION).expect("the test path names a class")
 }
 
-/// Where a conversion runs out of stream, the interpreter a shell script that runs `body`,
+/// Where a conversion runs out of project, the interpreter a shell script that runs `body`,
 /// which `project_directory` holds.
 fn where_a_stub_interpreter_running(
     body: &str,
@@ -31,7 +31,7 @@ fn where_a_stub_interpreter_running(
         lend_directory: Arc::new(PathBuf::from("/opt/tatolab/lib/tatolab/lend")),
         the_project_it_belongs_to: LoadedProjectAHelperProcessBelongsTo {
             project_tag: crate::core::runtime::LoadedProjectTag::next_in_this_process()
-                .expect("a fresh stream tag"),
+                .expect("a fresh project tag"),
             shutdown_escalation: crate::core::runtime::ShutdownEscalationOfOneProject::default(),
         },
         interrupted_by_the_host: Arc::new(AtomicBool::new(false)),
@@ -171,10 +171,10 @@ fn why_the_body_gave_no_cast_refuses_the_value_and_why_it_did_not_run_says_so() 
     );
     assert_eq!(
         the_cast_of_a_tenth_by_an_interpreter_running(
-            r#"printf '%s\n' '{"not_run_because": "it takes the stream time"}'"#
+            r#"printf '%s\n' '{"not_run_because": "it takes the project time"}'"#
         ),
         Err(SavedValueNotCast::DidNotRun(
-            "it takes the stream time".to_owned()
+            "it takes the project time".to_owned()
         ))
     );
 }
@@ -186,7 +186,7 @@ fn an_interpreter_that_prints_no_document_refuses_the_cast_saying_it_did_not_run
         "echo broken >&2; exit 3",
     ));
     assert!(
-        refusal.starts_with("its body did not run out of stream:")
+        refusal.starts_with("its body did not run outside a project:")
             && refusal.contains("printed no cast document")
             && refusal.contains("broken"),
         "{refusal}"

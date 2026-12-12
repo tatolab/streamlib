@@ -855,13 +855,13 @@ export type ProjectClockSpec = {
    */
   scale: number;
   /**
-   * Stream nanoseconds per step when the scale runs behind the step barrier; at least one.
+   * Project nanoseconds per step when the scale runs behind the step barrier; at least one.
    */
   step_ns?: number | bigint;
   mode: "scaled";
 }) | ({
   /**
-   * Stream nanoseconds per step; at least one.
+   * Project nanoseconds per step; at least one.
    */
   step_ns: number | bigint;
   /**

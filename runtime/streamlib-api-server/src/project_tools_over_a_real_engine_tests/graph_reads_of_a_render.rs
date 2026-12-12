@@ -111,14 +111,14 @@ pub(super) fn the_uuid_a_held_node_takes_under(fragment_node: &str, held_node: &
     .to_string()
 }
 
-/// The graph of the stream `main` holding one node with its UUID, as the runtime writes it.
+/// The graph of the comp `main` holding one node with its UUID, as the runtime writes it.
 pub(super) fn the_graph_of_main_with_a_node_uuid() -> Value {
     let mut graph = the_graph_of_a_comp_named("main");
     graph["nodes"][0]["id"] = json!(Uuid::new_v4());
     graph
 }
 
-/// The mixer of a project's `main`, collapsed into the placed stream `sub`, beside a
+/// The mixer of a project's `main`, collapsed into the placed comp `sub`, beside a
 /// `GraphInput` `volume` added inside `sub`: the placing node's UUID, and the mixer's and
 /// `volume`'s UUIDs as `main` draws them inside it.
 pub(super) struct TheMixerInsideAPlacedComp {

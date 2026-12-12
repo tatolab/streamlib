@@ -317,7 +317,7 @@ impl ProjectRepository {
     }
 
     /// Stop importing `project`, as one transaction by `author`: its folder leaves `imports/`
-    /// and its entry the project file. Refused while a node of this project's streams still
+    /// and its entry the project file. Refused while a node of this project's comps still
     /// references it.
     pub fn remove_dependency(
         &mut self,
@@ -345,7 +345,7 @@ impl ProjectRepository {
         .map(ProjectActionApplyOutcome::AppliedNow)
     }
 
-    /// Refuse removing the import `project` while a node of a stream, as the transaction has
+    /// Refuse removing the import `project` while a node of a project, as the transaction has
     /// staged its document or as it is on disk, references it, at any depth of its config.
     pub(super) fn refuse_removing_an_import_a_graph_references(
         &self,

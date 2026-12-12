@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A selection of a stream's nodes saved as a stream of its own and placed where they were, and
+//! A selection of a comp's nodes saved as a comp of its own and placed where they were, and
 //! a fragment unfolded back into the plain nodes it holds.
 
 use std::collections::{HashMap, HashSet};
@@ -30,7 +30,7 @@ pub struct CompGraphDocumentValueAtItsPosition {
     pub value: Value,
 }
 
-/// One fragment node of the stream's own level and the plain nodes it stands for: folded, the
+/// One fragment node of the comp's own level and the plain nodes it stands for: folded, the
 /// level holds `fragment` and `fragment_links`; unfolded, it holds `nodes` and `links`. Each at
 /// the position it takes, so folding and unfolding give back the exact document. A fragment node
 /// placing a stream holds only its reference; the nodes it stands for are that stream's.
@@ -112,8 +112,8 @@ impl CompGraphDocument {
             let node_type = node_object.get("type").and_then(Value::as_str);
             if node_type.is_some_and(is_a_graph_interface_node_type) {
                 return Err(format!(
-                    "node {node} is one of the stream's own `GraphInput` and `GraphOutput` nodes, \
-                     which stay on the stream's level as its interface"
+                    "node {node} is one of the comp's own `GraphInput` and `GraphOutput` nodes, \
+                     which stay on the comp's level as its interface"
                 ));
             }
             inner_names.insert(node_name_of(node_object).unwrap_or_default().to_owned());
@@ -286,7 +286,7 @@ impl CompGraphDocument {
         })
     }
 
-    /// The fold the fragment node `fragment` of the stream's own level unfolds: its nodes as
+    /// The fold the fragment node `fragment` of the comp's own level unfolds: its nodes as
     /// plain nodes of the level, its `GraphInput` and `GraphOutput` nodes gone, and each link
     /// into or out of one of its ports carried straight to the node its interface fed or read.
     /// A node placing a stream unfolds a copy of the document `document_of_the_placed_comp`
@@ -312,7 +312,7 @@ impl CompGraphDocument {
             let held_project = fragment_object
                 .get(NODE_INPUT_VALUES_KEY)
                 .and_then(|config| config.get(COMP_NODE_HELD_COMP_CONFIG_KEY))
-                .ok_or_else(|| format!("node {fragment} names no stream it places"))?;
+                .ok_or_else(|| format!("node {fragment} names no comp it places"))?;
             copy_of_the_placed_comp = a_copy_under_new_uuids(
                 document_of_the_placed_comp(held_project)?.to_value(),
                 new_uuid,
@@ -479,7 +479,7 @@ impl CompGraphDocument {
         })
     }
 
-    /// Take `nodes_out` and `links_out` off the stream's level and put `nodes_in` and
+    /// Take `nodes_out` and `links_out` off the project's level and put `nodes_in` and
     /// `links_in` at their positions, refused when the level does not hold what is taken out,
     /// a link not taken out still meets a node that is, or a node put in takes a UUID or a name
     /// the level holds.

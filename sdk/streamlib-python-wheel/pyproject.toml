@@ -100,7 +100,7 @@ macos-deployment-target = "26.0"
 include = ["python", "tests", "tests_against_the_runtime_unit_lend"]
 # The packages are checked from source, not from an install, so `tests/` needs
 # both package roots on the search path: this project's `tatolab.runtime` and
-# the stream distribution's `tatolab.sdk`. Without them a checkout that has
+# the project distribution's `tatolab.sdk`. Without them a checkout that has
 # not run `maturin develop` reports every such import unresolved — which is
 # precisely the state the no-build job runs in.
 extraPaths = ["python", "../tatolab-sdk"]

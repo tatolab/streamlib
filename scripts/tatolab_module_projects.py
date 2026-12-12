@@ -6,7 +6,7 @@
 A module project is a first-party module in `packages/<directory>/` that holds a
 `tatolab-project.json`. Its archive, `modules/<distribution>-<version>.zip`, is a project an
 import copies whole into `imports/<folder>/`: the project file, the module's README and
-license files, its top-level streams, and every wheel the release built for it under `wheels/`, which its
+license files, its top-level comps, and every wheel the release built for it under `wheels/`, which its
 `pyproject.toml` declares as uv path sources, one per platform, so a project importing it
 syncs with no Rust toolchain and no index serving the module. The catalog,
 `catalog/v1.json`, lists each archive with its SHA-256, the `@node`s and `@stream`s it
@@ -539,7 +539,7 @@ def run_the_runtime_listing_over_the_archive(archive_path, uv, tatolab_sdk_wheel
 
 
 def catalog_entry_of_the_archive(archive_path, uv, tatolab_sdk_wheel):
-    """The archive's catalog entry, its nodes and streams read by the runtime's own listing."""
+    """The archive's catalog entry, its nodes and projects read by the runtime's own listing."""
     archive_path = Path(archive_path)
     entry = json.loads(Path(str(archive_path) + ARCHIVE_LISTING_SIDECAR_SUFFIX).read_text())
     listing_document = run_the_runtime_listing_over_the_archive(archive_path, uv, tatolab_sdk_wheel)

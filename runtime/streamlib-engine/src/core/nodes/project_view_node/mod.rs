@@ -3,7 +3,7 @@
 
 //! The value source: a node that publishes the value each of its settings is set to on its output
 //! of the same name. A node of a project view's type, the plug a Tato Studio view takes in a
-//! stream, whose linked inputs a panel reads through a viewer and whose outputs carry what a
+//! project, whose linked inputs a panel reads through a viewer and whose outputs carry what a
 //! panel sets their same-named inputs to; a stream's top-level `GraphInput`, whose `value`
 //! output carries the value its `value` input is set to; and a `Constant`, which does the same
 //! without declaring an Input of its stream.
@@ -189,7 +189,7 @@ pub(crate) fn refuse_a_saved_value_on_the_input_of_an_output_a_panel_writes(
 /// `pins`, the saved values given to the node named `node_name` of `node_type`, whose ports are
 /// `ports`, without any on the input of an output a panel writes, which holds no saved value;
 /// each dropped is logged, naming the node and the input. A node of a type that is no view of
-/// this stream's project keeps every one.
+/// this project's project keeps every one.
 pub(crate) fn the_saved_values_without_any_on_an_output_a_panel_writes(
     node_types: &NodeTypesOneProjectResolves,
     node_type: &NodeClassImportPath,
@@ -225,7 +225,7 @@ fn the_port_a_view_declares(port: &TatolabViewDeclaredPort) -> PortDescriptor {
     )
 }
 
-/// The node that is the source of the values a client sets, a stream's top-level `GraphInput` or a
+/// The node that is the source of the values a client sets, a comp's top-level `GraphInput` or a
 /// view node: it publishes the value each input of the name of one of its outputs reads on that
 /// output, once as it is handed its values when it starts and again each time one changes. Each
 /// output is a value, which keeps its last message for a reader that connects later.

@@ -15,7 +15,7 @@ use _native::moq_track_receive::{
 };
 use _native::moq_track_send::{MoqTrackDeclarationThread, MoqTrackDeclared, MoqTrackSendPublisher};
 
-/// Every object arrives at the output's one fixed stream time, so a re-based
+/// Every object arrives at the output's one fixed project time, so a re-based
 /// stamp leads it by at most the receive's own bound.
 const A_REBASED_STAMP_LEADS_THE_FIXED_ARRIVAL_BY_AT_MOST_NS: i64 = 100_000_000;
 

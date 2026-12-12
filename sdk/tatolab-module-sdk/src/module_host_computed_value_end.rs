@@ -41,7 +41,7 @@ impl ModuleHostDeviceStreamEnded {
         }
     }
 
-    /// The host's words for what ended the stream.
+    /// The host's words for what ended the project.
     pub fn words(&self) -> &str {
         match self {
             Self::ItsDeviceStoppedServing(stopped) => &stopped.words,

@@ -2,15 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The helper process groups a third interrupt, the teardown watchdog and a
-//! stream's own watchdog kill.
+//! project's own watchdog kill.
 //!
 //! The third interrupt kills every
 //! helper's process group and exits at once. It is read from the
 //! signal-forwarding thread while any other thread may be wedged holding any
 //! lock, so the registry takes none.
 //!
-//! Each slot packs the loaded stream's tag in its high 32 bits and the group id
-//! in its low 32, so one stream's watchdog kills that stream's groups alone.
+//! Each slot packs the loaded project's tag in its high 32 bits and the group id
+//! in its low 32, so one project's watchdog kills that project's groups alone.
 //!
 //! A helper registers its group once it has started and leaves the registry
 //! after the last signal its shutdown ladder sends and before its group leader
@@ -27,7 +27,7 @@ use crate::core::runtime::LoadedProjectTag;
 const HELPER_PROCESS_GROUP_REGISTRY_CAPACITY: usize = 1024;
 
 /// A free slot. Never a registered value: a registered slot carries a non-zero
-/// stream tag in its high half.
+/// project tag in its high half.
 const FREE_HELPER_PROCESS_GROUP_SLOT: u64 = 0;
 
 /// Whether `process_group_id` could be a helper's own group.
@@ -56,7 +56,7 @@ static REGISTERED_HELPER_PROCESS_GROUPS_TAGGED_WITH_THEIR_PROJECT: [AtomicU64;
     HELPER_PROCESS_GROUP_REGISTRY_CAPACITY] = [const { AtomicU64::new(FREE_HELPER_PROCESS_GROUP_SLOT) };
     HELPER_PROCESS_GROUP_REGISTRY_CAPACITY];
 
-/// Register a helper's process group, tagged with the stream it belongs to,
+/// Register a helper's process group, tagged with the project it belongs to,
 /// and say whether it was taken.
 ///
 /// Refused for an id that cannot name a helper's own group, and when every slot
@@ -83,7 +83,7 @@ pub fn register_a_helper_process_group(
         })
 }
 
-/// Take a helper's process group out of the registry, whichever stream it was
+/// Take a helper's process group out of the registry, whichever project it was
 /// tagged with. A group that was never registered is left alone.
 pub fn deregister_a_helper_process_group(process_group_id: i32) {
     if !is_a_registrable_helper_process_group_id(process_group_id) {

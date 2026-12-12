@@ -14,8 +14,8 @@ use crate::comp_graph_document::{
 use crate::comp_graph_fragment_fold::CompGraphDocumentValueAtItsPosition;
 use crate::comp_graph_placed_comp_ports::{PlacedCompPortDirection, PortsAPlacedCompDeclares};
 
-/// The level of a stream's graph a path of placed streams reaches: the graph document of the
-/// stream the last placed stream on the path references, and how each of its nodes and groups
+/// The level of a comp's graph a path of placed comps reaches: the graph document of the
+/// comp the last placed comp on the path references, and how each of its nodes and groups
 /// is drawn in the stream the path starts from, under the UUID each placement on the path gives
 /// it.
 #[derive(Clone, Debug)]
@@ -37,14 +37,14 @@ impl CompGraphLevelOfAPlacedComp {
     }
 
     /// Whether the level runs as a top level does, its `GraphInput` and `GraphOutput` nodes
-    /// running rather than resolved away: a stream's own level, or a comp's own level, placed
+    /// running rather than resolved away: a comp's own level, or a comp's own level, placed
     /// by an open project's root.
     pub fn runs_as_a_top_level(&self) -> bool {
         self.placed_comp_node_of_each_step.is_empty()
             || (self.starts_at_a_projects_root && self.placed_comp_node_of_each_step.len() == 1)
     }
 
-    /// The UUID the node or group `own` of the level's document is drawn under in the stream
+    /// The UUID the node or group `own` of the level's document is drawn under in the comp
     /// the path starts from.
     pub fn the_drawn_uuid_of(&self, own: Uuid) -> Uuid {
         let steps_renaming = if self.starts_at_a_projects_root {
@@ -88,7 +88,7 @@ impl CompGraphLevelOfAPlacedComp {
         the_operation_with_each_node_and_group_renamed(operation_as_drawn, &own_uuid_of_each_drawn)
     }
 
-    /// `operation`, made on the level's document, as the stream the path starts from draws it:
+    /// `operation`, made on the level's document, as the comp the path starts from draws it:
     /// each node and group of the document before it, or of `document_after_it`, under its drawn
     /// UUID.
     pub fn the_operation_as_drawn(
@@ -257,7 +257,7 @@ impl CompGraphDocument {
             let Some(held_at) = self.position_of_the_link_with_the_ends_of(&links, taken_out)
             else {
                 return Err(format!(
-                    "the graph holds no link {}, onto a port of the placed stream {placed_comp} \
+                    "the graph holds no link {}, onto a port of the placed comp {placed_comp} \
                      an edit inside it takes away",
                     taken_out.value
                 ));
@@ -267,7 +267,7 @@ impl CompGraphDocument {
         for put_back in port_links_put_back {
             if put_back.position > links.len() {
                 return Err(format!(
-                    "the link {} onto a port of the placed stream {placed_comp} goes back at \
+                    "the link {} onto a port of the placed comp {placed_comp} goes back at \
                      position {}, past the graph's {} links",
                     put_back.value,
                     put_back.position,
@@ -281,7 +281,7 @@ impl CompGraphDocument {
     }
 
     /// Where `links` holds the link joining `taken_out`'s two ends, at its recorded position
-    /// when it is still there. A graph rendered from the running stream carries each link's
+    /// when it is still there. A graph rendered from the running comp carries each link's
     /// running `id`, which the link as recorded need not, so the link is matched by its ends.
     fn position_of_the_link_with_the_ends_of(
         &self,
@@ -313,7 +313,7 @@ fn the_project_a_node_of_the_level_places(
                 .and_then(|input_values| input_values.get(COMP_NODE_HELD_COMP_CONFIG_KEY));
             if let Some(from) = held_project.and_then(|held| held.get("from")) {
                 return Err(format!(
-                    "node {drawn} `{name}` places a stream of the import {from}, which is edited \
+                    "node {drawn} `{name}` places a comp of the import {from}, which is edited \
                      by opening the import's folder as a project of its own"
                 ));
             }
@@ -323,7 +323,7 @@ fn the_project_a_node_of_the_level_places(
                 .and_then(|asset| Uuid::parse_str(asset).ok())
                 .ok_or_else(|| {
                     format!(
-                        "node {drawn} `{name}` names no stream: its input value \
+                        "node {drawn} `{name}` names no comp: its input value \
                          `{COMP_NODE_HELD_COMP_CONFIG_KEY}` holds no `asset` UUID"
                     )
                 })

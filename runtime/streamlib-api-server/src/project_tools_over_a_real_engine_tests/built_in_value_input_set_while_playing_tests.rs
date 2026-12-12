@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Each value input of the built-in nodes written as one function, set through `transact` while
-//! its stream plays, reaches the node with no rebuild: the stream keeps running and its graph
+//! its comp plays, reaches the node with no rebuild: the comp keeps running and its graph
 //! document equals its running graph.
 
 use streamlib_media_builtins::{BreakBundle, MakeBundle, TensorToAudio, TensorToTexture};
@@ -17,7 +17,7 @@ const TENSOR_TO_TEXTURE_UUID: &str = "7b7b7b7b-7b7b-4b7b-8b7b-7b7b7b7b7b7b";
 const MAKE_BUNDLE_UUID: &str = "7c7c7c7c-7c7c-4c7c-8c7c-7c7c7c7c7c7c";
 const BREAK_BUNDLE_UUID: &str = "7d7d7d7d-7d7d-4d7d-8d7d-7d7d7d7d7d7d";
 
-/// A project whose stream `main` holds one of each built-in that declares a value input, each
+/// A project whose comp `main` holds one of each built-in that declares a value input, each
 /// holding its defaults.
 fn a_project_holding_each_built_in_with_a_value_input() -> ProjectWithGraphDocuments {
     streamlib_media_builtins::register_media_builtin_node_types();

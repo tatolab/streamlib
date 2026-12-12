@@ -83,11 +83,11 @@ fn a_run_whose_id_a_project_its_host_loaded_holds_is_refused_naming_both() {
                 host_project.location_of("camera"),
             ),
         )
-        .expect("the host loads its stream under the id it names");
+        .expect("the host loads its project under the id it names");
 
     let refusal = refusal_of(runner.load_the_project_off_its_queue(project.run_request()));
 
-    assert!(refusal.contains("the loaded stream from"), "{refusal}");
+    assert!(refusal.contains("the loaded project from"), "{refusal}");
     assert!(
         refusal.contains(&host_project.path().display().to_string()),
         "{refusal}"

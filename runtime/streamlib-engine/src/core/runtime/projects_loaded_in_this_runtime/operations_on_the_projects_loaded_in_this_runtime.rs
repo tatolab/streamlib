@@ -33,12 +33,12 @@ use crate::core::runtime::{
 };
 
 /// What the local API reaches a runtime through: the runtime's description, the
-/// stream a call names, a stream's node catalog, and the stream
+/// project a call names, a project's node catalog, and the project
 /// actions.
 ///
 /// `open_project`, `reload_project`, `close_project` and `remove_project` answer at once, their
 /// actions running on the project's project action queue; every
-/// other call may block on the stream table, so the local API calls each from a
+/// other call may block on the project table, so the local API calls each from a
 /// blocking task.
 ///
 /// Implemented by [`Runner`], and by the control plane's test stubs.
@@ -58,14 +58,14 @@ pub trait OperationsOnTheProjectsLoadedInThisRuntime: Send + Sync {
     fn list_video_capture_devices(&self) -> Result<ListVideoCaptureDevicesToolResult>;
 
     /// The operations on the loaded stream `project_id` names. Refused with
-    /// [`Error::NotFound`](crate::core::error::Error::NotFound) naming the loaded streams when it is not loaded.
+    /// [`Error::NotFound`](crate::core::error::Error::NotFound) naming the loaded projects when it is not loaded.
     fn runtime_operations_of_the_project_a_call_names(
         &self,
         project_id: &str,
     ) -> Result<Arc<dyn RuntimeOperations>>;
 
-    /// The identity, and so the event topic, of the stream `project_id` names as it is loaded now,
-    /// with the same [`Error::NotFound`](crate::core::error::Error::NotFound) refusal; a stream
+    /// The identity, and so the event topic, of the project `project_id` names as it is loaded now,
+    /// with the same [`Error::NotFound`](crate::core::error::Error::NotFound) refusal; a project
     /// loaded again answers a new one.
     fn loaded_project_identity_of_the_project_a_call_names(
         &self,
@@ -84,7 +84,7 @@ pub trait OperationsOnTheProjectsLoadedInThisRuntime: Send + Sync {
         project_id: &str,
     ) -> Result<Vec<NodeDescriptor>>;
 
-    /// The node types described in the own interpreter of the loaded stream
+    /// The node types described in the own interpreter of the loaded project
     /// `project_id` names that no installed module declares, with the same
     /// [`Error::NotFound`](crate::core::error::Error::NotFound) refusal.
     fn node_types_described_in_the_interpreter_of_the_project_a_call_names(
@@ -101,7 +101,7 @@ pub trait OperationsOnTheProjectsLoadedInThisRuntime: Send + Sync {
         project_id: &str,
     ) -> Result<Vec<(NodeDescriptor, InstalledModuleOfANodeType)>>;
 
-    /// The conversion each node type the loaded stream `project_id` names resolves states, as
+    /// The conversion each node type the loaded project `project_id` names resolves states, as
     /// its link verdict reads them, with the same
     /// [`Error::NotFound`](crate::core::error::Error::NotFound) refusal.
     fn pin_conversions_of_the_comp_a_call_names(
@@ -325,7 +325,7 @@ impl OperationsOnTheProjectsLoadedInThisRuntime for Runner {
         let stream = self.loaded_project_of_the_id(project_id)?;
         let project_environment = stream.project_environment().ok_or_else(|| {
             crate::core::error::Error::Configuration(format!(
-                "project `{project_id}` was loaded with no stream environment, so it has no \
+                "project `{project_id}` was loaded with no project environment, so it has no \
                  interpreter to run graph generator `{generator}` in"
             ))
         })?;

@@ -62,7 +62,7 @@ fn register_the_loop_check_node_types_once() {
     });
 }
 
-/// A project whose stream `main` holds two typed function nodes, `second`'s `level` feeding
+/// A project whose comp `main` holds two typed function nodes, `second`'s `level` feeding
 /// `first`'s `number`, and a spare node of the same type.
 fn a_project_whose_main_comp_holds_two_typed_function_nodes() -> ProjectWithGraphDocuments {
     register_the_loop_check_node_types_once();

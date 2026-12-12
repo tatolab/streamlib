@@ -41,7 +41,7 @@ use crate::core::runtime::operations_runtime::ALifecycleChange;
 use crate::core::{Error, InputLinkPortRef, OutputLinkPortRef, Result};
 
 impl LoadedProjectInThisRuntime {
-    /// The clock this stream's graph names, started now and published on a board
+    /// The clock this comp's graph names, started now and published on a board
     /// its helpers read.
     fn this_projects_clock_starting_now(
         &self,
@@ -50,7 +50,7 @@ impl LoadedProjectInThisRuntime {
     ) -> Result<ProjectClock> {
         let project_clock = ProjectClock::starting_now(project_clock_spec);
         let board_service_name = format!(
-            "streamlib/{}/stream-clock/{}",
+            "streamlib/{}/project-clock/{}",
             self.project_id(),
             crate::core::machine_global_unique_name::mint_machine_global_unique_name_suffix()
         );
@@ -60,21 +60,21 @@ impl LoadedProjectInThisRuntime {
         Ok(project_clock.published_on(board))
     }
 
-    /// The runtime context made at this stream's start, `None` before it and
+    /// The runtime context made at this project's start, `None` before it and
     /// after its stop.
     #[cfg(test)]
     pub(crate) fn runtime_context_while_started(&self) -> Option<Arc<RuntimeContext>> {
         self.runtime_context.lock().clone()
     }
 
-    /// Run this started stream's scaled clock at `scale` from now on and
-    /// publish it to the stream's helpers; its graph keeps the clock it
+    /// Run this started project's scaled clock at `scale` from now on and
+    /// publish it to the comp's helpers; its graph keeps the clock it
     /// declared, which the next start runs.
     ///
-    /// Refused naming the stream when it is not started, its clock is real or
+    /// Refused naming the project when it is not started, its clock is real or
     /// stepped, or `scale` is one this runtime does not run; and a scale above
     /// 1, which runs the clock in steps, naming a node that runs its own
-    /// callbacks when the stream holds one.
+    /// callbacks when the project holds one.
     pub fn set_project_clock_scale(&self, scale: f64) -> Result<ProjectClockReading> {
         let Some(this_projects_runtime_context) = self.runtime_context.lock().clone() else {
             return Err(Error::Runtime(format!(
@@ -122,7 +122,7 @@ impl LoadedProjectInThisRuntime {
     /// cache, its own runtime context, then a commit of every queued change.
     ///
     /// A refused start answers what its failure is beside the refusal.
-    #[tracing::instrument(name = "stream.start", skip_all, fields(stream = %self.project_id()))]
+    #[tracing::instrument(name = "project.start", skip_all, fields(stream = %self.project_id()))]
     pub fn start(self: &Arc<Self>) -> std::result::Result<(), ProjectStartRefusal> {
         let _entered_this_projects_log_route = self.log_route().enter_on_this_thread();
         let _no_graph_edits_open = self
@@ -136,7 +136,7 @@ impl LoadedProjectInThisRuntime {
                 kind: ProjectFailureKind::ProjectShuttingDown,
                 refusal: Error::Runtime(format!(
                     "the project `{}` was not started: its shutdown has been requested, and a \
-                     stream that shut down is loaded again rather than restarted",
+                     project that shut down is loaded again rather than restarted",
                     self.project_id()
                 )),
             });
@@ -352,7 +352,7 @@ impl LoadedProjectInThisRuntime {
         ))
     }
 
-    #[tracing::instrument(name = "stream.stop", skip_all, fields(stream = %self.project_id()))]
+    #[tracing::instrument(name = "project.stop", skip_all, fields(stream = %self.project_id()))]
     pub fn stop(&self) -> Result<()> {
         let _no_graph_edits_open =
             self.hold_the_one_writer_for_a_lifecycle_change(ALifecycleChange::Stop)?;
@@ -446,13 +446,13 @@ impl LoadedProjectInThisRuntime {
                 .release_every_slot_outliving_its_producer();
 
             self.teardown_progress_note()
-                .note_what_the_teardown_is_waiting_on("the stream's surface store");
+                .note_what_the_teardown_is_waiting_on("the project's surface store");
             this_projects_runtime_context.gpu.clear_surface_store();
 
             // After the store closes: its leases, like its helpers', are
             // released as the service sees the connection go.
             self.teardown_progress_note()
-                .note_what_the_teardown_is_waiting_on("freeing the stream's shared pool entries");
+                .note_what_the_teardown_is_waiting_on("freeing the project's shared pool entries");
             this_projects_runtime_context
                 .gpu
                 .free_every_unheld_shared_pool_entry_the_project_last_acquired(self.project_tag());
@@ -467,10 +467,10 @@ impl LoadedProjectInThisRuntime {
         (node_removal_outcome, nodes_torn_down, links_torn_down)
     }
 
-    /// End this stream's run after its start was refused, holding it from its document until
+    /// End this comp's run after its start was refused, holding it from its document until
     /// its next start: every node torn down and put back as the graph held it, each with the
     /// values set live on its inputs.
-    #[tracing::instrument(name = "stream.end_its_run_holding_the_graph", skip_all, fields(stream = %self.project_id()))]
+    #[tracing::instrument(name = "comp.end_its_run_holding_the_graph", skip_all, fields(stream = %self.project_id()))]
     pub fn end_its_run_holding_the_graph(&self) -> Result<()> {
         let _no_graph_edits_open =
             self.hold_the_one_writer_for_a_lifecycle_change(ALifecycleChange::Stop)?;
@@ -546,13 +546,13 @@ impl LoadedProjectInThisRuntime {
         self.is_held_from_its_document.load(Ordering::Acquire)
     }
 
-    /// Hold this stream, loaded and never started, from its document until its start.
+    /// Hold this comp, loaded and never started, from its document until its start.
     pub fn hold_from_its_document_without_a_start(&self) {
         self.is_held_from_its_document
             .store(true, Ordering::Release);
     }
 
-    /// Hand this stream `starting_it_again`, the task that starts it again by itself after its
+    /// Hand this project `starting_it_again`, the task that starts it again by itself after its
     /// refused start, ending the one an earlier refusal handed it.
     pub(in crate::core::runtime) fn start_again_by(
         &self,

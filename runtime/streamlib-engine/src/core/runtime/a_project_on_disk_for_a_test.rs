@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A test's project on disk, so every stream a test loads is a stream of a real project.
+//! A test's project on disk, so every project a test loads is a project of a real project.
 
 use std::path::Path;
 
@@ -14,7 +14,7 @@ use super::{OptionsForLoadingOneProject, ProjectEnvironment, ProjectLocation};
 /// The name a test's project carries in its `tatolab-project.json`.
 pub const THE_NAME_OF_A_PROJECT_ON_DISK_FOR_A_TEST: &str = "test-project";
 
-/// The options loading the stream `comp_name` of the project in `project_directory` under
+/// The options loading the comp `comp_name` of the project in `project_directory` under
 /// the id `comp_name`, writing the project's `tatolab-project.json` when it holds none.
 pub fn options_loading_a_comp_of_the_test_project_at(
     project_directory: &Path,

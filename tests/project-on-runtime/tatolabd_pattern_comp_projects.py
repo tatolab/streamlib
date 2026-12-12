@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The pattern stream projects, and the `tatolabd` restarts, both `tatolabd` hosting test files use."""
+"""The pattern comp projects, and the `tatolabd` restarts, both `tatolabd` hosting test files use."""
 
 from __future__ import annotations
 
@@ -24,8 +24,8 @@ PROJECT_RUNNING_TIMEOUT_SECONDS = 90.0
 TATOLABD_EXIT_TIMEOUT_SECONDS = 60.0
 
 
-#: The streams of the two projects, each the sole graph document of its
-#: own project and the default display name of its stream.
+#: The comps of the two projects, each the sole graph document of its
+#: own project and the default display name of its project.
 ALPHA_PROJECT_FUNCTION = "alpha_pattern"
 BRAVO_PROJECT_FUNCTION = "bravo_pattern"
 
@@ -99,7 +99,7 @@ def make_project_running_a_pattern_project(
     resolved."""
     return make_tatolab_project(
         {
-            "stream.py": PROJECT_COMP_SOURCE_TEMPLATE.format(
+            "project.py": PROJECT_COMP_SOURCE_TEMPLATE.format(
                 comp_function_name=comp_function_name
             ),
             "frame_reader.py": PROJECT_FRAME_READER_SOURCE
@@ -109,7 +109,7 @@ def make_project_running_a_pattern_project(
 
 
 def location_of_the_pattern_project(project_directory: Path, comp_name: str) -> "dict[str, Any]":
-    """The location the runtime records the project's pattern stream at."""
+    """The location the runtime records the project's pattern comp at."""
     return {
         "project_directory": str(project_directory),
         "project": write_the_project_file_unless_there(project_directory)["project"],
@@ -122,7 +122,7 @@ def project_id_of_the_pattern_project(project_directory: Path, comp_name: str) -
 
 
 def listed_projects_by_id(local_api: LocalApiClient) -> "dict[str, dict[str, Any]]":
-    """`list_open_projects`, keyed by stream id."""
+    """`list_open_projects`, keyed by comp id."""
     return {listed["project_id"]: listed for listed in local_api.list_open_projects()}
 
 
@@ -133,7 +133,7 @@ def listing_of(
     project_directory: Path,
     node_count: "int | None",
 ) -> "dict[str, Any]":
-    """One `list_open_projects` entry of a pattern stream that is not failed, shown under its
+    """One `list_open_projects` entry of a pattern comp that is not failed, shown under its
     function's name: `running`, its graph loaded of `node_count` nodes, or `closed`, unloaded."""
     running = state == "running"
     return {
@@ -156,7 +156,7 @@ def listing_of(
 
 
 def project_record_path(machine_directories: MachineDirectoriesUnderATestRoot, project_id: str) -> Path:
-    """`<state>/projects/<stream id>.json`."""
+    """`<state>/projects/<comp id>.json`."""
     return machine_directories.projects_directory / f"{project_id}.json"
 
 

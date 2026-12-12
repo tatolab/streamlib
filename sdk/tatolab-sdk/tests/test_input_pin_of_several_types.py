@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""A node function's `InputPin` of several types takes each of them, each narrowed where it is written, and reads them as one stream."""
+"""A node function's `InputPin` of several types takes each of them, each narrowed where it is written, and reads them as one project."""
 
 from __future__ import annotations
 

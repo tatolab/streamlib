@@ -5,7 +5,7 @@
 //! the runtime runs a display view linked from the port, which draws each frame through the
 //! view as Output transform does, or hands it on unchanged where it names no color space or is
 //! already display color, and the viewer reads the display view's output. The display view is
-//! the viewer's: `graph` lists neither it nor its link, and it leaves the stream once the
+//! the viewer's: `graph` lists neither it nor its link, and it leaves the comp once the
 //! viewer closes.
 
 use std::future::Future;
@@ -43,7 +43,7 @@ const A_DISPLAY_VIEW_RUNS_WITHIN: Duration = Duration::from_secs(30);
 const HOW_OFTEN_AN_OPEN_ASKS_WHETHER_ITS_DISPLAY_VIEW_RUNS: Duration = Duration::from_millis(50);
 
 /// The prefix of the name a display view takes, followed by its UUID, so no name a person gives
-/// a node of the stream meets it.
+/// a node of the project meets it.
 const DISPLAY_VIEW_NAME_PREFIX: &str = "viewer-display-view-";
 
 /// The display view a viewer reads, in the stream while the viewer stays open; dropped, it and
@@ -79,7 +79,7 @@ impl Drop for DisplayViewDrawnForAViewer {
                 tracing::warn!(
                     %node_run_id,
                     %not_removed,
-                    "a viewer's display view was not taken out of its stream"
+                    "a viewer's display view was not taken out of its project"
                 );
             }
         };
@@ -350,7 +350,7 @@ impl LoadedProjectInThisRuntime {
     }
 }
 
-/// Refuse a display view of output `port_name` of the node `node_id`, in the stream
+/// Refuse a display view of output `port_name` of the node `node_id`, in the project
 /// `project_id`, when `viewed` carries no Texture: a display view draws pictures.
 fn refuse_a_display_view_of_a_port_carrying_no_texture(
     project_id: &str,

@@ -1,8 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A link at a placed stream's level, judged among that level's nodes as its document holds
-//! them, takes the verdict connect takes on the same link in a stream's own graph.
+//! A link at a placed comp's level, judged among that level's nodes as its document holds
+//! them, takes the verdict connect takes on the same link in a comp's own graph.
 
 use std::sync::Arc;
 
@@ -31,7 +31,7 @@ const FAHRENHEIT_SINK_NODE: Uuid = Uuid::from_u128(0x5151_0000_0000_4000_8000_00
 const FRAGMENT_NODE: Uuid = Uuid::from_u128(0x5151_0000_0000_4000_8000_0000_0000_0005);
 const FLOAT_STREAM_SOURCE_NODE: Uuid = Uuid::from_u128(0x5151_0000_0000_4000_8000_0000_0000_0006);
 
-/// A placed stream's level holding a Float source, a source of a stream of Floats, a number sink, a Celsius source, a
+/// A placed comp's level holding a Float source, a source of a comp of Floats, a number sink, a Celsius source, a
 /// Fahrenheit sink and a fragment, with `links`.
 fn a_placed_level(links: serde_json::Value) -> CompGraphDocument {
     let node = |id: Uuid, name: &str, class_name: &str| {
@@ -42,7 +42,7 @@ fn a_placed_level(links: serde_json::Value) -> CompGraphDocument {
         "nodes": [
             node(FLOAT_SOURCE_NODE, "float-source", FLOAT_SOURCE),
             node(NUMBER_SINK_NODE, "number-sink", NUMBER_SINK),
-            node(FLOAT_STREAM_SOURCE_NODE, "float-stream-source", FLOAT_STREAM_SOURCE),
+            node(FLOAT_STREAM_SOURCE_NODE, "float-project-source", FLOAT_STREAM_SOURCE),
             node(CELSIUS_SOURCE_NODE, "celsius-source", CELSIUS_SOURCE),
             node(FAHRENHEIT_SINK_NODE, "fahrenheit-sink", FAHRENHEIT_SINK),
             { "id": FRAGMENT_NODE, "name": "inner", "type": COMP_NODE_TYPE,
@@ -185,7 +185,7 @@ fn a_placed_levels_own_links_and_fragments_are_read_as_its_document_holds_them()
 
 const PASSTHROUGH_NODE: Uuid = Uuid::from_u128(0x5151_0000_0000_4000_8000_0000_0000_0012);
 
-/// A placed stream's level holding a Float source feeding a passthrough whose output follows its
+/// A placed comp's level holding a Float source feeding a passthrough whose output follows its
 /// input, and a number sink.
 fn a_placed_level_of_a_following_port() -> CompGraphDocument {
     let node = |id: Uuid, name: &str, class_name: &str| {

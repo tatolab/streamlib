@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""`tatolab open` / `dev` loading a project's stream into the machine's runtime, end to end.
+"""`tatolab open` / `dev` loading a project's comp into the machine's runtime, end to end.
 
 The runtime reads each graph document of the project, runs its Python nodes in
 the project's own venv — here a symlink to the suite venv, holding
@@ -94,11 +94,11 @@ def test_a_loaded_project_runs_on_past_the_verb_that_loaded_it_until_tatolab_clo
     """The MVP minute's observable half, for both verbs.
 
     `open` returns once the open is accepted and `dev` is ended by a Ctrl-C;
-    neither ends the stream, which the runtime records and runs on until
+    neither ends the project, which the runtime records and runs on until
     `tatolab close` — so a divergence in load, listing or persistence between
     them is a defect in the load path itself.
     """
-    app_directory = make_tatolab_project({"stream.py": PROJECT_WITH_ONE_TEST_PATTERN_SOURCE})
+    app_directory = make_tatolab_project({"project.py": PROJECT_WITH_ONE_TEST_PATTERN_SOURCE})
     project_id = project_id_of_the_project(app_directory)
     tatolabd = start_tatolabd()
 
@@ -450,7 +450,7 @@ def test_a_native_block_added_without_config_reaches_a_running_graph(
     """
     app_directory = make_tatolab_project(
         {
-            "stream.py": (
+            "project.py": (
                 "from tatolab.sdk import CompBuilder, graph_generator\n"
     "from tatolab.testpattern import TestPatternSource\n"
                 "\n"
@@ -478,13 +478,13 @@ def test_a_bad_config_is_reported_without_a_launcher_traceback(
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
 ):
     """The runtime's load fails a config its built-in does not take, naming
-    the node and the setting, before the engine starts, and records the stream
+    the node and the setting, before the engine starts, and records the project
     failed. It is still the app's problem, not a launcher crash. A class carrying
     the built-in's type hands the config to the runtime past the typed class's own
     check."""
     app_directory = make_tatolab_project(
         {
-            "stream.py": (
+            "project.py": (
                 "from tatolab.sdk import CompBuilder, graph_generator\n"
                 "\n"
                 "\n"
@@ -613,7 +613,7 @@ def test_a_run_takes_in_every_graph_document_and_forgets_a_comp_whose_document_i
     """`open` loads every graph document of the project, each its own stream: two
     run, and one that does not load is failed saying why; a reload once a document
     is gone unloads and forgets its stream."""
-    app_directory = make_tatolab_project({"stream.py": PROJECT_PY_WITH_TWO_PROJECTS})
+    app_directory = make_tatolab_project({"project.py": PROJECT_PY_WITH_TWO_PROJECTS})
     write_a_graph_document(app_directory, "broken", '{"nodes": "not a list"}')
     tatolabd = start_tatolabd()
 

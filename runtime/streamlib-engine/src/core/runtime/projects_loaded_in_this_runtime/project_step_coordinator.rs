@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The step barrier of a stream whose clock steps: one thread opens each step
+//! The step barrier of a project whose clock steps: one thread opens each step
 //! and closes it once every node finished it and nothing written in it is
 //! still in flight. A scaled clock is behind the barrier only while it runs
 //! faster than real time; the thread idles while it runs free.
@@ -29,7 +29,7 @@ use crate::core::{Error, Result};
 /// the ledger again.
 const STEP_COORDINATOR_LEDGER_RECHECK: Duration = Duration::from_millis(5);
 
-/// Longest the coordinator waits for the stream's nodes to start before it
+/// Longest the coordinator waits for the project's nodes to start before it
 /// looks for a stop or a failed node again.
 const STEP_COORDINATOR_START_RECHECK: Duration = Duration::from_millis(100);
 
@@ -97,7 +97,7 @@ impl StepLedgerReading {
     /// wrote it. So is a link into a windowed port, which takes its bags only
     /// once they fill a window, however many steps that spans, and a link to
     /// or from a node paced by real time, which stands outside the barrier.
-    /// A viewer's display view is the viewer's, never the stream's, so no step
+    /// A viewer's display view is the viewer's, never the project's, so no step
     /// waits on it or on its link.
     pub(crate) fn read_off(graph: &Graph) -> Self {
         let mut reading = Self::default();
@@ -279,7 +279,7 @@ impl StepLedgerLinkBaselines {
     }
 }
 
-/// The thread running the step barrier of one stream whose clock is not real.
+/// The thread running the step barrier of one project whose clock is not real.
 pub(crate) struct ProjectStepCoordinatorOfOneProject {
     stop_requested: crossbeam_channel::Sender<()>,
     thread: Option<JoinHandle<()>>,
@@ -300,7 +300,7 @@ impl ProjectStepCoordinatorOfOneProject {
     ) -> Result<Self> {
         let (stop_requested, stop_request_arrival) = crossbeam_channel::bounded::<()>(1);
         let thread = std::thread::Builder::new()
-            .name(format!("stream-steps-{project_id}"))
+            .name(format!("project-steps-{project_id}"))
             .spawn(move || run_the_step_barrier(&stream, &project_clock, &stop_request_arrival))
             .map_err(|spawn_failure| {
                 Error::Runtime(format!(
@@ -368,7 +368,7 @@ fn run_the_step_barrier(
             }
             if let Some(failed_node) = project_now.step_ledger_reading().a_failed_node() {
                 ask_for_the_projects_shutdown(&format!(
-                    "the node `{failed_node}` failed before the stream's next step opened"
+                    "the node `{failed_node}` failed before the project's next step opened"
                 ));
                 return;
             }

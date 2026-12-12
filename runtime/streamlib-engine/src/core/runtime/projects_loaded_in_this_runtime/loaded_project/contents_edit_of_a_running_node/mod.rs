@@ -40,7 +40,7 @@ impl LoadedProjectInThisRuntime {
             let graph = self.compiler.graph_lock().read();
             let Some(edited) = graph.node_by_uuid(node) else {
                 return Err(Error::NodeNotFound(format!(
-                    "the stream holds no node {node}, so no contents of it are edited"
+                    "the project holds no node {node}, so no contents of it are edited"
                 )));
             };
             let node_name = edited.display_name.clone();

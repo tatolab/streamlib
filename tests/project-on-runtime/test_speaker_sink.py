@@ -24,7 +24,7 @@ import pytest
 
 from block_wiring_projects import microphone_wired_straight_into_a_speaker
 from conftest import ProjectRunWithNoVulkanDriverOutcome, TatolabdUnderTest
-from speaker_sink_streams import (
+from speaker_sink_projects import (
     SPEAKER_NODE_NAME,
     UNOPENABLE_DEVICE_ID,
     microphone_into_a_speaker_and_a_block_counting_probe,

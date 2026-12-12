@@ -18,7 +18,7 @@ const CRASH_RECORD_CHILD_DIRECTORY_ENVIRONMENT_VARIABLE: &str =
 
 const RECORD_FILE_NAME: &str = "runtime-run-in-progress";
 
-/// The route a thread of the stream `project_id` carries, writing no file.
+/// The route a thread of the project `project_id` carries, writing no file.
 fn the_log_route_of_the_project(
     project_id: &str,
     project_directory: &Path,
@@ -115,8 +115,8 @@ fn a_fatal_signal_on_a_thread_working_for_a_project_is_pinned_on_it_and_ends_the
     assert_eq!(record.as_deref(), Some("crasher\tSIGSEGV\n"));
 }
 
-/// An abort on a thread no stream's route is entered on — including one
-/// whose route has since been left — implicates no stream.
+/// An abort on a thread no project's route is entered on — including one
+/// whose route has since been left — implicates no project.
 #[test]
 fn a_fatal_signal_on_a_thread_working_for_no_project_is_pinned_on_none() {
     if let Some(directory) = the_child_directory() {
@@ -188,7 +188,7 @@ fn a_caught_panic_records_nothing_and_one_escaping_the_main_thread_is_pinned_on_
 }
 
 /// A clean end removes the record, so the next start reads none; an end as
-/// a crash leaves the streams it names; the owner's end at once removes it.
+/// a crash leaves the projects it names; the owner's end at once removes it.
 #[test]
 fn a_clean_end_leaves_no_crash_and_a_crash_end_leaves_the_projects_it_was_pinned_on() {
     if let Some(directory) = the_child_directory() {

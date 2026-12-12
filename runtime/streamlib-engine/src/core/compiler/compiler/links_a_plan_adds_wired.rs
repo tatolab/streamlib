@@ -7,7 +7,7 @@ use parking_lot::RwLock;
 
 use super::*;
 
-/// Wire each of `links_to_add` in `graph_arc`, telling the stream's topic
+/// Wire each of `links_to_add` in `graph_arc`, telling the comp's topic
 /// before and after; how many were wired. A link whose ends no longer carry
 /// types that connect stays unwired, in error; one of `links_to_wire_again`
 /// that cannot be wired stays refused; any other that cannot be wired fails

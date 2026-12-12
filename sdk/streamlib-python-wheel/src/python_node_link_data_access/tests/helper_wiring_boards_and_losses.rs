@@ -91,7 +91,7 @@ fn a_ceiling_refusal_on_a_helpers_egress_names_the_untrusted_session_tier() {
     });
 }
 
-/// A helper in a stepped stream wakes on its descriptor when the engine
+/// A helper in a stepped project wakes on its descriptor when the engine
 /// opens a step, and goes quiet again once it took the wake.
 #[test]
 fn a_helper_listening_on_its_project_clock_wakes_when_a_step_opens() {

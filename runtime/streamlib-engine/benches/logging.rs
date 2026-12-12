@@ -23,8 +23,8 @@ use streamlib_engine::logging::{
 };
 use streamlib_runtime_client_contract::runtime_log_event::{LogLevel, RuntimeLogEvent};
 
-/// A pathway on this thread, and the stream route the thread carries into
-/// one stream log under `tmp`; the fields drop in order, the route left
+/// A pathway on this thread, and the project route the thread carries into
+/// one project log under `tmp`; the fields drop in order, the route left
 /// before the pathway shuts down.
 type BenchPathwayWritingOneProjectLog = (
     ProjectLogRouteEntryEnteredOnThisThread,
@@ -33,7 +33,7 @@ type BenchPathwayWritingOneProjectLog = (
 );
 
 /// Install `config`'s pathway on this thread and route the thread's records
-/// into the log of the stream `bench` of `runtime_id` under `tmp`.
+/// into the log of the project `bench` of `runtime_id` under `tmp`.
 fn install_pathway_writing_one_project_log(
     config: StreamlibLoggingConfig,
     tmp: &TempDir,

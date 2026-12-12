@@ -97,7 +97,7 @@ impl RefusalCodeAndPlace {
                 Self::of_the_file(Refused, path)
             }
             ProjectRepositoryRefusal::NoSuchProject(_) => Self::coded(CompNotFound),
-            ProjectRepositoryRefusal::HoldsRetiredProjects { .. } => {
+            ProjectRepositoryRefusal::HoldsRetiredStreams { .. } => {
                 Self::of_the_file(Refused, "streams")
             }
             ProjectRepositoryRefusal::ConfigReferencesNoAsset { node, .. } => Self {

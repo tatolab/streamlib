@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The folder a project created with no directory is given: `<adjective>-<noun>`,
-//! drawn at random and created under the streams root.
+//! drawn at random and created under the projects root.
 
 use std::path::{Path, PathBuf};
 
@@ -63,7 +63,7 @@ const NEW_PROJECT_NAME_NOUNS: &[&str] = &[
     "walnut", "warbler", "wave", "willow", "wolf", "wren", "yarrow", "zenith", "zephyr",
 ];
 
-/// Draw a new project's folder under the streams root, created owner-
+/// Draw a new project's folder under the comps root, created owner-
 /// writable: `$HOME/tatolab-projects`, or `<root>/tatolab-projects` under a test build's machine
 /// root, created when missing.
 pub(crate) fn draw_new_project_directory_under_the_comps_root() -> Result<PathBuf> {
@@ -71,7 +71,7 @@ pub(crate) fn draw_new_project_directory_under_the_comps_root() -> Result<PathBu
     let made = create_directory_and_its_missing_parents_at_the_process_umask(&projects_root);
     made.map_err(|not_created| {
         Error::Configuration(format!(
-            "the streams root {} could not be created, so no project was created: {not_created}",
+            "the projects root {} could not be created, so no project was created: {not_created}",
             projects_root.display()
         ))
     })?;
@@ -138,7 +138,7 @@ fn the_comps_root_new_projects_are_drawn_under() -> Result<PathBuf> {
         })?;
     if !home.is_absolute() {
         return Err(Error::Configuration(format!(
-            "HOME is {}, which is not an absolute path, so a new project has no streams root to \
+            "HOME is {}, which is not an absolute path, so a new project has no projects root to \
              be drawn under; name its directory instead",
             home.display()
         )));

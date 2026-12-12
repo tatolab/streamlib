@@ -29,7 +29,7 @@ async fn a_project_log_subscriber_is_sent_each_new_record_in_order_and_logs_read
             project_directory.path(),
             "logged",
         ))
-        .expect("the stream loads");
+        .expect("the project loads");
     let comp_of_another_project = engine
         .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
             another_project_directory.path(),
@@ -228,7 +228,7 @@ async fn logs_reads_a_projects_records_by_project_paged_by_its_cursor() {
     assert_eq!(read_one_by_one, tokens(&of_paged));
 
     engine.unload_project("paged").expect("the stream unloads");
-    engine.unload_project("other").expect("the stream unloads");
+    engine.unload_project("other").expect("the project unloads");
     let after_the_unload =
         read(json!({ "project_directory": project, "project_id": "paged" })).await;
     assert_eq!(tokens(&after_the_unload), tokens(&of_paged));

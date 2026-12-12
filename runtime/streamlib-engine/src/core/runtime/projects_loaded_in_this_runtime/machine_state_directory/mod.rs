@@ -1,8 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The streams a runtime records in its state directory: one record per
-//! stream, named by its id and written whole or not at all, changed only
+//! The projects a runtime records in its state directory: one record per
+//! project, named by its id and written whole or not at all, changed only
 //! through one read-edit-write at a time, and the project actions queued on it.
 
 use std::path::{Path, PathBuf};
@@ -23,24 +23,24 @@ use super::project_condition::ProjectFailure;
 use crate::core::runtime::{OpenProjectListingState, ProjectEnvironment, ProjectLocation};
 use crate::core::{Error, Result};
 
-/// The schema version of a stream record this runtime writes and reads.
+/// The schema version of a project record this runtime writes and reads.
 pub const PROJECT_RECORD_SCHEMA_VERSION: u32 = 10;
 
-/// Fields a record of this schema may carry from an earlier runtime, which held a stream paused
+/// Fields a record of this schema may carry from an earlier runtime, which held a project paused
 /// or stopped: each is removed before the record is checked against its fields, so the record
 /// reads back running.
 const RETIRED_PLAYBACK_FIELDS: [&str; 2] = ["paused", "stopped"];
 
 /// The kind a pending stop an earlier runtime queued carries on a record: it is taken off before
-/// the record is read, since a stream is stopped only by its project's close.
+/// the record is read, since a comp is stopped only by its project's close.
 const RETIRED_PENDING_STOP_KIND: &str = "stop";
 
 /// The failure kind an earlier runtime gave every refused start, before each cause had its own:
-/// the failure is forgotten as the record is read, so the stream starts and a refusal names its
+/// the failure is forgotten as the record is read, so the project starts and a refusal names its
 /// own cause.
 const RETIRED_START_REFUSED_KIND: &str = "start_refused";
 
-/// The extension every stream record's file name carries.
+/// The extension every project record's file name carries.
 const PROJECT_RECORD_FILE_EXTENSION: &str = "json";
 
 /// What a recorded stream's failure is, as its record keeps it.
@@ -92,7 +92,7 @@ impl ProjectFailureKind {
         }
     }
 
-    /// Whether it is a refused start of a stream that stays loaded, which the runtime starts
+    /// Whether it is a refused start of a project that stays loaded, which the runtime starts
     /// again by itself. A stream whose shutdown was requested ends instead, so its refused start
     /// is not one. A clock this runtime does not run is fixed in the stream's code, so its
     /// diagnostic says to fix the code, and the start again its edit brings picks the fix up.
@@ -127,7 +127,7 @@ pub struct ProjectRecord {
     pub interpreter: PathBuf,
     /// Whether its project is closed, so a restart leaves it unloaded.
     pub closed: bool,
-    /// Why the stream is failed, so the runtime's start holds it from its document until an
+    /// Why the comp is failed, so the runtime's start holds it from its document until an
     /// `open_project` or `reload_project` retries it — unless its start was refused, which the
     /// runtime makes again by itself; `None` when it is not failed.
     pub failed_because: Option<String>,
@@ -136,13 +136,13 @@ pub struct ProjectRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     failed_as: Option<ProjectFailureKind>,
     /// How many of the runtime's crashes in a row, the last included, the
-    /// stream was implicated in.
+    /// project was implicated in.
     pub runtime_crashes_in_a_row_implicating_it: u32,
-    /// The close and remove actions queued on the stream and not yet
+    /// The close and remove actions queued on the project and not yet
     /// finished, in queue order; each is finalized only by its own action.
     #[serde(default)]
     pub pending_project_actions: Vec<PendingProjectActionOnTheRecord>,
-    /// Whether its stream time is held, so every load of it, the runtime's next start's
+    /// Whether its project time is held, so every load of it, the runtime's next start's
     /// included, runs it held.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub project_time_held: bool,
@@ -163,14 +163,14 @@ pub struct PendingProjectActionOnTheRecord {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PendingProjectActionKind {
-    /// Records the stream's project closed.
+    /// Records the project's project closed.
     Close,
     /// Forgets the record.
     Remove,
 }
 
 impl ProjectRecord {
-    /// A record of the stream at `location` under `project_id`, running from
+    /// A record of the project at `location` under `project_id`, running from
     /// `project_environment`, neither closed nor failed, and implicated in no crash.
     pub fn of_a_running_project(
         project_id: String,
@@ -197,7 +197,7 @@ impl ProjectRecord {
         self.failed_as = Some(kind);
     }
 
-    /// Record the stream's start refused as `kind`, in `words`, unless the stream ended with its
+    /// Record the project's start refused as `kind`, in `words`, unless the project ended with its
     /// record already failed, whose failure it keeps.
     pub fn record_its_refused_start(
         &mut self,
@@ -210,7 +210,7 @@ impl ProjectRecord {
         }
     }
 
-    /// The stream's failure, of the stream as a whole, while it is failed.
+    /// The project's failure, of the project as a whole, while it is failed.
     pub fn failure(&self) -> Option<ProjectFailure> {
         self.failed_because.as_ref().map(|words| {
             ProjectFailure::of_the_project(
@@ -220,23 +220,23 @@ impl ProjectRecord {
         })
     }
 
-    /// Record the stream failed for `failure`.
+    /// Record the project failed for `failure`.
     pub fn record_the_failure(&mut self, failure: ProjectFailure) {
         self.fail_as(failure.kind, failure.words);
     }
 
-    /// Whether the stream is failed.
+    /// Whether the project is failed.
     pub fn is_failed(&self) -> bool {
         self.failed_because.is_some()
     }
 
-    /// Whether the stream's failure holds it from its document, nothing running: it is failed,
+    /// Whether the comp's failure holds it from its document, nothing running: it is failed,
     /// and not by a refused start the runtime makes again.
     pub fn is_held_from_its_document_by_its_failure(&self) -> bool {
         self.is_failed() && !self.starts_again_by_itself()
     }
 
-    /// Whether the runtime starts the stream again by itself: it waits to start again, and is not
+    /// Whether the runtime starts the project again by itself: it waits to start again, and is not
     /// closed once its pending actions run, nor being removed.
     pub fn starts_again_by_itself(&self) -> bool {
         self.waits_to_start_again()
@@ -247,7 +247,7 @@ impl ProjectRecord {
                 .any(|pending| pending.kind == PendingProjectActionKind::Remove)
     }
 
-    /// Whether the stream waits for the runtime to start it again, a queued close or removal
+    /// Whether the project waits for the runtime to start it again, a queued close or removal
     /// aside, which may yet be canceled: its start was refused, of a kind the runtime makes
     /// again, and its project is open.
     pub fn waits_to_start_again(&self) -> bool {
@@ -258,7 +258,7 @@ impl ProjectRecord {
             && !self.closed
     }
 
-    /// Forget the stream's failure when it is a refused start the runtime makes again, its
+    /// Forget the project's failure when it is a refused start the runtime makes again, its
     /// start having landed, leaving any other failure and its crash count as they are.
     pub fn forget_its_refused_start(&mut self) {
         if self
@@ -270,12 +270,12 @@ impl ProjectRecord {
         }
     }
 
-    /// Whether the stream is failed because its project's `.venv` was not made.
+    /// Whether the comp is failed because its project's `.venv` was not made.
     pub fn is_failed_as_its_venv_was_not_made(&self) -> bool {
         self.is_failed() && self.failed_as == Some(ProjectFailureKind::ProjectVenvNotMade)
     }
 
-    /// Forget the stream's failure when it is failed because its project's `.venv` was not
+    /// Forget the comp's failure when it is failed because its project's `.venv` was not
     /// made, leaving any other failure as it is.
     pub fn forget_a_failure_of_its_venv(&mut self) {
         if self.is_failed_as_its_venv_was_not_made() {
@@ -284,7 +284,7 @@ impl ProjectRecord {
         }
     }
 
-    /// Whether the stream, failed for crashing the runtime, crashed it again held from its
+    /// Whether the project, failed for crashing the runtime, crashed it again held from its
     /// document with none of its node code read, so a start loads none of it.
     pub fn crashed_the_runtime_even_held_from_its_document(&self) -> bool {
         self.is_failed_for_crashing_the_runtime()
@@ -292,7 +292,7 @@ impl ProjectRecord {
                 > crate::core::runtime::RUNTIME_CRASHES_IN_A_ROW_THAT_FAIL_A_PROJECT
     }
 
-    /// Whether the stream is failed for crashing the runtime, so a start reads none of its
+    /// Whether the project is failed for crashing the runtime, so a start reads none of its
     /// node code.
     pub fn is_failed_for_crashing_the_runtime(&self) -> bool {
         self.is_failed()
@@ -300,7 +300,7 @@ impl ProjectRecord {
                 >= crate::core::runtime::RUNTIME_CRASHES_IN_A_ROW_THAT_FAIL_A_PROJECT
     }
 
-    /// The state the stream is listed in while it is not loaded: failed
+    /// The state the project is listed in while it is not loaded: failed
     /// before closed, and running otherwise.
     pub fn listing_state(&self) -> OpenProjectListingState {
         if self.is_failed() {
@@ -312,7 +312,7 @@ impl ProjectRecord {
         }
     }
 
-    /// Record the stream open and running, not failed, its crash count reset;
+    /// Record the project open and running, not failed, its crash count reset;
     /// `false` when it already was.
     pub fn mark_running_resetting_its_crash_count(&mut self) -> bool {
         let changed =
@@ -324,7 +324,7 @@ impl ProjectRecord {
         changed
     }
 
-    /// The environment the stream's interpreters start in.
+    /// The environment the project's interpreters start in.
     pub fn project_environment(&self) -> ProjectEnvironment {
         ProjectEnvironment {
             project_directory: self.location.project_directory.clone(),
@@ -332,12 +332,12 @@ impl ProjectRecord {
         }
     }
 
-    /// Record the stream's project closed.
+    /// Record the project's project closed.
     pub fn mark_closed(&mut self) {
         self.closed = true;
     }
 
-    /// Whether the stream's project is closed once its pending closes have run.
+    /// Whether the project's project is closed once its pending closes have run.
     pub fn is_closed_once_its_pending_project_actions_run(&self) -> bool {
         self.closed
             || self
@@ -367,7 +367,7 @@ impl ProjectRecord {
     }
 
     /// Take the record's attributes from `current`, the record as it is on
-    /// disk: the pending actions and whether its stream time is held, which a load does not
+    /// disk: the pending actions and whether its project time is held, which a load does not
     /// change.
     pub fn keep_the_attributes_of(&mut self, current: &ProjectRecord) {
         self.pending_project_actions = current.pending_project_actions.clone();
@@ -440,7 +440,7 @@ impl std::fmt::Display for ProjectRecordReadFailure {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             formatter,
-            "the stream record {} cannot be read: {}",
+            "the project record {} cannot be read: {}",
             self.path.display(),
             self.reason
         )
@@ -471,7 +471,7 @@ impl ProjectRecordsInTheStateDirectory {
         )
         .map_err(|cannot_create| {
             Error::Configuration(format!(
-                "the streams directory {} cannot be opened: {cannot_create}",
+                "the projects directory {} cannot be opened: {cannot_create}",
                 projects_directory.display()
             ))
         })?;
@@ -486,7 +486,7 @@ impl ProjectRecordsInTheStateDirectory {
         &self.projects_directory
     }
 
-    /// The file the record of `project_id` sits at, `<stream id>.json`; `None`
+    /// The file the record of `project_id` sits at, `<project id>.json`; `None`
     /// when `project_id` is not in the cast form every id takes, so it names
     /// no record.
     pub fn record_path_of(&self, project_id: &str) -> Option<PathBuf> {
@@ -572,7 +572,7 @@ impl ProjectRecordsInTheStateDirectory {
         };
         let record_path = self.record_path_of(&record.project_id).ok_or_else(|| {
             refuse(format!(
-                "`{}` is not a stream id, so it names no record file",
+                "`{}` is not a project id, so it names no record file",
                 record.project_id
             ))
         })?;
@@ -654,7 +654,7 @@ impl ProjectRecordsInTheStateDirectory {
             }
             Err(not_removed) if not_removed.kind() == std::io::ErrorKind::NotFound => Ok(false),
             Err(not_removed) => Err(Error::Runtime(format!(
-                "the stream record {} was not removed: {not_removed}",
+                "the project record {} was not removed: {not_removed}",
                 record_path.display()
             ))),
         }
@@ -669,7 +669,7 @@ impl ProjectRecordsInTheStateDirectory {
     }
 }
 
-/// Whether `path` names a record: `<stream id>.json`. A stream id may begin
+/// Whether `path` names a record: `<project id>.json`. A project id may begin
 /// with `.`, and a whole-file write's temporary ends in `.tmp`, so the
 /// extension alone tells them apart.
 fn is_a_project_record_file_name(path: &Path) -> bool {
@@ -756,7 +756,7 @@ fn read_a_project_record(
         forget_what_an_earlier_runtime_recorded_that_this_one_does_not(record_fields);
     }
     let mut record = ProjectRecord::deserialize(&record_document)
-        .map_err(|not_a_record| failure(format!("it is not a stream record: {not_a_record}")))?;
+        .map_err(|not_a_record| failure(format!("it is not a project record: {not_a_record}")))?;
     record.schema_version = PROJECT_RECORD_SCHEMA_VERSION;
     let recorded_project_id = &record.project_id;
     if *recorded_project_id != record_file_stem {

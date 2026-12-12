@@ -1,9 +1,9 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Nodes that make a stream's shutdown slow in the ways the ladder bounds.
+"""Nodes that make a project's shutdown slow in the ways the ladder bounds.
 
-Imported by the test process to compile a stream, by the node
+Imported by the test process to compile a project, by the node
 interpreter describing each class, and by the helper hosting each node.
 """
 
@@ -146,7 +146,7 @@ def StartsAProcessThatOutlivesItProbe(
     `tatolabd` by far.
 
     It leads a session of its own, so no process-group kill reaches it, and is
-    started once the stream runs, so it inherits whatever the helper holds.
+    started once the project runs, so it inherits whatever the helper holds.
     """
 
     survivor_pid = None

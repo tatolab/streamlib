@@ -68,7 +68,7 @@ def run_until_marker_then_interrupt(
     project_function: Callable[[CompBuilder], None],
     marker_name: str,
 ) -> TatolabdUnderTest:
-    """Run a stream until `marker_name` shows up, then Ctrl-C and require a clean exit.
+    """Run a project until `marker_name` shows up, then Ctrl-C and require a clean exit.
 
     Sequencing on the marker rather than a timer is what keeps the wait as
     short as the event and as long as the machine needs — and the interrupt
@@ -275,7 +275,7 @@ def test_a_stateful_function_node_counts_on_through_a_crash_of_its_own_helper_an
     start_tatolabd_running_project: StartTatolabdRunningProject,
     start_tatolabd: Callable[..., TatolabdUnderTest],
 ):
-    """A stateful function node's state belongs to its stream, not to the
+    """A stateful function node's state belongs to its project, not to the
     process that runs it.
 
     The counter runs in a helper of its own, apart from its reader. Killing

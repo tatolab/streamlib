@@ -1,14 +1,14 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""A stream's Python nodes run from a venv holding only `tatolab-sdk`.
+"""A project's Python nodes run from a venv holding only `tatolab-sdk`.
 
 The suite venv has no `tatolab.runtime` of its own: a node interpreter
 started from it borrows the runtime through the runtime unit's lend, and
 `tatolabd` learns each node's ports by describing it there. What a load refuses
 — a module that raises, an unstamped class, an interpreter that cannot load
 the lent runtime — ends the `tatolab open` that asked for it, so only the
-running stream needs a GPU.
+running project needs a GPU.
 `tatolabd` itself is native: every node interpreter, describing or
 running, is a process beneath it, and no Python is mapped into its own.
 """
@@ -344,7 +344,7 @@ def test_tatolabd_maps_no_python_while_a_node_interpreter_describes_a_node_type(
         tatolabd.await_exit()
 
 
-# ---- a running stream --------------------------------------------------------
+# ---- a running project --------------------------------------------------------
 
 
 @pytest.mark.requires_gpu

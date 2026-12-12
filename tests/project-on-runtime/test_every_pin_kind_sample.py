@@ -101,7 +101,7 @@ CONTROL_NAMED_BY_EACH_CAPTION_INPUT = {
     "font": "file_picker",
 }
 
-#: The nodes whose `process()`, or evaluation, must never raise while the stream plays.
+#: The nodes whose `process()`, or evaluation, must never raise while the project plays.
 NODES_THAT_MUST_RUN_CLEANLY = (
     "beat",
     "warmth",
@@ -122,7 +122,7 @@ PICTURES_SHOWING_THE_CONVERSION_RUNS = 10
 #: of its `report_every_frames`.
 COLOR_BARS_READ_BACK_RIGHT = "color bars read back right"
 
-#: The function nodes, which run inside the read of the stream's function node pool, since
+#: The function nodes, which run inside the read of the project's function node pool, since
 #: `glow` is a shader node and `beat` runs as Python.
 FUNCTION_NODES = ("beat", "warmth")
 

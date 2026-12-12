@@ -744,7 +744,7 @@ def test_a_src_layout_projects_node_types_are_named_by_the_package_its_venv_inst
     tmp_path: Path,
 ) -> None:
     """Mental-revert: naming a module by its path from the project's root lists the node as
-    `src.gripper.nodes.gripper:Gripper`, a type no stream names, so the studio finds no code for it."""
+    `src.gripper.nodes.gripper:Gripper`, a type no project names, so the studio finds no code for it."""
     write_files(
         tmp_path,
         {

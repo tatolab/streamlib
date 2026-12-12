@@ -1,8 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! An import's stream placed as a fragment, followed through an update and an undo, and an edit
-//! reaching a stream placed at any depth.
+//! An import's comp placed as a fragment, followed through an update and an undo, and an edit
+//! reaching a comp placed at any depth.
 
 use super::*;
 
@@ -50,8 +50,8 @@ impl ProjectWithGraphDocuments {
     }
 }
 
-/// Project `cell` imports project `arm` and places `arm`'s stream as a fragment: the graph
-/// document stores the reference alone, the live graph places the stream's nodes under UUIDv5
+/// Project `cell` imports project `arm` and places `arm`'s comp as a fragment: the graph
+/// document stores the reference alone, the live graph places the comp's nodes under UUIDv5
 /// ids, an update over an edited folder waits for its confirmation, the confirmed update and
 /// its undo reach the running stream, a fresh load places the import's stream from disk, and
 /// the import is removed once no node references it.
@@ -97,7 +97,7 @@ async fn an_imported_comp_placed_as_a_fragment_follows_its_folder_through_an_upd
                 "name": "arm", "author": an_agent_named("alice") }),
     )
     .await
-    .expect("the arm's stream is placed");
+    .expect("the arm's comp is placed");
     let fragment = used["added_nodes"][0]["node"]
         .as_str()
         .expect("use_dependency_comp answers the fragment node's UUID")
@@ -247,8 +247,8 @@ async fn an_imported_comp_placed_as_a_fragment_follows_its_folder_through_an_upd
     assert_eq!(listed_after["dependencies"], json!([]), "{listed_after}");
 }
 
-/// The graph of the stream `comp_name` holding one fragment named after each stream of
-/// `held_comp_names`, each a reference to `project`'s own stream.
+/// The graph of the comp `comp_name` holding one fragment named after each comp of
+/// `held_comp_names`, each a reference to `project`'s own project.
 fn the_graph_of_a_comp_holding_fragments_of(
     project: &ProjectWithGraphDocuments,
     comp_name: &str,

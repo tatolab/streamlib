@@ -525,7 +525,7 @@ pub(crate) fn refuse_a_dlpack_request_a_cpu_payload_cannot_meet(
     }
     if stream.is_some_and(|stream| !stream.is_none()) {
         return Err(PyBufferError::new_err(
-            "a message payload is host memory; there is no stream to order it against",
+            "a message payload is host memory; there is no project to order it against",
         ));
     }
     Ok(())

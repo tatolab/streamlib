@@ -511,7 +511,7 @@ fn a_file_another_verb_changes_or_history_does_not_record_is_never_written() {
         "Tatolab-Project.json",
         "Media/Intro.mp4",
         "Comps/Main.Comp.json",
-        "imports/other/stream.py",
+        "imports/other/project.py",
         "Imports/other/stream.py",
         ".venv/lib/site.py",
         "nodes/__pycache__/camera.pyc",

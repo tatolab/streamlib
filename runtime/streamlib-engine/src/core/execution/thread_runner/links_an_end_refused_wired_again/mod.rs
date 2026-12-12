@@ -60,8 +60,8 @@ impl RetriesOfTheLinksARunningFarSideRefused {
     }
 }
 
-/// Ask the stream of `runtime_ctx` to wire again each link of node `id` an end refused, logging
-/// a request the stream did not take.
+/// Ask the project of `runtime_ctx` to wire again each link of node `id` an end refused, logging
+/// a request the project did not take.
 pub(super) fn ask_for_each_link_an_end_refused_to_be_wired_again(
     id: &NodeRunId,
     runtime_ctx: &RuntimeContext,

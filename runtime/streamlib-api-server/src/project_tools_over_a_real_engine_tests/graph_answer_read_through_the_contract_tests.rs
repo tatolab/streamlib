@@ -17,7 +17,7 @@ const SAVED_MIXER_NODE_UUID: &str = "2d2d2d2d-2d2d-4d2d-8d2d-2d2d2d2d2d2d";
 const WIRED_MIXER_NODE_UUID: &str = "3e3e3e3e-3e3e-4e3e-8e3e-3e3e3e3e3e3e";
 const COUNTED_MIXER_NODE_UUID: &str = "4f4f4f4f-4f4f-4f4f-8f4f-4f4f4f4f4f4f";
 
-/// A project whose stream `main` holds four mixers, whose `gain` reads a value set live, a
+/// A project whose comp `main` holds four mixers, whose `gain` reads a value set live, a
 /// saved one, what a link from the first mixer's Float `level` carries, and what one from its
 /// Integer `count` carries, read for free; the first holds a config field.
 fn a_project_whose_mixers_read_their_gain_from_each_place() -> ProjectWithGraphDocuments {

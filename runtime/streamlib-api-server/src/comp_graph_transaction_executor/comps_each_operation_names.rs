@@ -43,7 +43,7 @@ impl CompGraphTransactionExecutor<'_> {
     }
 }
 
-/// The location of the stream `listings` lists under the stream id `project_id`, when it lists
+/// The location of the project `listings` lists under the project id `project_id`, when it lists
 /// one with a location.
 fn the_location_of_the_project_listed_as<'listed>(
     listings: &'listed [OpenProjectListing],
@@ -85,7 +85,7 @@ pub(super) fn each_operation_apart_from_where_it_applies(
 /// Each of `operations` to the stream asset its `stream` names, with the stream id of the
 /// stream it applies to, read from `listings`, one listing of the streams the runtime holds, as
 /// [`ProjectsTheRuntimeHolds::the_comp_named`] reads it. A name that matches no stream is
-/// refused with `comp_not_found` at its operation, naming the streams the runtime holds.
+/// refused with `comp_not_found` at its operation, naming the projects the runtime holds.
 pub(super) fn the_comp_each_operation_names(
     operations: Vec<CompGraphAction<GraphEditComp>>,
     listings: &[OpenProjectListing],
@@ -298,7 +298,7 @@ impl<'listed> ProjectsTheRuntimeHolds<'listed> {
             })
     }
 
-    /// Where the stream listed under the stream id `project_id` lives, when it is listed with a
+    /// Where the project listed under the project id `project_id` lives, when it is listed with a
     /// location.
     pub(crate) fn the_location_of(&self, project_id: &str) -> Option<&'listed ProjectLocation> {
         the_location_of_the_project_listed_as(self.listings, project_id)
@@ -330,8 +330,8 @@ impl<'listed> ProjectsTheRuntimeHolds<'listed> {
     }
 }
 
-/// Why the stream id `project_id` names no stream, naming each stream `listings` lists with a
-/// location, the streams the runtime holds.
+/// Why the project id `project_id` names no project, naming each project `listings` lists with a
+/// location, the projects the runtime holds.
 fn the_words_of_a_project_id_no_comp_is_held_under(
     project_id: &str,
     listings: &[OpenProjectListing],

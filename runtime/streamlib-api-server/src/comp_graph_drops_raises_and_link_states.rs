@@ -16,7 +16,7 @@ use serde_json::{Map, Value};
 pub(crate) const COMP_GRAPH_DROPS_RAISES_AND_LINK_STATES_SAMPLED_EVERY: Duration =
     Duration::from_millis(500);
 
-/// The drops, raises, contents and link states `graph` renders for one stream, keyed by node and
+/// The drops, raises, contents and link states `graph` renders for one comp, keyed by node and
 /// link id.
 pub(crate) fn the_drops_raises_and_link_states_of_a_comp_graph(comp_graph: &Value) -> Value {
     let mut nodes = Map::new();

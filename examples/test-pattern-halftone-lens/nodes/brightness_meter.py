@@ -39,7 +39,7 @@ def BrightnessMeter(
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
         nonlocal next_brightness_report_at_ns
         frame = video_from_upstream.read()
-        # `ctx.time` is stream time in ns, on the clock the stream runs on.
+        # `ctx.time` is project time in ns, on the clock the stream runs on.
         if frame is None or ctx.time < next_brightness_report_at_ns:
             return
         # `frame.cpu()` is the slow door, named so: the frame lives on the GPU

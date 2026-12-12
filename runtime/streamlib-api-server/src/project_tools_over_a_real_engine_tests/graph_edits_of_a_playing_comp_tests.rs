@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A transaction's edits of a playing stream of native nodes, applied as one batch of graph
+//! A transaction's edits of a playing comp of native nodes, applied as one batch of graph
 //! edits: a swap of what feeds a windowed port is taken, and a transaction whose one commit
 //! fails after it took a node out puts that node back.
 
@@ -119,7 +119,7 @@ fn an_audio_link(
             "target": { "node": the_node_named(document, target)["id"], "port": "audio" } })
 }
 
-/// A transaction on a playing stream swapping which source feeds a windowed port, the old link
+/// A transaction on a playing project swapping which source feeds a windowed port, the old link
 /// out first, is taken.
 ///
 /// Mental-revert: counting the link pending deletion refuses the new one as a second link into
@@ -158,7 +158,7 @@ async fn a_transaction_swapping_the_source_of_a_windowed_port_on_a_playing_proje
     );
 }
 
-/// A transaction on a playing stream whose one commit fails after it took a node out puts the
+/// A transaction on a playing project whose one commit fails after it took a node out puts the
 /// node back, and leaves the project's documents as they were.
 ///
 /// Mental-revert: reversing only the values a take-back leaves, as for a batch taken back

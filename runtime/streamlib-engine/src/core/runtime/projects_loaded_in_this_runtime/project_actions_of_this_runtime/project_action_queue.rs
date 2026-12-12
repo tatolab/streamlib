@@ -57,10 +57,10 @@ impl Runner {
     }
 
     /// Cancel the project action `action_id`. One still queued is dropped,
-    /// its pending marks taken off its streams' records, and finished
+    /// its pending marks taken off its projects' records, and finished
     /// canceled. A running load stops at the step it is on and
-    /// finishes canceled once it sees the cancel: a stream it was loading is
-    /// recorded failed, and the streams it had not reached stay as recorded.
+    /// finishes canceled once it sees the cancel: a project it was loading is
+    /// recorded failed, and the projects it had not reached stay as recorded.
     /// Refused for a running close, removal or delete, whose unload cannot be cut
     /// short, and for an action already finished or not held.
     pub fn cancel_project_action(&self, action_id: &str) -> Result<ProjectLifecycleAction> {
@@ -100,8 +100,8 @@ impl Runner {
     /// Show each stream an action under way works on `preparing` — or
     /// `closing`, for an action that unloads it — with the action and its
     /// step, no `failed_because` and its condition as the action changes it, the earliest
-    /// action on a stream winning:
-    /// the streams the action names, else the project's listed ones.
+    /// action on a project winning:
+    /// the comps the action names, else the project's listed ones.
     pub(super) fn show_the_projects_actions_under_way_prepare(
         &self,
         listings: &mut Vec<OpenProjectListing>,

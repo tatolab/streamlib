@@ -65,7 +65,7 @@ pub fn refuse_a_project_clock_this_runtime_cannot_run(
             if stop_after_steps == Some(0) {
                 return Err(Error::GraphError(format!(
                     "the project `{project_id}` names a stepped clock that stops after 0 steps; \
-                     a stream runs at least one step"
+                     a project runs at least one step"
                 )));
             }
             Ok(())
@@ -78,9 +78,9 @@ pub fn refuse_a_project_clock_this_runtime_cannot_run(
 pub struct ProjectClockReading {
     /// `real`, `scaled` or `stepped`.
     pub mode: &'static str,
-    /// Stream seconds per machine second; 1.0 when real.
+    /// Project seconds per machine second; 1.0 when real.
     pub scale: f64,
-    /// Stream nanoseconds per step, when the clock steps.
+    /// Project nanoseconds per step, when the clock steps.
     pub step_ns: Option<u64>,
     /// The step open now, when the clock steps.
     pub step_index: Option<u64>,
@@ -98,11 +98,11 @@ pub(crate) fn a_published_clock_runs_behind_the_step_barrier(
     }
 }
 
-/// Stream time on a published clock, at machine monotonic time `machine_now_ns`: where it
+/// Project time on a published clock, at machine monotonic time `machine_now_ns`: where it
 /// was held while it is held, and its pace time less the time it spent held otherwise.
 ///
 /// The one arithmetic the engine and every helper share, so a stamp taken in
-/// either process lands on the same stream time.
+/// either process lands on the same project time.
 pub fn project_time_ns_on_a_published_clock(
     published: &ProjectClockBoardEntry,
     machine_now_ns: i64,
@@ -115,8 +115,8 @@ pub fn project_time_ns_on_a_published_clock(
 }
 
 /// Pace time on a published clock, at machine monotonic time `machine_now_ns`: where its scale
-/// and steps have run it, whether or not its stream time is held. Every node's scheduling runs
-/// on it, so a held stream time stops no node.
+/// and steps have run it, whether or not its project time is held. Every node's scheduling runs
+/// on it, so a held project time stops no node.
 pub fn pace_time_ns_on_a_published_clock(
     published: &ProjectClockBoardEntry,
     machine_now_ns: i64,
@@ -199,7 +199,7 @@ pub fn machine_time_ns_a_published_clock_reaches(
 ///
 /// Its pace time is in the machine's monotonic epoch, derived from
 /// [`MediaClock`] readings and step counts alone; in a real-time stream it is
-/// [`MediaClock::now`] itself. Stream time, which nodes read and stamp with, is
+/// [`MediaClock::now`] itself. Project time, which nodes read and stamp with, is
 /// the pace time until it is held, and stands where it was held while every node
 /// keeps running on the pace.
 pub struct ProjectClock {
@@ -251,7 +251,7 @@ impl std::fmt::Debug for ProjectClock {
 }
 
 impl ProjectClock {
-    /// The clock `spec` names, started now: stream time begins at the machine's
+    /// The clock `spec` names, started now: project time begins at the machine's
     /// monotonic now.
     pub fn starting_now(spec: ProjectClockSpec) -> Self {
         Self::starting_at(spec, machine_monotonic_now_ns())
@@ -299,7 +299,7 @@ impl ProjectClock {
         }
     }
 
-    /// This clock, published on `board` for the stream's helpers to read.
+    /// This clock, published on `board` for the project's helpers to read.
     pub fn published_on(self, board: ProjectClockBoard) -> Self {
         board.publish(*self.published.read());
         Self {
@@ -308,7 +308,7 @@ impl ProjectClock {
         }
     }
 
-    /// The service name of the board the stream's helpers read this clock off;
+    /// The service name of the board the project's helpers read this clock off;
     /// `None` until it is published on one.
     pub fn board_service_name_for_helpers(&self) -> Option<&str> {
         self.board_read_by_helpers
@@ -322,12 +322,12 @@ impl ProjectClock {
     }
 
     /// Run a scaled clock at `scale` from now on, publishing it to the
-    /// stream's helpers; its pace and stream time carry on from where they stand,
-    /// and a held stream time stays held.
+    /// project's helpers; its pace and project time carry on from where they stand,
+    /// and a held project time stays held.
     ///
     /// Crossing 1× moves the clock behind the step barrier or out of it: above
     /// 1× it runs in steps of its `step_ns`, paced at the scale, and the next
-    /// step waits for the stream's step coordinator to open it.
+    /// step waits for the project's step coordinator to open it.
     ///
     /// Refuses a real or stepped clock and a scale this runtime does not run,
     /// naming `project_id`.
@@ -468,7 +468,7 @@ impl ProjectClock {
         )
     }
 
-    /// Stream time now, in nanoseconds. The machine clock is read under the published lock, so
+    /// Project time now, in nanoseconds. The machine clock is read under the published lock, so
     /// a hold, release or rescale landing meanwhile can never set the reading back.
     #[inline]
     pub fn now_ns(&self) -> i64 {
@@ -476,7 +476,7 @@ impl ProjectClock {
         project_time_ns_on_a_published_clock(&published, machine_monotonic_now_ns())
     }
 
-    /// Stream time at machine monotonic `machine_now_ns`.
+    /// Project time at machine monotonic `machine_now_ns`.
     pub fn project_time_ns_at(&self, machine_now_ns: i64) -> i64 {
         project_time_ns_on_a_published_clock(&self.published.read(), machine_now_ns)
     }
@@ -497,16 +497,16 @@ impl ProjectClock {
         project_clock_reading_of_a_published_clock(&self.published.read())
     }
 
-    /// Whether this clock's stream time is held where it stands.
+    /// Whether this clock's project time is held where it stands.
     pub fn is_held(&self) -> bool {
         self.published.read().project_time_is_held()
     }
 
-    /// Hold this clock's stream time where it stands, and publish it held to the
-    /// stream's helpers: every node reads and stamps that time until
+    /// Hold this clock's project time where it stands, and publish it held to the
+    /// project's helpers: every node reads and stamps that time until
     /// [`Self::carry_on_from_where_it_was_held`], while its pace runs on, so
     /// every node keeps running and every step still opens. A real-time clock
-    /// holds its stream time while the machine's clock runs on.
+    /// holds its project time while the machine's clock runs on.
     pub fn hold_where_it_stands(&self) {
         self.hold_where_it_stands_when(machine_monotonic_now_ns);
     }
@@ -516,9 +516,9 @@ impl ProjectClock {
         self.hold_where_it_stands_when(|| machine_now_ns);
     }
 
-    /// Hold stream time where it stands at the machine time `machine_now_ns` reads, read under
+    /// Hold project time where it stands at the machine time `machine_now_ns` reads, read under
     /// the published lock and after the board is marked, so no reader in this process or a
-    /// helper can have read a later stream time first.
+    /// helper can have read a later project time first.
     pub(crate) fn hold_where_it_stands_when(&self, machine_now_ns: impl FnOnce() -> i64) {
         let mut published = self.published.write();
         if published.project_time_is_held() {
@@ -534,7 +534,7 @@ impl ProjectClock {
         self.publish(&mut published, held);
     }
 
-    /// Carry this clock's stream time on from where it was held: from now it
+    /// Carry this clock's project time on from where it was held: from now it
     /// advances with the pace again, never jumping or running backwards, and
     /// runs behind the pace by the pace time that passed while it was held.
     pub fn carry_on_from_where_it_was_held(&self) {
@@ -546,7 +546,7 @@ impl ProjectClock {
         self.carry_on_from_where_it_was_held_when(|| machine_now_ns);
     }
 
-    /// Carry stream time on from the machine time `machine_now_ns` reads, read under the
+    /// Carry project time on from the machine time `machine_now_ns` reads, read under the
     /// published lock and after the board is marked, so no reader in this process or a helper
     /// can have read a later machine time against the held entry.
     fn carry_on_from_where_it_was_held_when(&self, machine_now_ns: impl FnOnce() -> i64) {
@@ -587,7 +587,7 @@ impl ProjectClock {
         *published = next;
     }
 
-    /// The clock as its board carries it to the stream's helpers.
+    /// The clock as its board carries it to the project's helpers.
     pub fn published(&self) -> ProjectClockBoardEntry {
         *self.published.read()
     }
@@ -598,8 +598,8 @@ impl ProjectClock {
         self.runs_behind_the_step_barrier.load(Ordering::Acquire)
     }
 
-    /// Open the step a clock behind the step barrier waits on: stream time
-    /// moves to it, the stream's helpers read it off the board, and every
+    /// Open the step a clock behind the step barrier waits on: project time
+    /// moves to it, the project's helpers read it off the board, and every
     /// runner waiting on a step wakes. Its steps from here on are paced from
     /// now. `None`, opening nothing, when the clock runs free of the barrier
     /// or a step is open already.
@@ -821,7 +821,7 @@ pub(crate) fn machine_monotonic_now_ns() -> i64 {
     MediaClock::now().as_nanos() as i64
 }
 
-/// Read stream time with `read_project_time` over and over for 300 ms while another thread
+/// Read project time with `read_project_time` over and over for 300 ms while another thread
 /// changes the clock with `the_engine_changes_the_clock`, and assert no read is earlier than
 /// the one before it, over enough reads to have raced the changes.
 #[cfg(test)]
@@ -855,15 +855,18 @@ pub(crate) fn assert_project_time_never_steps_back_while(
         (first_step_back, reads_taken)
     });
 
-    assert_eq!(first_step_back, None, "stream time stepped back (from, to)");
+    assert_eq!(
+        first_step_back, None,
+        "project time stepped back (from, to)"
+    );
     assert!(
         reads_taken > 100,
-        "stream time was read {reads_taken} times while the engine changed the clock, too few to \
+        "project time was read {reads_taken} times while the engine changed the clock, too few to \
          have raced a change"
     );
 }
 
-/// Stream time now on `project_clock`, in nanoseconds; media time where no stream clock is
+/// Project time now on `project_clock`, in nanoseconds; media time where no project clock is
 /// reached yet.
 pub(crate) fn project_time_now_ns_on(project_clock: Option<&ProjectClock>) -> i64 {
     project_clock.map_or_else(machine_monotonic_now_ns, ProjectClock::now_ns)

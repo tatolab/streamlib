@@ -1,16 +1,16 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Each loaded stream placing a stream a committed transaction changes, brought to the streams
+//! Each loaded comp placing a comp a committed transaction changes, brought to the comps
 //! it places inside the transaction's batch, so a placement that refuses the edit refuses the
-//! whole transaction and leaves every stream and document as it was.
+//! whole transaction and leaves every comp and document as it was.
 
 use super::live_application_and_reversal::{ProjectATransactionEdits, the_open_batch_of};
 use super::*;
 use streamlib_project_repository::{CompDocumentsAnEditStaged, the_comps_a_live_graph_places};
 
-/// Each loaded stream a transaction brought, in its batch, to the streams it places, by its
-/// stream id, beside what it is put back to when the transaction is refused: a stream the
+/// Each loaded comp a transaction brought, in its batch, to the comps it places, by its
+/// project id, beside what it is put back to when the transaction is refused: a project the
 /// transaction names to its graph document as it stood, and any other to its live graph as
 /// drawn, each to the streams it placed before.
 #[derive(Default)]
@@ -39,9 +39,9 @@ impl CompGraphTransactionExecutor<'_> {
         }
     }
 
-    /// The graph document of the stream at `project_location`, whose loaded stream
+    /// The graph document of the comp at `project_location`, whose loaded comp
     /// `project_runtime_operations` runs, as it stands: the one `project_repository` holds when the
-    /// stream is of its project, or else the one the stream's live graph renders.
+    /// comp is of its project, or else the one the comp's live graph renders.
     pub(super) fn the_graph_document_of_a_loaded_comp_as_it_stands(
         &self,
         project_repository: Option<&ProjectRepository>,
@@ -99,10 +99,10 @@ impl CompGraphTransactionExecutor<'_> {
     /// Bring each of `streams` that places, at any depth, a stream whose document the
     /// transaction changes, and each of `taking_their_edits_through_their_staged_graph`, whose
     /// edits place a stream or follow one that does, to the streams it places, inside its batch:
-    /// a stream `named` names, or one taking its edits through its staged graph, to its graph as
-    /// staged, any other to its live graph as drawn, each stream it places as the transaction has
-    /// staged it; each is recorded in `reconciled`. Refused at the first stream that refuses, in
-    /// that stream's words, the streams before it left in `reconciled` to be put back.
+    /// a comp `named` names, or one taking its edits through its staged graph, to its graph as
+    /// staged, any other to its live graph as drawn, each comp it places as the transaction has
+    /// staged it; each is recorded in `reconciled`. Refused at the first project that refuses, in
+    /// that project's words, the projects before it left in `reconciled` to be put back.
     pub(super) fn reconcile_each_placement_in_its_batch(
         &self,
         streams: &BTreeMap<String, ProjectATransactionEdits>,
@@ -148,9 +148,9 @@ impl CompGraphTransactionExecutor<'_> {
             if !takes_its_edits_through_its_staged_graph && !places_a_changed_project() {
                 continue;
             }
-            // A stream the transaction names, or one taking its edits through its staged graph,
+            // A comp the transaction names, or one taking its edits through its staged graph,
             // is brought to its graph as staged, which holds each edit of its own that places a
-            // stream or follows one; any other to its live graph as drawn, which holds what only
+            // comp or follows one; any other to its live graph as drawn, which holds what only
             // it runs.
             let (graph_document, graph_put_back_to) =
                 if named.contains(project_id) || takes_its_edits_through_its_staged_graph {
@@ -186,7 +186,7 @@ impl CompGraphTransactionExecutor<'_> {
     }
 
     /// Put back what a refused transaction ran: each edit of `applied_live` reversed, then each
-    /// running stream of `reconciled` brought back to what it records, each stream it places as
+    /// running comp of `reconciled` brought back to what it records, each comp it places as
     /// its document is on disk, which the refused transaction left as it was.
     pub(super) fn put_back_what_the_refused_transaction_ran(
         &self,
@@ -214,18 +214,18 @@ impl CompGraphTransactionExecutor<'_> {
                 tracing::error!(
                     stream = %project_id,
                     %not_put_back,
-                    "a stream a refused transaction brought to the streams it places was not put \
-                     back to the streams it placed before"
+                    "a comp a refused transaction brought to the comps it places was not put \
+                     back to the comps it placed before"
                 );
             }
         }
     }
 }
 
-/// Whether the loaded stream at `project_location` places, at any depth, a stream `is_one`
-/// holds: one its live graph `live_graph` places, or, for a stream of the project
+/// Whether the loaded comp at `project_location` places, at any depth, a comp `is_one`
+/// holds: one its live graph `live_graph` places, or, for a comp of the project
 /// `project_repository` holds, one its graph document, `staged_graph` or else the one on disk,
-/// places through that project's streams as their documents are on disk now.
+/// places through that project's comps as their documents are on disk now.
 fn places_one_of_the_projects(
     project_location: &ProjectLocation,
     live_graph: &Value,
@@ -307,7 +307,7 @@ fn a_top_level_comp_the_running_project_holds_as_staged(
             .is_some_and(|held| staged_graph_of_each_comp_not_running.get(&comp) == Some(held))
 }
 
-/// The graph document of each stream of the project `project_repository` holds that the
+/// The graph document of each comp of the project `project_repository` holds that the
 /// transaction changes, a loaded one's and one not running, as the transaction has staged it.
 fn the_comp_documents_the_transaction_changes(
     streams: &BTreeMap<String, ProjectATransactionEdits>,

@@ -112,7 +112,7 @@ impl TatolabStateDirectory {
         self.path.join("projects")
     }
 
-    /// `<state>/logs/`, the runtime's own log, which belongs to no stream.
+    /// `<state>/logs/`, the runtime's own log, which belongs to no project.
     pub fn runtime_log_directory(&self) -> PathBuf {
         self.path.join("logs")
     }
@@ -142,7 +142,7 @@ impl TatolabStateDirectory {
     }
 
     /// `<state>/services/<service name>`, what a shared native service keeps
-    /// across its runs, such as every stream's browser profile.
+    /// across its runs, such as every project's browser profile.
     pub fn shared_native_service_state_directory(&self, service_name: &str) -> PathBuf {
         self.path.join("services").join(service_name)
     }

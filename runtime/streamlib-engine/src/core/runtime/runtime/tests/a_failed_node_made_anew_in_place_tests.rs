@@ -236,7 +236,7 @@ impl ThreeNodesOnStubDevices {
         }
         stream
             .start()
-            .expect("a stream starts whatever its nodes do");
+            .expect("a project starts whatever its nodes do");
         Self {
             runner,
             stream,
@@ -307,7 +307,7 @@ impl ThreeNodesOnStubDevices {
         })
     }
 
-    /// The one diagnostic the stream's nodes answer once one is answered, within `within`.
+    /// The one diagnostic the project's nodes answer once one is answered, within `within`.
     fn the_diagnostic_once_answered(&self, within: Duration) -> Option<DiagnosticOnTheWire> {
         let deadline = Instant::now() + within;
         loop {
@@ -340,7 +340,7 @@ impl ThreeNodesOnStubDevices {
         }
     }
 
-    /// The graph document of the stream's live graph as it stands: each node with its saved
+    /// The graph document of the comp's live graph as it stands: each node with its saved
     /// values, and no link.
     fn the_graph_document_of_the_live_graph(&self) -> Value {
         let nodes: Vec<Value> = self
@@ -377,7 +377,7 @@ fn setups_run_by(node_uuid: Uuid) -> usize {
 /// where it stands: no other node is set up again, and every node keeps its node run id.
 ///
 /// Mental-revert: without the make-anew on an input change the node stays failed, as
-/// `node_setup_refused`, until the stream is stopped and played again.
+/// `node_setup_refused`, until the project is stopped and played again.
 #[test]
 #[serial]
 fn a_node_failed_on_a_bad_value_runs_again_once_the_value_changes() {
@@ -521,7 +521,7 @@ fn a_node_failed_on_a_link_runs_again_once_the_link_is_removed() {
         .expect("the link is queued");
     stream
         .start()
-        .expect("a stream starts whatever its nodes do");
+        .expect("a project starts whatever its nodes do");
     let deadline = Instant::now() + A_PROJECT_ENDS_WITHIN;
     let failure = loop {
         if let Some(diagnostic) = stream.diagnostics_of_its_nodes().into_iter().next() {

@@ -6,7 +6,7 @@
 //! API served at its fixed socket, every recorded
 //! stream neither closed nor failed re-loaded, the run until a machine shutdown is
 //! requested and every stream has ended, and a teardown that drops the engine
-//! — or leaves it beneath the threads a stream abandoned.
+//! — or leaves it beneath the threads a project abandoned.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -121,8 +121,8 @@ fn offer_the_shared_native_service(
     }
 }
 
-/// Host the machine's streams until a machine shutdown is requested and every
-/// stream has ended, tear the engine down, end `runtime_run_in_progress_record`
+/// Host the machine's projects until a machine shutdown is requested and every
+/// project has ended, tear the engine down, end `runtime_run_in_progress_record`
 /// cleanly, and return the status `tatolabd` exits with. A start refused
 /// before it counts `how_the_previous_run_ended` drops the record, which puts
 /// that crash back for the next start. The loopback HTTP is served on
@@ -171,7 +171,7 @@ pub(crate) fn host_the_machines_projects_until_a_machine_shutdown(
             }
         }
         Err(no_uv) => tracing::warn!(
-            "{no_uv}; every stream whose project's .venv needs making is recorded failed"
+            "{no_uv}; every comp whose project's .venv needs making is recorded failed"
         ),
     }
     if let Err(history_refusal) = engine.set_core_project_history_directory(
@@ -228,7 +228,7 @@ pub(crate) fn host_the_machines_projects_until_a_machine_shutdown(
         &tatolab_state_directory.project_records_directory(),
     ) {
         return write_refusal_to_standard_error(&format!(
-            "the runtime cannot record streams: {project_records_refusal}"
+            "the runtime cannot record projects: {project_records_refusal}"
         ));
     }
     engine.finish_the_pending_project_actions_a_crash_left();
@@ -240,7 +240,7 @@ pub(crate) fn host_the_machines_projects_until_a_machine_shutdown(
     if closes_every_project_at_its_start {
         let closed = engine.close_every_project_left_open_at_the_start();
         tracing::info!(
-            "{} streams an earlier run left open are recorded closed, for the app that opens them",
+            "{} projects an earlier run left open are recorded closed, for the app that opens them",
             closed.len()
         );
     }
@@ -340,7 +340,7 @@ fn log_the_reloads_queued_at_the_start(reloads: &[ProjectActionQueued]) {
     );
 }
 
-/// Add to `streams` each of `projects_to_add` it does not already hold.
+/// Add to `projects` each of `projects_to_add` it does not already hold.
 fn add_each_project_not_already_among(
     streams: &mut Vec<Arc<LoadedProjectInThisRuntime>>,
     projects_to_add: Vec<Arc<LoadedProjectInThisRuntime>>,
@@ -370,7 +370,7 @@ fn project_teardown_abandoned_by_its_watchdog(
 }
 
 /// The status `tatolabd` exits with once the teardown is over: the
-/// watchdog's for a stream teardown it abandoned, a refusal's for anything
+/// watchdog's for a project teardown it abandoned, a refusal's for anything
 /// else written to standard error, and success otherwise.
 fn exit_status_once_the_engine_is_torn_down(
     run_outcome: &Result<(), String>,
@@ -519,9 +519,9 @@ mod tests {
             ),
             (
                 EngineTeardownOutcome::LeftBeneathAProjectTeardownItsWatchdogAbandoned(
-                    "a stream teardown was abandoned".to_owned(),
+                    "a project teardown was abandoned".to_owned(),
                 ),
-                "a stream teardown was abandoned",
+                "a project teardown was abandoned",
             ),
             (
                 EngineTeardownOutcome::StillReferenced("a live reference was left".to_owned()),
@@ -551,7 +551,7 @@ mod tests {
                 exit_status_once_the_engine_is_torn_down(
                     &run_outcome,
                     &EngineTeardownOutcome::LeftBeneathAProjectTeardownItsWatchdogAbandoned(
-                        "a stream teardown was abandoned".to_owned(),
+                        "a project teardown was abandoned".to_owned(),
                     ),
                 ),
                 124

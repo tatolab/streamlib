@@ -75,7 +75,7 @@ def nesting_containers_deep(containers_counting_the_map: int) -> "dict[str, Any]
 
 
 def a_value_sink_whose_studio_map_nests(containers_counting_the_map: int) -> "dict[str, Any]":
-    """A stream of one `ValueSink` whose `studio` map is `containers_counting_the_map` deep."""
+    """A project of one `ValueSink` whose `studio` map is `containers_counting_the_map` deep."""
     return {
         "comp": "deep",
         "nodes": [
@@ -112,7 +112,7 @@ def pattern_to_encoder_graph(*, comp_name: str = "pattern-to-encoder") -> "dict[
 
 
 def empty_graph() -> "dict[str, Any]":
-    """A graph of no node: what a stream whose function adds nothing compiles to."""
+    """A graph of no node: what a comp whose function adds nothing compiles to."""
     return {"comp": "main", "nodes": [], "links": []}
 
 
@@ -437,7 +437,7 @@ def test_a_graph_naming_an_unknown_type_is_refused(
     assert unknown_type in refusal
 
 
-# ---- links: a port no node has, and an end naming a stream or a machine -----
+# ---- links: a port no node has, and an end naming a project or a machine -----
 
 
 def test_a_link_from_a_port_its_node_lacks_is_set_aside_by_load_naming_the_port(
@@ -579,7 +579,7 @@ def test_graph_renders_a_fragment_inside_a_fragment_as_a_container_inside_its_co
     assert served_link_ends == [("pattern", "video", "look", "video")], served_link_ends
 
 
-# ---- a loaded stream, run and read back by name -----------------------------
+# ---- a loaded project, run and read back by name -----------------------------
 
 
 @pytest.mark.requires_gpu

@@ -80,7 +80,7 @@ mod tests {
 
     // ---- the window contract, declared in both languages ----
 
-    /// The stream distribution's source root, put on `sys.path` because a
+    /// The project distribution's source root, put on `sys.path` because a
     /// `cargo test` run has no installed `tatolab-sdk`.
     const PROJECT_DISTRIBUTION_SOURCE_ROOT_DIRECTORY: &str =
         concat!(env!("CARGO_MANIFEST_DIR"), "/../tatolab-sdk");

@@ -1,10 +1,10 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A link connected between an output port and an input port of one stream's graph, judged
+//! A link connected between an output port and an input port of one comp's graph, judged
 //! before any channel exists, and the same judgment of a link made nowhere: between two ends
 //! the graph holds, between one it holds and a port of a node type no node has yet, or among the
-//! nodes of a placed stream's level.
+//! nodes of a placed comp's level.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -88,7 +88,7 @@ impl ALinkConnectedOrSetAside {
 /// link from an output of any type, which its graph never types, is made as it is. A link the engine cannot wire is refused or set aside, as
 /// `when_the_engine_cannot_wire_it` says.
 #[tracing::instrument(
-    name = "stream.connect",
+    name = "project.connect",
     skip(live_graph_change),
     fields(from = %from, to = %to),
 )]
@@ -209,7 +209,7 @@ pub(in crate::core::runtime) fn the_verdict_connect_takes_on_a_link(
 
 /// The verdict a connect made now takes on a link from `from` to `to` in `graph`, as
 /// [`the_verdict_connect_takes_on_a_link`] takes it in the graph a compiler holds and
-/// [`what_a_connect_makes_of_each_link_at_a_placed_level`] among the nodes of a placed stream's
+/// [`what_a_connect_makes_of_each_link_at_a_placed_level`] among the nodes of a placed comp's
 /// level; the link is left out of `graph`.
 fn the_verdict_connect_takes_in(
     graph: &mut Graph,
@@ -402,7 +402,7 @@ pub(in crate::core::runtime) fn refuse_a_held_link_the_engine_cannot_wire(
     refuse_a_link_a_channel_cannot_carry(graph, link)
 }
 
-/// A port of a node type the stream has described, as the other end of a link to judge: the spec
+/// A port of a node type the project has described, as the other end of a link to judge: the spec
 /// an add with no input values places a node of the type by, and what the type's ports of the
 /// port's direction declare, both read before the graph's lock is taken; the port's declaration
 /// is found among them under the current name the placed node gives the port.
@@ -655,11 +655,11 @@ impl Drop for NodeHeldForOneJudgment<'_> {
 }
 
 /// What a connect made now would make of each of `links`, in their order, at `level`, a level of
-/// a placed stream as its graph document holds it, each node by its UUID there, made nowhere:
+/// a placed comp as its graph document holds it, each node by its UUID there, made nowhere:
 /// the verdict [`the_verdict_connect_takes_in`] takes among the level's nodes, built from the
 /// node types `node_types` resolves, as a load builds them, with the links it holds and each of
 /// `links` before it that the connect would make. Only the level is built, so a check reaching
-/// across the placed stream's ports does not judge the link. A link reaching a node that runs
+/// across the placed comp's ports does not judge the link. A link reaching a node that runs
 /// as no node of its own, or one that is not built, such as one whose type is not described, is
 /// judged only as it is made; one reaching a node the level does not hold is refused.
 pub(in crate::core::runtime) fn what_a_connect_makes_of_each_link_at_a_placed_level(
@@ -700,7 +700,7 @@ pub(in crate::core::runtime) fn what_a_connect_makes_of_each_link_at_a_placed_le
         .collect()
 }
 
-/// What one node of a placed stream's level is in the graph that level runs as.
+/// What one node of a placed comp's level is in the graph that level runs as.
 enum NodeOfAPlacedLevel {
     /// It is built, under this id.
     Built(NodeRunId),
@@ -720,7 +720,7 @@ impl NodeOfAPlacedLevel {
     }
 }
 
-/// The graph `level`, a level of a placed stream as its graph document holds it, runs as, made
+/// The graph `level`, a level of a placed comp as its graph document holds it, runs as, made
 /// nowhere, and what each of its nodes is in it, by its UUID: each node that runs as a node of
 /// its own and whose type `node_types` describes, built, and each link of the level between two
 /// built nodes, as a saved graph holds it.
@@ -758,7 +758,7 @@ fn the_graph_a_placed_level_runs_as(
     (graph, node_of_each_node)
 }
 
-/// The id `node`, a node of a placed stream's level, is built under in `graph`; refused when its
+/// The id `node`, a node of a placed comp's level, is built under in `graph`; refused when its
 /// type is not described or a load would not add it.
 fn the_node_a_placed_level_builds(
     graph: &mut Graph,

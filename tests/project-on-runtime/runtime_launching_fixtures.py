@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """The integration suite's fixtures that start `tatolabd` and `tatolab`, and run
-streams on them; `conftest.py` registers them and says how a test uses them."""
+projects on them; `conftest.py` registers them and says how a test uses them."""
 
 from __future__ import annotations
 
@@ -81,7 +81,7 @@ def start_tatolabd(
     `start_tatolabd(*, extra_environment=None, working_directory=None,
     wait_until_serving=True, ends_with_its_standard_input=False) -> TatolabdUnderTest`:
     - `extra_environment` is laid over the test's environment, a `None` value
-      unsetting that variable; every stream's node interpreters inherit it;
+      unsetting that variable; every project's node interpreters inherit it;
     - `working_directory` defaults to a fresh directory of the test's own;
     - with `wait_until_serving`, returns once the local API answers, and a
       `tatolabd` that exits first fails the test. A second `tatolabd` while one
@@ -138,7 +138,7 @@ def start_tatolabd_running_project(
     `start_tatolabd_running_project(comp_or_graph, *,
     project_directory=None, node_interpreter=None, extra_environment=None,
     working_directory=None) -> TatolabdUnderTest`. `extra_environment` and
-    `working_directory` are `tatolabd`'s, so the stream's node interpreters
+    `working_directory` are `tatolabd`'s, so the project's node interpreters
     inherit the environment. Returns as soon as `tatolab open` is started, its
     load not awaited: the run is `tatolabd.project_runs[-1]`, and
     `await_loaded()` on it waits for the load, while a refused load ends that
@@ -361,7 +361,7 @@ def run_tatolab(
 def run_tatolab_observation_verb(
     runtime_unit: RuntimeUnitUnderTest, private_machine_directories: PrivateMachineDirectories
 ) -> "Callable[..., subprocess.CompletedProcess[str]]":
-    """Run a `tatolab` verb (`graph`, `streams`, `logs`, ...) against this test's runtime.
+    """Run a `tatolab` verb (`graph`, `comps`, `logs`, ...) against this test's runtime.
 
     `run_tatolab_observation_verb(*verb_arguments, timeout=60.0)`: the runtime
     unit's `bin/tatolab`, in this test's machine environment, to completion.

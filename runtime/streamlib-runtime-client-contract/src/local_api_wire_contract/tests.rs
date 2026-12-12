@@ -421,7 +421,7 @@ fn a_refusal_from_a_runtime_that_sends_no_code_reads_as_refused() {
 #[test]
 fn a_refusal_names_a_file_place_and_a_suggested_call_as_the_wire_spells_them() {
     let refusal = ControlOperationRefusalOnTheWire {
-        refused_params_pointer: Some("/operations/0/stream".to_owned()),
+        refused_params_pointer: Some("/operations/0/comp".to_owned()),
         refused_file: Some(ProjectFilePlaceOnTheWire {
             path: "nodes/blur.py".to_owned(),
             line: Some(4),
@@ -443,10 +443,7 @@ fn a_refusal_names_a_file_place_and_a_suggested_call_as_the_wire_spells_them() {
 
     let on_the_wire = serde_json::to_value(&refusal).unwrap();
 
-    assert_eq!(
-        on_the_wire["refused_params_pointer"],
-        "/operations/0/stream"
-    );
+    assert_eq!(on_the_wire["refused_params_pointer"], "/operations/0/comp");
     assert_eq!(
         on_the_wire["refused_file"],
         serde_json::json!({"path": "nodes/blur.py", "line": 4})

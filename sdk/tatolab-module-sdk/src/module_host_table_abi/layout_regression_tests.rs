@@ -357,7 +357,7 @@ fn the_v1_9_table_appends_its_host_memory_read_after_every_v1_8_field() {
     );
 }
 
-/// Minor 10 appends its stream-time conversion after the minor 9 read.
+/// Minor 10 appends its project-time conversion after the minor 9 read.
 #[test]
 fn the_v1_10_table_appends_its_project_time_conversion_after_every_v1_9_field() {
     assert_eq!(

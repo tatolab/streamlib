@@ -90,7 +90,7 @@ impl PackagesTheRuntimeUnitCarries {
     }
 }
 
-/// The interpreter a project's streams run in: `<project>/.venv/bin/python`,
+/// The interpreter a project's comps run in: `<project>/.venv/bin/python`,
 /// taken as it is spelled, never resolved through its symlink.
 pub(crate) fn the_projects_venv_interpreter(project_directory: &Path) -> PathBuf {
     project_directory.join(".venv").join("bin").join("python")
@@ -152,7 +152,7 @@ pub(crate) enum ProjectVenvNotMade {
     /// Refused for the directory the caller gave, or cut short by the
     /// runtime's shutdown: nothing is recorded for it.
     Refused(Error),
-    /// The venv could not be made; the stream is recorded failed for this.
+    /// The venv could not be made; the project is recorded failed for this.
     Failed {
         /// uv's own words, or why uv never ran.
         failed_because: String,

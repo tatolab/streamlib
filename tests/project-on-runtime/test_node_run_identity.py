@@ -18,13 +18,13 @@ from project_runs_on_tatolabd import TatolabRunOfAProject
 DERIVED_IDENTITY_PATTERN = re.compile(r'node_class_import_path="([^"]+)"')
 
 NODE_TYPE_REGISTERED_LOG_LINE_FRAGMENT = (
-    "node type described in the stream's node interpreter registered"
+    "node type described in the project's node interpreter registered"
 )
 
 IDENTITY_STABLE_NODE_FILE = Path(__file__).with_name("identity_stable_node.py")
 
 IDENTITY_STABILITY_PROJECT_SOURCE = '''\
-"""One stream, adding one class."""
+"""One project, adding one class."""
 
 from identity_stable_node import IdentityStableNode
 from tatolab.sdk import CompBuilder, graph_generator
@@ -32,7 +32,7 @@ from tatolab.sdk import CompBuilder, graph_generator
 
 @graph_generator
 def identity_stability(comp_builder: CompBuilder) -> None:
-    """The stream the project loads."""
+    """The project the project loads."""
     comp_builder.add(IdentityStableNode)
 '''
 
@@ -42,7 +42,7 @@ from tatolab.sdk import CompBuilder, graph_generator
 
 @graph_generator
 def an_importable_node(comp_builder: CompBuilder) -> None:
-    """The same stream, one import line different — the fix the refusal names."""
+    """The same project, one import line different — the fix the refusal names."""
     from zero_argument_process_node import ZeroArgumentProcess
 
     comp_builder.add(ZeroArgumentProcess)
@@ -119,7 +119,7 @@ def identity_under(
     it."""
     project_directory = make_tatolab_project(
         {
-            "stream.py": IDENTITY_STABILITY_PROJECT_SOURCE,
+            "project.py": IDENTITY_STABILITY_PROJECT_SOURCE,
             "identity_stable_node.py": IDENTITY_STABLE_NODE_FILE.read_text(),
         },
     )

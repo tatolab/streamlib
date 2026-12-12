@@ -169,7 +169,7 @@ pub struct OutputPortViewerHeldOpen {
     _surface_share_access_of_the_viewer: SurfaceShareAccessOfAViewer,
     /// Dropped after the channel closes, so the node fuses again only once nothing reads it.
     _shader_node_image_read_by_this_viewer: Option<ShaderNodeImageReadByAViewer>,
-    /// The display view the viewer reads, taken out of the stream once its channel closes.
+    /// The display view the viewer reads, taken out of the project once its channel closes.
     _display_view_drawn_for_this_viewer: Option<DisplayViewDrawnForAViewer>,
 }
 
@@ -388,7 +388,7 @@ struct ThePortAViewerReads {
     pin_type: Option<PinType>,
 }
 
-/// The running port output `port_name` of the node `node_id` names in `graph`, of the stream
+/// The running port output `port_name` of the node `node_id` names in `graph`, of the comp
 /// `project_id`: the port `running_port_a_fragments_output_reads` names where `node_id` is a
 /// fragment. Refused for a node the stream does not hold, a port it does not have or does not
 /// run, and a port carrying Bundle frames.
@@ -425,7 +425,7 @@ fn the_port_a_viewer_reads(
     })
 }
 
-/// The node of the stream's graph whose UUID is `node_id`, refused listing the nodes it holds
+/// The node of the comp's graph whose UUID is `node_id`, refused listing the nodes it holds
 /// when there is none.
 fn the_node_with_the_id<'graph>(
     graph: &'graph Graph,
@@ -439,7 +439,7 @@ fn the_node_with_the_id<'graph>(
         .find(|node| node.node_uuid.to_string() == node_id)
     else {
         return Err(Error::NodeNotFound(format!(
-            "no node in the project `{project_id}` has the id `{node_id}`. The stream \
+            "no node in the project `{project_id}` has the id `{node_id}`. The comp \
              `{project_id}` holds: {}",
             names_listed_for_a_refusal(
                 graph
@@ -454,7 +454,7 @@ fn the_node_with_the_id<'graph>(
     Ok(node)
 }
 
-/// Refuse a viewer of output `port_name` of `node`, in the stream `project_id`, when the node
+/// Refuse a viewer of output `port_name` of `node`, in the project `project_id`, when the node
 /// has no such output or does not run; a node that does not run is refused for its failure,
 /// or else for `why_a_node_that_has_not_failed_does_not_run`.
 fn refuse_a_viewer_of_a_port_the_node_does_not_run_or_have(

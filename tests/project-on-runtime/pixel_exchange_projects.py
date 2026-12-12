@@ -1,10 +1,10 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The streams `test_pixel_exchange.py` starts on `tatolabd`.
+"""The projects `test_pixel_exchange.py` starts on `tatolabd`.
 
 A standalone probe acquires its own surface and reports from `setup`, so its
-stream is the probe alone. The end-to-end scenarios put the test pattern module
+project is the probe alone. The end-to-end scenarios put the test pattern module
 in front of one or two Python nodes.
 """
 

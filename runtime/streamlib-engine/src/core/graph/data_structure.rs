@@ -73,7 +73,7 @@ pub struct Graph {
     /// Each top-level comp an open project's root leaves out, since its document does not read.
     comps_that_do_not_read: Vec<streamlib_project_repository::CompThatDoesNotRead>,
 
-    /// The node types this graph's stream resolves.
+    /// The node types this graph's comp resolves.
     node_types_this_project_resolves: Arc<NodeTypesOneProjectResolves>,
 
     /// The cast names of the nodes the loaded graph drew that the runtime does
@@ -100,7 +100,7 @@ pub enum WhyTheNodeLeaves {
     /// Removed from the graph: every value set live on its inputs is forgotten, and the
     /// project's store forgets each kept one.
     Removed,
-    /// Torn down as its stream's run ends — the stream unloaded, or held from its document
+    /// Torn down as its comp's run ends — the comp unloaded, or held from its document
     /// after a refused start — to be put back as the graph held it: every value set live on its
     /// inputs is held.
     TornDownWithItsProjectsRun,
@@ -208,7 +208,7 @@ impl Graph {
         Self::new_resolving_node_types_through(Arc::new(NodeTypesOneProjectResolves::new()))
     }
 
-    /// Create a new empty Graph that resolves node types through its stream's lookup.
+    /// Create a new empty Graph that resolves node types through its comp's lookup.
     pub fn new_resolving_node_types_through(
         node_types_this_project_resolves: Arc<NodeTypesOneProjectResolves>,
     ) -> Self {
@@ -218,7 +218,7 @@ impl Graph {
         )
     }
 
-    /// Create a new empty Graph of a stream, resolving node types through its stream's lookup
+    /// Create a new empty Graph of a comp, resolving node types through its comp's lookup
     /// and holding `live_input_values`, empty, as the values set live on its inputs.
     pub(crate) fn new_of_a_project(
         node_types_this_project_resolves: Arc<NodeTypesOneProjectResolves>,
@@ -301,7 +301,7 @@ impl Graph {
         })
     }
 
-    /// Each `GraphInput` of this graph, each at its stream's top level.
+    /// Each `GraphInput` of this graph, each at its comp's top level.
     pub fn every_graph_input(&self) -> impl Iterator<Item = &GraphNode> {
         self.digraph
             .node_weights()
@@ -418,7 +418,7 @@ impl Graph {
         dropped
     }
 
-    /// The node types this graph's stream resolves.
+    /// The node types this graph's comp resolves.
     pub fn node_types_this_project_resolves(&self) -> &Arc<NodeTypesOneProjectResolves> {
         &self.node_types_this_project_resolves
     }
@@ -475,7 +475,7 @@ impl Graph {
         self.state = state;
     }
 
-    /// The id of the stream this graph was loaded as, if it was loaded as one.
+    /// The id of the comp this graph was loaded as, if it was loaded as one.
     pub fn loaded_project_id(&self) -> Option<&str> {
         self.loaded_project_id.as_deref()
     }
@@ -500,7 +500,7 @@ impl Graph {
         self.comp_display_name = display_name;
     }
 
-    /// The clock the stream this graph was loaded as runs on.
+    /// The clock the comp this graph was loaded as runs on.
     pub fn project_clock_spec(&self) -> ProjectClockSpec {
         self.project_clock_spec
     }
@@ -598,7 +598,7 @@ impl Graph {
         }
     }
 
-    /// Record the clock the stream this graph was loaded as runs on.
+    /// Record the clock the comp this graph was loaded as runs on.
     pub fn set_project_clock_spec(&mut self, project_clock_spec: ProjectClockSpec) {
         self.project_clock_spec = project_clock_spec;
     }
@@ -648,7 +648,7 @@ impl std::fmt::Display for Graph {
 
 impl Graph {
     /// Render this graph as the `graph` operation answers it, on the machine named
-    /// `machine`: the graph as it was given, so the stream's function node pool
+    /// `machine`: the graph as it was given, so the comp's function node pool
     /// renders under `function_node_pool` rather than as a node, and each link
     /// it carries renders once, as the link it was given. A viewer's display view and its
     /// links, the viewer's rather than the stream's, render not at all.
@@ -726,7 +726,7 @@ impl Graph {
     /// carries one link through the function node pool rendered once as that
     /// link, where the link into the pool stands; each says what it converts
     /// and warns of as the judgment of its two typed ends does. A link of a viewer's display
-    /// view is the viewer's, not the stream's, and is left out.
+    /// view is the viewer's, not the project's, and is left out.
     fn links_rendered_as_given(&self, node_names: &NodeNamesByNodeRunId) -> Vec<LinkOutput> {
         let carried_links = the_links_carried_through_the_function_node_pool_of(self);
         let carried_link_wired_as = |link: &Link| {
@@ -765,7 +765,7 @@ impl Graph {
     }
 }
 
-/// The node `node_name` names once cast in `graph`, the graph of the stream
+/// The node `node_name` names once cast in `graph`, the graph of the comp
 /// `project_id`, refused by name — listing the nodes it holds — when there is
 /// none.
 pub(crate) fn node_named_or_refused<'graph>(

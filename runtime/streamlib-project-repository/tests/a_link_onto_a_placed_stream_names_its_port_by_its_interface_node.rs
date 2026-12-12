@@ -40,7 +40,7 @@ impl ProjectPlacingTitleInMain {
     }
 
     /// The project placing `title` from its import `titles`, which holds it, rather than from
-    /// its own streams.
+    /// its own projects.
     fn placing_it_from_an_import(main_links: Value) -> Self {
         let project = Self::placing(
             json!({ "asset": TITLE, "from": IMPORTED_PROJECT }),
@@ -395,7 +395,7 @@ fn a_link_naming_an_interface_node_the_placed_comp_does_not_hold_is_refused_by_n
         refusal,
         format!(
             "a link onto node `title` names its port by the `GraphInput` node \
-             {gone}, which the stream it places does not hold"
+             {gone}, which the comp it places does not hold"
         )
     );
 }
@@ -672,11 +672,11 @@ fn a_link_naming_the_placing_node_by_its_name_is_saved_naming_its_port_by_uuid()
     );
 }
 
-/// A stream an edit has staged, not yet written, is placed as staged: `main` reads `title` with
+/// A comp an edit has staged, not yet written, is placed as staged: `main` reads `title` with
 /// the port its staged `GraphInput` declares, while its document on disk still declares the
 /// earlier one, and a read with nothing staged places it from disk.
 ///
-/// Mental-revert: reading each placed stream from disk alone names the link onto `title` by the
+/// Mental-revert: reading each placed comp from disk alone names the link onto `title` by the
 /// port its document on disk declares.
 #[test]
 fn a_comp_an_edit_staged_is_placed_as_staged_rather_than_as_its_document_on_disk() {

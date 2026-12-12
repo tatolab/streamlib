@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The `bundle_type` of a placed `MakeBundle` or `BreakBundle`, over a real engine: `graph`
-//! serves it as a choice listing exactly the bundles its stream's node types declare, each by
+//! serves it as a choice listing exactly the bundles its project's node types declare, each by
 //! its name, and none while they declare none; a bundle it does not list is refused, and one it
 //! lists is set.
 
@@ -51,7 +51,7 @@ pub(super) fn the_project_describing_three_node_types_of_two_bundles(
     let loaded = engine
         .engine
         .loaded_project_of_the_id(project_id)
-        .expect("the stream is loaded");
+        .expect("the project is loaded");
     let node_types = loaded.node_types_this_project_resolves();
     for descriptor in [
         a_python_function_node_type(
@@ -73,7 +73,7 @@ pub(super) fn the_project_describing_three_node_types_of_two_bundles(
     ] {
         node_types
             .register_a_described_type_that_runs_no_node_for_a_test(descriptor, None)
-            .expect("the stream resolves the node type");
+            .expect("the project resolves the node type");
     }
 }
 
@@ -141,7 +141,7 @@ async fn the_bundle_type_served_on(
         .unwrap_or_else(|| panic!("`{node_name}` has a `bundle_type`: {node}"))
 }
 
-/// Both nodes, placed before the stream's node types are described and after, offer exactly the
+/// Both nodes, placed before the comp's node types are described and after, offer exactly the
 /// two bundles they declare, each once and by its name, a List's element among them.
 ///
 /// Mental-revert: serving the setting as its node type declares it lists no bundle, and reading
@@ -159,7 +159,7 @@ async fn a_placed_make_or_break_bundle_offers_exactly_the_bundles_its_project_de
         assert_eq!(
             the_bundle_type_served_on(&engine, &project_id, node).await,
             none_on_offer,
-            "a stream whose node types declare no bundle offers none"
+            "a project whose node types declare no bundle offers none"
         );
     }
 
@@ -204,9 +204,9 @@ async fn a_bundle_only_a_class_a_view_shadows_declares_is_not_offered() {
     let loaded = engine
         .engine
         .loaded_project_of_the_id(&project_id)
-        .expect("the stream is loaded");
+        .expect("the project is loaded");
     let node_types = loaded.node_types_this_project_resolves();
-    // The view's type as the stream resolves it: its folder's, or the UUID its manifest is
+    // The view's type as the project resolves it: its folder's, or the UUID its manifest is
     // given once its project opens.
     let [the_view] = node_types
         .descriptors_of_the_view_types_this_comps_project_brings()
@@ -227,7 +227,7 @@ async fn a_bundle_only_a_class_a_view_shadows_declares_is_not_offered() {
     ] {
         node_types
             .register_a_described_type_that_runs_no_node_for_a_test(descriptor, None)
-            .expect("the stream resolves the node type");
+            .expect("the project resolves the node type");
     }
 
     let offered = the_bundle_type_served_on(&engine, &project_id, "make").await;
@@ -241,7 +241,7 @@ async fn a_bundle_only_a_class_a_view_shadows_declares_is_not_offered() {
     );
 }
 
-/// A bundle the stream's node types do not declare is refused naming the bundles on offer, and
+/// A bundle the project's node types do not declare is refused naming the bundles on offer, and
 /// nothing is saved; one on offer is set, and types the node's ports by it.
 ///
 /// Mental-revert: a choice among any type takes the bundle no node type declares.

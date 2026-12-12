@@ -27,7 +27,7 @@ pub enum NodeFailureCause {
     HelperProcessKeepsDying,
     /// Its helper process died, and too many times in a row a new one could not be started.
     HelperProcessNotRestarted,
-    /// It paces its own callbacks in a stream whose clock steps.
+    /// It paces its own callbacks in a project whose clock steps.
     PacesItselfInASteppedClock,
     /// Its `setup()` returned an error.
     SetupRefused,

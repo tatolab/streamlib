@@ -97,7 +97,7 @@ struct NodeSchedulingLoopHostInThisHelper {
     node_interpreter: Py<PyAny>,
     link_data_access: Py<PythonNodeLinkDataAccess>,
     lifecycle_command_arrival_fd: RawFd,
-    /// Whether the stream's clock may run behind the step barrier, so the
+    /// Whether the project's clock may run behind the step barrier, so the
     /// node's callbacks count on the step ledger.
     project_clock_may_step: bool,
     /// Latched once a command or a Python exception stops the loop.

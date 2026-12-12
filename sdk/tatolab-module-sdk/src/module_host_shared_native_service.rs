@@ -94,7 +94,7 @@ impl ModuleHostSharedNativeServiceLease {
         &self.endpoint_socket_path
     }
 
-    /// The stream the lease was granted to.
+    /// The project the lease was granted to.
     pub fn tenant_project_id(&self) -> &str {
         &self.tenant_project_id
     }

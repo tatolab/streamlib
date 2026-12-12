@@ -28,7 +28,7 @@ manual_fixture!(materialize_node);
 manual_fixture!(ignored_connect_node);
 manual_fixture!(display_named_node);
 
-/// An engine with one empty stream loaded under the name an `App` gives its
+/// An engine with one empty project loaded under the name an `App` gives its
 /// own, its project in `project_directory`.
 fn an_engine_loading_one_empty_project(
     project_directory: &std::path::Path,
@@ -99,10 +99,10 @@ fn app_add_matches_the_comps_add_node_snapshot() {
     let (_runner, stream) = an_engine_loading_one_empty_project(project_directory.path());
     stream
         .add_node(NodeSpec::new(alpha_ref, config.clone()))
-        .expect("stream add alpha");
+        .expect("project add alpha");
     stream
         .add_node(NodeSpec::new(beta_ref, config))
-        .expect("stream add beta");
+        .expect("project add beta");
     let comp_snapshot = normalize_node_uuids(&stream.to_json().expect("stream graph json"));
 
     assert_eq!(
@@ -111,8 +111,8 @@ fn app_add_matches_the_comps_add_node_snapshot() {
     );
 }
 
-/// `App::connect` is a faithful pass-through of its stream's `connect`: on
-/// the same stream, with the same endpoints, the two calls return the
+/// `App::connect` is a faithful pass-through of its project's `connect`: on
+/// the same project, with the same endpoints, the two calls return the
 /// identical error.
 /// This holds regardless of what the runtime decides (it neither swallows nor
 /// rewraps the error), so it stays valid across the engine connect() fix.
@@ -139,7 +139,7 @@ fn app_connect_is_a_faithful_passthrough_of_the_projects_connect() {
     assert_eq!(
         format!("{:?}", via_app),
         format!("{:?}", via_project),
-        "App::connect must return exactly what the stream's connect returns"
+        "App::connect must return exactly what the project's connect returns"
     );
 }
 

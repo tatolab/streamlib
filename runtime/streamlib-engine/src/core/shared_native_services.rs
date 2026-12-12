@@ -71,7 +71,7 @@ pub struct SharedNativeServiceOffer {
     pub service_name: String,
     /// The executable, from the runtime unit.
     pub executable: PathBuf,
-    /// Where it keeps what outlives it, such as each stream's browser profile.
+    /// Where it keeps what outlives it, such as each project's browser profile.
     pub state_directory: PathBuf,
     /// The most leases one process of the service takes before a lease
     /// starts another process of it; `None` runs one process for every

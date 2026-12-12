@@ -302,7 +302,7 @@ fn a_viewer_of_a_bundle_holding_a_texture_is_refused_naming_the_member() {
     );
 }
 
-/// A viewer names its node by id, so a name or an id the stream does not
+/// A viewer names its node by id, so a name or an id the project does not
 /// hold is refused, listing each node's id beside its name, and a port the
 /// node lacks is refused listing the ports it has.
 #[test]
@@ -875,7 +875,7 @@ const LOOK_CAMERA_UUID: &str = "6f0a1c52-3d0e-4c1b-9a43-6a0c1f8f0a02";
 /// A viewer opened on a subgraph's Output, by the subgraph node's id as the graph draws it, reads
 /// what the running node behind that Output writes, as Preview opens a view wired to a subgraph.
 ///
-/// Mental-revert: looking the id up among the running nodes alone refuses it as a node the stream
+/// Mental-revert: looking the id up among the running nodes alone refuses it as a node the project
 /// does not hold, and Preview stays black.
 #[test]
 #[serial]
@@ -891,7 +891,7 @@ fn a_viewer_of_an_output_of_a_subgraph_reads_what_the_running_node_behind_it_wri
             project_directory.path(),
             "a",
         ))
-        .expect("the stream loads");
+        .expect("the project loads");
     stream
         .reconcile_the_live_graph_to_the_graph_document_from_synchronous_code(
             serde_json::json!({
@@ -914,7 +914,7 @@ fn a_viewer_of_an_output_of_a_subgraph_reads_what_the_running_node_behind_it_wri
             }),
             LinksAReconcileMakes::EachAsASavedGraphsLink,
         )
-        .expect("the stream takes the subgraph");
+        .expect("the comp takes the subgraph");
 
     let mut instance = NodeInstance::new(Box::new(
         <MockOutputOnlyNode::Node as crate::core::GeneratedNode>::from_config(Default::default())

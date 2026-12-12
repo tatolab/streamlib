@@ -16,7 +16,7 @@ const READ_WITHIN: Duration = Duration::from_secs(10);
 
 const COUNTING_NODE_UUID: &str = "6e6e6e6e-6e6e-4e6e-8e6e-6e6e6e6e6e6e";
 
-/// A project whose stream `main` holds one [`NodeCountingItsBuilds`] named `counting`, its
+/// A project whose comp `main` holds one [`NodeCountingItsBuilds`] named `counting`, its
 /// `level` 0.25.
 fn a_project_whose_main_comp_holds_a_node_counting_its_builds() -> ProjectWithGraphDocuments {
     register_the_node_counting_its_builds_once();

@@ -290,7 +290,7 @@ mod tests {
             !serde_json::to_string(&ev)
                 .unwrap()
                 .contains("\"project_id\""),
-            "a record no stream emitted carries no stream key"
+            "a record no project emitted carries no project key"
         );
     }
 }

@@ -1,8 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A convert node a project places by hand inside a placed stream is judged there by the
-//! settings it holds, as at the stream's own level.
+//! A convert node a project places by hand inside a placed comp is judged there by the
+//! settings it holds, as at the project's own level.
 
 use streamlib_runtime_client_contract::local_api_wire_contract::ControlOperationRefusalCode;
 

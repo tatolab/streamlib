@@ -40,8 +40,8 @@ impl<'a> TraversalSourceMut<'a> {
                 .find(|node| node.node_type == spec.name && node.stands())
         {
             return Err(Error::GraphError(format!(
-                "node `{name}` cannot be of the view type `{}`: node `{}` ({}) of the stream \
-                 already holds it, and a stream holds one node of each view",
+                "node `{name}` cannot be of the view type `{}`: node `{}` ({}) of the project \
+                 already holds it, and a project holds one node of each view",
                 spec.name, holder.display_name, holder.node_uuid
             )));
         }
@@ -110,7 +110,7 @@ impl<'a> TraversalSourceMut<'a> {
                 ));
             } else if registry_miss {
                 state.hold_as_a_placeholder(format!(
-                    "its type `{}` is not one its stream's node types know, so the node is held \
+                    "its type `{}` is not one its project's node types know, so the node is held \
                      as written and runs nothing",
                     node_mut.node_type
                 ));
@@ -376,7 +376,7 @@ mod tests {
         );
     }
 
-    /// A node added straight to a graph whose type no node type of its stream knows is held as
+    /// A node added straight to a graph whose type no node type of its comp knows is held as
     /// written and reads as `node_type_not_described`, naming its type.
     ///
     /// Mental-revert: a registry miss that is not held as a placeholder leaves the node pending
@@ -414,7 +414,7 @@ mod tests {
                 .contains("nodes.nobody:NodeNobodyWrote")
                 && diagnostics[0]
                     .words
-                    .contains("not one its stream's node types know"),
+                    .contains("not one its project's node types know"),
             "{diagnostics:?}"
         );
     }

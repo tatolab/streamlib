@@ -517,7 +517,7 @@ impl ShaderNodeNativeEvaluator {
         })
     }
 
-    /// The seconds of stream time from the first frame the node drew to the
+    /// The seconds of project time from the first frame the node drew to the
     /// frame stamped `timestamp_ns`: every frame's own time, counted from the
     /// node's start so it stays precise as a 32-bit float.
     fn seconds_from_the_first_frame_to(&mut self, timestamp_ns: i64) -> f32 {

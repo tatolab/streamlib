@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The stream of the float picture CPU read: a drawing source and a reading sink."""
+"""The project of the float picture CPU read: a drawing source and a reading sink."""
 
 from tatolab.sdk import CompBuilder, graph_generator
 

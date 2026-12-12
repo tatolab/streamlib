@@ -888,7 +888,7 @@ def test_a_continuous_node_with_no_interval_never_runs_faster_than_the_floor(
 def test_links_handed_to_a_helper_running_no_function_node_pool_are_refused_naming_the_cause(
     stand_in_parent,
 ):
-    """A `carry_links` reaches only the stream's function node pool: any other node is set up
+    """A `carry_links` reaches only the project's function node pool: any other node is set up
     with its input values alone and takes no change but through `set_input_values`.
 
     Fail-without-fix: the carries are handed to a node that reads none of them, and the parent

@@ -281,7 +281,7 @@ def test_a_setting_a_python_class_holds_reads_its_value_again_once_its_link_is_r
 def test_a_typed_node_built_with_input_values_starts_with_them_and_reopens_with_them(
     start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
-    """A typed function node the stream builder gave `gain` 0.5 through `input_values`
+    """A typed function node the project builder gave `gain` 0.5 through `input_values`
     scales its level 1.0 to 0.5 from its first call, `graph` shows the 0.5 as the value its
     document saved, and the project stopped and opened again reads 0.5 again.
     """

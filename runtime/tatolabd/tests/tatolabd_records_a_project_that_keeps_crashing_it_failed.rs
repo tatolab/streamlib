@@ -1,9 +1,9 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A recorded stream that keeps crashing `tatolabd` is recorded failed, GPU-free:
-//! the crash-on-demand test node crashes the runtime while its stream loads,
-//! twice, and the next start lists the stream failed with its reason and
+//! A recorded project that keeps crashing `tatolabd` is recorded failed, GPU-free:
+//! the crash-on-demand test node crashes the runtime while its project loads,
+//! twice, and the next start lists the project failed with its reason and
 //! skips it; a `reload_project` of its project retries it past its crash, to the
 //! GPU the runtime is left without, which fails it for that reason instead. Built with
 //! `--features machine-directories-under-a-test-root`, which registers the
@@ -131,7 +131,7 @@ fn a_project_crashing_the_runtime_twice_is_failed_named_with_its_reason_and_a_ru
     assert!(
         standard_error.contains(&format!("the project `{retried_project_id}` failed: "))
             && standard_error.contains("the engine could not give the stream its GPU context"),
-        "the retry did not load the stream past its crash to the GPU this runtime was left \
+        "the retry did not load the project past its crash to the GPU this runtime was left \
          without:\n{standard_error}"
     );
     assert!(

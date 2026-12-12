@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The graph, logs and stream tools: a stream's graph and the reason a link was refused, a
+//! The graph, logs and comp tools: a comp's graph and the reason a link was refused, a
 //! project's logs, the project actions and the refusals they answer, and each listing state on the
 //! wire.
 
@@ -119,7 +119,7 @@ async fn tools_call_logs_refuses_a_call_naming_no_project_a_relative_one_or_a_ma
 /// carrying them reached the runtime, one without them was refused before.
 const THE_STUB_RUNTIMES_PROJECT_ACTION_REFUSAL: &str = "takes no project action";
 
-/// Every stream tool refuses an argument it does not take, a required one
+/// Every project tool refuses an argument it does not take, a required one
 /// missing, a relative project directory and a level that is not one of
 /// the three, naming what is wrong, before any project action runs.
 #[tokio::test]

@@ -8,7 +8,7 @@ A project with no `.venv` is loaded over the local API by a `tatolabd` whose
 unit's own `bin/uv` makes the venv, from the project's `pyproject.toml` and
 `.python-version`. The project's one graph document names a node whose module
 raises as it imports, so the describe of its type runs in the venv uv made and
-answers its traceback, and no stream starts: needs no GPU.
+answers its traceback, and no project starts: needs no GPU.
 A load whose sync waits on a package index that never answers is canceled with
 `tatolab cancel`: uv is killed, no `.venv` is left, and the action ends
 `canceled`.

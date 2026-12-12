@@ -28,11 +28,11 @@ use crate::iceoryx2::Iceoryx2Node;
 pub(crate) struct LoadedProjectARuntimeContextBelongsTo {
     /// The runtime id, stream id and tag the stream's events carry.
     pub(crate) identity: LoadedProjectIdentity,
-    /// The directory the stream's project lives in.
+    /// The directory the project's project lives in.
     pub(crate) project_directory: Arc<std::path::Path>,
-    /// How far the stream's own shutdown has gone.
+    /// How far the project's own shutdown has gone.
     pub(crate) shutdown_escalation: ShutdownEscalationOfOneProject,
-    /// What the stream's teardown is waiting on, read by its watchdog.
+    /// What the project's teardown is waiting on, read by its watchdog.
     pub(crate) teardown_progress_note: TeardownProgressNoteOfOneProject,
     /// Where the records the stream's threads emit go.
     pub(crate) log_route: Arc<ProjectLogRouteEntry>,
@@ -43,7 +43,7 @@ pub(crate) struct LoadedProjectARuntimeContextBelongsTo {
     /// across its helpers and its loads.
     pub(crate) function_node_states:
         Arc<crate::core::runtime::FunctionNodeStatesCarriedForOneProject>,
-    /// The project store of every project this runtime opened, the stream's own among them.
+    /// The project store of every project this runtime opened, the comp's own among them.
     pub(crate) project_stores: Arc<super::ProjectStoresOpenInThisRuntime>,
 }
 
@@ -76,7 +76,7 @@ impl StoreOfOneNodeOpenedOnFirstUse {
 #[derive(Clone)]
 pub struct RuntimeContext {
     pub(crate) gpu: GpuContext,
-    /// The clock this context's stream runs on; `now_ns` is stream time.
+    /// The clock this context's project runs on; `now_ns` is project time.
     pub project_clock: Arc<ProjectClock>,
     /// Unique identifier for this runtime instance.
     runtime_id: Arc<RuntimeUniqueId>,
@@ -115,7 +115,7 @@ pub struct RuntimeContext {
     /// The native services the runtime's host offered every node.
     shared_native_services:
         Arc<crate::core::shared_native_services::SharedNativeServicesOfTheEngine>,
-    /// The loaded stream this context serves.
+    /// The loaded project this context serves.
     loaded_project: Arc<LoadedProjectARuntimeContextBelongsTo>,
 }
 
@@ -206,12 +206,12 @@ impl RuntimeContext {
         &self.runtime_directory
     }
 
-    /// The id of the stream this context serves.
+    /// The id of the project this context serves.
     pub fn project_id(&self) -> &str {
         &self.loaded_project.identity.project_id
     }
 
-    /// The project directory of the stream this context serves.
+    /// The project directory of the project this context serves.
     pub fn comp_project_directory(&self) -> &std::path::Path {
         &self.loaded_project.project_directory
     }
@@ -239,27 +239,27 @@ impl RuntimeContext {
         .map_err(|refusal| crate::core::Error::Configuration(refusal.to_string()))
     }
 
-    /// The process-unique tag of the stream this context serves.
+    /// The process-unique tag of the project this context serves.
     pub fn project_tag(&self) -> LoadedProjectTag {
         self.loaded_project.identity.project_tag
     }
 
-    /// The runtime id and stream name this context's stream publishes its events under.
+    /// The runtime id and project name this context's project publishes its events under.
     pub fn loaded_project_identity(&self) -> &LoadedProjectIdentity {
         &self.loaded_project.identity
     }
 
-    /// How far the shutdown of the stream this context serves has gone.
+    /// How far the shutdown of the project this context serves has gone.
     pub fn this_projects_shutdown_escalation(&self) -> &ShutdownEscalationOfOneProject {
         &self.loaded_project.shutdown_escalation
     }
 
-    /// What the teardown of the stream this context serves is waiting on.
+    /// What the teardown of the project this context serves is waiting on.
     pub fn this_projects_teardown_progress_note(&self) -> &TeardownProgressNoteOfOneProject {
         &self.loaded_project.teardown_progress_note
     }
 
-    /// Where the records the threads of the stream this context serves emit go.
+    /// Where the records the threads of the project this context serves emit go.
     pub fn this_projects_log_route(&self) -> &Arc<ProjectLogRouteEntry> {
         &self.loaded_project.log_route
     }
@@ -272,7 +272,7 @@ impl RuntimeContext {
         self.loaded_project.capture_device_access_prompting
     }
 
-    /// The state of each stateful function node of the stream this context
+    /// The state of each stateful function node of the project this context
     /// serves, carried across its helpers and its loads.
     pub(crate) fn this_projects_function_node_states(
         &self,
@@ -550,7 +550,7 @@ impl<'a> RuntimeContextFullAccess<'a> {
     }
 
     /// Report the node running but not ready, in `reason`'s words — a setting
-    /// left unset, a file that is missing — in place of failing it: the stream
+    /// left unset, a file that is missing — in place of failing it: the comp
     /// keeps running and the graph shows `reason` on the node until
     /// [`Self::report_ready`]. An in-process node keeps its own outputs
     /// flowing meanwhile; the runtime sends transparent frames only for a node
@@ -803,14 +803,14 @@ mod one_off_acquisition_counting_tests {
                 project_directory.path(),
                 "main",
             ))
-            .expect("an empty stream loads");
-        stream.start().expect("the stream starts");
+            .expect("an empty project loads");
+        stream.start().expect("the project starts");
         body(
             &stream
                 .runtime_context_while_started()
-                .expect("a started stream carries its runtime context"),
+                .expect("a started project carries its runtime context"),
         );
-        stream.stop().expect("the stream stops");
+        stream.stop().expect("the project stops");
     }
 
     fn a_256_byte_storage_buffer() -> TensorStorageBufferLayout {
@@ -873,7 +873,7 @@ mod one_off_acquisition_counting_tests {
         });
     }
 
-    /// The stream's shared context belongs to no node, so it counts no
+    /// The project's shared context belongs to no node, so it counts no
     /// one-offs and refuses none by count.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[cfg_attr(

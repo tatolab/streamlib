@@ -10,6 +10,6 @@ from tatolab.sdk import CompBuilder, graph_generator
 
 @graph_generator
 def two_identity_stable_nodes(comp_builder: CompBuilder) -> None:
-    """Both nodes, in one stream."""
+    """Both nodes, in one project."""
     comp_builder.add(IdentityStableNode)
     comp_builder.add(SecondIdentityStableNode)

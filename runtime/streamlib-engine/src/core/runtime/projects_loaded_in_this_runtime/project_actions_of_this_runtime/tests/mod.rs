@@ -11,7 +11,7 @@ struct ProjectRemoveOutcome {
     pub project_id: String,
     /// Whether the stream was loaded and is now unloaded.
     pub unloaded: bool,
-    /// Whether the stream was recorded and its record is now gone.
+    /// Whether the project was recorded and its record is now gone.
     pub forgotten: bool,
 }
 
@@ -25,9 +25,9 @@ impl Runner {
         self.run_the_project_reporting_to(request, None, &is_the_machines_shutdown_requested)
     }
 
-    /// Forget the record of the stream whose id is `project_id` — one an earlier
+    /// Forget the record of the project whose id is `project_id` — one an earlier
     /// runtime wrote included — then unload it if it is loaded. Refused when the
-    /// runtime holds no stream of that id.
+    /// runtime holds no project of that id.
     fn remove_one_project(&self, project_id: &str) -> Result<ProjectRemoveOutcome> {
         let _one_project_action_at_a_time =
             self.project_actions.one_project_action_at_a_time.lock();
@@ -49,7 +49,7 @@ impl Runner {
         })
     }
 
-    /// Re-load every recorded stream not closed on this thread, as each project's
+    /// Re-load every recorded comp not closed on this thread, as each project's
     /// re-load at the start does.
     fn reload_every_recorded_project_not_closed_at_once(&self) -> Vec<ProjectReloadAtTheStart> {
         let Some(project_records) = self.project_records() else {
@@ -94,12 +94,12 @@ fn a_runner_recording_its_projects_in(projects_directory: Option<&Path>) -> Arc<
     if let Some(projects_directory) = projects_directory {
         runner
             .record_projects_in_the_state_directory(projects_directory)
-            .expect("the runner records its streams there");
+            .expect("the runner records its projects there");
     }
     runner
 }
 
-/// The graph a stream named `comp_name` holds: one node, `source`, with the output
+/// The graph a comp named `comp_name` holds: one node, `source`, with the output
 /// ports `out1` and `out2`.
 fn the_graph_of_a_comp_named(comp_name: &str) -> serde_json::Value {
     serde_json::json!({
@@ -112,7 +112,7 @@ fn the_graph_of_a_comp_named(comp_name: &str) -> serde_json::Value {
     })
 }
 
-/// The graph of a stream named `comp_name` holding a described source and a node of a
+/// The graph of a comp named `comp_name` holding a described source and a node of a
 /// type no module provides.
 fn the_graph_of_a_comp_naming_a_type_not_described(comp_name: &str) -> serde_json::Value {
     let mut graph = the_graph_of_a_comp_named(comp_name);
@@ -138,7 +138,7 @@ fn resolved_temporary_directory(temporary_directory: &tempfile::TempDir) -> Path
     std::fs::canonicalize(temporary_directory.path()).expect("a resolvable temporary directory")
 }
 
-/// A project of its own UUID whose streams are the graph documents under `streams/`, and
+/// A project of its own UUID whose comps are the graph documents under `comps/`, and
 /// whose `.venv/bin/python` is a shell script that answers the runtime's probe.
 struct ProjectWithGraphDocuments {
     project_directory: PathBuf,
@@ -219,7 +219,7 @@ impl ProjectWithGraphDocuments {
         .given_a_venv()
     }
 
-    /// Two projects with no venv whose stream `comp_name` computes to one stream id:
+    /// Two projects with no venv whose comp `comp_name` computes to one comp id:
     /// project UUIDs drawn until their hashes' six hex digits collide.
     fn two_with_no_venv_whose_ids_collide(comp_name: &str) -> (Self, Self) {
         let parent =
@@ -298,7 +298,7 @@ impl ProjectWithGraphDocuments {
         Self::the_comp_asset_in(self.project, comp_name)
     }
 
-    /// Where this project's graph document of the stream `comp_name` sits.
+    /// Where this project's graph document of the comp `comp_name` sits.
     fn graph_document_path_of(&self, comp_name: &str) -> PathBuf {
         self.path()
             .join("comps")
@@ -365,20 +365,20 @@ impl ProjectWithGraphDocuments {
     fn write_the_graph_document_bytes(&self, comp_name: &str, document: &str) {
         let path = self.graph_document_path_of(comp_name);
         create_directory_and_its_missing_parents_at_the_process_umask(
-            path.parent().expect("a streams directory"),
+            path.parent().expect("a projects directory"),
         )
-        .expect("the streams directory");
+        .expect("the projects directory");
         std::fs::write(path, document).expect("the graph document");
     }
 
-    /// Remove the graph document of the stream `comp_name`.
+    /// Remove the graph document of the comp `comp_name`.
     fn remove_the_graph_document(&self, comp_name: &str) {
         std::fs::remove_file(self.graph_document_path_of(comp_name))
             .expect("the graph document is removed");
     }
 
-    /// Make the graph documents under `streams/` exactly those of `projects_loading`, each
-    /// its stream's graph, and of `projects_unloadable`, each one that does not load.
+    /// Make the graph documents under `comps/` exactly those of `projects_loading`, each
+    /// its comp's graph, and of `projects_unloadable`, each one that does not load.
     fn hold_the_projects(&self, projects_loading: &[&str], projects_unloadable: &[&str]) {
         let _ = std::fs::remove_dir_all(self.path().join("comps"));
         for comp_name in projects_loading {
@@ -476,7 +476,7 @@ fn the_record_of(projects_directory: &Path, project_id: &str) -> ProjectRecord {
     the_current_record_in(projects_directory, project_id).expect("the record is there")
 }
 
-/// A record of the stream `comp_name` of `project`.
+/// A record of the project `comp_name` of `project`.
 fn a_record_of(project: &ProjectWithGraphDocuments, comp_name: &str) -> ProjectRecord {
     ProjectRecord::of_a_running_project(
         project.project_id_of(comp_name),
@@ -486,7 +486,7 @@ fn a_record_of(project: &ProjectWithGraphDocuments, comp_name: &str) -> ProjectR
 }
 
 /// Write `record` and load it recorded by the runtime, not started — what
-/// a recorded stream is between its load and its start.
+/// a recorded project is between its load and its start.
 fn a_recorded_project_loaded_without_its_start(
     runner: &Runner,
     projects_directory: &Path,
@@ -499,7 +499,7 @@ fn a_recorded_project_loaded_without_its_start(
 }
 
 /// Load `record` recorded by the runtime, not started, without writing it —
-/// a loaded stream whose record is gone — from a graph of one node.
+/// a loaded comp whose record is gone — from a graph of one node.
 fn a_project_loaded_from_an_unwritten_record(
     runner: &Runner,
     record: &ProjectRecord,
@@ -513,10 +513,10 @@ fn a_project_loaded_from_an_unwritten_record(
             &display_name,
             &graph,
         ))
-        .expect("the recorded stream loads")
+        .expect("the recorded project loads")
 }
 
-/// The stream `comp_name` of `project` loaded by a library host under the id a run
+/// The project `comp_name` of `project` loaded by a library host under the id a run
 /// records it under, not recorded and not started.
 fn a_project_its_host_loaded(
     runner: &Runner,
@@ -533,7 +533,7 @@ fn a_project_its_host_loaded(
                 project.location_of(comp_name),
             ),
         )
-        .expect("the host loads its stream")
+        .expect("the host loads its project")
 }
 
 fn refusal_of<T: std::fmt::Debug>(outcome: Result<T>) -> String {
@@ -543,7 +543,7 @@ fn refusal_of<T: std::fmt::Debug>(outcome: Result<T>) -> String {
     }
 }
 
-/// The one stream `run` took in, which runs, with its load's tag and its
+/// The one project `run` took in, which runs, with its load's tag and its
 /// node count.
 fn the_one_running_project_of(
     run: &ProjectRunOutcome,
@@ -559,11 +559,11 @@ fn the_one_running_project_of(
                 ..
             },
         ] => (stream, *project_tag, *node_count),
-        streams => panic!("the run took in one running stream, and took in {streams:?}"),
+        streams => panic!("the run took in one running project, and took in {streams:?}"),
     }
 }
 
-/// The one stream `run` took in, which is failed, and why.
+/// The one project `run` took in, which is failed, and why.
 fn the_one_failed_project_of(run: &ProjectRunOutcome) -> (&ProjectLoadedOrFailedByARun, &str) {
     match run.streams.as_slice() {
         [
@@ -572,7 +572,7 @@ fn the_one_failed_project_of(run: &ProjectRunOutcome) -> (&ProjectLoadedOrFailed
                 ..
             },
         ] => (stream, failed_because),
-        streams => panic!("the run took in one failed stream, and took in {streams:?}"),
+        streams => panic!("the run took in one failed project, and took in {streams:?}"),
     }
 }
 

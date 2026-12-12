@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The streams `test_graph_variables.py` starts on `tatolabd`."""
+"""The comps `test_graph_variables.py` starts on `tatolabd`."""
 
 from tatolab.sdk import GetVariable, SetVariable, CompBuilder, graph_generator
 from tatolab.testpattern import TestPatternSource

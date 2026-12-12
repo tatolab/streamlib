@@ -10,7 +10,7 @@ dependencies = [
     # sliced tensors included.
     "torch>=2.10",
     # YOLOv8n and its weights fetcher. Pulls opencv and its own dependency set
-    # — a detector is not a small dependency, and this stream is about what one
+    # — a detector is not a small dependency, and this project is about what one
     # costs to wire up, not about avoiding it.
     "ultralytics>=8.3",
 ]

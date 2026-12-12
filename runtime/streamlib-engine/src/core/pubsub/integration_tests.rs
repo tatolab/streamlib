@@ -59,7 +59,7 @@ fn number_of(event: &Event) -> usize {
     }
 }
 
-/// The stream `project_id`, tagged `project_tag`, loaded in the runtime
+/// The project `project_id`, tagged `project_tag`, loaded in the runtime
 /// `runtime_id`.
 fn a_loaded_project(runtime_id: &str, project_id: &str, project_tag: u32) -> LoadedProjectIdentity {
     LoadedProjectIdentity {
@@ -69,7 +69,7 @@ fn a_loaded_project(runtime_id: &str, project_id: &str, project_tag: u32) -> Loa
     }
 }
 
-/// The stream the tests that need one stream's topic publish on.
+/// The project the tests that need one project's topic publish on.
 fn the_test_project() -> LoadedProjectIdentity {
     a_loaded_project("Rpubsubtest", "main", 1)
 }
@@ -522,7 +522,7 @@ fn two_buses_share_no_events() {
 /// A stream's listener hears only its own stream's events — not another
 /// stream's in the same runtime, not a stream of the same name in another
 /// runtime, and not a stream loaded under its name in the same runtime, as one
-/// loaded after a stream its watchdog abandoned is.
+/// loaded after a project its watchdog abandoned is.
 ///
 /// Mental-revert: a topic built from the stream name alone delivers the other
 /// runtime's `main` to this listener; one built from the runtime id and the

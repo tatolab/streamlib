@@ -82,7 +82,7 @@ pub enum LoadedProjectHolding {
     /// A project's load, recorded in the runtime's state directory and
     /// re-loaded at its start until its project is closed or removed.
     RecordedByTheRuntime,
-    /// A stream a library host loaded — the Rust `App`, or a [`Runner`] in a
+    /// A project a library host loaded — the Rust `App`, or a [`Runner`] in a
     /// test — never recorded, and gone with its host process.
     LivesWithTheHostProcess,
 }
@@ -160,7 +160,7 @@ enum ProjectStartAfterItsLoad {
     /// The stream is held loaded from its document, its graph there to read and edit, nothing
     /// running and nothing claimed, since it failed before its start.
     HeldFromItsDocument,
-    /// The stream starts.
+    /// The project starts.
     Starts,
 }
 
@@ -229,7 +229,7 @@ impl ProjectAsALoadReadsIt {
         })
     }
 
-    /// Where the stream `comp_document` holds lives.
+    /// Where the comp `comp_document` holds lives.
     fn location_of(&self, comp_document: &ProjectCompDocument) -> ProjectLocation {
         ProjectLocation {
             project_directory: self.project_directory.clone(),
@@ -310,7 +310,7 @@ fn the_graph_a_comp_document_holds(
         .map_err(|not_read| why_it_holds_no_graph(format!("does not read: {not_read}")))?;
     comp_document
         .asset_written_in_it()
-        .map_err(|why| why_it_holds_no_graph(format!("names no stream asset: {why}")))?;
+        .map_err(|why| why_it_holds_no_graph(format!("names no comp asset: {why}")))?;
     let document_text = std::str::from_utf8(bytes)
         .map_err(|not_utf8| why_it_holds_no_graph(format!("is not UTF-8: {not_utf8}")))?;
     refuse_an_integer_literal_wider_than_64_bits(document_text)
@@ -324,7 +324,7 @@ fn the_graph_a_comp_document_holds(
     )
     .map_err(|not_resolved| {
         why_it_holds_no_graph(format!(
-            "holds a stream fragment that does not load: {not_resolved}"
+            "holds a comp fragment that does not load: {not_resolved}"
         ))
     })?;
     let graph = GraphSnapshot::from_graph_document(document)
@@ -357,7 +357,7 @@ fn the_graph_a_comp_document_holds(
 }
 
 /// Every UUID the graph documents of the project in `project_directory` name, each placed
-/// stream's held nodes among them under the UUIDs their placements give them, a superset of the
+/// comp's held nodes among them under the UUIDs their placements give them, a superset of the
 /// node UUIDs they hold; `None` when a document does not read or resolve, since a node it holds
 /// is unknown.
 fn every_node_uuid_the_graph_documents_of_the_project_hold(
@@ -434,7 +434,7 @@ fn the_graph_document_of_the_comp_at(
     Ok((project_file, comp_document))
 }
 
-/// The graph document of the stream at `location` as its project holds it on disk now, as the
+/// The graph document of the comp at `location` as its project holds it on disk now, as the
 /// JSON a reconcile of its live graph takes, or why it does not read.
 pub(in crate::core::runtime) fn the_graph_document_json_of_the_comp_at(
     location: &ProjectLocation,
@@ -462,7 +462,7 @@ fn the_display_name_of_the_comp_at(location: &ProjectLocation, project_id: &str)
 pub(crate) struct ProjectRunOutcome {
     /// The project the run was given.
     pub project_directory: PathBuf,
-    /// Each stream the run loaded or recorded failed.
+    /// Each project the run loaded or recorded failed.
     pub streams: Vec<ProjectLoadedOrFailedByARun>,
 }
 
@@ -477,12 +477,12 @@ pub(crate) struct ProjectLoadedOrFailedByARun {
     pub project_location: ProjectLocation,
     /// Whether it runs, or why it is failed.
     pub state: ProjectStateAfterItsRun,
-    /// Whether the run replaced the recorded stream of the same location.
+    /// Whether the run replaced the recorded comp of the same location.
     pub replaced_a_recorded_comp: bool,
 }
 
 impl ProjectLoadedOrFailedByARun {
-    /// The stream `record` records, in `state`.
+    /// The project `record` records, in `state`.
     fn of_the_record(
         record: ProjectRecord,
         display_name: String,
@@ -589,11 +589,11 @@ pub struct OpenProjectListing {
     pub capture_devices_whose_access_was_never_asked_for: Vec<PrivacyGatedCaptureDevice>,
     /// The project action working on it while one is queued or running.
     pub project_action_under_way: Option<ProjectActionWorkingOnAComp>,
-    /// Whether its stream time is held, loaded or as its record keeps it.
+    /// Whether its project time is held, loaded or as its record keeps it.
     pub project_time_held: bool,
 }
 
-/// How many of the runtime's crashes in a row a recorded stream is implicated
+/// How many of the runtime's crashes in a row a recorded project is implicated
 /// in before it is failed.
 pub const RUNTIME_CRASHES_IN_A_ROW_THAT_FAIL_A_PROJECT: u32 = 2;
 
@@ -663,14 +663,14 @@ struct OneCompAProjectActionLoads<'load> {
     capture_device_access_prompting: CaptureDeviceAccessPrompting,
     /// Why none of the stream's node code is read, every node held as written.
     why_none_of_its_node_code_is_read: Option<String>,
-    /// Whether its stream time is held.
+    /// Whether its project time is held.
     project_time_held: bool,
     /// Abandons the load once it reports true.
     is_interrupted: &'load dyn Fn() -> bool,
 }
 
 impl<'load> OneCompAProjectActionLoads<'load> {
-    /// The stream `record` records, shown as `display_name`, with the graph `graph` its
+    /// The comp `record` records, shown as `display_name`, with the graph `graph` its
     /// document holds, its load abandoned by a machine shutdown request.
     fn recorded_by(
         record: &'load ProjectRecord,
@@ -772,7 +772,7 @@ fn the_same_directory(first: &Path, second: &Path) -> bool {
     }
 }
 
-/// Record the stream `project_record` records failed for `failure`; a record not written is
+/// Record the project `project_record` records failed for `failure`; a record not written is
 /// logged.
 fn record_a_comp_held_from_its_document_failed(
     project_records: &ProjectRecordsInTheStateDirectory,
@@ -845,11 +845,11 @@ fn unload_a_project_an_action_took_back(stream: &Arc<LoadedProjectInThisRuntime>
 }
 
 /// Refuse the cancel of the running project action `running` when it unloads
-/// its streams: a close, removal or delete that has begun cannot be cut short.
+/// its projects: a close, removal or delete that has begun cannot be cut short.
 fn refuse_the_cancel_of_a_running_unload(running: &ProjectLifecycleAction) -> Result<()> {
     if running.kind.unloads_its_comps() {
         return Err(Error::Configuration(format!(
-            "the project action `{}` is a running {}, which has begun unloading its streams and \
+            "the project action `{}` is a running {}, which has begun unloading its projects and \
              cannot be cut short; it ends done",
             running.action_id,
             running.kind.as_str()

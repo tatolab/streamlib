@@ -4,9 +4,9 @@
 use super::*;
 
 impl Runner {
-    /// Run the scaled clock of the loaded stream whose id is `project_id` at
-    /// `scale` from now on; stream time carries on from where it stands. Live
-    /// only: the stream's graph document keeps the clock it names.
+    /// Run the scaled clock of the loaded project whose id is `project_id` at
+    /// `scale` from now on; project time carries on from where it stands. Live
+    /// only: the comp's graph document keeps the clock it names.
     pub fn set_project_clock_scale(
         &self,
         project_id: &str,

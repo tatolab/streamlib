@@ -6,7 +6,7 @@
 use super::*;
 
 impl CompGraphTransactionExecutor<'_> {
-    /// `placement`, a loaded stream an edit of the project's streams can reach through a
+    /// `placement`, a loaded comp an edit of the project's comps can reach through a
     /// placement, with a batch of graph edits opened on it, its graph staged as it stands.
     pub(super) fn a_placement_with_its_batch_open(
         &self,
@@ -26,7 +26,7 @@ impl CompGraphTransactionExecutor<'_> {
         .map_err(GraphTransactionRefusal::of_the_whole_transaction)
     }
 
-    /// Whether the level `request`, an action on the loaded stream `project_id`, edits holds, as
+    /// Whether the level `request`, an action on the loaded project `project_id`, edits holds, as
     /// the transaction has staged it, the node at each end of the link the request names, each
     /// named by its UUID and neither by the `as` of a node this transaction adds.
     pub(super) fn the_level_holds_both_ends_of_the_link_the_request_names(
@@ -55,7 +55,7 @@ impl CompGraphTransactionExecutor<'_> {
         the_level_holds_both_ends_by_uuid(&level_as_drawn, source, target, &staged.node_by_label)
     }
 
-    /// The level of the loaded stream `project_id` that `level`, a path of placed streams,
+    /// The level of the loaded comp `project_id` that `level`, a path of placed comps,
     /// reaches, as the transaction has staged each document on the way.
     pub(super) fn the_level_a_request_reaches(
         &self,
@@ -79,7 +79,7 @@ impl CompGraphTransactionExecutor<'_> {
                     return the_document_of_a_comp_of_the_open_project(stream, placed_comp)
                         .ok_or_else(|| {
                             format!(
-                                "an edit inside a placed stream is refused live: {DOCUMENTS_FIRST}"
+                                "an edit inside a placed comp is refused live: {DOCUMENTS_FIRST}"
                             )
                             .into()
                         });

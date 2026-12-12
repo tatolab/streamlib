@@ -60,8 +60,8 @@ jobs:
 
       # PEP 420: `tatolab` is a namespace package. A regular `tatolab/__init__.py`
       # would shadow every other distribution's `tatolab.*` portion installed
-      # beside it, and `tatolab/runtime/` is the lend's, never a stream venv's.
-      # Each listing is required to name the stream package's `__init__.py`, so
+      # beside it, and `tatolab/runtime/` is the lend's, never a project venv's.
+      # Each listing is required to name the project package's `__init__.py`, so
       # a distribution missing it, or an empty or unreadable listing, fails
       # rather than passing.
       - name: The tatolab-sdk wheel and sdist ship tatolab as a namespace package
@@ -70,14 +70,14 @@ jobs:
           unzip -Z1 sdk/tatolab-sdk/dist/*.whl > /tmp/stream-wheel-member-names.txt
           # An sdist's members sit under its `<name>-<version>/` directory.
           tar -tzf sdk/tatolab-sdk/dist/*.tar.gz | sed 's|^[^/]*/||' \
-            > /tmp/stream-sdist-member-names.txt
-          for member_names in /tmp/stream-wheel-member-names.txt /tmp/stream-sdist-member-names.txt; do
+            > /tmp/project-sdist-member-names.txt
+          for member_names in /tmp/project-wheel-member-names.txt /tmp/project-sdist-member-names.txt; do
             if ! grep -qx 'tatolab/sdk/__init__.py' "$member_names"; then
               echo "::error::$member_names does not list tatolab/sdk/__init__.py"
               exit 1
             fi
             if grep -q '^tatolab/runtime/' "$member_names"; then
-              echo "::error::$member_names lists tatolab/runtime/, which is the lend's and never a stream venv's"
+              echo "::error::$member_names lists tatolab/runtime/, which is the lend's and never a project venv's"
               exit 1
             fi
             if grep -qx 'tatolab/__init__.py' "$member_names"; then
@@ -183,7 +183,7 @@ jobs:
           sys.exit(0 if locked >= built else 1)
           EOF
           then
-            echo "::error::a scaffolded stream locks tatolab-sdk $locked_version, older than the $built_version this run built"
+            echo "::error::a scaffolded project locks tatolab-sdk $locked_version, older than the $built_version this run built"
             exit 1
           fi
 

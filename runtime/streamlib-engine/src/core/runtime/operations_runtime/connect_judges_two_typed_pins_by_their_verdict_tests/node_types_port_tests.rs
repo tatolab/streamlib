@@ -80,7 +80,7 @@ fn the_nodes_in(compiler: &Compiler) -> usize {
     compiler.scope(|graph, _tx| graph.traversal().v(()).iter().count())
 }
 
-/// Port `port` of `direction` of `node_type`, as `graph`'s stream describes the type.
+/// Port `port` of `direction` of `node_type`, as `graph`'s comp describes the type.
 fn the_port_to_judge(
     graph: &Graph,
     node_type: &str,
@@ -360,7 +360,7 @@ fn several_node_types_ports_are_each_answered_in_their_order() {
 /// stream runs.
 ///
 /// Mental-revert: judging the output by the Texture input's type refuses a link that carries a
-/// picture once the stream runs.
+/// picture once the project runs.
 #[test]
 fn a_link_from_an_output_of_any_type_into_a_typed_input_is_made() {
     register_the_node_types_port_fixtures();

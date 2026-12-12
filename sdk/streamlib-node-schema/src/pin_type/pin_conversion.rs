@@ -23,7 +23,7 @@ pub struct PinConversion {
     /// follows a setting; `None` when its output gives `output_pin_type` whatever it holds.
     pub output_picked_for_the_input: Option<PinConversionOutputPick>,
     /// The function that casts one saved value its input takes into the value its output gives,
-    /// with no stream started: a host function, or one run of a module's function node out of
+    /// with no project started: a host function, or one run of a module's function node out of
     /// stream; `None` when it converts only inside a started stream, as a module's node class or
     /// shader does.
     pub saved_value_cast: Option<PinConversionSavedValueCast>,
@@ -84,8 +84,8 @@ impl PartialEq for PinConversionOutputPick {
     }
 }
 
-/// What a conversion casts one saved value with, with no stream started: a function of the
-/// host's, or one run of a module's own conversion out of stream.
+/// What a conversion casts one saved value with, with no project started: a function of the
+/// host's, or one run of a module's own conversion outside a project.
 type SavedValueCastFunction = dyn Fn(&serde_json::Value, &PinType) -> Result<serde_json::Value, SavedValueNotCast>
     + Send
     + Sync;
@@ -93,14 +93,14 @@ type SavedValueCastFunction = dyn Fn(&serde_json::Value, &PinType) -> Result<ser
 /// Why a conversion's cast gives no value for a saved value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SavedValueNotCast {
-    /// What casts it did not run with no stream started, in words: the stream cannot run the
-    /// conversion's body out of stream, or its run failed.
+    /// What casts it did not run with no project started, in words: the stream cannot run the
+    /// conversion's body outside a project, or its run failed.
     DidNotRun(String),
     /// It ran and refused the value, in words.
     RefusedTheValue(String),
 }
 
-/// The function a conversion supplies that casts one saved value with no stream started.
+/// The function a conversion supplies that casts one saved value with no project started.
 #[derive(Clone)]
 pub struct PinConversionSavedValueCast {
     cast: std::sync::Arc<SavedValueCastFunction>,
@@ -136,7 +136,7 @@ impl PinConversionSavedValueCast {
         }
     }
 
-    /// A cast that never runs, for a conversion the stream cannot run out of stream: why, in
+    /// A cast that never runs, for a conversion the stream cannot run outside a project: why, in
     /// words.
     pub fn that_does_not_run(why: impl Into<String>) -> Self {
         let why = why.into();

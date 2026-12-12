@@ -35,7 +35,7 @@ async fn a_project_holding_a_sweep_and_a_warmth(
     let loaded = engine
         .engine
         .loaded_project_of_the_id(&project_id)
-        .expect("the stream is loaded");
+        .expect("the project is loaded");
     let node_types = loaded.node_types_this_project_resolves();
     for descriptor in [
         a_python_function_node_type(
@@ -125,7 +125,7 @@ async fn a_link_only_a_projects_conversion_bridges_is_refused_naming_it_with_the
 }
 
 /// `list_pin_types` lists the conversion a project's node type states beside the built-in ones,
-/// read from the conversions the project's loaded stream resolves.
+/// read from the conversions the project's loaded comp resolves.
 ///
 /// Mental-revert: listing the native conversions alone leaves `SweepPosition` out of the named
 /// type's row.

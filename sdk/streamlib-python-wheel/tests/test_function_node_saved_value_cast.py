@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""A saved value cast by a function node conversion, its body run once out of stream as its
+"""A saved value cast by a function node conversion, its body run once outside a project as its
 reader runs it, or refused saying why."""
 
 from __future__ import annotations
@@ -119,7 +119,7 @@ def test_a_value_its_input_does_not_take_is_refused():
 
 
 def test_a_body_taking_the_project_time_is_refused_saying_so():
-    with pytest.raises(SavedValueCastDidNotRun, match="takes the stream's time as `now`"):
+    with pytest.raises(SavedValueCastDidNotRun, match="takes the project's time as `now`"):
         cast(LevelAtTheTime, "level", 1.0)
 
 

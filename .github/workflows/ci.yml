@@ -2,7 +2,7 @@ name: CI
 
 # What a pull request must prove before it merges: the code is formatted and
 # lint-clean and its unit tests pass. The merge queue and `main` also prove the
-# Apple path builds; a nightly run on `main` proves a stream still runs end to
+# Apple path builds; a nightly run on `main` proves a project still runs end to
 # end on the runtime. It builds nothing that ships: tatolab/release builds and
 # publishes the distributables, and distribution-checks.yml checks them nightly.
 #
@@ -244,7 +244,7 @@ jobs:
 
   # Which checks a pull request's changed paths call for. Prose, the Claude
   # rules, examples, docker and the installer call for none. Consumer packages,
-  # the stream suite, the Python SDK and Python files call for no workspace Rust
+  # the project suite, the Python SDK and Python files call for no workspace Rust
   # build; every other path does. Every non-pull-request event calls for all.
   changes-on-the-pull-request:
     name: Changes on the pull request
@@ -514,7 +514,7 @@ jobs:
         run: echo "digest=$(bash scripts/ci/runtime_unit_input_digest.sh "$ImageOS" debug)" >> "$GITHUB_OUTPUT"
 
       # Restored when nothing it is built from changed: a change to an
-      # extension, a suite or the stream package's tests runs on the unit `main`
+      # extension, a suite or the project package's tests runs on the unit `main`
       # built.
       - name: Restore the runtime unit
         id: restore
@@ -557,10 +557,10 @@ jobs:
         with:
           prune-cache: true
 
-      # The stream package with its test group and nothing of the runtime, so a
-      # stream test that reaches for the runtime fails to import; built and
+      # The project package with its test group and nothing of the runtime, so a
+      # project test that reaches for the runtime fails to import; built and
       # installed, not editable. 3.12 is the floor `requires-python` promises.
-      - name: Stream package tests (Python 3.12)
+      - name: Project package tests (Python 3.12)
         run: |
           (
             cd sdk/tatolab-sdk
@@ -768,10 +768,10 @@ jobs:
           .venv/bin/pytest -v -m "not rig_only_capability"
           --deselect test_every_shipped_example_plays.py::test_the_example_opens_plays_shows_in_each_view_and_stops
 
-      # A scaffolded stream's one node imports with no runtime installed, in
+      # A scaffolded project's one node imports with no runtime installed, in
       # what a user's `.venv` holds: `tatolab-sdk` from its `uv sync`, and
       # the test-pattern wheel the unit carries.
-      - name: Scaffolded stream's node types import (Python 3.12)
+      - name: Scaffolded project's node types import (Python 3.12)
         run: |
           cp -R sdk/tatolab-sdk/scaffold_template "$RUNNER_TEMP/scaffold"
           uv venv --python 3.12 "$RUNNER_TEMP/scaffold-venv"
@@ -1168,7 +1168,7 @@ jobs:
         run: echo "digest=$(bash scripts/ci/runtime_unit_input_digest.sh "$ImageOS" debug)" >> "$GITHUB_OUTPUT"
 
       # Restored when nothing it is built from changed: a change to an
-      # extension, a suite or the stream package's tests runs on the unit `main`
+      # extension, a suite or the project package's tests runs on the unit `main`
       # built.
       - name: Restore the runtime unit
         id: restore
@@ -1379,8 +1379,8 @@ jobs:
           PYTHONPATH="$GITHUB_WORKSPACE/target/tatolab-runtime/lib/tatolab/lend" \
             .venv/bin/python -m pytest tests/ -v
 
-      # The stream package on this floor, with nothing of the runtime installed.
-      - name: Stream suite
+      # The project package on this floor, with nothing of the runtime installed.
+      - name: Project suite
         working-directory: sdk/tatolab-sdk
         run: |
           rm -rf .venv

@@ -170,7 +170,7 @@ async fn the_variable_node_types_are_described_with_typed_inputs_and_outputs() {
 
 /// An agent reads the variable node types' names from the listing, adds a `SetVariable` and a
 /// `GetVariable` by them, links the mixer's `level` into the setter and the getter into the
-/// mixer's `gain`, and the stream's graph shows the getter's `variable` as a menu of the stream's
+/// mixer's `gain`, and the comp's graph shows the getter's `variable` as a menu of the comp's
 /// variables, one set later by a setter added with no name, which takes its type's name, among
 /// them, and its `value` of the Float its setter holds.
 ///
@@ -228,7 +228,7 @@ async fn an_agent_builds_a_project_with_a_variable_from_the_listing_alone() {
         ]))
         .await,
     )
-    .expect("a stream holding a variable is built from the listed names");
+    .expect("a project holding a variable is built from the listed names");
 
     let graph = engine.the_live_graph_of(&project_id);
     let get = the_node_named(&graph, "get_level");
@@ -312,7 +312,7 @@ async fn renaming_a_variable_keeps_every_getter_reading_it() {
         ]))
         .await,
     )
-    .expect("a stream holding a variable is built");
+    .expect("a project holding a variable is built");
     let graph = engine.the_live_graph_of(&project_id);
     let setter_uuid = the_node_named(&graph, "set_level")["id"]
         .as_str()
@@ -390,7 +390,7 @@ async fn clearing_a_getters_variable_is_refused_rather_than_kept_reading_its_set
         ]))
         .await,
     )
-    .expect("a stream holding a variable is built");
+    .expect("a project holding a variable is built");
     let getter_uuid = the_node_named(&engine.the_live_graph_of(&project_id), "get_level")["id"]
         .as_str()
         .expect("the getter has a UUID")

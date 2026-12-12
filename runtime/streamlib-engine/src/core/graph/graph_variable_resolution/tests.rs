@@ -436,7 +436,7 @@ fn a_get_read_as_the_kind_of_value_its_variable_does_not_hold_is_refused() {
     );
 }
 
-/// A stream that described `rig:Display`, which has an input `source`.
+/// A project that described `rig:Display`, which has an input `source`.
 fn node_types_describing_a_display_with_an_input_named_source() -> NodeTypesOneProjectResolves {
     use crate::core::descriptors::{NodeClassShortName, NodeDescriptor, PortDescriptor};
     let node_types = NodeTypesOneProjectResolves::new();
@@ -458,7 +458,7 @@ fn node_types_describing_a_display_with_an_input_named_source() -> NodeTypesOneP
                 Box::new(|_node| Err(Error::NotSupported("never constructed".into()))),
             ),
         )
-        .expect("the type is described into the stream");
+        .expect("the type is described into the project");
     node_types
 }
 

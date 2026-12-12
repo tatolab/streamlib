@@ -624,7 +624,7 @@ async fn a_stream_subscription_is_refused_off_the_websocket_and_for_a_stream_not
 
     let mut subscriber = served.control_websocket().await;
     for (id, streams, refusal_names) in [
-        (1, json!([]), "names no stream".to_owned()),
+        (1, json!([]), "names no project".to_owned()),
         (2, json!(["no-such-stream"]), "no-such-stream".to_owned()),
     ] {
         subscriber

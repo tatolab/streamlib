@@ -27,7 +27,7 @@ def make_tatolab_project(tmp_path: Path) -> "Callable[..., Path]":
     runs_in_the_suite_venv=True) -> Path`: each file is written under the project, and
     `.venv` points at the suite venv's root, so the project's Python nodes run in
     `<project>/.venv/bin/python`, holding `tatolab-sdk` and nothing of the runtime. A
-    `stream.py` among the files is compiled in the suite venv to the project's graph
+    `comp.py` among the files is compiled in the suite venv to the project's graph
     documents. With `runs_in_the_suite_venv=False` the project gets no `.venv`, and the
     runtime makes one of its own from the `pyproject.toml` the project holds or is
     given: the runtime syncs a venv to its project's `pyproject.toml`, so a project
@@ -68,7 +68,7 @@ def make_scaffolded_tatolab_project(
 
     `make_scaffolded_tatolab_project(tatolabd, directory_name="app") -> Path`:
     the runtime writes the scaffold, makes the project's own `.venv` from the
-    scaffold's `pyproject.toml` as it does for a user, and loads its stream;
+    scaffold's `pyproject.toml` as it does for a user, and loads its project;
     returns once that action is `done`.
     """
 

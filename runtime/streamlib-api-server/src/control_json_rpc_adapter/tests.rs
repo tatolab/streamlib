@@ -278,11 +278,11 @@ async fn each_operation_answers_over_control_what_its_mcp_tool_answers() {
         ),
         (
             "set_project_clock_scale",
-            json!({ "project_id": "no such stream", "scale": 0.5 }),
+            json!({ "project_id": "no such project", "scale": 0.5 }),
         ),
         (
             "set_node_input_value",
-            json!({ "comp": "no such stream", "input": "gain", "value": 1, "mode": "live" }),
+            json!({ "comp": "no such project", "input": "gain", "value": 1, "mode": "live" }),
         ),
         ("undo", json!({ "project_directory": "relative/rig" })),
         (

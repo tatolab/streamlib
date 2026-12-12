@@ -403,7 +403,7 @@ fn spawn_dedicated_thread(
                         if !admitted {
                             let refusal = format!(
                                 "the node `{node_display_name}` paces itself (execution = manual), \
-                             so it cannot run in a stream whose clock steps (stepped, or scaled \
+                             so it cannot run in a project whose clock steps (stepped, or scaled \
                              above 1×), whose steps every node runs on"
                             );
                             tracing::error!("[{}] {refusal}", proc_id_clone);

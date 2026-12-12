@@ -59,7 +59,7 @@ fn value_of<'a>(environment: &'a [(String, String)], name: &str) -> Option<&'a s
         .map(|(_, value)| value.as_str())
 }
 
-/// The stream environment every test host launches in.
+/// The project environment every test host launches in.
 fn project_environment_for_test() -> ProjectEnvironment {
     ProjectEnvironment {
         project_directory: PathBuf::from("/home/someone/my_app"),
@@ -69,11 +69,11 @@ fn project_environment_for_test() -> ProjectEnvironment {
 
 const LEND_DIRECTORY_FOR_TEST: &str = "/opt/tatolab/lib/tatolab/lend";
 
-/// The stream every test host belongs to.
+/// The project every test host belongs to.
 fn the_project_a_test_helper_belongs_to() -> LoadedProjectAHelperProcessBelongsTo {
     LoadedProjectAHelperProcessBelongsTo {
         project_tag: crate::core::runtime::LoadedProjectTag::next_in_this_process()
-            .expect("a fresh stream tag"),
+            .expect("a fresh project tag"),
         shutdown_escalation: ShutdownEscalationOfOneProject::default(),
     }
 }

@@ -3,7 +3,7 @@
 
 """`tatolab.sdk` imports anywhere, and its runtime-backed calls fail loudly where nothing is lent.
 
-This suite's venv holds no runtime, which is exactly the place a stream module
+This suite's venv holds no runtime, which is exactly the place a comp module
 is imported to be compiled, type-checked and tested.
 """
 
@@ -83,7 +83,7 @@ def test_every_project_module_imports_and_loads_nothing_of_the_runtime() -> None
 
 def test_no_project_module_imports_the_runtime_by_name() -> None:
     """Not even under `TYPE_CHECKING`: a type checker would then need the
-    runtime installed to read a stream."""
+    runtime installed to read a project."""
     importing_the_runtime: "list[str]" = []
     for module_file in sorted(PROJECT_PACKAGE_DIRECTORY.rglob("*.py")):
         for statement in ast.walk(ast.parse(module_file.read_text(encoding="utf-8"))):

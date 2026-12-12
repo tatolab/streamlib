@@ -152,7 +152,7 @@ fn a_helper_past_its_setup(
     (node_run_id, delivery)
 }
 
-/// The stream a fixture compile's events publish under.
+/// The project a fixture compile's events publish under.
 fn the_fixtures_project() -> crate::core::pubsub::LoadedProjectIdentity {
     crate::core::pubsub::LoadedProjectIdentity {
         runtime_id: "refused-link-wired-again-test".to_string(),

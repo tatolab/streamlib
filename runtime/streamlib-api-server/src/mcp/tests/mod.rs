@@ -307,8 +307,8 @@ fn recorded_comp_graph_operations(
     recorded.lock().clone()
 }
 
-/// `graph`, the stub stream's graph as a graph call answers it: with the condition the stub's
-/// listing gives its stream.
+/// `graph`, the stub comp's graph as a graph call answers it: with the condition the stub's
+/// listing gives its project.
 fn as_a_graph_call_answers_it(mut graph: Value) -> Value {
     graph["condition"] = the_stub_projects_condition();
     graph

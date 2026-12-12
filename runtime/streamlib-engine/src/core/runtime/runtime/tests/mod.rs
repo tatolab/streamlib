@@ -40,20 +40,20 @@ fn an_empty_project_loaded_into(
             project_directory,
             project_id,
         ))
-        .expect("an empty stream loads")
+        .expect("an empty project loads")
 }
 
-/// A project directory the test owns, removed with everything its streams
+/// A project directory the test owns, removed with everything its projects
 /// wrote when the test drops it.
 fn a_project_directory_this_test_owns() -> tempfile::TempDir {
     crate::core::test_support::a_temporary_directory_at_owner_only_mode()
         .expect("a temporary project directory")
 }
 
-/// How long a test waits for a stream to end before calling it hung.
+/// How long a test waits for a project to end before calling it hung.
 const A_PROJECT_ENDS_WITHIN: Duration = Duration::from_secs(10);
 
-/// Records every event published on one stream's topic.
+/// Records every event published on one project's topic.
 struct EveryEventOnOneProjectsTopic(Arc<Mutex<Vec<crate::core::pubsub::Event>>>);
 
 impl crate::core::pubsub::EventListener for EveryEventOnOneProjectsTopic {

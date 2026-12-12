@@ -407,7 +407,7 @@ async fn each_authors_undo_reverses_only_their_own_edits() {
     assert_eq!(
         sorted_node_names_in(&engine.the_live_graph_of(&project_id)),
         ["alice-renamed", "source"],
-        "undo and redo apply to the running stream as well"
+        "undo and redo apply to the running project as well"
     );
 
     let nothing_left = tool_answer(
@@ -543,7 +543,7 @@ async fn a_refused_graph_edit_is_read_back_from_the_project_change_feed() {
 }
 
 /// A committed edit sent twice under one idempotency key, as a client retrying after a timeout
-/// would, applies once to the running stream and its graph document and answers the first
+/// would, applies once to the running comp and its graph document and answers the first
 /// transaction; its commit records the format version and the key. An undo sent twice under
 /// its own key undoes once.
 #[tokio::test(flavor = "multi_thread")]
@@ -582,7 +582,7 @@ async fn an_edit_sent_again_under_its_idempotency_key_applies_once() {
     assert_eq!(
         sorted_node_names_in(&engine.the_live_graph_of(&project_id)),
         ["sink", "source"],
-        "the retry reached the running stream not at all"
+        "the retry reached the running project not at all"
     );
 
     let undo = json!({

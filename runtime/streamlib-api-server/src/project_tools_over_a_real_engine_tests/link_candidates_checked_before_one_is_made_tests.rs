@@ -342,7 +342,7 @@ fn the_node_catalog_of(
     engine
         .operations_on_the_loaded_projects()
         .node_catalog_of_the_comp_a_call_names(project_id)
-        .expect("the stream is loaded")
+        .expect("the project is loaded")
         .into_iter()
         .map(|node_type| node_type.node_class_import_path.as_str().to_owned())
         .collect()
@@ -407,7 +407,7 @@ def Watcher(
 ";
 
 /// A project's own node type, in its `nodes/watcher.py`, that nothing has placed is listed under
-/// `not_checked`, saying to place a node of it first, and the stream's node catalog is left as
+/// `not_checked`, saying to place a node of it first, and the comp's node catalog is left as
 /// it was.
 ///
 /// This harness's node interpreter is a stub that describes nothing, so the `not_checked`
@@ -598,9 +598,9 @@ async fn a_from_naming_no_node_or_a_port_of_the_other_direction_refuses_the_call
     }
 }
 
-/// On a playing stream, judging every node type's port changes nothing a commit reads: it logs
+/// On a playing project, judging every node type's port changes nothing a commit reads: it logs
 /// no operation for the next commit, begins no commit, leaves the live graph holding as many
-/// nodes as before, and the stream still runs.
+/// nodes as before, and the project still runs.
 ///
 /// Mental-revert: placing the node held for a judgment through the transaction, as an add
 /// does, logs an operation the next commit would compile; leaving it placed leaves one node
@@ -615,14 +615,14 @@ async fn node_types_candidates_on_a_playing_project_begin_no_commit_and_leave_it
     let loaded_project = engine
         .operations_on_the_loaded_projects()
         .loaded_project_identity_of_the_project_a_call_names(&project_id)
-        .expect("the stream is loaded");
+        .expect("the project is loaded");
     let nodes_in = |graph: Value| graph["nodes"].as_array().map(Vec::len);
     let nodes_before = nodes_in(engine.the_live_graph_of(&project_id));
     let commits_begun_before = commits_begun_of(&loaded_project);
     let the_project = engine
         .engine
         .loaded_project_of_the_id(&project_id)
-        .expect("the stream is loaded");
+        .expect("the project is loaded");
     let pending_before = the_project.pending_operations_logged_for_a_test();
 
     let answer = served
@@ -732,12 +732,12 @@ async fn a_level_inside_a_placed_comp_or_a_comp_not_held_refuses_the_call() {
     let unchecked = engine
         .the_answer_or_the_refusal_of("check_link_candidates", inside_a_placed_comp)
         .await
-        .expect_err("a level inside a placed stream is not checked");
+        .expect_err("a level inside a placed comp is not checked");
     let not_held = engine
         .the_answer_or_the_refusal_of(
             "check_link_candidates",
             the_candidates(
-                json!("no-such-stream-0a0a0a"),
+                json!("no-such-project-0a0a0a"),
                 "output",
                 (MIXER_NODE_UUID, "level"),
                 json!("placed_ports"),

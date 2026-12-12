@@ -21,7 +21,7 @@ pub struct StepProgressOfOneNode {
 /// One node's step-ledger entry as it stood when read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct StepProgressReadingOfOneNode {
-    /// Whether the node paces itself on stream time, and so must finish every
+    /// Whether the node paces itself on project time, and so must finish every
     /// step before it closes.
     pub finishes_every_step: bool,
     /// Whether the node paces itself on real time, so no step waits for it
@@ -65,7 +65,7 @@ impl StepProgressReadingOfOneNode {
 }
 
 impl StepProgressOfOneNode {
-    /// Note that this node paces itself on stream time, so a step closes only
+    /// Note that this node paces itself on project time, so a step closes only
     /// once it finished it.
     pub fn note_it_finishes_every_step(&self) {
         self.finishes_every_step.store(true, Ordering::Release);

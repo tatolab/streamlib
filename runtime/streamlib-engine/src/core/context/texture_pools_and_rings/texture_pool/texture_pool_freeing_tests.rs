@@ -22,8 +22,8 @@ fn a_16_high_rgba8_texture_of_width(width: u32) -> TexturePoolDescriptor {
         .with_usage(TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST)
 }
 
-/// What a stream's stop runs on the texture pool, with no lease to wait
-/// out: flag the stream's slots, then free every unheld one due.
+/// What a project's stop runs on the texture pool, with no lease to wait
+/// out: flag the project's slots, then free every unheld one due.
 fn free_what_a_stopped_project_last_acquired(
     pool: &TexturePool,
     stream: LoadedProjectTag,
@@ -233,7 +233,7 @@ fn a_stopped_projects_unheld_texture_pool_slots_are_freed_and_its_held_ones_once
     assert_eq!(
         pool.slot_count_of_the_shape_of(&shape),
         1,
-        "the running stream's idle slot was freed, or the stopped stream's held one was not \
+        "the running project's idle slot was freed, or the stopped project's held one was not \
              once let go"
     );
 }

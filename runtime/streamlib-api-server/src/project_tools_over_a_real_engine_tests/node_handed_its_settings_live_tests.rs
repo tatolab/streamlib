@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A setting set while its stream runs is handed to its node where it runs, with no setup run
+//! A setting set while its project runs is handed to its node where it runs, with no setup run
 //! again: a transaction setting three of them hands the node all three and names no node
 //! rebuilt, and one refused partway hands the node back the values it had.
 
@@ -99,7 +99,7 @@ const LEVEL_NODE_UUID: &str = "8d8d8d8d-8d8d-4d8d-8d8d-8d8d8d8d8d8d";
 #[serial_test::serial(nodes_reading_their_settings_at_setup)]
 #[cfg_attr(
     not(feature = "hardware-tests"),
-    ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
 )]
 fn a_retype_refused_after_a_set_answers_and_hands_the_node_back_its_value() {
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();

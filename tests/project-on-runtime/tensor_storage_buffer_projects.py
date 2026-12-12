@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""One stream per tensor scenario: a Python tensor producer and its consumer,
+"""One project per tensor scenario: a Python tensor producer and its consumer,
 each in a node interpreter of its own, the surface id crossing between
 them."""
 

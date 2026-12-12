@@ -301,7 +301,7 @@ fn a_clean_end_or_a_crash_pinned_elsewhere_between_two_crashes_resets_the_count(
 
     for previous_run_between_the_crashes in [
         HowThePreviousRuntimeRunEnded::Cleanly,
-        a_crash_pinned_on(&["another-stream"]),
+        a_crash_pinned_on(&["another-project"]),
         a_crash_pinned_on_no_project,
     ] {
         runner.count_the_previous_runtime_runs_end_against_the_recorded_projects(
@@ -701,7 +701,7 @@ fn the_reload_at_the_start_holds_and_records_failed_in_uvs_words_a_project_whose
     assert!(failed_because.contains("re-load"), "{failed_because}");
 }
 
-/// Mental revert: keep the venv failure on the record, and the stream re-loads held from its document
+/// Mental revert: keep the venv failure on the record, and the comp re-loads held from its document
 /// and failed even though its venv is made now.
 #[test]
 #[serial]

@@ -211,7 +211,7 @@ fn an_open_gate_hands_on_the_newest_message_unread_and_nothing_once_it_is_handed
             .unwrap()
             .value,
         FunctionNodeIslandOutputValue::Nothing,
-        "a second read at the same stream time is not handed the message again"
+        "a second read at the same project time is not handed the message again"
     );
     project_time_ns.store(200, Ordering::SeqCst);
     assert_eq!(

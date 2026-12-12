@@ -47,7 +47,7 @@ fn a_project_action_finds_a_comp_by_its_exact_id_alone() {
     ] {
         let refusal = refusal_of(runner.remove_one_project(&spelled_otherwise));
 
-        assert!(refusal.contains("no stream with the id"), "{refusal}");
+        assert!(refusal.contains("no project with the id"), "{refusal}");
     }
     assert!(!hosted.has_ended());
     assert_eq!(runner.ids_of_the_loaded_projects(), [camera]);
@@ -417,7 +417,7 @@ fn a_run_leaves_a_project_its_host_loaded_and_replaces_its_own_record() {
     );
 }
 
-// The tests below start streams, which needs the engine's GPU context.
+// The tests below start projects, which needs the engine's GPU context.
 
 #[cfg_attr(
     not(feature = "hardware-tests"),
@@ -433,10 +433,10 @@ fn two_projects_of_one_project_name_run_side_by_side_under_two_ids_and_neither_i
 
     let first_run = runner
         .load_the_project_off_its_queue(main_worktree.run_request())
-        .expect("the first worktree's stream runs");
+        .expect("the first worktree's project runs");
     let second_run = runner
         .load_the_project_off_its_queue(second_worktree.run_request())
-        .expect("the second worktree's stream runs beside it");
+        .expect("the second worktree's project runs beside it");
     let (first, _, _) = the_one_running_project_of(&first_run);
     let (second, _, _) = the_one_running_project_of(&second_run);
 
@@ -574,7 +574,7 @@ fn a_run_of_the_records_location_replaces_it_under_its_id_shown_under_its_projec
 
     let replaced_run = runner
         .load_the_project_off_its_queue(project.run_request())
-        .expect("the recorded stream is replaced");
+        .expect("the recorded comp is replaced");
     let (replaced, replaced_comp_tag, _) = the_one_running_project_of(&replaced_run);
 
     assert_eq!(
@@ -618,7 +618,7 @@ fn a_run_records_its_project_before_the_start_and_a_refused_start_holds_it_recor
 
     let run = runner
         .load_the_project_off_its_queue(project.run_request())
-        .expect("a refused start is a failed stream, not a refused run");
+        .expect("a refused start is a failed project, not a refused run");
 
     let (stream, failed_because) = the_one_failed_project_of(&run);
     assert!(
@@ -635,7 +635,7 @@ fn a_run_records_its_project_before_the_start_and_a_refused_start_holds_it_recor
             .loaded_project_of_the_id(&stream.project_id)
             .unwrap()
             .is_held_from_its_document(),
-        "the stream whose start was refused stays held"
+        "the project whose start was refused stays held"
     );
     let recorded = the_record_of(state_directory.path(), &stream.project_id);
     assert_eq!(recorded.failed_because.as_deref(), Some(failed_because));

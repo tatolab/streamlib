@@ -61,8 +61,8 @@ fn the_machine_is_a_top_level_key_and_no_mesh_key_renders() {
     assert_eq!(read_back.machine, MACHINE_NAME);
 }
 
-/// The graph of every stream carries the machine at its top level beside
-/// the streams, and nothing else.
+/// The graph of every comp carries the machine at its top level beside
+/// the projects, and nothing else.
 #[test]
 fn the_machine_wide_graph_is_the_machine_and_its_comps() {
     let machine_wide = MachineWideGraphResponse {

@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A graph document saved from a running stream loading back, the names and
+//! A graph document saved from a running comp loading back, the names and
 //! clocks a load keys and renders, and the loads it refuses.
 
 use super::*;
@@ -137,7 +137,7 @@ fn a_loaded_project_is_keyed_by_the_cast_of_the_name_its_load_gives_and_one_cast
         Arc::ptr_eq(
             &runner
                 .loaded_project_of_the_id("my-stream")
-                .expect("a lookup takes the stream id"),
+                .expect("a lookup takes the project id"),
             &stream
         ),
         "a lookup by the id the name cast to finds the stream"
@@ -166,8 +166,8 @@ fn a_loaded_project_is_keyed_by_the_cast_of_the_name_its_load_gives_and_one_cast
     assert_eq!(runner.ids_of_the_loaded_projects(), ["my-stream"]);
 }
 
-/// A stream name already loaded is refused naming where the first stream came
-/// from and the way out; the first stream is left as it was.
+/// A project name already loaded is refused naming where the first project came
+/// from and the way out; the first project is left as it was.
 #[test]
 #[serial]
 fn a_project_id_already_loaded_is_refused_naming_where_the_first_came_from() {
@@ -186,7 +186,7 @@ fn a_project_id_already_loaded_is_refused_naming_where_the_first_came_from() {
             })),
             in_the_project(first_project_directory.path(), "main"),
         )
-        .expect("the first stream loads");
+        .expect("the first project loads");
 
     let refusal = the_refusal_of(
         runner.load_comp_from_graph_snapshot(
@@ -234,7 +234,7 @@ fn a_project_id_already_loaded_is_refused_naming_where_the_first_came_from() {
     assert_eq!(runner.ids_of_the_loaded_projects(), ["main", "second"]);
 }
 
-/// A graph holding no node loads as an empty stream, so a stream just created
+/// A graph holding no node loads as an empty comp, so a comp just created
 /// can be targeted by the graph tools that fill it.
 #[test]
 #[serial]
@@ -302,7 +302,7 @@ fn a_load_refused_for_a_missing_link_port_adds_none_of_its_nodes() {
 /// verbatim, and its render cannot be loaded — `validate` resolves every type.
 ///
 /// A Rust path, because a Python one is described before it is added and,
-/// with no stream environment to describe it in, is refused without a node.
+/// with no project environment to describe it in, is refused without a node.
 #[test]
 #[serial]
 fn an_unresolved_node_renders_under_the_requested_path_and_refuses_to_load() {
@@ -332,7 +332,7 @@ fn an_unresolved_node_renders_under_the_requested_path_and_refuses_to_load() {
 }
 
 /// A load refused at a link — after every node is in, where the engine refuses
-/// a source port whose channel name cannot be built — adds no stream, and its
+/// a source port whose channel name cannot be built — adds no project, and its
 /// name is free for the next load.
 #[test]
 #[serial]
@@ -381,7 +381,7 @@ fn a_load_refused_at_a_link_adds_no_project() {
             "nodes": [{"name": "display", "type": display.as_str()}]
         }),
     )
-    .expect("the refused stream's name is free for the next load");
+    .expect("the refused project's name is free for the next load");
 }
 
 #[test]

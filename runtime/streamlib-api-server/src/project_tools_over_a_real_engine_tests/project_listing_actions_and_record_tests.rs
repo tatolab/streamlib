@@ -1,10 +1,10 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! List, close and remove against an engine recording its streams: each stream listed by its id,
-//! `open_viewer` and `set_project_clock_scale` refused where they cannot act, a stream's time held
-//! and released, the stream tools acting
-//! on graph documents and loaded streams, and the records an earlier runtime wrote or a failed run
+//! List, close and remove against an engine recording its projects: each project listed by its id,
+//! `open_viewer` and `set_project_clock_scale` refused where they cannot act, a project's time held
+//! and released, the project tools acting
+//! on graph documents and loaded comps, and the records an earlier runtime wrote or a failed run
 //! leaves.
 
 use super::*;
@@ -162,7 +162,7 @@ async fn open_viewer_is_refused_over_post_and_for_a_node_not_running() {
     engine
         .engine
         .loaded_project_of_the_id(&live)
-        .expect("the stream is loaded")
+        .expect("the project is loaded")
         .hold_from_its_document_without_a_start();
     let held_result = tool_call_over_the_connection(&client, "open_viewer", the_ports_viewer).await;
     assert_eq!(
@@ -205,7 +205,7 @@ async fn set_project_clock_scale_refuses_a_project_with_no_clock_running() {
     assert_eq!(
         crate::mcp::tests::the_refusal_of_a_tool_result(&not_started_result).refusal_code,
         streamlib_runtime_client_contract::local_api_wire_contract::ControlOperationRefusalCode::Refused,
-        "a stream the caller has not started is the caller's to start"
+        "a project the caller has not started is the caller's to start"
     );
 
     let not_loaded = tool_answer(
@@ -242,7 +242,7 @@ async fn set_project_time_held_holds_and_releases_a_loaded_projects_time_and_lis
             json!({ "project_id": live, "held": true })
         )
         .await
-        .expect("a loaded stream's time is held"),
+        .expect("a loaded project's time is held"),
         json!({ "project_id": live, "time_held": true })
     );
     assert_eq!(
@@ -255,7 +255,7 @@ async fn set_project_time_held_holds_and_releases_a_loaded_projects_time_and_lis
             json!({ "project_id": live, "held": false })
         )
         .await
-        .expect("a held stream's time is released"),
+        .expect("a held project's time is released"),
         json!({ "project_id": live, "time_held": false })
     );
     assert_eq!(
@@ -360,7 +360,7 @@ async fn close_project_and_remove_project_queue_actions_on_the_projects_the_runt
     .await
     .expect_err("a project the runtime no longer holds a stream of is refused");
     assert!(
-        refusal.contains("holds no stream of the project") && refusal.contains("Loaded: none"),
+        refusal.contains("does not hold the project") && refusal.contains("Loaded: none"),
         "{refusal}"
     );
 }
@@ -623,7 +623,7 @@ async fn a_record_an_earlier_runtime_wrote_is_listed_failed_until_it_is_removed(
     );
 }
 
-/// A record an earlier runtime wrote, under the id a stream of `project_directory` computes to.
+/// A record an earlier runtime wrote, under the id a project of `project_directory` computes to.
 fn write_a_record_an_earlier_runtime_wrote(
     engine: &AnEngineRecordingItsProjectsInATemporaryStateDirectory,
     project_id: &str,
@@ -644,7 +644,7 @@ fn write_a_record_an_earlier_runtime_wrote(
     .expect("the earlier runtime's record is written");
 }
 
-/// A run of a project whose stream id is held by a record an earlier runtime wrote from
+/// A run of a project whose comp id is held by a record an earlier runtime wrote from
 /// that same project directory runs, as the record's `failed_because` says it will, and
 /// its record replaces the earlier one.
 #[tokio::test(flavor = "multi_thread")]

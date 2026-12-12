@@ -307,7 +307,7 @@ def describe_installed_modules_onto_stdout() -> int:
     """Print one JSON document describing every class installed distributions
     declare in `tatolab.nodes`, then every class the project's own code declares
     that none of them does; always 0, since a class that cannot be described is
-    reported in the document and never fails the stream.
+    reported in the document and never fails the comp.
 
     Wire contract with the engine: the `--describe` document, plus
     `"installed_modules": [{"import_path": ..., "entry_point": ...,
@@ -381,7 +381,7 @@ def cast_a_saved_value_onto_stdout(import_path: str, request_file: str) -> int:
     command-line argument still reaches the body, and removes once the cast answers.
     Wire contract with the engine: stdout carries exactly `{"cast": <the value cast>}`;
     `{"not_cast_because": <why, in words>}` when the body ran and gave no cast of the value;
-    or `{"not_run_because": <why, in words>}` when the body cannot run out of stream or its
+    or `{"not_run_because": <why, in words>}` when the body cannot run outside a project or its
     module does not import. The keys are the `SAVED_VALUE_CAST_*_KEY` constants.
     """
     described_document_fd = _reserve_stdout_for_the_described_document()

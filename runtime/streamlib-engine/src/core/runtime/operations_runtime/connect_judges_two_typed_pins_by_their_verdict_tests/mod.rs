@@ -574,7 +574,7 @@ fn a_saved_graphs_link_its_pin_types_alone_refuse_is_kept_when_both_ends_travel_
     assert_eq!(the_links_in(&compiler), 1);
 }
 
-/// A conversion an installed module declares is one the stream's verdict finds: a refusal it
+/// A conversion an installed module declares is one the project's verdict finds: a refusal it
 /// bridges names it.
 ///
 /// Mental-revert: finding conversions among the natively compiled node types alone answers "no

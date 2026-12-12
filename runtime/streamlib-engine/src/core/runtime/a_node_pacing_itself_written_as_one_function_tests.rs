@@ -23,7 +23,7 @@ use crate::core::runtime::a_project_of_one_node_for_a_test::{
 /// held build would take.
 const A_SET_RETURNS_WITHIN: Duration = Duration::from_secs(2);
 
-/// A stream holding one node pacing itself, its gain at its default, 1, started.
+/// A project holding one node pacing itself, its gain at its default, 1, started.
 fn a_started_project_of_a_node_pacing_itself(
     project_directory: &std::path::Path,
 ) -> AProjectOfOneNode {
@@ -52,7 +52,7 @@ fn what_the_node_did_once_it_holds(
 #[serial]
 #[cfg_attr(
     not(feature = "hardware-tests"),
-    ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
 )]
 fn a_value_set_while_the_project_plays_replaces_the_publishing_and_runs_the_body_once() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
@@ -101,7 +101,7 @@ fn set_the_gain_or_fail_if_it_waits(played: &AProjectOfOneNode, gain: i32) {
 #[serial]
 #[cfg_attr(
     not(feature = "hardware-tests"),
-    ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
 )]
 fn a_set_never_waits_on_a_build_of_a_node_pacing_itself() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();

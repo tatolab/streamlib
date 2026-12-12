@@ -62,9 +62,9 @@ use reactive_reader_rule_of_an_edit::{ARemoval, the_reader_rule_is_left_to_the_c
 
 type LiveCommitContext = Option<Arc<RuntimeContext>>;
 
-/// What every graph change on one stream works through: the stream's
+/// What every graph change on one comp works through: the comp's
 /// compiler, the context it compiles against right away, if any, the
-/// stream whose topic it publishes on, and the input value changes a
+/// project whose topic it publishes on, and the input value changes a
 /// connect waits for while it makes its link.
 pub(super) struct LiveGraphChangeOnOneComp {
     compiler: Arc<Compiler>,
@@ -367,10 +367,10 @@ pub(super) async fn remove_node_impl(
     removal_outcome
 }
 
-/// The node `node_name` names once cast in the stream `project_id`, whose
+/// The node `node_name` names once cast in the project `project_id`, whose
 /// graph `compiler` holds.
 ///
-/// Refused by name when the stream holds no node by that name, listing the
+/// Refused by name when the project holds no node by that name, listing the
 /// ones it does.
 fn the_node_this_comp_names(
     compiler: &Arc<Compiler>,
@@ -396,7 +396,7 @@ impl LoadedProjectInThisRuntime {
         self.runtime_context.lock().clone()
     }
 
-    /// A graph change on this stream, compiled right away when it may be, or joined to the
+    /// A graph change on this comp, compiled right away when it may be, or joined to the
     /// graph edits the running task holds for one commit.
     pub(super) fn live_graph_change(&self) -> LiveGraphChangeOnOneComp {
         LiveGraphChangeOnOneComp {

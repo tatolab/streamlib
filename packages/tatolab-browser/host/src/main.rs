@@ -31,7 +31,7 @@ use browser_host_cef_thread::{
 const LISTEN_SOCKET_SWITCH: &str = "--listen-socket";
 
 /// The switch naming the directory the host keeps CEF's cache and every
-/// stream's profile in.
+/// project's profile in.
 const STATE_DIRECTORY_SWITCH: &str = "--state-directory";
 
 /// CEF's root cache, under the state directory.

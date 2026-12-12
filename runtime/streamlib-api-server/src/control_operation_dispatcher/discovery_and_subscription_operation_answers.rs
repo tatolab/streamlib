@@ -351,7 +351,7 @@ impl ControlOperationDispatcher {
         );
         if streams.is_empty() {
             return Err(ControlOperationRefusal::failed(format!(
-                "{method_name} failed: `streams` names no stream"
+                "{method_name} failed: `projects` names no project"
             )));
         }
         let operations_on_the_loaded_projects = Arc::clone(&self.operations_on_the_loaded_projects);

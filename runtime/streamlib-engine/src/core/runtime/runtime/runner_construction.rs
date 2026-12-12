@@ -209,7 +209,7 @@ impl Runner {
             }
             SetupHooksOfTheEngine::RanAsTheGpuContextWasCreated => Err(Error::Configuration(
                 "a setup hook was installed after the engine's GPU context was created and its \
-                 setup hooks had run; install every setup hook before the first stream starts"
+                 setup hooks had run; install every setup hook before the first project starts"
                     .into(),
             )),
         }

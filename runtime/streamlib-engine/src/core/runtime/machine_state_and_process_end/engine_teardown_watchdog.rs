@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The watchdogs that bound a teardown hung anywhere the shutdown ladder does
-//! not reach: one per loaded stream's teardown, and one over the engine's own.
+//! not reach: one per loaded project's teardown, and one over the engine's own.
 //!
 //! An engine-chosen watchdog of about fifteen seconds ends a
-//! teardown hung anywhere else. A stream's watchdog, on expiry, kills that
-//! stream's helper process groups, abandons its threads and unloads it,
-//! leaving every other stream running; the engine's own ends the process with
+//! teardown hung anywhere else. A project's watchdog, on expiry, kills that
+//! project's helper process groups, abandons its threads and unloads it,
+//! leaving every other project running; the engine's own ends the process with
 //! status 124. Past an engine-chosen bound of abandoned threads in one
 //! process, the runtime ends with status 124 as well.
 
@@ -167,7 +167,7 @@ impl ArmedEngineTeardownWatchdog {
     }
 }
 
-/// A watchdog armed over one loaded stream's teardown. Dropping it disarms it.
+/// A watchdog armed over one loaded project's teardown. Dropping it disarms it.
 #[must_use = "the watchdog is disarmed the moment this is dropped"]
 pub(crate) struct ArmedTeardownWatchdogOfOneProject {
     _disarmed_when_dropped: Option<Sender<()>>,
@@ -175,7 +175,7 @@ pub(crate) struct ArmedTeardownWatchdogOfOneProject {
 
 impl ArmedTeardownWatchdogOfOneProject {
     /// Arm `project_id`'s watchdog for `budget`; on expiry it hands
-    /// `abandon_the_project` what the stream's teardown was still waiting on.
+    /// `abandon_the_project` what the project's teardown was still waiting on.
     pub(crate) fn arm(
         project_id: &str,
         budget: Duration,
@@ -185,7 +185,7 @@ impl ArmedTeardownWatchdogOfOneProject {
         teardown_progress_note.note_what_the_teardown_is_waiting_on("nothing it has noted yet");
         Self {
             _disarmed_when_dropped: spawn_a_watchdog_thread(
-                &format!("stream-watchdog-{project_id}"),
+                &format!("project-watchdog-{project_id}"),
                 budget,
                 move || {
                     abandon_the_project(
@@ -285,7 +285,7 @@ mod tests {
             assert!(crate::core::runtime::register_a_helper_process_group(
                 stand_in_helper.id() as i32,
                 crate::core::runtime::LoadedProjectTag::next_in_this_process()
-                    .expect("a fresh stream tag")
+                    .expect("a fresh project tag")
             ));
             let _armed = ArmedEngineTeardownWatchdog::arm_with_budget(
                 "the test's teardown",
@@ -416,7 +416,7 @@ mod tests {
             assert!(crate::core::runtime::register_a_helper_process_group(
                 stand_in_helper.id() as i32,
                 crate::core::runtime::LoadedProjectTag::next_in_this_process()
-                    .expect("a fresh stream tag")
+                    .expect("a fresh project tag")
             ));
             count_threads_abandoned_in_this_process(
                 THREADS_ABANDONED_IN_ONE_PROCESS_BEFORE_THE_RUNTIME_ENDS,

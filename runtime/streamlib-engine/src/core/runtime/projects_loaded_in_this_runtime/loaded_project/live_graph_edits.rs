@@ -48,7 +48,7 @@ impl LoadedProjectInThisRuntime {
         <Self as RuntimeOperations>::remove_node(self, node_run_id)
     }
 
-    /// Connect two ports in this stream's graph.
+    /// Connect two ports in this comp's graph.
     pub fn connect(
         &self,
         from: impl Into<OutputLinkPortRef>,
@@ -57,7 +57,7 @@ impl LoadedProjectInThisRuntime {
         <Self as RuntimeOperations>::connect(self, from.into(), to.into())
     }
 
-    /// Disconnect a link in this stream's graph.
+    /// Disconnect a link in this comp's graph.
     pub fn disconnect(&self, link_id: &LinkUniqueId) -> Result<()> {
         <Self as RuntimeOperations>::disconnect(self, link_id)
     }
@@ -300,9 +300,9 @@ impl LoadedProjectInThisRuntime {
     }
 
     /// Describe the types its installed modules and its project's own code declare, then every
-    /// type `graph` names, in this stream's interpreter, so a type an installed module declares
+    /// type `graph` names, in this comp's interpreter, so a type an installed module declares
     /// keeps the conversion it states when the graph names it; why its node code did not
-    /// describe one, for a stream the runtime recorded, which holds it as a placeholder.
+    /// describe one, for a comp the runtime recorded, which holds it as a placeholder.
     fn describe_every_type_a_load_names(
         &self,
         graph: &GraphSnapshot,
@@ -327,14 +327,14 @@ impl LoadedProjectInThisRuntime {
         Ok(why_its_node_code_did_not_describe)
     }
 
-    /// Why this stream cannot run: a node of its graph is of a type its node code did not
+    /// Why this comp cannot run: a node of its graph is of a type its node code did not
     /// describe, held as a placeholder; `None` when none is. A link of its document set aside,
-    /// which the engine does not wire, keeps nothing from running: the stream runs without it.
+    /// which the engine does not wire, keeps nothing from running: the project runs without it.
     pub fn why_its_graph_as_held_keeps_this_comp_from_running(&self) -> Option<ProjectFailure> {
         self.why_a_node_of_a_type_not_described_keeps_this_project_from_running()
     }
 
-    /// Each diagnostic a node of this stream's graph carries, in the order the graph holds them.
+    /// Each diagnostic a node of this comp's graph carries, in the order the graph holds them.
     pub fn diagnostics_of_its_nodes(&self) -> Vec<DiagnosticOnTheWire> {
         self.compiler.scope(|graph, _tx| {
             graph
@@ -349,7 +349,7 @@ impl LoadedProjectInThisRuntime {
     }
 
     /// Why a node of a type its node code did not describe, held as a placeholder, keeps
-    /// this stream from running.
+    /// this project from running.
     fn why_a_node_of_a_type_not_described_keeps_this_project_from_running(
         &self,
     ) -> Option<ProjectFailure> {
@@ -388,12 +388,12 @@ impl LoadedProjectInThisRuntime {
     // Graph load
     // =========================================================================
 
-    /// Load `graph` into this stream, which is not in the stream table yet:
+    /// Load `graph` into this comp, which is not in the comp table yet:
     /// every type it names that no native registration holds described in the
-    /// stream's own interpreter, the graph validated against what the stream
+    /// comp's own interpreter, the graph validated against what the comp
     /// resolves, each node added under its name, and each link connected by
     /// name as a saved graph's link, each from a function node after the
-    /// others. A link the engine cannot wire is set aside, so the stream opens
+    /// others. A link the engine cannot wire is set aside, so the project opens
     /// and runs without it.
     ///
     /// The load is made as graph edits held for one commit, so it is compiled and announced
@@ -598,7 +598,7 @@ pub(in crate::core::runtime) struct SavedValuesOfAKeptNode {
 /// Set the saved values and the studio fields of each of `kept_nodes`, nodes a reconcile keeps,
 /// in the graph `graph` locks, and hand each node what its inputs read now: each island
 /// evaluating it under the write lock, its helper or itself with the lock released. Its caller holds
-/// the stream's one input value change at a time. Every node is set and handed its values
+/// the project's one input value change at a time. Every node is set and handed its values
 /// even when one is refused, and the refusals are answered together after the last, so the
 /// graph holds the document's values and the reconcile does not report a refusal as done.
 pub(in crate::core::runtime) fn set_the_saved_values_of_each_kept_node_and_hand_them_over(

@@ -559,7 +559,7 @@ mod tests {
                     tenant_project_id: String::new(),
                     ..tab_request()
                 },
-                "names the stream",
+                "names the project",
             ),
             (
                 BrowserHostTabRequest {

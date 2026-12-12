@@ -104,7 +104,7 @@ pub fn node_interpreter_bootstrap_path(lend_directory: &Path) -> PathBuf {
     lend_directory.join(NODE_INTERPRETER_BOOTSTRAP_PATH_IN_THE_LEND_DIRECTORY)
 }
 
-/// `PYTHONPATH` for a stream's interpreter: the lend directory, then the
+/// `PYTHONPATH` for a project's interpreter: the lend directory, then the
 /// project directory, and nothing inherited.
 ///
 /// The lend directory holds `tatolab/runtime/` and no `tatolab/__init__.py`,
@@ -121,7 +121,7 @@ pub(crate) fn node_interpreter_python_path(
             .find(|directory| std::env::join_paths([directory]).is_err())
             .unwrap_or(project_directory);
         Error::Configuration(format!(
-            "`{}` cannot be on a stream interpreter's PYTHONPATH: its path holds the \
+            "`{}` cannot be on a project interpreter's PYTHONPATH: its path holds the \
              path-list separator, which would split it into other directories",
             directory_holding_the_separator.display()
         ))
@@ -323,7 +323,7 @@ pub(super) fn standard_error_tail_as_a_refusal_quotes_it(standard_error_tail: &s
     format!("Its standard error ended with:\n{standard_error_tail}")
 }
 
-/// How much of a standard output that is not the document a stream
+/// How much of a standard output that is not the document a comp
 /// interpreter was to print a refusal quotes.
 const PROJECT_INTERPRETER_STANDARD_OUTPUT_QUOTED_BYTES: usize = 512;
 
@@ -341,7 +341,7 @@ pub(super) fn standard_output_head_as_a_refusal_quotes_it(standard_output_bytes:
     format!("{:?}{ellipsis}", String::from_utf8_lossy(head))
 }
 
-/// How long the wait for a stream interpreter parks before it re-reads whether
+/// How long the wait for a project interpreter parks before it re-reads whether
 /// it was cut short.
 const PROJECT_INTERPRETER_EXIT_OBSERVATION_INTERVAL: Duration = Duration::from_millis(50);
 
@@ -353,7 +353,7 @@ pub(super) enum ProjectInterpreterExitAwaited {
     Exited,
     /// Its bound elapsed first.
     BoundElapsed,
-    /// The shutdown of the stream it works for was requested first.
+    /// The shutdown of the project it works for was requested first.
     ItsProjectsShutdownRequested,
     /// The runtime's host interrupted it first.
     InterruptedByTheHost,

@@ -4,7 +4,7 @@
 """The `CompBuilder`, with no engine: the names it gives nodes, the classes it
 adds, the input_values it records, and the ports it connects.
 
-A stream compiles to its graph as plain data, so every case is a literal
+A comp compiles to its graph as plain data, so every case is a literal
 expectation about that data or a refusal at the line the author wrote.
 """
 

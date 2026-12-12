@@ -26,7 +26,7 @@ use crate::core::logging::one_project_log_file_written_on_a_test_thread::{
 use crate::core::logging::{StreamlibLoggingConfig, push_polyglot_record};
 
 /// A test pathway routing this thread's records — the relayed ones it pushes
-/// included — into one stream's log file under a temporary project.
+/// included — into one project's log file under a temporary project.
 fn install_logging(runtime_id: &str) -> (TempDir, OneProjectLogFileWrittenOnThisTestThread) {
     let tmp = crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
     unsafe {
@@ -336,7 +336,7 @@ fn cross_language_source_seq_monotonic_within_source() {
     assert_eq!(
         merged.len(),
         (ROUNDS * 2) as usize,
-        "expected {} merged-stream records, got {}: {merged:#?}",
+        "expected {} merged-project records, got {}: {merged:#?}",
         ROUNDS * 2,
         merged.len()
     );

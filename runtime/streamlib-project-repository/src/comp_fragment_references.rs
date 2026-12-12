@@ -27,7 +27,7 @@ use crate::project_views::{
     retype_each_node_at_every_level, the_type_of_each_view_placed_by_its_folder,
 };
 
-/// The keys of a held stream's graph document a stream fragment places: its graph.
+/// The keys of a held comp's graph document a comp fragment places: its graph.
 const KEYS_OF_A_HELD_COMP_A_FRAGMENT_PLACES: [&str; 4] = ["nodes", "links", "groups", "studio"];
 
 /// The stream asset of each of `comp_documents` that another of them places, at any level, by
@@ -287,7 +287,7 @@ pub(crate) fn the_comp_document_of_an_import_as_its_file_holds_it(
     read_the_held_comp(&import_folder, from, comp_asset)
 }
 
-/// Whether `level`, a graph document or a fragment, holds a stream fragment at any depth.
+/// Whether `level`, a graph document or a fragment, holds a comp fragment at any depth.
 pub fn graph_document_holds_a_comp_fragment(level: &Value) -> bool {
     level
         .get("nodes")
@@ -442,7 +442,7 @@ fn resolve_each_comp_fragment_of_the_level(
                 .get(NODE_INPUT_VALUES_KEY)
                 .and_then(|input_values| input_values.get(COMP_NODE_HELD_COMP_CONFIG_KEY))
             {
-                // A stream fragment added with no stream yet places nothing until one is set.
+                // A comp fragment added with no comp yet places nothing until one is set.
                 None | Some(Value::Null) => json!({ "nodes": [], "links": [] }),
                 Some(held_comp) => the_fragment_held_comp_places(
                     context,
@@ -465,8 +465,8 @@ fn resolve_each_comp_fragment_of_the_level(
     each_link_onto_a_placed_comp_named_by_the_port_its_fragment_declares(level)
 }
 
-/// Each link of `level` onto a stream fragment that names its port by the UUID of an interface
-/// node of the stream it places, named by the port that node declares in the fragment it
+/// Each link of `level` onto a comp fragment that names its port by the UUID of an interface
+/// node of the comp it places, named by the port that node declares in the fragment it
 /// places; refused when that stream holds no such interface node.
 fn each_link_onto_a_placed_comp_named_by_the_port_its_fragment_declares(
     level: &mut Map<String, Value>,
@@ -516,7 +516,7 @@ fn the_fragment_held_comp_places(
         .and_then(|asset| Uuid::parse_str(asset).ok())
         .ok_or_else(|| {
             format!(
-                "stream fragment {fragment_node} names no stream: its input value \
+                "comp node {fragment_node} names no comp: its input value \
                  `{COMP_NODE_HELD_COMP_CONFIG_KEY}` holds no `asset` UUID"
             )
         })?;
@@ -540,7 +540,7 @@ fn the_fragment_held_comp_places(
         },
         Some(from) => ProjectHoldingTheReferences {
             project_directory: the_folder_of_an_import(&context.project_directory, from)
-                .map_err(|refusal| format!("stream fragment {fragment_node}: {refusal}"))?,
+                .map_err(|refusal| format!("comp fragment {fragment_node}: {refusal}"))?,
             project: from,
             root_project: context.root_project,
             root_project_directory: context.root_project_directory.clone(),
@@ -569,7 +569,7 @@ fn the_fragment_held_comp_places(
             .chain(std::iter::once(named_as.as_str()))
             .collect();
         return Err(format!(
-            "the streams {} hold one another as fragments in a cycle, so none of them loads",
+            "the comps {} hold one another as fragments in a cycle, so none of them loads",
             cycle.join(" -> ")
         ));
     }
@@ -629,7 +629,7 @@ impl ProjectHoldingTheReferences<'_> {
 
 /// Lead each node type of `level`, at every level of a graph generator's stored output it holds,
 /// with `import_folder` where the import at `import_directory` holds its module's top-level
-/// package or file. A stream fragment's own nodes are left alone: they were named when it was
+/// package or file. A comp fragment's own nodes are left alone: they were named when it was
 /// placed, from the project holding its stream.
 fn each_node_type_the_imports_own_code_defines_led_by_its_folder(
     level: &mut Map<String, Value>,

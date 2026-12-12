@@ -105,7 +105,7 @@ fn a_torn_down_native_nodes_unheld_slots_are_freed_and_its_held_ones_handed_back
     live_service.stop();
 }
 
-/// A stopped stream's shared pool entries nothing holds are freed at
+/// A stopped project's shared pool entries nothing holds are freed at
 /// once — registrations released, ids refused as recycled — while its
 /// held ones and the engine's own entries stay; a held one is freed by
 /// the next acquire once let go.
@@ -152,7 +152,7 @@ fn a_stopped_projects_pool_entries_are_freed_and_their_ids_retired() {
     drop(
         stopped_projects_view
             .acquire_texture(&projects_texture_shape)
-            .expect("the stream's texture"),
+            .expect("the project's texture"),
     );
     gpu.acquire_pixel_buffer(
         engines_shape.width,
@@ -228,7 +228,7 @@ fn a_stopped_projects_pool_entries_are_freed_and_their_ids_retired() {
     live_service.stop();
 }
 
-/// A stopped stream's entry a helper still holds checked out when the stop
+/// A stopped project's entry a helper still holds checked out when the stop
 /// begins is freed by that stop once the helper's connection closes,
 /// with no acquire after it.
 /// GPU-gated: skips when no device is present.
@@ -348,7 +348,7 @@ fn a_freed_pixel_buffer_slot_whose_canvas_a_reader_holds_is_destroyed_only_once_
     );
 }
 
-/// A stopped stream's freed entries — a pixel-buffer slot and a texture
+/// A stopped project's freed entries — a pixel-buffer slot and a texture
 /// slot — leave their pools and retire their ids at once, but their
 /// memory stays while GPU work submitted before their release, naming
 /// them, is still pending; once it completes, the next acquire destroys

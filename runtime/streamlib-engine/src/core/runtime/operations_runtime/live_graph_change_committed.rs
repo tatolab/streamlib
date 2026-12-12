@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Committing a live graph change: compiled on a stream a commit builds, and otherwise handed to
+//! Committing a live graph change: compiled on a comp a commit builds, and otherwise handed to
 //! the graph it holds to read and edit at once.
 
 use std::collections::HashSet;
@@ -45,7 +45,7 @@ async fn compile_on_a_blocking_thread<T: Send + 'static>(
 }
 
 /// Compile the graph edits held for one commit, releasing the compiler's hold in the turn the
-/// commit holds, so no other commit takes them first: on a stream no commit builds, released
+/// commit holds, so no other commit takes them first: on a project no commit builds, released
 /// and handled as [`commit_live_graph_change`] handles a change there. Either says when it
 /// found the hold taken back, and then compiled nothing.
 pub(super) async fn commit_the_graph_edits_held_for_one_commit(
@@ -75,7 +75,7 @@ pub(super) async fn commit_the_graph_edits_held_for_one_commit(
     })?
 }
 
-/// On a stream no commit builds, a stopped one or one not started, take each node and link
+/// On a project no commit builds, a stopped one or one not started, take each node and link
 /// pending deletion out of the graph now, with every operation logged for it: the graph it holds
 /// to read and edit then shows the removal, and the UUID and name it held are free again.
 fn take_out_now_each_node_and_link_pending_deletion_no_commit_builds(compiler: &Compiler) {

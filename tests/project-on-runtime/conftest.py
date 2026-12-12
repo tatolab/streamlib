@@ -91,7 +91,7 @@ QUEUED_PROJECT_ACTION_LINE_PATTERN = re.compile(
     r"^(?:tatolab dev: )?(?P<action>\S+) queued: (?P<kind>\S+) of ", re.MULTILINE
 )
 
-#: The verb `run_project` starts a stream with: the open of its project, which runs it.
+#: The verb `run_project` starts a comp with: the open of its project, which runs it.
 OPEN_VERB = "open"
 
 TATOLAB_RUN_TO_COMPLETION_TIMEOUT_SECONDS = 120.0
@@ -271,8 +271,8 @@ class TatolabRunOrDevOnTheRuntime(RuntimeProcessUnderTest):
     it is queued, and 1 with its refusal on standard error. `dev` writes that line as a note on
     standard error — its open, or a load when the project is already open, then a load per
     settled save — and follows the project's log on standard output; a Ctrl-C to it ends the
-    following and leaves the streams loaded. The open is the load a test follows: what it did is
-    its action's, read with `describe_project_action`, and its streams' listing."""
+    following and leaves the projects loaded. The open is the load a test follows: what it did is
+    its action's, read with `describe_project_action`, and its projects' listing."""
 
     def __init__(
         self,
@@ -403,7 +403,7 @@ class TatolabRunOrDevOnTheRuntime(RuntimeProcessUnderTest):
     def failed_project(
         self, *, timeout: float = DEFAULT_RUNTIME_WAIT_TIMEOUT_SECONDS, occurrence: int = 1
     ) -> "tuple[str, str] | None":
-        """The stream the `occurrence`-th load — or, for `open`, its open — recorded
+        """The project the `occurrence`-th load — or, for `open`, its open — recorded
         failed and why, as the runtime lists it; `None` when it took in
         none failed."""
         ended_actions = self.actions_once_ended(timeout=timeout, occurrence=occurrence)
@@ -421,14 +421,14 @@ class TatolabRunOrDevOnTheRuntime(RuntimeProcessUnderTest):
         return failed_project_ids[0], listed_failed_because.get(failed_project_ids[0]) or ""
 
     def failed_because(self) -> "str | None":
-        """Why the stream the load recorded failed is failed; `None` when none failed."""
+        """Why the project the load recorded failed is failed; `None` when none failed."""
         failed_project = self.failed_project()
         return failed_project[1] if failed_project is not None else None
 
     def close_the_project(self, *, timeout: float = DEFAULT_RUNTIME_WAIT_TIMEOUT_SECONDS) -> int:
-        """Run `tatolab close --dir <dir>` on the project this load ran, once its stream is
+        """Run `tatolab close --dir <dir>` on the project this load ran, once its project is
         loaded, to its exit, and follow the close it queued to its end; return its exit status.
-        Every stream of the project is unloaded and recorded closed."""
+        Every comp of the project is unloaded and recorded closed."""
         self.await_loaded(timeout=timeout)
         close = self._tatolab_commands.start_tatolab(
             "close", "--dir", self.project_dir_argument, working_directory=self.working_directory
@@ -515,14 +515,14 @@ class TatolabCommandsOfThisTest:
             "another project's stream with `TatolabRunOfAProject`"
         )
         return write_a_one_comp_project_of_a_suite_comp_function(
-            self.scratch_directory / f"suite-stream-project-{self.written_project_count}",
+            self.scratch_directory / f"suite-project-project-{self.written_project_count}",
             comp_or_graph,
         )
 
 
 class TatolabdUnderTest(RuntimeProcessUnderTest):
     """This test's started `tatolabd`, its local API at `<root>/run/local-api.sock`,
-    and the streams run on it with `tatolab open`."""
+    and the projects run on it with `tatolab open`."""
 
     def __init__(
         self,
@@ -617,13 +617,13 @@ class ProjectRunWithNoVulkanDriverOutcome:
 
     #: Whether the stream's graph loaded — its start then refused at the GPU.
     loaded: bool
-    #: The stream id the engine loaded it under, once it loaded.
+    #: The project id the engine loaded it under, once it loaded.
     loaded_project_id: "str | None"
     loaded_node_count: "int | None"
     #: Whether the load ended without a running stream: refused, failed, or a stream it took in
     #: recorded failed.
     failed_or_refused: bool
-    #: Why: the failed stream's `failed_because` as the runtime listed it, the failed load's
+    #: Why: the failed project's `failed_because` as the runtime listed it, the failed load's
     #: `failed_because`, or `tatolab open`'s refusal, from its `error: <reason>` line on.
     failed_or_refused_because: "str | None"
     tatolab_run_stderr_text: str
@@ -634,7 +634,7 @@ class ProjectRunWithNoVulkanDriverOutcome:
     #: The `tatolab open` that loaded it: for a hand-written graph, its project's
     #: `working_directory/.venv/bin/python` is the wrapper the runtime started.
     tatolab_run: TatolabRunOfAProject
-    #: The graph of each stream the run took in, by stream id, as the runtime served it once
-    #: the run ended, before the fixture removed its project; a stream holding no graph, as one
+    #: The graph of each comp the run took in, by comp id, as the runtime served it once
+    #: the run ended, before the fixture removed its project; a comp holding no graph, as one
     #: recorded failed before its graph loaded, is left out.
     graphs_of_the_comps_it_took_in: "dict[str, dict[str, Any]]"

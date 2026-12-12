@@ -329,7 +329,7 @@ impl OperationsOnTheProjectsLoadedInThisRuntime
 }
 
 /// A run of the project in the folder `project_folder_name`, which
-/// [`AnEngineWhoseRunLoadsAnEmptyProjectWithoutStartingIt`] loads as the stream
+/// [`AnEngineWhoseRunLoadsAnEmptyProjectWithoutStartingIt`] loads as the project
 /// of that id.
 fn a_run_request_of_the_project_in(project_folder_name: &str) -> Value {
     json!({ "project_directory": format!("/home/someone/projects/{project_folder_name}") })

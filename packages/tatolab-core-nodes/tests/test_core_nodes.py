@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Every core node declares a group and a description, its Slang takes what its signature declares, and each stream names only nodes and ports that exist."""
+"""Every core node declares a group and a description, its Slang takes what its signature declares, and each project names only nodes and ports that exist."""
 
 from __future__ import annotations
 
@@ -139,7 +139,7 @@ def audio_video_preview_view_ports(side: str) -> set[str]:
 
 @pytest.mark.parametrize(
     "comp_document",
-    sorted((PROJECT_DIRECTORY / "streams").glob("*.comp.json")),
+    sorted((PROJECT_DIRECTORY / "projects").glob("*.comp.json")),
     ids=lambda path: path.name,
 )
 def test_each_comp_names_only_nodes_and_ports_the_project_brings(comp_document: Path):

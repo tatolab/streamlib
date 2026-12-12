@@ -121,7 +121,7 @@ pub(super) enum HowAFunctionNodeIsCalled {
 impl HowAFunctionNodeIsCalled {
     /// How the bootstrap hands a node over: its compiled entry's address, or
     /// the object that runs its body as Python. A node run as Python is told
-    /// the state its stream carries for it, when it carries one. Of a compiled
+    /// the state its project carries for it, when it carries one. Of a compiled
     /// node's `input_count` inputs, the last set the config values
     /// `config_value_indices_set_by_the_inputs_past_its_own` names.
     #[allow(
@@ -224,7 +224,7 @@ impl HowAFunctionNodeIsCalled {
                     .map_err(|refusal| {
                         format!(
                             "function node `{node_id}` did not resume from the state its \
-                             stream carries: {refusal}"
+                             project carries: {refusal}"
                         )
                     })?;
             }

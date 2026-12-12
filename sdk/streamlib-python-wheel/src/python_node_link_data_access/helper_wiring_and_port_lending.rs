@@ -105,7 +105,7 @@ impl PythonNodeLinkDataAccess {
     }
 
     /// The state the function node numbered `function_node_breadcrumb_number`
-    /// resumes from, when its stream carries one for it.
+    /// resumes from, when its project carries one for it.
     pub(crate) fn the_state_a_function_node_resumes_from(
         &self,
         function_node_breadcrumb_number: u32,

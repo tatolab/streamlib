@@ -68,7 +68,7 @@ def a_runtime_running_one_project(
     make_tatolab_project: "Callable[..., Path]",
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
 ) -> TatolabdUnderTest:
-    app_directory = make_tatolab_project({"stream.py": PROJECT_WITH_ONE_TEST_PATTERN_SOURCE})
+    app_directory = make_tatolab_project({"project.py": PROJECT_WITH_ONE_TEST_PATTERN_SOURCE})
     tatolabd = start_tatolabd()
     tatolabd.run_project(TatolabRunOfAProject(working_directory=app_directory)).await_loaded(
         timeout=NODE_READY_TIMEOUT_SECONDS

@@ -197,7 +197,7 @@ fn a_runner_whose_unit_carries_two_samples(
         .expect("the lend directory is handed over");
     runner
         .record_projects_in_the_state_directory(projects_directory)
-        .expect("the runner records its streams there");
+        .expect("the runner records its projects there");
     (runner, runtime_unit_root)
 }
 
@@ -472,7 +472,7 @@ fn a_closed_project_unloads_its_projects_records_them_closed_and_a_fresh_runtime
     );
 }
 
-/// The graph of a stream named `comp_name` holding two nodes, `source` and `second`.
+/// The graph of a comp named `comp_name` holding two nodes, `source` and `second`.
 fn the_graph_of_a_comp_named_holding_a_second_node(comp_name: &str) -> serde_json::Value {
     let mut graph = the_graph_of_a_comp_named(comp_name);
     let source = graph["nodes"][0].clone();
@@ -690,7 +690,7 @@ fn the_graph_of_a_comp_holding_a_graph_input_saving(
     })
 }
 
-/// A reload keeping a running stream whose document now gives its Graph Input another type and
+/// A reload keeping a running comp whose document now gives its Graph Input another type and
 /// a value of it hands the running Input the new type and value.
 ///
 /// Mental-revert: leaving a kept node whose setting changed unhanded keeps the running Input

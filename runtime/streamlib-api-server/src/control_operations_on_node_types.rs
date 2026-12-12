@@ -3,7 +3,7 @@
 
 //! The three node type reads: `list_pin_types`, `list_node_types` and `describe_node_types`.
 //! Each answers the best description the runtime has of a node type and says where it came
-//! from: the runtime's own for a built-in, a loaded stream's interpreter for a project node type
+//! from: the runtime's own for a built-in, a loaded project's interpreter for a project node type
 //! one has described, else its declaration read from source.
 
 use std::collections::BTreeMap;
@@ -241,7 +241,7 @@ impl ControlOperationDispatcher {
         .await
     }
 
-    /// The conversion each node type the project's loaded streams resolve states, as each
+    /// The conversion each node type the project's loaded comps resolve states, as each
     /// stream's link verdict reads them, by type: the native ones when no stream is loaded, and
     /// a type two streams resolve the first's.
     async fn the_conversions_the_projects_loaded_projects_resolve(
@@ -272,7 +272,7 @@ impl ControlOperationDispatcher {
         })
         .await
         .map_err(ControlOperationRefusal::the_task_did_not_finish(
-            "the read of the conversions the project's streams resolve",
+            "the read of the conversions the project's comps resolve",
         ))
     }
 
@@ -291,12 +291,12 @@ impl ControlOperationDispatcher {
         })
         .await
         .map_err(ControlOperationRefusal::the_task_did_not_finish(
-            "the read of the node types the project's streams described",
+            "the read of the node types the project's comps described",
         ))
     }
 }
 
-/// The node types each loaded stream of `project` described in its own interpreter, a stream
+/// The node types each loaded project of `project` described in its own interpreter, a project
 /// unloaded while they are read left out.
 fn the_node_types_described_in_the_interpreter_of_each_project_of(
     operations_on_the_loaded_projects: &dyn OperationsOnTheProjectsLoadedInThisRuntime,
@@ -325,7 +325,7 @@ fn the_node_types_described_in_the_interpreter_of_each_project_of(
     described
 }
 
-/// The id of each stream of `project` this runtime lists.
+/// The id of each project of `project` this runtime lists.
 fn the_loaded_projects_of(
     operations_on_the_loaded_projects: &dyn OperationsOnTheProjectsLoadedInThisRuntime,
     project: Uuid,
@@ -505,7 +505,7 @@ fn a_graph_generator_listed(generator: GraphGeneratorReadFromSource) -> GraphGen
     }
 }
 
-/// A project node type `read` from source in the source `origin`: as a loaded stream's
+/// A project node type `read` from source in the source `origin`: as a loaded project's
 /// interpreter `described` it where one did, else as its declaration states it, else why it
 /// cannot be described.
 pub(crate) fn the_project_node_type_described(
@@ -626,7 +626,7 @@ fn an_input_read_from_source(port: &NodeTypePortReadFromSource) -> NodeTypeInput
     }
 }
 
-/// Why `read`, which its source states no ports of and no loaded stream described, cannot be
+/// Why `read`, which its source states no ports of and no loaded project described, cannot be
 /// described, suggesting the check of its file where the runtime serves one.
 fn the_refusal_of_a_node_type_source_does_not_describe(
     listing: &ProjectNodeTypesReadFromSource,

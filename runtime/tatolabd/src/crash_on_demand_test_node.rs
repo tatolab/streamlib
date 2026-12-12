@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A node that crashes the runtime on demand, for the tests of the failed
-//! state. Adding a node of it, which every load of a stream naming it does,
+//! state. Adding a node of it, which every load of a project naming it does,
 //! checks its inputs, and that crashes the process while the file its
 //! `crash_while_this_file_exists` input names exists. Compiled into a test
 //! build alone.

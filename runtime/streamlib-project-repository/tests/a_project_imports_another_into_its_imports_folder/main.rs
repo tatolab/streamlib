@@ -28,7 +28,7 @@ fn a_person() -> ProjectTransactionAuthor {
     }
 }
 
-/// A project of one stream, `comps/main.comp.json`.
+/// A project of one comp, `comps/main.comp.json`.
 struct ProjectWithOneComp {
     repository: ProjectRepository,
     stream: Uuid,
@@ -195,7 +195,7 @@ fn zip_the_folder(directory: &Path, archive: &Path, top_folder: Option<&str>) {
     writer.finish().unwrap();
 }
 
-/// An arm module holding a stream of one node that reads its own LUT, and a cell that imports
+/// An arm module holding a project of one node that reads its own LUT, and a cell that imports
 /// it.
 struct CellImportingArm {
     root: tempfile::TempDir,

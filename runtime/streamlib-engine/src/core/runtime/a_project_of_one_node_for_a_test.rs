@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A stream holding one node, for the tests of a node written as one function: loading it,
+//! A project holding one node, for the tests of a node written as one function: loading it,
 //! starting it, setting an input while it plays, and waiting on what its node records.
 
 use std::sync::Arc;
@@ -21,7 +21,7 @@ use crate::core::runtime::{LoadedProjectInThisRuntime, Runner};
 /// The longest a test waits for what it waits on.
 const WAITED_ON_WITHIN: Duration = Duration::from_secs(10);
 
-/// A stream holding one node.
+/// A project holding one node.
 pub struct AProjectOfOneNode {
     _runner: Arc<Runner>,
     pub stream: Arc<LoadedProjectInThisRuntime>,
@@ -29,7 +29,7 @@ pub struct AProjectOfOneNode {
     pub node_run_id: NodeRunId,
 }
 
-/// A stream holding one node of `node_type`, holding `input_values`, not started.
+/// A project holding one node of `node_type`, holding `input_values`, not started.
 pub fn a_project_of_one_node(
     project_directory: &std::path::Path,
     node_type: NodeClassImportPath,
@@ -41,7 +41,7 @@ pub fn a_project_of_one_node(
             project_directory,
             "main",
         ))
-        .expect("an empty stream loads");
+        .expect("an empty project loads");
     let node = Uuid::new_v4();
     let node_run_id = stream
         .add_node(NodeSpec::new(node_type, input_values).with_node_uuid(node))
@@ -54,7 +54,7 @@ pub fn a_project_of_one_node(
     }
 }
 
-/// A stream holding one node of `node_type`, holding `input_values`, started and running.
+/// A project holding one node of `node_type`, holding `input_values`, started and running.
 pub fn a_playing_project_of_one_node(
     project_directory: &std::path::Path,
     node_type: NodeClassImportPath,
@@ -93,7 +93,7 @@ pub fn set_the_input(stream: &LoadedProjectInThisRuntime, node: Uuid, input: &st
             to: Some(value),
         },
     ))
-    .expect("an input is set while the stream plays");
+    .expect("an input is set while the project plays");
 }
 
 /// What `read` reads once `settled` holds of it, or when the wait runs out.

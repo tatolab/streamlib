@@ -13,7 +13,7 @@ use streamlib::sdk::descriptors::{
 use streamlib::sdk::nodes::{NODE_REGISTRY, NodeSpec};
 use streamlib::sdk::runtime::Runner;
 
-/// An empty stream loaded into `runner`, its project in `project_directory`.
+/// An empty project loaded into `runner`, its project in `project_directory`.
 fn an_empty_project_loaded_into(
     runner: &Runner,
     project_directory: &std::path::Path,
@@ -23,7 +23,7 @@ fn an_empty_project_loaded_into(
             project_directory,
             "main",
         ))
-        .expect("an empty stream loads")
+        .expect("an empty project loads")
 }
 
 /// Short enough that a test waiting it out stays quick, long enough that

@@ -273,7 +273,7 @@ impl GraphNode {
         )
     }
 
-    /// Whether this node is a `GraphInput`; one in a graph that runs is at its stream's top
+    /// Whether this node is a `GraphInput`; one in a graph that runs is at its comp's top
     /// level, since a fragment's own are flattened away.
     pub fn is_a_graph_input(&self) -> bool {
         self.node_type.is_the_graph_input_type()

@@ -408,7 +408,7 @@ impl GpuContext {
             stream = %stream,
             destroyed_texture_pool_slot_count = texture_pool_slots,
             destroyed_pixel_buffer_pool_slot_count = pixel_buffer_pool_slots,
-            "freed the shared pool entries a stopped stream last acquired"
+            "freed the shared pool entries a stopped project last acquired"
         );
     }
 

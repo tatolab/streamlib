@@ -165,7 +165,7 @@ impl GpuContext {
     /// dispatch.
     ///
     /// The wait is on the queue completion timeline value this submission
-    /// signals, with nothing shared held: two streams' dispatches record and
+    /// signals, with nothing shared held: two projects' dispatches record and
     /// submit one after the other, and each then waits only for its own work.
     ///
     /// Each dispatch's bindings are barriered into the layout its descriptor

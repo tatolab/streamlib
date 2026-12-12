@@ -48,7 +48,7 @@ impl EventListener for EventsOfOneProjectCounted {
     }
 
     fn on_events_lost(&mut self, lost_event_count: u64) -> Result<()> {
-        panic!("the stream's topic lost {lost_event_count} events, which this count needs");
+        panic!("the project's topic lost {lost_event_count} events, which this count needs");
     }
 }
 
@@ -91,7 +91,7 @@ async fn send_live_gains_at_sixty_a_second(
     gain
 }
 
-/// Six hundred live sets at sixty a second on a running stream render no graph, start no
+/// Six hundred live sets at sixty a second on a running comp render no graph, start no
 /// compile and publish no graph change; each is announced as an input value change; `graph`
 /// then renders the last value as live, the document is unchanged, and a commit of the input
 /// renders it as saved and drops the live value, beginning no compile either.
@@ -109,7 +109,7 @@ async fn six_hundred_live_sets_render_no_graph_start_no_compile_and_change_no_gr
     let loaded_project = engine
         .operations_on_the_loaded_projects()
         .loaded_project_identity_of_the_project_a_call_names(&project_id)
-        .expect("the stream is loaded");
+        .expect("the project is loaded");
     let counted = Arc::new(Mutex::new(EventsOfOneProjectCounted::default()));
     PUBSUB
         .subscribe(
@@ -376,7 +376,7 @@ async fn a_refused_live_set_sets_nothing_and_a_mixed_live_transaction_is_staged(
     let loaded_project = engine
         .operations_on_the_loaded_projects()
         .loaded_project_identity_of_the_project_a_call_names(&project_id)
-        .expect("the stream is loaded");
+        .expect("the project is loaded");
     let gain_before = the_input_named(
         &the_node_named(&engine.the_live_graph_of(&project_id), "mixer"),
         "gain",

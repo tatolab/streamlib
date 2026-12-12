@@ -7,10 +7,10 @@ The runtime writes the scaffold `tatolab new` writes, loads its graph document
 `comps/main.comp.json` under the folder's name, and records it, so a later
 connection finds it in `list_open_projects`. A second graph document whose node module
 raises is listed failed beside the running one, with its traceback in the
-project's log, and a start of a stream
+project's log, and a start of a comp
 whose `.venv` was deleted has the runtime unit's uv make it again. With no
 directory, the project is created in a folder `<adjective>-<noun>` drawn under
-the machine's streams root. With no network and empty uv caches, a project is
+the machine's projects root. With no network and empty uv caches, a project is
 created, runs, and has its `.venv` made again from what the runtime unit carries.
 `tatolabd`'s `PATH` holds no uv.
 """
@@ -49,7 +49,7 @@ pytestmark = pytest.mark.requires_gpu
 MCP_SESSION_TIMEOUT_SECONDS = 60.0
 SCAFFOLD_WRITTEN_TIMEOUT_SECONDS = 60.0
 
-RAISED_ON_PURPOSE = "the second stream's node module raised on purpose"
+RAISED_ON_PURPOSE = "the second project's node module raised on purpose"
 
 NODE_MODULE_THAT_RAISES_AS_IT_IMPORTS = f'raise ValueError("{RAISED_ON_PURPOSE}")\n'
 

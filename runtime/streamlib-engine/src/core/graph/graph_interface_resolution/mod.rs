@@ -8,7 +8,7 @@
 //! source node, kept with its links in the graph the runtime runs. Every other
 //! interface node runs nothing: the graph the runtime runs holds neither the
 //! node nor its links. What each declares is kept beside it, so `graph`
-//! renders the interface back and Tato Studio reads a stream's Inputs and
+//! renders the interface back and Tato Studio reads a comp's Inputs and
 //! Outputs.
 
 use std::collections::HashMap;
@@ -54,7 +54,7 @@ pub use streamlib_project_repository::{
     GRAPH_INTERFACE_VALUE_PORT_NAME, GRAPH_OUTPUT_NODE_TYPE, is_a_graph_interface_node_type,
 };
 
-/// The name a top-level `GraphInput`'s `value` input had: a stream saved before it was an input
+/// The name a top-level `GraphInput`'s `value` input had: a comp saved before it was an input
 /// holds its saved value under this key.
 pub const GRAPH_INPUT_VALUE_FORMER_NAME: &str = "default";
 

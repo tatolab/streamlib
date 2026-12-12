@@ -557,7 +557,7 @@ fn a_from_scratch_open_whose_first_party_packages_do_not_move_fails_and_leaves_t
                 .failed_because
                 .as_deref()
                 .is_some_and(|why| why.contains("no version of tatolab-sdk"))),
-        "each stream is failed in uv's words: {listed:?}"
+        "each project is failed in uv's words: {listed:?}"
     );
 }
 
@@ -587,6 +587,6 @@ fn a_from_scratch_open_whose_venv_is_not_made_leaves_the_project_not_updated() {
                 .failed_because
                 .as_deref()
                 .is_some_and(|why| why.contains("No solution found"))),
-        "each stream is failed in uv's words: {listed:?}"
+        "each project is failed in uv's words: {listed:?}"
     );
 }

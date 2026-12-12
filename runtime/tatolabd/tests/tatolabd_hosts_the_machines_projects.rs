@@ -30,8 +30,8 @@ fn this_hosts_name() -> String {
         .to_string()
 }
 
-/// `graph` with no stream names the machine by its hostname, cast, over every
-/// loaded stream — none here.
+/// `graph` with no comp names the machine by its hostname, cast, over every
+/// loaded project — none here.
 #[cfg(target_os = "linux")]
 #[test]
 fn graph_answers_the_machine_by_its_hostname_cast_and_no_comps() {
@@ -78,8 +78,8 @@ fn an_interrupt_stops_a_runtime_holding_no_project_cleanly_and_removes_its_socke
     );
 }
 
-/// The state directory and its streams directory are the owner's alone,
-/// and the records that belong to no stream land in the runtime's own log
+/// The state directory and its projects directory are the owner's alone,
+/// and the records that belong to no project land in the runtime's own log
 /// beneath it.
 #[test]
 fn the_runtime_keeps_its_state_owner_only_and_writes_its_own_log_beneath_it() {
@@ -111,7 +111,7 @@ fn the_runtime_keeps_its_state_owner_only_and_writes_its_own_log_beneath_it() {
     );
 }
 
-/// At its start the runtime re-loads every recorded stream neither closed nor
+/// At its start the runtime re-loads every recorded project neither closed nor
 /// failed, reporting each by its id: a closed one is left unloaded, one whose
 /// venv a runtime unit with no uv cannot make again is recorded failed for it,
 /// one the engine could not
@@ -153,7 +153,7 @@ fn every_recorded_project_not_closed_is_re_loaded_at_the_start_and_one_that_cann
                 .projects_directory()
                 .join(format!("{}.json", record.project_id))
                 .is_file(),
-            "the record of `{}` is `streams/<stream id>.json`",
+            "the record of `{}` is `projects/<project id>.json`",
             record.project_id
         );
     }
@@ -351,7 +351,7 @@ fn every_recorded_project_not_closed_is_re_loaded_at_the_start_and_one_that_cann
 }
 
 /// Started with `--closes-every-project-at-its-start`, as an app runs it, the runtime
-/// re-loads nothing: two streams an earlier run left running are
+/// re-loads nothing: two projects an earlier run left running are
 /// recorded closed and listed closed, unloaded, and a later start leaves them closed.
 #[test]
 fn a_runtime_started_closing_every_project_loads_none_an_earlier_run_left_open() {
@@ -489,7 +489,7 @@ fn a_projects_run_log_is_kept_under_its_tatolab_folder_and_no_streamlib_folder_i
     );
 }
 
-/// A recorded stream's record round-trips through the runtime: it stays
+/// A recorded project's record round-trips through the runtime: it stays
 /// owner-only through a runtime, is read again by the next runtime on the
 /// machine, which leaves its closed project unloaded, and `remove_project` forgets it.
 #[test]

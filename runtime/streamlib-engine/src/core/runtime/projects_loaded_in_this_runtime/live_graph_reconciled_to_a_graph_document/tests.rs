@@ -102,7 +102,7 @@ fn a_project_loaded_from(
             &GraphSnapshot::from_graph_document(graph_document).expect("the document reads"),
             options_loading_a_comp_of_the_test_project_at(project_directory.path(), "main"),
         )
-        .expect("the stream loads")
+        .expect("the project loads")
 }
 
 const PICTURE_SOURCE_OF_TWO_FORMATS: &str = "SavedLinkCheckPictureSourceOfTwoFormats";
@@ -612,7 +612,7 @@ fn a_describe_answer_of(described_node_types: &[(&NodeClassImportPath, &str)]) -
     .to_string()
 }
 
-/// A document refused after its describe leaves every node type the stream resolves as it
+/// A document refused after its describe leaves every node type the comp resolves as it
 /// was: a type it re-described keeps its earlier ports, and a type it newly described is
 /// not resolved at all.
 #[test]
@@ -645,7 +645,7 @@ fn a_refused_document_leaves_the_node_types_the_comp_resolves_as_they_were() {
             .expect("the document reads"),
             options_loading_a_comp_of_the_test_project_in(project_environment, "main"),
         )
-        .expect("the stream loads");
+        .expect("the project loads");
 
     std::fs::write(
         &describe_answer,
@@ -764,11 +764,11 @@ fn a_document_feeding_an_island_into_the_app_process(switch_type: &str, linked: 
 /// A saved document holding a link the engine cannot wire, a function node island into a view of
 /// the project, which runs in the app process and which the function node pool does not
 /// evaluate, reconciles with that link set aside, shown failed on the link and made
-/// nowhere, and the stream plays every other node and link; an edit keeps the link set aside,
+/// nowhere, and the project plays every other node and link; an edit keeps the link set aside,
 /// and taking it out of the document takes it off the graph.
 ///
 /// Mental-revert: connecting a saved graph's link as one made now refuses the reconcile; leaving
-/// it to the commit fails the stream at its start.
+/// it to the commit fails the project at its start.
 #[test]
 #[serial]
 fn a_saved_link_the_engine_cannot_wire_is_set_aside_and_the_project_plays_without_it() {

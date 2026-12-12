@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The state of every stateful function node of a stream, by node UUID, as the
+//! The state of every stateful function node of a project, by node UUID, as the
 //! runtime carries it across a helper restart, a promotion, a reload and a
 //! restart of the runtime.
 //!
@@ -68,7 +68,7 @@ impl FunctionNodeStateAsItsStoreKeepsIt {
     }
 }
 
-/// The keys each node of one stream keeps in its project's store, by node UUID.
+/// The keys each node of one comp keeps in its project's store, by node UUID.
 pub type TheStoreOfEachNodeOfAProject =
     Arc<dyn Fn(Uuid) -> Result<StoreScopedToThisNode> + Send + Sync>;
 
@@ -100,7 +100,7 @@ impl FunctionNodeStateWrittenOnAHelpersBoard {
     }
 }
 
-/// One function node's state as its stream carries it.
+/// One function node's state as its project carries it.
 struct FunctionNodeStateCarried {
     state_read_when_its_last_writer_went_away: Option<FunctionNodeState>,
     written_now_on: Option<FunctionNodeStateWrittenOnAHelpersBoard>,
@@ -150,12 +150,12 @@ impl std::fmt::Debug for FunctionNodeStatesCarriedForOneProject {
 
 impl FunctionNodeStatesCarriedForOneProject {
     /// Keep each state in the node's own keys that `the_store_of_each_node` reaches, for
-    /// this load of the stream and after.
+    /// this load of the project and after.
     pub fn keep_each_state_in(&self, the_store_of_each_node: TheStoreOfEachNodeOfAProject) {
         *self.the_store_of_each_node.lock() = Some(the_store_of_each_node);
     }
 
-    /// The state the node `function_node_uuid` resumes from, when its stream carries one,
+    /// The state the node `function_node_uuid` resumes from, when its project carries one,
     /// or its store keeps one, of the same `state_fields`; `None` when it starts from its
     /// state record's defaults.
     pub fn the_state_a_function_node_resumes_from(
@@ -224,14 +224,14 @@ impl FunctionNodeStatesCarriedForOneProject {
         self.the_state_the_store_keeps_for(function_node_uuid)
     }
 
-    /// Keep the state of every node as it stands in the store, as the stream ends.
+    /// Keep the state of every node as it stands in the store, as the project ends.
     pub fn keep_every_state_in_the_store(&self) {
         for (function_node_uuid, carried) in self.by_function_node_uuid.lock().iter() {
             self.keep_the_state_in_the_store(*function_node_uuid, carried);
         }
     }
 
-    /// Forget every state, in memory and in the store, as the stream's project closes.
+    /// Forget every state, in memory and in the store, as the project's project closes.
     pub fn forget_every_state(&self) {
         let carried_by_function_node_uuid = std::mem::take(&mut *self.by_function_node_uuid.lock());
         for function_node_uuid in carried_by_function_node_uuid.into_keys() {
@@ -326,7 +326,7 @@ pub struct FunctionNodeStatesCarriedForEveryProject {
 }
 
 impl FunctionNodeStatesCarriedForEveryProject {
-    /// The states the stream `project_id` carries, the same for every load of it.
+    /// The states the project `project_id` carries, the same for every load of it.
     pub fn of_the_project(&self, project_id: &str) -> Arc<FunctionNodeStatesCarriedForOneProject> {
         Arc::clone(
             self.by_project_id
@@ -336,7 +336,7 @@ impl FunctionNodeStatesCarriedForEveryProject {
         )
     }
 
-    /// Forget every state of the stream `project_id`, as its project closes or its record
+    /// Forget every state of the project `project_id`, as its project closes or its record
     /// is forgotten.
     pub fn forget_every_state_of_the_project(&self, project_id: &str) {
         if let Some(states) = self.by_project_id.lock().get(project_id).cloned() {
@@ -344,7 +344,7 @@ impl FunctionNodeStatesCarriedForEveryProject {
         }
     }
 
-    /// Keep the state of every node of the stream `project_id`, which has ended, in its store.
+    /// Keep the state of every node of the project `project_id`, which has ended, in its store.
     pub fn keep_the_states_of_a_project_that_ended(&self, project_id: &str) {
         if let Some(states) = self.by_project_id.lock().get(project_id).cloned() {
             states.keep_every_state_in_the_store();

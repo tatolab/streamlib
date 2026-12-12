@@ -5,7 +5,7 @@
 //! module host table, opened over the tab protocol, and published through the
 //! table as the host paints, plays and publishes.
 //!
-//! The host runs CEF for every stream on the machine; this node's helper runs
+//! The host runs CEF for every project on the machine; this node's helper runs
 //! none. When the host ends, the runtime starts it again and the tab is
 //! opened again in the new one.
 

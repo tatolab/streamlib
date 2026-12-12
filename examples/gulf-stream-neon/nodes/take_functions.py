@@ -153,7 +153,7 @@ def StageLook(  # noqa: N802
 
 @dataclass(frozen=True)
 class FollowedCamera:
-    """Where `SmoothCamera`'s camera is, and the stream time it last moved."""
+    """Where `SmoothCamera`'s camera is, and the project time it last moved."""
 
     target_x: float = STAGE_HOME["target_x"]
     target_y: float = STAGE_HOME["target_y"]
@@ -194,7 +194,7 @@ def SmoothCamera(  # noqa: N802
 
 @dataclass(frozen=True)
 class GlideState:
-    """Where a `Glide` is, how fast it is moving, and the stream time it last moved."""
+    """Where a `Glide` is, how fast it is moving, and the project time it last moved."""
 
     value: float = 0.0
     velocity: float = 0.0

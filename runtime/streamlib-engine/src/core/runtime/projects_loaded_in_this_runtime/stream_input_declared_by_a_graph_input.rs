@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A stream's input, named by the port its top-level `GraphInput` declares: the node whose
+//! A comp's input, named by the port its top-level `GraphInput` declares: the node whose
 //! `value` input a set naming no node sets.
 
 use crate::core::graph::graph_fragment_flattening::RunningNodeOfAComp;
@@ -80,7 +80,7 @@ impl LoadedProjectInThisRuntime {
         .await
         .map_err(|join_failure| {
             Error::Runtime(format!(
-                "the read of a stream's inputs failed to join: {join_failure}"
+                "the read of a project's inputs failed to join: {join_failure}"
             ))
         })?
     }

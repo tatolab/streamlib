@@ -25,7 +25,7 @@ fn an_input_of_a_value_is_a_value_input_and_no_port() {
     assert_eq!(parsed.to_node_schema().inputs.len(), 1);
 }
 
-/// A value input chosen from a list states its options, and one choosing a bundle its stream
+/// A value input chosen from a list states its options, and one choosing a bundle its project
 /// declares states so; one stating neither is chosen from any value of its type.
 ///
 /// Mental-revert: options dropped by the grammar declare a String the studio offers no list

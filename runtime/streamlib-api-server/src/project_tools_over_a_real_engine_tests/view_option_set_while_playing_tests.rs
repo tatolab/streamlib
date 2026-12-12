@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A view's options, the settings its manifest declares, are inputs of its node: on a playing
-//! stream, an option set live is the value the running view node reads, and one saved is saved
-//! on the node and read by it, with no node rebuilt and the stream still running.
+//! project, an option set live is the value the running view node reads, and one saved is saved
+//! on the node and read by it, with no node rebuilt and the project still running.
 
 use super::input_value_set_tests::the_input_named;
 use super::*;

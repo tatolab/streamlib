@@ -8,7 +8,7 @@ use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_director
 
 /// A project left open when the runtime ends is loaded running at its next start.
 ///
-/// Mental-revert: an open that records its streams closed leaves them unloaded at the next start.
+/// Mental-revert: an open that records its projects closed leaves them unloaded at the next start.
 #[test]
 #[serial]
 fn a_project_open_when_the_runtime_ended_is_loaded_running_at_its_next_start() {
@@ -38,10 +38,10 @@ fn a_project_open_when_the_runtime_ended_is_loaded_running_at_its_next_start() {
     );
 }
 
-/// A stream whose time is held lists running and held, is recorded held, and is loaded with
+/// A project whose time is held lists running and held, is recorded held, and is loaded with
 /// its time held at the runtime's next start until it is released.
 ///
-/// Mental-revert: a hold kept only on the clock the stream runs on now loads it running free
+/// Mental-revert: a hold kept only on the clock the project runs on now loads it running free
 /// at the next start.
 #[test]
 #[serial]
@@ -57,7 +57,7 @@ fn a_held_project_time_is_listed_and_kept_across_the_runtimes_restart_until_rele
                 .loaded_project_of_the_id(&camera)
                 .unwrap()
                 .runtime_context_while_started()
-                .expect("the stream is started")
+                .expect("the project is started")
                 .project_clock,
         )
     };
@@ -92,7 +92,7 @@ fn a_held_project_time_is_listed_and_kept_across_the_runtimes_restart_until_rele
 /// clock agreeing on whichever landed last.
 ///
 /// Mental-revert: a record written apart from the switch it records lets one call's record
-/// land after another's clock change, so the next start loads the stream otherwise than it
+/// land after another's clock change, so the next start loads the project otherwise than it
 /// was listed.
 #[test]
 #[serial]
@@ -127,7 +127,7 @@ fn holds_and_releases_made_at_once_leave_the_record_and_the_clock_agreeing() {
     assert_eq!(
         loaded
             .runtime_context_while_started()
-            .expect("the stream is started")
+            .expect("the project is started")
             .project_clock
             .is_held(),
         held
@@ -139,7 +139,7 @@ fn holds_and_releases_made_at_once_leave_the_record_and_the_clock_agreeing() {
     );
 }
 
-/// A hold is refused, changing nothing, for a stream that is not loaded.
+/// A hold is refused, changing nothing, for a project that is not loaded.
 #[test]
 #[serial]
 fn holding_the_time_of_a_project_that_is_not_loaded_is_refused() {

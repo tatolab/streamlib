@@ -103,7 +103,7 @@ def test_a_helper_dying_soon_after_every_start_is_restarted_four_times_then_left
 ):
     """Each death starts a new helper process until the fifth death in a row,
     each within a minute of its start, leaves the node `Error` naming the crash
-    loop and the last exit; the stream's other node keeps running throughout.
+    loop and the last exit; the project's other node keeps running throughout.
 
     Fail-without-fix: latch the first death and only one helper ever starts;
     drop the crash-loop limit and the node reads `Restarting` for good.
@@ -112,7 +112,7 @@ def test_a_helper_dying_soon_after_every_start_is_restarted_four_times_then_left
         {
             "nodes/__init__.py": "",
             "nodes/crashing.py": CRASHING_NODES_SOURCE,
-            "stream.py": CRASHING_PROJECT_SOURCE,
+            "project.py": CRASHING_PROJECT_SOURCE,
         }
     )
     tatolabd = start_tatolabd()
@@ -235,14 +235,14 @@ def test_a_link_its_reader_refused_by_dying_in_setup_is_wired_again_once_its_nex
     helper dies before answering, and is wired by itself once the next helper is running, with
     no stop of the stream.
 
-    Fail-without-fix: the link reads `error` for good, and its diagnostic asks for the stream to
+    Fail-without-fix: the link reads `error` for good, and its diagnostic asks for the project to
     be stopped and started again.
     """
     project_directory = make_tatolab_project(
         {
             "nodes/__init__.py": "",
             "nodes/dying_reader.py": DIES_IN_ITS_SECOND_SETUP_NODES_SOURCE,
-            "stream.py": DIES_IN_ITS_SECOND_SETUP_PROJECT_SOURCE,
+            "project.py": DIES_IN_ITS_SECOND_SETUP_PROJECT_SOURCE,
         }
     )
     tatolabd = start_tatolabd()

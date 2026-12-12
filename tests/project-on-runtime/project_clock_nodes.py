@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Nodes that report the stream time they read and the stamps they see."""
+"""Nodes that report the project time they read and the stamps they see."""
 
 from typing import Callable
 import json
@@ -24,7 +24,7 @@ def ProjectTimeWriterSource(
     *,
     stream_times_to_downstream: OutputPin[EncodedVideo],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
-    """Writes, with no stamp, the stream time and the machine time it wrote at."""
+    """Writes, with no stamp, the project time and the machine time it wrote at."""
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
         stream_times_to_downstream.write(
@@ -80,7 +80,7 @@ def ProjectTimeStampReporterSink(
 #: Ticks a continuous counter times at each scale before it reports them.
 TICKS_TIMED_AT_EACH_SCALE = 20
 
-#: The continuous counter's interval, in stream milliseconds.
+#: The continuous counter's interval, in project milliseconds.
 CONTINUOUS_TICK_COUNTER_INTERVAL_MS = 10
 
 
@@ -153,10 +153,10 @@ def RealTimeCrossingTickCounterSource() -> Callable[[RuntimeContextLimitedAccess
     return _RealTimeCrossingTickCounterSource().each_frame
 
 
-#: Stream milliseconds per step of the stepped stream, and the source's interval.
+#: Project milliseconds per step of the stepped project, and the source's interval.
 STEPPED_PROJECT_STEP_MS = 1_000
 
-#: Steps the stepped stream runs before it stops itself.
+#: Steps the stepped project runs before it stops itself.
 STEPPED_PROJECT_STEPS = 12
 
 #: Machine milliseconds the slow relay holds each message before it writes it on.
@@ -168,7 +168,7 @@ def StepTimeWriterSource(
     *,
     step_times_to_downstream: OutputPin[EncodedVideo],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
-    """Writes, with no stamp, the step open and the stream time it wrote in."""
+    """Writes, with no stamp, the step open and the project time it wrote in."""
 
     machine_time_ns_of_the_first_write: "int | None" = None
 
@@ -263,7 +263,7 @@ def RealTimePacedWriterSource(
     *,
     real_time_writes_to_downstream: OutputPin[EncodedVideo],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
-    """Writes, with no stamp, the stream time and the machine time it wrote at, paced on the machine."""
+    """Writes, with no stamp, the project time and the machine time it wrote at, paced on the machine."""
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
         real_time_writes_to_downstream.write(

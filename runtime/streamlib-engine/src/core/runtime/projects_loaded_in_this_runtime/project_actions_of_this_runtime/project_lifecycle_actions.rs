@@ -30,7 +30,7 @@ impl Runner {
     }
 
     /// Whether the project in `project_directory` is open once the actions queued on it have
-    /// run: the last of them that opens or closes it opens it, or, with none queued, a stream of
+    /// run: the last of them that opens or closes it opens it, or, with none queued, a project of
     /// it is loaded or a record of it is not closed.
     pub(super) fn the_project_is_open_once_its_queued_actions_run(
         &self,
@@ -115,7 +115,7 @@ impl Runner {
     }
 
     /// Queue the closing of the open project in `project_directory` on its queue, and answer
-    /// the action: it ends every stream of the project, unloads each, forgets its function-node
+    /// the action: it ends every comp of the project, unloads each, forgets its function-node
     /// states, and records each closed, so the runtime's restart leaves the
     /// project unloaded until an `open_project`. It deletes nothing: the project's files, its
     /// `.venv` and its synced dependencies stay. Each record carries the close as a pending
@@ -218,9 +218,9 @@ impl Runner {
             ))
     }
 
-    /// Run the close the project action `action_id` queued of the streams `project_ids` of the
+    /// Run the close the project action `action_id` queued of the projects `project_ids` of the
     /// project in `project_directory`: unload each loaded one, forget its function-node states, record each closed, close the project's store, and finish the
-    /// action done, or failed naming each stream whose record was not written closed.
+    /// action done, or failed naming each project whose record was not written closed.
     pub(super) fn close_the_project_for_its_project_action(
         &self,
         action_id: &str,
@@ -445,7 +445,7 @@ impl Runner {
         self.load_the_project_reporting_to(action_id, &progress, request);
     }
 
-    /// Run the load of the project in `project_directory` for the stream
+    /// Run the load of the project in `project_directory` for the comp
     /// action `action_id`, reporting to `progress`, and finish the action.
     pub(super) fn load_the_project_reporting_to(
         &self,
@@ -513,7 +513,7 @@ impl Runner {
         );
     }
 
-    /// Finish the load action `action_id` done with the streams `run_outcome`
+    /// Finish the load action `action_id` done with the projects `run_outcome`
     /// gave, failed for why, or canceled once `progress` saw its cancel.
     pub(super) fn finish_the_load_action(
         &self,

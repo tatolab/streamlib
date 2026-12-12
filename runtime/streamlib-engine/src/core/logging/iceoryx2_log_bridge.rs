@@ -339,7 +339,7 @@ mod tests {
     }
 
     /// A `from self` record carrying a multi-kilobyte `Debug` origin reaches
-    /// the stream's JSONL as one schema-valid line, its origin cut at the cap.
+    /// the project's JSONL as one schema-valid line, its origin cut at the cap.
     #[test]
     #[serial]
     fn a_record_with_a_multi_kilobyte_origin_reaches_the_jsonl_bounded() {

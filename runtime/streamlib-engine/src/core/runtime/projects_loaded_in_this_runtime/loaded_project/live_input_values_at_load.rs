@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A live value follows its input's lifetime: a `kept` input's value is read back from the
-//! project's store as the stream loads, and a `reset` input's value lasts only as long as the
-//! stream stays loaded.
+//! project's store as the comp loads, and a `reset` input's value lasts only as long as the
+//! project stays loaded.
 
 use std::collections::BTreeMap;
 
@@ -19,8 +19,8 @@ use crate::core::graph::input_values::{
 use crate::core::graph::{Graph, GraphNode};
 
 impl LoadedProjectInThisRuntime {
-    /// Hold as live each value the project's store keeps for an input of a node this stream's
-    /// graph holds, as the stream loads; a value its input no longer keeps live or takes is
+    /// Hold as live each value the project's store keeps for an input of a node this comp's
+    /// graph holds, as the comp loads; a value its input no longer keeps live or takes is
     /// forgotten there, and the input reads its saved value. The value each top-level
     /// `GraphInput` kept before its value was an input is carried into the store first.
     ///

@@ -1,8 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A viewer opened through a display view on the real-stream viewer harness: the display view is
-//! in the stream while the viewer stays open and out of it once the viewer drops, and neither
+//! A viewer opened through a display view on the real-project viewer harness: the display view is
+//! in the project while the viewer stays open and out of it once the viewer drops, and neither
 //! `graph` nor a reconcile ever sees it; a refused open leaves none.
 
 use std::collections::BTreeMap;
@@ -240,7 +240,7 @@ fn what_graph_and_a_reconcile_read(
 /// viewer drops, the display view and its link leave the stream.
 ///
 /// Mental-revert: with the guard's Drop doing nothing the display view outlives its viewer; with
-/// the guard not stored on the viewer it leaves the stream while the viewer is still open.
+/// the guard not stored on the viewer it leaves the project while the viewer is still open.
 #[test]
 #[serial]
 fn a_display_view_stands_while_its_viewer_is_open_and_leaves_once_it_drops() {
@@ -495,8 +495,8 @@ fn a_display_view_the_config_does_not_hold_is_refused_leaving_none() {
     assert!(!holds_a_display_view(&camera));
 }
 
-/// A display view whose type the stream cannot describe is refused before its add places a node,
-/// so no failed display view stays in the stream unseen.
+/// A display view whose type the comp cannot describe is refused before its add places a node,
+/// so no failed display view stays in the project unseen.
 #[test]
 #[serial]
 fn a_display_view_whose_type_nothing_resolves_is_refused_leaving_none() {

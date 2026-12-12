@@ -17,7 +17,7 @@ pub enum ProjectRepositoryRefusal {
         "{project_directory} holds a `streams` folder: streams are no longer supported. A \
          project holds its comps as `comps/<name>.comp.json`; move each graph document there"
     )]
-    HoldsRetiredProjects { project_directory: PathBuf },
+    HoldsRetiredStreams { project_directory: PathBuf },
     #[error("{project_directory} already holds a project")]
     AlreadyAProject { project_directory: PathBuf },
     #[error("{project_directory} already exists, so no project was unpacked there")]

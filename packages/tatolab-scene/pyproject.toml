@@ -5,7 +5,7 @@ build-backend = "maturin"
 [project]
 name = "tatolab-scene"
 version = "0.68.82"
-description = "A Scene node for Tatolab streams: USD, USDZ, glTF and GLB files as a USD stage."
+description = "A Scene node for Tatolab projects: USD, USDZ, glTF and GLB files as a USD stage."
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "GPL-3.0-only" }

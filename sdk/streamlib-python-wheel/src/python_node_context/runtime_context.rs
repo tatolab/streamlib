@@ -426,13 +426,13 @@ pub(crate) fn note_execution_mode_from_parent_on_runtime_context(
 
 #[pymethods]
 impl PythonRuntimeContextFullAccess {
-    /// Stream time now in nanoseconds, on the clock the node's stream runs on.
+    /// Project time now in nanoseconds, on the clock the node's project runs on.
     #[getter]
     fn time(&self) -> u64 {
         helper_project_clock_now_ns().max(0) as u64
     }
 
-    /// Which clock the node's stream runs on and where it stands.
+    /// Which clock the node's project runs on and where it stands.
     #[getter]
     fn project_clock(&self) -> PythonProjectClockReading {
         PythonProjectClockReading::now()
@@ -603,13 +603,13 @@ pub(crate) struct PythonRuntimeContextLimitedAccess {
 
 #[pymethods]
 impl PythonRuntimeContextLimitedAccess {
-    /// Stream time now in nanoseconds, on the clock the node's stream runs on.
+    /// Project time now in nanoseconds, on the clock the node's project runs on.
     #[getter]
     fn time(&self) -> u64 {
         helper_project_clock_now_ns().max(0) as u64
     }
 
-    /// Which clock the node's stream runs on and where it stands.
+    /// Which clock the node's project runs on and where it stands.
     #[getter]
     fn project_clock(&self) -> PythonProjectClockReading {
         PythonProjectClockReading::now()

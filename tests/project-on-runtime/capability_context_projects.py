@@ -1,9 +1,9 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The streams `test_capability_contexts.py` starts on `tatolabd`.
+"""The projects `test_capability_contexts.py` starts on `tatolabd`.
 
-A context probe reports from its own hooks, so its stream is the probe alone;
+A context probe reports from its own hooks, so its project is the probe alone;
 a timestamp or worker-thread scenario is a source into the sink that reports
 what it read.
 """

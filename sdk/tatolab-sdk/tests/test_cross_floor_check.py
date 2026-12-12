@@ -365,7 +365,7 @@ def test_a_marked_floor_bound_dependency_is_not_flagged():
 
 
 def test_the_check_reads_every_layout_and_skips_virtual_environments(tmp_path: Path):
-    (tmp_path / "stream.py").write_text(FLOOR_CLEAN_PROJECT_SOURCE)
+    (tmp_path / "project.py").write_text(FLOOR_CLEAN_PROJECT_SOURCE)
     for node_directory in (
         tmp_path / "nodes",
         tmp_path / "src" / "demo" / "nodes",

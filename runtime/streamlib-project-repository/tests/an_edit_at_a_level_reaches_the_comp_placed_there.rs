@@ -99,7 +99,7 @@ fn the_project_comp(stream: Uuid) -> Result<CompGraphDocument, String> {
     match stream.to_string().as_str() {
         LOOK_PROJECT => Ok(look()),
         GRAIN_PROJECT => Ok(grain()),
-        _ => Err(format!("the project holds no stream {stream}")),
+        _ => Err(format!("the project holds no comp {stream}")),
     }
 }
 
@@ -163,7 +163,7 @@ fn applied_with_its_undo_checked(
     applied
 }
 
-/// The edit `operation_as_drawn` makes at `level`, applied to the placed stream's own document.
+/// The edit `operation_as_drawn` makes at `level`, applied to the placed comp's own document.
 fn the_placed_comp_edited(
     level: &CompGraphLevelOfAPlacedComp,
     operation_as_drawn: CompGraphOperation,
@@ -231,7 +231,7 @@ fn a_node_added_wired_and_configured_at_a_placed_level_lands_in_the_placed_comp_
                 "video",
             )],
         },
-        "the answer names the added node as the placing stream draws it"
+        "the answer names the added node as the placing comp draws it"
     );
 
     let (_, configured) = the_placed_comp_edited(
@@ -525,7 +525,7 @@ fn a_path_through_an_import_a_generators_output_or_a_plain_node_is_refused() {
     );
     let through_the_import = reached(imported);
     assert!(
-        through_the_import.contains("a stream of the import"),
+        through_the_import.contains("a comp of the import"),
         "{through_the_import}"
     );
     let through_a_plain_node = reached(SINK);

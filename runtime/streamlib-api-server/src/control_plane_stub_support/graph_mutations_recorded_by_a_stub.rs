@@ -241,7 +241,7 @@ macro_rules! graph_mutation_ops_record_the_call {
             _reason: &str,
         ) -> ::streamlib::sdk::error::Result<()> {
             unreachable!(
-                "the control plane never asks a stream to shut down; `close_project` unloads it"
+                "the control plane never asks a project to shut down; `close_project` unloads it"
             )
         }
         fn request_a_function_node_promotion_out_of_the_islands_of_the_reader_it_crashed(

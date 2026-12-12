@@ -927,7 +927,7 @@ mod tests {
         assert!(crate::core::runtime::register_a_helper_process_group(
             helper_process_group,
             crate::core::runtime::LoadedProjectTag::next_in_this_process()
-                .expect("a fresh stream tag")
+                .expect("a fresh project tag")
         ));
 
         let _owned = ScopedShutdownSignalOwnership::take_until_dropped()

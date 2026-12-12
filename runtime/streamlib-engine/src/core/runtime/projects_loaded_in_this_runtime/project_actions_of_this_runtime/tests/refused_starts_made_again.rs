@@ -1,8 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A stream whose start was refused stays loaded and starts again by itself: after doubling
-//! waits, at once on an edit, and at the runtime's next start; a stream crashing the runtime never
+//! A project whose start was refused stays loaded and starts again by itself: after doubling
+//! waits, at once on an edit, and at the runtime's next start; a project crashing the runtime never
 //! does.
 
 use super::*;
@@ -11,7 +11,7 @@ use crate::core::nodes::{HowANodeOfADescribedTypeRuns, NodeSpec};
 use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 use streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticRecoveryOnTheWire;
 
-/// How long a test waits for the runtime to start a stream again by itself: past the first
+/// How long a test waits for the runtime to start a project again by itself: past the first
 /// wait of one second, with room for a slow start.
 const A_START_AGAIN_TEST_DEADLINE: Duration = Duration::from_secs(20);
 
@@ -27,7 +27,7 @@ fn the_gpu_refused_to_the_first_start_of(runner: &Runner) {
         .expect("a hook installed before any start is queued");
 }
 
-/// The listing of the stream `project_id` on `runner`.
+/// The listing of the project `project_id` on `runner`.
 fn the_listing_of(runner: &Runner, project_id: &str) -> OpenProjectListing {
     runner
         .list_open_projects()
@@ -61,7 +61,7 @@ fn the_time_until_it_runs(
     waited_from.elapsed()
 }
 
-/// An open whose start the GPU refuses leaves the stream loaded, its graph there to read, and
+/// An open whose start the GPU refuses leaves the comp loaded, its graph there to read, and
 /// listed failed as `gpu_context_not_made`, whose recovery is to wait for the start; once the GPU
 /// is ready the runtime starts it by itself, with no `reload_project` sent, and forgets the
 /// refusal.
@@ -125,11 +125,11 @@ fn an_open_the_gpu_refused_is_running_once_the_gpu_is_with_nothing_sent() {
     assert!(listed.condition.diagnostics.is_empty(), "{listed:?}");
 }
 
-/// A stream recorded refused its start is started again at the runtime's next start, and one
+/// A project recorded refused its start is started again at the runtime's next start, and one
 /// the GPU refuses then is held loaded and running once the GPU is, with nothing sent.
 ///
 /// Mental-revert: a record held failed at the next start, as any other failure is, leaves the
-/// stream held from its document.
+/// comp held from its document.
 #[test]
 #[serial]
 fn a_project_refused_its_start_starts_at_the_runtimes_next_start_and_again_once_the_gpu_is_ready() {
@@ -156,7 +156,7 @@ fn a_project_refused_its_start_starts_at_the_runtimes_next_start_and_again_once_
             reloads.as_slice(),
             [ProjectReloadAtTheStart::HeldFromItsDocument { project_id }] if *project_id == refused
         ),
-        "the stream refused again is held loaded: {reloads:?}"
+        "the project refused again is held loaded: {reloads:?}"
     );
     let held = runner.loaded_project_of_the_id(&refused).unwrap();
     assert!(held.is_held_from_its_document());
@@ -175,7 +175,7 @@ fn a_project_refused_its_start_starts_at_the_runtimes_next_start_and_again_once_
     assert!(!the_record_of(state_directory.path(), &refused).is_failed());
 }
 
-/// A stream recorded refused its start whose start lands at the runtime's next start is
+/// A project recorded refused its start whose start lands at the runtime's next start is
 /// re-loaded running, and the refusal is forgotten.
 #[test]
 #[serial]
@@ -303,11 +303,11 @@ fn an_edit_that_removes_the_cause_of_a_refused_start_starts_the_project() {
     assert!(!the_record_of(state_directory.path(), &camera).is_failed());
 }
 
-/// A stream that keeps crashing the runtime is held at the runtime's start, none of its node code
+/// A project that keeps crashing the runtime is held at the runtime's start, none of its node code
 /// read, and the runtime never starts it by itself, past the waits a refused start is tried again
 /// after.
 ///
-/// Mental-revert: a stream crashing the runtime retried like a refused start crashes it again.
+/// Mental-revert: a project crashing the runtime retried like a refused start crashes it again.
 #[test]
 #[serial]
 fn a_project_that_keeps_crashing_the_runtime_is_held_and_never_started_by_itself() {
@@ -348,10 +348,10 @@ fn a_project_that_keeps_crashing_the_runtime_is_held_and_never_started_by_itself
     assert_eq!(the_record_of(state_directory.path(), &crasher), failed);
 }
 
-/// A close reaches a stream waiting to start again: it is unloaded and recorded closed, and the
+/// A close reaches a project waiting to start again: it is unloaded and recorded closed, and the
 /// runtime starts it no more.
 ///
-/// Mental-revert: a close that skipped a failed stream left the runtime starting it behind the
+/// Mental-revert: a close that skipped a failed project left the runtime starting it behind the
 /// close.
 #[test]
 #[serial]

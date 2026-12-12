@@ -228,7 +228,7 @@ fn cef_runtime_settings_of(cef_runtime_directory: &Path) -> Result<Settings, Str
     })
 }
 
-/// How long a new stream profile has to finish initializing before its first
+/// How long a new project profile has to finish initializing before its first
 /// tab is refused; a browser opened in a profile still initializing fails.
 const TENANT_PROFILE_INITIALIZATION_BUDGET: Duration = Duration::from_secs(10);
 
@@ -572,7 +572,7 @@ fn tenant_profile_request_context(
         tenant_profile_directory(root_cache_directory, tenant_project_id);
     std::fs::create_dir_all(&profile_directory).map_err(|failure| {
         format!(
-            "the profile of stream {tenant_project_id} could not be created at {}: {failure}",
+            "the profile of project {tenant_project_id} could not be created at {}: {failure}",
             profile_directory.display()
         )
     })?;
@@ -588,7 +588,7 @@ fn tenant_profile_request_context(
         request_context_create_context(Some(&settings), Some(&mut profile_initialized_handler))
             .ok_or_else(|| {
                 format!(
-                    "CEF refused the profile of stream {tenant_project_id} at {}",
+                    "CEF refused the profile of project {tenant_project_id} at {}",
                     profile_directory.display()
                 )
             })?;
@@ -596,7 +596,7 @@ fn tenant_profile_request_context(
     while !profile_initialized.load(Ordering::Acquire) {
         if Instant::now() >= initialization_deadline {
             return Err(format!(
-                "the profile of stream {tenant_project_id} at {} was not ready within \
+                "the profile of project {tenant_project_id} at {} was not ready within \
                  {TENANT_PROFILE_INITIALIZATION_BUDGET:?}",
                 profile_directory.display()
             ));

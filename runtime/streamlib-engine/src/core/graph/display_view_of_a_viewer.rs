@@ -33,7 +33,7 @@ pub(crate) fn is_the_display_view_of_a_viewer_type(node_type: &NodeClassImportPa
 }
 
 /// Whether `node_type` is one the runtime runs for itself and no graph draws, so no catalog
-/// offers it: the stream's function node pool, and a viewer's display view.
+/// offers it: the project's function node pool, and a viewer's display view.
 pub(crate) fn is_a_node_type_the_runtime_runs_for_itself(node_type: &NodeClassImportPath) -> bool {
     is_the_function_node_pool_type(node_type) || is_the_display_view_of_a_viewer_type(node_type)
 }

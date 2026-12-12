@@ -10,7 +10,7 @@ use super::*;
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
-    /// Why `project`'s stream `comp_name` is refused loading from its graph document.
+    /// Why `project`'s comp `comp_name` is refused loading from its graph document.
     fn a_comp_refused_loading_from_its_graph_document(
         &self,
         project: &ProjectWithGraphDocuments,
@@ -25,7 +25,7 @@ impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
                 .in_project_environment(project.project_environment())
                 .with_display_name(comp_name),
         ) {
-            Ok(_) => panic!("the stream `{comp_name}` loads, and a refusal was expected"),
+            Ok(_) => panic!("the project `{comp_name}` loads, and a refusal was expected"),
             Err(refusal) => refusal,
         }
     }

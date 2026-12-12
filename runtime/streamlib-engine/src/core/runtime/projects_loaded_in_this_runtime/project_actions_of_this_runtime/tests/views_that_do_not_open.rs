@@ -9,7 +9,7 @@ use crate::core::test_support::{
 
 /// A project whose view does not open, beside a node type its interpreter describes, opens with
 /// that type described and only the view's node held, in the `Error` state, carrying the view's
-/// refusal; the stream's failure names the view and its refusal once. The stream places the view
+/// refusal; the comp's failure names the view and its refusal once. The comp places the view
 /// by `<project name>:<view folder>` and reads it as the view of the project's UUID.
 ///
 /// Mental-revert: refusing every type of the describe for the one view that does not open holds

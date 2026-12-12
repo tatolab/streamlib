@@ -292,7 +292,7 @@ impl NodeInstanceFactory {
     }
 
     /// Register `P`, a node type stating a conversion, with `saved_value_cast`, the function that
-    /// casts one saved value its input takes into the value its output gives with no stream
+    /// casts one saved value its input takes into the value its output gives with no project
     /// started, as a retype of a saved value reads it; log rather than return a registration
     /// that fails, or a `P` stating no conversion.
     pub fn register_a_conversion_casting_a_saved_value<P>(
@@ -335,7 +335,7 @@ impl NodeInstanceFactory {
     }
 
     /// Register `P` as [`Self::register`] does, each node of it meeting `check` before it is
-    /// added, which every load of a stream naming one does, so a test can act on that load.
+    /// added, which every load of a project naming one does, so a test can act on that load.
     #[cfg(any(test, feature = "test-support"))]
     pub fn register_with_a_check_of_each_node_added_for_a_test<P>(
         &self,
@@ -664,7 +664,7 @@ impl NodeInstanceFactory {
 struct WhatAConversionSupplies {
     /// Picks the setting its output follows for the input it feeds.
     pick: Option<PinConversionOutputPick>,
-    /// Casts one saved value with no stream started.
+    /// Casts one saved value with no project started.
     saved_value_cast: Option<PinConversionSavedValueCast>,
 }
 

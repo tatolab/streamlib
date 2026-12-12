@@ -67,7 +67,7 @@ impl NodeInterpreterLaunchRecordOfOneProject {
                 tracing::warn!(
                     project_directory = %self.project_directory.display(),
                     %refusal,
-                    "the stream's project views are no node types: they could not be listed"
+                    "the project's project views are no node types: they could not be listed"
                 );
                 Vec::new()
             }
@@ -76,7 +76,7 @@ impl NodeInterpreterLaunchRecordOfOneProject {
             .replace_the_view_types_this_comps_project_brings(&views);
     }
 
-    /// The node types this stream resolves, which a live add checks its
+    /// The node types this project resolves, which a live add checks its
     /// config's references against.
     pub(crate) fn node_types_this_project_resolves(&self) -> &NodeTypesOneProjectResolves {
         &self.node_types_this_project_resolves
@@ -129,7 +129,7 @@ impl NodeInterpreterLaunchRecordOfOneProject {
             .is_none()
     }
 
-    /// Describe and register `node_type` into this stream for a live add.
+    /// Describe and register `node_type` into this project for a live add.
     pub(crate) fn describe_and_register_a_type_a_live_add_names(
         &self,
         node_type: &NodeClassImportPath,
@@ -140,10 +140,10 @@ impl NodeInterpreterLaunchRecordOfOneProject {
 
     /// Describe every class installed distributions declare in `tatolab.nodes`,
     /// and every class the project's own code declares, and register each into
-    /// this stream, so its catalog and its bundle menu list them before a graph
-    /// names one. A stream with no environment or no lend directory has
+    /// this comp, so its catalog and its bundle menu list them before a graph
+    /// names one. A project with no environment or no lend directory has
     /// no interpreter to read them in; a describe that fails is warned about
-    /// and leaves the stream as it was, since no graph depends on it.
+    /// and leaves the comp as it was, since no graph depends on it.
     pub(crate) fn describe_and_register_the_node_types_of_the_projects_launch(
         &self,
         lend_directory: Option<&Path>,
@@ -172,7 +172,7 @@ impl NodeInterpreterLaunchRecordOfOneProject {
             Err(refusal) => {
                 tracing::warn!(
                     %refusal,
-                    "the stream's installed modules and its project's own code were not \
+                    "the comp's installed modules and its project's own code were not \
                      described, so its node catalog lists none of their node types until a \
                      graph names one"
                 );
@@ -194,7 +194,7 @@ impl NodeInterpreterLaunchRecordOfOneProject {
     }
 
     /// Install, the first time only, the cast of a saved value through each Python function
-    /// node conversion this stream registers: its body run once in `project_environment`'s
+    /// node conversion this project registers: its body run once in `project_environment`'s
     /// interpreter, which the host's interrupt kills as it kills a describe.
     fn install_once_the_cast_of_each_python_function_node_conversion(
         &self,
@@ -278,7 +278,7 @@ impl NodeInterpreterLaunchRecordOfOneProject {
         let Some(project_environment) = self.project_environment.as_ref() else {
             return Err(Error::NodeTypesNotDescribed {
                 node_types: node_types.to_vec(),
-                refusal: "a type that is not a built-in is described in the stream's own \
+                refusal: "a type that is not a built-in is described in the project's own \
                           interpreter, and this stream was loaded with no stream environment — \
                           load the stream with its project directory and interpreter"
                     .to_string(),
@@ -287,7 +287,7 @@ impl NodeInterpreterLaunchRecordOfOneProject {
         let Some(lend_directory) = lend_directory else {
             return Err(Error::NodeTypesNotDescribed {
                 node_types: node_types.to_vec(),
-                refusal: "a type that is not a built-in is described in the stream's own \
+                refusal: "a type that is not a built-in is described in the project's own \
                           interpreter, and this runtime's host gave it no lend directory to \
                           start one from"
                     .to_string(),

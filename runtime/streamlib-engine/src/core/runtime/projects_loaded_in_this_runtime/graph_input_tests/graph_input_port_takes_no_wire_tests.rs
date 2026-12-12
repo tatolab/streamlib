@@ -48,7 +48,7 @@ fn a_value_wire_into_the_port_of_a_graph_input_is_refused() {
     assert_eq!(stream.to_json().unwrap()["links"], json!([]));
 }
 
-/// A stream document holding a link into the `port` of a top-level `GraphInput`, a setting read
+/// A comp document holding a link into the `port` of a top-level `GraphInput`, a setting read
 /// at setup, is refused as it is validated, naming the setting, before the load adds any node.
 ///
 /// Mental-revert: judging the document's link by its mode alone, without the `GraphInput` rule,

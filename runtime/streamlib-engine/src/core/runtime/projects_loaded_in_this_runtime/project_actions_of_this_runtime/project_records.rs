@@ -30,7 +30,7 @@ impl Runner {
         Ok(())
     }
 
-    /// Every loaded stream of the project in `project_directory`.
+    /// Every loaded comp of the project in `project_directory`.
     pub(super) fn loaded_projects_of_the_project(
         &self,
         project_directory: &Path,
@@ -91,7 +91,7 @@ impl Runner {
             record.finish_the_pending_project_action(action_id);
         }) {
             tracing::error!(
-                "the project action {action_id} stays pending on the record of the stream \
+                "the project action {action_id} stays pending on the record of the project \
                  `{project_id}`: {not_finished}"
             );
         }
@@ -131,7 +131,7 @@ impl Runner {
             .or(recorded_failure)
     }
 
-    /// Every stream the runtime holds, by id: each loaded stream, then each
+    /// Every project the runtime holds, by id: each loaded project, then each
     /// record not loaded — one an earlier runtime wrote listed failed. A record
     /// that cannot be read is logged and left out.
     pub fn list_open_projects(&self) -> Vec<OpenProjectListing> {
@@ -206,7 +206,7 @@ impl Runner {
                         }
                     }
                     Err(unreadable) => {
-                        tracing::warn!("{unreadable}; it is left out of the stream listing");
+                        tracing::warn!("{unreadable}; it is left out of the project listing");
                         continue;
                     }
                 };
@@ -260,8 +260,8 @@ impl Runner {
         }
     }
 
-    /// Change the record of the stream `project_id` with `edit` when there is
-    /// one, refused when the runtime records no stream.
+    /// Change the record of the project `project_id` with `edit` when there is
+    /// one, refused when the runtime records no project.
     pub(super) fn change_the_record_of_the_project(
         &self,
         project_id: &str,
@@ -272,14 +272,14 @@ impl Runner {
                 .change_the_record(project_id, edit)
                 .map(drop),
             None => Err(Error::Configuration(format!(
-                "the project `{project_id}` was not recorded: this runtime records no stream"
+                "the project `{project_id}` was not recorded: this runtime records no project"
             ))),
         }
     }
 
     pub(super) fn a_project_this_runtime_does_not_hold(&self, project_id: &str) -> Error {
         Error::NotFound(format!(
-            "no stream with the id `{project_id}` is loaded or recorded in this runtime. Loaded: \
+            "no project with the id `{project_id}` is loaded or recorded in this runtime. Loaded: \
              {}. Recorded: {}",
             self.loaded_project_ids_listed_for_a_refusal(),
             self.recorded_project_ids_listed_for_a_refusal()
@@ -347,7 +347,7 @@ impl Runner {
     }
 }
 
-/// The condition of the stream `record` records, not loaded: its failure as its record says.
+/// The condition of the project `record` records, not loaded: its failure as its record says.
 fn the_condition_of_a_project_recorded_not_loaded(
     record: &ProjectRecord,
 ) -> ProjectConditionOnTheWire {

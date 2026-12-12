@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The soundtrack, heard: its beat and energy at stream time, as one bundle.
+"""The soundtrack, heard: its beat and energy at project time, as one bundle.
 
 Importable as `nodes.soundtrack_pulse:SoundtrackPulse`. It reads the track's
 WAV once its path is set, finds its kick onsets from the low band's spectral flux,
@@ -41,7 +41,7 @@ def analyzed_soundtrack(soundtrack_path: str) -> SoundtrackCurves:
 
 @node.meta(
     category="Gulf Stream Neon",
-    description="The soundtrack heard: its kick envelope and loudness at stream time, which every compute node pulses on.",
+    description="The soundtrack heard: its kick envelope and loudness at project time, which every compute node pulses on.",
 )
 @node(execution="continuous", interval_ms=16)
 def SoundtrackPulse(

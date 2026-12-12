@@ -9,7 +9,7 @@
 //! and `description`, is the `#[meta(...)]` written under `#[function_node]`,
 //! as `@node.meta(...)` is beside bare `@node`. Each plain parameter is an input pin, and
 //! `#[pin_default(...)]` its value when nothing is wired. A parameter typed
-//! [`Time`] is handed the reader's stream time, one typed [`State<Record>`] the
+//! [`Time`] is handed the reader's project time, one typed [`State<Record>`] the
 //! state the last call returned in its [`Stateful<Output, Record>`], and one
 //! named `config` the node's config record. The return is the output `result`,
 //! or one output per field of a returned record. A value is an `f64`, an `i64`
@@ -31,7 +31,7 @@ use crate::module_host_table_abi::{
 #[cfg(feature = "function-node")]
 pub use tatolab_module_sdk_macros::{FunctionNodeRecord, function_node};
 
-/// The reader's stream time at the read, in integer nanoseconds on the stream's monotonic clock.
+/// The reader's project time at the read, in integer nanoseconds on the stream's monotonic clock.
 pub type Time = i64;
 
 /// The state a stateful function node's last call returned, or its record's `Default` on the first call.
@@ -442,7 +442,7 @@ pub struct FunctionNodeDeclaration {
     pub config_fields: Vec<FunctionNodeRecordFieldWithItsDefault>,
     /// Its state record's fields, each defaulted to its first call's value; none when stateless.
     pub state_fields: Vec<FunctionNodeRecordFieldWithItsDefault>,
-    /// The parameter its function takes the reader's stream time as; none when it takes none.
+    /// The parameter its function takes the reader's project time as; none when it takes none.
     pub project_time_parameter: Option<&'static str>,
     /// The parameter its function takes its state as; none when stateless.
     pub state_parameter: Option<&'static str>,

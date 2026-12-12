@@ -43,7 +43,7 @@ use super::{
 
 impl NodeInterpreterSpawnHost {
     /// The setup command its helper is sent, carrying `ports`, the board it writes loss counts
-    /// on and the stream clock it reads.
+    /// on and the project clock it reads.
     pub(super) fn the_setup_command_to_its_helper(
         &self,
         ports: serde_json::Value,
@@ -190,7 +190,7 @@ impl NodeInterpreterSpawnHost {
                 // `teardown()`.
                 self.stop_the_helper_process_on_the_shutdown_ladder();
                 return Err(Error::Runtime(format!(
-                    "[{}] its stream's shutdown began while its helper process was still \
+                    "[{}] its project's shutdown began while its helper process was still \
                      setting up",
                     self.node_display_name,
                 )));

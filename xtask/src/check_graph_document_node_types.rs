@@ -22,7 +22,7 @@ use std::path::Path;
 /// The entry-point group a node package lists its node classes under.
 const NODE_ENTRY_POINT_GROUP: &str = "tatolab.nodes";
 
-/// The file-name suffix every stream's graph document carries.
+/// The file-name suffix every comp's graph document carries.
 const GRAPH_DOCUMENT_FILE_NAME_SUFFIX: &str = ".comp.json";
 
 /// The directory of SHA-pinned compatibility goldens: never edited, and their

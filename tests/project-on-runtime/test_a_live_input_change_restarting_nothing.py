@@ -6,7 +6,7 @@ the probe reads the new value in the process it set up in, ran its setup once an
 took its stub exclusive device, a file lock, once and was never refused it, the stream still
 runs healthy, and its graph document equals its running graph. A node written as one function
 rebuilds, in the same process, only the computed value that read the input, closes the value it
-replaced, and closes the last one when its stream stops.
+replaced, and closes the last one when its comp stops.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from live_input_probe_nodes import (
 from runtime_process_under_test import NOT_A_MARKER_LINE, MarkerLineParser
 from project_runs_on_tatolabd import write_a_hand_written_graph_project
 
-#: The probe, its `level` saved at 0.25, as the stream `main`'s one node.
+#: The probe, its `level` saved at 0.25, as the project `main`'s one node.
 GRAPH_HOLDING_THE_PROBE = {
     "comp": "main",
     "nodes": [
@@ -38,7 +38,7 @@ GRAPH_HOLDING_THE_PROBE = {
     "links": [],
 }
 
-#: The node written as one function, its `level` saved at 0.25, as the stream `main`'s one node.
+#: The node written as one function, its `level` saved at 0.25, as the project `main`'s one node.
 GRAPH_HOLDING_THE_NODE_FUNCTION = {
     "comp": "main",
     "nodes": [

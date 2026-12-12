@@ -424,7 +424,7 @@ fn node_types_holding_the_renamed_python_node(import_path: &str) -> NodeTypesOne
                 }),
             },
         )
-        .expect("the stream registers the described type");
+        .expect("the project registers the described type");
     node_types
 }
 

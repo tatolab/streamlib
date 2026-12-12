@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from audio_window_streams import (
+from audio_window_projects import (
     microphone_into_a_rolling_window_probe,
     microphone_into_an_exact_window_probe,
     one_stereo_source_into_both_window_probes,

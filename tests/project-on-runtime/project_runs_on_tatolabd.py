@@ -32,7 +32,7 @@ PROJECT_FILE_NAME = "tatolab-project.json"
 #: Where a project written here keeps its graph documents.
 GRAPH_DOCUMENTS_DIRECTORY_NAME = "comps"
 
-#: What every graph document's file name ends with; the stream's name is what comes before it.
+#: What every graph document's file name ends with; the comp's name is what comes before it.
 GRAPH_DOCUMENT_FILE_SUFFIX = ".comp.json"
 
 #: The top-level key of a graph document holding its stream asset's UUID.
@@ -49,7 +49,7 @@ HAND_WRITTEN_GRAPH_COMP_NAME_KEY = "comp"
 #: `project.comp.json` no file holds.
 OPEN_PROJECT_ROOT_NAME = "project"
 
-#: How the suite runs every `@graph_generator` a project's `stream.py` defines, in definition
+#: How the suite runs every `@graph_generator` a project's `comp.py` defines, in definition
 #: order, in the suite venv, printing one JSON list of `{"generator", "graph"}`.
 PROJECT_PY_COMPILE_INVOCATION = (
     "-I",
@@ -69,13 +69,13 @@ PROJECT_PY_COMPILE_INVOCATION = (
 #: Bounded: a compile imports a few modules and runs each `@graph_generator` once.
 PROJECT_PY_COMPILE_TIMEOUT_SECONDS = 60.0
 
-#: Longest a stream id is: the exposed-name cast's bound.
+#: Longest a project id is: the exposed-name cast's bound.
 PROJECT_ID_MAXIMUM_LENGTH = 63
 
-#: How many hex digits of the stream's SHA-256 a stream id carries.
+#: How many hex digits of the project's SHA-256 a project id carries.
 PROJECT_ID_HASH_HEX_DIGITS = 6
 
-#: Modules a stream function is never run from: a test module imports pytest, the
+#: Modules a project function is never run from: a test module imports pytest, the
 #: harness and whatever it skips on.
 MODULE_NAME_PREFIXES_A_PROJECT_FUNCTION_IS_NOT_RUN_FROM = ("test_", "conftest")
 
@@ -96,7 +96,7 @@ SUITE_DIRECTORY_ENTRIES_A_WRITTEN_PROJECT_LINKS_NONE_OF = frozenset(
 
 @dataclass(frozen=True)
 class TatolabRunOfAProject:
-    """`tatolab open --dir <dir_as_typed>` from `working_directory`: a load of every stream
+    """`tatolab open --dir <dir_as_typed>` from `working_directory`: a load of every project
     of the project `--dir` names, the working directory itself unless `dir_as_typed` is given."""
 
     working_directory: Path
@@ -141,7 +141,7 @@ def write_the_project_file_unless_there(
 
 
 def graph_document_path_of(project_directory: Path, comp_name: str) -> Path:
-    """Where the graph document of the stream `comp_name` sits in a project written here."""
+    """Where the graph document of the comp `comp_name` sits in a project written here."""
     return (
         project_directory
         / GRAPH_DOCUMENTS_DIRECTORY_NAME
@@ -273,7 +273,7 @@ def write_a_one_comp_project_of_a_suite_comp_function(
     target = f"{module_name}:{qualified_name}"
     if "<locals>" in qualified_name or "." in qualified_name:
         raise CompFunctionNotRunnableFromTheSuiteProject(
-            f"the stream function {target} is not a module-level function, so a project "
+            f"the project function {target} is not a module-level function, so a project "
             f"cannot import what it wires; define it at module level in one of the suite's "
             f"`*_projects.py` modules, taking what varies from its config"
         )
@@ -281,16 +281,16 @@ def write_a_one_comp_project_of_a_suite_comp_function(
         MODULE_NAME_PREFIXES_A_PROJECT_FUNCTION_IS_NOT_RUN_FROM
     ):
         raise CompFunctionNotRunnableFromTheSuiteProject(
-            f"the stream function {target} lives in `{module_name}`, which every node "
+            f"the project function {target} lives in `{module_name}`, which every node "
             f"interpreter of the project would have to import — pytest, the harness and every "
             f"skip with it; move it to one of the suite's `*_projects.py` modules"
         )
     module_file = PROJECT_ON_RUNTIME_SUITE_DIRECTORY / f"{module_name.replace('.', '/')}.py"
     if not module_file.is_file():
         raise CompFunctionNotRunnableFromTheSuiteProject(
-            f"the stream function {target} lives in `{module_name}`, which is not a module "
+            f"the project function {target} lives in `{module_name}`, which is not a module "
             f"of the suite directory {PROJECT_ON_RUNTIME_SUITE_DIRECTORY}, whose modules a "
-            f"one-stream project links"
+            f"one-project project links"
         )
     project_directory.mkdir(parents=True)
     (project_directory / ".venv").symlink_to(SUITE_VENV_PREFIX, target_is_directory=True)
@@ -374,7 +374,7 @@ def project_id_of_the_project_in(project_directory: Path, comp_name: str = "") -
 def project_id_of_a_one_project_project(
     project_directory: Path, project_function: "Callable[..., Any]"
 ) -> str:
-    """The stream id the one-stream project of `project_function` at `project_directory` loads
+    """The project id the one-project project of `project_function` at `project_directory` loads
     under."""
     return project_id_of_the_project_in(project_directory, project_function.__qualname__)
 
@@ -389,7 +389,7 @@ class HandWrittenGraphProject:
     venv_interpreter: Path
     #: What the project's interpreter execs for every invocation.
     node_interpreter: Path
-    #: The stream the graph document holds.
+    #: The comp the graph document holds.
     comp_name: str
 
     @property
@@ -399,7 +399,7 @@ class HandWrittenGraphProject:
 
     @property
     def project_id(self) -> str:
-        """The stream id the graph's stream is first recorded under."""
+        """The comp id the graph's comp is first recorded under."""
         return project_id_of_the_project_in(self.project_directory, self.comp_name)
 
 
@@ -467,6 +467,6 @@ def write_the_graph_documents_the_comp_py_compiles_to(project_directory: Path) -
 
 
 def project_id_of_a_hand_written_graph(graph: "dict[str, Any] | str", *, project_directory: Path) -> str:
-    """The stream id the hand-written `graph` written into the project at `project_directory`
+    """The comp id the hand-written `graph` written into the project at `project_directory`
     is first recorded under."""
     return project_id_of_the_project_in(project_directory, hand_written_comp_name_of(graph))

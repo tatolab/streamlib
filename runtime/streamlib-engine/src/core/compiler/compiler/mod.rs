@@ -101,7 +101,7 @@ impl Compiler {
         )
     }
 
-    /// Create a new compiler of a stream, whose graph resolves node types through its stream's
+    /// Create a new compiler of a comp, whose graph resolves node types through its comp's
     /// lookup and holds `live_input_values`, empty, as the values set live on its inputs.
     pub(crate) fn new_of_a_project(
         node_types_this_project_resolves: Arc<NodeTypesOneProjectResolves>,
@@ -633,9 +633,9 @@ fn the_restarted_nodes_an_abandoned_thread_still_runs(
     still_running
 }
 
-/// Unwire link `link_id` while the graph holds it, telling the stream's topic
+/// Unwire link `link_id` while the graph holds it, telling the comp's topic
 /// before and after, then take its edge out of the graph; whether it was there
-/// to unwire. A link this stream cannot close is still taken out, with a
+/// to unwire. A link this project cannot close is still taken out, with a
 /// warning naming it.
 pub(super) fn unwire_and_remove_a_link(
     graph_arc: &RwLock<Graph>,

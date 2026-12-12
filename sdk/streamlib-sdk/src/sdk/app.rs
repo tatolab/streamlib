@@ -4,9 +4,9 @@
 //! [`App`] — thin authoring sugar over a [`Runner`](crate::sdk::runtime::Runner)
 //! and the one stream it loads.
 //!
-//! Every method is a direct delegation to an existing engine or stream op;
+//! Every method is a direct delegation to an existing engine or project op;
 //! `App` adds no runtime state of its own and owns no graph capability the
-//! runtime doesn't. [`App::runner`] and [`App::stream`] are the escape hatches
+//! runtime doesn't. [`App::runner`] and [`App::project`] are the escape hatches
 //! for anything the sugar doesn't cover.
 
 use std::sync::Arc;
@@ -39,7 +39,7 @@ impl AddedNode {
     }
 }
 
-/// The stream id of the one stream an [`App`] loads; its display name too.
+/// The project id of the one project an [`App`] loads; its display name too.
 pub const THE_PROJECT_ID_AN_APP_LOADS: &str = "main";
 
 pub struct App {
@@ -48,7 +48,7 @@ pub struct App {
 }
 
 impl App {
-    /// Build an `App` over a fresh [`Runner`] holding one empty stream, the stream of
+    /// Build an `App` over a fresh [`Runner`] holding one empty project, the project of
     /// `project_location`, under the id [`THE_PROJECT_ID_AN_APP_LOADS`].
     pub fn new_at_project_location(project_location: ProjectLocation) -> Result<Self> {
         let runner = Runner::new()?;
@@ -95,7 +95,7 @@ impl App {
         )
     }
 
-    /// Own the machine's shutdown signals, start the stream, block until it
+    /// Own the machine's shutdown signals, start the project, block until it
     /// ends, then shut the engine down.
     pub fn run(&self) -> Result<()> {
         let run_outcome = self.runner.run_owning_the_machine_shutdown_signals(|| {

@@ -24,9 +24,9 @@ use crate::link_checked_before_it_is_made::{NoRunningGraphToCheckLinksOn, the_po
 
 impl ControlOperationDispatcher {
     /// What `check_link` would answer for each link between the placed end `request` names and
-    /// each candidate it names, in the order named: the stream resolved and rendered once, as
+    /// each candidate it names, in the order named: the project resolved and rendered once, as
     /// `check_link` resolves it, and each link judged as `check_link` judges it, every placed
-    /// candidate against that one render and every node type's port after them. A stream the
+    /// candidate against that one render and every node type's port after them. A project the
     /// runtime does not hold, a non-empty `level`, and a `from` naming a node or a port of its
     /// direction the graph does not hold refuse the call itself.
     pub(crate) async fn check_link_candidates(

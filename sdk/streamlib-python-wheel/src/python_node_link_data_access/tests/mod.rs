@@ -117,7 +117,7 @@ fn read_as_the_type_of_its_kind<'py>(
         .expect("the wired input received nothing")
 }
 
-/// The stream distribution's source root on `sys.path`, where the types
+/// The project distribution's source root on `sys.path`, where the types
 /// of each kind of message a read builds live; a `cargo test` run has no installed
 /// `tatolab-sdk`.
 fn put_the_project_distribution_source_on_sys_path(python: Python<'_>) {

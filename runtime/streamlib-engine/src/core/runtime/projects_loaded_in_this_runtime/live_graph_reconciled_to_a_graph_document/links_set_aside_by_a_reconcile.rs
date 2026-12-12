@@ -113,7 +113,7 @@ impl LoadedProjectInThisRuntime {
             .scope(|this_comps_graph, _tx| the_live_nodes_as_given_of(this_comps_graph))
     }
 
-    /// Each link this stream's graph holds set aside, by its validation or as one the engine
+    /// Each link this comp's graph holds set aside, by its validation or as one the engine
     /// cannot wire, each end its node's UUID; one naming a node the graph no longer holds is
     /// left out.
     pub(in crate::core::runtime) fn the_links_set_aside_by_node_uuid(
@@ -128,7 +128,7 @@ impl LoadedProjectInThisRuntime {
             .collect()
     }
 
-    /// Take `link`, each end its node's UUID, off the links this stream's graph holds set
+    /// Take `link`, each end its node's UUID, off the links this comp's graph holds set
     /// aside; whether it held it set aside.
     pub(in crate::core::runtime) fn forget_the_link_set_aside(
         &self,

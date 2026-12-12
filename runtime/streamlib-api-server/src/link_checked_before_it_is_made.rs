@@ -1,8 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! `check_link`: what `connect` would answer for one link, judged against the stream's running
-//! graph, or the placed stream's level it is inside, by the engine's own judgment of a
+//! `check_link`: what `connect` would answer for one link, judged against the project's running
+//! graph, or the placed comp's level it is inside, by the engine's own judgment of a
 //! connect, and made nowhere; and that one judgment of a link on a running graph, which
 //! `check_link_candidates` makes of each candidate.
 
@@ -52,7 +52,7 @@ impl std::fmt::Display for LinkNotCheckedYet {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self {
             Self::InsideAPlacedComp => {
-                "the link is inside a placed stream; check each such link with `check_link`"
+                "the link is inside a placed comp; check each such link with `check_link`"
             }
             Self::ClosesALoopOfFunctionNodes => {
                 "the link closes a loop of function nodes no `PreviousValue` node is in, which \
@@ -86,15 +86,15 @@ pub(crate) struct TheRunningGraphLinksAreCheckedOn {
     comp_name: Option<String>,
     /// The level links are checked on, rendered: the stream's graph, or the comp's own level.
     rendered_graph: Value,
-    /// The stream's whole graph, rendered.
+    /// The comp's whole graph, rendered.
     rendered_graph_of_the_comp: Value,
     rendered: GraphOnTheWire,
 }
 
-/// Why links are not checked on a running graph: the stream named is not held, or the call
+/// Why links are not checked on a running graph: the comp named is not held, or the call
 /// itself is refused.
 pub(crate) enum NoRunningGraphToCheckLinksOn {
-    /// The runtime holds no stream of the name, refused as `connect` refuses it.
+    /// The runtime holds no project of the name, refused as `connect` refuses it.
     CompNotFound(GraphRequestRefusal),
     /// The call itself is refused.
     Refused(ControlOperationRefusal),
@@ -158,7 +158,7 @@ impl ControlOperationDispatcher {
         });
         let rendered = GraphOnTheWire::deserialize(&rendered_graph).map_err(|refusal| {
             NoRunningGraphToCheckLinksOn::Refused(ControlOperationRefusal::runtime_failed(format!(
-                "{method_name} failed: the stream's graph did not read as `graph` renders \
+                "{method_name} failed: the comp's graph did not read as `graph` renders \
                      one: {refusal}"
             )))
         })?;
@@ -175,13 +175,13 @@ impl ControlOperationDispatcher {
         })
     }
 
-    /// What `connect` would answer for the link `request` names: the stream it names resolved
+    /// What `connect` would answer for the link `request` names: the project it names resolved
     /// as a graph edit resolves it, the link read as a transaction's `connect` reads it, and
     /// the rest judged by the engine's own judgment of a live connect. A link `connect` carries
     /// through the convert node it places answers that node. Neither the graph nor the project's
     /// history is changed, and no refusal is kept on the project's change feed.
     ///
-    /// A link inside a placed stream, under a non-empty `level`, is read from the project's
+    /// A link inside a placed comp, under a non-empty `level`, is read from the project's
     /// documents as a transaction's `connect` reads it, and judged among that level's nodes by
     /// the engine's own judgment of a link there.
     ///
@@ -226,7 +226,7 @@ impl ControlOperationDispatcher {
 }
 
 impl TheRunningGraphLinksAreCheckedOn {
-    /// The stream's id.
+    /// The project's id.
     pub(crate) fn project_id(&self) -> &str {
         &self.project_id
     }
@@ -432,7 +432,7 @@ impl TheRunningGraphLinksAreCheckedOn {
             tokio::task::spawn_blocking(move || {
                 let project_directory = project_directory.ok_or_else(|| {
                     GraphRequestRefusal::from(format!(
-                        "project `{project_id}` is of no project, so no placed stream inside it is \
+                        "project `{project_id}` is of no project, so no placed comp inside it is \
                          read from a document"
                     ))
                 })?;
@@ -450,7 +450,7 @@ impl TheRunningGraphLinksAreCheckedOn {
             })
             .await
             .map_err(ControlOperationRefusal::the_task_did_not_finish(format!(
-                "{} failed: the read of the placed stream",
+                "{} failed: the read of the placed comp",
                 CheckLink::METHOD_NAME
             )))?
         };

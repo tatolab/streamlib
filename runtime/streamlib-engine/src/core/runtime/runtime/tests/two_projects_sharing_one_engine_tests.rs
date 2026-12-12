@@ -5,8 +5,8 @@
 
 use super::*;
 
-/// Unloading a stream stops it and frees its name for the next load; the
-/// other stream stays loaded.
+/// Unloading a project stops it and frees its name for the next load; the
+/// other project stays loaded.
 #[test]
 #[serial]
 fn an_unloaded_project_frees_its_name_and_leaves_the_other_loaded() {
@@ -55,7 +55,7 @@ pub(crate) fn tick_counting_in_the_first_project()
     }
 }
 
-/// A source that counts its own ticks, for the second stream.
+/// A source that counts its own ticks, for the second project.
 #[crate::node(execution = continuous(interval_ms = 5))]
 pub(crate) fn tick_counting_in_the_second_project()
 -> impl FnMut(&crate::core::context::RuntimeContextLimitedAccess<'_>) -> Result<()> {
@@ -87,7 +87,7 @@ fn two_started_streams_share_one_vulkan_device_and_one_shutdown_leaves_the_other
                 project_directory.path(),
                 project_id,
             ))
-            .expect("an empty stream loads")
+            .expect("an empty project loads")
     };
     let first = load_named("first");
     let second = load_named("second");
@@ -98,19 +98,19 @@ fn two_started_streams_share_one_vulkan_device_and_one_shutdown_leaves_the_other
             TickCountingInTheFirstProject::node_class_import_path(),
             serde_json::json!({}),
         ))
-        .expect("the first stream's source is added");
+        .expect("the first project's source is added");
     second
         .add_node(NodeSpec::new(
             TickCountingInTheSecondProject::node_class_import_path(),
             serde_json::json!({}),
         ))
-        .expect("the second stream's source is added");
+        .expect("the second project's source is added");
     first.start().expect("the first stream starts");
     second.start().expect("the second stream starts");
     for stream in [&first, &second] {
         stream
             .wait_until_every_node_is_running(Duration::from_secs(30))
-            .expect("the stream's source runs");
+            .expect("the project's source runs");
     }
 
     let device_of = |stream: &LoadedProjectInThisRuntime| {
@@ -127,7 +127,7 @@ fn two_started_streams_share_one_vulkan_device_and_one_shutdown_leaves_the_other
         "two streams in one engine must hold one Vulkan device"
     );
 
-    first.ask_for_this_projects_shutdown("the test shuts the first stream down");
+    first.ask_for_this_projects_shutdown("the test shuts the first project down");
     runner
         .wait_until_the_project_ends(&first)
         .expect("the first stream stops cleanly");
@@ -153,7 +153,7 @@ fn two_started_streams_share_one_vulkan_device_and_one_shutdown_leaves_the_other
             TickCountingInTheSecondProject::node_class_import_path(),
             serde_json::json!({}),
         ))
-        .expect("a live add into the running stream");
+        .expect("a live add into the running project");
     second
         .wait_until_every_node_is_running(Duration::from_secs(30))
         .expect("the live add commits on the running stream's own compiler");
@@ -217,7 +217,7 @@ fn stopping_a_project_frees_the_shared_pool_entries_it_last_acquired_and_leaves_
     let gpu_of = |stream: &LoadedProjectInThisRuntime| {
         stream
             .runtime_context_while_started()
-            .expect("a started stream has its runtime context")
+            .expect("a started project has its runtime context")
             .gpu
             .clone()
     };
@@ -309,8 +309,8 @@ fn check_in_a_surface_under(connection: &std::os::unix::net::UnixStream, owner_k
 /// registration from this process past its connection's close; the other
 /// stream's and the engine's own stay.
 ///
-/// Mental-revert: without the release in the stream's stop, the unloaded
-/// stream's registration stays until the engine shuts down.
+/// Mental-revert: without the release in the project's stop, the unloaded
+/// project's registration stays until the engine shuts down.
 #[cfg(target_os = "linux")]
 #[test]
 #[serial]
@@ -335,7 +335,7 @@ fn an_unloaded_projects_surface_registrations_go_and_the_others_stay() {
 
     runner
         .unload_project("unloaded")
-        .expect("the stream unloads");
+        .expect("the project unloads");
 
     let registrations = &runner
         .engine_resources_shared_by_every_project
@@ -358,11 +358,11 @@ fn an_unloaded_projects_surface_registrations_go_and_the_others_stay() {
             .surface_ids_by_runtime(&the_engines_owner_key)
             .len(),
         1,
-        "the engine's own registration went with the unloaded stream"
+        "the engine's own registration went with the unloaded project"
     );
 }
 
-/// Two streams loaded under one name in one runtime — the second loaded
+/// Two projects loaded under one name in one runtime — the second loaded
 /// once the first left the table — publish on different topics and own
 /// different surface registrations.
 ///
@@ -377,7 +377,7 @@ fn a_project_loaded_under_the_name_of_one_that_left_has_its_own_topic() {
     let first = an_empty_project_loaded_into(&runner, project_directory.path(), "main");
     runner
         .unload_project("main")
-        .expect("the first stream unloads");
+        .expect("the first project unloads");
     let second = an_empty_project_loaded_into(&runner, project_directory.path(), "main");
 
     assert_ne!(first.project_tag(), second.project_tag());
@@ -398,10 +398,10 @@ pub(super) fn every_record_of_the_project_log_at(
     crate::core::logging::one_project_log_file_written_on_a_test_thread::read_every_record_of_a_jsonl_log(path)
 }
 
-/// Two streams of one project log into the project's one file: each
-/// record — from a stream's own threads, from a thread it spawned, and
-/// from engine code acting on it — stamped with its stream's id, and a
-/// record no stream emitted lands in neither.
+/// Two comps of one project log into the project's one file: each
+/// record — from a project's own threads, from a thread it spawned, and
+/// from engine code acting on it — stamped with its project's id, and a
+/// record no project emitted lands in neither.
 #[test]
 #[serial]
 fn two_projects_of_one_project_log_to_its_one_file_each_record_stamped_with_its_project() {
@@ -414,7 +414,7 @@ fn two_projects_of_one_project_log_to_its_one_file_each_record_stamped_with_its_
                 project_directory.path(),
                 project_id,
             ))
-            .expect("an empty stream loads")
+            .expect("an empty project loads")
     };
     let first = load_named("first");
     let second = load_named("second");
@@ -492,7 +492,7 @@ fn two_projects_of_one_project_log_to_its_one_file_each_record_stamped_with_its_
     }
 }
 
-/// A second runner in one process logs fully: both runners' streams of
+/// A second runner in one process logs fully: both runners' projects of
 /// one project write the project's one file, each record carrying its
 /// runner's id.
 #[test]
@@ -508,8 +508,8 @@ fn a_second_runner_in_one_process_logs_into_the_projects_file_under_its_own_id()
                 project_directory.path(),
                 "main",
             ))
-            .expect("an empty stream loads");
-        runner.unload_project("main").expect("the stream unloads");
+            .expect("an empty project loads");
+        runner.unload_project("main").expect("the project unloads");
     }
 
     let records = every_record_of_the_project_log_at(
@@ -580,5 +580,5 @@ fn a_projects_records_land_in_its_projects_log_stamped_with_its_id() {
             "token-of-the-stream-2"
         ]
     );
-    runner.unload_project("main").expect("the stream unloads");
+    runner.unload_project("main").expect("the project unloads");
 }

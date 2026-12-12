@@ -304,7 +304,7 @@ fn a_live_set_on_a_function_node_and_on_a_shader_node_is_held_apart_from_the_gra
             project_directory.path(),
             "main",
         ))
-        .expect("an empty stream loads");
+        .expect("an empty project loads");
     register_a_function_and_a_shader_node_type(stream.node_types_this_project_resolves());
     let added = |node_type: &str| {
         let node = uuid::Uuid::new_v4();
@@ -400,7 +400,7 @@ fn a_saved_set_on_a_shader_or_function_node_input_announces_no_graph_change() {
         }
 
         fn on_events_lost(&mut self, lost_event_count: u64) -> crate::core::error::Result<()> {
-            panic!("the stream's topic lost {lost_event_count} events, which this count needs");
+            panic!("the project's topic lost {lost_event_count} events, which this count needs");
         }
     }
 

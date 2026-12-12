@@ -204,7 +204,7 @@ fn the_core_projects_views_are_listed_after_the_projects_own_through_its_link() 
     );
 }
 
-/// A graph document of one stream holding a node of each type in `node_types`.
+/// A graph document of one comp holding a node of each type in `node_types`.
 fn a_project_placing(node_types: &[&str]) -> serde_json::Value {
     json!({
         "asset": Uuid::new_v4(),
@@ -288,7 +288,7 @@ fn a_copy_of_a_project_places_its_own_views_by_the_copys_uuid_in_each_of_its_com
     });
 }
 
-/// Mental-revert: retyping to the deck's folder in the copy leaves the copy's streams placing
+/// Mental-revert: retyping to the deck's folder in the copy leaves the copy's comps placing
 /// `<copy uuid>:deck` where the deck names a UUID of its own.
 #[test]
 fn a_copy_of_a_project_places_its_own_views_naming_a_uuid_by_that_uuid_which_it_keeps() {
@@ -379,7 +379,7 @@ fn a_copy_of_acme_dj_places_its_deck_in_each_of_its_comps_as(
     assert_eq!(
         std::fs::read(copy_directory.join("comps/already-there.comp.json")).unwrap(),
         already_there,
-        "a stream the copy did not write is left as it was"
+        "a project the copy did not write is left as it was"
     );
 }
 
@@ -498,7 +498,7 @@ fn a_view_naming_the_uuid_an_earlier_view_names_does_not_open_naming_both_folder
     }
 }
 
-/// Mental-revert: reading the stream as written leaves each node typed by a folder.
+/// Mental-revert: reading the project as written leaves each node typed by a folder.
 #[test]
 fn a_project_placing_a_view_by_its_folder_reads_as_placing_it_by_the_views_uuid() {
     let workspace = tempfile::tempdir().unwrap();

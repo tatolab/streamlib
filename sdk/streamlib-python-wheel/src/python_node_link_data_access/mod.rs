@@ -135,8 +135,8 @@ pub(crate) fn open_node_link_data_access_for_helper_process(
 
 #[pymethods]
 impl PythonNodeLinkDataAccess {
-    /// Read the clock of this helper's stream off the board its parent named,
-    /// so `ctx.time` and every write with no stamp follow the stream's clock.
+    /// Read the clock of this helper's project off the board its parent named,
+    /// so `ctx.time` and every write with no stamp follow the project's clock.
     fn adopt_the_project_clock_board(
         &self,
         python: Python<'_>,
@@ -186,7 +186,7 @@ impl PythonNodeLinkDataAccess {
             .map(ProjectClockBoardPublishListener::file_descriptor)
     }
 
-    /// Take every stream clock publish noted so far, so its fd waits for the
+    /// Take every project clock publish noted so far, so its fd waits for the
     /// next.
     fn take_every_project_clock_board_publish_noted(&self) {
         if let Some(publish_listener) = self.project_clock_board_publish_listener.get() {
@@ -647,7 +647,7 @@ impl PythonNodeLinkDataAccess {
     ///
     /// `payload` is any contiguous buffer, copied; anything else is refused
     /// by name.
-    /// Omitting `timestamp_ns` stamps stream time now; `starts_group` lands
+    /// Omitting `timestamp_ns` stamps project time now; `starts_group` lands
     /// in the frame header's group flag. An over-ceiling message is refused
     /// and counted on the port, reaches `graph` through this helper's
     /// loss-count board, and is warned about through the helper's log — never

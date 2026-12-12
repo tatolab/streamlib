@@ -113,7 +113,7 @@ pub(crate) enum ControlOperationAnswer {
     ListVideoCaptureDevices(ListVideoCaptureDevicesToolResult),
     /// `list_open_projects`'s.
     ListOpenProjects(ListOpenProjectsToolResult),
-    /// `graph`'s: one stream's graph, or every loaded stream's.
+    /// `graph`'s: one comp's graph, or every loaded comp's.
     Graph(Value),
     /// A graph edit's: the transaction it applied.
     GraphTransaction(GraphTransactionToolResult),
@@ -766,8 +766,8 @@ impl ControlOperationDispatcher {
         })
     }
 
-    /// The operations on the stream `method_name`'s call names, or the refusal naming the loaded
-    /// streams.
+    /// The operations on the project `method_name`'s call names, or the refusal naming the loaded
+    /// projects.
     pub(crate) fn the_comp_a_call_names(
         &self,
         method_name: &str,
@@ -926,7 +926,7 @@ pub(crate) fn the_author_of_a_change(
     }
 }
 
-/// Why a reach for a node of a stream was refused: refused as an action, naming
+/// Why a reach for a node of a project was refused: refused as an action, naming
 /// `not_running_because`, when the node does not run, and otherwise coded and placed by the
 /// engine's error.
 pub(crate) fn the_refusal_of_a_reach_for_a_node(

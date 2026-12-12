@@ -1,9 +1,9 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The one executor of a stream graph transaction: each operation staged, applied whole or
+//! The one executor of a comp graph transaction: each operation staged, applied whole or
 //! refused whole, written to the graph documents and committed to the project's history, or
-//! applied live to the running streams alone.
+//! applied live to the running projects alone.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -101,7 +101,7 @@ use request_to_graph_operation::{
 };
 use transaction_answers::{WhatAnAnswerNamesBesideItsOperations, the_links_an_operation_makes};
 
-/// What a `connect` from `source` to `target` at the own level of the running stream
+/// What a `connect` from `source` to `target` at the own level of the running project
 /// `project_runtime_operations` runs asks of it, made as a transaction's `connect` makes it on the
 /// stream's graph as `rendered_graph` renders it and `level_as_drawn` reads that render: each
 /// port under its current name, each node by its UUID, a loop of function nodes closed by a
@@ -127,7 +127,7 @@ pub(crate) fn what_a_connect_asks_of_the_running_project(
 }
 
 /// What a `connect` from `source` to `target` asks of `level_as_drawn`, a level of the running
-/// stream `project_runtime_operations` runs as drawn, made as
+/// project `project_runtime_operations` runs as drawn, made as
 /// [`what_a_connect_asks_of_the_running_project`] makes it, the convert node a link needs as
 /// `convert_node_a_link_needs` says.
 fn what_a_connect_asks_at_a_level(
@@ -161,7 +161,7 @@ fn what_a_connect_asks_at_a_level(
     Ok(asked)
 }
 
-/// The convert node a transaction's `connect` places on `link`, a link of the running stream
+/// The convert node a transaction's `connect` places on `link`, a link of the running comp
 /// `project_runtime_operations` runs whose nodes it runs, when its two typed ends connect only through a
 /// built-in conversion; the refusal of such a link that the island checks of the two links
 /// through that node refuse; `None` for any other link, a refused one among them, which
@@ -199,7 +199,7 @@ fn the_convert_node_a_live_connect_places(
 enum WhyConnectPlacesNoConvertNode {
     /// The link is inside a placed stream, not at the stream's own level.
     TheLinkIsAtAPlacedLevel,
-    /// An earlier operation of the transaction has the stream take its edits through its
+    /// An earlier operation of the transaction has the project take its edits through its
     /// staged graph.
     TheCompTakesItsEditsThroughItsStagedGraph,
 }
@@ -211,14 +211,14 @@ fn the_refusal_of_a_link_only_a_convert_node_bridges(
 ) -> GraphRequestRefusal {
     let words = match because {
         WhyConnectPlacesNoConvertNode::TheLinkIsAtAPlacedLevel => format!(
-            "{}: `connect` places that node itself only at a stream's own level, and this link \
-             is inside a placed stream; add the node and its two links there yourself",
+            "{}: `connect` places that node itself only at a comp's own level, and this link \
+             is inside a placed comp; add the node and its two links there yourself",
             convert_node.refusal_without_it
         ),
         WhyConnectPlacesNoConvertNode::TheCompTakesItsEditsThroughItsStagedGraph => format!(
             "{}, or connect the link in a transaction of its own: `connect` places that node \
-             itself only on a stream that takes the edit live, and an earlier operation of this \
-             transaction has the stream take its edits through its staged graph",
+             itself only on a project that takes the edit live, and an earlier operation of this \
+             transaction has the comp take its edits through its staged graph",
             convert_node.refusal_without_it
         ),
     };
@@ -228,7 +228,7 @@ fn the_refusal_of_a_link_only_a_convert_node_bridges(
     )
 }
 
-/// Refuse `link`, drawn at `level_as_drawn`, before anything is written, as the stream's own
+/// Refuse `link`, drawn at `level_as_drawn`, before anything is written, as the project's own
 /// level refuses a link made live, when its two typed ends, judged by the ports the node types
 /// of that level state as the running stream `project_runtime_operations` resolves them, and not by the
 /// settings any of those nodes holds, do not connect as they are: one only a convert node
@@ -272,10 +272,10 @@ fn refuse_a_link_judged_by_the_node_types_of_its_level(
     }
 }
 
-/// One graph operation applied: the operation its answer reports, as the stream it names draws
-/// it; what it made on that running stream; the project operations it records, in order; the
+/// One graph operation applied: the operation its answer reports, as the comp it names draws
+/// it; what it made on that running project; the project operations it records, in order; the
 /// link that overrides the input value it sets, when one feeds that input; and each link it made
-/// without judging it, with why, as the stream draws it and as the transaction keeps it.
+/// without judging it, with why, as the project draws it and as the transaction keeps it.
 struct OneGraphRequestApplied {
     operation_answered: CompGraphOperation,
     applied_live: Option<OneOperationAppliedLive>,
@@ -286,7 +286,7 @@ struct OneGraphRequestApplied {
     saved_value_retyped: Option<GraphTransactionSavedValueRetyped>,
 }
 
-/// One operation made on a running stream, and the value set live on the input it set that it
+/// One operation made on a running project, and the value set live on the input it set that it
 /// replaced, which its reversal sets live again once the saved value is back.
 struct OneOperationAppliedLive {
     operation: CompGraphOperation,
@@ -294,7 +294,7 @@ struct OneOperationAppliedLive {
 }
 
 impl OneOperationAppliedLive {
-    /// `operation`, made on a running stream, replacing no value set live.
+    /// `operation`, made on a running comp, replacing no value set live.
     fn replacing_no_live_value(operation: CompGraphOperation) -> Self {
         Self {
             operation,
@@ -311,7 +311,7 @@ struct PlacedCompACollapseSaves {
     creation: ProjectOperation,
 }
 
-/// The location of each stream of `listings` that has one, by its stream id.
+/// The location of each project of `listings` that has one, by its project id.
 fn the_location_of_each_listed_project(
     listings: Vec<streamlib::sdk::runtime::OpenProjectListing>,
 ) -> HashMap<String, ProjectLocation> {
@@ -535,7 +535,7 @@ impl CompGraphTransactionExecutor<'_> {
         })
     }
 
-    /// The answer of the transaction the streams' project committed under `idempotency_key`,
+    /// The answer of the transaction the projects' project committed under `idempotency_key`,
     /// looked up before any node is asked to make a contents edit, so a replay asks none;
     /// `None` without a key or while the project holds none under it.
     fn the_transaction_applied_before_under(
@@ -653,8 +653,8 @@ impl CompGraphTransactionExecutor<'_> {
     /// Bring each loaded stream whose graph holds a stream fragment, of the project at
     /// `edited_project_directory` or of a project enclosing it as an import, to the streams its
     /// fragments reference, as their graph documents are on disk now. A stream that refuses
-    /// keeps its live graph as it was, and the refusal is logged. The streams the edited project
-    /// runs as its own are then brought in line with what its streams place.
+    /// keeps its live graph as it was, and the refusal is logged. The comps the edited project
+    /// runs as its own are then brought in line with what its comps place.
     pub(crate) fn reconcile_each_loaded_comp_holding_a_comp_fragment(
         &self,
         edited_project_directory: &std::path::Path,
@@ -682,9 +682,9 @@ impl CompGraphTransactionExecutor<'_> {
             );
     }
 
-    /// Each loaded stream, of the project at `edited_project_directory` or of a project
-    /// enclosing it as an import, whose live graph holds a stream fragment: each an edit of the
-    /// project's streams can reach through a placement.
+    /// Each loaded comp, of the project at `edited_project_directory` or of a project
+    /// enclosing it as an import, whose live graph holds a comp fragment: each an edit of the
+    /// project's comps can reach through a placement.
     pub(super) fn the_loaded_comps_holding_a_comp_fragment_an_edit_reaches(
         &self,
         edited_project_directory: &std::path::Path,
@@ -820,7 +820,7 @@ impl CompGraphTransactionExecutor<'_> {
             match project {
                 Some(first) if first.project != project_location.project => {
                     return Err(format!(
-                        "a transaction edits the streams of one project, and `{project_id}` is \
+                        "a transaction edits the projects of one project, and `{project_id}` is \
                          of the project {} while `{}` is of {}",
                         project_location.project, project_ids[0], first.project
                     )
@@ -855,7 +855,7 @@ type DocumentOfAPlacedComp<'repository> =
 type PinTypeOfAnOutputPortOfTheRunningProject<'stream> =
     dyn Fn(&CompGraphDocumentLinkEnd) -> Result<Option<Value>, GraphRequestRefusal> + 'stream;
 
-/// The UUID of each node the running stream's `graph` renders as a function node.
+/// The UUID of each node the running comp's `graph` renders as a function node.
 type FunctionNodesOfTheRunningProject<'stream> =
     dyn Fn() -> Result<HashSet<Uuid>, GraphRequestRefusal> + 'stream;
 
@@ -867,11 +867,11 @@ type ConvertNodeALinkOfTheRunningProjectNeeds<'stream> = dyn Fn(&CompGraphDocume
     + 'stream;
 
 /// The refusal, before anything is written, of a link a transaction's `connect` cannot have the
-/// running stream judge as it makes it; `Ok` for any other link, which the stream judges.
+/// running project judge as it makes it; `Ok` for any other link, which the project judges.
 type RefusalOfALinkJudgedBeforeCommit<'stream> =
     dyn Fn(&CompGraphDocumentLink) -> Result<(), GraphRequestRefusal> + 'stream;
 
-/// What building a graph request's operation reads of the running stream and its project.
+/// What building a graph request's operation reads of the running comp and its project.
 struct WhatAGraphRequestReadsOfItsCompAndProject<'reads> {
     run_the_graph_generator: &'reads GraphGeneratorRunOfTheComp<'reads>,
     place_the_imported_project: &'reads ImportedProjectPlacement<'reads>,
@@ -882,7 +882,7 @@ struct WhatAGraphRequestReadsOfItsCompAndProject<'reads> {
     refuse_a_link_judged_before_commit: &'reads RefusalOfALinkJudgedBeforeCommit<'reads>,
 }
 
-/// The UUID of each node `rendered_graph`, a stream's `graph` render, renders as a function
+/// The UUID of each node `rendered_graph`, a comp's `graph` render, renders as a function
 /// node, at any level of the fragments it holds.
 fn the_function_nodes_of_the_render(rendered_graph: &Value) -> HashSet<Uuid> {
     let mut function_nodes = HashSet::new();
@@ -890,7 +890,7 @@ fn the_function_nodes_of_the_render(rendered_graph: &Value) -> HashSet<Uuid> {
     function_nodes
 }
 
-/// The UUID of each node `rendered_level`, a level of a stream's `graph` render, renders as a
+/// The UUID of each node `rendered_level`, a level of a comp's `graph` render, renders as a
 /// function node, at any level of the fragments it holds.
 fn the_function_nodes_rendered_in(rendered_level: &Value, function_nodes: &mut HashSet<Uuid>) {
     for rendered_node in rendered_level["nodes"].as_array().into_iter().flatten() {
@@ -933,7 +933,7 @@ fn the_pin_type_of_an_output_port_in(
     let node = end.node.to_string();
     let rendered_node = the_rendered_node_at_any_level(rendered_graph, &node).ok_or_else(|| {
         format!(
-            "the running stream holds no node {node}, so the subgraph port carrying its output \
+            "the running comp holds no node {node}, so the subgraph port carrying its output \
              `{}` cannot be declared",
             end.port
         )

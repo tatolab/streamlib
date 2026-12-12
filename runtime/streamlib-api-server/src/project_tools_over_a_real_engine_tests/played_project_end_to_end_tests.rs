@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! End to end on the engine's own run, where the start creates its GPU context: a played project
-//! through close, open and remove, and a run replacing a recorded location's stream.
+//! through close, open and remove, and a run replacing a recorded location's comp.
 
 use super::*;
 
 impl ProjectWithGraphDocuments {
-    /// Remove the graph document of the stream `comp_name`.
+    /// Remove the graph document of the comp `comp_name`.
     fn remove_the_graph_document(&self, comp_name: &str) {
         std::fs::remove_file(
             self.path()
@@ -128,9 +128,9 @@ async fn an_open_project_end_to_end_outlives_its_connection_through_close_open_a
     assert!(engine.engine.ids_of_the_loaded_projects().is_empty());
 }
 
-/// `tatolab dev`'s reload: a run of a project replaces its recorded stream under
+/// `tatolab dev`'s reload: a run of a project replaces its recorded comp under
 /// the same id and another load, whichever connection carries it; a bad save
-/// records the stream failed and unloads it; a graph document of another stream
+/// records the comp failed and unloads it; a graph document of another comp
 /// loads it under its own id, and a run once a document is gone forgets its stream;
 /// and closing every connection unloads nothing.
 #[tokio::test(flavor = "multi_thread")]

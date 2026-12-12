@@ -98,7 +98,7 @@ impl ProjectWithGraphDocuments {
     }
 }
 
-/// Undo on a running stream reaches back through a `set_pin_value` and a `set_node_config`
+/// Undo on a running project reaches back through a `set_pin_value` and a `set_node_config`
 /// recorded before the update, each undone on the document and on the running node, and an
 /// edit of an input the node no longer has is refused naming it, changing nothing.
 #[tokio::test(flavor = "multi_thread")]

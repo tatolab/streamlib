@@ -16,7 +16,7 @@ use super::{CompGraphTransactionExecutor, GraphTransactionRefusal};
 
 impl CompGraphTransactionExecutor<'_> {
     /// `refusal`, suggesting the ports of the node type it names when it refuses a port; the
-    /// stream of the refused operation is the one at its place in `project_id_of_each_request`.
+    /// comp of the refused operation is the one at its place in `project_id_of_each_request`.
     pub(super) fn suggesting_the_ports_of_the_node_type_a_port_not_found_names(
         &self,
         refusal: GraphTransactionRefusal,
@@ -55,7 +55,7 @@ impl CompGraphTransactionExecutor<'_> {
 impl GraphTransactionRefusal {
     /// This refusal, suggesting `describe_node_types` on the type of the node it names, in the
     /// project at `project_directory`, when it refuses a port that node does not have.
-    /// `rendered_graph` is the `graph` render of the stream it was refused on; a node it does
+    /// `rendered_graph` is the `graph` render of the comp it was refused on; a node it does
     /// not render, one the transaction itself added among them, suggests nothing.
     pub(crate) fn suggesting_the_ports_of_the_node_type_it_names(
         mut self,

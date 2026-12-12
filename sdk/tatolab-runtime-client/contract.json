@@ -7790,7 +7790,7 @@
           {
             "type": "string",
             "const": "link_projects_into_a_value_only_input",
-            "description": "The link sent carries a Stream or a Trigger into an input its node is handed, which takes\na Value wire only, since the engine reads each value the wire carries and hands it to the\nnode; `refused_input` names the input, and the runtime's words the node to place between\nthem."
+            "description": "The link sent carries a Project or a Trigger into an input its node is handed, which takes\na Value wire only, since the engine reads each value the wire carries and hands it to the\nnode; `refused_input` names the input, and the runtime's words the node to place between\nthem."
           },
           {
             "type": "string",
@@ -9324,7 +9324,7 @@
                 "type": "integer",
                 "format": "uint64",
                 "minimum": 1,
-                "description": "Stream nanoseconds per step when the scale runs behind the step barrier; at least one.",
+                "description": "Project nanoseconds per step when the scale runs behind the step barrier; at least one.",
                 "default": 16666667
               },
               "mode": {
@@ -9346,7 +9346,7 @@
                 "type": "integer",
                 "format": "uint64",
                 "minimum": 1,
-                "description": "Stream nanoseconds per step; at least one."
+                "description": "Project nanoseconds per step; at least one."
               },
               "pace": {
                 "type": [

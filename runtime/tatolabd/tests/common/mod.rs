@@ -36,7 +36,7 @@ use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener
 /// queued.
 pub(crate) const THE_RUNTIME_IS_SERVING_LOG_LINE: &str = "the runtime is serving:";
 
-/// How long a `tatolabd` holding no started stream takes to start serving.
+/// How long a `tatolabd` holding no started project takes to start serving.
 pub(crate) const A_RUNTIME_STARTS_SERVING_WITHIN: Duration = Duration::from_secs(60);
 
 /// How long a `tatolabd` takes to exit once interrupted.
@@ -262,7 +262,7 @@ impl TatolabTestMachineRoot {
         self.path().join("state")
     }
 
-    /// `<state>/projects/`, one `<stream id>.json` record per recorded stream.
+    /// `<state>/projects/`, one `<comp id>.json` record per recorded comp.
     pub(crate) fn projects_directory(&self) -> PathBuf {
         self.state_directory().join("projects")
     }
@@ -277,16 +277,16 @@ impl TatolabTestMachineRoot {
         self.state_directory().join("logs")
     }
 
-    /// A directory standing in for a stream's project.
+    /// A directory standing in for a project's project.
     pub(crate) fn project_directory(&self) -> PathBuf {
         self.path().join("p")
     }
 
-    /// The stream records under this machine's state directory, as the
+    /// The project records under this machine's state directory, as the
     /// engine writes and reads them.
     pub(crate) fn project_records(&self) -> ProjectRecordsInTheStateDirectory {
         ProjectRecordsInTheStateDirectory::open(&self.projects_directory())
-            .expect("the streams directory opens")
+            .expect("the projects directory opens")
     }
 
     /// The record of `project_id` the runtime wrote under this schema, `None`
@@ -438,7 +438,7 @@ pub(crate) fn the_project_id_of_the_project(project_directory: &Path, comp_name:
 /// The record of a recorded stream: the stream `comp_name` of the project at
 /// `project_directory`, whose graph document holding `graph` it writes, a UUID given to each
 /// node holding none as the runtime gives one, under
-/// `interpreter`, keyed by the stream id its location computes to.
+/// `interpreter`, keyed by the project id its location computes to.
 pub(crate) fn a_project_record(
     comp_name: &str,
     graph: serde_json::Value,
@@ -461,7 +461,7 @@ pub(crate) fn a_project_record(
     graph_document["asset"] = serde_json::json!(location.comp_asset);
     let projects_directory = project_directory.join("comps");
     create_directory_and_its_missing_parents_at_the_process_umask(&projects_directory)
-        .expect("the streams directory");
+        .expect("the projects directory");
     std::fs::write(
         projects_directory.join(format!("{comp_name}.comp.json")),
         graph_document.to_string(),

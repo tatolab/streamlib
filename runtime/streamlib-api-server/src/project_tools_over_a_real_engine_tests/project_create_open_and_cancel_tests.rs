@@ -375,7 +375,7 @@ exit 1
     .await;
 
     std::fs::remove_file(project.path().join("comps/screen.comp.json"))
-        .expect("the screen stream's graph document is deleted");
+        .expect("the screen comp's graph document is deleted");
     std::fs::write(&uv_released, "").expect("uv is released");
     the_project_action_once_finished(operations_on_the_loaded_projects, &action).await;
 
@@ -390,7 +390,7 @@ exit 1
     .expect("list_open_projects answers");
     let listed_project_ids: Vec<&str> = listed["projects"]
         .as_array()
-        .expect("the streams listed")
+        .expect("the projects listed")
         .iter()
         .map(|listed_project| listed_project["project_id"].as_str().expect("a stream id"))
         .collect();
@@ -401,7 +401,7 @@ exit 1
     );
 }
 
-/// While its project's open makes the venv, a stream is not loaded, yet `graph` answers it from
+/// While its project's open makes the venv, a comp is not loaded, yet `graph` answers it from
 /// its graph document and `transact` edits that document; the load that follows takes the
 /// edit in.
 #[tokio::test(flavor = "multi_thread")]
@@ -501,10 +501,10 @@ exit 1
     .expect("list_open_projects answers");
     let listed_main = listed["projects"]
         .as_array()
-        .expect("the streams listed")
+        .expect("the projects listed")
         .iter()
         .find(|listed_project| listed_project["project_id"] == main.as_str())
-        .unwrap_or_else(|| panic!("the stream is listed: {listed}"));
+        .unwrap_or_else(|| panic!("the project is listed: {listed}"));
     // The held uv exits failing, so the stream is loaded failed for its venv, its graph in the
     // stream table.
     assert_eq!(

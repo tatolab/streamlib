@@ -12,7 +12,7 @@ use crate::core::descriptors::{PinType, PortDescriptor, ProjectAssetMedia};
 
 use super::graph_interface_node_types::setting;
 
-/// The settings of a placed stream, built once.
+/// The settings of a placed comp, built once.
 static THE_SETTINGS_OF_A_PLACED_COMP: LazyLock<Vec<PortDescriptor>> = LazyLock::new(|| {
     vec![setting(
         COMP_NODE_HELD_COMP_CONFIG_KEY,
@@ -32,7 +32,7 @@ pub(crate) fn the_settings_of_a_placed_comp() -> &'static [PortDescriptor] {
     &THE_SETTINGS_OF_A_PLACED_COMP
 }
 
-/// The setting of a placed stream named `input_name`, which an Input of the stream it places
+/// The setting of a placed comp named `input_name`, which an Input of the comp it places
 /// may not share: a link into that Input would also feed the setting, which would lose the value
 /// it holds.
 pub(crate) fn the_setting_of_a_placed_comp_named(

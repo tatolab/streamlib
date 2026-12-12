@@ -32,7 +32,7 @@ use crate::core::test_support::{
     ensure_test_mocks_registered,
 };
 
-// Each type is named as a native one is, so a load resolves it as this stream registers it,
+// Each type is named as a native one is, so a load resolves it as this project registers it,
 // with no node interpreter to describe it.
 const SWITCH: &str = "reactive_reader_rule::Switch";
 const REACTIVE_READER: &str = "reactive_reader_rule::Meter";
@@ -64,7 +64,7 @@ fn a_described_node_type(
     descriptor
 }
 
-/// A stopped stream of a project on disk resolving a Python function node type, `Switch`, a
+/// A stopped comp of a project on disk resolving a Python function node type, `Switch`, a
 /// type running reactively in a helper process, `Meter`, and a source, `Source`.
 fn a_stopped_project_resolving_a_reactive_reader() -> (
     Arc<Runner>,
@@ -79,7 +79,7 @@ fn a_stopped_project_resolving_a_reactive_reader() -> (
             project_directory.path(),
             "a",
         ))
-        .expect("the stream loads");
+        .expect("the project loads");
     let node_types = stream.node_types_this_project_resolves();
     node_types
         .register_a_type_described_in_this_projects_node_interpreter(
@@ -299,7 +299,7 @@ fn a_disconnect_or_a_removal_stranding_a_reactive_reader_is_refused_by_the_proje
 /// A stopped stream's reconcile to a document that takes out a reactive reader's only source
 /// sets the island link it keeps aside, naming why, so the stream still plays.
 ///
-/// Mental-revert: leaving the kept island link connected fails the stream at its start.
+/// Mental-revert: leaving the kept island link connected fails the project at its start.
 #[test]
 fn a_reconcile_taking_out_a_reactive_readers_only_source_sets_the_kept_island_link_aside() {
     let (_runner, stream, _project) = a_stopped_project_resolving_a_reactive_reader();
@@ -650,7 +650,7 @@ fn listen_for_the_connects_of(
     (announced, listener)
 }
 
-/// The connects announced once the stream announces its graph changed, each by its source
+/// The connects announced once the comp announces its graph changed, each by its source
 /// node's run id.
 fn the_connects_announced_once_the_graph_changed(
     announced: &parking_lot::Mutex<(Vec<String>, bool)>,
@@ -790,7 +790,7 @@ fn a_load_listing_island_links_before_their_sources_sets_aside_the_links_past_th
     for (source, why) in &set_aside {
         assert!(source.starts_with("source_"), "{source}");
         assert!(
-            why.contains("the stream's function node pool would hold"),
+            why.contains("the project's function node pool would hold"),
             "{why}"
         );
     }
@@ -912,7 +912,7 @@ fn a_batch_swapping_a_source_an_island_reads_at_the_pools_cap_is_taken() {
 }
 
 /// A saved graph holding a link from a function node into a view, in the app process, loads as
-/// the stream's graph with that link shown in `graph`, failed with why, so the person sees it
+/// the comp's graph with that link shown in `graph`, failed with why, so the person sees it
 /// and removes it; a disconnect of it leaves the graph without it.
 ///
 /// Mental-revert: refusing the link on the load fails the whole graph; setting it aside without

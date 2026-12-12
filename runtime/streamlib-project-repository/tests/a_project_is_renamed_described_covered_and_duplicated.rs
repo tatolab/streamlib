@@ -287,7 +287,7 @@ fn a_duplicate_carries_the_files_and_history_under_a_new_uuid_and_leaves_the_run
     );
 }
 
-/// Give the project at `project_directory` a view `stage` and a stream `show` placing it by the
+/// Give the project at `project_directory` a view `stage` and a comp `show` placing it by the
 /// type `stage_placed_as`.
 fn a_stage_view_and_a_project_placing_it_as(project_directory: &Path, stage_placed_as: &str) {
     create_directory_and_its_missing_parents_at_the_process_umask(
@@ -360,11 +360,11 @@ fn a_rename_keeps_each_view_type_and_a_duplicate_places_its_own_views_by_its_own
     );
 }
 
-/// A stream placing its project's view by `<project name>:<view folder>` or by
+/// A comp placing its project's view by `<project name>:<view folder>` or by
 /// `<project uuid>:<view folder>` reads, for an edit, as placing it by the UUID the view is given
 /// when the project opens, and the edit saves it so.
 ///
-/// Mental-revert: reading the stream as it is on disk saves the folder the edit never touched.
+/// Mental-revert: reading the project as it is on disk saves the folder the edit never touched.
 #[test]
 fn an_edit_of_a_comp_placing_a_view_by_its_folder_saves_it_placed_by_the_views_uuid() {
     for placed_by_its_projects_uuid in [false, true] {

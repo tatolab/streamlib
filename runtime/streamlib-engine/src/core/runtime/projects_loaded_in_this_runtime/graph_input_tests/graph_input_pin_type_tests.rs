@@ -116,7 +116,7 @@ fn a_graph_input_choosing_a_pin_type_publishes_and_renders_it_and_refuses_one_it
         the_rendered_node(&stream, gain)["components"]["graph_interface"]["pin_type"],
         float
     );
-    stream.stop().expect("the stream ends");
+    stream.stop().expect("the project ends");
 }
 
 /// A change of the type a running `GraphInput` chooses is taken live: its reader reads values of

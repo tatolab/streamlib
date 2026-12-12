@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The blackboard a scaled or stepped stream publishes its clock on, and what
-//! each of its helper processes reads stream time off.
+//! each of its helper processes reads project time off.
 //!
 //! One board per stream start: the engine creates it before any helper of the
 //! stream spawns and is its one writer; every helper opens it by the service
@@ -212,7 +212,7 @@ impl ProjectClockBoardReader {
     ///
     /// The engine marks the entry before it reads the machine time a hold, release or rescale
     /// lands on, and publishes the replacement after, so a machine time read while the board
-    /// holds one unmarked entry is earlier than any replacement's: stream time read here never
+    /// holds one unmarked entry is earlier than any replacement's: project time read here never
     /// runs past where a replacement published meanwhile puts it, and never steps back.
     pub fn read_at_a_machine_time<T>(
         &self,

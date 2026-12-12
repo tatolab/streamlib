@@ -133,7 +133,7 @@ class FunctionNodeBodyRunAsPython:
         return answered
 
     def state_values(self) -> "list[float]":
-        """The node's state as the f64s its stream carries, one per field of a state record of numbers and bools."""
+        """The node's state as the f64s its project carries, one per field of a state record of numbers and bools."""
         return self._the_state_values_of(self._state)
 
     def _the_state_values_of(self, state: Any) -> "list[float]":

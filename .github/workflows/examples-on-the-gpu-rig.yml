@@ -73,7 +73,7 @@ jobs:
           [ -f "$cef_directory/archive.json" ] || python3 -I scripts/fetch_cef_binary_distribution.py "$cef_directory" 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
           echo "CEF_PATH=$cef_directory" >> "$GITHUB_ENV"
 
-      # With the machine directories under a test root, which the stream suite requires.
+      # With the machine directories under a test root, which the project suite requires.
       - name: Build the runtime unit
         run: cargo xtask build-runtime --machine-directories-under-a-test-root 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
 

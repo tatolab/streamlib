@@ -28,10 +28,10 @@ from project_clock_nodes import (
     TwoWritesPerStepSource,
 )
 
-#: The scale the slow-motion stream runs at.
+#: The scale the slow-motion project runs at.
 SLOW_MOTION_SCALE = 0.5
 
-#: The scale above real time the fast-forward stream runs at.
+#: The scale above real time the fast-forward project runs at.
 FAST_FORWARD_SCALE = 4.0
 
 

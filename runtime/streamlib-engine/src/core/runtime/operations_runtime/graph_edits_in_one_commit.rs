@@ -61,7 +61,7 @@ fn announces_a_connect(event: &RuntimeEvent) -> bool {
 }
 
 /// What graph edits held for one commit keep until they close: each event they would have
-/// announced, beside the link it announces, the stream as drawn before them, the names the
+/// announced, beside the link it announces, the project as drawn before them, the names the
 /// graph-only nodes held then, and the name each node they renamed held before.
 pub(in crate::core::runtime) struct GraphEditsHeldForOneCommit {
     events_held: Mutex<Vec<(Option<LinkUniqueId>, RuntimeEvent)>>,
@@ -105,7 +105,7 @@ impl GraphEditsHeldForOneCommit {
 }
 
 impl LoadedProjectInThisRuntime {
-    /// Announce this stream's graph changed, or hold that with the graph edits the running
+    /// Announce this comp's graph changed, or hold that with the graph edits the running
     /// task holds for one commit, which announce it once as they close.
     pub(in crate::core::runtime) fn announce_the_graph_changed(&self) {
         match GraphEditsHeldForOneCommit::the_ones_this_task_holds() {
@@ -156,7 +156,7 @@ impl LoadedProjectInThisRuntime {
         )
     }
 
-    /// Hold this stream's compiler transaction, so the edits logged from now are compiled in
+    /// Hold this project's compiler transaction, so the edits logged from now are compiled in
     /// one commit, and answer what the edits keep until they close.
     fn hold_the_graph_edits_for_one_commit(&self) -> Arc<GraphEditsHeldForOneCommit> {
         self.compiler.hold_the_transaction_for_one_commit();
@@ -266,7 +266,7 @@ impl LoadedProjectInThisRuntime {
                 }
             }
         };
-        // A stop that took the edits back as the stream's shutdown was forced, between the
+        // A stop that took the edits back as the project's shutdown was forced, between the
         // look at the hold above and the commit, leaves nothing made to answer for.
         if found == WhatTheHeldCommitFound::TheHoldTakenBack {
             return Err(self.the_refusal_of_edits_a_forced_stop_took_back(held));
@@ -305,8 +305,8 @@ impl LoadedProjectInThisRuntime {
         }
     }
 
-    /// The refusal of closing `held`, whose edits a stop of this stream took back as its
-    /// shutdown was forced: its events are dropped, and the stopped stream is left as it is.
+    /// The refusal of closing `held`, whose edits a stop of this project took back as its
+    /// shutdown was forced: its events are dropped, and the stopped project is left as it is.
     fn the_refusal_of_edits_a_forced_stop_took_back(
         &self,
         held: &GraphEditsHeldForOneCommit,
@@ -409,8 +409,8 @@ impl LoadedProjectInThisRuntime {
     }
 
     /// Take `held` back: each edit logged under the hold, as far as nothing built or wired
-    /// holds it, and the stream as drawn before it; announce none of its events. Once a stop
-    /// took the hold back as the stream's shutdown was forced, only its events are dropped.
+    /// holds it, and the project as drawn before it; announce none of its events. Once a stop
+    /// took the hold back as the project's shutdown was forced, only its events are dropped.
     fn take_back_the_graph_edits_held_for_one_commit(&self, held: &GraphEditsHeldForOneCommit) {
         if self
             .compiler
@@ -422,7 +422,7 @@ impl LoadedProjectInThisRuntime {
         }
     }
 
-    /// Put the stream as drawn back as it was before `held`, the names the graph-only nodes held
+    /// Put the comp as drawn back as it was before `held`, the names the graph-only nodes held
     /// and each node `held` renamed under the name it held before, and drop each event it kept.
     fn restore_what_was_drawn_and_drop_the_events(&self, held: &GraphEditsHeldForOneCommit) {
         *self.graph_only_nodes_as_drawn.lock() = held.drawn_before.clone();
@@ -500,7 +500,7 @@ impl LoadedProjectInThisRuntime {
                     self.project_id()
                 );
                 // So the stop's teardown compiles past the hold the open edits keep, and their
-                // later close or drop finds it gone and leaves the stopped stream as it is.
+                // later close or drop finds it gone and leaves the stopped project as it is.
                 self.compiler
                     .take_back_the_transaction_held_for_one_commit();
                 return Ok(None);
@@ -588,7 +588,7 @@ impl GraphEditBatch for GraphEditBatchOfALoadedComp {
 }
 
 impl GraphEditBatchOfALoadedComp {
-    /// Run `edit` as one of this batch's graph edits, in this stream's log route; refused when a
+    /// Run `edit` as one of this batch's graph edits, in this comp's log route; refused when a
     /// forced stop took the batch's edits back.
     fn within_the_batch<'batch, Answer: 'batch>(
         &'batch self,

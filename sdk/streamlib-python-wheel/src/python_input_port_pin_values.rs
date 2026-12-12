@@ -35,7 +35,7 @@ pub(crate) fn read_each_unlinked_input_port_as_its_pin_value(
 }
 
 /// Queue one fire of each Trigger input of `fired`, in order and stamped with this helper's
-/// stream time, for its node to read as a Trigger message; an input named twice fires twice.
+/// project time, for its node to read as a Trigger message; an input named twice fires twice.
 #[pyfunction]
 #[pyo3(signature = (*, link_data_access, fired))]
 pub(crate) fn queue_a_fire_of_each_trigger_input(

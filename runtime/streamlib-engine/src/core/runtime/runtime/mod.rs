@@ -186,7 +186,7 @@ impl OptionsForLoadingOneProject {
         }
     }
 
-    /// These options, holding the stream's time from its first start when `project_time_held`.
+    /// These options, holding the project's time from its first start when `project_time_held`.
     pub fn with_its_project_time_held(self, project_time_held: bool) -> Self {
         Self {
             project_time_held,
@@ -202,7 +202,7 @@ impl OptionsForLoadingOneProject {
         }
     }
 
-    /// The stream's project directory, its location's, refused when its stream environment
+    /// The project's project directory, its location's, refused when its project environment
     /// lives in another.
     fn resolved_project_directory(&self, project_id: &str) -> Result<PathBuf> {
         let project_directory = &self.project_location.project_directory;
@@ -212,7 +212,7 @@ impl OptionsForLoadingOneProject {
             {
                 Err(Error::Configuration(format!(
                     "the project `{project_id}` is of the project in `{}` and was given a \
-                     stream environment in `{}`; a stream's environment lives in its project \
+                     comp environment in `{}`; a comp's environment lives in its project \
                      directory",
                     project_directory.display(),
                     project_environment.project_directory.display()
@@ -226,9 +226,9 @@ impl OptionsForLoadingOneProject {
 /// How a load watched for an interrupt — a machine shutdown request, or the
 /// cancel of the project action loading it — ended.
 pub enum ProjectLoadObservingInterrupts {
-    /// The stream loaded and nothing interrupted it.
+    /// The project loaded and nothing interrupted it.
     Loaded(Arc<LoadedProjectInThisRuntime>),
-    /// An interrupt came before the load or while it ran; the stream was never
+    /// An interrupt came before the load or while it ran; the project was never
     /// loaded.
     AbandonedForAnInterrupt,
 }
@@ -274,7 +274,7 @@ pub(super) fn a_project_id_already_loaded_refusal(
     how_to_load_this_one: &str,
 ) -> Error {
     Error::GraphError(format!(
-        "a stream with the id `{}` is already loaded in this runtime, from `{}`; \
+        "a project with the id `{}` is already loaded in this runtime, from `{}`; \
          {how_to_load_this_one}",
         first.project_id(),
         first.project_location()
@@ -291,7 +291,7 @@ pub(crate) fn what_interrupted_a_load() -> &'static str {
     }
 }
 
-/// Walk a stream a load is still building — in no table the machine's walk
+/// Walk a project a load is still building — in no table the machine's walk
 /// reaches — to the machine's shutdown level, and interrupt its runs of its interpreter out of
 /// stream.
 fn walk_a_project_being_loaded_to_the_machines_shutdown_level(stream: &LoadedProjectInThisRuntime) {
@@ -351,7 +351,7 @@ impl Drop for TheMachineShutdownSignalsOwnedByOneEngine<'_> {
     }
 }
 
-/// Stop a stream a refused load built, which never entered the table, and
+/// Stop a project a refused load built, which never entered the table, and
 /// close its JSONL log.
 pub(in crate::core::runtime) fn tear_down_a_project_that_never_entered_the_table(
     stream: &Arc<LoadedProjectInThisRuntime>,

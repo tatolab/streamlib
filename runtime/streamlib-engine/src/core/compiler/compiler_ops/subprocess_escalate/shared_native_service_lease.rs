@@ -37,7 +37,7 @@ const SHARED_NATIVE_SERVICE_STATE_FAILED: &str = "failed";
 /// an acquisition past it is refused.
 const MOST_SHARED_NATIVE_SERVICE_LEASES_ONE_HELPER_MAY_HOLD: usize = 64;
 
-/// The shared native service leases one helper process holds, for the stream
+/// The shared native service leases one helper process holds, for the project
 /// it belongs to.
 pub(crate) struct SharedNativeServiceLeasesOfOneHelper {
     shared_native_services: Arc<SharedNativeServicesOfTheEngine>,
@@ -87,7 +87,7 @@ impl std::fmt::Debug for SharedNativeServiceLeasesOfOneHelper {
     }
 }
 
-/// Lease the named service for the helper's stream.
+/// Lease the named service for the helper's project.
 pub(super) fn handle_acquire_shared_native_service_lease(
     leases: &SharedNativeServiceLeasesOfOneHelper,
     rid: String,

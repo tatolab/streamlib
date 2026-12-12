@@ -10,15 +10,15 @@ impl Runner {
     ///
     /// A load runs no project code beyond describing its node types, and is never refused for
     /// what a document or the project's environment holds: a document that does not read, or
-    /// whose load is refused, records its stream failed with the reason. A stream whose start
+    /// whose load is refused, records its project failed with the reason. A project whose start
     /// is refused, whose project's `.venv` cannot be made, or whose node code does not describe
     /// a type its graph names is recorded failed and held from its document. A record
     /// of the project whose stream asset no
     /// document holds any more is unloaded and forgotten.
     ///
-    /// A load of a stream already recorded replaces it under the same id, keeping its display
-    /// name: the running stream is unloaded once the new record is written, and never put back.
-    /// Refused, with nothing changed, for a directory holding no project, an id another stream
+    /// A load of a comp already recorded replaces it under the same id, keeping its display
+    /// name: the running project is unloaded once the new record is written, and never put back.
+    /// Refused, with nothing changed, for a directory holding no project, an id another project
     /// holds, a second copy of a project another directory holds, and on a runtime given no
     /// state directory.
     ///
@@ -57,7 +57,7 @@ impl Runner {
             && progress.saw_its_cancel()
         {
             tracing::info!(
-                "the project action {} was canceled at the step it was on; the streams it had not \
+                "the project action {} was canceled at the step it was on; the projects it had not \
                  reached stay as recorded",
                 progress.action_id
             );
@@ -65,8 +65,8 @@ impl Runner {
         run_outcome
     }
 
-    /// Write why each stream `run_outcome` failed to its project's log, stamped
-    /// with the stream and the action that ran it.
+    /// Write why each comp `run_outcome` failed to its project's log, stamped
+    /// with the project and the action that ran it.
     pub(super) fn log_each_project_a_run_failed_in_its_projects_log(
         &self,
         run_outcome: &ProjectRunOutcome,
@@ -208,7 +208,7 @@ impl Runner {
             ProjectNodeCodeContentHash::of_the_project_at(&project.project_directory);
         let _one_project_action_at_a_time =
             self.project_actions.one_project_action_at_a_time.lock();
-        // Read again, so each stream loads its document as edits made while its project
+        // Read again, so each comp loads its document as edits made while its project
         // prepared left it.
         let project_as_it_starts = ProjectAsALoadReadsIt::read(&project_directory)?;
         let comp_assets_the_project_holds_as_it_starts = project_as_it_starts.comp_assets();
@@ -327,8 +327,8 @@ impl Runner {
         ))
     }
 
-    /// Remember that the stream a load took in was described from `node_code_of_the_project`,
-    /// or forget it for a stream the load recorded failed.
+    /// Remember that the project a load took in was described from `node_code_of_the_project`,
+    /// or forget it for a project the load recorded failed.
     pub(super) fn remember_the_node_code_the_project_was_described_from(
         &self,
         loaded_or_failed: &ProjectLoadedOrFailedByARun,
@@ -486,8 +486,8 @@ impl Runner {
     /// graph — keeping the display name of the record it replaces, and load its graph, started,
     /// or held from its document when the project's `.venv` was not made. A replace is recorded first, then the running stream unloaded; a new stream is
     /// recorded once loaded, before its start, so a load a machine shutdown abandons leaves
-    /// nothing recorded. A load or start that is refused records the stream failed with the
-    /// reason. A record that cannot be written leaves the running stream as it was.
+    /// nothing recorded. A load or start that is refused records the project failed with the
+    /// reason. A record that cannot be written leaves the running project as it was.
     pub(super) fn record_and_load_one_project_a_run_read(
         &self,
         project_records: &ProjectRecordsInTheStateDirectory,
@@ -567,9 +567,9 @@ impl Runner {
         ))
     }
 
-    /// The record of `project_location` a run of it replaces, and its stream
+    /// The record of `project_location` a run of it replaces, and its comp
     /// when it is loaded. Refused naming both for an id another location
-    /// holds, and for a stream loaded under the id that no record holds.
+    /// holds, and for a project loaded under the id that no record holds.
     pub(super) fn the_recorded_project_a_run_of_its_location_replaces(
         &self,
         project_id: &str,
@@ -609,7 +609,7 @@ impl Runner {
 
     /// Enter, on this thread, the log of the project in `project_directory`
     /// for a load of it, so its venv making and document reading land there under no
-    /// stream; `None` for a directory that is not a project — one that does not
+    /// project; `None` for a directory that is not a project — one that does not
     /// resolve or holds no `tatolab-project.json` — whose load logs to the runtime's own log.
     pub(super) fn enter_the_log_of_the_project_a_load_takes_in(
         &self,
@@ -655,7 +655,7 @@ fn every_comp_asset_read_refusing_shared_node_uuids(
     Ok(every_comp_asset)
 }
 
-/// Refuse a project two of whose stream graph documents hold a node of one UUID, naming both
+/// Refuse a project two of whose comp graph documents hold a node of one UUID, naming both
 /// documents, since a node's UUID keys the values it keeps in the project's store.
 pub(super) fn refuse_comps_whose_graph_documents_share_a_node_uuid<'read>(
     project_directory: &Path,
@@ -685,7 +685,7 @@ pub(super) fn refuse_comps_whose_graph_documents_share_a_node_uuid<'read>(
                         "the project in {} was not loaded: its graph documents \
                          `{first_document_path}` and `{document_path}` both hold the node \
                          {node_uuid} (`{first_node_path}` and `{node_path}`), and a node's UUID \
-                         keys the values it keeps, so each stream's nodes need UUIDs of their \
+                         keys the values it keeps, so each project's nodes need UUIDs of their \
                          own; a copied graph document keeps the UUIDs of the one it was copied \
                          from",
                         project_directory.display(),
@@ -702,12 +702,12 @@ pub(super) fn refuse_comps_whose_graph_documents_share_a_node_uuid<'read>(
     Ok(())
 }
 
-/// How a run refused for an id a stream another caller loaded holds is told to
+/// How a run refused for an id a project another caller loaded holds is told to
 /// go on.
 pub(super) const STOP_IT_FIRST_TO_LOAD_THIS_ONE: &str = "stop it first to load this one";
 
 /// Refuse a load of `project_location` under `project_id` when the id is held by
-/// another stream — loaded, or recorded — or by the same stream of another copy of its
+/// another project — loaded, or recorded — or by the same project of another copy of its
 /// project, naming both. A record an earlier runtime wrote from the same project
 /// directory holds nothing: the load writes its own record over it.
 pub(super) fn refuse_an_id_another_location_holds(
@@ -719,7 +719,7 @@ pub(super) fn refuse_an_id_another_location_holds(
     let refuse = |held_by: String| {
         Err(Error::GraphError(format!(
             "the stream id `{project_id}` of {project_location} is held by {held_by}; two \
-             streams cannot share one id, so `rm` the stream that holds it, or give a second \
+             projects cannot share one id, so `rm` the project that holds it, or give a second \
              copy of a project its own project UUID"
         )))
     };
@@ -730,7 +730,7 @@ pub(super) fn refuse_an_id_another_location_holds(
     if let Some(loaded) = loaded {
         let loaded_location = loaded.project_location();
         if held_by_another(loaded_location) {
-            return refuse(format!("the loaded stream from {loaded_location}"));
+            return refuse(format!("the loaded project from {loaded_location}"));
         }
     }
     match record {

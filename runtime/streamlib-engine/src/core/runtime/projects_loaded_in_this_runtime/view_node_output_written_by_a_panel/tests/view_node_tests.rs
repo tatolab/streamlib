@@ -545,7 +545,7 @@ fn a_null_written_onto_an_output_is_refused_in_its_pin_types_words() {
     );
 }
 
-/// A playing stream holding a view node whose numeric setting no link feeds stops with every
+/// A playing project holding a view node whose numeric setting no link feeds stops with every
 /// node thread returned once a message reached the node: the node reads the setting as its value
 /// and returns from the run.
 ///

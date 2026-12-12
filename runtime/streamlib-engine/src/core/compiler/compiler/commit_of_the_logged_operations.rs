@@ -31,7 +31,7 @@ enum TheHoldForOneCommit {
 pub(crate) enum WhatTheHeldCommitFound {
     /// The hold, released as it compiled every operation logged.
     TheHold,
-    /// No hold: a stop took the edits back first, as the stream's shutdown was forced, so it
+    /// No hold: a stop took the edits back first, as the project's shutdown was forced, so it
     /// compiled nothing.
     TheHoldTakenBack,
 }

@@ -17,7 +17,7 @@
 #   curl -fsSL https://get.tatolab.com/install.sh | sh -s -- --uninstall
 #
 # which removes the installed files and never the state directory, where the
-# runtime keeps its streams and logs.
+# runtime keeps its projects and logs.
 #
 # --channel dev|nightly|stable installs the version that release channel serves:
 # stable (the default) is the tested release, nightly the newest once a day, and
@@ -297,7 +297,7 @@ install_tatolab() {
 	say "Tatolab $build_version is installed. Start the runtime in a terminal of its own with:"
 	say "  tatolabd"
 	say "then a stream with:"
-	say "  tatolab new my-stream"
+	say "  tatolab new my-project"
 }
 
 uninstall_tatolab() {
@@ -313,7 +313,7 @@ uninstall_tatolab() {
 		esac
 	done
 	rm -rf "$TATOLAB_INSTALL_DIRECTORY"
-	say "Tatolab is uninstalled. Its state directory, with your streams' records and logs, is left in place:"
+	say "Tatolab is uninstalled. Its state directory, with your comps' records and logs, is left in place:"
 	say "  $TATOLAB_STATE_DIRECTORY"
 	say_what_an_earlier_registered_service_is_now
 }

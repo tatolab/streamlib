@@ -37,26 +37,26 @@ pub use streamlib_runtime_client_contract::local_api_wire_contract::{
 // Graph Response (the `graph` operation)
 // =============================================================================
 
-/// One stream's graph as `graph` answers it: the control contract's, with each link and the
+/// One comp's graph as `graph` answers it: the control contract's, with each link and the
 /// clock the engine renders, so it loads back as a
 /// [`GraphSnapshot`](crate::core::graph::graph_snapshot::GraphSnapshot).
 pub type GraphResponse = GraphOnTheWire;
 
-/// Every loaded stream's graph under the machine's name, as `graph` answers it when no stream
+/// Every loaded comp's graph under the machine's name, as `graph` answers it when no comp
 /// is named.
 pub type MachineWideGraphResponse = MachineWideGraphOnTheWire;
 
-/// A node of a stream's graph, as `graph` answers it.
+/// A node of a comp's graph, as `graph` answers it.
 pub type GraphNodeOutput = GraphNodeOnTheWire;
 
 /// The nodes and links a fragment holds, as `graph` answers them.
 pub type GraphFragmentOutput = GraphFragmentOnTheWire;
 
-/// A link of a stream's graph, as `graph` answers it.
+/// A link of a comp's graph, as `graph` answers it.
 pub type LinkOutput = GraphLinkOnTheWire;
 
 /// One end of a link, a port on a node the graph holds, named by its node's name. A link's ends
-/// are both in one stream.
+/// are both in one project.
 pub type LinkPortRefOutput = GraphLinkPortRefOnTheWire;
 
 /// The state of a link, as `graph` answers it.
@@ -123,9 +123,9 @@ pub struct RegistryResponse {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MachineWideRegistryResponse {
-    /// The node types compiled into this runtime, which any stream can add.
+    /// The node types compiled into this runtime, which any project can add.
     pub nodes: Vec<NodeDescriptorOutput>,
-    /// Each loaded stream's types described in its own interpreter.
+    /// Each loaded project's types described in its own interpreter.
     pub streams: Vec<NodeTypesDescribedInOneProjectOutput>,
 }
 
@@ -138,8 +138,8 @@ pub struct NodeTypesDescribedInOneProjectOutput {
     /// The types described in its interpreter that a graph or a live add
     /// named, which only this stream adds.
     pub nodes: Vec<NodeDescriptorOutput>,
-    /// The types installed modules declare in the stream's environment, under
-    /// its `tatolab.nodes` entry points, which only this stream adds.
+    /// The types installed modules declare in the project's environment, under
+    /// its `tatolab.nodes` entry points, which only this project adds.
     pub installed: Vec<NodeTypeAnInstalledModuleDeclaresOutput>,
 }
 

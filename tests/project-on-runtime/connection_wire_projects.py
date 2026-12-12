@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The stream `test_connection_wires.py` starts on `tatolabd`."""
+"""The project `test_connection_wires.py` starts on `tatolabd`."""
 
 from tatolab.sdk import GetVariable, SetVariable, CompBuilder, graph_generator
 

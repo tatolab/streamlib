@@ -71,7 +71,7 @@ macro_rules! every_reserved_slot_reader_is_unreachable {
 pub(crate) use every_reserved_slot_reader_is_unreachable;
 
 /// Implement every graph-mutating [`RuntimeOperations`] method, and the one
-/// stream's own shutdown request, as `unreachable!`, naming `$surface`
+/// project's own shutdown request, as `unreachable!`, naming `$surface`
 /// (`"route"` / `"tool"`) in each graph-mutation panic.
 ///
 /// The trait still declares these — the runtime API is not what the pivot
@@ -282,7 +282,7 @@ macro_rules! graph_mutation_ops_are_unreachable {
             _reason: &str,
         ) -> ::streamlib::sdk::error::Result<()> {
             unreachable!(
-                "the control plane never asks a stream to shut down; `close_project` unloads it"
+                "the control plane never asks a project to shut down; `close_project` unloads it"
             )
         }
         fn request_a_function_node_promotion_out_of_the_islands_of_the_reader_it_crashed(
@@ -397,21 +397,21 @@ pub(crate) fn the_stub_machines_audio_capture_devices()
     }
 }
 
-/// The one stream a stub runtime loads: the stub itself.
+/// The one project a stub runtime loads: the stub itself.
 pub(crate) const STUB_PROJECT_ID: &str = "stub-stream";
 
 /// The stream asset the stub's one stream runs.
 pub(crate) const STUB_COMP_ASSET: ::uuid::Uuid =
     ::uuid::Uuid::from_u128(0x57ab_0000_0000_0000_0000_0000_0001);
 
-/// The project the stub's one stream is of.
+/// The project the stub's one project is of.
 pub(crate) const STUB_PROJECT: ::uuid::Uuid =
     ::uuid::Uuid::from_u128(0x57ab_0000_0000_0000_0000_0000_0002);
 
-/// Where the stub's one stream's project lives.
+/// Where the stub's one project's project lives.
 pub(crate) const STUB_PROJECT_DIRECTORY: &str = "/stub-project";
 
-/// Refuse a call naming a stream other than [`STUB_PROJECT_ID`], in the
+/// Refuse a call naming a project other than [`STUB_PROJECT_ID`], in the
 /// engine's words.
 pub(crate) fn refuse_a_project_the_stub_runtime_does_not_load(
     project_id: &str,
@@ -419,12 +419,12 @@ pub(crate) fn refuse_a_project_the_stub_runtime_does_not_load(
     match project_id {
         STUB_PROJECT_ID => Ok(()),
         other => Err(::streamlib::sdk::error::Error::NotFound(format!(
-            "no stream named `{other}` is loaded in this runtime. Loaded: {STUB_PROJECT_ID}"
+            "no project named `{other}` is loaded in this runtime. Loaded: {STUB_PROJECT_ID}"
         ))),
     }
 }
 
-/// The identity the stub stream is loaded under, one for the whole test process.
+/// The identity the stub project is loaded under, one for the whole test process.
 pub(crate) fn the_stub_projects_loaded_identity() -> ::streamlib::sdk::pubsub::LoadedProjectIdentity
 {
     static THE_STUB_PROJECTS_LOADED_IDENTITY: ::std::sync::OnceLock<
@@ -435,25 +435,25 @@ pub(crate) fn the_stub_projects_loaded_identity() -> ::streamlib::sdk::pubsub::L
             runtime_id: STUB_MACHINE_NAME.to_owned(),
             project_id: STUB_PROJECT_ID.to_owned(),
             project_tag: ::streamlib::sdk::runtime::LoadedProjectTag::next_in_this_process()
-                .expect("a stream tag is left for the stub stream"),
+                .expect("a project tag is left for the stub project"),
         })
         .clone()
 }
 
 /// The refusal every project action meets on a stub runtime, which loads its
-/// one stream and no other.
+/// one project and no other.
 pub(crate) fn the_stub_runtime_takes_no_project_action(
     action: &str,
 ) -> ::streamlib::sdk::error::Error {
     ::streamlib::sdk::error::Error::Runtime(format!(
-        "`{action}` was refused: the stub runtime loads `{STUB_PROJECT_ID}` and takes no stream \
+        "`{action}` was refused: the stub runtime loads `{STUB_PROJECT_ID}` and takes no project \
          action"
     ))
 }
 
 /// Implement [`OperationsOnTheProjectsLoadedInThisRuntime`] for a stub
 /// `RuntimeOperations` type as a runtime described by
-/// [`the_stub_runtimes_description`] that loads one stream, the stub:
+/// [`the_stub_runtimes_description`] that loads one project, the stub:
 /// every call naming it reaches a clone of the stub (whose state is shared
 /// behind `Arc`s); the node catalog is the native registry's,
 /// and its interpreter described nothing; the stub stream's log holds no
@@ -585,7 +585,7 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_project {
                     project_id,
                 )?;
                 Err(::streamlib::sdk::error::Error::Configuration(format!(
-                    "graph generator `{generator}` did not run: the stub runtime's stream \
+                    "graph generator `{generator}` did not run: the stub runtime's comp \
                      runs no interpreter"
                 )))
             }

@@ -7,8 +7,8 @@ use super::placements_reconciled_in_the_batch::{
 use super::*;
 use streamlib::sdk::runtime::{GraphEditBatch, HowFarARefusedBatchWasTakenBack};
 
-/// One loaded stream a transaction edits: its operations, where it lives, its graph as the
-/// transaction has staged it, and the batch of graph edits it makes on the running stream.
+/// One loaded comp a transaction edits: its operations, where it lives, its graph as the
+/// transaction has staged it, and the batch of graph edits it makes on the running comp.
 pub(super) struct ProjectATransactionEdits {
     pub(super) project_runtime_operations: Arc<dyn RuntimeOperations>,
     pub(super) project_location: ProjectLocation,
@@ -16,9 +16,9 @@ pub(super) struct ProjectATransactionEdits {
     graph_edit_batch: GraphEditBatchState,
 }
 
-/// Where the batch of graph edits a transaction makes on one running stream stands.
+/// Where the batch of graph edits a transaction makes on one running comp stands.
 enum GraphEditBatchState {
-    /// Open: each graph edit of the stream is applied through it.
+    /// Open: each graph edit of the comp is applied through it.
     Open(Box<dyn GraphEditBatch>),
     /// Closed, its edits compiled in one commit.
     Closed,
@@ -50,7 +50,7 @@ impl ProjectATransactionEdits {
     }
 }
 
-/// The batch of graph edits open on the stream `project_id` of `streams`, to apply a graph edit
+/// The batch of graph edits open on the comp `project_id` of `comps`, to apply a graph edit
 /// through.
 pub(super) fn the_open_batch_of<'streams>(
     streams: &'streams BTreeMap<String, ProjectATransactionEdits>,
@@ -72,7 +72,7 @@ pub(super) fn the_open_batch_of<'streams>(
 
 impl CompGraphTransactionExecutor<'_> {
     /// Apply the undo or redo `reversal_of` names for `author` in the project at
-    /// `project_directory`: its graph edits to the running streams, then the whole of it to
+    /// `project_directory`: its graph edits to the running comps, then the whole of it to
     /// the project, recorded as a new transaction.
     pub(crate) fn apply_a_reversal(
         &self,
@@ -148,8 +148,8 @@ impl CompGraphTransactionExecutor<'_> {
             .filter_map(|comp_asset| project_id_of_each_comp_asset.get(comp_asset))
             .cloned()
             .collect();
-        // A change the reversal makes as a whole file, an import's or a stream document's, is
-        // staged by no batch, so the streams placing what it changes are brought to it once it
+        // A change the reversal makes as a whole file, an import's or a comp document's, is
+        // staged by no batch, so the comps placing what it changes are brought to it once it
         // is recorded.
         let changes_a_whole_file = reversal.operations.iter().any(|operation| {
             matches!(
@@ -311,7 +311,7 @@ impl CompGraphTransactionExecutor<'_> {
                 )
                 .map_err(|not_in_line| {
                     format!(
-                        "the transaction {} applied, and the loaded streams were not brought in \
+                        "the transaction {} applied, and the loaded projects were not brought in \
                          line with it: {not_in_line}",
                         applied.transaction.transaction
                     )
@@ -343,7 +343,7 @@ impl CompGraphTransactionExecutor<'_> {
     }
 
     /// Refuse, before any of `operations` is applied, an input value one of them sets on a node
-    /// of a running stream when the input no longer takes it, as the stream resolves the node's
+    /// of a running project when the input no longer takes it, as the project resolves the node's
     /// type now: an undo or redo of an edit whose input was taken out since stops there, in the
     /// runtime's words. Each node holds every value an earlier set of `operations` left it.
     fn refuse_an_input_value_set_its_input_no_longer_takes(
@@ -386,7 +386,7 @@ impl CompGraphTransactionExecutor<'_> {
                 .operations_on_the_loaded_projects
                 .runtime_operations_of_the_project_a_call_names(project_id)?;
             // A value an older runtime recorded, or saved, in a form its input's type held then
-            // is checked in the form the stream applies it in now.
+            // is checked in the form the project applies it in now.
             let ports =
                 project_runtime_operations.the_ports_a_node_type_declares(&set_on.node_type);
             let to = match (&ports, member, to) {
@@ -421,8 +421,8 @@ impl CompGraphTransactionExecutor<'_> {
     }
 
     /// Apply the inverse of each operation of `applied_live`, newest first, to the running
-    /// stream it was applied to, setting live again each value set live it replaced, so a
-    /// refused transaction leaves the streams as they were. A stream that took back the graph
+    /// comp it was applied to, setting live again each value set live it replaced, so a
+    /// refused transaction leaves the comps as they were. A comp that took back the graph
     /// edits of its batch has only the values they set left to reverse.
     ///
     /// The inverses of one stream are applied in one batch: the transaction's own while it is
@@ -489,15 +489,15 @@ impl CompGraphTransactionExecutor<'_> {
                 tracing::error!(
                     stream = %project_id,
                     refusal = %refused.refusal,
-                    "could not reverse a refused graph transaction on its running stream"
+                    "could not reverse a refused graph transaction on its running comp"
                 );
             }
         }
     }
 
-    /// Reverse `applied` on the running stream `project_runtime_operations` serves: apply its inverse,
-    /// through `batch` when one is open on the stream, then set live again the live value it
-    /// replaced, logging a step the stream refuses.
+    /// Reverse `applied` on the running project `project_runtime_operations` serves: apply its inverse,
+    /// through `batch` when one is open on the project, then set live again the live value it
+    /// replaced, logging a step the comp refuses.
     pub(super) fn reverse_one_operation_applied_live(
         &self,
         project_id: &str,
@@ -518,7 +518,7 @@ impl CompGraphTransactionExecutor<'_> {
             tracing::error!(
                 stream = %project_id,
                 %not_reversed,
-                "could not reverse part of a refused graph transaction on its running stream"
+                "could not reverse part of a refused graph transaction on its running comp"
             );
             return;
         }
@@ -537,7 +537,7 @@ impl CompGraphTransactionExecutor<'_> {
     }
 }
 
-/// Whether `operation` sets a value a running stream does not take back with the graph edits
+/// Whether `operation` sets a value a running comp does not take back with the graph edits
 /// of a batch: a node's config, input or studio fields.
 fn sets_a_value_a_take_back_leaves(operation: &CompGraphOperation) -> bool {
     matches!(
@@ -560,8 +560,8 @@ pub(super) fn take_back_the_graph_edits_of_each_comp(
     }
 }
 
-/// Close the batch of graph edits open on each of `streams`, every one of them closed: each
-/// running stream judges the graph its batch leaves and compiles it in one commit, or takes the
+/// Close the batch of graph edits open on each of `comps`, every one of them closed: each
+/// running comp judges the graph its batch leaves and compiles it in one commit, or takes the
 /// batch back, and the transaction is refused as the first running stream refuses.
 pub(super) fn close_the_graph_edits_of_each_comp(
     streams: &mut BTreeMap<String, ProjectATransactionEdits>,

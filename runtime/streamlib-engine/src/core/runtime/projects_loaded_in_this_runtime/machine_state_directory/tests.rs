@@ -465,10 +465,10 @@ fn read_back_as_written_with(
 }
 
 /// A record an earlier runtime wrote paused or stopped, or with a stop queued on it, reads back
-/// running: a stream is stopped only by its project's close.
+/// running: a comp is stopped only by its project's close.
 ///
 /// Mental-revert: reading the retired fields as unknown reports each such record unreadable, so
-/// its stream is never loaded again.
+/// its project is never loaded again.
 #[test]
 fn a_record_an_earlier_runtime_wrote_paused_or_stopped_reads_back_running() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
@@ -494,7 +494,7 @@ fn a_record_an_earlier_runtime_wrote_paused_or_stopped_reads_back_running() {
 }
 
 /// A record whose start an earlier runtime refused under the one kind it gave every refused
-/// start reads back with that failure forgotten, so the stream starts and a refusal names its
+/// start reads back with that failure forgotten, so the project starts and a refusal names its
 /// own cause.
 #[test]
 fn a_start_an_earlier_runtime_refused_without_its_cause_reads_back_forgotten() {

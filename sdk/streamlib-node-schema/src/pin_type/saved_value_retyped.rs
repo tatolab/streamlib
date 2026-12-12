@@ -40,10 +40,10 @@ pub enum WhyASavedValueTakesTheDefault {
     NoConversionFits,
     /// More than one conversion fits, and none is picked over the others.
     MoreThanOneConversionFits(Vec<NodeClassImportPath>),
-    /// The one conversion that fits converts only inside a started stream, and the new type
+    /// The one conversion that fits converts only inside a started project, and the new type
     /// does not take the value as it is.
     TheConversionRunsOnlyInAStartedProject(NodeClassImportPath),
-    /// What casts through the one conversion that fits did not run with no stream started, and
+    /// What casts through the one conversion that fits did not run with no project started, and
     /// the new type does not take the value as it is.
     TheConversionDidNotRunOutOfProject {
         /// The conversion's node type.
@@ -97,7 +97,7 @@ impl fmt::Display for WhyASavedValueTakesTheDefault {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NoConversionFits => formatter.write_str(
-                "no conversion the stream registers converts between the two types, and the new \
+                "no conversion the project registers converts between the two types, and the new \
                  type does not take the value as it is",
             ),
             Self::MoreThanOneConversionFits(conversions) => write!(
@@ -111,12 +111,12 @@ impl fmt::Display for WhyASavedValueTakesTheDefault {
             ),
             Self::TheConversionRunsOnlyInAStartedProject(conversion) => write!(
                 formatter,
-                "`{conversion}` converts between the two types only inside a started stream, so \
+                "`{conversion}` converts between the two types only inside a started project, so \
                  it cannot cast a saved value, and the new type does not take the value as it is"
             ),
             Self::TheConversionDidNotRunOutOfProject { conversion, why } => write!(
                 formatter,
-                "`{conversion}` cannot cast it with no stream started: {why}, and the new type \
+                "`{conversion}` cannot cast it with no project started: {why}, and the new type \
                  does not take the value as it is"
             ),
             Self::TheConversionRefusedTheValue { conversion, why } => {

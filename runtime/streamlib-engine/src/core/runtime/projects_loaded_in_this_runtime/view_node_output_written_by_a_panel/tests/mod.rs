@@ -146,7 +146,7 @@ impl ACompOfAProjectBringingViews {
                 project_directory.path(),
                 "a",
             ))
-            .expect("the stream loads");
+            .expect("the project loads");
         Self {
             _runner: runner,
             stream,
@@ -293,7 +293,7 @@ impl ACompOfAProjectBringingViews {
         }
     }
 
-    /// What the stream's graph holds of `node_id`: its input values and `studio` fields, and
+    /// What the comp's graph holds of `node_id`: its input values and `studio` fields, and
     /// every link.
     fn what_the_graph_holds_of(&self, node_id: &NodeRunId) -> Value {
         let node = self.stream.compiler.scope(|graph, _tx| {

@@ -262,7 +262,7 @@ impl LoadedProjectInThisRuntime {
     }
 
     /// Reconcile the live graph to `graph_document`, its graph document as an edit staged it,
-    /// or, with none, to itself as drawn, so each stream fragment places the stream it
+    /// or, with none, to itself as drawn, so each comp fragment places the comp it
     /// references as `comp_documents_an_edit_staged` holds it when an edit staged it, and
     /// otherwise as that stream's document, or its import's, is on disk now.
     pub(crate) async fn reconcile_the_live_graph_to_the_comps_an_edit_staged(
@@ -342,7 +342,7 @@ impl LoadedProjectInThisRuntime {
         Ok(graph_operation)
     }
 
-    /// This stream's graph as drawn without the nodes and links an earlier edit of the graph
+    /// This comp's graph as drawn without the nodes and links an earlier edit of the graph
     /// edits held for one commit took out, which stay drawn, pending deletion, until it closes:
     /// a reconcile to a document holding them would place them again.
     fn the_graph_as_drawn_once_what_is_pending_deletion_leaves(&self) -> Result<serde_json::Value> {
@@ -362,7 +362,7 @@ impl LoadedProjectInThisRuntime {
     }
 
     /// The name a node of type `node_type` added with none takes at a level whose nodes are
-    /// named `names_at_the_level`, as this stream resolves the type.
+    /// named `names_at_the_level`, as this project resolves the type.
     pub(crate) fn the_name_a_node_of_the_type_takes_at_a_level(
         &self,
         node_type: &str,
@@ -472,7 +472,7 @@ impl LoadedProjectInThisRuntime {
     }
 
     /// Whether `link`, a link `add_node` makes along with `node`, ends at a `Connection` input:
-    /// one of `node`'s, as its type declares it, or one of a node the stream holds.
+    /// one of `node`'s, as its type declares it, or one of a node the project holds.
     fn a_link_of_an_added_node_wires_a_connection(
         &self,
         node: &CompGraphDocumentNode,
@@ -609,7 +609,7 @@ impl LoadedProjectInThisRuntime {
     }
 
     /// The verdict of a link from the output `from` names to the input `to` names, judged by the
-    /// ports this stream resolves each node type to declare, among the conversions it resolves,
+    /// ports this project resolves each node type to declare, among the conversions it resolves,
     /// before either node runs; `None` when either port is untyped or not declared.
     pub(crate) fn the_verdict_of_a_link_between_two_node_types(
         &self,
@@ -808,14 +808,14 @@ pub(in crate::core::runtime) fn runs_as_no_node_of_its_own(node: &CompGraphDocum
 /// How a link with a port of a node type is judged: answered before any node is placed, or on a
 /// node of the type placed for it.
 enum HowANodeTypesPortIsJudged {
-    /// Answered as it is: a type whose nodes run as no node of their own, one the stream has not
-    /// described yet, and one no node interpreter describes and the stream does not resolve.
+    /// Answered as it is: a type whose nodes run as no node of their own, one the project has not
+    /// described yet, and one no node interpreter describes and the project does not resolve.
     Answered(Result<WhatALiveConnectMakesOfALink>),
     /// Judged on a node of the type placed for it.
     OnAPlacedNode(Box<ANodeTypesPortToJudge>),
 }
 
-/// How a link with `port`, of `direction`, is judged in a stream resolving `node_types`; the
+/// How a link with `port`, of `direction`, is judged in a project resolving `node_types`; the
 /// ports of `direction` each type declares are read from its descriptor once, into
 /// `ports_of_each_type`, and shared by every port of the type judged.
 fn how_a_node_types_port_is_judged(

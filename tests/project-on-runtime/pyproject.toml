@@ -45,7 +45,7 @@ dependencies = [
     # The agent loop scripts' runner checks each call's arguments against the
     # params schema `describe_operations` answered in that session.
     "jsonschema>=4.26",
-    # A fixture stream's node takes a model as its config class.
+    # A fixture project's node takes a model as its config class.
     "pydantic>=2.0",
 ]
 
@@ -78,7 +78,7 @@ rust-function-node-fixture = { path = "../../packages/test-fixtures/rust-functio
 tatolab-virtualcamera = { path = "../../packages/tatolab-virtualcamera" }
 
 [tool.pytest.ini_options]
-# The suite directory is on the import path, so a fixture stream's
+# The suite directory is on the import path, so a fixture project's
 # `<module>:<Class>` node types import here and, as the project directory the
 # compile document names, in every node interpreter.
 pythonpath = ["."]

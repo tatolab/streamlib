@@ -4,7 +4,7 @@
 """Function nodes whose pins are each typed by their signature: a Float, an Integer and a
 Boolean in and out.
 
-`Beat` turns stream time into a beat and `Warmth` reads the beat's count and accent, so a
+`Beat` turns project time into a beat and `Warmth` reads the beat's count and accent, so a
 typed Integer and a typed Boolean link between them as well as Floats. `Beat` gives its three
 outputs as a NamedTuple, and `Warmth`'s inputs state a range, a step and a meaning beside
 their type.

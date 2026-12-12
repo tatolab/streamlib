@@ -64,7 +64,7 @@ pub enum PrettyLogMirrorStandardStream {
 }
 
 impl PrettyLogMirrorStandardStream {
-    /// Whichever of `standard_output` and `standard_error` this stream names.
+    /// Whichever of `standard_output` and `standard_error` this project names.
     pub(crate) fn pick<StandardStreamWriter>(
         self,
         standard_output: StandardStreamWriter,

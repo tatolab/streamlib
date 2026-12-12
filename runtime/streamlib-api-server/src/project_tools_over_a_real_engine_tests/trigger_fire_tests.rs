@@ -18,7 +18,7 @@ use super::*;
 /// Each event a [`ProjectToolsTestTriggerReader`] has read, by any reader.
 static TRIGGER_EVENTS_READ: AtomicUsize = AtomicUsize::new(0);
 
-/// How long fires sent to a playing stream may take to reach the node reading them.
+/// How long fires sent to a playing project may take to reach the node reading them.
 const READ_WITHIN: Duration = Duration::from_secs(10);
 
 /// A native reader of the Trigger `go`, which counts each event it reads, and fires its own
@@ -50,7 +50,7 @@ const BUTTON_NODE_UUID: &str = "7b7b7b7b-7b7b-4b7b-8b7b-7b7b7b7b7b7b";
 /// The UUID the graph document gives the `follower` whose Trigger a link feeds.
 const FOLLOWER_NODE_UUID: &str = "7c7c7c7c-7c7c-4c7c-8c7c-7c7c7c7c7c7c";
 
-/// A project whose stream `main` holds three [`ProjectToolsTestTriggerReader`]s: `button`, by
+/// A project whose comp `main` holds three [`ProjectToolsTestTriggerReader`]s: `button`, by
 /// [`BUTTON_NODE_UUID`], whose `go` no link feeds, and `leader` linked `fired` to `go` of
 /// `follower`, by [`FOLLOWER_NODE_UUID`].
 fn a_project_whose_main_comp_holds_an_unlinked_and_a_linked_trigger() -> ProjectWithGraphDocuments {

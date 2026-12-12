@@ -127,7 +127,7 @@ pub(super) fn refuse_a_config_key_the_interface_node_does_not_take(
                 pin_type.map_or_else(|| "nothing yet".to_string(), ToString::to_string);
             return Err(Error::GraphError(format!(
                 "`GraphInput` node `{}` carries {what_it_carries}, which a client does not \
-                 write, and holds `{unread_key}`: a stream's top-level Input takes a \
+                 write, and holds `{unread_key}`: a comp's top-level Input takes a \
                  `{GRAPH_INTERFACE_VALUE_PORT_NAME}`, the annotations of it and a \
                  `{GRAPH_INPUT_LIFETIME_CONFIG_KEY}` only of a type a client writes: a type \
                  that holds a value, a Tensor or Audio. To fix: choose such a type, or clear \

@@ -45,7 +45,7 @@ pub(crate) struct EngineResourcesSharedByEveryProject {
     /// locked only inside the table's lock.
     pub(super) projects_out_of_the_table_until_their_end_is_recorded:
         Mutex<Vec<LoadedProjectOutOfTheTableUntilItsEndIsRecorded>>,
-    /// The one GPU context, created by the first stream that starts.
+    /// The one GPU context, created by the first project that starts.
     pub(super) gpu_context_created_by_the_first_project_start: Mutex<Option<GpuContext>>,
     pub(super) setup_hooks: Mutex<SetupHooksOfTheEngine>,
     /// The lend directory the host handed this runtime.
@@ -68,10 +68,10 @@ pub(crate) struct EngineResourcesSharedByEveryProject {
     /// The native services the host offered every node, such as the browser host.
     pub(crate) shared_native_services:
         Arc<crate::core::shared_native_services::SharedNativeServicesOfTheEngine>,
-    /// Each stream's function-node states, kept across its loads.
+    /// Each project's function-node states, kept across its loads.
     pub(crate) function_node_states_carried_for_every_project:
         crate::core::runtime::FunctionNodeStatesCarriedForEveryProject,
-    /// The store of each project a stream of this runtime opened, one per project.
+    /// The store of each project a comp of this runtime opened, one per project.
     pub(crate) project_stores_open_in_this_runtime:
         Arc<crate::core::context::ProjectStoresOpenInThisRuntime>,
     /// Whether [`Runner::shut_down`](super::Runner::shut_down) has run.
@@ -101,14 +101,14 @@ pub(crate) struct EngineResourcesSharedByEveryProject {
     /// by the service above and read through each stream's surface store.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) surface_check_out_leases: Arc<crate::core::context::SurfaceCheckOutLeaseRegistry>,
-    /// The service's registrations by owner, from which a stopping stream's
+    /// The service's registrations by owner, from which a stopping project's
     /// go: the service keeps a registration from this process past its
     /// connection's close.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) surface_share_registrations_by_owner:
         Arc<dyn crate::core::context::SurfaceShareRegistrationsByRuntime + Send + Sync>,
     /// The Mach service's table of engine timeline pairs by surface, shared
-    /// with each stream's surface store.
+    /// with each project's surface store.
     #[cfg(target_os = "macos")]
     pub(crate) surface_share_cross_process_timeline_pairs:
         Arc<crate::apple::surface_share::CrossProcessTimelinePairsBySurface>,
@@ -273,7 +273,7 @@ impl EngineResourcesSharedByEveryProject {
         }
     }
 
-    /// The loaded stream whose id is exactly `project_id`, if one is loaded.
+    /// The loaded project whose id is exactly `project_id`, if one is loaded.
     pub(crate) fn loaded_project_of_the_id_when_loaded(
         &self,
         project_id: &str,
@@ -292,7 +292,7 @@ impl EngineResourcesSharedByEveryProject {
             .collect()
     }
 
-    /// Every loaded stream, then every stream out of the table whose end is
+    /// Every loaded project, then every project out of the table whose end is
     /// not yet recorded that anything still holds, read under the table's lock.
     pub(super) fn every_project_still_held_whose_end_is_not_yet_recorded(
         &self,

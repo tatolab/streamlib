@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A saved value cast by a module's function node conversion out of stream: one start of the
+//! A saved value cast by a module's function node conversion outside a project: one start of the
 //! stream's node interpreter runs the conversion's body once, as a reader runs it, with the
 //! saved value on its one wired input, and prints the value its output gives.
 
@@ -29,7 +29,7 @@ use crate::core::runtime::ProjectEnvironment;
 const CAST_A_SAVED_VALUE_ARGUMENT: &str = "--cast-a-saved-value";
 
 /// How long one cast may run before its process group is killed and the cast refused: the
-/// edit retyping the Graph Input waits on it, so it is the bound of the describe the stream
+/// edit retyping the Graph Input waits on it, so it is the bound of the describe the comp
 /// starts with, long enough for a cold import of a module's numeric libraries.
 pub(crate) const SAVED_VALUE_CAST_BOUND: Duration = LAUNCH_DESCRIBE_BOUND;
 
@@ -60,7 +60,7 @@ enum SavedValueCastDocument {
     NotRunBecause(String),
 }
 
-/// Where a function node conversion's body runs out of stream: the stream's interpreter, the
+/// Where a function node conversion's body runs outside a project: the stream's interpreter, the
 /// runtime it lends, the stream its run belongs to, and the host's interrupt, which kills a
 /// cast as it kills a describe.
 #[derive(Clone)]
@@ -128,8 +128,8 @@ pub(crate) fn saved_value_cast_command(
 }
 
 /// The cast `conversion`, a Python function node conversion whose wired input is
-/// `input_port`, makes of a saved value: its body run once in the stream's node interpreter
-/// `where_it_runs` names. Refused as not run when the body cannot run out of stream or the
+/// `input_port`, makes of a saved value: its body run once in the project's node interpreter
+/// `where_it_runs` names. Refused as not run when the body cannot run out of project or the
 /// run fails, and as refusing the value when the body ran and gave no cast of it.
 pub(crate) fn the_saved_value_cast_of_a_function_node_conversion(
     conversion: NodeClassImportPath,
@@ -161,7 +161,7 @@ fn cast_a_saved_value_in_the_projects_node_interpreter(
     let request_file = saved_value_cast_request_file(conversion, input_port, saved_value).map_err(
         |not_written| {
             SavedValueNotCast::DidNotRun(format!(
-                "its body did not run out of stream: {not_written}"
+                "its body did not run outside a project: {not_written}"
             ))
         },
     )?;
@@ -183,7 +183,9 @@ fn cast_a_saved_value_in_the_projects_node_interpreter(
             &A_SAVED_VALUE_CAST,
         )
         .map_err(|refused| {
-            SavedValueNotCast::DidNotRun(format!("its body did not run out of stream: {refused}"))
+            SavedValueNotCast::DidNotRun(format!(
+                "its body did not run outside a project: {refused}"
+            ))
         })?;
     match document {
         SavedValueCastDocument::Cast(cast) => Ok(cast),

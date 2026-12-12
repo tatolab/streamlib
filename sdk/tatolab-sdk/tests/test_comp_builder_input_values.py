@@ -227,7 +227,7 @@ def test_a_slot_port_of_a_pin_group_takes_a_value_of_its_fields_type_and_a_link_
         ("layers.x.opacity", "declares no input `layers.x.opacity`"),
         ("layers.01.opacity", "declares no input `layers.01.opacity`"),
         ("bands.0.opacity", "declares no input `bands.0.opacity`"),
-        ("layers.0.picture", "carries a stream and holds no value"),
+        ("layers.0.picture", "carries a project and holds no value"),
     ],
 )
 def test_a_value_on_a_port_no_slot_holds_or_on_a_slots_project_is_refused(set_on: str, refusal: str) -> None:

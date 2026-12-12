@@ -719,7 +719,7 @@ fn ensure_wheel_members_are_the_runtime_package_and_its_dist_info(
                 || is_a_directory_on_the_way_to_the_runtime_package,
             "{} carries `{member_name}`, outside `{lent_runtime_package_prefix}` and its \
              .dist-info — a lend holds the runtime package and nothing else, and \
-             `tatolab/sdk/` is the stream venv's own",
+             `tatolab/sdk/` is the project venv's own",
             runtime_unit_wheel.display()
         );
     }

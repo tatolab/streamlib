@@ -22,7 +22,7 @@ from fixture_moq_relay import (  # noqa: F401  (`fixture_moq_relay_url` is a pyt
 from helper_process_observation import helper_process_ids_started_in
 from local_api_client import LocalApiClient
 from moq_gateway_nodes import RECORD_RECEIVED_THROUGH_THE_RELAY_MARKER
-from moq_gateway_streams import (
+from moq_gateway_projects import (
     COUNT_TRACK,
     FIXTURE_RELAY_URL_ENVIRONMENT_VARIABLE,
     RENAMED_COUNT_TRACK,

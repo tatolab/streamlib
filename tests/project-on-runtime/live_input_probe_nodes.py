@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The Python probe nodes the live input tests set inputs on while their stream plays."""
+"""The Python probe nodes the live input tests set inputs on while their project plays."""
 
 import fcntl
 import json

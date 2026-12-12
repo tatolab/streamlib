@@ -563,7 +563,7 @@ impl ControlOperationDispatcher {
                 .await
                 .map_err(|not_in_line| {
                     not_in_line.with_its_words_after(format_args!(
-                        "{method_name} applied its transaction, and the loaded streams were not \
+                        "{method_name} applied its transaction, and the loaded projects were not \
                          brought in line with it"
                     ))
                 })?;

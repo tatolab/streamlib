@@ -110,7 +110,7 @@ def page_input_port(group: str, index: int, member: str) -> str:
 class PageInputPortsLent:
     """The page input ports lent to this wheel's Rust, each lent once, the first time a tab
     takes it, in a module host table of its own, since an array's elements are declared as it
-    grows while the stream plays."""
+    grows while the project plays."""
 
     def __init__(self, ctx: RuntimeContextFullAccess) -> None:
         self._ctx = ctx

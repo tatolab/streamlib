@@ -36,7 +36,7 @@ fn a_stopped_project_asks_nothing_and_a_restart_replaces_the_hand_off() {
     );
 }
 
-/// The arm whose streams cannot die, asked whether they have: a graph running
+/// The arm whose comps cannot die, asked whether they have: a graph running
 /// in a container has to be able to ask the same question a graph on a
 /// workstation asks, and get the answer that arm's design promises.
 #[test]

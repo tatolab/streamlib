@@ -15,10 +15,10 @@ use crate::core::{InputLinkPortRef, OutputLinkPortRef, Result};
 /// The input value changes a connect waits for, so a type choice a set puts back never meets a
 /// link made under the choice it replaced.
 pub(in crate::core::runtime) enum InputValueChangesAConnectWaitsFor {
-    /// The stream's one input value change at a time, which the connect holds while it judges
+    /// The project's one input value change at a time, which the connect holds while it judges
     /// and makes its link.
     TheProjectsOne(Arc<parking_lot::Mutex<()>>),
-    /// None: the connect's caller already holds the stream's one input value change at a time.
+    /// None: the connect's caller already holds the project's one input value change at a time.
     NoneItsCallerHoldsThem,
 }
 
@@ -42,7 +42,7 @@ impl Default for InputValueChangesAConnectWaitsFor {
 
 impl LoadedProjectInThisRuntime {
     /// Connect a link `from` to `to` made now, as `connect` does, in graph edits held for one
-    /// commit, from code that already holds this stream's one input value change at a time.
+    /// commit, from code that already holds this project's one input value change at a time.
     pub(in crate::core::runtime) fn connect_while_no_input_value_changes(
         &self,
         from: OutputLinkPortRef,

@@ -173,7 +173,7 @@ fn input_port_names_the_comp_resolves_for(
     stream
         .node_types_this_project_resolves()
         .descriptor(node_type)
-        .expect("the stream resolves the type")
+        .expect("the project resolves the type")
         .inputs
         .into_iter()
         .map(|port| port.name)
@@ -281,7 +281,7 @@ fn a_load_naming_a_type_to_describe_with_no_environment_refuses_it_by_name() {
 
 /// A host whose user interrupts a load mid-describe — a module that hangs
 /// at import — with a machine shutdown gets the load back long before the
-/// describe's bound, and the stream is never loaded.
+/// describe's bound, and the project is never loaded.
 #[test]
 #[serial]
 fn a_load_a_machine_shutdown_interrupts_mid_describe_returns_and_loads_nothing() {
@@ -321,7 +321,7 @@ fn a_load_a_machine_shutdown_interrupts_mid_describe_returns_and_loads_nothing()
     assert!(runner.ids_of_the_loaded_projects().is_empty());
 }
 
-/// An interrupt belongs to the stream whose load it cut short: the next
+/// An interrupt belongs to the project whose load it cut short: the next
 /// load into the same runtime describes as if none had happened.
 #[test]
 #[serial]
@@ -416,7 +416,7 @@ fn a_view_that_does_not_open_beside_a_type_not_described_refuses_both_with_each_
             view_type.as_str(),
             view_type.as_str()
         )) && lines[1].contains(THE_REFUSAL_OF_A_PORT_DECLARED_BY_FAMILY)
-            && !lines[1].contains("no stream environment"),
+            && !lines[1].contains("no project environment"),
         "{refusal}"
     );
 }
@@ -450,7 +450,7 @@ fn a_live_add_of_an_undescribed_type_into_a_project_with_no_environment_is_refus
     let runner = Runner::new().unwrap();
     let stream = runner
         .load_an_empty_project(a_project_with_no_environment(project_directory.path()))
-        .expect("an empty stream loads");
+        .expect("an empty project loads");
 
     let refusal = stream
         .add_node(NodeSpec::new(python_type.clone(), serde_json::json!({})))
@@ -460,9 +460,9 @@ fn a_live_add_of_an_undescribed_type_into_a_project_with_no_environment_is_refus
     assert_eq!(node_types, [python_type]);
 }
 
-/// Two streams naming one class each describe it in their own interpreter
+/// Two projects naming one class each describe it in their own interpreter
 /// and keep their own description, and a live add describes a type the
-/// stream does not resolve yet in that stream's environment alone. Nothing
+/// project does not resolve yet in that project's environment alone. Nothing
 /// described reaches the machine's registry.
 #[test]
 #[serial]
@@ -487,7 +487,7 @@ fn two_projects_describe_one_class_each_in_their_own_interpreter() {
             &a_graph_of(&[&loaded_type]),
             options_loading_a_comp_of_the_test_project_in(first_environment, "first"),
         )
-        .expect("the first stream describes the type");
+        .expect("the first project describes the type");
     let second_project = runner
         .load_comp_from_graph_snapshot(
             &a_graph_of(&[&loaded_type]),
@@ -543,7 +543,7 @@ fn the_process_has_ended(process_id: libc::pid_t) -> bool {
 }
 
 /// A load refused at a link — after its interpreter described its Python
-/// type and every node is in — adds no stream, and nothing it spawned is
+/// type and every node is in — adds no project, and nothing it spawned is
 /// left running: what the describe's interpreter left behind in its
 /// process group is gone with the describe.
 #[test]
@@ -735,7 +735,7 @@ fn a_load_lists_the_node_types_installed_modules_declare_before_a_graph_names_on
     assert!(NODE_REGISTRY.descriptor(&installed_type).is_none());
 }
 
-/// A class of the project's own code reaches the stream's catalog at load, before a graph
+/// A class of the project's own code reaches the comp's catalog at load, before a graph
 /// names one, as a type its interpreter described and no installed module declares; one it
 /// refused is left out and the load stands.
 ///

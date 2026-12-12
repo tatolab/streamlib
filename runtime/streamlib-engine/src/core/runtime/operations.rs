@@ -47,10 +47,10 @@ pub enum WhatALiveConnectMakesOfALink {
     /// The link reaches a node that runs as no node of its own, such as a fragment, so the live
     /// graph judges it only as it is reconciled to a document holding it.
     JudgesItOnlyAsItIsMade,
-    /// The link, at a level of a placed stream, reaches a node of that level that is not built
+    /// The link, at a level of a placed comp, reaches a node of that level that is not built
     /// to judge it, such as one whose type is not described.
     ReachesANodeNotBuilt(ANodeNotBuilt),
-    /// The link reaches a port of a node type the stream has not described yet, which only an
+    /// The link reaches a port of a node type the project has not described yet, which only an
     /// add of a node of the type describes, so it is judged only once one is placed.
     JudgesItOnlyOnceItsNodeTypeIsDescribed,
 }
@@ -150,7 +150,7 @@ pub trait GraphEditBatch: Send {
 pub enum HowFarARefusedBatchWasTakenBack {
     /// Every edit: the stream is as it was before the batch opened.
     Whole,
-    /// Its one commit failed after it took something out of the running stream or built into
+    /// Its one commit failed after it took something out of the running project or built into
     /// it, so only what nothing built or wired holds was taken back: the caller reverses each
     /// edit it applied, as it would edits each committed on its own.
     AsFarAsNothingBuiltOrWiredHoldsIt,
@@ -204,7 +204,7 @@ pub trait RuntimeOperations: Send + Sync {
         graph_operation: streamlib_project_repository::CompGraphOperation,
     ) -> BoxFuture<'_, Result<streamlib_project_repository::CompGraphOperation>>;
 
-    /// What a live connect of `link`, each node by its UUID, would make of it on this stream's
+    /// What a live connect of `link`, each node by its UUID, would make of it on this project's
     /// live graph, judged as [`Self::apply_a_comp_graph_operation_live`] judges a connect and
     /// made nowhere; refused as the connect is refused, but for a link that connects through a
     /// convert node, which answers the verdict naming it.
@@ -213,7 +213,7 @@ pub trait RuntimeOperations: Send + Sync {
         link: &streamlib_project_repository::CompGraphDocumentLink,
     ) -> Result<WhatALiveConnectMakesOfALink>;
 
-    /// The verdict of `link`, between two nodes this stream's live graph runs, each by its UUID,
+    /// The verdict of `link`, between two nodes this comp's live graph runs, each by its UUID,
     /// by its two typed ends, whether the graph holds the link or not; `None` when either end is
     /// no typed port of a node that runs.
     fn the_verdict_of_a_link_between_two_running_nodes(
@@ -222,7 +222,7 @@ pub trait RuntimeOperations: Send + Sync {
     ) -> Option<crate::core::descriptors::PinLinkVerdict>;
 
     /// The verdict of a link from the output `from` names to the input `to` names, judged by the
-    /// ports this stream resolves each node type to declare, among the conversions it resolves,
+    /// ports this project resolves each node type to declare, among the conversions it resolves,
     /// before either node runs; `None` when either port is untyped or not declared.
     fn the_verdict_of_a_link_between_two_node_types(
         &self,
@@ -235,9 +235,9 @@ pub trait RuntimeOperations: Send + Sync {
     /// their order, were a node of the type placed as an add with no input values places it:
     /// judged as [`Self::what_a_live_connect_makes_of_the_link`] judges a link, the port by what
     /// it declares, and made nowhere; each refused as its connect would be refused. Nothing is
-    /// described: a node type the stream has not described yet is answered
+    /// described: a node type the project has not described yet is answered
     /// [`WhatALiveConnectMakesOfALink::JudgesItOnlyOnceItsNodeTypeIsDescribed`]. The judgment
-    /// runs in this stream's log route, so what it logs reaches the stream's log.
+    /// runs in this project's log route, so what it logs reaches the project's log.
     fn what_a_live_connect_makes_of_links_with_node_types_ports<'a>(
         &'a self,
         held: &'a streamlib_project_repository::CompGraphDocumentLinkEnd,
@@ -246,8 +246,8 @@ pub trait RuntimeOperations: Send + Sync {
     ) -> BoxFuture<'a, Result<Vec<Result<WhatALiveConnectMakesOfALink>>>>;
 
     /// What a connect made now would make of each of `links`, in their order, at `level`, a
-    /// level of a placed stream as its graph document holds it, each node by its UUID there,
-    /// made nowhere: judged among that level's nodes, by their types as this stream resolves
+    /// level of a placed comp as its graph document holds it, each node by its UUID there,
+    /// made nowhere: judged among that level's nodes, by their types as this project resolves
     /// them and the conversions it registers, as [`Self::what_a_live_connect_makes_of_the_link`]
     /// judges a link of the live graph, each link among the ones before it that connect made;
     /// each refused as its connect is refused.
@@ -257,7 +257,7 @@ pub trait RuntimeOperations: Send + Sync {
         links: &[streamlib_project_repository::CompGraphDocumentLink],
     ) -> Vec<Result<WhatALiveConnectMakesOfALink>>;
 
-    /// Whether this stream's live graph takes `graph_operation` only by drawing it first, its
+    /// Whether this comp's live graph takes `graph_operation` only by drawing it first, its
     /// live graph then reconciled to the graph as drawn, rather than straight from the operation.
     fn the_live_graph_takes_the_operation_only_as_drawn(
         &self,
@@ -265,7 +265,7 @@ pub trait RuntimeOperations: Send + Sync {
     ) -> bool;
 
     /// The name a node of type `node_type` added with none takes at a level whose nodes are
-    /// named `names_at_the_level`, as this stream resolves the type.
+    /// named `names_at_the_level`, as this project resolves the type.
     fn the_name_a_node_added_with_none_takes(
         &self,
         node_type: &str,
@@ -273,7 +273,7 @@ pub trait RuntimeOperations: Send + Sync {
     ) -> Result<String>;
 
     /// Refuse a node of type `node_type` named `node_name` holding `input_values` that a live
-    /// add to this stream would refuse: a type it does not resolve once described, or a value
+    /// add to this project would refuse: a type it does not resolve once described, or a value
     /// naming a node the graph does not hold.
     fn refuse_a_node_a_live_add_would_refuse(
         &self,
@@ -299,7 +299,7 @@ pub trait RuntimeOperations: Send + Sync {
 
     /// Refuse `value`, set on input `input` of the node named `node_name` of type `node_type`,
     /// or on its member `member` when one is named, and held on the graph, with `None` taking it
-    /// off, when the input does not take it, as this stream resolves the type: among them a value
+    /// off, when the input does not take it, as this project resolves the type: among them a value
     /// on the input of an output a panel writes, which holds no saved value;
     /// `input_values_after_the_set` are every input value the node holds once it is made.
     fn refuse_an_input_value_its_input_does_not_take(
@@ -425,7 +425,7 @@ pub trait RuntimeOperations: Send + Sync {
     /// open on it: each operation applied through it is logged into one compiler transaction,
     /// and closing it judges the graph the batch leaves and compiles it in one commit. Dropped
     /// open, the batch is taken back as far as nothing built or wired holds it. A start or a stop
-    /// of the stream waits for the batch to close.
+    /// of the project waits for the batch to close.
     ///
     /// # Panics
     ///
@@ -441,7 +441,7 @@ pub trait RuntimeOperations: Send + Sync {
     /// for attribution. Every other stream in the runtime keeps running.
     ///
     /// A *request*, not a teardown: the stream's level moves to graceful and
-    /// the stream is stopped and unloaded off the caller's thread. Idempotent
+    /// the project is stopped and unloaded off the caller's thread. Idempotent
     /// — requesting twice is not an error and escalates nothing.
     ///
     /// Fire-and-forget with no completion payload, so unlike every other sync

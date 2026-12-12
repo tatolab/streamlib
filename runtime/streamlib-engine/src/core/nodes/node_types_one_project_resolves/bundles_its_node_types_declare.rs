@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The bundles a stream's node types declare, which a choice among them lists.
+//! The bundles a project's node types declare, which a choice among them lists.
 
 use std::collections::BTreeMap;
 

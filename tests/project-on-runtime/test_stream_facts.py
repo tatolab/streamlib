@@ -19,7 +19,7 @@ import pytest
 
 from conftest import TatolabdUnderTest
 from stream_facts_probes import DECLARED_FRAMES_PER_SECOND, REPLACEMENT_STREAM_FACTS
-from stream_facts_streams import (
+from stream_facts_projects import (
     DECLARING_SOURCE_NAME,
     REPLACING_SOURCE_NAME,
     a_declaring_source_and_a_replacing_one_read_downstream,

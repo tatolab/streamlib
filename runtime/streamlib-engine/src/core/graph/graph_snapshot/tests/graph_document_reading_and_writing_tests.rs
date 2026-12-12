@@ -266,7 +266,7 @@ fn an_unregistered_type_is_refused_as_unknown() {
     }
 }
 
-/// A stream names no runtime version, so the refusal names this runtime's
+/// A project names no runtime version, so the refusal names this runtime's
 /// own beside the type it lacks.
 #[test]
 fn a_built_in_type_this_runtime_lacks_is_refused_naming_it_and_this_runtimes_version() {
@@ -492,8 +492,8 @@ fn every_key_graph_renders_is_one_a_load_reads_or_skips() {
     }
 }
 
-/// A type described in the stream validates against the stream's own
-/// ports; a stream that described nothing refuses it as unknown.
+/// A type described in the project validates against the project's own
+/// ports; a project that described nothing refuses it as unknown.
 #[test]
 fn a_type_described_in_the_project_validates_against_that_projects_ports() {
     let described_class = "graph_snapshot_tests.nodes:DescribedInTheProject";
@@ -517,7 +517,7 @@ fn a_type_described_in_the_project_validates_against_that_projects_ports() {
                 Box::new(|_node| Err(Error::NotSupported("never constructed".into()))),
             ),
         )
-        .expect("the type is described into the stream");
+        .expect("the type is described into the project");
     let graph = GraphSnapshot::from_graph_document(serde_json::json!({
         "nodes": [{"name": "described", "type": described_class}]
     }))
@@ -531,6 +531,6 @@ fn a_type_described_in_the_project_validates_against_that_projects_ports() {
             graph.validate(&NodeTypesOneProjectResolves::new()),
             Err(Error::UnknownNodeType { .. })
         ),
-        "a stream that described nothing resolved another stream's type"
+        "a project that described nothing resolved another project's type"
     );
 }

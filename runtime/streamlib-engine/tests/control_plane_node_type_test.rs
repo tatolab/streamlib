@@ -11,7 +11,7 @@ use streamlib::sdk::runtime::Runner;
 use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
-/// An empty stream loaded into `runner`, its project in `project_directory`.
+/// An empty project loaded into `runner`, its project in `project_directory`.
 fn an_empty_project_loaded_into(
     runner: &Runner,
     project_directory: &std::path::Path,
@@ -21,7 +21,7 @@ fn an_empty_project_loaded_into(
             project_directory,
             "main",
         ))
-        .expect("an empty stream loads")
+        .expect("an empty project loads")
 }
 
 /// The keys the identity grammar used to put on this wire. None may appear in

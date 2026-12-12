@@ -546,7 +546,7 @@ fn a_rescale_reads_the_machine_time_while_no_node_can_read_project_time() {
             || {
                 assert!(
                     clock.published.try_read().is_none(),
-                    "a node reading stream time now would read it against the scale being \
+                    "a node reading project time now would read it against the scale being \
                      replaced, at a machine time later than the one the rescale lands on"
                 );
                 5_000

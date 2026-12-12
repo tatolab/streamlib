@@ -5,11 +5,11 @@ use super::*;
 
 impl Runner {
     /// Queue the removal of the whole project in `project_directory` on its
-    /// queue, and answer the action: it unloads every loaded stream of the
+    /// queue, and answer the action: it unloads every loaded project of the
     /// project and forgets every record of it, deleting no file. Each record
     /// carries the removal as a pending mark until it is forgotten. Refused
     /// for a directory not named by its absolute path, and for a project the
-    /// runtime holds no stream of.
+    /// runtime holds no project of.
     pub fn remove_project(&self, project_directory: &Path) -> Result<ProjectActionQueued> {
         let project_directory = the_absolute_project_directory_resolved(project_directory)?;
         let action_id = self.next_project_action_id();
@@ -17,7 +17,7 @@ impl Runner {
             self.every_comp_of_the_project_marked_for_its_removal(&action_id, &project_directory)?;
         if streams.is_empty() {
             return Err(Error::NotFound(format!(
-                "this runtime holds no stream of the project in {}, so there is none to remove. \
+                "this runtime does not hold the project in {}, so there is nothing to remove. \
                  Loaded: {}. Recorded: {}",
                 project_directory.display(),
                 self.loaded_project_ids_listed_for_a_refusal(),
@@ -33,7 +33,7 @@ impl Runner {
     }
 
     /// Queue the deletion of the whole project in `project_directory` on its
-    /// queue, and answer the action: it unloads every loaded stream of the
+    /// queue, and answer the action: it unloads every loaded project of the
     /// project and forgets every record of it, as a removal does, then moves the
     /// project's folder to this machine's Trash. Refused for a directory not
     /// named by its absolute path, and for one that holds no project.
@@ -56,7 +56,7 @@ impl Runner {
         ))
     }
 
-    /// Every stream of the project in `project_directory`, recorded or loaded,
+    /// Every comp of the project in `project_directory`, recorded or loaded,
     /// each record marked with the pending removal `action_id`; a record that
     /// cannot be marked refuses the whole, every mark already made taken off.
     pub(super) fn every_comp_of_the_project_marked_for_its_removal(
@@ -116,7 +116,7 @@ impl Runner {
     }
 
     /// Queue the removal `action_id` of the project in `project_directory`, a
-    /// `Remove` or a `Delete`, over `streams`.
+    /// `Remove` or a `Delete`, over `projects`.
     pub(super) fn queue_the_removal_of_the_project(
         &self,
         action_id: String,
@@ -149,7 +149,7 @@ impl Runner {
     }
 
     /// Run the removal the project action `action_id` queued of the project in
-    /// `project_directory`: unload every loaded stream of the project and
+    /// `project_directory`: unload every loaded comp of the project and
     /// forget every record of it, and finish the action.
     pub(super) fn remove_the_project_for_its_project_action(
         &self,
@@ -167,7 +167,7 @@ impl Runner {
     }
 
     /// Run the deletion the project action `action_id` queued of the project in
-    /// `project_directory`: unload and forget every stream of it as a removal
+    /// `project_directory`: unload and forget every project of it as a removal
     /// does, then move its folder to the Trash, and finish the action. A record
     /// left unforgotten leaves the folder where it is.
     pub(super) fn delete_the_project_for_its_project_action(
@@ -190,7 +190,7 @@ impl Runner {
                 .map(|()| Vec::new())
                 .map_err(|not_moved| {
                     format!(
-                        "the project's streams are unloaded and forgotten, and its folder {} \
+                        "the project's comps are unloaded and forgotten, and its folder {} \
                          was not moved to the Trash: {not_moved}",
                         project_directory.display()
                     )
@@ -338,7 +338,7 @@ pub(super) fn the_records_not_forgotten(not_forgotten: &[String]) -> String {
     )
 }
 
-/// Ask every one of `streams` for its shutdown at once, so their teardowns run
+/// Ask every one of `projects` for its shutdown at once, so their teardowns run
 /// side by side within one teardown's budget, then unload each as
 /// [`unload_a_project_an_action_took_back`] does.
 pub(super) fn unload_every_project_an_action_took_back(

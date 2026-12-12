@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The links of one node that an end running out of process refused to open, which the engine
-//! wires again by itself rather than leave them carrying nothing until the stream starts again.
+//! wires again by itself rather than leave them carrying nothing until the project starts again.
 
 use super::{Graph, GraphEdgeWithComponents, Link, LinkUniqueId, NodeRunId};
 use crate::core::compiler::compiler_ops::function_node_island::the_readers_a_link_into_reaches;

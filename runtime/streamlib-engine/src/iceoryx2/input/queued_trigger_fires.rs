@@ -18,7 +18,7 @@ const AN_EMPTY_RECORDS_MAP: u8 = 0x80;
 /// The fires queued on one unlinked Trigger input.
 #[derive(Default)]
 pub(super) struct TriggerFiresQueuedOnOneInput {
-    /// The stream time of each fire not yet read, oldest first, held to the depth an `ordered`
+    /// The project time of each fire not yet read, oldest first, held to the depth an `ordered`
     /// input holds.
     fired_at_ns: VecDeque<i64>,
     /// The fires dropped from the front of the queue since the last read, told to the next.
@@ -39,7 +39,7 @@ pub(super) enum QueuedTriggerFire {
 pub(super) type TriggerFiresQueuedByInput = HashMap<String, TriggerFiresQueuedOnOneInput>;
 
 impl InputMailboxesInner {
-    /// Queue one fire of the Trigger input `port`, by its cast name, at stream time
+    /// Queue one fire of the Trigger input `port`, by its cast name, at project time
     /// `fired_at_ns`, and wake the reactive loop to read it. A queue already holding as many
     /// fires as an `ordered` input holds drops its oldest, which the next read is told of.
     /// Refused while a link feeds the input, whose messages are its only events.

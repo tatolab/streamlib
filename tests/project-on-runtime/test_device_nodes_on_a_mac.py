@@ -30,7 +30,7 @@ import pytest
 
 from conftest import TatolabdUnderTest
 from device_nodes_on_a_mac_probes import AUDIO_BLOCKS_READ_MARKER, VIDEO_FRAMES_READ_MARKER
-from device_nodes_on_a_mac_streams import (
+from device_nodes_on_a_mac_projects import (
     CAMERA_NODE_NAME,
     MICROPHONE_NODE_NAME,
     SPEAKER_NODE_NAME,

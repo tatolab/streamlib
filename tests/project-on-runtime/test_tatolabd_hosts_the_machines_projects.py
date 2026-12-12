@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""`tatolabd` hosts the machine's streams, and every verb that manages them
+"""`tatolabd` hosts the machine's projects, and every verb that manages them
 reaches it through the real CLI.
 
 Each test drives the runtime unit's own `tatolabd` and `tatolab` under the
@@ -81,7 +81,7 @@ NO_RUNTIME_REFUSAL_REMEDY = "Start one by opening Tato Studio, or by running `ta
 
 
 def project_stopped_log_line(project_id: str) -> str:
-    """The engine's line once a stream's graceful stop has finished."""
+    """The engine's line once a project's graceful stop has finished."""
     return f"{ENGINE_GRACEFUL_STOP_LOG_LINE}{project_id}` stopped"
 
 
@@ -442,9 +442,9 @@ def test_an_agent_does_all_of_it_over_tatolab_mcp(
     assert listed_projects_by_id(local_api) == {
         alpha_project_id: alpha_running,
         bravo_project_id: bravo_closed,
-    }, "every stream outlives the connection that ran it"
+    }, "every project outlives the connection that ran it"
 
-    # Across a crash's restart: the running stream comes back, and the closed
+    # Across a crash's restart: the running project comes back, and the closed
     # one stays closed.
     crash_tatolabd(tatolabd)
     tatolabd, _, _ = first_rendering_of_the_stream_once_tatolabd_serves(

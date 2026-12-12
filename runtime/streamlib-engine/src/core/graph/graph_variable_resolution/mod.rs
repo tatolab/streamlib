@@ -411,7 +411,7 @@ impl GraphSnapshot {
     /// and a get read as the kind of value its variable does not hold. A setter
     /// holding neither, and a get nothing reads, are drawn as placed, so either
     /// is placed before what it holds or reads. A variable is set on the level
-    /// of its setter, the stream or one of `fragments_flattened`, and a get
+    /// of its setter, the comp or one of `fragments_flattened`, and a get
     /// reads the setter on its own level or else the nearest enclosing one. A
     /// graph with no variable node resolves to itself.
     pub fn with_graph_variables_resolved(

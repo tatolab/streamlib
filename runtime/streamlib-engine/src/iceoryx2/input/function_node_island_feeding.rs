@@ -117,7 +117,7 @@ impl InputMailboxesInner {
     }
 
     /// Read each input of `input_values` that holds a number or a bool as that number, 1 or 0
-    /// for a bool, while no link feeds it, stamped with stream time at each read, in place of
+    /// for a bool, while no link feeds it, stamped with project time at each read, in place of
     /// the values read before; each is held at its port's cast name, which every read looks up.
     /// An input left out, holding a value of another kind, or whose name casts to nothing,
     /// reads only its links again. An input holding a bundle's members is kept for the links

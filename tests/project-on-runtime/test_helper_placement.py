@@ -210,7 +210,7 @@ def test_a_native_builtin_stays_in_the_app_process(
     Every Python node is a child; a native built-in is not.
     `FloatToInteger` is statically linked into `tatolabd` and runs on an
     engine thread, in `tatolabd`'s own process — and the way to see that is
-    that nothing was spawned for it. A two-node stream starts exactly one helper, and it
+    that nothing was spawned for it. A two-node project starts exactly one helper, and it
     belongs to the sink.
 
     This is the clause that keeps the ban from reading as "nothing may run in
@@ -239,7 +239,7 @@ def test_function_nodes_run_inside_the_read_of_the_class_they_feed_with_no_proce
 
     The two function nodes are compiled into the class's helper and evaluated
     at each of its reads: the class's field holds a value the island computed,
-    that moves with the stream's time and stays in `Remap`'s 0..1, and no
+    that moves with the project's time and stays in `Remap`'s 0..1, and no
     process was started for either function node.
     """
     tatolabd = start_tatolabd_running_project(wave_into_remap_into_python_sink)
@@ -270,13 +270,13 @@ def test_islands_no_reader_can_evaluate_run_in_one_function_node_pool_per_projec
     """Two islands read by native built-ins start one pool, beside the Python class.
 
     A built-in runs in `tatolabd`, which runs no node code, so neither
-    `FloatToInteger` can evaluate the island it reads. The stream's one
+    `FloatToInteger` can evaluate the island it reads. The project's one
     function node pool evaluates both and publishes each on a channel: the
     class reads the integer the first converter casts of `Remap`'s value, and
-    the stream started exactly two helpers, the pool's and the class's.
+    the project started exactly two helpers, the pool's and the class's.
 
     Fail-without-fix: the link into a converter is refused, since the app
-    process runs no node code, and the stream never loads.
+    process runs no node code, and the project never loads.
     """
     tatolabd = start_tatolabd_running_project(
         function_nodes_read_by_two_native_converters_into_python_sink
@@ -659,7 +659,7 @@ def assert_graph_shows_the_graph_it_was_given(graph: dict, when: str) -> None:
 def test_a_project_whose_pool_runs_takes_an_edit_and_closes_and_opens_again(
     start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
-    """A stream whose pool runs shows the graph it was given, takes an edit applied by
+    """A comp whose pool runs shows the graph it was given, takes an edit applied by
     reconciling the live graph to its document, and closes and opens again with the pool.
 
     Fail-without-fix: `graph` shows the pool as a node, a reconcile treats it as a node the

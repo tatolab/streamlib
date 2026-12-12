@@ -125,7 +125,7 @@ pub enum Error {
 
     #[error(
         "`{node_type}` is no longer a built-in node: it is `{module_node_type}`, a node \
-         `pip install {module_distribution}` gives the stream"
+         `pip install {module_distribution}` gives the project"
     )]
     BuiltInNodeTypeMovedToAModule {
         node_type: NodeClassImportPath,
@@ -167,7 +167,7 @@ pub enum Error {
 
     /// A node named in a stream has no output port of the name given.
     #[error(
-        "node `{node}` in stream `{stream}` has no output port `{port}`. Its output ports are: \
+        "node `{node}` in project `{stream}` has no output port `{port}`. Its output ports are: \
          {output_ports_the_node_has}"
     )]
     NodeInACompHasNoOutputPortNamed {
@@ -186,7 +186,7 @@ pub enum Error {
     #[error("{0}")]
     PortHasNoMemberNamed(Box<AMemberTheLinkEndDoesNotHold>),
 
-    /// A node of a stream that a caller reached for does not run.
+    /// A node of a project that a caller reached for does not run.
     #[error("{runtime_words}")]
     NodeOfAProjectIsNotRunning {
         /// Why the node does not run.
@@ -195,7 +195,7 @@ pub enum Error {
         runtime_words: String,
     },
 
-    /// A stream has no input of the name given: none of its top-level `GraphInput`s declares it.
+    /// A comp has no input of the name given: none of its top-level `GraphInput`s declares it.
     #[error(
         "the stream `{stream}` has no input `{input}`; its inputs are {}, each the port a \
          top-level `GraphInput` of a type that holds a value, a Tensor or Audio declares. To fix: \
@@ -342,7 +342,7 @@ pub enum Error {
     },
 
     /// The fused group of shader nodes `evaluated_by` one shader node cannot be built into the
-    /// one island that node evaluates: a stream holding it does not start, and a live edit
+    /// one island that node evaluates: a project holding it does not start, and a live edit
     /// leaving it is refused whole while a group already running goes on running as it was.
     #[error("the fused group of shader nodes evaluated by `{evaluated_by}` does not build: {why}")]
     ShaderNodeFusedGroupNotBuilt { evaluated_by: String, why: String },

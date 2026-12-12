@@ -88,7 +88,7 @@ impl OutputWriter {
         )
     }
 
-    /// Publish `value` as a msgpack named map on `port`, stamped with stream time now, as a message
+    /// Publish `value` as a msgpack named map on `port`, stamped with project time now, as a message
     /// that starts a group.
     pub fn write_msgpack<T: Serialize>(&self, port: &str, value: &T) -> Result<()> {
         let timestamp_ns = self.wired_inner_for_port(port)?.implicit_stamp_now_ns();

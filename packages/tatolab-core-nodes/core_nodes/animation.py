@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Number nodes that move with stream time."""
+"""Number nodes that move with project time."""
 
 from __future__ import annotations
 
@@ -14,13 +14,13 @@ from tatolab.sdk import Label, NumberRange, NumberUnit, State, Stateful, Time, n
 # A rate in cycles a second.
 Hertz = Annotated[float, NumberUnit("Hz")]
 
-# A length of stream time, never below 0.
+# A length of project time, never below 0.
 Seconds = Annotated[float, NumberRange(minimum=0.0), NumberUnit("s")]
 
 
 @dataclass(frozen=True)
 class LfoPhase:
-    """Where an `Lfo` is in its cycle, and the stream time it was last evaluated at."""
+    """Where an `Lfo` is in its cycle, and the project time it was last evaluated at."""
 
     cycles: float = 0.0
     last_evaluated_at_ns: int = 0
@@ -35,7 +35,7 @@ class LfoPhase:
 def Lfo(  # noqa: N802
     rate_hz: Annotated[Hertz, Label("Rate")] = 1.0, *, now: Time, previous: State[LfoPhase]
 ) -> Stateful[float, LfoPhase]:
-    """A sine wave from -1 to 1 at `rate_hz`, advanced by the stream time between reads."""
+    """A sine wave from -1 to 1 at `rate_hz`, advanced by the project time between reads."""
     elapsed_seconds = (now - previous.last_evaluated_at_ns) * 1e-9 if previous.started else 0.0
     cycles = (previous.cycles + rate_hz * elapsed_seconds) % 1.0
     return math.sin(2.0 * math.pi * cycles), LfoPhase(cycles, now, True)
@@ -43,7 +43,7 @@ def Lfo(  # noqa: N802
 
 @dataclass(frozen=True)
 class TimerStart:
-    """The stream time a `Timer` counts from."""
+    """The project time a `Timer` counts from."""
 
     started_at_ns: int = 0
     started: bool = False
@@ -51,13 +51,13 @@ class TimerStart:
 
 @node.meta(
     category="Animation",
-    description="Seconds since the stream started, or since reset was last on.",
+    description="Seconds since the project started, or since reset was last on.",
 )
 @node
 def Timer(  # noqa: N802
     reset: bool = False, *, now: Time, previous: State[TimerStart]
 ) -> Stateful[float, TimerStart]:
-    """The seconds of stream time since the first evaluation, or since the last one `reset` was on."""
+    """The seconds of project time since the first evaluation, or since the last one `reset` was on."""
     if reset or not previous.started:
         return 0.0, TimerStart(now, True)
     return (now - previous.started_at_ns) * 1e-9, previous
@@ -65,7 +65,7 @@ def Timer(  # noqa: N802
 
 @dataclass(frozen=True)
 class LagValue:
-    """Where a `Lag` has got to, and the stream time it got there."""
+    """Where a `Lag` has got to, and the project time it got there."""
 
     value: float = 0.0
     last_evaluated_at_ns: int = 0
@@ -80,7 +80,7 @@ class LagValue:
 def Lag(  # noqa: N802
     x: float = 0.0, seconds: Seconds = 0.1, *, now: Time, previous: State[LagValue]
 ) -> Stateful[float, LagValue]:
-    """`x` followed smoothly, closing about two thirds of the gap each `seconds` of stream time."""
+    """`x` followed smoothly, closing about two thirds of the gap each `seconds` of project time."""
     if not previous.started or seconds <= 0.0:
         return x, LagValue(x, now, True)
     elapsed_seconds = (now - previous.last_evaluated_at_ns) * 1e-9
@@ -90,7 +90,7 @@ def Lag(  # noqa: N802
 
 @dataclass(frozen=True)
 class RampPhase:
-    """Where a `Ramp` is in its cycle, and the stream time it was last evaluated at."""
+    """Where a `Ramp` is in its cycle, and the project time it was last evaluated at."""
 
     cycles: float = 0.0
     last_evaluated_at_ns: int = 0
@@ -105,7 +105,7 @@ class RampPhase:
 def Ramp(  # noqa: N802
     rate_hz: Annotated[Hertz, Label("Rate")] = 1.0, *, now: Time, previous: State[RampPhase]
 ) -> Stateful[float, RampPhase]:
-    """A sawtooth from 0 up to 1 at `rate_hz`, advanced by the stream time between reads."""
+    """A sawtooth from 0 up to 1 at `rate_hz`, advanced by the project time between reads."""
     elapsed_seconds = (now - previous.last_evaluated_at_ns) * 1e-9 if previous.started else 0.0
     cycles = (previous.cycles + rate_hz * elapsed_seconds) % 1.0
     return cycles, RampPhase(cycles, now, True)
@@ -113,7 +113,7 @@ def Ramp(  # noqa: N802
 
 @dataclass(frozen=True)
 class PulsePhase:
-    """Where a `Pulse` is in its cycle, and the stream time it was last evaluated at."""
+    """Where a `Pulse` is in its cycle, and the project time it was last evaluated at."""
 
     cycles: float = 0.0
     last_evaluated_at_ns: int = 0
@@ -132,7 +132,7 @@ def Pulse(  # noqa: N802
     now: Time,
     previous: State[PulsePhase],
 ) -> Stateful[bool, PulsePhase]:
-    """On while the cycle at `rate_hz` is in its first `width`, advanced by the stream time between reads."""
+    """On while the cycle at `rate_hz` is in its first `width`, advanced by the project time between reads."""
     elapsed_seconds = (now - previous.last_evaluated_at_ns) * 1e-9 if previous.started else 0.0
     cycles = (previous.cycles + rate_hz * elapsed_seconds) % 1.0
     return cycles < width, PulsePhase(cycles, now, True)
@@ -140,7 +140,7 @@ def Pulse(  # noqa: N802
 
 @dataclass(frozen=True)
 class SpeedPosition:
-    """How far a `Speed` has traveled, and the stream time it got there."""
+    """How far a `Speed` has traveled, and the project time it got there."""
 
     position: float = 0.0
     last_evaluated_at_ns: int = 0
@@ -155,7 +155,7 @@ class SpeedPosition:
 def Speed(  # noqa: N802
     rate: float = 1.0, reset: bool = False, *, now: Time, previous: State[SpeedPosition]
 ) -> Stateful[float, SpeedPosition]:
-    """`rate` per second summed over stream time, back to 0 while `reset` is on."""
+    """`rate` per second summed over project time, back to 0 while `reset` is on."""
     if reset or not previous.started:
         return 0.0, SpeedPosition(0.0, now, True)
     position = previous.position + rate * (now - previous.last_evaluated_at_ns) * 1e-9
@@ -164,7 +164,7 @@ def Speed(  # noqa: N802
 
 @dataclass(frozen=True)
 class EnvelopeLevel:
-    """Where an `Envelope` has got to, and the stream time it got there."""
+    """Where an `Envelope` has got to, and the project time it got there."""
 
     level: float = 0.0
     last_evaluated_at_ns: int = 0

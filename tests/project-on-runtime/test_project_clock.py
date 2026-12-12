@@ -4,7 +4,7 @@
 """A stream's clock, as helper-placed nodes read it and their writes are stamped on it.
 
 The writer and the reporter each run in their own helper process, so the
-stream time they agree on reached both through the stream's clock board.
+project time they agree on reached both through the stream's clock board.
 """
 
 from __future__ import annotations
@@ -78,16 +78,16 @@ def test_a_slow_motion_projects_nodes_read_and_stamp_half_real_time(
         assert seen["writer_mode"] == "scaled" and seen["reader_mode"] == "scaled", seen
         assert seen["writer_scale"] == SLOW_MOTION_SCALE, seen
         assert seen["written_project_time_ns"] <= seen["stamp_ns"] <= seen["reader_stream_time_ns"], (
-            f"a write with no stamp is stamped with stream time between the writer's read and "
+            f"a write with no stamp is stamped with project time between the writer's read and "
             f"the reader's: {seen}"
         )
         assert seen["reader_stream_time_ns"] - seen["stamp_ns"] < READER_AHEAD_OF_STAMP_BOUND_NS, (
-            f"the reader's stream time runs no further ahead of the stamp than delivery takes: {seen}"
+            f"the reader's project time runs no further ahead of the stamp than delivery takes: {seen}"
         )
 
     rate = project_seconds_per_machine_second(first, last)
     assert abs(rate - SLOW_MOTION_SCALE) < RATE_TOLERANCE, (
-        f"stream time advanced {rate:.3f} s per machine second, not {SLOW_MOTION_SCALE}"
+        f"project time advanced {rate:.3f} s per machine second, not {SLOW_MOTION_SCALE}"
     )
     stamp_rate = (last["stamp_ns"] - first["stamp_ns"]) / (
         last["written_machine_time_ns"] - first["written_machine_time_ns"]
@@ -111,7 +111,7 @@ def test_a_real_time_projects_nodes_read_and_stamp_the_machine_clock(
         assert seen["written_project_time_ns"] <= seen["written_machine_time_ns"], seen
 
 
-#: The scale the test warps the slow-motion stream to while it runs.
+#: The scale the test warps the slow-motion project to while it runs.
 LIVE_RESCALED_SCALE = 0.25
 
 #: How far a tick's mean machine interval may stray from the one its scale names.
@@ -285,7 +285,7 @@ def test_a_node_paced_by_real_time_writes_on_the_machine_clock_beside_steps_it_n
     interval_ns = REAL_TIME_PACED_WRITER_INTERVAL_MS * 1_000_000
     for earlier, later in zip(seen, seen[1:]):
         assert later["stamp_ns"] >= later["written_project_time_ns"], (
-            f"a write is stamped on stream time at the write, no earlier than the writer read it: {later}"
+            f"a write is stamped on project time at the write, no earlier than the writer read it: {later}"
         )
         assert later["stamp_ns"] >= earlier["stamp_ns"], seen
     machine_span_ns = seen[-1]["written_machine_time_ns"] - seen[0]["written_machine_time_ns"]

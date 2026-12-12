@@ -37,8 +37,8 @@ fn the_project_started_log_line(project_id: &str) -> String {
     format!("[start] The project `{project_id}` started")
 }
 
-/// A `tatolabd` on a fresh machine whose recorded stream, the stream `main`, is
-/// re-loaded and started at its start; returns it and the stream's id.
+/// A `tatolabd` on a fresh machine whose recorded project, the project `main`, is
+/// re-loaded and started at its start; returns it and the project's id.
 fn start_tatolabd_re_loading_the_recorded_native_only_project(
     runtime_unit: &TemporaryRuntimeUnit,
     machine_root: &TatolabTestMachineRoot,
@@ -129,7 +129,7 @@ fn a_recorded_project_is_re_loaded_and_started_at_the_start_and_stopped_cleanly_
             .current_project_record_of(&main_project_id)
             .expect("the record stays")
             .closed,
-        "a runtime's stop leaves its recorded streams to re-load at the next start"
+        "a runtime's stop leaves its recorded projects to re-load at the next start"
     );
 }
 
@@ -289,7 +289,7 @@ fn a_project_crashing_the_runtime_twice_is_failed_every_other_comes_back_and_a_r
     assert!(!retried.is_failed());
 }
 
-/// A clean stop of the runtime between two crashes resets the stream's count,
+/// A clean stop of the runtime between two crashes resets the project's count,
 /// so it is not failed.
 #[test]
 fn a_clean_restart_between_two_crashes_resets_the_count() {

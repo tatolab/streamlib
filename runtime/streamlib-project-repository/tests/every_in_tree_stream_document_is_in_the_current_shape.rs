@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Every stream document checked into this tree is written in the shape this runtime writes, so
+//! Every comp document checked into this tree is written in the shape this runtime writes, so
 //! the upgrade finds nothing to change in it. The golden documents, which record older shapes on
 //! purpose, are the one exception.
 

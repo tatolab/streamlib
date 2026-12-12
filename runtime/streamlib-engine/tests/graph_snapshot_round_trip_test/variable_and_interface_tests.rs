@@ -227,7 +227,7 @@ fn a_variable_read_by_a_node_named_as_typed_renders_its_link_once() {
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
-    let stream = load(&runner, project_directory.path(), graph).expect("the stream loads");
+    let stream = load(&runner, project_directory.path(), graph).expect("the project loads");
     let links_into = |rendered: &serde_json::Value, node: &str| -> Vec<serde_json::Value> {
         rendered["links"]
             .as_array()

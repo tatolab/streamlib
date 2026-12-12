@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Why a stream cannot run, typed by what it is and where it applies, and a stream's condition
+//! Why a project cannot run, typed by what it is and where it applies, and a project's condition
 //! as a listing answers it: its load and health apart, with each diagnostic behind its health.
 
 use std::fmt;
@@ -88,7 +88,7 @@ impl From<ProjectStartRefusal> for Error {
     }
 }
 
-/// The condition of a stream with `load`: failed for `failure` when it has one,
+/// The condition of a project with `load`: failed for `failure` when it has one,
 /// its diagnostic first, else degraded while any of `diagnostics_while_loaded`, each of its
 /// nodes', holds, else healthy. A failure a node already carries as its own diagnostic is
 /// answered by that node's alone.
@@ -121,7 +121,7 @@ pub(crate) fn the_condition_of_a_project(
     }
 }
 
-/// The condition of a stream `listed` so while a project action of `kind` works on it: loading
+/// The condition of a project `listed` so while a project action of `kind` works on it: loading
 /// or unloading, as the action does. An action that loads or unloads it retries or ends what
 /// failed, so it shows healthy.
 pub(crate) fn the_condition_while_an_action_works_on_it(

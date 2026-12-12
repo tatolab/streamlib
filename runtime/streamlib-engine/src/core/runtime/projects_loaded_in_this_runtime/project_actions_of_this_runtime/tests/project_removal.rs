@@ -87,8 +87,7 @@ fn a_remove_project_unloads_and_forgets_every_comp_of_the_project_shown_preparin
     assert!(the_current_record_in(state_directory.path(), &preview.project_id).is_some());
     assert!(runner.ids_of_the_loaded_projects().is_empty());
     assert!(
-        refusal_of(runner.remove_project(project.path()))
-            .contains("holds no stream of the project")
+        refusal_of(runner.remove_project(project.path())).contains("does not hold the project")
     );
     assert!(refusal_of(runner.remove_project(Path::new("relative"))).contains("absolute"));
 }

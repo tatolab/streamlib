@@ -171,14 +171,14 @@ def node_named(graph: "dict[str, Any]", name: str) -> "dict[str, Any]":
 
 @dataclass(frozen=True)
 class LossCountingProjectRunning:
-    """The loss-counting stream, run on this test's `tatolabd`."""
+    """The loss-counting project, run on this test's `tatolabd`."""
 
     tatolabd: TatolabdUnderTest
     local_api: LocalApiClient
     project_id: str
 
     def graph(self) -> "dict[str, Any]":
-        """The stream's live graph."""
+        """The comp's live graph."""
         return self.local_api.graph(self.project_id)
 
     def metrics_of(self, name: str) -> "dict[str, Any]":
@@ -213,7 +213,7 @@ def launch_the_loss_counting_node(
         {
             "nodes/__init__.py": "",
             "nodes/loss_counting.py": LOSS_COUNTING_NODES_SOURCE,
-            "stream.py": LOSS_COUNTING_STREAM_SOURCE,
+            "project.py": LOSS_COUNTING_STREAM_SOURCE,
         }
     )
     tatolabd = start_tatolabd(

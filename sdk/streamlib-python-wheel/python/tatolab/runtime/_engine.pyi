@@ -396,7 +396,7 @@ def queue_a_fire_of_each_trigger_input(
     link_data_access: _project_protocols.NodeLinkDataAccess,
     fired: list[str],
 ) -> None:
-    """Queue one fire of each Trigger input of `fired`, in order and stamped with this helper's stream time, for its node to read as a Trigger message; an input named twice fires twice."""
+    """Queue one fire of each Trigger input of `fired`, in order and stamped with this helper's project time, for its node to read as a Trigger message; an input named twice fires twice."""
 
 def open_node_link_data_access_for_helper_process() -> _project_protocols.NodeLinkDataAccess:
     """A helper process's own data plane, opened in the iceoryx2 domain its parent handed it.

@@ -30,17 +30,17 @@ pub enum ProjectLifecycleActionKind {
     /// Opens a project: reads its graph documents, makes its venv, and loads each stream
     /// running.
     Open,
-    /// Re-loads graph documents of an open project, each stream running.
+    /// Re-loads graph documents of an open project, each comp running.
     Load,
-    /// Closes a project: unloads every stream of it and records each closed, deleting
+    /// Closes a project: unloads every project of it and records each closed, deleting
     /// nothing.
     Close,
-    /// Unloads every stream of a project and forgets every record of it.
+    /// Unloads every comp of a project and forgets every record of it.
     Remove,
-    /// Unloads and forgets every stream of a project as `Remove` does, then moves its folder
+    /// Unloads and forgets every comp of a project as `Remove` does, then moves its folder
     /// to the Trash.
     Delete,
-    /// Re-loads, at the runtime's start, a project's streams that are not closed, holding
+    /// Re-loads, at the runtime's start, a project's comps that are not closed, holding
     /// each failed one from its document.
     ReloadAtStart,
     /// Makes a project's venv current with what it holds now, touching no stream.
@@ -67,7 +67,7 @@ impl ProjectLifecycleActionKind {
         matches!(self, Self::Close | Self::Remove | Self::Delete)
     }
 
-    /// Whether the action works on its project's streams, so a listing shows
+    /// Whether the action works on its project's comps, so a listing shows
     /// them under it while it is under way.
     pub fn works_on_its_projects_comps(self) -> bool {
         !matches!(self, Self::MakeTheVenvCurrent)
@@ -81,7 +81,7 @@ pub enum ProjectLifecycleActionState {
     Queued,
     /// Running one of its steps.
     InProgress,
-    /// Finished; each stream it took in is running or failed.
+    /// Finished; each project it took in is running or failed.
     Done,
     /// Ended without taking in the project, for `failed_because`.
     Failed,
@@ -117,7 +117,7 @@ pub enum ProjectLifecycleActionStep {
     ReadingTheGraphDocuments,
     /// Loading and starting the streams the graph documents hold.
     Starting,
-    /// Unloading the streams it works on.
+    /// Unloading the projects it works on.
     Unloading,
 }
 
@@ -165,7 +165,7 @@ pub struct ProjectLifecycleAction {
     /// What its latest `uv sync` of the project's `.venv` has done, kept once the sync ends;
     /// `None` until it syncs.
     pub venv_sync: Option<ProjectVenvSyncProgress>,
-    /// The streams it works on, once its project's graph documents named them.
+    /// The comps it works on, once its project's graph documents named them.
     pub streams: Vec<CompOfAProjectAction>,
     /// Why it failed; `None` unless it did.
     pub failed_because: Option<String>,
@@ -557,7 +557,7 @@ fn the_number_of_the_action(action_id: &str) -> u64 {
         .unwrap_or(u64::MAX)
 }
 
-/// How a running project action reports its step and the streams its project's graph documents
+/// How a running project action reports its step and the comps its project's graph documents
 /// named, so a listing shows them while it runs, and learns that its cancel was
 /// asked for.
 pub(crate) struct ProjectActionProgress<'runner> {
@@ -618,9 +618,9 @@ impl<'runner> ProjectActionProgress<'runner> {
             });
     }
 
-    /// Finish the action: done, each of its streams named in `projects_once_done`
+    /// Finish the action: done, each of its projects named in `projects_once_done`
     /// given the state it ended in; or failed for why; or canceled, once it
-    /// saw its cancel, with the states of the streams it reached.
+    /// saw its cancel, with the states of the projects it reached.
     pub(crate) fn finish(
         &self,
         projects_once_done: std::result::Result<Vec<(String, OpenProjectListingState)>, String>,
@@ -662,7 +662,7 @@ impl<'runner> ProjectActionProgress<'runner> {
         }
     }
 
-    /// The project's graph documents named `streams`, which it takes in next.
+    /// The project's graph documents named `comps`, which it takes in next.
     pub(crate) fn works_on(&self, streams: Vec<CompOfAProjectAction>) {
         self.queue_of_each_project
             .change_the_held_project_action(&self.action_id, |action| {
@@ -707,7 +707,7 @@ impl ProjectActionVenvSyncReport {
     }
 }
 
-/// Give each stream of `action` named in `projects_once_ended` the state it
+/// Give each project of `action` named in `projects_once_ended` the state it
 /// ended in.
 fn give_each_project_the_state_it_ended_in(
     action: &mut ProjectLifecycleAction,

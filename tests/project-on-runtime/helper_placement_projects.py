@@ -151,7 +151,7 @@ def function_nodes_read_by_two_native_converters_into_python_sink(
     """`Wave` into `Remap` onto 0..100 into a native `FloatToInteger` into a Python class, and a second `Wave` into a second converter.
 
     Neither converter runs in a helper, so neither can evaluate the island it
-    reads: both islands go to the stream's one function node pool.
+    reads: both islands go to the project's one function node pool.
     """
     wave = comp_builder.add(Wave)
     second_wave = comp_builder.add(Wave, name="second-wave")
@@ -380,7 +380,7 @@ def python_source_through_a_gate_into_two_python_sinks(comp_builder: CompBuilder
 def python_level_source_through_a_gate_into_a_native_converter(comp_builder: CompBuilder) -> None:
     """A Python class's levels through `Gate` into a native `FloatToInteger`, read by a Python class.
 
-    The converter runs no node code, so the stream's function node pool reads
+    The converter runs no node code, so the project's function node pool reads
     the source's channel and evaluates `Gate`, handing each level on unread.
     """
     source = comp_builder.add(CountsEachTickAsALevelSource, name="source")

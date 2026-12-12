@@ -1,8 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The local API over a real engine loading two streams: each call reaches the
-//! stream it names, a stream not loaded is refused naming the loaded ones,
+//! The local API over a real engine loading two projects: each call reaches the
+//! project it names, a project not loaded is refused naming the loaded ones,
 //! `graph` naming none renders both, and no graph holds a node of the local
 //! API's own.
 
@@ -25,7 +25,7 @@ use uuid::Uuid;
 
 use crate::mcp::tests::{first_text_block_json, resource_document, tool_call_result};
 
-/// A native node with nothing to do, added to each stream so each graph has a
+/// A native node with nothing to do, added to each comp so each graph has a
 /// node of its own to tell it apart.
 #[streamlib::sdk::node(execution = manual)]
 pub(crate) fn two_projects_test_idle_node() {}
@@ -66,7 +66,7 @@ impl AnEngineLoadingTwoProjects {
                         comp_asset,
                     },
                 ))
-                .expect("the stream loads");
+                .expect("the project loads");
             let mut idle_node =
                 NodeSpec::new(TwoProjectsTestIdleNode::node_class_import_path(), json!({}));
             idle_node.display_name = Some(format!("idle-in-{project_id}"));
@@ -129,7 +129,7 @@ async fn the_local_api_serves_each_of_two_comps_by_name() {
         assert_eq!(
             node_names_in(&graph),
             [own_node],
-            "the stream's own node alone — none of the other stream's, and none of the local \
+            "the project's own node alone — none of the other project's, and none of the local \
              API's: {graph}"
         );
         assert!(
@@ -203,7 +203,7 @@ async fn a_project_not_loaded_is_refused_naming_the_loaded_ones() {
     );
 }
 
-/// `graph` naming no stream renders both under the machine's name; a tool
+/// `graph` naming no comp renders both under the machine's name; a tool
 /// acting on one stream that names none is refused naming the argument,
 /// however many streams are loaded.
 #[tokio::test(flavor = "multi_thread")]
@@ -236,7 +236,7 @@ async fn graph_without_a_comp_renders_both_and_a_one_comp_tool_naming_none_is_re
     loaded
         .engine
         .unload_project("second")
-        .expect("the second stream unloads");
+        .expect("the second project unloads");
     let unnamed = tool_error_text(
         &tool_call_result(
             loaded.operations_on_the_loaded_projects(),
@@ -290,7 +290,7 @@ async fn the_graph_resource_renders_every_comp() {
     assert_eq!(
         graph["projects"]
             .as_array()
-            .expect("a streams array")
+            .expect("a projects array")
             .iter()
             .map(|comp_graph| comp_graph["project_id"].clone())
             .collect::<Vec<_>>(),

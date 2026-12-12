@@ -172,8 +172,8 @@ impl ProjectRepository {
         })
     }
 
-    /// `applied`, as history records it, with each link onto a placed stream an operation names
-    /// naming its port as the placed stream declares it now.
+    /// `applied`, as history records it, with each link onto a placed comp an operation names
+    /// naming its port as the placed comp declares it now.
     pub(super) fn the_transaction_as_read_now(
         &self,
         mut applied: AppliedProjectTransaction,
@@ -210,11 +210,11 @@ enum PortsNamedAsOf {
 }
 
 /// `transaction` with `rename` made on each of its operations and inverse operations that
-/// edits a stream's graph, or writes or takes out its document whole, as one JSON value, with
-/// the stream it is on and the end of the transaction its links name ports as of.
+/// edits a comp's graph, or writes or takes out its document whole, as one JSON value, with
+/// the project it is on and the end of the transaction its links name ports as of.
 ///
-/// A carry of the links onto a placed stream's ports is renamed in the links it takes out
-/// alone: the links it puts back name each port as the edit inside the placed stream beside it
+/// A carry of the links onto a placed comp's ports is renamed in the links it takes out
+/// alone: the links it puts back name each port as the edit inside the placed comp beside it
 /// in the transaction leaves it, which its undo or redo leaves it as again, while the links it
 /// takes out name the port as it is when the carry applies, which another edit may change. A
 /// carry's own links name ports as of the transaction's start, and its inverse's as of its end.

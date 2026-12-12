@@ -13,7 +13,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 use super::*;
 
 /// A native node with a typed output and input of each type a convert node bridges, and a Float
-/// output and Integer input a free conversion joins; two of it face each other in a stream.
+/// output and Integer input a free conversion joins; two of it face each other in a project.
 #[streamlib::sdk::node(
     execution = manual,
     input("tensor", delivery_profile = "newest", pin_type = Tensor),
@@ -564,7 +564,7 @@ async fn a_link_only_a_module_conversion_bridges_is_refused_with_the_call_that_p
 }
 
 /// A refused link one end of which is a node the same `transact` adds, named by its `as`, gets no
-/// `suggested_call`: the stream holds no such node for a later call to name.
+/// `suggested_call`: the project holds no such node for a later call to name.
 ///
 /// Mental-revert: suggesting the call whatever the ends name offers a `transact` naming
 /// `conversion`, a node no stream holds, beside the label it gives the conversion it places.
@@ -599,8 +599,8 @@ async fn a_link_from_a_node_the_same_transact_adds_is_refused_suggesting_no_call
 
 const SPARE_NODE_UUID: &str = "e6e6e6e6-e6e6-4e6e-8e6e-e6e6e6e6e6e6";
 
-/// A link needing a convert node on a stream an earlier operation of the same transaction has
-/// take its edits through its staged graph, here a collapse placing a stream, is refused
+/// A link needing a convert node on a project an earlier operation of the same transaction has
+/// take its edits through its staged graph, here a collapse placing a comp, is refused
 /// before anything is written, naming the node and the transaction of its own that places it;
 /// so is one only a module's conversion bridges, `link_needs_a_module_conversion`. A Float into
 /// an Integer connects there.
@@ -743,7 +743,7 @@ async fn a_link_needing_a_convert_node_inside_a_placed_comp_is_refused() {
         refusal
             .runtime_words
             .contains("`tatolab.sdk:TensorToTexture`")
-            && refusal.runtime_words.contains("inside a placed stream"),
+            && refusal.runtime_words.contains("inside a placed comp"),
         "{refusal:?}"
     );
 

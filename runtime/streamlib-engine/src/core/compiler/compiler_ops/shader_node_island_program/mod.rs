@@ -620,7 +620,7 @@ struct ImageInput
 {
     float4 pixel;
     float2 uv;
-    /// The seconds of stream time from the node's first frame to this one.
+    /// The seconds of project time from the node's first frame to this one.
     float time;
     uint streamlib_shader_node_input_index;
 

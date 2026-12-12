@@ -4,10 +4,10 @@
 //! Pinning a crash of the runtime on the stream whose thread crashed it.
 //!
 //! Failure isolation: a
-//! thread working for a stream carries the stream's id; handlers for the
+//! thread working for a project carries the project's id; handlers for the
 //! fatal signals on the alternate stack, a hook on a panic that ends the
 //! process, and the ends past a watchdog each append the crashing thread's
-//! stream to the run-in-progress record — a file opened at the runtime's start
+//! project to the run-in-progress record — a file opened at the runtime's start
 //! and removed at its clean end. A start that finds the record reads it as the
 //! last run's crash.
 
@@ -25,8 +25,8 @@ use crate::core::runtime::projects_loaded_in_this_runtime::loaded_project::what_
 use crate::core::runtime::projects_loaded_in_this_runtime::project_location_and_id::PROJECT_ID_MAXIMUM_LENGTH;
 use crate::core::{Error, Result};
 
-/// The longest stream id a thread carries for its crash: every id whole, its
-/// hash included, so a crash count finds the stream by its exact id.
+/// The longest project id a thread carries for its crash: every id whole, its
+/// hash included, so a crash count finds the project by its exact id.
 const LONGEST_PROJECT_ID_A_THREAD_CARRIES_FOR_ITS_CRASH: usize = PROJECT_ID_MAXIMUM_LENGTH;
 
 /// The longest line one crash appends to the run-in-progress record.
@@ -71,7 +71,7 @@ impl ProjectThisThreadWorksFor {
         project_id_length: 0,
     };
 
-    /// The stream `project_id` names, cut at the longest id a thread
+    /// The project `project_id` names, cut at the longest id a thread
     /// carries.
     pub(crate) fn of_the_project_id(project_id: &str) -> Self {
         let mut stream = Self::NONE;
@@ -92,7 +92,7 @@ impl ProjectThisThreadWorksFor {
     }
 }
 
-/// The key whose per-thread value is the thread's own slot holding the stream
+/// The key whose per-thread value is the thread's own slot holding the project
 /// it works for, allocated at the thread's first mark and freed at its exit.
 /// A key, not a thread-local: a handler reading a thread-local on a thread
 /// that never touched it allocates on Apple's floors, and a key's read never
@@ -325,7 +325,7 @@ impl RuntimeRunInProgressRecord {
         ))
     }
 
-    /// Say the previous run's end is counted against the recorded streams, so
+    /// Say the previous run's end is counted against the recorded projects, so
     /// this run's end no longer puts it back.
     pub fn mark_the_previous_runs_end_counted(&mut self) {
         self.previous_runs_record_until_it_is_counted = None;
@@ -379,8 +379,8 @@ impl Drop for RuntimeRunInProgressRecord {
 }
 
 impl CrashOfThePreviousRuntimeRun {
-    /// The crash a record's lines describe: `<stream>\t<cause>`, the stream
-    /// empty for a thread no stream owns. A line of any other shape is skipped.
+    /// The crash a record's lines describe: `<project>\t<cause>`, the project
+    /// empty for a thread no project owns. A line of any other shape is skipped.
     fn read_from(record_bytes: &[u8]) -> Self {
         let mut crash = Self::default();
         for line in String::from_utf8_lossy(record_bytes).lines() {

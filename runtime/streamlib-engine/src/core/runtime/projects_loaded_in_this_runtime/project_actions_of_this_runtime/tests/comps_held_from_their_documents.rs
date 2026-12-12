@@ -23,7 +23,7 @@ fn a_replace_whose_node_code_does_not_describe_a_type_holds_the_comp_failed_from
 
     let run = runner
         .load_the_project_off_its_queue(project.run_request())
-        .expect("a type not described is a failed stream, not a refused run");
+        .expect("a type not described is a failed project, not a refused run");
 
     let (stream, failed_because) = the_one_failed_project_of(&run);
     assert!(
@@ -148,7 +148,7 @@ fn a_node_of_a_type_not_described_renders_each_value_not_known_as_config_on_an_i
     assert_eq!(inputs, ["gain", "strength"]);
 }
 
-/// The graph of a stream named `comp_name`: a source linked into a sink, and with
+/// The graph of a comp named `comp_name`: a source linked into a sink, and with
 /// `holding_a_link_into_a_port_the_sink_has_not` a second link into an input the sink does
 /// not have, each node by a UUID of its own.
 fn the_graph_of_a_source_linked_into_a_sink(
@@ -180,10 +180,10 @@ fn the_graph_of_a_source_linked_into_a_sink(
     })
 }
 
-/// A recorded stream whose document holds a link its validation refuses opens running, with that
+/// A recorded comp whose document holds a link its validation refuses opens running, with that
 /// link shown failed on the link, never wired, and every other node and link running.
 ///
-/// Mental-revert: holding the stream while it holds a link set aside lists it failed.
+/// Mental-revert: holding the project while it holds a link set aside lists it failed.
 #[test]
 #[serial]
 fn a_comp_whose_graph_holds_a_link_its_validation_refuses_runs_with_that_link_shown_failed() {
@@ -300,8 +300,8 @@ fn an_edit_of_a_project_holding_a_link_set_aside_keeps_it_and_refuses_a_new_link
 /// leaves the stream running, and its graph names the input on the node, which holds until the
 /// input has a value.
 ///
-/// Mental-revert: refusing the stream's start over such an input fails a
-/// stream whose every edit the runtime accepted.
+/// Mental-revert: refusing the project's start over such an input fails a
+/// project whose every edit the runtime accepted.
 #[test]
 #[serial]
 fn a_function_node_input_no_value_reaches_waits_on_its_node_and_the_project_runs() {
@@ -385,12 +385,12 @@ fn a_reload_once_its_document_names_only_described_types_loads_the_failed_comp_a
     assert!(!the_record_of(state_directory.path(), &camera).is_failed());
 }
 
-/// A recorded stream whose document links a node into the `value` of its top-level `GraphInput`,
+/// A recorded comp whose document links a node into the `value` of its top-level `GraphInput`,
 /// a setting, runs with that link set aside, naming the setting, and the rest of its graph
 /// loaded.
 ///
 /// Mental-revert: without the setting rule in the document's validation, the link is first
-/// refused at its connect, after the load added the graph's nodes, and the stream fails.
+/// refused at its connect, after the load added the graph's nodes, and the comp fails.
 #[test]
 #[serial]
 fn a_recorded_comp_linking_into_a_graph_inputs_value_runs_with_that_link_set_aside() {
@@ -459,7 +459,7 @@ fn a_comp_whose_load_is_refused_is_held_from_its_document_reading_none_of_its_no
 
     let run = runner
         .load_the_project_off_its_queue(project.run_request())
-        .expect("a refused load is a failed stream, not a refused run");
+        .expect("a refused load is a failed project, not a refused run");
 
     let (stream, failed_because) = the_one_failed_project_of(&run);
     assert_eq!(stream.project_id, camera);
@@ -526,12 +526,12 @@ fn a_native_function_node_type_of_records() -> NodeClassImportPath {
     switch_type
 }
 
-/// A recorded stream whose document feeds a function node island into a view of its project,
+/// A recorded comp whose document feeds a function node island into a view of its project,
 /// which runs in the app process and which the function node pool does not evaluate, opens
 /// running with that link shown failed for why, and every other node and link running.
 ///
-/// Mental-revert: refusing the saved link at the load fails the stream's open, and connecting it
-/// fails the stream at its start.
+/// Mental-revert: refusing the saved link at the load fails the project's open, and connecting it
+/// fails the project at its start.
 #[test]
 #[serial]
 fn a_recorded_comp_whose_document_feeds_an_island_into_the_app_process_opens_running() {
@@ -602,11 +602,11 @@ fn a_recorded_comp_whose_document_feeds_an_island_into_the_app_process_opens_run
     assert!(!the_record_of(state_directory.path(), &camera).is_failed());
 }
 
-/// Two shader nodes reading each other's Image beside an independent node start: the stream runs,
+/// Two shader nodes reading each other's Image beside an independent node start: the project runs,
 /// the two are failed on their nodes, naming the cycle, with their links unwired, and the other
 /// node runs; taking the way back out live builds the two, which the fixture's evaluator refuses.
 ///
-/// Mental-revert: refusing the compile over the cycle fails the stream's start.
+/// Mental-revert: refusing the compile over the cycle fails the project's start.
 #[test]
 #[serial]
 fn shader_nodes_in_a_cycle_fail_on_their_nodes_and_the_project_runs() {
@@ -760,10 +760,10 @@ fn shader_nodes_in_a_cycle_fail_on_their_nodes_and_the_project_runs() {
 }
 
 /// A saved project whose document places a built-in this runtime does not register, such as
-/// `ChannelsToRecords` or `RecordsToChannels`, opens: its stream is held from its document, the
+/// `ChannelsToRecords` or `RecordsToChannels`, opens: its comp is held from its document, the
 /// node held as written in the `Error` state with the values it holds, and `graph` names its type.
 ///
-/// Mental-revert: refusing the open of a project whose load is refused leaves no stream held,
+/// Mental-revert: refusing the open of a project whose load is refused leaves no comp held,
 /// so `graph` has no node to name the type.
 #[test]
 #[serial]

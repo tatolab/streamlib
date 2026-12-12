@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The machine's shutdown request funnel, how far it has escalated, and each
-//! loaded stream's own escalation.
+//! loaded project's own escalation.
 //!
 //! A machine shutdown *request* never tears anything down itself: it raises the
 //! machine's escalation, and whoever owns the machine's shutdown signals walks
@@ -69,7 +69,7 @@ static THE_MACHINES_SHUTDOWN_ESCALATION: AtomicU8 =
 /// out-of-crate waiter observe a request at the same granularity.
 pub const RUNTIME_SHUTDOWN_REQUEST_OBSERVATION_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
-/// Ask whoever owns the machine's shutdown signals to shut every loaded stream
+/// Ask whoever owns the machine's shutdown signals to shut every loaded project
 /// down gracefully, exactly as a first Ctrl+C / SIGTERM does. Idempotent and
 /// fire-and-forget: repeating it never forces.
 ///
@@ -101,7 +101,7 @@ pub(crate) fn escalate_the_machines_shutdown_for_a_delivered_signal(
         RuntimeShutdownEscalation::NotRequested | RuntimeShutdownEscalation::Graceful => {
             tracing::info!(
                 signal_name,
-                "the shutdown of every loaded stream was requested"
+                "the shutdown of every loaded project was requested"
             );
         }
         RuntimeShutdownEscalation::Forced => tracing::warn!(
@@ -160,13 +160,13 @@ pub struct ShutdownEscalationOfOneProject {
 }
 
 impl ShutdownEscalationOfOneProject {
-    /// Raise this stream's escalation to `Graceful`, saying whether this call
+    /// Raise this project's escalation to `Graceful`, saying whether this call
     /// was the one that raised it.
     pub(crate) fn raise_to_graceful(&self) -> bool {
         self.raise_to(RuntimeShutdownEscalation::Graceful)
     }
 
-    /// Raise this stream's escalation to `Forced`, saying whether this call was
+    /// Raise this project's escalation to `Forced`, saying whether this call was
     /// the one that raised it.
     pub(crate) fn raise_to_forced(&self) -> bool {
         self.raise_to(RuntimeShutdownEscalation::Forced)
@@ -183,12 +183,12 @@ impl ShutdownEscalationOfOneProject {
         RuntimeShutdownEscalation::from_stored(self.stored_escalation.load(Ordering::SeqCst))
     }
 
-    /// Whether this stream's shutdown has been requested.
+    /// Whether this project's shutdown has been requested.
     pub fn is_requested(&self) -> bool {
         self.escalation() >= RuntimeShutdownEscalation::Graceful
     }
 
-    /// Whether this stream's shutdown has been forced.
+    /// Whether this project's shutdown has been forced.
     pub fn is_forced(&self) -> bool {
         self.escalation() >= RuntimeShutdownEscalation::Forced
     }

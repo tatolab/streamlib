@@ -346,7 +346,7 @@ function onCompGraph(reading: CompGraphReading): void {
   panelStatus.textContent = "Live: changes apply as you drag. Double-click a slider to reset it.";
 }
 
-/** Find Paint Pulse's stream among those listed, the open project's first, and watch its graph for the node ids the sliders set. */
+/** Find Paint Pulse's comp among those listed, the open project's first, and watch its graph for the node ids the sliders set. */
 function onListedProjects(reading: ListedProjectsReading): void {
   if (reading.kind !== "listed") {
     panelStatus.textContent = reading.because;

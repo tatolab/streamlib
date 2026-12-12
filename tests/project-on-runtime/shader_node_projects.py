@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""One stream per shader-node scenario: a Python source into shader nodes into a Python sink."""
+"""One project per shader-node scenario: a Python source into shader nodes into a Python sink."""
 
 from tatolab.sdk import CompBuilder, graph_generator
 
@@ -21,7 +21,7 @@ from shader_node_shaders import (
     tint_by_a_color_and_lift,
 )
 
-#: Frames enough that the source outlasts the start of the stream's function node pool.
+#: Frames enough that the source outlasts the start of the project's function node pool.
 FRAMES_OUTLASTING_THE_START_OF_THE_FUNCTION_NODE_POOL = 2000
 
 

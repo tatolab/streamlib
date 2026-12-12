@@ -62,7 +62,7 @@ fn node_types_of_a_relay_its_tracks_and_their_sends() -> NodeTypesOneProjectReso
                     Err(Error::NotSupported("never constructed".into()))
                 })),
             )
-            .expect("the type is described into the stream");
+            .expect("the type is described into the project");
     }
     node_types
 }

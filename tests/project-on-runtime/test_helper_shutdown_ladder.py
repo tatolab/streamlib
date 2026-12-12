@@ -303,7 +303,7 @@ def test_a_helper_whose_app_was_killed_still_runs_its_teardown_on_macos(
 def test_a_process_the_app_started_never_holds_the_apps_output_past_its_exit(
     start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
-    """Whatever a stream starts inherits no copy of `tatolabd`'s own output.
+    """Whatever a project starts inherits no copy of `tatolabd`'s own output.
 
     A node starts a survivor that sleeps thirty seconds in a session of its
     own, holding every descriptor it could inherit. Reading `tatolabd`'s output

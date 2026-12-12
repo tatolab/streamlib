@@ -82,13 +82,13 @@ pub(crate) const FUNCTION_NODE_POOL_INTERVAL_MS: u32 = 10;
 
 const FUNCTION_NODE_POOL_SHORT_NAME: &str = "FunctionNodePool";
 
-/// The import path the stream's function node pool is registered under.
+/// The import path the project's function node pool is registered under.
 pub(crate) fn the_function_node_pool_type() -> Result<NodeClassImportPath> {
     NodeClassImportPath::new(FUNCTION_NODE_POOL_NODE_TYPE)
         .map_err(|refusal| Error::Configuration(refusal.to_string()))
 }
 
-/// Whether `node_type` is the stream's function node pool.
+/// Whether `node_type` is the project's function node pool.
 pub(crate) fn is_the_function_node_pool_type(node_type: &NodeClassImportPath) -> bool {
     node_type.as_str() == FUNCTION_NODE_POOL_NODE_TYPE
 }
@@ -150,7 +150,7 @@ pub(crate) fn needs_the_function_node_pool(graph: &Graph, link_id: &LinkUniqueId
     })
 }
 
-/// Whether a link from `source_id` into `to` carries an island the stream's function node pool
+/// Whether a link from `source_id` into `to` carries an island the project's function node pool
 /// evaluates, as [`needs_the_function_node_pool`] judges a link already made.
 pub(crate) fn the_function_node_pool_evaluates_an_island_from_into(
     graph: &Graph,
@@ -216,7 +216,7 @@ fn the_island_upstream_of_runs_a_node_as_python(
     false
 }
 
-/// The stream's pool node, if it has one.
+/// The project's pool node, if it has one.
 pub(crate) fn the_function_node_pool_of(graph: &Graph) -> Option<NodeRunId> {
     graph
         .traversal()

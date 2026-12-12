@@ -1,9 +1,9 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The live values of a stream's `kept` inputs, mirrored into one table of its project's store
+//! The live values of a comp's `kept` inputs, mirrored into one table of its project's store
 //! under the node's UUID and the input, so each outlives the project's close and a
-//! restart of the runtime, and is read back when the project opens. The stream's live values
+//! restart of the runtime, and is read back when the project opens. The project's live values
 //! stay the truth; the table only mirrors them.
 
 use std::path::Path;
@@ -24,7 +24,7 @@ use crate::core::descriptors::NodeValueLifetime;
 /// carries into this table once.
 const GRAPH_INPUT_KEPT_VALUE_STORE_KEY: &str = "value";
 
-/// One stream's project's store, where the live values of its `kept` inputs are mirrored. A
+/// One comp's project's store, where the live values of its `kept` inputs are mirrored. A
 /// store that does not open, read or take a write is logged and leaves the live value as set:
 /// it lives on while the stream runs and is gone after a restart.
 #[derive(Debug)]

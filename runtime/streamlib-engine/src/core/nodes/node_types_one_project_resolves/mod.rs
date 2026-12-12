@@ -36,7 +36,7 @@ struct NodeTypeOneProjectResolvesBeyondTheNativeOnes {
     conversion: Option<PinConversion>,
 }
 
-/// The node type every stream's top-level `GraphInput` runs as.
+/// The node type every comp's top-level `GraphInput` runs as.
 static THE_NODE_TYPE_A_TOP_LEVEL_GRAPH_INPUT_RUNS_AS: std::sync::LazyLock<
     Arc<NodeTypeOneProjectResolvesBeyondTheNativeOnes>,
 > = std::sync::LazyLock::new(|| {
@@ -100,15 +100,15 @@ pub struct InstalledModuleOfANodeType {
     pub entry_point: String,
 }
 
-/// One type as a stream resolved it before a change that may be refused: its description and
-/// declared execution, each `None` when the stream had not described it.
+/// One type as a project resolved it before a change that may be refused: its description and
+/// declared execution, each `None` when the project had not described it.
 struct DescribedNodeTypeAsItStood {
     node_type: NodeClassImportPath,
     described: Option<Arc<NodeTypeOneProjectResolvesBeyondTheNativeOnes>>,
     execution: Option<ProcessExecution>,
 }
 
-/// The types a change describes, as the stream resolved them before it, which
+/// The types a change describes, as the project resolved them before it, which
 /// [`NodeTypesOneProjectResolves::put_back_the_described_node_types_as_they_stood`] restores
 /// when the change is refused.
 pub(crate) struct DescribedNodeTypesAsTheyStoodBeforeARefusedChange {
@@ -130,14 +130,14 @@ pub struct NodeTypesOneProjectResolves {
         RwLock<HashMap<NodeClassImportPath, PlaceholderOfANodeTypeNotDescribed>>,
     why_every_node_type_is_held_as_a_placeholder: RwLock<Option<String>>,
     /// What casts a saved value through a function node conversion this stream's interpreter
-    /// describes: its body run once out of stream; `None` until the stream has an interpreter
+    /// describes: its body run once outside a project; `None` until the stream has an interpreter
     /// to run it in.
     saved_value_cast_of_a_function_node_conversion:
         RwLock<Option<Arc<SavedValueCastOfAFunctionNodeConversion>>>,
 }
 
 /// For a conversion a function node type states, the cast its body makes of a saved value run
-/// once out of stream.
+/// once outside a project.
 pub(crate) type SavedValueCastOfAFunctionNodeConversion =
     dyn Fn(&PinConversion) -> PinConversionSavedValueCast + Send + Sync;
 
@@ -160,14 +160,14 @@ impl PlaceholderOfANodeTypeNotDescribed {
     }
 }
 
-/// Whether `node_type` names a node type compiled into the runtime, which every stream resolves
+/// Whether `node_type` names a node type compiled into the runtime, which every project resolves
 /// alike.
 pub(crate) fn is_a_natively_compiled_node_type(node_type: &NodeClassImportPath) -> bool {
     NODE_REGISTRY.descriptor(node_type).is_some()
 }
 
 impl NodeTypesOneProjectResolves {
-    /// A stream that has described nothing yet: it resolves the native types alone.
+    /// A project that has described nothing yet: it resolves the native types alone.
     pub fn new() -> Self {
         Self::default()
     }
@@ -323,7 +323,7 @@ impl NodeTypesOneProjectResolves {
 
     /// Cast a saved value through each conversion a function node type this stream describes
     /// from now on states with the cast `cast_of` gives for it, standing in for its body's run
-    /// out of stream in place of the one the stream's interpreter gives, for a test in another
+    /// outside a project in place of the one the stream's interpreter gives, for a test in another
     /// crate.
     #[cfg(any(test, feature = "test-support"))]
     pub fn cast_a_saved_value_through_each_function_node_conversion_for_a_test(
@@ -367,9 +367,9 @@ impl NodeTypesOneProjectResolves {
     }
 
     /// The cast of a saved value through `conversion`, which a function node type whose body is
-    /// in `language` states: a Python body's run out of stream as
+    /// in `language` states: a Python body's run out of project as
     /// [`Self::install_once_the_saved_value_cast_of_each_function_node_conversion`] gives it;
-    /// one that does not run, saying why, for a Rust body, and for any body while the stream
+    /// one that does not run, saying why, for a Rust body, and for any body while the project
     /// gives no such run.
     fn the_saved_value_cast_of_a_function_node(
         &self,
@@ -388,12 +388,12 @@ impl NodeTypesOneProjectResolves {
             ),
             (FunctionNodeLanguage::Python, Some(cast_of)) => cast_of(conversion),
             (FunctionNodeLanguage::Python, None) => PinConversionSavedValueCast::that_does_not_run(
-                "this stream has no interpreter to run its body in out of stream",
+                "this stream has no interpreter to run its body in outside a project",
             ),
         }
     }
 
-    /// Register `descriptor`, which this stream's interpreter described, its nodes run as
+    /// Register `descriptor`, which this project's interpreter described, its nodes run as
     /// `how_its_nodes_run`, with the conversion it states: a function node's casting a saved
     /// value as [`Self::the_saved_value_cast_of_a_function_node`] gives it.
     pub(crate) fn register_a_type_described_in_this_projects_node_interpreter(
@@ -414,7 +414,7 @@ impl NodeTypesOneProjectResolves {
         let node_type = descriptor.node_class_import_path.clone();
         if self.is_a_natively_compiled_node_type(&node_type) {
             return Err(Error::Configuration(format!(
-                "the stream's interpreter described `{node_type}`, and a natively compiled node \
+                "the project's interpreter described `{node_type}`, and a natively compiled node \
                  type already has that import path; one import path names one class. Rename the \
                  Python class or its module"
             )));
@@ -434,7 +434,7 @@ impl NodeTypesOneProjectResolves {
         if !is_a_node_type_the_runtime_runs_for_itself(&node_type) {
             tracing::info!(
                 node_class_import_path = node_type.as_str(),
-                "node type described in the stream's node interpreter registered"
+                "node type described in the project's node interpreter registered"
             );
         }
         Ok(())
@@ -513,7 +513,7 @@ impl NodeTypesOneProjectResolves {
             .clone()
     }
 
-    /// The placeholder this stream holds for `node_type`, which its node code did not describe.
+    /// The placeholder this comp holds for `node_type`, which its node code did not describe.
     pub fn placeholder_of_the_node_type_not_described(
         &self,
         node_type: &NodeClassImportPath,
@@ -524,7 +524,7 @@ impl NodeTypesOneProjectResolves {
             .cloned()
     }
 
-    /// Hold a placeholder of each node type `graph` names that this stream resolves no other
+    /// Hold a placeholder of each node type `graph` names that this comp resolves no other
     /// way, `why_its_node_code_did_not_describe_them` kept for each: each input is a port a
     /// link of the graph reads into, an exposed config field of a node of that type, or an
     /// input value of one that is not known to be config, which no schema says, so the value
@@ -667,7 +667,7 @@ impl NodeTypesOneProjectResolves {
         })
     }
 
-    /// Whether a node of `node_type` runs as Python: a type this stream's interpreter described
+    /// Whether a node of `node_type` runs as Python: a type this project's interpreter described
     /// whose descriptor says so; never a native type.
     pub(crate) fn runs_as_python(&self, node_type: &NodeClassImportPath) -> bool {
         !NODE_REGISTRY.is_registered(node_type)
@@ -700,7 +700,7 @@ impl NodeTypesOneProjectResolves {
             })
     }
 
-    /// `project` of `node_type` as this stream resolves it beyond the native types, `None` when
+    /// `project` of `node_type` as this project resolves it beyond the native types, `None` when
     /// it resolves no such type.
     fn project_the_type_this_projects_interpreter_described<T>(
         &self,
@@ -735,7 +735,7 @@ impl NodeTypesOneProjectResolves {
             })
     }
 
-    /// Refuse a node this stream cannot add before anything is added: a built-in that moved to a
+    /// Refuse a node this project cannot add before anything is added: a built-in that moved to a
     /// module, or a value `input_values` sets on a name a native type does not take. A type its
     /// node code describes is checked where the node runs.
     pub fn refuse_a_node_this_project_cannot_add(
@@ -891,7 +891,7 @@ impl NodeTypesOneProjectResolves {
         node_types
     }
 
-    /// What this stream resolves now for each type in `node_types` and for its function node
+    /// What this project resolves now for each type in `node_types` and for its function node
     /// pool, which a describe of a function node registers, so a refused change can put it back.
     pub(crate) fn the_described_node_types_as_they_stand_now<'a>(
         &self,
@@ -944,7 +944,7 @@ impl NodeTypesOneProjectResolves {
         }
     }
 
-    /// The conversion each node type this stream resolves states, the native types', the
+    /// The conversion each node type this project resolves states, the native types', the
     /// installed modules' and the project's, sorted by node type: the native list itself when no
     /// described type states one. Each described type's is read from the type its name resolves
     /// to, so one a view of the project shadows, which states none, is left out.

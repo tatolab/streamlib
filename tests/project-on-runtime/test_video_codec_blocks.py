@@ -32,7 +32,7 @@ from tatolab.h264 import H264Decoder, H264Encoder
 from tatolab.h265 import H265Decoder, H265Encoder
 from tatolab.sdk import run_graph_generator
 from video_codec_blocks_probes import DECODED_STAMPS_REPORTED, ENCODED_FRAMES_REPORTED
-from video_codec_blocks_streams import (
+from video_codec_blocks_projects import (
     an_h264_decoder_alone,
     an_h264_encoder_alone,
     an_h264_round_trip_with_probes,

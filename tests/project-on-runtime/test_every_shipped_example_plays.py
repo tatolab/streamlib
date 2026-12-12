@@ -166,7 +166,7 @@ def what_is_wrong_with(graph: dict[str, Any]) -> list[str]:
 
 
 def view_inputs_wired(graph: dict[str, Any]) -> list[dict[str, Any]]:
-    """What Preview opens for each view node of the stream's own level: for each link into a node
+    """What Preview opens for each view node of the project's own level: for each link into a node
     whose type is a view's UUID, the node by `id` and the port the link comes from, as `graph`
     renders it, which may be a subgraph's Output."""
     node_by_name = {node["name"]: node for node in graph["nodes"]}

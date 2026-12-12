@@ -5,7 +5,7 @@
 stream's time.
 
 It states that it converts, but its body takes the stream's time, which no stream gives when a
-Graph Input is retyped with no stream started: a Graph Input saving a Boolean that is retyped
+Graph Input is retyped with no project started: a Graph Input saving a Boolean that is retyped
 to a String gives way to the String's default, and the retype's answer says why.
 """
 
@@ -23,7 +23,7 @@ NANOSECONDS_PER_SECOND = 1_000_000_000
 )
 @node
 def AccentAtTheMoment(accent: bool = False, *, now: Time) -> str:
-    """`accent`, as the second of the stream it was read at, or nothing when it is off."""
+    """`accent`, as the second of the project it was read at, or nothing when it is off."""
     if not accent:
         return ""
     return f"accented at {now // NANOSECONDS_PER_SECOND}s"

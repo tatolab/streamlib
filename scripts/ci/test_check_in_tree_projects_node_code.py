@@ -81,8 +81,8 @@ class InTreeProjectsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as scratch:
             directory = Path(scratch)
             project = InTreeProject("p", directory, True)
-            write(directory / "streams/nested/tatolab-project.json", "{}")
-            write(directory / "streams/nested/node.py")
+            write(directory / "projects/nested/tatolab-project.json", "{}")
+            write(directory / "projects/nested/node.py")
             write(directory / "imports/m/node.py")
             write(directory / "tests/test_node.py")
             write(directory / ".venv/lib/site.py")
@@ -101,7 +101,7 @@ class InTreeProjectsTest(unittest.TestCase):
             package = Path(scratch) / "packages/tatolab-compositor"
             write(package / "pyproject.toml", '[project]\nname = "tatolab-compositor"\n')
             write(package / "python/tatolab/compositor/node.py")
-            write(package / "streams/s/main.comp.json", "{}")
+            write(package / "comps/s/main.comp.json", "{}")
             write(package / "tests/test_node.py")
             scratch_projects = Path(scratch) / "scratch"
             scratch_projects.mkdir()

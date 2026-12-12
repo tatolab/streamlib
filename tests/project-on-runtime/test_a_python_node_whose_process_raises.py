@@ -91,7 +91,7 @@ def test_a_node_whose_process_raises_keeps_running_and_carries_what_it_raised_un
         {
             "nodes/__init__.py": "",
             "nodes/raising.py": RAISING_NODES_SOURCE,
-            "stream.py": RAISING_PROJECT_SOURCE,
+            "project.py": RAISING_PROJECT_SOURCE,
         }
     )
     tatolabd = start_tatolabd()

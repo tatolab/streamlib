@@ -202,8 +202,8 @@ def _refuse_more_than_one_input_taking_a_wire(
 ) -> NoReturn:
     """Refuse `node`, of `kind`, for the two or more `wired_inputs` it has, naming the fix.
 
-    A node function's streams are named first and its value inputs after them; a value input
-    beside a stream is not counted, so one is named only where the node has no stream. Every
+    A node function's projects are named first and its value inputs after them; a value input
+    beside a project is not counted, so one is named only where the node has no project. Every
     input of a function or shader node takes a wire.
     """
     if kind == PROCESS_NODE_KIND:
@@ -218,7 +218,7 @@ def _refuse_more_than_one_input_taking_a_wire(
         named = [port["name"] for port in wired_inputs]
         to_fix = (
             f"drop {_listed(named[1:])}, as every input of a {kind} node takes a wire, or write "
-            f"it as one function under `@node(...)`, whose value inputs beside its stream a "
+            f"it as one function under `@node(...)`, whose value inputs beside its project a "
             f"conversion does not count"
         )
     pin = named[1]

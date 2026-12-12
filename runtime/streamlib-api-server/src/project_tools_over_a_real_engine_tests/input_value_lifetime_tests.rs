@@ -26,7 +26,7 @@ fn register_the_input_lifetime_test_node_once() {
 
 const DIMMER_NODE_UUID: &str = "7c7c7c7c-7c7c-4c7c-8c7c-7c7c7c7c7c7c";
 
-/// A project whose stream `main` holds an [`InputLifetimeTestNode`] `dimmer`, by
+/// A project whose comp `main` holds an [`InputLifetimeTestNode`] `dimmer`, by
 /// [`DIMMER_NODE_UUID`], whose `flash` is saved at 0.1.
 fn a_project_whose_main_comp_holds_a_dimmer() -> ProjectWithGraphDocuments {
     register_the_input_lifetime_test_node_once();
@@ -57,7 +57,7 @@ impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
         .await
     }
 
-    /// What input `input` of the dimmer of the stream `project_id` renders: its value and where
+    /// What input `input` of the dimmer of the project `project_id` renders: its value and where
     /// it comes from.
     fn what_the_dimmer_reads(&self, project_id: &str, input: &str) -> (Value, Value) {
         let rendered = the_input_named(
@@ -86,7 +86,7 @@ impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
     }
 }
 
-/// Live values set on a running stream follow their inputs' lifetimes across its project's close:
+/// Live values set on a running comp follow their inputs' lifetimes across its project's close:
 /// after a new runtime opens the project, `gain`, kept, reads the live value it held, and
 /// `flash`, reset, reads its saved value again.
 ///
@@ -108,7 +108,7 @@ async fn a_kept_live_value_survives_a_close_and_a_restart_and_a_reset_one_is_gon
                 .set_live_on_the_dimmer(&project, input, value)
                 .await
                 .unwrap_or_else(|refusal| {
-                    panic!("a running stream takes a live {input}: {refusal:?}")
+                    panic!("a running project takes a live {input}: {refusal:?}")
                 });
         }
         assert_eq!(
@@ -136,7 +136,7 @@ async fn a_kept_live_value_survives_a_close_and_a_restart_and_a_reset_one_is_gon
     );
 }
 
-/// A node taken out of a running stream takes its kept live values with it: a new runtime opening
+/// A node taken out of a running project takes its kept live values with it: a new runtime opening
 /// the project after an undo puts the node back reads its input as saved.
 ///
 /// Mental-revert: leaving the removed node's keys in the project's store reads `gain` as live
@@ -161,7 +161,7 @@ async fn the_dimmer_reads_no_live_gain_after_its_removal_is_undone_and_the_proje
         engine
             .set_live_on_the_dimmer(&project, "gain", 0.7)
             .await
-            .expect("a running stream takes a live gain");
+            .expect("a running project takes a live gain");
         engine
             .the_answer_or_the_refusal_of(
                 "remove_node",
@@ -199,7 +199,7 @@ async fn the_dimmer_reads_no_live_gain_after_its_removal_is_undone_and_the_proje
 const LIVE_INPUT_VALUES_TABLE: streamlib_project_repository::ProjectStoreTableName =
     streamlib_project_repository::ProjectStoreTableName::named("live_input_values");
 
-/// A stream loading its graph holds as live only the values its project's store keeps for an
+/// A comp loading its graph holds as live only the values its project's store keeps for an
 /// input that still keeps a live value and takes it, and forgets every other one there: one on a
 /// `reset` input, one on an input the node does not have, and one its input no longer takes.
 ///
