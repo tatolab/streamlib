@@ -905,9 +905,21 @@ impl GraphFragmentsAsDrawn {
             .filter(|fragment| fragment.placed_by_a_projects_root)
             .map(|fragment| fragment.path_of_names.as_str())
             .collect();
+        // A node of a fragment a comp holds runs in that fragment, not at the comp's own level.
+        let mut running_in_a_fragment_a_comp_holds = HashSet::new();
+        for comp in self
+            .fragments
+            .iter()
+            .filter(|fragment| fragment.placed_by_a_projects_root)
+        {
+            for held in &comp.fragments_it_holds {
+                held.running_node_names_cast(&mut running_in_a_fragment_a_comp_holds);
+            }
+        }
         let comp_of_each_running_node: HashMap<String, RunningNodeOfAComp> = graph_response
             .nodes
             .iter()
+            .filter(|node| !running_in_a_fragment_a_comp_holds.contains(&node.name))
             .filter_map(|node| {
                 RunningNodeOfAComp::of_the_running_name_cast(&node.name, &comps_placed)
                     .map(|running| (node.name.clone(), running))

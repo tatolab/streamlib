@@ -224,9 +224,23 @@ impl StreamGraphTransactionExecutor<'_> {
                             &request, &stream_id, &staged,
                         ),
                 });
+            let name_of_the_comp_the_request_edits = request
+                .level()
+                .first()
+                .filter(|_| runs_an_open_project)
+                .and_then(|comp| {
+                    let root = &staged.streams.get(&stream_id)?.staged_graph;
+                    Some(root.node(*comp).ok()?.name)
+                });
             let applied = match self.apply_one_action(request, &stream_id, &mut staged) {
                 Ok(applied) => applied,
                 Err(refusal) => {
+                    let refusal = match &name_of_the_comp_the_request_edits {
+                        Some(comp_name) => {
+                            refusal.naming_each_node_of_the_comp_by_its_own_name(comp_name)
+                        }
+                        None => refusal,
+                    };
                     take_back_the_graph_edits_of_each_stream(&mut staged.streams);
                     self.put_back_what_the_refused_transaction_ran(
                         &staged.streams,
@@ -641,8 +655,27 @@ impl StreamGraphTransactionExecutor<'_> {
             }
             _ => None,
         };
+        // A comp's `GraphInput`, `GraphOutput` and variables are drawn, as a stream's own are,
+        // so an edit of one is made on the comp's document.
+        let of_a_node_type_of_the_graph_itself = |node: Uuid| {
+            level_as_drawn
+                .node(node)
+                .is_ok_and(|held| is_a_node_type_of_the_graph_itself(&held.node_type))
+        };
+        let edits_a_node_of_the_graph_itself = match &edit_as_drawn {
+            StreamGraphOperation::AddNode { node, .. }
+            | StreamGraphOperation::RemoveNode { node, .. } => {
+                is_a_node_type_of_the_graph_itself(&node.node_type)
+            }
+            StreamGraphOperation::Connect { link } | StreamGraphOperation::Disconnect { link } => {
+                of_a_node_type_of_the_graph_itself(link.source.node)
+                    || of_a_node_type_of_the_graph_itself(link.target.node)
+            }
+            other => other.node().is_some_and(of_a_node_type_of_the_graph_itself),
+        };
         let made_on_the_running_stream_now = (reached.is_the_streams_own_level()
             || (name_of_the_comp_running_the_level.is_some()
+                && !edits_a_node_of_the_graph_itself
                 && !stream_operations
                     .the_live_graph_takes_the_operation_only_as_drawn(&edit_as_drawn)))
             && !edit_as_drawn.reaches_a_running_stream_only_through_its_staged_graph()
@@ -810,6 +843,19 @@ impl StreamGraphTransactionExecutor<'_> {
         }
         let mut placed_document_after_the_edit = reached.document.clone();
         placed_document_after_the_edit.apply(&edit)?;
+        // A link made on a comp's own level through its document is judged by the node types at
+        // each end, as a stream's own level judges one it draws first, its interface and
+        // variables among them.
+        if name_of_the_comp_running_the_level.is_some() {
+            for link in the_links_an_operation_makes(&edit) {
+                refuse_a_link_judged_by_the_node_types_of_its_level(
+                    stream_operations.as_ref(),
+                    &placed_document_after_the_edit,
+                    link,
+                    WhyConnectPlacesNoConvertNode::TheStreamTakesItsEditsThroughItsStagedGraph,
+                )?;
+            }
+        }
         let why_each_link_goes_unjudged = if reached.is_the_streams_own_level() {
             Vec::new()
         } else {

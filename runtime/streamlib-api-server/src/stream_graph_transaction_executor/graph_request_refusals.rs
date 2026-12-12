@@ -193,6 +193,33 @@ pub(crate) struct GraphRequestRefusal {
 }
 
 impl GraphRequestRefusal {
+    /// This refusal of an edit inside the comp the open project's root places under
+    /// `comp_name`, each node it names by the name it runs under in the project, `<comp>/<name>`
+    /// or its cast, named by its own name in the comp instead.
+    pub(super) fn naming_each_node_of_the_comp_by_its_own_name(mut self, comp_name: &str) -> Self {
+        let separator =
+            streamlib::sdk::graph::graph_fragment_flattening::GRAPH_FRAGMENT_NODE_PATH_SEPARATOR;
+        let mut running_name_prefixes = vec![format!("{comp_name}{separator}")];
+        if let Ok(cast) = streamlib::sdk::graph::cast_exposed_name_to_url_safe(comp_name) {
+            running_name_prefixes.push(format!(
+                "{cast}{}",
+                streamlib::sdk::graph::EXPOSED_NAME_REPLACEMENT_CHARACTER
+            ));
+        }
+        for prefix in &running_name_prefixes {
+            self.runtime_words = self.runtime_words.replace(&format!("`{prefix}"), "`");
+            if let Some(own_name) = self
+                .code_and_place
+                .refused_node
+                .as_deref()
+                .and_then(|node| node.strip_prefix(prefix.as_str()))
+            {
+                self.code_and_place.refused_node = Some(own_name.to_owned());
+            }
+        }
+        self
+    }
+
     /// The runtime's own words of why the action was refused.
     pub(super) fn runtime_words(&self) -> &str {
         &self.runtime_words
