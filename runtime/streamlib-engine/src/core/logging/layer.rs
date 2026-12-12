@@ -29,30 +29,30 @@ pub(crate) struct JsonlSinkLayer {
     /// How the stream log files the queue's drain worker writes batch, sync
     /// and rotate; `None` for a queue no drain worker empties, such as a
     /// helper process's capture ring.
-    stream_log_file_tunables: Option<ResolvedTunables>,
+    project_log_file_tunables: Option<ResolvedTunables>,
 }
 
 impl JsonlSinkLayer {
     /// A layer feeding a drain worker that writes each stream's log file as
-    /// `stream_log_file_tunables` say.
-    pub(crate) fn feeding_a_drain_worker_that_writes_stream_log_files(
+    /// `project_log_file_tunables` say.
+    pub(crate) fn feeding_a_drain_worker_that_writes_project_log_files(
         record_queue: DrainWorkerRecordQueue,
-        stream_log_file_tunables: ResolvedTunables,
+        project_log_file_tunables: ResolvedTunables,
     ) -> Self {
         Self {
             record_queue,
-            stream_log_file_tunables: Some(stream_log_file_tunables),
+            project_log_file_tunables: Some(project_log_file_tunables),
         }
     }
 
     /// A layer feeding a queue that something other than a drain worker
     /// empties, so no stream log file is opened through it.
-    pub(crate) fn feeding_a_queue_that_writes_no_stream_log_file(
+    pub(crate) fn feeding_a_queue_that_writes_no_project_log_file(
         record_queue: DrainWorkerRecordQueue,
     ) -> Self {
         Self {
             record_queue,
-            stream_log_file_tunables: None,
+            project_log_file_tunables: None,
         }
     }
 
@@ -61,7 +61,7 @@ impl JsonlSinkLayer {
     pub(crate) fn record_queue_that_writes_project_log_files(
         &self,
     ) -> Option<(DrainWorkerRecordQueue, ResolvedTunables)> {
-        self.stream_log_file_tunables
+        self.project_log_file_tunables
             .map(|tunables| (self.record_queue.clone(), tunables))
     }
 

@@ -7,7 +7,7 @@
 use std::path::Path;
 use std::sync::Arc;
 use streamlib::sdk::descriptors::{PinDeclaration, PinType};
-use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_stream_of_the_test_project_at;
+use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
 
 use serial_test::serial;
 use streamlib::sdk::descriptors::{
@@ -18,7 +18,7 @@ use streamlib::sdk::graph::{InputLinkPortRef, OutputLinkPortRef};
 use streamlib::sdk::graph_snapshot::GraphSnapshot;
 use streamlib::sdk::nodes::{NODE_REGISTRY, NodeSpec};
 use streamlib::sdk::runtime::{
-    LoadedStreamInThisRuntime, OptionsForLoadingOneStream, Runner, RuntimeOperations,
+    LoadedProjectInThisRuntime, OptionsForLoadingOneProject, Runner, RuntimeOperations,
 };
 
 mod graph_document_load_and_refusal_tests;
@@ -54,7 +54,7 @@ fn register_test_type(short: &str, input: &str, output: &str) -> NodeClassImport
     import_path
 }
 
-fn the_graph_document_of(stream: &LoadedStreamInThisRuntime) -> serde_json::Value {
+fn the_graph_document_of(stream: &LoadedProjectInThisRuntime) -> serde_json::Value {
     stream.to_json().expect("the graph renders")
 }
 
@@ -115,8 +115,8 @@ fn the_spec_naming_each_get_by_its_variable_in(graph_document: serde_json::Value
 }
 
 /// Load options for the stream `project_id` of the project in `project_directory`.
-fn in_the_project(project_directory: &Path, project_id: &str) -> OptionsForLoadingOneStream {
-    options_loading_a_stream_of_the_test_project_at(project_directory, project_id)
+fn in_the_project(project_directory: &Path, project_id: &str) -> OptionsForLoadingOneProject {
+    options_loading_a_comp_of_the_test_project_at(project_directory, project_id)
 }
 
 /// The stream id a test graph gives the stream it loads: its `stream`, else `main`.
@@ -124,13 +124,13 @@ fn the_project_id_a_test_graph_gives(graph: &serde_json::Value) -> String {
     graph["project_id"].as_str().unwrap_or("main").to_owned()
 }
 
-fn an_empty_stream_loaded_into(
+fn an_empty_project_loaded_into(
     runner: &Runner,
     project_directory: &Path,
     project_id: &str,
-) -> Arc<LoadedStreamInThisRuntime> {
+) -> Arc<LoadedProjectInThisRuntime> {
     runner
-        .load_an_empty_stream(in_the_project(project_directory, project_id))
+        .load_an_empty_project(in_the_project(project_directory, project_id))
         .expect("an empty stream loads")
 }
 
@@ -140,9 +140,9 @@ fn load(
     runner: &Runner,
     project_directory: &Path,
     graph: serde_json::Value,
-) -> streamlib::sdk::error::Result<Arc<LoadedStreamInThisRuntime>> {
+) -> streamlib::sdk::error::Result<Arc<LoadedProjectInThisRuntime>> {
     let project_id = the_project_id_a_test_graph_gives(&graph);
-    runner.load_stream_from_graph_snapshot(
+    runner.load_comp_from_graph_snapshot(
         &the_spec_in(graph),
         in_the_project(project_directory, &project_id),
     )
@@ -150,7 +150,7 @@ fn load(
 
 /// The refusal a load met; a load that succeeded fails the test naming `why`.
 fn the_refusal_of(
-    load: streamlib::sdk::error::Result<Arc<LoadedStreamInThisRuntime>>,
+    load: streamlib::sdk::error::Result<Arc<LoadedProjectInThisRuntime>>,
     why: &str,
 ) -> Error {
     match load {

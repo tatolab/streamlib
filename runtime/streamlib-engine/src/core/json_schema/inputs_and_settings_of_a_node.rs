@@ -3,7 +3,7 @@
 
 //! Which of a node's input values name one of its inputs, and which a setting.
 
-use crate::core::nodes::NodeTypesOneStreamResolves;
+use crate::core::nodes::NodeTypesOneProjectResolves;
 
 use super::{GraphNodeOutput, NodeClassImportPath};
 
@@ -20,7 +20,7 @@ pub(crate) struct InputsAndSettingsOfANodeType {
 impl InputsAndSettingsOfANodeType {
     /// The inputs and settings of a node of `node_type`, as `node_types` describes it.
     pub(crate) fn of(
-        node_types: &NodeTypesOneStreamResolves,
+        node_types: &NodeTypesOneProjectResolves,
         node_type: &NodeClassImportPath,
     ) -> Self {
         let settings: std::collections::HashSet<String> = node_types

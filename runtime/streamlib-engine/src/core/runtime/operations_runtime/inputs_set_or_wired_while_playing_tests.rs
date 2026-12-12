@@ -11,10 +11,10 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use serial_test::serial;
-use streamlib_project_repository::StreamGraphOperation;
+use streamlib_project_repository::CompGraphOperation;
 use uuid::Uuid;
 
-use super::LoadedStreamInThisRuntime;
+use super::LoadedProjectInThisRuntime;
 use crate::core::graph::{InputLinkPortRef, LinkUniqueId, NodeRunId, OutputLinkPortRef};
 use crate::core::nodes::NodeSpec;
 use crate::core::runtime::a_node_reading_its_settings_at_setup_for_a_test::{
@@ -23,7 +23,7 @@ use crate::core::runtime::a_node_reading_its_settings_at_setup_for_a_test::{
     the_node_type_reading_its_settings_at_setup, the_node_type_whose_output_a_test_writes,
     the_settings_each_setup_read, the_values_last_handed_to, write_from_the_source,
 };
-use crate::core::runtime::a_project_on_disk_for_a_test::options_loading_a_stream_of_the_test_project_at;
+use crate::core::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
 use crate::core::runtime::operations::RuntimeOperations;
 use crate::core::runtime::{Runner, RuntimeStatus};
 
@@ -32,16 +32,16 @@ const A_VALUE_IS_HANDED_WITHIN: Duration = Duration::from_secs(10);
 
 /// A playing stream holding a source whose Integer output a test writes and a node reading
 /// `kernel_size`, stored as 3.
-struct APlayingStream {
+struct APlayingProject {
     _runner: Arc<Runner>,
-    stream: Arc<LoadedStreamInThisRuntime>,
+    stream: Arc<LoadedProjectInThisRuntime>,
     source: NodeRunId,
     source_uuid: Uuid,
     reader: NodeRunId,
     reader_uuid: Uuid,
 }
 
-impl APlayingStream {
+impl APlayingProject {
     fn wire_the_source_into_the_kernel_size(&self) -> LinkUniqueId {
         self.stream
             .connect(
@@ -79,13 +79,13 @@ impl APlayingStream {
     }
 }
 
-fn a_playing_stream(project_directory: &std::path::Path) -> APlayingStream {
+fn a_playing_project(project_directory: &std::path::Path) -> APlayingProject {
     let reader_type = the_node_type_reading_its_settings_at_setup();
     let source_type = the_node_type_whose_output_a_test_writes();
     forget_every_setup_run();
     let runner = Runner::new().expect("Runner::new");
     let stream = runner
-        .load_an_empty_stream(options_loading_a_stream_of_the_test_project_at(
+        .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
             project_directory,
             "main",
         ))
@@ -102,7 +102,7 @@ fn a_playing_stream(project_directory: &std::path::Path) -> APlayingStream {
     stream
         .wait_until_every_node_is_running(Duration::from_secs(30))
         .expect("every node runs");
-    APlayingStream {
+    APlayingProject {
         _runner: runner,
         stream,
         source,
@@ -120,9 +120,9 @@ fn on_the_tests_own_runtime<T>(operation: impl std::future::Future<Output = T>) 
         .block_on(operation)
 }
 
-fn set(stream: &LoadedStreamInThisRuntime, node: Uuid, input: &str, to: Value) {
-    on_the_tests_own_runtime(stream.apply_a_stream_graph_operation_live(
-        StreamGraphOperation::SetNodeInputValue {
+fn set(stream: &LoadedProjectInThisRuntime, node: Uuid, input: &str, to: Value) {
+    on_the_tests_own_runtime(stream.apply_a_comp_graph_operation_live(
+        CompGraphOperation::SetNodeInputValue {
             node,
             input: input.to_owned(),
             member: None,
@@ -163,7 +163,7 @@ fn the_kernel_size_once_handed_within(
 )]
 fn a_setting_set_while_playing_is_handed_to_its_node_with_no_setup() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let playing = a_playing_stream(project_directory.path());
+    let playing = a_playing_project(project_directory.path());
 
     set(
         &playing.stream,
@@ -194,7 +194,7 @@ fn a_setting_set_while_playing_is_handed_to_its_node_with_no_setup() {
 )]
 fn wiring_unwiring_and_rewiring_a_setting_while_playing_hands_its_node_each_value_with_no_setup() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let playing = a_playing_stream(project_directory.path());
+    let playing = a_playing_project(project_directory.path());
     let reader = playing.reader_uuid;
 
     let link = playing.wire_the_source_into_the_kernel_size();
@@ -237,9 +237,9 @@ fn wiring_unwiring_and_rewiring_a_setting_while_playing_hands_its_node_each_valu
     not(feature = "hardware-tests"),
     ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
 )]
-fn a_value_a_wire_carries_that_its_node_refuses_leaves_it_its_last_value_and_the_stream_started() {
+fn a_value_a_wire_carries_that_its_node_refuses_leaves_it_its_last_value_and_the_project_started() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let playing = a_playing_stream(project_directory.path());
+    let playing = a_playing_project(project_directory.path());
     let reader = playing.reader_uuid;
     playing.wire_the_source_into_the_kernel_size();
     assert_eq!(playing.write_until_handed(7), Some(json!(7)));
@@ -269,7 +269,7 @@ fn a_value_a_wire_carries_that_its_node_refuses_leaves_it_its_last_value_and_the
 )]
 fn a_link_growing_a_playing_nodes_pin_group_runs_no_setup() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let playing = a_playing_stream(project_directory.path());
+    let playing = a_playing_project(project_directory.path());
     let layered_uuid = Uuid::new_v4();
     let layered = playing
         .stream
@@ -310,10 +310,10 @@ fn a_link_growing_a_playing_nodes_pin_group_runs_no_setup() {
     not(feature = "hardware-tests"),
     ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
 )]
-fn a_setting_set_and_a_wire_made_while_the_streams_time_is_held_are_handed_to_its_node_at_once() {
+fn a_setting_set_and_a_wire_made_while_the_projects_time_is_held_are_handed_to_its_node_at_once() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let playing = a_playing_stream(project_directory.path());
-    playing.stream.set_its_stream_time_held(true);
+    let playing = a_playing_project(project_directory.path());
+    playing.stream.set_its_project_time_held(true);
 
     set(
         &playing.stream,
@@ -328,7 +328,7 @@ fn a_setting_set_and_a_wire_made_while_the_streams_time_is_held_are_handed_to_it
     playing.wire_the_source_into_the_kernel_size();
     assert_eq!(playing.write_until_handed(7), Some(json!(7)));
 
-    assert!(playing.stream.stream_time_is_held());
+    assert!(playing.stream.project_time_is_held());
     playing.assert_set_up_once_and_started();
     playing.stream.stop().expect("the stream stops");
 }

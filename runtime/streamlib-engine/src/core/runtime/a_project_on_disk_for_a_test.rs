@@ -9,35 +9,35 @@ use streamlib_project_repository::{PROJECT_FILE_NAME, TatolabProjectFile};
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 use uuid::Uuid;
 
-use super::{OptionsForLoadingOneStream, ProjectLocation, StreamEnvironment};
+use super::{OptionsForLoadingOneProject, ProjectEnvironment, ProjectLocation};
 
 /// The name a test's project carries in its `tatolab-project.json`.
 pub const THE_NAME_OF_A_PROJECT_ON_DISK_FOR_A_TEST: &str = "test-project";
 
-/// The options loading the stream `stream_name` of the project in `project_directory` under
-/// the id `stream_name`, writing the project's `tatolab-project.json` when it holds none.
-pub fn options_loading_a_stream_of_the_test_project_at(
+/// The options loading the stream `comp_name` of the project in `project_directory` under
+/// the id `comp_name`, writing the project's `tatolab-project.json` when it holds none.
+pub fn options_loading_a_comp_of_the_test_project_at(
     project_directory: &Path,
-    stream_name: &str,
-) -> OptionsForLoadingOneStream {
-    OptionsForLoadingOneStream::at_stream_location(
-        stream_name,
-        the_location_of_a_stream_of_the_test_project_at(project_directory, stream_name),
+    comp_name: &str,
+) -> OptionsForLoadingOneProject {
+    OptionsForLoadingOneProject::at_project_location(
+        comp_name,
+        the_location_of_a_comp_of_the_test_project_at(project_directory, comp_name),
     )
 }
 
-/// Where the stream `stream_name` of the project in `project_directory` lives, writing the
+/// Where the stream `comp_name` of the project in `project_directory` lives, writing the
 /// project's `tatolab-project.json` when it holds none; its stream asset's UUID is derived
 /// from the project's and the stream's name.
-pub fn the_location_of_a_stream_of_the_test_project_at(
+pub fn the_location_of_a_comp_of_the_test_project_at(
     project_directory: &Path,
-    stream_name: &str,
+    comp_name: &str,
 ) -> ProjectLocation {
     let project = the_test_project_at(project_directory);
     ProjectLocation {
         project_directory: project_directory.to_path_buf(),
         project,
-        stream_asset: Uuid::new_v5(&project, stream_name.as_bytes()),
+        comp_asset: Uuid::new_v5(&project, comp_name.as_bytes()),
     }
 }
 
@@ -71,13 +71,10 @@ fn the_test_project_at(project_directory: &Path) -> Uuid {
     project_file.project
 }
 
-pub fn options_loading_a_stream_of_the_test_project_in(
-    stream_environment: StreamEnvironment,
-    stream_name: &str,
-) -> OptionsForLoadingOneStream {
-    options_loading_a_stream_of_the_test_project_at(
-        &stream_environment.project_directory,
-        stream_name,
-    )
-    .in_stream_environment(stream_environment)
+pub fn options_loading_a_comp_of_the_test_project_in(
+    project_environment: ProjectEnvironment,
+    comp_name: &str,
+) -> OptionsForLoadingOneProject {
+    options_loading_a_comp_of_the_test_project_at(&project_environment.project_directory, comp_name)
+        .in_project_environment(project_environment)
 }

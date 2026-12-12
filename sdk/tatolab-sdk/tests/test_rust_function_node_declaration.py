@@ -74,7 +74,7 @@ def a_ramp_declaration(**overrides: Any) -> "dict[str, Any]":
         ],
         "config_fields": [{"name": "gain", "value_type": "float", "default": 2.0}],
         "state_fields": [{"name": "level", "value_type": "float", "default": 0.0}],
-        "stream_time_parameter": "now",
+        "project_time_parameter": "now",
         "state_parameter": "previous",
         "config_parameter": "config",
         "evaluate_entry_address": ctypes.cast(_ramp_evaluate_entry, ctypes.c_void_p).value,
@@ -206,12 +206,12 @@ def test_a_declaration_missing_a_key_names_it():
 
 
 @graph_generator
-def ramp_stream(comp_builder: CompBuilder) -> None:
+def ramp_project(comp_builder: CompBuilder) -> None:
     comp_builder.add(Ramp, input_values={"gain": 1.0})
 
 
-def test_a_stream_adds_it_by_its_import_path():
-    graph = run_graph_generator(ramp_stream)
+def test_a_project_adds_it_by_its_import_path():
+    graph = run_graph_generator(ramp_project)
     assert [graph_node["type"] for graph_node in graph["nodes"]] == [f"{__name__}:Ramp"]
 
 
@@ -259,7 +259,7 @@ def a_gate_declaration(**overrides: Any) -> "dict[str, Any]":
         "output_ports": [{"name": "result", "value_type": "unread_message", "may_hand_out_nothing": True}],
         "config_fields": [],
         "state_fields": [],
-        "stream_time_parameter": None,
+        "project_time_parameter": None,
         "state_parameter": None,
         "config_parameter": None,
         "evaluate_entry_address": ctypes.cast(_gate_evaluate_entry, ctypes.c_void_p).value,
@@ -274,12 +274,12 @@ RustGate = node.rust_function(a_gate_declaration())
 
 
 @graph_generator
-def rust_gate_stream(comp_builder: CompBuilder) -> None:
+def rust_gate_project(comp_builder: CompBuilder) -> None:
     comp_builder.add(RustGate, name="gate")
 
 
-def test_a_stream_adds_a_rust_function_node_that_declares_no_config():
-    graph = run_graph_generator(rust_gate_stream)
+def test_a_project_adds_a_rust_function_node_that_declares_no_config():
+    graph = run_graph_generator(rust_gate_project)
     assert [graph_node["type"] for graph_node in graph["nodes"]] == [f"{__name__}:Gate"]
 
 

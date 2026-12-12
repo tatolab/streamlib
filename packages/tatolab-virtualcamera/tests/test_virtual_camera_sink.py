@@ -87,7 +87,7 @@ def a_virtual_camera(comp_builder: CompBuilder) -> None:
     comp_builder.add(VirtualCameraSink, input_values={"name": "Desk cam"})
 
 
-def test_a_stream_names_the_sink_by_the_type_the_module_publishes():
+def test_a_comp_names_the_sink_by_the_type_the_module_publishes():
     graph = run_graph_generator(a_virtual_camera)
 
     assert [

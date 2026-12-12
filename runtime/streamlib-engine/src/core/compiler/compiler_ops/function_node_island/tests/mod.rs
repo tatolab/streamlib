@@ -13,7 +13,7 @@ use crate::core::descriptors::{
 use crate::core::execution::ProcessExecution;
 use crate::core::graph::{InputLinkPortRef, OutputLinkPortRef};
 use crate::core::nodes::{
-    HowANodeOfADescribedTypeRuns, NodeSpec, NodeTypesOneStreamResolves,
+    HowANodeOfADescribedTypeRuns, NodeSpec, NodeTypesOneProjectResolves,
     OutOfProcessLinkWiringEnvelope,
 };
 
@@ -70,10 +70,10 @@ pub(crate) fn a_graph_resolving_three_function_node_types() -> Graph {
 pub(crate) fn a_graph_resolving_these_function_node_types(
     function_node_types: impl IntoIterator<Item = NodeDescriptor>,
 ) -> Graph {
-    let node_types = NodeTypesOneStreamResolves::new();
+    let node_types = NodeTypesOneProjectResolves::new();
     for descriptor in function_node_types {
         node_types
-            .register_a_type_described_in_this_streams_node_interpreter(
+            .register_a_type_described_in_this_projects_node_interpreter(
                 descriptor,
                 HowANodeOfADescribedTypeRuns::InsideTheReadOfEachNodeItFeeds {
                     node_once_promoted_to_its_own_process: Box::new(|node| {
@@ -159,7 +159,7 @@ pub(crate) fn a_python_node_with_a_value_input_in1(
     execution: ProcessExecution,
 ) -> NodeRunId {
     let import_path = NodeClassImportPath::new(A_PYTHON_NODE_WITH_A_VALUE_INPUT).unwrap();
-    let node_types = graph.node_types_this_stream_resolves();
+    let node_types = graph.node_types_this_project_resolves();
     if node_types.descriptor(&import_path).is_none() {
         let descriptor = NodeDescriptor::new(
             NodeClassShortName::new("ReadsALevel").unwrap(),

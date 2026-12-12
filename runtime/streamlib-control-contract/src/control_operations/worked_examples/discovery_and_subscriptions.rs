@@ -59,7 +59,7 @@ pub(in crate::control_operations) const LIST_VIDEO_CAPTURE_DEVICES: ControlOpera
         refusal: None,
     };
 
-pub(in crate::control_operations) const LIST_STREAMS: ControlOperationExample =
+pub(in crate::control_operations) const LIST_PROJECTS: ControlOperationExample =
     ControlOperationExample {
         params: || json!({}),
         answer: Some(|| {

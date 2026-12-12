@@ -11,7 +11,7 @@ and the second is what keeps a dropped frame from pinning a slot.
 
 Proving it needs all the real parts at once — a producer whose pool actually
 cycles, a consumer one process away, and the surface-share service between
-them — so these start a `cast_claim_streams` stream on `tatolabd` against the
+them — so these start a `cast_claim_projects` stream on `tatolabd` against the
 rig's camera (`camera_under_test`) and assert on the probe's own report. The
 A/B is the whole design: the two probes differ in one line, holding the
 `Texture` versus dropping it, and must reach opposite outcomes. Either one passing alone
@@ -45,71 +45,71 @@ from collections.abc import Callable
 
 import pytest
 
-import cast_claim_streams
+import cast_claim_projects
 from camera_under_test import reason_this_rig_has_no_camera
 from device_exchange_probes import NATURAL_DLPACK_DEVICE, NATURAL_TORCH_DEVICE_TYPE
 from runtime_process_under_test import RuntimeProcessUnderTest
 
 pytestmark = pytest.mark.requires_gpu
 
-STREAM_BY_PROBE_AND_SOURCE = {
+PROJECT_BY_PROBE_AND_SOURCE = {
     (
         "TheHeldImageFrameKeepsItsSlotProbe",
         "camera",
-    ): cast_claim_streams.the_held_image_frame_keeps_its_slot_probe_off_the_camera,
+    ): cast_claim_projects.the_held_image_frame_keeps_its_slot_probe_off_the_camera,
     (
         "ADroppedImageFrameReleasesItsSlotProbe",
         "camera",
-    ): cast_claim_streams.a_dropped_image_frame_releases_its_slot_probe_off_the_camera,
+    ): cast_claim_projects.a_dropped_image_frame_releases_its_slot_probe_off_the_camera,
     (
         "TheImageFrameReachesItsPixelsBareProbe",
         "test_pattern",
-    ): cast_claim_streams.the_image_frame_reaches_its_pixels_bare_probe_off_the_test_pattern,
+    ): cast_claim_projects.the_image_frame_reaches_its_pixels_bare_probe_off_the_test_pattern,
     (
         "TheImageFrameReachesItsPixelsAsADeviceTensorProbe",
         "camera",
-    ): cast_claim_streams.the_image_frame_reaches_its_pixels_as_a_device_tensor_probe_off_the_camera,
+    ): cast_claim_projects.the_image_frame_reaches_its_pixels_as_a_device_tensor_probe_off_the_camera,
     (
         "TheGpuWriteDoorEditsTheFrameProbe",
         "test_pattern",
-    ): cast_claim_streams.the_gpu_write_door_edits_the_frame_probe_off_the_test_pattern,
+    ): cast_claim_projects.the_gpu_write_door_edits_the_frame_probe_off_the_test_pattern,
     (
         "TheGpuWriteDoorEditsTheFrameProbe",
         "camera",
-    ): cast_claim_streams.the_gpu_write_door_edits_the_frame_probe_off_the_camera,
+    ): cast_claim_projects.the_gpu_write_door_edits_the_frame_probe_off_the_camera,
     (
         "ARaiseInsideTheGpuWriteDoorDiscardsTheEditProbe",
         "test_pattern",
-    ): cast_claim_streams.a_raise_inside_the_gpu_write_door_discards_the_edit_probe_off_the_test_pattern,
+    ): cast_claim_projects.a_raise_inside_the_gpu_write_door_discards_the_edit_probe_off_the_test_pattern,
     (
         "TheCpuWriteDoorEditsTheFrameProbe",
         "test_pattern",
-    ): cast_claim_streams.the_cpu_write_door_edits_the_frame_probe_off_the_test_pattern,
+    ): cast_claim_projects.the_cpu_write_door_edits_the_frame_probe_off_the_test_pattern,
     (
         "TheCpuWriteDoorEditsTheFrameProbe",
         "camera",
-    ): cast_claim_streams.the_cpu_write_door_edits_the_frame_probe_off_the_camera,
+    ): cast_claim_projects.the_cpu_write_door_edits_the_frame_probe_off_the_camera,
     (
         "ARaiseInsideTheCpuWriteDoorPropagatesProbe",
         "test_pattern",
-    ): cast_claim_streams.a_raise_inside_the_cpu_write_door_propagates_probe_off_the_test_pattern,
+    ): cast_claim_projects.a_raise_inside_the_cpu_write_door_propagates_probe_off_the_test_pattern,
     (
         "AnInnerCpuDoorKeepsTheOuterEditProbe",
         "test_pattern",
-    ): cast_claim_streams.an_inner_cpu_door_keeps_the_outer_edit_probe_off_the_test_pattern,
+    ): cast_claim_projects.an_inner_cpu_door_keeps_the_outer_edit_probe_off_the_test_pattern,
     (
         "AnInnerGpuWriteDoorKeepsTheOuterEditProbe",
         "test_pattern",
-    ): cast_claim_streams.an_inner_gpu_write_door_keeps_the_outer_edit_probe_off_the_test_pattern,
+    ): cast_claim_projects.an_inner_gpu_write_door_keeps_the_outer_edit_probe_off_the_test_pattern,
     (
         "ACpuDoorInsideAGpuWriteDoorKeepsTheOuterEditProbe",
         "test_pattern",
-    ): cast_claim_streams.a_cpu_door_inside_a_gpu_write_door_keeps_the_outer_edit_probe_off_the_test_pattern,
+    ): cast_claim_projects.a_cpu_door_inside_a_gpu_write_door_keeps_the_outer_edit_probe_off_the_test_pattern,
 }
 
 
 def run_claim_probe(
-    start_tatolabd_running_stream: "Callable[..., RuntimeProcessUnderTest]",
+    start_tatolabd_running_project: "Callable[..., RuntimeProcessUnderTest]",
     probe_class_name: str,
     source: str = "camera",
 ) -> dict:
@@ -119,7 +119,7 @@ def run_claim_probe(
         no_camera = reason_this_rig_has_no_camera()
         if no_camera:
             pytest.skip(no_camera)
-    tatolabd = start_tatolabd_running_stream(STREAM_BY_PROBE_AND_SOURCE[(probe_class_name, source)])
+    tatolabd = start_tatolabd_running_project(PROJECT_BY_PROBE_AND_SOURCE[(probe_class_name, source)])
     observation = tatolabd.await_marker("PROBE_RESULT")
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
@@ -142,7 +142,7 @@ def _require_a_moving_scene(observation: dict) -> None:
 
 @pytest.mark.rig_only_capability(reason="a camera")
 def test_a_held_image_frame_claims_its_slot_and_outlives_the_producers_ring(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """A Texture read takes the claim, and holding the `Texture` is what keeps
     the producer off that slot.
@@ -152,7 +152,7 @@ def test_a_held_image_frame_claims_its_slot_and_outlives_the_producers_ring(
     the slot underneath a consumer that is still holding the frame.
     """
     observation = run_claim_probe(
-        start_tatolabd_running_stream, "TheHeldImageFrameKeepsItsSlotProbe"
+        start_tatolabd_running_project, "TheHeldImageFrameKeepsItsSlotProbe"
     )
     _require_a_moving_scene(observation)
 
@@ -174,7 +174,7 @@ def test_a_held_image_frame_claims_its_slot_and_outlives_the_producers_ring(
 
 @pytest.mark.rig_only_capability(reason="a camera")
 def test_a_dropped_image_frame_releases_its_slot_and_is_refused_once_the_slot_cycles(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """The control: the claim ends when the `Texture` drops.
 
@@ -183,7 +183,7 @@ def test_a_dropped_image_frame_releases_its_slot_and_is_refused_once_the_slot_cy
     naming the recycling, never somebody else's pixels served silently.
     """
     observation = run_claim_probe(
-        start_tatolabd_running_stream, "ADroppedImageFrameReleasesItsSlotProbe"
+        start_tatolabd_running_project, "ADroppedImageFrameReleasesItsSlotProbe"
     )
     _require_a_moving_scene(observation)
 
@@ -231,13 +231,13 @@ def _assert_the_bare_view_is_this_frames_pixels(observation: dict) -> None:
 
 @pytest.mark.rig_only_capability(reason="CUDA")
 def test_the_image_frame_reaches_its_pixels_with_no_ceremony(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """The `Texture` a Texture read returns hands its pixels to a DLPack
     consumer with no `resolve_surface`, no `lock` and no context manager, and
     they are the surface's own pixels."""
     observation = run_claim_probe(
-        start_tatolabd_running_stream,
+        start_tatolabd_running_project,
         "TheImageFrameReachesItsPixelsBareProbe",
         source="test_pattern",
     )
@@ -275,14 +275,14 @@ def _require_a_device_consumer() -> None:
 
 @pytest.mark.rig_only_capability(reason="CUDA")
 def test_the_image_frame_reaches_torch_as_a_device_tensor(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """`torch.from_dlpack(frame)` off a live camera frame, in a real helper
     placement — the shortest spelling is the fast path, and it is GPU-resident.
     """
     _require_a_device_consumer()
     observation = run_claim_probe(
-        start_tatolabd_running_stream, "TheImageFrameReachesItsPixelsAsADeviceTensorProbe"
+        start_tatolabd_running_project, "TheImageFrameReachesItsPixelsAsADeviceTensorProbe"
     )
 
     _assert_the_bare_device_tensor_is_this_frames_pixels(observation)
@@ -309,7 +309,7 @@ def _assert_the_edit_reached_the_surface(observation: dict) -> None:
 
 @pytest.mark.rig_only_capability(reason="CUDA")
 def test_a_gpu_edit_through_the_write_door_is_on_the_surface_after_the_block(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """`with frame.writable() as t:` over a live frame, in a real helper placement:
     a GPU package edits in place and the surface carries the edit once the
@@ -320,7 +320,7 @@ def test_a_gpu_edit_through_the_write_door_is_on_the_surface_after_the_block(
     door at all."""
     _require_a_device_consumer()
     observation = run_claim_probe(
-        start_tatolabd_running_stream,
+        start_tatolabd_running_project,
         "TheGpuWriteDoorEditsTheFrameProbe",
         source="test_pattern",
     )
@@ -330,7 +330,7 @@ def test_a_gpu_edit_through_the_write_door_is_on_the_surface_after_the_block(
 
 @pytest.mark.rig_only_capability(reason="CUDA")
 def test_a_raise_inside_the_gpu_write_door_follows_its_floors_publication_rule(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """The other half of the one write rule, per floor. On Linux a half-written
     view blitted back would publish a torn frame that surfaces as corruption
@@ -340,7 +340,7 @@ def test_a_raise_inside_the_gpu_write_door_follows_its_floors_publication_rule(
     changed. On both the exception still reaches the caller."""
     _require_a_device_consumer()
     observation = run_claim_probe(
-        start_tatolabd_running_stream,
+        start_tatolabd_running_project,
         "ARaiseInsideTheGpuWriteDoorDiscardsTheEditProbe",
         source="test_pattern",
     )
@@ -356,13 +356,13 @@ def test_a_raise_inside_the_gpu_write_door_follows_its_floors_publication_rule(
 
 
 def test_a_cpu_edit_through_the_write_door_is_on_the_surface_after_the_block(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """The named slow path against a real surface, with plain numpy as the
     consumer: `with frame.cpu() as img:` reaches the host mapping and the edit
     is the surface's own afterwards."""
     observation = run_claim_probe(
-        start_tatolabd_running_stream,
+        start_tatolabd_running_project,
         "TheCpuWriteDoorEditsTheFrameProbe",
         source="test_pattern",
     )
@@ -371,7 +371,7 @@ def test_a_cpu_edit_through_the_write_door_is_on_the_surface_after_the_block(
 
 
 def test_a_raise_inside_the_cpu_write_door_propagates_and_closes_the_scope(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """What the CPU door can honestly promise on its exception path.
 
@@ -382,7 +382,7 @@ def test_a_raise_inside_the_cpu_write_door_propagates_and_closes_the_scope(
     reachable afterwards.
     """
     observation = run_claim_probe(
-        start_tatolabd_running_stream,
+        start_tatolabd_running_project,
         "ARaiseInsideTheCpuWriteDoorPropagatesProbe",
         source="test_pattern",
     )
@@ -394,7 +394,7 @@ def test_a_raise_inside_the_cpu_write_door_propagates_and_closes_the_scope(
 
 @pytest.mark.rig_only_capability(reason="a camera")
 def test_a_gpu_edit_of_a_camera_frame_is_on_the_surface_after_the_block(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """The same GPU door against a live camera frame.
 
@@ -407,30 +407,30 @@ def test_a_gpu_edit_of_a_camera_frame_is_on_the_surface_after_the_block(
     make this refuse while the test-pattern case kept passing.
     """
     _require_a_device_consumer()
-    observation = run_claim_probe(start_tatolabd_running_stream, "TheGpuWriteDoorEditsTheFrameProbe")
+    observation = run_claim_probe(start_tatolabd_running_project, "TheGpuWriteDoorEditsTheFrameProbe")
 
     _assert_the_edit_reached_the_surface(observation)
 
 
 @pytest.mark.rig_only_capability(reason="a camera")
 def test_a_cpu_edit_of_a_camera_frame_is_on_the_surface_after_the_block(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """The CPU door's half of the same claim, with plain numpy as the
     consumer and no CUDA anywhere in it."""
-    observation = run_claim_probe(start_tatolabd_running_stream, "TheCpuWriteDoorEditsTheFrameProbe")
+    observation = run_claim_probe(start_tatolabd_running_project, "TheCpuWriteDoorEditsTheFrameProbe")
 
     _assert_the_edit_reached_the_surface(observation)
 
 
 def test_an_inner_cpu_door_over_the_same_frame_keeps_the_outer_edit(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """`with frame.cpu()` nested in another over the same frame: the inner
     door opens or is refused by name, and the outer edit, written on both
     sides of it, is on the surface once the outer block ends."""
     observation = run_claim_probe(
-        start_tatolabd_running_stream,
+        start_tatolabd_running_project,
         "AnInnerCpuDoorKeepsTheOuterEditProbe",
         source="test_pattern",
     )
@@ -440,14 +440,14 @@ def test_an_inner_cpu_door_over_the_same_frame_keeps_the_outer_edit(
 
 @pytest.mark.rig_only_capability(reason="CUDA")
 def test_an_inner_gpu_write_door_over_the_same_frame_is_refused_and_keeps_the_outer_edit(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """`with frame.writable()` nested in another over the same frame shares
     the outer scope's staging and pending edit, so on Linux it is refused by
     name; the outer edit, written on both sides of it, still lands."""
     _require_a_device_consumer()
     observation = run_claim_probe(
-        start_tatolabd_running_stream,
+        start_tatolabd_running_project,
         "AnInnerGpuWriteDoorKeepsTheOuterEditProbe",
         source="test_pattern",
     )
@@ -459,7 +459,7 @@ def test_an_inner_gpu_write_door_over_the_same_frame_is_refused_and_keeps_the_ou
 
 @pytest.mark.rig_only_capability(reason="CUDA")
 def test_a_cpu_edit_inside_a_gpu_write_door_over_the_same_frame_is_refused(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """`with frame.cpu()` writing inside `with frame.writable()` before the
     outer scope's first tensor: on Linux the outer scope holds the frame's
@@ -467,7 +467,7 @@ def test_a_cpu_edit_inside_a_gpu_write_door_over_the_same_frame_is_refused(
     than overwritten at the outer scope's exit, and the outer edit lands."""
     _require_a_device_consumer()
     observation = run_claim_probe(
-        start_tatolabd_running_stream,
+        start_tatolabd_running_project,
         "ACpuDoorInsideAGpuWriteDoorKeepsTheOuterEditProbe",
         source="test_pattern",
     )

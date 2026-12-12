@@ -6,7 +6,7 @@ use std::sync::Arc;
 use serde_json::Value;
 
 use super::{
-    ALinkConnected, ALinkConnectedOrSetAside, LiveGraphChangeOnOneStream,
+    ALinkConnected, ALinkConnectedOrSetAside, LiveGraphChangeOnOneComp,
     WhenTheEngineCannotWireALink, connect_impl,
 };
 use crate::core::compiler::Compiler;
@@ -16,7 +16,7 @@ use crate::core::descriptors::{
 };
 use crate::core::graph::{InputLinkPortRef, LinkUniqueId, NodeRunId, OutputLinkPortRef};
 use crate::core::nodes::{NODE_REGISTRY, NodeSpec};
-use crate::core::pubsub::LoadedStreamIdentity;
+use crate::core::pubsub::LoadedProjectIdentity;
 use crate::core::{Error, Result};
 
 const STRING_PRODUCER: &str = "PinTypeCheckStringProducer";
@@ -113,13 +113,13 @@ fn connect_on_this_thread(
         .build()
         .expect("current-thread runtime")
         .block_on(connect_impl(
-            LiveGraphChangeOnOneStream {
+            LiveGraphChangeOnOneComp {
                 compiler: Arc::clone(compiler),
                 live: None,
-                stream: LoadedStreamIdentity {
+                stream: LoadedProjectIdentity {
                     runtime_id: "Rpintypecheck".to_string(),
                     project_id: "main".to_string(),
-                    stream_tag: crate::core::runtime::LoadedStreamTag::numbered_for_a_test(1),
+                    project_tag: crate::core::runtime::LoadedProjectTag::numbered_for_a_test(1),
                 },
                 held_for_one_commit: None,
                 one_input_value_change_at_a_time: Default::default(),

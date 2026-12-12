@@ -32,7 +32,7 @@ from microphone_device_edge_drops import (
     assert_the_microphone_dropped_no_blocks_at_the_device_edge,
 )
 from runtime_process_under_test import ENGINE_STARTED_LOG_LINE, RuntimeProcessUnderTest
-from stream_runs_on_tatolabd import TatolabRunOfAProject
+from project_runs_on_tatolabd import TatolabRunOfAProject
 
 pytestmark = pytest.mark.requires_gpu
 
@@ -54,15 +54,15 @@ METRICS_POLL_INTERVAL_SECONDS = 0.2
 
 
 def run_until_reading_the_graph(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
-    stream_function: object,
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
+    project_function: object,
     awaited_marker_name: str,
 ) -> "tuple[TatolabdUnderTest, dict]":
-    """Run `stream_function` until `awaited_marker_name`, read its `graph` while
+    """Run `project_function` until `awaited_marker_name`, read its `graph` while
     it still runs, then stop it cleanly."""
-    tatolabd = start_tatolabd_running_stream(stream_function)
+    tatolabd = start_tatolabd_running_project(project_function)
     tatolabd.await_marker(awaited_marker_name)
-    graph_while_running = tatolabd.local_api_client().graph(tatolabd.await_the_latest_stream_loaded())
+    graph_while_running = tatolabd.local_api_client().graph(tatolabd.await_the_latest_project_loaded())
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
     return tatolabd, graph_while_running
@@ -131,7 +131,7 @@ def assert_every_window_matches_the_contract(readings):
 
 
 def test_a_helper_placed_consumer_reads_exact_windows_at_the_rate_it_declared(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
     """A device capturing at its own rate reaches a 16 kHz mono 512/512 port as
     exactly-512-sample windows 32 ms apart, in a node interpreter.
@@ -140,7 +140,7 @@ def test_a_helper_placed_consumer_reads_exact_windows_at_the_rate_it_declared(
     contract promises is that the consumer never sees it.
     """
     tatolabd, graph_while_running = run_until_reading_the_graph(
-        start_tatolabd_running_stream, microphone_into_an_exact_window_probe, "WINDOWS_SEEN"
+        start_tatolabd_running_project, microphone_into_an_exact_window_probe, "WINDOWS_SEEN"
     )
     readings = readings_from(tatolabd, "WINDOWS_SEEN", "window")
     assert len(readings) >= 2, "the cadence assertion needs two windows to subtract"
@@ -161,11 +161,11 @@ def test_a_helper_placed_consumer_reads_exact_windows_at_the_rate_it_declared(
 
 
 def test_a_hop_below_the_window_rolls_at_the_hops_cadence_not_the_windows(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
     """A rolling window is still exact-size; only its cadence changes."""
     tatolabd, graph_while_running = run_until_reading_the_graph(
-        start_tatolabd_running_stream, microphone_into_a_rolling_window_probe, "ROLLING_WINDOWS_SEEN"
+        start_tatolabd_running_project, microphone_into_a_rolling_window_probe, "ROLLING_WINDOWS_SEEN"
     )
     readings = readings_from(tatolabd, "ROLLING_WINDOWS_SEEN", "rolling window")
     assert len(readings) >= 2
@@ -182,7 +182,7 @@ def test_a_hop_below_the_window_rolls_at_the_hops_cadence_not_the_windows(
 
 
 def test_a_helper_placed_consumer_with_no_declared_count_reads_the_sources_own(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
     """A contract stating everything but its count carries the source's stereo
     through to a node interpreter, over a real link.
@@ -190,7 +190,7 @@ def test_a_helper_placed_consumer_with_no_declared_count_reads_the_sources_own(
     Its sibling in the same graph declares mono off the same source, so one run
     shows both that following follows and that declaring still converts.
     """
-    tatolabd = start_tatolabd_running_stream(one_stereo_source_into_both_window_probes)
+    tatolabd = start_tatolabd_running_project(one_stereo_source_into_both_window_probes)
     tatolabd.await_every_marker("SOURCE_FOLLOWING_WINDOWS_SEEN", "DECLARED_MONO_WINDOWS_SEEN")
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
@@ -363,7 +363,7 @@ def test_a_helper_placed_windowed_consumers_flush_renders_its_discarded_samples_
         }
     )
     tatolabd = start_tatolabd()
-    tatolab_run = tatolabd.run_stream(TatolabRunOfAProject(working_directory=app_directory))
+    tatolab_run = tatolabd.run_project(TatolabRunOfAProject(working_directory=app_directory))
     project_id = tatolab_run.await_loaded()["project_id"]
     local_api = tatolabd.local_api_client()
     tatolabd.await_stderr_containing(ENGINE_STARTED_LOG_LINE)

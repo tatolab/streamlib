@@ -166,7 +166,7 @@ mod built_in_node_type_tests {
     }
 
     #[test]
-    fn every_built_in_is_registered_as_its_authored_name_in_the_stream_package() {
+    fn every_built_in_is_registered_as_its_authored_name_in_the_comp_package() {
         let built_ins = every_built_in_registered_on_this_floor();
 
         assert!(built_ins.contains(&pin_type_conversion::AudioToTensor::node_class_import_path()));

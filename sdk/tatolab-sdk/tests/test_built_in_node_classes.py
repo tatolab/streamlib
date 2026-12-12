@@ -34,7 +34,7 @@ def test_the_generated_module_holds_every_built_in():
 @pytest.mark.parametrize(
     "built_in_node_class", GENERATED_BUILT_IN_NODE_CLASSES, ids=lambda cls: cls.__name__
 )
-def test_a_built_in_is_named_by_its_own_class_in_the_stream_package(built_in_node_class):
+def test_a_built_in_is_named_by_its_own_class_in_the_comp_package(built_in_node_class):
     class_name = built_in_node_class.__name__
     assert built_in_node_class.type == f"{BUILT_IN_NODE_TYPE_PREFIX}{class_name}"
     assert getattr(tatolab.sdk, class_name) is built_in_node_class
@@ -97,7 +97,7 @@ def a_tensor_to_audio_conversion(comp_builder: tatolab.sdk.CompBuilder) -> None:
     )
 
 
-def test_a_stream_of_built_ins_compiles_with_no_runtime_installed():
+def test_a_project_of_built_ins_compiles_with_no_runtime_installed():
     graph = run_graph_generator(a_tensor_to_audio_conversion)
 
     assert [(node["name"], node["type"]) for node in graph["nodes"]] == [

@@ -82,7 +82,7 @@ mod tests {
 
     /// The stream distribution's source root, put on `sys.path` because a
     /// `cargo test` run has no installed `tatolab-sdk`.
-    const STREAM_DISTRIBUTION_SOURCE_ROOT_DIRECTORY: &str =
+    const PROJECT_DISTRIBUTION_SOURCE_ROOT_DIRECTORY: &str =
         concat!(env!("CARGO_MANIFEST_DIR"), "/../tatolab-sdk");
 
     /// A fresh copy of the real `tatolab.sdk._node_declaration` module's
@@ -97,11 +97,11 @@ mod tests {
             .cast_into::<PyList>()
             .unwrap();
         if !sys_path
-            .contains(STREAM_DISTRIBUTION_SOURCE_ROOT_DIRECTORY)
+            .contains(PROJECT_DISTRIBUTION_SOURCE_ROOT_DIRECTORY)
             .unwrap()
         {
             sys_path
-                .insert(0, STREAM_DISTRIBUTION_SOURCE_ROOT_DIRECTORY)
+                .insert(0, PROJECT_DISTRIBUTION_SOURCE_ROOT_DIRECTORY)
                 .unwrap();
         }
         let namespace = python

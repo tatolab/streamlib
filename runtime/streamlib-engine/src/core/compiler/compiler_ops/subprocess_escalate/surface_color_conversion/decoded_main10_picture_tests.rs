@@ -241,7 +241,7 @@ fn first_main10_picture_decoded_by_the_nodes_session(
         let sent = session
             .decode(&VideoAccessUnitToDecode {
                 annex_b_access_unit: access_unit,
-                group_start: (index == 0).then_some(VideoDecodeGroupStart::EnteringTheStream),
+                group_start: (index == 0).then_some(VideoDecodeGroupStart::EnteringTheProject),
             })
             .expect("the Main10 access unit decodes");
         let mut dma_bufs = sent.picture_buffer_dma_bufs.into_iter();

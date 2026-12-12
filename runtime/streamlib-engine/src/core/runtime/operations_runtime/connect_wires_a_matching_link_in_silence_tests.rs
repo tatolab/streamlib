@@ -12,9 +12,9 @@ use serde_json::Value;
 use parking_lot::Mutex;
 
 use super::{
-    ALinkConnected, ALinkConnectedOrSetAside, LiveGraphChangeOnOneStream,
+    ALinkConnected, ALinkConnectedOrSetAside, LiveGraphChangeOnOneComp,
     WhenTheEngineCannotWireALink, connect_impl, disconnect_impl,
-    mark_the_node_and_each_of_its_links_pending_deletion, the_node_this_stream_names,
+    mark_the_node_and_each_of_its_links_pending_deletion, the_node_this_comp_names,
 };
 use crate::core::compiler::{Compiler, PendingOperation};
 use crate::core::descriptors::NodeClassImportPath;
@@ -24,25 +24,25 @@ use crate::core::graph::{
     PendingDeletionComponent,
 };
 use crate::core::nodes::{NODE_REGISTRY, NodeSpec};
-use crate::core::pubsub::{Event, LoadedStreamIdentity, PUBSUB, RuntimeEvent};
+use crate::core::pubsub::{Event, LoadedProjectIdentity, PUBSUB, RuntimeEvent};
 use crate::core::test_support::CapturedTracingWarnings;
 use crate::core::{Error, Result};
 
 /// The stream every fixture compiler's events publish under.
-fn the_fixtures_stream() -> LoadedStreamIdentity {
-    LoadedStreamIdentity {
+fn the_fixtures_project() -> LoadedProjectIdentity {
+    LoadedProjectIdentity {
         runtime_id: "Rconnectsilence".to_string(),
         project_id: "main".to_string(),
-        stream_tag: crate::core::runtime::LoadedStreamTag::numbered_for_a_test(1),
+        project_tag: crate::core::runtime::LoadedProjectTag::numbered_for_a_test(1),
     }
 }
 
 /// A graph change on a fixture compiler that is not started.
-fn a_fixture_graph_change(compiler: Arc<Compiler>) -> LiveGraphChangeOnOneStream {
-    LiveGraphChangeOnOneStream {
+fn a_fixture_graph_change(compiler: Arc<Compiler>) -> LiveGraphChangeOnOneComp {
+    LiveGraphChangeOnOneComp {
         compiler,
         live: None,
-        stream: the_fixtures_stream(),
+        stream: the_fixtures_project(),
         held_for_one_commit: None,
         one_input_value_change_at_a_time: Default::default(),
     }
@@ -266,7 +266,7 @@ fn a_node_name_this_runtime_does_not_hold_is_refused_listing_what_it_holds() {
     let (compiler, from, _to) = compiler_holding_a_producer_and_consumer_node();
     let displayed = the_display_name_the_graph_gave(&compiler, from.node_run_id());
 
-    let refusal = the_node_this_stream_names(&compiler, "main", "NoSuchNode")
+    let refusal = the_node_this_comp_names(&compiler, "main", "NoSuchNode")
         .expect_err("a node name this runtime does not hold is refused")
         .to_string();
 
@@ -296,7 +296,7 @@ fn the_disconnect_events_name_each_ends_own_port_when_the_two_differ() {
     struct RecordingTheDisconnectEvents(Arc<Mutex<Vec<(String, String)>>>);
     impl EventListener for RecordingTheDisconnectEvents {
         fn on_event(&mut self, event: &Event) -> Result<()> {
-            if let Event::OfALoadedStream {
+            if let Event::OfALoadedProject {
                 event:
                     RuntimeEvent::RuntimeWillDisconnect {
                         from_port, to_port, ..
@@ -323,7 +323,7 @@ fn the_disconnect_events_name_each_ends_own_port_when_the_two_differ() {
     ));
     PUBSUB
         .subscribe(
-            &topics::loaded_stream(&the_fixtures_stream()),
+            &topics::loaded_project(&the_fixtures_project()),
             Arc::clone(&listener),
         )
         .expect("subscribe establishes the subscriber");

@@ -13,7 +13,7 @@ use crate::core::compiler::compiler_ops::function_node_island::{
     the_refusal_of_a_removal_stranding,
 };
 use crate::core::graph::{Graph, LinkUniqueId, NodeRunId};
-use crate::core::runtime::LoadedStreamInThisRuntime;
+use crate::core::runtime::LoadedProjectInThisRuntime;
 
 /// Refuse `removal` from `graph` when it leaves a reader it does not take out that runs
 /// reactively, fed only by function node islands, which have no source to wake it.
@@ -72,12 +72,12 @@ pub(in crate::core::runtime) fn the_reader_rule_is_left_to_the_close() -> bool {
     GraphEditsHeldForOneCommit::the_ones_this_task_holds().is_some()
 }
 
-impl LoadedStreamInThisRuntime {
+impl LoadedProjectInThisRuntime {
     /// Refuse `removal` when it leaves a reader it does not take out that runs reactively, fed
     /// only by function node islands, which have no source to wake it. Asked by a removal made
     /// as graph edits of its own, holding the stream's one writer; one joined to graph edits
     /// held for one commit leaves the rule to their close.
-    pub(super) fn refuse_a_removal_this_stream_cannot_take(
+    pub(super) fn refuse_a_removal_this_project_cannot_take(
         &self,
         removal: ARemoval<'_>,
     ) -> Result<()> {

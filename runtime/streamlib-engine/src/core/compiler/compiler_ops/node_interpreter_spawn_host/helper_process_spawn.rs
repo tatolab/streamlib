@@ -48,7 +48,7 @@ impl NodeInterpreterSpawnHost {
         &self,
         ports: serde_json::Value,
         loss_count_board: serde_json::Value,
-        stream_clock_named_to_the_helper: serde_json::Value,
+        project_clock_named_to_the_helper: serde_json::Value,
     ) -> LifecycleCommandFields {
         // The helper's writer keeps the last message of each, as a native node's does.
         let output_ports_keeping_their_last_message: Vec<&str> = self
@@ -72,7 +72,7 @@ impl NodeInterpreterSpawnHost {
                 "function_node_evaluated_at_setup",
                 serde_json::json!(self.its_function_node_is_evaluated_at_setup),
             ),
-            ("stream_clock", stream_clock_named_to_the_helper),
+            ("project_clock", project_clock_named_to_the_helper),
         ])
     }
 
@@ -90,7 +90,7 @@ impl NodeInterpreterSpawnHost {
         capture_device_access_prompting: CaptureDeviceAccessPrompting,
     ) -> Result<Command> {
         let mut command = node_interpreter_bootstrap_command(
-            &self.stream_environment,
+            &self.project_environment,
             &self.node_interpreter_lend_directory,
         )
         .map_err(|refusal| {
@@ -122,7 +122,7 @@ impl NodeInterpreterSpawnHost {
             .env(NODE_INTERPRETER_PROJECT_ID_ENVIRONMENT_VARIABLE, project_id)
             .env(
                 NODE_INTERPRETER_PROJECT_DIRECTORY_ENVIRONMENT_VARIABLE,
-                &self.stream_environment.project_directory,
+                &self.project_environment.project_directory,
             )
             .env(
                 CAPTURE_DEVICE_ACCESS_PROMPTING_ENVIRONMENT_VARIABLE,
@@ -178,7 +178,7 @@ impl NodeInterpreterSpawnHost {
         let deadline = Instant::now() + REGISTRATION_DEADLINE;
         let reply = loop {
             if self
-                .the_stream_this_helper_belongs_to
+                .the_project_this_helper_belongs_to
                 .shutdown_escalation
                 .is_requested()
             {
@@ -350,10 +350,10 @@ impl NodeInterpreterSpawnHost {
                 serde_json::json!(frame_interval.as_nanos() as u64),
             );
         }
-        let stream_clock = &ctx.host_base().stream_clock;
-        let stream_clock_named_to_the_helper = serde_json::json!({
-            "mode": stream_clock.spec().mode_name(),
-            "board_service_name": stream_clock.board_service_name_for_helpers(),
+        let project_clock = &ctx.host_base().project_clock;
+        let project_clock_named_to_the_helper = serde_json::json!({
+            "mode": project_clock.spec().mode_name(),
+            "board_service_name": project_clock.board_service_name_for_helpers(),
         });
         let iceoryx2_domain_root = ctx.runtime_directory().iceoryx2_domain_root();
         let mut command = self.build_helper_process_command(
@@ -372,7 +372,7 @@ impl NodeInterpreterSpawnHost {
             Error::Runtime(format!(
                 "[{}] could not start its node interpreter `{} {}`: {spawn_failure}",
                 self.node_display_name,
-                self.stream_environment.interpreter.display(),
+                self.project_environment.interpreter.display(),
                 node_interpreter_bootstrap_path(&self.node_interpreter_lend_directory).display(),
             ))
         })?;
@@ -396,7 +396,7 @@ impl NodeInterpreterSpawnHost {
         // `pre_exec` made the child the leader of a group whose id is its pid.
         if !crate::core::runtime::register_a_helper_process_group(
             child.id() as i32,
-            self.the_stream_this_helper_belongs_to.stream_tag,
+            self.the_project_this_helper_belongs_to.project_tag,
         ) {
             tracing::warn!(
                 "[{}] its helper process group could not be registered, so a third interrupt \
@@ -429,7 +429,7 @@ impl NodeInterpreterSpawnHost {
             self.node_run_id.clone(),
             WhatAHelperPlacedNodeReaches {
                 shared_native_service_leases: Arc::new(
-                    SharedNativeServiceLeasesOfOneHelper::for_a_helper_of_the_stream(
+                    SharedNativeServiceLeasesOfOneHelper::for_a_helper_of_the_project(
                         Arc::clone(ctx.host_base().shared_native_services()),
                         ctx.project_id().to_string(),
                     ),
@@ -450,7 +450,7 @@ impl NodeInterpreterSpawnHost {
                         self.the_setup_command_to_its_helper(
                             ports,
                             loss_count_board,
-                            stream_clock_named_to_the_helper,
+                            project_clock_named_to_the_helper,
                         ),
                     )
                 },

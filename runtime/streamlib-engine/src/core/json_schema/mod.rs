@@ -126,13 +126,13 @@ pub struct MachineWideRegistryResponse {
     /// The node types compiled into this runtime, which any stream can add.
     pub nodes: Vec<NodeDescriptorOutput>,
     /// Each loaded stream's types described in its own interpreter.
-    pub streams: Vec<NodeTypesDescribedInOneStreamOutput>,
+    pub streams: Vec<NodeTypesDescribedInOneProjectOutput>,
 }
 
 /// The node types one loaded stream's own interpreter described.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct NodeTypesDescribedInOneStreamOutput {
+pub struct NodeTypesDescribedInOneProjectOutput {
     /// The stream's id.
     pub stream: String,
     /// The types described in its interpreter that a graph or a live add

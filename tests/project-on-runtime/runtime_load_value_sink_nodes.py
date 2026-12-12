@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""A typed sink holding a number and a title, for `test_stream_graph_load_on_tatolabd.py`.
+"""A typed sink holding a number and a title, for `test_comp_graph_load_on_tatolabd.py`.
 
 A test whose subject is only what a graph document can carry through a load, how deep it nests
 or which numbers and strings it holds, names this node.

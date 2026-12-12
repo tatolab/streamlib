@@ -71,7 +71,7 @@ fn main() {
         },
     };
     let guard = init_for_tests(config).expect("install logging pathway");
-    let route = ProjectLogRouteEntry::for_a_stream_of_the_project_in(
+    let route = ProjectLogRouteEntry::for_a_comp_of_the_project_in(
         &jsonl_path,
         "RstraceEmit",
         "main",

@@ -30,7 +30,7 @@ use crate::core::json_schema::{
     GraphNodePortOnTheWire, GraphNodePortsOnTheWire, GraphResponse, LinkOutput, LinkPortRefOutput,
 };
 use crate::core::nodes::{
-    NodeTypesOneStreamResolves, refuse_a_link_into_a_setting_of_a_node_of_the_graph_itself,
+    NodeTypesOneProjectResolves, refuse_a_link_into_a_setting_of_a_node_of_the_graph_itself,
     the_settings_of_a_node_type_of_the_graph_itself,
 };
 use crate::core::{Error, Result};
@@ -105,7 +105,7 @@ pub fn the_value_lifetime_a_graph_input_config_declares(
 /// writes, or a fragment's, whose `GraphInput`s the placing graph's links enter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GraphInterfaceLevel {
-    TheStreamsTopLevel,
+    TheCompsTopLevel,
     AFragment,
 }
 
@@ -396,7 +396,7 @@ impl GraphSnapshot {
             };
             refuse_a_config_key_the_interface_node_does_not_take(node, level, pin_type.as_ref())?;
             if direction == GraphInterfacePortDirection::Input
-                && level == GraphInterfaceLevel::TheStreamsTopLevel
+                && level == GraphInterfaceLevel::TheCompsTopLevel
                 && pin_type.as_ref().is_some_and(a_top_level_graph_input_runs)
             {
                 running_graph_input_casts.insert(cast.clone());
@@ -602,7 +602,7 @@ impl GraphSnapshot {
 /// through an output whose type is that of one of its inputs, and through a `GraphInput` that
 /// chooses none to the first port linked to it; `None` when nothing states one type.
 pub fn the_pin_type_a_port_linked_to_an_interface_node_carries(
-    node_types: &NodeTypesOneStreamResolves,
+    node_types: &NodeTypesOneProjectResolves,
     graph: &GraphSnapshot,
     linked_port: &LinkPortRefOutput,
     direction_of_the_interface_port: GraphInterfacePortDirection,
@@ -715,7 +715,7 @@ impl GraphInterfaceAsDrawn {
     pub fn validate(
         &self,
         graph_the_runtime_runs: &GraphSnapshot,
-        node_types: &NodeTypesOneStreamResolves,
+        node_types: &NodeTypesOneProjectResolves,
     ) -> Result<()> {
         for declared in self.declared_ports() {
             for linked_port in &declared.linked_ports {
@@ -746,7 +746,7 @@ impl GraphInterfaceAsDrawn {
     /// declares would no longer meet the port of `node` linked to it.
     pub fn refuse_input_values_that_break_a_declared_port(
         &self,
-        node_types: &NodeTypesOneStreamResolves,
+        node_types: &NodeTypesOneProjectResolves,
         node: &GraphSnapshotNode,
         input_values: &serde_json::Map<String, serde_json::Value>,
     ) -> Result<()> {

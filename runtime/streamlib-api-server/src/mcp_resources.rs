@@ -12,7 +12,7 @@ use std::sync::Arc;
 use rmcp::ErrorData as McpError;
 use rmcp::model::{ListResourcesResult, ReadResourceResult, Resource, ResourceContents};
 use serde_json::json;
-use streamlib::sdk::runtime::OperationsOnTheStreamsLoadedInThisRuntime;
+use streamlib::sdk::runtime::OperationsOnTheProjectsLoadedInThisRuntime;
 
 use crate::handlers::machine_wide_graph_json;
 
@@ -34,12 +34,12 @@ pub(crate) fn resources_list_result() -> ListResourcesResult {
 
 /// Answer `resources/read`, rendering the resource at `uri` now.
 pub(crate) async fn read_resource(
-    operations_on_the_loaded_streams: &Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
+    operations_on_the_loaded_projects: &Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
     uri: &str,
 ) -> Result<ReadResourceResult, McpError> {
     let rendering = match uri {
         LIVE_GRAPH_RESOURCE_URI => serde_json::to_string_pretty(
-            &machine_wide_graph_json(operations_on_the_loaded_streams)
+            &machine_wide_graph_json(operations_on_the_loaded_projects)
                 .await
                 .map_err(|e| McpError::internal_error(format!("graph export failed: {e}"), None))?,
         ),

@@ -321,11 +321,11 @@ fn a_project_whose_files_are_already_written_is_committed_whole_as_its_first_com
         project_file.canonical_bytes().unwrap(),
     )
     .unwrap();
-    let stream_asset = Uuid::new_v4();
-    write_stream_document(
+    let comp_asset = Uuid::new_v4();
+    write_comp_document(
         &fixture.project_directory,
         "comps/main.comp.json",
-        &json!({"asset": stream_asset.to_string(), "nodes": [], "links": []}),
+        &json!({"asset": comp_asset.to_string(), "nodes": [], "links": []}),
     );
 
     let repository = ProjectRepository::commit_a_written_project_as_its_first(
@@ -386,7 +386,7 @@ fn the_history_records_the_whole_project_but_what_is_generated_hidden_or_an_asse
         project_file.canonical_bytes().unwrap(),
     )
     .unwrap();
-    write_stream_document(
+    write_comp_document(
         project,
         "comps/main.comp.json",
         &json!({"asset": Uuid::new_v4().to_string(), "nodes": [], "links": []}),

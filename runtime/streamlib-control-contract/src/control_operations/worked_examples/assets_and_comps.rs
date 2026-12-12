@@ -122,7 +122,7 @@ pub(in crate::control_operations) const REPLACE_ASSET: ControlOperationExample =
         refusal: None,
     };
 
-pub(in crate::control_operations) const CREATE_STREAM: ControlOperationExample =
+pub(in crate::control_operations) const CREATE_COMP: ControlOperationExample =
     ControlOperationExample {
         params: || {
             json!({
@@ -135,14 +135,14 @@ pub(in crate::control_operations) const CREATE_STREAM: ControlOperationExample =
         refusal: None,
     };
 
-pub(in crate::control_operations) const DELETE_STREAM: ControlOperationExample =
+pub(in crate::control_operations) const DELETE_COMP: ControlOperationExample =
     ControlOperationExample {
         params: || json!({ "project_directory": PROJECT_DIRECTORY, "comp": COMP_ASSET }),
         answer: None,
         refusal: None,
     };
 
-pub(in crate::control_operations) const SET_STREAM_DISPLAY_NAME: ControlOperationExample =
+pub(in crate::control_operations) const SET_COMP_DISPLAY_NAME: ControlOperationExample =
     ControlOperationExample {
         params: || {
             json!({

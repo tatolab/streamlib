@@ -47,7 +47,7 @@ def the_port(port_name: str) -> "dict[str, Any]":
     return port
 
 
-def test_each_type_is_taken_narrowed_as_it_is_written_and_streams():
+def test_each_type_is_taken_narrowed_as_it_is_written_and_projects():
     assert the_port("tracks") == {
         "name": "tracks",
         "description": "Video or audio, one track per link",
@@ -74,7 +74,7 @@ def test_types_traveling_as_several_kinds_of_message_are_each_taken_and_may_be_u
     }
 
 
-def _a_trigger_beside_a_stream() -> None:
+def _a_trigger_beside_a_project() -> None:
     @node(execution="reactive")
     def Mixed(
         *,
@@ -92,7 +92,7 @@ def _numbers() -> None:
         return None
 
 
-def _a_stream_beside_a_number() -> None:
+def _a_project_beside_a_number() -> None:
     @node(execution="reactive")
     def Mixed(
         *,
@@ -131,15 +131,15 @@ def _a_field_of_several_types() -> None:
 @pytest.mark.parametrize(
     ("declare", "finding_code"),
     [
-        (_a_trigger_beside_a_stream, "pin_type_not_read_yet"),
+        (_a_trigger_beside_a_project, "pin_type_not_read_yet"),
         (_numbers, "pin_type_not_read_yet"),
-        (_a_stream_beside_a_number, "pin_type_not_read_yet"),
+        (_a_project_beside_a_number, "pin_type_not_read_yet"),
         (_a_narrowing_of_another_type, "pin_annotation_not_taken"),
         (_an_output_of_several_types, "pin_type_not_read_yet"),
         (_a_field_of_several_types, "pin_type_not_read_yet"),
     ],
 )
-def test_a_pin_of_several_types_is_refused_unless_it_is_an_input_pin_of_streams(
+def test_a_pin_of_several_types_is_refused_unless_it_is_an_input_pin_of_projects(
     declare: Any, finding_code: str
 ):
     with pytest.raises(NodeDeclarationRefusal) as refused:

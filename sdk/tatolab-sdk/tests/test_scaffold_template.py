@@ -91,7 +91,7 @@ def test_the_graph_document_holds_only_nodes_and_links_for_the_runtime_to_mint_u
     ), document
 
 
-def test_the_stream_is_one_test_pattern_source_and_nothing_else():
+def test_the_project_is_one_test_pattern_source_and_nothing_else():
     """A new project starts nearly empty: one source, seen in Tato Studio's viewer,
     needing no camera, no display and no node code of the project's own."""
     assert node_types_in_the_main_graph_document() == [TESTPATTERN_MODULE_NODE_TYPE]

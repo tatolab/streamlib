@@ -5,7 +5,7 @@
 
 A comp names no clock: every comp runs on the one its project's `tatolab-project.json` names.
 `runs_on_the_project_clock(...)` marks a suite `@graph_generator` with the clock the project
-written for it names, and `stream_runs_on_tatolabd` writes it into that project file.
+written for it names, and `project_runs_on_tatolabd` writes it into that project file.
 """
 
 from __future__ import annotations

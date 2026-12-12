@@ -11,7 +11,7 @@ impl ProjectRepository {
         &self,
         asset: &ProjectAsset,
         staged_assets: &BTreeMap<Uuid, ProjectAsset>,
-        staged_documents: &BTreeMap<Uuid, StreamGraphDocument>,
+        staged_documents: &BTreeMap<Uuid, CompGraphDocument>,
     ) -> Result<(), ProjectRepositoryRefusal> {
         let asset_text = asset.asset.to_string();
         let mut referencing_documents = Vec::new();
@@ -114,7 +114,7 @@ impl ProjectRepository {
                 if from_file.exists() {
                     std::fs::rename(&from_file, &to_file)?;
                 }
-                if is_a_stream_document(from) {
+                if is_a_comp_document(from) {
                     return Ok(PerformedAssetEffect::Operation(operation.clone()));
                 }
                 if let Err(error) =

@@ -8,7 +8,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyCapsule;
 
 use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
-use crate::python_helper_stream_clock::{PythonStreamClockReading, helper_stream_clock_now_ns};
+use crate::python_helper_project_clock::{PythonProjectClockReading, helper_project_clock_now_ns};
 use crate::python_module_host_table::module_host_table_capsule_lending;
 use crate::python_node_link_data_access::PythonNodeLinkDataAccess;
 
@@ -429,13 +429,13 @@ impl PythonRuntimeContextFullAccess {
     /// Stream time now in nanoseconds, on the clock the node's stream runs on.
     #[getter]
     fn time(&self) -> u64 {
-        helper_stream_clock_now_ns().max(0) as u64
+        helper_project_clock_now_ns().max(0) as u64
     }
 
     /// Which clock the node's stream runs on and where it stands.
     #[getter]
-    fn project_clock(&self) -> PythonStreamClockReading {
-        PythonStreamClockReading::now()
+    fn project_clock(&self) -> PythonProjectClockReading {
+        PythonProjectClockReading::now()
     }
 
     /// The reader the wheel's own hosts bind a node's input pins to; node
@@ -606,13 +606,13 @@ impl PythonRuntimeContextLimitedAccess {
     /// Stream time now in nanoseconds, on the clock the node's stream runs on.
     #[getter]
     fn time(&self) -> u64 {
-        helper_stream_clock_now_ns().max(0) as u64
+        helper_project_clock_now_ns().max(0) as u64
     }
 
     /// Which clock the node's stream runs on and where it stands.
     #[getter]
-    fn project_clock(&self) -> PythonStreamClockReading {
-        PythonStreamClockReading::now()
+    fn project_clock(&self) -> PythonProjectClockReading {
+        PythonProjectClockReading::now()
     }
 
     /// The reader the wheel's own hosts bind a node's input pins to; node

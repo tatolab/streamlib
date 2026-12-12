@@ -18,7 +18,7 @@ use crate::sdk::error::{Error, Result};
 use crate::sdk::graph::{InputLinkPortRef, LinkUniqueId, NodeRunId, OutputLinkPortRef};
 use crate::sdk::nodes::{Config, GeneratedNode, NodeSpec};
 use crate::sdk::runtime::{
-    LoadedStreamInThisRuntime, OptionsForLoadingOneStream, ProjectLocation, Runner,
+    LoadedProjectInThisRuntime, OptionsForLoadingOneProject, ProjectLocation, Runner,
 };
 
 pub type AppPortEndpoint<'a> = (&'a AddedNode, &'a str);
@@ -44,18 +44,18 @@ pub const THE_PROJECT_ID_AN_APP_LOADS: &str = "main";
 
 pub struct App {
     runner: Arc<Runner>,
-    stream: Arc<LoadedStreamInThisRuntime>,
+    stream: Arc<LoadedProjectInThisRuntime>,
 }
 
 impl App {
     /// Build an `App` over a fresh [`Runner`] holding one empty stream, the stream of
-    /// `stream_location`, under the id [`THE_PROJECT_ID_AN_APP_LOADS`].
-    pub fn new_at_stream_location(stream_location: ProjectLocation) -> Result<Self> {
+    /// `project_location`, under the id [`THE_PROJECT_ID_AN_APP_LOADS`].
+    pub fn new_at_project_location(project_location: ProjectLocation) -> Result<Self> {
         let runner = Runner::new()?;
         let stream =
-            runner.load_an_empty_stream(OptionsForLoadingOneStream::at_stream_location(
+            runner.load_an_empty_project(OptionsForLoadingOneProject::at_project_location(
                 THE_PROJECT_ID_AN_APP_LOADS,
-                stream_location,
+                project_location,
             ))?;
         Ok(Self { runner, stream })
     }
@@ -100,7 +100,7 @@ impl App {
     pub fn run(&self) -> Result<()> {
         let run_outcome = self.runner.run_owning_the_machine_shutdown_signals(|| {
             self.stream.start()?;
-            self.runner.wait_until_the_stream_ends(&self.stream)
+            self.runner.wait_until_the_project_ends(&self.stream)
         });
         let shut_down_outcome = self.runner.shut_down();
         run_outcome.and(shut_down_outcome)
@@ -114,7 +114,7 @@ impl App {
 
     /// The stream this `App` loaded — the escape hatch for any graph
     /// operation the sugar doesn't wrap.
-    pub fn stream(&self) -> &Arc<LoadedStreamInThisRuntime> {
+    pub fn stream(&self) -> &Arc<LoadedProjectInThisRuntime> {
         &self.stream
     }
 

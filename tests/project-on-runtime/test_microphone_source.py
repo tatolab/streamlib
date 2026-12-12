@@ -21,9 +21,9 @@ from collections.abc import Callable
 
 import pytest
 
-from conftest import StreamRunWithNoVulkanDriverOutcome, TatolabdUnderTest
+from conftest import ProjectRunWithNoVulkanDriverOutcome, TatolabdUnderTest
 from microphone_device_edge_drops import assert_the_microphone_dropped_no_blocks_at_the_device_edge
-from microphone_source_streams import (
+from microphone_source_projects import (
     SLOW_MOTION_SCALE,
     UNOPENABLE_DEVICE_ID,
     microphone_into_an_audio_block_probe,
@@ -47,7 +47,7 @@ DEVICE_CLOCK_TOLERANCE_NS_PER_BLOCK = 100_000
 
 
 def test_node_name_defaults_to_the_type_name(
-    run_stream_on_tatolabd_with_no_vulkan_driver: "Callable[..., StreamRunWithNoVulkanDriverOutcome]",
+    run_stream_on_tatolabd_with_no_vulkan_driver: "Callable[..., ProjectRunWithNoVulkanDriverOutcome]",
 ):
     graph = run_graph_generator(one_microphone_source_left_unnamed)
     assert [node["name"] for node in graph["nodes"]] == [MICROPHONE_NODE_NAME]
@@ -61,7 +61,7 @@ def test_node_name_defaults_to_the_type_name(
 
 @pytest.mark.requires_gpu
 def test_the_microphone_publishes_blocks_a_python_node_reads_as_numpy(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
     """The whole audio path, end to end: the module's node class → its native
     half capturing through the probed backend in its helper process → an
@@ -72,7 +72,7 @@ def test_the_microphone_publishes_blocks_a_python_node_reads_as_numpy(
     added-without-values proof: every setting of the node has a
     default.
     """
-    tatolabd = start_tatolabd_running_stream(microphone_into_an_audio_block_probe)
+    tatolabd = start_tatolabd_running_project(microphone_into_an_audio_block_probe)
     readings = tatolabd.await_marker("BLOCKS_SEEN")
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
@@ -135,13 +135,13 @@ def test_the_microphone_publishes_blocks_a_python_node_reads_as_numpy(
 
 
 @pytest.mark.requires_gpu
-def test_a_slow_motion_stream_stamps_each_block_on_its_stream_clock(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+def test_a_slow_motion_project_stamps_each_block_on_its_project_clock(
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
     """The device still captures in real time, but a block's stamp is the
     stream's time at its first sample: at half speed, the stamps span half the
     duration of the samples between them."""
-    tatolabd = start_tatolabd_running_stream(microphone_into_an_audio_block_probe_in_slow_motion)
+    tatolabd = start_tatolabd_running_project(microphone_into_an_audio_block_probe_in_slow_motion)
     readings = tatolabd.await_marker("BLOCKS_SEEN")
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
@@ -168,13 +168,13 @@ def test_a_slow_motion_stream_stamps_each_block_on_its_stream_clock(
 
 @pytest.mark.requires_gpu
 def test_a_device_that_was_named_and_cannot_be_opened_is_refused_as_missing(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
     """Landing on a different device than the one named would be worse than failing, so the
     source's open device, a computed value, fails its build as the device's refusal: the node
     runs no frame, and the stream's condition shows the device missing and names it."""
-    tatolabd = start_tatolabd_running_stream(microphone_source_naming_an_unopenable_device)
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    tatolabd = start_tatolabd_running_project(microphone_source_naming_an_unopenable_device)
+    project_id = tatolabd.await_the_latest_project_loaded()
     diagnostic = tatolabd.local_api_client().await_the_diagnostic_of_a_node(
         project=project_id,
         node_name=MICROPHONE_NODE_NAME,

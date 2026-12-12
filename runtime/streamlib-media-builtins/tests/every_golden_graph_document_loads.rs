@@ -10,7 +10,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_stream_of_the_test_project_at;
+use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 use sha2::{Digest, Sha256};
@@ -137,7 +137,7 @@ fn every_golden_graph_document_reads_canonically_and_loads_on_this_floor() {
         let recorded_graph_document = golden_graph_document(&path);
         let mut upgraded_graph_document = recorded_graph_document.clone();
         let document_in_the_current_shape =
-            if streamlib_project_repository::upgrade_stream_document_in_place(
+            if streamlib_project_repository::upgrade_comp_document_in_place(
                 &mut upgraded_graph_document,
             ) {
                 streamlib_project_repository::canonical_project_json_bytes(&upgraded_graph_document)
@@ -163,17 +163,17 @@ fn every_golden_graph_document_reads_canonically_and_loads_on_this_floor() {
         }
         let project_directory =
             a_temporary_directory_at_owner_only_mode().expect("a project directory");
-        let loaded_stream = Runner::new()
+        let loaded_project = Runner::new()
             .expect("a runtime constructs")
-            .load_stream_from_graph_snapshot(
+            .load_comp_from_graph_snapshot(
                 &built_ins_only,
-                options_loading_a_stream_of_the_test_project_at(
+                options_loading_a_comp_of_the_test_project_at(
                     project_directory.path(),
                     "golden-document",
                 ),
             )
             .unwrap_or_else(|refusal| panic!("{path:?} no longer loads: {refusal}"));
-        let graph_render = loaded_stream.to_json().expect("the loaded stream renders");
+        let graph_render = loaded_project.to_json().expect("the loaded stream renders");
         assert_eq!(
             graph_render.get("groups"),
             recorded_graph_document.get("groups"),

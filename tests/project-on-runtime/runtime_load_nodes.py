@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The `@node` classes `test_stream_graph_load_on_tatolabd.py` names in a graph by type alone.
+"""The `@node` classes `test_comp_graph_load_on_tatolabd.py` names in a graph by type alone.
 
 Nothing in the test process imports this module: `tatolabd` describes it in a
 node interpreter, so a graph naming `runtime_load_nodes:LoadedFrameRelay`

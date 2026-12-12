@@ -15,7 +15,7 @@ pub use channel_trust_tier_label::ChannelTrustTierLabel;
 pub use device_memory_heap_description::{DeviceMemoryHeapBudgetSource, DeviceMemoryHeapLocality};
 use node_and_port_refusal_details::node_types_listed_for_a_refusal;
 pub use node_and_port_refusal_details::{
-    OutputPortNotExposedToTheReader, PortDirection, WhyANodeOfAStreamIsNotRunning,
+    OutputPortNotExposedToTheReader, PortDirection, WhyANodeOfAProjectIsNotRunning,
 };
 pub use privacy_gated_capture_device::PrivacyGatedCaptureDevice;
 use streamlib_node_schema::pin_type::PinLinkRefusal;
@@ -31,7 +31,7 @@ pub enum Error {
     /// The engine could not give a starting stream what every stream's start
     /// needs — the GPU context — a refusal no stream owns.
     #[error("the engine could not give the stream its GPU context: {0}")]
-    EngineResourceRefusedAtAStreamsStart(String),
+    EngineResourceRefusedAtAProjectsStart(String),
 
     #[error("Shader compilation failed: {0}")]
     ShaderCompilation(String),
@@ -170,7 +170,7 @@ pub enum Error {
         "node `{node}` in stream `{stream}` has no output port `{port}`. Its output ports are: \
          {output_ports_the_node_has}"
     )]
-    NodeInAStreamHasNoOutputPortNamed {
+    NodeInACompHasNoOutputPortNamed {
         /// The stream that holds the node.
         stream: String,
         /// The node's name.
@@ -188,9 +188,9 @@ pub enum Error {
 
     /// A node of a stream that a caller reached for does not run.
     #[error("{runtime_words}")]
-    NodeOfAStreamIsNotRunning {
+    NodeOfAProjectIsNotRunning {
         /// Why the node does not run.
-        not_running_because: WhyANodeOfAStreamIsNotRunning,
+        not_running_because: WhyANodeOfAProjectIsNotRunning,
         /// The runtime's words for it, never rewritten.
         runtime_words: String,
     },
@@ -200,15 +200,15 @@ pub enum Error {
         "the stream `{stream}` has no input `{input}`; its inputs are {}, each the port a \
          top-level `GraphInput` of a type that holds a value, a Tensor or Audio declares. To fix: \
          name one of them. To set an input of a node, name the node",
-        names_in_backticks_or_none(.inputs_the_stream_has)
+        names_in_backticks_or_none(.inputs_the_project_has)
     )]
-    StreamHasNoInputNamed {
+    CompHasNoInputNamed {
         /// The stream.
         stream: String,
         /// The input's name as it was given.
         input: String,
         /// The stream's inputs, sorted.
-        inputs_the_stream_has: Vec<String>,
+        inputs_the_project_has: Vec<String>,
     },
 
     #[error("Node '{node_run_id}' has no {direction} port named '{port_name}'")]

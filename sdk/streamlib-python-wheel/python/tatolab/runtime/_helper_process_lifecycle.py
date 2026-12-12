@@ -140,7 +140,7 @@ class HelperProcessLifecycle:
         self._setup_raised_on_its_own = False
         self._running = False
         self._torn_down = False
-        self._board_service_name_of_a_stream_clock_that_may_step: "Optional[str]" = None
+        self._board_service_name_of_a_project_clock_that_may_step: "Optional[str]" = None
         self._scheduling_loop_runs = False
         self._function_node_islands_it_reads: "Optional[FunctionNodeIslandsFedToTheirPorts]" = None
         self._pin_group_slots_followed: "Optional[NodeFunctionPinGroupSlotsFollowed]" = None
@@ -415,15 +415,15 @@ class HelperProcessLifecycle:
                     ],
                     loss_count_board.get("function_node_frame_interval_ns"),
                 )
-            stream_clock = command.get("stream_clock") or {}
-            stream_clock_board_service_name = stream_clock.get("board_service_name")
-            if stream_clock_board_service_name is not None:
-                self._link_data_access.adopt_the_stream_clock_board(
-                    stream_clock_board_service_name
+            project_clock = command.get("project_clock") or {}
+            project_clock_board_service_name = project_clock.get("board_service_name")
+            if project_clock_board_service_name is not None:
+                self._link_data_access.adopt_the_project_clock_board(
+                    project_clock_board_service_name
                 )
-                if stream_clock.get("mode") in ("stepped", "scaled") and not self._paced_by_real_time():
-                    self._board_service_name_of_a_stream_clock_that_may_step = (
-                        stream_clock_board_service_name
+                if project_clock.get("mode") in ("stepped", "scaled") and not self._paced_by_real_time():
+                    self._board_service_name_of_a_project_clock_that_may_step = (
+                        project_clock_board_service_name
                     )
             wire_link_data_access(self._link_data_access, port_wiring)
             self._inputs_waited_for_as_it_starts = the_inputs_their_sources_write_as_they_set_up(
@@ -569,13 +569,13 @@ class HelperProcessLifecycle:
                 )
 
     def _run_the_scheduling_loop(self, execution_mode: str, interval_ms: int) -> None:
-        board_service_name = self._board_service_name_of_a_stream_clock_that_may_step
+        board_service_name = self._board_service_name_of_a_project_clock_that_may_step
         if (
             execution_mode == "continuous"
             and board_service_name is not None
-            and self._link_data_access.stream_clock_board_publish_listener_fd() is None
+            and self._link_data_access.project_clock_board_publish_listener_fd() is None
         ):
-            self._link_data_access.listen_for_each_stream_clock_board_publish(board_service_name)
+            self._link_data_access.listen_for_each_project_clock_board_publish(board_service_name)
         self._scheduling_loop_runs = True
         try:
             run_the_scheduling_loop_of_this_helper(
@@ -585,7 +585,7 @@ class HelperProcessLifecycle:
                 execution_mode=execution_mode,
                 interval_ms=interval_ms,
                 paced_by_real_time=self._paced_by_real_time(),
-                stream_clock_may_step=board_service_name is not None,
+                project_clock_may_step=board_service_name is not None,
             )
         finally:
             self._scheduling_loop_runs = False

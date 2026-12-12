@@ -354,8 +354,8 @@ def assemble_one_module_project(module_project_directory, wheels_directory, vers
         carried_file = module_project_directory / carried_file_name
         if carried_file.is_file():
             member_bytes_by_name[carried_file_name] = carried_file.read_bytes()
-    for stream_document in sorted((module_project_directory / COMPS_DIRECTORY_NAME).glob(f"*{COMP_DOCUMENT_SUFFIX}")):
-        member_bytes_by_name[f"{COMPS_DIRECTORY_NAME}/{stream_document.name}"] = stream_document.read_bytes()
+    for comp_document in sorted((module_project_directory / COMPS_DIRECTORY_NAME).glob(f"*{COMP_DOCUMENT_SUFFIX}")):
+        member_bytes_by_name[f"{COMPS_DIRECTORY_NAME}/{comp_document.name}"] = comp_document.read_bytes()
     views_directory = module_project_directory / VIEWS_DIRECTORY_NAME
     if views_directory.is_dir():
         for relative_path in files_under_the_folder_an_import_carries(views_directory):

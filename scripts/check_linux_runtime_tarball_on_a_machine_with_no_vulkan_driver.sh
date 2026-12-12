@@ -126,8 +126,8 @@ until grep -q 'Selected Vulkan device' /tmp/tatolabd.log; do
 	sleep 1
 done
 
-tatolabd_survived_the_stream_start=yes
-kill -0 "$tatolabd_pid" 2>/dev/null || tatolabd_survived_the_stream_start=no
+tatolabd_survived_the_project_start=yes
+kill -0 "$tatolabd_pid" 2>/dev/null || tatolabd_survived_the_project_start=no
 kill -INT "$tatolabd_pid" 2>/dev/null || true
 wait "$tatolabd_pid" 2>/dev/null || true
 
@@ -137,7 +137,7 @@ echo "--- tatolabd"
 cat /tmp/tatolabd.log
 echo "---"
 
-if [ "$tatolabd_survived_the_stream_start" != yes ]; then
+if [ "$tatolabd_survived_the_project_start" != yes ]; then
 	echo "error: tatolabd exited during the stream start" >&2
 	exit 1
 fi

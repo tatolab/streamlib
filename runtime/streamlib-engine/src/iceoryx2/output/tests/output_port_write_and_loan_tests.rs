@@ -288,7 +288,7 @@ fn an_undrained_listener_is_delivered_every_send_and_drains_the_whole_count() {
 }
 
 #[test]
-fn a_write_naming_no_stamp_is_stamped_with_its_streams_time() {
+fn a_write_naming_no_stamp_is_stamped_with_its_projects_time() {
     let pubsub = open_channel_data_service("stream-clock-stamp", 2);
     let subscriber = pubsub.create_subscriber(4).unwrap();
     let inner = Arc::new(output_writer_with_one_channel(
@@ -303,7 +303,7 @@ fn a_write_naming_no_stamp_is_stamped_with_its_streams_time() {
         },
         one_second_ago_ns,
     ));
-    inner.reach_the_stream_clock(Arc::clone(&half_speed_since_a_second_ago));
+    inner.reach_the_project_clock(Arc::clone(&half_speed_since_a_second_ago));
     let writer = OutputWriter::from_inner_arc(inner);
 
     let machine_before_ns = MediaClock::now().as_nanos() as i64;
@@ -316,8 +316,8 @@ fn a_write_naming_no_stamp_is_stamped_with_its_streams_time() {
         .expect("the write was published");
     let stamp_ns = sample.user_header().timestamp_ns;
     assert!(
-        half_speed_since_a_second_ago.stream_time_ns_at(machine_before_ns) <= stamp_ns
-            && stamp_ns <= half_speed_since_a_second_ago.stream_time_ns_at(machine_after_ns),
+        half_speed_since_a_second_ago.project_time_ns_at(machine_before_ns) <= stamp_ns
+            && stamp_ns <= half_speed_since_a_second_ago.project_time_ns_at(machine_after_ns),
         "{stamp_ns} is not the stream's time across the write"
     );
     assert!(

@@ -8,7 +8,7 @@ use axum::{Router, routing::get};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use streamlib::sdk::error::{Error, Result};
-use streamlib::sdk::runtime::{OpenProjectListing, OperationsOnTheStreamsLoadedInThisRuntime};
+use streamlib::sdk::runtime::{OpenProjectListing, OperationsOnTheProjectsLoadedInThisRuntime};
 use tokio_util::sync::CancellationToken;
 use tower_http::trace::{DefaultMakeSpan, DefaultOnRequest, DefaultOnResponse, TraceLayer};
 use tracing::Level;
@@ -25,11 +25,11 @@ use crate::loopback_http_listener::ControlWebSocketRouteForTheLoopbackListener;
 const HEALTH_ROUTE_PATH: &str = "/health";
 
 pub(crate) fn build_router(
-    operations_on_the_loaded_streams: Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
+    operations_on_the_loaded_projects: Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
     local_api_stopping_token: CancellationToken,
 ) -> LocalApiRouters {
     let local_api_mcp_server_handler = crate::mcp::LocalApiMcpServerHandler::new(
-        Arc::clone(&operations_on_the_loaded_streams),
+        Arc::clone(&operations_on_the_loaded_projects),
         local_api_stopping_token.clone(),
     );
     let local_api_mcp_service =
@@ -111,55 +111,55 @@ async fn health() -> &'static str {
 /// `streamlib://graph` resource answer when no stream is named. A stream unloaded while this
 /// renders is left out.
 pub(crate) async fn machine_wide_graph_json(
-    operations_on_the_loaded_streams: &Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
+    operations_on_the_loaded_projects: &Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
 ) -> Result<Value> {
-    let mut stream_graphs = Vec::new();
-    for project_id in operations_on_the_loaded_streams.ids_of_the_loaded_streams() {
-        let stream_operations = match operations_on_the_loaded_streams
-            .runtime_operations_of_the_stream_a_call_names(&project_id)
+    let mut comp_graphs = Vec::new();
+    for project_id in operations_on_the_loaded_projects.ids_of_the_loaded_projects() {
+        let project_runtime_operations = match operations_on_the_loaded_projects
+            .runtime_operations_of_the_project_a_call_names(&project_id)
         {
-            Ok(stream_operations) => stream_operations,
+            Ok(project_runtime_operations) => project_runtime_operations,
             Err(Error::NotFound(_)) => continue,
             Err(other) => return Err(other),
         };
-        stream_graphs.push(stream_operations.to_json_async().await?);
+        comp_graphs.push(project_runtime_operations.to_json_async().await?);
     }
-    give_the_stream_graphs_their_condition(operations_on_the_loaded_streams, &mut stream_graphs)
+    give_the_comp_graphs_their_condition(operations_on_the_loaded_projects, &mut comp_graphs)
         .await?;
     Ok(json!({
-        "machine": operations_on_the_loaded_streams.this_machines_name().name(),
-        "projects": stream_graphs,
+        "machine": operations_on_the_loaded_projects.this_machines_name().name(),
+        "projects": comp_graphs,
     }))
 }
 
-/// Write into each of `stream_graphs` its stream's condition, as the stream listing answers it.
-pub(crate) async fn give_the_stream_graphs_their_condition(
-    operations_on_the_loaded_streams: &Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
-    stream_graphs: &mut [Value],
+/// Write into each of `comp_graphs` its stream's condition, as the stream listing answers it.
+pub(crate) async fn give_the_comp_graphs_their_condition(
+    operations_on_the_loaded_projects: &Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
+    comp_graphs: &mut [Value],
 ) -> Result<()> {
-    let operations_on_the_loaded_streams = Arc::clone(operations_on_the_loaded_streams);
+    let operations_on_the_loaded_projects = Arc::clone(operations_on_the_loaded_projects);
     let listings =
-        tokio::task::spawn_blocking(move || operations_on_the_loaded_streams.list_open_projects())
+        tokio::task::spawn_blocking(move || operations_on_the_loaded_projects.list_open_projects())
             .await
             .map_err(|not_finished| {
                 Error::Runtime(format!("the stream listing did not finish: {not_finished}"))
             })?;
-    for stream_graph in stream_graphs {
-        give_the_stream_graph_its_listed_condition(stream_graph, &listings);
+    for comp_graph in comp_graphs {
+        give_the_comp_graph_its_listed_condition(comp_graph, &listings);
     }
     Ok(())
 }
 
-/// Write into `stream_graph` the condition `listings` give the stream it names; a stream the
+/// Write into `comp_graph` the condition `listings` give the stream it names; a stream the
 /// listing no longer holds keeps none.
-pub(crate) fn give_the_stream_graph_its_listed_condition(
-    stream_graph: &mut Value,
+pub(crate) fn give_the_comp_graph_its_listed_condition(
+    comp_graph: &mut Value,
     listings: &[OpenProjectListing],
 ) {
-    let Some(stream_graph) = stream_graph.as_object_mut() else {
+    let Some(comp_graph) = comp_graph.as_object_mut() else {
         return;
     };
-    let Some(listing) = stream_graph
+    let Some(listing) = comp_graph
         .get("project_id")
         .and_then(Value::as_str)
         .and_then(|project_id| {
@@ -172,7 +172,7 @@ pub(crate) fn give_the_stream_graph_its_listed_condition(
     };
     match serde_json::to_value(&listing.condition) {
         Ok(condition) => {
-            stream_graph.insert("condition".to_owned(), condition);
+            comp_graph.insert("condition".to_owned(), condition);
         }
         Err(not_serialized) => tracing::warn!(
             "the project `{}`'s condition was left out of its graph: {not_serialized}",

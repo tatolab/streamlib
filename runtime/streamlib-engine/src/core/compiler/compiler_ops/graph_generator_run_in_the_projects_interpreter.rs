@@ -15,7 +15,7 @@ use super::entry_run_in_the_projects_interpreter::{
     entry_command_in_the_projects_interpreter, the_answer_of_an_entry_run,
 };
 use crate::core::error::{Error, Result};
-use crate::core::runtime::StreamEnvironment;
+use crate::core::runtime::ProjectEnvironment;
 
 /// The `tatolab.sdk` module whose `-m` run runs one graph generator and prints the
 /// document of that run on standard output.
@@ -52,9 +52,9 @@ impl EntryAnswerDocument for GraphGeneratorRunDocument {
 }
 
 /// The command that runs `generator` over `promoted_inputs` as a fragment named
-/// `fragment_name` in the project of `stream_environment`.
+/// `fragment_name` in the project of `project_environment`.
 pub(crate) fn graph_generator_run_command(
-    stream_environment: &StreamEnvironment,
+    project_environment: &ProjectEnvironment,
     generator: &str,
     fragment_name: Option<&str>,
     promoted_inputs: &Map<String, Value>,
@@ -65,8 +65,8 @@ pub(crate) fn graph_generator_run_command(
         ))
     })?;
     let mut command = entry_command_in_the_projects_interpreter(
-        &stream_environment.interpreter,
-        &stream_environment.project_directory,
+        &project_environment.interpreter,
+        &project_environment.project_directory,
         GRAPH_GENERATOR_RUN_ENTRY_MODULE,
     );
     command
@@ -82,12 +82,12 @@ pub(crate) fn graph_generator_run_command(
 }
 
 /// Run `generator` over `promoted_inputs` as a fragment named `fragment_name`, or its own
-/// name, in the project of `stream_environment`, answering the fragment node it is stored as:
+/// name, in the project of `project_environment`, answering the fragment node it is stored as:
 /// `{name, type, input_values, fragment}`, its nodes and links by name. Refused with the project's
 /// own traceback when the generator did not run, and when the run could not start, ran past
 /// [`GRAPH_GENERATOR_RUN_BOUND`] or printed no document.
 pub(crate) fn run_a_graph_generator_in_the_projects_interpreter(
-    stream_environment: &StreamEnvironment,
+    project_environment: &ProjectEnvironment,
     generator: &str,
     fragment_name: Option<&str>,
     promoted_inputs: &Map<String, Value>,
@@ -96,7 +96,7 @@ pub(crate) fn run_a_graph_generator_in_the_projects_interpreter(
         Error::Configuration(format!("graph generator `{generator}` did not run: {why}"))
     };
     let mut command = graph_generator_run_command(
-        stream_environment,
+        project_environment,
         generator,
         fragment_name,
         promoted_inputs,
@@ -105,8 +105,8 @@ pub(crate) fn run_a_graph_generator_in_the_projects_interpreter(
         &mut command,
         Vec::new(),
         &GRAPH_GENERATOR_RUN_BOUNDS,
-        &stream_environment.interpreter,
-        &stream_environment.project_directory,
+        &project_environment.interpreter,
+        &project_environment.project_directory,
         &EntryAnswerWords {
             what_it_prints: "run document",
             what_an_older_sdk_predates: "graph generators",
@@ -124,7 +124,7 @@ mod tests {
     #[test]
     fn the_run_names_its_entry_isolated_with_the_generator_name_and_inputs() {
         let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-        let stream_environment = StreamEnvironment {
+        let project_environment = ProjectEnvironment {
             project_directory: project_directory.path().to_path_buf(),
             interpreter: project_directory.path().join(".venv/bin/python"),
         };
@@ -132,7 +132,7 @@ mod tests {
         promoted_inputs.insert("radius".to_owned(), Value::from(8));
 
         let command = graph_generator_run_command(
-            &stream_environment,
+            &project_environment,
             "generators.look:look",
             Some("front-look"),
             &promoted_inputs,
@@ -157,19 +157,19 @@ mod tests {
             ]
         );
         assert_eq!(command.get_current_dir(), Some(project_directory.path()));
-        assert_eq!(command.get_program(), stream_environment.interpreter);
+        assert_eq!(command.get_program(), project_environment.interpreter);
     }
 
     #[test]
     fn a_run_whose_interpreter_cannot_start_is_refused_naming_the_generator() {
         let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-        let stream_environment = StreamEnvironment {
+        let project_environment = ProjectEnvironment {
             project_directory: project_directory.path().to_path_buf(),
             interpreter: project_directory.path().join(".venv/bin/python"),
         };
 
         let refusal = run_a_graph_generator_in_the_projects_interpreter(
-            &stream_environment,
+            &project_environment,
             "generators.look:look",
             None,
             &Map::new(),

@@ -3,7 +3,7 @@
 
 //! Closed-form transfer functions (EOTF / OETF inverse).
 //!
-//! Mirrors the closed-form implementations used by libplacebo, GStreamer
+//! Mirrors the closed-form implementations used by libplacebo, GProjecter
 //! `glcolorconvert`, and Chromium `ui/gfx/color_transform`. Each function
 //! converts a single channel value; channels are processed independently.
 //!

@@ -29,7 +29,7 @@ use streamlib::sdk::pin_value_packing::{
 };
 
 use crate::python_bag_conversion::{records_message_dict_of, records_message_payload_of};
-use crate::python_helper_stream_clock::helper_stream_clock_now_ns;
+use crate::python_helper_project_clock::helper_project_clock_now_ns;
 use crate::python_logging::monotonic_clock_now_ns;
 use crate::python_node_link_data_access::PythonNodeLinkDataAccess;
 
@@ -698,7 +698,7 @@ pub(crate) fn feed_an_input_port_from_a_function_node_island(
         FunctionNodeIslandEvaluatedInThisHelper::of_the_function_nodes_the_bootstrap_compiled(
             function_nodes,
             island_output,
-            Box::new(helper_stream_clock_now_ns),
+            Box::new(helper_project_clock_now_ns),
             link_data_access.shared_loss_count_board_writer_of_this_helper(),
             HowAFunctionNodeIslandCarriesValuesBeyondNumbers {
                 how_each_node_carries_its_values,

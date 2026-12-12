@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 
 from conftest import TatolabdUnderTest
-from stream_runs_on_tatolabd import (
+from project_runs_on_tatolabd import (
     TatolabRunOfAProject,
     write_the_project_file_unless_there,
 )
@@ -152,7 +152,7 @@ def a_node(name: str, node_type: str) -> "dict[str, Any]":
     return {"id": str(uuid.uuid4()), "name": name, "type": node_type, "config": {}}
 
 
-def a_stream_of_a_framed_picture() -> "dict[str, Any]":
+def a_project_of_a_framed_picture() -> "dict[str, Any]":
     writer = a_node("frames", "nodes.framed:FramesAPicture")
     reader = a_node("report", "nodes.framed:ReportsTheFramedPicture")
     return {
@@ -168,8 +168,8 @@ def a_stream_of_a_framed_picture() -> "dict[str, Any]":
     }
 
 
-def test_a_class_node_sends_a_texture_with_its_region_as_one_bundle_on_a_running_stream(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+def test_a_class_node_sends_a_texture_with_its_region_as_one_bundle_on_a_running_project(
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
     tmp_path: Path,
 ):
     project_directory = tmp_path / "a-framed-picture"
@@ -181,12 +181,12 @@ def test_a_class_node_sends_a_texture_with_its_region_as_one_bundle_on_a_running
     (project_directory / "nodes" / "__init__.py").write_text("", encoding="utf-8")
     (project_directory / "nodes" / "framed.py").write_text(NODES_OF_THE_PROJECT, encoding="utf-8")
     (project_directory / "comps" / "main.comp.json").write_text(
-        json.dumps(a_stream_of_a_framed_picture(), indent=2) + "\n",
+        json.dumps(a_project_of_a_framed_picture(), indent=2) + "\n",
         encoding="utf-8",
     )
 
-    tatolabd = start_tatolabd_running_stream(TatolabRunOfAProject(working_directory=project_directory))
-    ended_load = tatolabd.stream_runs[-1].action_once_ended(timeout=PROJECT_LOAD_TIMEOUT_SECONDS)
+    tatolabd = start_tatolabd_running_project(TatolabRunOfAProject(working_directory=project_directory))
+    ended_load = tatolabd.project_runs[-1].action_once_ended(timeout=PROJECT_LOAD_TIMEOUT_SECONDS)
     assert ended_load["state"] == "done", ended_load
     local_api = tatolabd.local_api_client()
     [listed] = local_api.list_open_projects()

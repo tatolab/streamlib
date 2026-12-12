@@ -13,7 +13,7 @@ from collections.abc import Callable
 
 import pytest
 
-import shader_node_streams
+import shader_node_projects
 from conftest import TatolabdUnderTest
 from shader_node_probes import (
     HALF_RED_QUARTER_GREEN,
@@ -73,12 +73,12 @@ def _await_a_frame_shaded_as(
 
 
 def test_a_color_and_a_vector_set_live_on_a_shader_node_change_the_picture_it_writes(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
-    tatolabd = start_tatolabd_running_stream(
-        shader_node_streams.source_into_a_color_tint_into_sink
+    tatolabd = start_tatolabd_running_project(
+        shader_node_projects.source_into_a_color_tint_into_sink
     )
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_project_loaded()
     local_api = tatolabd.local_api_client()
     occurrence = _await_a_frame_shaded_as(
         tatolabd,
@@ -120,10 +120,10 @@ def test_a_color_and_a_vector_set_live_on_a_shader_node_change_the_picture_it_wr
 
 
 def test_a_function_node_linked_into_a_color_input_of_a_shader_node_sets_it(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
-    tatolabd = start_tatolabd_running_stream(
-        shader_node_streams.function_node_into_the_color_of_a_tint
+    tatolabd = start_tatolabd_running_project(
+        shader_node_projects.function_node_into_the_color_of_a_tint
     )
     linked_color = HALF_RED_QUARTER_GREEN.stored_value()
     _await_a_frame_shaded_as(

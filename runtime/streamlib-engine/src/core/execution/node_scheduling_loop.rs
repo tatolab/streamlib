@@ -263,23 +263,23 @@ pub fn run_continuous_scheduling_loop_on_real_time(
     debug_assert_eq!(why_the_loop_left, ContinuousLoopLeftItsMode::Stopped);
 }
 
-pub fn run_continuous_scheduling_loop_on_its_stream_clock(
+pub fn run_continuous_scheduling_loop_on_its_project_clock(
     host: &mut impl NodeSchedulingLoopHost,
-    stream_clock: &impl ClockANodeSchedulingLoopPacesOn,
+    project_clock: &impl ClockANodeSchedulingLoopPacesOn,
     interval_ms: u32,
 ) {
     let mut last_step_handled: Option<u64> = None;
     loop {
-        let why_the_loop_left_its_mode = if stream_clock.runs_behind_the_step_barrier() {
+        let why_the_loop_left_its_mode = if project_clock.runs_behind_the_step_barrier() {
             run_continuous_scheduling_in_steps(
                 host,
-                stream_clock,
+                project_clock,
                 interval_ms,
                 &mut last_step_handled,
             )
         } else {
-            run_continuous_scheduling_on_the_interval_grid(host, stream_clock, interval_ms, || {
-                stream_clock.runs_behind_the_step_barrier()
+            run_continuous_scheduling_on_the_interval_grid(host, project_clock, interval_ms, || {
+                project_clock.runs_behind_the_step_barrier()
             })
         };
         if why_the_loop_left_its_mode == ContinuousLoopLeftItsMode::Stopped {
@@ -323,7 +323,7 @@ fn run_continuous_scheduling_on_the_interval_grid(
 
 fn run_continuous_scheduling_in_steps(
     host: &mut impl NodeSchedulingLoopHost,
-    stream_clock: &impl ClockANodeSchedulingLoopPacesOn,
+    project_clock: &impl ClockANodeSchedulingLoopPacesOn,
     interval_ms: u32,
     last_step_handled: &mut Option<u64>,
 ) -> ContinuousLoopLeftItsMode {
@@ -338,13 +338,13 @@ fn run_continuous_scheduling_in_steps(
         let Some(step_index) =
             host.wait_for_a_step_opened_after(*last_step_handled, CONTINUOUS_LOOP_CLOCK_RECHECK)
         else {
-            if !stream_clock.runs_behind_the_step_barrier() {
+            if !project_clock.runs_behind_the_step_barrier() {
                 return ContinuousLoopLeftItsMode::TheClockChangedHowItAdvances;
             }
             continue;
         };
 
-        let step_ns = stream_clock.pace_now_ns();
+        let step_ns = project_clock.pace_now_ns();
         let deadline_ns = *next_deadline_ns.get_or_insert(step_ns);
         if deadline_ns <= step_ns {
             host.process(true);

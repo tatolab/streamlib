@@ -38,17 +38,17 @@ impl VulkanComputeKernelInner {
     }
 
     /// [`Self::new`], keeping the pipeline's on-disk cache in the stream's
-    /// `pipeline_cache_directory_of_its_stream` when one is given.
+    /// `pipeline_cache_directory_of_its_project` when one is given.
     pub(crate) fn new_caching_its_pipeline_in(
         vulkan_device: &Arc<HostVulkanDevice>,
         descriptor: &ComputeKernelDescriptor<'_>,
-        pipeline_cache_directory_of_its_stream: Option<&Path>,
+        pipeline_cache_directory_of_its_project: Option<&Path>,
     ) -> Result<Self> {
         Self::new_inner(
             vulkan_device,
             descriptor,
             &[],
-            pipeline_cache_directory_of_its_stream,
+            pipeline_cache_directory_of_its_project,
         )
     }
 
@@ -112,7 +112,7 @@ impl VulkanComputeKernelInner {
         vulkan_device: &Arc<HostVulkanDevice>,
         descriptor: &ComputeKernelDescriptor<'_>,
         immutable_samplers: &[(u32, vk::Sampler)],
-        pipeline_cache_directory_of_its_stream: Option<&Path>,
+        pipeline_cache_directory_of_its_project: Option<&Path>,
     ) -> Result<Self> {
         let queue = vulkan_device.queue();
         let queue_family_index = vulkan_device.queue_family_index();
@@ -184,7 +184,7 @@ impl VulkanComputeKernelInner {
             &entry_point,
             descriptor.specialization_constants,
             descriptor.label,
-            pipeline_cache_directory_of_its_stream,
+            pipeline_cache_directory_of_its_project,
         ) {
             Ok(p) => p,
             Err(e) => {

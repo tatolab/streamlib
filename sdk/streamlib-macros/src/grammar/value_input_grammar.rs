@@ -16,7 +16,7 @@ pub(crate) enum ValueInputChosenFrom {
     Options(Vec<LitStr>),
     /// One of the bundles its project's node types declare, as
     /// `among_the_bundles_its_project_declares = true` states, for an `Option<PinType>`.
-    TheBundlesItsStreamDeclares,
+    TheBundlesItsProjectDeclares,
 }
 
 /// The keys only a value input states.
@@ -124,7 +124,7 @@ pub(super) fn value_input_chosen_from(
             ),
         )),
         (Some((_, options)), None) => Ok(ValueInputChosenFrom::Options(options)),
-        (None, Some(_)) => Ok(ValueInputChosenFrom::TheBundlesItsStreamDeclares),
+        (None, Some(_)) => Ok(ValueInputChosenFrom::TheBundlesItsProjectDeclares),
         (None, None) => Ok(ValueInputChosenFrom::AnyValueOfItsType),
     }
 }

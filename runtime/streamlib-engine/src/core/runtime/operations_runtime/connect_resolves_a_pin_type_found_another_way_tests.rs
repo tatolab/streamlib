@@ -300,7 +300,7 @@ fn connect_holding_input_value_changes_by(
         compiler,
         OutputLinkPortRef::new(from.clone(), output),
         InputLinkPortRef::new(to.clone(), "value"),
-        InputValueChangesAConnectWaitsFor::TheStreamsOne(one_input_value_change_at_a_time),
+        InputValueChangesAConnectWaitsFor::TheProjectsOne(one_input_value_change_at_a_time),
     )
 }
 
@@ -557,7 +557,7 @@ fn a_setting_choosing_a_bundle_without_a_wired_member_marks_the_wire() {
         &compiler,
         OutputLinkPortRef::new(chosen.clone(), "value").at_member(Some("pan".to_owned())),
         InputLinkPortRef::new(float_sink.clone(), "value"),
-        InputValueChangesAConnectWaitsFor::TheStreamsOne(Default::default()),
+        InputValueChangesAConnectWaitsFor::TheProjectsOne(Default::default()),
     )
     .expect("the bundle chosen holds a Float `pan`");
 
@@ -600,7 +600,7 @@ fn a_wire_at_a_member_of_a_port_a_setting_types_is_judged_by_the_member_not_the_
         &compiler,
         OutputLinkPortRef::new(chosen.clone(), "value").at_member(Some("level".to_owned())),
         InputLinkPortRef::new(channels_float_sink.clone(), "value"),
-        InputValueChangesAConnectWaitsFor::TheStreamsOne(Default::default()),
+        InputValueChangesAConnectWaitsFor::TheProjectsOne(Default::default()),
     )
     .expect("the member `level` and the input both carry a Float");
     let refused = connect(&compiler, &chosen, &channels_float_sink)

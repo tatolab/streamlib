@@ -12,8 +12,8 @@ from collections.abc import Callable
 
 import pytest
 
-from conftest import StreamRunWithNoVulkanDriverOutcome, TatolabdUnderTest
-from testpattern_module_streams import (
+from conftest import ProjectRunWithNoVulkanDriverOutcome, TatolabdUnderTest
+from testpattern_module_projects import (
     a_test_pattern_into_an_image_frame_probe,
     a_test_pattern_source_alone,
 )
@@ -22,12 +22,12 @@ from tatolab.sdk import run_graph_generator
 
 @pytest.mark.requires_gpu
 def test_the_test_pattern_source_produces_frames_a_python_node_reads(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
     """The module end to end: the installed module's class → its node
     rendering frames in an interpreter of its own → Image frame read by another
     Python node in its own interpreter — no camera, no window."""
-    tatolabd = start_tatolabd_running_stream(a_test_pattern_into_an_image_frame_probe)
+    tatolabd = start_tatolabd_running_project(a_test_pattern_into_an_image_frame_probe)
     frames_seen = tatolabd.await_marker("FRAMES_SEEN")
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
@@ -50,7 +50,7 @@ def test_the_test_pattern_source_produces_frames_a_python_node_reads(
 
 
 def test_node_name_defaults_to_the_type_name(
-    run_stream_on_tatolabd_with_no_vulkan_driver: "Callable[..., StreamRunWithNoVulkanDriverOutcome]",
+    run_stream_on_tatolabd_with_no_vulkan_driver: "Callable[..., ProjectRunWithNoVulkanDriverOutcome]",
 ):
     graph = run_graph_generator(a_test_pattern_source_alone)
     assert [node["name"] for node in graph["nodes"]] == ["testpatternsource"]

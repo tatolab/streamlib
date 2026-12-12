@@ -81,7 +81,7 @@ impl NodeInterpreterSpawnHost {
             HelperProcessShutdownLadder::taking_over(
                 self.node_display_name.clone(),
                 child,
-                self.the_stream_this_helper_belongs_to
+                self.the_project_this_helper_belongs_to
                     .shutdown_escalation
                     .clone(),
             )
@@ -152,7 +152,7 @@ impl NodeInterpreterSpawnHost {
             HelperProcessShutdownLadder::taking_over(
                 self.node_display_name.clone(),
                 child,
-                self.the_stream_this_helper_belongs_to
+                self.the_project_this_helper_belongs_to
                     .shutdown_escalation
                     .clone(),
             )

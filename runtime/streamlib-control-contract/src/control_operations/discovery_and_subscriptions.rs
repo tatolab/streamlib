@@ -240,7 +240,7 @@ impl ControlOperation for ListOpenProjects {
     const EFFECT: ControlOperationEffect = ControlOperationEffect::ReadsOnly;
     const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
         ControlOperationAgentToolListing::ListedAsATool;
-    const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::LIST_STREAMS);
+    const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::LIST_PROJECTS);
 }
 
 /// `graph`: a comp's graph, an open project's, or every open project's.

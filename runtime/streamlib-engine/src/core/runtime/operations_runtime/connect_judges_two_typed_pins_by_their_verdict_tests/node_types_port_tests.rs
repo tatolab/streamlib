@@ -87,7 +87,7 @@ fn the_port_to_judge(
     port: &str,
     direction: PortDirection,
 ) -> ANodeTypesPortToJudge {
-    let node_types = graph.node_types_this_stream_resolves();
+    let node_types = graph.node_types_this_project_resolves();
     let descriptor = node_types
         .descriptor(&class_path(node_type))
         .expect("the fixture's node type is registered");

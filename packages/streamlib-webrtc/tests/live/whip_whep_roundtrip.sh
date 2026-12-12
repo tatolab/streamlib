@@ -39,7 +39,7 @@
 # rig's header gives: saturated bars sit at the ends of the coded range and a
 # range swap clips straight back to them.
 #
-# The streams (`whip_whep_roundtrip_stream.py`) are loaded each as a project of
+# The streams (`whip_whep_roundtrip_project.py`) are loaded each as a project of
 # its own with `tatolab start --dir`, each graph built in this package's own
 # `.venv`, which each project's `.venv` links to — `tatolab-sdk` and a current
 # `maturin develop` of this wheel, and no engine — on a `tatolabd` this script
@@ -104,7 +104,7 @@ TOLERANCE="${TOLERANCE:-0.05}"
 BASELINE_CAPTURE="${BASELINE_CAPTURE:-}"
 INJECT_BUG="${INJECT_BUG:-}"
 
-# The broadcast and track `whip_whep_roundtrip_stream.py`'s receiver sends to.
+# The broadcast and track `whip_whep_roundtrip_project.py`'s receiver sends to.
 RECEIVER_BROADCAST="whip-whep-roundtrip-receiver.hang"
 PLAYER_ENCODED_VIDEO_TRACK="player_encoded_video"
 
@@ -287,13 +287,13 @@ fi
 SENDER_PROJECT_DIR="$RUNTIME_STATE_HOME/whip-whep-roundtrip-sender"
 RECEIVER_PROJECT_DIR="$RUNTIME_STATE_HOME/whip-whep-roundtrip-receiver"
 write_the_whip_whep_project() {
-    local project_directory="$1" graph_function="$2" stream_name="$3"
+    local project_directory="$1" graph_function="$2" comp_name="$3"
     STREAMLIB_AUDIO_CAPTURE_DEVICE_ID="$AUDIO_CAPTURE_DEVICE" \
         STREAMLIB_FIXTURE_RELAY_URL="$FIXTURE_RELAY_URL" \
-        write_a_one_stream_fixture_project "$project_directory" \
-            "$SCRIPT_DIR/whip_whep_roundtrip_stream.py" "$graph_function" "$stream_name" \
+        write_a_one_comp_fixture_project "$project_directory" \
+            "$SCRIPT_DIR/whip_whep_roundtrip_project.py" "$graph_function" "$comp_name" \
             "$PACKAGE_DIR/.venv" \
-        || fail "the graph of $stream_name could not be built"
+        || fail "the graph of $comp_name could not be built"
 }
 write_the_whip_whep_project "$SENDER_PROJECT_DIR" \
     test_pattern_and_microphone_published_over_whip whip_whep_roundtrip_sender

@@ -133,7 +133,7 @@ export interface ControlOperationRefusalOnTheWire {
  * What kind of refusal a refused call is. The set grows: a code a client does not know reads
  * as `refused`.
  */
-export type ControlOperationRefusalCode = "params_do_not_match_schema" | "operation_not_found" | "node_not_running" | "runtime_failed" | "port_not_found" | "input_takes_no_value" | "input_value_not_valid" | "comp_not_found" | "node_not_found" | "node_type_not_found" | "node_name_taken" | "link_already_exists" | "link_pin_types_do_not_connect" | "link_needs_a_module_conversion" | "input_takes_no_wire" | "link_streams_into_a_value_only_input" | "file_not_found" | "file_changed_since_it_was_read" | "check_ran_out_of_time" | "extension_sdk_not_found" | "shader_node_fused_group_not_built" | "refused";
+export type ControlOperationRefusalCode = "params_do_not_match_schema" | "operation_not_found" | "node_not_running" | "runtime_failed" | "port_not_found" | "input_takes_no_value" | "input_value_not_valid" | "comp_not_found" | "node_not_found" | "node_type_not_found" | "node_name_taken" | "link_already_exists" | "link_pin_types_do_not_connect" | "link_needs_a_module_conversion" | "input_takes_no_wire" | "link_projects_into_a_value_only_input" | "file_not_found" | "file_changed_since_it_was_read" | "check_ran_out_of_time" | "extension_sdk_not_found" | "shader_node_fused_group_not_built" | "refused";
 
 /**
  * The link a refused operation names, each end as the caller named it.
@@ -1757,7 +1757,7 @@ export interface TransactRequest {
   /**
    * The operations, applied in order and whole or not at all, each tagged by its `operation` — `add_node`, `remove_node`, `connect`, `disconnect`, `set_node_input_value`, `rename_node`, `set_studio_fields`, `import_graph_generator`, `add_group`, `set_group_fields`, `remove_group`, `add_note`, `set_note_fields`, `remove_note`, `use_dependency_comp`, `collapse_selection_into_subgraph` or `unlock_subgraph` — with the arguments that operation's own tool takes. Every `comp` they name is a comp of one project.
    */
-  operations: Array<StreamGraphAction>;
+  operations: Array<CompGraphAction>;
   /**
    * `commit`, the default: the edit is applied to the running project, written to the comp's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running project alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one when the project is opened anew. Send a continuous gesture as one transaction when it ends.
    */
@@ -1775,7 +1775,7 @@ export interface TransactRequest {
 /**
  * One action on a comp's graph, as every caller sends it and history records it.
  */
-export type StreamGraphAction = ({
+export type CompGraphAction = ({
   /**
    * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
@@ -1827,11 +1827,11 @@ export type StreamGraphAction = ({
   /**
    * The output port the link carries from.
    */
-  source: StreamGraphActionLinkEnd;
+  source: CompGraphActionLinkEnd;
   /**
    * The input port the link carries into.
    */
-  target: StreamGraphActionLinkEnd;
+  target: CompGraphActionLinkEnd;
   operation: "connect";
 } | {
   /**
@@ -1845,11 +1845,11 @@ export type StreamGraphAction = ({
   /**
    * The output port the link carries from.
    */
-  source: StreamGraphActionLinkEnd;
+  source: CompGraphActionLinkEnd;
   /**
    * The input port the link carries into.
    */
-  target: StreamGraphActionLinkEnd;
+  target: CompGraphActionLinkEnd;
   operation: "disconnect";
 } | {
   /**
@@ -2171,7 +2171,7 @@ export type StreamGraphAction = ({
  * One end of a link a graph action names: a node, one of its ports, and the member of a bundle
  * port it starts or ends at, if any.
  */
-export interface StreamGraphActionLinkEnd {
+export interface CompGraphActionLinkEnd {
   /**
    * The node, by the UUID `graph` lists as its `id` and `add_node` answers; in `transact`, also the `as` of a node an earlier `add_node` of the same transaction adds.
    */
@@ -2504,11 +2504,11 @@ export interface OneLinkGraphEditRequest {
   /**
    * The output port the link carries from: a node's UUID and its output port's name.
    */
-  source: StreamGraphActionLinkEnd;
+  source: CompGraphActionLinkEnd;
   /**
    * The input port the link carries into: a node's UUID and its input port's name.
    */
-  target: StreamGraphActionLinkEnd;
+  target: CompGraphActionLinkEnd;
   /**
    * `commit`, the default: the edit is applied to the running project, written to the comp's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running project alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one when the project is opened anew. Send a continuous gesture as one transaction when it ends.
    */
@@ -2538,11 +2538,11 @@ export interface CheckLinkRequest {
   /**
    * The output port the link would carry from: a node's UUID and its output port's name.
    */
-  source: StreamGraphActionLinkEnd;
+  source: CompGraphActionLinkEnd;
   /**
    * The input port the link would carry into: a node's UUID and its input port's name.
    */
-  target: StreamGraphActionLinkEnd;
+  target: CompGraphActionLinkEnd;
 }
 
 /**
@@ -2638,9 +2638,9 @@ export interface CheckLinkCandidatesRequest {
  * The placed end `check_link_candidates` judges each candidate against, by its direction.
  */
 export type LinkCandidatesFrom = {
-  output: StreamGraphActionLinkEnd;
+  output: CompGraphActionLinkEnd;
 } | {
-  input: StreamGraphActionLinkEnd;
+  input: CompGraphActionLinkEnd;
 };
 
 /**
@@ -6998,8 +6998,8 @@ export interface ControlContractComponents {
   ConfigNodeReferenceEdgeOnTheWire: ConfigNodeReferenceEdgeOnTheWire;
   MachineWideGraphOnTheWire: MachineWideGraphOnTheWire;
   TransactRequest: TransactRequest;
-  StreamGraphAction: StreamGraphAction;
-  StreamGraphActionLinkEnd: StreamGraphActionLinkEnd;
+  CompGraphAction: CompGraphAction;
+  CompGraphActionLinkEnd: CompGraphActionLinkEnd;
   PinGroupEdit: PinGroupEdit;
   GraphEditMode: GraphEditMode;
   ProjectTransactionAuthorArgument: ProjectTransactionAuthorArgument;

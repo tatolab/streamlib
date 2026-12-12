@@ -8,8 +8,7 @@ use std::sync::Arc;
 
 use serde_json::json;
 use streamlib_project_repository::{
-    STREAM_FRAGMENT_NODE_TYPE, StreamGraphDocument, StreamGraphDocumentLink,
-    StreamGraphDocumentLinkEnd,
+    COMP_NODE_TYPE, CompGraphDocument, CompGraphDocumentLink, CompGraphDocumentLinkEnd,
 };
 use uuid::Uuid;
 
@@ -22,7 +21,7 @@ use crate::core::Error;
 use crate::core::compiler::Compiler;
 use crate::core::descriptors::{FreePinConversion, PinLinkOutcome, PinLinkRefusal};
 use crate::core::graph::{InputLinkPortRef, OutputLinkPortRef};
-use crate::core::nodes::NodeTypesOneStreamResolves;
+use crate::core::nodes::NodeTypesOneProjectResolves;
 use crate::core::runtime::WhatALiveConnectMakesOfALink;
 
 const FLOAT_SOURCE_NODE: Uuid = Uuid::from_u128(0x5151_0000_0000_4000_8000_0000_0000_0001);
@@ -34,19 +33,19 @@ const FLOAT_STREAM_SOURCE_NODE: Uuid = Uuid::from_u128(0x5151_0000_0000_4000_800
 
 /// A placed stream's level holding a Float source, a source of a stream of Floats, a number sink, a Celsius source, a
 /// Fahrenheit sink and a fragment, with `links`.
-fn a_placed_level(links: serde_json::Value) -> StreamGraphDocument {
+fn a_placed_level(links: serde_json::Value) -> CompGraphDocument {
     let node = |id: Uuid, name: &str, class_name: &str| {
         let node_type = class_path(class_name);
         json!({ "id": id, "name": name, "type": node_type.as_str() })
     };
-    StreamGraphDocument::from_value(json!({
+    CompGraphDocument::from_value(json!({
         "nodes": [
             node(FLOAT_SOURCE_NODE, "float-source", FLOAT_SOURCE),
             node(NUMBER_SINK_NODE, "number-sink", NUMBER_SINK),
             node(FLOAT_STREAM_SOURCE_NODE, "float-stream-source", FLOAT_STREAM_SOURCE),
             node(CELSIUS_SOURCE_NODE, "celsius-source", CELSIUS_SOURCE),
             node(FAHRENHEIT_SINK_NODE, "fahrenheit-sink", FAHRENHEIT_SINK),
-            { "id": FRAGMENT_NODE, "name": "inner", "type": STREAM_FRAGMENT_NODE_TYPE,
+            { "id": FRAGMENT_NODE, "name": "inner", "type": COMP_NODE_TYPE,
               "input_values": { "comp": { "asset": Uuid::nil() } } },
         ],
         "links": links,
@@ -54,14 +53,14 @@ fn a_placed_level(links: serde_json::Value) -> StreamGraphDocument {
     .expect("a placed level")
 }
 
-fn a_link(source: (Uuid, &str), target: (Uuid, &str)) -> StreamGraphDocumentLink {
-    StreamGraphDocumentLink {
-        source: StreamGraphDocumentLinkEnd {
+fn a_link(source: (Uuid, &str), target: (Uuid, &str)) -> CompGraphDocumentLink {
+    CompGraphDocumentLink {
+        source: CompGraphDocumentLinkEnd {
             node: source.0,
             port: source.1.to_owned(),
             member: None,
         },
-        target: StreamGraphDocumentLinkEnd {
+        target: CompGraphDocumentLinkEnd {
             node: target.0,
             port: target.1.to_owned(),
             member: None,
@@ -70,11 +69,11 @@ fn a_link(source: (Uuid, &str), target: (Uuid, &str)) -> StreamGraphDocumentLink
 }
 
 fn what_a_connect_makes_of(
-    level: &StreamGraphDocument,
-    link: StreamGraphDocumentLink,
+    level: &CompGraphDocument,
+    link: CompGraphDocumentLink,
 ) -> crate::core::Result<WhatALiveConnectMakesOfALink> {
     let mut made = what_a_connect_makes_of_each_link_at_a_placed_level(
-        &Arc::new(NodeTypesOneStreamResolves::new()),
+        &Arc::new(NodeTypesOneProjectResolves::new()),
         level,
         std::slice::from_ref(&link),
     );
@@ -135,7 +134,7 @@ fn a_link_at_a_placed_level_takes_the_verdict_connect_takes() {
             )
             .expect_err("a setting takes no stream"),
         ),
-        PinLinkRefusal::StreamIntoAValueOnlyInput { .. }
+        PinLinkRefusal::ProjectIntoAValueOnlyInput { .. }
     ));
     let through_a_convert_node = what_a_connect_makes_of(
         &level,
@@ -188,12 +187,12 @@ const PASSTHROUGH_NODE: Uuid = Uuid::from_u128(0x5151_0000_0000_4000_8000_0000_0
 
 /// A placed stream's level holding a Float source feeding a passthrough whose output follows its
 /// input, and a number sink.
-fn a_placed_level_of_a_following_port() -> StreamGraphDocument {
+fn a_placed_level_of_a_following_port() -> CompGraphDocument {
     let node = |id: Uuid, name: &str, class_name: &str| {
         let node_type = class_path(class_name);
         json!({ "id": id, "name": name, "type": node_type.as_str() })
     };
-    StreamGraphDocument::from_value(json!({
+    CompGraphDocument::from_value(json!({
         "nodes": [
             node(FLOAT_SOURCE_NODE, "level-source", FLOAT_SOURCE),
             node(PASSTHROUGH_NODE, "passthrough", PASSTHROUGH),
@@ -282,7 +281,7 @@ fn a_link_reaching_a_node_of_a_type_not_described_is_judged_only_as_it_is_made()
     level["nodes"].as_array_mut().expect("nodes").push(json!({
         "id": undescribed, "name": "mystery", "type": "placed_level_test:NotDescribed",
     }));
-    let level = StreamGraphDocument::from_value(level).expect("a placed level");
+    let level = CompGraphDocument::from_value(level).expect("a placed level");
 
     let made = what_a_connect_makes_of(
         &level,

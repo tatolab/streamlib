@@ -205,9 +205,9 @@ fn assert_refused_by_either_registration(
 
     let constructor: DynamicNodeConstructorFn =
         Box::new(|_node| Err(Error::Configuration("unreachable".into())));
-    let node_types_one_stream_resolves = crate::core::nodes::NodeTypesOneStreamResolves::new();
-    let refusal = node_types_one_stream_resolves
-        .register_a_type_described_in_this_streams_node_interpreter(
+    let node_types_one_project_resolves = crate::core::nodes::NodeTypesOneProjectResolves::new();
+    let refusal = node_types_one_project_resolves
+        .register_a_type_described_in_this_projects_node_interpreter(
             descriptor,
             crate::core::nodes::HowANodeOfADescribedTypeRuns::AsANodeItsConstructorBuilds(
                 constructor,
@@ -218,8 +218,8 @@ fn assert_refused_by_either_registration(
 
     assert!(factory.descriptor(&path).is_none());
     assert!(factory.port_info(&path).is_none());
-    assert!(node_types_one_stream_resolves.descriptor(&path).is_none());
-    assert!(node_types_one_stream_resolves.port_info(&path).is_none());
+    assert!(node_types_one_project_resolves.descriptor(&path).is_none());
+    assert!(node_types_one_project_resolves.port_info(&path).is_none());
 }
 
 #[test]

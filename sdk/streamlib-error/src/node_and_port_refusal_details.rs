@@ -30,7 +30,7 @@ pub struct OutputPortNotExposedToTheReader {
 
 /// Why a node of a stream does not run, as a refusal names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WhyANodeOfAStreamIsNotRunning {
+pub enum WhyANodeOfAProjectIsNotRunning {
     /// Its stream holds its graph from its document with nothing running: it failed, or its
     /// project is closed or still being prepared.
     HeldFromItsDocument,
@@ -40,7 +40,7 @@ pub enum WhyANodeOfAStreamIsNotRunning {
     NodeFailed,
 }
 
-impl WhyANodeOfAStreamIsNotRunning {
+impl WhyANodeOfAProjectIsNotRunning {
     /// The name the local API's wire spells it with.
     pub fn wire_name(self) -> &'static str {
         match self {

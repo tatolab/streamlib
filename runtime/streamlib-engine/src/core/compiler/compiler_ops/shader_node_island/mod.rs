@@ -380,7 +380,7 @@ fn add_the_member_after_every_member_it_reads(
         .first()
         .ok_or_else(|| Error::NodeNotFound(node_id.to_string()))?;
     let program = graph
-        .node_types_this_stream_resolves()
+        .node_types_this_project_resolves()
         .shader_node_program_of(&node.node_type)
         .ok_or_else(|| {
             the_refusal_of_a_fused_group_not_built(

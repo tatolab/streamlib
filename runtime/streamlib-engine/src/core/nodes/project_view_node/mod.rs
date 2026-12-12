@@ -31,7 +31,7 @@ use crate::core::graph::graph_interface_resolution::{
 use crate::core::graph::input_values::{InputValueRefusal, InputValueRefusalCode};
 use crate::core::graph::{GraphNode, GraphNodePorts};
 use crate::core::nodes::__generated_private::land_the_unlinked_input_values_in_the_input_mailboxes;
-use crate::core::nodes::{DynGeneratedNode, NodeTypesOneStreamResolves};
+use crate::core::nodes::{DynGeneratedNode, NodeTypesOneProjectResolves};
 use crate::core::nodes::{THE_DESCRIPTOR_OF_A_CONSTANT, the_node_type_of_a_graph_input};
 pub use crate::core::pin_value_packing::VIEW_NODE_ARRAY_OUTPUT_ATTRIBUTE_NAME;
 use crate::core::pin_value_packing::{PackedPinValue, pack_pin_value};
@@ -120,11 +120,11 @@ fn the_input_of_an_output_a_panel_writes(port: &TatolabViewDeclaredPort) -> Port
 /// Whether input `input` of a node of `node_type` is the input of an output a panel writes, on a
 /// view this stream's project brings: a setting of the name of one of the type's outputs.
 fn is_the_input_of_an_output_a_panel_writes(
-    node_types: &NodeTypesOneStreamResolves,
+    node_types: &NodeTypesOneProjectResolves,
     node_type: &NodeClassImportPath,
     input: &str,
 ) -> bool {
-    node_types.is_a_view_type_of_this_streams_project(node_type)
+    node_types.is_a_view_type_of_this_comps_project(node_type)
         && node_types.port_info(node_type).is_some_and(|ports| {
             is_among_the_ports_of_a_view_the_input_of_an_output_a_panel_writes(&ports, input)
         })
@@ -167,7 +167,7 @@ fn written_as_a_value(port: &TatolabViewDeclaredPort) -> PinDeclaration {
 /// the input of an output a panel writes, which holds what a panel writes, live, and no saved
 /// value; taking a value off is no refusal.
 pub(crate) fn refuse_a_saved_value_on_the_input_of_an_output_a_panel_writes(
-    node_types: &NodeTypesOneStreamResolves,
+    node_types: &NodeTypesOneProjectResolves,
     node_type: &NodeClassImportPath,
     node_name: &str,
     input: &str,
@@ -191,13 +191,13 @@ pub(crate) fn refuse_a_saved_value_on_the_input_of_an_output_a_panel_writes(
 /// each dropped is logged, naming the node and the input. A node of a type that is no view of
 /// this stream's project keeps every one.
 pub(crate) fn the_saved_values_without_any_on_an_output_a_panel_writes(
-    node_types: &NodeTypesOneStreamResolves,
+    node_types: &NodeTypesOneProjectResolves,
     node_type: &NodeClassImportPath,
     ports: &GraphNodePorts,
     node_name: &str,
     mut pins: serde_json::Map<String, JsonValue>,
 ) -> serde_json::Map<String, JsonValue> {
-    if !node_types.is_a_view_type_of_this_streams_project(node_type) {
+    if !node_types.is_a_view_type_of_this_comps_project(node_type) {
         return pins;
     }
     pins.retain(|input, _| {
@@ -468,7 +468,7 @@ impl ValueSourceNode {
             output_writer.write_bytes_described_by(
                 message.port,
                 &message.payload,
-                output_writer.stream_time_now_ns(),
+                output_writer.project_time_now_ns(),
                 MessageGroupBoundary::StartsGroup,
                 message.payload_descriptor,
             )?;

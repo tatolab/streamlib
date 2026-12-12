@@ -19,7 +19,7 @@ from one_and_two_channel_texture_nodes import (
     PICTURE_HEIGHT,
     PICTURE_WIDTH,
 )
-from one_and_two_channel_texture_streams import (
+from one_and_two_channel_texture_projects import (
     one_and_two_channel_textures_from_a_python_and_a_rust_node,
 )
 
@@ -29,7 +29,7 @@ VALUES_READ_TIMEOUT_SECONDS = 180.0
 
 
 def test_a_python_and_a_rust_node_each_publish_values_a_downstream_node_reads_back(
-    start_tatolabd_running_stream: Callable[..., TatolabdUnderTest],
+    start_tatolabd_running_project: Callable[..., TatolabdUnderTest],
 ):
     """Each of `FRAMES_TO_READ` frames of each texture reads back exactly the values written:
     the Python node's `r32_float` texture and `TensorToTexture`'s `r32_float` one as `[h, w]`
@@ -39,7 +39,7 @@ def test_a_python_and_a_rust_node_each_publish_values_a_downstream_node_reads_ba
     refuses it, and `TensorToTexture` refuses the `[h, w, 1]` and `[h, w, 2]` tensors by their
     shape, so the reader reads nothing.
     """
-    tatolabd = start_tatolabd_running_stream(
+    tatolabd = start_tatolabd_running_project(
         one_and_two_channel_textures_from_a_python_and_a_rust_node
     )
     read = tatolabd.await_marker(

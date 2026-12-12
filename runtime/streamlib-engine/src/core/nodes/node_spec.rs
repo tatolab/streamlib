@@ -59,7 +59,7 @@ impl NodeSpec {
     /// none.
     pub(crate) fn of_a_graph_document_node(
         node_type: NodeClassImportPath,
-        node: &streamlib_project_repository::StreamGraphDocumentNode,
+        node: &streamlib_project_repository::CompGraphDocumentNode,
     ) -> Self {
         let spec = Self::of_the_type(node_type)
             .with_input_values_and_studio_fields(node.input_values.clone(), node.studio.to_map())

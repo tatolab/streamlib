@@ -551,7 +551,7 @@ pub struct ModuleHostTable {
     pub audio_capture_stream_open: unsafe extern "C" fn(
         node_host: *mut c_void,
         request: *const ModuleHostTableAudioCaptureStreamRequest,
-        opened_stream: *mut ModuleHostTableAudioStreamHandle,
+        opened_project: *mut ModuleHostTableAudioStreamHandle,
         opened_format: *mut ModuleHostTableAudioStreamFormat,
         error_message: *mut ModuleHostTableErrorMessage,
     ) -> ModuleHostTableStatus,
@@ -632,7 +632,7 @@ pub struct ModuleHostTable {
     pub audio_playback_stream_open: unsafe extern "C" fn(
         node_host: *mut c_void,
         request: *const ModuleHostTableAudioPlaybackStreamRequest,
-        opened_stream: *mut ModuleHostTableAudioStreamHandle,
+        opened_project: *mut ModuleHostTableAudioStreamHandle,
         opened_playback_stream: *mut ModuleHostTableOpenedAudioPlaybackStream,
         error_message: *mut ModuleHostTableErrorMessage,
     ) -> ModuleHostTableStatus,
@@ -790,7 +790,7 @@ pub struct ModuleHostTable {
     /// a reading of [`ModuleHostTable::monotonic_now_ns`]'s clock; the instant
     /// itself in a real-time stream, and the open step's time while the
     /// stream's clock steps.
-    pub stream_time_ns_of_a_machine_instant:
+    pub project_time_ns_of_a_machine_instant:
         unsafe extern "C" fn(node_host: *mut c_void, machine_instant_ns: i64) -> i64,
     /// Minor 11: the descriptor of the payload a read message carries.
     pub input_message_payload_descriptor: unsafe extern "C" fn(

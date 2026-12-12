@@ -120,12 +120,12 @@ fn a_closed_capture_streams_handle_names_nothing() {
     let (handle, _stream_format) = audio_capture_streams
         .open("microphone", None, Default::default())
         .unwrap();
-    assert!(audio_capture_streams.opened_stream(handle).is_ok());
+    assert!(audio_capture_streams.opened_project(handle).is_ok());
 
     audio_capture_streams.close(handle);
 
     let refusal = audio_capture_streams
-        .opened_stream(handle)
+        .opened_project(handle)
         .err()
         .expect("a closed stream's handle is refused");
     assert!(
@@ -226,12 +226,12 @@ fn a_closed_playback_streams_handle_names_nothing_and_is_never_reused() {
     let (handle, _stream_format, _device_period) = audio_playback_streams
         .open("speaker", None, Default::default())
         .unwrap();
-    assert!(audio_playback_streams.opened_stream(handle).is_ok());
+    assert!(audio_playback_streams.opened_project(handle).is_ok());
 
     audio_playback_streams.close(handle);
 
     let refusal = audio_playback_streams
-        .opened_stream(handle)
+        .opened_project(handle)
         .err()
         .expect("a closed stream's handle is refused");
     assert!(

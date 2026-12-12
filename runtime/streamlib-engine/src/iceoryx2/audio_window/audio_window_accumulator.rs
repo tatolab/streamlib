@@ -197,7 +197,7 @@ impl AudioWindowRateConversion {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AudioWindowStageFlushCause {
     /// A block arrived in another rate or channel count than the run's.
-    SourceChangedFormatMidStream,
+    SourceChangedFormatMidProject,
     /// A block's stamp missed where the previous block ended by more than half
     /// that block's duration.
     BlockArrivedAwayFromWhereThePreviousEnded,
@@ -206,7 +206,7 @@ pub(crate) enum AudioWindowStageFlushCause {
 impl std::fmt::Display for AudioWindowStageFlushCause {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self {
-            AudioWindowStageFlushCause::SourceChangedFormatMidStream => {
+            AudioWindowStageFlushCause::SourceChangedFormatMidProject => {
                 "the source changed format mid-stream"
             }
             AudioWindowStageFlushCause::BlockArrivedAwayFromWhereThePreviousEnded => {
@@ -374,7 +374,7 @@ impl AudioWindowAccumulator {
                 block.first_sample_timestamp_ns.abs_diff(expected) > self.gap_tolerance_ns as u64
             });
         let flush = if source_changed_format {
-            Some(self.flush(AudioWindowStageFlushCause::SourceChangedFormatMidStream))
+            Some(self.flush(AudioWindowStageFlushCause::SourceChangedFormatMidProject))
         } else if arrived_away_from_where_the_last_block_ended {
             Some(self.flush(AudioWindowStageFlushCause::BlockArrivedAwayFromWhereThePreviousEnded))
         } else {

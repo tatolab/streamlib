@@ -437,7 +437,7 @@ def test_a_body_run_as_python_that_changes_its_state_and_raises_keeps_the_state_
     assert keeping.evaluate([2.0], 2) == [2.0], "the call that raised appended nothing it kept"
 
 
-def test_a_body_run_as_python_keeps_no_state_its_stream_cannot_carry():
+def test_a_body_run_as_python_keeps_no_state_its_project_cannot_carry():
     jumping = FunctionNodeBodyRunAsPython(run_as_python(jump_the_count_past_an_f64), "counter", None)
     with pytest.raises(FunctionNodeDoesNotCompile, match="`counter`'s state `calls`"):
         jumping.evaluate([1.0], 0)

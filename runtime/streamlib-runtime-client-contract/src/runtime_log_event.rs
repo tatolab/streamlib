@@ -280,7 +280,7 @@ mod tests {
     /// `stream` is additive: a record written before it existed still parses, as
     /// one no stream emitted.
     #[test]
-    fn a_record_carrying_no_stream_parses_as_one_no_stream_emitted() {
+    fn a_record_carrying_no_project_parses_as_one_no_project_emitted() {
         let line = r#"{"schema_version":1,"host_ts":1,"runtime_id":"Rabc","source":"rust","level":"info","message":"m","target":"t","intercepted":false}"#;
         let ev: RuntimeLogEvent =
             serde_json::from_str(line).expect("a record without a stream parses");

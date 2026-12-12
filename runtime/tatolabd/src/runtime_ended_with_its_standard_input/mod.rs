@@ -18,7 +18,7 @@ pub(crate) fn end_the_runtime_once_its_standard_input_closes(
         .name("standard-input-watch".to_owned())
         .spawn(move || {
             let how_it_closed = read_until_it_closes(standard_input);
-            let _ = streamlib::sdk::runtime_control::request_the_shutdown_of_every_loaded_stream(
+            let _ = streamlib::sdk::runtime_control::request_the_shutdown_of_every_loaded_project(
                 &format!(
                     "the runtime's standard input {how_it_closed}: the app that started it is gone"
                 ),

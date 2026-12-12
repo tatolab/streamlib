@@ -3,15 +3,15 @@
 
 use serde_json::{Map, Value, json};
 use streamlib_project_repository::{
-    GRAPH_INPUT_NODE_TYPE, GRAPH_OUTPUT_NODE_TYPE, STREAM_FRAGMENT_NODE_TYPE, StreamGraphDocument,
-    StreamGraphDocumentLink, StreamGraphDocumentLinkEnd, StreamGraphDocumentNode,
-    StreamGraphLevelOfAPlacedStream, StreamGraphOperation,
+    COMP_NODE_TYPE, CompGraphDocument, CompGraphDocumentLink, CompGraphDocumentLinkEnd,
+    CompGraphDocumentNode, CompGraphLevelOfAPlacedComp, CompGraphOperation, GRAPH_INPUT_NODE_TYPE,
+    GRAPH_OUTPUT_NODE_TYPE,
 };
 use uuid::Uuid;
 
-const MAIN_STREAM: &str = "00000000-0000-4000-8000-000000000001";
-const LOOK_STREAM: &str = "00000000-0000-4000-8000-000000000002";
-const GRAIN_STREAM: &str = "00000000-0000-4000-8000-000000000003";
+const MAIN_COMP: &str = "00000000-0000-4000-8000-000000000001";
+const LOOK_PROJECT: &str = "00000000-0000-4000-8000-000000000002";
+const GRAIN_PROJECT: &str = "00000000-0000-4000-8000-000000000003";
 const SOURCE: &str = "00000000-0000-4000-8000-00000000000a";
 const LOOK: &str = "00000000-0000-4000-8000-00000000000b";
 const SINK: &str = "00000000-0000-4000-8000-00000000000c";
@@ -39,19 +39,19 @@ fn a_node(id: &str, name: &str) -> Value {
 }
 
 fn a_placement_of(id: &str, name: &str, stream: &str) -> Value {
-    json!({ "id": id, "name": name, "type": STREAM_FRAGMENT_NODE_TYPE,
+    json!({ "id": id, "name": name, "type": COMP_NODE_TYPE,
             "input_values": { "comp": { "asset": stream } } })
 }
 
 /// `source -> look -> sink` and `source -> look-again -> preview`, both placing `look`.
-fn main_placing_look_twice() -> StreamGraphDocument {
-    StreamGraphDocument::from_value(json!({
-        "asset": MAIN_STREAM,
+fn main_placing_look_twice() -> CompGraphDocument {
+    CompGraphDocument::from_value(json!({
+        "asset": MAIN_COMP,
         "nodes": [
             a_node(SOURCE, "source"),
-            a_placement_of(LOOK, "look", LOOK_STREAM),
+            a_placement_of(LOOK, "look", LOOK_PROJECT),
             a_node(SINK, "sink"),
-            a_placement_of(LOOK_AGAIN, "look-again", LOOK_STREAM),
+            a_placement_of(LOOK_AGAIN, "look-again", LOOK_PROJECT),
             a_node(PREVIEW, "preview"),
         ],
         "links": [
@@ -65,15 +65,15 @@ fn main_placing_look_twice() -> StreamGraphDocument {
 }
 
 /// `video -> blur -> tint -> graded`, with `grain` placed beside `tint`.
-fn look() -> StreamGraphDocument {
-    StreamGraphDocument::from_value(json!({
-        "asset": LOOK_STREAM,
+fn look() -> CompGraphDocument {
+    CompGraphDocument::from_value(json!({
+        "asset": LOOK_PROJECT,
         "nodes": [
             { "id": LOOK_INPUT, "name": "video", "type": GRAPH_INPUT_NODE_TYPE,
               "input_values": { "port": "video", "pin_type": { "type": "texture" } } },
             a_node(BLUR, "blur"),
             a_node(TINT, "tint"),
-            a_placement_of(GRAIN_PLACED_IN_LOOK, "grain", GRAIN_STREAM),
+            a_placement_of(GRAIN_PLACED_IN_LOOK, "grain", GRAIN_PROJECT),
             { "id": LOOK_OUTPUT, "name": "graded", "type": GRAPH_OUTPUT_NODE_TYPE,
               "input_values": { "port": "graded", "pin_type": { "type": "texture" } } },
         ],
@@ -86,28 +86,28 @@ fn look() -> StreamGraphDocument {
     .unwrap()
 }
 
-fn grain() -> StreamGraphDocument {
-    StreamGraphDocument::from_value(json!({
-        "asset": GRAIN_STREAM,
+fn grain() -> CompGraphDocument {
+    CompGraphDocument::from_value(json!({
+        "asset": GRAIN_PROJECT,
         "nodes": [a_node(NOISE, "noise")],
         "links": [],
     }))
     .unwrap()
 }
 
-fn the_project_stream(stream: Uuid) -> Result<StreamGraphDocument, String> {
+fn the_project_comp(stream: Uuid) -> Result<CompGraphDocument, String> {
     match stream.to_string().as_str() {
-        LOOK_STREAM => Ok(look()),
-        GRAIN_STREAM => Ok(grain()),
+        LOOK_PROJECT => Ok(look()),
+        GRAIN_PROJECT => Ok(grain()),
         _ => Err(format!("the project holds no stream {stream}")),
     }
 }
 
-fn the_level(path: &[Uuid]) -> Result<StreamGraphLevelOfAPlacedStream, String> {
-    main_placing_look_twice().the_level_a_path_of_placed_streams_reaches(
-        uuid(MAIN_STREAM),
+fn the_level(path: &[Uuid]) -> Result<CompGraphLevelOfAPlacedComp, String> {
+    main_placing_look_twice().the_level_a_path_of_placed_comps_reaches(
+        uuid(MAIN_COMP),
         path,
-        &mut the_project_stream,
+        &mut the_project_comp,
     )
 }
 
@@ -115,8 +115,8 @@ fn drawn_inside(placing_node: &str, own: &str) -> Uuid {
     Uuid::new_v5(&uuid(placing_node), uuid(own).as_bytes())
 }
 
-fn a_plain_node(id: Uuid, name: &str) -> StreamGraphDocumentNode {
-    StreamGraphDocumentNode {
+fn a_plain_node(id: Uuid, name: &str) -> CompGraphDocumentNode {
+    CompGraphDocumentNode {
         id,
         name: name.to_owned(),
         node_type: format!("looks.nodes:{name}"),
@@ -132,14 +132,14 @@ fn a_document_link(
     source_port: &str,
     target: Uuid,
     target_port: &str,
-) -> StreamGraphDocumentLink {
-    StreamGraphDocumentLink {
-        source: StreamGraphDocumentLinkEnd {
+) -> CompGraphDocumentLink {
+    CompGraphDocumentLink {
+        source: CompGraphDocumentLinkEnd {
             node: source,
             port: source_port.to_owned(),
             member: None,
         },
-        target: StreamGraphDocumentLinkEnd {
+        target: CompGraphDocumentLinkEnd {
             node: target,
             port: target_port.to_owned(),
             member: None,
@@ -148,9 +148,9 @@ fn a_document_link(
 }
 
 fn applied_with_its_undo_checked(
-    document: &StreamGraphDocument,
-    operation: &StreamGraphOperation,
-) -> StreamGraphDocument {
+    document: &CompGraphDocument,
+    operation: &CompGraphOperation,
+) -> CompGraphDocument {
     let mut applied = document.clone();
     applied.apply(operation).unwrap();
     let mut undone = applied.clone();
@@ -164,10 +164,10 @@ fn applied_with_its_undo_checked(
 }
 
 /// The edit `operation_as_drawn` makes at `level`, applied to the placed stream's own document.
-fn the_placed_stream_edited(
-    level: &StreamGraphLevelOfAPlacedStream,
-    operation_as_drawn: StreamGraphOperation,
-) -> (StreamGraphOperation, StreamGraphDocument) {
+fn the_placed_comp_edited(
+    level: &CompGraphLevelOfAPlacedComp,
+    operation_as_drawn: CompGraphOperation,
+) -> (CompGraphOperation, CompGraphDocument) {
     let operation = level
         .the_operation_on_the_document(operation_as_drawn)
         .unwrap();
@@ -176,11 +176,11 @@ fn the_placed_stream_edited(
 }
 
 #[test]
-fn a_level_ending_at_a_placed_stream_is_that_streams_document_drawn_under_the_placements_uuids() {
+fn a_level_ending_at_a_placed_comp_is_that_comps_document_drawn_under_the_placements_uuids() {
     let level = the_level(&[uuid(LOOK)]).unwrap();
 
-    assert_eq!(level.stream, uuid(LOOK_STREAM));
-    assert!(!level.is_the_streams_own_level());
+    assert_eq!(level.stream, uuid(LOOK_PROJECT));
+    assert!(!level.is_the_projects_own_level());
     assert_eq!(level.document.to_value(), look().to_value());
     let drawn = level.the_document_as_drawn().unwrap();
     assert_eq!(drawn.node(drawn_inside(LOOK, BLUR)).unwrap().name, "blur");
@@ -192,18 +192,18 @@ fn a_level_ending_at_a_placed_stream_is_that_streams_document_drawn_under_the_pl
         "video"
     )));
     let own_level = the_level(&[]).unwrap();
-    assert!(own_level.is_the_streams_own_level());
-    assert_eq!(own_level.stream, uuid(MAIN_STREAM));
+    assert!(own_level.is_the_projects_own_level());
+    assert_eq!(own_level.stream, uuid(MAIN_COMP));
 }
 
 #[test]
-fn a_node_added_wired_and_configured_at_a_placed_level_lands_in_the_placed_stream_and_undoes() {
+fn a_node_added_wired_and_configured_at_a_placed_level_lands_in_the_placed_comp_and_undoes() {
     let level = the_level(&[uuid(LOOK)]).unwrap();
     let speck = Uuid::from_u128(0x200);
 
-    let (add, added) = the_placed_stream_edited(
+    let (add, added) = the_placed_comp_edited(
         &level,
-        StreamGraphOperation::AddNode {
+        CompGraphOperation::AddNode {
             node: a_plain_node(speck, "speck"),
             links: vec![a_document_link(
                 drawn_inside(LOOK, TINT),
@@ -222,7 +222,7 @@ fn a_node_added_wired_and_configured_at_a_placed_level_lands_in_the_placed_strea
     );
     assert_eq!(
         level.the_operation_as_drawn(&add, &added).unwrap(),
-        StreamGraphOperation::AddNode {
+        CompGraphOperation::AddNode {
             node: a_plain_node(drawn_inside(LOOK, &speck.to_string()), "speck"),
             links: vec![a_document_link(
                 drawn_inside(LOOK, TINT),
@@ -234,9 +234,9 @@ fn a_node_added_wired_and_configured_at_a_placed_level_lands_in_the_placed_strea
         "the answer names the added node as the placing stream draws it"
     );
 
-    let (_, configured) = the_placed_stream_edited(
+    let (_, configured) = the_placed_comp_edited(
         &level,
-        StreamGraphOperation::SetNodeConfig {
+        CompGraphOperation::SetNodeConfig {
             node: drawn_inside(LOOK, BLUR),
             from: json!({ "strength": 1 }),
             to: json!({ "strength": 5 }),
@@ -253,9 +253,9 @@ fn a_config_naming_a_node_uuid_at_a_placed_level_is_kept_as_it_was_sent() {
     let level = the_level(&[uuid(LOOK)]).unwrap();
     let drawn_tint = drawn_inside(LOOK, TINT).to_string();
 
-    let (configure, configured) = the_placed_stream_edited(
+    let (configure, configured) = the_placed_comp_edited(
         &level,
-        StreamGraphOperation::SetNodeConfig {
+        CompGraphOperation::SetNodeConfig {
             node: drawn_inside(LOOK, BLUR),
             from: json!({ "strength": 1 }),
             to: json!({ "strength": 1, "follows": drawn_tint }),
@@ -269,7 +269,7 @@ fn a_config_naming_a_node_uuid_at_a_placed_level_is_kept_as_it_was_sent() {
         level
             .the_operation_as_drawn(&configure, &configured)
             .unwrap(),
-        StreamGraphOperation::SetNodeConfig {
+        CompGraphOperation::SetNodeConfig {
             node: drawn_inside(LOOK, BLUR),
             from: json!({ "strength": 1 }),
             to: json!({ "strength": 1, "follows": drawn_tint }),
@@ -279,13 +279,13 @@ fn a_config_naming_a_node_uuid_at_a_placed_level_is_kept_as_it_was_sent() {
     let speck = Uuid::from_u128(0x201);
     let mut speck_naming_tint = a_plain_node(speck, "speck");
     speck_naming_tint.input_values = Map::from_iter([("follows".to_owned(), json!(TINT))]);
-    let add = StreamGraphOperation::AddNode {
+    let add = CompGraphOperation::AddNode {
         node: speck_naming_tint,
         links: Vec::new(),
     };
     let mut added = level.document.clone();
     added.apply(&add).unwrap();
-    let StreamGraphOperation::AddNode { node, .. } =
+    let CompGraphOperation::AddNode { node, .. } =
         level.the_operation_as_drawn(&add, &added).unwrap()
     else {
         panic!("an add is drawn as an add");
@@ -309,12 +309,12 @@ fn studio_metadata_naming_a_node_uuid_at_a_placed_level_is_kept_as_it_was_sent()
         .metadata
         .insert("id".to_owned(), json!(drawn_tint));
     let add = level
-        .the_operation_on_the_document(StreamGraphOperation::AddNode {
+        .the_operation_on_the_document(CompGraphOperation::AddNode {
             node: speck_naming_drawn_tint,
             links: Vec::new(),
         })
         .unwrap();
-    let StreamGraphOperation::AddNode { node, .. } = &add else {
+    let CompGraphOperation::AddNode { node, .. } = &add else {
         panic!("an add is made as an add");
     };
     assert_eq!(node.studio.metadata["id"], json!(drawn_tint));
@@ -324,13 +324,13 @@ fn studio_metadata_naming_a_node_uuid_at_a_placed_level_is_kept_as_it_was_sent()
         .studio
         .metadata
         .insert("id".to_owned(), json!(TINT));
-    let add = StreamGraphOperation::AddNode {
+    let add = CompGraphOperation::AddNode {
         node: speck_naming_tint,
         links: Vec::new(),
     };
     let mut added = level.document.clone();
     added.apply(&add).unwrap();
-    let StreamGraphOperation::AddNode { node, .. } =
+    let CompGraphOperation::AddNode { node, .. } =
         level.the_operation_as_drawn(&add, &added).unwrap()
     else {
         panic!("an add is drawn as an add");
@@ -339,12 +339,12 @@ fn studio_metadata_naming_a_node_uuid_at_a_placed_level_is_kept_as_it_was_sent()
 }
 
 #[test]
-fn a_name_at_a_placed_level_clashes_only_with_a_name_of_the_placed_stream() {
+fn a_name_at_a_placed_level_clashes_only_with_a_name_of_the_placed_comp() {
     let level = the_level(&[uuid(LOOK)]).unwrap();
     let mut placed = level.document.clone();
 
     let named_as_mains_sink = level
-        .the_operation_on_the_document(StreamGraphOperation::AddNode {
+        .the_operation_on_the_document(CompGraphOperation::AddNode {
             node: a_plain_node(Uuid::from_u128(0x201), "sink"),
             links: Vec::new(),
         })
@@ -352,7 +352,7 @@ fn a_name_at_a_placed_level_clashes_only_with_a_name_of_the_placed_stream() {
     applied_with_its_undo_checked(&placed, &named_as_mains_sink);
 
     let named_as_blur = level
-        .the_operation_on_the_document(StreamGraphOperation::AddNode {
+        .the_operation_on_the_document(CompGraphOperation::AddNode {
             node: a_plain_node(Uuid::from_u128(0x202), "blur"),
             links: Vec::new(),
         })
@@ -363,7 +363,7 @@ fn a_name_at_a_placed_level_clashes_only_with_a_name_of_the_placed_stream() {
 }
 
 #[test]
-fn removing_a_placed_streams_output_takes_its_links_out_in_every_placement_and_undoes() {
+fn removing_a_placed_comps_output_takes_its_links_out_in_every_placement_and_undoes() {
     let level = the_level(&[uuid(LOOK)]).unwrap();
     let main = main_placing_look_twice();
     let graph_output = level
@@ -371,9 +371,9 @@ fn removing_a_placed_streams_output_takes_its_links_out_in_every_placement_and_u
         .unwrap()
         .node(drawn_inside(LOOK, LOOK_OUTPUT))
         .unwrap();
-    let (_, removed) = the_placed_stream_edited(
+    let (_, removed) = the_placed_comp_edited(
         &level,
-        StreamGraphOperation::RemoveNode {
+        CompGraphOperation::RemoveNode {
             links: vec![a_document_link(
                 drawn_inside(LOOK, TINT),
                 "video",
@@ -385,12 +385,12 @@ fn removing_a_placed_streams_output_takes_its_links_out_in_every_placement_and_u
     );
 
     assert_eq!(
-        main.each_node_placing_the_stream(uuid(LOOK_STREAM)),
+        main.each_node_placing_the_project(uuid(LOOK_PROJECT)),
         [uuid(LOOK), uuid(LOOK_AGAIN)]
     );
     let carry = main
-        .the_links_carried_onto_the_ports_of_a_placed_stream(
-            uuid(LOOK_STREAM),
+        .the_links_carried_onto_the_ports_of_a_placed_comp(
+            uuid(LOOK_PROJECT),
             &level.document,
             &removed,
         )
@@ -409,12 +409,12 @@ fn removing_a_placed_streams_output_takes_its_links_out_in_every_placement_and_u
 }
 
 #[test]
-fn renaming_a_placed_streams_port_carries_the_links_in_every_placement_to_the_new_name() {
+fn renaming_a_placed_comps_port_carries_the_links_in_every_placement_to_the_new_name() {
     let level = the_level(&[uuid(LOOK)]).unwrap();
     let main = main_placing_look_twice();
-    let (_, renamed) = the_placed_stream_edited(
+    let (_, renamed) = the_placed_comp_edited(
         &level,
-        StreamGraphOperation::SetNodeConfig {
+        CompGraphOperation::SetNodeConfig {
             node: drawn_inside(LOOK, LOOK_OUTPUT),
             from: json!({ "port": "graded", "pin_type": { "type": "texture" } }),
             to: json!({ "port": "toned", "pin_type": { "type": "texture" } }),
@@ -422,8 +422,8 @@ fn renaming_a_placed_streams_port_carries_the_links_in_every_placement_to_the_ne
     );
 
     let carry = main
-        .the_links_carried_onto_the_ports_of_a_placed_stream(
-            uuid(LOOK_STREAM),
+        .the_links_carried_onto_the_ports_of_a_placed_comp(
+            uuid(LOOK_PROJECT),
             &level.document,
             &renamed,
         )
@@ -441,7 +441,7 @@ fn renaming_a_placed_streams_port_carries_the_links_in_every_placement_to_the_ne
         ]
     );
     let config_only = level
-        .the_operation_on_the_document(StreamGraphOperation::SetNodeConfig {
+        .the_operation_on_the_document(CompGraphOperation::SetNodeConfig {
             node: drawn_inside(LOOK, BLUR),
             from: json!({ "strength": 1 }),
             to: json!({ "strength": 4 }),
@@ -450,8 +450,8 @@ fn renaming_a_placed_streams_port_carries_the_links_in_every_placement_to_the_ne
     let mut blur_changed = level.document.clone();
     blur_changed.apply(&config_only).unwrap();
     assert_eq!(
-        main.the_links_carried_onto_the_ports_of_a_placed_stream(
-            uuid(LOOK_STREAM),
+        main.the_links_carried_onto_the_ports_of_a_placed_comp(
+            uuid(LOOK_PROJECT),
             &level.document,
             &blur_changed
         )
@@ -462,20 +462,20 @@ fn renaming_a_placed_streams_port_carries_the_links_in_every_placement_to_the_ne
 }
 
 #[test]
-fn a_stream_placed_inside_a_placed_stream_is_reached_through_the_path_of_both() {
+fn a_comp_placed_inside_a_placed_comp_is_reached_through_the_path_of_both() {
     let grain_drawn_in_main = drawn_inside(LOOK, GRAIN_PLACED_IN_LOOK);
 
     let level = the_level(&[uuid(LOOK), grain_drawn_in_main]).unwrap();
 
-    assert_eq!(level.stream, uuid(GRAIN_STREAM));
+    assert_eq!(level.stream, uuid(GRAIN_PROJECT));
     let noise_drawn_in_main = Uuid::new_v5(
         &uuid(LOOK),
         Uuid::new_v5(&uuid(GRAIN_PLACED_IN_LOOK), uuid(NOISE).as_bytes()).as_bytes(),
     );
     assert_eq!(level.the_drawn_uuid_of(uuid(NOISE)), noise_drawn_in_main);
-    let (_, configured) = the_placed_stream_edited(
+    let (_, configured) = the_placed_comp_edited(
         &level,
-        StreamGraphOperation::SetNodeConfig {
+        CompGraphOperation::SetNodeConfig {
             node: noise_drawn_in_main,
             from: json!({ "strength": 1 }),
             to: json!({ "strength": 9 }),
@@ -491,15 +491,15 @@ fn a_stream_placed_inside_a_placed_stream_is_reached_through_the_path_of_both() 
 fn a_path_through_an_import_a_generators_output_or_a_plain_node_is_refused() {
     let generated = "00000000-0000-4000-8000-000000000400";
     let imported = "00000000-0000-4000-8000-000000000401";
-    let main = StreamGraphDocument::from_value(json!({
-        "asset": MAIN_STREAM,
+    let main = CompGraphDocument::from_value(json!({
+        "asset": MAIN_COMP,
         "nodes": [
             { "id": generated, "name": "soft-look", "type": "generators.looks:soft_look",
               "fragment": { "nodes": [
                   { "id": "00000000-0000-4000-8000-000000000402", "name": "blur",
                     "type": "looks.nodes:blur" }
               ], "links": [] } },
-            { "id": imported, "name": "camera-rig", "type": STREAM_FRAGMENT_NODE_TYPE,
+            { "id": imported, "name": "camera-rig", "type": COMP_NODE_TYPE,
               "input_values": { "comp": { "asset": "00000000-0000-4000-8000-000000000500",
                                       "from": "00000000-0000-4000-8000-000000000501" } } },
             a_node(SINK, "sink"),
@@ -509,10 +509,10 @@ fn a_path_through_an_import_a_generators_output_or_a_plain_node_is_refused() {
     .unwrap();
     let reached = |node: &str| {
         main.clone()
-            .the_level_a_path_of_placed_streams_reaches(
-                uuid(MAIN_STREAM),
+            .the_level_a_path_of_placed_comps_reaches(
+                uuid(MAIN_COMP),
                 &[uuid(node)],
-                &mut the_project_stream,
+                &mut the_project_comp,
             )
             .unwrap_err()
     };

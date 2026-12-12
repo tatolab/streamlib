@@ -20,10 +20,10 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 
 use uuid::Uuid;
 
+use crate::comp_graph_transaction_executor::ProjectsTheRuntimeHolds;
 use crate::control_operation_dispatcher::the_refusal_of_a_reach_for_a_node;
 use crate::control_operation_dispatcher::{ControlOperationDispatcher, ControlOperationRefusal};
 use crate::refusal_code_and_place::RefusalCodeAndPlace;
-use crate::stream_graph_transaction_executor::StreamsTheRuntimeHolds;
 
 fn the_declared_port_on_the_wire(port: &TatolabViewDeclaredPort) -> ProjectViewDeclaredPort {
     ProjectViewDeclaredPort {
@@ -160,9 +160,9 @@ impl ControlOperationDispatcher {
                 },
             )));
         }
-        let listings = self.operations_on_the_loaded_streams.list_open_projects();
-        let (_, project_id, comp) = StreamsTheRuntimeHolds::listed_in(&listings)
-            .the_stream_or_the_comp_named(stream)
+        let listings = self.operations_on_the_loaded_projects.list_open_projects();
+        let (_, project_id, comp) = ProjectsTheRuntimeHolds::listed_in(&listings)
+            .the_comp_or_the_comp_named(stream)
             .map_err(|runtime_words| {
                 ControlOperationRefusal::coded(
                     RefusalCodeAndPlace::coded(ControlOperationRefusalCode::CompNotFound),
@@ -195,7 +195,7 @@ impl ControlOperationDispatcher {
         comp: Uuid,
     ) -> Result<String, ControlOperationRefusal> {
         let rendered = self
-            .the_stream_a_call_names(action_name, project_id)?
+            .the_comp_a_call_names(action_name, project_id)?
             .to_json_async()
             .await
             .map_err(|refusal| {
@@ -224,7 +224,7 @@ impl ControlOperationDispatcher {
         input: &str,
         comp_name: Option<String>,
     ) -> Result<TopLevelGraphInputDeclaringAStreamInput, ControlOperationRefusal> {
-        self.the_stream_a_call_names(action_name, project_id)?
+        self.the_comp_a_call_names(action_name, project_id)?
             .the_top_level_graph_input_declaring(input.to_owned(), comp_name)
             .await
             .map_err(|refusal| the_refusal_of_a_reach_for_a_node(action_name, refusal))

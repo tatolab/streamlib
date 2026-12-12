@@ -52,7 +52,7 @@ impl AProjectOnDisk {
             .unwrap();
     }
 
-    fn created_stream(&mut self, path: &str, display_name: &str) -> Uuid {
+    fn created_project(&mut self, path: &str, display_name: &str) -> Uuid {
         let applied = self
             .apply(ProjectAssetAction::CreateComp {
                 path: path.to_owned(),
@@ -61,15 +61,16 @@ impl AProjectOnDisk {
             .unwrap();
         match &applied.transaction.operations[..] {
             [
-                ProjectOperation::StreamDocument(
-                    ProjectCompDocumentOperation::CreateCompDocument { comp: stream, .. },
-                ),
+                ProjectOperation::CompDocument(ProjectCompDocumentOperation::CreateCompDocument {
+                    comp: stream,
+                    ..
+                }),
             ] => *stream,
             other => panic!("a create records one created document, not {other:?}"),
         }
     }
 
-    fn stream_assets(&self) -> Vec<Uuid> {
+    fn comp_assets(&self) -> Vec<Uuid> {
         self.repository
             .assets()
             .unwrap()
@@ -82,7 +83,7 @@ impl AProjectOnDisk {
     fn display_name_of(&self, stream: Uuid) -> Option<String> {
         ProjectRepository::open(self.repository.project_directory())
             .unwrap()
-            .stream_graph_document(stream)
+            .comp_graph_document(stream)
             .unwrap()
             .display_name()
             .map(str::to_owned)
@@ -97,20 +98,20 @@ fn a_person() -> ProjectTransactionAuthor {
 }
 
 #[test]
-fn a_created_stream_is_a_stream_asset_shown_under_its_display_name_until_its_undo() {
+fn a_created_comp_is_a_comp_asset_shown_under_its_display_name_until_its_undo() {
     let mut project = AProjectOnDisk::new();
 
-    let stream = project.created_stream("comps/preview.comp.json", "  Preview  ");
+    let stream = project.created_project("comps/preview.comp.json", "  Preview  ");
 
-    assert_eq!(project.stream_assets(), vec![stream]);
+    assert_eq!(project.comp_assets(), vec![stream]);
     assert_eq!(project.display_name_of(stream).as_deref(), Some("Preview"));
-    let document = project.repository.stream_graph_document(stream).unwrap();
+    let document = project.repository.comp_graph_document(stream).unwrap();
     assert!(document.nodes().is_empty());
     assert!(document.links().is_empty());
 
     project.undo();
 
-    assert!(project.stream_assets().is_empty());
+    assert!(project.comp_assets().is_empty());
     assert!(
         !project
             .repository
@@ -121,31 +122,29 @@ fn a_created_stream_is_a_stream_asset_shown_under_its_display_name_until_its_und
 }
 
 #[test]
-fn a_deleted_stream_leaves_the_project_and_its_undo_restores_it_as_it_was() {
+fn a_deleted_comp_leaves_the_project_and_its_undo_restores_it_as_it_was() {
     let mut project = AProjectOnDisk::new();
-    let stream = project.created_stream("comps/preview.comp.json", "Preview");
+    let stream = project.created_project("comps/preview.comp.json", "Preview");
 
     project
-        .apply(ProjectAssetAction::DeleteComp {
-            stream_asset: stream,
-        })
+        .apply(ProjectAssetAction::DeleteComp { comp_asset: stream })
         .unwrap();
-    assert!(project.stream_assets().is_empty());
+    assert!(project.comp_assets().is_empty());
 
     project.undo();
 
-    assert_eq!(project.stream_assets(), vec![stream]);
+    assert_eq!(project.comp_assets(), vec![stream]);
     assert_eq!(project.display_name_of(stream).as_deref(), Some("Preview"));
 }
 
 #[test]
 fn a_display_name_is_written_in_the_graph_document_and_its_undo_writes_the_earlier_one() {
     let mut project = AProjectOnDisk::new();
-    let stream = project.created_stream("comps/preview.comp.json", "Preview");
+    let stream = project.created_project("comps/preview.comp.json", "Preview");
 
     project
         .apply(ProjectAssetAction::SetCompDisplayName {
-            stream_asset: stream,
+            comp_asset: stream,
             display_name: "Front camera".to_owned(),
         })
         .unwrap();
@@ -160,13 +159,13 @@ fn a_display_name_is_written_in_the_graph_document_and_its_undo_writes_the_earli
 }
 
 #[test]
-fn a_display_name_that_shows_nothing_and_a_stream_the_project_does_not_hold_are_refused() {
+fn a_display_name_that_shows_nothing_and_a_comp_the_project_does_not_hold_are_refused() {
     let mut project = AProjectOnDisk::new();
-    let stream = project.created_stream("comps/preview.comp.json", "Preview");
+    let stream = project.created_project("comps/preview.comp.json", "Preview");
 
     assert!(matches!(
         project.apply(ProjectAssetAction::SetCompDisplayName {
-            stream_asset: stream,
+            comp_asset: stream,
             display_name: "   ".to_owned(),
         }),
         Err(ProjectRepositoryRefusal::DisplayNameShowsNothing(_))
@@ -181,8 +180,8 @@ fn a_display_name_that_shows_nothing_and_a_stream_the_project_does_not_hold_are_
     let unheld = Uuid::new_v4();
     assert!(matches!(
         project.apply(ProjectAssetAction::DeleteComp {
-            stream_asset: unheld
+            comp_asset: unheld
         }),
-        Err(ProjectRepositoryRefusal::NoSuchStream(asset)) if asset == unheld
+        Err(ProjectRepositoryRefusal::NoSuchProject(asset)) if asset == unheld
     ));
 }

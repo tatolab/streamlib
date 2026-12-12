@@ -134,7 +134,7 @@ mod tests {
     }
 
     #[test]
-    fn a_streams_record_names_its_stream_between_the_runtime_and_the_source() {
+    fn a_projects_record_names_its_project_between_the_runtime_and_the_source() {
         let mut event = a_rust_info_record_of_runtime_rabc("tatolabd", "Creating Runner");
         event.project_id = Some("main".to_string());
 

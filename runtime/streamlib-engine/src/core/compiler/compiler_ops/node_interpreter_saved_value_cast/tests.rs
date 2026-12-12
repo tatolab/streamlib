@@ -17,22 +17,22 @@ fn conversion() -> NodeClassImportPath {
 fn where_a_stub_interpreter_running(
     body: &str,
     project_directory: &tempfile::TempDir,
-) -> WhereAConversionRunsOutOfStream {
+) -> WhereAConversionRunsOutOfProject {
     let interpreter = project_directory.path().join("stub-python");
     crate::core::test_support::write_an_executable_script_from_a_child_process(
         &interpreter,
         &format!("#!/bin/sh\n{body}\n"),
     );
-    WhereAConversionRunsOutOfStream {
-        stream_environment: StreamEnvironment {
+    WhereAConversionRunsOutOfProject {
+        project_environment: ProjectEnvironment {
             project_directory: project_directory.path().to_path_buf(),
             interpreter,
         },
         lend_directory: Arc::new(PathBuf::from("/opt/tatolab/lib/tatolab/lend")),
-        the_stream_it_belongs_to: LoadedStreamAHelperProcessBelongsTo {
-            stream_tag: crate::core::runtime::LoadedStreamTag::next_in_this_process()
+        the_project_it_belongs_to: LoadedProjectAHelperProcessBelongsTo {
+            project_tag: crate::core::runtime::LoadedProjectTag::next_in_this_process()
                 .expect("a fresh stream tag"),
-            shutdown_escalation: crate::core::runtime::ShutdownEscalationOfOneStream::default(),
+            shutdown_escalation: crate::core::runtime::ShutdownEscalationOfOneProject::default(),
         },
         interrupted_by_the_host: Arc::new(AtomicBool::new(false)),
     }
@@ -72,7 +72,7 @@ fn the_cast_names_the_conversion_and_a_request_file_holding_its_input_and_the_sa
     let command = saved_value_cast_command(
         &conversion(),
         request_file.path(),
-        &where_it_runs.stream_environment,
+        &where_it_runs.project_environment,
         &where_it_runs.lend_directory,
     )
     .expect("the command builds");

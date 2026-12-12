@@ -62,7 +62,7 @@ pub(crate) fn spawn_node(
             .map(|n| n.node_type().clone());
         proc_type
             .as_ref()
-            .and_then(|ident| graph.node_types_this_stream_resolves().descriptor(ident))
+            .and_then(|ident| graph.node_types_this_project_resolves().descriptor(ident))
             .map(|d| d.runtime.clone())
             .unwrap_or(NodeRuntime::Rust)
     };
@@ -94,7 +94,7 @@ pub(crate) fn spawn_node(
             graph.traversal().v(&proc_id_clone).first().ok_or_else(|| {
                 Error::NodeNotFound(format!("Node '{}' not found", proc_id_clone))
             })?;
-        scheduling_strategy_for_node(graph.node_types_this_stream_resolves(), node)
+        scheduling_strategy_for_node(graph.node_types_this_project_resolves(), node)
     };
 
     let runtime_label = match runtime {
@@ -147,7 +147,7 @@ fn spawn_dedicated_thread(
         let node_type = node.node_type().clone();
         (
             NodeInstanceWithItsOutOfProcessLinkWiring::from(
-                graph.node_types_this_stream_resolves().create(node)?,
+                graph.node_types_this_project_resolves().create(node)?,
             ),
             node_type,
         )
@@ -158,14 +158,14 @@ fn spawn_dedicated_thread(
         .lock()
         .iceoryx2_output_writer_inner()
     {
-        output_writer_inner.reach_the_stream_clock(Arc::clone(&runtime_ctx.stream_clock));
+        output_writer_inner.reach_the_project_clock(Arc::clone(&runtime_ctx.project_clock));
     }
     if let Some(input_mailboxes_inner) = node_to_attach
         .node_instance
         .lock()
         .iceoryx2_input_mailboxes_inner()
     {
-        input_mailboxes_inner.reach_the_stream_clock(Arc::clone(&runtime_ctx.stream_clock));
+        input_mailboxes_inner.reach_the_project_clock(Arc::clone(&runtime_ctx.project_clock));
         input_mailboxes_inner.reach_the_claim_of_the_pooled_gpu_frames_its_bundles_hold(
             runtime_ctx
                 .gpu
@@ -183,8 +183,8 @@ fn spawn_dedicated_thread(
     let thread = std::thread::Builder::new()
         .stack_size(8 * 1024 * 1024)
         .spawn(move || {
-            let _entered_the_streams_log_route = runtime_ctx_clone
-                .this_streams_log_route()
+            let _entered_the_projects_log_route = runtime_ctx_clone
+                .this_projects_log_route()
                 .enter_on_this_thread();
             let current_thread = std::thread::current();
             let thread_id = current_thread.id();
@@ -396,9 +396,10 @@ fn spawn_dedicated_thread(
                     if execution_the_node_runs_in == ProcessExecution::Manual
                         && !step_progress.stands_outside_the_step_barrier()
                     {
-                        let admitted = runtime_ctx_clone.stream_clock.admit_unless_it_steps(|| {
-                            step_progress.note_it_paces_its_own_callbacks()
-                        });
+                        let admitted =
+                            runtime_ctx_clone.project_clock.admit_unless_it_steps(|| {
+                                step_progress.note_it_paces_its_own_callbacks()
+                            });
                         if !admitted {
                             let refusal = format!(
                                 "the node `{node_display_name}` paces itself (execution = manual), \

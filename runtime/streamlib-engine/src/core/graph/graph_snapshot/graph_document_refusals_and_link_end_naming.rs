@@ -12,14 +12,14 @@ use crate::core::graph::{
     refuse_a_link_into_a_port_taking_no_wire,
 };
 use crate::core::json_schema::LabeledNodeGroup;
-use crate::core::nodes::NodeTypesOneStreamResolves;
+use crate::core::nodes::NodeTypesOneProjectResolves;
 use crate::core::{Error, PortDirection, Result};
 
 use super::{
     GRAPH_DOCUMENT_KEYS, GRAPH_FRAGMENT_KEYS, GRAPH_LINK_END_KEYS, GRAPH_LINK_KEYS,
     GRAPH_NODE_KEYS, GraphDocumentObject, GraphDocumentObjectKeys, GraphSnapshotLink,
-    GraphSnapshotNode, LINK_END_KEYS_NAMING_A_PORT_OUTSIDE_THIS_STREAM,
-    TRACK_RECEIVE_READS_ANOTHER_STREAMS_PORT,
+    GraphSnapshotNode, LINK_END_KEYS_NAMING_A_PORT_OUTSIDE_THIS_PROJECT,
+    TRACK_RECEIVE_READS_ANOTHER_PROJECTS_PORT,
 };
 
 /// Refuse the first key of `graph_document` the runtime does not read — at the
@@ -150,7 +150,7 @@ fn refuse_a_key_one_level_does_not_read(level: &serde_json::Value, node_path: &s
         // A link to another stream is refused naming the way to read one before
         // any key a runtime once rendered on such a link is refused unread.
         for (link_end, link_end_named) in link_ends.clone() {
-            refuse_a_link_end_naming_a_port_outside_this_stream(link_end, link_end_named)?;
+            refuse_a_link_end_naming_a_port_outside_this_project(link_end, link_end_named)?;
         }
         refuse_a_key_no_such_object_holds(link, &GRAPH_LINK_KEYS, link_named)?;
         for (link_end, link_end_named) in link_ends {
@@ -239,11 +239,11 @@ pub(super) fn name_each_link_end_of_one_level_by_its_nodes_uuid(
 
 /// Refuse `link_end` when it names a machine or a stream, naming each and how
 /// a stream reads a port outside it, where `link_end_named` says it sits.
-fn refuse_a_link_end_naming_a_port_outside_this_stream(
+fn refuse_a_link_end_naming_a_port_outside_this_project(
     link_end: &GraphDocumentObject,
     link_end_named: impl FnOnce() -> String,
 ) -> Result<()> {
-    let what_it_names: Vec<String> = LINK_END_KEYS_NAMING_A_PORT_OUTSIDE_THIS_STREAM
+    let what_it_names: Vec<String> = LINK_END_KEYS_NAMING_A_PORT_OUTSIDE_THIS_PROJECT
         .into_iter()
         .filter_map(|key| {
             link_end.get(key).map(|named| {
@@ -258,7 +258,7 @@ fn refuse_a_link_end_naming_a_port_outside_this_stream(
         return Ok(());
     }
     Err(Error::GraphError(format!(
-        "{} names {}: {TRACK_RECEIVE_READS_ANOTHER_STREAMS_PORT}",
+        "{} names {}: {TRACK_RECEIVE_READS_ANOTHER_PROJECTS_PORT}",
         link_end_named(),
         what_it_names.join(" and ")
     )))
@@ -307,7 +307,7 @@ fn keys_listed_for_a_refusal(keys: &[&str]) -> String {
 /// placeholder of a type not described holds one for each field the node was saved exposing.
 /// `None` when the stream resolves no node type of its `type`.
 pub(crate) fn the_ports_of_a_graph_document_node(
-    node_types: &NodeTypesOneStreamResolves,
+    node_types: &NodeTypesOneProjectResolves,
     node: &GraphSnapshotNode,
 ) -> Option<(Vec<PortInfo>, Vec<PortInfo>)> {
     node_types
@@ -319,7 +319,7 @@ pub(crate) fn the_ports_of_a_graph_document_node(
 /// a config field the node exposes, listing the ports it does have there; and refuse an input
 /// that is a setting taking no wire as the end of a link.
 pub(crate) fn refuse_a_port_the_node_does_not_have(
-    node_types: &NodeTypesOneStreamResolves,
+    node_types: &NodeTypesOneProjectResolves,
     node_name: &str,
     node: &GraphSnapshotNode,
     port: &str,

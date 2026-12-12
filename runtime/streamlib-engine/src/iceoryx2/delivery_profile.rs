@@ -6,7 +6,7 @@ use streamlib_node_schema::{DEFAULT_INPUT_PORT_BORROW_QUOTA, DELIVERY_PROFILE_DE
 
 use super::read_mode::ReadMode;
 use crate::core::error::{Error, Result};
-use crate::core::nodes::NodeTypesOneStreamResolves;
+use crate::core::nodes::NodeTypesOneProjectResolves;
 
 /// The legal `delivery_profile` values as a quoted, comma-joined list.
 fn render_delivery_profile_values() -> String {
@@ -95,7 +95,7 @@ impl DeliveryProfile {
 }
 
 pub(crate) fn delivery_profile_for_input_port(
-    node_types: &NodeTypesOneStreamResolves,
+    node_types: &NodeTypesOneProjectResolves,
     node_type: &NodeClassImportPath,
     port_name: &str,
 ) -> Result<DeliveryProfile> {
@@ -180,7 +180,7 @@ mod tests {
             PortDescriptor,
         };
         use crate::core::error::Error;
-        use crate::core::nodes::{NODE_REGISTRY, NodeTypesOneStreamResolves};
+        use crate::core::nodes::{NODE_REGISTRY, NodeTypesOneProjectResolves};
 
         fn class_path(type_name: &str) -> NodeClassImportPath {
             NodeClassImportPath::new(format!("{}::{type_name}", module_path!())).unwrap()
@@ -233,7 +233,7 @@ mod tests {
             let unknown = class_path("NothingRegisteredUnderThisPath");
             assert_eq!(
                 delivery_profile_for_input_port(
-                    &NodeTypesOneStreamResolves::new(),
+                    &NodeTypesOneProjectResolves::new(),
                     &unknown,
                     "video_in"
                 )
@@ -248,7 +248,7 @@ mod tests {
                 register_node_with_one_input_port("OrderedSink", "video_in", Some("ordered"));
             assert_eq!(
                 delivery_profile_for_input_port(
-                    &NodeTypesOneStreamResolves::new(),
+                    &NodeTypesOneProjectResolves::new(),
                     &ident,
                     "video_in"
                 )
@@ -264,7 +264,7 @@ mod tests {
             let ident = register_node_with_one_input_port("PictureSink", "video_in", None);
             assert_eq!(
                 delivery_profile_for_input_port(
-                    &NodeTypesOneStreamResolves::new(),
+                    &NodeTypesOneProjectResolves::new(),
                     &ident,
                     "video_in"
                 )
@@ -286,7 +286,7 @@ mod tests {
                 .register_descriptor_only(descriptor)
                 .expect("descriptor registration");
             let err = delivery_profile_for_input_port(
-                &NodeTypesOneStreamResolves::new(),
+                &NodeTypesOneProjectResolves::new(),
                 &ident,
                 "records_in",
             )
@@ -309,7 +309,7 @@ mod tests {
                 Some("skip_to_latest"), // retired knob, not a profile
             );
             let err = delivery_profile_for_input_port(
-                &NodeTypesOneStreamResolves::new(),
+                &NodeTypesOneProjectResolves::new(),
                 &ident,
                 "video_in",
             )

@@ -113,7 +113,7 @@ pub(super) fn refuse_a_config_key_the_interface_node_does_not_take(
 ) -> Result<()> {
     let kind = interface_node_kind(node);
     let may_run_as_a_source_node = kind == "GraphInput"
-        && level == GraphInterfaceLevel::TheStreamsTopLevel
+        && level == GraphInterfaceLevel::TheCompsTopLevel
         && pin_type.is_none_or(a_top_level_graph_input_runs);
     let takes = |key: &str| {
         THE_SETTINGS_EVERY_INTERFACE_NODE_TAKES.contains(&key)
@@ -122,7 +122,7 @@ pub(super) fn refuse_a_config_key_the_interface_node_does_not_take(
     if let Some(unread_key) = node.input_values.keys().find(|key| !takes(key)) {
         let a_key_a_client_writes =
             kind == "GraphInput" && only_a_graph_input_a_client_writes_takes(unread_key);
-        if a_key_a_client_writes && level == GraphInterfaceLevel::TheStreamsTopLevel {
+        if a_key_a_client_writes && level == GraphInterfaceLevel::TheCompsTopLevel {
             let what_it_carries =
                 pin_type.map_or_else(|| "nothing yet".to_string(), ToString::to_string);
             return Err(Error::GraphError(format!(

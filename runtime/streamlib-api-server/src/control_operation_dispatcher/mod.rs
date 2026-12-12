@@ -9,7 +9,7 @@ use std::sync::{Arc, Weak};
 
 use serde::Serialize;
 use serde_json::Value;
-use streamlib::sdk::runtime::{OperationsOnTheStreamsLoadedInThisRuntime, ProjectActionQueued};
+use streamlib::sdk::runtime::{OperationsOnTheProjectsLoadedInThisRuntime, ProjectActionQueued};
 use streamlib_control_contract::{
     ControlContractVersionMismatch, ControlOperationCall, DescribeRuntimeRequest, DiscoverRequest,
     DiscoverResult, GraphEditMode, GraphRequest, ListAudioCaptureDevicesRequest,
@@ -22,9 +22,8 @@ use streamlib_control_contract::{
     SubscribeProjectLogRecordsResult,
 };
 use streamlib_project_repository::{
-    GraphEditComp, ProjectRepositoriesOpenInThisRuntime, ProjectRepository,
+    CompGraphAction, GraphEditComp, ProjectRepositoriesOpenInThisRuntime, ProjectRepository,
     ProjectRepositoryRefusal, ProjectTransactionAuthor, ProjectTransactionAuthorKind,
-    StreamGraphAction,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     AssetTransactionToolResult, CancelProjectActionToolResult, CloseViewerToolResult,
@@ -46,7 +45,10 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 };
 
 use crate::asset_media_facts_reads::AssetMediaFactsReadsInThisRuntime;
-use crate::control_operations_on_loaded_streams::ViewersOneConnectionHoldsOpen;
+use crate::comp_graph_transaction_executor::{
+    CompGraphTransactionExecutor, GraphTransactionRefusal,
+};
+use crate::control_operations_on_loaded_projects::ViewersOneConnectionHoldsOpen;
 use crate::control_operations_on_project_assets::the_idempotency_key_a_caller_sent;
 use crate::control_subscriptions_of_one_connection::ControlSubscriptionsOfOneConnection;
 use crate::mcp_project_change_feed::{
@@ -54,20 +56,17 @@ use crate::mcp_project_change_feed::{
 };
 use crate::project_node_types_followed_for_changes::ProjectNodeTypesLastListed;
 use crate::refusal_code_and_place::RefusalCodeAndPlace;
-use crate::stream_graph_transaction_executor::{
-    GraphTransactionRefusal, StreamGraphTransactionExecutor,
-};
 
 mod contract_a_client_names;
 mod discovery_and_subscription_operation_answers;
 mod graph_edit_operation_answers;
 mod project_action_operation_answers;
 mod project_lifecycle_operation_answers;
-mod stream_listing_on_the_wire;
+mod project_listing_on_the_wire;
 
-use stream_listing_on_the_wire::capture_device_on_the_wire;
-pub(crate) use stream_listing_on_the_wire::{
-    listed_stream_state_on_the_wire, project_action_step_on_the_wire, stream_location_on_the_wire,
+use project_listing_on_the_wire::capture_device_on_the_wire;
+pub(crate) use project_listing_on_the_wire::{
+    listed_project_state_on_the_wire, project_action_step_on_the_wire, project_location_on_the_wire,
 };
 
 pub(crate) use contract_a_client_names::ContractAClientNames;
@@ -348,7 +347,8 @@ impl From<ProjectRepositoryRefusal> for ControlOperationRefusal {
 /// The runtime's services every operation reaches.
 #[derive(Clone)]
 pub(crate) struct ControlOperationDispatcher {
-    pub(crate) operations_on_the_loaded_streams: Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
+    pub(crate) operations_on_the_loaded_projects:
+        Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
     pub(crate) project_repositories: Arc<ProjectRepositoriesOpenInThisRuntime>,
     pub(crate) project_actions_refused: Arc<ProjectActionsRefusedSinceTheRuntimeStarted>,
     pub(crate) asset_media_facts_reads: Arc<AssetMediaFactsReadsInThisRuntime>,
@@ -359,7 +359,7 @@ pub(crate) struct ControlOperationDispatcher {
 /// handler.
 #[derive(Clone)]
 pub(crate) struct ControlOperationDispatcherHeldWeakly {
-    operations_on_the_loaded_streams: Weak<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
+    operations_on_the_loaded_projects: Weak<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
     project_repositories: Weak<ProjectRepositoriesOpenInThisRuntime>,
     project_actions_refused: Weak<ProjectActionsRefusedSinceTheRuntimeStarted>,
     asset_media_facts_reads: Weak<AssetMediaFactsReadsInThisRuntime>,
@@ -370,7 +370,7 @@ impl ControlOperationDispatcherHeldWeakly {
     /// The dispatcher again, while every one of its services is still alive.
     pub(crate) fn upgrade(&self) -> Option<ControlOperationDispatcher> {
         Some(ControlOperationDispatcher {
-            operations_on_the_loaded_streams: self.operations_on_the_loaded_streams.upgrade()?,
+            operations_on_the_loaded_projects: self.operations_on_the_loaded_projects.upgrade()?,
             project_repositories: self.project_repositories.upgrade()?,
             project_actions_refused: self.project_actions_refused.upgrade()?,
             asset_media_facts_reads: self.asset_media_facts_reads.upgrade()?,
@@ -383,8 +383,8 @@ impl ControlOperationDispatcher {
     /// This dispatcher, held without keeping its services alive.
     pub(crate) fn held_weakly(&self) -> ControlOperationDispatcherHeldWeakly {
         ControlOperationDispatcherHeldWeakly {
-            operations_on_the_loaded_streams: Arc::downgrade(
-                &self.operations_on_the_loaded_streams,
+            operations_on_the_loaded_projects: Arc::downgrade(
+                &self.operations_on_the_loaded_projects,
             ),
             project_repositories: Arc::downgrade(&self.project_repositories),
             project_actions_refused: Arc::downgrade(&self.project_actions_refused),
@@ -423,7 +423,7 @@ impl ControlOperationDispatcher {
             ControlOperationCall::SubscribeGraphChanges(SubscribeGraphChangesRequest {
                 projects: streams,
             }) => self
-                .subscribe_to_stream_graph_changes(streams, request_origin)
+                .subscribe_to_comp_graph_changes(streams, request_origin)
                 .await
                 .map(ControlOperationAnswer::SubscribeGraphChanges),
             ControlOperationCall::SubscribeInputValueChanges(
@@ -440,7 +440,7 @@ impl ControlOperationDispatcher {
                 .map(ControlOperationAnswer::SubscribeProjectActionChanges),
             ControlOperationCall::DescribeRuntime(DescribeRuntimeRequest {}) => {
                 Ok(ControlOperationAnswer::DescribeRuntime(
-                    self.operations_on_the_loaded_streams
+                    self.operations_on_the_loaded_projects
                         .describe_this_runtime(),
                 ))
             }
@@ -768,13 +768,13 @@ impl ControlOperationDispatcher {
 
     /// The operations on the stream `method_name`'s call names, or the refusal naming the loaded
     /// streams.
-    pub(crate) fn the_stream_a_call_names(
+    pub(crate) fn the_comp_a_call_names(
         &self,
         method_name: &str,
         stream: &str,
     ) -> Result<Arc<dyn streamlib::sdk::runtime::RuntimeOperations>, ControlOperationRefusal> {
-        self.operations_on_the_loaded_streams
-            .runtime_operations_of_the_stream_a_call_names(stream)
+        self.operations_on_the_loaded_projects
+            .runtime_operations_of_the_project_a_call_names(stream)
             .map_err(|refusal| ControlOperationRefusal::of_an_engine_error(method_name, &refusal))
     }
 
@@ -785,13 +785,13 @@ impl ControlOperationDispatcher {
     >(
         &self,
         action: impl FnOnce(
-            &dyn OperationsOnTheStreamsLoadedInThisRuntime,
+            &dyn OperationsOnTheProjectsLoadedInThisRuntime,
         ) -> streamlib::sdk::error::Result<ProjectActionOutcome>
         + Send
         + 'static,
     ) -> Result<ProjectActionOutcome, ControlOperationRefusal> {
-        let operations_on_the_loaded_streams = Arc::clone(&self.operations_on_the_loaded_streams);
-        tokio::task::spawn_blocking(move || action(operations_on_the_loaded_streams.as_ref()))
+        let operations_on_the_loaded_projects = Arc::clone(&self.operations_on_the_loaded_projects);
+        tokio::task::spawn_blocking(move || action(operations_on_the_loaded_projects.as_ref()))
             .await
             .map_err(ControlOperationRefusal::the_task_did_not_finish(
                 "the project action",
@@ -808,7 +808,7 @@ impl ControlOperationDispatcher {
         &self,
         project_directory: PathBuf,
         queue_the_action: impl FnOnce(
-            &dyn OperationsOnTheStreamsLoadedInThisRuntime,
+            &dyn OperationsOnTheProjectsLoadedInThisRuntime,
             PathBuf,
         ) -> streamlib::sdk::error::Result<ProjectActionQueued>
         + Send
@@ -816,8 +816,8 @@ impl ControlOperationDispatcher {
     ) -> Result<ProjectActionQueued, ControlOperationRefusal> {
         refuse_a_relative_project_directory(&project_directory)
             .map_err(ControlOperationRefusal::failed)?;
-        self.a_project_action_off_the_async_runtime(move |operations_on_the_loaded_streams| {
-            queue_the_action(operations_on_the_loaded_streams, project_directory)
+        self.a_project_action_off_the_async_runtime(move |operations_on_the_loaded_projects| {
+            queue_the_action(operations_on_the_loaded_projects, project_directory)
         })
         .await
     }
@@ -827,7 +827,7 @@ impl ControlOperationDispatcher {
     pub(crate) async fn apply_a_graph_transaction(
         &self,
         action_name: &'static str,
-        operations: Vec<StreamGraphAction<GraphEditComp>>,
+        operations: Vec<CompGraphAction<GraphEditComp>>,
         mode: Option<GraphEditMode>,
         author: Option<ProjectTransactionAuthorArgument>,
         idempotency_key: Option<String>,
@@ -835,13 +835,13 @@ impl ControlOperationDispatcher {
     ) -> Result<GraphTransactionToolResult, ControlOperationRefusal> {
         let author = the_author_of_a_change(author, request_origin);
         let mode = mode.unwrap_or_default();
-        let operations_on_the_loaded_streams = Arc::clone(&self.operations_on_the_loaded_streams);
+        let operations_on_the_loaded_projects = Arc::clone(&self.operations_on_the_loaded_projects);
         let project_repositories = Arc::clone(&self.project_repositories);
         let project_actions_refused = Arc::clone(&self.project_actions_refused);
         let async_runtime = tokio::runtime::Handle::current();
         tokio::task::spawn_blocking(move || {
-            let executor = StreamGraphTransactionExecutor {
-                operations_on_the_loaded_streams: operations_on_the_loaded_streams.as_ref(),
+            let executor = CompGraphTransactionExecutor {
+                operations_on_the_loaded_projects: operations_on_the_loaded_projects.as_ref(),
                 project_repositories: &project_repositories,
                 async_runtime: &async_runtime,
             };
@@ -849,7 +849,7 @@ impl ControlOperationDispatcher {
                 .iter()
                 .map(|operation| serde_json::to_value(operation).unwrap_or_default())
                 .collect();
-            let stream_assets_named = executor.the_stream_assets_the_operations_name(&operations);
+            let comp_assets_named = executor.the_comp_assets_the_operations_name(&operations);
             let (idempotency_key, applied) =
                 match the_idempotency_key_a_caller_sent(idempotency_key) {
                     Ok(idempotency_key) => {
@@ -862,7 +862,7 @@ impl ControlOperationDispatcher {
             applied.map_err(|refusal| {
                 let refusal = refusal.into_the_refusal_on_the_wire(action_name);
                 if let Some(project) =
-                    executor.the_project_of_the_first_stream_asset_of(&stream_assets_named)
+                    executor.the_project_of_the_first_comp_asset_of(&comp_assets_named)
                 {
                     project_actions_refused.keep_and_announce(
                         &project_repositories,
@@ -934,7 +934,7 @@ pub(crate) fn the_refusal_of_a_reach_for_a_node(
     refusal: streamlib::sdk::error::Error,
 ) -> ControlOperationRefusal {
     match &refusal {
-        streamlib::sdk::error::Error::NodeOfAStreamIsNotRunning { runtime_words, .. } => {
+        streamlib::sdk::error::Error::NodeOfAProjectIsNotRunning { runtime_words, .. } => {
             ControlOperationRefusal::RefusedAction(Box::new(
                 RefusalCodeAndPlace::of_an_engine_error(&refusal)
                     .on_the_refusal_of(method_name, runtime_words.clone()),

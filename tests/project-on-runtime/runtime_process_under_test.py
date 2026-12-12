@@ -45,11 +45,11 @@ ENGINE_GRACEFUL_STOP_LOG_LINE = "[stop] The project `"
 ENGINE_STARTED_LOG_LINE = "[start] The project `"
 
 #: The engine's line when an interrupt ended the load before the stream started.
-STREAM_NEVER_STARTED_LOG_LINE_FRAGMENT = "a machine shutdown was requested while the stream"
+COMP_NEVER_STARTED_LOG_LINE_FRAGMENT = "a machine shutdown was requested while the stream"
 
 #: The engine's line once a stream's graph has loaded and its start begins,
 #: before the engine's GPU context is reached.
-STREAM_START_BEGAN_LOG_LINE_PATTERN = re.compile(r"\[start\] Starting the project `(?P<project_id>[^`]+)`")
+PROJECT_START_BEGAN_LOG_LINE_PATTERN = re.compile(r"\[start\] Starting the project `(?P<project_id>[^`]+)`")
 
 #: How `tatolabd` ends every refusal: a final line on standard error.
 TATOLABD_REFUSAL_LINE_PREFIX = "tatolabd: "
@@ -112,13 +112,13 @@ class RuntimeProcessUnderTest:
         for reader_thread in self._reader_threads:
             reader_thread.start()
 
-    def _pump(self, pipe: Any, lines: "list[str]", stream_name: str) -> None:
+    def _pump(self, pipe: Any, lines: "list[str]", comp_name: str) -> None:
         for line in pipe:
             with self._output_arrived:
                 lines.append(line)
                 self._output_arrived.notify_all()
         with self._output_arrived:
-            if stream_name == "stdout":
+            if comp_name == "stdout":
                 self._stdout_ended = True
             else:
                 self._stderr_ended = True

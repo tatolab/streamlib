@@ -32,18 +32,18 @@ fn tato_studio_camera_state()
 impl Runner {
     /// Unique identifier for this runtime instance.
     pub fn runtime_id(&self) -> &RuntimeUniqueId {
-        &self.engine_resources_shared_by_every_stream.runtime_id
+        &self.engine_resources_shared_by_every_project.runtime_id
     }
 
     /// The name this machine is addressed by, the first part of
     /// `<machine>/<stream id>/<node>/<port>`.
     pub fn machine_name(&self) -> &MachineName {
-        &self.engine_resources_shared_by_every_stream.machine_name
+        &self.engine_resources_shared_by_every_project.machine_name
     }
 
     /// The active segment of the runtime's own log, `None` when it keeps none.
     pub fn runtime_own_log_path(&self) -> Option<&std::path::Path> {
-        self.engine_resources_shared_by_every_stream
+        self.engine_resources_shared_by_every_project
             .runtime_own_log
             .as_ref()
             .and_then(|runtime_own_log| runtime_own_log.jsonl_log_path())
@@ -52,7 +52,7 @@ impl Runner {
     /// This runtime's version, build id, monotonic uptime, the folder its own log is written to,
     /// its machine's name and Tato Studio Camera's state.
     pub fn describe_this_runtime(&self) -> DescribeRuntimeToolResult {
-        let engine_resources = &self.engine_resources_shared_by_every_stream;
+        let engine_resources = &self.engine_resources_shared_by_every_project;
         DescribeRuntimeToolResult {
             version: env!("CARGO_PKG_VERSION").to_owned(),
             build_id: crate::core::helper_process_transport::ENGINE_BUILD_ID.to_owned(),
@@ -75,19 +75,19 @@ impl Runner {
     /// The runtime directory this runtime resolved as it was built.
     pub fn runtime_directory(&self) -> &StreamlibRuntimeDirectory {
         &self
-            .engine_resources_shared_by_every_stream
+            .engine_resources_shared_by_every_project
             .runtime_directory
     }
 
     /// This runtime's iceoryx2 node.
     pub fn iceoryx2_node(&self) -> &Iceoryx2Node {
-        &self.engine_resources_shared_by_every_stream.iceoryx2_node
+        &self.engine_resources_shared_by_every_project.iceoryx2_node
     }
 
     /// The engine's tokio runtime handle, which a host serving this runtime's
     /// local API runs it on.
     pub fn tokio_handle(&self) -> tokio::runtime::Handle {
-        self.engine_resources_shared_by_every_stream
+        self.engine_resources_shared_by_every_project
             .tokio_runtime_variant
             .handle()
     }
@@ -96,13 +96,13 @@ impl Runner {
     /// this engine alive rather than drop it.
     pub fn stop_intercepting_the_standard_streams(&self) {
         #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
-        self.engine_resources_shared_by_every_stream
+        self.engine_resources_shared_by_every_project
             .process_logging_pathway_hold
             .stop_intercepting_the_standard_streams();
     }
 
     pub fn set_node_interpreter_lend_directory(&self, lend_directory: PathBuf) -> Result<()> {
-        self.engine_resources_shared_by_every_stream
+        self.engine_resources_shared_by_every_project
             .node_interpreter_lend_directory
             .set(lend_directory)
     }
@@ -112,7 +112,7 @@ impl Runner {
     /// call is refused. A runtime never handed one records failed every stream
     /// whose venv needs making.
     pub fn set_runtime_unit_uv_executable(&self, runtime_unit_uv: PathBuf) -> Result<()> {
-        self.engine_resources_shared_by_every_stream
+        self.engine_resources_shared_by_every_project
             .runtime_unit_uv_executable
             .set(runtime_unit_uv)
     }
@@ -125,7 +125,7 @@ impl Runner {
         &self,
         core_project_history_directory: PathBuf,
     ) -> Result<()> {
-        self.engine_resources_shared_by_every_stream
+        self.engine_resources_shared_by_every_project
             .core_project_history_directory
             .set(core_project_history_directory)
     }
@@ -133,7 +133,7 @@ impl Runner {
     /// Where the history of the core project the runtime unit carries is kept, when the host
     /// handed one.
     pub fn the_core_project_history_directory(&self) -> Option<PathBuf> {
-        self.engine_resources_shared_by_every_stream
+        self.engine_resources_shared_by_every_project
             .core_project_history_directory
             .get()
             .map(Path::to_path_buf)
@@ -143,7 +143,7 @@ impl Runner {
     /// with, as the host found them. The host calls it once, before any check; a second call is
     /// refused. A runtime never handed them answers each such check not checked.
     pub fn set_extension_code_checkers(&self, checkers: ExtensionCodeCheckers) -> Result<()> {
-        self.engine_resources_shared_by_every_stream
+        self.engine_resources_shared_by_every_project
             .extension_code_checkers
             .set(checkers)
             .map_err(Error::Configuration)
@@ -158,7 +158,7 @@ impl Runner {
         project_directory: &Path,
         paths: Option<&[String]>,
     ) -> ExtensionCodeCheck {
-        let resources = &self.engine_resources_shared_by_every_stream;
+        let resources = &self.engine_resources_shared_by_every_project;
         resources
             .extension_code_checkers
             .check_a_projects_extension_code(
@@ -176,7 +176,7 @@ impl Runner {
         project_directory: &Path,
         template_file: &str,
     ) -> std::result::Result<ExtensionSdkKitTemplate, String> {
-        let resources = &self.engine_resources_shared_by_every_stream;
+        let resources = &self.engine_resources_shared_by_every_project;
         resources.extension_code_checkers.a_template_from_the_kit(
             project_directory,
             template_file,
@@ -192,7 +192,7 @@ impl Runner {
         &self,
         created_project_first_commit: CreatedProjectFirstCommit,
     ) -> Result<()> {
-        self.engine_resources_shared_by_every_stream
+        self.engine_resources_shared_by_every_project
             .created_project_first_commit
             .set(created_project_first_commit)
             .map_err(|_| {
@@ -211,7 +211,7 @@ impl Runner {
         history: Arc<dyn crate::core::runtime::ProjectHistoryRecordingFirstPartyPackageMoves>,
     ) {
         *self
-            .engine_resources_shared_by_every_stream
+            .engine_resources_shared_by_every_project
             .project_history_recording_first_party_package_moves
             .lock() = Some(history);
     }
@@ -223,7 +223,7 @@ impl Runner {
         project_directory: &Path,
     ) -> Result<()> {
         match self
-            .engine_resources_shared_by_every_stream
+            .engine_resources_shared_by_every_project
             .created_project_first_commit
             .get()
         {
@@ -246,7 +246,7 @@ impl Runner {
         &self,
         offer: crate::core::shared_native_services::SharedNativeServiceOffer,
     ) -> Result<()> {
-        self.engine_resources_shared_by_every_stream
+        self.engine_resources_shared_by_every_project
             .shared_native_services
             .offer(offer)
     }

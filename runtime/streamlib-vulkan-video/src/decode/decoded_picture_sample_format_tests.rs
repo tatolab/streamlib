@@ -56,7 +56,7 @@ fn a_ten_bit_h264_a_422_stream_and_mixed_depths_are_refused_by_name() {
         )
         .expect_err("not decoded");
         assert!(
-            matches!(refusal, VideoError::StreamSampleFormatNotDecoded { .. }),
+            matches!(refusal, VideoError::ProjectSampleFormatNotDecoded { .. }),
             "{refusal}"
         );
         assert!(refusal.to_string().contains("not decoded"), "{refusal}");

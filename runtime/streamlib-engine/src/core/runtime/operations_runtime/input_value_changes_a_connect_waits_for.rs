@@ -6,8 +6,8 @@
 use std::sync::Arc;
 
 use super::{
-    ALinkConnected, ALinkConnectedOrSetAside, LiveGraphChangeOnOneStream,
-    LoadedStreamInThisRuntime, connect_impl,
+    ALinkConnected, ALinkConnectedOrSetAside, LiveGraphChangeOnOneComp, LoadedProjectInThisRuntime,
+    connect_impl,
 };
 use crate::core::graph::LinkUniqueId;
 use crate::core::{InputLinkPortRef, OutputLinkPortRef, Result};
@@ -17,7 +17,7 @@ use crate::core::{InputLinkPortRef, OutputLinkPortRef, Result};
 pub(in crate::core::runtime) enum InputValueChangesAConnectWaitsFor {
     /// The stream's one input value change at a time, which the connect holds while it judges
     /// and makes its link.
-    TheStreamsOne(Arc<parking_lot::Mutex<()>>),
+    TheProjectsOne(Arc<parking_lot::Mutex<()>>),
     /// None: the connect's caller already holds the stream's one input value change at a time.
     NoneItsCallerHoldsThem,
 }
@@ -28,7 +28,7 @@ impl InputValueChangesAConnectWaitsFor {
         &self,
     ) -> Option<parking_lot::MutexGuard<'_, ()>> {
         match self {
-            Self::TheStreamsOne(one_at_a_time) => Some(one_at_a_time.lock()),
+            Self::TheProjectsOne(one_at_a_time) => Some(one_at_a_time.lock()),
             Self::NoneItsCallerHoldsThem => None,
         }
     }
@@ -36,11 +36,11 @@ impl InputValueChangesAConnectWaitsFor {
 
 impl Default for InputValueChangesAConnectWaitsFor {
     fn default() -> Self {
-        Self::TheStreamsOne(Arc::default())
+        Self::TheProjectsOne(Arc::default())
     }
 }
 
-impl LoadedStreamInThisRuntime {
+impl LoadedProjectInThisRuntime {
     /// Connect a link `from` to `to` made now, as `connect` does, in graph edits held for one
     /// commit, from code that already holds this stream's one input value change at a time.
     pub(in crate::core::runtime) fn connect_while_no_input_value_changes(
@@ -51,7 +51,7 @@ impl LoadedStreamInThisRuntime {
         let when_the_engine_cannot_wire_it = self.the_connect_an_edit_makes();
         self.in_one_commit_from_synchronous_code(move |change| async move {
             connect_impl(
-                LiveGraphChangeOnOneStream {
+                LiveGraphChangeOnOneComp {
                     one_input_value_change_at_a_time:
                         InputValueChangesAConnectWaitsFor::NoneItsCallerHoldsThem,
                     ..change

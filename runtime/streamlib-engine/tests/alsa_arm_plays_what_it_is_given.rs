@@ -27,7 +27,7 @@ mod audio_arm_playback_contract;
 mod rig_only_capability_skip;
 use audio_arm_playback_contract::{
     assert_a_live_playback_stream_reports_no_failure_and_neither_does_a_stopped_one,
-    assert_a_stopped_stream_asks_nothing_and_a_restart_replaces_the_hand_off,
+    assert_a_stopped_project_asks_nothing_and_a_restart_replaces_the_hand_off,
     assert_the_device_asks_for_whole_periods_of_its_own_format,
 };
 use rig_only_capability_skip::{RigOnlyCapability, skip_because_this_machine_lacks};
@@ -87,11 +87,11 @@ fn the_default_device_asks_for_whole_periods_of_the_format_it_negotiated() {
     not(feature = "hardware-tests"),
     ignore = "audio tier — needs /dev/snd and a playback device ALSA can open. Run with --features streamlib/hardware-tests"
 )]
-fn a_stopped_stream_asks_nothing_and_a_restart_replaces_the_hand_off() {
+fn a_stopped_project_asks_nothing_and_a_restart_replaces_the_hand_off() {
     let Some(backend) = alsa_arm_or_skip() else {
         return;
     };
-    assert_a_stopped_stream_asks_nothing_and_a_restart_replaces_the_hand_off(&backend, None);
+    assert_a_stopped_project_asks_nothing_and_a_restart_replaces_the_hand_off(&backend, None);
 }
 
 /// A device that is playing has not failed, and neither has one its owner

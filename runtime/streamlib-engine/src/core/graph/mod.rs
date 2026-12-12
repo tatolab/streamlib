@@ -96,7 +96,7 @@ pub use components::{
 };
 pub(crate) use components::{HowOneReadersHelperRanEachFunctionNode, LinkPinTypesDifferComponent};
 pub(crate) use components::{
-    NodeInstanceWithItsOutOfProcessLinkWiring, SourceSideHeldOpenForAReaderOutsideItsStream,
+    NodeInstanceWithItsOutOfProcessLinkWiring, SourceSideHeldOpenForAReaderOutsideItsProject,
     SourceSideOfALinkWiredOn,
 };
 pub use edges::{

@@ -26,8 +26,8 @@ use streamlib::sdk::node_interpreter::{
     node_interpreter_bootstrap_path,
 };
 use streamlib::sdk::runtime::{
-    ProjectLocation, StreamEnvironment, StreamRecord, StreamRecordAsRead,
-    StreamRecordsInTheStateDirectory,
+    ProjectEnvironment, ProjectLocation, ProjectRecord, ProjectRecordAsRead,
+    ProjectRecordsInTheStateDirectory,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::control_rest_operation_route_path;
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
@@ -104,12 +104,12 @@ pub(crate) fn close_on_exec_every_descriptor_above_the_standard_streams_in_the_f
     command: &mut Command,
 ) {
     use std::os::unix::process::CommandExt;
-    const FIRST_DESCRIPTOR_ABOVE_THE_STANDARD_STREAMS: libc::c_int = 3;
+    const FIRST_DESCRIPTOR_ABOVE_THE_STANDARD_PROJECTS: libc::c_int = 3;
     // SAFETY: the closure runs in the forked child before `exec` and calls only
     // `getdtablesize` and `fcntl`, both async-signal-safe.
     unsafe {
         command.pre_exec(|| {
-            for descriptor in FIRST_DESCRIPTOR_ABOVE_THE_STANDARD_STREAMS..libc::getdtablesize() {
+            for descriptor in FIRST_DESCRIPTOR_ABOVE_THE_STANDARD_PROJECTS..libc::getdtablesize() {
                 libc::fcntl(descriptor, libc::F_SETFD, libc::FD_CLOEXEC);
             }
             Ok(())
@@ -263,7 +263,7 @@ impl TatolabTestMachineRoot {
     }
 
     /// `<state>/projects/`, one `<stream id>.json` record per recorded stream.
-    pub(crate) fn streams_directory(&self) -> PathBuf {
+    pub(crate) fn projects_directory(&self) -> PathBuf {
         self.state_directory().join("projects")
     }
 
@@ -284,20 +284,20 @@ impl TatolabTestMachineRoot {
 
     /// The stream records under this machine's state directory, as the
     /// engine writes and reads them.
-    pub(crate) fn stream_records(&self) -> StreamRecordsInTheStateDirectory {
-        StreamRecordsInTheStateDirectory::open(&self.streams_directory())
+    pub(crate) fn project_records(&self) -> ProjectRecordsInTheStateDirectory {
+        ProjectRecordsInTheStateDirectory::open(&self.projects_directory())
             .expect("the streams directory opens")
     }
 
     /// The record of `project_id` the runtime wrote under this schema, `None`
     /// when there is none.
-    pub(crate) fn current_stream_record_of(&self, project_id: &str) -> Option<StreamRecord> {
+    pub(crate) fn current_project_record_of(&self, project_id: &str) -> Option<ProjectRecord> {
         match self
-            .stream_records()
+            .project_records()
             .read(project_id)
             .expect("the record reads")
         {
-            Some(StreamRecordAsRead::Current(record)) => Some(record),
+            Some(ProjectRecordAsRead::Current(record)) => Some(record),
             Some(earlier) => panic!("`{project_id}` is an earlier runtime's record: {earlier:?}"),
             None => None,
         }
@@ -405,17 +405,17 @@ pub(crate) fn the_project_at(project_directory: &Path) -> uuid::Uuid {
     project
 }
 
-/// The location of the stream `stream_name` of the project at `project_directory`: its
+/// The location of the stream `comp_name` of the project at `project_directory`: its
 /// project UUID, and the stream asset UUID drawn from it and the stream's name.
-pub(crate) fn the_location_of_the_stream(
+pub(crate) fn the_location_of_the_project(
     project_directory: &Path,
-    stream_name: &str,
+    comp_name: &str,
 ) -> ProjectLocation {
     let project = the_project_at(project_directory);
     ProjectLocation {
         project_directory: project_directory.to_path_buf(),
         project,
-        stream_asset: uuid::Uuid::new_v5(&project, stream_name.as_bytes()),
+        comp_asset: uuid::Uuid::new_v5(&project, comp_name.as_bytes()),
     }
 }
 
@@ -428,53 +428,53 @@ pub(crate) fn the_listed_location_of_the_project(project_directory: &Path) -> se
     })
 }
 
-/// The stream id a first run records the stream `stream_name` of the project at
+/// The stream id a first run records the stream `comp_name` of the project at
 /// `project_directory` under.
-pub(crate) fn the_project_id_of_the_stream(project_directory: &Path, stream_name: &str) -> String {
-    the_location_of_the_stream(project_directory, stream_name)
-        .project_id_named(TEST_PROJECT_NAME, stream_name)
+pub(crate) fn the_project_id_of_the_project(project_directory: &Path, comp_name: &str) -> String {
+    the_location_of_the_project(project_directory, comp_name)
+        .project_id_named(TEST_PROJECT_NAME, comp_name)
 }
 
-/// The record of a recorded stream: the stream `stream_name` of the project at
+/// The record of a recorded stream: the stream `comp_name` of the project at
 /// `project_directory`, whose graph document holding `graph` it writes, a UUID given to each
 /// node holding none as the runtime gives one, under
 /// `interpreter`, keyed by the stream id its location computes to.
-pub(crate) fn a_stream_record(
-    stream_name: &str,
+pub(crate) fn a_project_record(
+    comp_name: &str,
     graph: serde_json::Value,
     project_directory: &Path,
     interpreter: &Path,
     closed: bool,
-) -> StreamRecord {
-    let location = the_location_of_the_stream(project_directory, stream_name);
+) -> ProjectRecord {
+    let location = the_location_of_the_project(project_directory, comp_name);
     let mut graph_document = graph;
     if let Some(nodes) = graph_document["nodes"].as_array_mut() {
         for node in nodes {
             if node.get("id").is_none() {
                 let node_name = node["name"].as_str().unwrap_or_default().to_string();
                 node["id"] = serde_json::json!(
-                    uuid::Uuid::new_v5(&location.stream_asset, node_name.as_bytes()).to_string()
+                    uuid::Uuid::new_v5(&location.comp_asset, node_name.as_bytes()).to_string()
                 );
             }
         }
     }
-    graph_document["asset"] = serde_json::json!(location.stream_asset);
-    let streams_directory = project_directory.join("comps");
-    create_directory_and_its_missing_parents_at_the_process_umask(&streams_directory)
+    graph_document["asset"] = serde_json::json!(location.comp_asset);
+    let projects_directory = project_directory.join("comps");
+    create_directory_and_its_missing_parents_at_the_process_umask(&projects_directory)
         .expect("the streams directory");
     std::fs::write(
-        streams_directory.join(format!("{stream_name}.comp.json")),
+        projects_directory.join(format!("{comp_name}.comp.json")),
         graph_document.to_string(),
     )
     .expect("the graph document");
-    let stream_environment = StreamEnvironment {
+    let project_environment = ProjectEnvironment {
         project_directory: project_directory.to_path_buf(),
         interpreter: interpreter.to_path_buf(),
     };
-    let mut record = StreamRecord::of_a_running_stream(
-        location.project_id_named(TEST_PROJECT_NAME, stream_name),
+    let mut record = ProjectRecord::of_a_running_project(
+        location.project_id_named(TEST_PROJECT_NAME, comp_name),
         location,
-        &stream_environment,
+        &project_environment,
     );
     record.closed = closed;
     record
@@ -491,7 +491,7 @@ pub(crate) fn run_to_exit_within(mut tatolabd_command: Command, budget: Duration
         .stderr(Stdio::piped())
         .spawn()
         .expect("tatolabd starts");
-    let mut spawned = SpawnedTatolabd::collecting_its_streams(child);
+    let mut spawned = SpawnedTatolabd::collecting_its_comps(child);
     let status = spawned.wait_for_exit_within(budget);
     Output {
         status,
@@ -533,7 +533,7 @@ impl SpawnedTatolabd {
             .stderr(Stdio::piped())
             .spawn()
             .expect("tatolabd starts");
-        Self::collecting_its_streams(child)
+        Self::collecting_its_comps(child)
     }
 
     /// Spawn `tatolabd_command` and wait until it logs that it is serving.
@@ -546,7 +546,7 @@ impl SpawnedTatolabd {
         spawned
     }
 
-    fn collecting_its_streams(mut child: Child) -> Self {
+    fn collecting_its_comps(mut child: Child) -> Self {
         let standard_error_lines = Arc::new(Mutex::new(Vec::new()));
         let standard_output = Arc::new(Mutex::new(String::new()));
         let child_standard_error = child.stderr.take().expect("stderr is piped");

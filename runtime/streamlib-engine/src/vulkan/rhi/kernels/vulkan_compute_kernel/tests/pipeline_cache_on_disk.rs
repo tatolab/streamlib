@@ -119,45 +119,45 @@ fn env_override_takes_precedence_over_xdg_default() {
 
 #[test]
 #[serial(streamlib_pipeline_cache_env)]
-fn a_streams_kernel_caches_under_its_stream_unless_the_env_override_is_set() {
-    let stream_directory = unique_cache_dir("stream-directory");
+fn a_projects_kernel_caches_under_its_project_unless_the_env_override_is_set() {
+    let project_directory = unique_cache_dir("stream-directory");
     let prev = std::env::var(PIPELINE_CACHE_DIR_ENV).ok();
     // SAFETY: serialized via `#[serial(streamlib_pipeline_cache_env)]`.
     unsafe { std::env::remove_var(PIPELINE_CACHE_DIR_ENV) };
-    let resolved_for_the_stream = pipeline_cache_dir(Some(&stream_directory));
-    let resolved_for_no_stream = pipeline_cache_dir(None);
+    let resolved_for_the_project = pipeline_cache_dir(Some(&project_directory));
+    let resolved_for_no_project = pipeline_cache_dir(None);
     // SAFETY: as above.
     unsafe {
         if let Some(v) = &prev {
             std::env::set_var(PIPELINE_CACHE_DIR_ENV, v);
         }
     }
-    assert_eq!(resolved_for_the_stream, stream_directory);
+    assert_eq!(resolved_for_the_project, project_directory);
     assert_ne!(
-        resolved_for_no_stream, stream_directory,
+        resolved_for_no_project, project_directory,
         "a kernel built for no stream cached under a stream's directory"
     );
 
     let override_directory = unique_cache_dir("override-over-stream");
     with_pipeline_cache_dir(&override_directory, || {
         assert_eq!(
-            pipeline_cache_dir(Some(&stream_directory)),
+            pipeline_cache_dir(Some(&project_directory)),
             override_directory,
             "the env override must win over the stream's directory"
         );
-        let in_the_stream = pipeline_cache_file_path(
+        let in_the_project = pipeline_cache_file_path(
             blend_spv(1),
             c"main",
             &unspecialized(),
-            Some(&stream_directory),
+            Some(&project_directory),
         );
-        assert!(in_the_stream.starts_with(&override_directory));
+        assert!(in_the_project.starts_with(&override_directory));
     });
 }
 
 #[test]
 #[serial(streamlib_pipeline_cache_env)]
-fn a_kernel_built_for_no_stream_caches_under_the_state_directory_not_the_working_directory() {
+fn a_kernel_built_for_no_project_caches_under_the_state_directory_not_the_working_directory() {
     let prev = std::env::var(PIPELINE_CACHE_DIR_ENV).ok();
     // SAFETY: serialized via `#[serial(streamlib_pipeline_cache_env)]`.
     unsafe { std::env::remove_var(PIPELINE_CACHE_DIR_ENV) };

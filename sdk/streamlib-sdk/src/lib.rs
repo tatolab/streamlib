@@ -57,10 +57,10 @@ pub mod sdk {
     pub use streamlib_engine::sdk::nodes;
 
     // ---- Runtime-control requests ----
-    /// `request_the_shutdown_of_every_loaded_stream` — ask whoever owns the
+    /// `request_the_shutdown_of_every_loaded_project` — ask whoever owns the
     /// machine's shutdown signals to shut every loaded stream down.
     pub mod runtime_control {
-        pub use streamlib_engine::core::runtime::request_the_shutdown_of_every_loaded_stream;
+        pub use streamlib_engine::core::runtime::request_the_shutdown_of_every_loaded_project;
     }
 
     // ---- Cross-cutting modules from engine top-level ----

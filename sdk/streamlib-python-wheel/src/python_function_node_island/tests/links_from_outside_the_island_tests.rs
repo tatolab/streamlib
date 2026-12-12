@@ -128,7 +128,7 @@ fn a_control_value_read_off_a_message_that_is_no_channels_block_is_refused_by_na
 
 fn a_gate_reading_a_link_from_outside_its_island(
     is_open: bool,
-    stream_clock_now_ns: Box<dyn Fn() -> i64 + Send + Sync>,
+    project_clock_now_ns: Box<dyn Fn() -> i64 + Send + Sync>,
     read_the_newest_message_at: NewestMessageReaderOfTheReadersInputPorts,
     claim_the_pooled_gpu_frame_a_message_names: ClaimOfThePooledGpuFrameAMessageNames,
 ) -> FunctionNodeIslandEvaluatedInThisHelper {
@@ -150,7 +150,7 @@ fn a_gate_reading_a_link_from_outside_its_island(
             vec![],
         )],
         (0, 0),
-        stream_clock_now_ns,
+        project_clock_now_ns,
         None,
         HowAFunctionNodeIslandCarriesValuesBeyondNumbers {
             how_each_node_carries_its_values: vec![HowAFunctionNodeCarriesValuesBeyondNumbers {
@@ -176,11 +176,11 @@ fn a_gate_reading_a_link_from_outside_its_island(
 
 #[test]
 fn an_open_gate_hands_on_the_newest_message_unread_and_nothing_once_it_is_handed_on() {
-    let (stream_time_ns, stream_clock_now_ns) = a_stream_clock_the_test_sets();
+    let (project_time_ns, project_clock_now_ns) = a_project_clock_the_test_sets();
     let (queued, read_the_newest_message_at) = messages_queued_at_the_reader_input_port();
     let island = a_gate_reading_a_link_from_outside_its_island(
         true,
-        stream_clock_now_ns,
+        project_clock_now_ns,
         read_the_newest_message_at,
         Box::new(|_| Ok(None)),
     );
@@ -194,7 +194,7 @@ fn an_open_gate_hands_on_the_newest_message_unread_and_nothing_once_it_is_handed
         streamlib::sdk::iceoryx2::DataChannelPayloadDescriptor::bytes(),
         50,
     ));
-    stream_time_ns.store(100, Ordering::SeqCst);
+    project_time_ns.store(100, Ordering::SeqCst);
     let FunctionNodeIslandOutputValue::MessageHandedOnUnread(handed_on) = island
         .evaluate_the_island_output_for_this_read()
         .unwrap()
@@ -213,7 +213,7 @@ fn an_open_gate_hands_on_the_newest_message_unread_and_nothing_once_it_is_handed
         FunctionNodeIslandOutputValue::Nothing,
         "a second read at the same stream time is not handed the message again"
     );
-    stream_time_ns.store(200, Ordering::SeqCst);
+    project_time_ns.store(200, Ordering::SeqCst);
     assert_eq!(
         island
             .evaluate_the_island_output_for_this_read()
@@ -225,13 +225,13 @@ fn an_open_gate_hands_on_the_newest_message_unread_and_nothing_once_it_is_handed
 
 #[test]
 fn a_pooled_gpu_frame_a_message_names_is_claimed_while_the_island_holds_it_and_released_after() {
-    let (stream_time_ns, stream_clock_now_ns) = a_stream_clock_the_test_sets();
+    let (project_time_ns, project_clock_now_ns) = a_project_clock_the_test_sets();
     let (queued, read_the_newest_message_at) = messages_queued_at_the_reader_input_port();
     let claims_held: Arc<Mutex<Vec<std::sync::Weak<u32>>>> = Arc::new(Mutex::new(Vec::new()));
     let claims_noted_by_the_island = Arc::clone(&claims_held);
     let island = a_gate_reading_a_link_from_outside_its_island(
         false,
-        stream_clock_now_ns,
+        project_clock_now_ns,
         read_the_newest_message_at,
         Box::new(move |pooled_gpu_frame: GpuPoolSlotFrameDescriptorBody| {
             let claim = Arc::new(pooled_gpu_frame.slot);
@@ -253,14 +253,14 @@ fn a_pooled_gpu_frame_a_message_names_is_claimed_while_the_island_holds_it_and_r
         DataChannelPayloadDescriptor::gpu_pool_slot_frame(pooled_gpu_frame),
         10,
     ));
-    stream_time_ns.store(100, Ordering::SeqCst);
+    project_time_ns.store(100, Ordering::SeqCst);
     island.evaluate_the_island_output_for_this_read().unwrap();
     {
         let claims_held = claims_held.lock();
         assert_eq!(claims_held.len(), 1);
         assert_eq!(claims_held[0].upgrade().as_deref(), Some(&3));
     }
-    stream_time_ns.store(200, Ordering::SeqCst);
+    project_time_ns.store(200, Ordering::SeqCst);
     island.evaluate_the_island_output_for_this_read().unwrap();
     let claims_held = claims_held.lock();
     assert_eq!(claims_held.len(), 1);
@@ -294,11 +294,11 @@ fn a_copy_of_an_unread_message_a_state_record_keeps_is_the_same_message() {
 
 #[test]
 fn a_closed_gate_hands_out_nothing_rather_than_the_last_message() {
-    let (stream_time_ns, stream_clock_now_ns) = a_stream_clock_the_test_sets();
+    let (project_time_ns, project_clock_now_ns) = a_project_clock_the_test_sets();
     let (queued, read_the_newest_message_at) = messages_queued_at_the_reader_input_port();
     let island = a_gate_reading_a_link_from_outside_its_island(
         false,
-        stream_clock_now_ns,
+        project_clock_now_ns,
         read_the_newest_message_at,
         Box::new(|_| Ok(None)),
     );
@@ -313,7 +313,7 @@ fn a_closed_gate_hands_out_nothing_rather_than_the_last_message() {
         streamlib::sdk::iceoryx2::DataChannelPayloadDescriptor::bytes(),
         10,
     ));
-    stream_time_ns.store(100, Ordering::SeqCst);
+    project_time_ns.store(100, Ordering::SeqCst);
     assert_eq!(
         island
             .evaluate_the_island_output_for_this_read()
@@ -325,7 +325,7 @@ fn a_closed_gate_hands_out_nothing_rather_than_the_last_message() {
 
 #[test]
 fn a_number_read_off_a_link_from_outside_the_island_keeps_the_newest_control_value() {
-    let (stream_time_ns, stream_clock_now_ns) = a_stream_clock_the_test_sets();
+    let (project_time_ns, project_clock_now_ns) = a_project_clock_the_test_sets();
     let (queued, read_the_newest_message_at) = messages_queued_at_the_reader_input_port();
     let island =
         FunctionNodeIslandEvaluatedInThisHelper::of_the_function_nodes_the_bootstrap_compiled(
@@ -340,7 +340,7 @@ fn a_number_read_off_a_link_from_outside_the_island_keeps_the_newest_control_val
                 vec![],
             )],
             (0, 0),
-            stream_clock_now_ns,
+            project_clock_now_ns,
             None,
             HowAFunctionNodeIslandCarriesValuesBeyondNumbers {
                 how_each_node_carries_its_values: vec![
@@ -360,7 +360,7 @@ fn a_number_read_off_a_link_from_outside_the_island_keeps_the_newest_control_val
             raises_noted_in_a_record_of_its_own(),
         )
         .unwrap();
-    stream_time_ns.store(100, Ordering::SeqCst);
+    project_time_ns.store(100, Ordering::SeqCst);
     assert_eq!(
         island
             .evaluate_the_island_output_for_this_read()
@@ -375,7 +375,7 @@ fn a_number_read_off_a_link_from_outside_the_island_keeps_the_newest_control_val
     queued
         .lock()
         .push(a_channels_block_of_one_f64_sample(5.0, 20));
-    stream_time_ns.store(200, Ordering::SeqCst);
+    project_time_ns.store(200, Ordering::SeqCst);
     assert_eq!(
         island
             .evaluate_the_island_output_for_this_read()
@@ -383,7 +383,7 @@ fn a_number_read_off_a_link_from_outside_the_island_keeps_the_newest_control_val
             .value,
         FunctionNodeIslandOutputValue::ControlValue(vec![6.0])
     );
-    stream_time_ns.store(300, Ordering::SeqCst);
+    project_time_ns.store(300, Ordering::SeqCst);
     assert_eq!(
         island
             .evaluate_the_island_output_for_this_read()
@@ -395,7 +395,7 @@ fn a_number_read_off_a_link_from_outside_the_island_keeps_the_newest_control_val
 }
 
 fn an_add_one_island_reading_a_link_from_outside_its_island(
-    stream_clock_now_ns: Box<dyn Fn() -> i64 + Send + Sync>,
+    project_clock_now_ns: Box<dyn Fn() -> i64 + Send + Sync>,
     read_the_newest_message_at: NewestMessageReaderOfTheReadersInputPorts,
     values_last_read_off_links_from_outside_islands: ValuesLastReadOffLinksFromOutsideIslands,
 ) -> FunctionNodeIslandEvaluatedInThisHelper {
@@ -411,7 +411,7 @@ fn an_add_one_island_reading_a_link_from_outside_its_island(
             vec![],
         )],
         (0, 0),
-        stream_clock_now_ns,
+        project_clock_now_ns,
         None,
         HowAFunctionNodeIslandCarriesValuesBeyondNumbers {
             how_each_node_carries_its_values: vec![HowAFunctionNodeCarriesValuesBeyondNumbers {
@@ -433,18 +433,18 @@ fn an_add_one_island_reading_a_link_from_outside_its_island(
 
 #[test]
 fn an_island_replacing_another_starts_from_the_control_value_its_link_last_carried() {
-    let (stream_time_ns, stream_clock_now_ns) = a_stream_clock_the_test_sets();
+    let (project_time_ns, project_clock_now_ns) = a_project_clock_the_test_sets();
     let (queued, read_the_newest_message_at) = messages_queued_at_the_reader_input_port();
     let values_last_read: ValuesLastReadOffLinksFromOutsideIslands = Arc::default();
     let island = an_add_one_island_reading_a_link_from_outside_its_island(
-        stream_clock_now_ns,
+        project_clock_now_ns,
         read_the_newest_message_at,
         Arc::clone(&values_last_read),
     );
     queued
         .lock()
         .push(a_channels_block_of_one_f64_sample(5.0, 10));
-    stream_time_ns.store(100, Ordering::SeqCst);
+    project_time_ns.store(100, Ordering::SeqCst);
     assert_eq!(
         island
             .evaluate_the_island_output_for_this_read()
@@ -453,15 +453,15 @@ fn an_island_replacing_another_starts_from_the_control_value_its_link_last_carri
         FunctionNodeIslandOutputValue::ControlValue(vec![6.0])
     );
 
-    let (replacement_stream_time_ns, replacement_stream_clock_now_ns) =
-        a_stream_clock_the_test_sets();
+    let (replacement_project_time_ns, replacement_project_clock_now_ns) =
+        a_project_clock_the_test_sets();
     let (_, replacement_reads_the_newest_message_at) = messages_queued_at_the_reader_input_port();
     let replacement = an_add_one_island_reading_a_link_from_outside_its_island(
-        replacement_stream_clock_now_ns,
+        replacement_project_clock_now_ns,
         replacement_reads_the_newest_message_at,
         values_last_read,
     );
-    replacement_stream_time_ns.store(200, Ordering::SeqCst);
+    replacement_project_time_ns.store(200, Ordering::SeqCst);
     assert_eq!(
         replacement
             .evaluate_the_island_output_for_this_read()
@@ -489,7 +489,7 @@ unsafe extern "C" fn count_calls_and_hand_out_a_token_naming_no_message_input(
 
 #[test]
 fn a_call_handing_out_a_token_naming_no_message_input_keeps_the_state_it_started_from() {
-    let (stream_time_ns, stream_clock_now_ns) = a_stream_clock_the_test_sets();
+    let (project_time_ns, project_clock_now_ns) = a_project_clock_the_test_sets();
     let island =
         FunctionNodeIslandEvaluatedInThisHelper::of_the_function_nodes_the_bootstrap_compiled(
             vec![(
@@ -503,7 +503,7 @@ fn a_call_handing_out_a_token_naming_no_message_input_keeps_the_state_it_started
                 vec![],
             )],
             (0, 0),
-            stream_clock_now_ns,
+            project_clock_now_ns,
             None,
             HowAFunctionNodeIslandCarriesValuesBeyondNumbers {
                 how_each_node_carries_its_values: vec![
@@ -521,7 +521,7 @@ fn a_call_handing_out_a_token_naming_no_message_input_keeps_the_state_it_started
             raises_noted_in_a_record_of_its_own(),
         )
         .unwrap();
-    stream_time_ns.store(100, Ordering::SeqCst);
+    project_time_ns.store(100, Ordering::SeqCst);
 
     assert_eq!(
         island
@@ -577,7 +577,7 @@ fn an_island_dimming_a_color(
     pin_value: PinValueTheBootstrapHandsOver,
     inputs_read_from_links_from_outside_the_island: Vec<(usize, String, String)>,
     read_the_newest_message_at: NewestMessageReaderOfTheReadersInputPorts,
-    stream_clock_now_ns: Box<dyn Fn() -> i64 + Send + Sync>,
+    project_clock_now_ns: Box<dyn Fn() -> i64 + Send + Sync>,
 ) -> FunctionNodeIslandEvaluatedInThisHelper {
     FunctionNodeIslandEvaluatedInThisHelper::of_the_function_nodes_the_bootstrap_compiled(
         vec![(
@@ -591,7 +591,7 @@ fn an_island_dimming_a_color(
             vec![],
         )],
         (0, 0),
-        stream_clock_now_ns,
+        project_clock_now_ns,
         None,
         HowAFunctionNodeIslandCarriesValuesBeyondNumbers {
             how_each_node_carries_its_values: vec![HowAFunctionNodeCarriesValuesBeyondNumbers {
@@ -609,15 +609,15 @@ fn an_island_dimming_a_color(
 
 #[test]
 fn a_color_pin_reaches_a_node_run_as_python_as_its_parts_and_its_color_is_a_control_value() {
-    let (stream_time_ns, stream_clock_now_ns) = a_stream_clock_the_test_sets();
+    let (project_time_ns, project_clock_now_ns) = a_project_clock_the_test_sets();
     let (_queued, read_the_newest_message_at) = messages_queued_at_the_reader_input_port();
     let island = an_island_dimming_a_color(
         PinValueTheBootstrapHandsOver::Parts(vec![1.0, 0.5, 0.25, 0.75]),
         Vec::new(),
         read_the_newest_message_at,
-        stream_clock_now_ns,
+        project_clock_now_ns,
     );
-    stream_time_ns.store(1, Ordering::SeqCst);
+    project_time_ns.store(1, Ordering::SeqCst);
     assert_eq!(
         island
             .evaluate_the_island_output_for_this_read()
@@ -629,7 +629,7 @@ fn a_color_pin_reaches_a_node_run_as_python_as_its_parts_and_its_color_is_a_cont
 
 #[test]
 fn a_color_read_off_a_link_from_outside_the_island_takes_a_vector_with_an_alpha_of_1() {
-    let (stream_time_ns, stream_clock_now_ns) = a_stream_clock_the_test_sets();
+    let (project_time_ns, project_clock_now_ns) = a_project_clock_the_test_sets();
     let (queued, read_the_newest_message_at) = messages_queued_at_the_reader_input_port();
     let island = an_island_dimming_a_color(
         PinValueTheBootstrapHandsOver::Parts(vec![0.0, 0.0, 0.0, 1.0]),
@@ -639,7 +639,7 @@ fn a_color_read_off_a_link_from_outside_the_island_takes_a_vector_with_an_alpha_
             "color".to_string(),
         )],
         read_the_newest_message_at,
-        stream_clock_now_ns,
+        project_clock_now_ns,
     );
     queued.lock().push(a_message_of(
         [0.5f64, 0.25]
@@ -657,7 +657,7 @@ fn a_color_read_off_a_link_from_outside_the_island_takes_a_vector_with_an_alpha_
         ),
         10,
     ));
-    stream_time_ns.store(1, Ordering::SeqCst);
+    project_time_ns.store(1, Ordering::SeqCst);
     assert_eq!(
         island
             .evaluate_the_island_output_for_this_read()
@@ -742,7 +742,7 @@ fn an_island_doubling_each_level(
     pin_value: PinValueTheBootstrapHandsOver,
     inputs_read_from_links_from_outside_the_island: Vec<(usize, String, String)>,
     read_the_newest_message_at: NewestMessageReaderOfTheReadersInputPorts,
-    stream_clock_now_ns: Box<dyn Fn() -> i64 + Send + Sync>,
+    project_clock_now_ns: Box<dyn Fn() -> i64 + Send + Sync>,
 ) -> FunctionNodeIslandEvaluatedInThisHelper {
     FunctionNodeIslandEvaluatedInThisHelper::of_the_function_nodes_the_bootstrap_compiled(
         vec![(
@@ -756,7 +756,7 @@ fn an_island_doubling_each_level(
             vec![],
         )],
         (0, 0),
-        stream_clock_now_ns,
+        project_clock_now_ns,
         None,
         HowAFunctionNodeIslandCarriesValuesBeyondNumbers {
             how_each_node_carries_its_values: vec![HowAFunctionNodeCarriesValuesBeyondNumbers {
@@ -785,15 +785,15 @@ fn a_record_of_levels(levels: &[f64]) -> PinValueTheBootstrapHandsOver {
 
 #[test]
 fn a_list_of_floats_set_as_a_pin_reaches_the_body_and_leaves_the_island_as_an_array_frame() {
-    let (stream_time_ns, stream_clock_now_ns) = a_stream_clock_the_test_sets();
+    let (project_time_ns, project_clock_now_ns) = a_project_clock_the_test_sets();
     let (_queued, read_the_newest_message_at) = messages_queued_at_the_reader_input_port();
     let island = an_island_doubling_each_level(
         a_record_of_levels(&[0.25, 1.5]),
         Vec::new(),
         read_the_newest_message_at,
-        stream_clock_now_ns,
+        project_clock_now_ns,
     );
-    stream_time_ns.store(1, Ordering::SeqCst);
+    project_time_ns.store(1, Ordering::SeqCst);
     assert_eq!(
         island
             .evaluate_the_island_output_for_this_read()
@@ -807,7 +807,7 @@ fn a_list_of_floats_set_as_a_pin_reaches_the_body_and_leaves_the_island_as_an_ar
 
 #[test]
 fn a_list_of_floats_read_off_a_link_from_outside_the_island_travels_unchanged() {
-    let (stream_time_ns, stream_clock_now_ns) = a_stream_clock_the_test_sets();
+    let (project_time_ns, project_clock_now_ns) = a_project_clock_the_test_sets();
     let (queued, read_the_newest_message_at) = messages_queued_at_the_reader_input_port();
     let island = an_island_doubling_each_level(
         a_record_of_levels(&[]),
@@ -817,7 +817,7 @@ fn a_list_of_floats_read_off_a_link_from_outside_the_island_travels_unchanged() 
             "list_of".to_string(),
         )],
         read_the_newest_message_at,
-        stream_clock_now_ns,
+        project_clock_now_ns,
     );
     let PackedPinValue {
         payload_descriptor,
@@ -826,7 +826,7 @@ fn a_list_of_floats_read_off_a_link_from_outside_the_island_travels_unchanged() 
     queued
         .lock()
         .push(a_message_of(payload, payload_descriptor, 10));
-    stream_time_ns.store(1, Ordering::SeqCst);
+    project_time_ns.store(1, Ordering::SeqCst);
     assert_eq!(
         island
             .evaluate_the_island_output_for_this_read()

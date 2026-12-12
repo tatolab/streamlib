@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use streamlib::sdk::descriptors::{PinLinkEndNamed, PinLinkRefusal, PinType};
-use streamlib::sdk::error::{Error, PortDirection, WhyANodeOfAStreamIsNotRunning};
+use streamlib::sdk::error::{Error, PortDirection, WhyANodeOfAProjectIsNotRunning};
 use streamlib_project_repository::ProjectRepositoryRefusal;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     ControlOperationRefusalCode, ControlOperationRefusalOnTheWire, NodeNotRunningBecauseOnTheWire,
@@ -61,11 +61,11 @@ fn a_write_over_a_file_changed_or_taken_out_since_its_read_reads_back_with_that_
 }
 
 #[test]
-fn a_project_repository_refusal_names_its_stream_node_or_file_and_its_kind() {
+fn a_project_repository_refusal_names_its_comp_node_or_file_and_its_kind() {
     let node = uuid::Uuid::new_v4();
     let cases = [
         (
-            ProjectRepositoryRefusal::NoSuchStream(uuid::Uuid::new_v4()),
+            ProjectRepositoryRefusal::NoSuchProject(uuid::Uuid::new_v4()),
             ControlOperationRefusalCode::CompNotFound,
             None,
             None,
@@ -227,9 +227,9 @@ fn an_engine_error_reads_back_with_its_code_and_the_input_it_names() {
 }
 
 #[test]
-fn a_node_of_a_stream_that_does_not_run_reads_back_as_node_not_running_saying_why() {
-    let refusal = Error::NodeOfAStreamIsNotRunning {
-        not_running_because: WhyANodeOfAStreamIsNotRunning::HeldFromItsDocument,
+fn a_node_of_a_project_that_does_not_run_reads_back_as_node_not_running_saying_why() {
+    let refusal = Error::NodeOfAProjectIsNotRunning {
+        not_running_because: WhyANodeOfAProjectIsNotRunning::HeldFromItsDocument,
         runtime_words: "the stream failed".to_owned(),
     };
     let read = read_back(

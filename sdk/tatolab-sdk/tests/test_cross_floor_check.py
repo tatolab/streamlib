@@ -25,11 +25,11 @@ from tatolab.sdk._cross_floor_check import (
     render_cross_floor_warning_block,
 )
 
-STREAM_PACKAGE_DIRECTORY = Path(_cross_floor_check.__file__).resolve().parent
+PROJECT_PACKAGE_DIRECTORY = Path(_cross_floor_check.__file__).resolve().parent
 
 FIXTURE_FILE = Path("nodes/effect.py")
 FIXTURE_MANIFEST = Path("pyproject.toml")
-FLOOR_CLEAN_STREAM_SOURCE = (
+FLOOR_CLEAN_PROJECT_SOURCE = (
     "from tatolab.sdk import CompBuilder, graph_generator\n"
     "from tatolab.testpattern import TestPatternSource\n"
     "\n"
@@ -365,7 +365,7 @@ def test_a_marked_floor_bound_dependency_is_not_flagged():
 
 
 def test_the_check_reads_every_layout_and_skips_virtual_environments(tmp_path: Path):
-    (tmp_path / "stream.py").write_text(FLOOR_CLEAN_STREAM_SOURCE)
+    (tmp_path / "stream.py").write_text(FLOOR_CLEAN_PROJECT_SOURCE)
     for node_directory in (
         tmp_path / "nodes",
         tmp_path / "src" / "demo" / "nodes",
@@ -439,7 +439,7 @@ def test_a_parse_adds_no_warning_of_its_own(tmp_path: Path):
 
 
 def test_a_clean_app_renders_nothing(tmp_path: Path):
-    (tmp_path / "stream.py").write_text(FLOOR_CLEAN_STREAM_SOURCE)
+    (tmp_path / "stream.py").write_text(FLOOR_CLEAN_PROJECT_SOURCE)
 
     assert render_cross_floor_warning_block(
         check_app_directory_for_floor_bindings(tmp_path), tmp_path
@@ -481,12 +481,12 @@ def test_the_module_run_over_a_portable_project_prints_nothing(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_the_stream_packages_own_python_binds_to_no_floor():
-    assert (STREAM_PACKAGE_DIRECTORY / "__init__.py").is_file(), (
-        f"the gate must read the package's own Python, not {STREAM_PACKAGE_DIRECTORY}"
+def test_the_project_packages_own_python_binds_to_no_floor():
+    assert (PROJECT_PACKAGE_DIRECTORY / "__init__.py").is_file(), (
+        f"the gate must read the package's own Python, not {PROJECT_PACKAGE_DIRECTORY}"
     )
-    report = check_app_directory_for_floor_bindings(STREAM_PACKAGE_DIRECTORY)
+    report = check_app_directory_for_floor_bindings(PROJECT_PACKAGE_DIRECTORY)
 
     assert report.findings == [], render_cross_floor_warning_block(
-        report, STREAM_PACKAGE_DIRECTORY
+        report, PROJECT_PACKAGE_DIRECTORY
     )

@@ -21,7 +21,7 @@ fn the_refusal_of(
         input_values_after_the_set.insert(input.to_owned(), value.clone());
     }
     refuse_an_input_value_its_input_does_not_take(
-        &NodeTypesOneStreamResolves::new(),
+        &NodeTypesOneProjectResolves::new(),
         &NodeAnInputValueIsSetOn {
             name: "mixer",
             node_type,

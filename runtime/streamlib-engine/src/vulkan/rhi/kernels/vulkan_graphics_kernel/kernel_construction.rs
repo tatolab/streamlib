@@ -42,11 +42,11 @@ impl VulkanGraphicsKernelInner {
     }
 
     /// [`Self::new`], keeping the pipeline's on-disk cache in the stream's
-    /// `pipeline_cache_directory_of_its_stream` when one is given.
+    /// `pipeline_cache_directory_of_its_project` when one is given.
     pub(crate) fn new_caching_its_pipeline_in(
         vulkan_device: &Arc<HostVulkanDevice>,
         descriptor: &GraphicsKernelDescriptor<'_>,
-        pipeline_cache_directory_of_its_stream: Option<&Path>,
+        pipeline_cache_directory_of_its_project: Option<&Path>,
     ) -> Result<Self> {
         if descriptor.descriptor_sets_in_flight == 0 {
             return Err(Error::GpuError(format!(
@@ -148,7 +148,7 @@ impl VulkanGraphicsKernelInner {
             pipeline_layout,
             &descriptor.pipeline_state,
             descriptor.label,
-            pipeline_cache_directory_of_its_stream,
+            pipeline_cache_directory_of_its_project,
         ) {
             Ok(p) => p,
             Err(e) => {

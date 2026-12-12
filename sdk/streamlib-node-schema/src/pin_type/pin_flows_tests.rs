@@ -52,19 +52,19 @@ fn declared_with_flow(pin_type: PinType, flow: PinFlow) -> PinDeclaration {
 
 #[test]
 fn a_list_or_bundle_takes_the_flows_of_its_member_that_allows_least() {
-    let value_then_stream: &[PinFlow] = &[PinFlow::Value, PinFlow::Stream];
-    let stream_then_value: &[PinFlow] = &[PinFlow::Stream, PinFlow::Value];
+    let value_then_project: &[PinFlow] = &[PinFlow::Value, PinFlow::Stream];
+    let project_then_value: &[PinFlow] = &[PinFlow::Stream, PinFlow::Value];
     let stream_only: &[PinFlow] = &[PinFlow::Stream];
 
-    assert_eq!(list_of(float()).flows(), value_then_stream);
+    assert_eq!(list_of(float()).flows(), value_then_project);
     assert_eq!(
         bundle_of(vec![float(), PinType::Color {}]).flows(),
-        value_then_stream
+        value_then_project
     );
-    assert_eq!(list_of(texture()).flows(), stream_then_value);
+    assert_eq!(list_of(texture()).flows(), project_then_value);
     assert_eq!(
         bundle_of(vec![float(), PinType::Tensor {}]).flows(),
-        stream_then_value
+        project_then_value
     );
     assert_eq!(
         bundle_of(vec![texture(), PinType::Audio {}, float()]).flows(),
@@ -78,12 +78,12 @@ fn a_list_or_bundle_takes_the_flows_of_its_member_that_allows_least() {
 
 #[test]
 fn a_list_or_bundle_of_triggers_flows_as_its_own_type_does() {
-    let value_then_stream: &[PinFlow] = &[PinFlow::Value, PinFlow::Stream];
+    let value_then_project: &[PinFlow] = &[PinFlow::Value, PinFlow::Stream];
     for pin_type in [
         list_of(PinType::Trigger {}),
         bundle_of(vec![float(), PinType::Trigger {}]),
     ] {
-        assert_eq!(pin_type.flows(), value_then_stream, "{pin_type:?}");
+        assert_eq!(pin_type.flows(), value_then_project, "{pin_type:?}");
         assert_eq!(pin_type.default_flow(), PinFlow::Value, "{pin_type:?}");
     }
 }
@@ -148,13 +148,13 @@ fn an_inputs_default_delivery_follows_its_flow_then_its_type() {
         PinDeclaration::exactly(PinType::Trigger {}).default_input_delivery_profile(),
         Some("ordered")
     );
-    let one_of_two_streams = PinDeclaration {
+    let one_of_two_projects = PinDeclaration {
         pin_type: DeclaredPinType::OneOf {
             pin_types: vec![texture(), PinType::Tensor {}],
         },
         ..PinDeclaration::exactly(texture())
     };
-    assert_eq!(one_of_two_streams.default_input_delivery_profile(), None);
+    assert_eq!(one_of_two_projects.default_input_delivery_profile(), None);
 }
 
 #[test]

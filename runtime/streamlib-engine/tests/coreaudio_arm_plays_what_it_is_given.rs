@@ -14,7 +14,7 @@ use streamlib_engine::apple_coreaudio_audio_tier::CoreAudioStreamDirection;
 mod audio_arm_playback_contract;
 use audio_arm_playback_contract::{
     assert_a_live_playback_stream_reports_no_failure_and_neither_does_a_stopped_one,
-    assert_a_stopped_stream_asks_nothing_and_a_restart_replaces_the_hand_off,
+    assert_a_stopped_project_asks_nothing_and_a_restart_replaces_the_hand_off,
     assert_the_device_asks_for_whole_periods_of_its_own_format,
 };
 
@@ -41,13 +41,13 @@ fn a_real_device_asks_for_whole_periods_of_the_format_it_negotiated() {
     not(feature = "hardware-tests"),
     ignore = "audio tier — needs a Mac with an output device. Run with --features streamlib/hardware-tests"
 )]
-fn a_stopped_stream_asks_nothing_and_a_restart_replaces_the_hand_off() {
+fn a_stopped_project_asks_nothing_and_a_restart_replaces_the_hand_off() {
     let Some(backend) =
         the_coreaudio_arm_with_a_default_device_for(CoreAudioStreamDirection::Playback)
     else {
         return;
     };
-    assert_a_stopped_stream_asks_nothing_and_a_restart_replaces_the_hand_off(
+    assert_a_stopped_project_asks_nothing_and_a_restart_replaces_the_hand_off(
         backend.as_ref(),
         None,
     );

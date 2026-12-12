@@ -9,7 +9,7 @@ use crate::core::graph::config_keys_of_a_node_type_holding_a_node_reference;
 use crate::core::graph::graph_variable_resolution::{
     GET_VARIABLE_NODE_TYPE, SET_VARIABLE_NODE_TYPE,
 };
-use crate::core::nodes::NodeTypesOneStreamResolves;
+use crate::core::nodes::NodeTypesOneProjectResolves;
 
 fn node_type(import_path: &str) -> NodeClassImportPath {
     NodeClassImportPath::new(import_path.to_string()).expect("the import path is valid")
@@ -79,7 +79,7 @@ fn a_set_variable_and_a_get_variable_declare_their_settings_as_inputs_read_at_se
 #[test]
 fn the_reference_a_set_variable_holds_is_found_through_its_node_reference_input() {
     let keys = config_keys_of_a_node_type_holding_a_node_reference(
-        &NodeTypesOneStreamResolves::new(),
+        &NodeTypesOneProjectResolves::new(),
         &node_type(SET_VARIABLE_NODE_TYPE),
     );
     assert_eq!(
@@ -90,7 +90,7 @@ fn the_reference_a_set_variable_holds_is_found_through_its_node_reference_input(
     );
     assert!(
         config_keys_of_a_node_type_holding_a_node_reference(
-            &NodeTypesOneStreamResolves::new(),
+            &NodeTypesOneProjectResolves::new(),
             &node_type(GET_VARIABLE_NODE_TYPE),
         )
         .is_empty()

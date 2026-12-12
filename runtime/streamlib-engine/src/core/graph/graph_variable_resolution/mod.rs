@@ -28,7 +28,7 @@ use crate::core::json_schema::{
     the_values_held_on_no_input_of,
 };
 use crate::core::nodes::{
-    NodeTypesOneStreamResolves, refuse_a_link_into_a_setting_of_a_node_of_the_graph_itself,
+    NodeTypesOneProjectResolves, refuse_a_link_into_a_setting_of_a_node_of_the_graph_itself,
     the_settings_of_a_get_variable_offering, the_settings_of_a_node_type_of_the_graph_itself,
     the_value_port_of_a_graph_variable_node,
 };
@@ -417,7 +417,7 @@ impl GraphSnapshot {
     pub fn with_graph_variables_resolved(
         &self,
         fragments_flattened: &GraphFragmentsAsDrawn,
-        node_types: &NodeTypesOneStreamResolves,
+        node_types: &NodeTypesOneProjectResolves,
     ) -> Result<GraphSnapshotWithVariablesResolved> {
         let variable_nodes: Vec<&GraphSnapshotNode> = self
             .nodes

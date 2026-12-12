@@ -162,7 +162,7 @@ fn module_archives_are_added_and_moved_as_one_transaction_an_undo_reverses() {
     const ARM_1_1: &str = "https://get.tatolab.com/modules/robot-arm-1.1.0.zip";
     const GRIPPER_1_0: &str = "https://get.tatolab.com/modules/gripper-1.0.0.zip";
     let mut imports = CellImportingArm::new();
-    let gripper = ProjectWithOneStream::created_in(imports.root.path(), "gripper");
+    let gripper = ProjectWithOneComp::created_in(imports.root.path(), "gripper");
     let arm_1_0 = a_fetcher_serving(imports.root.path(), &[(ARM_1_0, imports.arm.directory())]);
     imports.cell.repository.fetch_module_archives_with(arm_1_0);
     imports
@@ -408,7 +408,7 @@ fn an_import_is_removed_only_once_nothing_references_it_and_undo_puts_it_back() 
     let mut imports = CellImportingArm::new();
     imports.import_the_arm();
     let arm = imports.arm.project();
-    imports.place_the_arms_stream_as_a_fragment();
+    imports.place_the_arms_comp_as_a_fragment();
 
     let refusal = imports
         .cell

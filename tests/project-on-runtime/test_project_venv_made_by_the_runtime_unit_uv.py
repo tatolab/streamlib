@@ -31,8 +31,8 @@ import pytest
 from conftest import TatolabdUnderTest
 from local_api_client import LocalApiClient
 from runtime_unit_under_test import REPOSITORY_ROOT, RuntimeUnitUnderTest
-from stream_runs_on_tatolabd import (
-    project_id_of_the_stream_in,
+from project_runs_on_tatolabd import (
+    project_id_of_the_project_in,
     write_a_graph_document,
     write_the_project_file_unless_there,
 )
@@ -49,7 +49,7 @@ GRAPH_OF_ONE_NODE_WHOSE_MODULE_RAISES = {
 }
 
 
-def write_the_stream_whose_node_module_raises(project_directory: Path) -> None:
+def write_the_project_whose_node_module_raises(project_directory: Path) -> None:
     (project_directory / "raising_node.py").write_text(
         NODE_MODULE_THAT_RAISES_AS_IT_IMPORTS, encoding="utf-8"
     )
@@ -78,7 +78,7 @@ def a_project_with_no_venv(project_directory: Path) -> Path:
     (project_directory / ".python-version").write_text(
         f"{sys.version_info.major}.{sys.version_info.minor}\n", encoding="utf-8"
     )
-    write_the_stream_whose_node_module_raises(project_directory)
+    write_the_project_whose_node_module_raises(project_directory)
     return project_directory
 
 
@@ -127,8 +127,8 @@ def test_a_project_with_no_venv_gets_one_from_the_runtime_unit_uv_on_an_open_and
     load_once_ended = local_api.project_action_once_ended(queued_load["action"])
 
     assert load_once_ended["state"] == "done", load_once_ended
-    [failed_stream] = load_once_ended["projects"]
-    assert failed_stream["state"] == "failed", load_once_ended
+    [failed_project] = load_once_ended["projects"]
+    assert failed_project["state"] == "failed", load_once_ended
     [listed_failed] = local_api.list_open_projects()
     assert RAISED_ON_PURPOSE in listed_failed["failed_because"], listed_failed
     assert_uv_made_a_venv_whose_interpreter_runs(project_directory)
@@ -171,13 +171,13 @@ def test_an_open_project_answers_at_once_and_its_action_makes_the_venv_loads_and
     described = local_api.project_action_once_ended(action)
 
     assert described["state"] == "done", described
-    [failed_stream] = described["projects"]
-    assert failed_stream["state"] == "failed", described
+    [failed_project] = described["projects"]
+    assert failed_project["state"] == "failed", described
     assert_uv_made_a_venv_whose_interpreter_runs(project_directory)
     [listed] = local_api.call_tool("list_open_projects", {})["projects"]
     assert listed["state"] == "failed" and RAISED_ON_PURPOSE in listed["failed_because"], listed
     assert listed["action"] is None and listed["step"] is None, listed
-    assert listed["project_id"] == project_id_of_the_stream_in(project_directory, "main"), listed
+    assert listed["project_id"] == project_id_of_the_project_in(project_directory, "main"), listed
 
     records_of_the_action = local_api.call_tool(
         "logs", {"project_directory": str(project_directory), "action": action, "count": 4096}
@@ -191,7 +191,7 @@ def test_an_open_project_answers_at_once_and_its_action_makes_the_venv_loads_and
         for record in records_of_the_action
     ), records_of_the_action
     assert any(
-        record.get("project_id") == failed_stream["project_id"] and RAISED_ON_PURPOSE in record["message"]
+        record.get("project_id") == failed_project["project_id"] and RAISED_ON_PURPOSE in record["message"]
         for record in records_of_the_action
     ), records_of_the_action
 
@@ -265,7 +265,7 @@ def a_project_whose_sync_waits_on(index: PackageIndexThatNeverAnswers, project_d
     (project_directory / ".python-version").write_text(
         f"{sys.version_info.major}.{sys.version_info.minor}\n", encoding="utf-8"
     )
-    write_the_stream_whose_node_module_raises(project_directory)
+    write_the_project_whose_node_module_raises(project_directory)
     return project_directory
 
 

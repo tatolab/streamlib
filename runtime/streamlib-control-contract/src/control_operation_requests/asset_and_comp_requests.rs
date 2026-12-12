@@ -19,10 +19,10 @@ use super::{
 pub const ASSET_ARGUMENT_DESCRIPTION: &str =
     "The asset, by the UUID `import_asset` or `list_assets` answered.";
 
-/// What `stream_asset` says.
+/// What `comp_asset` says.
 pub const COMP_ASSET_ARGUMENT_DESCRIPTION: &str = "The comp, by the UUID `create_comp` answered as `asset` or `list_comps` answers as its `asset`.";
 
-/// What `stream_display_name` says.
+/// What `comp_display_name` says.
 pub const COMP_DISPLAY_NAME_ARGUMENT_DESCRIPTION: &str =
     "The name the comp is shown under, written in its graph document; refused when blank.";
 
@@ -243,7 +243,7 @@ pub struct DeleteCompRequest {
     #[schemars(description = ASSET_PROJECT_DIRECTORY_ARGUMENT_DESCRIPTION)]
     pub project_directory: PathBuf,
     /// The comp asset, by the UUID `create_comp` answered as `asset` or `list_open_projects` reports
-    /// as its location's `stream_asset`.
+    /// as its location's `comp_asset`.
     #[schemars(description = COMP_ASSET_ARGUMENT_DESCRIPTION)]
     pub comp: String,
     /// Who the change is by, as history records it and undo follows it.
@@ -262,7 +262,7 @@ pub struct SetCompDisplayNameRequest {
     #[schemars(description = ASSET_PROJECT_DIRECTORY_ARGUMENT_DESCRIPTION)]
     pub project_directory: PathBuf,
     /// The comp asset, by the UUID `create_comp` answered as `asset` or `list_open_projects` reports
-    /// as its location's `stream_asset`.
+    /// as its location's `comp_asset`.
     #[schemars(description = COMP_ASSET_ARGUMENT_DESCRIPTION)]
     pub comp: String,
     /// The name the comp is shown under, written in its graph document.

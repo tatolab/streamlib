@@ -96,7 +96,7 @@ class BakedRgbaOverlay:
 POTATO_SPRITE = BakedRgbaOverlay("potato_sprite_160x160.rgba", 160, 160)
 """The potato, drawn over the bars wherever its frame index puts it."""
 
-SAMPLE_STREAM_CAPTION_PANEL = BakedRgbaOverlay("sample_stream_captions_548x62.rgba", 548, 62)
+SAMPLE_PROJECT_CAPTION_PANEL = BakedRgbaOverlay("sample_stream_captions_548x62.rgba", 548, 62)
 """"Tatolab stream setup successfully" over "sample stream", right-aligned, in Press Start 2P
 white on an opaque dark panel."""
 
@@ -143,8 +143,8 @@ def caption_panel_top_left(frame_width: int, frame_height: int) -> OverlayTopLef
         )
 
     return OverlayTopLeftInTheFrame(
-        left=inset_from_the_far_edge(frame_width, SAMPLE_STREAM_CAPTION_PANEL.width),
-        top=inset_from_the_far_edge(frame_height, SAMPLE_STREAM_CAPTION_PANEL.height),
+        left=inset_from_the_far_edge(frame_width, SAMPLE_PROJECT_CAPTION_PANEL.width),
+        top=inset_from_the_far_edge(frame_height, SAMPLE_PROJECT_CAPTION_PANEL.height),
     )
 
 
@@ -161,8 +161,8 @@ def pack_push_constants_for_frame(frame_index: int, frame_width: int, frame_heig
         POTATO_SPRITE.height,
         caption_panel.left,
         caption_panel.top,
-        SAMPLE_STREAM_CAPTION_PANEL.width,
-        SAMPLE_STREAM_CAPTION_PANEL.height,
+        SAMPLE_PROJECT_CAPTION_PANEL.width,
+        SAMPLE_PROJECT_CAPTION_PANEL.height,
     )
 
 
@@ -256,7 +256,7 @@ def TestPatternSource(
         lambda: _upload_overlay_into_a_texture(ctx.gpu_full_access, POTATO_SPRITE)
     )
     caption_panel_texture = computed(
-        lambda: _upload_overlay_into_a_texture(ctx.gpu_full_access, SAMPLE_STREAM_CAPTION_PANEL)
+        lambda: _upload_overlay_into_a_texture(ctx.gpu_full_access, SAMPLE_PROJECT_CAPTION_PANEL)
     )
     # Advances only on a published frame, so frame N's picture never depends on a dropped one.
     next_frame_index = 0

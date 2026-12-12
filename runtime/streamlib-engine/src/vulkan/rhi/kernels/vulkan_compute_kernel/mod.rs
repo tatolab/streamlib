@@ -441,16 +441,16 @@ impl VulkanComputeKernel {
     }
 
     /// [`Self::new`], keeping the pipeline's on-disk cache in the stream's
-    /// `pipeline_cache_directory_of_its_stream` when one is given.
+    /// `pipeline_cache_directory_of_its_project` when one is given.
     pub fn new_caching_its_pipeline_in(
         vulkan_device: &Arc<HostVulkanDevice>,
         descriptor: &ComputeKernelDescriptor<'_>,
-        pipeline_cache_directory_of_its_stream: Option<&Path>,
+        pipeline_cache_directory_of_its_project: Option<&Path>,
     ) -> Result<Self> {
         let inner = VulkanComputeKernelInner::new_caching_its_pipeline_in(
             vulkan_device,
             descriptor,
-            pipeline_cache_directory_of_its_stream,
+            pipeline_cache_directory_of_its_project,
         )?;
         Ok(Self::from_arc_into_raw(Arc::new(inner)))
     }

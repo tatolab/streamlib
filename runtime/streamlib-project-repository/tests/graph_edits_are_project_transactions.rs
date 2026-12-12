@@ -3,23 +3,23 @@
 
 use serde_json::{Map, json};
 use streamlib_project_repository::{
+    CompGraphDocumentLink, CompGraphDocumentLinkEnd, CompGraphDocumentNode,
+    CompGraphFragmentPlacement, CompGraphNodeStudioFields, CompGraphOperation,
     GraphOperationOnAComp, ProjectAssetAction, ProjectAssetImportSource, ProjectOperation,
     ProjectRepository, ProjectRepositoryRefusal, ProjectTransactionAuthor,
     ProjectTransactionAuthorKind, ProjectTransactionLineage, ProjectTransactionUndoState,
-    StreamGraphDocumentLink, StreamGraphDocumentLinkEnd, StreamGraphDocumentNode,
-    StreamGraphFragmentPlacement, StreamGraphNodeStudioFields, StreamGraphOperation,
     fragment_with_each_node_uuid_kept_by_its_name,
 };
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 use uuid::Uuid;
 
-struct ProjectHoldingOneStream {
+struct ProjectHoldingOneComp {
     _root: tempfile::TempDir,
     repository: ProjectRepository,
     stream: Uuid,
 }
 
-impl ProjectHoldingOneStream {
+impl ProjectHoldingOneComp {
     fn new() -> Self {
         let root = tempfile::tempdir().unwrap();
         let project_directory = root.path().join("arm");
@@ -46,8 +46,8 @@ impl ProjectHoldingOneStream {
         }
     }
 
-    fn on_the_stream(&self, graph_operation: StreamGraphOperation) -> ProjectOperation {
-        ProjectOperation::StreamGraph(GraphOperationOnAComp {
+    fn on_the_project(&self, graph_operation: CompGraphOperation) -> ProjectOperation {
+        ProjectOperation::CompGraph(GraphOperationOnAComp {
             comp: self.stream,
             graph_operation,
         })
@@ -56,7 +56,7 @@ impl ProjectHoldingOneStream {
     fn reopened_document_bytes(&self) -> Vec<u8> {
         ProjectRepository::open(self.repository.project_directory())
             .unwrap()
-            .stream_graph_document(self.stream)
+            .comp_graph_document(self.stream)
             .unwrap()
             .canonical_bytes()
             .unwrap()
@@ -64,7 +64,7 @@ impl ProjectHoldingOneStream {
 
     fn document_bytes(&self) -> Vec<u8> {
         self.repository
-            .stream_graph_document(self.stream)
+            .comp_graph_document(self.stream)
             .unwrap()
             .canonical_bytes()
             .unwrap()
@@ -120,11 +120,11 @@ fn an_author(kind: ProjectTransactionAuthorKind, name: &str) -> ProjectTransacti
     }
 }
 
-fn a_node(name: &str, input_values: serde_json::Value) -> StreamGraphDocumentNode {
+fn a_node(name: &str, input_values: serde_json::Value) -> CompGraphDocumentNode {
     let serde_json::Value::Object(input_values) = input_values else {
         panic!("a node's input values are an object");
     };
-    StreamGraphDocumentNode {
+    CompGraphDocumentNode {
         id: Uuid::new_v4(),
         name: name.to_owned(),
         node_type: format!("nodes.{name}:Node"),
@@ -135,24 +135,21 @@ fn a_node(name: &str, input_values: serde_json::Value) -> StreamGraphDocumentNod
     }
 }
 
-fn add(node: &StreamGraphDocumentNode) -> StreamGraphOperation {
-    StreamGraphOperation::AddNode {
+fn add(node: &CompGraphDocumentNode) -> CompGraphOperation {
+    CompGraphOperation::AddNode {
         node: node.clone(),
         links: Vec::new(),
     }
 }
 
-fn a_link(
-    source: &StreamGraphDocumentNode,
-    target: &StreamGraphDocumentNode,
-) -> StreamGraphDocumentLink {
-    StreamGraphDocumentLink {
-        source: StreamGraphDocumentLinkEnd {
+fn a_link(source: &CompGraphDocumentNode, target: &CompGraphDocumentNode) -> CompGraphDocumentLink {
+    CompGraphDocumentLink {
+        source: CompGraphDocumentLinkEnd {
             node: source.id,
             port: "video".to_owned(),
             member: None,
         },
-        target: StreamGraphDocumentLinkEnd {
+        target: CompGraphDocumentLinkEnd {
             node: target.id,
             port: "video_in".to_owned(),
             member: None,
@@ -162,7 +159,7 @@ fn a_link(
 
 #[test]
 fn five_edits_batched_in_one_transaction_are_kept_and_one_undo_reverses_them_all() {
-    let mut project = ProjectHoldingOneStream::new();
+    let mut project = ProjectHoldingOneComp::new();
     let agent = an_author(ProjectTransactionAuthorKind::Agent, "rig agent");
     let commits_before = project
         .repository
@@ -174,17 +171,17 @@ fn five_edits_batched_in_one_transaction_are_kept_and_one_undo_reverses_them_all
     let source = a_node("source", json!({}));
     let effect = a_node("effect", json!({}));
     let operations = vec![
-        project.on_the_stream(add(&source)),
-        project.on_the_stream(add(&effect)),
-        project.on_the_stream(StreamGraphOperation::Connect {
+        project.on_the_project(add(&source)),
+        project.on_the_project(add(&effect)),
+        project.on_the_project(CompGraphOperation::Connect {
             link: a_link(&source, &effect),
         }),
-        project.on_the_stream(StreamGraphOperation::SetNodeConfig {
+        project.on_the_project(CompGraphOperation::SetNodeConfig {
             node: effect.id,
             from: json!({}),
             to: json!({ "strength": 0.75 }),
         }),
-        project.on_the_stream(StreamGraphOperation::SetNodeInputValue {
+        project.on_the_project(CompGraphOperation::SetNodeInputValue {
             node: effect.id,
             input: "threshold".to_owned(),
             member: None,
@@ -207,7 +204,7 @@ fn five_edits_batched_in_one_transaction_are_kept_and_one_undo_reverses_them_all
     let edited_document = project.reopened_document_bytes();
     let reopened = ProjectRepository::open(project.repository.project_directory())
         .unwrap()
-        .stream_graph_document(project.stream)
+        .comp_graph_document(project.stream)
         .unwrap();
     let effect_as_kept = reopened.node(effect.id).unwrap();
     assert_eq!(
@@ -232,14 +229,14 @@ fn five_edits_batched_in_one_transaction_are_kept_and_one_undo_reverses_them_all
 /// set with no value takes the input's value off.
 #[test]
 fn a_set_of_one_input_value_is_undone_to_the_value_it_replaced() {
-    let mut project = ProjectHoldingOneStream::new();
+    let mut project = ProjectHoldingOneComp::new();
     let agent = an_author(ProjectTransactionAuthorKind::Agent, "rig agent");
     let effect = a_node("effect", json!({ "strength": 0.5 }));
     project
-        .apply(&agent, vec![project.on_the_stream(add(&effect))])
+        .apply(&agent, vec![project.on_the_project(add(&effect))])
         .unwrap();
 
-    let set = StreamGraphOperation::set_node_input_value_of(
+    let set = CompGraphOperation::set_node_input_value_of(
         &held_node(&project, effect.id),
         "strength".to_owned(),
         None,
@@ -247,7 +244,7 @@ fn a_set_of_one_input_value_is_undone_to_the_value_it_replaced() {
     );
     assert_eq!(
         set,
-        StreamGraphOperation::SetNodeInputValue {
+        CompGraphOperation::SetNodeInputValue {
             member: None,
             node: effect.id,
             input: "strength".to_owned(),
@@ -256,7 +253,7 @@ fn a_set_of_one_input_value_is_undone_to_the_value_it_replaced() {
         }
     );
     project
-        .apply(&agent, vec![project.on_the_stream(set)])
+        .apply(&agent, vec![project.on_the_project(set)])
         .unwrap();
     assert_eq!(
         held_node(&project, effect.id).input_values,
@@ -268,14 +265,14 @@ fn a_set_of_one_input_value_is_undone_to_the_value_it_replaced() {
         Map::from_iter([("strength".to_owned(), json!(0.5))])
     );
 
-    let cleared = StreamGraphOperation::set_node_input_value_of(
+    let cleared = CompGraphOperation::set_node_input_value_of(
         &held_node(&project, effect.id),
         "strength".to_owned(),
         None,
         Some(serde_json::Value::Null),
     );
     project
-        .apply(&agent, vec![project.on_the_stream(cleared)])
+        .apply(&agent, vec![project.on_the_project(cleared)])
         .unwrap();
     assert_eq!(
         held_node(&project, effect.id).input_values,
@@ -291,7 +288,7 @@ fn a_set_of_one_input_value_is_undone_to_the_value_it_replaced() {
 /// `kitchen`.
 #[test]
 fn a_set_of_one_member_is_undone_to_the_member_it_replaced() {
-    let mut project = ProjectHoldingOneStream::new();
+    let mut project = ProjectHoldingOneComp::new();
     let person = an_author(ProjectTransactionAuthorKind::Person, "Jonathan");
     let agent = an_author(ProjectTransactionAuthorKind::Agent, "rig agent");
     let meter = a_node(
@@ -299,10 +296,10 @@ fn a_set_of_one_member_is_undone_to_the_member_it_replaced() {
         json!({ "reading": { "level": 0.2, "label": "kitchen" } }),
     );
     project
-        .apply(&person, vec![project.on_the_stream(add(&meter))])
+        .apply(&person, vec![project.on_the_project(add(&meter))])
         .unwrap();
 
-    let level_set = StreamGraphOperation::set_node_input_value_of(
+    let level_set = CompGraphOperation::set_node_input_value_of(
         &held_node(&project, meter.id),
         "reading".to_owned(),
         Some("level".to_owned()),
@@ -310,7 +307,7 @@ fn a_set_of_one_member_is_undone_to_the_member_it_replaced() {
     );
     assert_eq!(
         level_set,
-        StreamGraphOperation::SetNodeInputValue {
+        CompGraphOperation::SetNodeInputValue {
             node: meter.id,
             input: "reading".to_owned(),
             member: Some("level".to_owned()),
@@ -319,16 +316,16 @@ fn a_set_of_one_member_is_undone_to_the_member_it_replaced() {
         }
     );
     project
-        .apply(&agent, vec![project.on_the_stream(level_set)])
+        .apply(&agent, vec![project.on_the_project(level_set)])
         .unwrap();
-    let label_set = StreamGraphOperation::set_node_input_value_of(
+    let label_set = CompGraphOperation::set_node_input_value_of(
         &held_node(&project, meter.id),
         "reading".to_owned(),
         Some("label".to_owned()),
         Some(json!("hall")),
     );
     project
-        .apply(&person, vec![project.on_the_stream(label_set)])
+        .apply(&person, vec![project.on_the_project(label_set)])
         .unwrap();
     assert_eq!(
         held_node(&project, meter.id).input_values["reading"],
@@ -348,21 +345,21 @@ fn a_set_of_one_member_is_undone_to_the_member_it_replaced() {
 /// Mental-revert: recording the member alone, which the value held none of, undoes to no value.
 #[test]
 fn a_member_set_over_a_value_holding_no_members_is_undone_to_that_value() {
-    let mut project = ProjectHoldingOneStream::new();
+    let mut project = ProjectHoldingOneComp::new();
     let person = an_author(ProjectTransactionAuthorKind::Person, "Jonathan");
     let meter = a_node("meter", json!({ "reading": 7 }));
     project
-        .apply(&person, vec![project.on_the_stream(add(&meter))])
+        .apply(&person, vec![project.on_the_project(add(&meter))])
         .unwrap();
 
-    let level_set = StreamGraphOperation::set_node_input_value_of(
+    let level_set = CompGraphOperation::set_node_input_value_of(
         &held_node(&project, meter.id),
         "reading".to_owned(),
         Some("level".to_owned()),
         Some(json!(1.0)),
     );
     project
-        .apply(&person, vec![project.on_the_stream(level_set)])
+        .apply(&person, vec![project.on_the_project(level_set)])
         .unwrap();
     assert_eq!(
         held_node(&project, meter.id).input_values["reading"],
@@ -376,10 +373,10 @@ fn a_member_set_over_a_value_holding_no_members_is_undone_to_that_value() {
     );
 }
 
-fn held_node(project: &ProjectHoldingOneStream, node: Uuid) -> StreamGraphDocumentNode {
+fn held_node(project: &ProjectHoldingOneComp, node: Uuid) -> CompGraphDocumentNode {
     ProjectRepository::open(project.repository.project_directory())
         .unwrap()
-        .stream_graph_document(project.stream)
+        .comp_graph_document(project.stream)
         .unwrap()
         .node(node)
         .unwrap()
@@ -387,21 +384,21 @@ fn held_node(project: &ProjectHoldingOneStream, node: Uuid) -> StreamGraphDocume
 
 #[test]
 fn each_authors_undo_reverses_only_that_authors_own_edits() {
-    let mut project = ProjectHoldingOneStream::new();
+    let mut project = ProjectHoldingOneComp::new();
     let person = an_author(ProjectTransactionAuthorKind::Person, "Jonathan");
     let agent = an_author(ProjectTransactionAuthorKind::Agent, "rig agent");
     let source = a_node("source", json!({}));
     let meter = a_node("meter", json!({}));
     project
-        .apply(&person, vec![project.on_the_stream(add(&source))])
+        .apply(&person, vec![project.on_the_project(add(&source))])
         .unwrap();
     project
-        .apply(&agent, vec![project.on_the_stream(add(&meter))])
+        .apply(&agent, vec![project.on_the_project(add(&meter))])
         .unwrap();
     project
         .apply(
             &person,
-            vec![project.on_the_stream(StreamGraphOperation::RenameNode {
+            vec![project.on_the_project(CompGraphOperation::RenameNode {
                 node: source.id,
                 from: "source".to_owned(),
                 to: "camera".to_owned(),
@@ -412,11 +409,11 @@ fn each_authors_undo_reverses_only_that_authors_own_edits() {
         .apply(
             &agent,
             vec![
-                project.on_the_stream(StreamGraphOperation::SetStudioFields {
+                project.on_the_project(CompGraphOperation::SetStudioFields {
                     node: meter.id,
                     from: Default::default(),
                     to: Box::new(
-                        StreamGraphNodeStudioFields::try_from(
+                        CompGraphNodeStudioFields::try_from(
                             json!({"position": [120, 40]}).as_object().unwrap().clone(),
                         )
                         .unwrap(),
@@ -429,7 +426,7 @@ fn each_authors_undo_reverses_only_that_authors_own_edits() {
     project.undo(&person).unwrap();
     let document = project
         .repository
-        .stream_graph_document(project.stream)
+        .comp_graph_document(project.stream)
         .unwrap();
     assert_eq!(document.node(source.id).unwrap().name, "source");
     assert_eq!(
@@ -442,7 +439,7 @@ fn each_authors_undo_reverses_only_that_authors_own_edits() {
     project.undo(&agent).unwrap();
     let document = project
         .repository
-        .stream_graph_document(project.stream)
+        .comp_graph_document(project.stream)
         .unwrap();
     document.node(meter.id).unwrap_err();
     assert_eq!(
@@ -458,19 +455,19 @@ fn each_authors_undo_reverses_only_that_authors_own_edits() {
 
 #[test]
 fn a_new_edit_after_an_undo_leaves_nothing_to_redo() {
-    let mut project = ProjectHoldingOneStream::new();
+    let mut project = ProjectHoldingOneComp::new();
     let agent = an_author(ProjectTransactionAuthorKind::Agent, "rig agent");
     project
         .apply(
             &agent,
-            vec![project.on_the_stream(add(&a_node("first", json!({}))))],
+            vec![project.on_the_project(add(&a_node("first", json!({}))))],
         )
         .unwrap();
     project.undo(&agent).unwrap();
     project
         .apply(
             &agent,
-            vec![project.on_the_stream(add(&a_node("second", json!({}))))],
+            vec![project.on_the_project(add(&a_node("second", json!({}))))],
         )
         .unwrap();
     assert!(matches!(
@@ -481,14 +478,14 @@ fn a_new_edit_after_an_undo_leaves_nothing_to_redo() {
 
 #[test]
 fn each_edit_and_redo_carries_where_it_stands_with_its_authors_undo_and_redo() {
-    let mut project = ProjectHoldingOneStream::new();
+    let mut project = ProjectHoldingOneComp::new();
     let person = an_author(ProjectTransactionAuthorKind::Person, "Jo");
     let agent = an_author(ProjectTransactionAuthorKind::Agent, "rig agent");
     for name in ["kept", "undone"] {
         project
             .apply(
                 &person,
-                vec![project.on_the_stream(add(&a_node(name, json!({}))))],
+                vec![project.on_the_project(add(&a_node(name, json!({}))))],
             )
             .unwrap();
     }
@@ -498,14 +495,14 @@ fn each_edit_and_redo_carries_where_it_stands_with_its_authors_undo_and_redo() {
     project
         .apply(
             &agent,
-            vec![project.on_the_stream(add(&a_node("replaced", json!({}))))],
+            vec![project.on_the_project(add(&a_node("replaced", json!({}))))],
         )
         .unwrap();
     project.undo(&agent).unwrap();
     project
         .apply(
             &agent,
-            vec![project.on_the_stream(add(&a_node("replacement", json!({}))))],
+            vec![project.on_the_project(add(&a_node("replacement", json!({}))))],
         )
         .unwrap();
 
@@ -544,7 +541,7 @@ fn each_edit_and_redo_carries_where_it_stands_with_its_authors_undo_and_redo() {
 
 #[test]
 fn a_refused_operation_refuses_the_whole_transaction_and_writes_nothing() {
-    let mut project = ProjectHoldingOneStream::new();
+    let mut project = ProjectHoldingOneComp::new();
     let agent = an_author(ProjectTransactionAuthorKind::Agent, "rig agent");
     let before = project.document_bytes();
     let commits_before = project
@@ -557,8 +554,8 @@ fn a_refused_operation_refuses_the_whole_transaction_and_writes_nothing() {
         .apply(
             &agent,
             vec![
-                project.on_the_stream(add(&a_node("source", json!({})))),
-                project.on_the_stream(StreamGraphOperation::RenameNode {
+                project.on_the_project(add(&a_node("source", json!({})))),
+                project.on_the_project(CompGraphOperation::RenameNode {
                     node: Uuid::new_v4(),
                     from: "absent".to_owned(),
                     to: "still-absent".to_owned(),
@@ -587,12 +584,12 @@ fn a_refused_operation_refuses_the_whole_transaction_and_writes_nothing() {
 
 #[test]
 fn a_config_references_only_an_asset_the_project_holds_and_holds_it_against_deletion() {
-    let mut project = ProjectHoldingOneStream::new();
+    let mut project = ProjectHoldingOneComp::new();
     let agent = an_author(ProjectTransactionAuthorKind::Agent, "rig agent");
     let refusal = project
         .apply(
             &agent,
-            vec![project.on_the_stream(add(&a_node(
+            vec![project.on_the_project(add(&a_node(
                 "overlay",
                 json!({ "image": { "asset": Uuid::new_v4() } }),
             )))],
@@ -632,7 +629,7 @@ fn a_config_references_only_an_asset_the_project_holds_and_holds_it_against_dele
     };
     let overlay = a_node("overlay", json!({ "image": { "asset": image.asset } }));
     project
-        .apply(&agent, vec![project.on_the_stream(add(&overlay))])
+        .apply(&agent, vec![project.on_the_project(add(&overlay))])
         .unwrap();
 
     let refusal = project
@@ -655,7 +652,7 @@ fn a_config_references_only_an_asset_the_project_holds_and_holds_it_against_dele
         .apply(
             &agent,
             vec![
-                project.on_the_stream(StreamGraphOperation::RemoveNode {
+                project.on_the_project(CompGraphOperation::RemoveNode {
                     node: overlay.clone(),
                     links: Vec::new(),
                 }),
@@ -672,7 +669,7 @@ fn a_config_references_only_an_asset_the_project_holds_and_holds_it_against_dele
     project.repository.asset(image.asset).unwrap();
     project
         .repository
-        .stream_graph_document(project.stream)
+        .comp_graph_document(project.stream)
         .unwrap()
         .node(overlay.id)
         .unwrap();
@@ -707,8 +704,8 @@ fn a_look_fragment_whose_inner_grade_reads(
     .unwrap()
 }
 
-fn a_look_fragment_node(fragment: serde_json::Value) -> StreamGraphDocumentNode {
-    StreamGraphDocumentNode {
+fn a_look_fragment_node(fragment: serde_json::Value) -> CompGraphDocumentNode {
+    CompGraphDocumentNode {
         node_type: "looks.look:look".to_owned(),
         fragment: Some(Box::new(fragment)),
         ..a_node("look", json!({}))
@@ -716,7 +713,7 @@ fn a_look_fragment_node(fragment: serde_json::Value) -> StreamGraphDocumentNode 
 }
 
 fn an_imported_asset(
-    project: &mut ProjectHoldingOneStream,
+    project: &mut ProjectHoldingOneComp,
     author: &ProjectTransactionAuthor,
 ) -> Uuid {
     let source_directory = tempfile::tempdir().unwrap();
@@ -748,13 +745,13 @@ fn an_imported_asset(
 
 #[test]
 fn a_fragment_placed_or_refreshed_with_an_inner_node_naming_an_absent_asset_is_refused() {
-    let mut project = ProjectHoldingOneStream::new();
+    let mut project = ProjectHoldingOneComp::new();
     let agent = an_author(ProjectTransactionAuthorKind::Agent, "rig agent");
     let absent_lut = Uuid::new_v4();
     let refusal = project
         .apply(
             &agent,
-            vec![project.on_the_stream(add(&a_look_fragment_node(
+            vec![project.on_the_project(add(&a_look_fragment_node(
                 a_look_fragment_whose_inner_grade_reads(absent_lut, None),
             )))],
         )
@@ -771,30 +768,25 @@ fn a_fragment_placed_or_refreshed_with_an_inner_node_naming_an_absent_asset_is_r
     let first_run = a_look_fragment_whose_inner_grade_reads(held_lut, None);
     let look = a_look_fragment_node(first_run.clone());
     project
-        .apply(&agent, vec![project.on_the_stream(add(&look))])
+        .apply(&agent, vec![project.on_the_project(add(&look))])
         .unwrap();
     let before = project.document_bytes();
     let refusal = project
         .apply(
             &agent,
-            vec![
-                project.on_the_stream(StreamGraphOperation::RefreshFragment {
-                    node: look.id,
-                    from: StreamGraphFragmentPlacement {
-                        generator: look.node_type.clone(),
-                        input_values: Map::new(),
-                        fragment: first_run.clone(),
-                    },
-                    to: StreamGraphFragmentPlacement {
-                        generator: look.node_type.clone(),
-                        input_values: Map::new(),
-                        fragment: a_look_fragment_whose_inner_grade_reads(
-                            absent_lut,
-                            Some(&first_run),
-                        ),
-                    },
-                }),
-            ],
+            vec![project.on_the_project(CompGraphOperation::RefreshFragment {
+                node: look.id,
+                from: CompGraphFragmentPlacement {
+                    generator: look.node_type.clone(),
+                    input_values: Map::new(),
+                    fragment: first_run.clone(),
+                },
+                to: CompGraphFragmentPlacement {
+                    generator: look.node_type.clone(),
+                    input_values: Map::new(),
+                    fragment: a_look_fragment_whose_inner_grade_reads(absent_lut, Some(&first_run)),
+                },
+            })],
         )
         .unwrap_err();
     assert!(
@@ -809,13 +801,13 @@ fn a_fragment_placed_or_refreshed_with_an_inner_node_naming_an_absent_asset_is_r
 
 #[test]
 fn an_asset_only_a_fragments_inner_node_references_is_held_against_deletion() {
-    let mut project = ProjectHoldingOneStream::new();
+    let mut project = ProjectHoldingOneComp::new();
     let agent = an_author(ProjectTransactionAuthorKind::Agent, "rig agent");
     let lut = an_imported_asset(&mut project, &agent);
     project
         .apply(
             &agent,
-            vec![project.on_the_stream(add(&a_look_fragment_node(
+            vec![project.on_the_project(add(&a_look_fragment_node(
                 a_look_fragment_whose_inner_grade_reads(lut, None),
             )))],
         )

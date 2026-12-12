@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use streamlib::sdk::runtime::{
-    OperationsOnTheStreamsLoadedInThisRuntime, ProjectActionQueued, ProjectLoadedFromScratch,
+    OperationsOnTheProjectsLoadedInThisRuntime, ProjectActionQueued, ProjectLoadedFromScratch,
     ProjectOpenOrReloadRequest,
 };
 use streamlib_control_contract::{OneProjectByItsDirectoryRequest, OpenOrReloadProjectRequest};
@@ -20,8 +20,8 @@ impl ControlOperationDispatcher {
         self.answer_an_open_or_a_reload_of_a_project(
             open_project_request,
             false,
-            |operations_on_the_loaded_streams, request| {
-                operations_on_the_loaded_streams.open_project(request)
+            |operations_on_the_loaded_projects, request| {
+                operations_on_the_loaded_projects.open_project(request)
             },
         )
         .await
@@ -34,8 +34,8 @@ impl ControlOperationDispatcher {
         self.answer_an_open_or_a_reload_of_a_project(
             reload_project_request,
             true,
-            |operations_on_the_loaded_streams, request| {
-                operations_on_the_loaded_streams.reload_project(request)
+            |operations_on_the_loaded_projects, request| {
+                operations_on_the_loaded_projects.reload_project(request)
             },
         )
         .await
@@ -51,7 +51,7 @@ impl ControlOperationDispatcher {
         request: OpenOrReloadProjectRequest,
         the_load_is_of_an_open_project: bool,
         queue_it: impl FnOnce(
-            &dyn OperationsOnTheStreamsLoadedInThisRuntime,
+            &dyn OperationsOnTheProjectsLoadedInThisRuntime,
             ProjectOpenOrReloadRequest,
         ) -> streamlib::sdk::error::Result<ProjectActionQueued>
         + Send
@@ -83,9 +83,9 @@ impl ControlOperationDispatcher {
         }
         self.a_project_action_queued_by(
             project_directory,
-            move |operations_on_the_loaded_streams, project_directory| {
+            move |operations_on_the_loaded_projects, project_directory| {
                 queue_it(
-                    operations_on_the_loaded_streams,
+                    operations_on_the_loaded_projects,
                     ProjectOpenOrReloadRequest {
                         project_directory,
                         from_scratch,
@@ -109,8 +109,8 @@ impl ControlOperationDispatcher {
         let OneProjectByItsDirectoryRequest { project_directory } = close_project_request;
         self.a_project_action_queued_by(
             project_directory,
-            |operations_on_the_loaded_streams, project_directory| {
-                operations_on_the_loaded_streams.close_project(&project_directory)
+            |operations_on_the_loaded_projects, project_directory| {
+                operations_on_the_loaded_projects.close_project(&project_directory)
             },
         )
         .await
@@ -129,8 +129,8 @@ impl ControlOperationDispatcher {
         let OneProjectByItsDirectoryRequest { project_directory } = remove_project_request;
         self.a_project_action_queued_by(
             project_directory,
-            |operations_on_the_loaded_streams, project_directory| {
-                operations_on_the_loaded_streams.remove_project(&project_directory)
+            |operations_on_the_loaded_projects, project_directory| {
+                operations_on_the_loaded_projects.remove_project(&project_directory)
             },
         )
         .await

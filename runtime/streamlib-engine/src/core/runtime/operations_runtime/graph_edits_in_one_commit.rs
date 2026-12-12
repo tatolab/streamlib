@@ -11,16 +11,16 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use parking_lot::Mutex;
-use streamlib_project_repository::{StreamDocumentsAnEditStaged, StreamGraphOperation};
+use streamlib_project_repository::{CompDocumentsAnEditStaged, CompGraphOperation};
 
 use tokio::sync::OwnedMutexGuard;
 
-use super::{BoxFuture, LiveGraphChangeOnOneStream, commit_the_graph_edits_held_for_one_commit};
+use super::{BoxFuture, LiveGraphChangeOnOneComp, commit_the_graph_edits_held_for_one_commit};
 use crate::core::compiler::WhatTheHeldCommitFound;
 use crate::core::graph::graph_snapshot::GraphOnlyNodesAsDrawn;
 use crate::core::graph::{LinkUniqueId, NodeRunId};
 use crate::core::pubsub::RuntimeEvent;
-use crate::core::runtime::LoadedStreamInThisRuntime;
+use crate::core::runtime::LoadedProjectInThisRuntime;
 use crate::core::runtime::operations::{
     GraphEditBatch, GraphEditBatchRefused, HowFarARefusedBatchWasTakenBack,
 };
@@ -104,13 +104,13 @@ impl GraphEditsHeldForOneCommit {
     }
 }
 
-impl LoadedStreamInThisRuntime {
+impl LoadedProjectInThisRuntime {
     /// Announce this stream's graph changed, or hold that with the graph edits the running
     /// task holds for one commit, which announce it once as they close.
     pub(in crate::core::runtime) fn announce_the_graph_changed(&self) {
         match GraphEditsHeldForOneCommit::the_ones_this_task_holds() {
             Some(held) => held.hold_the_event(None, RuntimeEvent::GraphDidChange),
-            None => self.publish_on_this_streams_topic(RuntimeEvent::GraphDidChange),
+            None => self.publish_on_this_projects_topic(RuntimeEvent::GraphDidChange),
         }
     }
 
@@ -175,7 +175,7 @@ impl LoadedStreamInThisRuntime {
     /// synchronous code, as `in_one_commit` runs an edit from asynchronous code.
     pub(in crate::core::runtime) fn in_one_commit_from_synchronous_code<T, Edit>(
         &self,
-        edit: impl FnOnce(LiveGraphChangeOnOneStream) -> Edit + Send + 'static,
+        edit: impl FnOnce(LiveGraphChangeOnOneComp) -> Edit + Send + 'static,
     ) -> Result<T>
     where
         T: Send + 'static,
@@ -184,7 +184,7 @@ impl LoadedStreamInThisRuntime {
         if let Some(held) = GraphEditsHeldForOneCommit::the_ones_this_task_holds() {
             return self.block_on_holding(&held, edit(self.live_graph_change()));
         }
-        let stream = self.this_stream_held_for_a_task()?;
+        let stream = self.this_project_held_for_a_task()?;
         self.block_on_the_engines_tokio_runtime(async move {
             stream
                 .in_one_commit(async { edit(stream.live_graph_change()).await })
@@ -281,7 +281,7 @@ impl LoadedStreamInThisRuntime {
         held: &Arc<GraphEditsHeldForOneCommit>,
     ) -> std::result::Result<(), GraphEditBatchRefused> {
         let stream = self
-            .this_stream_held_for_a_task()
+            .this_project_held_for_a_task()
             .map_err(|refusal| self.take_back_whole(held, refusal))?;
         let held_by_the_close = Arc::clone(held);
         self.block_on_the_engines_tokio_runtime(async move {
@@ -346,11 +346,11 @@ impl LoadedStreamInThisRuntime {
                 Some(link_id) => !links_connected_within.contains(link_id),
             };
             if announced {
-                self.publish_on_this_streams_topic(event);
+                self.publish_on_this_projects_topic(event);
             }
         }
         if held.the_graph_changed.load(Ordering::SeqCst) {
-            self.publish_on_this_streams_topic(RuntimeEvent::GraphDidChange);
+            self.publish_on_this_projects_topic(RuntimeEvent::GraphDidChange);
         }
     }
 
@@ -400,11 +400,11 @@ impl LoadedStreamInThisRuntime {
             };
             if announced {
                 the_graph_changed = true;
-                self.publish_on_this_streams_topic(event);
+                self.publish_on_this_projects_topic(event);
             }
         }
         if the_graph_changed {
-            self.publish_on_this_streams_topic(RuntimeEvent::GraphDidChange);
+            self.publish_on_this_projects_topic(RuntimeEvent::GraphDidChange);
         }
     }
 
@@ -492,7 +492,7 @@ impl LoadedStreamInThisRuntime {
         }
         loop {
             if change == ALifecycleChange::Stop
-                && self.this_streams_shutdown_escalation().is_forced()
+                && self.this_projects_shutdown_escalation().is_forced()
             {
                 tracing::warn!(
                     "the project `{}` stops with a graph edit still open, taking it back: its \
@@ -518,9 +518,9 @@ impl LoadedStreamInThisRuntime {
     /// # Panics
     ///
     /// When it waits for another writer from inside an asynchronous task.
-    pub(in crate::core::runtime) fn open_a_graph_edit_batch_of_this_stream(
+    pub(in crate::core::runtime) fn open_a_graph_edit_batch_of_this_comp(
         self: Arc<Self>,
-    ) -> Result<GraphEditBatchOfALoadedStream> {
+    ) -> Result<GraphEditBatchOfALoadedComp> {
         let this_thread_holds_a_batch =
             *self.thread_holding_a_graph_edit_batch.lock() == Some(std::thread::current().id());
         if this_thread_holds_a_batch
@@ -536,7 +536,7 @@ impl LoadedStreamInThisRuntime {
         let no_other_writer = self.hold_the_one_writer_from_synchronous_code()?;
         *self.thread_holding_a_graph_edit_batch.lock() = Some(std::thread::current().id());
         let held = self.hold_the_graph_edits_for_one_commit();
-        Ok(GraphEditBatchOfALoadedStream {
+        Ok(GraphEditBatchOfALoadedComp {
             stream: self,
             held,
             _no_other_writer: no_other_writer,
@@ -548,34 +548,34 @@ impl LoadedStreamInThisRuntime {
 /// One writer's batch of graph edits on one loaded stream, holding the stream's other writers
 /// off until it closes or is dropped.
 #[must_use = "a batch of graph edits is closed, or taken back when it is dropped"]
-pub(crate) struct GraphEditBatchOfALoadedStream {
-    stream: Arc<LoadedStreamInThisRuntime>,
+pub(crate) struct GraphEditBatchOfALoadedComp {
+    stream: Arc<LoadedProjectInThisRuntime>,
     held: Arc<GraphEditsHeldForOneCommit>,
     _no_other_writer: OwnedMutexGuard<()>,
     open: bool,
 }
 
-impl GraphEditBatch for GraphEditBatchOfALoadedStream {
-    fn apply_a_stream_graph_operation_live(
+impl GraphEditBatch for GraphEditBatchOfALoadedComp {
+    fn apply_a_comp_graph_operation_live(
         &self,
-        graph_operation: StreamGraphOperation,
-    ) -> BoxFuture<'_, Result<StreamGraphOperation>> {
+        graph_operation: CompGraphOperation,
+    ) -> BoxFuture<'_, Result<CompGraphOperation>> {
         self.within_the_batch(
             self.stream
-                .apply_a_stream_graph_operation_to_the_live_graph(graph_operation),
+                .apply_a_comp_graph_operation_to_the_live_graph(graph_operation),
         )
     }
 
-    fn reconcile_the_live_graph_to_the_streams_an_edit_staged<'batch>(
+    fn reconcile_the_live_graph_to_the_comps_an_edit_staged<'batch>(
         &'batch self,
         graph_document: Option<serde_json::Value>,
-        stream_documents_an_edit_staged: &'batch StreamDocumentsAnEditStaged,
+        comp_documents_an_edit_staged: &'batch CompDocumentsAnEditStaged,
     ) -> BoxFuture<'batch, Result<()>> {
         self.within_the_batch(
             self.stream
-                .reconcile_the_live_graph_to_the_streams_an_edit_staged(
+                .reconcile_the_live_graph_to_the_comps_an_edit_staged(
                     graph_document,
-                    stream_documents_an_edit_staged,
+                    comp_documents_an_edit_staged,
                 ),
         )
     }
@@ -587,7 +587,7 @@ impl GraphEditBatch for GraphEditBatchOfALoadedStream {
     }
 }
 
-impl GraphEditBatchOfALoadedStream {
+impl GraphEditBatchOfALoadedComp {
     /// Run `edit` as one of this batch's graph edits, in this stream's log route; refused when a
     /// forced stop took the batch's edits back.
     fn within_the_batch<'batch, Answer: 'batch>(
@@ -595,7 +595,7 @@ impl GraphEditBatchOfALoadedStream {
         edit: impl std::future::Future<Output = Result<Answer>> + Send + 'batch,
     ) -> BoxFuture<'batch, Result<Answer>> {
         let edit = THE_GRAPH_EDITS_THIS_TASK_HOLDS.scope(Arc::clone(&self.held), edit);
-        self.stream.in_this_streams_log_route(async move {
+        self.stream.in_this_projects_log_route(async move {
             // Looked at as the edit runs, not as it is asked for: a stop that took the edits
             // back meanwhile leaves none to join.
             if !self
@@ -613,7 +613,7 @@ impl GraphEditBatchOfALoadedStream {
     }
 }
 
-impl Drop for GraphEditBatchOfALoadedStream {
+impl Drop for GraphEditBatchOfALoadedComp {
     fn drop(&mut self) {
         *self.stream.thread_holding_a_graph_edit_batch.lock() = None;
         if self.open {

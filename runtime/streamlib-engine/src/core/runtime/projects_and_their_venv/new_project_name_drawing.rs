@@ -17,7 +17,7 @@ const NEW_PROJECT_NAME_DRAWS_BEFORE_REFUSING: usize = 8;
 
 /// The folder under `$HOME` new projects are drawn into.
 #[cfg(not(feature = "machine-directories-under-a-test-root"))]
-const STREAMS_ROOT_FOLDER_INSIDE_HOME: &str = "tatolab-projects";
+const PROJECTS_ROOT_FOLDER_INSIDE_HOME: &str = "tatolab-projects";
 
 const NEW_PROJECT_NAME_ADJECTIVES: &[&str] = &[
     "amber", "ample", "azure", "balmy", "bold", "brave", "breezy", "bright", "brisk", "bronze",
@@ -66,26 +66,26 @@ const NEW_PROJECT_NAME_NOUNS: &[&str] = &[
 /// Draw a new project's folder under the streams root, created owner-
 /// writable: `$HOME/tatolab-projects`, or `<root>/tatolab-projects` under a test build's machine
 /// root, created when missing.
-pub(crate) fn draw_new_project_directory_under_the_streams_root() -> Result<PathBuf> {
-    let streams_root = the_streams_root_new_projects_are_drawn_under()?;
-    let made = create_directory_and_its_missing_parents_at_the_process_umask(&streams_root);
+pub(crate) fn draw_new_project_directory_under_the_comps_root() -> Result<PathBuf> {
+    let projects_root = the_comps_root_new_projects_are_drawn_under()?;
+    let made = create_directory_and_its_missing_parents_at_the_process_umask(&projects_root);
     made.map_err(|not_created| {
         Error::Configuration(format!(
             "the streams root {} could not be created, so no project was created: {not_created}",
-            streams_root.display()
+            projects_root.display()
         ))
     })?;
-    draw_new_project_directory_under(&streams_root)
+    draw_new_project_directory_under(&projects_root)
 }
 
-/// Draw `<adjective>-<noun>` under `streams_root` and create it with
+/// Draw `<adjective>-<noun>` under `projects_root` and create it with
 /// `fs::create_dir`, so a name already taken, or taken by a concurrent create,
 /// draws again; refused naming the root after
 /// [`NEW_PROJECT_NAME_DRAWS_BEFORE_REFUSING`] draws.
-pub(crate) fn draw_new_project_directory_under(streams_root: &Path) -> Result<PathBuf> {
+pub(crate) fn draw_new_project_directory_under(projects_root: &Path) -> Result<PathBuf> {
     let mut last_refusal = None;
     for _ in 0..NEW_PROJECT_NAME_DRAWS_BEFORE_REFUSING {
-        let project_directory = streams_root.join(a_new_project_name_drawn_at_random());
+        let project_directory = projects_root.join(a_new_project_name_drawn_at_random());
         match create_directory_at_the_process_umask(&project_directory) {
             Ok(()) => return Ok(project_directory),
             Err(not_created) => last_refusal = Some(not_created),
@@ -95,7 +95,7 @@ pub(crate) fn draw_new_project_directory_under(streams_root: &Path) -> Result<Pa
         "no folder for a new project could be created under {} in \
          {NEW_PROJECT_NAME_DRAWS_BEFORE_REFUSING} draws; the last: {}; name the project's \
          directory instead",
-        streams_root.display(),
+        projects_root.display(),
         last_refusal
             .map(|refusal| refusal.to_string())
             .unwrap_or_default()
@@ -125,7 +125,7 @@ fn a_new_project_name_drawn_at_random() -> String {
 }
 
 #[cfg(not(feature = "machine-directories-under-a-test-root"))]
-fn the_streams_root_new_projects_are_drawn_under() -> Result<PathBuf> {
+fn the_comps_root_new_projects_are_drawn_under() -> Result<PathBuf> {
     let home = std::env::var_os("HOME")
         .filter(|home| !home.is_empty())
         .map(PathBuf::from)
@@ -143,11 +143,11 @@ fn the_streams_root_new_projects_are_drawn_under() -> Result<PathBuf> {
             home.display()
         )));
     }
-    Ok(home.join(STREAMS_ROOT_FOLDER_INSIDE_HOME))
+    Ok(home.join(PROJECTS_ROOT_FOLDER_INSIDE_HOME))
 }
 
 #[cfg(feature = "machine-directories-under-a-test-root")]
-fn the_streams_root_new_projects_are_drawn_under() -> Result<PathBuf> {
+fn the_comps_root_new_projects_are_drawn_under() -> Result<PathBuf> {
     streamlib_runtime_client_contract::machine_directories_test_root::TestMachineRoot::from_the_environment()
         .map(|test_machine_root| test_machine_root.path().join("tatolab-projects"))
         .map_err(|refused| Error::Configuration(refused.to_string()))
@@ -174,9 +174,9 @@ mod tests {
 
     #[test]
     fn a_draw_creates_an_adjective_noun_folder_and_two_draws_never_share_one() {
-        let streams_root = a_temporary_directory_at_owner_only_mode().unwrap();
-        let first = draw_new_project_directory_under(streams_root.path()).unwrap();
-        let second = draw_new_project_directory_under(streams_root.path()).unwrap();
+        let projects_root = a_temporary_directory_at_owner_only_mode().unwrap();
+        let first = draw_new_project_directory_under(projects_root.path()).unwrap();
+        let second = draw_new_project_directory_under(projects_root.path()).unwrap();
         assert!(first.is_dir() && second.is_dir());
         assert_ne!(first, second);
         let name = first.file_name().unwrap().to_str().unwrap();
@@ -187,8 +187,8 @@ mod tests {
 
     #[test]
     fn a_root_that_cannot_hold_a_folder_is_refused_naming_it_after_its_draws() {
-        let streams_root = a_temporary_directory_at_owner_only_mode().unwrap();
-        let not_a_directory = streams_root.path().join("a-file");
+        let projects_root = a_temporary_directory_at_owner_only_mode().unwrap();
+        let not_a_directory = projects_root.path().join("a-file");
         std::fs::write(&not_a_directory, b"").unwrap();
         let refusal = draw_new_project_directory_under(&not_a_directory).unwrap_err();
         assert!(

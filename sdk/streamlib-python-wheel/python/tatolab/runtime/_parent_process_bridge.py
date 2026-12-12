@@ -94,8 +94,8 @@ class ParentProcessBridge:
 
     def __init__(self, parent_socket: socket.socket) -> None:
         self._socket = parent_socket
-        self._read_stream = parent_socket.makefile("rb", buffering=0)
-        self._write_stream = parent_socket.makefile("wb", buffering=0)
+        self._read_project = parent_socket.makefile("rb", buffering=0)
+        self._write_project = parent_socket.makefile("wb", buffering=0)
         self._write_lock = threading.Lock()
         self._lifecycle_commands: "queue.Queue[Optional[dict[str, Any]]]" = queue.Queue()
         self._pending_escalate_responses: "dict[str, _PendingEscalateResponse]" = {}
@@ -171,9 +171,9 @@ class ParentProcessBridge:
         payload = _encode_frame_payload(message)
         with self._write_lock:
             try:
-                self._write_stream.write(self._FRAME_LENGTH_PREFIX.pack(len(payload)))
-                self._write_stream.write(payload)
-                self._write_stream.flush()
+                self._write_project.write(self._FRAME_LENGTH_PREFIX.pack(len(payload)))
+                self._write_project.write(payload)
+                self._write_project.flush()
             except OSError:
                 pass
 
@@ -427,7 +427,7 @@ class ParentProcessBridge:
         collected = bytearray()
         while len(collected) < byte_count:
             try:
-                chunk = self._read_stream.read(byte_count - len(collected))
+                chunk = self._read_project.read(byte_count - len(collected))
             except OSError:
                 return None
             if not chunk:

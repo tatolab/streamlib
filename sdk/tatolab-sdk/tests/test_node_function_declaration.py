@@ -315,7 +315,7 @@ def test_a_pin_given_a_value_is_refused() -> None:
     assert (refused.finding_code, refused.pin) == ("pin_has_a_value", "video")
 
 
-def test_a_stream_adds_a_node_function_by_its_import_path_with_its_values() -> None:
+def test_a_project_adds_a_node_function_by_its_import_path_with_its_values() -> None:
     from tatolab.sdk import CompBuilder
 
     comp_builder = CompBuilder("rig")

@@ -41,13 +41,13 @@ FIRST_RECORD_BUDGET_SECONDS = 60.0
 
 
 def test_a_records_port_sent_through_a_gateway_reads_back_in_order_at_the_relay(
-    start_tatolabd_running_stream: Callable[..., TatolabdUnderTest],
+    start_tatolabd_running_project: Callable[..., TatolabdUnderTest],
     fixture_moq_relay_url: str,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv(FIXTURE_RELAY_URL_ENVIRONMENT_VARIABLE, fixture_moq_relay_url)
-    tatolabd = start_tatolabd_running_stream(counting_records_sent_to_the_relay_and_read_back)
-    tatolabd.stream_runs[-1].await_loaded()
+    tatolabd = start_tatolabd_running_project(counting_records_sent_to_the_relay_and_read_back)
+    tatolabd.project_runs[-1].await_loaded()
 
     first_count = tatolabd.await_marker(
         RECORD_RECEIVED_THROUGH_THE_RELAY_MARKER, timeout=FIRST_RECORD_BUDGET_SECONDS
@@ -125,7 +125,7 @@ def set_input_values_while_playing(
 FIRST_BUILDS_SETTLE_BUDGET_SECONDS = 10.0
 
 
-def assert_the_stream_still_runs_on_its_first_helpers(
+def assert_the_project_still_runs_on_its_first_helpers(
     tatolabd: TatolabdUnderTest, local_api: LocalApiClient, project_id: str, helpers: "list[int]"
 ) -> None:
     """Fail when a helper started since `helpers`, which a node rebuilt starts, or the stream no
@@ -145,7 +145,7 @@ def assert_the_stream_still_runs_on_its_first_helpers(
 
 
 def test_a_track_renamed_while_playing_carries_the_records_on_the_new_track_restarting_nothing(
-    start_tatolabd_running_stream: Callable[..., TatolabdUnderTest],
+    start_tatolabd_running_project: Callable[..., TatolabdUnderTest],
     fixture_moq_relay_url: str,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -153,8 +153,8 @@ def test_a_track_renamed_while_playing_carries_the_records_on_the_new_track_rest
     new helper, or goes on writing the old track, so records never stop when it is renamed; a
     receive whose new track is not read never reads the renamed one."""
     monkeypatch.setenv(FIXTURE_RELAY_URL_ENVIRONMENT_VARIABLE, fixture_moq_relay_url)
-    tatolabd = start_tatolabd_running_stream(counting_records_sent_to_the_relay_and_read_back)
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    tatolabd = start_tatolabd_running_project(counting_records_sent_to_the_relay_and_read_back)
+    project_id = tatolabd.await_the_latest_project_loaded()
     tatolabd.await_marker(RECORD_RECEIVED_THROUGH_THE_RELAY_MARKER, timeout=FIRST_RECORD_BUDGET_SECONDS)
     local_api = tatolabd.local_api_client()
     helpers = helper_process_ids_started_in(tatolabd.stderr_text)
@@ -171,13 +171,13 @@ def test_a_track_renamed_while_playing_carries_the_records_on_the_new_track_rest
     counts_on_the_renamed_track = await_more_records(tatolabd, read_once_drained)
 
     assert counts_on_the_renamed_track == sorted(counts_on_the_renamed_track), counts_on_the_renamed_track
-    assert_the_stream_still_runs_on_its_first_helpers(tatolabd, local_api, project_id, helpers)
+    assert_the_project_still_runs_on_its_first_helpers(tatolabd, local_api, project_id, helpers)
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
 
 
 def test_gateways_moved_to_another_relay_while_playing_carry_the_records_through_it_restarting_nothing(
-    start_tatolabd_running_stream: Callable[..., TatolabdUnderTest],
+    start_tatolabd_running_project: Callable[..., TatolabdUnderTest],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -188,8 +188,8 @@ def test_gateways_moved_to_another_relay_while_playing_carry_the_records_through
         a_fixture_relay_serving(tmp_path / "second-moq-relay") as second_relay,
     ):
         monkeypatch.setenv(FIXTURE_RELAY_URL_ENVIRONMENT_VARIABLE, first_relay.url)
-        tatolabd = start_tatolabd_running_stream(counting_records_sent_to_the_relay_and_read_back)
-        project_id = tatolabd.await_the_latest_stream_loaded()
+        tatolabd = start_tatolabd_running_project(counting_records_sent_to_the_relay_and_read_back)
+        project_id = tatolabd.await_the_latest_project_loaded()
         tatolabd.await_marker(
             RECORD_RECEIVED_THROUGH_THE_RELAY_MARKER, timeout=FIRST_RECORD_BUDGET_SECONDS
         )
@@ -210,7 +210,7 @@ def test_gateways_moved_to_another_relay_while_playing_carry_the_records_through
         )
 
         assert counts_through_the_second_relay == sorted(counts_through_the_second_relay)
-        assert_the_stream_still_runs_on_its_first_helpers(tatolabd, local_api, project_id, helpers)
+        assert_the_project_still_runs_on_its_first_helpers(tatolabd, local_api, project_id, helpers)
         tatolabd.interrupt()
         tatolabd.await_clean_exit()
 
@@ -223,7 +223,7 @@ RETYPED_PIN_BUDGET_SECONDS = 15.0
 
 
 def test_a_receive_whose_content_type_is_chosen_while_playing_retypes_its_output_restarting_nothing(
-    start_tatolabd_running_stream: Callable[..., TatolabdUnderTest],
+    start_tatolabd_running_project: Callable[..., TatolabdUnderTest],
     fixture_moq_relay_url: str,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -231,8 +231,8 @@ def test_a_receive_whose_content_type_is_chosen_while_playing_retypes_its_output
     node is set up, and choosing `content_type` rebuilds the receive in a new helper, or leaves
     `content` typed as it was."""
     monkeypatch.setenv(FIXTURE_RELAY_URL_ENVIRONMENT_VARIABLE, fixture_moq_relay_url)
-    tatolabd = start_tatolabd_running_stream(a_receive_reading_the_count_track_alone)
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    tatolabd = start_tatolabd_running_project(a_receive_reading_the_count_track_alone)
+    project_id = tatolabd.await_the_latest_project_loaded()
     local_api = tatolabd.local_api_client()
     helpers = helper_process_ids_started_in(tatolabd.stderr_text)
 
@@ -249,6 +249,6 @@ def test_a_receive_whose_content_type_is_chosen_while_playing_retypes_its_output
     while the_content_pin_type() != H264_VIDEO and time.monotonic() < deadline:
         time.sleep(0.2)
     assert the_content_pin_type() == H264_VIDEO, f"`content` is retyped:\n{tatolabd.recent_stderr()}"
-    assert_the_stream_still_runs_on_its_first_helpers(tatolabd, local_api, project_id, helpers)
+    assert_the_project_still_runs_on_its_first_helpers(tatolabd, local_api, project_id, helpers)
     tatolabd.interrupt()
     tatolabd.await_clean_exit()

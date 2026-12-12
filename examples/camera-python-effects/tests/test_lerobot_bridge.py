@@ -16,11 +16,11 @@ import pytest
 
 from camera_python_effects.avatar_rig import JOINT_NAMES, idle_joints
 from camera_python_effects.solved_pose_record import SolvedPose, SolvedPoseRecord
-from camera_python_effects.timestamp_stream_join import TimestampStreamJoin
+from camera_python_effects.timestamp_project_join import TimestampProjectJoin
 
 
-def test_a_row_completes_only_when_every_stream_has_answered() -> None:
-    join = TimestampStreamJoin(("pose", "camera", "stylized"))
+def test_a_row_completes_only_when_every_project_has_answered() -> None:
+    join = TimestampProjectJoin(("pose", "camera", "stylized"))
     assert join.offer("camera", 100, "c") is None
     assert join.offer("pose", 100, "p") is None
     completed = join.offer("stylized", 100, "s")
@@ -28,7 +28,7 @@ def test_a_row_completes_only_when_every_stream_has_answered() -> None:
 
 
 def test_rows_complete_independently_and_out_of_order() -> None:
-    join = TimestampStreamJoin(("pose", "camera"))
+    join = TimestampProjectJoin(("pose", "camera"))
     join.offer("camera", 100, "c100")
     join.offer("camera", 133, "c133")
     late = join.offer("pose", 133, "p133")
@@ -38,14 +38,14 @@ def test_rows_complete_independently_and_out_of_order() -> None:
 
 
 def test_a_completed_stamp_does_not_complete_twice() -> None:
-    join = TimestampStreamJoin(("pose", "camera"))
+    join = TimestampProjectJoin(("pose", "camera"))
     join.offer("camera", 100, "c")
     assert join.offer("pose", 100, "p") is not None
     assert join.offer("pose", 100, "p-again") is None
 
 
-def test_a_stalled_stream_costs_old_rows_never_unbounded_memory() -> None:
-    join = TimestampStreamJoin(("pose", "camera"), pending_row_limit=5)
+def test_a_stalled_project_costs_old_rows_never_unbounded_memory() -> None:
+    join = TimestampProjectJoin(("pose", "camera"), pending_row_limit=5)
     for stamp in range(50):
         join.offer("camera", stamp, "c")
     assert join.rows_abandoned == 45
@@ -53,9 +53,9 @@ def test_a_stalled_stream_costs_old_rows_never_unbounded_memory() -> None:
     assert join.offer("pose", 49, "p") is not None
 
 
-def test_a_single_stream_join_is_refused() -> None:
+def test_a_single_project_join_is_refused() -> None:
     with pytest.raises(ValueError, match="not a join"):
-        TimestampStreamJoin(("pose",))
+        TimestampProjectJoin(("pose",))
 
 
 def _solved_pose_record(timestamp_ns: int) -> SolvedPoseRecord:

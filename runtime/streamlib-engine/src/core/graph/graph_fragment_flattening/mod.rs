@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet};
 use streamlib_node_schema::{
     ConfigKeyHoldingANodeReference, NODE_REFERENCE_NODE_KEY, node_name_a_config_value_references,
 };
-use streamlib_project_repository::STREAM_FRAGMENT_NODE_TYPE;
+use streamlib_project_repository::COMP_NODE_TYPE;
 
 use crate::core::compiler::compiler_ops::python_node_declaration::read_the_settings_a_graph_generator_promotes;
 use crate::core::descriptors::PortDescriptor;
@@ -38,8 +38,7 @@ use crate::core::json_schema::{
     PinLinkMarksOnTheWire, redraw_a_node_over_the_values_its_inputs_hold,
 };
 use crate::core::nodes::{
-    NodeTypesOneStreamResolves, the_setting_of_a_placed_stream_named,
-    the_settings_of_a_placed_stream,
+    NodeTypesOneProjectResolves, the_setting_of_a_placed_comp_named, the_settings_of_a_placed_comp,
 };
 use crate::core::{Error, Result};
 
@@ -164,7 +163,7 @@ impl GraphSnapshot {
     /// type, as `node_types` resolves it, declares as node references.
     pub fn with_graph_fragments_flattened(
         &self,
-        node_types: &NodeTypesOneStreamResolves,
+        node_types: &NodeTypesOneProjectResolves,
     ) -> Result<GraphSnapshotWithFragmentsFlattened> {
         if self.nodes.iter().all(|node| node.fragment.is_none()) {
             return Ok(GraphSnapshotWithFragmentsFlattened {
@@ -218,7 +217,7 @@ fn flatten_one_level(
     path_of_names: Option<&str>,
     nodes: &[GraphSnapshotNode],
     links: &[GraphSnapshotLink],
-    node_types: &NodeTypesOneStreamResolves,
+    node_types: &NodeTypesOneProjectResolves,
     is_a_projects_root: bool,
 ) -> Result<OneLevelFlattened> {
     let name_on_this_level = |name: &str| match path_of_names {
@@ -272,7 +271,7 @@ fn flatten_one_level(
             node_types,
             false,
         )?;
-        if is_a_projects_root && node.node_type.as_str() == STREAM_FRAGMENT_NODE_TYPE {
+        if is_a_projects_root && node.node_type.as_str() == COMP_NODE_TYPE {
             nodes_of_the_fragments_held.extend(inner.nodes);
             links_of_the_fragments_held.extend(inner.links);
             fragment_by_cast_name.insert(cast_of(&node.name)?, fragments.len());
@@ -317,8 +316,8 @@ fn flatten_one_level(
                     "fragment `{fragment_path_of_names}` does not flatten: {refusal}"
                 )),
             })?;
-        if node.node_type.as_str() == STREAM_FRAGMENT_NODE_TYPE {
-            refuse_an_input_named_like_a_setting_of_the_placed_stream(
+        if node.node_type.as_str() == COMP_NODE_TYPE {
+            refuse_an_input_named_like_a_setting_of_the_placed_comp(
                 &fragment_path_of_names,
                 &interface.interface_as_drawn,
             )?;
@@ -405,7 +404,7 @@ fn end_on_this_level(
 /// The keys of `node` holding a node reference, as its type declares them.
 fn config_keys_holding_a_node_reference_of(
     node: &GraphSnapshotNode,
-    node_types: &NodeTypesOneStreamResolves,
+    node_types: &NodeTypesOneProjectResolves,
 ) -> Vec<String> {
     config_keys_of_a_node_type_holding_a_node_reference(node_types, &node.node_type)
         .into_iter()
@@ -693,11 +692,11 @@ impl GraphFragmentAsDrawn {
                 GraphInterfacePortDirection::Output => outputs.push(port),
             }
         }
-        if self.node.node_type.as_str() == STREAM_FRAGMENT_NODE_TYPE {
+        if self.node.node_type.as_str() == COMP_NODE_TYPE {
             inputs.splice(
                 0..0,
                 the_settings_rendered_reading_the_values_held(
-                    the_settings_of_a_placed_stream(),
+                    the_settings_of_a_placed_comp(),
                     &self.node.input_values,
                     TakesAWireRendered::LeftOut,
                 ),
@@ -776,7 +775,7 @@ impl GraphFragmentAsDrawn {
     fn validate(
         &self,
         graph_the_runtime_runs: &GraphSnapshot,
-        node_types: &NodeTypesOneStreamResolves,
+        node_types: &NodeTypesOneProjectResolves,
     ) -> Result<()> {
         self.interface_as_drawn
             .validate(graph_the_runtime_runs, node_types)
@@ -921,7 +920,7 @@ fn rendered_as_drawn(link: &GraphSnapshotLink) -> LinkOutput {
 
 /// Refuse the placed stream at `path_of_names` when an Input the stream it places declares takes
 /// the name, as `graph` casts it, of one of the placed stream's own settings.
-fn refuse_an_input_named_like_a_setting_of_the_placed_stream(
+fn refuse_an_input_named_like_a_setting_of_the_placed_comp(
     path_of_names: &str,
     interface_as_drawn: &GraphInterfaceAsDrawn,
 ) -> Result<()> {
@@ -930,16 +929,16 @@ fn refuse_an_input_named_like_a_setting_of_the_placed_stream(
             continue;
         }
         if let Some(setting) =
-            the_setting_of_a_placed_stream_named(&cast_or_as_written(&declared.port))
+            the_setting_of_a_placed_comp_named(&cast_or_as_written(&declared.port))
         {
-            let interface_node_as_the_stream_names_it = declared
+            let interface_node_as_the_comp_names_it = declared
                 .interface_node
                 .strip_prefix(path_of_names)
                 .and_then(|name| name.strip_prefix(GRAPH_FRAGMENT_NODE_PATH_SEPARATOR))
                 .unwrap_or(&declared.interface_node);
             return Err(Error::GraphError(format!(
                 "placed stream `{path_of_names}`: the stream it places declares the Input `{}` on \
-                 its Graph Input `{interface_node_as_the_stream_names_it}`, the name of the placed stream's own setting `{}`, so a link \
+                 its Graph Input `{interface_node_as_the_comp_names_it}`, the name of the placed stream's own setting `{}`, so a link \
                  into that Input would also feed the setting; rename the Input in the stream it \
                  places",
                 declared.port, setting.name

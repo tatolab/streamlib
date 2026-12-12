@@ -131,7 +131,7 @@ def test_a_change_of_format_writes_only_the_format_again():
     assert outputs["width"].writes == [320]
 
 
-def test_no_frame_rate_is_written_while_the_stream_states_none():
+def test_no_frame_rate_is_written_while_the_project_states_none():
     node, picture, outputs = a_texture_info()
     for stream_facts in (None, ImageStreamFacts(), PacketsStreamFacts(rfc6381_codec="avc1.64001f")):
         picture.stream_facts = stream_facts

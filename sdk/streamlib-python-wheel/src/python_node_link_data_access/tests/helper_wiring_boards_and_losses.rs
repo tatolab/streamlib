@@ -94,7 +94,7 @@ fn a_ceiling_refusal_on_a_helpers_egress_names_the_untrusted_session_tier() {
 /// A helper in a stepped stream wakes on its descriptor when the engine
 /// opens a step, and goes quiet again once it took the wake.
 #[test]
-fn a_helper_listening_on_its_stream_clock_wakes_when_a_step_opens() {
+fn a_helper_listening_on_its_project_clock_wakes_when_a_step_opens() {
     use streamlib::sdk::context::{ProjectClock, ProjectClockSpec};
 
     Python::initialize();
@@ -109,16 +109,16 @@ fn a_helper_listening_on_its_stream_clock_wakes_when_a_step_opens() {
             10,
         );
         let board = Iceoryx2Node::for_this_test_process()
-            .create_stream_clock_board(&board_name, clock.published())
+            .create_project_clock_board(&board_name, clock.published())
             .unwrap();
         let clock = clock.published_on(board);
         let helper = helper_plane();
-        assert_eq!(helper.stream_clock_board_publish_listener_fd(), None);
+        assert_eq!(helper.project_clock_board_publish_listener_fd(), None);
         helper
-            .listen_for_each_stream_clock_board_publish(python, &board_name)
+            .listen_for_each_project_clock_board_publish(python, &board_name)
             .expect("the helper listens on the board its engine named");
         let publish_listener_fd = helper
-            .stream_clock_board_publish_listener_fd()
+            .project_clock_board_publish_listener_fd()
             .expect("a listening helper has the descriptor to wait on");
         let is_readable_within = |timeout_ms: i32| {
             let mut poll_descriptor = libc::pollfd {
@@ -129,12 +129,12 @@ fn a_helper_listening_on_its_stream_clock_wakes_when_a_step_opens() {
             // SAFETY: one live descriptor, counted as one.
             unsafe { libc::poll(&mut poll_descriptor, 1, timeout_ms) == 1 }
         };
-        helper.take_every_stream_clock_board_publish_noted();
+        helper.take_every_project_clock_board_publish_noted();
         assert!(!is_readable_within(0));
 
         assert_eq!(clock.open_the_waiting_step(), Some(0));
         assert!(is_readable_within(1_000));
-        helper.take_every_stream_clock_board_publish_noted();
+        helper.take_every_project_clock_board_publish_noted();
         assert!(!is_readable_within(0));
     });
 }

@@ -18,27 +18,27 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 };
 use uuid::Uuid;
 
-use crate::core::runtime::LoadedStreamInThisRuntime;
+use crate::core::runtime::LoadedProjectInThisRuntime;
 use crate::core::runtime::a_node_written_as_one_function_for_a_test::{
     WhatTheNodeFunctionRan, forget_what_the_node_function_ran, hold_the_builds,
     the_node_type_written_as_one_function, what_the_node_function_ran,
 };
-use crate::core::runtime::a_stream_of_one_node_for_a_test::{
-    AStreamOfOneNode, a_stream_of_one_node, once_it_holds, set_the_input, start,
+use crate::core::runtime::a_project_of_one_node_for_a_test::{
+    AProjectOfOneNode, a_project_of_one_node, once_it_holds, set_the_input, start,
 };
 
 /// A stream holding one node written as one function, holding `input_values`: `Value::Null`
 /// leaves its `gain` at its default, 1.
-fn a_stream_of_a_node_function(
+fn a_project_of_a_node_function(
     project_directory: &std::path::Path,
     input_values: Value,
-) -> AStreamOfOneNode {
+) -> AProjectOfOneNode {
     let node_type = the_node_type_written_as_one_function();
     forget_what_the_node_function_ran();
-    a_stream_of_one_node(project_directory, node_type, input_values)
+    a_project_of_one_node(project_directory, node_type, input_values)
 }
 
-fn set_the_gain(stream: &LoadedStreamInThisRuntime, node: Uuid, gain: i32) {
+fn set_the_gain(stream: &LoadedProjectInThisRuntime, node: Uuid, gain: i32) {
     set_the_input(stream, node, "gain", json!(gain));
 }
 
@@ -58,9 +58,9 @@ fn what_the_node_ran_once_it_holds(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
 )]
-fn a_value_set_while_the_stream_plays_builds_what_read_it_once_and_runs_the_body_once() {
+fn a_value_set_while_the_project_plays_builds_what_read_it_once_and_runs_the_body_once() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let played = a_stream_of_a_node_function(project_directory.path(), Value::Null);
+    let played = a_project_of_a_node_function(project_directory.path(), Value::Null);
     start(&played.stream);
     let before = what_the_node_ran_once_it_holds(|ran| ran.gain_the_latest_frame_read == Some(1));
     assert_eq!(before.gain_the_latest_frame_read, Some(1), "{before:?}");
@@ -92,9 +92,9 @@ fn a_value_set_while_the_stream_plays_builds_what_read_it_once_and_runs_the_body
     not(feature = "hardware-tests"),
     ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
 )]
-fn a_value_held_before_the_stream_starts_is_the_one_the_first_build_reads() {
+fn a_value_held_before_the_project_starts_is_the_one_the_first_build_reads() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let played = a_stream_of_a_node_function(project_directory.path(), json!({ "gain": 3 }));
+    let played = a_project_of_a_node_function(project_directory.path(), json!({ "gain": 3 }));
     start(&played.stream);
 
     let ran = what_the_node_ran_once_it_holds(|ran| ran.gain_the_latest_frame_read.is_some());
@@ -113,7 +113,7 @@ fn a_value_held_before_the_stream_starts_is_the_one_the_first_build_reads() {
 )]
 fn no_frame_runs_before_the_computed_value_is_first_built() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let played = a_stream_of_a_node_function(project_directory.path(), Value::Null);
+    let played = a_project_of_a_node_function(project_directory.path(), Value::Null);
     let builds_held = hold_the_builds();
     start(&played.stream);
 
@@ -146,7 +146,7 @@ fn no_frame_runs_before_the_computed_value_is_first_built() {
 )]
 fn removing_the_node_drops_every_value_it_built_and_builds_nothing_after() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let played = a_stream_of_a_node_function(project_directory.path(), Value::Null);
+    let played = a_project_of_a_node_function(project_directory.path(), Value::Null);
     start(&played.stream);
     what_the_node_ran_once_it_holds(|ran| ran.gain_the_latest_frame_read.is_some());
     let builds_held = hold_the_builds();
@@ -198,9 +198,9 @@ fn every_value_built_is_dropped(ran: &WhatTheNodeFunctionRan) -> bool {
     not(feature = "hardware-tests"),
     ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
 )]
-fn stopping_the_stream_drops_every_value_the_node_built() {
+fn stopping_the_project_drops_every_value_the_node_built() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let played = a_stream_of_a_node_function(project_directory.path(), Value::Null);
+    let played = a_project_of_a_node_function(project_directory.path(), Value::Null);
     start(&played.stream);
     what_the_node_ran_once_it_holds(|ran| ran.gain_the_latest_frame_read.is_some());
 
@@ -217,7 +217,7 @@ fn stopping_the_stream_drops_every_value_the_node_built() {
 /// The diagnostics the stream's nodes carry once `settled` holds of them, or when the wait runs
 /// out.
 fn the_diagnostics_once_they_hold(
-    stream: &LoadedStreamInThisRuntime,
+    stream: &LoadedProjectInThisRuntime,
     settled: impl Fn(&[DiagnosticOnTheWire]) -> bool,
 ) -> Vec<DiagnosticOnTheWire> {
     once_it_holds(
@@ -256,7 +256,7 @@ fn the_one_diagnostic_of(
 )]
 fn a_computed_value_whose_first_build_is_pending_shows_the_node_not_ready_until_it_lands() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let played = a_stream_of_a_node_function(project_directory.path(), Value::Null);
+    let played = a_project_of_a_node_function(project_directory.path(), Value::Null);
     let builds_held = hold_the_builds();
     start(&played.stream);
 
@@ -286,7 +286,7 @@ fn a_computed_value_whose_first_build_is_pending_shows_the_node_not_ready_until_
 fn a_computed_value_whose_first_build_fails_shows_its_error_and_a_recovery_until_an_input_changes()
 {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let played = a_stream_of_a_node_function(project_directory.path(), json!({ "gain": -1 }));
+    let played = a_project_of_a_node_function(project_directory.path(), json!({ "gain": -1 }));
     start(&played.stream);
 
     let failed = the_diagnostics_once_they_hold(&played.stream, |diagnostics| {
@@ -324,7 +324,7 @@ fn a_computed_value_whose_first_build_fails_shows_its_error_and_a_recovery_until
 )]
 fn a_failed_rebuild_shows_its_error_while_the_node_runs_on_the_previous_value() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let played = a_stream_of_a_node_function(project_directory.path(), Value::Null);
+    let played = a_project_of_a_node_function(project_directory.path(), Value::Null);
     start(&played.stream);
     what_the_node_ran_once_it_holds(|ran| ran.gain_the_latest_frame_read == Some(1));
 

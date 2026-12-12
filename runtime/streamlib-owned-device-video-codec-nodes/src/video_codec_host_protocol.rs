@@ -121,9 +121,9 @@ pub struct VideoAccessUnitToDecode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum VideoDecodeGroupStart {
     /// The stream ran on into it unbroken.
-    ContinuingTheStream,
+    ContinuingTheProject,
     /// The node enters the stream here, after a loss or a refused decode.
-    EnteringTheStream,
+    EnteringTheProject,
 }
 
 /// What the video codec host answers each request with.

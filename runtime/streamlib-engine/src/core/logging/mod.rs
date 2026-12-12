@@ -47,6 +47,6 @@ mod worker;
 mod writer;
 
 #[cfg(test)]
-pub(crate) mod one_stream_log_file_written_on_a_test_thread;
+pub(crate) mod one_project_log_file_written_on_a_test_thread;
 #[cfg(test)]
 mod tests;

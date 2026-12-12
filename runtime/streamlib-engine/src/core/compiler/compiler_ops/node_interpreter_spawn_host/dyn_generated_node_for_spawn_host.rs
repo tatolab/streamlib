@@ -248,7 +248,7 @@ impl DynGeneratedNode for NodeInterpreterSpawnHost {
             return None;
         }
         let shutdown_escalation = self
-            .the_stream_this_helper_belongs_to
+            .the_project_this_helper_belongs_to
             .shutdown_escalation
             .clone();
         Some(FunctionNodePromotionAwaitedBeforeTheReaderRestarts {
@@ -386,7 +386,7 @@ impl DynGeneratedNode for NodeInterpreterSpawnHost {
         serde_json::json!({
             "helper_process_pid": self.child.as_ref().map(|child| child.id()),
             "entrypoint": self.node_class_import_path,
-            "interpreter": self.stream_environment.interpreter.to_string_lossy(),
+            "interpreter": self.project_environment.interpreter.to_string_lossy(),
             "helper_process_is_gone": self.child_is_gone,
         })
     }

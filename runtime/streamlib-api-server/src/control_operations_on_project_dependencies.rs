@@ -15,10 +15,10 @@ use streamlib_control_contract::{
     UpdateDependencyRequest, UseDependencyCompRequest,
 };
 use streamlib_project_repository::{
-    AppliedProjectTransaction, ModuleArchiveImport, PYPROJECT_FILE_NAME, ProjectActionApplyOutcome,
-    ProjectImport, ProjectImportOperation, ProjectOperation, ProjectRepositoriesOpenInThisRuntime,
-    ProjectRepository, ProjectRepositoryOneWriterAtATime, ProjectRepositoryRefusal,
-    ProjectTransactionAuthor, StreamGraphAction,
+    AppliedProjectTransaction, CompGraphAction, ModuleArchiveImport, PYPROJECT_FILE_NAME,
+    ProjectActionApplyOutcome, ProjectImport, ProjectImportOperation, ProjectOperation,
+    ProjectRepositoriesOpenInThisRuntime, ProjectRepository, ProjectRepositoryOneWriterAtATime,
+    ProjectRepositoryRefusal, ProjectTransactionAuthor,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     DependencyTransactionToolResult, ListDependenciesToolResult, ListedProjectDependencyOnTheWire,
@@ -26,6 +26,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 };
 use uuid::Uuid;
 
+use crate::comp_graph_transaction_executor::CompGraphTransactionExecutor;
 use crate::control_operation_dispatcher::{
     ControlOperationDispatcher, ControlOperationRefusal, ControlRequestOrigin,
     the_author_of_a_change,
@@ -35,7 +36,6 @@ use crate::module_archive_releases_up_to_this_runtime::{
     the_module_archives_the_project_takes_at_this_runtime,
     the_newest_module_archives_up_to_this_runtime,
 };
-use crate::stream_graph_transaction_executor::StreamGraphTransactionExecutor;
 use streamlib_control_contract::GraphEditMode;
 
 impl ControlOperationDispatcher {
@@ -104,7 +104,7 @@ impl ControlOperationDispatcher {
         let project = the_import_named(&project)
             .map_err(|refusal| format!("update_dependency failed: {refusal}"))?;
         let overwrite_edited_files = overwrite_edited_files.unwrap_or(false);
-        let operations_on_the_loaded_streams = Arc::clone(&self.operations_on_the_loaded_streams);
+        let operations_on_the_loaded_projects = Arc::clone(&self.operations_on_the_loaded_projects);
         let project_repositories = Arc::clone(&self.project_repositories);
         let async_runtime = tokio::runtime::Handle::current();
         let answered = tokio::task::spawn_blocking(move || {
@@ -154,14 +154,12 @@ impl ControlOperationDispatcher {
                 project_repository_held.project_directory().to_path_buf();
             drop(project_repository_held);
             if applied_now {
-                StreamGraphTransactionExecutor {
-                    operations_on_the_loaded_streams: operations_on_the_loaded_streams.as_ref(),
+                CompGraphTransactionExecutor {
+                    operations_on_the_loaded_projects: operations_on_the_loaded_projects.as_ref(),
                     project_repositories: &project_repositories,
                     async_runtime: &async_runtime,
                 }
-                .reconcile_each_loaded_stream_holding_a_stream_fragment(
-                    &importing_project_directory,
-                );
+                .reconcile_each_loaded_comp_holding_a_comp_fragment(&importing_project_directory);
             }
             Ok((
                 UpdateDependencyToolResult {
@@ -203,9 +201,9 @@ impl ControlOperationDispatcher {
         the_load_is_of_an_open_project: bool,
     ) {
         let project_repositories = Arc::clone(&self.project_repositories);
-        let operations_on_the_loaded_streams = Arc::clone(&self.operations_on_the_loaded_streams);
+        let operations_on_the_loaded_projects = Arc::clone(&self.operations_on_the_loaded_projects);
         let copied = tokio::task::spawn_blocking(move || {
-            if operations_on_the_loaded_streams
+            if operations_on_the_loaded_projects
                 .the_project_is_open_once_its_queued_actions_run(&project_directory)
                 != the_load_is_of_an_open_project
             {
@@ -403,7 +401,7 @@ impl ControlOperationDispatcher {
         UseDependencyCompRequest {
             comp: stream,
             project,
-            dependency_comp: dependency_stream,
+            dependency_comp: dependency_project,
             name,
             author,
             idempotency_key,
@@ -413,11 +411,11 @@ impl ControlOperationDispatcher {
         streamlib_runtime_client_contract::local_api_wire_contract::GraphTransactionToolResult,
         ControlOperationRefusal,
     > {
-        let operation = StreamGraphAction::UseDependencyComp {
+        let operation = CompGraphAction::UseDependencyComp {
             comp: stream,
             level: Vec::new(),
             project,
-            dependency_comp: dependency_stream,
+            dependency_comp: dependency_project,
             name,
             label: None,
         };
@@ -473,10 +471,10 @@ impl ControlOperationDispatcher {
             return;
         };
         let mut project_action_changes = self
-            .operations_on_the_loaded_streams
+            .operations_on_the_loaded_projects
             .listen_for_each_project_action_change();
         let queued = match self
-            .operations_on_the_loaded_streams
+            .operations_on_the_loaded_projects
             .make_the_projects_venv_current(&project_directory)
         {
             Ok(queued) => queued,
@@ -489,7 +487,7 @@ impl ControlOperationDispatcher {
                 return;
             }
         };
-        let operations_on_the_loaded_streams = Arc::clone(&self.operations_on_the_loaded_streams);
+        let operations_on_the_loaded_projects = Arc::clone(&self.operations_on_the_loaded_projects);
         let project_repositories = Arc::clone(&self.project_repositories);
         tokio::spawn(async move {
             loop {
@@ -499,7 +497,7 @@ impl ControlOperationDispatcher {
                     Err(RecvError::Closed) => return,
                 }
                 let Ok(action) =
-                    operations_on_the_loaded_streams.describe_project_action(&queued.action_id)
+                    operations_on_the_loaded_projects.describe_project_action(&queued.action_id)
                 else {
                     return;
                 };

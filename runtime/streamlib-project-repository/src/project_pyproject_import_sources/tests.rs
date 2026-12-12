@@ -357,7 +357,7 @@ fn a_first_party_module_becomes_a_requirement_and_a_path_source_through_its_link
 }
 
 #[test]
-fn the_stream_package_the_runtime_carries_keeps_the_scaffolds_floor_and_gains_a_link_source() {
+fn the_project_package_the_runtime_carries_keeps_the_scaffolds_floor_and_gains_a_link_source() {
     let project = tempfile::tempdir().unwrap();
     let tatolab_sdk_as_a_first_party_package = FirstPartyModuleDeclaredByAProject {
         distribution_name: "tatolab-sdk".to_owned(),

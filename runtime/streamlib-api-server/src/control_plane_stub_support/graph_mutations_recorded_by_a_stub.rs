@@ -27,7 +27,7 @@ macro_rules! graph_mutation_ops_record_the_call {
             '_,
             ::streamlib::sdk::error::Result<::streamlib::sdk::runtime::NodeInTheGraph>,
         > {
-            unreachable!("the MCP front end edits a graph through `apply_a_stream_graph_operation_live` alone")
+            unreachable!("the MCP front end edits a graph through `apply_a_comp_graph_operation_live` alone")
         }
         fn the_node_named(
             &self,
@@ -39,7 +39,7 @@ macro_rules! graph_mutation_ops_record_the_call {
             &self,
             _node_run_id: ::streamlib::sdk::graph::NodeRunId,
         ) -> ::streamlib::sdk::runtime::BoxFuture<'_, ::streamlib::sdk::error::Result<()>> {
-            unreachable!("the MCP front end edits a graph through `apply_a_stream_graph_operation_live` alone")
+            unreachable!("the MCP front end edits a graph through `apply_a_comp_graph_operation_live` alone")
         }
         fn connect_async(
             &self,
@@ -49,28 +49,28 @@ macro_rules! graph_mutation_ops_record_the_call {
             '_,
             ::streamlib::sdk::error::Result<::streamlib::sdk::graph::LinkUniqueId>,
         > {
-            unreachable!("the MCP front end edits a graph through `apply_a_stream_graph_operation_live` alone")
+            unreachable!("the MCP front end edits a graph through `apply_a_comp_graph_operation_live` alone")
         }
         fn disconnect_async(
             &self,
             _link_id: ::streamlib::sdk::graph::LinkUniqueId,
         ) -> ::streamlib::sdk::runtime::BoxFuture<'_, ::streamlib::sdk::error::Result<()>> {
-            unreachable!("the MCP front end edits a graph through `apply_a_stream_graph_operation_live` alone")
+            unreachable!("the MCP front end edits a graph through `apply_a_comp_graph_operation_live` alone")
         }
-        fn reconcile_each_stream_fragment_to_the_stream_it_references_live(
+        fn reconcile_each_comp_fragment_to_the_comp_it_references_live(
             &self,
         ) -> ::streamlib::sdk::runtime::BoxFuture<'_, ::streamlib::sdk::error::Result<()>> {
             Box::pin(async { Ok(()) })
         }
         fn what_a_live_connect_makes_of_the_link(
             &self,
-            _link: &::streamlib_project_repository::StreamGraphDocumentLink,
+            _link: &::streamlib_project_repository::CompGraphDocumentLink,
         ) -> ::streamlib::sdk::error::Result<::streamlib::sdk::runtime::WhatALiveConnectMakesOfALink> {
             Ok(::streamlib::sdk::runtime::WhatALiveConnectMakesOfALink::Makes(None))
         }
         fn the_verdict_of_a_link_between_two_running_nodes(
             &self,
-            _link: &::streamlib_project_repository::StreamGraphDocumentLink,
+            _link: &::streamlib_project_repository::CompGraphDocumentLink,
         ) -> ::std::option::Option<::streamlib::sdk::descriptors::PinLinkVerdict> {
             None
         }
@@ -83,7 +83,7 @@ macro_rules! graph_mutation_ops_record_the_call {
         }
         fn what_a_live_connect_makes_of_links_with_node_types_ports<'a>(
             &'a self,
-            _held: &'a ::streamlib_project_repository::StreamGraphDocumentLinkEnd,
+            _held: &'a ::streamlib_project_repository::CompGraphDocumentLinkEnd,
             _held_direction: ::streamlib::sdk::error::PortDirection,
             node_types_ports: &'a [::streamlib::sdk::runtime::ANodeTypesPort<'a>],
         ) -> ::streamlib::sdk::runtime::BoxFuture<'a, ::streamlib::sdk::error::Result<::std::vec::Vec<::streamlib::sdk::error::Result<::streamlib::sdk::runtime::WhatALiveConnectMakesOfALink>>>> {
@@ -92,14 +92,14 @@ macro_rules! graph_mutation_ops_record_the_call {
         }
         fn what_a_connect_makes_of_each_link_at_a_placed_level(
             &self,
-            _level: &::streamlib_project_repository::StreamGraphDocument,
-            links: &[::streamlib_project_repository::StreamGraphDocumentLink],
+            _level: &::streamlib_project_repository::CompGraphDocument,
+            links: &[::streamlib_project_repository::CompGraphDocumentLink],
         ) -> ::std::vec::Vec<::streamlib::sdk::error::Result<::streamlib::sdk::runtime::WhatALiveConnectMakesOfALink>> {
             links.iter().map(|_| Ok(::streamlib::sdk::runtime::WhatALiveConnectMakesOfALink::Makes(None))).collect()
         }
         fn the_live_graph_takes_the_operation_only_as_drawn(
             &self,
-            _graph_operation: &::streamlib_project_repository::StreamGraphOperation,
+            _graph_operation: &::streamlib_project_repository::CompGraphOperation,
         ) -> bool {
             false
         }
@@ -168,16 +168,16 @@ macro_rules! graph_mutation_ops_record_the_call {
                 $crate::control_plane_stub_support::GraphEditsOfAStubAppliedOneByOne(self),
             ))
         }
-        fn apply_a_stream_graph_operation_live(
+        fn apply_a_comp_graph_operation_live(
             &self,
-            graph_operation: ::streamlib_project_repository::StreamGraphOperation,
+            graph_operation: ::streamlib_project_repository::CompGraphOperation,
         ) -> ::streamlib::sdk::runtime::BoxFuture<
             '_,
-            ::streamlib::sdk::error::Result<::streamlib_project_repository::StreamGraphOperation>,
+            ::streamlib::sdk::error::Result<::streamlib_project_repository::CompGraphOperation>,
         > {
             let mut applied = graph_operation.clone();
             let mut name_refused = None;
-            if let ::streamlib_project_repository::StreamGraphOperation::AddNode { node, .. } =
+            if let ::streamlib_project_repository::CompGraphOperation::AddNode { node, .. } =
                 &mut applied
             {
                 if node.name.is_empty() {
@@ -191,7 +191,7 @@ macro_rules! graph_mutation_ops_record_the_call {
             }
             let is_an_add = matches!(
                 applied,
-                ::streamlib_project_repository::StreamGraphOperation::AddNode { .. }
+                ::streamlib_project_repository::CompGraphOperation::AddNode { .. }
             );
             self.recorded_graph_mutations.lock().push(graph_operation);
             let armed_refusal = is_an_add
@@ -236,7 +236,7 @@ macro_rules! graph_mutation_ops_record_the_call {
         ) -> ::streamlib::sdk::error::Result<()> {
             unreachable!("the MCP front end awaits the async op, never the blocking wrapper")
         }
-        fn request_this_streams_shutdown(
+        fn request_this_projects_shutdown(
             &self,
             _reason: &str,
         ) -> ::streamlib::sdk::error::Result<()> {
@@ -271,20 +271,20 @@ pub(crate) struct GraphEditsOfAStubAppliedOneByOne<Stub>(pub(crate) ::std::sync:
 impl<Stub: ::streamlib::sdk::runtime::RuntimeOperations + 'static>
     ::streamlib::sdk::runtime::GraphEditBatch for GraphEditsOfAStubAppliedOneByOne<Stub>
 {
-    fn apply_a_stream_graph_operation_live(
+    fn apply_a_comp_graph_operation_live(
         &self,
-        graph_operation: ::streamlib_project_repository::StreamGraphOperation,
+        graph_operation: ::streamlib_project_repository::CompGraphOperation,
     ) -> ::streamlib::sdk::runtime::BoxFuture<
         '_,
-        ::streamlib::sdk::error::Result<::streamlib_project_repository::StreamGraphOperation>,
+        ::streamlib::sdk::error::Result<::streamlib_project_repository::CompGraphOperation>,
     > {
-        self.0.apply_a_stream_graph_operation_live(graph_operation)
+        self.0.apply_a_comp_graph_operation_live(graph_operation)
     }
 
-    fn reconcile_the_live_graph_to_the_streams_an_edit_staged<'batch>(
+    fn reconcile_the_live_graph_to_the_comps_an_edit_staged<'batch>(
         &'batch self,
         _graph_document: ::std::option::Option<::serde_json::Value>,
-        _stream_documents_an_edit_staged: &'batch ::streamlib_project_repository::StreamDocumentsAnEditStaged,
+        _comp_documents_an_edit_staged: &'batch ::streamlib_project_repository::CompDocumentsAnEditStaged,
     ) -> ::streamlib::sdk::runtime::BoxFuture<'batch, ::streamlib::sdk::error::Result<()>> {
         Box::pin(async { Ok(()) })
     }

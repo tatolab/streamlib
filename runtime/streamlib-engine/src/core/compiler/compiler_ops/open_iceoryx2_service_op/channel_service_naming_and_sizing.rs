@@ -355,7 +355,7 @@ pub(super) fn delivery_resolution_of_input_port(
     dest_port: &str,
 ) -> Result<DeliveryResolution> {
     let dest_type = node_class_import_path_of(graph, dest_proc_id)?;
-    let node_types = graph.node_types_this_stream_resolves();
+    let node_types = graph.node_types_this_project_resolves();
     let declared_borrow_quota = node_types.port_info(&dest_type).and_then(|ports| {
         ports
             .the_input_of_the_type_a_name_finds(dest_port)
@@ -393,7 +393,7 @@ pub(super) fn audio_windowing_declared_by_input_port_of(
         return Ok(None);
     };
     audio_windowing_declared_by_input_port(
-        graph.node_types_this_stream_resolves(),
+        graph.node_types_this_project_resolves(),
         &dest_type,
         dest_port,
     )

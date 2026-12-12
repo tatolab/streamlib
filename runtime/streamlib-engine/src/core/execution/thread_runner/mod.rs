@@ -19,7 +19,7 @@ use crate::core::context::{
 };
 use crate::core::execution::node_scheduling_loop::{
     NodeSchedulingLoopControl, NodeSchedulingLoopHost,
-    run_continuous_scheduling_loop_on_its_stream_clock,
+    run_continuous_scheduling_loop_on_its_project_clock,
     run_continuous_scheduling_loop_on_real_time, run_reactive_scheduling_loop,
 };
 use crate::core::execution::{ExecutionConfig, ProcessExecution};
@@ -64,9 +64,9 @@ pub fn run_node_loop(
             if step_progress.stands_outside_the_step_barrier() {
                 run_continuous_scheduling_loop_on_real_time(&mut host, interval_ms);
             } else {
-                run_continuous_scheduling_loop_on_its_stream_clock(
+                run_continuous_scheduling_loop_on_its_project_clock(
                     &mut host,
-                    &*runtime_ctx.stream_clock,
+                    &*runtime_ctx.project_clock,
                     interval_ms,
                 );
             }
@@ -126,7 +126,7 @@ struct NodeSchedulingLoopHostOnAnEngineThread<'a, Process> {
     /// Owned for as long as the loop runs, which registers it by its raw fd.
     #[cfg(unix)]
     shutdown_wake_fd: Option<OwnedFd>,
-    stream_clock: &'a ProjectClock,
+    project_clock: &'a ProjectClock,
     step_progress: &'a StepProgressOfOneNode,
     process: Process,
 }
@@ -141,7 +141,7 @@ where
 
     fn note_step_finished(&mut self, step_index: u64) {
         self.step_progress.note_step_finished(step_index);
-        self.stream_clock.note_step_progress();
+        self.project_clock.note_step_progress();
     }
 
     fn input_mailboxes(&self) -> Option<Arc<crate::iceoryx2::InputMailboxesInner>> {
@@ -196,7 +196,7 @@ where
         after: Option<u64>,
         longest_wait: Duration,
     ) -> Option<u64> {
-        self.stream_clock
+        self.project_clock
             .wait_for_a_step_opened_after(after, longest_wait)
     }
 }
@@ -209,13 +209,13 @@ fn dispatch_process_counted_on_the_step_ledger(
     step_progress: &StepProgressOfOneNode,
     counted_on_the_step_ledger: bool,
 ) {
-    let counted = counted_on_the_step_ledger && !runtime_ctx.stream_clock.spec().is_real();
+    let counted = counted_on_the_step_ledger && !runtime_ctx.project_clock.spec().is_real();
     {
         let _callback_in_flight = counted.then(|| step_progress.callback_in_flight());
         dispatch_process(id, node, runtime_ctx, state);
     }
     if counted {
-        runtime_ctx.stream_clock.note_step_progress();
+        runtime_ctx.project_clock.note_step_progress();
     }
 }
 
@@ -233,7 +233,7 @@ fn scheduling_loop_host_on_this_thread<'a>(
         shutdown_rx,
         #[cfg(unix)]
         shutdown_wake_fd,
-        stream_clock: &runtime_ctx.stream_clock,
+        project_clock: &runtime_ctx.project_clock,
         step_progress,
         process: move |counted_on_the_step_ledger| {
             dispatch_process_counted_on_the_step_ledger(

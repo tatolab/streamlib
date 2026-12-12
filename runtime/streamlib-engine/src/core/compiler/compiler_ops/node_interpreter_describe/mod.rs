@@ -11,17 +11,17 @@ use super::function_node_pool::{
 };
 use super::node_interpreter_shutdown_ladder::kill_the_process_group_and_reap_its_leader;
 use super::node_interpreter_spawn_host::{
-    HELPER_PROCESS_STANDARD_STREAM_CLOSE_DEADLINE, LoadedStreamAHelperProcessBelongsTo,
+    HELPER_PROCESS_STANDARD_STREAM_CLOSE_DEADLINE, LoadedProjectAHelperProcessBelongsTo,
     NODE_INTERPRETER_ENTRYPOINT_ENVIRONMENT_VARIABLE,
     NODE_INTERPRETER_NODE_NAME_ENVIRONMENT_VARIABLE,
     NODE_INTERPRETER_NODE_RUN_ID_ENVIRONMENT_VARIABLE,
     NODE_INTERPRETER_PROJECT_DIRECTORY_ENVIRONMENT_VARIABLE,
-    NODE_INTERPRETER_PROJECT_ID_ENVIRONMENT_VARIABLE, SURFACE_SHARE_CHANNEL_ENVIRONMENT_VARIABLE,
-    StreamInterpreterExitAwaited, node_interpreter_bootstrap_command,
+    NODE_INTERPRETER_PROJECT_ID_ENVIRONMENT_VARIABLE, ProjectInterpreterExitAwaited,
+    SURFACE_SHARE_CHANNEL_ENVIRONMENT_VARIABLE, node_interpreter_bootstrap_command,
     spawn_host_for_a_function_node_promoted_to_its_own_process, spawn_host_for_graph_node,
     spawn_standard_error_reader_keeping_its_tail, spawn_standard_output_reader_keeping_its_head,
     standard_error_tail_as_a_refusal_quotes_it, standard_output_head_as_a_refusal_quotes_it,
-    wait_for_a_stream_interpreter_to_exit,
+    wait_for_a_project_interpreter_to_exit,
 };
 use super::python_node_declaration::{HowAPythonNodeOfTheTypeRuns, PythonNodeDeclaration};
 use super::subprocess_bridge::ESCALATE_FD_ENV;
@@ -34,9 +34,9 @@ use crate::core::error::{Error, Result};
 use crate::core::execution::{ExecutionConfig, ProcessExecution};
 use crate::core::nodes::{
     DynGeneratedNode, HowANodeOfADescribedTypeRuns, InstalledModuleOfANodeType,
-    NodeTypesOneStreamResolves,
+    NodeTypesOneProjectResolves,
 };
-use crate::core::runtime::StreamEnvironment;
+use crate::core::runtime::ProjectEnvironment;
 use crate::iceoryx2::{
     ICEORYX2_DOMAIN_ROOT_ENVIRONMENT_VARIABLE, spawn_outside_every_iceoryx2_listener_bind,
 };
@@ -102,7 +102,7 @@ struct NodeClassAnInstalledDistributionDeclares {
 /// What the describe run at a stream's launch found: each installed class it described
 /// with the distribution declaring it, and each it refused with the reason; and
 /// beside them each class of the project's own code it described or refused.
-pub(crate) struct NodeTypesDescribedAtTheStreamsLaunch {
+pub(crate) struct NodeTypesDescribedAtTheProjectsLaunch {
     pub(crate) described: Vec<(PythonNodeDeclaration, InstalledModuleOfANodeType)>,
     pub(crate) refused: Vec<(String, InstalledModuleOfANodeType, String)>,
     pub(crate) described_of_the_projects_own_code: Vec<PythonNodeDeclaration>,
@@ -129,32 +129,32 @@ pub(crate) fn a_node_interpreter_describes(node_type: &NodeClassImportPath) -> b
     }
 }
 
-/// The command that describes `import_paths` in `stream_environment`.
+/// The command that describes `import_paths` in `project_environment`.
 ///
 /// Separate from the run so what a describe carries is assertable without
 /// starting one.
 pub(crate) fn node_interpreter_describe_command(
     import_paths: &[NodeClassImportPath],
-    stream_environment: &StreamEnvironment,
+    project_environment: &ProjectEnvironment,
     lend_directory: &Path,
 ) -> Result<Command> {
-    node_interpreter_out_of_stream_command_with_arguments(
+    node_interpreter_out_of_project_command_with_arguments(
         std::iter::once(DESCRIBE_ARGUMENT)
             .chain(import_paths.iter().map(NodeClassImportPath::as_str)),
-        stream_environment,
+        project_environment,
         lend_directory,
     )
 }
 
 /// The command that describes every class installed distributions declare in
-/// `tatolab.nodes`, in `stream_environment`.
+/// `tatolab.nodes`, in `project_environment`.
 pub(crate) fn node_interpreter_describe_installed_modules_command(
-    stream_environment: &StreamEnvironment,
+    project_environment: &ProjectEnvironment,
     lend_directory: &Path,
 ) -> Result<Command> {
-    node_interpreter_out_of_stream_command_with_arguments(
+    node_interpreter_out_of_project_command_with_arguments(
         [DESCRIBE_INSTALLED_MODULES_ARGUMENT],
-        stream_environment,
+        project_environment,
         lend_directory,
     )
 }
@@ -162,12 +162,12 @@ pub(crate) fn node_interpreter_describe_installed_modules_command(
 /// The command that runs the stream's node interpreter out of stream with `bootstrap_arguments`,
 /// as a describe or a cast runs it: holding a pipe on its standard input, its standard output
 /// and error read, and no per-node variable or descriptor beyond its standard streams.
-pub(crate) fn node_interpreter_out_of_stream_command_with_arguments<'a>(
+pub(crate) fn node_interpreter_out_of_project_command_with_arguments<'a>(
     bootstrap_arguments: impl IntoIterator<Item = &'a str>,
-    stream_environment: &StreamEnvironment,
+    project_environment: &ProjectEnvironment,
     lend_directory: &Path,
 ) -> Result<Command> {
-    let mut command = node_interpreter_bootstrap_command(stream_environment, lend_directory)?;
+    let mut command = node_interpreter_bootstrap_command(project_environment, lend_directory)?;
     // A pipe this process holds open for the run's whole life: the bootstrap
     // reads its end-of-file as the app gone, which is the only parent-death
     // signal a run out of stream has where `PR_SET_PDEATHSIG` does not exist.
@@ -185,11 +185,11 @@ pub(crate) fn node_interpreter_out_of_stream_command_with_arguments<'a>(
 }
 
 pub(crate) fn describe_and_register_node_types_in_a_node_interpreter(
-    node_types_of_the_stream: &NodeTypesOneStreamResolves,
+    node_types_of_the_project: &NodeTypesOneProjectResolves,
     import_paths: &[NodeClassImportPath],
-    stream_environment: &StreamEnvironment,
+    project_environment: &ProjectEnvironment,
     lend_directory: &Path,
-    the_stream_the_describe_belongs_to: &LoadedStreamAHelperProcessBelongsTo,
+    the_project_the_describe_belongs_to: &LoadedProjectAHelperProcessBelongsTo,
     is_interrupted_by_the_host: &dyn Fn() -> bool,
 ) -> Result<()> {
     if import_paths.is_empty() {
@@ -198,45 +198,45 @@ pub(crate) fn describe_and_register_node_types_in_a_node_interpreter(
     let NodeTypesOneDescribeAnswered { described, refused } =
         describe_node_types_in_a_node_interpreter_within(
             import_paths,
-            stream_environment,
+            project_environment,
             lend_directory,
             NODE_INTERPRETER_DESCRIBE_BOUND,
-            the_stream_the_describe_belongs_to,
+            the_project_the_describe_belongs_to,
             is_interrupted_by_the_host,
         )?;
     for declaration in described {
         register_the_described_node_type(
-            node_types_of_the_stream,
+            node_types_of_the_project,
             declaration,
             None,
-            stream_environment,
+            project_environment,
             lend_directory,
-            the_stream_the_describe_belongs_to,
+            the_project_the_describe_belongs_to,
         )?;
     }
     refused.map_or(Ok(()), Err)
 }
 
-/// Register `declaration` into `node_types_of_the_stream`: as a type `installed_module`
+/// Register `declaration` into `node_types_of_the_project`: as a type `installed_module`
 /// declares, or, with none, as a type a graph or a live add named.
 fn register_the_described_node_type(
-    node_types_of_the_stream: &NodeTypesOneStreamResolves,
+    node_types_of_the_project: &NodeTypesOneProjectResolves,
     declaration: PythonNodeDeclaration,
     installed_module: Option<InstalledModuleOfANodeType>,
-    stream_environment: &StreamEnvironment,
+    project_environment: &ProjectEnvironment,
     lend_directory: &Path,
-    the_stream_its_helpers_belong_to: &LoadedStreamAHelperProcessBelongsTo,
+    the_project_its_helpers_belong_to: &LoadedProjectAHelperProcessBelongsTo,
 ) -> Result<()> {
     let register = |descriptor: NodeDescriptor, how_its_nodes_run: HowANodeOfADescribedTypeRuns| {
         match installed_module {
-            Some(installed_module) => node_types_of_the_stream
+            Some(installed_module) => node_types_of_the_project
                 .register_a_type_an_installed_module_declares(
                     descriptor,
                     how_its_nodes_run,
                     installed_module,
                 ),
-            None => node_types_of_the_stream
-                .register_a_type_described_in_this_streams_node_interpreter(
+            None => node_types_of_the_project
+                .register_a_type_described_in_this_projects_node_interpreter(
                     descriptor,
                     how_its_nodes_run,
                 ),
@@ -248,12 +248,12 @@ fn register_the_described_node_type(
     } = declaration;
     let node_class_import_path = descriptor.node_class_import_path.as_str().to_string();
     let descriptor_for_constructor = descriptor.clone();
-    let stream_environment = stream_environment.clone();
+    let project_environment = project_environment.clone();
     let lend_directory = Arc::new(lend_directory.to_path_buf());
-    let the_stream_its_helpers_belong_to = the_stream_its_helpers_belong_to.clone();
+    let the_project_its_helpers_belong_to = the_project_its_helpers_belong_to.clone();
     let child_execution_config = match how_a_python_node_of_the_type_runs {
         HowAPythonNodeOfTheTypeRuns::InItsOwnNodeInterpreter(execution_config) => {
-            node_types_of_the_stream.record_the_execution_a_described_class_declares(
+            node_types_of_the_project.record_the_execution_a_described_class_declares(
                 descriptor.node_class_import_path.clone(),
                 execution_config.execution,
             );
@@ -287,10 +287,10 @@ fn register_the_described_node_type(
         }
         HowAPythonNodeOfTheTypeRuns::InsideTheReadOfEachNodeItFeeds => {
             register_the_function_node_pool_once(
-                node_types_of_the_stream,
-                &stream_environment,
+                node_types_of_the_project,
+                &project_environment,
                 &lend_directory,
-                &the_stream_its_helpers_belong_to,
+                &the_project_its_helpers_belong_to,
             )?;
             return register(
                 descriptor,
@@ -301,9 +301,9 @@ fn register_the_described_node_type(
                                 &node_class_import_path,
                                 &descriptor_for_constructor,
                                 node,
-                                &stream_environment,
+                                &project_environment,
                                 &lend_directory,
-                                the_stream_its_helpers_belong_to.clone(),
+                                the_project_its_helpers_belong_to.clone(),
                             )?) as Box<dyn DynGeneratedNode + Send>,
                         )
                     }),
@@ -319,9 +319,9 @@ fn register_the_described_node_type(
                 &descriptor_for_constructor,
                 child_execution_config,
                 node,
-                &stream_environment,
+                &project_environment,
                 &lend_directory,
-                the_stream_its_helpers_belong_to.clone(),
+                the_project_its_helpers_belong_to.clone(),
             )) as Box<dyn DynGeneratedNode + Send>)
         })),
     )
@@ -331,21 +331,21 @@ fn register_the_described_node_type(
 /// island no reader of it can evaluate, once the stream describes a function
 /// node type; its ports are the ones each carried island adds to its node.
 fn register_the_function_node_pool_once(
-    node_types_of_the_stream: &NodeTypesOneStreamResolves,
-    stream_environment: &StreamEnvironment,
+    node_types_of_the_project: &NodeTypesOneProjectResolves,
+    project_environment: &ProjectEnvironment,
     lend_directory: &Arc<std::path::PathBuf>,
-    the_stream_its_helpers_belong_to: &LoadedStreamAHelperProcessBelongsTo,
+    the_project_its_helpers_belong_to: &LoadedProjectAHelperProcessBelongsTo,
 ) -> Result<()> {
     let pool_descriptor = the_function_node_pool_descriptor(None)?;
-    if node_types_of_the_stream
-        .was_described_in_this_streams_node_interpreter(&pool_descriptor.node_class_import_path)
+    if node_types_of_the_project
+        .was_described_in_this_projects_node_interpreter(&pool_descriptor.node_class_import_path)
     {
         return Ok(());
     }
-    let stream_environment = stream_environment.clone();
+    let project_environment = project_environment.clone();
     let lend_directory = Arc::clone(lend_directory);
-    let the_stream_its_helpers_belong_to = the_stream_its_helpers_belong_to.clone();
-    node_types_of_the_stream.register_a_type_described_in_this_streams_node_interpreter(
+    let the_project_its_helpers_belong_to = the_project_its_helpers_belong_to.clone();
+    node_types_of_the_project.register_a_type_described_in_this_projects_node_interpreter(
         pool_descriptor,
         HowANodeOfADescribedTypeRuns::AsANodeItsConstructorBuilds(Box::new(move |node| {
             let descriptor =
@@ -357,9 +357,9 @@ fn register_the_function_node_pool_once(
                     interval_ms: FUNCTION_NODE_POOL_INTERVAL_MS,
                 }),
                 node,
-                &stream_environment,
+                &project_environment,
                 &lend_directory,
-                the_stream_its_helpers_belong_to.clone(),
+                the_project_its_helpers_belong_to.clone(),
             )) as Box<dyn DynGeneratedNode + Send>)
         })),
     )
@@ -390,23 +390,23 @@ impl NodeTypesOneDescribeAnswered {
 /// beside the refusal of each it did not.
 pub(crate) fn describe_node_types_in_a_node_interpreter_within(
     import_paths: &[NodeClassImportPath],
-    stream_environment: &StreamEnvironment,
+    project_environment: &ProjectEnvironment,
     lend_directory: &Path,
     describe_bound: Duration,
-    the_stream_the_describe_belongs_to: &LoadedStreamAHelperProcessBelongsTo,
+    the_project_the_describe_belongs_to: &LoadedProjectAHelperProcessBelongsTo,
     is_interrupted_by_the_host: &dyn Fn() -> bool,
 ) -> Result<NodeTypesOneDescribeAnswered> {
     let refuse_every_requested_type = |refusal: String| Error::NodeTypesNotDescribed {
         node_types: import_paths.to_vec(),
         refusal,
     };
-    let interpreter = stream_environment.interpreter.display();
+    let interpreter = project_environment.interpreter.display();
     let (describe_document, quoted_standard_error): (NodeInterpreterDescribeDocument, String) =
-        run_the_node_interpreter_out_of_stream_reading_its_document(
-            || node_interpreter_describe_command(import_paths, stream_environment, lend_directory),
-            stream_environment,
+        run_the_node_interpreter_out_of_comp_reading_its_document(
+            || node_interpreter_describe_command(import_paths, project_environment, lend_directory),
+            project_environment,
             describe_bound,
-            the_stream_the_describe_belongs_to,
+            the_project_the_describe_belongs_to,
             is_interrupted_by_the_host,
             &refuse_every_requested_type,
             &A_DESCRIBE,
@@ -485,7 +485,7 @@ fn the_refusal_of_the_types_a_describe_did_not_describe(
 
 /// What one out-of-stream run of the stream's node interpreter does, in the words its refusals
 /// name it by.
-pub(crate) struct NodeInterpreterRunOutOfStream {
+pub(crate) struct NodeInterpreterRunOutOfProject {
     /// What the run is doing while it runs, such as "describing them".
     pub(crate) activity: &'static str,
     /// The run's own name, such as "describe".
@@ -495,7 +495,7 @@ pub(crate) struct NodeInterpreterRunOutOfStream {
 }
 
 /// A describe, in the words its refusals name it by.
-const A_DESCRIBE: NodeInterpreterRunOutOfStream = NodeInterpreterRunOutOfStream {
+const A_DESCRIBE: NodeInterpreterRunOutOfProject = NodeInterpreterRunOutOfProject {
     activity: "describing them",
     run_name: "describe",
     document_name: "describe document",
@@ -505,23 +505,23 @@ const A_DESCRIBE: NodeInterpreterRunOutOfStream = NodeInterpreterRunOutOfStream 
 /// bounded by `run_bound` and cut short by the stream's shutdown or the host's interrupt, and
 /// read the document it printed, every failure refused through `refuse`, naming the run as
 /// `what_runs` does.
-pub(crate) fn run_the_node_interpreter_out_of_stream_reading_its_document<
+pub(crate) fn run_the_node_interpreter_out_of_comp_reading_its_document<
     Document: serde::de::DeserializeOwned,
 >(
     run_command: impl FnOnce() -> Result<Command>,
-    stream_environment: &StreamEnvironment,
+    project_environment: &ProjectEnvironment,
     run_bound: Duration,
-    the_stream_the_run_belongs_to: &LoadedStreamAHelperProcessBelongsTo,
+    the_project_the_run_belongs_to: &LoadedProjectAHelperProcessBelongsTo,
     is_interrupted_by_the_host: &dyn Fn() -> bool,
     refuse: &dyn Fn(String) -> Error,
-    what_runs: &NodeInterpreterRunOutOfStream,
+    what_runs: &NodeInterpreterRunOutOfProject,
 ) -> Result<(Document, String)> {
-    let NodeInterpreterRunOutOfStream {
+    let NodeInterpreterRunOutOfProject {
         activity,
         run_name,
         document_name,
     } = what_runs;
-    let interpreter = stream_environment.interpreter.display();
+    let interpreter = project_environment.interpreter.display();
     if is_interrupted_by_the_host() {
         return Err(refuse(interrupted_by_the_host_refusal(run_name)));
     }
@@ -529,8 +529,8 @@ pub(crate) fn run_the_node_interpreter_out_of_stream_reading_its_document<
     let mut command = run_command().map_err(|refusal| refuse(refusal.to_string()))?;
     let mut child =
         spawn_outside_every_iceoryx2_listener_bind(&mut command).map_err(|spawn_failure| {
-            if std::fs::symlink_metadata(&stream_environment.interpreter).is_err()
-                && stream_environment.project_directory.is_dir()
+            if std::fs::symlink_metadata(&project_environment.interpreter).is_err()
+                && project_environment.project_directory.is_dir()
             {
                 return refuse(format!(
                     "the project's Python environment was not made: there is no interpreter at \
@@ -541,13 +541,13 @@ pub(crate) fn run_the_node_interpreter_out_of_stream_reading_its_document<
             refuse(format!(
                 "the stream's interpreter `{interpreter}` could not be started in `{}`: \
                  {spawn_failure}",
-                stream_environment.project_directory.display()
+                project_environment.project_directory.display()
             ))
         })?;
     // `pre_exec` made the describe the leader of a group whose id is its pid.
     if !crate::core::runtime::register_a_helper_process_group(
         child.id() as i32,
-        the_stream_the_run_belongs_to.stream_tag,
+        the_project_the_run_belongs_to.project_tag,
     ) {
         tracing::warn!(
             "the {run_name}'s process group could not be registered, so a third interrupt will \
@@ -567,11 +567,11 @@ pub(crate) fn run_the_node_interpreter_out_of_stream_reading_its_document<
         )
     });
 
-    let run_exit = wait_for_a_stream_interpreter_to_exit(
+    let run_exit = wait_for_a_project_interpreter_to_exit(
         &child,
         run_bound,
         &|| {
-            the_stream_the_run_belongs_to
+            the_project_the_run_belongs_to
                 .shutdown_escalation
                 .is_requested()
         },
@@ -591,8 +591,8 @@ pub(crate) fn run_the_node_interpreter_out_of_stream_reading_its_document<
     );
 
     match run_exit {
-        StreamInterpreterExitAwaited::Exited => {}
-        StreamInterpreterExitAwaited::BoundElapsed => {
+        ProjectInterpreterExitAwaited::Exited => {}
+        ProjectInterpreterExitAwaited::BoundElapsed => {
             return Err(refuse(format!(
                 "the stream's interpreter `{interpreter}` did not finish {activity} within {}s and \
                  was killed. Work a module does at import time runs here — a module that blocks \
@@ -600,13 +600,13 @@ pub(crate) fn run_the_node_interpreter_out_of_stream_reading_its_document<
                 run_bound.as_secs_f64()
             )));
         }
-        StreamInterpreterExitAwaited::ItsStreamsShutdownRequested => {
+        ProjectInterpreterExitAwaited::ItsProjectsShutdownRequested => {
             return Err(refuse(format!(
                 "the stream's shutdown began while its interpreter `{interpreter}` was still \
                  {activity}, and it was killed. {quoted_standard_error}"
             )));
         }
-        StreamInterpreterExitAwaited::InterruptedByTheHost => {
+        ProjectInterpreterExitAwaited::InterruptedByTheHost => {
             return Err(refuse(format!(
                 "{}: the stream's interpreter `{interpreter}` was killed. \
                  {quoted_standard_error}",
@@ -644,30 +644,30 @@ pub(crate) fn run_the_node_interpreter_out_of_stream_reading_its_document<
     Ok((document, quoted_standard_error))
 }
 
-pub(crate) fn describe_the_node_types_of_the_streams_launch_within(
-    stream_environment: &StreamEnvironment,
+pub(crate) fn describe_the_node_types_of_the_projects_launch_within(
+    project_environment: &ProjectEnvironment,
     lend_directory: &Path,
     describe_bound: Duration,
-    the_stream_the_describe_belongs_to: &LoadedStreamAHelperProcessBelongsTo,
+    the_project_the_describe_belongs_to: &LoadedProjectAHelperProcessBelongsTo,
     is_interrupted_by_the_host: &dyn Fn() -> bool,
-) -> Result<NodeTypesDescribedAtTheStreamsLaunch> {
+) -> Result<NodeTypesDescribedAtTheProjectsLaunch> {
     let refuse_the_installed_modules = |refusal: String| Error::Runtime(refusal);
     let (describe_document, _): (NodeInterpreterDescribeDocument, String) =
-        run_the_node_interpreter_out_of_stream_reading_its_document(
+        run_the_node_interpreter_out_of_comp_reading_its_document(
             || {
                 node_interpreter_describe_installed_modules_command(
-                    stream_environment,
+                    project_environment,
                     lend_directory,
                 )
             },
-            stream_environment,
+            project_environment,
             describe_bound,
-            the_stream_the_describe_belongs_to,
+            the_project_the_describe_belongs_to,
             is_interrupted_by_the_host,
             &refuse_the_installed_modules,
             &A_DESCRIBE,
         )?;
-    let mut described_at_launch = NodeTypesDescribedAtTheStreamsLaunch {
+    let mut described_at_launch = NodeTypesDescribedAtTheProjectsLaunch {
         described: Vec::new(),
         refused: Vec::new(),
         described_of_the_projects_own_code: Vec::new(),
@@ -743,16 +743,16 @@ fn the_declaration_a_describe_document_reads_of(
 }
 
 /// Register every class installed distributions declare into
-/// `node_types_of_the_stream`, each recorded under the distribution declaring
+/// `node_types_of_the_project`, each recorded under the distribution declaring
 /// it, then every class of the project's own code the stream has not described.
 /// A class a natively compiled type already holds is skipped, and an installed
 /// one the stream already described keeps its registration and gains the record.
-pub(crate) fn register_the_node_types_described_at_the_streams_launch(
-    node_types_of_the_stream: &NodeTypesOneStreamResolves,
-    described_at_launch: NodeTypesDescribedAtTheStreamsLaunch,
-    stream_environment: &StreamEnvironment,
+pub(crate) fn register_the_node_types_described_at_the_projects_launch(
+    node_types_of_the_project: &NodeTypesOneProjectResolves,
+    described_at_launch: NodeTypesDescribedAtTheProjectsLaunch,
+    project_environment: &ProjectEnvironment,
     lend_directory: &Path,
-    the_stream_its_helpers_belong_to: &LoadedStreamAHelperProcessBelongsTo,
+    the_project_its_helpers_belong_to: &LoadedProjectAHelperProcessBelongsTo,
 ) -> Vec<NodeClassImportPath> {
     for (import_path, installed_module, refusal) in described_at_launch.refused {
         tracing::warn!(
@@ -765,7 +765,7 @@ pub(crate) fn register_the_node_types_described_at_the_streams_launch(
     let mut registered = Vec::new();
     for (declaration, installed_module) in described_at_launch.described {
         let node_type = declaration.descriptor.node_class_import_path.clone();
-        if node_types_of_the_stream.is_a_natively_compiled_node_type(&node_type) {
+        if node_types_of_the_project.is_a_natively_compiled_node_type(&node_type) {
             tracing::warn!(
                 node_class_import_path = node_type.as_str(),
                 distribution = installed_module.distribution.as_str(),
@@ -774,18 +774,18 @@ pub(crate) fn register_the_node_types_described_at_the_streams_launch(
             );
             continue;
         }
-        if node_types_of_the_stream.was_described_in_this_streams_node_interpreter(&node_type) {
-            node_types_of_the_stream
+        if node_types_of_the_project.was_described_in_this_projects_node_interpreter(&node_type) {
+            node_types_of_the_project
                 .record_the_installed_module_declaring(node_type, installed_module);
             continue;
         }
         registered.extend(register_one_described_node_type_at_launch(
-            node_types_of_the_stream,
+            node_types_of_the_project,
             declaration,
             Some(installed_module),
-            stream_environment,
+            project_environment,
             lend_directory,
-            the_stream_its_helpers_belong_to,
+            the_project_its_helpers_belong_to,
         ));
     }
     for (import_path, refusal) in described_at_launch.refused_of_the_projects_own_code {
@@ -797,7 +797,7 @@ pub(crate) fn register_the_node_types_described_at_the_streams_launch(
     }
     for declaration in described_at_launch.described_of_the_projects_own_code {
         let node_type = &declaration.descriptor.node_class_import_path;
-        if node_types_of_the_stream.is_a_natively_compiled_node_type(node_type) {
+        if node_types_of_the_project.is_a_natively_compiled_node_type(node_type) {
             tracing::warn!(
                 node_class_import_path = node_type.as_str(),
                 "the project's own code declares a node type a natively compiled one already \
@@ -805,43 +805,43 @@ pub(crate) fn register_the_node_types_described_at_the_streams_launch(
             );
             continue;
         }
-        if node_types_of_the_stream.was_described_in_this_streams_node_interpreter(node_type) {
+        if node_types_of_the_project.was_described_in_this_projects_node_interpreter(node_type) {
             continue;
         }
         registered.extend(register_one_described_node_type_at_launch(
-            node_types_of_the_stream,
+            node_types_of_the_project,
             declaration,
             None,
-            stream_environment,
+            project_environment,
             lend_directory,
-            the_stream_its_helpers_belong_to,
+            the_project_its_helpers_belong_to,
         ));
     }
     registered
 }
 
-/// Register `declaration`, described when the stream launched, into `node_types_of_the_stream`
+/// Register `declaration`, described when the stream launched, into `node_types_of_the_project`
 /// under the installed module declaring it, if one does; its node type, or `None` with a
 /// warning when the registration is refused.
 fn register_one_described_node_type_at_launch(
-    node_types_of_the_stream: &NodeTypesOneStreamResolves,
+    node_types_of_the_project: &NodeTypesOneProjectResolves,
     declaration: PythonNodeDeclaration,
     installed_module: Option<InstalledModuleOfANodeType>,
-    stream_environment: &StreamEnvironment,
+    project_environment: &ProjectEnvironment,
     lend_directory: &Path,
-    the_stream_its_helpers_belong_to: &LoadedStreamAHelperProcessBelongsTo,
+    the_project_its_helpers_belong_to: &LoadedProjectAHelperProcessBelongsTo,
 ) -> Option<NodeClassImportPath> {
     let node_type = declaration.descriptor.node_class_import_path.clone();
     let distribution = installed_module
         .as_ref()
         .map(|installed_module| installed_module.distribution.clone());
     match register_the_described_node_type(
-        node_types_of_the_stream,
+        node_types_of_the_project,
         declaration,
         installed_module,
-        stream_environment,
+        project_environment,
         lend_directory,
-        the_stream_its_helpers_belong_to,
+        the_project_its_helpers_belong_to,
     ) {
         Ok(()) => Some(node_type),
         Err(refusal) => {

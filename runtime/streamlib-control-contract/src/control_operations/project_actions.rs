@@ -34,7 +34,7 @@ impl ControlOperation for DescribeProjectAction {
     const EFFECT: ControlOperationEffect = ControlOperationEffect::ReadsOnly;
     const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
         ControlOperationAgentToolListing::ReachedThroughCallOperation;
-    const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::DESCRIBE_STREAM_ACTION);
+    const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::DESCRIBE_PROJECT_ACTION);
 }
 
 /// `cancel_project_action`: cancel one project action that is still queued or under way.
@@ -54,7 +54,7 @@ impl ControlOperation for CancelProjectAction {
     const EFFECT: ControlOperationEffect = ControlOperationEffect::Destroys;
     const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
         ControlOperationAgentToolListing::ReachedThroughCallOperation;
-    const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::CANCEL_STREAM_ACTION);
+    const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::CANCEL_PROJECT_ACTION);
 }
 
 /// `set_project_clock_scale`: run a started project's scaled clock at another scale from now on.
@@ -74,7 +74,7 @@ impl ControlOperation for SetProjectClockScale {
     const EFFECT: ControlOperationEffect = ControlOperationEffect::Changes;
     const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
         ControlOperationAgentToolListing::ReachedThroughCallOperation;
-    const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::SET_STREAM_CLOCK_SCALE);
+    const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::SET_PROJECT_CLOCK_SCALE);
 }
 
 /// `set_project_time_held`: hold an open project's time while every node keeps running, or
@@ -95,5 +95,5 @@ impl ControlOperation for SetProjectTimeHeld {
     const EFFECT: ControlOperationEffect = ControlOperationEffect::Changes;
     const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
         ControlOperationAgentToolListing::ReachedThroughCallOperation;
-    const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::SET_STREAM_TIME_HELD);
+    const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::SET_PROJECT_TIME_HELD);
 }

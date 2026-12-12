@@ -74,7 +74,7 @@ def LevelCounted(state: State[Calls], level: float = 0.0) -> Stateful[int, Calls
     return int(level) + state.count, Calls(state.count + 1)
 
 
-class LevelInAStream:
+class LevelInAProject:
     """Stands in for a node class conversion, whose body is its `process`."""
 
     def process(self, ctx: Any) -> None: ...
@@ -118,7 +118,7 @@ def test_a_value_its_input_does_not_take_is_refused():
     assert not isinstance(refused.value, SavedValueCastDidNotRun)
 
 
-def test_a_body_taking_the_stream_time_is_refused_saying_so():
+def test_a_body_taking_the_project_time_is_refused_saying_so():
     with pytest.raises(SavedValueCastDidNotRun, match="takes the stream's time as `now`"):
         cast(LevelAtTheTime, "level", 1.0)
 
@@ -133,9 +133,9 @@ def test_an_input_the_conversion_does_not_have_is_refused():
         cast(LevelAsPercent, "volume", 1.0)
 
 
-def test_a_node_class_conversion_is_refused_since_its_body_runs_only_in_a_stream():
+def test_a_node_class_conversion_is_refused_since_its_body_runs_only_in_a_project():
     with pytest.raises(SavedValueCastDidNotRun, match="is no function node"):
-        cast(LevelInAStream, "level", 1.0)
+        cast(LevelInAProject, "level", 1.0)
 
 
 def test_a_value_a_number_input_does_not_take_is_refused_naming_it():

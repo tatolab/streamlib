@@ -3,10 +3,10 @@
 
 use serde_json::{Map, Value, json};
 use streamlib_project_repository::{
-    GraphOperationOnAComp, ProjectOperation, ProjectRepository, ProjectRepositoryRefusal,
-    ProjectTransactionAuthor, ProjectTransactionAuthorKind, ProjectTransactionLineage,
-    STUDIO_CONTRACT_VERSION, StreamGraphDocument, StreamGraphDocumentNote,
-    StreamGraphNodeStudioFields, StreamGraphNoteFields, StreamGraphOperation,
+    CompGraphDocument, CompGraphDocumentNote, CompGraphNodeStudioFields, CompGraphNoteFields,
+    CompGraphOperation, GraphOperationOnAComp, ProjectOperation, ProjectRepository,
+    ProjectRepositoryRefusal, ProjectTransactionAuthor, ProjectTransactionAuthorKind,
+    ProjectTransactionLineage, STUDIO_CONTRACT_VERSION,
 };
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 use uuid::Uuid;
@@ -19,20 +19,20 @@ const CAMERA_NODE_UUID: &str = "0b7e4c1a-2d3f-4a5b-8c6d-9e0f1a2b3c4d";
 const DISPLAY_NODE_UUID: &str = "1c8f5d2b-3e4a-4b6c-9d7e-0f1a2b3c4d5e";
 const FIXTURE_NOTE_UUID: &str = "7d3e9a1b-5c2f-4e8d-a6b0-1f2e3d4c5b6a";
 
-fn a_document_of(fixture: &str) -> StreamGraphDocument {
-    StreamGraphDocument::from_value(serde_json::from_str(fixture).unwrap()).unwrap()
+fn a_document_of(fixture: &str) -> CompGraphDocument {
+    CompGraphDocument::from_value(serde_json::from_str(fixture).unwrap()).unwrap()
 }
 
 fn uuid(text: &str) -> Uuid {
     Uuid::parse_str(text).unwrap()
 }
 
-fn a_callers_studio(studio: Value) -> Result<StreamGraphNodeStudioFields, String> {
-    StreamGraphNodeStudioFields::from_a_callers_studio(studio.as_object().unwrap().clone())
+fn a_callers_studio(studio: Value) -> Result<CompGraphNodeStudioFields, String> {
+    CompGraphNodeStudioFields::from_a_callers_studio(studio.as_object().unwrap().clone())
 }
 
-fn a_note(text: &str, position: [i64; 2], size: [i64; 2]) -> StreamGraphNoteFields {
-    StreamGraphNoteFields {
+fn a_note(text: &str, position: [i64; 2], size: [i64; 2]) -> CompGraphNoteFields {
+    CompGraphNoteFields {
         text: text.to_owned(),
         position: position.map(Into::into),
         size: size.map(Into::into),
@@ -68,7 +68,7 @@ fn a_document_under_studio_contract_1_reads_every_fixed_key_and_writes_back_as_i
     let camera = document.node(uuid(CAMERA_NODE_UUID)).unwrap();
     assert_eq!(
         *camera.studio,
-        StreamGraphNodeStudioFields {
+        CompGraphNodeStudioFields {
             position: Some([120.into(), 40.into()]),
             group: Some(uuid("2c6a1f7e-93b4-4d0a-8e15-b6f0c3a9d421")),
             comment: Some("the rig's front camera".to_owned()),
@@ -79,7 +79,7 @@ fn a_document_under_studio_contract_1_reads_every_fixed_key_and_writes_back_as_i
     );
     assert_eq!(
         document.notes().unwrap(),
-        vec![StreamGraphDocumentNote {
+        vec![CompGraphDocumentNote {
             id: uuid(FIXTURE_NOTE_UUID),
             fields: a_note(
                 "Swap the camera for the rig's second one before the demo.",
@@ -90,7 +90,7 @@ fn a_document_under_studio_contract_1_reads_every_fixed_key_and_writes_back_as_i
     );
 
     document
-        .apply(&StreamGraphOperation::SetStudioFields {
+        .apply(&CompGraphOperation::SetStudioFields {
             node: camera.id,
             from: camera.studio.clone(),
             to: camera.studio.clone(),
@@ -142,7 +142,7 @@ fn a_studio_contract_newer_than_this_runtime_reads_is_refused_naming_the_version
 
     let mut document: Value = serde_json::from_str(A_STUDIO_CONTRACT_1_DOCUMENT).unwrap();
     document["studio"]["contract"] = json!(2);
-    let refusal = StreamGraphDocument::from_value(document)
+    let refusal = CompGraphDocument::from_value(document)
         .unwrap()
         .notes()
         .unwrap_err();
@@ -153,7 +153,7 @@ fn a_studio_contract_newer_than_this_runtime_reads_is_refused_naming_the_version
 fn a_graphs_studio_holding_a_key_other_than_notes_is_refused_by_name() {
     let mut document: Value = serde_json::from_str(A_STUDIO_CONTRACT_1_DOCUMENT).unwrap();
     document["studio"]["viewport"] = json!([0, 0]);
-    let refusal = StreamGraphDocument::from_value(document)
+    let refusal = CompGraphDocument::from_value(document)
         .unwrap()
         .notes()
         .unwrap_err();
@@ -164,20 +164,20 @@ fn a_graphs_studio_holding_a_key_other_than_notes_is_refused_by_name() {
 fn a_note_carrying_a_key_a_note_does_not_take_is_refused_by_name() {
     let mut document: Value = serde_json::from_str(A_STUDIO_CONTRACT_1_DOCUMENT).unwrap();
     document["studio"]["notes"][0]["color"] = json!("amber");
-    let refusal = StreamGraphDocument::from_value(document)
+    let refusal = CompGraphDocument::from_value(document)
         .unwrap()
         .notes()
         .unwrap_err();
     assert!(refusal.contains("`color`"), "{refusal}");
 }
 
-struct ProjectHoldingOneStream {
+struct ProjectHoldingOneComp {
     _root: tempfile::TempDir,
     repository: ProjectRepository,
     stream: Uuid,
 }
 
-impl ProjectHoldingOneStream {
+impl ProjectHoldingOneComp {
     fn new() -> Self {
         let root = tempfile::tempdir().unwrap();
         let project_directory = root.path().join("arm");
@@ -207,14 +207,14 @@ impl ProjectHoldingOneStream {
     fn apply(
         &mut self,
         author: &ProjectTransactionAuthor,
-        graph_operation: StreamGraphOperation,
+        graph_operation: CompGraphOperation,
     ) -> Result<(), ProjectRepositoryRefusal> {
         self.repository
             .apply_project_operations(
                 author,
                 None,
                 Vec::new(),
-                vec![ProjectOperation::StreamGraph(GraphOperationOnAComp {
+                vec![ProjectOperation::CompGraph(GraphOperationOnAComp {
                     comp: self.stream,
                     graph_operation,
                 })],
@@ -236,10 +236,10 @@ impl ProjectHoldingOneStream {
             .unwrap();
     }
 
-    fn the_notes_on_disk(&self) -> Vec<StreamGraphDocumentNote> {
+    fn the_notes_on_disk(&self) -> Vec<CompGraphDocumentNote> {
         ProjectRepository::open(self.repository.project_directory())
             .unwrap()
-            .stream_graph_document(self.stream)
+            .comp_graph_document(self.stream)
             .unwrap()
             .notes()
             .unwrap()
@@ -260,21 +260,18 @@ impl ProjectHoldingOneStream {
 
 #[test]
 fn a_canvas_note_is_added_edited_removed_and_each_undone() {
-    let mut project = ProjectHoldingOneStream::new();
+    let mut project = ProjectHoldingOneComp::new();
     let person = ProjectTransactionAuthor {
         kind: ProjectTransactionAuthorKind::Person,
         name: "jo".to_owned(),
     };
-    let note = StreamGraphDocumentNote {
+    let note = CompGraphDocumentNote {
         id: Uuid::new_v4(),
         fields: a_note("check the exposure", [40, 300], [240, 120]),
     };
 
     project
-        .apply(
-            &person,
-            StreamGraphOperation::AddNote { note: note.clone() },
-        )
+        .apply(&person, CompGraphOperation::AddNote { note: note.clone() })
         .unwrap();
     assert_eq!(project.the_notes_on_disk(), vec![note.clone()]);
     assert_eq!(
@@ -294,7 +291,7 @@ fn a_canvas_note_is_added_edited_removed_and_each_undone() {
     project
         .apply(
             &person,
-            StreamGraphOperation::SetNoteFields {
+            CompGraphOperation::SetNoteFields {
                 note: note.id,
                 from: note.fields.clone(),
                 to: edited.clone(),
@@ -306,8 +303,8 @@ fn a_canvas_note_is_added_edited_removed_and_each_undone() {
     project
         .apply(
             &person,
-            StreamGraphOperation::RemoveNote {
-                note: StreamGraphDocumentNote {
+            CompGraphOperation::RemoveNote {
+                note: CompGraphDocumentNote {
                     id: note.id,
                     fields: edited.clone(),
                 },
@@ -331,12 +328,12 @@ fn a_canvas_note_is_added_edited_removed_and_each_undone() {
 
 #[test]
 fn an_edit_of_a_note_the_graph_does_not_hold_is_refused_naming_it() {
-    let mut project = ProjectHoldingOneStream::new();
+    let mut project = ProjectHoldingOneComp::new();
     let missing = Uuid::new_v4();
     let refusal = project
         .apply(
             &ProjectTransactionAuthor::the_runtime(),
-            StreamGraphOperation::SetNoteFields {
+            CompGraphOperation::SetNoteFields {
                 note: missing,
                 from: a_note("a", [0, 0], [1, 1]),
                 to: a_note("b", [0, 0], [1, 1]),
@@ -352,7 +349,7 @@ fn an_edit_of_a_note_the_graph_does_not_hold_is_refused_naming_it() {
 #[test]
 fn a_studio_saved_with_the_british_color_key_reads_it_as_the_color() {
     let saved = json!({ "contract": 1, "colour": "#3b82f6" });
-    let fields = StreamGraphNodeStudioFields::try_from(saved.as_object().unwrap().clone()).unwrap();
+    let fields = CompGraphNodeStudioFields::try_from(saved.as_object().unwrap().clone()).unwrap();
     assert_eq!(fields.color.as_deref(), Some("#3b82f6"));
     assert_eq!(
         Value::Object(fields.to_map()),

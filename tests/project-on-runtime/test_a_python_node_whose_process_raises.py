@@ -18,7 +18,7 @@ import pytest
 
 from conftest import TatolabdUnderTest
 from runtime_process_under_test import ENGINE_STARTED_LOG_LINE
-from stream_runs_on_tatolabd import TatolabRunOfAProject
+from project_runs_on_tatolabd import TatolabRunOfAProject
 
 pytestmark = pytest.mark.requires_gpu
 
@@ -57,7 +57,7 @@ def RaisesForItsFirstSeconds(
     return each_frame
 '''
 
-RAISING_STREAM_SOURCE = '''\
+RAISING_PROJECT_SOURCE = '''\
 from tatolab.sdk import CompBuilder, graph_generator
 
 from nodes.raising import RaisesForItsFirstSeconds
@@ -91,11 +91,11 @@ def test_a_node_whose_process_raises_keeps_running_and_carries_what_it_raised_un
         {
             "nodes/__init__.py": "",
             "nodes/raising.py": RAISING_NODES_SOURCE,
-            "stream.py": RAISING_STREAM_SOURCE,
+            "stream.py": RAISING_PROJECT_SOURCE,
         }
     )
     tatolabd = start_tatolabd()
-    project_id = tatolabd.run_stream(
+    project_id = tatolabd.run_project(
         TatolabRunOfAProject(working_directory=project_directory)
     ).await_loaded()["project_id"]
     tatolabd.await_stderr_containing(ENGINE_STARTED_LOG_LINE)

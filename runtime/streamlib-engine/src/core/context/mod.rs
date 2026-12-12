@@ -55,7 +55,7 @@ pub use gpu_context::{StagedPixelExtent, SurfaceExportStaging, SurfaceExportStag
 pub(crate) use isolation::FullAccessGrant;
 pub use isolation::IsolationTier;
 pub(crate) use runtime_context::{
-    LoadedStreamARuntimeContextBelongsTo, StoreOfOneNodeOpenedOnFirstUse,
+    LoadedProjectARuntimeContextBelongsTo, StoreOfOneNodeOpenedOnFirstUse,
 };
 pub use runtime_context::{RuntimeContext, RuntimeContextFullAccess, RuntimeContextLimitedAccess};
 pub(crate) use store_scoped_to_this_node::{
@@ -84,16 +84,16 @@ pub use capture_and_playback_devices::video_device_backend::{
     VideoCaptureDevice, VideoCaptureStream, VideoCaptureStreamFormat, VideoDeviceBackend,
     VideoDeviceStreamRequest, probe_video_device_backend,
 };
-pub(crate) use clocks::stream_clock::stream_time_now_ns_on;
-pub use clocks::stream_clock::{
+pub(crate) use clocks::project_clock::project_time_now_ns_on;
+pub use clocks::project_clock::{
     DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS, ProjectClock, ProjectClockReading, ProjectClockSpec,
     machine_time_ns_a_published_clock_reaches, pace_time_ns_on_a_published_clock,
-    refuse_a_stream_clock_this_runtime_cannot_run, stream_clock_reading_of_a_published_clock,
-    stream_time_ns_on_a_published_clock,
+    project_clock_reading_of_a_published_clock, project_time_ns_on_a_published_clock,
+    refuse_a_project_clock_this_runtime_cannot_run,
 };
 #[cfg(test)]
-pub(crate) use clocks::stream_clock::{
-    assert_stream_time_never_steps_back_while, machine_monotonic_now_ns,
+pub(crate) use clocks::project_clock::{
+    assert_project_time_never_steps_back_while, machine_monotonic_now_ns,
 };
 pub(crate) use clocks::video_capture_instant_resolver::{
     DeviceReportedCaptureStamp, VideoCaptureInstantResolver,

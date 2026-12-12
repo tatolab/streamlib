@@ -51,10 +51,10 @@ def output_port_rendered_under(
 
 
 def test_declared_replaced_refused_and_read_downstream(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
-    tatolabd = start_tatolabd_running_stream(a_declaring_source_and_a_replacing_one_read_downstream)
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    tatolabd = start_tatolabd_running_project(a_declaring_source_and_a_replacing_one_read_downstream)
+    project_id = tatolabd.await_the_latest_project_loaded()
     local_api = tatolabd.local_api_client()
     local_api.await_every_node_running(project=project_id, timeout=GRAPH_READY_TIMEOUT_SECONDS)
 

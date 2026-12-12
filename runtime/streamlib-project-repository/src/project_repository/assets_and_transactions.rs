@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use crate::comp_fragment_references::each_view_placed_by_its_folder_placed_by_its_type;
 use crate::project_file::OcioName;
-use crate::stream_fragment_references::each_view_placed_by_its_folder_placed_by_its_type;
 
 impl ProjectRepository {
     /// Every asset, ordered by UUID: each sidecar's, and each stream's, read from its graph
@@ -34,18 +34,18 @@ impl ProjectRepository {
                 | ProjectAssetOperation::SetAssetSettings { asset, .. }
                 | ProjectAssetOperation::ReplaceAssetContent { asset, .. },
             )) => self.asset(*asset),
-            Some(ProjectOperation::StreamDocument(
+            Some(ProjectOperation::CompDocument(
                 ProjectCompDocumentOperation::CreateCompDocument { comp: stream, .. }
                 | ProjectCompDocumentOperation::SetCompDisplayName { comp: stream, .. },
             )) => self.asset(*stream),
-            Some(ProjectOperation::StreamDocument(
+            Some(ProjectOperation::CompDocument(
                 ProjectCompDocumentOperation::DeleteCompDocument {
                     comp: stream,
                     path,
                     document,
                 },
             )) => {
-                let bytes = StreamGraphDocument::from_value(document.clone())
+                let bytes = CompGraphDocument::from_value(document.clone())
                     .map_err(|why| ProjectRepositoryRefusal::GraphDocumentUnreadable {
                         path: path.to_string(),
                         why,
@@ -61,7 +61,7 @@ impl ProjectRepository {
                 })
             }
             Some(
-                ProjectOperation::StreamGraph(_)
+                ProjectOperation::CompGraph(_)
                 | ProjectOperation::Import(_)
                 | ProjectOperation::File(_)
                 | ProjectOperation::ProjectSettings(_),
@@ -74,33 +74,33 @@ impl ProjectRepository {
         &self,
     ) -> Result<BTreeMap<Uuid, ProjectAsset>, ProjectRepositoryRefusal> {
         let mut every_asset = self.assets_by_uuid.clone();
-        for stream_document in project_stream_documents(&self.project_directory)? {
+        for comp_document in project_comp_documents(&self.project_directory)? {
             if self
                 .assets_by_uuid
                 .values()
-                .any(|asset| asset.path == stream_document.path)
+                .any(|asset| asset.path == comp_document.path)
             {
                 continue;
             }
-            let Ok(bytes) = &stream_document.bytes else {
+            let Ok(bytes) = &comp_document.bytes else {
                 continue;
             };
-            let stream_asset = ProjectAsset {
-                asset: stream_document.stream_asset(self.project_file.project),
+            let comp_asset = ProjectAsset {
+                asset: comp_document.comp_asset(self.project_file.project),
                 kind: ProjectAssetKind::Comp,
                 content_sha256: content_sha256_of(bytes),
                 content_byte_len: bytes.len() as u64,
                 import_settings: serde_json::Map::new(),
-                path: stream_document.path,
+                path: comp_document.path,
             };
-            if let Some(earlier) = every_asset.get(&stream_asset.asset) {
+            if let Some(earlier) = every_asset.get(&comp_asset.asset) {
                 return Err(ProjectRepositoryRefusal::AssetNamedTwice {
-                    asset: stream_asset.asset,
+                    asset: comp_asset.asset,
                     first: earlier.path.to_string(),
-                    second: stream_asset.path.to_string(),
+                    second: comp_asset.path.to_string(),
                 });
             }
-            every_asset.insert(stream_asset.asset, stream_asset);
+            every_asset.insert(comp_asset.asset, comp_asset);
         }
         Ok(every_asset)
     }
@@ -247,7 +247,7 @@ impl ProjectRepository {
                 ProjectOperation::Asset(asset_operation) => {
                     apply_operation_to_assets(&mut staged_assets, asset_operation);
                 }
-                ProjectOperation::StreamDocument(
+                ProjectOperation::CompDocument(
                     ProjectCompDocumentOperation::DeleteCompDocument { comp: stream, .. },
                 ) => {
                     staged_assets.remove(stream);
@@ -266,44 +266,44 @@ impl ProjectRepository {
     /// The graph document of the stream asset `stream`, as it is on disk now, each node placing a
     /// view by its project's name read as placing it by the view's type, and each link onto a
     /// port of a placed stream naming the port as the stream declares it now.
-    pub fn stream_graph_document(
+    pub fn comp_graph_document(
         &self,
         stream: Uuid,
-    ) -> Result<StreamGraphDocument, ProjectRepositoryRefusal> {
+    ) -> Result<CompGraphDocument, ProjectRepositoryRefusal> {
         let project_file = self.project_file();
         if stream == project_file.project {
-            let root = crate::ProjectStreamDocument::project_root(
+            let root = crate::ProjectCompDocument::project_root(
                 project_file,
                 &self.project_directory,
-                &crate::the_top_level_stream_documents(&self.project_directory, stream)?,
+                &crate::the_top_level_comp_documents(&self.project_directory, stream)?,
             );
             let bytes = root
                 .bytes
                 .expect("the project root's document is written in memory");
-            return StreamGraphDocument::from_bytes(&bytes).map_err(|why| {
+            return CompGraphDocument::from_bytes(&bytes).map_err(|why| {
                 ProjectRepositoryRefusal::GraphDocumentUnreadable {
                     path: root.path.to_string(),
                     why,
                 }
             });
         }
-        self.read_stream_graph_document(&self.every_asset()?, stream)
+        self.read_comp_graph_document(&self.every_asset()?, stream)
             .map(|(_, document)| document)
     }
 
-    pub(super) fn read_stream_graph_document(
+    pub(super) fn read_comp_graph_document(
         &self,
         assets: &BTreeMap<Uuid, ProjectAsset>,
         stream: Uuid,
-    ) -> Result<(ProjectRelativeAssetPath, StreamGraphDocument), ProjectRepositoryRefusal> {
-        let stream_asset = assets
+    ) -> Result<(ProjectRelativeAssetPath, CompGraphDocument), ProjectRepositoryRefusal> {
+        let comp_asset = assets
             .get(&stream)
             .filter(|asset| asset.kind == ProjectAssetKind::Comp)
-            .ok_or(ProjectRepositoryRefusal::NoSuchStream(stream))?;
-        let bytes = std::fs::read(stream_asset.path.on_disk_under(&self.project_directory))?;
-        let mut document = StreamGraphDocument::from_bytes(&bytes).map_err(|why| {
+            .ok_or(ProjectRepositoryRefusal::NoSuchProject(stream))?;
+        let bytes = std::fs::read(comp_asset.path.on_disk_under(&self.project_directory))?;
+        let mut document = CompGraphDocument::from_bytes(&bytes).map_err(|why| {
             ProjectRepositoryRefusal::GraphDocumentUnreadable {
-                path: stream_asset.path.to_string(),
+                path: comp_asset.path.to_string(),
                 why,
             }
         })?;
@@ -311,8 +311,8 @@ impl ProjectRepository {
             &self.project_directory,
             document.node_values_mut(),
         );
-        self.each_placed_stream_port_named_by_its_name(assets, &mut document);
-        Ok((stream_asset.path.clone(), document))
+        self.each_placed_comp_port_named_by_its_name(assets, &mut document);
+        Ok((comp_asset.path.clone(), document))
     }
 
     /// Apply `operations` by `author` as one transaction, whole or not at all, write the
@@ -404,19 +404,19 @@ impl ProjectRepository {
             return Err(ProjectRepositoryRefusal::EmptyTransaction);
         }
         let mut staged_assets = self.every_asset()?;
-        let mut staged_documents: BTreeMap<Uuid, StreamGraphDocument> = BTreeMap::new();
+        let mut staged_documents: BTreeMap<Uuid, CompGraphDocument> = BTreeMap::new();
         let mut staged_project_file = self.project_file.clone();
-        let mut stream_documents_taken_out: BTreeSet<ProjectRelativeAssetPath> = BTreeSet::new();
+        let mut comp_documents_taken_out: BTreeSet<ProjectRelativeAssetPath> = BTreeSet::new();
         let files_a_reversal_finds_on_disk =
             self.files_a_reversal_finds_on_disk(lineage, &operations)?;
         for operation in &operations {
             match operation {
-                ProjectOperation::StreamDocument(stream_document_operation) => {
-                    self.apply_operation_to_stream_documents(
+                ProjectOperation::CompDocument(comp_document_operation) => {
+                    self.apply_operation_to_comp_documents(
                         &mut staged_assets,
                         &mut staged_documents,
-                        &mut stream_documents_taken_out,
-                        stream_document_operation,
+                        &mut comp_documents_taken_out,
+                        comp_document_operation,
                     )?;
                 }
                 ProjectOperation::Import(import_operation) => {
@@ -451,14 +451,14 @@ impl ProjectRepository {
                     }
                     apply_operation_to_assets(&mut staged_assets, asset_operation);
                 }
-                ProjectOperation::StreamGraph(GraphOperationOnAComp {
+                ProjectOperation::CompGraph(GraphOperationOnAComp {
                     comp: stream,
                     graph_operation,
                 }) => {
                     let staged_document = match staged_documents.entry(*stream) {
                         Entry::Occupied(staged) => staged.into_mut(),
                         Entry::Vacant(unstaged) => unstaged
-                            .insert(self.read_stream_graph_document(&staged_assets, *stream)?.1),
+                            .insert(self.read_comp_graph_document(&staged_assets, *stream)?.1),
                     };
                     for (node, input_values) in graph_operation.input_values_it_sets() {
                         refuse_input_values_referencing_an_asset_the_project_does_not_hold(
@@ -550,7 +550,7 @@ impl ProjectRepository {
         let written_documents = match self
             .write_staged_documents(&staged_assets, &staged_documents_as_written)
             .and_then(|mut written_documents| {
-                match self.take_out_stream_documents(&stream_documents_taken_out) {
+                match self.take_out_comp_documents(&comp_documents_taken_out) {
                     Ok(taken_out) => {
                         written_documents.extend(taken_out);
                         Ok(written_documents)

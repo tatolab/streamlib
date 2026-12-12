@@ -105,7 +105,7 @@ fn with_each_minted_uuid_masked(answer: Result<Value, Value>) -> Result<Value, V
 #[tokio::test]
 async fn each_operation_answers_over_rest_what_it_answers_over_control() {
     let served = ControlServedWithAnMcpClient::over_the_stub().await;
-    let stream_asset = crate::control_plane_stub_support::STUB_STREAM_ASSET;
+    let comp_asset = crate::control_plane_stub_support::STUB_COMP_ASSET;
     let project_id = crate::control_plane_stub_support::STUB_PROJECT_ID;
     let calls = [
         ("describe_runtime", json!({})),
@@ -122,7 +122,7 @@ async fn each_operation_answers_over_rest_what_it_answers_over_control() {
         ("list_open_projects", json!({ "unexpected": true })),
         (
             "add_node",
-            json!({ "comp": stream_asset, "type": "nodes.fx:Fx", "mode": "live" }),
+            json!({ "comp": comp_asset, "type": "nodes.fx:Fx", "mode": "live" }),
         ),
         (
             "transact",
@@ -130,7 +130,7 @@ async fn each_operation_answers_over_rest_what_it_answers_over_control() {
                 "mode": "live",
                 "operations": [{
                     "operation": "remove_node",
-                    "comp": stream_asset,
+                    "comp": comp_asset,
                     "node": uuid::Uuid::nil(),
                 }],
             }),

@@ -652,11 +652,11 @@ fn a_panicked_build_says_why_in_the_panics_own_words() {
 /// holds reads as a value of the node the person must change.
 #[test]
 fn a_build_its_device_refused_fails_as_the_devices_refusal_for_each_reason() {
-    let stream_distribution_source_root = concat!(env!("CARGO_MANIFEST_DIR"), "/../tatolab-sdk");
+    let project_distribution_source_root = concat!(env!("CARGO_MANIFEST_DIR"), "/../tatolab-sdk");
     run_against_the_node_scope(&format!(
         r#"
 import sys
-sys.path.insert(0, {stream_distribution_source_root:?})
+sys.path.insert(0, {project_distribution_source_root:?})
 from tatolab.sdk import DeviceRefused
 
 for why, failure in [

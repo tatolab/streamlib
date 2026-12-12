@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use parking_lot::Mutex;
 
 use crate::core::rhi::{GpuDevice, GpuQueueSubmissionsSnapshot};
-use crate::core::runtime::LoadedStreamTag;
+use crate::core::runtime::LoadedProjectTag;
 
 /// How long a shared pool entry sits unheld before it is freed. A tuning
 /// constant, not a contract.
@@ -37,7 +37,7 @@ pub(crate) const LONGEST_A_SHARED_POOL_SWEEP_WAITS_FOR_ITS_ENTRIES_GPU_WORK: Dur
 /// then, and the surface-share service releases a closed connection's leases
 /// on its own thread; a lease outlasting the wait is a holder outside the
 /// stream, and its entry is freed by a later acquire or release.
-pub(crate) const LONGEST_A_STOPPING_STREAM_WAITS_FOR_THE_CHECK_OUT_LEASES_ON_ITS_POOL_ENTRIES:
+pub(crate) const LONGEST_A_STOPPING_PROJECT_WAITS_FOR_THE_CHECK_OUT_LEASES_ON_ITS_POOL_ENTRIES:
     Duration = Duration::from_secs(1);
 
 /// The longest a shared pool being dropped waits for the GPU work naming the
@@ -85,7 +85,7 @@ impl SharedPoolEntryIdleWindow {
 #[derive(Debug, Default)]
 pub(crate) struct SharedPoolEntryFreeingRecord {
     /// `None` for an entry the engine's own context acquired.
-    stream_that_last_acquired_the_entry: Option<LoadedStreamTag>,
+    project_that_last_acquired_the_entry: Option<LoadedProjectTag>,
     first_observed_unheld_at: Option<Instant>,
     /// Set when the entry's stream stopped or its owner was torn down: once
     /// unheld it is freed without the idle window.
@@ -93,18 +93,18 @@ pub(crate) struct SharedPoolEntryFreeingRecord {
 }
 
 impl SharedPoolEntryFreeingRecord {
-    /// The record of an entry just handed out to `acquiring_stream`.
-    pub(crate) fn handed_out_to(acquiring_stream: Option<LoadedStreamTag>) -> Self {
+    /// The record of an entry just handed out to `acquiring_project`.
+    pub(crate) fn handed_out_to(acquiring_project: Option<LoadedProjectTag>) -> Self {
         Self {
-            stream_that_last_acquired_the_entry: acquiring_stream,
+            project_that_last_acquired_the_entry: acquiring_project,
             ..Self::default()
         }
     }
 
     /// The entry was handed out again: its idle time and any owner-gone flag
-    /// end, and `acquiring_stream` now owns it.
-    pub(crate) fn note_handed_out_again_to(&mut self, acquiring_stream: Option<LoadedStreamTag>) {
-        *self = Self::handed_out_to(acquiring_stream);
+    /// end, and `acquiring_project` now owns it.
+    pub(crate) fn note_handed_out_again_to(&mut self, acquiring_project: Option<LoadedProjectTag>) {
+        *self = Self::handed_out_to(acquiring_project);
     }
 
     /// Free the entry as soon as it is unheld, skipping the idle window.
@@ -118,8 +118,8 @@ impl SharedPoolEntryFreeingRecord {
     }
 
     /// Whether `stream` is the stream that last acquired the entry.
-    pub(crate) fn was_last_acquired_by(&self, stream: LoadedStreamTag) -> bool {
-        self.stream_that_last_acquired_the_entry == Some(stream)
+    pub(crate) fn was_last_acquired_by(&self, stream: LoadedProjectTag) -> bool {
+        self.project_that_last_acquired_the_entry == Some(stream)
     }
 }
 
@@ -533,18 +533,18 @@ mod tests {
     }
 
     #[test]
-    fn handing_an_entry_out_again_ends_its_idle_time_and_its_flag_and_records_the_new_stream() {
-        let first_stream = LoadedStreamTag::numbered_for_a_test(1);
-        let second_stream = LoadedStreamTag::numbered_for_a_test(2);
+    fn handing_an_entry_out_again_ends_its_idle_time_and_its_flag_and_records_the_new_project() {
+        let first_project = LoadedProjectTag::numbered_for_a_test(1);
+        let second_project = LoadedProjectTag::numbered_for_a_test(2);
         let first_seen_unheld = Instant::now();
-        let mut record = SharedPoolEntryFreeingRecord::handed_out_to(Some(first_stream));
-        assert!(record.was_last_acquired_by(first_stream));
+        let mut record = SharedPoolEntryFreeingRecord::handed_out_to(Some(first_project));
+        assert!(record.was_last_acquired_by(first_project));
         record.flag_freed_as_soon_as_unheld();
         a_scan_at(first_seen_unheld).observe(&mut record, true);
 
-        record.note_handed_out_again_to(Some(second_stream));
-        assert!(record.was_last_acquired_by(second_stream));
-        assert!(!record.was_last_acquired_by(first_stream));
+        record.note_handed_out_again_to(Some(second_project));
+        assert!(record.was_last_acquired_by(second_project));
+        assert!(!record.was_last_acquired_by(first_project));
         assert!(
             !a_scan_at(first_seen_unheld + IDLE_WINDOW).observe(&mut record, true),
             "the old owner's flag or idle time survived the entry being handed out again"
@@ -552,9 +552,9 @@ mod tests {
     }
 
     #[test]
-    fn an_entry_the_engines_own_context_acquired_belongs_to_no_stream() {
+    fn an_entry_the_engines_own_context_acquired_belongs_to_no_project() {
         let record = SharedPoolEntryFreeingRecord::handed_out_to(None);
-        assert!(!record.was_last_acquired_by(LoadedStreamTag::numbered_for_a_test(1)));
+        assert!(!record.was_last_acquired_by(LoadedProjectTag::numbered_for_a_test(1)));
     }
 
     #[test]

@@ -35,7 +35,7 @@ use rmcp::{ErrorData as McpError, RoleServer, ServerHandler};
 use serde::Serialize;
 use serde_json::Value;
 use streamlib::sdk::runtime::{
-    OperationsOnTheStreamsLoadedInThisRuntime, ProjectLifecycleAction, ProjectLifecycleActionKind,
+    OperationsOnTheProjectsLoadedInThisRuntime, ProjectLifecycleAction, ProjectLifecycleActionKind,
     ProjectLifecycleActionState, ProjectVenvSyncPackage, ProjectVenvSyncPackageKind,
     ProjectVenvSyncPackageState, ProjectVenvSyncPhase, ProjectVenvSyncProgress,
 };
@@ -52,9 +52,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::control_operation_dispatcher::{
     ControlOperationAnswer, ControlOperationDispatcher, ControlOperationRefusal,
-    ControlRequestOrigin, listed_stream_state_on_the_wire, project_action_step_on_the_wire,
+    ControlRequestOrigin, listed_project_state_on_the_wire, project_action_step_on_the_wire,
 };
-use crate::control_operations_on_loaded_streams::ViewersOneConnectionHoldsOpen;
+use crate::control_operations_on_loaded_projects::ViewersOneConnectionHoldsOpen;
 
 /// The protocol revisions `POST /mcp` serves: the latest `rmcp` implements
 /// alone, since the endpoint demands the per-request metadata no earlier
@@ -90,7 +90,8 @@ pub(crate) enum LocalApiMcpConnection {
 /// streams the runtime loads, for one connection.
 #[derive(Clone)]
 pub(crate) struct LocalApiMcpServerHandler {
-    pub(crate) operations_on_the_loaded_streams: Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
+    pub(crate) operations_on_the_loaded_projects:
+        Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
     local_api_stopping_token: CancellationToken,
     mcp_connection: LocalApiMcpConnection,
     viewers_this_connection_holds_open: Arc<ViewersOneConnectionHoldsOpen>,
@@ -109,11 +110,12 @@ impl LocalApiMcpServerHandler {
     /// ends every held `subscriptions/listen` with its final result, so the
     /// server's graceful shutdown never waits on a host that holds one open.
     pub(crate) fn new(
-        operations_on_the_loaded_streams: Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
+        operations_on_the_loaded_projects: Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
         local_api_stopping_token: CancellationToken,
     ) -> Self {
-        let runtime_locking_python_requirements = Arc::clone(&operations_on_the_loaded_streams);
-        let runtime_carrying_the_core_nodes_project = Arc::clone(&operations_on_the_loaded_streams);
+        let runtime_locking_python_requirements = Arc::clone(&operations_on_the_loaded_projects);
+        let runtime_carrying_the_core_nodes_project =
+            Arc::clone(&operations_on_the_loaded_projects);
         let project_repositories_open_in_this_runtime = Arc::new(
             ProjectRepositoriesOpenInThisRuntime::locking_python_requirements_with(Arc::new(
                 move |project_directory| {
@@ -126,13 +128,13 @@ impl LocalApiMcpServerHandler {
                     .the_core_nodes_project_directory_this_runtime_carries()
             }))
             .keeping_the_core_projects_history_in(
-                operations_on_the_loaded_streams.the_core_project_history_directory(),
+                operations_on_the_loaded_projects.the_core_project_history_directory(),
             )
             .fetching_module_archives_with(Arc::new(|url: &str| {
                 crate::module_archives_fetched_over_https::the_module_archive_kept_for(url)
             })),
         );
-        operations_on_the_loaded_streams.record_first_party_package_moves_in(Arc::new(
+        operations_on_the_loaded_projects.record_first_party_package_moves_in(Arc::new(
             crate::first_party_package_moves_recorded_in_the_open_projects::FirstPartyPackageMovesRecordedInTheOpenProjects {
                 project_repositories_open_in_this_runtime: Arc::downgrade(
                     &project_repositories_open_in_this_runtime,
@@ -146,7 +148,7 @@ impl LocalApiMcpServerHandler {
             ),
         );
         Self {
-            operations_on_the_loaded_streams,
+            operations_on_the_loaded_projects,
             local_api_stopping_token,
             mcp_connection: LocalApiMcpConnection::OneShotStreamableHttpRequest,
             viewers_this_connection_holds_open: Arc::default(),
@@ -170,7 +172,7 @@ impl LocalApiMcpServerHandler {
     /// The dispatcher over this handler's runtime services.
     pub(crate) fn control_operation_dispatcher(&self) -> ControlOperationDispatcher {
         ControlOperationDispatcher {
-            operations_on_the_loaded_streams: Arc::clone(&self.operations_on_the_loaded_streams),
+            operations_on_the_loaded_projects: Arc::clone(&self.operations_on_the_loaded_projects),
             project_repositories: Arc::clone(&self.project_repositories_open_in_this_runtime),
             project_actions_refused: Arc::clone(
                 &self.project_actions_refused_since_the_runtime_started,
@@ -349,7 +351,7 @@ pub(crate) fn describe_project_action_tool_result_of(
             .map(|stream| DescribeProjectActionToolResultProject {
                 project_id: stream.project_id,
                 display_name: stream.display_name,
-                state: stream.state.map(listed_stream_state_on_the_wire),
+                state: stream.state.map(listed_project_state_on_the_wire),
             })
             .collect(),
         failed_because: project_action.failed_because,
@@ -415,7 +417,7 @@ impl ServerHandler for LocalApiMcpServerHandler {
                 &self.local_api_stopping_token,
             ),
             crate::mcp_project_action_resources::announce_project_action_changes_until_the_listen_ends(
-                &self.operations_on_the_loaded_streams,
+                &self.operations_on_the_loaded_projects,
                 &context,
                 &self.local_api_stopping_token,
             ),
@@ -506,14 +508,14 @@ impl ServerHandler for LocalApiMcpServerHandler {
             .map(Into::into);
         }
         if let Some(read) = crate::mcp_project_action_resources::read_project_action_resource(
-            &self.operations_on_the_loaded_streams,
+            &self.operations_on_the_loaded_projects,
             &request.uri,
         )
         .await
         {
             return read.map(Into::into);
         }
-        crate::mcp_resources::read_resource(&self.operations_on_the_loaded_streams, &request.uri)
+        crate::mcp_resources::read_resource(&self.operations_on_the_loaded_projects, &request.uri)
             .await
             .map(Into::into)
     }

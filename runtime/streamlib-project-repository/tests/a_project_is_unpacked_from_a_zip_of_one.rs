@@ -138,7 +138,7 @@ fn the_entries_of(directory: &Path) -> Vec<String> {
 }
 
 #[test]
-fn a_zipped_project_unpacks_as_a_project_of_its_own_with_its_streams_and_assets() {
+fn a_zipped_project_unpacks_as_a_project_of_its_own_with_its_comps_and_assets() {
     for top_folder in [None, Some("robot-cell-main")] {
         let zipped = ZippedProject::zipped_under(top_folder);
         let project_directory = zipped.a_new_project_directory("cell");
@@ -158,7 +158,7 @@ fn a_zipped_project_unpacks_as_a_project_of_its_own_with_its_streams_and_assets(
             reopened.asset(zipped.lut).unwrap().path.as_str(),
             "luts/grade.cube"
         );
-        assert!(reopened.stream_graph_document(zipped.stream).is_ok());
+        assert!(reopened.comp_graph_document(zipped.stream).is_ok());
         assert!(!project_directory.join(".venv").exists());
         assert_eq!(
             the_entries_of(&project_directory.join(".tatolab")),

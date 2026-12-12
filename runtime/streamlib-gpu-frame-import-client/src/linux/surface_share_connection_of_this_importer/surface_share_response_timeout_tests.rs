@@ -49,17 +49,17 @@ fn a_surface_share_connection_is_opened_with_the_response_timeout_both_ways() {
         .expect("the round trip");
 
     let open_connection = connection.open_connection.lock();
-    let open_stream = open_connection
+    let open_project = open_connection
         .as_ref()
         .expect("a completed exchange keeps its connection");
     assert_eq!(
-        open_stream
+        open_project
             .read_timeout()
             .expect("the connection's read timeout is readable"),
         Some(SURFACE_SHARE_RESPONSE_TIMEOUT)
     );
     assert_eq!(
-        open_stream
+        open_project
             .write_timeout()
             .expect("the connection's write timeout is readable"),
         Some(SURFACE_SHARE_RESPONSE_TIMEOUT)

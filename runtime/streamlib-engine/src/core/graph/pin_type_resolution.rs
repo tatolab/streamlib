@@ -53,7 +53,7 @@ pub(crate) fn the_pin_a_port_resolves_to(
     if declares_its_type_exactly(port) {
         return port.pin.clone().map(|mut pin| {
             graph
-                .node_types_this_stream_resolves()
+                .node_types_this_project_resolves()
                 .list_the_bundles_its_node_types_declare_in(&mut pin.pin_type);
             pin
         });
@@ -141,7 +141,7 @@ pub(crate) fn the_conversion_whose_output_follows_a_setting(
     output_port: &PortInfo,
 ) -> Option<PinConversion> {
     graph
-        .node_types_this_stream_resolves()
+        .node_types_this_project_resolves()
         .pin_conversions()
         .iter()
         .find(|conversion| {

@@ -11,17 +11,17 @@ test's scope; `test_ray_tracing_kernel.py` covers it.
 
 import pytest
 
-import ray_tracing_kernel_streams
+import ray_tracing_kernel_projects
 from ray_tracing_kernel_probes import RAY_TRACING_TIER_ABSENT
 
 pytestmark = pytest.mark.requires_gpu
 
 
 def test_every_ray_tracing_constructor_refuses_at_setup_naming_the_absent_tier(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
-    tatolabd = start_tatolabd_running_stream(
-        ray_tracing_kernel_streams.ray_tracing_tier_absent_refusal_probe_alone
+    tatolabd = start_tatolabd_running_project(
+        ray_tracing_kernel_projects.ray_tracing_tier_absent_refusal_probe_alone
     )
     observation = tatolabd.await_marker("PROBE_RESULT")
     tatolabd.interrupt()

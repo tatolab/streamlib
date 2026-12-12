@@ -430,7 +430,7 @@ fn a_pin_annotation_reuses_the_port_stream_fact_forms() {
 }
 
 #[test]
-fn a_type_flows_by_its_rows_first_flow_and_a_list_or_bundle_streams_when_a_member_does() {
+fn a_type_flows_by_its_rows_first_flow_and_a_list_or_bundle_projects_when_a_member_does() {
     let float = PinType::Float { exact_size: None };
     let texture = PinType::Texture {
         pixel_formats: vec![],

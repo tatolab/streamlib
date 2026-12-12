@@ -17,7 +17,7 @@ use axum::routing::{MethodRouter, get, post};
 use futures_util::stream::SplitStream;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
-use streamlib::sdk::runtime::OperationsOnTheStreamsLoadedInThisRuntime;
+use streamlib::sdk::runtime::OperationsOnTheProjectsLoadedInThisRuntime;
 use streamlib_control_contract::{
     ControlNotification, GraphChangeKindOnTheWire, GraphChanged, GraphChangedNotificationParams,
     InputValueChanged, InputValueChangedNotificationParams, JSON_RPC_INVALID_REQUEST_ERROR_CODE,
@@ -38,10 +38,14 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use crate::comp_graph_drops_raises_and_link_states::{
+    COMP_GRAPH_DROPS_RAISES_AND_LINK_STATES_SAMPLED_EVERY,
+    CompGraphDropsRaisesAndLinkStatesLastSampled, the_drops_raises_and_link_states_of_a_comp_graph,
+};
 use crate::control_operation_dispatcher::{ControlOperationDispatcher, ControlRequestOrigin};
 use crate::control_subscriptions_of_one_connection::{
-    ControlSubscriptionsOfOneConnection, HeardOfAFollowedStream, ProjectLogNextPush,
-    WhatAConnectionFollowsOfAStream,
+    ControlSubscriptionsOfOneConnection, HeardOfAFollowedProject, ProjectLogNextPush,
+    WhatAConnectionFollowsOfAProject,
 };
 use crate::mcp_project_change_feed::project_transaction_on_the_wire;
 use crate::notifications_sent_at_most_once_each_interval::{
@@ -52,11 +56,6 @@ use crate::one_control_call_answered::{
     ControlCallError, the_client_name_a_request_sent, the_contract_a_request_names,
     the_origin_of_a_request_answered_once, the_outcome_of_one_control_call,
 };
-use crate::stream_graph_drops_raises_and_link_states::{
-    STREAM_GRAPH_DROPS_RAISES_AND_LINK_STATES_SAMPLED_EVERY,
-    StreamGraphDropsRaisesAndLinkStatesLastSampled,
-    the_drops_raises_and_link_states_of_a_stream_graph,
-};
 
 const JSON_RPC_VERSION: &str = "2.0";
 
@@ -65,7 +64,7 @@ const CONTROL_WEBSOCKET_OUTGOING_MESSAGE_CAPACITY: usize = 256;
 
 /// How many stream graph and input value changes heard for one WebSocket may wait to become
 /// notifications; past it, its `PUBSUB` listeners wait, and their queues lose events.
-const CONTROL_WEBSOCKET_STREAM_CHANGES_HEARD_CAPACITY: usize = 64;
+const CONTROL_WEBSOCKET_PROJECT_CHANGES_HEARD_CAPACITY: usize = 64;
 
 /// `POST /control`'s route: each request body is one JSON-RPC message, answered in the response.
 pub(crate) fn control_json_rpc_route<S>(dispatcher: ControlOperationDispatcher) -> MethodRouter<S>
@@ -137,12 +136,12 @@ async fn answer_the_control_json_rpc_websocket_upgrade(
     if let Err(mismatch) = dispatcher.refuse_a_client_of_another_contract(client_contract) {
         return (StatusCode::CONFLICT, axum::Json(mismatch)).into_response();
     }
-    let (stream_changes_to_the_connection, stream_changes_heard) =
-        mpsc::channel(CONTROL_WEBSOCKET_STREAM_CHANGES_HEARD_CAPACITY);
+    let (project_changes_to_the_connection, project_changes_heard) =
+        mpsc::channel(CONTROL_WEBSOCKET_PROJECT_CHANGES_HEARD_CAPACITY);
     let request_origin = ControlRequestOrigin {
         client_name: the_client_name_a_request_sent(&request_headers),
         subscriptions: Some(Arc::new(ControlSubscriptionsOfOneConnection::new(
-            stream_changes_to_the_connection,
+            project_changes_to_the_connection,
         ))),
         viewers_held_open: Some(Arc::default()),
     };
@@ -151,7 +150,7 @@ async fn answer_the_control_json_rpc_websocket_upgrade(
             dispatcher,
             project_repositories,
             request_origin,
-            stream_changes_heard,
+            project_changes_heard,
             websocket,
             local_api_stopping_token,
         )
@@ -165,7 +164,7 @@ async fn serve_control_json_rpc_over_a_websocket(
     dispatcher: ControlOperationDispatcher,
     project_repositories: Arc<ProjectRepositoriesOpenInThisRuntime>,
     request_origin: ControlRequestOrigin,
-    stream_changes_heard: mpsc::Receiver<HeardOfAFollowedStream>,
+    project_changes_heard: mpsc::Receiver<HeardOfAFollowedProject>,
     websocket: WebSocket,
     local_api_stopping_token: CancellationToken,
 ) {
@@ -190,10 +189,10 @@ async fn serve_control_json_rpc_over_a_websocket(
         connection_ended.clone(),
     ));
     tokio::spawn(
-        send_stream_graph_and_action_changes_until_the_connection_ends(
-            Arc::clone(&dispatcher.operations_on_the_loaded_streams),
+        send_comp_graph_and_action_changes_until_the_connection_ends(
+            Arc::clone(&dispatcher.operations_on_the_loaded_projects),
             subscriptions,
-            stream_changes_heard,
+            project_changes_heard,
             outgoing_message_sender.clone(),
             connection_ended.clone(),
         ),
@@ -492,23 +491,23 @@ async fn send_a_notification<Notification: ControlNotification>(
 /// for the stream, and each project action change as a `project_action_changed` once the connection subscribed to
 /// them, until the connection ends. Each project action change also moves each followed stream to
 /// the load it has now, sending `missed` for one whose load changed.
-async fn send_stream_graph_and_action_changes_until_the_connection_ends(
-    operations_on_the_loaded_streams: Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
+async fn send_comp_graph_and_action_changes_until_the_connection_ends(
+    operations_on_the_loaded_projects: Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
     subscriptions: Arc<ControlSubscriptionsOfOneConnection>,
-    mut stream_changes_heard: mpsc::Receiver<HeardOfAFollowedStream>,
+    mut project_changes_heard: mpsc::Receiver<HeardOfAFollowedProject>,
     outgoing_message_sender: mpsc::Sender<Value>,
     connection_ended: CancellationToken,
 ) {
     let mut project_action_changes =
-        operations_on_the_loaded_streams.listen_for_each_project_action_change();
+        operations_on_the_loaded_projects.listen_for_each_project_action_change();
     let mut drops_raises_and_link_states_sampling =
-        tokio::time::interval(STREAM_GRAPH_DROPS_RAISES_AND_LINK_STATES_SAMPLED_EVERY);
+        tokio::time::interval(COMP_GRAPH_DROPS_RAISES_AND_LINK_STATES_SAMPLED_EVERY);
     drops_raises_and_link_states_sampling
         .set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut drops_raises_and_link_states_last_sampled =
-        StreamGraphDropsRaisesAndLinkStatesLastSampled::default();
+        CompGraphDropsRaisesAndLinkStatesLastSampled::default();
     let mut input_value_changes = NotificationsSentAtMostOnceEachInterval::<
-        OneInputOfAStream,
+        OneInputOfAProject,
         InputValueChangedNotificationParams,
     >::new(ONE_INPUT_VALUE_CHANGE_SENT_AT_MOST_EVERY);
     let mut value_changes_told_as_edited = NotificationsSentAtMostOnceEachInterval::<
@@ -544,13 +543,13 @@ async fn send_stream_graph_and_action_changes_until_the_connection_ends(
                 }
             }
             _ = drops_raises_and_link_states_sampling.tick() => {
-                let sampled_by_stream = the_drops_raises_and_link_states_of_each_followed_stream(
-                    operations_on_the_loaded_streams.as_ref(),
+                let sampled_by_project = the_drops_raises_and_link_states_of_each_followed_project(
+                    operations_on_the_loaded_projects.as_ref(),
                     &subscriptions,
                 )
                 .await;
                 for stream in drops_raises_and_link_states_last_sampled
-                    .streams_whose_sample_changed(sampled_by_stream)
+                    .projects_whose_sample_changed(sampled_by_project)
                 {
                     let changed = GraphChangedNotificationParams {
                         project_id: stream,
@@ -566,24 +565,24 @@ async fn send_stream_graph_and_action_changes_until_the_connection_ends(
                     }
                 }
             }
-            stream_change = stream_changes_heard.recv() => {
-                let sent = match stream_change {
+            project_change = project_changes_heard.recv() => {
+                let sent = match project_change {
                     None => return,
-                    Some(HeardOfAFollowedStream::GraphChanged(stream_graph_change)) => {
-                        if !subscriptions.is_sent_the_graph_change(&stream_graph_change) {
+                    Some(HeardOfAFollowedProject::GraphChanged(comp_graph_change)) => {
+                        if !subscriptions.is_sent_the_graph_change(&comp_graph_change) {
                             continue;
                         }
                         send_a_notification::<GraphChanged>(
                             &outgoing_message_sender,
-                            stream_graph_change,
+                            comp_graph_change,
                         )
                         .await
                     }
-                    Some(HeardOfAFollowedStream::InputValueChanged(input_value_change)) => {
+                    Some(HeardOfAFollowedProject::InputValueChanged(input_value_change)) => {
                         let now = std::time::Instant::now();
                         let stream = input_value_change.project_id.clone();
-                        if subscriptions.follows(&stream, WhatAConnectionFollowsOfAStream::InputValues) {
-                            let key = OneInputOfAStream {
+                        if subscriptions.follows(&stream, WhatAConnectionFollowsOfAProject::InputValues) {
+                            let key = OneInputOfAProject {
                                 stream,
                                 node: input_value_change.node.clone(),
                                 input: input_value_change.input.clone(),
@@ -594,7 +593,7 @@ async fn send_stream_graph_and_action_changes_until_the_connection_ends(
                                 input_value_changes.heard(key, input_value_change, now),
                             )
                             .await
-                        } else if subscriptions.follows(&stream, WhatAConnectionFollowsOfAStream::Graph) {
+                        } else if subscriptions.follows(&stream, WhatAConnectionFollowsOfAProject::Graph) {
                             let edited = GraphChangedNotificationParams {
                                 project_id: stream.clone(),
                                 change: GraphChangeKindOnTheWire::Edited,
@@ -643,18 +642,18 @@ async fn send_stream_graph_and_action_changes_until_the_connection_ends(
                 {
                     return;
                 }
-                let operations_on_the_loaded_streams = Arc::clone(&operations_on_the_loaded_streams);
+                let operations_on_the_loaded_projects = Arc::clone(&operations_on_the_loaded_projects);
                 let subscriptions = Arc::clone(&subscriptions);
-                let Ok(streams_whose_load_changed) = tokio::task::spawn_blocking(move || {
-                    subscriptions.follow_each_stream_graph_to_its_current_load(
-                        operations_on_the_loaded_streams.as_ref(),
+                let Ok(projects_whose_load_changed) = tokio::task::spawn_blocking(move || {
+                    subscriptions.follow_each_comp_graph_to_its_current_load(
+                        operations_on_the_loaded_projects.as_ref(),
                     )
                 })
                 .await
                 else {
                     return;
                 };
-                for stream in streams_whose_load_changed {
+                for stream in projects_whose_load_changed {
                     let missed = GraphChangedNotificationParams {
                         project_id: stream,
                         change: GraphChangeKindOnTheWire::Missed,
@@ -677,7 +676,7 @@ async fn send_stream_graph_and_action_changes_until_the_connection_ends(
 /// most once each interval for: the stream, by stream id, the node, by its graph `id`, the input,
 /// by name, and the member, by name, when it is a bundle input's.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-struct OneInputOfAStream {
+struct OneInputOfAProject {
     stream: String,
     node: String,
     input: String,
@@ -694,20 +693,20 @@ async fn sleep_until_due(due_at: Option<std::time::Instant>) {
 
 /// The drops, raises and link states of each stream graph the connection follows that is loaded
 /// now, `None` for one whose graph did not export.
-async fn the_drops_raises_and_link_states_of_each_followed_stream(
-    operations_on_the_loaded_streams: &dyn OperationsOnTheStreamsLoadedInThisRuntime,
+async fn the_drops_raises_and_link_states_of_each_followed_project(
+    operations_on_the_loaded_projects: &dyn OperationsOnTheProjectsLoadedInThisRuntime,
     subscriptions: &ControlSubscriptionsOfOneConnection,
 ) -> BTreeMap<String, Option<Value>> {
-    let mut sampled_by_stream = BTreeMap::new();
-    for stream in subscriptions.every_followed_stream_graph_loaded_now() {
-        let Ok(runtime_operations) =
-            operations_on_the_loaded_streams.runtime_operations_of_the_stream_a_call_names(&stream)
+    let mut sampled_by_project = BTreeMap::new();
+    for stream in subscriptions.every_followed_comp_graph_loaded_now() {
+        let Ok(runtime_operations) = operations_on_the_loaded_projects
+            .runtime_operations_of_the_project_a_call_names(&stream)
         else {
             continue;
         };
         let sampled = match runtime_operations.to_json_async().await {
-            Ok(stream_graph) => Some(the_drops_raises_and_link_states_of_a_stream_graph(
-                &stream_graph,
+            Ok(comp_graph) => Some(the_drops_raises_and_link_states_of_a_comp_graph(
+                &comp_graph,
             )),
             Err(not_exported) => {
                 tracing::debug!(
@@ -718,9 +717,9 @@ async fn the_drops_raises_and_link_states_of_each_followed_stream(
                 None
             }
         };
-        sampled_by_stream.insert(stream, sampled);
+        sampled_by_project.insert(stream, sampled);
     }
-    sampled_by_stream
+    sampled_by_project
 }
 
 fn the_notification_of_an_announcement(

@@ -246,7 +246,7 @@ fn a_variable_read_by_a_node_named_as_typed_renders_its_link_once() {
 
 #[test]
 #[serial]
-fn a_streams_interface_renders_as_drawn_loads_back_and_a_type_that_does_not_connect_is_refused() {
+fn a_projects_interface_renders_as_drawn_loads_back_and_a_type_that_does_not_connect_is_refused() {
     let camera = register_a_typed_type("InterfaceCamera", &[], &[("video", texture())]);
     let display = register_a_typed_type("InterfaceDisplay", &[("video_in", texture())], &[]);
     let graph_offering = |output_pin_type: serde_json::Value| {

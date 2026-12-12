@@ -121,7 +121,7 @@ fn a_wheel_carrying_tatolab_init_is_refused_by_the_namespace_gate_naming_the_len
 }
 
 #[test]
-fn a_wheel_carrying_the_stream_package_is_refused() {
+fn a_wheel_carrying_the_project_package_is_refused() {
     let mut members = runtime_unit_members();
     members.push(("tatolab/sdk/__init__.py", 0o644));
 

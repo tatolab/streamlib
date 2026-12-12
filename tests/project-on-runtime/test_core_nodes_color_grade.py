@@ -24,7 +24,7 @@ import numpy
 import pytest
 
 from conftest import TatolabdUnderTest
-from stream_runs_on_tatolabd import TatolabRunOfAProject, write_the_project_file_unless_there
+from project_runs_on_tatolabd import TatolabRunOfAProject, write_the_project_file_unless_there
 
 # The grade's own transforms and settings, from the Core Nodes project, make the CPU reference.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "packages" / "tatolab-core-nodes"))
@@ -201,7 +201,7 @@ def moved_controls(controls: color_grade.GradeControls) -> "dict[str, float]":
     }
 
 
-def a_stream_of_a_ramp_graded_three_ways(look_asset: str) -> "dict[str, Any]":
+def a_project_of_a_ramp_graded_three_ways(look_asset: str) -> "dict[str, Any]":
     nodes = [
         a_node("ramp", "nodes.grades:WritesARamp"),
         a_color_grade("neutral", {}),
@@ -276,13 +276,13 @@ def write_the_project(project_directory: Path) -> "tuple[str, Path]":
         encoding="utf-8",
     )
     (project_directory / "comps" / "main.comp.json").write_text(
-        json.dumps(a_stream_of_a_ramp_graded_three_ways(look_asset), indent=2) + "\n", encoding="utf-8"
+        json.dumps(a_project_of_a_ramp_graded_three_ways(look_asset), indent=2) + "\n", encoding="utf-8"
     )
     return look_asset, look
 
 
 def test_a_neutral_grade_is_the_ramp_and_a_grade_and_a_look_match_ocios_cpu_result(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
     tmp_path: Path,
 ):
     """Fail-without-fix: a neutral grade drawn through a pass rounds some levels off the ramp;
@@ -291,8 +291,8 @@ def test_a_neutral_grade_is_the_ramp_and_a_grade_and_a_look_match_ocios_cpu_resu
     project_directory = tmp_path / "a-graded-ramp"
     _, look = write_the_project(project_directory)
 
-    tatolabd = start_tatolabd_running_stream(TatolabRunOfAProject(working_directory=project_directory))
-    ended_load = tatolabd.stream_runs[-1].action_once_ended(timeout=PROJECT_LOAD_TIMEOUT_SECONDS)
+    tatolabd = start_tatolabd_running_project(TatolabRunOfAProject(working_directory=project_directory))
+    ended_load = tatolabd.project_runs[-1].action_once_ended(timeout=PROJECT_LOAD_TIMEOUT_SECONDS)
     assert ended_load["state"] == "done", ended_load
     [listed] = tatolabd.local_api_client().list_open_projects()
     assert listed["failed_because"] is None, listed

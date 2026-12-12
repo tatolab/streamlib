@@ -32,7 +32,7 @@ from tatolab.sdk._runtime_lend import (
     runtime_engine_module_lent_to_this_interpreter,
 )
 
-STREAM_PACKAGE_DIRECTORY = Path(tatolab.sdk.__file__).resolve().parent
+PROJECT_PACKAGE_DIRECTORY = Path(tatolab.sdk.__file__).resolve().parent
 
 # The one module allowed to name the runtime, and it names it only as the
 # string `importlib` resolves on first use.
@@ -55,7 +55,7 @@ LOG_FUNCTIONS_BY_NAME: "dict[str, Callable[..., None]]" = {
 }
 
 
-def every_stream_module_name() -> "list[str]":
+def every_comp_module_name() -> "list[str]":
     return [
         module_info.name
         for module_info in pkgutil.walk_packages(
@@ -70,8 +70,8 @@ def test_no_runtime_is_installed_beside_this_suite() -> None:
     assert importlib.util.find_spec(RUNTIME_PACKAGE_NAME) is None
 
 
-def test_every_stream_module_imports_and_loads_nothing_of_the_runtime() -> None:
-    for module_name in every_stream_module_name():
+def test_every_project_module_imports_and_loads_nothing_of_the_runtime() -> None:
+    for module_name in every_comp_module_name():
         importlib.import_module(module_name)
     assert [
         module_name
@@ -81,11 +81,11 @@ def test_every_stream_module_imports_and_loads_nothing_of_the_runtime() -> None:
     ] == []
 
 
-def test_no_stream_module_imports_the_runtime_by_name() -> None:
+def test_no_project_module_imports_the_runtime_by_name() -> None:
     """Not even under `TYPE_CHECKING`: a type checker would then need the
     runtime installed to read a stream."""
     importing_the_runtime: "list[str]" = []
-    for module_file in sorted(STREAM_PACKAGE_DIRECTORY.rglob("*.py")):
+    for module_file in sorted(PROJECT_PACKAGE_DIRECTORY.rglob("*.py")):
         for statement in ast.walk(ast.parse(module_file.read_text(encoding="utf-8"))):
             if isinstance(statement, ast.Import):
                 imported_names = [alias.name for alias in statement.names]
@@ -105,7 +105,7 @@ def test_no_stream_module_imports_the_runtime_by_name() -> None:
 def test_only_the_lend_module_names_the_runtime_engine() -> None:
     naming_the_engine = [
         module_file.name
-        for module_file in sorted(STREAM_PACKAGE_DIRECTORY.rglob("*.py"))
+        for module_file in sorted(PROJECT_PACKAGE_DIRECTORY.rglob("*.py"))
         if RUNTIME_ENGINE_MODULE_NAME in module_file.read_text(encoding="utf-8")
     ]
     assert naming_the_engine == [RUNTIME_LEND_MODULE_FILE_NAME]

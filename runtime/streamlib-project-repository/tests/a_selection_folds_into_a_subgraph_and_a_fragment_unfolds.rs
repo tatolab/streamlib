@@ -3,9 +3,8 @@
 
 use serde_json::{Value, json};
 use streamlib_project_repository::{
-    GRAPH_INPUT_NODE_TYPE, GRAPH_OUTPUT_NODE_TYPE, STREAM_FRAGMENT_NODE_TYPE, StreamGraphDocument,
-    StreamGraphDocumentLinkEnd, StreamGraphOperation,
-    StreamGraphSelectionCollapsedIntoAPlacedStream,
+    COMP_NODE_TYPE, CompGraphDocument, CompGraphDocumentLinkEnd, CompGraphOperation,
+    CompGraphSelectionCollapsedIntoAPlacedComp, GRAPH_INPUT_NODE_TYPE, GRAPH_OUTPUT_NODE_TYPE,
 };
 use uuid::Uuid;
 
@@ -14,7 +13,7 @@ const BLUR: &str = "00000000-0000-4000-8000-00000000000b";
 const TINT: &str = "00000000-0000-4000-8000-00000000000c";
 const SINK: &str = "00000000-0000-4000-8000-00000000000d";
 const PREVIEW: &str = "00000000-0000-4000-8000-00000000000e";
-const LOOK_STREAM: &str = "00000000-0000-4000-8000-000000000002";
+const LOOK_PROJECT: &str = "00000000-0000-4000-8000-000000000002";
 
 fn uuid(text: &str) -> Uuid {
     Uuid::parse_str(text).unwrap()
@@ -26,7 +25,7 @@ fn a_link(source: &str, source_port: &str, target: &str, target_port: &str) -> V
 }
 
 /// `source -> blur -> tint -> sink`, with `tint` also feeding `preview`.
-fn a_chain_of_five_nodes() -> StreamGraphDocument {
+fn a_chain_of_five_nodes() -> CompGraphDocument {
     let node = |id: &str, name: &str| {
         json!({ "id": id, "name": name, "type": format!("looks.nodes:{name}"),
                 "input_values": { "strength": 1 }, "studio": { "x": 10 } })
@@ -36,7 +35,7 @@ fn a_chain_of_five_nodes() -> StreamGraphDocument {
                 "input_values": { "strength": 1 },
                 "studio": { "x": 10, "group": "00000000-0000-4000-8000-0000000000c0" } })
     };
-    StreamGraphDocument::from_value(json!({
+    CompGraphDocument::from_value(json!({
         "asset": "00000000-0000-4000-8000-000000000001",
         "display_name": "main",
         "nodes": [
@@ -55,7 +54,7 @@ fn a_chain_of_five_nodes() -> StreamGraphDocument {
 }
 
 fn every_output_port_is_a_texture(
-    _: &StreamGraphDocumentLinkEnd,
+    _: &CompGraphDocumentLinkEnd,
 ) -> Result<Option<serde_json::Value>, String> {
     Ok(Some(json!({ "type": "texture" })))
 }
@@ -68,16 +67,13 @@ fn fresh_uuids() -> impl FnMut() -> Uuid {
     }
 }
 
-fn applied(
-    document: &StreamGraphDocument,
-    operation: &StreamGraphOperation,
-) -> StreamGraphDocument {
+fn applied(document: &CompGraphDocument, operation: &CompGraphOperation) -> CompGraphDocument {
     let mut applied = document.clone();
     applied.apply(operation).unwrap();
     applied
 }
 
-fn links_of(document: &StreamGraphDocument) -> Vec<String> {
+fn links_of(document: &CompGraphDocument) -> Vec<String> {
     let name_of = |node: Uuid| {
         document
             .node(node)
@@ -102,32 +98,32 @@ fn links_of(document: &StreamGraphDocument) -> Vec<String> {
 }
 
 fn collapse_blur_and_tint(
-    document: &StreamGraphDocument,
-) -> StreamGraphSelectionCollapsedIntoAPlacedStream {
+    document: &CompGraphDocument,
+) -> CompGraphSelectionCollapsedIntoAPlacedComp {
     document
-        .the_collapse_of_nodes_into_a_placed_stream(
+        .the_collapse_of_nodes_into_a_placed_comp(
             &[uuid(BLUR), uuid(TINT)],
             Uuid::from_u128(0x99),
             "look",
-            uuid(LOOK_STREAM),
+            uuid(LOOK_PROJECT),
             &every_output_port_is_a_texture,
             &mut fresh_uuids(),
         )
         .unwrap()
 }
 
-fn the_fold_of(collapse: &StreamGraphSelectionCollapsedIntoAPlacedStream) -> StreamGraphOperation {
-    StreamGraphOperation::FoldIntoFragment {
+fn the_fold_of(collapse: &CompGraphSelectionCollapsedIntoAPlacedComp) -> CompGraphOperation {
+    CompGraphOperation::FoldIntoFragment {
         fold: collapse.fold.clone(),
     }
 }
 
-fn no_placed_stream_is_read(_: &Value) -> Result<StreamGraphDocument, String> {
+fn no_placed_comp_is_read(_: &Value) -> Result<CompGraphDocument, String> {
     Err("no placed stream is read here".to_owned())
 }
 
 #[test]
-fn a_collapsed_selection_is_a_new_stream_placed_where_its_nodes_were() {
+fn a_collapsed_selection_is_a_new_comp_placed_where_its_nodes_were() {
     let document = a_chain_of_five_nodes();
     let collapse = collapse_blur_and_tint(&document);
 
@@ -145,10 +141,10 @@ fn a_collapsed_selection_is_a_new_stream_placed_where_its_nodes_were() {
         .collect();
     assert_eq!(names, ["source", "look", "sink", "preview"]);
     let look = collapsed.node(Uuid::from_u128(0x99)).unwrap();
-    assert_eq!(look.node_type, STREAM_FRAGMENT_NODE_TYPE);
+    assert_eq!(look.node_type, COMP_NODE_TYPE);
     assert_eq!(
         Value::Object(look.input_values),
-        json!({ "comp": { "asset": LOOK_STREAM } })
+        json!({ "comp": { "asset": LOOK_PROJECT } })
     );
     assert!(look.fragment.is_none());
     assert_eq!(
@@ -159,8 +155,8 @@ fn a_collapsed_selection_is_a_new_stream_placed_where_its_nodes_were() {
             "source/video -> look/blur-video",
         ]
     );
-    let saved = StreamGraphDocument::from_value(collapse.placed_stream_document.clone()).unwrap();
-    assert_eq!(collapse.placed_stream_document["asset"], LOOK_STREAM);
+    let saved = CompGraphDocument::from_value(collapse.placed_comp_document.clone()).unwrap();
+    assert_eq!(collapse.placed_comp_document["asset"], LOOK_PROJECT);
     let inner: Vec<(String, String, Value)> = saved
         .nodes()
         .into_iter()
@@ -219,20 +215,20 @@ fn a_collapse_and_its_undo_give_back_the_exact_earlier_document() {
 }
 
 #[test]
-fn an_unlocked_placed_stream_puts_a_copy_of_its_nodes_in_place_and_its_undo_places_it_again() {
+fn an_unlocked_placed_comp_puts_a_copy_of_its_nodes_in_place_and_its_undo_places_it_again() {
     let document = a_chain_of_five_nodes();
     let collapse = collapse_blur_and_tint(&document);
     let collapsed = applied(&document, &the_fold_of(&collapse));
-    let saved = StreamGraphDocument::from_value(collapse.placed_stream_document.clone()).unwrap();
-    let the_saved_stream = |held_stream: &Value| {
-        assert_eq!(*held_stream, json!({ "asset": LOOK_STREAM }));
+    let saved = CompGraphDocument::from_value(collapse.placed_comp_document.clone()).unwrap();
+    let the_saved_project = |held_project: &Value| {
+        assert_eq!(*held_project, json!({ "asset": LOOK_PROJECT }));
         Ok(saved.clone())
     };
-    let unlock = StreamGraphOperation::UnfoldFragment {
+    let unlock = CompGraphOperation::UnfoldFragment {
         fold: collapsed
             .the_fold_a_fragment_unfolds(
                 Uuid::from_u128(0x99),
-                &the_saved_stream,
+                &the_saved_project,
                 &mut fresh_uuids(),
             )
             .unwrap(),
@@ -267,13 +263,13 @@ fn an_unlocked_placed_stream_puts_a_copy_of_its_nodes_in_place_and_its_undo_plac
 /// Mental-revert: copying a node under a new UUID without its getters' `set_variable` leaves the
 /// getter naming the held stream's setter, which the level does not hold.
 #[test]
-fn an_unlocked_placed_stream_keeps_each_getter_naming_its_setters_copy() {
+fn an_unlocked_placed_comp_keeps_each_getter_naming_its_setters_copy() {
     const SETTER: &str = "00000000-0000-4000-8000-0000000000f1";
     const GETTER: &str = "00000000-0000-4000-8000-0000000000f2";
     let document = a_chain_of_five_nodes();
     let collapse = collapse_blur_and_tint(&document);
     let collapsed = applied(&document, &the_fold_of(&collapse));
-    let mut saved = collapse.placed_stream_document.clone();
+    let mut saved = collapse.placed_comp_document.clone();
     let nodes = saved["nodes"].as_array_mut().unwrap();
     nodes.push(
         json!({ "id": SETTER, "name": "set_glow", "type": "tatolab.sdk:SetVariable",
@@ -283,8 +279,8 @@ fn an_unlocked_placed_stream_keeps_each_getter_naming_its_setters_copy() {
         json!({ "id": GETTER, "name": "get_glow", "type": "tatolab.sdk:GetVariable",
                        "input_values": { "set_variable": SETTER } }),
     );
-    let saved = StreamGraphDocument::from_value(saved).unwrap();
-    let unlock = StreamGraphOperation::UnfoldFragment {
+    let saved = CompGraphDocument::from_value(saved).unwrap();
+    let unlock = CompGraphOperation::UnfoldFragment {
         fold: collapsed
             .the_fold_a_fragment_unfolds(
                 Uuid::from_u128(0x99),
@@ -317,14 +313,14 @@ fn an_unlocked_placed_stream_keeps_each_getter_naming_its_setters_copy() {
 /// Mental-revert: remapping a getter by its own level's setters alone leaves it naming the held
 /// stream's setter, which no level of the unlocked copy holds.
 #[test]
-fn an_unlocked_placed_streams_nested_getter_names_its_enclosing_setters_copy() {
+fn an_unlocked_placed_comps_nested_getter_names_its_enclosing_setters_copy() {
     const SETTER: &str = "00000000-0000-4000-8000-0000000000f3";
     const GENERATED: &str = "00000000-0000-4000-8000-0000000000f4";
     const GETTER: &str = "00000000-0000-4000-8000-0000000000f5";
     let document = a_chain_of_five_nodes();
     let collapse = collapse_blur_and_tint(&document);
     let collapsed = applied(&document, &the_fold_of(&collapse));
-    let mut saved = collapse.placed_stream_document.clone();
+    let mut saved = collapse.placed_comp_document.clone();
     let nodes = saved["nodes"].as_array_mut().unwrap();
     nodes.push(
         json!({ "id": SETTER, "name": "set_glow", "type": "tatolab.sdk:SetVariable",
@@ -337,8 +333,8 @@ fn an_unlocked_placed_streams_nested_getter_names_its_enclosing_setters_copy() {
               "input_values": { "set_variable": SETTER } }
         ], "links": [] } }),
     );
-    let saved = StreamGraphDocument::from_value(saved).unwrap();
-    let unlock = StreamGraphOperation::UnfoldFragment {
+    let saved = CompGraphDocument::from_value(saved).unwrap();
+    let unlock = CompGraphOperation::UnfoldFragment {
         fold: collapsed
             .the_fold_a_fragment_unfolds(
                 Uuid::from_u128(0x99),
@@ -369,16 +365,16 @@ fn an_unlocked_placed_streams_nested_getter_names_its_enclosing_setters_copy() {
 }
 
 #[test]
-fn an_unlocked_placed_stream_passing_its_input_straight_to_its_output_links_the_source_to_the_reader()
- {
+fn an_unlocked_placed_comp_passing_its_input_straight_to_its_output_links_the_source_to_the_reader()
+{
     let placing = "00000000-0000-4000-8000-0000000000a0";
     let passing_input = "00000000-0000-4000-8000-0000000000a1";
     let passing_output = "00000000-0000-4000-8000-0000000000a2";
-    let document = StreamGraphDocument::from_value(json!({
+    let document = CompGraphDocument::from_value(json!({
         "nodes": [
             { "id": SOURCE, "name": "source", "type": "looks.nodes:Source" },
-            { "id": placing, "name": "look", "type": STREAM_FRAGMENT_NODE_TYPE,
-              "input_values": { "comp": { "asset": LOOK_STREAM } } },
+            { "id": placing, "name": "look", "type": COMP_NODE_TYPE,
+              "input_values": { "comp": { "asset": LOOK_PROJECT } } },
             { "id": SINK, "name": "sink", "type": "looks.nodes:Sink" },
         ],
         "links": [
@@ -387,8 +383,8 @@ fn an_unlocked_placed_stream_passing_its_input_straight_to_its_output_links_the_
         ],
     }))
     .unwrap();
-    let passing_straight_through = StreamGraphDocument::from_value(json!({
-        "asset": LOOK_STREAM,
+    let passing_straight_through = CompGraphDocument::from_value(json!({
+        "asset": LOOK_PROJECT,
         "nodes": [
             { "id": passing_input, "name": "video", "type": GRAPH_INPUT_NODE_TYPE,
               "input_values": { "port": "video", "pin_type": { "type": "texture" } } },
@@ -398,7 +394,7 @@ fn an_unlocked_placed_stream_passing_its_input_straight_to_its_output_links_the_
         "links": [a_link(passing_input, "value", passing_output, "value")],
     }))
     .unwrap();
-    let unlock = StreamGraphOperation::UnfoldFragment {
+    let unlock = CompGraphOperation::UnfoldFragment {
         fold: document
             .the_fold_a_fragment_unfolds(
                 uuid(placing),
@@ -423,7 +419,7 @@ fn a_generators_frozen_output_unlocked_is_plain_nodes_a_refresh_no_longer_reache
     let generated_input = "00000000-0000-4000-8000-0000000000f2";
     let generated_output = "00000000-0000-4000-8000-0000000000f3";
     let look = "00000000-0000-4000-8000-0000000000f0";
-    let document = StreamGraphDocument::from_value(json!({
+    let document = CompGraphDocument::from_value(json!({
         "nodes": [
             { "id": SOURCE, "name": "source", "type": "looks.nodes:Source" },
             { "id": look, "name": "look", "type": "looks.generators:look",
@@ -455,9 +451,9 @@ fn a_generators_frozen_output_unlocked_is_plain_nodes_a_refresh_no_longer_reache
         ["looks.generators:look"]
     );
 
-    let unlock = StreamGraphOperation::UnfoldFragment {
+    let unlock = CompGraphOperation::UnfoldFragment {
         fold: document
-            .the_fold_a_fragment_unfolds(uuid(look), &no_placed_stream_is_read, &mut fresh_uuids())
+            .the_fold_a_fragment_unfolds(uuid(look), &no_placed_comp_is_read, &mut fresh_uuids())
             .unwrap(),
     };
     let unlocked = applied(&document, &unlock);
@@ -483,17 +479,17 @@ fn a_generators_frozen_output_unlocked_is_plain_nodes_a_refresh_no_longer_reache
 }
 
 #[test]
-fn a_stream_interface_node_and_a_name_clash_are_refused() {
+fn a_comp_interface_node_and_a_name_clash_are_refused() {
     let input = "00000000-0000-4000-8000-0000000000a1";
     let placed = "00000000-0000-4000-8000-0000000000a2";
     let inner_blur = "00000000-0000-4000-8000-0000000000a4";
     let look = "00000000-0000-4000-8000-0000000000a3";
-    let document = StreamGraphDocument::from_value(json!({
+    let document = CompGraphDocument::from_value(json!({
         "nodes": [
             { "id": input, "name": "camera-in", "type": GRAPH_INPUT_NODE_TYPE,
               "input_values": { "port": "camera", "pin_type": { "type": "texture" } } },
             { "id": BLUR, "name": "blur", "type": "looks.nodes:Blur" },
-            { "id": placed, "name": "other", "type": STREAM_FRAGMENT_NODE_TYPE,
+            { "id": placed, "name": "other", "type": COMP_NODE_TYPE,
               "input_values": { "comp": { "asset": "00000000-0000-4000-8000-000000000002" } } },
             { "id": look, "name": "look", "type": "looks.generators:look",
               "fragment": { "nodes": [{ "id": inner_blur, "name": "blur",
@@ -504,11 +500,11 @@ fn a_stream_interface_node_and_a_name_clash_are_refused() {
     }))
     .unwrap();
     let fold = |nodes: &[Uuid], name: &str| {
-        document.the_collapse_of_nodes_into_a_placed_stream(
+        document.the_collapse_of_nodes_into_a_placed_comp(
             nodes,
             Uuid::from_u128(0x99),
             name,
-            uuid(LOOK_STREAM),
+            uuid(LOOK_PROJECT),
             &every_output_port_is_a_texture,
             &mut fresh_uuids(),
         )
@@ -519,11 +515,11 @@ fn a_stream_interface_node_and_a_name_clash_are_refused() {
     let taken = fold(&[uuid(BLUR)], "look").unwrap_err();
     assert!(taken.contains("`look`"), "{taken}");
     let unreadable = document
-        .the_fold_a_fragment_unfolds(uuid(placed), &no_placed_stream_is_read, &mut fresh_uuids())
+        .the_fold_a_fragment_unfolds(uuid(placed), &no_placed_comp_is_read, &mut fresh_uuids())
         .unwrap_err();
     assert!(unreadable.contains("no placed stream"), "{unreadable}");
     let clash = document
-        .the_fold_a_fragment_unfolds(uuid(look), &no_placed_stream_is_read, &mut fresh_uuids())
+        .the_fold_a_fragment_unfolds(uuid(look), &no_placed_comp_is_read, &mut fresh_uuids())
         .unwrap_err();
     assert!(clash.contains("`blur`"), "{clash}");
 }
@@ -534,7 +530,7 @@ fn a_collapse_is_refused_once_a_link_reached_a_folded_node_since() {
     let collapse = the_fold_of(&collapse_blur_and_tint(&document));
     let mut changed = document.clone();
     changed
-        .apply(&StreamGraphOperation::Connect {
+        .apply(&CompGraphOperation::Connect {
             link: serde_json::from_value(a_link(SOURCE, "video", TINT, "mask")).unwrap(),
         })
         .unwrap();
@@ -556,7 +552,7 @@ fn an_inline_subgraph_under_a_node_type_the_runtime_defines_is_refused_naming_it
         } else {
             json!([held_inline])
         };
-        StreamGraphDocument::from_value(json!({ "nodes": nodes, "links": [] }))
+        CompGraphDocument::from_value(json!({ "nodes": nodes, "links": [] }))
     };
 
     for at_the_level_inside_a_generator in [false, true] {
@@ -569,8 +565,8 @@ fn an_inline_subgraph_under_a_node_type_the_runtime_defines_is_refused_naming_it
 }
 
 #[test]
-fn an_unlocked_placed_stream_holding_a_generators_output_copies_every_node_and_group_inside_it_anew()
- {
+fn an_unlocked_placed_comp_holding_a_generators_output_copies_every_node_and_group_inside_it_anew()
+{
     let placing = "00000000-0000-4000-8000-0000000000b0";
     let subgraph_input = "00000000-0000-4000-8000-0000000000b1";
     let held_in_the_subgraph = "00000000-0000-4000-8000-0000000000b2";
@@ -579,11 +575,11 @@ fn an_unlocked_placed_stream_holding_a_generators_output_copies_every_node_and_g
     let placed_input = "00000000-0000-4000-8000-0000000000b5";
     let subgraph = "00000000-0000-4000-8000-0000000000b6";
     let placed_output = "00000000-0000-4000-8000-0000000000b7";
-    let document = StreamGraphDocument::from_value(json!({
+    let document = CompGraphDocument::from_value(json!({
         "nodes": [
             { "id": SOURCE, "name": "source", "type": "looks.nodes:Source" },
-            { "id": placing, "name": "look", "type": STREAM_FRAGMENT_NODE_TYPE,
-              "input_values": { "comp": { "asset": LOOK_STREAM } } },
+            { "id": placing, "name": "look", "type": COMP_NODE_TYPE,
+              "input_values": { "comp": { "asset": LOOK_PROJECT } } },
             { "id": SINK, "name": "sink", "type": "looks.nodes:Sink" },
         ],
         "links": [
@@ -592,8 +588,8 @@ fn an_unlocked_placed_stream_holding_a_generators_output_copies_every_node_and_g
         ],
     }))
     .unwrap();
-    let placed_stream_holding_a_subgraph = StreamGraphDocument::from_value(json!({
-        "asset": LOOK_STREAM,
+    let placed_comp_holding_a_subgraph = CompGraphDocument::from_value(json!({
+        "asset": LOOK_PROJECT,
         "nodes": [
             { "id": placed_input, "name": "video", "type": GRAPH_INPUT_NODE_TYPE,
               "input_values": { "port": "video", "pin_type": { "type": "texture" } } },
@@ -622,11 +618,11 @@ fn an_unlocked_placed_stream_holding_a_generators_output_copies_every_node_and_g
         ],
     }))
     .unwrap();
-    let unlock = StreamGraphOperation::UnfoldFragment {
+    let unlock = CompGraphOperation::UnfoldFragment {
         fold: document
             .the_fold_a_fragment_unfolds(
                 uuid(placing),
-                &|_: &Value| Ok(placed_stream_holding_a_subgraph.clone()),
+                &|_: &Value| Ok(placed_comp_holding_a_subgraph.clone()),
                 &mut fresh_uuids(),
             )
             .unwrap(),

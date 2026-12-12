@@ -9,9 +9,9 @@ import re
 from collections.abc import Callable
 from pathlib import Path
 
-from conftest import NO_VULKAN_DRIVER_REFUSAL, StreamRunWithNoVulkanDriverOutcome
-from node_run_identity_streams import two_identity_stable_nodes
-from stream_runs_on_tatolabd import TatolabRunOfAProject
+from conftest import NO_VULKAN_DRIVER_REFUSAL, ProjectRunWithNoVulkanDriverOutcome
+from node_run_identity_projects import two_identity_stable_nodes
+from project_runs_on_tatolabd import TatolabRunOfAProject
 
 # The engine's own registration record. Asserting on `__module__` from the test
 # would agree with a derivation that never ran.
@@ -23,7 +23,7 @@ NODE_TYPE_REGISTERED_LOG_LINE_FRAGMENT = (
 
 IDENTITY_STABLE_NODE_FILE = Path(__file__).with_name("identity_stable_node.py")
 
-IDENTITY_STABILITY_STREAM_SOURCE = '''\
+IDENTITY_STABILITY_PROJECT_SOURCE = '''\
 """One stream, adding one class."""
 
 from identity_stable_node import IdentityStableNode
@@ -36,7 +36,7 @@ def identity_stability(comp_builder: CompBuilder) -> None:
     comp_builder.add(IdentityStableNode)
 '''
 
-IMPORTABLE_NODE_STREAM_SOURCE = '''\
+IMPORTABLE_NODE_PROJECT_SOURCE = '''\
 from tatolab.sdk import CompBuilder, graph_generator
 
 
@@ -57,7 +57,7 @@ def ZeroArgumentProcess() -> None: ...
 '''
 
 MakeTatolabProject = Callable[..., Path]
-RunStreamOnTatolabdWithNoVulkanDriver = Callable[..., StreamRunWithNoVulkanDriverOutcome]
+RunProjectOnTatolabdWithNoVulkanDriver = Callable[..., ProjectRunWithNoVulkanDriverOutcome]
 
 
 #: What this suite's venv lists under `tatolab.nodes`. Every stream started from the
@@ -79,11 +79,11 @@ def identities_the_engine_logged(stderr_text: str) -> "list[str]":
     ]
 
 
-def run_the_stream_entry(
+def run_the_project_entry(
     make_tatolab_project: MakeTatolabProject,
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunStreamOnTatolabdWithNoVulkanDriver,
+    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
     files: "dict[str, str]",
-) -> StreamRunWithNoVulkanDriverOutcome:
+) -> ProjectRunWithNoVulkanDriverOutcome:
     """`tatolab open` a project holding `files`, on a `tatolabd` that reaches no Vulkan driver."""
     project_directory = make_tatolab_project(files)
     return run_stream_on_tatolabd_with_no_vulkan_driver(
@@ -93,14 +93,14 @@ def run_the_stream_entry(
 
 def test_the_same_class_in_an_importable_module_is_accepted(
     make_tatolab_project: MakeTatolabProject,
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunStreamOnTatolabdWithNoVulkanDriver,
+    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
 ):
     """A class the child imports from a module of the project loads."""
-    run_outcome = run_the_stream_entry(
+    run_outcome = run_the_project_entry(
         make_tatolab_project,
         run_stream_on_tatolabd_with_no_vulkan_driver,
         {
-            "stream.py": IMPORTABLE_NODE_STREAM_SOURCE,
+            "stream.py": IMPORTABLE_NODE_PROJECT_SOURCE,
             "zero_argument_process_node.py": ZERO_ARGUMENT_PROCESS_NODE_SOURCE,
         },
     )
@@ -113,13 +113,13 @@ def test_the_same_class_in_an_importable_module_is_accepted(
 
 def identity_under(
     make_tatolab_project: MakeTatolabProject,
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunStreamOnTatolabdWithNoVulkanDriver,
+    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
 ) -> str:
     """The identity the engine derived for the one class of a project whose `stream.py` adds
     it."""
     project_directory = make_tatolab_project(
         {
-            "stream.py": IDENTITY_STABILITY_STREAM_SOURCE,
+            "stream.py": IDENTITY_STABILITY_PROJECT_SOURCE,
             "identity_stable_node.py": IDENTITY_STABLE_NODE_FILE.read_text(),
         },
     )
@@ -134,9 +134,9 @@ def identity_under(
     return identities[0]
 
 
-def test_a_class_imported_by_the_stream_entry_identifies_by_its_module(
+def test_a_class_imported_by_the_project_entry_identifies_by_its_module(
     make_tatolab_project: MakeTatolabProject,
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunStreamOnTatolabdWithNoVulkanDriver,
+    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
 ):
     assert (
         identity_under(make_tatolab_project, run_stream_on_tatolabd_with_no_vulkan_driver)
@@ -145,7 +145,7 @@ def test_a_class_imported_by_the_stream_entry_identifies_by_its_module(
 
 
 def test_two_classes_in_one_graph_register_under_two_distinct_paths(
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunStreamOnTatolabdWithNoVulkanDriver,
+    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
 ):
     """A graph is keyed per class, not per app.
 

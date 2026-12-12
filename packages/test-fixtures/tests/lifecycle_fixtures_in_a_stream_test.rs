@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use serial_test::serial;
 use streamlib::sdk::nodes::NODE_REGISTRY;
-use streamlib::sdk::runtime::a_stream_of_one_node_for_a_test::{
-    AStreamOfOneNode, a_playing_stream_of_one_node, once_it_holds, set_the_input,
+use streamlib::sdk::runtime::a_project_of_one_node_for_a_test::{
+    AProjectOfOneNode, a_playing_project_of_one_node, once_it_holds, set_the_input,
 };
 use streamlib::sdk::serde_json::json;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
@@ -64,7 +64,7 @@ fn a_panic_in_a_build_is_reported_and_the_frames_run_on_the_previous_value() {
     the_fixtures_registered();
     forget_the_levels_the_frames_of_the_panicking_node_read();
     let project_directory = tempfile::tempdir().unwrap();
-    let played = a_playing_stream_of_one_node(
+    let played = a_playing_project_of_one_node(
         project_directory.path(),
         PanickingLifecycle::Node::node_class_import_path(),
         json!({ "level": 1 }),
@@ -139,9 +139,9 @@ fn the_builds_and_drops(lines: &[String]) -> Vec<&str> {
 
 /// A playing stream of one lifecycle probe appending to `probe_file` up to 3 frames, once it has
 /// appended them.
-fn a_playing_lifecycle_probe(project_directory: &Path, probe_file: &Path) -> AStreamOfOneNode {
+fn a_playing_lifecycle_probe(project_directory: &Path, probe_file: &Path) -> AProjectOfOneNode {
     the_fixtures_registered();
-    let played = a_playing_stream_of_one_node(
+    let played = a_playing_project_of_one_node(
         project_directory,
         LifecycleProbe::Node::node_class_import_path(),
         json!({ "max_iterations": 3, "output_path": probe_file.to_str().unwrap() }),
@@ -207,7 +207,7 @@ fn removing_the_probe_drops_every_value_it_built() {
     not(feature = "hardware-tests"),
     ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
 )]
-fn stopping_the_stream_drops_every_value_the_probe_built() {
+fn stopping_the_project_drops_every_value_the_probe_built() {
     let project_directory = tempfile::tempdir().unwrap();
     let probe_file = project_directory.path().join("lifecycle_probe.txt");
     let played = a_playing_lifecycle_probe(project_directory.path(), &probe_file);

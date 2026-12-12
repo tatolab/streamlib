@@ -24,7 +24,7 @@ use crate::core::descriptors::{
 use crate::core::execution::{ExecutionConfig, ProcessExecution};
 use crate::core::graph::{GraphNode, NodeRunId};
 use crate::core::nodes::{DynGeneratedNode, NODE_REGISTRY, NodeSpec};
-use crate::core::runtime::streams_loaded_in_this_runtime::live_graph_reconciled_to_a_graph_document::LinksAReconcileMakes;
+use crate::core::runtime::projects_loaded_in_this_runtime::live_graph_reconciled_to_a_graph_document::LinksAReconcileMakes;
 
 /// The input naming the stub device a [`NodeOnAStubDevice`] opens; a negative number names none.
 const THE_DEVICE_INPUT: &str = "device";
@@ -202,7 +202,7 @@ fn register_the_node_type_on_a_stub_device_once() {
 /// A playing stream of three nodes on stub devices, the first opening `first_device`.
 struct ThreeNodesOnStubDevices {
     runner: Arc<Runner>,
-    stream: Arc<LoadedStreamInThisRuntime>,
+    stream: Arc<LoadedProjectInThisRuntime>,
     _project_directory: tempfile::TempDir,
     failing: (Uuid, NodeRunId),
     others: Vec<(Uuid, NodeRunId)>,
@@ -215,7 +215,7 @@ impl ThreeNodesOnStubDevices {
         register_the_node_type_on_a_stub_device_once();
         let project_directory = a_project_directory_this_test_owns();
         let runner = Runner::new().expect("Runner::new");
-        let stream = an_empty_stream_loaded_into(&runner, project_directory.path(), "stub");
+        let stream = an_empty_project_loaded_into(&runner, project_directory.path(), "stub");
         let add = |device: i64| {
             let node_uuid = Uuid::new_v4();
             let node_run_id = stream
@@ -264,7 +264,7 @@ impl ThreeNodesOnStubDevices {
     /// Each node's node run id, and how many setups each other node ran once each ran its first:
     /// what a node made anew in place alone leaves as it was.
     fn what_a_make_anew_alone_keeps(&self) -> (HashMap<Uuid, NodeRunId>, Vec<usize>) {
-        let deadline = Instant::now() + A_STREAM_ENDS_WITHIN;
+        let deadline = Instant::now() + A_PROJECT_ENDS_WITHIN;
         let setups = loop {
             let setups = self.the_setups_of_the_others();
             if setups.iter().all(|setups| *setups > 0) || Instant::now() >= deadline {
@@ -383,7 +383,7 @@ fn setups_run_by(node_uuid: Uuid) -> usize {
 fn a_node_failed_on_a_bad_value_runs_again_once_the_value_changes() {
     let played = ThreeNodesOnStubDevices::played(-1, None);
     let failure = played
-        .the_diagnostic_once_answered(A_STREAM_ENDS_WITHIN)
+        .the_diagnostic_once_answered(A_PROJECT_ENDS_WITHIN)
         .expect("the node opening no device fails");
     assert_eq!(failure.kind, DiagnosticKindOnTheWire::NodeSetupRefused);
     assert_eq!(failure.recovery, DiagnosticRecoveryOnTheWire::ChangeAnInput);
@@ -442,7 +442,7 @@ fn a_node_whose_stub_device_stopped_answering_runs_again_once_it_answers() {
 fn a_reload_keeping_a_failed_node_makes_it_anew() {
     let played = ThreeNodesOnStubDevices::played(0, Some(StubDevice::RefusingTheSetup));
     let failure = played
-        .the_diagnostic_once_answered(A_STREAM_ENDS_WITHIN)
+        .the_diagnostic_once_answered(A_PROJECT_ENDS_WITHIN)
         .expect("the node its stub device refused fails");
     assert_eq!(failure.kind, DiagnosticKindOnTheWire::NodeSetupRefused);
     let before = played.what_a_make_anew_alone_keeps();
@@ -471,7 +471,7 @@ fn a_reload_keeping_a_failed_node_makes_it_anew() {
 fn a_node_whose_stub_device_was_busy_runs_again_once_the_device_is_free() {
     let played = ThreeNodesOnStubDevices::played(0, Some(StubDevice::Busy));
     let failure = played
-        .the_diagnostic_once_answered(A_STREAM_ENDS_WITHIN)
+        .the_diagnostic_once_answered(A_PROJECT_ENDS_WITHIN)
         .expect("the node whose device is busy fails");
     assert_eq!(failure.kind, DiagnosticKindOnTheWire::DeviceBusy);
     assert_eq!(
@@ -500,7 +500,7 @@ fn a_node_failed_on_a_link_runs_again_once_the_link_is_removed() {
     crate::core::test_support::ensure_test_mocks_registered();
     let project_directory = a_project_directory_this_test_owns();
     let runner = Runner::new().expect("Runner::new");
-    let stream = an_empty_stream_loaded_into(&runner, project_directory.path(), "unsettled");
+    let stream = an_empty_project_loaded_into(&runner, project_directory.path(), "unsettled");
     let source = stream
         .add_node(NodeSpec::new(
             MockChannelsSourceNode::node_class_import_path(),
@@ -522,7 +522,7 @@ fn a_node_failed_on_a_link_runs_again_once_the_link_is_removed() {
     stream
         .start()
         .expect("a stream starts whatever its nodes do");
-    let deadline = Instant::now() + A_STREAM_ENDS_WITHIN;
+    let deadline = Instant::now() + A_PROJECT_ENDS_WITHIN;
     let failure = loop {
         if let Some(diagnostic) = stream.diagnostics_of_its_nodes().into_iter().next() {
             break Some(diagnostic);

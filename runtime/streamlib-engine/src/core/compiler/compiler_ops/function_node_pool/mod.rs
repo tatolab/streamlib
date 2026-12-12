@@ -174,7 +174,7 @@ pub(crate) fn the_function_node_pool_evaluates_an_island_from_into(
     {
         return true;
     }
-    let node_types = graph.node_types_this_stream_resolves();
+    let node_types = graph.node_types_this_project_resolves();
     let runs_in_the_app_process = !reader.has::<OutOfProcessLinkWiringComponent>()
         && node_types.is_a_natively_compiled_node_type(&reader.node_type);
     let is_driven_manually = node_types.the_execution_a_described_class_declares(&reader.node_type)
@@ -196,7 +196,7 @@ fn the_island_upstream_of_runs_a_node_as_python(
         }
         let runs_as_python = graph.traversal().v(&following).first().is_some_and(|node| {
             graph
-                .node_types_this_stream_resolves()
+                .node_types_this_project_resolves()
                 .descriptor(&node.node_type)
                 .is_some_and(|descriptor| descriptor.function_node_runs_as_python)
         });

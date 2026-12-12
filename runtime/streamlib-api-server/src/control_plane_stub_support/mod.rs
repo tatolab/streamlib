@@ -129,20 +129,20 @@ macro_rules! graph_mutation_ops_are_unreachable {
         ) -> ::streamlib::sdk::runtime::BoxFuture<'_, ::streamlib::sdk::error::Result<()>> {
             unreachable!(concat!("the control plane serves no disconnect ", $surface))
         }
-        fn reconcile_each_stream_fragment_to_the_stream_it_references_live(
+        fn reconcile_each_comp_fragment_to_the_comp_it_references_live(
             &self,
         ) -> ::streamlib::sdk::runtime::BoxFuture<'_, ::streamlib::sdk::error::Result<()>> {
             unreachable!(concat!("the control plane serves no graph edit ", $surface))
         }
         fn what_a_live_connect_makes_of_the_link(
             &self,
-            _link: &::streamlib_project_repository::StreamGraphDocumentLink,
+            _link: &::streamlib_project_repository::CompGraphDocumentLink,
         ) -> ::streamlib::sdk::error::Result<::streamlib::sdk::runtime::WhatALiveConnectMakesOfALink> {
             unreachable!(concat!("the control plane serves no graph edit ", $surface))
         }
         fn the_verdict_of_a_link_between_two_running_nodes(
             &self,
-            _link: &::streamlib_project_repository::StreamGraphDocumentLink,
+            _link: &::streamlib_project_repository::CompGraphDocumentLink,
         ) -> ::std::option::Option<::streamlib::sdk::descriptors::PinLinkVerdict> {
             None
         }
@@ -155,7 +155,7 @@ macro_rules! graph_mutation_ops_are_unreachable {
         }
         fn what_a_live_connect_makes_of_links_with_node_types_ports<'a>(
             &'a self,
-            _held: &'a ::streamlib_project_repository::StreamGraphDocumentLinkEnd,
+            _held: &'a ::streamlib_project_repository::CompGraphDocumentLinkEnd,
             _held_direction: ::streamlib::sdk::error::PortDirection,
             _node_types_ports: &'a [::streamlib::sdk::runtime::ANodeTypesPort<'a>],
         ) -> ::streamlib::sdk::runtime::BoxFuture<'a, ::streamlib::sdk::error::Result<::std::vec::Vec<::streamlib::sdk::error::Result<::streamlib::sdk::runtime::WhatALiveConnectMakesOfALink>>>> {
@@ -163,14 +163,14 @@ macro_rules! graph_mutation_ops_are_unreachable {
         }
         fn what_a_connect_makes_of_each_link_at_a_placed_level(
             &self,
-            _level: &::streamlib_project_repository::StreamGraphDocument,
-            _links: &[::streamlib_project_repository::StreamGraphDocumentLink],
+            _level: &::streamlib_project_repository::CompGraphDocument,
+            _links: &[::streamlib_project_repository::CompGraphDocumentLink],
         ) -> ::std::vec::Vec<::streamlib::sdk::error::Result<::streamlib::sdk::runtime::WhatALiveConnectMakesOfALink>> {
             unreachable!(concat!("the control plane serves no graph edit ", $surface))
         }
         fn the_live_graph_takes_the_operation_only_as_drawn(
             &self,
-            _graph_operation: &::streamlib_project_repository::StreamGraphOperation,
+            _graph_operation: &::streamlib_project_repository::CompGraphOperation,
         ) -> bool {
             unreachable!(concat!("the control plane serves no graph edit ", $surface))
         }
@@ -230,12 +230,12 @@ macro_rules! graph_mutation_ops_are_unreachable {
         > {
             unreachable!(concat!("the control plane serves no graph edit ", $surface))
         }
-        fn apply_a_stream_graph_operation_live(
+        fn apply_a_comp_graph_operation_live(
             &self,
-            _graph_operation: ::streamlib_project_repository::StreamGraphOperation,
+            _graph_operation: ::streamlib_project_repository::CompGraphOperation,
         ) -> ::streamlib::sdk::runtime::BoxFuture<
             '_,
-            ::streamlib::sdk::error::Result<::streamlib_project_repository::StreamGraphOperation>,
+            ::streamlib::sdk::error::Result<::streamlib_project_repository::CompGraphOperation>,
         > {
             unreachable!(concat!("the control plane serves no graph edit ", $surface))
         }
@@ -277,7 +277,7 @@ macro_rules! graph_mutation_ops_are_unreachable {
         ) -> ::streamlib::sdk::error::Result<()> {
             unreachable!(concat!("the control plane serves no disconnect ", $surface))
         }
-        fn request_this_streams_shutdown(
+        fn request_this_projects_shutdown(
             &self,
             _reason: &str,
         ) -> ::streamlib::sdk::error::Result<()> {
@@ -306,9 +306,8 @@ macro_rules! graph_mutation_ops_are_unreachable {
 pub(crate) use graph_mutation_ops_are_unreachable;
 
 /// The graph edits a front end applied live, in call order.
-pub(crate) type RecordedGraphMutations = ::std::sync::Arc<
-    ::parking_lot::Mutex<Vec<::streamlib_project_repository::StreamGraphOperation>>,
->;
+pub(crate) type RecordedGraphMutations =
+    ::std::sync::Arc<::parking_lot::Mutex<Vec<::streamlib_project_repository::CompGraphOperation>>>;
 
 /// The name the stub answers an `add_node` that named none with.
 pub(crate) const STUB_ADDED_NODE_NAME: &str = "stub-added-node";
@@ -402,7 +401,7 @@ pub(crate) fn the_stub_machines_audio_capture_devices()
 pub(crate) const STUB_PROJECT_ID: &str = "stub-stream";
 
 /// The stream asset the stub's one stream runs.
-pub(crate) const STUB_STREAM_ASSET: ::uuid::Uuid =
+pub(crate) const STUB_COMP_ASSET: ::uuid::Uuid =
     ::uuid::Uuid::from_u128(0x57ab_0000_0000_0000_0000_0000_0001);
 
 /// The project the stub's one stream is of.
@@ -414,7 +413,7 @@ pub(crate) const STUB_PROJECT_DIRECTORY: &str = "/stub-project";
 
 /// Refuse a call naming a stream other than [`STUB_PROJECT_ID`], in the
 /// engine's words.
-pub(crate) fn refuse_a_stream_the_stub_runtime_does_not_load(
+pub(crate) fn refuse_a_project_the_stub_runtime_does_not_load(
     project_id: &str,
 ) -> ::streamlib::sdk::error::Result<()> {
     match project_id {
@@ -426,15 +425,16 @@ pub(crate) fn refuse_a_stream_the_stub_runtime_does_not_load(
 }
 
 /// The identity the stub stream is loaded under, one for the whole test process.
-pub(crate) fn the_stub_streams_loaded_identity() -> ::streamlib::sdk::pubsub::LoadedStreamIdentity {
-    static THE_STUB_STREAMS_LOADED_IDENTITY: ::std::sync::OnceLock<
-        ::streamlib::sdk::pubsub::LoadedStreamIdentity,
+pub(crate) fn the_stub_projects_loaded_identity() -> ::streamlib::sdk::pubsub::LoadedProjectIdentity
+{
+    static THE_STUB_PROJECTS_LOADED_IDENTITY: ::std::sync::OnceLock<
+        ::streamlib::sdk::pubsub::LoadedProjectIdentity,
     > = ::std::sync::OnceLock::new();
-    THE_STUB_STREAMS_LOADED_IDENTITY
-        .get_or_init(|| ::streamlib::sdk::pubsub::LoadedStreamIdentity {
+    THE_STUB_PROJECTS_LOADED_IDENTITY
+        .get_or_init(|| ::streamlib::sdk::pubsub::LoadedProjectIdentity {
             runtime_id: STUB_MACHINE_NAME.to_owned(),
             project_id: STUB_PROJECT_ID.to_owned(),
-            stream_tag: ::streamlib::sdk::runtime::LoadedStreamTag::next_in_this_process()
+            project_tag: ::streamlib::sdk::runtime::LoadedProjectTag::next_in_this_process()
                 .expect("a stream tag is left for the stub stream"),
         })
         .clone()
@@ -451,7 +451,7 @@ pub(crate) fn the_stub_runtime_takes_no_project_action(
     ))
 }
 
-/// Implement [`OperationsOnTheStreamsLoadedInThisRuntime`] for a stub
+/// Implement [`OperationsOnTheProjectsLoadedInThisRuntime`] for a stub
 /// `RuntimeOperations` type as a runtime described by
 /// [`the_stub_runtimes_description`] that loads one stream, the stub:
 /// every call naming it reaches a clone of the stub (whose state is shared
@@ -460,10 +460,10 @@ pub(crate) fn the_stub_runtime_takes_no_project_action(
 /// record; it lists as running and carries no sample, every project action is refused, and, handed no uv, it locks
 /// no project's requirements.
 ///
-/// [`OperationsOnTheStreamsLoadedInThisRuntime`]: ::streamlib::sdk::runtime::OperationsOnTheStreamsLoadedInThisRuntime
-macro_rules! a_stub_runtime_loading_this_stub_as_its_only_stream {
+/// [`OperationsOnTheProjectsLoadedInThisRuntime`]: ::streamlib::sdk::runtime::OperationsOnTheProjectsLoadedInThisRuntime
+macro_rules! a_stub_runtime_loading_this_stub_as_its_only_project {
     ($stub_type:ty) => {
-        impl ::streamlib::sdk::runtime::OperationsOnTheStreamsLoadedInThisRuntime for $stub_type {
+        impl ::streamlib::sdk::runtime::OperationsOnTheProjectsLoadedInThisRuntime for $stub_type {
             fn this_machines_name(&self) -> &::streamlib::sdk::runtime::MachineName {
                 $crate::control_plane_stub_support::the_stub_machine()
             }
@@ -487,69 +487,69 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_stream {
             > {
                 Ok($crate::control_plane_stub_support::the_stub_machines_video_capture_devices())
             }
-            fn runtime_operations_of_the_stream_a_call_names(
+            fn runtime_operations_of_the_project_a_call_names(
                 &self,
                 project_id: &str,
             ) -> ::streamlib::sdk::error::Result<
                 ::std::sync::Arc<dyn ::streamlib::sdk::runtime::RuntimeOperations>,
             > {
-                $crate::control_plane_stub_support::refuse_a_stream_the_stub_runtime_does_not_load(
+                $crate::control_plane_stub_support::refuse_a_project_the_stub_runtime_does_not_load(
                     project_id,
                 )?;
                 Ok(::std::sync::Arc::new(self.clone()))
             }
-            fn the_streams_to_read_or_edit(
+            fn the_projects_to_read_or_edit(
                 &self,
                 project_ids: &[String],
-            ) -> ::streamlib::sdk::error::Result<::streamlib::sdk::runtime::StreamsToReadOrEdit<'_>>
+            ) -> ::streamlib::sdk::error::Result<::streamlib::sdk::runtime::ProjectsToReadOrEdit<'_>>
             {
-                let mut runtime_operations_of_each_stream = ::std::collections::HashMap::new();
+                let mut runtime_operations_of_each_project = ::std::collections::HashMap::new();
                 for project_id in project_ids {
-                    $crate::control_plane_stub_support::refuse_a_stream_the_stub_runtime_does_not_load(
+                    $crate::control_plane_stub_support::refuse_a_project_the_stub_runtime_does_not_load(
                         project_id,
                     )?;
-                    runtime_operations_of_each_stream.insert(
+                    runtime_operations_of_each_project.insert(
                         project_id.clone(),
                         ::std::sync::Arc::new(self.clone())
                             as ::std::sync::Arc<dyn ::streamlib::sdk::runtime::RuntimeOperations>,
                     );
                 }
-                Ok(::streamlib::sdk::runtime::StreamsToReadOrEdit::of_streams_each_loaded(
-                    runtime_operations_of_each_stream,
+                Ok(::streamlib::sdk::runtime::ProjectsToReadOrEdit::of_projects_each_loaded(
+                    runtime_operations_of_each_project,
                 ))
             }
-            fn loaded_project_identity_of_the_stream_a_call_names(
+            fn loaded_project_identity_of_the_project_a_call_names(
                 &self,
                 project_id: &str,
-            ) -> ::streamlib::sdk::error::Result<::streamlib::sdk::pubsub::LoadedStreamIdentity> {
-                $crate::control_plane_stub_support::refuse_a_stream_the_stub_runtime_does_not_load(
+            ) -> ::streamlib::sdk::error::Result<::streamlib::sdk::pubsub::LoadedProjectIdentity> {
+                $crate::control_plane_stub_support::refuse_a_project_the_stub_runtime_does_not_load(
                     project_id,
                 )?;
-                Ok($crate::control_plane_stub_support::the_stub_streams_loaded_identity())
+                Ok($crate::control_plane_stub_support::the_stub_projects_loaded_identity())
             }
-            fn node_catalog_of_the_stream_a_call_names(
+            fn node_catalog_of_the_comp_a_call_names(
                 &self,
                 project_id: &str,
             ) -> ::streamlib::sdk::error::Result<
                 Vec<::streamlib::sdk::descriptors::NodeDescriptor>,
             > {
-                $crate::control_plane_stub_support::refuse_a_stream_the_stub_runtime_does_not_load(
+                $crate::control_plane_stub_support::refuse_a_project_the_stub_runtime_does_not_load(
                     project_id,
                 )?;
                 Ok(::streamlib::sdk::nodes::NODE_REGISTRY.list_registered())
             }
-            fn node_types_described_in_the_interpreter_of_the_stream_a_call_names(
+            fn node_types_described_in_the_interpreter_of_the_project_a_call_names(
                 &self,
                 project_id: &str,
             ) -> ::streamlib::sdk::error::Result<
                 Vec<::streamlib::sdk::descriptors::NodeDescriptor>,
             > {
-                $crate::control_plane_stub_support::refuse_a_stream_the_stub_runtime_does_not_load(
+                $crate::control_plane_stub_support::refuse_a_project_the_stub_runtime_does_not_load(
                     project_id,
                 )?;
                 Ok(Vec::new())
             }
-            fn node_types_installed_modules_declare_in_the_stream_a_call_names(
+            fn node_types_installed_modules_declare_in_the_comp_a_call_names(
                 &self,
                 project_id: &str,
             ) -> ::streamlib::sdk::error::Result<
@@ -558,30 +558,30 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_stream {
                     ::streamlib::sdk::nodes::InstalledModuleOfANodeType,
                 )>,
             > {
-                $crate::control_plane_stub_support::refuse_a_stream_the_stub_runtime_does_not_load(
+                $crate::control_plane_stub_support::refuse_a_project_the_stub_runtime_does_not_load(
                     project_id,
                 )?;
                 Ok(Vec::new())
             }
-            fn pin_conversions_of_the_stream_a_call_names(
+            fn pin_conversions_of_the_comp_a_call_names(
                 &self,
                 project_id: &str,
             ) -> ::streamlib::sdk::error::Result<
                 ::std::sync::Arc<[::streamlib::sdk::descriptors::PinConversion]>,
             > {
-                $crate::control_plane_stub_support::refuse_a_stream_the_stub_runtime_does_not_load(
+                $crate::control_plane_stub_support::refuse_a_project_the_stub_runtime_does_not_load(
                     project_id,
                 )?;
                 Ok(::streamlib::sdk::nodes::NODE_REGISTRY.pin_conversions())
             }
-            fn run_a_graph_generator_in_the_interpreter_of_the_stream_a_call_names(
+            fn run_a_graph_generator_in_the_interpreter_of_the_comp_a_call_names(
                 &self,
                 project_id: &str,
                 generator: &str,
                 _fragment_name: Option<&str>,
                 _promoted_settings: &::serde_json::Map<String, ::serde_json::Value>,
             ) -> ::streamlib::sdk::error::Result<::serde_json::Value> {
-                $crate::control_plane_stub_support::refuse_a_stream_the_stub_runtime_does_not_load(
+                $crate::control_plane_stub_support::refuse_a_project_the_stub_runtime_does_not_load(
                     project_id,
                 )?;
                 Err(::streamlib::sdk::error::Error::Configuration(format!(
@@ -589,7 +589,7 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_stream {
                      runs no interpreter"
                 )))
             }
-            fn ids_of_the_loaded_streams(&self) -> Vec<String> {
+            fn ids_of_the_loaded_projects(&self) -> Vec<String> {
                 vec![$crate::control_plane_stub_support::STUB_PROJECT_ID.to_string()]
             }
             fn open_project(
@@ -665,10 +665,10 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_stream {
             ) -> ::tokio::sync::broadcast::Receiver<String> {
                 ::tokio::sync::broadcast::channel(1).1
             }
-            fn forget_the_stream_of_a_deleted_stream_asset(
+            fn forget_the_comp_of_a_deleted_comp_asset(
                 &self,
                 _project: ::uuid::Uuid,
-                _stream_asset: ::uuid::Uuid,
+                _comp_asset: ::uuid::Uuid,
             ) -> ::streamlib::sdk::error::Result<Option<String>> {
                 Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_project_action(
                     "delete_asset",
@@ -690,22 +690,22 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_stream {
                     "delete_project",
                 ))
             }
-            fn show_the_stream_of_a_stream_asset_under(
+            fn show_the_comp_of_a_comp_asset_under(
                 &self,
                 _project: ::uuid::Uuid,
-                _stream_asset: ::uuid::Uuid,
+                _comp_asset: ::uuid::Uuid,
                 _display_name: &str,
             ) -> Option<String> {
                 None
             }
-            fn load_the_stream_of_a_created_stream_asset(
+            fn load_the_comp_of_a_created_comp_asset(
                 &self,
                 _project_directory: &::std::path::Path,
-                _stream_asset: ::uuid::Uuid,
+                _comp_asset: ::uuid::Uuid,
             ) -> Option<::streamlib::sdk::runtime::ProjectActionQueued> {
                 None
             }
-            fn bring_the_streams_the_project_runs_as_its_own_in_line_with_what_it_places(
+            fn bring_the_projects_the_project_runs_as_its_own_in_line_with_what_it_places(
                 &self,
                 _project_directory: &::std::path::Path,
             ) -> Option<::streamlib::sdk::runtime::ProjectActionQueued> {
@@ -724,12 +724,12 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_stream {
                 vec![::streamlib::sdk::runtime::OpenProjectListing {
                     project_id: $crate::control_plane_stub_support::STUB_PROJECT_ID.to_string(),
                     display_name: $crate::control_plane_stub_support::STUB_PROJECT_ID.to_string(),
-                    stream_location: Some(::streamlib::sdk::runtime::ProjectLocation {
+                    project_location: Some(::streamlib::sdk::runtime::ProjectLocation {
                         project_directory: ::std::path::PathBuf::from(
                             $crate::control_plane_stub_support::STUB_PROJECT_DIRECTORY,
                         ),
                         project: $crate::control_plane_stub_support::STUB_PROJECT,
-                        stream_asset: $crate::control_plane_stub_support::STUB_STREAM_ASSET,
+                        comp_asset: $crate::control_plane_stub_support::STUB_COMP_ASSET,
                     }),
                     state: ::streamlib::sdk::runtime::OpenProjectListingState::Running,
                     node_count: None,
@@ -739,7 +739,7 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_stream {
                     ),
                     capture_devices_whose_access_was_never_asked_for: Vec::new(),
                     project_action_under_way: None,
-                    stream_time_held: false,
+                    project_time_held: false,
                 }]
             }
             fn set_project_clock_scale(
@@ -803,7 +803,7 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_stream {
     };
 }
 
-pub(crate) use a_stub_runtime_loading_this_stub_as_its_only_stream;
+pub(crate) use a_stub_runtime_loading_this_stub_as_its_only_project;
 
 mod graph_mutations_recorded_by_a_stub;
 pub(crate) use graph_mutations_recorded_by_a_stub::{
@@ -876,12 +876,12 @@ impl<S: ::tracing::Subscriber> ::tracing_subscriber::layer::Layer<S> for Capture
     }
 }
 
-/// The real router over `operations_on_the_loaded_streams`, served on a
+/// The real router over `operations_on_the_loaded_projects`, served on a
 /// local API socket at `local_api_socket_path` until the returned server is
 /// dropped.
 pub(crate) fn serve_the_control_plane_router_at(
-    operations_on_the_loaded_streams: ::std::sync::Arc<
-        dyn ::streamlib::sdk::runtime::OperationsOnTheStreamsLoadedInThisRuntime,
+    operations_on_the_loaded_projects: ::std::sync::Arc<
+        dyn ::streamlib::sdk::runtime::OperationsOnTheProjectsLoadedInThisRuntime,
     >,
     local_api_socket_path: &::std::path::Path,
 ) -> crate::local_api_socket::RunningLocalApiSocketServer {
@@ -890,7 +890,7 @@ pub(crate) fn serve_the_control_plane_router_at(
         .serve_router(
             |local_api_stopping_token| {
                 crate::handlers::build_router(
-                    operations_on_the_loaded_streams,
+                    operations_on_the_loaded_projects,
                     local_api_stopping_token,
                 )
                 .local_api_socket_router
@@ -909,10 +909,10 @@ pub(crate) struct LocalApiServedOnAFreshSocket {
 }
 
 impl LocalApiServedOnAFreshSocket {
-    /// Over `operations_on_the_loaded_streams`.
+    /// Over `operations_on_the_loaded_projects`.
     pub(crate) fn over(
-        operations_on_the_loaded_streams: ::std::sync::Arc<
-            dyn ::streamlib::sdk::runtime::OperationsOnTheStreamsLoadedInThisRuntime,
+        operations_on_the_loaded_projects: ::std::sync::Arc<
+            dyn ::streamlib::sdk::runtime::OperationsOnTheProjectsLoadedInThisRuntime,
         >,
     ) -> Self {
         // Owner-only by an explicit chmod: a plain temp directory made while
@@ -924,7 +924,7 @@ impl LocalApiServedOnAFreshSocket {
         let local_api_socket_path = socket_directory.path().join("local-api.sock");
         Self {
             running_server: Some(serve_the_control_plane_router_at(
-                operations_on_the_loaded_streams,
+                operations_on_the_loaded_projects,
                 &local_api_socket_path,
             )),
             local_api_socket_path,

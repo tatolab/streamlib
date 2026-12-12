@@ -13,7 +13,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Once};
 use std::time::{Duration, Instant};
-use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_stream_of_the_test_project_at;
+use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 use parking_lot::Mutex;
@@ -21,14 +21,14 @@ use serial_test::serial;
 use streamlib::sdk::graph_snapshot::GraphSnapshot;
 use streamlib::sdk::iceoryx2::{InputMailboxes, OutputWriter};
 use streamlib::sdk::nodes::NODE_REGISTRY;
-use streamlib::sdk::runtime::{LoadedStreamInThisRuntime, Runner};
+use streamlib::sdk::runtime::{LoadedProjectInThisRuntime, Runner};
 use streamlib_engine::core::{ProjectClockSpec, Result, RuntimeContextLimitedAccess};
 
 /// Stream nanoseconds per step, and the source's interval.
 const STEP_NS: u64 = 50_000_000;
 
 /// The steps the stream runs before it stops itself.
-const STEPS_THE_STREAM_RUNS: u64 = 12;
+const STEPS_THE_PROJECT_RUNS: u64 = 12;
 
 /// How long the middle node takes over each message, on the machine clock.
 const MIDDLE_NODE_MACHINE_TIME_PER_MESSAGE: Duration = Duration::from_millis(5);
@@ -177,14 +177,14 @@ fn load(
     runner: &Runner,
     project_directory: &Path,
     graph_document: serde_json::Value,
-) -> Result<Arc<LoadedStreamInThisRuntime>> {
-    let stream_name = graph_document["project_id"]
+) -> Result<Arc<LoadedProjectInThisRuntime>> {
+    let comp_name = graph_document["project_id"]
         .as_str()
         .expect("a test's graph document names its stream")
         .to_owned();
-    runner.load_stream_from_graph_snapshot(
+    runner.load_comp_from_graph_snapshot(
         &GraphSnapshot::from_graph_document(graph_document).expect("a graph document is a graph"),
-        options_loading_a_stream_of_the_test_project_at(project_directory, &stream_name),
+        options_loading_a_comp_of_the_test_project_at(project_directory, &comp_name),
     )
 }
 
@@ -216,7 +216,7 @@ fn a_tick_chain_on(clock: ProjectClockSpec, stream: &str) -> serde_json::Value {
     })
 }
 
-fn wait_for_the_stream_to_end(stream: &LoadedStreamInThisRuntime, budget: Duration) {
+fn wait_for_the_project_to_end(stream: &LoadedProjectInThisRuntime, budget: Duration) {
     let ends_by = Instant::now() + budget;
     while !stream.has_ended() {
         assert!(
@@ -229,7 +229,7 @@ fn wait_for_the_stream_to_end(stream: &LoadedStreamInThisRuntime, budget: Durati
 
 #[test]
 #[serial]
-fn a_stepped_stream_runs_exactly_its_steps_faster_than_real_time_stamped_on_each_step() {
+fn a_stepped_project_runs_exactly_its_steps_faster_than_real_time_stamped_on_each_step() {
     register_the_test_nodes();
     TICKS_THE_SINK_TOOK.lock().clear();
     let project_directory =
@@ -245,7 +245,7 @@ fn a_stepped_stream_runs_exactly_its_steps_faster_than_real_time_stamped_on_each
             "clock": serde_json::to_value(ProjectClockSpec::Stepped {
                 step_ns: STEP_NS,
                 pace: None,
-                stop_after_steps: Some(STEPS_THE_STREAM_RUNS),
+                stop_after_steps: Some(STEPS_THE_PROJECT_RUNS),
             }).expect("a clock spec serializes"),
             "nodes": [
                 {"name": "source", "type": SteppedTickSource::node_class_import_path().as_str()},
@@ -260,7 +260,7 @@ fn a_stepped_stream_runs_exactly_its_steps_faster_than_real_time_stamped_on_each
     )
     .expect("a stepped stream of native nodes loads");
     stream.start().expect("the stepped stream starts");
-    wait_for_the_stream_to_end(&stream, Duration::from_secs(30));
+    wait_for_the_project_to_end(&stream, Duration::from_secs(30));
     let ran_for = started.elapsed();
 
     let ticks_the_sink_took = TICKS_THE_SINK_TOOK.lock().clone();
@@ -269,7 +269,7 @@ fn a_stepped_stream_runs_exactly_its_steps_faster_than_real_time_stamped_on_each
             .iter()
             .map(|(tick, _)| *tick)
             .collect::<Vec<_>>(),
-        (0..STEPS_THE_STREAM_RUNS).collect::<Vec<_>>(),
+        (0..STEPS_THE_PROJECT_RUNS).collect::<Vec<_>>(),
         "one tick per step, each relayed and taken, none dropped"
     );
     let first_stamp = ticks_the_sink_took[0].1;
@@ -280,17 +280,17 @@ fn a_stepped_stream_runs_exactly_its_steps_faster_than_real_time_stamped_on_each
             "tick {tick} carries its step's time: {ticks_the_sink_took:?}"
         );
     }
-    let the_steps_in_real_time = Duration::from_nanos(STEP_NS * STEPS_THE_STREAM_RUNS);
+    let the_steps_in_real_time = Duration::from_nanos(STEP_NS * STEPS_THE_PROJECT_RUNS);
     assert!(
         ran_for < the_steps_in_real_time,
-        "{STEPS_THE_STREAM_RUNS} unpaced steps took {ran_for:?}, no faster than the \
+        "{STEPS_THE_PROJECT_RUNS} unpaced steps took {ran_for:?}, no faster than the \
          {the_steps_in_real_time:?} they span"
     );
 }
 
 #[test]
 #[serial]
-fn a_paced_stepped_stream_takes_its_steps_share_of_real_time() {
+fn a_paced_stepped_project_takes_its_steps_share_of_real_time() {
     register_the_test_nodes();
     TICKS_THE_SINK_TOOK.lock().clear();
     let project_directory =
@@ -305,7 +305,7 @@ fn a_paced_stepped_stream_takes_its_steps_share_of_real_time() {
             "clock": serde_json::to_value(ProjectClockSpec::Stepped {
                 step_ns: STEP_NS,
                 pace: Some(2.0),
-                stop_after_steps: Some(STEPS_THE_STREAM_RUNS),
+                stop_after_steps: Some(STEPS_THE_PROJECT_RUNS),
             }).expect("a clock spec serializes"),
             "nodes": [
                 {"name": "source", "type": SteppedTickSource::node_class_import_path().as_str()},
@@ -321,25 +321,25 @@ fn a_paced_stepped_stream_takes_its_steps_share_of_real_time() {
     .expect("a paced stepped stream loads");
     stream.start().expect("the paced stream starts");
     let started = Instant::now();
-    wait_for_the_stream_to_end(&stream, Duration::from_secs(30));
+    wait_for_the_project_to_end(&stream, Duration::from_secs(30));
     let ran_for = started.elapsed();
 
     let the_steps_at_twice_real_time =
-        Duration::from_nanos(STEP_NS * (STEPS_THE_STREAM_RUNS - 1) / 2);
+        Duration::from_nanos(STEP_NS * (STEPS_THE_PROJECT_RUNS - 1) / 2);
     assert!(
         ran_for >= the_steps_at_twice_real_time,
-        "{STEPS_THE_STREAM_RUNS} steps paced at 2× took {ran_for:?}, under \
+        "{STEPS_THE_PROJECT_RUNS} steps paced at 2× took {ran_for:?}, under \
          {the_steps_at_twice_real_time:?}"
     );
     assert_eq!(
         TICKS_THE_SINK_TOOK.lock().len() as u64,
-        STEPS_THE_STREAM_RUNS
+        STEPS_THE_PROJECT_RUNS
     );
 }
 
 #[test]
 #[serial]
-fn a_node_that_paces_itself_fails_a_stepped_stream_naming_it() {
+fn a_node_that_paces_itself_fails_a_stepped_project_naming_it() {
     register_the_test_nodes();
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
@@ -367,7 +367,7 @@ fn a_node_that_paces_itself_fails_a_stepped_stream_naming_it() {
         refusal.contains("`camera`") && refusal.contains("clock steps"),
         "the refusal names the node and why: {refusal}"
     );
-    wait_for_the_stream_to_end(&stream, Duration::from_secs(30));
+    wait_for_the_project_to_end(&stream, Duration::from_secs(30));
 }
 
 #[test]
@@ -387,7 +387,7 @@ fn a_continuous_consumer_slower_than_the_steps_takes_what_waited_for_it_at_its_d
             "clock": serde_json::to_value(ProjectClockSpec::Stepped {
                 step_ns: STEP_NS,
                 pace: None,
-                stop_after_steps: Some(STEPS_THE_STREAM_RUNS),
+                stop_after_steps: Some(STEPS_THE_PROJECT_RUNS),
             }).expect("a clock spec serializes"),
             "nodes": [
                 {"name": "source", "type": SteppedTickSource::node_class_import_path().as_str()},
@@ -400,12 +400,12 @@ fn a_continuous_consumer_slower_than_the_steps_takes_what_waited_for_it_at_its_d
     )
     .expect("a stepped stream with a slow continuous consumer loads");
     stream.start().expect("the stream starts");
-    wait_for_the_stream_to_end(&stream, Duration::from_secs(30));
+    wait_for_the_project_to_end(&stream, Duration::from_secs(30));
 
     let batches = TICK_BATCHES_THE_SLOW_SINK_TOOK.lock().clone();
     assert_eq!(
         batches.len() as u64,
-        STEPS_THE_STREAM_RUNS.div_ceil(3),
+        STEPS_THE_PROJECT_RUNS.div_ceil(3),
         "the sink runs every third step: {batches:?}"
     );
     assert_eq!(
@@ -417,7 +417,7 @@ fn a_continuous_consumer_slower_than_the_steps_takes_what_waited_for_it_at_its_d
 
 #[test]
 #[serial]
-fn nodes_paced_by_real_time_load_in_a_stepped_stream_and_never_hold_its_steps() {
+fn nodes_paced_by_real_time_load_in_a_stepped_project_and_never_hold_its_steps() {
     register_the_test_nodes();
     TICKS_THE_SINK_TOOK.lock().clear();
     TICKS_THE_REAL_TIME_SINK_TOOK.store(0, Ordering::Relaxed);
@@ -433,7 +433,7 @@ fn nodes_paced_by_real_time_load_in_a_stepped_stream_and_never_hold_its_steps() 
             "clock": serde_json::to_value(ProjectClockSpec::Stepped {
                 step_ns: STEP_NS,
                 pace: None,
-                stop_after_steps: Some(STEPS_THE_STREAM_RUNS),
+                stop_after_steps: Some(STEPS_THE_PROJECT_RUNS),
             }).expect("a clock spec serializes"),
             "nodes": [
                 {"name": "source", "type": SteppedTickSource::node_class_import_path().as_str()},
@@ -456,14 +456,14 @@ fn nodes_paced_by_real_time_load_in_a_stepped_stream_and_never_hold_its_steps() 
     stream
         .wait_until_every_node_is_running(Duration::from_secs(10))
         .expect("a manual node paced by real time runs in a stepped stream");
-    wait_for_the_stream_to_end(&stream, Duration::from_secs(30));
+    wait_for_the_project_to_end(&stream, Duration::from_secs(30));
     let ran_for = started.elapsed();
 
     let held_by_the_slow_live_node =
-        REAL_TIME_PACED_NODE_MACHINE_TIME_PER_CALL * STEPS_THE_STREAM_RUNS as u32;
+        REAL_TIME_PACED_NODE_MACHINE_TIME_PER_CALL * STEPS_THE_PROJECT_RUNS as u32;
     assert!(
         ran_for < held_by_the_slow_live_node / 2,
-        "{STEPS_THE_STREAM_RUNS} unpaced steps took {ran_for:?} beside a node paced by real time \
+        "{STEPS_THE_PROJECT_RUNS} unpaced steps took {ran_for:?} beside a node paced by real time \
          taking {REAL_TIME_PACED_NODE_MACHINE_TIME_PER_CALL:?} a call"
     );
     let ticks_the_sink_took = TICKS_THE_SINK_TOOK.lock().clone();
@@ -472,7 +472,7 @@ fn nodes_paced_by_real_time_load_in_a_stepped_stream_and_never_hold_its_steps() 
             .iter()
             .map(|(tick, _)| *tick)
             .collect::<Vec<_>>(),
-        (0..STEPS_THE_STREAM_RUNS).collect::<Vec<_>>(),
+        (0..STEPS_THE_PROJECT_RUNS).collect::<Vec<_>>(),
         "the step chain runs every step: {ticks_the_sink_took:?}"
     );
     assert!(
@@ -483,7 +483,7 @@ fn nodes_paced_by_real_time_load_in_a_stepped_stream_and_never_hold_its_steps() 
 
 #[test]
 #[serial]
-fn a_stream_scaled_above_real_time_runs_its_steps_at_the_scale_stamped_on_each_step() {
+fn a_project_scaled_above_real_time_runs_its_steps_at_the_scale_stamped_on_each_step() {
     register_the_test_nodes();
     TICKS_THE_SINK_TOOK.lock().clear();
     let project_directory =
@@ -534,7 +534,7 @@ fn a_stream_scaled_above_real_time_runs_its_steps_at_the_scale_stamped_on_each_s
 
 #[test]
 #[serial]
-fn a_live_rescale_across_real_time_moves_a_running_stream_into_its_steps_and_out() {
+fn a_live_rescale_across_real_time_moves_a_running_project_into_its_steps_and_out() {
     register_the_test_nodes();
     TICKS_THE_SINK_TOOK.lock().clear();
     let project_directory =
@@ -671,7 +671,7 @@ fn a_scale_above_real_time_is_refused_naming_a_node_that_paces_itself() {
 
 #[test]
 #[serial]
-fn a_node_that_paces_itself_fails_a_stream_scaled_above_real_time_naming_it() {
+fn a_node_that_paces_itself_fails_a_project_scaled_above_real_time_naming_it() {
     register_the_test_nodes();
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
@@ -699,5 +699,5 @@ fn a_node_that_paces_itself_fails_a_stream_scaled_above_real_time_naming_it() {
         refusal.contains("`camera`") && refusal.contains("clock steps"),
         "the refusal names the node and why: {refusal}"
     );
-    wait_for_the_stream_to_end(&stream, Duration::from_secs(30));
+    wait_for_the_project_to_end(&stream, Duration::from_secs(30));
 }

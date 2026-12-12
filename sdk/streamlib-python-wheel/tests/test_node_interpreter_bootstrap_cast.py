@@ -52,7 +52,7 @@ def a_request_file(directory: Path, input_port: str, saved_value: Any) -> str:
     return str(request_file)
 
 
-def test_the_samples_own_conversion_casts_a_saved_value_out_of_stream(tmp_path: Path):
+def test_the_samples_own_conversion_casts_a_saved_value_out_of_project(tmp_path: Path):
     """The `every-pin-kind` sample's `LevelAsPercent` casts a saved 0.1 into the String `10%`,
     its body run once with no stream started.
 

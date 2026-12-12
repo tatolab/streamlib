@@ -14,8 +14,8 @@ impl ControlOperationDispatcher {
         describe_project_action_request: OneProjectActionRequest,
     ) -> Result<ControlOperationAnswer, ControlOperationRefusal> {
         let OneProjectActionRequest { action } = describe_project_action_request;
-        self.a_project_action_off_the_async_runtime(move |operations_on_the_loaded_streams| {
-            operations_on_the_loaded_streams.describe_project_action(&action)
+        self.a_project_action_off_the_async_runtime(move |operations_on_the_loaded_projects| {
+            operations_on_the_loaded_projects.describe_project_action(&action)
         })
         .await
         .map(|project_action| {
@@ -30,8 +30,8 @@ impl ControlOperationDispatcher {
         cancel_project_action_request: OneProjectActionRequest,
     ) -> Result<ControlOperationAnswer, ControlOperationRefusal> {
         let OneProjectActionRequest { action } = cancel_project_action_request;
-        self.a_project_action_off_the_async_runtime(move |operations_on_the_loaded_streams| {
-            operations_on_the_loaded_streams.cancel_project_action(&action)
+        self.a_project_action_off_the_async_runtime(move |operations_on_the_loaded_projects| {
+            operations_on_the_loaded_projects.cancel_project_action(&action)
         })
         .await
         .map(|project_action| {

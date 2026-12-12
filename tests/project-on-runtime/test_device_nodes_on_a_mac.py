@@ -125,7 +125,7 @@ class DeviceStreamOnAMac:
 
     def __init__(self, tatolabd: TatolabdUnderTest) -> None:
         self.tatolabd = tatolabd
-        self.project_id = tatolabd.await_the_latest_stream_loaded()
+        self.project_id = tatolabd.await_the_latest_project_loaded()
         self.local_api = tatolabd.local_api_client()
         graph = self.local_api.await_every_node_running(
             project=self.project_id, timeout=EVERY_NODE_RUNNING_TIMEOUT_SECONDS
@@ -221,15 +221,15 @@ class DeviceStreamOnAMac:
 
 @pytest.fixture
 def start_a_device_stream_on_a_mac(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ) -> "Iterator[Callable[[Any], DeviceStreamOnAMac]]":
     started: "list[DeviceStreamOnAMac]" = []
 
-    def start(stream_function: Any) -> DeviceStreamOnAMac:
+    def start(project_function: Any) -> DeviceStreamOnAMac:
         # Every such stream holds a microphone left unnamed, which opens the default input as the
         # stream starts: skip before, never after, an iPhone's microphone is opened.
         the_default_input_unless_an_iphone_carries_it()
-        started.append(DeviceStreamOnAMac(start_tatolabd_running_stream(stream_function)))
+        started.append(DeviceStreamOnAMac(start_tatolabd_running_project(project_function)))
         return started[-1]
 
     yield start
@@ -466,7 +466,7 @@ def plug_the_replugged_camera_in(local_api: Any, project_id: str) -> None:
 @pytest.mark.requires_gpu
 @pytest.mark.rig_only_capability(reason="a camera")
 def test_a_camera_node_that_failed_with_its_camera_unplugged_runs_once_it_is_plugged_in(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
     """The camera is a Tato Studio Camera one that exists only while a `VirtualCameraSink` named
     for it runs, so plugging it in is adding that sink to the stream.
@@ -474,8 +474,8 @@ def test_a_camera_node_that_failed_with_its_camera_unplugged_runs_once_it_is_plu
     Mental-revert: a camera node whose helper never serves its main run loop never sees a camera
     that appears after its first look, and stays missing; one the runtime never opens again stays
     failed."""
-    tatolabd = start_tatolabd_running_stream(a_camera_naming_the_replugged_camera)
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    tatolabd = start_tatolabd_running_project(a_camera_naming_the_replugged_camera)
+    project_id = tatolabd.await_the_latest_project_loaded()
     local_api = tatolabd.local_api_client()
     listed = local_api.call_tool("list_video_capture_devices", {})
     assert REPLUGGED_CAMERA_DEVICE_ID not in [device["id"] for device in listed["devices"]], (
@@ -508,10 +508,10 @@ def test_a_camera_node_that_failed_with_its_camera_unplugged_runs_once_it_is_plu
     graph = local_api.await_every_node_running(
         project=project_id, timeout=EVERY_NODE_RUNNING_TIMEOUT_SECONDS
     )
-    (listed_stream,) = [
+    (listed_project,) = [
         listed for listed in local_api.list_open_projects() if listed["project_id"] == project_id
     ]
-    assert listed_stream["condition"]["diagnostics"] == [], listed_stream["condition"]
+    assert listed_project["condition"]["diagnostics"] == [], listed_project["condition"]
     (camera,) = [node for node in graph["nodes"] if node["name"] == CAMERA_NODE_NAME]
     assert camera["components"]["helper_process_restarts"]["restart_count"] == 0, camera
     tatolabd.interrupt()
@@ -534,15 +534,15 @@ def pull_the_replugged_camera_out(local_api: Any, project_id: str) -> None:
 @pytest.mark.requires_gpu
 @pytest.mark.rig_only_capability(reason="a camera")
 def test_a_running_camera_pulled_out_shows_it_missing_and_runs_again_once_plugged_back_in(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
     """The camera is plugged in once the stream runs, pulled out while the node captures from it,
     and plugged back in.
 
     Mental-revert: a capture that only logs its camera going stays on a session that delivers
     nothing, and the node stays running with no diagnostic and is never opened again."""
-    tatolabd = start_tatolabd_running_stream(a_camera_naming_the_replugged_camera)
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    tatolabd = start_tatolabd_running_project(a_camera_naming_the_replugged_camera)
+    project_id = tatolabd.await_the_latest_project_loaded()
     local_api = tatolabd.local_api_client()
     plug_the_replugged_camera_in(local_api, project_id)
     tatolabd.await_stderr_containing(
@@ -571,10 +571,10 @@ def test_a_running_camera_pulled_out_shows_it_missing_and_runs_again_once_plugge
     graph = local_api.await_every_node_running(
         project=project_id, timeout=EVERY_NODE_RUNNING_TIMEOUT_SECONDS
     )
-    (listed_stream,) = [
+    (listed_project,) = [
         listed for listed in local_api.list_open_projects() if listed["project_id"] == project_id
     ]
-    assert listed_stream["condition"]["diagnostics"] == [], listed_stream["condition"]
+    assert listed_project["condition"]["diagnostics"] == [], listed_project["condition"]
     (camera,) = [node for node in graph["nodes"] if node["name"] == CAMERA_NODE_NAME]
     assert camera["components"]["helper_process_restarts"]["restart_count"] == 0, camera
     tatolabd.interrupt()

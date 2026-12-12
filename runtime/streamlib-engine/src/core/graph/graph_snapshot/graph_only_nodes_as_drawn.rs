@@ -14,7 +14,7 @@ use crate::core::graph::graph_variable_resolution::{
 };
 use crate::core::graph::{cast_exposed_name_to_url_safe, node_names_listed_for_a_refusal};
 use crate::core::json_schema::{GraphResponse, LabeledNodeGroup, LinkPortRefOutput};
-use crate::core::nodes::NodeTypesOneStreamResolves;
+use crate::core::nodes::NodeTypesOneProjectResolves;
 use crate::core::{Error, PortDirection, Result};
 
 use super::{
@@ -235,7 +235,7 @@ impl GraphSnapshotWithGraphOnlyNodesResolved {
     /// refused as `validate` refuses it when the graph holding none of its links does not pass.
     pub fn validated_setting_aside_each_link_it_refuses(
         mut self,
-        node_types: &NodeTypesOneStreamResolves,
+        node_types: &NodeTypesOneProjectResolves,
     ) -> Result<Self> {
         let Err(refusal) = self.validate(node_types) else {
             return Ok(self);
@@ -262,7 +262,7 @@ impl GraphSnapshotWithGraphOnlyNodesResolved {
     /// of that graph, or an output port one of its nodes has, whether or not
     /// a get reads it, and that each interface port is linked to ports of its
     /// type.
-    pub fn validate(&self, node_types: &NodeTypesOneStreamResolves) -> Result<()> {
+    pub fn validate(&self, node_types: &NodeTypesOneProjectResolves) -> Result<()> {
         let graph = &self.graph_the_runtime_runs;
         graph.validate_a_graph_holding_no_graph_only_node(node_types)?;
         self.graph_only_nodes_as_drawn

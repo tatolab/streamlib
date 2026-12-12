@@ -14,11 +14,11 @@ use crate::core::graph::{
     cast_exposed_name_to_url_safe, config_keys_of_a_node_type_holding_a_node_reference,
     config_node_reference_edges_of_one_node,
 };
-use crate::core::nodes::{NodeSpec, NodeState, NodeTypesOneStreamResolves};
+use crate::core::nodes::{NodeSpec, NodeState, NodeTypesOneProjectResolves};
 
 impl<'a> TraversalSourceMut<'a> {
     pub fn add_v(self, spec: NodeSpec) -> Result<NodeTraversalMut<'a>> {
-        let node_types = self.node_types_this_stream_resolves;
+        let node_types = self.node_types_this_project_resolves;
         let resolved_ports = node_types.port_info(&spec.name);
 
         let registry_miss = resolved_ports.is_none();
@@ -32,8 +32,8 @@ impl<'a> TraversalSourceMut<'a> {
             spec.display_name.as_deref(),
             &spec.name,
         )?;
-        node_types.refuse_a_node_this_stream_cannot_add(&name, &spec.name, &spec.input_values)?;
-        if node_types.is_a_view_type_of_this_streams_project(&spec.name)
+        node_types.refuse_a_node_this_project_cannot_add(&name, &spec.name, &spec.input_values)?;
+        if node_types.is_a_view_type_of_this_comps_project(&spec.name)
             && let Some(holder) = self
                 .graph
                 .node_weights()
@@ -157,7 +157,7 @@ impl TraversalSourceMut<'_> {
                 &node.display_name,
                 &node.input_values,
                 config_keys_of_a_node_type_holding_a_node_reference(
-                    self.node_types_this_stream_resolves,
+                    self.node_types_this_project_resolves,
                     &node.node_type,
                 ),
             )? {
@@ -185,7 +185,7 @@ impl TraversalSourceMut<'_> {
 /// identity grammar used to carry — the engine holds the path opaque, and a
 /// default name is not a reason to start parsing it.
 fn default_display_name_for(
-    node_types: &NodeTypesOneStreamResolves,
+    node_types: &NodeTypesOneProjectResolves,
     node_class_import_path: &NodeClassImportPath,
 ) -> String {
     node_types
@@ -231,7 +231,7 @@ fn the_requested_node_name_unless_taken(
 pub(crate) fn the_name_a_new_node_takes(
     graph: &DiGraph<GraphNode, Link>,
     node_names_the_graph_only_nodes_hold: &HashSet<String>,
-    node_types: &NodeTypesOneStreamResolves,
+    node_types: &NodeTypesOneProjectResolves,
     requested_name: Option<&str>,
     node_class_import_path: &NodeClassImportPath,
 ) -> Result<String> {
@@ -257,7 +257,7 @@ pub(crate) fn the_name_a_new_node_takes(
 /// it; a suffix is fitted by truncating the name before it, so the result stays within
 /// [`EXPOSED_NAME_MAXIMUM_LENGTH`].
 pub(crate) fn the_default_name_a_new_node_takes(
-    node_types: &NodeTypesOneStreamResolves,
+    node_types: &NodeTypesOneProjectResolves,
     node_class_import_path: &NodeClassImportPath,
     is_taken: impl Fn(&str) -> bool,
 ) -> Result<String> {

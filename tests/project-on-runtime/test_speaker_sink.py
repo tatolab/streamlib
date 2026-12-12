@@ -22,8 +22,8 @@ from collections.abc import Callable
 
 import pytest
 
-from block_wiring_streams import microphone_wired_straight_into_a_speaker
-from conftest import StreamRunWithNoVulkanDriverOutcome, TatolabdUnderTest
+from block_wiring_projects import microphone_wired_straight_into_a_speaker
+from conftest import ProjectRunWithNoVulkanDriverOutcome, TatolabdUnderTest
 from speaker_sink_streams import (
     SPEAKER_NODE_NAME,
     UNOPENABLE_DEVICE_ID,
@@ -68,7 +68,7 @@ def the_speakers_settled_window_contract(graph: dict, speaker_node_name: str) ->
 
 
 def test_node_name_defaults_to_the_type_name(
-    run_stream_on_tatolabd_with_no_vulkan_driver: "Callable[..., StreamRunWithNoVulkanDriverOutcome]",
+    run_stream_on_tatolabd_with_no_vulkan_driver: "Callable[..., ProjectRunWithNoVulkanDriverOutcome]",
 ):
     graph = run_graph_generator(one_speaker_sink_left_unnamed)
     assert [node["name"] for node in graph["nodes"]] == [SPEAKER_NODE_NAME]
@@ -78,7 +78,7 @@ def test_node_name_defaults_to_the_type_name(
 
 
 def test_the_speaker_declares_the_input_a_microphone_can_be_wired_to(
-    run_stream_on_tatolabd_with_no_vulkan_driver: "Callable[..., StreamRunWithNoVulkanDriverOutcome]",
+    run_stream_on_tatolabd_with_no_vulkan_driver: "Callable[..., ProjectRunWithNoVulkanDriverOutcome]",
 ):
     """The two audio nodes have to compose without an adapter between them,
     which is what makes one `comp_builder.connect(microphone.output("audio"),
@@ -96,7 +96,7 @@ def test_the_speaker_declares_the_input_a_microphone_can_be_wired_to(
     reason="the default microphone wired straight to the default speaker feeds back without headphones"
 )
 def test_a_microphone_wired_to_a_speaker_runs_and_plays_what_it_captured(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
     """The playback path end to end: the module's node class → its native half →
     the probed backend's playback stream, fed over a real link by the capture
@@ -109,8 +109,8 @@ def test_a_microphone_wired_to_a_speaker_runs_and_plays_what_it_captured(
     declares stereo, so the engine converts rather than refusing, and that
     disagreement is the case this asserts.
     """
-    tatolabd = start_tatolabd_running_stream(microphone_into_a_speaker_and_a_block_counting_probe)
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    tatolabd = start_tatolabd_running_project(microphone_into_a_speaker_and_a_block_counting_probe)
+    project_id = tatolabd.await_the_latest_project_loaded()
     local_api = tatolabd.local_api_client()
     local_api.await_every_node_running(
         project=project_id, timeout=PLAYBACK_READINESS_TIMEOUT_SECONDS
@@ -181,13 +181,13 @@ def test_a_microphone_wired_to_a_speaker_runs_and_plays_what_it_captured(
 
 @pytest.mark.requires_gpu
 def test_a_device_that_was_named_and_cannot_be_opened_is_refused_as_missing(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
     """Landing on a different device than the one named would be worse than failing, so the
     sink's open device, a computed value, fails its build as the device's refusal: the node
     runs no frame, and the stream's condition shows the device missing and names it."""
-    tatolabd = start_tatolabd_running_stream(speaker_sink_naming_an_unopenable_device)
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    tatolabd = start_tatolabd_running_project(speaker_sink_naming_an_unopenable_device)
+    project_id = tatolabd.await_the_latest_project_loaded()
     diagnostic = tatolabd.local_api_client().await_the_diagnostic_of_a_node(
         project=project_id,
         node_name=SPEAKER_NODE_NAME,

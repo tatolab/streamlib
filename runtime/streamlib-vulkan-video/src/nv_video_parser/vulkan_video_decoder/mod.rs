@@ -52,7 +52,7 @@ pub enum NalUnitType {
 #[repr(i32)]
 pub enum NvCodecError {
     NoError = 0,
-    NonCompliantStream = 1,
+    NonCompliantProject = 1,
 }
 
 // ---------------------------------------------------------------------------
@@ -409,14 +409,14 @@ pub trait VideoDecoderCodec {
 #[derive(Debug, Clone, Default)]
 pub struct BitstreamData {
     data: Vec<u8>,
-    stream_markers: Vec<u32>,
+    project_markers: Vec<u32>,
 }
 
 impl BitstreamData {
     pub fn new(capacity: usize) -> Self {
         Self {
             data: vec![0u8; capacity],
-            stream_markers: Vec::new(),
+            project_markers: Vec::new(),
         }
     }
 
@@ -473,20 +473,20 @@ impl BitstreamData {
         self.data[off] == 0 && self.data[off + 1] == 0 && self.data[off + 2] == 1
     }
 
-    pub fn add_stream_marker(&mut self, offset: u32) {
-        self.stream_markers.push(offset);
+    pub fn add_project_marker(&mut self, offset: u32) {
+        self.project_markers.push(offset);
     }
 
-    pub fn get_stream_markers_count(&self) -> usize {
-        self.stream_markers.len()
+    pub fn get_project_markers_count(&self) -> usize {
+        self.project_markers.len()
     }
 
-    pub fn reset_stream_markers(&mut self) {
-        self.stream_markers.clear();
+    pub fn reset_project_markers(&mut self) {
+        self.project_markers.clear();
     }
 
-    pub fn stream_markers(&self) -> &[u32] {
-        &self.stream_markers
+    pub fn project_markers(&self) -> &[u32] {
+        &self.project_markers
     }
 
     /// Resize the buffer, keeping existing data up to `copy_size`.
@@ -692,7 +692,7 @@ impl VulkanVideoDecoder {
         self.prev_seq_info = VkParserSequenceInfo::default();
         self.disp_info = std::array::from_fn(|_| NvVkPresentationInfo::default());
         self.pts_queue = std::array::from_fn(|_| PtsQueueEntry::default());
-        self.bitstream_data.reset_stream_markers();
+        self.bitstream_data.reset_project_markers();
         self.bit_bfr = !0u32;
         self.max_frame_buffers = 0;
         self.decoder_init_failed = false;
@@ -1024,7 +1024,7 @@ impl VulkanVideoDecoder {
                 self.bitstream_data_len = self.swap_bitstream_buffer(copy_offset, copy_size);
                 self.nalu.end_offset -= self.nalu.start_offset;
                 self.nalu.start_offset = 0;
-                self.bitstream_data.reset_stream_markers();
+                self.bitstream_data.reset_project_markers();
                 self.nalu_start_location = self.parsed_bytes - self.nalu.end_offset;
             }
 
@@ -1033,12 +1033,12 @@ impl VulkanVideoDecoder {
 
             match nal_type {
                 NalUnitType::Slice => {
-                    if self.bitstream_data.get_stream_markers_count() < MAX_SLICES {
-                        if self.bitstream_data.get_stream_markers_count() == 0 {
+                    if self.bitstream_data.get_project_markers_count() < MAX_SLICES {
+                        if self.bitstream_data.get_project_markers_count() == 0 {
                             self.frame_start_location = self.nalu_start_location;
                         }
                         self.bitstream_data
-                            .add_stream_marker(self.nalu.start_offset as u32);
+                            .add_project_marker(self.nalu.start_offset as u32);
                     }
                 }
                 NalUnitType::Unknown => {
@@ -1071,7 +1071,7 @@ impl VulkanVideoDecoder {
         codec: &mut impl VideoDecoderCodec,
         client: &mut impl VideoDecodeClient,
     ) {
-        if self.nalu.end_offset <= 3 || self.bitstream_data.get_stream_markers_count() == 0 {
+        if self.nalu.end_offset <= 3 || self.bitstream_data.get_project_markers_count() == 0 {
             return;
         }
 
@@ -1082,8 +1082,8 @@ impl VulkanVideoDecoder {
         self.picture_data.bitstream_data =
             self.bitstream_data.data_ptr()[..self.nalu.start_offset as usize].to_vec();
         self.picture_data.bitstream_data_len = self.nalu.start_offset as usize;
-        self.picture_data.num_slices = self.bitstream_data.get_stream_markers_count() as u32;
-        self.picture_data.slice_offsets = self.bitstream_data.stream_markers().to_vec();
+        self.picture_data.num_slices = self.bitstream_data.get_project_markers_count() as u32;
+        self.picture_data.slice_offsets = self.bitstream_data.project_markers().to_vec();
 
         if codec.begin_picture(self, &mut self.picture_data.clone()) {
             // Re-read the picture_data that begin_picture filled
@@ -1256,7 +1256,7 @@ impl VulkanVideoDecoder {
         self.nalu = NvVkNalUnit::default();
         self.prev_seq_info = VkParserSequenceInfo::default();
         self.pts_queue = std::array::from_fn(|_| PtsQueueEntry::default());
-        self.bitstream_data.reset_stream_markers();
+        self.bitstream_data.reset_project_markers();
         self.bit_bfr = !0u32;
         self.parsed_bytes = 0;
         self.nalu_start_location = 0;
@@ -1353,11 +1353,11 @@ impl VulkanVideoDecoder {
                 self.bitstream_data.copy_from_slice(curr_data, 0, data_size);
                 self.nalu_start_location = self.parsed_bytes;
                 self.parsed_bytes += data_size as i64;
-                self.bitstream_data.reset_stream_markers();
+                self.bitstream_data.reset_project_markers();
                 self.init_dbits();
                 if codec.parse_nal_unit(self) == NalUnitType::Slice {
                     self.frame_start_location = self.nalu_start_location;
-                    self.bitstream_data.add_stream_marker(0);
+                    self.bitstream_data.add_project_marker(0);
                     self.nalu.start_offset = self.nalu.end_offset;
                     if !pck.eop || (pck.eop && frames_in_pkt < 1) {
                         self.end_of_picture(codec, client);
@@ -1434,7 +1434,7 @@ impl VulkanVideoDecoder {
                         self.bitstream_data_len = self.swap_bitstream_buffer(copy_off, copy_size);
                         self.nalu.end_offset -= self.nalu.start_offset;
                         self.nalu.start_offset = 0;
-                        self.bitstream_data.reset_stream_markers();
+                        self.bitstream_data.reset_project_markers();
                         self.nalu_start_location = self.parsed_bytes - self.nalu.end_offset;
                     }
                 }
@@ -1498,7 +1498,7 @@ impl VulkanVideoDecoder {
             }
             self.nalu.end_offset = 0;
             self.nalu.start_offset = 0;
-            self.bitstream_data.reset_stream_markers();
+            self.bitstream_data.reset_project_markers();
             self.nalu_start_location = self.parsed_bytes;
             if pck.eos {
                 self.end_of_stream(codec);

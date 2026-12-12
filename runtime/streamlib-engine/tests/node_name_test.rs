@@ -18,16 +18,16 @@ use streamlib::sdk::descriptors::{PinDeclaration, PinType};
 use streamlib::sdk::error::Error;
 use streamlib::sdk::nodes::{NODE_REGISTRY, NodeSpec};
 use streamlib::sdk::runtime::Runner;
-use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_stream_of_the_test_project_at;
+use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 /// An empty stream loaded into `runner`, its project in `project_directory`.
-fn an_empty_stream_loaded_into(
+fn an_empty_project_loaded_into(
     runner: &Runner,
     project_directory: &std::path::Path,
-) -> std::sync::Arc<streamlib::sdk::runtime::LoadedStreamInThisRuntime> {
+) -> std::sync::Arc<streamlib::sdk::runtime::LoadedProjectInThisRuntime> {
     runner
-        .load_an_empty_stream(options_loading_a_stream_of_the_test_project_at(
+        .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
             project_directory,
             "main",
         ))
@@ -69,7 +69,7 @@ fn register_test_type_named(path_tail: &str, short_name: &str) -> NodeClassImpor
 
 /// Every node's name, in node-iteration order, as the graph JSON renders it.
 fn node_names_in_the_graph_json(
-    stream: &streamlib::sdk::runtime::LoadedStreamInThisRuntime,
+    stream: &streamlib::sdk::runtime::LoadedProjectInThisRuntime,
 ) -> Vec<String> {
     stream.to_json().expect("graph json")["nodes"]
         .as_array()
@@ -93,7 +93,7 @@ fn the_graph_json_carries_distinct_names_for_two_defaulted_nodes_of_one_type() {
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
 
-    let stream = an_empty_stream_loaded_into(&runner, project_directory.path());
+    let stream = an_empty_project_loaded_into(&runner, project_directory.path());
     stream
         .add_node(NodeSpec::new(camera.clone(), serde_json::json!({})))
         .unwrap();
@@ -117,7 +117,7 @@ fn the_read_back_name_is_the_cast_of_the_typed_one() {
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
 
-    let stream = an_empty_stream_loaded_into(&runner, project_directory.path());
+    let stream = an_empty_project_loaded_into(&runner, project_directory.path());
     let name = stream
         .add_node_reporting_its_name(
             NodeSpec::new(camera, serde_json::json!({})).with_display_name("Front Camera"),
@@ -138,7 +138,7 @@ fn a_typed_duplicate_is_refused_by_name_and_adds_nothing() {
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
 
-    let stream = an_empty_stream_loaded_into(&runner, project_directory.path());
+    let stream = an_empty_project_loaded_into(&runner, project_directory.path());
     stream
         .add_node(
             NodeSpec::new(camera.clone(), serde_json::json!({})).with_display_name("FrontCam"),
@@ -168,7 +168,7 @@ fn the_suffix_never_reaches_the_node_type() {
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
 
-    let stream = an_empty_stream_loaded_into(&runner, project_directory.path());
+    let stream = an_empty_project_loaded_into(&runner, project_directory.path());
     stream
         .add_node(NodeSpec::new(camera.clone(), serde_json::json!({})))
         .unwrap();
@@ -199,7 +199,7 @@ fn the_default_name_comes_from_the_descriptor_not_the_import_path() {
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
 
-    let stream = an_empty_stream_loaded_into(&runner, project_directory.path());
+    let stream = an_empty_project_loaded_into(&runner, project_directory.path());
     stream
         .add_node(NodeSpec::new(widgetron.clone(), serde_json::json!({})))
         .expect("the fixture type is registered");

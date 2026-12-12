@@ -40,7 +40,7 @@ impl FunctionNodeDeclaration {
             "state_fields",
             python_record_fields(python, &self.state_fields)?,
         )?;
-        declaration.set_item("stream_time_parameter", self.stream_time_parameter)?;
+        declaration.set_item("project_time_parameter", self.project_time_parameter)?;
         declaration.set_item("state_parameter", self.state_parameter)?;
         declaration.set_item("config_parameter", self.config_parameter)?;
         declaration.set_item("evaluate_entry_address", self.evaluate_entry as usize)?;

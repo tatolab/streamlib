@@ -8,7 +8,7 @@ use streamlib_control_contract::{
     SetGroupFieldsRequest, SetNodeInputValue, SetNodeInputValueRequest, SetNoteFieldsRequest,
     SetStudioFieldsRequest, TransactRequest, UnlockSubgraphRequest,
 };
-use streamlib_project_repository::{GRAPH_INTERFACE_VALUE_PORT_NAME, StreamGraphAction};
+use streamlib_project_repository::{CompGraphAction, GRAPH_INTERFACE_VALUE_PORT_NAME};
 
 use super::{
     ControlOperationAnswer, ControlOperationDispatcher, ControlOperationRefusal,
@@ -56,7 +56,7 @@ impl ControlOperationDispatcher {
         } = add_node_request;
         self.apply_a_graph_transaction(
             "add_node",
-            vec![StreamGraphAction::AddNode {
+            vec![CompGraphAction::AddNode {
                 comp: stream,
                 level: level.unwrap_or_default(),
                 node_type,
@@ -89,7 +89,7 @@ impl ControlOperationDispatcher {
         } = connect_request;
         self.apply_a_graph_transaction(
             "connect",
-            vec![StreamGraphAction::Connect {
+            vec![CompGraphAction::Connect {
                 comp: stream,
                 level: level.unwrap_or_default(),
                 source,
@@ -119,7 +119,7 @@ impl ControlOperationDispatcher {
         } = import_graph_generator_request;
         self.apply_a_graph_transaction(
             "import_graph_generator",
-            vec![StreamGraphAction::ImportGraphGenerator {
+            vec![CompGraphAction::ImportGraphGenerator {
                 comp: stream,
                 level: Vec::new(),
                 generator,
@@ -150,7 +150,7 @@ impl ControlOperationDispatcher {
         } = remove_node_request;
         self.apply_a_graph_transaction(
             "remove_node",
-            vec![StreamGraphAction::RemoveNode {
+            vec![CompGraphAction::RemoveNode {
                 comp: stream,
                 level: level.unwrap_or_default(),
                 node,
@@ -180,7 +180,7 @@ impl ControlOperationDispatcher {
         } = disconnect_request;
         self.apply_a_graph_transaction(
             "disconnect",
-            vec![StreamGraphAction::Disconnect {
+            vec![CompGraphAction::Disconnect {
                 comp: stream,
                 level: level.unwrap_or_default(),
                 source,
@@ -223,7 +223,7 @@ impl ControlOperationDispatcher {
         };
         self.apply_a_graph_transaction(
             ACTION_NAME,
-            vec![StreamGraphAction::SetNodeInputValue {
+            vec![CompGraphAction::SetNodeInputValue {
                 comp: stream,
                 level,
                 node,
@@ -256,7 +256,7 @@ impl ControlOperationDispatcher {
         } = rename_node_request;
         self.apply_a_graph_transaction(
             "rename_node",
-            vec![StreamGraphAction::RenameNode {
+            vec![CompGraphAction::RenameNode {
                 comp: stream,
                 level: level.unwrap_or_default(),
                 node,
@@ -287,7 +287,7 @@ impl ControlOperationDispatcher {
         } = set_studio_fields_request;
         self.apply_a_graph_transaction(
             "set_studio_fields",
-            vec![StreamGraphAction::SetStudioFields {
+            vec![CompGraphAction::SetStudioFields {
                 comp: stream,
                 level: level.unwrap_or_default(),
                 node,
@@ -320,7 +320,7 @@ impl ControlOperationDispatcher {
         } = add_group_request;
         self.apply_a_graph_transaction(
             "add_group",
-            vec![StreamGraphAction::AddGroup {
+            vec![CompGraphAction::AddGroup {
                 comp: stream,
                 level: level.unwrap_or_default(),
                 title,
@@ -355,7 +355,7 @@ impl ControlOperationDispatcher {
         } = set_group_fields_request;
         self.apply_a_graph_transaction(
             "set_group_fields",
-            vec![StreamGraphAction::SetGroupFields {
+            vec![CompGraphAction::SetGroupFields {
                 comp: stream,
                 level: level.unwrap_or_default(),
                 group,
@@ -388,7 +388,7 @@ impl ControlOperationDispatcher {
         } = collapse_selection_into_subgraph_request;
         self.apply_a_graph_transaction(
             "collapse_selection_into_subgraph",
-            vec![StreamGraphAction::CollapseSelectionIntoSubgraph {
+            vec![CompGraphAction::CollapseSelectionIntoSubgraph {
                 comp: stream,
                 level: level.unwrap_or_default(),
                 nodes,
@@ -419,7 +419,7 @@ impl ControlOperationDispatcher {
         } = unlock_subgraph_request;
         self.apply_a_graph_transaction(
             "unlock_subgraph",
-            vec![StreamGraphAction::UnlockSubgraph {
+            vec![CompGraphAction::UnlockSubgraph {
                 comp: stream,
                 level: level.unwrap_or_default(),
                 fragment,
@@ -449,7 +449,7 @@ impl ControlOperationDispatcher {
         } = add_note_request;
         self.apply_a_graph_transaction(
             "add_note",
-            vec![StreamGraphAction::AddNote {
+            vec![CompGraphAction::AddNote {
                 comp: stream,
                 level: Vec::new(),
                 text,
@@ -482,7 +482,7 @@ impl ControlOperationDispatcher {
         } = set_note_fields_request;
         self.apply_a_graph_transaction(
             "set_note_fields",
-            vec![StreamGraphAction::SetNoteFields {
+            vec![CompGraphAction::SetNoteFields {
                 comp: stream,
                 level: Vec::new(),
                 note,
@@ -513,7 +513,7 @@ impl ControlOperationDispatcher {
         } = remove_note_request;
         self.apply_a_graph_transaction(
             "remove_note",
-            vec![StreamGraphAction::RemoveNote {
+            vec![CompGraphAction::RemoveNote {
                 comp: stream,
                 level: Vec::new(),
                 note,
@@ -542,7 +542,7 @@ impl ControlOperationDispatcher {
         } = remove_group_request;
         self.apply_a_graph_transaction(
             "remove_group",
-            vec![StreamGraphAction::RemoveGroup {
+            vec![CompGraphAction::RemoveGroup {
                 comp: stream,
                 level: level.unwrap_or_default(),
                 group,

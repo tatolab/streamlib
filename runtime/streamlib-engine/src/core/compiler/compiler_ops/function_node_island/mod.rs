@@ -136,7 +136,7 @@ pub(crate) fn the_state_fields_of_a_function_node(
     node_type: &crate::core::descriptors::NodeClassImportPath,
 ) -> Vec<String> {
     graph
-        .node_types_this_stream_resolves()
+        .node_types_this_project_resolves()
         .descriptor(node_type)
         .map(|descriptor| descriptor.function_node_state_fields)
         .unwrap_or_default()

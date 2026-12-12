@@ -12,15 +12,15 @@ use streamlib_control_contract::{
     CheckLinkCandidates, CheckLinkCandidatesRequest, ControlOperation, LinkCandidatesAmong,
     LinkCandidatesFrom,
 };
-use streamlib_project_repository::StreamGraphActionLinkEnd;
+use streamlib_project_repository::CompGraphActionLinkEnd;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     GraphOnTheWire, LinkCandidateChecked, LinkCandidateEnd, LinkCandidateNotChecked,
     LinkCandidatesCheckResult, PinLinkOutcomeOnTheWire,
 };
 
+use crate::comp_graph_transaction_executor::{GraphRequestRefusal, GraphTransactionRefusal};
 use crate::control_operation_dispatcher::{ControlOperationDispatcher, ControlOperationRefusal};
 use crate::link_checked_before_it_is_made::{NoRunningGraphToCheckLinksOn, the_ports_of};
-use crate::stream_graph_transaction_executor::{GraphRequestRefusal, GraphTransactionRefusal};
 
 impl ControlOperationDispatcher {
     /// What `check_link` would answer for each link between the placed end `request` names and
@@ -66,8 +66,8 @@ impl ControlOperationDispatcher {
                 the_placed_ports_of(running_graph.rendered(), candidate_direction)
             }
             LinkCandidatesAmong::NodeTypePorts => self
-                .operations_on_the_loaded_streams
-                .node_catalog_of_the_stream_a_call_names(running_graph.project_id())
+                .operations_on_the_loaded_projects
+                .node_catalog_of_the_comp_a_call_names(running_graph.project_id())
                 .map_err(|refusal| {
                     ControlOperationRefusal::of_an_engine_error(method_name, &refusal)
                 })?
@@ -98,7 +98,7 @@ impl ControlOperationDispatcher {
         for end in &ends {
             match end {
                 LinkCandidateEnd::PlacedPort { node, port, member } => {
-                    let candidate = StreamGraphActionLinkEnd {
+                    let candidate = CompGraphActionLinkEnd {
                         node: node.clone(),
                         port: port.clone(),
                         member: member.clone(),

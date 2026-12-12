@@ -15,8 +15,8 @@ use crate::core::runtime::a_node_pacing_itself_written_as_one_function_for_a_tes
     WhatTheNodePacingItselfDid, forget_what_the_node_pacing_itself_did, hold_the_publishing_builds,
     the_node_type_pacing_itself, what_the_node_pacing_itself_did,
 };
-use crate::core::runtime::a_stream_of_one_node_for_a_test::{
-    AStreamOfOneNode, a_stream_of_one_node, once_it_holds, set_the_input, start,
+use crate::core::runtime::a_project_of_one_node_for_a_test::{
+    AProjectOfOneNode, a_project_of_one_node, once_it_holds, set_the_input, start,
 };
 
 /// The longest a set may take while a build is held, well under what a set waiting on the
@@ -24,17 +24,17 @@ use crate::core::runtime::a_stream_of_one_node_for_a_test::{
 const A_SET_RETURNS_WITHIN: Duration = Duration::from_secs(2);
 
 /// A stream holding one node pacing itself, its gain at its default, 1, started.
-fn a_started_stream_of_a_node_pacing_itself(
+fn a_started_project_of_a_node_pacing_itself(
     project_directory: &std::path::Path,
-) -> AStreamOfOneNode {
+) -> AProjectOfOneNode {
     let node_type = the_node_type_pacing_itself();
     forget_what_the_node_pacing_itself_did();
-    let played = a_stream_of_one_node(project_directory, node_type, Value::Null);
+    let played = a_project_of_one_node(project_directory, node_type, Value::Null);
     start(&played.stream);
     played
 }
 
-fn set_the_gain(played: &AStreamOfOneNode, gain: i32) {
+fn set_the_gain(played: &AProjectOfOneNode, gain: i32) {
     set_the_input(&played.stream, played.node, "gain", json!(gain));
 }
 
@@ -54,9 +54,9 @@ fn what_the_node_did_once_it_holds(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
 )]
-fn a_value_set_while_the_stream_plays_replaces_the_publishing_and_runs_the_body_once() {
+fn a_value_set_while_the_project_plays_replaces_the_publishing_and_runs_the_body_once() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let played = a_started_stream_of_a_node_pacing_itself(project_directory.path());
+    let played = a_started_project_of_a_node_pacing_itself(project_directory.path());
     what_the_node_did_once_it_holds(|did| did.gains_opened == [1]);
 
     set_the_gain(&played, 5);
@@ -81,7 +81,7 @@ fn a_value_set_while_the_stream_plays_replaces_the_publishing_and_runs_the_body_
 
 /// Set the gain on a thread of its own, failing the test, its builds let go as it unwinds, when
 /// the set has not returned within `A_SET_RETURNS_WITHIN`, rather than waiting on it forever.
-fn set_the_gain_or_fail_if_it_waits(played: &AStreamOfOneNode, gain: i32) {
+fn set_the_gain_or_fail_if_it_waits(played: &AProjectOfOneNode, gain: i32) {
     let (returned, set_returned) = std::sync::mpsc::channel();
     let stream = std::sync::Arc::clone(&played.stream);
     let node = played.node;
@@ -105,7 +105,7 @@ fn set_the_gain_or_fail_if_it_waits(played: &AStreamOfOneNode, gain: i32) {
 )]
 fn a_set_never_waits_on_a_build_of_a_node_pacing_itself() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let played = a_started_stream_of_a_node_pacing_itself(project_directory.path());
+    let played = a_started_project_of_a_node_pacing_itself(project_directory.path());
     what_the_node_did_once_it_holds(|did| did.gains_opened == [1]);
     let builds_held = hold_the_publishing_builds();
     set_the_gain_or_fail_if_it_waits(&played, 7);

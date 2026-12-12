@@ -35,7 +35,7 @@ from mcp.types import TextContent
 from conftest import PrivateMachineDirectories, TatolabdUnderTest
 from local_api_client import call_operation_tool_call
 from runtime_unit_under_test import REPOSITORY_ROOT, RuntimeUnitUnderTest
-from stream_runs_on_tatolabd import (
+from project_runs_on_tatolabd import (
     PROJECT_FILE_NAME,
     write_a_graph_document,
 )
@@ -53,7 +53,7 @@ RAISED_ON_PURPOSE = "the second stream's node module raised on purpose"
 
 NODE_MODULE_THAT_RAISES_AS_IT_IMPORTS = f'raise ValueError("{RAISED_ON_PURPOSE}")\n'
 
-SECOND_STREAM_WHOSE_NODE_MODULE_RAISES = {
+SECOND_PROJECT_WHOSE_NODE_MODULE_RAISES = {
     "nodes": [{"name": "raiser", "type": "nodes.raising_node:RaisingNode", "config": {}}],
     "links": [],
 }
@@ -190,17 +190,17 @@ def test_create_project_through_tatolab_mcp_runs_the_scaffold_under_its_folder_a
     (project_directory / "nodes" / "raising_node.py").write_text(
         NODE_MODULE_THAT_RAISES_AS_IT_IMPORTS, encoding="utf-8"
     )
-    write_a_graph_document(project_directory, "broken", SECOND_STREAM_WHOSE_NODE_MODULE_RAISES)
+    write_a_graph_document(project_directory, "broken", SECOND_PROJECT_WHOSE_NODE_MODULE_RAISES)
     queued_run = local_api.call_tool("reload_project", {"project_directory": str(project_directory)})
     run_once_ended = local_api.project_action_once_ended(queued_run["action"])
 
     assert run_once_ended["state"] == "done", run_once_ended
-    states_by_stream = {stream["project_id"]: stream["state"] for stream in run_once_ended["projects"]}
-    assert states_by_stream.pop(created["project_id"]) == "running", run_once_ended
-    [(broken_stream, broken_state)] = states_by_stream.items()
+    states_by_project = {stream["project_id"]: stream["state"] for stream in run_once_ended["projects"]}
+    assert states_by_project.pop(created["project_id"]) == "running", run_once_ended
+    [(broken_project, broken_state)] = states_by_project.items()
     assert broken_state == "failed", run_once_ended
     project_log = local_api.call_tool(
-        "logs", {"project_directory": str(project_directory), "project_id": broken_stream}
+        "logs", {"project_directory": str(project_directory), "project_id": broken_project}
     )
     assert any(RAISED_ON_PURPOSE in json.dumps(record) for record in project_log["records"]), (
         project_log
@@ -286,7 +286,7 @@ def test_create_project_with_no_network_and_empty_uv_caches_runs_the_starter_and
     assert_uv_made_a_venv_whose_interpreter_runs(project_directory)
 
 
-def test_create_project_with_no_directory_draws_an_adjective_noun_folder_under_the_streams_root(
+def test_create_project_with_no_directory_draws_an_adjective_noun_folder_under_the_comps_root(
     runtime_unit: RuntimeUnitUnderTest,
     private_machine_directories: PrivateMachineDirectories,
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
@@ -296,8 +296,8 @@ def test_create_project_with_no_directory_draws_an_adjective_noun_folder_under_t
     created = create_project_through_tatolab_mcp(runtime_unit, private_machine_directories, {})
 
     project_directory = Path(created["project_directory"])
-    streams_root = (private_machine_directories.machine_directories.root / "projects").resolve()
-    assert project_directory.parent == streams_root, created
+    projects_root = (private_machine_directories.machine_directories.root / "projects").resolve()
+    assert project_directory.parent == projects_root, created
     assert DRAWN_PROJECT_FOLDER_NAME.fullmatch(project_directory.name), created
     deadline = time.monotonic() + SCAFFOLD_WRITTEN_TIMEOUT_SECONDS
     while not (project_directory / ".gitignore").is_file():

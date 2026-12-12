@@ -48,14 +48,14 @@ use crate::core::compiler::node_thread_shutdown::{
 };
 use crate::core::context::RuntimeContext;
 use crate::core::error::{Error, Result};
-use crate::core::graph::input_values::LiveInputValuesOfAStream;
+use crate::core::graph::input_values::LiveInputValuesOfAProject;
 use crate::core::graph::{
     Graph, GraphEdgeWithComponents, GraphNodeWithComponents, Link, LinkState, LinkStateComponent,
     LinkUniqueId, NodeReadyBarrierHandle, NodeRunId, OutOfProcessLinkWireRepliesComponent,
     OutOfProcessLinkWiringComponent, StateComponent,
 };
-use crate::core::nodes::{NodeState, NodeTypesOneStreamResolves};
-use crate::core::pubsub::{LoadedStreamIdentity, RuntimeEvent};
+use crate::core::nodes::{NodeState, NodeTypesOneProjectResolves};
+use crate::core::pubsub::{LoadedProjectIdentity, RuntimeEvent};
 use crate::iceoryx2::Iceoryx2Node;
 use nodes_set_up_after_the_sources_of_their_wired_settings::{
     build_each_with_what_the_wires_into_its_settings_carried,
@@ -95,21 +95,21 @@ impl Default for Compiler {
 impl Compiler {
     /// Create a new compiler whose graph resolves the natively compiled node types alone.
     pub(crate) fn new() -> Self {
-        Self::new_of_a_stream(
-            Arc::new(NodeTypesOneStreamResolves::new()),
-            LiveInputValuesOfAStream::default(),
+        Self::new_of_a_project(
+            Arc::new(NodeTypesOneProjectResolves::new()),
+            LiveInputValuesOfAProject::default(),
         )
     }
 
     /// Create a new compiler of a stream, whose graph resolves node types through its stream's
     /// lookup and holds `live_input_values`, empty, as the values set live on its inputs.
-    pub(crate) fn new_of_a_stream(
-        node_types_this_stream_resolves: Arc<NodeTypesOneStreamResolves>,
-        live_input_values: LiveInputValuesOfAStream,
+    pub(crate) fn new_of_a_project(
+        node_types_this_project_resolves: Arc<NodeTypesOneProjectResolves>,
+        live_input_values: LiveInputValuesOfAProject,
     ) -> Self {
         Self {
-            graph: Arc::new(RwLock::new(Graph::new_of_a_stream(
-                node_types_this_stream_resolves,
+            graph: Arc::new(RwLock::new(Graph::new_of_a_project(
+                node_types_this_project_resolves,
                 live_input_values,
             ))),
             transaction: Arc::new(Mutex::new(Vec::new())),
@@ -235,7 +235,7 @@ impl Compiler {
         abandoned_node_threads: &Mutex<Vec<AbandonedNodeThreadStillRunning>>,
         result: &mut CompileResult,
     ) -> Result<()> {
-        let the_stream_the_compile_belongs_to = runtime_ctx.loaded_project_identity();
+        let the_project_the_compile_belongs_to = runtime_ctx.loaded_project_identity();
         // =====================================================================
         // 1. Validate and categorize operations
         // =====================================================================
@@ -336,44 +336,45 @@ impl Compiler {
         );
 
         // Publish compile start event
-        the_stream_the_compile_belongs_to
-            .publish_on_this_streams_topic(RuntimeEvent::CompilerWillCompile);
+        the_project_the_compile_belongs_to
+            .publish_on_this_projects_topic(RuntimeEvent::CompilerWillCompile);
         result.began_changing_what_runs = true;
 
         links_whose_pin_types_differ::hold_each_link_unwired(&mut graph_arc.write(), &plan)?;
 
-        let abandoned_in_this_compile: Vec<NodeDisplayNameAndId> = if !plan
-            .links_to_remove
-            .is_empty()
-            || !plan.nodes_to_remove.is_empty()
-        {
-            tracing::debug!(
-                "[commit] Removing {} nodes, {} links",
-                plan.nodes_to_remove.len(),
-                plan.links_to_remove.len()
-            );
+        let abandoned_in_this_compile: Vec<NodeDisplayNameAndId> =
+            if !plan.links_to_remove.is_empty() || !plan.nodes_to_remove.is_empty() {
+                tracing::debug!(
+                    "[commit] Removing {} nodes, {} links",
+                    plan.nodes_to_remove.len(),
+                    plan.links_to_remove.len()
+                );
 
-            for link_id in &plan.links_to_remove {
-                if unwire_and_remove_a_link(&graph_arc, link_id, the_stream_the_compile_belongs_to)?
-                {
-                    result.links_unwired += 1;
+                for link_id in &plan.links_to_remove {
+                    if unwire_and_remove_a_link(
+                        &graph_arc,
+                        link_id,
+                        the_project_the_compile_belongs_to,
+                    )? {
+                        result.links_unwired += 1;
+                    }
                 }
-            }
 
-            let abandoned_by_this_removal = remove_nodes_signaling_every_thread_before_joining_any(
-                &graph_arc,
-                the_stream_the_compile_belongs_to,
-                &plan.nodes_to_remove,
-                NodeThreadJoinBudgets::ENGINE_CHOSEN,
-                || runtime_ctx.this_streams_shutdown_escalation().is_forced(),
-                runtime_ctx.this_streams_teardown_progress_note(),
-                abandoned_node_threads,
-            )?;
-            result.nodes_removed += plan.nodes_to_remove.len();
-            abandoned_by_this_removal
-        } else {
-            Vec::new()
-        };
+                let abandoned_by_this_removal =
+                    remove_nodes_signaling_every_thread_before_joining_any(
+                        &graph_arc,
+                        the_project_the_compile_belongs_to,
+                        &plan.nodes_to_remove,
+                        NodeThreadJoinBudgets::ENGINE_CHOSEN,
+                        || runtime_ctx.this_projects_shutdown_escalation().is_forced(),
+                        runtime_ctx.this_projects_teardown_progress_note(),
+                        abandoned_node_threads,
+                    )?;
+                result.nodes_removed += plan.nodes_to_remove.len();
+                abandoned_by_this_removal
+            } else {
+                Vec::new()
+            };
 
         let abandoned_in_this_compile = [
             abandoned_in_this_compile,
@@ -433,7 +434,7 @@ impl Compiler {
 
                 let node_type = node.node_type.clone();
 
-                the_stream_the_compile_belongs_to.publish_on_this_streams_topic(
+                the_project_the_compile_belongs_to.publish_on_this_projects_topic(
                     RuntimeEvent::CompilerWillCreateNode {
                         node_run_id: proc_id.clone(),
                         node_type: node_type.clone(),
@@ -445,11 +446,11 @@ impl Compiler {
                 let barrier_handle = super::compiler_ops::prepare_node(
                     &mut graph,
                     proc_id,
-                    the_stream_the_compile_belongs_to,
+                    the_project_the_compile_belongs_to,
                 )?;
                 barrier_handles.push((proc_id.clone(), barrier_handle));
 
-                the_stream_the_compile_belongs_to.publish_on_this_streams_topic(
+                the_project_the_compile_belongs_to.publish_on_this_projects_topic(
                     RuntimeEvent::CompilerDidCreateNode {
                         node_run_id: proc_id.clone(),
                         node_type,
@@ -499,7 +500,7 @@ impl Compiler {
                 &plan.links_to_add,
                 &plan.links_to_wire_again,
                 runtime_ctx.iceoryx2_node(),
-                the_stream_the_compile_belongs_to,
+                the_project_the_compile_belongs_to,
             )?;
             tracing::debug!("[{}] Completed", CompilePhase::Wire);
         }
@@ -549,8 +550,8 @@ impl Compiler {
         // Mark the graph as compiled
         graph_arc.write().mark_compiled();
 
-        the_stream_the_compile_belongs_to
-            .publish_on_this_streams_topic(RuntimeEvent::CompilerDidCompile);
+        the_project_the_compile_belongs_to
+            .publish_on_this_projects_topic(RuntimeEvent::CompilerDidCompile);
         tracing::info!("Compile complete: {}", result);
 
         if !abandoned_in_this_compile.is_empty() {
@@ -589,8 +590,8 @@ fn stop_each_node_restarted(
         runtime_ctx.loaded_project_identity(),
         &nodes_restarted.nodes,
         NodeThreadJoinBudgets::ENGINE_CHOSEN,
-        || runtime_ctx.this_streams_shutdown_escalation().is_forced(),
-        runtime_ctx.this_streams_teardown_progress_note(),
+        || runtime_ctx.this_projects_shutdown_escalation().is_forced(),
+        runtime_ctx.this_projects_teardown_progress_note(),
         abandoned_node_threads,
     );
     let still_held_by_an_abandoned_thread = the_restarted_nodes_an_abandoned_thread_still_runs(
@@ -639,7 +640,7 @@ fn the_restarted_nodes_an_abandoned_thread_still_runs(
 pub(super) fn unwire_and_remove_a_link(
     graph_arc: &RwLock<Graph>,
     link_id: &LinkUniqueId,
-    the_stream_the_compile_belongs_to: &LoadedStreamIdentity,
+    the_project_the_compile_belongs_to: &LoadedProjectIdentity,
 ) -> Result<bool> {
     let mut graph = graph_arc.write();
     let unwired = if let Some(link) = graph
@@ -651,7 +652,7 @@ pub(super) fn unwire_and_remove_a_link(
         let from_port = link.source().to_string();
         let to_port = link.to_port().to_string();
 
-        the_stream_the_compile_belongs_to.publish_on_this_streams_topic(
+        the_project_the_compile_belongs_to.publish_on_this_projects_topic(
             RuntimeEvent::CompilerWillUnwireLink {
                 link_id: link_id.to_string(),
                 from_port: from_port.clone(),
@@ -697,7 +698,7 @@ pub(super) fn unwire_and_remove_a_link(
             tracing::warn!("Failed to unwire {}: {}", link_id, e);
         }
 
-        the_stream_the_compile_belongs_to.publish_on_this_streams_topic(
+        the_project_the_compile_belongs_to.publish_on_this_projects_topic(
             RuntimeEvent::CompilerDidUnwireLink {
                 link_id: link_id.to_string(),
                 from_port,

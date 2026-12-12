@@ -10,22 +10,22 @@ Each probe runs in its own node interpreter and reports one
 
 import pytest
 
-import ocio_transform_streams
+import ocio_transform_projects
 from test_mip_chain_floor import run_probe
 
 
 @pytest.mark.requires_gpu
-def test_each_slice_of_a_volume_is_drawn_and_read_back_in_three_dimensions(start_tatolabd_running_stream):
-    observed = run_probe(start_tatolabd_running_stream, ocio_transform_streams.volume_slice_probe_alone)
+def test_each_slice_of_a_volume_is_drawn_and_read_back_in_three_dimensions(start_tatolabd_running_project):
+    observed = run_probe(start_tatolabd_running_project, ocio_transform_projects.volume_slice_probe_alone)
 
     assert observed["red_by_slice"] == [slice_index * 40 for slice_index in range(6)], observed
 
 
 @pytest.mark.requires_gpu
 def test_an_ocio_transform_on_the_gpu_matches_ocios_cpu_result_as_its_live_values_change(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
-    observed = run_probe(start_tatolabd_running_stream, ocio_transform_streams.ocio_match_probe_alone)
+    observed = run_probe(start_tatolabd_running_project, ocio_transform_projects.ocio_match_probe_alone)
 
     aces, cube = observed["aces_display"], observed["grade_then_cube"]
     assert aces["lookup_tables"] > 0 and cube["volumes"] == 1, observed

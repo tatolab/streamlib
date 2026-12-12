@@ -15,7 +15,7 @@ import pytest
 
 from conftest import TatolabdUnderTest
 from held_texture_member_nodes import BUNDLES_TO_READ, HELD_PICTURE_VALUE
-from held_texture_member_streams import (
+from held_texture_member_projects import (
     one_picture_held_in_a_member_while_its_ring_turns_over,
 )
 from runtime_process_under_test import NOT_A_MARKER_LINE, MarkerLineParser
@@ -36,7 +36,7 @@ def ring_reports_written_so_far(tatolabd: TatolabdUnderTest) -> int:
 
 
 def test_a_held_picture_keeps_its_pixels_while_its_ring_turns_over(
-    start_tatolabd_running_stream: Callable[..., TatolabdUnderTest],
+    start_tatolabd_running_project: Callable[..., TatolabdUnderTest],
 ):
     """Each of `BUNDLES_TO_READ` pictures taken off the bundle is the one picture written,
     every pixel `HELD_PICTURE_VALUE`, under one surface id. The ring never rewrites its slot,
@@ -47,7 +47,7 @@ def test_a_held_picture_keeps_its_pixels_while_its_ring_turns_over(
     Fail-without-fix: the held picture claims nothing, so the ring rewrites its slot with the
     churn value and the pictures taken off later bundles read the churn's pixels.
     """
-    tatolabd = start_tatolabd_running_stream(
+    tatolabd = start_tatolabd_running_project(
         one_picture_held_in_a_member_while_its_ring_turns_over
     )
     first_turned_over = tatolabd.await_marker(

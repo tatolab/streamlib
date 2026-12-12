@@ -22,7 +22,7 @@ from tatolab.sdk import CompBuilder, run_graph_generator, graph_generator
 from tatolab.testpattern import (
     LARGEST_TEST_PATTERN_FRAME_SIDE_PIXELS,
     POTATO_SPRITE,
-    SAMPLE_STREAM_CAPTION_PANEL,
+    SAMPLE_PROJECT_CAPTION_PANEL,
     OverlayTopLeftInTheFrame,
     TestPatternSource,
     caption_panel_top_left,
@@ -70,7 +70,7 @@ def a_test_pattern(comp_builder: CompBuilder) -> None:
     comp_builder.add(TestPatternSource, input_values={"width": 640})
 
 
-def test_a_stream_names_the_source_by_the_type_the_module_publishes():
+def test_a_comp_names_the_source_by_the_type_the_module_publishes():
     graph = run_graph_generator(a_test_pattern)
 
     assert [(node["name"], node["type"], node["input_values"]) for node in graph["nodes"]] == [
@@ -95,10 +95,10 @@ def test_the_frame_size_defaults_to_720p_and_is_an_integer_input_of_1_to_16k_pix
 
 
 def test_the_baked_overlays_are_the_extents_their_names_say():
-    for overlay in (POTATO_SPRITE, SAMPLE_STREAM_CAPTION_PANEL):
+    for overlay in (POTATO_SPRITE, SAMPLE_PROJECT_CAPTION_PANEL):
         assert len(overlay.rgba_rows()) == overlay.width * overlay.height * 4
     assert (POTATO_SPRITE.width, POTATO_SPRITE.height) == (160, 160)
-    assert (SAMPLE_STREAM_CAPTION_PANEL.width, SAMPLE_STREAM_CAPTION_PANEL.height) == (548, 62)
+    assert (SAMPLE_PROJECT_CAPTION_PANEL.width, SAMPLE_PROJECT_CAPTION_PANEL.height) == (548, 62)
 
 
 def test_the_potato_leaves_the_top_left_corner_at_frame_zero():

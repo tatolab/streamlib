@@ -18,14 +18,14 @@ import pytest
 
 from conftest import TatolabdUnderTest
 from helper_placement_observation import (
-    StartTatolabdRunningStream,
+    StartTatolabdRunningProject,
     the_first_value_batch_read_after,
 )
 from helper_placement_nodes import (
     MODULE_IMPORT_RECORD_DIRECTORY_ENVIRONMENT_VARIABLE,
     RAW_MESSAGE_PAYLOAD_BYTES,
 )
-from helper_placement_streams import (
+from helper_placement_projects import (
     first_labeled_source_into_sink,
     function_node_run_as_python_into_a_class_lending_it_to_native_code,
     function_node_run_as_python_into_python_records_sink,
@@ -61,7 +61,7 @@ def importing_process_ids_recorded_in(module_import_record_directory: Path) -> "
 
 
 def test_adding_a_node_loads_nothing_into_the_app(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
     tmp_path: Path,
 ):
     """Every import of the node's module is an interpreter `tatolabd` started.
@@ -77,13 +77,13 @@ def test_adding_a_node_loads_nothing_into_the_app(
     """
     module_import_record_directory = tmp_path / "module-import-records"
     module_import_record_directory.mkdir()
-    tatolabd = start_tatolabd_running_stream(
+    tatolabd = start_tatolabd_running_project(
         first_labeled_source_into_sink,
         extra_environment={
             MODULE_IMPORT_RECORD_DIRECTORY_ENVIRONMENT_VARIABLE: str(module_import_record_directory)
         },
     )
-    tatolabd.await_the_latest_stream_loaded()
+    tatolabd.await_the_latest_project_loaded()
     imported_by_the_load = importing_process_ids_recorded_in(module_import_record_directory)
     tatolabd.await_marker("SINK_PID")
     imported_while_running = importing_process_ids_recorded_in(module_import_record_directory)
@@ -109,11 +109,11 @@ def test_adding_a_node_loads_nothing_into_the_app(
 
 
 def test_a_bag_is_produced_in_a_process_that_is_not_the_apps(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """The pid rides in the bag, so the claim is about where `process` ran —
     not about what the engine logged it was going to do."""
-    tatolabd = start_tatolabd_running_stream(only_labeled_source_into_sink)
+    tatolabd = start_tatolabd_running_project(only_labeled_source_into_sink)
     sink_report = tatolabd.await_marker("SINK_PID")
     sink_pid, upstream_pid = sink_report["sink_pid"], sink_report["upstream_pid"]
     assert_runs_in_a_process_of_its_own_beneath(upstream_pid, tatolabd.pid)
@@ -133,13 +133,13 @@ def test_a_bag_is_produced_in_a_process_that_is_not_the_apps(
 
 
 def test_a_payload_one_helper_writes_reaches_a_reader_in_another_helper_unchanged(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """A message's payload is bytes end to end: what a Python node writes is
     what a Python node in another helper borrows, byte for byte, with nothing
     encoding or decoding it on the way. The payload is not msgpack, so any
     hidden decode would refuse it rather than pass it through."""
-    tatolabd = start_tatolabd_running_stream(raw_message_payload_source_into_sink)
+    tatolabd = start_tatolabd_running_project(raw_message_payload_source_into_sink)
     dict_write_outcome = tatolabd.await_marker("DICT_WRITE_OUTCOME")
     payload_read = tatolabd.await_marker("RAW_MESSAGE_PAYLOAD_READ")
     source_pid, sink_pid = dict_write_outcome["source_pid"], payload_read["sink_pid"]
@@ -162,12 +162,12 @@ def test_a_payload_one_helper_writes_reaches_a_reader_in_another_helper_unchange
 
 
 def test_a_python_write_refuses_a_dict_naming_bytes(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """`write` takes bytes and nothing else, so a dict is refused at the write,
     in the writer's own helper, by a `TypeError` that says what it wanted and
     what it got."""
-    tatolabd = start_tatolabd_running_stream(raw_message_payload_source_into_sink)
+    tatolabd = start_tatolabd_running_project(raw_message_payload_source_into_sink)
     dict_write_outcome = tatolabd.await_marker("DICT_WRITE_OUTCOME")
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
@@ -182,10 +182,10 @@ def test_a_python_write_refuses_a_dict_naming_bytes(
 
 
 def test_two_instances_of_one_class_get_two_processes(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """Registration is per class; placement is per instance."""
-    tatolabd = start_tatolabd_running_stream(two_labeled_sources_each_into_its_own_sink)
+    tatolabd = start_tatolabd_running_project(two_labeled_sources_each_into_its_own_sink)
     # Awaited twice without naming a label: the two instances report in
     # whichever order they finish booting.
     tatolabd.await_marker("SOURCE_PID", occurrence=2)
@@ -203,7 +203,7 @@ def test_two_instances_of_one_class_get_two_processes(
 
 
 def test_a_native_builtin_stays_in_the_app_process(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """The other side of the boundary, discriminated.
 
@@ -217,7 +217,7 @@ def test_a_native_builtin_stays_in_the_app_process(
     the runtime process". Native built-ins do, by design — their per-frame path
     never enters an interpreter.
     """
-    tatolabd = start_tatolabd_running_stream(native_float_to_integer_into_python_integer_sink)
+    tatolabd = start_tatolabd_running_project(native_float_to_integer_into_python_integer_sink)
     sink_pid = tatolabd.await_marker("INTEGER_SINK_PID")["pid"]
     assert_runs_in_a_process_of_its_own_beneath(sink_pid, tatolabd.pid)
     tatolabd.interrupt()
@@ -233,7 +233,7 @@ def test_a_native_builtin_stays_in_the_app_process(
 
 
 def test_function_nodes_run_inside_the_read_of_the_class_they_feed_with_no_process_of_their_own(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """`Wave -> Remap -> <Python class>` starts exactly one helper, the class's.
 
@@ -242,7 +242,7 @@ def test_function_nodes_run_inside_the_read_of_the_class_they_feed_with_no_proce
     that moves with the stream's time and stays in `Remap`'s 0..1, and no
     process was started for either function node.
     """
-    tatolabd = start_tatolabd_running_stream(wave_into_remap_into_python_sink)
+    tatolabd = start_tatolabd_running_project(wave_into_remap_into_python_sink)
     values_read = tatolabd.await_marker("FUNCTION_NODE_VALUES_READ")
     sink_pid = values_read["sink_pid"]
     assert_runs_in_a_process_of_its_own_beneath(sink_pid, tatolabd.pid)
@@ -264,8 +264,8 @@ def test_function_nodes_run_inside_the_read_of_the_class_they_feed_with_no_proce
     )
 
 
-def test_islands_no_reader_can_evaluate_run_in_one_function_node_pool_per_stream(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+def test_islands_no_reader_can_evaluate_run_in_one_function_node_pool_per_project(
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """Two islands read by native built-ins start one pool, beside the Python class.
 
@@ -278,10 +278,10 @@ def test_islands_no_reader_can_evaluate_run_in_one_function_node_pool_per_stream
     Fail-without-fix: the link into a converter is refused, since the app
     process runs no node code, and the stream never loads.
     """
-    tatolabd = start_tatolabd_running_stream(
+    tatolabd = start_tatolabd_running_project(
         function_nodes_read_by_two_native_converters_into_python_sink
     )
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_project_loaded()
     levels_read = tatolabd.await_marker("LEVELS_READ")
     sink_pid = levels_read["sink_pid"]
     assert_runs_in_a_process_of_its_own_beneath(sink_pid, tatolabd.pid)
@@ -336,12 +336,12 @@ def a_gated_count_batch_read_wholly_after_a_live_edit(
 
 
 @pytest.mark.parametrize(
-    "gated_stream",
+    "gated_project",
     [python_source_through_a_gate_into_python_sink, python_source_through_a_rust_gate_into_python_sink],
     ids=["python-gate", "rust-gate"],
 )
 def test_a_gate_hands_a_python_classs_messages_on_unread_while_open_and_nothing_while_closed(
-    start_tatolabd_running_stream: StartTatolabdRunningStream, gated_stream: Callable[..., None]
+    start_tatolabd_running_project: StartTatolabdRunningProject, gated_project: Callable[..., None]
 ):
     """`<Python class> -> Gate -> <Python class>`, with a Python
     `Gate` and with a Rust one: the sink's helper reads the source's channel and
@@ -349,8 +349,8 @@ def test_a_gate_hands_a_python_classs_messages_on_unread_while_open_and_nothing_
     sink reads each count once, in order; closed live, it reads nothing, not the
     last count; opened again, it reads counts again.
     """
-    tatolabd = start_tatolabd_running_stream(gated_stream)
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    tatolabd = start_tatolabd_running_project(gated_project)
+    project_id = tatolabd.await_the_latest_project_loaded()
     local_api = tatolabd.local_api_client()
     opened, occurrence = the_first_gated_count_batch_read_after(tatolabd, 0, from_occurrence=2)
     counts = opened["counts"]
@@ -403,7 +403,7 @@ def test_a_gate_hands_a_python_classs_messages_on_unread_while_open_and_nothing_
 
 
 def test_a_crash_moves_a_gate_reading_a_python_class_out_of_its_reader_and_the_reader_reads_on_through_it(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """`<Python class> -> crash-on-cue gate -> <Python class>`: the gate runs
     inside the sink's reads until its `crash` pin is set live, when its call
@@ -415,8 +415,8 @@ def test_a_crash_moves_a_gate_reading_a_python_class_out_of_its_reader_and_the_r
     Fail-without-fix: a function node reading a class node is refused promotion,
     so it stays inline and the sink's every new helper calls it and dies.
     """
-    tatolabd = start_tatolabd_running_stream(python_source_through_a_gate_that_crashes_on_cue_into_python_sink)
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    tatolabd = start_tatolabd_running_project(python_source_through_a_gate_that_crashes_on_cue_into_python_sink)
+    project_id = tatolabd.await_the_latest_project_loaded()
     local_api = tatolabd.local_api_client()
     inline, occurrence = the_first_gated_count_batch_read_after(tatolabd, 0, from_occurrence=2)
     assert inline["counts"], f"the inline gate hands the source's counts on, and the sink read none: {inline}"
@@ -472,14 +472,14 @@ def test_a_crash_moves_a_gate_reading_a_python_class_out_of_its_reader_and_the_r
 
 
 def test_a_gate_reading_a_python_class_hands_each_message_on_to_each_of_two_python_classes(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """`<Python class> -> Gate -> two <Python class>es`: each sink's helper reads
     the source's channel and evaluates `Gate` inside its own reads, so each
     reads the source's counts once, in order, with no process for `Gate`.
     """
-    tatolabd = start_tatolabd_running_stream(python_source_through_a_gate_into_two_python_sinks)
-    tatolabd.await_the_latest_stream_loaded()
+    tatolabd = start_tatolabd_running_project(python_source_through_a_gate_into_two_python_sinks)
+    tatolabd.await_the_latest_project_loaded()
     counts_read_by_each_sink: "dict[int, list[int]]" = {}
     occurrence = 2
     while len(counts_read_by_each_sink) < 2 or not all(counts_read_by_each_sink.values()):
@@ -501,16 +501,16 @@ def test_a_gate_reading_a_python_class_hands_each_message_on_to_each_of_two_pyth
 
 
 def test_the_pool_reads_a_python_class_for_a_gate_a_native_converter_reads(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """`<Python class> -> Gate -> FloatToInteger -> <Python class>`: the
     converter runs no node code, so the stream's pool reads the source's
     channel, evaluates `Gate` and hands each level on unread, as it arrived.
     """
-    tatolabd = start_tatolabd_running_stream(
+    tatolabd = start_tatolabd_running_project(
         python_level_source_through_a_gate_into_a_native_converter
     )
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_project_loaded()
     levels_read = tatolabd.await_marker("LEVELS_READ")
     graph = tatolabd.local_api_client().graph(project_id)
     tatolabd.interrupt()
@@ -530,15 +530,15 @@ def test_the_pool_reads_a_python_class_for_a_gate_a_native_converter_reads(
 
 
 def test_remap_added_and_removed_live_between_a_wave_and_a_python_class_changes_what_it_reads(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """`Wave -> <Python class>`, then `Remap` linked in between and taken out,
     all while the class runs: each edit is handed to the running class as its
     island, so what it reads swings -1..1, then stays in `Remap`'s 0..1, then
     swings -1..1 again, in the one process the class started in.
     """
-    tatolabd = start_tatolabd_running_stream(wave_into_python_sink_reporting_each_batch_it_reads)
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    tatolabd = start_tatolabd_running_project(wave_into_python_sink_reporting_each_batch_it_reads)
+    project_id = tatolabd.await_the_latest_project_loaded()
     local_api = tatolabd.local_api_client()
     direct, occurrence = the_first_value_batch_read_after(tatolabd, 0, from_occurrence=1)
     sink_pid = direct["sink_pid"]
@@ -656,8 +656,8 @@ def assert_graph_shows_the_graph_it_was_given(graph: dict, when: str) -> None:
     ), f"{when}, each link's ends are nodes `graph` shows: {graph['links']}"
 
 
-def test_a_stream_whose_pool_runs_takes_an_edit_and_closes_and_opens_again(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+def test_a_project_whose_pool_runs_takes_an_edit_and_closes_and_opens_again(
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """A stream whose pool runs shows the graph it was given, takes an edit applied by
     reconciling the live graph to its document, and closes and opens again with the pool.
@@ -665,15 +665,15 @@ def test_a_stream_whose_pool_runs_takes_an_edit_and_closes_and_opens_again(
     Fail-without-fix: `graph` shows the pool as a node, a reconcile treats it as a node the
     document lacks, and the load at the open connects a link to a pool port no pool has.
     """
-    tatolabd = start_tatolabd_running_stream(
+    tatolabd = start_tatolabd_running_project(
         python_level_source_through_a_gate_into_a_native_converter
     )
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_project_loaded()
     tatolabd.await_marker("LEVELS_READ")
     local_api = tatolabd.local_api_client()
     (listed,) = [listed for listed in local_api.list_open_projects() if listed["project_id"] == project_id]
     project_directory = listed["location"]["project_directory"]
-    stream_asset = local_api.the_comp_placed_alone(project_id)
+    comp_asset = local_api.the_comp_placed_alone(project_id)
 
     running = local_api.graph(project_id)
     assert_graph_shows_the_graph_it_was_given(running, "while the stream runs")
@@ -683,7 +683,7 @@ def test_a_stream_whose_pool_runs_takes_an_edit_and_closes_and_opens_again(
     local_api.call_tool(
         "add_note",
         {
-            "comp": stream_asset,
+            "comp": comp_asset,
             "text": "the pool carries the gate",
             "position": [0, 0],
             "size": [200, 100],
@@ -717,7 +717,7 @@ def test_a_stream_whose_pool_runs_takes_an_edit_and_closes_and_opens_again(
 
 
 def test_a_function_node_run_as_python_that_a_native_half_reads_runs_in_the_pool(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """A Python body a native half reads runs in the pool, so the lend is taken.
 
@@ -730,10 +730,10 @@ def test_a_function_node_run_as_python_that_a_native_half_reads_runs_in_the_pool
     Fail-without-fix: the island stays inside the class's read, and the lend
     is refused naming `labeller`.
     """
-    tatolabd = start_tatolabd_running_stream(
+    tatolabd = start_tatolabd_running_project(
         function_node_run_as_python_into_a_class_lending_it_to_native_code
     )
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_project_loaded()
     lend = tatolabd.await_marker("LABEL_LEND")
     graph = tatolabd.local_api_client().graph(project_id)
     tatolabd.interrupt()
@@ -752,7 +752,7 @@ def test_a_function_node_run_as_python_that_a_native_half_reads_runs_in_the_pool
 
 
 def test_a_function_node_that_does_not_compile_runs_as_python_inside_the_read_of_the_class_it_feeds(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """`LabelsTheLevel -> <Python class>` starts exactly one helper, the class's.
 
@@ -761,8 +761,8 @@ def test_a_function_node_that_does_not_compile_runs_as_python_inside_the_read_of
     class's field holds the bundle it gave, no process was started for it, and
     `graph` shows it ran uncompiled.
     """
-    tatolabd = start_tatolabd_running_stream(function_node_run_as_python_into_python_records_sink)
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    tatolabd = start_tatolabd_running_project(function_node_run_as_python_into_python_records_sink)
+    project_id = tatolabd.await_the_latest_project_loaded()
     records_read = tatolabd.await_marker("RECORDS_READ")
     sink_pid = records_read["sink_pid"]
     assert_runs_in_a_process_of_its_own_beneath(sink_pid, tatolabd.pid)
@@ -783,7 +783,7 @@ def test_a_function_node_that_does_not_compile_runs_as_python_inside_the_read_of
 
 
 def test_rust_function_nodes_run_inside_the_read_of_the_class_they_feed_beside_python_ones(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """A fixture module's stateless Rust function nodes join islands beside
     Python ones and are evaluated inside their reader's read, and its stateful
@@ -795,8 +795,8 @@ def test_rust_function_nodes_run_inside_the_read_of_the_class_they_feed_beside_p
     and the counter get a helper each, and `graph` shows each Rust node as
     `function` / `rust`.
     """
-    tatolabd = start_tatolabd_running_stream(rust_function_nodes_in_islands_beside_python_ones)
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    tatolabd = start_tatolabd_running_project(rust_function_nodes_in_islands_beside_python_ones)
+    project_id = tatolabd.await_the_latest_project_loaded()
     values_read = tatolabd.await_marker("FUNCTION_NODE_VALUES_READ")
     counts_read = tatolabd.await_marker("COUNTS_READ_IN_ORDER")
     local_api = tatolabd.local_api_client()

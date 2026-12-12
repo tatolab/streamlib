@@ -18,7 +18,7 @@ from typing import Any
 
 import pytest
 from conftest import TatolabdUnderTest
-from stream_runs_on_tatolabd import (
+from project_runs_on_tatolabd import (
     TatolabRunOfAProject,
     write_the_project_file_unless_there,
 )
@@ -208,7 +208,7 @@ def a_node(name: str, node_type: str) -> "dict[str, Any]":
     return {"id": str(uuid.uuid4()), "name": name, "type": node_type, "config": {}}
 
 
-def a_stream_of_each_blend_over_a_see_through_dot() -> "dict[str, Any]":
+def a_project_of_each_blend_over_a_see_through_dot() -> "dict[str, Any]":
     blends = [
         a_node(blend, f"{CORE_NODES_IMPORT_FOLDER}/core_nodes.composite:{blend}")
         for blend in EXPECTED
@@ -244,7 +244,7 @@ def a_stream_of_each_blend_over_a_see_through_dot() -> "dict[str, Any]":
 
 
 def test_the_lighting_blends_lay_b_s_light_where_a_is_see_through_and_multiply_keeps_a_s_alpha(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
     tmp_path: Path,
 ):
     """Fail-without-fix: keeping a's alpha leaves the halo's pixels of Add, Screen and Difference
@@ -260,14 +260,14 @@ def test_the_lighting_blends_lay_b_s_light_where_a_is_see_through_and_multiply_k
         NODES_OF_THE_PROJECT, encoding="utf-8"
     )
     (project_directory / "comps" / "main.comp.json").write_text(
-        json.dumps(a_stream_of_each_blend_over_a_see_through_dot(), indent=2) + "\n",
+        json.dumps(a_project_of_each_blend_over_a_see_through_dot(), indent=2) + "\n",
         encoding="utf-8",
     )
 
-    tatolabd = start_tatolabd_running_stream(
+    tatolabd = start_tatolabd_running_project(
         TatolabRunOfAProject(working_directory=project_directory)
     )
-    ended_load = tatolabd.stream_runs[-1].action_once_ended(
+    ended_load = tatolabd.project_runs[-1].action_once_ended(
         timeout=PROJECT_LOAD_TIMEOUT_SECONDS
     )
     assert ended_load["state"] == "done", ended_load

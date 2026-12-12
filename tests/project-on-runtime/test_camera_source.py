@@ -15,12 +15,12 @@ from collections.abc import Callable
 
 import pytest
 
-from camera_source_streams import (
+from camera_source_projects import (
     UNOPENABLE_DEVICE_ID,
     a_camera_naming_a_device_no_backend_can_open,
     a_camera_source_alone,
 )
-from conftest import StreamRunWithNoVulkanDriverOutcome, TatolabdUnderTest
+from conftest import ProjectRunWithNoVulkanDriverOutcome, TatolabdUnderTest
 from tatolab.camera import CameraSource
 from tatolab.sdk import run_graph_generator
 from tatolab.sdk._node_declaration import NODE_DECLARATION_INPUT_PORTS_STAMP
@@ -33,7 +33,7 @@ CAMERA_NODE_NAME = "camerasource"
 
 
 def test_node_name_defaults_to_the_type_name(
-    run_stream_on_tatolabd_with_no_vulkan_driver: "Callable[..., StreamRunWithNoVulkanDriverOutcome]",
+    run_stream_on_tatolabd_with_no_vulkan_driver: "Callable[..., ProjectRunWithNoVulkanDriverOutcome]",
 ):
     graph = run_graph_generator(a_camera_source_alone)
     assert [node["name"] for node in graph["nodes"]] == [CAMERA_NODE_NAME]
@@ -56,13 +56,13 @@ def test_the_input_color_space_says_it_names_a_pictures_color_space_so_studio_of
 
 @pytest.mark.requires_gpu
 def test_a_device_that_was_named_and_cannot_be_opened_is_refused_as_missing(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
     """Landing on a different device than the one named would be worse than failing, so the
     source's open device, a computed value, fails its build as the device's refusal: the node
     runs no frame, and the stream's condition shows the device missing and names it."""
-    tatolabd = start_tatolabd_running_stream(a_camera_naming_a_device_no_backend_can_open)
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    tatolabd = start_tatolabd_running_project(a_camera_naming_a_device_no_backend_can_open)
+    project_id = tatolabd.await_the_latest_project_loaded()
     diagnostic = tatolabd.local_api_client().await_the_diagnostic_of_a_node(
         project=project_id,
         node_name=CAMERA_NODE_NAME,

@@ -19,7 +19,7 @@ from typing import Any
 import pytest
 
 from conftest import TatolabdUnderTest
-from stream_runs_on_tatolabd import TatolabRunOfAProject, write_the_project_file_unless_there
+from project_runs_on_tatolabd import TatolabRunOfAProject, write_the_project_file_unless_there
 
 pytestmark = pytest.mark.requires_gpu
 
@@ -137,7 +137,7 @@ def a_film_finish(name: str, grain_rate: float) -> "dict[str, Any]":
     )
 
 
-def a_stream_of_grain_at_two_rates() -> "dict[str, Any]":
+def a_project_of_grain_at_two_rates() -> "dict[str, Any]":
     nodes = [
         a_node("gray", "nodes.grain:WritesGray"),
         a_film_finish("at_60", 60.0),
@@ -174,7 +174,7 @@ def write_the_project(project_directory: Path) -> None:
     (project_directory / "nodes" / "__init__.py").write_text("", encoding="utf-8")
     (project_directory / "nodes" / "grain.py").write_text(NODES_OF_THE_PROJECT, encoding="utf-8")
     (project_directory / "comps" / "main.comp.json").write_text(
-        json.dumps(a_stream_of_grain_at_two_rates(), indent=2) + "\n", encoding="utf-8"
+        json.dumps(a_project_of_grain_at_two_rates(), indent=2) + "\n", encoding="utf-8"
     )
 
 
@@ -183,7 +183,7 @@ def grain_changes(frames: "list[list[Any]]") -> "list[bool]":
 
 
 def test_film_finish_grain_never_repeats_at_60_and_changes_on_films_cadence_at_24(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
     tmp_path: Path,
 ):
     """Fail-without-fix: grain seeded from a Timer's value, read as the newest number when a frame
@@ -192,8 +192,8 @@ def test_film_finish_grain_never_repeats_at_60_and_changes_on_films_cadence_at_2
     project_directory = tmp_path / "a-grained-picture"
     write_the_project(project_directory)
 
-    tatolabd = start_tatolabd_running_stream(TatolabRunOfAProject(working_directory=project_directory))
-    ended_load = tatolabd.stream_runs[-1].action_once_ended(timeout=PROJECT_LOAD_TIMEOUT_SECONDS)
+    tatolabd = start_tatolabd_running_project(TatolabRunOfAProject(working_directory=project_directory))
+    ended_load = tatolabd.project_runs[-1].action_once_ended(timeout=PROJECT_LOAD_TIMEOUT_SECONDS)
     assert ended_load["state"] == "done", ended_load
     [listed] = tatolabd.local_api_client().list_open_projects()
     assert listed["failed_because"] is None, listed

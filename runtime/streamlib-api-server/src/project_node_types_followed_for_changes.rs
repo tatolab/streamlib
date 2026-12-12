@@ -185,7 +185,7 @@ impl ProjectNodeTypesLastListed {
                 .project_repositories
                 .subscribe_to_the_change_feed();
             let mut project_action_changes = dispatcher
-                .operations_on_the_loaded_streams
+                .operations_on_the_loaded_projects
                 .listen_for_each_project_action_change();
             let dispatcher = dispatcher.held_weakly();
             tokio::spawn(async move {
@@ -349,7 +349,7 @@ fn projects_to_list_again_after_a_project_action_change(
             let dispatcher = dispatcher.upgrade()?;
             Some(
                 dispatcher
-                    .operations_on_the_loaded_streams
+                    .operations_on_the_loaded_projects
                     .describe_project_action(&changed_action_id)
                     .map(|project_action| {
                         dispatcher

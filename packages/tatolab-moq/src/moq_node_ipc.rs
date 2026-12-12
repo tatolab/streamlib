@@ -61,7 +61,7 @@ pub struct MoqStreamServiceNames {
 
 impl MoqStreamServiceNames {
     /// The services of the stream `project_id` while the runtime `runtime_id` runs it.
-    pub fn of_the_stream(runtime_id: &str, project_id: &str) -> Self {
+    pub fn of_the_project(runtime_id: &str, project_id: &str) -> Self {
         Self {
             runtime_id: runtime_id.to_string(),
             project_id: project_id.to_string(),
@@ -571,8 +571,8 @@ mod layout_regression_tests {
     }
 
     #[test]
-    fn every_service_of_a_stream_is_named_under_its_run_and_stream() {
-        let names = MoqStreamServiceNames::of_the_stream("run-1", "desk-1a2b");
+    fn every_service_of_a_project_is_named_under_its_run_and_project() {
+        let names = MoqStreamServiceNames::of_the_project("run-1", "desk-1a2b");
         assert_eq!(
             names.gateway_control("cloudflare"),
             "tatolab-moq/run-1/desk-1a2b/gateway/cloudflare/control"

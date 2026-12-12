@@ -15,7 +15,7 @@ use crate::core::context::GpuContext;
 use crate::core::runtime::MachineName;
 use crate::core::runtime::RuntimeUniqueId;
 use crate::core::runtime::node_interpreters::node_interpreter_launch_record::RuntimeUnitPathTheHostHandsTheEngineOnce;
-use crate::core::runtime::streams_loaded_in_this_runtime::project_actions_of_this_runtime::ProjectActionsOfTheEngine;
+use crate::core::runtime::projects_loaded_in_this_runtime::project_actions_of_this_runtime::ProjectActionsOfTheEngine;
 use crate::core::{Error, Result};
 use crate::iceoryx2::Iceoryx2Node;
 
@@ -24,7 +24,7 @@ use super::runner_linux_surface_share::bring_up_surface_service;
 #[cfg(target_os = "macos")]
 use super::runner_macos_surface_share::bring_up_mach_surface_share_service;
 use super::{
-    EngineResourcesSharedByEveryStream, Runner, RunnerConstructionOptions, SetupHooksOfTheEngine,
+    EngineResourcesSharedByEveryProject, Runner, RunnerConstructionOptions, SetupHooksOfTheEngine,
     TokioRuntimeShutDownWithinItsBudget, TokioRuntimeVariant,
 };
 
@@ -137,13 +137,13 @@ impl Runner {
 
         let runner = Arc::new(Self {
             _tokio_runtime_the_runner_owns,
-            engine_resources_shared_by_every_stream: Arc::new(EngineResourcesSharedByEveryStream {
+            engine_resources_shared_by_every_project: Arc::new(EngineResourcesSharedByEveryProject {
                 runtime_id,
                 machine_name,
                 instant_this_engine_started,
-                streams_loaded_in_this_runtime: Mutex::new(BTreeMap::new()),
-                streams_out_of_the_table_until_their_end_is_recorded: Mutex::new(Vec::new()),
-                gpu_context_created_by_the_first_stream_start: Mutex::new(None),
+                projects_loaded_in_this_runtime: Mutex::new(BTreeMap::new()),
+                projects_out_of_the_table_until_their_end_is_recorded: Mutex::new(Vec::new()),
+                gpu_context_created_by_the_first_project_start: Mutex::new(None),
                 setup_hooks: Mutex::new(SetupHooksOfTheEngine::WaitingForTheGpuContext(Vec::new())),
                 node_interpreter_lend_directory:
                     RuntimeUnitPathTheHostHandsTheEngineOnce::naming("the lend directory"),
@@ -160,7 +160,7 @@ impl Runner {
                     crate::core::shared_native_services::SharedNativeServicesOfTheEngine::in_directory(
                         runtime_directory.shared_native_services_directory(),
                     ),
-                function_node_states_carried_for_every_stream: Default::default(),
+                function_node_states_carried_for_every_project: Default::default(),
                 project_stores_open_in_this_runtime: Default::default(),
                 shut_down: AtomicBool::new(false),
                 owns_the_machine_shutdown_signals: AtomicBool::new(false),
@@ -199,7 +199,7 @@ impl Runner {
         F: FnOnce(&GpuContext) -> Result<()> + Send + 'static,
     {
         match &mut *self
-            .engine_resources_shared_by_every_stream
+            .engine_resources_shared_by_every_project
             .setup_hooks
             .lock()
         {

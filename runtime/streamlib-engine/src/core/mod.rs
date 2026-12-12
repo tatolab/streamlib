@@ -77,7 +77,7 @@ pub use context::{
     open_capture_stream_in_requested_format, open_playback_stream_in_requested_format,
     pace_time_ns_on_a_published_clock, platform_audio_clock_for_one_stream,
     probe_audio_device_backend, probe_video_device_backend,
-    stream_clock_reading_of_a_published_clock, stream_time_ns_on_a_published_clock, texture_pool,
+    project_clock_reading_of_a_published_clock, project_time_ns_on_a_published_clock, texture_pool,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use context::{
@@ -103,7 +103,7 @@ pub use descriptors::{
 pub use error::{
     ChannelTrustTierLabel, DeviceMemoryHeapBudgetSource, DeviceMemoryHeapLocality, Error,
     OutputPortNotExposedToTheReader, PortDirection, PrivacyGatedCaptureDevice, Result,
-    WhyANodeOfAStreamIsNotRunning,
+    WhyANodeOfAProjectIsNotRunning,
 };
 pub use execution::{
     ExecutionConfig, ProcessExecution, ThreadPriority, node_scheduling_loop, run_node_loop,
@@ -142,7 +142,7 @@ pub use graph::{
 pub use nodes::{
     __generated_private, Config, ConfigValidationError, DynGeneratedNode, DynamicNodeConstructorFn,
     EmptyConfig, GeneratedNode, InstalledModuleOfANodeType, NODE_REGISTRY, NodeInstance,
-    NodeInstanceFactory, NodeSpec, NodeTypesOneStreamResolves, OutOfProcessFarSideLinkDelivery,
+    NodeInstanceFactory, NodeSpec, NodeTypesOneProjectResolves, OutOfProcessFarSideLinkDelivery,
     OutOfProcessLinkWireOutcome, OutOfProcessLinkWireReply, OutOfProcessLinkWiringEnvelope,
     VIEW_NODE_ARRAY_OUTPUT_ATTRIBUTE_NAME, traits,
 };
@@ -150,47 +150,47 @@ pub use rhi::NativeTextureHandle;
 #[cfg(test)]
 pub(crate) use runtime::TheMachinesShutdownEscalationClearedOnDrop;
 #[cfg(any(test, feature = "test-support"))]
-pub use runtime::a_project_on_disk_for_a_test;
+pub use runtime::a_project_of_one_node_for_a_test;
 #[cfg(any(test, feature = "test-support"))]
-pub use runtime::a_stream_of_one_node_for_a_test;
+pub use runtime::a_project_on_disk_for_a_test;
 pub use runtime::{
-    ArmedEngineTeardownWatchdog, BoxFuture, CrashOfThePreviousRuntimeRun, CreateProjectRequest,
-    CreatedProjectFirstCommit, DescriptionOfTheAbandonedNodeThreads,
+    ArmedEngineTeardownWatchdog, BoxFuture, CompOfAProjectAction, CrashOfThePreviousRuntimeRun,
+    CreateProjectRequest, CreatedProjectFirstCommit, DescriptionOfTheAbandonedNodeThreads,
     EXIT_STATUS_OF_A_TEARDOWN_THE_WATCHDOG_ENDED, EXTENSION_SDK_KIT_ENVIRONMENT_VARIABLE,
     EveryStreamEndedDuringTheWait, ExtensionCodeCheck, ExtensionCodeCheckKind,
     ExtensionCodeCheckRun, ExtensionCodeCheckers, ExtensionCodeCheckersHeld, ExtensionCodeFinding,
     ExtensionCodeFindingSeverity, ExtensionCodeNotChecked, ExtensionCodeNotCheckedCode,
     ExtensionFileChecked, ExtensionSdkKitTemplate, FINISHED_PROJECT_ACTIONS_HELD_PER_PROJECT,
-    FunctionNodeState, FunctionNodeStatesCarriedForEveryStream,
-    FunctionNodeStatesCarriedForOneStream, HowALoadedStreamEnded, HowThePreviousRuntimeRunEnded,
-    ImportedProjectPythonSources, LoadedStreamHolding, LoadedStreamInThisRuntime, LoadedStreamTag,
-    MachineName, NodeDisplayNameAndId, NodeInTheGraph, OpenDescriptorSoftLimitRaise,
-    OpenProjectListing, OpenProjectListingState, OperationsOnTheStreamsLoadedInThisRuntime,
-    OptionsForLoadingOneStream, OutputPortViewerChannelHandOff, OutputPortViewerHeldOpen,
-    PROJECT_NODE_TYPE_LISTING_ENTRY_MODULE, PYTHON_NODE_DECLARATION_CHECK_ENTRY_MODULE,
-    PendingProjectActionKind, PendingProjectActionOnTheRecord, ProjectActionQueued,
-    ProjectActionWorkingOnAStream, ProjectCreationQueued,
-    ProjectHistoryRecordingFirstPartyPackageMoves, ProjectLifecycleAction,
-    ProjectLifecycleActionKind, ProjectLifecycleActionState, ProjectLifecycleActionStep,
-    ProjectLoadedFromScratch, ProjectLocation, ProjectOpenOrReloadRequest, ProjectVenvSyncPackage,
-    ProjectVenvSyncPackageKind, ProjectVenvSyncPackageState, ProjectVenvSyncPhase,
-    ProjectVenvSyncProgress, PythonModuleChecked, PythonNodeDeclarationCheck,
+    FunctionNodeState, FunctionNodeStatesCarriedForEveryProject,
+    FunctionNodeStatesCarriedForOneProject, HowALoadedStreamEnded, HowThePreviousRuntimeRunEnded,
+    ImportedProjectPythonSources, LoadedProjectHolding, LoadedProjectInThisRuntime,
+    LoadedProjectTag, MachineName, NodeDisplayNameAndId, NodeInTheGraph,
+    OpenDescriptorSoftLimitRaise, OpenProjectListing, OpenProjectListingState,
+    OperationsOnTheProjectsLoadedInThisRuntime, OptionsForLoadingOneProject,
+    OutputPortViewerChannelHandOff, OutputPortViewerHeldOpen,
+    PROJECT_NODE_TYPE_LISTING_ENTRY_MODULE, PROJECT_RECORD_SCHEMA_VERSION,
+    PYTHON_NODE_DECLARATION_CHECK_ENTRY_MODULE, PendingProjectActionKind,
+    PendingProjectActionOnTheRecord, ProjectActionQueued, ProjectActionWorkingOnAComp,
+    ProjectCreationQueued, ProjectEnvironment, ProjectHistoryRecordingFirstPartyPackageMoves,
+    ProjectLifecycleAction, ProjectLifecycleActionKind, ProjectLifecycleActionState,
+    ProjectLifecycleActionStep, ProjectLoadObservingInterrupts, ProjectLoadedFromScratch,
+    ProjectLocation, ProjectOpenOrReloadRequest, ProjectRecord, ProjectRecordAsRead,
+    ProjectRecordOfAnEarlierRuntime, ProjectRecordReadFailure, ProjectRecordsInTheStateDirectory,
+    ProjectReloadAtTheStart, ProjectVenvSyncPackage, ProjectVenvSyncPackageKind,
+    ProjectVenvSyncPackageState, ProjectVenvSyncPhase, ProjectVenvSyncProgress,
+    ProjectsToReadOrEdit, PythonModuleChecked, PythonNodeDeclarationCheck,
     PythonNodeDeclarationCheckNotFinished, PythonNodeDeclarationFinding,
-    PythonNodeDeclarationFindingSeverity, RUNTIME_CRASHES_IN_A_ROW_THAT_FAIL_A_STREAM,
+    PythonNodeDeclarationFindingSeverity, RUNTIME_CRASHES_IN_A_ROW_THAT_FAIL_A_PROJECT,
     RUNTIME_SHUTDOWN_REQUEST_OBSERVATION_POLL_INTERVAL, Runner, RunnerConstructionOptions,
     RuntimeOperations, RuntimeRunInProgressRecord, RuntimeShutdownEscalation, RuntimeStatus,
-    RuntimeUniqueId, STREAM_RECORD_SCHEMA_VERSION, ShutdownEscalationOfOneStream,
-    StreamEnvironment, StreamLoadObservingInterrupts, StreamOfAProjectAction, StreamRecord,
-    StreamRecordAsRead, StreamRecordOfAnEarlierRuntime, StreamRecordReadFailure,
-    StreamRecordsInTheStateDirectory, StreamReloadAtTheStart, StreamsToReadOrEdit,
-    TeardownProgressNoteOfOneStream, TheStoreOfEachNodeOfAStream,
-    check_a_projects_python_node_declarations, deregister_a_helper_process_group,
-    is_the_machines_shutdown_requested,
+    RuntimeUniqueId, ShutdownEscalationOfOneProject, TeardownProgressNoteOfOneProject,
+    TheStoreOfEachNodeOfAProject, check_a_projects_python_node_declarations,
+    deregister_a_helper_process_group, is_the_machines_shutdown_requested,
     list_a_projects_node_types_and_graph_generators_from_source,
     note_what_the_engine_teardown_is_waiting_on,
     pin_the_runtimes_crash_on_the_panic_that_escaped_the_main_thread,
     raise_the_open_descriptor_soft_limit_to_its_ceiling, register_a_helper_process_group,
-    request_the_shutdown_of_every_loaded_stream, take_the_machines_shutdown_escalation,
+    request_the_shutdown_of_every_loaded_project, take_the_machines_shutdown_escalation,
     the_machines_shutdown_escalation, what_one_address_chunk_may_be,
 };
 pub use texture::{Texture, TextureDescriptor, TextureFormat, TextureUsages};

@@ -111,22 +111,22 @@ fn a_torn_down_native_nodes_unheld_slots_are_freed_and_its_held_ones_handed_back
 /// the next acquire once let go.
 /// GPU-gated: skips when no device is present.
 #[test]
-fn a_stopped_streams_pool_entries_are_freed_and_their_ids_retired() {
+fn a_stopped_projects_pool_entries_are_freed_and_their_ids_retired() {
     let Ok(gpu) = GpuContext::init_for_platform() else {
         tracing::warn!("no GPU device, so the stopped stream freeing test skips");
         return;
     };
     let live_service = crate::core::test_support::LiveSurfaceShareServiceForATest::wired_into(&gpu);
     let check_out_leases = live_service.check_out_leases();
-    let stopped_stream = crate::core::runtime::LoadedStreamTag::numbered_for_a_test(1);
-    let stopped_streams_view =
-        gpu.view_for_one_loaded_stream(stopped_stream, None, &std::env::temp_dir());
+    let stopped_project = crate::core::runtime::LoadedProjectTag::numbered_for_a_test(1);
+    let stopped_projects_view =
+        gpu.view_for_one_loaded_project(stopped_project, None, &std::env::temp_dir());
     let engines_shape = PixelBufferPoolKey {
         width: LEASE_TEST_SURFACE_WIDTH * 2,
         ..LEASE_TEST_SURFACE_SHAPE
     };
 
-    let (held_frame, held_buffer) = stopped_streams_view
+    let (held_frame, held_buffer) = stopped_projects_view
         .acquire_pixel_buffer(
             LEASE_TEST_SURFACE_WIDTH,
             LEASE_TEST_SURFACE_HEIGHT,
@@ -134,7 +134,7 @@ fn a_stopped_streams_pool_entries_are_freed_and_their_ids_retired() {
         )
         .expect("the stream's held frame");
     let held_frame = held_frame.to_string();
-    let let_go_frame = stopped_streams_view
+    let let_go_frame = stopped_projects_view
         .acquire_pixel_buffer(
             LEASE_TEST_SURFACE_WIDTH,
             LEASE_TEST_SURFACE_HEIGHT,
@@ -143,15 +143,15 @@ fn a_stopped_streams_pool_entries_are_freed_and_their_ids_retired() {
         .expect("the stream's frame it let go of")
         .0
         .to_string();
-    let streams_texture_shape = TexturePoolDescriptor::new(
+    let projects_texture_shape = TexturePoolDescriptor::new(
         LEASE_TEST_SURFACE_WIDTH,
         LEASE_TEST_SURFACE_HEIGHT,
         TextureFormat::Rgba8Unorm,
     )
     .with_usage(TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST);
     drop(
-        stopped_streams_view
-            .acquire_texture(&streams_texture_shape)
+        stopped_projects_view
+            .acquire_texture(&projects_texture_shape)
             .expect("the stream's texture"),
     );
     gpu.acquire_pixel_buffer(
@@ -160,17 +160,17 @@ fn a_stopped_streams_pool_entries_are_freed_and_their_ids_retired() {
         engines_shape.format,
     )
     .expect("the engine's own frame");
-    let streams_slots = shared_ring_slots_and_generations(&gpu, LEASE_TEST_SURFACE_SHAPE);
+    let projects_slots = shared_ring_slots_and_generations(&gpu, LEASE_TEST_SURFACE_SHAPE);
     let engines_slots_before_the_stop = shared_ring_slots_and_generations(&gpu, engines_shape);
-    assert_eq!(streams_slots.len(), POOL_PRE_ALLOCATE_COUNT);
-    for (pool_slot_key, _) in &streams_slots {
+    assert_eq!(projects_slots.len(), POOL_PRE_ALLOCATE_COUNT);
+    for (pool_slot_key, _) in &projects_slots {
         assert!(live_service.is_registered(pool_slot_key));
     }
     wait_for_every_gpu_submission_made_so_far(&gpu);
     let device_memory_held_before_the_stop =
         device_memory_bytes_the_allocator_holds_on_every_heap(&gpu);
 
-    gpu.free_every_unheld_shared_pool_entry_the_stream_last_acquired(stopped_stream);
+    gpu.free_every_unheld_shared_pool_entry_the_project_last_acquired(stopped_project);
     assert!(
         device_memory_bytes_the_allocator_holds_on_every_heap(&gpu)
             < device_memory_held_before_the_stop,
@@ -182,7 +182,7 @@ fn a_stopped_streams_pool_entries_are_freed_and_their_ids_retired() {
         vec![(held_slot_key.clone(), frame_generation_of(&held_frame))],
         "only the slot the stream still holds outlived its stop"
     );
-    for (pool_slot_key, _) in &streams_slots {
+    for (pool_slot_key, _) in &projects_slots {
         assert_eq!(
             live_service.is_registered(pool_slot_key),
             *pool_slot_key == held_slot_key,
@@ -197,7 +197,7 @@ fn a_stopped_streams_pool_entries_are_freed_and_their_ids_retired() {
         .expect("the frame the stream still holds resolves");
     assert_eq!(
         gpu.texture_pool()
-            .slot_count_of_the_shape_of(&streams_texture_shape),
+            .slot_count_of_the_shape_of(&projects_texture_shape),
         0,
         "the stopped stream's texture slot outlived its stop"
     );
@@ -233,17 +233,17 @@ fn a_stopped_streams_pool_entries_are_freed_and_their_ids_retired() {
 /// with no acquire after it.
 /// GPU-gated: skips when no device is present.
 #[test]
-fn a_stopped_streams_entry_leased_until_its_helpers_connection_closes_is_freed_by_the_stop() {
+fn a_stopped_projects_entry_leased_until_its_helpers_connection_closes_is_freed_by_the_stop() {
     let Ok(gpu) = GpuContext::init_for_platform() else {
         tracing::warn!("no GPU device, so the leased stopped stream freeing test skips");
         return;
     };
     let live_service = crate::core::test_support::LiveSurfaceShareServiceForATest::wired_into(&gpu);
     let check_out_leases = live_service.check_out_leases();
-    let stopped_stream = crate::core::runtime::LoadedStreamTag::numbered_for_a_test(1);
-    let stopped_streams_view =
-        gpu.view_for_one_loaded_stream(stopped_stream, None, &std::env::temp_dir());
-    let leased_frame = stopped_streams_view
+    let stopped_project = crate::core::runtime::LoadedProjectTag::numbered_for_a_test(1);
+    let stopped_projects_view =
+        gpu.view_for_one_loaded_project(stopped_project, None, &std::env::temp_dir());
+    let leased_frame = stopped_projects_view
         .acquire_pixel_buffer(
             LEASE_TEST_SURFACE_WIDTH,
             LEASE_TEST_SURFACE_HEIGHT,
@@ -267,7 +267,7 @@ fn a_stopped_streams_entry_leased_until_its_helpers_connection_closes_is_freed_b
                 .release_every_check_out_lease_held_by(helpers_connection)
                 .expect("the helper's connection closes");
         });
-        gpu.free_every_unheld_shared_pool_entry_the_stream_last_acquired(stopped_stream);
+        gpu.free_every_unheld_shared_pool_entry_the_project_last_acquired(stopped_project);
     });
 
     assert!(
@@ -292,10 +292,10 @@ fn a_freed_pixel_buffer_slot_whose_canvas_a_reader_holds_is_destroyed_only_once_
     let Some((gpu, check_out_leases)) = gpu_context_reading_check_out_leases_or_skip() else {
         return;
     };
-    let stopped_stream = crate::core::runtime::LoadedStreamTag::numbered_for_a_test(1);
-    let stopped_streams_view =
-        gpu.view_for_one_loaded_stream(stopped_stream, None, &std::env::temp_dir());
-    let (frame, buffer) = stopped_streams_view
+    let stopped_project = crate::core::runtime::LoadedProjectTag::numbered_for_a_test(1);
+    let stopped_projects_view =
+        gpu.view_for_one_loaded_project(stopped_project, None, &std::env::temp_dir());
+    let (frame, buffer) = stopped_projects_view
         .acquire_pixel_buffer(
             LEASE_TEST_SURFACE_WIDTH,
             LEASE_TEST_SURFACE_HEIGHT,
@@ -314,7 +314,7 @@ fn a_freed_pixel_buffer_slot_whose_canvas_a_reader_holds_is_destroyed_only_once_
     drop(buffer);
     wait_for_every_gpu_submission_made_so_far(&gpu);
 
-    gpu.free_every_unheld_shared_pool_entry_the_stream_last_acquired(stopped_stream);
+    gpu.free_every_unheld_shared_pool_entry_the_project_last_acquired(stopped_project);
     assert!(
         shared_ring_slots_and_generations(&gpu, LEASE_TEST_SURFACE_SHAPE).is_empty(),
         "the stopped stream's slots outlived its stop"
@@ -363,10 +363,10 @@ fn a_freed_entry_is_destroyed_only_once_the_gpu_work_submitted_before_its_releas
     let Some((gpu, check_out_leases)) = gpu_context_reading_check_out_leases_or_skip() else {
         return;
     };
-    let stopped_stream = crate::core::runtime::LoadedStreamTag::numbered_for_a_test(1);
-    let stopped_streams_view =
-        gpu.view_for_one_loaded_stream(stopped_stream, None, &std::env::temp_dir());
-    let (frame, buffer) = stopped_streams_view
+    let stopped_project = crate::core::runtime::LoadedProjectTag::numbered_for_a_test(1);
+    let stopped_projects_view =
+        gpu.view_for_one_loaded_project(stopped_project, None, &std::env::temp_dir());
+    let (frame, buffer) = stopped_projects_view
         .acquire_pixel_buffer(
             LEASE_TEST_SURFACE_WIDTH,
             LEASE_TEST_SURFACE_HEIGHT,
@@ -374,16 +374,16 @@ fn a_freed_entry_is_destroyed_only_once_the_gpu_work_submitted_before_its_releas
         )
         .expect("the stream's frame");
     let frame = frame.to_string();
-    let streams_texture_shape = TexturePoolDescriptor::new(
+    let projects_texture_shape = TexturePoolDescriptor::new(
         LEASE_TEST_SURFACE_WIDTH,
         LEASE_TEST_SURFACE_HEIGHT,
         TextureFormat::Rgba8Unorm,
     )
     .with_usage(TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST);
-    let texture = stopped_streams_view
-        .acquire_texture(&streams_texture_shape)
+    let texture = stopped_projects_view
+        .acquire_texture(&projects_texture_shape)
         .expect("the stream's texture");
-    let streams_slot_count =
+    let projects_slot_count =
         shared_ring_slots_and_generations(&gpu, LEASE_TEST_SURFACE_SHAPE).len();
     wait_for_every_gpu_submission_made_so_far(&gpu);
 
@@ -422,13 +422,13 @@ fn a_freed_entry_is_destroyed_only_once_the_gpu_work_submitted_before_its_releas
     let device_memory_held_before_the_stop =
         device_memory_bytes_the_allocator_holds_on_every_heap(&gpu);
 
-    gpu.free_every_unheld_shared_pool_entry_the_stream_last_acquired(stopped_stream);
+    gpu.free_every_unheld_shared_pool_entry_the_project_last_acquired(stopped_project);
     // Read while the gate is shut, asserted once it is open: a failed
     // assertion must not leave the gated submission pending forever.
     let ring_slots_while_gated = shared_ring_slots_and_generations(&gpu, LEASE_TEST_SURFACE_SHAPE);
     let texture_slots_while_gated = gpu
         .texture_pool()
-        .slot_count_of_the_shape_of(&streams_texture_shape);
+        .slot_count_of_the_shape_of(&projects_texture_shape);
     let frame_refused_as_recycled_while_gated =
         is_refused_as_recycled_everywhere(&gpu, &check_out_leases, &frame);
     let pixel_buffer_slots_awaiting_destruction_while_gated = gpu
@@ -459,7 +459,7 @@ fn a_freed_entry_is_destroyed_only_once_the_gpu_work_submitted_before_its_releas
     );
     assert!(frame_refused_as_recycled_while_gated);
     assert_eq!(
-        pixel_buffer_slots_awaiting_destruction_while_gated, streams_slot_count,
+        pixel_buffer_slots_awaiting_destruction_while_gated, projects_slot_count,
         "a pixel-buffer slot was destroyed under GPU work still pending"
     );
     assert_eq!(
@@ -493,7 +493,7 @@ fn a_freed_entry_is_destroyed_only_once_the_gpu_work_submitted_before_its_releas
         gpu.pixel_buffer_pool_manager
             .slots_awaiting_destruction
             .count(),
-        streams_slot_count - 1,
+        projects_slot_count - 1,
         "the acquire after the GPU work completed destroyed other than one pixel-buffer slot"
     );
     assert_eq!(

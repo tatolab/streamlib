@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::core::context::stream_time_now_ns_on;
+use crate::core::context::project_time_now_ns_on;
 use crate::core::graph::cast_exposed_name_to_url_safe;
 use crate::core::graph::input_values::the_control_value_of_a_pin;
 use crate::iceoryx2::function_node_island_input_port::{
@@ -82,13 +82,13 @@ impl InputMailboxesInner {
     }
 
     /// Read each port of `pin_values` as its pin value while no link feeds
-    /// it, at the time `stream_clock_now_ns` gives, in place of the pin values
+    /// it, at the time `project_clock_now_ns` gives, in place of the pin values
     /// read before; a port left out reads only its links again. A port kept
     /// counts its reads on from where it was.
     pub fn read_each_unlinked_input_port_as_its_pin_value(
         &self,
         pin_values: HashMap<String, f64>,
-        stream_clock_now_ns: Arc<dyn Fn() -> i64 + Send + Sync>,
+        project_clock_now_ns: Arc<dyn Fn() -> i64 + Send + Sync>,
     ) {
         let mut input_ports_read_as_their_pin_value = self
             .input_ports_read_as_their_pin_value_while_unlinked
@@ -99,7 +99,7 @@ impl InputMailboxesInner {
                 let pin_value: Arc<dyn FunctionNodeIslandEvaluatedAtEachRead> =
                     Arc::new(PinValueReadByAnUnlinkedInputPort::read_at_the_time_of(
                         pin_value,
-                        Arc::clone(&stream_clock_now_ns),
+                        Arc::clone(&project_clock_now_ns),
                     ));
                 let pinned_port = match input_ports_read_as_their_pin_value.get(&port) {
                     Some(pinned_port_it_replaces) => {
@@ -142,10 +142,10 @@ impl InputMailboxesInner {
                 Some((port, number))
             })
             .collect();
-        let stream_clock = Arc::clone(&self.stream_clock);
+        let project_clock = Arc::clone(&self.project_clock);
         self.read_each_unlinked_input_port_as_its_pin_value(
             numbers,
-            Arc::new(move || stream_time_now_ns_on(stream_clock.get().map(Arc::as_ref))),
+            Arc::new(move || project_time_now_ns_on(project_clock.get().map(Arc::as_ref))),
         );
     }
 

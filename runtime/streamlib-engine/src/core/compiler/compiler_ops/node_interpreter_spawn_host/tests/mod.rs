@@ -33,7 +33,7 @@ use crate::core::graph::{
 };
 use crate::core::media_clock::MediaClock;
 use crate::core::nodes::DynGeneratedNode;
-use crate::core::runtime::{ShutdownEscalationOfOneStream, StreamEnvironment};
+use crate::core::runtime::{ProjectEnvironment, ShutdownEscalationOfOneProject};
 
 mod helper_process_command_and_wiring_tests;
 mod helper_process_lifetime_tests;
@@ -60,8 +60,8 @@ fn value_of<'a>(environment: &'a [(String, String)], name: &str) -> Option<&'a s
 }
 
 /// The stream environment every test host launches in.
-fn stream_environment_for_test() -> StreamEnvironment {
-    StreamEnvironment {
+fn project_environment_for_test() -> ProjectEnvironment {
+    ProjectEnvironment {
         project_directory: PathBuf::from("/home/someone/my_app"),
         interpreter: PathBuf::from("/home/someone/my_app/.venv/bin/python"),
     }
@@ -70,11 +70,11 @@ fn stream_environment_for_test() -> StreamEnvironment {
 const LEND_DIRECTORY_FOR_TEST: &str = "/opt/tatolab/lib/tatolab/lend";
 
 /// The stream every test host belongs to.
-fn the_stream_a_test_helper_belongs_to() -> LoadedStreamAHelperProcessBelongsTo {
-    LoadedStreamAHelperProcessBelongsTo {
-        stream_tag: crate::core::runtime::LoadedStreamTag::next_in_this_process()
+fn the_project_a_test_helper_belongs_to() -> LoadedProjectAHelperProcessBelongsTo {
+    LoadedProjectAHelperProcessBelongsTo {
+        project_tag: crate::core::runtime::LoadedProjectTag::next_in_this_process()
             .expect("a fresh stream tag"),
-        shutdown_escalation: ShutdownEscalationOfOneStream::default(),
+        shutdown_escalation: ShutdownEscalationOfOneProject::default(),
     }
 }
 
@@ -104,9 +104,9 @@ fn spawn_host_for_test_driven_in(
         ),
         ExecutionConfig::new(child_process_execution),
         &node,
-        &stream_environment_for_test(),
+        &project_environment_for_test(),
         Path::new(LEND_DIRECTORY_FOR_TEST),
-        the_stream_a_test_helper_belongs_to(),
+        the_project_a_test_helper_belongs_to(),
     );
     host.node_run_id = "Pblur".to_string();
     host

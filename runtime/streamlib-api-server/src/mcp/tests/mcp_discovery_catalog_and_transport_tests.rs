@@ -10,7 +10,7 @@ use super::*;
 
 /// One `tools/call` of the tool `tool_name` itself, never rerouted through `call_operation`.
 async fn tool_call_outcome_of_the_tool(
-    runtime: Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
+    runtime: Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
     tool_name: &'static str,
     arguments: Value,
 ) -> std::result::Result<Value, McpError> {
@@ -20,7 +20,7 @@ async fn tool_call_outcome_of_the_tool(
     wire_outcome(client.call_tool(request).await)
 }
 
-async fn listed_tools(runtime: Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>) -> Vec<Value> {
+async fn listed_tools(runtime: Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>) -> Vec<Value> {
     let (_served, client) = connected_mcp_client(runtime).await;
     client
         .list_all_tools()
@@ -251,7 +251,7 @@ fn the_workspace_package_version() -> String {
 }
 
 #[tokio::test]
-async fn describe_runtime_answers_the_runtimes_description_and_names_no_stream() {
+async fn describe_runtime_answers_the_runtimes_description_and_names_no_project() {
     let described = tool_call_result(
         Arc::new(ControlPlaneMcpDispatchStubRuntime::new()),
         "describe_runtime",
@@ -410,7 +410,7 @@ async fn call_operation_reaches_an_operation_that_has_no_tool_of_its_own() {
     let runtime = Arc::new(ControlPlaneMcpDispatchStubRuntime::new());
     let recorded = runtime.recorded_graph_mutations.clone();
     let add_node_params = json!({
-        "comp": STUB_STREAM_ASSET,
+        "comp": STUB_COMP_ASSET,
         "type": "effects:Blur",
         "mode": "live",
     });
@@ -431,7 +431,7 @@ async fn call_operation_reaches_an_operation_that_has_no_tool_of_its_own() {
         Some(("add_node".to_owned(), add_node_params.clone())),
         "the suggestion is exactly the arguments `call_operation` takes"
     );
-    assert!(recorded_stream_graph_operations(&recorded).is_empty());
+    assert!(recorded_comp_graph_operations(&recorded).is_empty());
 
     let answered_through_call_operation = tool_call_outcome_of_the_tool(
         runtime,
@@ -444,7 +444,7 @@ async fn call_operation_reaches_an_operation_that_has_no_tool_of_its_own() {
         answered_through_call_operation["isError"], false,
         "{answered_through_call_operation}"
     );
-    assert_eq!(recorded_stream_graph_operations(&recorded).len(), 1);
+    assert_eq!(recorded_comp_graph_operations(&recorded).len(), 1);
 }
 
 #[tokio::test]
@@ -576,7 +576,7 @@ async fn params_that_do_not_match_are_refused_naming_where_and_suggesting_their_
 }
 
 async fn tool_call_refusal(
-    runtime: Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
+    runtime: Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
     tool_name: &str,
     arguments: Value,
 ) -> McpError {

@@ -54,7 +54,7 @@ SAVED_VALUE_CAST_DOCUMENT_NOT_RUN_BECAUSE_KEY = "not_run_because"
 
 # The stream time a body is called at out of stream; never read, since a body that takes the
 # stream's time is refused.
-_NO_STREAM_TIME = 0
+_NO_PROJECT_TIME = 0
 
 
 class SavedValueNotCast(Exception):
@@ -121,7 +121,7 @@ def the_saved_value_a_function_node_casts(
     [the_output] = signature["outputs"]
     body = FunctionNodeBodyRunAsPython(run_as_python, import_path, None)
     try:
-        [answered] = body.evaluate([carried], _NO_STREAM_TIME)
+        [answered] = body.evaluate([carried], _NO_PROJECT_TIME)
     except Exception as raised:
         raise SavedValueNotCast(
             f"`{import_path}`'s body raised {type(raised).__name__}: {raised}"

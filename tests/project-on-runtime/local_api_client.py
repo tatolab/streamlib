@@ -39,8 +39,8 @@ EVERY_NODE_RUNNING_TIMEOUT_SECONDS = 90.0
 LINK_STATE_TIMEOUT_SECONDS = 15.0
 GRAPH_POLL_INTERVAL_SECONDS = 0.05
 #: How long a project action is followed: a first sync fetches the project's dependencies.
-STREAM_ACTION_FOLLOW_DEADLINE_SECONDS = 480.0
-STREAM_ACTION_FOLLOW_POLL_SECONDS = 0.1
+PROJECT_ACTION_FOLLOW_DEADLINE_SECONDS = 480.0
+PROJECT_ACTION_FOLLOW_POLL_SECONDS = 0.1
 
 RUNNING_NODE_STATE = "Running"
 #: The diagnostic a node carries while one of its computed values builds its first value; the
@@ -195,7 +195,7 @@ class LocalApiClient:
         return self.call_tool("list_open_projects")["projects"]
 
     def project_action_once_ended(
-        self, action: str, *, timeout: float = STREAM_ACTION_FOLLOW_DEADLINE_SECONDS
+        self, action: str, *, timeout: float = PROJECT_ACTION_FOLLOW_DEADLINE_SECONDS
     ) -> "dict[str, Any]":
         """MCP `describe_project_action` of `action`, once its `state` is `done`, `failed` or
         `canceled`."""
@@ -207,7 +207,7 @@ class LocalApiClient:
             assert time.monotonic() < deadline, (
                 f"the project action {action} did not end within {timeout}s: {described}"
             )
-            time.sleep(STREAM_ACTION_FOLLOW_POLL_SECONDS)
+            time.sleep(PROJECT_ACTION_FOLLOW_POLL_SECONDS)
 
     def answer_over_mcp(
         self,

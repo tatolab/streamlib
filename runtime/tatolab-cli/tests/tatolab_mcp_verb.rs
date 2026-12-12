@@ -138,7 +138,7 @@ mod against_an_isolated_machine {
     }
 
     #[test]
-    fn the_verb_opens_the_stream_with_one_upgrade_and_copies_both_ways_untouched() {
+    fn the_verb_opens_the_project_with_one_upgrade_and_copies_both_ways_untouched() {
         // Neither side is valid MCP: the verb must not read what it carries.
         let mcp_host_bytes = b"{\"not\": \"inspected\", \"bytes\": \"\\u00e9\"}\n";
         let runtime_bytes_once_upgraded = b"\x00\xffnot even json\n";

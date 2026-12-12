@@ -15,7 +15,7 @@ fn a_live_add_or_config_update_naming_a_node_the_graph_does_not_hold_is_refused_
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
-    let stream = an_empty_stream_loaded_into(&runner, project_directory.path(), "live-references");
+    let stream = an_empty_project_loaded_into(&runner, project_directory.path(), "live-references");
     stream
         .add_node(
             NodeSpec::new(gateway, serde_json::json!({})).with_display_name("Cloudflare Gateway"),

@@ -14,16 +14,16 @@ use std::time::Duration;
 use serde_json::Value;
 
 use super::node_interpreter_describe::{
-    LAUNCH_DESCRIBE_BOUND, NodeInterpreterRunOutOfStream,
-    node_interpreter_out_of_stream_command_with_arguments,
-    run_the_node_interpreter_out_of_stream_reading_its_document,
+    LAUNCH_DESCRIBE_BOUND, NodeInterpreterRunOutOfProject,
+    node_interpreter_out_of_project_command_with_arguments,
+    run_the_node_interpreter_out_of_comp_reading_its_document,
 };
-use super::node_interpreter_spawn_host::LoadedStreamAHelperProcessBelongsTo;
+use super::node_interpreter_spawn_host::LoadedProjectAHelperProcessBelongsTo;
 use crate::core::descriptors::{
     NodeClassImportPath, PinConversionSavedValueCast, SavedValueNotCast,
 };
 use crate::core::error::Result;
-use crate::core::runtime::StreamEnvironment;
+use crate::core::runtime::ProjectEnvironment;
 
 /// The bootstrap argument that asks for one saved value cast by a function node conversion.
 const CAST_A_SAVED_VALUE_ARGUMENT: &str = "--cast-a-saved-value";
@@ -34,7 +34,7 @@ const CAST_A_SAVED_VALUE_ARGUMENT: &str = "--cast-a-saved-value";
 pub(crate) const SAVED_VALUE_CAST_BOUND: Duration = LAUNCH_DESCRIBE_BOUND;
 
 /// A cast, in the words its refusals name it by.
-const A_SAVED_VALUE_CAST: NodeInterpreterRunOutOfStream = NodeInterpreterRunOutOfStream {
+const A_SAVED_VALUE_CAST: NodeInterpreterRunOutOfProject = NodeInterpreterRunOutOfProject {
     activity: "casting the saved value",
     run_name: "cast",
     document_name: "cast document",
@@ -64,10 +64,10 @@ enum SavedValueCastDocument {
 /// runtime it lends, the stream its run belongs to, and the host's interrupt, which kills a
 /// cast as it kills a describe.
 #[derive(Clone)]
-pub(crate) struct WhereAConversionRunsOutOfStream {
-    pub(crate) stream_environment: StreamEnvironment,
+pub(crate) struct WhereAConversionRunsOutOfProject {
+    pub(crate) project_environment: ProjectEnvironment,
     pub(crate) lend_directory: Arc<PathBuf>,
-    pub(crate) the_stream_it_belongs_to: LoadedStreamAHelperProcessBelongsTo,
+    pub(crate) the_project_it_belongs_to: LoadedProjectAHelperProcessBelongsTo,
     pub(crate) interrupted_by_the_host: Arc<AtomicBool>,
 }
 
@@ -101,12 +101,12 @@ fn saved_value_cast_request_file(
 }
 
 /// The command that casts through `conversion`'s body the saved value `request_file` holds, in
-/// `stream_environment`. Its standard input stays the pipe whose end-of-file tells the run its
+/// `project_environment`. Its standard input stays the pipe whose end-of-file tells the run its
 /// parent is gone.
 pub(crate) fn saved_value_cast_command(
     conversion: &NodeClassImportPath,
     request_file: &Path,
-    stream_environment: &StreamEnvironment,
+    project_environment: &ProjectEnvironment,
     lend_directory: &Path,
 ) -> Result<Command> {
     let request_file = request_file.to_str().ok_or_else(|| {
@@ -116,13 +116,13 @@ pub(crate) fn saved_value_cast_command(
             request_file.display()
         ))
     })?;
-    node_interpreter_out_of_stream_command_with_arguments(
+    node_interpreter_out_of_project_command_with_arguments(
         [
             CAST_A_SAVED_VALUE_ARGUMENT,
             conversion.as_str(),
             request_file,
         ],
-        stream_environment,
+        project_environment,
         lend_directory,
     )
 }
@@ -134,10 +134,10 @@ pub(crate) fn saved_value_cast_command(
 pub(crate) fn the_saved_value_cast_of_a_function_node_conversion(
     conversion: NodeClassImportPath,
     input_port: String,
-    where_it_runs: WhereAConversionRunsOutOfStream,
+    where_it_runs: WhereAConversionRunsOutOfProject,
 ) -> PinConversionSavedValueCast {
     PinConversionSavedValueCast::that_starts_a_process(move |saved_value, _into| {
-        cast_a_saved_value_in_the_streams_node_interpreter(
+        cast_a_saved_value_in_the_projects_node_interpreter(
             &conversion,
             &input_port,
             saved_value,
@@ -146,16 +146,16 @@ pub(crate) fn the_saved_value_cast_of_a_function_node_conversion(
     })
 }
 
-fn cast_a_saved_value_in_the_streams_node_interpreter(
+fn cast_a_saved_value_in_the_projects_node_interpreter(
     conversion: &NodeClassImportPath,
     input_port: &str,
     saved_value: &Value,
-    where_it_runs: &WhereAConversionRunsOutOfStream,
+    where_it_runs: &WhereAConversionRunsOutOfProject,
 ) -> std::result::Result<Value, SavedValueNotCast> {
-    let WhereAConversionRunsOutOfStream {
-        stream_environment,
+    let WhereAConversionRunsOutOfProject {
+        project_environment,
         lend_directory,
-        the_stream_it_belongs_to,
+        the_project_it_belongs_to,
         interrupted_by_the_host,
     } = where_it_runs;
     let request_file = saved_value_cast_request_file(conversion, input_port, saved_value).map_err(
@@ -166,18 +166,18 @@ fn cast_a_saved_value_in_the_streams_node_interpreter(
         },
     )?;
     let (document, _): (SavedValueCastDocument, String) =
-        run_the_node_interpreter_out_of_stream_reading_its_document(
+        run_the_node_interpreter_out_of_comp_reading_its_document(
             || {
                 saved_value_cast_command(
                     conversion,
                     request_file.path(),
-                    stream_environment,
+                    project_environment,
                     lend_directory,
                 )
             },
-            stream_environment,
+            project_environment,
             SAVED_VALUE_CAST_BOUND,
-            the_stream_it_belongs_to,
+            the_project_it_belongs_to,
             &|| interrupted_by_the_host.load(Ordering::SeqCst),
             &crate::core::error::Error::Runtime,
             &A_SAVED_VALUE_CAST,

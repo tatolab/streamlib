@@ -36,7 +36,7 @@ impl RuntimeOperations for ControlPlaneRouterStubRuntime {
     crate::control_plane_stub_support::graph_mutation_ops_are_unreachable!("route");
 }
 
-crate::control_plane_stub_support::a_stub_runtime_loading_this_stub_as_its_only_stream!(
+crate::control_plane_stub_support::a_stub_runtime_loading_this_stub_as_its_only_project!(
     ControlPlaneRouterStubRuntime
 );
 
@@ -58,7 +58,7 @@ fn control_plane_router_over(runtime: ControlPlaneRouterStubRuntime) -> Router {
 
 /// A default stub runtime, for tests that build the router themselves.
 pub(crate) fn a_control_plane_router_stub_runtime()
--> Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime> {
+-> Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime> {
     Arc::new(ControlPlaneRouterStubRuntime)
 }
 

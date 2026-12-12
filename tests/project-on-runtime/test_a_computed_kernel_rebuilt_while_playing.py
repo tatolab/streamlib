@@ -15,8 +15,8 @@ from pathlib import Path
 
 import pytest
 
-from helper_placement_observation import StartTatolabdRunningStream
-from stream_runs_on_tatolabd import write_a_hand_written_graph_project
+from helper_placement_observation import StartTatolabdRunningProject
+from project_runs_on_tatolabd import write_a_hand_written_graph_project
 
 #: The width the probe is saved with, and the hundred it is set to after.
 SAVED_WIDTH = 8
@@ -45,7 +45,7 @@ A_RELEASE_THE_PARENT_DID_NOT_TAKE = "the parent did not take a release from this
 
 @pytest.mark.requires_gpu
 def test_a_computed_kernel_is_rebuilt_for_each_width_set_while_playing_and_each_replaced_one_released(
-    start_tatolabd_running_stream: StartTatolabdRunningStream, tmp_path: Path
+    start_tatolabd_running_project: StartTatolabdRunningProject, tmp_path: Path
 ):
     """Mental-revert: kernel creation left on the full capability fails the build with an
     AttributeError and no frame ever dispatches; a replaced kernel nothing closes reports no
@@ -55,8 +55,8 @@ def test_a_computed_kernel_is_rebuilt_for_each_width_set_while_playing_and_each_
     project = write_a_hand_written_graph_project(
         tmp_path / "project", GRAPH_HOLDING_THE_PROBE
     )
-    tatolabd = start_tatolabd_running_stream(project.tatolab_run)
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    tatolabd = start_tatolabd_running_project(project.tatolab_run)
+    project_id = tatolabd.await_the_latest_project_loaded()
     tatolabd.await_marker("BODY_KERNEL_CREATED")
     first_dispatch = tatolabd.await_marker("FRAME_DISPATCHED_WIDTH")
     assert first_dispatch["width"] == SAVED_WIDTH, first_dispatch

@@ -19,9 +19,9 @@ mod python_gpu_surface_pixel_exchange;
 #[cfg(target_os = "macos")]
 mod python_helper_process_parent_death_watch;
 mod python_helper_process_pixel_exchange;
+mod python_helper_project_clock;
 #[cfg(unix)]
 mod python_helper_scheduling_loop;
-mod python_helper_stream_clock;
 mod python_input_port_pin_values;
 mod python_logging;
 mod python_message_kind_read_types;
@@ -125,7 +125,7 @@ fn _engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<python_node_context::PythonLinkOutputDataWriter>()?;
     module.add_class::<python_node_context::PythonStoreScopedToThisNode>()?;
     module.add_class::<python_monotonic_timer::PythonMonotonicTimer>()?;
-    module.add_class::<python_helper_stream_clock::PythonStreamClockReading>()?;
+    module.add_class::<python_helper_project_clock::PythonProjectClockReading>()?;
     #[cfg(unix)]
     module.add_function(wrap_pyfunction!(
         python_helper_scheduling_loop::run_the_scheduling_loop_of_this_helper,

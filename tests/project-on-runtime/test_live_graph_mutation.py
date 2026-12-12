@@ -17,7 +17,7 @@ from cli_launch_projects import NODE_READY_TIMEOUT_SECONDS
 from conftest import TatolabdUnderTest, TatolabRunOrDevOnTheRuntime
 from local_api_client import LocalApiClient
 from runtime_process_under_test import ENGINE_STARTED_LOG_LINE
-from stream_runs_on_tatolabd import TatolabRunOfAProject
+from project_runs_on_tatolabd import TatolabRunOfAProject
 
 FIRST_FRAME_TIMEOUT_SECONDS = 30.0
 CLEAN_EXIT_TIMEOUT_SECONDS = 60.0
@@ -30,7 +30,7 @@ LINK_ANSWER_TIMEOUT_SECONDS = 15.0
 
 # The stream the test launches: one test pattern source and nothing else. Everything
 # downstream of it is added live.
-STREAM_WITH_ONE_PATTERN_SOURCE = '''\
+PROJECT_WITH_ONE_PATTERN_SOURCE = '''\
 from tatolab.sdk import CompBuilder, graph_generator
 from tatolab.testpattern import TestPatternSource
 
@@ -263,7 +263,7 @@ def bags_written_on(
 
 
 @dataclass(frozen=True)
-class PatternStreamRunning:
+class PatternProjectRunning:
     """The one-source stream, run on this test's `tatolabd`."""
 
     app_directory: Path
@@ -273,23 +273,23 @@ class PatternStreamRunning:
     project_id: str
 
 
-def start_the_pattern_stream(
+def start_the_pattern_project(
     make_tatolab_project: "Callable[..., Path]",
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
     project_files: "dict[str, str]",
-) -> PatternStreamRunning:
+) -> PatternProjectRunning:
     """`tatolab open` on a project holding the one-source stream and `project_files`,
     once its engine has started and its source is running."""
     app_directory = make_tatolab_project(
-        {"stream.py": STREAM_WITH_ONE_PATTERN_SOURCE, **project_files}
+        {"stream.py": PROJECT_WITH_ONE_PATTERN_SOURCE, **project_files}
     )
     tatolabd = start_tatolabd()
-    tatolab_run = tatolabd.run_stream(TatolabRunOfAProject(working_directory=app_directory))
+    tatolab_run = tatolabd.run_project(TatolabRunOfAProject(working_directory=app_directory))
     project_id = tatolab_run.await_loaded(timeout=NODE_READY_TIMEOUT_SECONDS)["project_id"]
     tatolabd.await_stderr_containing(ENGINE_STARTED_LOG_LINE, timeout=NODE_READY_TIMEOUT_SECONDS)
     local_api = tatolabd.local_api_client()
     local_api.await_every_node_running(project=project_id)
-    return PatternStreamRunning(
+    return PatternProjectRunning(
         app_directory=app_directory,
         tatolabd=tatolabd,
         tatolab_run=tatolab_run,
@@ -303,14 +303,14 @@ def test_a_node_written_after_launch_is_added_wired_and_removed_live(
     make_tatolab_project: "Callable[..., Path]",
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
 ):
-    pattern_stream = start_the_pattern_stream(
+    pattern_project = start_the_pattern_project(
         make_tatolab_project, start_tatolabd, {"nodes/__init__.py": ""}
     )
     app_directory, tatolabd, local_api, project_id = (
-        pattern_stream.app_directory,
-        pattern_stream.tatolabd,
-        pattern_stream.local_api,
-        pattern_stream.project_id,
+        pattern_project.app_directory,
+        pattern_project.tatolabd,
+        pattern_project.local_api,
+        pattern_project.project_id,
     )
 
     graph_before = local_api.graph(project_id)
@@ -448,7 +448,7 @@ def test_a_node_written_after_launch_is_added_wired_and_removed_live(
     assert node_named(graph_after_remove, "second-effect")["components"]["state"] == "Running"
     assert node_named(graph_after_remove, "downstream-effect")["components"]["state"] == "Running"
 
-    assert pattern_stream.tatolab_run.close_the_project(timeout=CLEAN_EXIT_TIMEOUT_SECONDS) == 0
+    assert pattern_project.tatolab_run.close_the_project(timeout=CLEAN_EXIT_TIMEOUT_SECONDS) == 0
 
 
 # How long the slowly importing helper below sleeps at import. The calls made
@@ -500,7 +500,7 @@ def test_graph_calls_made_while_a_helper_imports_never_wait_for_its_import(
     make_tatolab_project: "Callable[..., Path]",
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
 ):
-    pattern_stream = start_the_pattern_stream(
+    pattern_project = start_the_pattern_project(
         make_tatolab_project,
         start_tatolabd,
         {
@@ -508,7 +508,7 @@ def test_graph_calls_made_while_a_helper_imports_never_wait_for_its_import(
             "nodes/slowly_importing_sink.py": SLOWLY_IMPORTING_SINK_SOURCE,
         },
     )
-    local_api, project_id = pattern_stream.local_api, pattern_stream.project_id
+    local_api, project_id = pattern_project.local_api, pattern_project.project_id
     pattern = node_named(local_api.graph(project_id), "pattern")
 
     sink = add_node_live(
@@ -554,7 +554,7 @@ def test_graph_calls_made_while_a_helper_imports_never_wait_for_its_import(
         "the link connected during the import is wired once the helper is up"
     )
 
-    assert pattern_stream.tatolab_run.close_the_project(timeout=CLEAN_EXIT_TIMEOUT_SECONDS) == 0
+    assert pattern_project.tatolab_run.close_the_project(timeout=CLEAN_EXIT_TIMEOUT_SECONDS) == 0
 
 
 @pytest.mark.requires_gpu
@@ -569,8 +569,8 @@ def test_a_mutation_that_cannot_take_is_refused_by_the_call_itself(
     `Running` node with nothing flowing. An import path naming no class the
     project can reach is the ordinary way an agent gets this wrong.
     """
-    pattern_stream = start_the_pattern_stream(make_tatolab_project, start_tatolabd, {})
-    local_api, project_id = pattern_stream.local_api, pattern_stream.project_id
+    pattern_project = start_the_pattern_project(make_tatolab_project, start_tatolabd, {})
+    local_api, project_id = pattern_project.local_api, pattern_project.project_id
 
     refusal = local_api.call_tool_refusal(
         "add_node",
@@ -599,4 +599,4 @@ def test_a_mutation_that_cannot_take_is_refused_by_the_call_itself(
     )
     assert "no_such_port" in port_refusal
 
-    assert pattern_stream.tatolab_run.close_the_project(timeout=CLEAN_EXIT_TIMEOUT_SECONDS) == 0
+    assert pattern_project.tatolab_run.close_the_project(timeout=CLEAN_EXIT_TIMEOUT_SECONDS) == 0

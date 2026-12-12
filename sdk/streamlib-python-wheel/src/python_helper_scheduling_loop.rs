@@ -13,13 +13,13 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use streamlib::sdk::execution::node_scheduling_loop::{
     NodeSchedulingLoopControl, NodeSchedulingLoopHost,
-    run_continuous_scheduling_loop_on_its_stream_clock,
+    run_continuous_scheduling_loop_on_its_project_clock,
     run_continuous_scheduling_loop_on_real_time, run_reactive_scheduling_loop,
 };
 use streamlib::sdk::iceoryx2::{InputMailboxesInner, OutputWriterInner};
 
-use crate::python_helper_stream_clock::{
-    HelperProcessStreamClock, helper_stream_clock_open_step_index,
+use crate::python_helper_project_clock::{
+    HelperProcessProjectClock, helper_project_clock_open_step_index,
 };
 use crate::python_node_link_data_access::PythonNodeLinkDataAccess;
 
@@ -42,7 +42,7 @@ const MAIN_RUN_LOOP_SERVED_EVERY: Duration = Duration::from_millis(50);
     execution_mode,
     interval_ms,
     paced_by_real_time,
-    stream_clock_may_step,
+    project_clock_may_step,
 ))]
 #[allow(
     clippy::too_many_arguments,
@@ -56,13 +56,13 @@ pub(crate) fn run_the_scheduling_loop_of_this_helper(
     execution_mode: &str,
     interval_ms: u32,
     paced_by_real_time: bool,
-    stream_clock_may_step: bool,
+    project_clock_may_step: bool,
 ) -> PyResult<()> {
     let mut host = NodeSchedulingLoopHostInThisHelper {
         node_interpreter,
         link_data_access,
         lifecycle_command_arrival_fd,
-        stream_clock_may_step,
+        project_clock_may_step,
         stopped: false,
         raised_from_python: None,
     };
@@ -74,9 +74,9 @@ pub(crate) fn run_the_scheduling_loop_of_this_helper(
             python.detach(|| run_continuous_scheduling_loop_on_real_time(&mut host, interval_ms))
         }
         "continuous" => python.detach(|| {
-            run_continuous_scheduling_loop_on_its_stream_clock(
+            run_continuous_scheduling_loop_on_its_project_clock(
                 &mut host,
-                &HelperProcessStreamClock,
+                &HelperProcessProjectClock,
                 interval_ms,
             )
         }),
@@ -99,7 +99,7 @@ struct NodeSchedulingLoopHostInThisHelper {
     lifecycle_command_arrival_fd: RawFd,
     /// Whether the stream's clock may run behind the step barrier, so the
     /// node's callbacks count on the step ledger.
-    stream_clock_may_step: bool,
+    project_clock_may_step: bool,
     /// Latched once a command or a Python exception stops the loop.
     stopped: bool,
     /// The first exception a Python call raised, raised again once the loop
@@ -158,7 +158,7 @@ impl NodeSchedulingLoopHostInThisHelper {
 
 impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
     fn process(&mut self, counted_on_the_step_ledger: bool) {
-        let step_ledger = (counted_on_the_step_ledger && self.stream_clock_may_step)
+        let step_ledger = (counted_on_the_step_ledger && self.project_clock_may_step)
             .then(|| {
                 self.link_data_access()
                     .loss_count_board_writer_of_this_helper()
@@ -257,15 +257,15 @@ impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
         let a_step_opened_after = |step_index: Option<u64>| {
             step_index.filter(|step_index| after.is_none_or(|after| *step_index > after))
         };
-        if let Some(step_index) = a_step_opened_after(helper_stream_clock_open_step_index()) {
+        if let Some(step_index) = a_step_opened_after(helper_project_clock_open_step_index()) {
             return Some(step_index);
         }
         let Some(publish_listener) = self
             .link_data_access()
-            .stream_clock_board_publish_listener_of_this_helper()
+            .project_clock_board_publish_listener_of_this_helper()
         else {
             std::thread::sleep(longest_wait);
-            return a_step_opened_after(helper_stream_clock_open_step_index());
+            return a_step_opened_after(helper_project_clock_open_step_index());
         };
         let mut fds = [
             libc::pollfd {
@@ -294,7 +294,7 @@ impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
                 std::thread::sleep(longest_wait);
             }
         }
-        a_step_opened_after(helper_stream_clock_open_step_index())
+        a_step_opened_after(helper_project_clock_open_step_index())
     }
 }
 

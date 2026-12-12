@@ -17,8 +17,8 @@ import numpy
 import pytest
 
 import alpha_over_compositor_probes
-import alpha_over_compositor_streams
-from alpha_over_compositor_streams import (
+import alpha_over_compositor_projects
+from alpha_over_compositor_projects import (
     BLUE_LAYER_WIRED_WHILE_PLAYING,
     OPAQUE_BLUE,
     OPAQUE_RED,
@@ -41,10 +41,10 @@ NODE_REBUILT_LOG_LINE_TEXT = "rebuilt `"
 
 
 def run_scenario(
-    start_tatolabd_running_stream: "Callable[..., RuntimeProcessUnderTest]", scenario: str
+    start_tatolabd_running_project: "Callable[..., RuntimeProcessUnderTest]", scenario: str
 ) -> dict:
-    tatolabd = start_tatolabd_running_stream(
-        alpha_over_compositor_streams.STREAM_BY_SCENARIO[scenario]
+    tatolabd = start_tatolabd_running_project(
+        alpha_over_compositor_projects.PROJECT_BY_SCENARIO[scenario]
     )
     observation = tatolabd.await_marker("PROBE_RESULT")
     tatolabd.interrupt()
@@ -85,10 +85,10 @@ def channels_off_the_reference(observed: numpy.ndarray, expected: numpy.ndarray)
 
 
 def test_premultiplied_layers_blend_over_transparent_black_at_their_placements(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
-    layers = alpha_over_compositor_streams.LAYERS_BY_SCENARIO["premultiplied_alpha"]
-    observed = composited_pixels(run_scenario(start_tatolabd_running_stream, "premultiplied_alpha"))
+    layers = alpha_over_compositor_projects.LAYERS_BY_SCENARIO["premultiplied_alpha"]
+    observed = composited_pixels(run_scenario(start_tatolabd_running_project, "premultiplied_alpha"))
     # The negative control: the half-transparent layer blended as straight alpha
     # must miss the observed pixels, so the check discriminates.
     layers_read_as_straight_alpha = [
@@ -118,35 +118,35 @@ def test_premultiplied_layers_blend_over_transparent_black_at_their_placements(
     ],
 )
 def test_a_higher_layer_is_drawn_over_a_lower_one(
-    start_tatolabd_running_stream, scenario, color_on_top_where_they_overlap
+    start_tatolabd_running_project, scenario, color_on_top_where_they_overlap
 ):
-    layers = alpha_over_compositor_streams.LAYERS_BY_SCENARIO[scenario]
-    observed = composited_pixels(run_scenario(start_tatolabd_running_stream, scenario))
+    layers = alpha_over_compositor_projects.LAYERS_BY_SCENARIO[scenario]
+    observed = composited_pixels(run_scenario(start_tatolabd_running_project, scenario))
 
     assert channels_off_the_reference(observed, reference_composite(layers)) == 0
     assert observed[10, 12].tolist() == list(color_on_top_where_they_overlap)
 
 
-def test_a_layer_that_has_never_sent_a_frame_is_left_out(start_tatolabd_running_stream):
-    layers = alpha_over_compositor_streams.LAYERS_BY_SCENARIO["layer_1_never_sends"]
-    observed = composited_pixels(run_scenario(start_tatolabd_running_stream, "layer_1_never_sends"))
+def test_a_layer_that_has_never_sent_a_frame_is_left_out(start_tatolabd_running_project):
+    layers = alpha_over_compositor_projects.LAYERS_BY_SCENARIO["layer_1_never_sends"]
+    observed = composited_pixels(run_scenario(start_tatolabd_running_project, "layer_1_never_sends"))
 
     assert channels_off_the_reference(observed, reference_composite(layers)) == 0
 
 
-def test_nothing_is_published_until_layer_0_sends_a_frame(start_tatolabd_running_stream):
-    observation = run_scenario(start_tatolabd_running_stream, "layer_0_never_sends")
+def test_nothing_is_published_until_layer_0_sends_a_frame(start_tatolabd_running_project):
+    observation = run_scenario(start_tatolabd_running_project, "layer_0_never_sends")
 
     assert observation["composites_received"] == 0
 
 
 def test_layers_past_the_eighth_are_laid_over_the_first_eight_in_order(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """Fail-without-fix: drop the dispatch after the first and the ninth and tenth layers'
     squares are missing; lay them under the composite so far and the gray covers them."""
-    layers = alpha_over_compositor_streams.LAYERS_BY_SCENARIO["ten_layers"]
-    observed = composited_pixels(run_scenario(start_tatolabd_running_stream, "ten_layers"))
+    layers = alpha_over_compositor_projects.LAYERS_BY_SCENARIO["ten_layers"]
+    observed = composited_pixels(run_scenario(start_tatolabd_running_project, "ten_layers"))
 
     assert channels_off_the_reference(observed, reference_composite(layers)) == 0
     assert observed[7, 5].tolist() == list(OPAQUE_RED), "the ninth layer shows"
@@ -185,18 +185,18 @@ def the_picture_slots_of(graph: "dict[str, Any]", node_id: str) -> "list[int]":
 
 
 def test_a_layer_added_to_a_playing_compositor_shows_and_removed_drops_with_no_rebuild(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
     """Mental-revert: a helper that does not say it takes its slots live leaves the engine to
     rebuild the compositor for the third slot, which starts a helper of its own; one that holds only its setup's slots never lays blue
     over gray and red."""
-    two_layers = alpha_over_compositor_streams.LAYERS_BY_SCENARIO[
+    two_layers = alpha_over_compositor_projects.LAYERS_BY_SCENARIO[
         "red_on_layer_1_blue_on_layer_2"
     ][:2]
-    tatolabd = start_tatolabd_running_stream(
-        alpha_over_compositor_streams.gray_and_red_into_the_compositor_reporting_until_stopped
+    tatolabd = start_tatolabd_running_project(
+        alpha_over_compositor_projects.gray_and_red_into_the_compositor_reporting_until_stopped
     )
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_project_loaded()
     first_report = tatolabd.await_marker("PROBE_RESULT")
     assert "failure" not in first_report, first_report.get("failure")
     assert channels_off_the_reference(

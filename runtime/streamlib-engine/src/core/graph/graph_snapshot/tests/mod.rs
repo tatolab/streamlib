@@ -14,7 +14,7 @@ use crate::core::context::ProjectClockSpec;
 use crate::core::descriptors::NodeClassImportPath;
 use crate::core::json_schema::LinkPortRefOutput;
 use crate::core::nodes::NODE_REGISTRY;
-use crate::core::nodes::NodeTypesOneStreamResolves;
+use crate::core::nodes::NodeTypesOneProjectResolves;
 
 mod graph_document_reading_and_writing_tests;
 mod references_interfaces_variables_and_groups_tests;

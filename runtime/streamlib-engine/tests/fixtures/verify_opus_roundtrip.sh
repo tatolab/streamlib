@@ -65,7 +65,7 @@ PROJECT_DIR="$OUTPUT_DIR/opus-roundtrip"
 # capture settings are in its environment as well as the runtime's.
 if ! STREAMLIB_CAPTURED_WAVEFORM="$CAPTURED_WAVEFORM" \
     STREAMLIB_CAPTURED_WAVEFORM_SECONDS="$RECORD_SECONDS" \
-        write_a_one_stream_fixture_project "$PROJECT_DIR" "$HERE/opus_roundtrip_stream.py" \
+        write_a_one_comp_fixture_project "$PROJECT_DIR" "$HERE/opus_roundtrip_stream.py" \
             known_signal_through_opus_and_back opus_roundtrip_fixture "$FIXTURE_VENV_DIRECTORY"; then
     echo "ERROR: the Opus round-trip graph could not be built" >&2
     exit 1
@@ -73,18 +73,18 @@ fi
 # The runtime's output — the engine's log mirror, the stream's records among
 # it — with `tatolab open`'s beside it.
 NODE_LOG="$OUTPUT_DIR/node.log"
-STREAM_RUN_LOG="$OUTPUT_DIR/stream_run.log"
+PROJECT_RUN_LOG="$OUTPUT_DIR/project_run.log"
 
 # Installed before the runtime starts and idempotent — a removal with nothing
 # loaded does nothing. A strand here costs a live engine holding a GPU context
 # and an iceoryx2 node, which contaminates every later run on the same rig; the
 # project's removal unloads its stream, the runtime then takes SIGINT, and each
 # wait is bounded so a stop that hangs cannot hold the script open.
-stop_and_wait_for_the_stream_and_the_runtime() {
+stop_and_wait_for_the_project_and_the_runtime() {
     remove_the_fixture_projects
     stop_the_fixture_runtime 30
 }
-trap stop_and_wait_for_the_stream_and_the_runtime EXIT
+trap stop_and_wait_for_the_project_and_the_runtime EXIT
 # Without this the shell survives its interrupted children and runs on to the
 # analysis, which can report PASS for a run the user aborted.
 trap 'exit 130' INT TERM
@@ -104,9 +104,9 @@ echo "loading the Opus round-trip stream" >&2
 # an OpusDecoder of its own is never the one measured. Polled rather than
 # slept: the engine brings up a GPU context and an iceoryx2 node, and a fixed
 # sleep is either flaky or slow.
-if ! start_the_fixture_project "$PROJECT_DIR" "$STREAM_RUN_LOG"; then
+if ! start_the_fixture_project "$PROJECT_DIR" "$PROJECT_RUN_LOG"; then
     echo "ERROR: the round-trip stream never ran — it never answered over the local API socket with every node Running" >&2
-    tail -40 "$STREAM_RUN_LOG" >&2
+    tail -40 "$PROJECT_RUN_LOG" >&2
     tail -40 "$NODE_LOG" >&2
     exit 1
 fi
@@ -140,7 +140,7 @@ for _ in $(seq 120); do
     if grep -q "MARKER:WAVEFORM_WRITTEN" "$NODE_LOG"; then
         break
     fi
-    if ! the_stream_is_loaded "$PROJECT_ID"; then
+    if ! the_project_is_loaded "$PROJECT_ID"; then
         echo "ERROR: the round-trip stream was unloaded before writing its capture" >&2
         tail -40 "$NODE_LOG" >&2
         exit 1

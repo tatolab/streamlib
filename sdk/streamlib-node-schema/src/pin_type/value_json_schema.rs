@@ -243,7 +243,7 @@ fn a_pin_type_choice(takes: PinTypesAChoiceTakes<'_>) -> Value {
                     .collect::<Vec<_>>(),
             });
         }
-        PinTypesAChoiceTakes::OneOfTheBundlesItsStreamDeclares(_) => {
+        PinTypesAChoiceTakes::OneOfTheBundlesItsProjectDeclares(_) => {
             json!([BuiltInPinTypeName::Bundle])
         }
         PinTypesAChoiceTakes::AnyPinType => json!(BuiltInPinTypeName::EVERY_NAME),

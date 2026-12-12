@@ -79,12 +79,12 @@ fn runtime_unit_directory() -> PathBuf {
 /// the file its output drains into. It runs beside the accept below, so a load
 /// that answers late never holds the probe's connect back; `Drop` kills a run
 /// still waiting when the test ends early.
-struct TatolabRunLoadingTheHandoffStream {
+struct TatolabRunLoadingTheHandoffProject {
     tatolab_run_process: Child,
     output_capture_path: PathBuf,
 }
 
-impl TatolabRunLoadingTheHandoffStream {
+impl TatolabRunLoadingTheHandoffProject {
     fn exited(&mut self) -> Option<std::process::ExitStatus> {
         self.tatolab_run_process.try_wait().ok().flatten()
     }
@@ -109,7 +109,7 @@ impl TatolabRunLoadingTheHandoffStream {
     }
 }
 
-impl Drop for TatolabRunLoadingTheHandoffStream {
+impl Drop for TatolabRunLoadingTheHandoffProject {
     fn drop(&mut self) {
         if self.exited().is_none() {
             let _ = self.tatolab_run_process.kill();
@@ -118,13 +118,13 @@ impl Drop for TatolabRunLoadingTheHandoffStream {
     }
 }
 
-struct TatolabdHostingTheHandoffStream {
+struct TatolabdHostingTheHandoffProject {
     tatolabd_process: Child,
     stdout_capture_path: PathBuf,
     stderr_capture_path: PathBuf,
 }
 
-impl TatolabdHostingTheHandoffStream {
+impl TatolabdHostingTheHandoffProject {
     fn exited(&mut self) -> Option<std::process::ExitStatus> {
         self.tatolabd_process.try_wait().ok().flatten()
     }
@@ -152,7 +152,7 @@ impl TatolabdHostingTheHandoffStream {
     }
 }
 
-impl Drop for TatolabdHostingTheHandoffStream {
+impl Drop for TatolabdHostingTheHandoffProject {
     fn drop(&mut self) {
         if matches!(self.tatolabd_process.try_wait(), Ok(Some(_))) {
             let process_group_id = self.tatolabd_process.id() as libc::pid_t;
@@ -261,8 +261,8 @@ struct ProbeHandoffUnderTest {
     handoff_stream: UnixStream,
     metadata: serde_json::Value,
     received_fds: Vec<OwnedFd>,
-    loading_tatolab_run: TatolabRunLoadingTheHandoffStream,
-    hosting_tatolabd: TatolabdHostingTheHandoffStream,
+    loading_tatolab_run: TatolabRunLoadingTheHandoffProject,
+    hosting_tatolabd: TatolabdHostingTheHandoffProject,
     _run_state_directory: tempfile::TempDir,
 }
 
@@ -292,8 +292,8 @@ impl FinishedProbeHandoff {
 /// Send `verdict` to the probe, let the load answer, and stop the runtime.
 fn finish_the_handoff_with_verdict(
     handoff_stream: UnixStream,
-    mut loading_tatolab_run: TatolabRunLoadingTheHandoffStream,
-    hosting_tatolabd: TatolabdHostingTheHandoffStream,
+    mut loading_tatolab_run: TatolabRunLoadingTheHandoffProject,
+    hosting_tatolabd: TatolabdHostingTheHandoffProject,
     verdict: &[u8],
 ) -> FinishedProbeHandoff {
     use std::io::Write;
@@ -386,7 +386,7 @@ fn start_the_probe_stream_and_accept_its_handoff(
         ))
         .spawn()
         .expect("spawn tatolabd to host the handoff stream");
-    let mut hosting_tatolabd = TatolabdHostingTheHandoffStream {
+    let mut hosting_tatolabd = TatolabdHostingTheHandoffProject {
         tatolabd_process,
         stdout_capture_path,
         stderr_capture_path,
@@ -397,7 +397,7 @@ fn start_the_probe_stream_and_accept_its_handoff(
     let local_api_deadline = Instant::now() + Duration::from_secs(60);
     loop {
         if let Some(exit) = hosting_tatolabd.exited() {
-            let stderr_tail = TatolabdHostingTheHandoffStream::capture_tail(
+            let stderr_tail = TatolabdHostingTheHandoffProject::capture_tail(
                 &hosting_tatolabd.stderr_capture_path,
             );
             if stderr_tail.contains(TATOLABD_NO_VULKAN_DRIVER_REFUSAL) {
@@ -412,19 +412,19 @@ fn start_the_probe_stream_and_accept_its_handoff(
                 hosting_tatolabd.diagnostic_tails()
             );
         }
-        let streams_listed = Command::new(&tatolab)
+        let projects_listed = Command::new(&tatolab)
             .arg("projects")
             .env(TEST_MACHINE_ROOT_ENVIRONMENT_VARIABLE, &test_machine_root)
             .stdin(Stdio::null())
             .output()
             .expect("run the runtime unit's tatolab");
-        if streams_listed.status.success() {
+        if projects_listed.status.success() {
             break;
         }
         assert!(
             Instant::now() < local_api_deadline,
             "tatolabd's local API never answered: {}\n{}",
-            String::from_utf8_lossy(&streams_listed.stderr),
+            String::from_utf8_lossy(&projects_listed.stderr),
             hosting_tatolabd.diagnostic_tails()
         );
         std::thread::sleep(Duration::from_millis(100));
@@ -450,7 +450,7 @@ fn start_the_probe_stream_and_accept_its_handoff(
         .stderr(Stdio::from(tatolab_run_output_capture))
         .spawn()
         .expect("spawn tatolab open to load the handoff stream");
-    let mut loading_tatolab_run = TatolabRunLoadingTheHandoffStream {
+    let mut loading_tatolab_run = TatolabRunLoadingTheHandoffProject {
         tatolab_run_process,
         output_capture_path: tatolab_run_output_capture_path,
     };

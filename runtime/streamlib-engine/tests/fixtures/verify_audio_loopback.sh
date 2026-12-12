@@ -101,7 +101,7 @@ PROJECT_DIR="$OUTPUT_DIR/audio-loopback"
 # The runtime's output — the engine's log mirror, the stream's records among
 # it — with `tatolab open`'s beside it.
 NODE_LOG="$OUTPUT_DIR/node.log"
-STREAM_RUN_LOG="$OUTPUT_DIR/stream_run.log"
+PROJECT_RUN_LOG="$OUTPUT_DIR/project_run.log"
 SHARED_TAP_HOLDER_PID=""
 # Bounded, so a stop that hangs still lets the next cleanup step run.
 stop_and_wait_for() {
@@ -225,7 +225,7 @@ else
 fi
 if ! STREAMLIB_AUDIO_SINK="$LOOPBACK_SINK" \
     STREAMLIB_AUDIO_CAPTURE_DEVICE_ID="$LOOPBACK_CAPTURE_DEVICE_ID" \
-        write_a_one_stream_fixture_project "$PROJECT_DIR" "$HERE/audio_loopback_stream.py" \
+        write_a_one_comp_fixture_project "$PROJECT_DIR" "$HERE/audio_loopback_stream.py" \
             known_signal_played_and_captured_back audio_loopback_fixture "$FIXTURE_VENV_DIRECTORY"; then
     echo "ERROR: the loopback graph could not be built" >&2
     exit 1
@@ -243,9 +243,9 @@ fi
 echo "loading the loopback stream" >&2
 # Polled rather than slept: the engine brings up a GPU context and an iceoryx2
 # node, and a fixed sleep is either flaky or slow.
-if ! start_the_fixture_project "$PROJECT_DIR" "$STREAM_RUN_LOG"; then
+if ! start_the_fixture_project "$PROJECT_DIR" "$PROJECT_RUN_LOG"; then
     echo "ERROR: the loopback stream never ran — it never answered over the local API socket with every node Running" >&2
-    tail -40 "$STREAM_RUN_LOG" >&2
+    tail -40 "$PROJECT_RUN_LOG" >&2
     tail -40 "$NODE_LOG" >&2
     exit 1
 fi
@@ -263,7 +263,7 @@ first_node_log_line_matching() {
             printf '%s\n' "$line"
             return 0
         fi
-        the_stream_is_loaded "$PROJECT_ID" || return 1
+        the_project_is_loaded "$PROJECT_ID" || return 1
         sleep 0.5
     done
     return 1
@@ -335,7 +335,7 @@ for _ in $(seq 120); do
     if grep -q "MARKER:WAVEFORM_WRITTEN" "$NODE_LOG"; then
         break
     fi
-    if ! the_stream_is_loaded "$PROJECT_ID"; then
+    if ! the_project_is_loaded "$PROJECT_ID"; then
         echo "ERROR: the loopback stream was unloaded before writing its capture" >&2
         tail -40 "$NODE_LOG" >&2
         exit 1

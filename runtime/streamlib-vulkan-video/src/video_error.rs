@@ -34,7 +34,7 @@ pub enum VideoError {
     /// A stream's SPS states samples this decoder does not decode — a chroma
     /// format or bit depth, or one the picture delivery asked for does not
     /// carry; `decoded_here` names what it does decode.
-    StreamSampleFormatNotDecoded {
+    ProjectSampleFormatNotDecoded {
         codec: &'static str,
         chroma_format_idc: u32,
         bit_depth_luma: u32,
@@ -70,7 +70,7 @@ impl std::fmt::Display for VideoError {
                 "video session '{session_label}' was not created: the GPU's driver already holds \
                  as many video sessions as it allows on this machine"
             ),
-            Self::StreamSampleFormatNotDecoded {
+            Self::ProjectSampleFormatNotDecoded {
                 codec,
                 chroma_format_idc,
                 bit_depth_luma,

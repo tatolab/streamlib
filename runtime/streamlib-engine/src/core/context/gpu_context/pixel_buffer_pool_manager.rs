@@ -22,7 +22,7 @@ use crate::core::rhi::{
     GpuDevice, PixelBuffer, PixelBufferPoolSlotId, PixelFormat, PublishedPixelBufferFrameId,
     RhiPixelBufferPool, Texture, pool_slot_key_of_surface_id,
 };
-use crate::core::runtime::LoadedStreamTag;
+use crate::core::runtime::LoadedProjectTag;
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -133,17 +133,17 @@ impl PixelBufferPoolManager {
     /// The id names the frame this hand-off publishes: the slot's next
     /// acquisition retires it, so a consumer that outwaits the pool resolves
     /// an error, never another frame's pixels. The slot is attributed to
-    /// `acquiring_stream`, and at most one slot due to be freed is freed.
+    /// `acquiring_project`, and at most one slot due to be freed is freed.
     pub(super) fn acquire(
         &self,
         width: u32,
         height: u32,
         format: PixelFormat,
-        acquiring_stream: Option<LoadedStreamTag>,
+        acquiring_project: Option<LoadedProjectTag>,
     ) -> Result<(PublishedPixelBufferFrameId, PixelBuffer)> {
         let mut pools = self.lock_the_shared_rings();
         let handed_off =
-            self.hand_off_a_slot_of_the_shape(&mut pools, width, height, format, acquiring_stream);
+            self.hand_off_a_slot_of_the_shape(&mut pools, width, height, format, acquiring_project);
         let slot_due_to_be_freed = self.take_out_at_most_one_slot_due_to_be_freed(&mut pools);
         drop(pools);
         self.park_the_slots_taken_out_and_destroy_at_most_one_ready(slot_due_to_be_freed);
@@ -156,7 +156,7 @@ impl PixelBufferPoolManager {
         width: u32,
         height: u32,
         format: PixelFormat,
-        acquiring_stream: Option<LoadedStreamTag>,
+        acquiring_project: Option<LoadedProjectTag>,
     ) -> Result<(PublishedPixelBufferFrameId, PixelBuffer)> {
         let shape = PixelBufferPoolKey {
             width,
@@ -164,7 +164,7 @@ impl PixelBufferPoolManager {
             format,
         };
         let surface_store = self.engines_own_surface_store.get();
-        let ring_pool = self.ring_pool_for_shape(pools, shape, surface_store, acquiring_stream)?;
+        let ring_pool = self.ring_pool_for_shape(pools, shape, surface_store, acquiring_project)?;
 
         // A slot is free only when nobody holds it in this address space and
         // nobody holds it out of one. The first is an Arc refcount, the second
@@ -181,7 +181,7 @@ impl PixelBufferPoolManager {
             handed_off_slot
                 .resource_mut()
                 .freeing_record
-                .note_handed_out_again_to(acquiring_stream);
+                .note_handed_out_again_to(acquiring_project);
             let (published, handed_off_buffer) =
                 self.publish_the_handed_off_frame_in_the_buffer_cache(handed_off_slot);
             tracing::trace!(
@@ -194,12 +194,12 @@ impl PixelBufferPoolManager {
 
         let slot_count_before_growing = ring_pool.ring.slot_count();
         let handed_off_slot_index =
-            Self::allocate_and_register_one_more_slot(ring_pool, surface_store, acquiring_stream)?;
+            Self::allocate_and_register_one_more_slot(ring_pool, surface_store, acquiring_project)?;
         for _ in 1..PIXEL_BUFFERS_A_SHARED_RING_ADDS_WHEN_EVERY_ONE_IS_HELD {
             if let Err(refusal) = Self::allocate_and_register_one_more_slot(
                 ring_pool,
                 surface_store,
-                acquiring_stream,
+                acquiring_project,
             ) {
                 tracing::debug!(
                     "PixelBufferPoolManager: the {}x{} {:?} ring grew by fewer buffers than it \
@@ -235,7 +235,7 @@ impl PixelBufferPoolManager {
     }
 
     /// Take one slot of `shape` out of its shared ring for a native node's
-    /// output pool running in `acquiring_stream` — an unheld slot, or a fresh
+    /// output pool running in `acquiring_project` — an unheld slot, or a fresh
     /// one when every slot is held — minted, published and filed in the
     /// buffer cache under one hold of the pools; past the device's memory
     /// budget the allocation is refused by name. Frees at most one slot due
@@ -243,10 +243,10 @@ impl PixelBufferPoolManager {
     pub(in crate::core::context) fn lend_a_slot_to_a_native_node_output_pool(
         &self,
         shape: PixelBufferPoolKey,
-        acquiring_stream: Option<LoadedStreamTag>,
+        acquiring_project: Option<LoadedProjectTag>,
     ) -> Result<LeaseAwarePoolSlot<PixelBufferPoolSlot>> {
         let mut pools = self.lock_the_shared_rings();
-        let lent_slot = self.lend_a_slot_of_the_shape(&mut pools, shape, acquiring_stream);
+        let lent_slot = self.lend_a_slot_of_the_shape(&mut pools, shape, acquiring_project);
         let slot_due_to_be_freed = self.take_out_at_most_one_slot_due_to_be_freed(&mut pools);
         drop(pools);
         self.park_the_slots_taken_out_and_destroy_at_most_one_ready(slot_due_to_be_freed);
@@ -257,10 +257,10 @@ impl PixelBufferPoolManager {
         &self,
         pools: &mut HashMap<PixelBufferPoolKey, PixelBufferRingPool>,
         shape: PixelBufferPoolKey,
-        acquiring_stream: Option<LoadedStreamTag>,
+        acquiring_project: Option<LoadedProjectTag>,
     ) -> Result<LeaseAwarePoolSlot<PixelBufferPoolSlot>> {
         let surface_store = self.engines_own_surface_store.get();
-        let ring_pool = self.ring_pool_for_shape(pools, shape, surface_store, acquiring_stream)?;
+        let ring_pool = self.ring_pool_for_shape(pools, shape, surface_store, acquiring_project)?;
         let check_out_leases = surface_store.and_then(SurfaceStore::check_out_lease_registry);
         let lent_slot_index = match ring_pool.ring.hand_off_a_reusable_slot(
             ANY_ONE_UNHELD_SLOT_IS_REUSABLE,
@@ -272,7 +272,7 @@ impl PixelBufferPoolManager {
                 let fresh_slot_index = Self::allocate_and_register_one_more_slot(
                     ring_pool,
                     surface_store,
-                    acquiring_stream,
+                    acquiring_project,
                 )?;
                 ring_pool.ring.hand_off_fresh_slot(
                     fresh_slot_index,
@@ -286,7 +286,7 @@ impl PixelBufferPoolManager {
         lent_slot
             .resource_mut()
             .freeing_record
-            .note_handed_out_again_to(acquiring_stream);
+            .note_handed_out_again_to(acquiring_project);
         self.publish_the_handed_off_frame_in_the_buffer_cache(lent_slot);
         ring_pool.slots_lent_to_native_node_output_pools += 1;
         Ok(ring_pool.ring.take_out_the_slot_at(lent_slot_index))
@@ -440,9 +440,9 @@ impl PixelBufferPoolManager {
     /// Flag every slot of the shared rings `stream` last acquired to be freed
     /// as soon as it is unheld, answering their pool slot keys — what a
     /// helper's checkout lease on any of them names.
-    pub(in crate::core::context) fn flag_every_slot_the_stream_last_acquired(
+    pub(in crate::core::context) fn flag_every_slot_the_project_last_acquired(
         &self,
-        stream: LoadedStreamTag,
+        stream: LoadedProjectTag,
     ) -> Vec<String> {
         let mut pools = self.lock_the_shared_rings();
         let mut pool_slot_keys_of_the_flagged_slots = Vec::new();
@@ -622,13 +622,13 @@ impl PixelBufferPoolManager {
 
     /// The shared ring of `shape`, created on its first acquire with its
     /// first buffers pre-allocated, registered with the surface-share
-    /// service, and attributed to `acquiring_stream`.
+    /// service, and attributed to `acquiring_project`.
     fn ring_pool_for_shape<'pools>(
         &self,
         pools: &'pools mut HashMap<PixelBufferPoolKey, PixelBufferRingPool>,
         shape: PixelBufferPoolKey,
         surface_store: Option<&SurfaceStore>,
-        acquiring_stream: Option<LoadedStreamTag>,
+        acquiring_project: Option<LoadedProjectTag>,
     ) -> Result<&'pools mut PixelBufferRingPool> {
         let entry = match pools.entry(shape) {
             std::collections::hash_map::Entry::Occupied(entry) => return Ok(entry.into_mut()),
@@ -722,7 +722,7 @@ impl PixelBufferPoolManager {
                         pool_id.as_str().to_string(),
                         PixelBufferPoolSlot::allocated_for(
                             buffer,
-                            acquiring_stream,
+                            acquiring_project,
                             gpu_pool_claim_table_row,
                         ),
                     );
@@ -752,14 +752,14 @@ impl PixelBufferPoolManager {
         }))
     }
 
-    /// Allocate one more buffer into `ring_pool` for `acquiring_stream`,
+    /// Allocate one more buffer into `ring_pool` for `acquiring_project`,
     /// registered with the surface-share service, answering its slot index;
     /// an allocation the device's memory budget refuses is answered as that
     /// refusal.
     fn allocate_and_register_one_more_slot(
         ring_pool: &mut PixelBufferRingPool,
         surface_store: Option<&SurfaceStore>,
-        acquiring_stream: Option<LoadedStreamTag>,
+        acquiring_project: Option<LoadedProjectTag>,
     ) -> Result<usize> {
         let (pool_id, buffer) = ring_pool.pool.allocate_additional_buffer()?;
         if let Some(store) = surface_store
@@ -778,7 +778,7 @@ impl PixelBufferPoolManager {
         );
         Ok(ring_pool.ring.push_fresh_slot(
             pool_id.as_str().to_string(),
-            PixelBufferPoolSlot::allocated_for(buffer, acquiring_stream, gpu_pool_claim_table_row),
+            PixelBufferPoolSlot::allocated_for(buffer, acquiring_project, gpu_pool_claim_table_row),
         ))
     }
 

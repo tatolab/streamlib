@@ -34,8 +34,8 @@ try {
 
 printOneStep({
   discovered: client.discovered,
-  listed_streams: await client.list_open_projects(),
-  listed_streams_over_a_post: await clientOverAPost.list_open_projects(),
+  listed_projects: await client.list_open_projects(),
+  listed_projects_over_a_post: await clientOverAPost.list_open_projects(),
   empty_subscription_refusal: emptySubscriptionRefusal,
   subscribed: await client.subscribe_project_changes({ projects: [project] }),
 });

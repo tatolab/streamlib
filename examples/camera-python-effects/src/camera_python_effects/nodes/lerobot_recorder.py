@@ -33,7 +33,7 @@ from tatolab.sdk import (
 from ..elapsed_seconds_since_first_process import NANOSECONDS_PER_SECOND
 from ..lerobot_episode_recording import LeRobotEpisodeRecording
 from ..solved_pose_record import SolvedPose
-from ..timestamp_stream_join import TimestampStreamJoin
+from ..timestamp_project_join import TimestampProjectJoin
 
 # 1080p decimated by four — 480x270, the frame size the dataset stores.
 # Even dimensions, as video encoders require.
@@ -43,7 +43,7 @@ RECORDING_WIDTH = 480
 
 POSE_STREAM = "pose"
 CAMERA_STREAM = "camera"
-STYLIZED_STREAM = "stylized"
+STYLIZED_PROJECT = "stylized"
 
 
 @dataclass(frozen=True)
@@ -121,22 +121,22 @@ class DatasetBeingRecorded:
         )
         _ROOTS_THE_DATASETS_OF_THIS_RUN_OPENED.add(self.root)
         streams = (POSE_STREAM, CAMERA_STREAM) + (
-            (STYLIZED_STREAM,) if settings.record_stylized else ()
+            (STYLIZED_PROJECT,) if settings.record_stylized else ()
         )
-        self.stream_join = TimestampStreamJoin(streams)
+        self.project_join = TimestampProjectJoin(streams)
         self._completed_rows: list[dict[str, Any]] = []
         self.frames_recorded = 0
         self.frames_skipped_idle = 0
         self.frames_unreadable = 0
 
-    def drain_video_pin(self, video_input: "InputPin[Texture]", stream_name: str) -> None:
-        """Offer every frame queued on `video_input` to the join as `stream_name`."""
+    def drain_video_pin(self, video_input: "InputPin[Texture]", comp_name: str) -> None:
+        """Offer every frame queued on `video_input` to the join as `comp_name`."""
         while (frame := video_input.read()) is not None:
             pixels = recording_pixels_of(frame)
             if pixels is None:
                 self.frames_unreadable += 1
             else:
-                self._offer(stream_name, frame.timestamp_ns, pixels)
+                self._offer(comp_name, frame.timestamp_ns, pixels)
 
     def drain_pose_pin(self, pose_input: "InputPin[SolvedPose]") -> None:
         """Offer every solved pose queued on `pose_input` to the join, but an idle one."""
@@ -152,7 +152,7 @@ class DatasetBeingRecorded:
             )
 
     def _offer(self, stream: str, timestamp_ns: int, value: Any) -> None:
-        completed = self.stream_join.offer(stream, timestamp_ns, value)
+        completed = self.project_join.offer(stream, timestamp_ns, value)
         if completed is not None:
             self._completed_rows.append(completed)
 
@@ -174,7 +174,7 @@ class DatasetBeingRecorded:
             self.recording.add(
                 row[POSE_STREAM],
                 row[CAMERA_STREAM],
-                row.get(STYLIZED_STREAM),
+                row.get(STYLIZED_PROJECT),
             )
             self.frames_recorded += 1
             if self.recording.frames_in_current_episode >= frames_per_episode:
@@ -189,7 +189,7 @@ class DatasetBeingRecorded:
             "episode saved",
             episode=self.recording.episodes_saved,
             frames_recorded=self.frames_recorded,
-            rows_abandoned=self.stream_join.rows_abandoned,
+            rows_abandoned=self.project_join.rows_abandoned,
             unreadable_frames=self.frames_unreadable,
             seconds_encoding=round(seconds_encoding, 2),
         )
@@ -273,7 +273,7 @@ def LeRobotRecorder(
         recording = dataset.get()
         recording.drain_video_pin(video_from_camera, CAMERA_STREAM)
         if recording.record_stylized:
-            recording.drain_video_pin(stylized_from_compositor, STYLIZED_STREAM)
+            recording.drain_video_pin(stylized_from_compositor, STYLIZED_PROJECT)
         recording.drain_pose_pin(pose_from_avatar)
         recording.flush_completed_rows(
             ctx, episodes_to_downstream, episode_seconds=episode_seconds.get(), task=task.get()

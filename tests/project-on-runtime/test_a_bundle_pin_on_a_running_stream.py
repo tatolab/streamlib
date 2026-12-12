@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 
 from conftest import TatolabdUnderTest
-from stream_runs_on_tatolabd import (
+from project_runs_on_tatolabd import (
     TatolabRunOfAProject,
     write_the_project_file_unless_there,
 )
@@ -117,7 +117,7 @@ def a_node(name: str, node_type: str, input_values: "dict[str, Any] | None" = No
     return placed
 
 
-def a_stream_of_a_tone_through_two_bundle_nodes() -> "dict[str, Any]":
+def a_project_of_a_tone_through_two_bundle_nodes() -> "dict[str, Any]":
     nodes = [
         a_node(
             "louder",
@@ -146,8 +146,8 @@ def a_stream_of_a_tone_through_two_bundle_nodes() -> "dict[str, Any]":
     }
 
 
-def test_a_function_node_takes_and_gives_a_dataclass_as_one_bundle_pin_on_a_running_stream(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+def test_a_function_node_takes_and_gives_a_dataclass_as_one_bundle_pin_on_a_running_project(
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
     tmp_path: Path,
 ):
     project_directory = tmp_path / "a-bundle"
@@ -159,12 +159,12 @@ def test_a_function_node_takes_and_gives_a_dataclass_as_one_bundle_pin_on_a_runn
     (project_directory / "nodes" / "__init__.py").write_text("", encoding="utf-8")
     (project_directory / "nodes" / "tones.py").write_text(NODES_OF_THE_PROJECT, encoding="utf-8")
     (project_directory / "comps" / "main.comp.json").write_text(
-        json.dumps(a_stream_of_a_tone_through_two_bundle_nodes(), indent=2) + "\n",
+        json.dumps(a_project_of_a_tone_through_two_bundle_nodes(), indent=2) + "\n",
         encoding="utf-8",
     )
 
-    tatolabd = start_tatolabd_running_stream(TatolabRunOfAProject(working_directory=project_directory))
-    ended_load = tatolabd.stream_runs[-1].action_once_ended(timeout=PROJECT_LOAD_TIMEOUT_SECONDS)
+    tatolabd = start_tatolabd_running_project(TatolabRunOfAProject(working_directory=project_directory))
+    ended_load = tatolabd.project_runs[-1].action_once_ended(timeout=PROJECT_LOAD_TIMEOUT_SECONDS)
     assert ended_load["state"] == "done", ended_load
     local_api = tatolabd.local_api_client()
     [listed] = local_api.list_open_projects()

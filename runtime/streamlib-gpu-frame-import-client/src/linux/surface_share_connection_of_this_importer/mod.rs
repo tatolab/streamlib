@@ -101,7 +101,7 @@ impl<PoolSlotImport: Clone + Send + Sync + 'static>
     > {
         let mut open_connection = self.open_connection.lock();
         let stream = match open_connection.take() {
-            Some(open_stream) => open_stream,
+            Some(open_project) => open_project,
             None => self.open_a_fresh_connection()?,
         };
         let (response, received_raw_fds) = match streamlib_surface_client::send_request_with_fds(
@@ -164,7 +164,7 @@ impl<PoolSlotImport: Clone + Send + Sync + 'static>
                  keeping the frames claimed on them held, until this importer stops"
             ));
         }
-        let opened_stream = streamlib_surface_client::connect_to_surface_share_socket(
+        let opened_project = streamlib_surface_client::connect_to_surface_share_socket(
             &self.surface_share_socket_path,
         )
         .map_err(|connect_failure| {
@@ -174,9 +174,9 @@ impl<PoolSlotImport: Clone + Send + Sync + 'static>
                 self.surface_share_socket_path.display(),
             )
         })?;
-        opened_stream
+        opened_project
             .set_read_timeout(Some(SURFACE_SHARE_RESPONSE_TIMEOUT))
-            .and_then(|()| opened_stream.set_write_timeout(Some(SURFACE_SHARE_RESPONSE_TIMEOUT)))
+            .and_then(|()| opened_project.set_write_timeout(Some(SURFACE_SHARE_RESPONSE_TIMEOUT)))
             .map_err(|timeout_failure| {
                 format!(
                     "could not bound how long the surface-share socket at {} may take to accept a request and answer it: \
@@ -185,7 +185,7 @@ impl<PoolSlotImport: Clone + Send + Sync + 'static>
                 )
             })?;
         self.pool_slot_imports_by_pool_slot.drop_every_import();
-        Ok(opened_stream)
+        Ok(opened_project)
     }
 }
 

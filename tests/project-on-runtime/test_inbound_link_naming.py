@@ -21,7 +21,7 @@ from typing import Any
 import pytest
 
 from conftest import TatolabdUnderTest
-from inbound_link_naming_streams import FEEDER_VALUES, two_feeders_into_one_port
+from inbound_link_naming_projects import FEEDER_VALUES, two_feeders_into_one_port
 from runtime_process_under_test import RuntimeProcessUnderTest
 
 pytestmark = [pytest.mark.requires_gpu]
@@ -45,14 +45,14 @@ def first_attribution_of_each_value(
 
 
 def test_a_helper_placed_node_tells_two_producers_apart_on_one_port(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
     """The read a many-track sink is built on, over real links.
 
     Each feeder's bags come back named by that feeder's own channel, so a bag
     carries no identity of its own and the sink still knows who sent it.
     """
-    tatolabd = start_tatolabd_running_stream(two_feeders_into_one_port)
+    tatolabd = start_tatolabd_running_project(two_feeders_into_one_port)
     attributed = {
         value: attribution["arrived_on"]
         for value, attribution in first_attribution_of_each_value(
@@ -75,11 +75,11 @@ def test_a_helper_placed_node_tells_two_producers_apart_on_one_port(
 
 
 def test_a_sink_learns_its_producers_in_setup_before_any_bag_arrives(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
     """Links are wired before `setup()` runs, which is how a many-track sink
     knows how many tracks it owes without waiting for a bag on each."""
-    tatolabd = start_tatolabd_running_stream(two_feeders_into_one_port)
+    tatolabd = start_tatolabd_running_project(two_feeders_into_one_port)
     attribution = tatolabd.await_marker("ATTRIBUTION", timeout=BAG_TIMEOUT_SECONDS)
     tatolabd.interrupt()
     tatolabd.await_clean_exit()

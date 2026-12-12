@@ -11,15 +11,15 @@ import { TatolabRuntimeClient, controlContractIssues, controlMessageText } from 
 const [socketPath, comp] = process.argv.slice(2);
 const client = await TatolabRuntimeClient.connect({ socketPath, clientName: "graph answer guard" });
 try {
-  const oneStream = await client.graph({ comp });
-  const everyStream = await client.graph({});
+  const oneProject = await client.graph({ comp });
+  const everyProject = await client.graph({});
   process.stdout.write(
     `${controlMessageText({
-      one_stream: oneStream,
-      every_stream: everyStream,
+      one_project: oneProject,
+      every_project: everyProject,
       keys_the_contract_does_not_state: [
-        ...controlContractIssues("GraphOnTheWire", oneStream, "sent"),
-        ...controlContractIssues("MachineWideGraphOnTheWire", everyStream, "sent"),
+        ...controlContractIssues("GraphOnTheWire", oneProject, "sent"),
+        ...controlContractIssues("MachineWideGraphOnTheWire", everyProject, "sent"),
       ],
     })}\n`,
   );

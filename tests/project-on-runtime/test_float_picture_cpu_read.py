@@ -10,16 +10,16 @@ format, as NVIDIA's EGL does not, the slot crosses to another process as an OPAQ
 
 import pytest
 
-import float_picture_cpu_read_streams
+import float_picture_cpu_read_projects
 from float_picture_cpu_read_probes import DRAWN_COLOR, FRAMES_READ, PICTURE_HEIGHT, PICTURE_WIDTH
 from test_mip_chain_floor import run_probe
 
 
 @pytest.mark.requires_gpu
-def test_a_float_picture_another_node_drew_reads_on_the_cpu(start_tatolabd_running_stream):
+def test_a_float_picture_another_node_drew_reads_on_the_cpu(start_tatolabd_running_project):
     observed = run_probe(
-        start_tatolabd_running_stream,
-        float_picture_cpu_read_streams.a_float_picture_read_on_the_cpu_by_another_node,
+        start_tatolabd_running_project,
+        float_picture_cpu_read_projects.a_float_picture_read_on_the_cpu_by_another_node,
     )
 
     assert len(observed["frames"]) == FRAMES_READ, observed

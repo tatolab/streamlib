@@ -127,7 +127,7 @@ pub fn open_capture_stream_in_requested_format(
         capture_request_with_the_default_output_monitor_resolved(backend, request)?;
     let request = resolved_request.as_ref().unwrap_or(request);
     let capture_stream = backend.open_capture_stream(request)?;
-    refuse_a_stream_outside_the_requested_format(
+    refuse_a_project_outside_the_requested_format(
         backend,
         request,
         "capture",
@@ -145,7 +145,7 @@ pub fn open_playback_stream_in_requested_format(
     CallTooSlowForAFrame::OpensADevice
         .refused_while_a_frame_runs("open_playback_stream_in_requested_format")?;
     let playback_stream = backend.open_playback_stream(request)?;
-    refuse_a_stream_outside_the_requested_format(
+    refuse_a_project_outside_the_requested_format(
         backend,
         request,
         "playback",
@@ -154,7 +154,7 @@ pub fn open_playback_stream_in_requested_format(
     Ok(playback_stream)
 }
 
-fn refuse_a_stream_outside_the_requested_format(
+fn refuse_a_project_outside_the_requested_format(
     backend: &dyn AudioDeviceBackend,
     request: &AudioDeviceStreamRequest,
     direction_name: &str,
@@ -584,7 +584,7 @@ mod tests {
     }
 
     #[test]
-    fn a_request_the_opened_stream_meets_opens_it() {
+    fn a_request_the_opened_project_meets_opens_it() {
         let capture_stream = open_capture_stream_in_requested_format(
             &SilentNullAudioDeviceBackend,
             &a_request_for_silence(
@@ -722,7 +722,7 @@ mod tests {
     }
 
     #[test]
-    fn a_request_the_opened_stream_misses_is_refused_naming_each_field_it_missed() {
+    fn a_request_the_opened_project_misses_is_refused_naming_each_field_it_missed() {
         let refusal = open_capture_stream_in_requested_format(
             &SilentNullAudioDeviceBackend,
             &a_request_for_silence(

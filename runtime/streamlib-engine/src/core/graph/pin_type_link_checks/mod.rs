@@ -436,7 +436,7 @@ fn refuse_a_link_its_pin_types_refuse_as_it_is(
     if a_link_connected == ALinkConnected::MadeNow {
         refuse_a_whole_link_beside_a_member_link(graph, to)?;
     }
-    let conversions = graph.node_types_this_stream_resolves().pin_conversions();
+    let conversions = graph.node_types_this_project_resolves().pin_conversions();
     let Some(ends) = the_typed_ends_of(graph, from, to) else {
         refuse_a_link_an_end_carrying_no_type_yet_refuses(graph, from, to)?;
         if a_link_connected == ALinkConnected::MadeNow {

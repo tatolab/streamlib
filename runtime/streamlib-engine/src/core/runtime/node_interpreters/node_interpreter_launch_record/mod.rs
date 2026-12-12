@@ -9,53 +9,53 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crate::core::compiler::compiler_ops::node_interpreter_describe::{
     LAUNCH_DESCRIBE_BOUND, a_node_interpreter_describes,
     describe_and_register_node_types_in_a_node_interpreter,
-    describe_the_node_types_of_the_streams_launch_within,
-    register_the_node_types_described_at_the_streams_launch,
+    describe_the_node_types_of_the_projects_launch_within,
+    register_the_node_types_described_at_the_projects_launch,
 };
 use crate::core::compiler::compiler_ops::node_interpreter_saved_value_cast::{
-    WhereAConversionRunsOutOfStream, the_saved_value_cast_of_a_function_node_conversion,
+    WhereAConversionRunsOutOfProject, the_saved_value_cast_of_a_function_node_conversion,
 };
-use crate::core::compiler::compiler_ops::node_interpreter_spawn_host::LoadedStreamAHelperProcessBelongsTo;
+use crate::core::compiler::compiler_ops::node_interpreter_spawn_host::LoadedProjectAHelperProcessBelongsTo;
 use crate::core::descriptors::{NodeClassImportPath, PinConversion};
 use crate::core::error::{Error, Result};
-use crate::core::nodes::NodeTypesOneStreamResolves;
-use crate::core::pubsub::{LoadedStreamIdentity, RuntimeEvent};
+use crate::core::nodes::NodeTypesOneProjectResolves;
+use crate::core::pubsub::{LoadedProjectIdentity, RuntimeEvent};
 
-use crate::core::runtime::StreamEnvironment;
+use crate::core::runtime::ProjectEnvironment;
 
-pub(crate) struct NodeInterpreterLaunchRecordOfOneStream {
-    project_identity: LoadedStreamIdentity,
+pub(crate) struct NodeInterpreterLaunchRecordOfOneProject {
+    project_identity: LoadedProjectIdentity,
     project_directory: Arc<Path>,
-    stream_environment: Option<StreamEnvironment>,
-    node_types_this_stream_resolves: Arc<NodeTypesOneStreamResolves>,
-    the_stream_its_helpers_belong_to: LoadedStreamAHelperProcessBelongsTo,
-    runs_out_of_stream_interrupted_by_the_host: Arc<AtomicBool>,
+    project_environment: Option<ProjectEnvironment>,
+    node_types_this_project_resolves: Arc<NodeTypesOneProjectResolves>,
+    the_project_its_helpers_belong_to: LoadedProjectAHelperProcessBelongsTo,
+    runs_out_of_project_interrupted_by_the_host: Arc<AtomicBool>,
 }
 
-impl NodeInterpreterLaunchRecordOfOneStream {
+impl NodeInterpreterLaunchRecordOfOneProject {
     pub(crate) fn new(
-        project_identity: LoadedStreamIdentity,
+        project_identity: LoadedProjectIdentity,
         project_directory: Arc<Path>,
-        stream_environment: Option<StreamEnvironment>,
-        node_types_this_stream_resolves: Arc<NodeTypesOneStreamResolves>,
-        the_stream_its_helpers_belong_to: LoadedStreamAHelperProcessBelongsTo,
+        project_environment: Option<ProjectEnvironment>,
+        node_types_this_project_resolves: Arc<NodeTypesOneProjectResolves>,
+        the_project_its_helpers_belong_to: LoadedProjectAHelperProcessBelongsTo,
     ) -> Self {
         let launch_record = Self {
             project_identity,
             project_directory,
-            stream_environment,
-            node_types_this_stream_resolves,
-            the_stream_its_helpers_belong_to,
-            runs_out_of_stream_interrupted_by_the_host: Arc::new(AtomicBool::new(false)),
+            project_environment,
+            node_types_this_project_resolves,
+            the_project_its_helpers_belong_to,
+            runs_out_of_project_interrupted_by_the_host: Arc::new(AtomicBool::new(false)),
         };
-        launch_record.resolve_the_views_the_streams_project_brings_as_they_are_on_disk();
+        launch_record.resolve_the_views_the_comps_project_brings_as_they_are_on_disk();
         launch_record
     }
 
     /// Resolve each view the stream's project and its imports bring, as their `views/` are on
     /// disk now, as a node type of this stream. A stream whose directory holds no project brings
     /// none; one whose views cannot be listed is warned about and brings none.
-    pub(crate) fn resolve_the_views_the_streams_project_brings_as_they_are_on_disk(&self) {
+    pub(crate) fn resolve_the_views_the_comps_project_brings_as_they_are_on_disk(&self) {
         let views = match streamlib_project_repository::every_view_a_project_and_its_imports_bring(
             &self.project_directory,
         ) {
@@ -72,22 +72,22 @@ impl NodeInterpreterLaunchRecordOfOneStream {
                 Vec::new()
             }
         };
-        self.node_types_this_stream_resolves
-            .replace_the_view_types_this_streams_project_brings(&views);
+        self.node_types_this_project_resolves
+            .replace_the_view_types_this_comps_project_brings(&views);
     }
 
     /// The node types this stream resolves, which a live add checks its
     /// config's references against.
-    pub(crate) fn node_types_this_stream_resolves(&self) -> &NodeTypesOneStreamResolves {
-        &self.node_types_this_stream_resolves
+    pub(crate) fn node_types_this_project_resolves(&self) -> &NodeTypesOneProjectResolves {
+        &self.node_types_this_project_resolves
     }
 
-    pub(crate) fn stream_environment(&self) -> Option<&StreamEnvironment> {
-        self.stream_environment.as_ref()
+    pub(crate) fn project_environment(&self) -> Option<&ProjectEnvironment> {
+        self.project_environment.as_ref()
     }
 
-    pub(crate) fn interrupt_every_run_out_of_stream(&self) {
-        self.runs_out_of_stream_interrupted_by_the_host
+    pub(crate) fn interrupt_every_run_out_of_project(&self) {
+        self.runs_out_of_project_interrupted_by_the_host
             .store(true, Ordering::SeqCst);
     }
 
@@ -96,16 +96,16 @@ impl NodeInterpreterLaunchRecordOfOneStream {
         node_types: impl IntoIterator<Item = &'a NodeClassImportPath>,
         lend_directory: Option<&Path>,
     ) -> Result<()> {
-        self.resolve_the_views_the_streams_project_brings_as_they_are_on_disk();
+        self.resolve_the_views_the_comps_project_brings_as_they_are_on_disk();
         let mut node_types_to_describe: Vec<NodeClassImportPath> = Vec::new();
         for node_type in node_types {
             if a_node_interpreter_describes(node_type)
                 && !self
-                    .node_types_this_stream_resolves
+                    .node_types_this_project_resolves
                     .is_a_natively_compiled_node_type(node_type)
                 && !self
-                    .node_types_this_stream_resolves
-                    .is_a_view_type_of_this_streams_project(node_type)
+                    .node_types_this_project_resolves
+                    .is_a_view_type_of_this_comps_project(node_type)
                 && !node_types_to_describe.contains(node_type)
             {
                 node_types_to_describe.push(node_type.clone());
@@ -117,14 +117,14 @@ impl NodeInterpreterLaunchRecordOfOneStream {
     pub(crate) fn a_live_add_must_describe(&self, node_type: &NodeClassImportPath) -> bool {
         if !a_node_interpreter_describes(node_type)
             || self
-                .node_types_this_stream_resolves
+                .node_types_this_project_resolves
                 .descriptor(node_type)
                 .is_some()
         {
             return false;
         }
-        self.resolve_the_views_the_streams_project_brings_as_they_are_on_disk();
-        self.node_types_this_stream_resolves
+        self.resolve_the_views_the_comps_project_brings_as_they_are_on_disk();
+        self.node_types_this_project_resolves
             .descriptor(node_type)
             .is_none()
     }
@@ -144,26 +144,26 @@ impl NodeInterpreterLaunchRecordOfOneStream {
     /// names one. A stream with no environment or no lend directory has
     /// no interpreter to read them in; a describe that fails is warned about
     /// and leaves the stream as it was, since no graph depends on it.
-    pub(crate) fn describe_and_register_the_node_types_of_the_streams_launch(
+    pub(crate) fn describe_and_register_the_node_types_of_the_projects_launch(
         &self,
         lend_directory: Option<&Path>,
     ) {
-        let (Some(stream_environment), Some(lend_directory)) =
-            (self.stream_environment.as_ref(), lend_directory)
+        let (Some(project_environment), Some(lend_directory)) =
+            (self.project_environment.as_ref(), lend_directory)
         else {
             return;
         };
         self.install_once_the_cast_of_each_python_function_node_conversion(
-            stream_environment,
+            project_environment,
             lend_directory,
         );
-        let described = describe_the_node_types_of_the_streams_launch_within(
-            stream_environment,
+        let described = describe_the_node_types_of_the_projects_launch_within(
+            project_environment,
             lend_directory,
             LAUNCH_DESCRIBE_BOUND,
-            &self.the_stream_its_helpers_belong_to,
+            &self.the_project_its_helpers_belong_to,
             &|| {
-                self.runs_out_of_stream_interrupted_by_the_host
+                self.runs_out_of_project_interrupted_by_the_host
                     .load(Ordering::SeqCst)
             },
         );
@@ -179,43 +179,43 @@ impl NodeInterpreterLaunchRecordOfOneStream {
                 return;
             }
         };
-        let registered = register_the_node_types_described_at_the_streams_launch(
-            &self.node_types_this_stream_resolves,
+        let registered = register_the_node_types_described_at_the_projects_launch(
+            &self.node_types_this_project_resolves,
             described,
-            stream_environment,
+            project_environment,
             lend_directory,
-            &self.the_stream_its_helpers_belong_to,
+            &self.the_project_its_helpers_belong_to,
         );
         for node_type in registered {
-            self.project_identity.publish_on_this_streams_topic(
+            self.project_identity.publish_on_this_projects_topic(
                 RuntimeEvent::RuntimeDidRegisterNodeType { node_type },
             );
         }
     }
 
     /// Install, the first time only, the cast of a saved value through each Python function
-    /// node conversion this stream registers: its body run once in `stream_environment`'s
+    /// node conversion this stream registers: its body run once in `project_environment`'s
     /// interpreter, which the host's interrupt kills as it kills a describe.
     fn install_once_the_cast_of_each_python_function_node_conversion(
         &self,
-        stream_environment: &StreamEnvironment,
+        project_environment: &ProjectEnvironment,
         lend_directory: &Path,
     ) {
-        self.node_types_this_stream_resolves
+        self.node_types_this_project_resolves
             .install_once_the_saved_value_cast_of_each_function_node_conversion(|| {
-                let where_a_conversion_runs_out_of_stream = WhereAConversionRunsOutOfStream {
-                    stream_environment: stream_environment.clone(),
+                let where_a_conversion_runs_out_of_project = WhereAConversionRunsOutOfProject {
+                    project_environment: project_environment.clone(),
                     lend_directory: Arc::new(lend_directory.to_path_buf()),
-                    the_stream_it_belongs_to: self.the_stream_its_helpers_belong_to.clone(),
+                    the_project_it_belongs_to: self.the_project_its_helpers_belong_to.clone(),
                     interrupted_by_the_host: Arc::clone(
-                        &self.runs_out_of_stream_interrupted_by_the_host,
+                        &self.runs_out_of_project_interrupted_by_the_host,
                     ),
                 };
                 move |conversion: &PinConversion| {
                     the_saved_value_cast_of_a_function_node_conversion(
                         conversion.node_type.clone(),
                         conversion.input_port_name.clone(),
-                        where_a_conversion_runs_out_of_stream.clone(),
+                        where_a_conversion_runs_out_of_project.clone(),
                     )
                 }
             });
@@ -232,7 +232,7 @@ impl NodeInterpreterLaunchRecordOfOneStream {
         let mut node_types_of_node_code: Vec<NodeClassImportPath> = Vec::new();
         for node_type in node_types {
             match self
-                .node_types_this_stream_resolves
+                .node_types_this_project_resolves
                 .why_no_node_takes_the_view(node_type)
             {
                 Some(why_no_node_takes_it) => {
@@ -241,7 +241,7 @@ impl NodeInterpreterLaunchRecordOfOneStream {
                 None => node_types_of_node_code.push(node_type.clone()),
             }
         }
-        let described = self.describe_and_register_in_the_streams_interpreter(
+        let described = self.describe_and_register_in_the_projects_interpreter(
             &node_types_of_node_code,
             lend_directory,
         );
@@ -267,7 +267,7 @@ impl NodeInterpreterLaunchRecordOfOneStream {
         }
     }
 
-    fn describe_and_register_in_the_streams_interpreter(
+    fn describe_and_register_in_the_projects_interpreter(
         &self,
         node_types: &[NodeClassImportPath],
         lend_directory: Option<&Path>,
@@ -275,7 +275,7 @@ impl NodeInterpreterLaunchRecordOfOneStream {
         if node_types.is_empty() {
             return Ok(());
         }
-        let Some(stream_environment) = self.stream_environment.as_ref() else {
+        let Some(project_environment) = self.project_environment.as_ref() else {
             return Err(Error::NodeTypesNotDescribed {
                 node_types: node_types.to_vec(),
                 refusal: "a type that is not a built-in is described in the stream's own \
@@ -294,7 +294,7 @@ impl NodeInterpreterLaunchRecordOfOneStream {
             });
         };
         self.install_once_the_cast_of_each_python_function_node_conversion(
-            stream_environment,
+            project_environment,
             lend_directory,
         );
         // Each folder is described whatever another refused, so a type one interpreter
@@ -304,13 +304,13 @@ impl NodeInterpreterLaunchRecordOfOneStream {
             node_types_grouped_by_the_import_folder_holding_their_code(node_types)
         {
             match describe_and_register_node_types_in_a_node_interpreter(
-                &self.node_types_this_stream_resolves,
+                &self.node_types_this_project_resolves,
                 &node_types_of_one_import_folder,
-                stream_environment,
+                project_environment,
                 lend_directory,
-                &self.the_stream_its_helpers_belong_to,
+                &self.the_project_its_helpers_belong_to,
                 &|| {
-                    self.runs_out_of_stream_interrupted_by_the_host
+                    self.runs_out_of_project_interrupted_by_the_host
                         .load(Ordering::SeqCst)
                 },
             ) {
@@ -328,7 +328,7 @@ impl NodeInterpreterLaunchRecordOfOneStream {
             .collect();
         for node_type in node_types {
             if !not_described.contains(&node_type) {
-                self.project_identity.publish_on_this_streams_topic(
+                self.project_identity.publish_on_this_projects_topic(
                     RuntimeEvent::RuntimeDidRegisterNodeType {
                         node_type: node_type.clone(),
                     },

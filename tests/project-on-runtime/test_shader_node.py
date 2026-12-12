@@ -14,7 +14,7 @@ from collections.abc import Callable
 
 import pytest
 
-import shader_node_streams
+import shader_node_projects
 from conftest import TatolabdUnderTest
 from helper_process_observation import helper_process_ids_started_in
 from shader_node_probes import (
@@ -40,10 +40,10 @@ HELPER_PROCESSES_OF_THE_PYTHON_SOURCE_AND_SINK = 2
 
 
 def test_a_shader_node_tints_each_frame_on_the_gpu_with_no_process_of_its_own(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
-    tatolabd = start_tatolabd_running_stream(
-        shader_node_streams.rgba_source_into_tint_into_sink
+    tatolabd = start_tatolabd_running_project(
+        shader_node_projects.rgba_source_into_tint_into_sink
     )
     report = tatolabd.await_marker("PROBE_RESULT")
     stderr_text = tatolabd.stderr_text
@@ -75,18 +75,18 @@ def test_a_shader_node_tints_each_frame_on_the_gpu_with_no_process_of_its_own(
 @pytest.mark.parametrize(
     ("texture_format", "stream"),
     [
-        ("r8_unorm", shader_node_streams.r8_source_into_tint_into_sink),
-        ("r16_float", shader_node_streams.r16_float_source_into_tint_into_sink),
-        ("r32_float", shader_node_streams.r32_float_source_into_tint_into_sink),
-        ("rg16_float", shader_node_streams.rg16_float_source_into_tint_into_sink),
+        ("r8_unorm", shader_node_projects.r8_source_into_tint_into_sink),
+        ("r16_float", shader_node_projects.r16_float_source_into_tint_into_sink),
+        ("r32_float", shader_node_projects.r32_float_source_into_tint_into_sink),
+        ("rg16_float", shader_node_projects.rg16_float_source_into_tint_into_sink),
     ],
 )
 def test_a_shader_node_reads_one_channel_as_gray_and_two_as_red_and_green(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
     texture_format: str,
     stream: "Callable[..., None]",
 ):
-    tatolabd = start_tatolabd_running_stream(stream)
+    tatolabd = start_tatolabd_running_project(stream)
     report = tatolabd.await_marker("PROBE_RESULT")
     stderr_text = tatolabd.stderr_text
     tatolabd.interrupt()
@@ -108,10 +108,10 @@ def test_a_shader_node_reads_one_channel_as_gray_and_two_as_red_and_green(
 
 
 def test_a_shader_node_refuses_a_bgra_image_naming_its_format_and_the_conversion(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
-    tatolabd = start_tatolabd_running_stream(
-        shader_node_streams.bgra_source_into_tint_into_sink
+    tatolabd = start_tatolabd_running_project(
+        shader_node_projects.bgra_source_into_tint_into_sink
     )
     refusal_line = tatolabd.await_stderr_containing("shader node wrote no frame")
     stderr_text = tatolabd.stderr_text
@@ -134,7 +134,7 @@ def _is_within_one_step(shaded: "list[int]", expected: "list[float]") -> bool:
 
 
 @pytest.mark.parametrize(
-    ("stream_name", "shaded_pixel_of"),
+    ("comp_name", "shaded_pixel_of"),
     [
         (
             "function_node_into_the_amount_of_a_tint",
@@ -157,11 +157,11 @@ def _is_within_one_step(shaded: "list[int]", expected: "list[float]") -> bool:
     ],
 )
 def test_a_function_node_linked_into_a_float_input_of_a_shader_node_sets_it(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
-    stream_name: str,
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
+    comp_name: str,
     shaded_pixel_of,
 ):
-    tatolabd = start_tatolabd_running_stream(getattr(shader_node_streams, stream_name))
+    tatolabd = start_tatolabd_running_project(getattr(shader_node_projects, comp_name))
     reports = []
     for occurrence in range(1, REPORTS_AWAITED_FOR_THE_LINKED_AMOUNT + 1):
         report = tatolabd.await_marker("PROBE_RESULT", occurrence=occurrence)
@@ -188,10 +188,10 @@ def test_a_function_node_linked_into_a_float_input_of_a_shader_node_sets_it(
 
 
 def test_a_shader_node_reading_only_the_extent_of_its_image_writes_frames(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
-    tatolabd = start_tatolabd_running_stream(
-        shader_node_streams.source_into_a_shader_reading_only_the_extent_of_its_image
+    tatolabd = start_tatolabd_running_project(
+        shader_node_projects.source_into_a_shader_reading_only_the_extent_of_its_image
     )
     report = tatolabd.await_marker("PROBE_RESULT")
     stderr_text = tatolabd.stderr_text

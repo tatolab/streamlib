@@ -20,14 +20,14 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::Escalat
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestLog, EscalateRequestLogLevel, EscalateRequestLogSource,
 };
-use crate::core::logging::one_stream_log_file_written_on_a_test_thread::{
-    OneStreamLogFileWrittenOnThisTestThread, read_every_record_of_a_jsonl_log,
+use crate::core::logging::one_project_log_file_written_on_a_test_thread::{
+    OneProjectLogFileWrittenOnThisTestThread, read_every_record_of_a_jsonl_log,
 };
 use crate::core::logging::{StreamlibLoggingConfig, push_polyglot_record};
 
 /// A test pathway routing this thread's records — the relayed ones it pushes
 /// included — into one stream's log file under a temporary project.
-fn install_logging(runtime_id: &str) -> (TempDir, OneStreamLogFileWrittenOnThisTestThread) {
+fn install_logging(runtime_id: &str) -> (TempDir, OneProjectLogFileWrittenOnThisTestThread) {
     let tmp = crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
     unsafe {
         // Capture debug+ so all the test levels surface.
@@ -35,7 +35,7 @@ fn install_logging(runtime_id: &str) -> (TempDir, OneStreamLogFileWrittenOnThisT
         std::env::remove_var("STREAMLIB_QUIET");
     }
     let config = StreamlibLoggingConfig::for_runtime("test");
-    let logging = OneStreamLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
+    let logging = OneProjectLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
     (tmp, logging)
 }
 

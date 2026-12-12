@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-import model_input_tensor_kernel_streams
+import model_input_tensor_kernel_projects
 from model_input_tensor_kernel_probes import (
     FIT_CASES,
     SECOND_FIT_CASE,
@@ -31,10 +31,10 @@ pytestmark = pytest.mark.requires_gpu
 
 
 def run_scenario(
-    start_tatolabd_running_stream: "Callable[..., RuntimeProcessUnderTest]",
-    scenario_stream: "Callable[..., Any]",
+    start_tatolabd_running_project: "Callable[..., RuntimeProcessUnderTest]",
+    scenario_project: "Callable[..., Any]",
 ) -> dict:
-    tatolabd = start_tatolabd_running_stream(scenario_stream)
+    tatolabd = start_tatolabd_running_project(scenario_project)
     observation = tatolabd.await_marker("PROBE_RESULT")
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
@@ -56,11 +56,11 @@ def expected_shape(fit_case_name: str, layout: str) -> "list[int]":
 @pytest.mark.parametrize("fit_case_name", list(FIT_CASES))
 @pytest.mark.rig_only_capability(reason="CUDA")
 def test_every_layout_and_dtype_of_a_fit_matches_the_torch_reference(
-    start_tatolabd_running_stream, fit_case_name: str
+    start_tatolabd_running_project, fit_case_name: str
 ):
     observed = run_scenario(
-        start_tatolabd_running_stream,
-        model_input_tensor_kernel_streams.MATRIX_STREAM_BY_FIT_CASE_NAME[fit_case_name],
+        start_tatolabd_running_project,
+        model_input_tensor_kernel_projects.MATRIX_COMP_BY_FIT_CASE_NAME[fit_case_name],
     )
 
     assert observed["source_is_not_uniform"], "a uniform frame would match by accident"
@@ -83,22 +83,22 @@ def test_every_layout_and_dtype_of_a_fit_matches_the_torch_reference(
 
 @pytest.mark.rig_only_capability(reason="CUDA")
 def test_the_comparison_fails_for_a_kernel_compiled_with_the_wrong_mean(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """The negative control: a mean a tenth off must not pass the check above."""
     observed = run_scenario(
-        start_tatolabd_running_stream,
-        model_input_tensor_kernel_streams.a_test_pattern_into_the_letterbox_matrix_probe_with_the_wrong_mean,
+        start_tatolabd_running_project,
+        model_input_tensor_kernel_projects.a_test_pattern_into_the_letterbox_matrix_probe_with_the_wrong_mean,
     )
 
     for name, case in observed["cases"].items():
         assert case["max_error_in_pixel_levels"] > TOLERATED_ERROR_IN_PIXEL_LEVELS, name
 
 
-def test_a_bgra_frame_and_a_tensor_surface_are_refused_by_name(start_tatolabd_running_stream):
+def test_a_bgra_frame_and_a_tensor_surface_are_refused_by_name(start_tatolabd_running_project):
     observed = run_scenario(
-        start_tatolabd_running_stream,
-        model_input_tensor_kernel_streams.a_test_pattern_into_the_non_rgba_source_refusal_probe,
+        start_tatolabd_running_project,
+        model_input_tensor_kernel_projects.a_test_pattern_into_the_non_rgba_source_refusal_probe,
     )
 
     assert "ModelInputTensorKernel.apply_to_surface" in observed["bgra_refusal"]
@@ -111,11 +111,11 @@ def test_a_bgra_frame_and_a_tensor_surface_are_refused_by_name(start_tatolabd_ru
 
 @pytest.mark.rig_only_capability(reason="CUDA")
 def test_a_pad_bottom_right_tensor_follows_its_frame_across_an_extent_change(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     observed = run_scenario(
-        start_tatolabd_running_stream,
-        model_input_tensor_kernel_streams.a_test_pattern_into_the_pad_bottom_right_extent_change_probe,
+        start_tatolabd_running_project,
+        model_input_tensor_kernel_projects.a_test_pattern_into_the_pad_bottom_right_extent_change_probe,
     )
 
     applies = observed["applies"]

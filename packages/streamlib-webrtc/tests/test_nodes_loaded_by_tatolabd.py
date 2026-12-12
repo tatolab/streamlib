@@ -90,9 +90,9 @@ TATOLABD_EXECUTABLE = RUNTIME_UNIT_DIRECTORY / "bin" / "tatolabd"
 TATOLAB_EXECUTABLE = RUNTIME_UNIT_DIRECTORY / "bin" / "tatolab"
 
 #: The line `tatolabd` logs as it begins starting a loaded stream.
-STREAM_START_BEGAN_LINE = re.compile(r"\[start\] Starting the project `(?P<project_id>[^`]+)`")
+PROJECT_START_BEGAN_LINE = re.compile(r"\[start\] Starting the project `(?P<project_id>[^`]+)`")
 
-STREAM_UNLOAD_REMOVED_NODES_LINE = re.compile(
+PROJECT_UNLOAD_REMOVED_NODES_LINE = re.compile(
     r"\[stop\] Queued removal of (?P<node_count>\d+) node\(s\)"
 )
 
@@ -142,7 +142,7 @@ def _a_runtime_answers_at_the_local_api_socket(
     cli_environment: "dict[str, str]",
 ) -> bool:
     try:
-        streams_probe = subprocess.run(
+        projects_probe = subprocess.run(
             [str(_runtime_unit_executable(TATOLAB_EXECUTABLE)), "streams"],
             env=cli_environment,
             stdin=subprocess.DEVNULL,
@@ -152,7 +152,7 @@ def _a_runtime_answers_at_the_local_api_socket(
         )
     except subprocess.TimeoutExpired:
         return False
-    return streams_probe.returncode == 0
+    return projects_probe.returncode == 0
 
 
 class TatolabdWithNoVulkanDriver:
@@ -284,13 +284,13 @@ def tatolabd_with_no_vulkan_driver(
 
 
 def write_a_project_holding_the_graph(
-    project_directory: Path, stream_name: str, graph: "dict[str, Any]"
+    project_directory: Path, comp_name: str, graph: "dict[str, Any]"
 ) -> None:
-    """A project whose one graph document, `comps/<stream_name>.comp.json`, holds `graph`,
+    """A project whose one graph document, `comps/<comp_name>.comp.json`, holds `graph`,
     each node given a UUID as the runtime gives one, and whose `.venv/bin/python` execs this
     test's interpreter, which holds the extension."""
-    streams_directory = project_directory / "streams"
-    streams_directory.mkdir(parents=True)
+    projects_directory = project_directory / "streams"
+    projects_directory.mkdir(parents=True)
     (project_directory / "tatolab-project.json").write_text(
         json.dumps({"project": str(uuid.uuid4()), "name": "webrtc", "dependencies": []}),
         encoding="utf-8",
@@ -300,7 +300,7 @@ def write_a_project_holding_the_graph(
         "asset": str(uuid.uuid4()),
         "nodes": [{"id": str(uuid.uuid4()), **node} for node in graph["nodes"]],
     }
-    (streams_directory / f"{stream_name}.comp.json").write_text(
+    (projects_directory / f"{comp_name}.comp.json").write_text(
         json.dumps(graph_document), encoding="utf-8"
     )
     venv_interpreter = project_directory / ".venv" / "bin" / "python"
@@ -312,14 +312,14 @@ def write_a_project_holding_the_graph(
 
 
 def node_names_loaded_by_tatolabd(
-    stream_function: "Callable[[CompBuilder], None]",
+    project_function: "Callable[[CompBuilder], None]",
     working_directory: Path,
     tatolabd: TatolabdWithNoVulkanDriver,
 ) -> "list[str]":
-    graph = run_graph_generator(stream_function)
-    stream_name = stream_function.__name__
+    graph = run_graph_generator(project_function)
+    comp_name = project_function.__name__
     project_directory = working_directory / "project"
-    write_a_project_holding_the_graph(project_directory, stream_name, graph)
+    write_a_project_holding_the_graph(project_directory, comp_name, graph)
 
     standard_error_mark = len(tatolabd.standard_error_lines)
     tatolab_run = subprocess.run(
@@ -350,7 +350,7 @@ def node_names_loaded_by_tatolabd(
     load_lines_deadline = time.monotonic() + LOAD_DEADLINE_SECONDS
     while True:
         standard_error_text = tatolabd.standard_error_text_since(standard_error_mark)
-        start_began = STREAM_START_BEGAN_LINE.search(standard_error_text)
+        start_began = PROJECT_START_BEGAN_LINE.search(standard_error_text)
         refused_at_the_gpu = NO_VULKAN_DRIVER_REFUSAL in standard_error_text
         if (start_began is not None and refused_at_the_gpu) or (
             time.monotonic() > load_lines_deadline
@@ -360,7 +360,7 @@ def node_names_loaded_by_tatolabd(
 
     if start_began is None:
         pytest.fail("tatolabd did not load the stream:\n" + what_the_run_and_the_runtime_said())
-    assert f"-{stream_name}-" in start_began.group("project_id"), what_the_run_and_the_runtime_said()
+    assert f"-{comp_name}-" in start_began.group("project_id"), what_the_run_and_the_runtime_said()
     assert tatolab_run.returncode == 0 and refused_at_the_gpu, (
         "the loaded stream was to be refused at its start for the missing Vulkan driver; "
         + what_the_run_and_the_runtime_said()
@@ -382,7 +382,7 @@ def node_names_loaded_by_tatolabd(
     )
     unload_line_deadline = time.monotonic() + LOAD_DEADLINE_SECONDS
     while True:
-        unload = STREAM_UNLOAD_REMOVED_NODES_LINE.search(
+        unload = PROJECT_UNLOAD_REMOVED_NODES_LINE.search(
             tatolabd.standard_error_text_since(standard_error_mark_before_the_removal)
         )
         if unload is not None or time.monotonic() > unload_line_deadline:
@@ -394,14 +394,14 @@ def node_names_loaded_by_tatolabd(
 
 
 @pytest.mark.parametrize(
-    ("stream_function", "node_class"),
+    ("project_function", "node_class"),
     [(the_whip_publisher_alone, WhipPublisher), (the_whep_player_alone, WhepPlayer)],
 )
 def test_an_installed_extensions_node_is_added_like_any_other(
-    tmp_path, tatolabd_with_no_vulkan_driver, stream_function, node_class
+    tmp_path, tatolabd_with_no_vulkan_driver, project_function, node_class
 ):
     assert node_names_loaded_by_tatolabd(
-        stream_function, tmp_path, tatolabd_with_no_vulkan_driver
+        project_function, tmp_path, tatolabd_with_no_vulkan_driver
     ) == [
         node_class.__name__.lower()
     ]

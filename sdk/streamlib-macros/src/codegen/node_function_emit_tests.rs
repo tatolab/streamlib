@@ -578,7 +578,7 @@ fn the_descriptor_captures_its_identity_with_module_path_once() {
 /// A built-in's type is its class in `tatolab.sdk`, written whole at expansion, so moving its
 /// Rust module never changes it.
 #[test]
-fn a_built_in_nodes_identity_is_its_class_in_the_stream_package() {
+fn a_built_in_nodes_identity_is_its_class_in_the_project_package() {
     let rendered = a_node_of_its_gain_with(quote! { execution = reactive, built_in_node, });
     assert!(
         rendered.contains("NodeClassImportPath::of_built_in_node(\"ANode\""),

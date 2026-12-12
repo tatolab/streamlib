@@ -20,7 +20,7 @@ import pytest
 
 from conftest import TatolabdUnderTest
 from runtime_process_under_test import ENGINE_STARTED_LOG_LINE
-from stream_runs_on_tatolabd import TatolabRunOfAProject
+from project_runs_on_tatolabd import TatolabRunOfAProject
 
 pytestmark = pytest.mark.requires_gpu
 
@@ -77,7 +77,7 @@ def KeepsRunning(
     return each_frame
 '''
 
-CRASHING_STREAM_SOURCE = '''\
+CRASHING_PROJECT_SOURCE = '''\
 from tatolab.sdk import CompBuilder, graph_generator
 
 from nodes.crashing import ExitsSoonAfterEveryStart, KeepsRunning
@@ -112,11 +112,11 @@ def test_a_helper_dying_soon_after_every_start_is_restarted_four_times_then_left
         {
             "nodes/__init__.py": "",
             "nodes/crashing.py": CRASHING_NODES_SOURCE,
-            "stream.py": CRASHING_STREAM_SOURCE,
+            "stream.py": CRASHING_PROJECT_SOURCE,
         }
     )
     tatolabd = start_tatolabd()
-    project_id = tatolabd.run_stream(
+    project_id = tatolabd.run_project(
         TatolabRunOfAProject(working_directory=project_directory)
     ).await_loaded()["project_id"]
     tatolabd.await_stderr_containing(ENGINE_STARTED_LOG_LINE)
@@ -210,7 +210,7 @@ def DiesInItsSecondSetup(
     return each_frame
 '''
 
-DIES_IN_ITS_SECOND_SETUP_STREAM_SOURCE = '''\
+DIES_IN_ITS_SECOND_SETUP_PROJECT_SOURCE = '''\
 from tatolab.sdk import CompBuilder, graph_generator
 
 from nodes.dying_reader import DiesInItsSecondSetup, KeepsRunning
@@ -242,11 +242,11 @@ def test_a_link_its_reader_refused_by_dying_in_setup_is_wired_again_once_its_nex
         {
             "nodes/__init__.py": "",
             "nodes/dying_reader.py": DIES_IN_ITS_SECOND_SETUP_NODES_SOURCE,
-            "stream.py": DIES_IN_ITS_SECOND_SETUP_STREAM_SOURCE,
+            "stream.py": DIES_IN_ITS_SECOND_SETUP_PROJECT_SOURCE,
         }
     )
     tatolabd = start_tatolabd()
-    project_id = tatolabd.run_stream(
+    project_id = tatolabd.run_project(
         TatolabRunOfAProject(working_directory=project_directory)
     ).await_loaded()["project_id"]
     tatolabd.await_stderr_containing(ENGINE_STARTED_LOG_LINE)

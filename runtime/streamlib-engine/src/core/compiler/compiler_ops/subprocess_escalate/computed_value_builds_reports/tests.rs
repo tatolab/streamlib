@@ -189,7 +189,7 @@ fn a_helper_reporting_a_build_its_device_refused_shows_the_devices_own_kind() {
 /// plugged in shows as missing; map it to a raised build, and the person is told to change an
 /// input that has nothing to do with it.
 #[test]
-fn a_helper_reporting_a_stream_the_runtime_ended_shows_the_node_failed_by_that_kind() {
+fn a_helper_reporting_a_project_the_runtime_ended_shows_the_node_failed_by_that_kind() {
     let what_the_node_reaches = WhatAHelperPlacedNodeReaches::default();
     let state = ObservableNodeState::new(NodeState::Running);
     state.read_the_builds_of_its_computed_values_from(

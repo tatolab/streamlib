@@ -15,30 +15,30 @@ mod common;
 
 use common::{
     SpawnedTatolabd, TatolabTestMachineRoot, TemporaryRuntimeUnit, a_comp_graph_crashing_while,
-    a_stream_record, an_executable_standing_in_for_the_interpreter, call_a_tool_over_the_local_api,
-    expect_the_runtime_to_crash_on_segv, the_project_action_once_ended,
-    the_reloads_queued_at_the_start,
+    a_project_record, an_executable_standing_in_for_the_interpreter,
+    call_a_tool_over_the_local_api, expect_the_runtime_to_crash_on_segv,
+    the_project_action_once_ended, the_reloads_queued_at_the_start,
 };
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 #[test]
-fn a_stream_crashing_the_runtime_twice_is_failed_named_with_its_reason_and_a_run_retries_it() {
+fn a_project_crashing_the_runtime_twice_is_failed_named_with_its_reason_and_a_run_retries_it() {
     let runtime_unit = TemporaryRuntimeUnit::with_its_lend();
     let machine_root = TatolabTestMachineRoot::new();
     let crash_trigger = machine_root.project_directory().join("crash-armed");
     std::fs::write(&crash_trigger, "").unwrap();
-    let crasher = a_stream_record(
+    let crasher = a_project_record(
         "crasher",
         a_comp_graph_crashing_while(&crash_trigger),
         &machine_root.project_directory(),
         &an_executable_standing_in_for_the_interpreter(),
         false,
     );
-    machine_root.stream_records().write(&crasher).unwrap();
+    machine_root.project_records().write(&crasher).unwrap();
     let crasher_project_id = crasher.project_id;
     let the_crashers_record = || {
         machine_root
-            .current_stream_record_of(&crasher_project_id)
+            .current_project_record_of(&crasher_project_id)
             .expect("the crasher's record stays")
     };
     let run_in_progress_record = machine_root.runtime_run_in_progress_record_path();
@@ -139,7 +139,7 @@ fn a_stream_crashing_the_runtime_twice_is_failed_named_with_its_reason_and_a_run
         "a clean stop left the run-in-progress record behind"
     );
     let after_the_retry = machine_root
-        .current_stream_record_of(retried_project_id)
+        .current_project_record_of(retried_project_id)
         .expect("the retry records the project");
     assert_eq!(
         after_the_retry.runtime_crashes_in_a_row_implicating_it, 0,
@@ -159,13 +159,13 @@ fn a_stream_crashing_the_runtime_twice_is_failed_named_with_its_reason_and_a_run
 }
 
 #[test]
-fn a_recorded_stream_whose_venv_was_deleted_comes_back_failed_naming_the_venv() {
+fn a_recorded_project_whose_venv_was_deleted_comes_back_failed_naming_the_venv() {
     let runtime_unit = TemporaryRuntimeUnit::with_its_lend();
     let machine_root = TatolabTestMachineRoot::new();
     let deleted_interpreter = machine_root.project_directory().join(".venv/bin/python");
     machine_root
-        .stream_records()
-        .write(&a_stream_record(
+        .project_records()
+        .write(&a_project_record(
             "orphan",
             common::a_native_comp_graph(),
             &machine_root.project_directory(),

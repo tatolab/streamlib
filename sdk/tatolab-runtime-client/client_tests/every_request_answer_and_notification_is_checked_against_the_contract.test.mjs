@@ -247,9 +247,9 @@ test("a node's new state is heard as a graph change, and a state the contract do
   const localApi = await startALocalApiThatAnswersOnlyWhenTold();
   try {
     const client = await TatolabRuntimeClient.connect({ socketPath: localApi.socketPath, clientName: CLIENT_NAME });
-    const streamGraphChangesHeard = [];
+    const compGraphChangesHeard = [];
     const invalidNotificationsHeard = [];
-    client.on_graph_changed((change) => streamGraphChangesHeard.push(change));
+    client.on_graph_changed((change) => compGraphChangesHeard.push(change));
     client.onNotificationInvalid((notificationInvalid) => invalidNotificationsHeard.push(notificationInvalid));
     const nodeStateChange = { project_id: "rig-main-94d871", change: "node_state_changed", node: "camera", node_state: "Running" };
     localApi.writeOnTheConnection(
@@ -258,8 +258,8 @@ test("a node's new state is heard as a graph change, and a state the contract do
     await untilTrue(() => invalidNotificationsHeard.length === 1);
     assert.equal(invalidNotificationsHeard[0].method, "graph_changed");
     localApi.writeOnTheConnection(JSON.stringify({ jsonrpc: "2.0", method: "graph_changed", params: nodeStateChange }));
-    await untilTrue(() => streamGraphChangesHeard.length === 1);
-    assert.deepEqual(streamGraphChangesHeard, [nodeStateChange]);
+    await untilTrue(() => compGraphChangesHeard.length === 1);
+    assert.deepEqual(compGraphChangesHeard, [nodeStateChange]);
     await client.close();
   } finally {
     await localApi.stop();

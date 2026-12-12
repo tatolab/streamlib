@@ -29,9 +29,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 #: The directory this suite's tests, fixture streams and node modules live in.
-STREAM_ON_RUNTIME_SUITE_DIRECTORY = Path(__file__).resolve().parent
+PROJECT_ON_RUNTIME_SUITE_DIRECTORY = Path(__file__).resolve().parent
 
-REPOSITORY_ROOT = STREAM_ON_RUNTIME_SUITE_DIRECTORY.parents[1]
+REPOSITORY_ROOT = PROJECT_ON_RUNTIME_SUITE_DIRECTORY.parents[1]
 
 #: The suite venv's interpreter, as its own path: never resolved, because a
 #: venv's interpreter is a symlink whose own path is what makes it that venv's.
@@ -101,7 +101,7 @@ class MachineDirectoriesUnderATestRoot:
         return self.root / "state"
 
     @property
-    def streams_directory(self) -> Path:
+    def projects_directory(self) -> Path:
         """`R/state/streams/`, one record per recorded stream."""
         return self.state_directory / "projects"
 

@@ -16,7 +16,7 @@ pub enum PinTypesAChoiceTakes<'choice> {
     /// A bundle its stream's node types declare, as
     /// [`PinType::is_a_bundle_chosen_as_the_one_offered`] matches it to one of these; none
     /// while they are empty.
-    OneOfTheBundlesItsStreamDeclares(&'choice [PinType]),
+    OneOfTheBundlesItsProjectDeclares(&'choice [PinType]),
 }
 
 impl PinTypesAChoiceTakes<'_> {
@@ -25,7 +25,7 @@ impl PinTypesAChoiceTakes<'_> {
         match self {
             Self::AnyPinType => true,
             Self::OneOf(pin_types) => pin_types.contains(chosen),
-            Self::OneOfTheBundlesItsStreamDeclares(bundles) => bundles
+            Self::OneOfTheBundlesItsProjectDeclares(bundles) => bundles
                 .iter()
                 .any(|offered| chosen.is_a_bundle_chosen_as_the_one_offered(offered)),
         }
@@ -62,7 +62,7 @@ impl PinType {
         };
         Some(
             match (among.as_slice(), among_the_bundles_its_project_declares) {
-                (bundles, true) => PinTypesAChoiceTakes::OneOfTheBundlesItsStreamDeclares(bundles),
+                (bundles, true) => PinTypesAChoiceTakes::OneOfTheBundlesItsProjectDeclares(bundles),
                 ([], false) => PinTypesAChoiceTakes::AnyPinType,
                 (pin_types, false) => PinTypesAChoiceTakes::OneOf(pin_types),
             },

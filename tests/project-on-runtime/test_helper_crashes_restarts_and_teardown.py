@@ -18,10 +18,10 @@ import pytest
 
 from conftest import TatolabdUnderTest
 from helper_placement_observation import (
-    StartTatolabdRunningStream,
+    StartTatolabdRunningProject,
 )
 from helper_placement_nodes import CALLS_RETURNED_BEFORE_A_CALL_HANGS
-from helper_placement_streams import (
+from helper_placement_projects import (
     dies_abruptly_beside_a_survivor_pair,
     function_node_run_as_python_that_crashes_into_python_sink,
     function_node_slower_than_the_pools_frame_interval_read_by_a_native_converter,
@@ -40,7 +40,7 @@ from helper_process_observation import (
     helper_process_is_still_alive,
 )
 from local_api_client import RUNNING_NODE_STATE
-from runtime_unit_under_test import STREAM_ON_RUNTIME_SUITE_DIRECTORY
+from runtime_unit_under_test import PROJECT_ON_RUNTIME_SUITE_DIRECTORY
 from tatolab.sdk import CompBuilder, run_graph_generator
 
 
@@ -64,8 +64,8 @@ ENGINE_BUILD_ID_OF_ANOTHER_BUILD = (
 
 
 def run_until_marker_then_interrupt(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
-    stream_function: Callable[[CompBuilder], None],
+    start_tatolabd_running_project: StartTatolabdRunningProject,
+    project_function: Callable[[CompBuilder], None],
     marker_name: str,
 ) -> TatolabdUnderTest:
     """Run a stream until `marker_name` shows up, then Ctrl-C and require a clean exit.
@@ -74,7 +74,7 @@ def run_until_marker_then_interrupt(
     short as the event and as long as the machine needs — and the interrupt
     exercises the same teardown a terminal Ctrl-C does.
     """
-    tatolabd = start_tatolabd_running_stream(stream_function)
+    tatolabd = start_tatolabd_running_project(project_function)
     tatolabd.await_marker(marker_name)
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
@@ -82,7 +82,7 @@ def run_until_marker_then_interrupt(
 
 
 def test_a_pooled_function_node_that_overruns_the_pools_frame_interval_three_times_moves_out_of_it(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """A node slower than the pool's frame interval holds every island back, so it leaves the pool.
 
@@ -94,10 +94,10 @@ def test_a_pooled_function_node_that_overruns_the_pools_frame_interval_three_tim
     Fail-without-fix: no call outlasts the stall watchdog's floor, so the pool
     runs on at the sleeper's pace and `graph` shows no promotion.
     """
-    tatolabd = start_tatolabd_running_stream(
+    tatolabd = start_tatolabd_running_project(
         function_node_slower_than_the_pools_frame_interval_read_by_a_native_converter
     )
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_project_loaded()
     overrun_line = tatolabd.await_stderr_containing("frame interval 3 times running")
     tatolabd.await_stderr_containing("promoted out of its islands into a helper process of its own")
     levels_read = tatolabd.await_marker("LEVELS_READ")
@@ -117,7 +117,7 @@ def test_a_pooled_function_node_that_overruns_the_pools_frame_interval_three_tim
 
 
 def test_a_hung_call_in_the_pool_respawns_it_and_the_stateful_node_beside_it_counts_on(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """A call that never returns ends the pool; the stateful counter beside it counts on.
 
@@ -129,8 +129,8 @@ def test_a_hung_call_in_the_pool_respawns_it_and_the_stateful_node_beside_it_cou
     Fail-without-fix: with the counter run in the pool and its state not carried
     across the respawn, the count starts again from one.
     """
-    tatolabd = start_tatolabd_running_stream(stateful_counter_beside_a_pooled_node_that_hangs)
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    tatolabd = start_tatolabd_running_project(stateful_counter_beside_a_pooled_node_that_hangs)
+    project_id = tatolabd.await_the_latest_project_loaded()
     tatolabd.await_marker("COUNTS_READ")
     stall_line = tatolabd.await_stderr_containing("stalled: its call had run for")
     tatolabd.await_stderr_containing("promoted out of its islands into a helper process of its own")
@@ -159,7 +159,7 @@ def test_a_hung_call_in_the_pool_respawns_it_and_the_stateful_node_beside_it_cou
 
 
 def test_a_function_node_call_that_never_returns_moves_the_node_out_of_its_reader(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """A stalled function-node call is handled as a crash, and the node leaves its reader.
 
@@ -174,8 +174,8 @@ def test_a_function_node_call_that_never_returns_moves_the_node_out_of_its_reade
     Fail-without-fix: with no move, the reader's every new helper calls the
     node again and stalls, and `graph` shows no promotion.
     """
-    tatolabd = start_tatolabd_running_stream(function_node_that_spins_forever_into_python_sink)
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    tatolabd = start_tatolabd_running_project(function_node_that_spins_forever_into_python_sink)
+    project_id = tatolabd.await_the_latest_project_loaded()
     first_helper_pid = tatolabd.await_marker("FUNCTION_NODE_SINK_STARTED")["pid"]
     stall_line = tatolabd.await_stderr_containing("stalled: its call had run for")
     tatolabd.await_stderr_containing("promoted out of its islands into a helper process of its own")
@@ -215,7 +215,7 @@ def test_a_function_node_call_that_never_returns_moves_the_node_out_of_its_reade
 
 
 def test_a_function_node_run_as_python_that_crashes_its_reader_moves_out_of_it(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """A call run as Python that crashes its reader's helper moves the node out of the reader.
 
@@ -228,8 +228,8 @@ def test_a_function_node_run_as_python_that_crashes_its_reader_moves_out_of_it(
     Fail-without-fix: a call run as Python with no breadcrumb leaves the death
     unattributed, so the reader's every new helper calls the node and dies.
     """
-    tatolabd = start_tatolabd_running_stream(function_node_run_as_python_that_crashes_into_python_sink)
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    tatolabd = start_tatolabd_running_project(function_node_run_as_python_that_crashes_into_python_sink)
+    project_id = tatolabd.await_the_latest_project_loaded()
     first_helper_pid = tatolabd.await_marker("FUNCTION_NODE_SINK_STARTED")["pid"]
     tatolabd.await_stderr_containing("promoted out of its islands into a helper process of its own")
     restarted_helper_pid = tatolabd.await_marker("FUNCTION_NODE_SINK_STARTED", occurrence=2)["pid"]
@@ -272,7 +272,7 @@ def await_a_helper_started_past(
 
 
 def test_a_stateful_function_node_counts_on_through_a_crash_of_its_own_helper_and_a_restart(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
     start_tatolabd: Callable[..., TatolabdUnderTest],
 ):
     """A stateful function node's state belongs to its stream, not to the
@@ -287,10 +287,10 @@ def test_a_stateful_function_node_counts_on_through_a_crash_of_its_own_helper_an
     no helper of its own to kill; with its state kept only in its helper, the
     new helper counts from one again.
     """
-    tatolabd = start_tatolabd_running_stream(
+    tatolabd = start_tatolabd_running_project(
         stateful_counter_read_by_one_python_sink_reporting_each_batch
     )
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_project_loaded()
     first_batch = tatolabd.await_marker("COUNT_BATCH_READ_IN_ORDER")
     readers_pid = first_batch["pid"]
     helpers_before_the_kill = helper_process_ids_started_in(tatolabd.stderr_text)
@@ -347,9 +347,9 @@ def test_a_stateful_function_node_counts_on_through_a_crash_of_its_own_helper_an
     )
 
 
-def test_no_helper_survives_the_app(start_tatolabd_running_stream: StartTatolabdRunningStream):
+def test_no_helper_survives_the_app(start_tatolabd_running_project: StartTatolabdRunningProject):
     tatolabd = run_until_marker_then_interrupt(
-        start_tatolabd_running_stream, reaped_labeled_source_into_sink, "SINK_PID"
+        start_tatolabd_running_project, reaped_labeled_source_into_sink, "SINK_PID"
     )
     helper_pids = helper_process_ids_started_in(tatolabd.stderr_text)
     assert len(helper_pids) == 2, (
@@ -362,7 +362,7 @@ def test_no_helper_survives_the_app(start_tatolabd_running_stream: StartTatolabd
 
 
 def test_a_node_asleep_in_its_callback_still_runs_its_teardown(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """The shutdown ladder, end to end.
 
@@ -370,7 +370,7 @@ def test_a_node_asleep_in_its_callback_still_runs_its_teardown(
     sleeping callback misses `stopped`, the helper is marked gone, and its
     scope is never closed — so `SLEEPER_TORE_DOWN` never arrives.
     """
-    tatolabd = start_tatolabd_running_stream(one_probe_sleeping_through_its_own_shutdown)
+    tatolabd = start_tatolabd_running_project(one_probe_sleeping_through_its_own_shutdown)
     tatolabd.await_marker("ASLEEP_IN_PROCESS")
     interrupted_at = time.monotonic()
     tatolabd.interrupt()
@@ -390,7 +390,7 @@ def test_a_node_asleep_in_its_callback_still_runs_its_teardown(
 
 
 def test_a_node_interrupted_while_still_setting_up_ends_within_the_ladders_budget(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """The route onto the ladder the engine's `stop()` hook never reaches.
 
@@ -403,7 +403,7 @@ def test_a_node_interrupted_while_still_setting_up_ends_within_the_ladders_budge
     Fail-without-fix: leave the ask in `stop()` alone and this helper is SIGINT'd, answers its
     refusal, and is then killed with its group, which waits out the registration budget.
     """
-    tatolabd = start_tatolabd_running_stream(one_probe_sleeping_through_its_own_setup)
+    tatolabd = start_tatolabd_running_project(one_probe_sleeping_through_its_own_setup)
     tatolabd.await_marker("ASLEEP_IN_SETUP")
     interrupted_at = time.monotonic()
     tatolabd.interrupt()
@@ -420,10 +420,10 @@ def test_a_node_interrupted_while_still_setting_up_ends_within_the_ladders_budge
 
 
 def test_a_worker_a_node_forked_goes_down_with_the_apps_helper(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     tatolabd = run_until_marker_then_interrupt(
-        start_tatolabd_running_stream, one_probe_forking_a_worker_that_outlives_it, "WORKER_PID"
+        start_tatolabd_running_project, one_probe_forking_a_worker_that_outlives_it, "WORKER_PID"
     )
     worker_pid = tatolabd.marker_payloads("WORKER_PID")[0]["worker_pid"]
 
@@ -434,9 +434,9 @@ def test_a_worker_a_node_forked_goes_down_with_the_apps_helper(
 
 
 def test_a_crashed_helper_is_restarted_in_a_new_process_and_the_pipeline_keeps_running(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
-    tatolabd = start_tatolabd_running_stream(dies_abruptly_beside_a_survivor_pair)
+    tatolabd = start_tatolabd_running_project(dies_abruptly_beside_a_survivor_pair)
     first_helper_pid = tatolabd.await_marker("ABOUT_TO_DIE")["pid"]
     death_line = tatolabd.await_stderr_containing(
         f"its helper process (pid={first_helper_pid}) died"
@@ -455,7 +455,7 @@ def test_a_crashed_helper_is_restarted_in_a_new_process_and_the_pipeline_keeps_r
 
 
 def test_a_helper_that_imported_another_engine_build_is_refused_naming_both_builds(
-    start_tatolabd_running_stream: StartTatolabdRunningStream, tmp_path: Path
+    start_tatolabd_running_project: StartTatolabdRunningProject, tmp_path: Path
 ):
     child_startup_directory = tmp_path / "stale-build-project"
     child_startup_directory.mkdir()
@@ -463,18 +463,18 @@ def test_a_helper_that_imported_another_engine_build_is_refused_naming_both_buil
     (child_startup_directory / "sitecustomize.py").write_text(
         "import os\n"
         "import sys\n"
-        f"sys.path.append({str(STREAM_ON_RUNTIME_SUITE_DIRECTORY)!r})\n"
+        f"sys.path.append({str(PROJECT_ON_RUNTIME_SUITE_DIRECTORY)!r})\n"
         "if 'STREAMLIB_ENTRYPOINT' in os.environ:\n"
         f"    with open({str(handed_engine_build_id_record)!r}, 'w') as record:\n"
         "        record.write(os.environ.get('STREAMLIB_ENGINE_BUILD_ID', ''))\n"
         f"    os.environ['STREAMLIB_ENGINE_BUILD_ID'] = {ENGINE_BUILD_ID_OF_ANOTHER_BUILD!r}\n"
     )
 
-    tatolabd = start_tatolabd_running_stream(
+    tatolabd = start_tatolabd_running_project(
         run_graph_generator(stale_build_labeled_source),
         project_directory=child_startup_directory,
     )
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_project_loaded()
     tatolabd.await_stderr_containing(HELPER_DIED_SETTING_UP_LOG_LINE_FRAGMENT)
     node_states = {
         node["name"]: node.get("components", {}).get("state")

@@ -31,7 +31,7 @@ from collections.abc import Callable
 
 import pytest
 
-import graphics_kernel_streams
+import graphics_kernel_comps
 from graphics_kernel_probes import (
     LEFT_HALF_RGBA,
     RIGHT_HALF_RGBA,
@@ -41,44 +41,44 @@ from graphics_kernel_probes import (
 )
 from runtime_process_under_test import RuntimeProcessUnderTest
 
-PROBE_STREAMS = {
-    "FullscreenTriangleDrawProbe": graphics_kernel_streams.fullscreen_triangle_draw_probe_alone,
-    "GraphicsBindingRefusalProbe": graphics_kernel_streams.graphics_binding_refusal_probe_alone,
-    "GraphicsStageMismatchProbe": graphics_kernel_streams.graphics_stage_mismatch_probe_alone,
+PROBE_PROJECTS = {
+    "FullscreenTriangleDrawProbe": graphics_kernel_comps.fullscreen_triangle_draw_probe_alone,
+    "GraphicsBindingRefusalProbe": graphics_kernel_comps.graphics_binding_refusal_probe_alone,
+    "GraphicsStageMismatchProbe": graphics_kernel_comps.graphics_stage_mismatch_probe_alone,
     "GraphicsBufferBindingRefusalProbe": (
-        graphics_kernel_streams.graphics_buffer_binding_refusal_probe_alone
+        graphics_kernel_comps.graphics_buffer_binding_refusal_probe_alone
     ),
     "GraphicsPassShapeRefusalProbe": (
-        graphics_kernel_streams.graphics_pass_shape_refusal_probe_alone
+        graphics_kernel_comps.graphics_pass_shape_refusal_probe_alone
     ),
     "RenderedFrameCpuReader": (
-        graphics_kernel_streams.rendered_texture_frame_read_through_cpu_downstream
+        graphics_kernel_comps.rendered_texture_frame_read_through_cpu_downstream
     ),
     "DepthTestedQuadsFrameReader": (
-        graphics_kernel_streams.depth_tested_quads_frame_read_through_cpu_downstream
+        graphics_kernel_comps.depth_tested_quads_frame_read_through_cpu_downstream
     ),
     "IndexedQuadsFrameReader": (
-        graphics_kernel_streams.indexed_quads_frame_read_through_cpu_downstream
+        graphics_kernel_comps.indexed_quads_frame_read_through_cpu_downstream
     ),
-    "GeometryBufferRefusalProbe": graphics_kernel_streams.geometry_buffer_refusal_probe_alone,
+    "GeometryBufferRefusalProbe": graphics_kernel_comps.geometry_buffer_refusal_probe_alone,
     "RefilledIndexedQuadsFrameReader": (
-        graphics_kernel_streams.refilled_indexed_quads_frame_read_through_cpu_downstream
+        graphics_kernel_comps.refilled_indexed_quads_frame_read_through_cpu_downstream
     ),
     "KeptTargetsFrameReader": (
-        graphics_kernel_streams.kept_targets_frame_read_through_cpu_downstream
+        graphics_kernel_comps.kept_targets_frame_read_through_cpu_downstream
     ),
     "TwoColorTargetsFrameReader": (
-        graphics_kernel_streams.two_color_targets_frame_read_through_cpu_downstream
+        graphics_kernel_comps.two_color_targets_frame_read_through_cpu_downstream
     ),
 }
 
 
 def run_probe(
-    start_tatolabd_running_stream: "Callable[..., RuntimeProcessUnderTest]", probe_class_name: str
+    start_tatolabd_running_project: "Callable[..., RuntimeProcessUnderTest]", probe_class_name: str
 ) -> dict:
     """One probe, one observation dict — or a failure carrying the probe's own
     traceback, which names the cause better than a missing marker."""
-    tatolabd = start_tatolabd_running_stream(PROBE_STREAMS[probe_class_name])
+    tatolabd = start_tatolabd_running_project(PROBE_PROJECTS[probe_class_name])
     observation = tatolabd.await_marker("PROBE_RESULT")
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
@@ -95,10 +95,10 @@ def spelled_the_same_way(message: str) -> str:
 
 
 @pytest.mark.requires_gpu
-def test_a_python_node_draws_through_a_graphics_kernel(start_tatolabd_running_stream):
+def test_a_python_node_draws_through_a_graphics_kernel(start_tatolabd_running_project):
     """The demo: a pass rendered from a node interpreter, with named bindings and
     no application-supplied bridge."""
-    observed = run_probe(start_tatolabd_running_stream, "FullscreenTriangleDrawProbe")
+    observed = run_probe(start_tatolabd_running_project, "FullscreenTriangleDrawProbe")
 
     assert observed["drew"] is True
     assert observed["surfaces_are_distinct"], (
@@ -113,12 +113,12 @@ def test_a_python_node_draws_through_a_graphics_kernel(start_tatolabd_running_st
 
 @pytest.mark.requires_gpu
 def test_a_rendered_texture_is_read_through_cpu_in_a_downstream_interpreter(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """A render target a Python node drew into crosses to another node
     interpreter, whose `cpu()` reads exactly the pixels the pass painted — on
     whatever flavor the device carries a render target across with."""
-    assert_the_two_halves(run_probe(start_tatolabd_running_stream, "RenderedFrameCpuReader"))
+    assert_the_two_halves(run_probe(start_tatolabd_running_project, "RenderedFrameCpuReader"))
 
 
 def assert_the_two_halves(observed: dict) -> None:
@@ -134,31 +134,31 @@ def assert_the_two_halves(observed: dict) -> None:
 
 @pytest.mark.requires_gpu
 def test_a_python_node_draws_indexed_quads_out_of_its_own_geometry_buffers(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """Two quads, eight vertices of position and color, twelve 16-bit indices:
     the halves read back exactly only if the indices, both attributes and the
     stride all reached the pipeline."""
-    assert_the_two_halves(run_probe(start_tatolabd_running_stream, "IndexedQuadsFrameReader"))
+    assert_the_two_halves(run_probe(start_tatolabd_running_project, "IndexedQuadsFrameReader"))
 
 
 @pytest.mark.requires_gpu
 def test_a_python_node_fills_its_geometry_buffers_again_while_a_frame_runs(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """The same two quads, out of buffers made and written in a frame: the
     halves read back exactly only if each write landed where it said, the last
     over the first, and the indices cut across round trips came back whole."""
     assert_the_two_halves(
-        run_probe(start_tatolabd_running_stream, "RefilledIndexedQuadsFrameReader")
+        run_probe(start_tatolabd_running_project, "RefilledIndexedQuadsFrameReader")
     )
 
 
 @pytest.mark.requires_gpu
 def test_a_draw_reading_past_its_geometry_or_binding_it_in_the_wrong_role_is_refused(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
-    observed = run_probe(start_tatolabd_running_stream, "GeometryBufferRefusalProbe")
+    observed = run_probe(start_tatolabd_running_project, "GeometryBufferRefusalProbe")
 
     past = observed["index_past_the_vertices"]
     assert "names vertex 8" in past and "hold 8 vertex" in past, past
@@ -181,7 +181,7 @@ def test_a_draw_reading_past_its_geometry_or_binding_it_in_the_wrong_role_is_ref
 
 @pytest.mark.requires_gpu
 def test_a_binding_declared_for_a_stage_that_does_not_read_it_is_refused_at_construction(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """The ticket's named validation case.
 
@@ -191,7 +191,7 @@ def test_a_binding_declared_for_a_stage_that_does_not_read_it_is_refused_at_cons
     "at construction" means the `create_graphics_kernel` line raised and no
     kernel object was ever handed back to draw with.
     """
-    observed = run_probe(start_tatolabd_running_stream, "GraphicsStageMismatchProbe")
+    observed = run_probe(start_tatolabd_running_project, "GraphicsStageMismatchProbe")
 
     stage_mismatch = observed["stage_mismatch"]
     assert SOURCE_BINDING in stage_mismatch, stage_mismatch
@@ -215,11 +215,11 @@ def test_a_binding_declared_for_a_stage_that_does_not_read_it_is_refused_at_cons
 
 @pytest.mark.requires_gpu
 def test_a_binding_the_shaders_do_not_declare_is_refused_at_construction(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """`bindings={name: (kind, stages)}` asserts against reflection: a name the
     shaders lack refuses before a kernel exists, naming what they have."""
-    observed = run_probe(start_tatolabd_running_stream, "GraphicsBindingRefusalProbe")
+    observed = run_probe(start_tatolabd_running_project, "GraphicsBindingRefusalProbe")
 
     unknown = observed["unknown_at_construction"]
     assert "tint_amount" in unknown, f"must name the unknown binding: {unknown}"
@@ -230,9 +230,9 @@ def test_a_binding_the_shaders_do_not_declare_is_refused_at_construction(
 
 @pytest.mark.requires_gpu
 def test_a_binding_declared_as_the_wrong_kind_is_refused_at_construction(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
-    observed = run_probe(start_tatolabd_running_stream, "GraphicsBindingRefusalProbe")
+    observed = run_probe(start_tatolabd_running_project, "GraphicsBindingRefusalProbe")
 
     mismatch = observed["kind_mismatch_at_construction"]
     assert SOURCE_BINDING in mismatch, mismatch
@@ -246,11 +246,11 @@ def test_a_binding_declared_as_the_wrong_kind_is_refused_at_construction(
 
 @pytest.mark.requires_gpu
 def test_leaving_one_of_the_shaders_bindings_undeclared_is_refused(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """A declaration is total: an unmentioned binding is how a draw silently
     binds nothing."""
-    observed = run_probe(start_tatolabd_running_stream, "GraphicsBindingRefusalProbe")
+    observed = run_probe(start_tatolabd_running_project, "GraphicsBindingRefusalProbe")
 
     undeclared = observed["undeclared_at_construction"]
     assert "undeclared" in undeclared, undeclared
@@ -259,9 +259,9 @@ def test_leaving_one_of_the_shaders_bindings_undeclared_is_refused(
 
 @pytest.mark.requires_gpu
 def test_a_binding_the_shaders_do_not_declare_is_refused_at_the_draw(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
-    observed = run_probe(start_tatolabd_running_stream, "GraphicsBindingRefusalProbe")
+    observed = run_probe(start_tatolabd_running_project, "GraphicsBindingRefusalProbe")
 
     unknown = observed["unknown_at_draw"]
     assert "tint_amount" in unknown, f"must name the unknown binding: {unknown}"
@@ -272,11 +272,11 @@ def test_a_binding_the_shaders_do_not_declare_is_refused_at_the_draw(
 
 @pytest.mark.requires_gpu
 def test_an_unsupplied_binding_is_refused_naming_the_shaders_bindings(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """No implicit default and no carried-over value: the kernel holds no
     binding state between draws to fall back on."""
-    observed = run_probe(start_tatolabd_running_stream, "GraphicsBindingRefusalProbe")
+    observed = run_probe(start_tatolabd_running_project, "GraphicsBindingRefusalProbe")
 
     missing = observed["missing_at_draw"]
     assert SOURCE_BINDING in missing, f"must name the missing binding: {missing}"
@@ -287,8 +287,8 @@ def test_an_unsupplied_binding_is_refused_naming_the_shaders_bindings(
 
 
 @pytest.mark.requires_gpu
-def test_a_binding_naming_an_unknown_surface_is_refused(start_tatolabd_running_stream):
-    observed = run_probe(start_tatolabd_running_stream, "GraphicsBindingRefusalProbe")
+def test_a_binding_naming_an_unknown_surface_is_refused(start_tatolabd_running_project):
+    observed = run_probe(start_tatolabd_running_project, "GraphicsBindingRefusalProbe")
 
     unresolvable = observed["unregistered_surface_at_draw"]
     assert "no-such-surface" in unresolvable, (
@@ -300,20 +300,20 @@ def test_a_binding_naming_an_unknown_surface_is_refused(start_tatolabd_running_s
 
 
 @pytest.mark.requires_gpu
-def test_a_refused_draw_leaves_the_kernel_drawable(start_tatolabd_running_stream):
+def test_a_refused_draw_leaves_the_kernel_drawable(start_tatolabd_running_project):
     """Every refusal above raises before anything is submitted, so none of them
     strands the kernel holding half a draw's bindings."""
-    observed = run_probe(start_tatolabd_running_stream, "GraphicsBindingRefusalProbe")
+    observed = run_probe(start_tatolabd_running_project, "GraphicsBindingRefusalProbe")
     assert observed["drew_after_the_refusals"] is True
 
 
 @pytest.mark.requires_gpu
 def test_a_uniform_buffer_binding_is_refused_naming_its_kind(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """A draw fills a uniform buffer with the bytes it is handed, so a surface
     handed for one is refused by name, saying to pass the bytes it holds."""
-    observed = run_probe(start_tatolabd_running_stream, "GraphicsBufferBindingRefusalProbe")
+    observed = run_probe(start_tatolabd_running_project, "GraphicsBufferBindingRefusalProbe")
 
     refusal = observed["buffer_kind_binding"]
     assert observed["buffer_binding"] in refusal, (
@@ -324,9 +324,9 @@ def test_a_uniform_buffer_binding_is_refused_naming_its_kind(
 
 @pytest.mark.requires_gpu
 def test_a_draw_naming_other_than_its_kernels_color_targets_is_refused(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
-    observed = run_probe(start_tatolabd_running_stream, "GraphicsPassShapeRefusalProbe")
+    observed = run_probe(start_tatolabd_running_project, "GraphicsPassShapeRefusalProbe")
 
     for observation_key, count in (("two_color_targets", 2), ("no_color_target", 0)):
         refusal = observed[observation_key]
@@ -343,39 +343,39 @@ def test_a_draw_naming_other_than_its_kernels_color_targets_is_refused(
 
 @pytest.mark.requires_gpu
 def test_a_python_node_keeps_its_color_and_depth_targets_across_draws(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """The near left-half quad in one draw, then the far whole-frame quad in a
     second that keeps both targets: the halves read back exactly only if the
     second draw kept the first's color and was tested against its depth."""
-    assert_the_two_halves(run_probe(start_tatolabd_running_stream, "KeptTargetsFrameReader"))
+    assert_the_two_halves(run_probe(start_tatolabd_running_project, "KeptTargetsFrameReader"))
 
 
 @pytest.mark.requires_gpu
-def test_a_python_node_writes_two_color_targets_in_one_pass(start_tatolabd_running_stream):
+def test_a_python_node_writes_two_color_targets_in_one_pass(start_tatolabd_running_project):
     """The fragment stage's second output paints the halves into the second
     target, which is the frame read downstream."""
-    assert_the_two_halves(run_probe(start_tatolabd_running_stream, "TwoColorTargetsFrameReader"))
+    assert_the_two_halves(run_probe(start_tatolabd_running_project, "TwoColorTargetsFrameReader"))
 
 
 @pytest.mark.requires_gpu
 def test_a_python_node_draws_the_nearer_of_two_quads_against_its_depth_target(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """The near left-half quad is drawn before the far whole-frame one: the
     halves read back exactly only if the depth test kept the nearer quad, since
     without one the far quad paints the whole frame."""
-    assert_the_two_halves(run_probe(start_tatolabd_running_stream, "DepthTestedQuadsFrameReader"))
+    assert_the_two_halves(run_probe(start_tatolabd_running_project, "DepthTestedQuadsFrameReader"))
 
 
 @pytest.mark.requires_gpu
 def test_a_depth_target_that_disagrees_with_its_kernel_or_format_is_refused(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """A depth target handed to a kernel with no depth test, a depth write with
     no test, and a color texture asked for as a depth attachment each raise
     rather than draw something the caller did not ask for."""
-    observed = run_probe(start_tatolabd_running_stream, "GraphicsPassShapeRefusalProbe")
+    observed = run_probe(start_tatolabd_running_project, "GraphicsPassShapeRefusalProbe")
 
     assert "declares no depth attachment" in observed["depth_target"], observed["depth_target"]
     assert "no depth_test" in observed["depth_write_alone"], observed["depth_write_alone"]

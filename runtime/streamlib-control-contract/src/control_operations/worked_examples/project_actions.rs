@@ -6,28 +6,28 @@ use serde_json::json;
 use super::{PROJECT_ACTION, PROJECT_ID};
 use crate::control_operation::ControlOperationExample;
 
-pub(in crate::control_operations) const DESCRIBE_STREAM_ACTION: ControlOperationExample =
+pub(in crate::control_operations) const DESCRIBE_PROJECT_ACTION: ControlOperationExample =
     ControlOperationExample {
         params: || json!({ "action": PROJECT_ACTION }),
         answer: None,
         refusal: None,
     };
 
-pub(in crate::control_operations) const CANCEL_STREAM_ACTION: ControlOperationExample =
+pub(in crate::control_operations) const CANCEL_PROJECT_ACTION: ControlOperationExample =
     ControlOperationExample {
         params: || json!({ "action": PROJECT_ACTION }),
         answer: None,
         refusal: None,
     };
 
-pub(in crate::control_operations) const SET_STREAM_CLOCK_SCALE: ControlOperationExample =
+pub(in crate::control_operations) const SET_PROJECT_CLOCK_SCALE: ControlOperationExample =
     ControlOperationExample {
         params: || json!({ "project_id": PROJECT_ID, "scale": 0.5 }),
         answer: None,
         refusal: None,
     };
 
-pub(in crate::control_operations) const SET_STREAM_TIME_HELD: ControlOperationExample =
+pub(in crate::control_operations) const SET_PROJECT_TIME_HELD: ControlOperationExample =
     ControlOperationExample {
         params: || json!({ "project_id": PROJECT_ID, "held": true }),
         answer: None,

@@ -15,7 +15,7 @@ mod common;
 
 use common::{
     A_RUNTIME_STARTS_SERVING_WITHIN, SpawnedTatolabd, TatolabTestMachineRoot, TemporaryRuntimeUnit,
-    a_native_comp_graph, a_stream_record, an_executable_standing_in_for_the_interpreter,
+    a_native_comp_graph, a_project_record, an_executable_standing_in_for_the_interpreter,
     call_a_tool_over_the_local_api, the_listed_location_of_the_project, the_local_apis_answer_to,
     the_mode_of, the_project_action_once_ended, the_reloads_queued_at_the_start,
 };
@@ -34,7 +34,7 @@ fn this_hosts_name() -> String {
 /// loaded stream — none here.
 #[cfg(target_os = "linux")]
 #[test]
-fn graph_answers_the_machine_by_its_hostname_cast_and_no_streams() {
+fn graph_answers_the_machine_by_its_hostname_cast_and_no_comps() {
     let runtime_unit = TemporaryRuntimeUnit::with_its_lend();
     let machine_root = TatolabTestMachineRoot::new();
     let the_hostname_cast =
@@ -60,7 +60,7 @@ fn graph_answers_the_machine_by_its_hostname_cast_and_no_streams() {
 }
 
 #[test]
-fn an_interrupt_stops_a_runtime_holding_no_stream_cleanly_and_removes_its_socket() {
+fn an_interrupt_stops_a_runtime_holding_no_project_cleanly_and_removes_its_socket() {
     let runtime_unit = TemporaryRuntimeUnit::with_its_lend();
     let machine_root = TatolabTestMachineRoot::new();
     let mut runtime = SpawnedTatolabd::spawn_and_wait_until_serving(
@@ -91,7 +91,7 @@ fn the_runtime_keeps_its_state_owner_only_and_writes_its_own_log_beneath_it() {
     runtime.interrupt_and_expect_a_clean_exit();
 
     assert_eq!(the_mode_of(&machine_root.state_directory()), 0o700);
-    assert_eq!(the_mode_of(&machine_root.streams_directory()), 0o700);
+    assert_eq!(the_mode_of(&machine_root.projects_directory()), 0o700);
     let runtime_log_files: Vec<_> = std::fs::read_dir(machine_root.runtime_log_directory())
         .expect("the runtime's own log directory exists")
         .map(|entry| entry.unwrap().path())
@@ -119,26 +119,26 @@ fn the_runtime_keeps_its_state_owner_only_and_writes_its_own_log_beneath_it() {
 /// itself, and a record an earlier
 /// runtime wrote is listed failed, keyed by its file name, the runtime still up.
 #[test]
-fn every_recorded_stream_not_closed_is_re_loaded_at_the_start_and_one_that_cannot_is_named() {
+fn every_recorded_project_not_closed_is_re_loaded_at_the_start_and_one_that_cannot_is_named() {
     let runtime_unit = TemporaryRuntimeUnit::with_its_lend();
     let machine_root = TatolabTestMachineRoot::new();
-    let stream_records = machine_root.stream_records();
+    let project_records = machine_root.project_records();
     let [front, parked, orphan] = [
-        a_stream_record(
+        a_project_record(
             "front",
             a_native_comp_graph(),
             &machine_root.project_directory(),
             &an_executable_standing_in_for_the_interpreter(),
             false,
         ),
-        a_stream_record(
+        a_project_record(
             "parked",
             a_native_comp_graph(),
             &machine_root.project_directory(),
             &an_executable_standing_in_for_the_interpreter(),
             true,
         ),
-        a_stream_record(
+        a_project_record(
             "orphan",
             a_native_comp_graph(),
             &machine_root.project_directory(),
@@ -147,10 +147,10 @@ fn every_recorded_stream_not_closed_is_re_loaded_at_the_start_and_one_that_canno
         ),
     ];
     for record in [&front, &parked, &orphan] {
-        stream_records.write(record).unwrap();
+        project_records.write(record).unwrap();
         assert!(
             machine_root
-                .streams_directory()
+                .projects_directory()
                 .join(format!("{}.json", record.project_id))
                 .is_file(),
             "the record of `{}` is `streams/<stream id>.json`",
@@ -158,13 +158,13 @@ fn every_recorded_stream_not_closed_is_re_loaded_at_the_start_and_one_that_canno
         );
     }
     std::fs::write(
-        machine_root.streams_directory().join("main.json"),
+        machine_root.projects_directory().join("main.json"),
         serde_json::json!({
             "schema_version": 2,
-            "stream_name": "main",
+            "comp_name": "main",
             "project_directory": machine_root.project_directory(),
             "interpreter": an_executable_standing_in_for_the_interpreter(),
-            "stream_function": null,
+            "project_function": null,
             "graph": a_native_comp_graph(),
             "stopped": false,
             "failed_because": null,
@@ -187,7 +187,7 @@ fn every_recorded_stream_not_closed_is_re_loaded_at_the_start_and_one_that_canno
         (&"reload_at_start".into(), &"done".into()),
         "{reload_once_ended}"
     );
-    for each_streams_last_reload_line in [
+    for each_projects_last_reload_line in [
         format!(
             "the project `{}` is failed: its start at the runtime's start was refused, holding it loaded and starting it again by itself",
             front.project_id
@@ -198,7 +198,7 @@ fn every_recorded_stream_not_closed_is_re_loaded_at_the_start_and_one_that_canno
         ),
     ] {
         runtime.wait_until_standard_error_carries(
-            &each_streams_last_reload_line,
+            &each_projects_last_reload_line,
             A_RUNTIME_STARTS_SERVING_WITHIN,
         );
     }
@@ -261,31 +261,31 @@ fn every_recorded_stream_not_closed_is_re_loaded_at_the_start_and_one_that_canno
         "graph",
         &serde_json::json!({}),
     );
-    let mut streams_in_the_graph: Vec<&str> = graph["projects"]
+    let mut comps_in_the_graph: Vec<&str> = graph["projects"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|each_stream| each_stream["project_id"].as_str().unwrap())
+        .map(|each_project| each_project["project_id"].as_str().unwrap())
         .collect();
-    streams_in_the_graph.sort_unstable();
-    let mut streams_held = vec![front.project_id.as_str(), orphan.project_id.as_str()];
-    streams_held.sort_unstable();
-    assert_eq!(streams_in_the_graph, streams_held, "{graph}");
+    comps_in_the_graph.sort_unstable();
+    let mut projects_held = vec![front.project_id.as_str(), orphan.project_id.as_str()];
+    projects_held.sort_unstable();
+    assert_eq!(comps_in_the_graph, projects_held, "{graph}");
     let listed = call_a_tool_over_the_local_api(
         &machine_root.local_api_socket_path(),
         "list_open_projects",
         serde_json::json!({}),
     )
     .json();
-    let listed_streams = listed["projects"].as_array().unwrap().clone();
+    let listed_projects = listed["projects"].as_array().unwrap().clone();
     let listing_of = |project_id: &str| {
-        listed_streams
+        listed_projects
             .iter()
             .find(|listing| listing["project_id"] == project_id)
             .unwrap_or_else(|| panic!("`{project_id}` is listed: {listed}"))
             .clone()
     };
-    assert_eq!(listed_streams.len(), 4, "{listed}");
+    assert_eq!(listed_projects.len(), 4, "{listed}");
     let front_listing = listing_of(&front.project_id);
     assert_eq!(
         (
@@ -341,7 +341,7 @@ fn every_recorded_stream_not_closed_is_re_loaded_at_the_start_and_one_that_canno
     for record in [&front, &parked, &orphan] {
         assert!(
             machine_root
-                .current_stream_record_of(&record.project_id)
+                .current_project_record_of(&record.project_id)
                 .is_some(),
             "the record of `{}` stayed",
             record.project_id
@@ -357,15 +357,15 @@ fn every_recorded_stream_not_closed_is_re_loaded_at_the_start_and_one_that_canno
 fn a_runtime_started_closing_every_project_loads_none_an_earlier_run_left_open() {
     let runtime_unit = TemporaryRuntimeUnit::with_its_lend();
     let machine_root = TatolabTestMachineRoot::new();
-    let stream_records = machine_root.stream_records();
-    let front = a_stream_record(
+    let project_records = machine_root.project_records();
+    let front = a_project_record(
         "front",
         a_native_comp_graph(),
         &machine_root.project_directory(),
         &an_executable_standing_in_for_the_interpreter(),
         false,
     );
-    let back = a_stream_record(
+    let back = a_project_record(
         "back",
         a_native_comp_graph(),
         &machine_root.project_directory(),
@@ -373,7 +373,7 @@ fn a_runtime_started_closing_every_project_loads_none_an_earlier_run_left_open()
         false,
     );
     for record in [&front, &back] {
-        stream_records.write(record).unwrap();
+        project_records.write(record).unwrap();
     }
 
     let mut tatolabd_command =
@@ -400,16 +400,16 @@ fn a_runtime_started_closing_every_project_loads_none_an_earlier_run_left_open()
         serde_json::json!({}),
     )
     .json();
-    let listed_streams = listed["projects"].as_array().unwrap();
-    assert_eq!(listed_streams.len(), 2, "{listed}");
-    for listing in listed_streams {
+    let listed_projects = listed["projects"].as_array().unwrap();
+    assert_eq!(listed_projects.len(), 2, "{listed}");
+    for listing in listed_projects {
         assert_eq!(listing["state"], "closed", "{listed}");
         assert_eq!(listing["condition"]["load"], "not_loaded", "{listed}");
     }
     for record in [&front, &back] {
         assert!(
             machine_root
-                .current_stream_record_of(&record.project_id)
+                .current_project_record_of(&record.project_id)
                 .is_some_and(|record| record.closed),
             "the record of `{}` is closed",
             record.project_id
@@ -437,14 +437,14 @@ fn a_runtime_started_closing_every_project_loads_none_an_earlier_run_left_open()
 fn a_projects_run_log_is_kept_under_its_tatolab_folder_and_no_streamlib_folder_is_made() {
     let runtime_unit = TemporaryRuntimeUnit::with_its_lend();
     let machine_root = TatolabTestMachineRoot::new();
-    let front = a_stream_record(
+    let front = a_project_record(
         "front",
         a_native_comp_graph(),
         &machine_root.project_directory(),
         &an_executable_standing_in_for_the_interpreter(),
         false,
     );
-    machine_root.stream_records().write(&front).unwrap();
+    machine_root.project_records().write(&front).unwrap();
 
     let mut runtime = SpawnedTatolabd::spawn_and_wait_until_serving(
         machine_root.tatolabd_command_with_no_vulkan_driver(&runtime_unit.tatolabd),
@@ -493,24 +493,24 @@ fn a_projects_run_log_is_kept_under_its_tatolab_folder_and_no_streamlib_folder_i
 /// owner-only through a runtime, is read again by the next runtime on the
 /// machine, which leaves its closed project unloaded, and `remove_project` forgets it.
 #[test]
-fn a_streams_record_round_trips_through_a_restart_until_it_is_removed() {
+fn a_projects_record_round_trips_through_a_restart_until_it_is_removed() {
     let runtime_unit = TemporaryRuntimeUnit::with_its_lend();
     let machine_root = TatolabTestMachineRoot::new();
-    let stream_records = machine_root.stream_records();
-    let parked = a_stream_record(
+    let project_records = machine_root.project_records();
+    let parked = a_project_record(
         "parked",
         a_native_comp_graph(),
         &machine_root.project_directory(),
         &an_executable_standing_in_for_the_interpreter(),
         true,
     );
-    stream_records.write(&parked).unwrap();
+    project_records.write(&parked).unwrap();
     let parked_project_id = parked.project_id;
-    let record_path = stream_records.record_path_of(&parked_project_id).unwrap();
+    let record_path = project_records.record_path_of(&parked_project_id).unwrap();
     assert_eq!(
         record_path,
         machine_root
-            .streams_directory()
+            .projects_directory()
             .join(format!("{parked_project_id}.json"))
     );
 
@@ -526,7 +526,7 @@ fn a_streams_record_round_trips_through_a_restart_until_it_is_removed() {
 
     assert_eq!(the_mode_of(&record_path), 0o600);
     let recorded = machine_root
-        .current_stream_record_of(&parked_project_id)
+        .current_project_record_of(&parked_project_id)
         .expect("the record stays");
     assert!(recorded.closed);
 

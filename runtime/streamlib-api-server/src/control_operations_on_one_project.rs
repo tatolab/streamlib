@@ -129,8 +129,9 @@ impl ControlOperationDispatcher {
     ) -> Result<DeleteProjectToolResult, ControlOperationRefusal> {
         let project_repositories = Arc::clone(&self.project_repositories);
         let queued = self
-            .a_project_action_off_the_async_runtime(move |operations_on_the_loaded_streams| {
-                let queued = operations_on_the_loaded_streams.delete_project(&project_directory)?;
+            .a_project_action_off_the_async_runtime(move |operations_on_the_loaded_projects| {
+                let queued =
+                    operations_on_the_loaded_projects.delete_project(&project_directory)?;
                 project_repositories.close_the_project_repository_at(&queued.project_directory);
                 Ok(queued)
             })

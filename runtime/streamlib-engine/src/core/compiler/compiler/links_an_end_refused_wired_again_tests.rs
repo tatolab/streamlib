@@ -153,11 +153,11 @@ fn a_helper_past_its_setup(
 }
 
 /// The stream a fixture compile's events publish under.
-fn the_fixtures_stream() -> crate::core::pubsub::LoadedStreamIdentity {
-    crate::core::pubsub::LoadedStreamIdentity {
+fn the_fixtures_project() -> crate::core::pubsub::LoadedProjectIdentity {
+    crate::core::pubsub::LoadedProjectIdentity {
         runtime_id: "refused-link-wired-again-test".to_string(),
         project_id: "main".to_string(),
-        stream_tag: crate::core::runtime::LoadedStreamTag::numbered_for_a_test(1),
+        project_tag: crate::core::runtime::LoadedProjectTag::numbered_for_a_test(1),
     }
 }
 
@@ -232,7 +232,7 @@ impl ALinkItsReaderRefused {
             &self.plan.links_to_add,
             &self.plan.links_to_wire_again,
             &self.iceoryx2_node,
-            &the_fixtures_stream(),
+            &the_fixtures_project(),
         )
         .expect("a link an end refused never fails the compile")
     }

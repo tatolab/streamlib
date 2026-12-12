@@ -14,12 +14,12 @@ use super::*;
 #[test]
 fn a_follower_of_input_values_alone_is_sent_missed_and_no_other_graph_change() {
     let following = |what| {
-        let mut followed = StreamFollowed::default();
+        let mut followed = ProjectFollowed::default();
         followed.follow(what);
         followed
     };
-    let input_values_alone = following(WhatAConnectionFollowsOfAStream::InputValues);
-    let graph = following(WhatAConnectionFollowsOfAStream::Graph);
+    let input_values_alone = following(WhatAConnectionFollowsOfAProject::InputValues);
+    let graph = following(WhatAConnectionFollowsOfAProject::Graph);
     for change in [
         GraphChangeKindOnTheWire::Edited,
         GraphChangeKindOnTheWire::NodeStateChanged,
@@ -33,7 +33,7 @@ fn a_follower_of_input_values_alone_is_sent_missed_and_no_other_graph_change() {
             "{change:?}"
         );
     }
-    assert!(!StreamFollowed::default().is_sent_the_graph_change(GraphChangeKindOnTheWire::Missed));
+    assert!(!ProjectFollowed::default().is_sent_the_graph_change(GraphChangeKindOnTheWire::Missed));
 }
 
 /// The wire names a node's state as `graph` renders it.

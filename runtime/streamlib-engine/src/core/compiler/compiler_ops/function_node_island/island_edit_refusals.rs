@@ -14,7 +14,7 @@ use crate::core::graph::{
     Graph, GraphNodePorts, GraphNodeWithComponents, GraphWeight, InputLinkPortRef, Link,
     LinkUniqueId, OutOfProcessLinkWiringComponent, OutputLinkPortRef,
 };
-use crate::core::nodes::NodeTypesOneStreamResolves;
+use crate::core::nodes::NodeTypesOneProjectResolves;
 
 use super::super::shader_node_island::is_a_shader_node;
 use super::{
@@ -91,7 +91,7 @@ pub(crate) fn refuse_the_links_through_a_node_not_yet_added(
     let node_not_yet_added = NodeRunId::new();
     let into_it = InputLinkPortRef::new(node_not_yet_added.clone(), input_port);
     let out_of_it = OutputLinkPortRef::new(node_not_yet_added, &conversion.output_port_name);
-    let node_types = graph.node_types_this_stream_resolves();
+    let node_types = graph.node_types_this_project_resolves();
     if runs_inside_the_read_of_each_node_it_feeds(graph, from.node_run_id()) {
         if runs_each_of_its_nodes_in_the_app_process(node_types, node_type) {
             return Err(the_refusal_of_an_island_fed_into_the_app_process(
@@ -137,7 +137,7 @@ pub(crate) fn refuse_a_link_feeding_an_island_into_the_app_process(
         return Ok(());
     };
     if !runs_each_of_its_nodes_in_the_app_process(
-        graph.node_types_this_stream_resolves(),
+        graph.node_types_this_project_resolves(),
         reader.node_type(),
     ) || the_function_node_pool_evaluates_an_island_from_into(graph, from.node_run_id(), to)
     {
@@ -154,14 +154,14 @@ pub(crate) fn refuse_a_link_feeding_an_island_into_the_app_process(
 /// process, a shader node on whichever evaluator its island has, and a type held as a
 /// placeholder runs nowhere, so none of them is.
 fn runs_each_of_its_nodes_in_the_app_process(
-    node_types: &NodeTypesOneStreamResolves,
+    node_types: &NodeTypesOneProjectResolves,
     node_type: &NodeClassImportPath,
 ) -> bool {
     node_types
         .placeholder_of_the_node_type_not_described(node_type)
         .is_none()
         && (node_types.is_a_natively_compiled_node_type(node_type)
-            || node_types.is_a_view_type_of_this_streams_project(node_type))
+            || node_types.is_a_view_type_of_this_comps_project(node_type))
 }
 
 /// The refusal of `link_named`, a link feeding a function node island into `reader`, which
@@ -489,7 +489,7 @@ fn runs_reactively(graph: &Graph, reader_id: &NodeRunId) -> bool {
         .map(|component| component.0.far_side_process_execution())
         .or_else(|| {
             graph
-                .node_types_this_stream_resolves()
+                .node_types_this_project_resolves()
                 .the_execution_a_described_class_declares(reader.node_type())
         });
     execution == Some(ProcessExecution::Reactive)

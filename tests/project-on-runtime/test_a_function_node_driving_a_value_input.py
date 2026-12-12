@@ -13,8 +13,8 @@ import time
 
 import pytest
 
-from helper_placement_observation import StartTatolabdRunningStream
-from helper_placement_streams import (
+from helper_placement_observation import StartTatolabdRunningProject
+from helper_placement_projects import (
     held_level_into_a_computed_value_and_a_python_sink,
     typed_level_into_a_value_input_a_computed_value_reads,
 )
@@ -36,7 +36,7 @@ def the_levels_built_with(stderr_text: str) -> "list[float]":
 
 
 def test_a_value_is_first_built_with_the_value_the_pool_works_out_as_it_sets_up(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """A typed function node built with `gain` 0.5 feeds `level`, a value input a
     computed value reads: the pool works 0.5 out before the node sets up, so the
@@ -45,7 +45,7 @@ def test_a_value_is_first_built_with_the_value_the_pool_works_out_as_it_sets_up(
     Fail-without-fix: without the pool's setup write the value is built with 0.1
     and then rebuilt with 0.5.
     """
-    tatolabd = start_tatolabd_running_stream(
+    tatolabd = start_tatolabd_running_project(
         typed_level_into_a_value_input_a_computed_value_reads
     )
     built = tatolabd.await_marker("BUILT_WITH_LEVEL")
@@ -57,7 +57,7 @@ def test_a_value_is_first_built_with_the_value_the_pool_works_out_as_it_sets_up(
 
 
 def test_each_value_the_pool_works_out_into_a_value_input_builds_its_value_again_once(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """A live set of the function node's `gain` changes what it works out, and
     the computed value is rebuilt once with each new value; setting the same
@@ -67,10 +67,10 @@ def test_each_value_the_pool_works_out_into_a_value_input_builds_its_value_again
     built with 0.5, and a rebuild with anything but the value carried reports
     the wrong level.
     """
-    tatolabd = start_tatolabd_running_stream(
+    tatolabd = start_tatolabd_running_project(
         typed_level_into_a_value_input_a_computed_value_reads
     )
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_project_loaded()
     local_api = tatolabd.local_api_client()
     tatolabd.await_marker("BUILT_WITH_LEVEL")
     (scaled,) = [
@@ -103,7 +103,7 @@ def test_each_value_the_pool_works_out_into_a_value_input_builds_its_value_again
 
 
 def test_a_stateful_function_node_builds_the_value_its_input_feeds_with_its_value(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """A stateful function node read by a computed value and by a second node runs
     in a process of its own, as every stateful one does; it works its 0.25 out as
@@ -113,7 +113,7 @@ def test_a_stateful_function_node_builds_the_value_its_input_feeds_with_its_valu
     Fail-without-fix: a promoted node not evaluated at its setup builds the
     value with 0.1 and then rebuilds it with 0.25.
     """
-    tatolabd = start_tatolabd_running_stream(held_level_into_a_computed_value_and_a_python_sink)
+    tatolabd = start_tatolabd_running_project(held_level_into_a_computed_value_and_a_python_sink)
     built = tatolabd.await_marker("BUILT_WITH_LEVEL")
     assert built["level"] == pytest.approx(0.25), built
     read = tatolabd.await_marker("FUNCTION_NODE_VALUE_BATCH_READ")

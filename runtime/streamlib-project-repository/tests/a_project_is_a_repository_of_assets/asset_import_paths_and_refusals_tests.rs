@@ -286,7 +286,7 @@ fn a_refused_import_leaves_no_copy_in_the_project() {
 }
 
 #[test]
-fn a_stream_asset_is_never_imported_and_a_project_is_never_created_twice() {
+fn a_comp_asset_is_never_imported_and_a_project_is_never_created_twice() {
     let fixture = ProjectBesideItsImportSources::new();
     let mut repository =
         ProjectRepository::create(&fixture.project_directory, "robot-cell", &agent()).unwrap();
@@ -303,7 +303,7 @@ fn a_stream_asset_is_never_imported_and_a_project_is_never_created_twice() {
                 import_settings: Map::new(),
             }],
         ),
-        Err(ProjectRepositoryRefusal::StreamAssetsAreNotImported)
+        Err(ProjectRepositoryRefusal::CompAssetsAreNotImported)
     ));
     assert!(matches!(
         ProjectRepository::create(&fixture.project_directory, "again", &agent()),

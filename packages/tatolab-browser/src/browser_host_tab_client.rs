@@ -848,7 +848,7 @@ impl BrowserHostTabOfOneNode {
     ) -> Result<(), String> {
         let timestamp_ns = self
             .module_host
-            .stream_time_ns_of_a_machine_instant(self.module_host.monotonic_now_ns());
+            .project_time_ns_of_a_machine_instant(self.module_host.monotonic_now_ns());
         let image_frame = image_frame_payload_descriptor_of_a_painted_page(
             painted_frame_texture,
             PAINTED_FRAME_TEXTURE_FORMAT,
@@ -911,7 +911,7 @@ impl BrowserHostTabOfOneNode {
         let placement = timeline.place_the_next_packet(sample_count, arrived_at_ns);
         let first_sample_timestamp_ns = self
             .module_host
-            .stream_time_ns_of_a_machine_instant(placement.first_sample_monotonic_ns);
+            .project_time_ns_of_a_machine_instant(placement.first_sample_monotonic_ns);
         let channels_block =
             timeline.channels_block_of_a_packet(placement.start_sample, sample_count);
         let planar_payload = ModuleHostChannelsBlock::planar_f32_payload_of_interleaved_samples(

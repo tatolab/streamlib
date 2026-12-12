@@ -55,7 +55,7 @@ from comp_graph_builder_comps import (
     TENSOR_TO_AUDIO_TYPE,
     StandInMarker,
     UndecoratedFilter,
-    a_stream_setting_input_values,
+    a_project_setting_input_values,
     every_kind_of_node,
     names_of_nodes_added,
 )
@@ -116,7 +116,7 @@ def hand_built_references_at_one_member(comp_builder: CompBuilder) -> None:
 def input_values_compiled_for(input_values: "Mapping[str, Any]") -> "dict[str, Any]":
     """The input_values `run_graph_generator` records for one node added with `input_values`."""
     namespace: "dict[str, Any]" = {
-        "__name__": "rig_streams",
+        "__name__": "rig_projects",
         "StandInMarker": StandInMarker,
         "input_values_under_test": input_values,
     }
@@ -280,11 +280,11 @@ def test_a_name_of_a_type_outside_builtins_is_refused_naming_its_module_and_the_
     )
 
 
-def test_the_stream_name_is_cast() -> None:
+def test_the_comp_name_is_cast() -> None:
     assert CompBuilder("Camera Rig").name == "camera-rig"
 
 
-def test_a_stream_name_casting_to_nothing_is_refused_naming_it() -> None:
+def test_a_comp_name_casting_to_nothing_is_refused_naming_it() -> None:
     with pytest.raises(ExposedNameCastsToNothingError, match="'日本'"):
         CompBuilder("日本")
 
@@ -307,7 +307,7 @@ def test_a_native_marker_is_the_type_its_class_carries() -> None:
     ]
 
 
-def test_a_node_class_defined_inside_a_function_is_refused_naming_stream_add() -> None:
+def test_a_node_class_defined_inside_a_function_is_refused_naming_project_add() -> None:
     @node(execution="reactive")
     def FunctionLocalFilter(
         *,
@@ -322,7 +322,7 @@ def test_a_node_class_defined_inside_a_function_is_refused_naming_stream_add() -
     message = str(refusal.value)
     assert message.startswith(
         "node `test_comp_graph_builder:test_a_node_class_defined_inside_a_function_"
-        "is_refused_naming_stream_add.<locals>.FunctionLocalFilter` is defined inside "
+        "is_refused_naming_project_add.<locals>.FunctionLocalFilter` is defined inside "
         "a function"
     )
     assert "Move the class to module scope." in message
@@ -455,7 +455,7 @@ def test_an_add_refused_for_its_input_values_records_nothing(input_values: Any) 
 
 
 def test_input_values_is_normalized_to_plain_json() -> None:
-    input_values = run_graph_generator(a_stream_setting_input_values)["nodes"][0]["input_values"]
+    input_values = run_graph_generator(a_project_setting_input_values)["nodes"][0]["input_values"]
 
     assert input_values == {
         "title": "Rig",
@@ -734,7 +734,7 @@ def test_connect_refuses_a_node_reference_where_a_port_belongs() -> None:
         comp_builder.connect(inverter, reader.input("video_from_upstream"))  # pyright: ignore[reportArgumentType]
 
 
-def test_connect_refuses_a_node_this_stream_does_not_hold_naming_the_ones_it_does() -> (
+def test_connect_refuses_a_node_this_project_does_not_hold_naming_the_ones_it_does() -> (
     None
 ):
     comp_builder = CompBuilder("rig")

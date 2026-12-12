@@ -35,7 +35,7 @@ use crate::core::compiler::compiler_ops::node_interpreter_spawn_host::{
     run_a_child_process_to_its_exit_within,
 };
 use crate::core::error::Error;
-use crate::core::runtime::streams_loaded_in_this_runtime::each_projects_action_queue::ProjectActionVenvSyncReport;
+use crate::core::runtime::projects_loaded_in_this_runtime::each_projects_action_queue::ProjectActionVenvSyncReport;
 use crate::core::runtime::what_interrupted_a_load;
 use packages_declared_in_the_projects_pyproject::{
     declare_each_first_party_module_in_the_project, declare_the_carried_wheels_in_the_project,

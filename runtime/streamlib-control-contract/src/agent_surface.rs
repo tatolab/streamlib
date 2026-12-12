@@ -560,10 +560,10 @@ mod tests {
             .find(|tool| tool.tool_name == "list_open_projects")
             .unwrap_or_else(|| panic!("list_open_projects is listed"));
         assert_eq!(list_open_projects.effect, ControlOperationEffect::ReadsOnly);
-        let Some(list_streams_output_schema) = &list_open_projects.output_schema else {
+        let Some(list_projects_output_schema) = &list_open_projects.output_schema else {
             panic!("list_open_projects answers one JSON object shape");
         };
-        assert_eq!(list_streams_output_schema["type"], "object");
+        assert_eq!(list_projects_output_schema["type"], "object");
     }
 
     /// The most characters the instructions may hold: short enough to read before a first call.

@@ -603,7 +603,7 @@ fn a_frame_held_across_its_producers_teardown_resolves_until_its_reader_lets_go(
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
 )]
 #[test]
-fn a_frame_held_across_its_producers_teardown_is_released_as_its_stream_stops() {
+fn a_frame_held_across_its_producers_teardown_is_released_as_its_project_stops() {
     use uuid::Uuid;
 
     use super::super::release_everything_a_torn_down_helper_held;

@@ -106,9 +106,9 @@ impl CapturedAudioBlockPublishing {
         captured: CapturedAudioBlockAwaitingPublish,
         consecutive_failed_writes: &mut u64,
     ) {
-        let first_sample_stream_timestamp_ns = self
+        let first_sample_project_timestamp_ns = self
             .module_host
-            .stream_time_ns_of_a_machine_instant(captured.first_sample_timestamp_ns);
+            .project_time_ns_of_a_machine_instant(captured.first_sample_timestamp_ns);
         let captured_channels_block = channels_block_of_a_captured_block(
             &captured.interleaved_sample_bytes,
             captured.sample_count,
@@ -121,7 +121,7 @@ impl CapturedAudioBlockPublishing {
             .audio_output_port
             .write_described(
                 &captured_channels_block.planar_payload,
-                Some(first_sample_stream_timestamp_ns),
+                Some(first_sample_project_timestamp_ns),
                 true,
                 &captured_channels_block.block.payload_descriptor(),
             )

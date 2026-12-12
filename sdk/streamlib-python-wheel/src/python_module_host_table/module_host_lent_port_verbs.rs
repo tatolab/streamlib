@@ -23,7 +23,7 @@ use tatolab_module_sdk::module_host_table_abi::{
 };
 
 use crate::python_bag_conversion::json_value_to_python_object;
-use crate::python_helper_stream_clock::helper_stream_clock_now_ns;
+use crate::python_helper_project_clock::helper_project_clock_now_ns;
 
 use super::{ModuleHostOfOneNode, node_host_of, refuse};
 
@@ -198,7 +198,7 @@ unsafe fn write_on_a_lent_output_port(
         return MODULE_HOST_TABLE_STATUS_OK;
     }
     let timestamp_ns = if timestamp_ns == MODULE_HOST_TABLE_TIMESTAMP_NOW {
-        helper_stream_clock_now_ns()
+        helper_project_clock_now_ns()
     } else {
         timestamp_ns
     };

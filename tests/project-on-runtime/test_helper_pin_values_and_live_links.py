@@ -12,10 +12,10 @@ import time
 import pytest
 
 from helper_placement_observation import (
-    StartTatolabdRunningStream,
+    StartTatolabdRunningProject,
     the_first_value_batch_read_after,
 )
-from helper_placement_streams import (
+from helper_placement_projects import (
     held_level_read_by_two_python_sinks,
     level_scaled_by_its_gain_into_python_sink,
     python_class_reporting_its_level,
@@ -27,7 +27,7 @@ from helper_placement_nodes import WIDTH_HELD_UNLINKED, WIDTH_WRITTEN
 from helper_process_observation import (
     helper_process_ids_started_in,
 )
-from stream_runs_on_tatolabd import TatolabRunOfAProject
+from project_runs_on_tatolabd import TatolabRunOfAProject
 
 
 pytestmark = pytest.mark.requires_gpu
@@ -38,16 +38,16 @@ BATCHES_A_LINK_MADE_LIVE_IS_GIVEN_TO_DRIVE_A_SETTING = 3
 
 
 def test_a_python_class_reads_its_unlinked_inputs_default_then_each_pin_value_set_live(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """A Python class whose input is linked to nothing reads the 0.25 its port
     declares; a live `set_node_input_value` changes what it reads to the pin, in the
     one process it started in, and taking the pin off reads the default again.
     """
-    tatolabd = start_tatolabd_running_stream(
+    tatolabd = start_tatolabd_running_project(
         python_sink_reading_the_pin_value_of_its_unlinked_input
     )
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_project_loaded()
     local_api = tatolabd.local_api_client()
     defaulted, occurrence = the_first_value_batch_read_after(tatolabd, 0, from_occurrence=1)
     assert defaulted["lowest"] == defaulted["highest"] == pytest.approx(0.25), (
@@ -104,15 +104,15 @@ def test_a_python_class_reads_its_unlinked_inputs_default_then_each_pin_value_se
 
 
 def test_a_function_node_input_reads_its_pin_value_until_a_link_made_live_drives_it(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """`LevelScaledByItsGain`, its `gain` input 0.25, read by a running Python
     class. With nothing linked into `gain` the node reads its pin value. Linking
     an `Lfo` into `gain` live drives it, so the class reads the level scaled by
     the `Lfo`'s -1..1 in place of 0.25, and disconnecting it reads 0.25 again.
     """
-    tatolabd = start_tatolabd_running_stream(level_scaled_by_its_gain_into_python_sink)
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    tatolabd = start_tatolabd_running_project(level_scaled_by_its_gain_into_python_sink)
+    project_id = tatolabd.await_the_latest_project_loaded()
     local_api = tatolabd.local_api_client()
     configured, occurrence = the_first_value_batch_read_after(tatolabd, 0, from_occurrence=1)
     assert configured["lowest"] == configured["highest"] == pytest.approx(0.25), (
@@ -169,15 +169,15 @@ def test_a_function_node_input_reads_its_pin_value_until_a_link_made_live_drives
 
 
 def test_an_input_of_a_promoted_function_node_reads_its_pin_value_until_a_link_made_live_drives_it(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """`HoldsItsLevelCountingItsCalls`, its `level` input 0.25, is stateful and
     read by two Python classes, so it runs in a helper of its own. Linking an
     `Lfo` into `level` live drives it, so the classes read the `Lfo`'s -1..1 in
     place of 0.25, and disconnecting it reads 0.25 again.
     """
-    tatolabd = start_tatolabd_running_stream(held_level_read_by_two_python_sinks)
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    tatolabd = start_tatolabd_running_project(held_level_read_by_two_python_sinks)
+    project_id = tatolabd.await_the_latest_project_loaded()
     local_api = tatolabd.local_api_client()
     configured, occurrence = the_first_value_batch_read_after(tatolabd, 0, from_occurrence=1)
     assert configured["lowest"] == configured["highest"] == pytest.approx(0.25), (
@@ -230,7 +230,7 @@ def test_an_input_of_a_promoted_function_node_reads_its_pin_value_until_a_link_m
 
 
 def test_a_setting_a_python_class_holds_reads_its_value_again_once_its_link_is_removed(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """A Python class holding its `level` setting, 0.25. Linking an `Lfo` into
     `level` live drives it, and disconnecting the `Lfo` hands the class its
@@ -238,8 +238,8 @@ def test_a_setting_a_python_class_holds_reads_its_value_again_once_its_link_is_r
 
     Fail-without-fix: the class keeps the last value the `Lfo` gave it.
     """
-    tatolabd = start_tatolabd_running_stream(python_class_reporting_its_level)
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    tatolabd = start_tatolabd_running_project(python_class_reporting_its_level)
+    project_id = tatolabd.await_the_latest_project_loaded()
     local_api = tatolabd.local_api_client()
     configured, occurrence = the_first_value_batch_read_after(tatolabd, 0, from_occurrence=1)
     assert configured["lowest"] == configured["highest"] == pytest.approx(0.25), configured
@@ -279,16 +279,16 @@ def test_a_setting_a_python_class_holds_reads_its_value_again_once_its_link_is_r
 
 
 def test_a_typed_node_built_with_input_values_starts_with_them_and_reopens_with_them(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """A typed function node the stream builder gave `gain` 0.5 through `input_values`
     scales its level 1.0 to 0.5 from its first call, `graph` shows the 0.5 as the value its
     document saved, and the project stopped and opened again reads 0.5 again.
     """
-    tatolabd = start_tatolabd_running_stream(
+    tatolabd = start_tatolabd_running_project(
         typed_level_scaled_by_the_gain_its_input_values_hold_into_python_sink
     )
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_project_loaded()
     local_api = tatolabd.local_api_client()
     started, occurrence = the_first_value_batch_read_after(tatolabd, 0, from_occurrence=1)
     assert started["lowest"] == started["highest"] == pytest.approx(0.5), (
@@ -308,16 +308,16 @@ def test_a_typed_node_built_with_input_values_starts_with_them_and_reopens_with_
     assert scaled["input_values"] == {"gain": 0.5}, scaled
     assert gain["value"] == pytest.approx(0.5) and gain["value_comes_from"] == "saved", gain
 
-    first_run = tatolabd.stream_runs[-1]
+    first_run = tatolabd.project_runs[-1]
     assert first_run.close_the_project() == 0
     reopened_at = time.monotonic_ns()
-    tatolabd.run_stream(
+    tatolabd.run_project(
         TatolabRunOfAProject(
             working_directory=first_run.working_directory,
             dir_as_typed=first_run.project_dir_argument,
         )
     )
-    reopened_project_id = tatolabd.await_the_latest_stream_loaded()
+    reopened_project_id = tatolabd.await_the_latest_project_loaded()
     reopened, _ = the_first_value_batch_read_after(
         tatolabd, reopened_at, from_occurrence=occurrence + 1
     )
@@ -332,7 +332,7 @@ def test_a_typed_node_built_with_input_values_starts_with_them_and_reopens_with_
 
 
 def test_a_setting_of_a_python_class_added_while_playing_takes_a_link_made_in_a_later_edit(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """A class reading its `width` setting, as `SolidColor` reads its size, added while the
     stream plays reads the 4 it holds; a link from a running source's `width`, made in a later
@@ -341,8 +341,8 @@ def test_a_setting_of_a_python_class_added_while_playing_takes_a_link_made_in_a_
     Fail-without-fix: the helper takes the setting it reads unlinked for a port already opened,
     opens no mailbox, and the link errors with `Unknown input port: width`.
     """
-    tatolabd = start_tatolabd_running_stream(one_width_source_alone)
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    tatolabd = start_tatolabd_running_project(one_width_source_alone)
+    project_id = tatolabd.await_the_latest_project_loaded()
     local_api = tatolabd.local_api_client()
 
     def edit_live(tool: str, arguments: dict) -> dict:

@@ -12,9 +12,9 @@ import math
 
 import pytest
 
-from helper_placement_observation import StartTatolabdRunningStream
+from helper_placement_observation import StartTatolabdRunningProject
 from helper_placement_nodes import STEPPED_LFO_STEP_MS
-from helper_placement_streams import (
+from helper_placement_projects import (
     stateful_counter_read_by_one_python_sink_reporting_each_batch,
     stateful_counter_read_by_two_python_sinks,
     two_lfos_each_read_by_its_own_python_sink_on_a_stepped_clock,
@@ -26,7 +26,7 @@ pytestmark = pytest.mark.requires_gpu
 
 
 def test_a_stateful_function_node_two_readers_read_runs_once_in_a_process_of_its_own(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """A stateful function node read by two Python classes is evaluated once,
     in a helper of its own, and both read the counts that one evaluation wrote.
@@ -39,8 +39,8 @@ def test_a_stateful_function_node_two_readers_read_runs_once_in_a_process_of_its
     Fail-without-fix: the counter runs inside each reader with a copy of its
     state each, and the stream starts only the two readers' helpers.
     """
-    tatolabd = start_tatolabd_running_stream(stateful_counter_read_by_two_python_sinks)
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    tatolabd = start_tatolabd_running_project(stateful_counter_read_by_two_python_sinks)
+    project_id = tatolabd.await_the_latest_project_loaded()
     first_reader = tatolabd.await_marker("COUNTS_READ_IN_ORDER")
     second_reader = tatolabd.await_marker("COUNTS_READ_IN_ORDER", occurrence=2)
     graph = tatolabd.local_api_client().graph(project_id)
@@ -67,7 +67,7 @@ def test_a_stateful_function_node_two_readers_read_runs_once_in_a_process_of_its
 
 
 def test_a_second_reader_wired_to_a_playing_stateful_function_node_reads_it_and_the_first_reads_on(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """A second Python class added and linked to a playing stateful counter
     reads its counts at once, with no stop: the counter runs in a helper of its
@@ -81,10 +81,10 @@ def test_a_second_reader_wired_to_a_playing_stateful_function_node_reads_it_and_
     Fail-without-fix: the second link is refused, naming the running first
     reader, until the stream is stopped.
     """
-    tatolabd = start_tatolabd_running_stream(
+    tatolabd = start_tatolabd_running_project(
         stateful_counter_read_by_one_python_sink_reporting_each_batch
     )
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_project_loaded()
     before_the_edit = tatolabd.await_marker("COUNT_BATCH_READ_IN_ORDER")
     assert before_the_edit["reader"] == "first", before_the_edit
     local_api = tatolabd.local_api_client()
@@ -161,7 +161,7 @@ def test_a_second_reader_wired_to_a_playing_stateful_function_node_reads_it_and_
 
 
 def test_a_stateful_function_node_replays_the_same_values_on_a_stepped_clock(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """The state a stateful node carries is a parameter, not a side effect.
 
@@ -174,7 +174,7 @@ def test_a_stateful_function_node_replays_the_same_values_on_a_stepped_clock(
     Fail-without-fix: with the node's state or time taken from anywhere but
     its parameters, the runs drift off the step's sine.
     """
-    tatolabd = start_tatolabd_running_stream(
+    tatolabd = start_tatolabd_running_project(
         two_lfos_each_read_by_its_own_python_sink_on_a_stepped_clock
     )
     first_run = tatolabd.await_marker("STEPPED_LFO_VALUES_READ")
@@ -185,13 +185,13 @@ def test_a_stateful_function_node_replays_the_same_values_on_a_stepped_clock(
     assert first_run["pid"] != second_run["pid"], (first_run, second_run)
     for run in (first_run, second_run):
         steps = run["steps"]
-        assert the_steps_of_stream_time_an_lfo_read_at_each_step_had_advanced(steps), (
+        assert the_steps_of_project_time_an_lfo_read_at_each_step_had_advanced(steps), (
             f"an LFO read at each step a value off the sine of the whole steps of stream "
             f"time since it started, each one step of stream time on or behind the step: {steps}"
         )
 
 
-def the_steps_of_stream_time_an_lfo_read_at_each_step_had_advanced(
+def the_steps_of_project_time_an_lfo_read_at_each_step_had_advanced(
     steps: "list[list[float]]",
 ) -> bool:
     """Whether each `[step_index, value]` is the 1 Hz sine of some whole number of
@@ -199,8 +199,8 @@ def the_steps_of_stream_time_an_lfo_read_at_each_step_had_advanced(
     step index and lagging it by one step at most."""
 
     def is_the_sine_after(steps_since_it_started: int, value: float) -> bool:
-        stream_seconds = steps_since_it_started * STEPPED_LFO_STEP_MS / 1000
-        return value == pytest.approx(math.sin(2.0 * math.pi * (stream_seconds % 1.0)), abs=1e-9)
+        project_seconds = steps_since_it_started * STEPPED_LFO_STEP_MS / 1000
+        return value == pytest.approx(math.sin(2.0 * math.pi * (project_seconds % 1.0)), abs=1e-9)
 
     first_step_index = int(steps[0][0])
     step_the_lfo_started_on_candidates = range(first_step_index - len(steps), first_step_index + 1)

@@ -462,8 +462,8 @@ fn a_refusal_names_a_file_place_and_a_suggested_call_as_the_wire_spells_them() {
 }
 
 #[test]
-fn a_graph_answer_reads_as_one_stream_or_every_stream_and_writes_back_as_it_was_read() {
-    let one_stream = serde_json::json!({
+fn a_graph_answer_reads_as_one_comp_or_every_comp_and_writes_back_as_it_was_read() {
+    let one_project = serde_json::json!({
         "project_id": "rig-main-7bd4ff",
         "nodes": [{
             "id": "1c1c1c1c-1c1c-4c1c-8c1c-1c1c1c1c1c1c",
@@ -518,9 +518,9 @@ fn a_graph_answer_reads_as_one_stream_or_every_stream_and_writes_back_as_it_was_
         "clock": {"mode": "stepped", "step_ns": 1000, "pace": null, "stop_after_steps": 3},
         "machine": "rig",
     });
-    let every_stream = serde_json::json!({ "machine": "rig", "projects": [one_stream.clone()] });
+    let every_project = serde_json::json!({ "machine": "rig", "projects": [one_project.clone()] });
 
-    let read_one: GraphToolResult = serde_json::from_value(one_stream.clone()).unwrap();
+    let read_one: GraphToolResult = serde_json::from_value(one_project.clone()).unwrap();
     let GraphToolResult::OneComp(graph) = &read_one else {
         panic!("one stream's graph reads as one stream: {read_one:?}");
     };
@@ -616,14 +616,14 @@ fn a_graph_answer_reads_as_one_stream_or_every_stream_and_writes_back_as_it_was_
         graph.nodes[0].components.state,
         Some(NodeStateOnTheWire::Running)
     );
-    assert_eq!(serde_json::to_value(&read_one).unwrap(), one_stream);
+    assert_eq!(serde_json::to_value(&read_one).unwrap(), one_project);
 
-    let read_every: GraphToolResult = serde_json::from_value(every_stream.clone()).unwrap();
+    let read_every: GraphToolResult = serde_json::from_value(every_project.clone()).unwrap();
     assert!(
         matches!(read_every, GraphToolResult::EveryProject(_)),
         "every stream's graph reads as every stream: {read_every:?}"
     );
-    assert_eq!(serde_json::to_value(&read_every).unwrap(), every_stream);
+    assert_eq!(serde_json::to_value(&read_every).unwrap(), every_project);
 }
 
 /// A link not wired is recovered on the link: the runtime wires it again by itself, and a

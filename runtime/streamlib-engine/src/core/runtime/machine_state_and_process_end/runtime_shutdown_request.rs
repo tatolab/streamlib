@@ -58,14 +58,14 @@ impl RuntimeShutdownEscalation {
 }
 
 /// The machine's shutdown level: raised by
-/// [`request_the_shutdown_of_every_loaded_stream`] and by each delivered
+/// [`request_the_shutdown_of_every_loaded_project`] and by each delivered
 /// signal, and read by the owner of the machine's shutdown signals, which walks
 /// every loaded stream to it. Process-global like `PUBSUB`.
 static THE_MACHINES_SHUTDOWN_ESCALATION: AtomicU8 =
     AtomicU8::new(RuntimeShutdownEscalation::NotRequested as u8);
 
 /// How often a waiter re-reads the escalation. Shared so the engine's waits
-/// ([`crate::core::runtime::Runner::wait_until_the_stream_ends`]) and every
+/// ([`crate::core::runtime::Runner::wait_until_the_project_ends`]) and every
 /// out-of-crate waiter observe a request at the same granularity.
 pub const RUNTIME_SHUTDOWN_REQUEST_OBSERVATION_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
@@ -76,7 +76,7 @@ pub const RUNTIME_SHUTDOWN_REQUEST_OBSERVATION_POLL_INTERVAL: Duration = Duratio
 /// `reason` is a human-readable attribution logged at `info` (empty string =
 /// unspecified).
 #[tracing::instrument]
-pub fn request_the_shutdown_of_every_loaded_stream(reason: &str) -> Result<()> {
+pub fn request_the_shutdown_of_every_loaded_project(reason: &str) -> Result<()> {
     tracing::info!(reason, "the shutdown of every loaded stream was requested");
     let _ = THE_MACHINES_SHUTDOWN_ESCALATION
         .fetch_max(RuntimeShutdownEscalation::Graceful as u8, Ordering::SeqCst);
@@ -155,11 +155,11 @@ fn swap_the_machines_shutdown_escalation_clear() -> RuntimeShutdownEscalation {
 /// How far one loaded stream's own shutdown has gone: `NotRequested`,
 /// `Graceful` or `Forced`. Shared between the stream and its runtime context.
 #[derive(Debug, Clone, Default)]
-pub struct ShutdownEscalationOfOneStream {
+pub struct ShutdownEscalationOfOneProject {
     stored_escalation: Arc<AtomicU8>,
 }
 
-impl ShutdownEscalationOfOneStream {
+impl ShutdownEscalationOfOneProject {
     /// Raise this stream's escalation to `Graceful`, saying whether this call
     /// was the one that raised it.
     pub(crate) fn raise_to_graceful(&self) -> bool {
@@ -240,7 +240,7 @@ mod tests {
                 !is_the_machines_shutdown_requested(),
                 "the escalation must start clear"
             );
-            request_the_shutdown_of_every_loaded_stream("unit test")
+            request_the_shutdown_of_every_loaded_project("unit test")
                 .expect("the host arm never fails");
             assert_eq!(
                 the_machines_shutdown_escalation(),
@@ -256,7 +256,7 @@ mod tests {
     fn repeated_requests_stay_graceful() {
         with_cleared_escalation(|| {
             for attempt in 0..3 {
-                request_the_shutdown_of_every_loaded_stream(&format!("unit test {attempt}"))
+                request_the_shutdown_of_every_loaded_project(&format!("unit test {attempt}"))
                     .expect("a repeated request is not an error");
             }
             assert_eq!(
@@ -292,7 +292,7 @@ mod tests {
     #[serial]
     fn a_signal_after_a_request_forces_and_a_request_after_a_signal_does_not() {
         with_cleared_escalation(|| {
-            request_the_shutdown_of_every_loaded_stream("unit test")
+            request_the_shutdown_of_every_loaded_project("unit test")
                 .expect("the host arm never fails");
             assert_eq!(
                 escalate_the_machines_shutdown_for_a_delivered_signal("unit test"),
@@ -301,7 +301,7 @@ mod tests {
         });
         with_cleared_escalation(|| {
             escalate_the_machines_shutdown_for_a_delivered_signal("unit test");
-            request_the_shutdown_of_every_loaded_stream("unit test")
+            request_the_shutdown_of_every_loaded_project("unit test")
                 .expect("the host arm never fails");
             assert_eq!(
                 the_machines_shutdown_escalation(),

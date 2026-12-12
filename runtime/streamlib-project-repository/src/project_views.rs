@@ -10,14 +10,14 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 use uuid::Uuid;
 
+use crate::comp_document_upgrade::the_node_type_renamed_by;
+use crate::comp_graph_document::CompGraphDocument;
 use crate::core_project_import::every_import_a_project_resolves;
 use crate::project_asset::PROJECT_IMPORTS_DIRECTORY;
+use crate::project_comp_document::project_comp_documents;
 use crate::project_file::TatolabProjectFile;
 use crate::project_import_folders::is_one_folder_name;
 use crate::project_repository_refusal::ProjectRepositoryRefusal;
-use crate::project_stream_document::project_stream_documents;
-use crate::stream_document_upgrade::the_node_type_renamed_by;
-use crate::stream_graph_document::StreamGraphDocument;
 use crate::tatolab_view_manifest::{TatolabViewManifest, read_tatolab_view_manifest};
 
 /// The folder of a project whose every folder is one view.
@@ -185,25 +185,25 @@ pub(crate) fn place_each_own_view_of_a_copy_by_its_type_in_the_copy(
     if retyped.is_empty() {
         return Ok(());
     }
-    for stream_document in project_stream_documents(project_directory)?
+    for comp_document in project_comp_documents(project_directory)?
         .into_iter()
-        .filter(|stream_document| the_copy_wrote(stream_document.path.as_str()))
+        .filter(|comp_document| the_copy_wrote(comp_document.path.as_str()))
     {
-        let Some(mut graph_document) = stream_document
+        let Some(mut graph_document) = comp_document
             .bytes
             .as_ref()
             .ok()
-            .and_then(|bytes| StreamGraphDocument::from_bytes(bytes).ok())
+            .and_then(|bytes| CompGraphDocument::from_bytes(bytes).ok())
         else {
             tracing::debug!(
-                stream_document = %stream_document.path,
+                comp_document = %comp_document.path,
                 "the copy's graph document does not read; it is left as it was copied"
             );
             continue;
         };
         if retype_each_node_at_every_level(graph_document.node_values_mut(), &retyped) {
             std::fs::write(
-                stream_document.path.on_disk_under(project_directory),
+                comp_document.path.on_disk_under(project_directory),
                 graph_document.canonical_bytes()?,
             )?;
         }

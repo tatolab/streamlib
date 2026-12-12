@@ -67,7 +67,7 @@ fn the_first_window_after_a_gap_carries_no_energy_from_before_it() {
 /// consumer joining by timestamp never sees a block whose samples straddle the
 /// loss.
 #[test]
-fn no_window_spans_a_gap_in_the_source_stream() {
+fn no_window_spans_a_gap_in_the_source_project() {
     let contract = contract(16_000, 1, "f32", 512, 512);
     let mut stage = stage_on(contract);
 
@@ -277,7 +277,7 @@ fn a_format_change_flush_counts_the_remainder_in_per_channel_samples() {
 
     assert_eq!(
         flush.cause,
-        AudioWindowStageFlushCause::SourceChangedFormatMidStream
+        AudioWindowStageFlushCause::SourceChangedFormatMidProject
     );
     assert_eq!(
         flush.discarded_per_channel_samples_at_the_declared_rate,

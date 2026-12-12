@@ -10,28 +10,28 @@ use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_direc
 
 use serial_test::serial;
 use streamlib::sdk::nodes::{NODE_REGISTRY, NodeSpec};
-use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_stream_of_the_test_project_at;
-use streamlib::sdk::runtime::{LoadedStreamInThisRuntime, Runner, RuntimeOperations};
+use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
+use streamlib::sdk::runtime::{LoadedProjectInThisRuntime, Runner, RuntimeOperations};
 use streamlib_engine::core::Result;
-use streamlib_project_repository::{StreamGraphDocumentNode, StreamGraphOperation};
+use streamlib_project_repository::{CompGraphDocumentNode, CompGraphOperation};
 use uuid::Uuid;
 
 #[streamlib::sdk::node(execution = manual)]
 pub fn refused_live_add_test_node() {}
 
-fn a_stream_holding_one_node(
+fn a_project_holding_one_node(
     started: bool,
 ) -> (
     tempfile::TempDir,
     Arc<Runner>,
-    Arc<LoadedStreamInThisRuntime>,
+    Arc<LoadedProjectInThisRuntime>,
 ) {
     NODE_REGISTRY.register::<RefusedLiveAddTestNode::Node>();
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
     let stream = runner
-        .load_an_empty_stream(options_loading_a_stream_of_the_test_project_at(
+        .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
             project_directory.path(),
             "main",
         ))
@@ -55,24 +55,23 @@ fn a_stream_holding_one_node(
 }
 
 fn add_a_node_live(
-    stream: &LoadedStreamInThisRuntime,
+    stream: &LoadedProjectInThisRuntime,
     node: serde_json::Value,
-) -> Result<StreamGraphOperation> {
-    let node: StreamGraphDocumentNode =
-        serde_json::from_value(node).expect("a graph document node");
+) -> Result<CompGraphOperation> {
+    let node: CompGraphDocumentNode = serde_json::from_value(node).expect("a graph document node");
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .expect("a current-thread runtime")
         .block_on(
-            stream.apply_a_stream_graph_operation_live(StreamGraphOperation::AddNode {
+            stream.apply_a_comp_graph_operation_live(CompGraphOperation::AddNode {
                 node,
                 links: Vec::new(),
             }),
         )
 }
 
-fn the_node_names_the_graph_answers(stream: &LoadedStreamInThisRuntime) -> Vec<String> {
+fn the_node_names_the_graph_answers(stream: &LoadedProjectInThisRuntime) -> Vec<String> {
     let graph = stream.to_json().expect("the graph serializes");
     graph["nodes"]
         .as_array()
@@ -84,8 +83,8 @@ fn the_node_names_the_graph_answers(stream: &LoadedStreamInThisRuntime) -> Vec<S
 
 #[test]
 #[serial]
-fn an_add_whose_node_the_running_stream_cannot_build_leaves_no_node() {
-    let (_project_directory, _runner, stream) = a_stream_holding_one_node(true);
+fn an_add_whose_node_the_running_project_cannot_build_leaves_no_node() {
+    let (_project_directory, _runner, stream) = a_project_holding_one_node(true);
     let before = the_node_names_the_graph_answers(&stream);
 
     let refusal = add_a_node_live(
@@ -111,7 +110,7 @@ fn an_add_whose_node_the_running_stream_cannot_build_leaves_no_node() {
 #[test]
 #[serial]
 fn an_add_of_a_type_nothing_resolves_leaves_no_node() {
-    let (_project_directory, _runner, stream) = a_stream_holding_one_node(false);
+    let (_project_directory, _runner, stream) = a_project_holding_one_node(false);
     let before = the_node_names_the_graph_answers(&stream);
 
     add_a_node_live(
@@ -130,7 +129,7 @@ fn an_add_of_a_type_nothing_resolves_leaves_no_node() {
 #[test]
 #[serial]
 fn an_add_refused_for_a_uuid_another_node_holds_leaves_that_node() {
-    let (_project_directory, _runner, stream) = a_stream_holding_one_node(false);
+    let (_project_directory, _runner, stream) = a_project_holding_one_node(false);
     let graph = stream.to_json().expect("the graph serializes");
     let held_node_uuid = graph["nodes"][0]["id"].clone();
     let before = the_node_names_the_graph_answers(&stream);

@@ -1,29 +1,29 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-mod engine_resources_shared_by_every_stream;
+mod engine_resources_shared_by_every_project;
 mod runner_construction;
 mod runner_identity_and_configuration;
 #[cfg(target_os = "linux")]
 mod runner_linux_surface_share;
 #[cfg(target_os = "macos")]
 mod runner_macos_surface_share;
-mod runner_stream_loading;
-mod runner_stream_shutdown;
+mod runner_project_loading;
+mod runner_project_shutdown;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use super::streams_loaded_in_this_runtime::loaded_stream::LoadedStreamInThisRuntime;
-use super::streams_loaded_in_this_runtime::project_actions_of_this_runtime::ProjectActionsOfTheEngine;
-use super::{ProjectLocation, RuntimeShutdownEscalation, StreamEnvironment};
+use super::projects_loaded_in_this_runtime::loaded_project::LoadedProjectInThisRuntime;
+use super::projects_loaded_in_this_runtime::project_actions_of_this_runtime::ProjectActionsOfTheEngine;
+use super::{ProjectEnvironment, ProjectLocation, RuntimeShutdownEscalation};
 use crate::core::context::{CaptureDeviceAccessPrompting, GpuContext};
 use crate::core::graph::cast_exposed_name_to_url_safe;
 use crate::core::signals::ScopedShutdownSignalOwnership;
 use crate::core::{Error, Result};
-pub(crate) use engine_resources_shared_by_every_stream::EngineResourcesSharedByEveryStream;
+pub(crate) use engine_resources_shared_by_every_project::EngineResourcesSharedByEveryProject;
 
 /// The tokio runtime the engine runs on, as every stream reaches it.
 ///
@@ -100,12 +100,12 @@ enum SetupHooksOfTheEngine {
 /// node, tokio runtime and surface service.
 ///
 /// Every graph operation is a stream's: load a stream, then use the
-/// [`LoadedStreamInThisRuntime`] it hands back.
+/// [`LoadedProjectInThisRuntime`] it hands back.
 pub struct Runner {
     // Declared first so it drops before the engine resources: a task spawned on this runtime may
     // hold them, and their last drop must never land on one of this runtime's workers.
     _tokio_runtime_the_runner_owns: Option<TokioRuntimeShutDownWithinItsBudget>,
-    pub(super) engine_resources_shared_by_every_stream: Arc<EngineResourcesSharedByEveryStream>,
+    pub(super) engine_resources_shared_by_every_project: Arc<EngineResourcesSharedByEveryProject>,
     /// Where this runtime keeps its streams, and the lock its project actions
     /// take one at a time.
     pub(super) project_actions: ProjectActionsOfTheEngine,
@@ -125,14 +125,14 @@ pub struct RunnerConstructionOptions {
 /// Where a loaded stream's id comes from.
 /// What a host chooses as it loads one stream of a project into a [`Runner`].
 #[derive(Debug, Clone)]
-pub struct OptionsForLoadingOneStream {
+pub struct OptionsForLoadingOneProject {
     /// The id the runtime records the stream under, cast.
     pub project_id: String,
     /// The project and stream asset the stream is.
-    pub stream_location: ProjectLocation,
+    pub project_location: ProjectLocation,
     /// The label the stream is shown under; the stream id when none is given.
     pub display_name: Option<String>,
-    pub stream_environment: Option<StreamEnvironment>,
+    pub project_environment: Option<ProjectEnvironment>,
     /// Whether the stream's capture devices may ask the user for access nobody
     /// has answered yet.
     pub capture_device_access_prompting: CaptureDeviceAccessPrompting,
@@ -140,22 +140,22 @@ pub struct OptionsForLoadingOneStream {
     /// type, drawn from the graph as written; `None` reads its node code as a load does.
     pub why_none_of_its_node_code_is_read: Option<String>,
     /// Whether the stream's time is held from its first start.
-    pub stream_time_held: bool,
+    pub project_time_held: bool,
 }
 
-impl OptionsForLoadingOneStream {
-    pub fn at_stream_location(
+impl OptionsForLoadingOneProject {
+    pub fn at_project_location(
         project_id: impl Into<String>,
-        stream_location: ProjectLocation,
+        project_location: ProjectLocation,
     ) -> Self {
         Self {
             project_id: project_id.into(),
-            stream_location,
+            project_location,
             display_name: None,
-            stream_environment: None,
+            project_environment: None,
             capture_device_access_prompting: CaptureDeviceAccessPrompting::default(),
             why_none_of_its_node_code_is_read: None,
-            stream_time_held: false,
+            project_time_held: false,
         }
     }
 
@@ -167,9 +167,9 @@ impl OptionsForLoadingOneStream {
         }
     }
 
-    pub fn in_stream_environment(self, stream_environment: StreamEnvironment) -> Self {
+    pub fn in_project_environment(self, project_environment: ProjectEnvironment) -> Self {
         Self {
-            stream_environment: Some(stream_environment),
+            project_environment: Some(project_environment),
             ..self
         }
     }
@@ -186,10 +186,10 @@ impl OptionsForLoadingOneStream {
         }
     }
 
-    /// These options, holding the stream's time from its first start when `stream_time_held`.
-    pub fn with_its_stream_time_held(self, stream_time_held: bool) -> Self {
+    /// These options, holding the stream's time from its first start when `project_time_held`.
+    pub fn with_its_project_time_held(self, project_time_held: bool) -> Self {
         Self {
-            stream_time_held,
+            project_time_held,
             ..self
         }
     }
@@ -205,17 +205,17 @@ impl OptionsForLoadingOneStream {
     /// The stream's project directory, its location's, refused when its stream environment
     /// lives in another.
     fn resolved_project_directory(&self, project_id: &str) -> Result<PathBuf> {
-        let project_directory = &self.stream_location.project_directory;
-        match &self.stream_environment {
-            Some(stream_environment)
-                if stream_environment.project_directory != *project_directory =>
+        let project_directory = &self.project_location.project_directory;
+        match &self.project_environment {
+            Some(project_environment)
+                if project_environment.project_directory != *project_directory =>
             {
                 Err(Error::Configuration(format!(
                     "the project `{project_id}` is of the project in `{}` and was given a \
                      stream environment in `{}`; a stream's environment lives in its project \
                      directory",
                     project_directory.display(),
-                    stream_environment.project_directory.display()
+                    project_environment.project_directory.display()
                 )))
             }
             _ => Ok(project_directory.clone()),
@@ -225,20 +225,20 @@ impl OptionsForLoadingOneStream {
 
 /// How a load watched for an interrupt — a machine shutdown request, or the
 /// cancel of the project action loading it — ended.
-pub enum StreamLoadObservingInterrupts {
+pub enum ProjectLoadObservingInterrupts {
     /// The stream loaded and nothing interrupted it.
-    Loaded(Arc<LoadedStreamInThisRuntime>),
+    Loaded(Arc<LoadedProjectInThisRuntime>),
     /// An interrupt came before the load or while it ran; the stream was never
     /// loaded.
     AbandonedForAnInterrupt,
 }
 
-/// What [`Runner::wait_until_every_stream_has_ended`] saw once every stream had
+/// What [`Runner::wait_until_every_project_has_ended`] saw once every stream had
 /// ended.
 pub struct EveryStreamEndedDuringTheWait {
     /// Every stream loaded, or out of the table with its end not yet recorded,
     /// at any point of the wait, in the order it was first seen.
-    pub streams_seen_during_the_wait: Vec<Arc<LoadedStreamInThisRuntime>>,
+    pub projects_seen_during_the_wait: Vec<Arc<LoadedProjectInThisRuntime>>,
     /// How the first of them to end with a failure ended, or `Ok` when none did.
     pub how_the_first_failed_stream_ended: Result<()>,
 }
@@ -265,19 +265,19 @@ pub(super) fn the_cast_project_id_a_load_names(requested_project_id: &str) -> Re
 
 /// How a load refused for an id already loaded is told to go on.
 const LOAD_UNDER_ANOTHER_PROJECT_ID_IN_CODE: &str =
-    "load this one under another id with `OptionsForLoadingOneStream::at_stream_location`";
+    "load this one under another id with `OptionsForLoadingOneProject::at_project_location`";
 
 /// The refusal of a load under the id `first` is loaded as, naming where it
 /// was loaded from and ending with `how_to_load_this_one`.
 pub(super) fn a_project_id_already_loaded_refusal(
-    first: &LoadedStreamInThisRuntime,
+    first: &LoadedProjectInThisRuntime,
     how_to_load_this_one: &str,
 ) -> Error {
     Error::GraphError(format!(
         "a stream with the id `{}` is already loaded in this runtime, from `{}`; \
          {how_to_load_this_one}",
         first.project_id(),
-        first.stream_location()
+        first.project_location()
     ))
 }
 
@@ -294,15 +294,15 @@ pub(crate) fn what_interrupted_a_load() -> &'static str {
 /// Walk a stream a load is still building — in no table the machine's walk
 /// reaches — to the machine's shutdown level, and interrupt its runs of its interpreter out of
 /// stream.
-fn walk_a_stream_being_loaded_to_the_machines_shutdown_level(stream: &LoadedStreamInThisRuntime) {
+fn walk_a_project_being_loaded_to_the_machines_shutdown_level(stream: &LoadedProjectInThisRuntime) {
     let machines_level = crate::core::runtime::the_machines_shutdown_escalation();
     stream
-        .this_streams_shutdown_escalation()
+        .this_projects_shutdown_escalation()
         .raise_to_graceful();
     if machines_level >= RuntimeShutdownEscalation::Forced {
-        stream.this_streams_shutdown_escalation().raise_to_forced();
+        stream.this_projects_shutdown_escalation().raise_to_forced();
     }
-    stream.interrupt_every_node_interpreter_run_out_of_stream();
+    stream.interrupt_every_node_interpreter_run_out_of_project();
 }
 
 /// Ask `stream` for its shutdown and block until it has ended. Once its
@@ -310,18 +310,18 @@ fn walk_a_stream_being_loaded_to_the_machines_shutdown_level(stream: &LoadedStre
 /// then each poll asks again, retrying the thread's spawn. A machine shutdown
 /// forced meanwhile forces this stream too, whichever thread is waiting on the
 /// machine.
-pub(super) fn request_a_streams_shutdown_and_wait_until_it_has_ended(
-    stream: &LoadedStreamInThisRuntime,
+pub(super) fn request_a_projects_shutdown_and_wait_until_it_has_ended(
+    stream: &LoadedProjectInThisRuntime,
     reason: &str,
 ) {
     loop {
-        stream.ask_for_this_streams_shutdown(reason);
+        stream.ask_for_this_projects_shutdown(reason);
         if crate::core::runtime::the_machines_shutdown_escalation()
             >= RuntimeShutdownEscalation::Forced
         {
-            stream.force_this_streams_shutdown("the machine's shutdown was forced");
+            stream.force_this_projects_shutdown("the machine's shutdown was forced");
         }
-        if stream.wait_for_this_streams_end_within(
+        if stream.wait_for_this_projects_end_within(
             crate::core::runtime::RUNTIME_SHUTDOWN_REQUEST_OBSERVATION_POLL_INTERVAL,
         ) {
             return;
@@ -331,11 +331,11 @@ pub(super) fn request_a_streams_shutdown_and_wait_until_it_has_ended(
 
 /// Marks an engine the owner of the machine's shutdown signals until dropped.
 struct TheMachineShutdownSignalsOwnedByOneEngine<'engine>(
-    &'engine EngineResourcesSharedByEveryStream,
+    &'engine EngineResourcesSharedByEveryProject,
 );
 
 impl<'engine> TheMachineShutdownSignalsOwnedByOneEngine<'engine> {
-    fn mark(engine: &'engine EngineResourcesSharedByEveryStream) -> Self {
+    fn mark(engine: &'engine EngineResourcesSharedByEveryProject) -> Self {
         engine
             .owns_the_machine_shutdown_signals
             .store(true, Ordering::SeqCst);
@@ -353,8 +353,8 @@ impl Drop for TheMachineShutdownSignalsOwnedByOneEngine<'_> {
 
 /// Stop a stream a refused load built, which never entered the table, and
 /// close its JSONL log.
-pub(in crate::core::runtime) fn tear_down_a_stream_that_never_entered_the_table(
-    stream: &Arc<LoadedStreamInThisRuntime>,
+pub(in crate::core::runtime) fn tear_down_a_project_that_never_entered_the_table(
+    stream: &Arc<LoadedProjectInThisRuntime>,
 ) {
     if let Err(teardown_failure) = stream.stop() {
         stream.log_route().run_entered(|| {

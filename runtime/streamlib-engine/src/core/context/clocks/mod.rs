@@ -4,5 +4,5 @@
 //! The audio clock, the stream clock and the rule a capture stamps its frames under.
 
 pub(super) mod audio_clock;
-pub(super) mod stream_clock;
+pub(super) mod project_clock;
 pub(super) mod video_capture_instant_resolver;

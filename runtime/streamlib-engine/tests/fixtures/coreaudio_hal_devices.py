@@ -420,12 +420,12 @@ def _channel_count(object_id, scope):
     return sum(channels_in_each_buffer(object_id, scope))
 
 
-def stream_virtual_formats(object_id, scope) -> "list[AudioStreamFormat]":
+def project_virtual_formats(object_id, scope) -> "list[AudioStreamFormat]":
     """The format an IOProc sees on each of a device's streams in one direction."""
     value = property_bytes(object_id, DEVICE_PROPERTY_STREAMS, scope) or b""
-    stream_ids = struct.unpack(f"<{len(value) // 4}I", value[: len(value) // 4 * 4])
+    project_ids = struct.unpack(f"<{len(value) // 4}I", value[: len(value) // 4 * 4])
     formats = []
-    for stream_id in stream_ids:
+    for stream_id in project_ids:
         # AudioStreamBasicDescription: mSampleRate, mFormatID and mFormatFlags
         # lead; mChannelsPerFrame and mBitsPerChannel sit at 28 and 32.
         description = property_bytes(stream_id, STREAM_PROPERTY_VIRTUAL_FORMAT)

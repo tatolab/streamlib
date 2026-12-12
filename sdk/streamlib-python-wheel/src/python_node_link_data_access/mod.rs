@@ -31,8 +31,8 @@ use streamlib::sdk::iceoryx2::{
     BundleMembersAtTheRead, ChannelEgressConfig, ChannelTrustTier, DataChannelPayloadDescriptor,
     HelperProcessLossCountBoardWriter, ICEORYX2_DOMAIN_ROOT_ENVIRONMENT_VARIABLE, Iceoryx2Node,
     InboundLinkLossCountBoardSlotAndWiringGeneration, InboundLinkName, InputMailboxesInner,
-    MessageGroupBoundary, OutputWriterInner, ReadMode, ResolvedAudioWindowContract,
-    StreamClockBoardPublishListener, input_port_borrow_quota as resolve_input_port_borrow_quota,
+    MessageGroupBoundary, OutputWriterInner, ProjectClockBoardPublishListener, ReadMode,
+    ResolvedAudioWindowContract, input_port_borrow_quota as resolve_input_port_borrow_quota,
 };
 use streamlib::sdk::node_interpreter::NODE_INTERPRETER_NODE_RUN_ID_ENVIRONMENT_VARIABLE;
 
@@ -74,7 +74,7 @@ pub(crate) struct PythonNodeLinkDataAccess {
     function_node_states_resumed_from: OnceLock<HashMap<u32, Vec<f64>>>,
     /// The wake on each publish of this helper's stream clock, once its setup
     /// found the stream stepped.
-    stream_clock_board_publish_listener: OnceLock<StreamClockBoardPublishListener>,
+    project_clock_board_publish_listener: OnceLock<ProjectClockBoardPublishListener>,
     declared_input_ports: parking_lot::Mutex<HashSet<String>>,
     declared_output_ports: parking_lot::Mutex<HashSet<String>>,
     /// The ports Python lent to the node's native code through its module host
@@ -137,20 +137,24 @@ pub(crate) fn open_node_link_data_access_for_helper_process(
 impl PythonNodeLinkDataAccess {
     /// Read the clock of this helper's stream off the board its parent named,
     /// so `ctx.time` and every write with no stamp follow the stream's clock.
-    fn adopt_the_stream_clock_board(&self, python: Python<'_>, service_name: &str) -> PyResult<()> {
+    fn adopt_the_project_clock_board(
+        &self,
+        python: Python<'_>,
+        service_name: &str,
+    ) -> PyResult<()> {
         let Some(node) = self.iceoryx2_node.get() else {
             return Err(not_a_helper_process_data_plane_error());
         };
         let board_reader = python
-            .detach(|| node.open_stream_clock_board_reader(service_name))
+            .detach(|| node.open_project_clock_board_reader(service_name))
             .map_err(|open_failure| PyRuntimeError::new_err(open_failure.to_string()))?;
-        crate::python_helper_stream_clock::adopt_the_stream_clock_board(board_reader)
+        crate::python_helper_project_clock::adopt_the_project_clock_board(board_reader)
             .map_err(PyRuntimeError::new_err)
     }
 
     /// Wake on each publish of this helper's stream clock from here on: how a
     /// node in a stepped stream learns a step opened.
-    fn listen_for_each_stream_clock_board_publish(
+    fn listen_for_each_project_clock_board_publish(
         &self,
         python: Python<'_>,
         service_name: &str,
@@ -159,9 +163,9 @@ impl PythonNodeLinkDataAccess {
             return Err(not_a_helper_process_data_plane_error());
         };
         let publish_listener = python
-            .detach(|| node.listen_for_each_stream_clock_board_publish(service_name))
+            .detach(|| node.listen_for_each_project_clock_board_publish(service_name))
             .map_err(|open_failure| PyRuntimeError::new_err(open_failure.to_string()))?;
-        self.stream_clock_board_publish_listener
+        self.project_clock_board_publish_listener
             .set(publish_listener)
             .map_err(|_| {
                 PyRuntimeError::new_err(format!(
@@ -176,16 +180,16 @@ impl PythonNodeLinkDataAccess {
     ///
     /// Owned by the listener, which lives as long as this object: the caller
     /// must not close it.
-    fn stream_clock_board_publish_listener_fd(&self) -> Option<i32> {
-        self.stream_clock_board_publish_listener
+    fn project_clock_board_publish_listener_fd(&self) -> Option<i32> {
+        self.project_clock_board_publish_listener
             .get()
-            .map(StreamClockBoardPublishListener::file_descriptor)
+            .map(ProjectClockBoardPublishListener::file_descriptor)
     }
 
     /// Take every stream clock publish noted so far, so its fd waits for the
     /// next.
-    fn take_every_stream_clock_board_publish_noted(&self) {
-        if let Some(publish_listener) = self.stream_clock_board_publish_listener.get() {
+    fn take_every_project_clock_board_publish_noted(&self) {
+        if let Some(publish_listener) = self.project_clock_board_publish_listener.get() {
             publish_listener.take_every_publish_noted();
         }
     }

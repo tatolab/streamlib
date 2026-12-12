@@ -128,7 +128,7 @@ def look_placed_as(name: str) -> dict[str, Any]:
     }
 
 
-def test_a_generator_looping_over_a_list_places_one_fragment_in_each_stream() -> None:
+def test_a_generator_looping_over_a_list_places_one_fragment_in_each_comp() -> None:
     for rig, camera_name in [(front_rig, "front"), (back_rig, "back")]:
         assert run_graph_generator(rig)["nodes"] == [
             look_placed_as(f"{camera_name}-look"),
@@ -224,7 +224,7 @@ def test_a_fragment_nested_deeper_than_a_graph_document_reads_is_refused_naming_
 def test_a_generator_promoting_a_keyword_add_takes_itself_is_refused(
     reserved_setting: str,
 ) -> None:
-    namespace: dict[str, Any] = {"__name__": "rig_streams"}
+    namespace: dict[str, Any] = {"__name__": "rig_projects"}
     exec(f"def main(comp_builder, {reserved_setting}=None):\n    pass\n", namespace)
 
     with pytest.raises(TypeError) as refusal:

@@ -204,7 +204,7 @@ fn two_nodes_whose_names_cast_alike_are_refused_naming_the_name() {
     }))
     .unwrap();
 
-    match graph.validate(&NodeTypesOneStreamResolves::new()) {
+    match graph.validate(&NodeTypesOneProjectResolves::new()) {
         Err(Error::NodeNameTaken { name, cast }) => {
             assert_eq!(name, "frontcam");
             assert_eq!(cast, "frontcam");
@@ -224,7 +224,7 @@ fn a_link_naming_a_node_the_graph_does_not_hold_is_refused() {
     .unwrap();
 
     let refusal = graph
-        .validate(&NodeTypesOneStreamResolves::new())
+        .validate(&NodeTypesOneProjectResolves::new())
         .unwrap_err()
         .to_string();
 
@@ -243,7 +243,7 @@ fn a_link_end_naming_a_port_its_node_does_not_have_in_that_direction_is_refused(
     .unwrap();
 
     let refusal = graph
-        .validate(&NodeTypesOneStreamResolves::new())
+        .validate(&NodeTypesOneProjectResolves::new())
         .unwrap_err()
         .to_string();
 
@@ -258,7 +258,7 @@ fn an_unregistered_type_is_refused_as_unknown() {
     }))
     .unwrap();
 
-    match graph.validate(&NodeTypesOneStreamResolves::new()) {
+    match graph.validate(&NodeTypesOneProjectResolves::new()) {
         Err(Error::UnknownNodeType { ident }) => {
             assert_eq!(ident.as_str(), "my_app.nodes:NotARegisteredNode");
         }
@@ -276,7 +276,7 @@ fn a_built_in_type_this_runtime_lacks_is_refused_naming_it_and_this_runtimes_ver
     .unwrap();
 
     let refusal = graph
-        .validate(&NodeTypesOneStreamResolves::new())
+        .validate(&NodeTypesOneProjectResolves::new())
         .unwrap_err()
         .to_string();
 
@@ -303,7 +303,7 @@ fn a_built_in_that_moved_to_a_module_is_refused_naming_the_module_to_install() {
     .unwrap();
 
     let refusal = graph
-        .validate(&NodeTypesOneStreamResolves::new())
+        .validate(&NodeTypesOneProjectResolves::new())
         .unwrap_err();
 
     assert!(
@@ -332,7 +332,7 @@ fn a_setting_the_nodes_type_does_not_take_is_refused_naming_the_node_its_type_an
     }))
     .unwrap();
 
-    match graph.validate(&NodeTypesOneStreamResolves::new()) {
+    match graph.validate(&NodeTypesOneProjectResolves::new()) {
         Err(Error::NodeConfigRefused {
             node_name,
             node_type,
@@ -359,7 +359,7 @@ fn a_setting_the_nodes_type_takes_passes() {
     }))
     .unwrap();
 
-    graph.validate(&NodeTypesOneStreamResolves::new()).unwrap();
+    graph.validate(&NodeTypesOneProjectResolves::new()).unwrap();
 }
 
 #[test]
@@ -495,13 +495,13 @@ fn every_key_graph_renders_is_one_a_load_reads_or_skips() {
 /// A type described in the stream validates against the stream's own
 /// ports; a stream that described nothing refuses it as unknown.
 #[test]
-fn a_type_described_in_the_stream_validates_against_that_streams_ports() {
-    let described_class = "graph_snapshot_tests.nodes:DescribedInTheStream";
-    let node_types = NodeTypesOneStreamResolves::new();
+fn a_type_described_in_the_project_validates_against_that_projects_ports() {
+    let described_class = "graph_snapshot_tests.nodes:DescribedInTheProject";
+    let node_types = NodeTypesOneProjectResolves::new();
     node_types
-        .register_a_type_described_in_this_streams_node_interpreter(
+        .register_a_type_described_in_this_projects_node_interpreter(
             crate::core::descriptors::NodeDescriptor::new(
-                crate::core::descriptors::NodeClassShortName::new("DescribedInTheStream").unwrap(),
+                crate::core::descriptors::NodeClassShortName::new("DescribedInTheProject").unwrap(),
                 NodeClassImportPath::new(described_class).unwrap(),
                 "graph snapshot test",
             )
@@ -528,7 +528,7 @@ fn a_type_described_in_the_stream_validates_against_that_streams_ports() {
         .expect("the stream resolves the type it described");
     assert!(
         matches!(
-            graph.validate(&NodeTypesOneStreamResolves::new()),
+            graph.validate(&NodeTypesOneProjectResolves::new()),
             Err(Error::UnknownNodeType { .. })
         ),
         "a stream that described nothing resolved another stream's type"

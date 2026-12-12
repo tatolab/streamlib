@@ -348,7 +348,7 @@ fn two_typed_pins_no_rule_connects_are_refused_naming_both_types() {
 ///
 /// Mental-revert: refusing every link into a setting refuses the Value wire too.
 #[test]
-fn a_value_wire_into_a_setting_connects_and_a_stream_into_it_is_refused() {
+fn a_value_wire_into_a_setting_connects_and_a_project_into_it_is_refused() {
     register_the_verdict_fixture_node_types();
     let compiler = Arc::new(Compiler::new());
     let source = a_node_of(&compiler, class_path(FLOAT_SOURCE));
@@ -363,7 +363,7 @@ fn a_value_wire_into_a_setting_connects_and_a_stream_into_it_is_refused() {
         )
         .expect_err("a setting takes a Value wire only"),
     );
-    let PinLinkRefusal::StreamIntoAValueOnlyInput {
+    let PinLinkRefusal::ProjectIntoAValueOnlyInput {
         output_flow,
         node_name,
         input_name,
@@ -568,7 +568,7 @@ fn a_saved_graphs_link_its_pin_types_alone_refuse_is_kept_when_both_ends_travel_
         .expect_err("a setting takes no stream, saved or not"),
     );
     assert!(
-        matches!(refusal, PinLinkRefusal::StreamIntoAValueOnlyInput { .. }),
+        matches!(refusal, PinLinkRefusal::ProjectIntoAValueOnlyInput { .. }),
         "{refusal:?}"
     );
     assert_eq!(the_links_in(&compiler), 1);
@@ -581,14 +581,14 @@ fn a_saved_graphs_link_its_pin_types_alone_refuse_is_kept_when_both_ends_travel_
 /// node type converts between them".
 #[test]
 fn a_link_a_conversion_an_installed_module_declares_bridges_is_refused_naming_it() {
-    use crate::core::graph::input_values::LiveInputValuesOfAStream;
+    use crate::core::graph::input_values::LiveInputValuesOfAProject;
     use crate::core::nodes::{
-        HowANodeOfADescribedTypeRuns, InstalledModuleOfANodeType, NodeTypesOneStreamResolves,
+        HowANodeOfADescribedTypeRuns, InstalledModuleOfANodeType, NodeTypesOneProjectResolves,
     };
     register_the_verdict_fixture_node_types();
     let installed_conversion =
         NodeClassImportPath::new("verdict_check.installed:CelsiusToKelvin").unwrap();
-    let node_types = Arc::new(NodeTypesOneStreamResolves::new());
+    let node_types = Arc::new(NodeTypesOneProjectResolves::new());
     node_types
         .register_a_type_an_installed_module_declares(
             a_node_type(
@@ -607,9 +607,9 @@ fn a_link_a_conversion_an_installed_module_declares_bridges_is_refused_naming_it
             },
         )
         .expect("an installed module may state a conversion");
-    let compiler = Arc::new(Compiler::new_of_a_stream(
+    let compiler = Arc::new(Compiler::new_of_a_project(
         node_types,
-        LiveInputValuesOfAStream::default(),
+        LiveInputValuesOfAProject::default(),
     ));
     let source = a_node_of(&compiler, class_path(CELSIUS_SOURCE));
     let sink = a_node_of(&compiler, class_path(KELVIN_SINK));

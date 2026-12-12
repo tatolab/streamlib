@@ -301,7 +301,7 @@ fn a_description_linking_a_rust_path_is_refused_by_name() {
 }
 
 #[test]
-fn a_type_outside_the_stream_package_is_refused() {
+fn a_type_outside_the_project_package_is_refused() {
     let mut descriptor = texture_tinter_descriptor_with_settings();
     descriptor["type"] = json!("streamlib_media_builtins::TextureTinter");
     let refusal = refusal_of(descriptor);

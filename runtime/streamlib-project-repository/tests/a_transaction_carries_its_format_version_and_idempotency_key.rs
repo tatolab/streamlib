@@ -3,28 +3,28 @@
 
 use serde_json::{Map, Value, json};
 use streamlib_project_repository::{
-    GraphOperationOnAComp, PROJECT_TRANSACTION_COMMIT_TRAILER, PROJECT_TRANSACTION_FORMAT_VERSION,
+    CompGraphDocument, CompGraphDocumentNode, CompGraphOperation, GraphOperationOnAComp,
+    PROJECT_TRANSACTION_COMMIT_TRAILER, PROJECT_TRANSACTION_FORMAT_VERSION,
     ProjectActionApplyOutcome, ProjectActionIdempotencyKey, ProjectOperation, ProjectRepository,
     ProjectRepositoryRefusal, ProjectTransaction, ProjectTransactionAuthor,
     ProjectTransactionAuthorKind, ProjectTransactionLineage, ProjectTransactionNodeInsertedOnALink,
-    StreamGraphDocument, StreamGraphDocumentNode, StreamGraphOperation,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::GraphTransactionNodeInsertedBecause;
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 use uuid::Uuid;
 
-struct ProjectHoldingOneStream {
+struct ProjectHoldingOneComp {
     _root: tempfile::TempDir,
     repository: ProjectRepository,
     stream: Uuid,
 }
 
-impl ProjectHoldingOneStream {
+impl ProjectHoldingOneComp {
     fn new() -> Self {
-        Self::holding_the_stream(Uuid::new_v4())
+        Self::holding_the_project(Uuid::new_v4())
     }
 
-    fn holding_the_stream(stream: Uuid) -> Self {
+    fn holding_the_project(stream: Uuid) -> Self {
         let root = tempfile::tempdir().unwrap();
         let project_directory = root.path().join("arm");
         ProjectRepository::create(
@@ -49,19 +49,19 @@ impl ProjectHoldingOneStream {
         }
     }
 
-    fn add_node_operation(&self, node: &StreamGraphDocumentNode) -> ProjectOperation {
-        ProjectOperation::StreamGraph(GraphOperationOnAComp {
+    fn add_node_operation(&self, node: &CompGraphDocumentNode) -> ProjectOperation {
+        ProjectOperation::CompGraph(GraphOperationOnAComp {
             comp: self.stream,
-            graph_operation: StreamGraphOperation::AddNode {
+            graph_operation: CompGraphOperation::AddNode {
                 node: node.clone(),
                 links: Vec::new(),
             },
         })
     }
 
-    fn node_names_in_the_stream(&self) -> Vec<String> {
+    fn node_names_in_the_comp(&self) -> Vec<String> {
         self.repository
-            .stream_graph_document(self.stream)
+            .comp_graph_document(self.stream)
             .unwrap()
             .to_value()["nodes"]
             .as_array()
@@ -90,8 +90,8 @@ fn a_person() -> ProjectTransactionAuthor {
     }
 }
 
-fn a_node(name: &str) -> StreamGraphDocumentNode {
-    StreamGraphDocumentNode {
+fn a_node(name: &str) -> CompGraphDocumentNode {
+    CompGraphDocumentNode {
         id: Uuid::new_v4(),
         name: name.to_owned(),
         node_type: format!("nodes.{name}:Node"),
@@ -104,7 +104,7 @@ fn a_node(name: &str) -> StreamGraphDocumentNode {
 
 #[test]
 fn a_new_transaction_records_the_format_version_and_the_callers_idempotency_key() {
-    let mut project = ProjectHoldingOneStream::new();
+    let mut project = ProjectHoldingOneComp::new();
     let idempotency_key = ProjectActionIdempotencyKey::from_caller("drag-7f3a").unwrap();
     let operation = project.add_node_operation(&a_node("grade"));
     let applied = project
@@ -140,7 +140,7 @@ fn a_new_transaction_records_the_format_version_and_the_callers_idempotency_key(
 
 #[test]
 fn an_action_sent_again_under_its_key_applies_once_and_answers_the_first_transaction() {
-    let mut project = ProjectHoldingOneStream::new();
+    let mut project = ProjectHoldingOneComp::new();
     let idempotency_key = ProjectActionIdempotencyKey::from_caller("gesture-1").unwrap();
     let operation = project.add_node_operation(&a_node("grade"));
     let first = project
@@ -175,12 +175,12 @@ fn an_action_sent_again_under_its_key_applies_once_and_answers_the_first_transac
         project.repository.history().commits_newest_first().unwrap(),
         commits_after_the_first
     );
-    assert_eq!(project.node_names_in_the_stream(), vec!["grade"]);
+    assert_eq!(project.node_names_in_the_comp(), vec!["grade"]);
 }
 
 #[test]
 fn an_action_sent_without_a_key_applies_each_time() {
-    let mut project = ProjectHoldingOneStream::new();
+    let mut project = ProjectHoldingOneComp::new();
     for name in ["grade", "blur"] {
         let operation = project.add_node_operation(&a_node(name));
         project
@@ -195,7 +195,7 @@ fn an_action_sent_without_a_key_applies_each_time() {
             .unwrap()
             .into_applied_transaction();
     }
-    assert_eq!(project.node_names_in_the_stream(), vec!["grade", "blur"]);
+    assert_eq!(project.node_names_in_the_comp(), vec!["grade", "blur"]);
     assert!(
         project
             .newest_trailer_json()
@@ -212,7 +212,7 @@ fn a_blank_idempotency_key_is_refused() {
     ));
 }
 
-const STREAM_OF_THE_RECORD_BEFORE_FORMAT_VERSIONS: &str = "0b9f8e7d-6c5b-4a39-8281-706f5e4d3c2b";
+const PROJECT_OF_THE_RECORD_BEFORE_FORMAT_VERSIONS: &str = "0b9f8e7d-6c5b-4a39-8281-706f5e4d3c2b";
 const TRANSACTION_OF_THE_RECORD_BEFORE_FORMAT_VERSIONS: &str =
     "5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d";
 
@@ -222,17 +222,17 @@ const TRAILER_RECORDED_BEFORE_FORMAT_VERSIONS: &str = r#"{"transaction":"5a4b3c2
 
 /// Commit, as a runtime before format versions did, the edit the recorded trailer names: the
 /// graph document written with `grade` added and the trailer as that runtime wrote it.
-fn commit_the_edit_recorded_before_format_versions(project: &ProjectHoldingOneStream) {
-    let stream_document_path = "comps/main.comp.json";
+fn commit_the_edit_recorded_before_format_versions(project: &ProjectHoldingOneComp) {
+    let comp_document_path = "comps/main.comp.json";
     let on_disk = project
         .repository
         .project_directory()
-        .join(stream_document_path);
-    let mut document = StreamGraphDocument::from_bytes(&std::fs::read(&on_disk).unwrap()).unwrap();
+        .join(comp_document_path);
+    let mut document = CompGraphDocument::from_bytes(&std::fs::read(&on_disk).unwrap()).unwrap();
     let mut grade = a_node("grade");
     grade.id = Uuid::parse_str("6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7").unwrap();
     document
-        .apply(&StreamGraphOperation::AddNode {
+        .apply(&CompGraphOperation::AddNode {
             node: grade,
             links: Vec::new(),
         })
@@ -243,7 +243,7 @@ fn commit_the_edit_recorded_before_format_versions(project: &ProjectHoldingOneSt
     let history = project.repository.history();
     let parent_commit = history.head_commit().unwrap().unwrap();
     let mut tracked_files = history.files_at_head().unwrap();
-    tracked_files.insert(stream_document_path.to_owned(), document_bytes);
+    tracked_files.insert(comp_document_path.to_owned(), document_bytes);
     let trailer =
         TRAILER_RECORDED_BEFORE_FORMAT_VERSIONS.replace("{parent_commit}", &parent_commit);
     history
@@ -257,8 +257,8 @@ fn commit_the_edit_recorded_before_format_versions(project: &ProjectHoldingOneSt
 
 #[test]
 fn a_transaction_recorded_before_format_versions_still_reads_undoes_and_redoes() {
-    let mut project = ProjectHoldingOneStream::holding_the_stream(
-        Uuid::parse_str(STREAM_OF_THE_RECORD_BEFORE_FORMAT_VERSIONS).unwrap(),
+    let mut project = ProjectHoldingOneComp::holding_the_project(
+        Uuid::parse_str(PROJECT_OF_THE_RECORD_BEFORE_FORMAT_VERSIONS).unwrap(),
     );
     commit_the_edit_recorded_before_format_versions(&project);
     let recorded_before =
@@ -286,19 +286,19 @@ fn a_transaction_recorded_before_format_versions_still_reads_undoes_and_redoes()
         .repository
         .apply_project_operations(&a_person(), None, Vec::new(), undo.operations, undo.lineage)
         .unwrap();
-    assert!(project.node_names_in_the_stream().is_empty());
+    assert!(project.node_names_in_the_comp().is_empty());
 
     let redo = project.repository.redo_by(&a_person()).unwrap();
     project
         .repository
         .apply_project_operations(&a_person(), None, Vec::new(), redo.operations, redo.lineage)
         .unwrap();
-    assert_eq!(project.node_names_in_the_stream(), vec!["grade"]);
+    assert_eq!(project.node_names_in_the_comp(), vec!["grade"]);
 }
 
 #[test]
 fn a_transaction_in_a_format_newer_than_this_runtime_is_refused_by_name() {
-    let mut project = ProjectHoldingOneStream::new();
+    let mut project = ProjectHoldingOneComp::new();
     let operation = project.add_node_operation(&a_node("grade"));
     project
         .repository
@@ -338,7 +338,7 @@ fn a_transaction_in_a_format_newer_than_this_runtime_is_refused_by_name() {
 
 #[test]
 fn an_applied_transaction_carries_when_its_commit_was_made() {
-    let mut project = ProjectHoldingOneStream::new();
+    let mut project = ProjectHoldingOneComp::new();
     let operation = project.add_node_operation(&a_node("grade"));
     let applied = project
         .repository
@@ -369,7 +369,7 @@ fn an_applied_transaction_carries_when_its_commit_was_made() {
 
 #[test]
 fn a_key_recorded_before_the_project_was_reopened_still_answers_its_transaction() {
-    let mut project = ProjectHoldingOneStream::new();
+    let mut project = ProjectHoldingOneComp::new();
     let idempotency_key =
         ProjectActionIdempotencyKey::from_caller("gesture-before-restart").unwrap();
     let operation = project.add_node_operation(&a_node("grade"));
@@ -401,12 +401,12 @@ fn a_key_recorded_before_the_project_was_reopened_still_answers_its_transaction(
         retried,
         ProjectActionApplyOutcome::AppliedBeforeUnderItsKey(first)
     );
-    assert_eq!(project.node_names_in_the_stream(), vec!["grade"]);
+    assert_eq!(project.node_names_in_the_comp(), vec!["grade"]);
 }
 
 #[test]
 fn a_trailer_with_no_readable_envelope_leaves_the_project_openable() {
-    let project = ProjectHoldingOneStream::new();
+    let project = ProjectHoldingOneComp::new();
     let history = project.repository.history();
     history
         .commit_tracked_files(
@@ -422,7 +422,7 @@ fn a_trailer_with_no_readable_envelope_leaves_the_project_openable() {
 
 #[test]
 fn a_key_sent_again_answers_its_transaction_past_a_newer_unreadable_trailer() {
-    let mut project = ProjectHoldingOneStream::new();
+    let mut project = ProjectHoldingOneComp::new();
     let idempotency_key =
         ProjectActionIdempotencyKey::from_caller("gesture-before-an-unreadable-commit").unwrap();
     let operation = project.add_node_operation(&a_node("grade"));

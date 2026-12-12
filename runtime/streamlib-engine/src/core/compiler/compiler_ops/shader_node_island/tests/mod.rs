@@ -14,7 +14,7 @@ use crate::core::descriptors::{
 use crate::core::descriptors::{PinDeclaration, PinType};
 use crate::core::graph::{GraphEdgeWithComponents, NodeMetrics, PendingDeletionComponent};
 use crate::core::nodes::NodeState;
-use crate::core::nodes::{HowANodeOfADescribedTypeRuns, NodeTypesOneStreamResolves};
+use crate::core::nodes::{HowANodeOfADescribedTypeRuns, NodeTypesOneProjectResolves};
 use streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticKindOnTheWire;
 
 fn a_descriptor(
@@ -64,11 +64,11 @@ fn a_constructor_that_builds_nothing() -> crate::core::nodes::DynamicNodeConstru
 /// shader type the stream holds no program for, and `lfo`, a function node
 /// type.
 fn a_graph_resolving_shader_and_process_types() -> Graph {
-    let node_types = NodeTypesOneStreamResolves::new();
+    let node_types = NodeTypesOneProjectResolves::new();
     for descriptor in [
-        a_descriptor("test_streams:source", NodeKind::Process, &[], &["video"]),
+        a_descriptor("test_projects:source", NodeKind::Process, &[], &["video"]),
         a_descriptor(
-            "test_streams:sink",
+            "test_projects:sink",
             NodeKind::Process,
             &[(
                 "video",
@@ -80,7 +80,7 @@ fn a_graph_resolving_shader_and_process_types() -> Graph {
         ),
     ] {
         node_types
-            .register_a_type_described_in_this_streams_node_interpreter(
+            .register_a_type_described_in_this_projects_node_interpreter(
                 descriptor,
                 HowANodeOfADescribedTypeRuns::AsANodeItsConstructorBuilds(
                     a_constructor_that_builds_nothing(),
@@ -125,7 +125,7 @@ fn a_graph_resolving_shader_and_process_types() -> Graph {
             )
             .collect();
         node_types
-            .register_a_type_described_in_this_streams_node_interpreter(
+            .register_a_type_described_in_this_projects_node_interpreter(
                 a_descriptor(
                     &format!("test_shaders:{function_name}"),
                     NodeKind::Shader,
@@ -145,7 +145,7 @@ fn a_graph_resolving_shader_and_process_types() -> Graph {
             .unwrap();
     }
     node_types
-        .register_a_type_described_in_this_streams_node_interpreter(
+        .register_a_type_described_in_this_projects_node_interpreter(
             a_descriptor(
                 "test_shaders:programless",
                 NodeKind::Shader,
@@ -163,7 +163,7 @@ fn a_graph_resolving_shader_and_process_types() -> Graph {
         )
         .unwrap();
     node_types
-        .register_a_type_described_in_this_streams_node_interpreter(
+        .register_a_type_described_in_this_projects_node_interpreter(
             a_function_node_type("test_ops:lfo", &[], &["result"]),
             HowANodeOfADescribedTypeRuns::InsideTheReadOfEachNodeItFeeds {
                 node_once_promoted_to_its_own_process: a_constructor_that_builds_nothing(),
@@ -190,11 +190,11 @@ struct SourceIntoTintIntoBlurIntoTintIntoSink {
 
 fn source_into_tint_into_blur_into_tint_into_sink() -> SourceIntoTintIntoBlurIntoTintIntoSink {
     let mut graph = a_graph_resolving_shader_and_process_types();
-    let source = add(&mut graph, "test_streams:source");
+    let source = add(&mut graph, "test_projects:source");
     let tint = add(&mut graph, "test_shaders:tint");
     let blur = add(&mut graph, "test_shaders:blur");
     let tint_again = add(&mut graph, "test_shaders:tint");
-    let sink = add(&mut graph, "test_streams:sink");
+    let sink = add(&mut graph, "test_projects:sink");
     let links = vec![
         link(&mut graph, (&source, "video"), (&tint, "image")),
         link(&mut graph, (&tint, "result"), (&blur, "image")),
@@ -255,7 +255,7 @@ fn a_shader_chain_is_one_island_evaluated_by_the_node_whose_image_leaves_it() {
 #[test]
 fn links_inside_an_island_are_calls_and_a_link_into_a_fused_node_reads_at_its_host() {
     let mut stream = the_chain_placed_and_running();
-    let second_sink = add(&mut stream.graph, "test_streams:sink");
+    let second_sink = add(&mut stream.graph, "test_projects:sink");
     link(
         &mut stream.graph,
         (&stream.blur, "result"),
@@ -287,7 +287,7 @@ fn links_inside_an_island_are_calls_and_a_link_into_a_fused_node_reads_at_its_ho
 #[test]
 fn a_shader_whose_image_fans_out_or_reaches_a_non_shader_node_is_not_fused() {
     let mut stream = source_into_tint_into_blur_into_tint_into_sink();
-    let second_sink = add(&mut stream.graph, "test_streams:sink");
+    let second_sink = add(&mut stream.graph, "test_projects:sink");
     link(
         &mut stream.graph,
         (&stream.tint, "result"),
@@ -582,7 +582,7 @@ fn a_shader_node_removed_from_a_running_group_is_handed_out_of_its_host_restarti
 #[test]
 fn a_second_reader_of_a_fused_node_splits_the_running_group_restarting_no_host() {
     let mut stream = the_chain_placed_and_running();
-    let second_sink = add(&mut stream.graph, "test_streams:sink");
+    let second_sink = add(&mut stream.graph, "test_projects:sink");
     let into_a_fused_node_output = link(
         &mut stream.graph,
         (&stream.blur, "result"),
@@ -615,11 +615,11 @@ fn a_second_reader_of_a_fused_node_splits_the_running_group_restarting_no_host()
 #[test]
 fn a_link_fusing_two_running_groups_hands_both_to_the_host_restarting_it_not() {
     let mut graph = a_graph_resolving_shader_and_process_types();
-    let camera = add(&mut graph, "test_streams:source");
-    let test_pattern = add(&mut graph, "test_streams:source");
+    let camera = add(&mut graph, "test_projects:source");
+    let test_pattern = add(&mut graph, "test_projects:source");
     let mix = add(&mut graph, "test_shaders:blend");
     let kaleidoscope = add(&mut graph, "test_shaders:tint");
-    let program = add(&mut graph, "test_streams:sink");
+    let program = add(&mut graph, "test_projects:sink");
     let into_the_mix = vec![
         link(&mut graph, (&camera, "video"), (&mix, "a")),
         link(&mut graph, (&test_pattern, "video"), (&mix, "b")),
@@ -883,7 +883,7 @@ fn each_member_of_an_island_is_named_once() {
     let mut graph = a_graph_resolving_shader_and_process_types();
     let tint = add(&mut graph, "test_shaders:tint");
     let blend = add(&mut graph, "test_shaders:blend");
-    let sink = add(&mut graph, "test_streams:sink");
+    let sink = add(&mut graph, "test_projects:sink");
     link(&mut graph, (&tint, "result"), (&blend, "a"));
     link(&mut graph, (&tint, "result"), (&blend, "b"));
     link(&mut graph, (&blend, "result"), (&sink, "video"));

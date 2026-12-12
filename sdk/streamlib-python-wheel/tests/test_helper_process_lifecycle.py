@@ -84,7 +84,7 @@ def test_a_class_an_older_tatolab_sdk_declared_is_refused_at_setup_naming_the_no
     bridge = ParentProcessBridge(stand_in_parent.child_end)
     bridge.start_reading()
     lifecycle_thread = drive_lifecycle_on_a_thread(
-        bridge, load_node_class(f"{PROBE_MODULE}:DeclaredByAnOlderTatolabStreamProbe")
+        bridge, load_node_class(f"{PROBE_MODULE}:DeclaredByAnOlderTatolabProjectProbe")
     )
 
     stand_in_parent.send({"cmd": "setup", "capability": "full", "ports": {}})

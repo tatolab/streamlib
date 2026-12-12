@@ -61,7 +61,7 @@ use crate::device_refusal_reasons::the_module_host_tables_reason;
 use crate::helper_process_native_escalate_channel::HelperProcessNativeEscalateChannel;
 use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
 
-use crate::python_helper_stream_clock::helper_stream_time_ns_of_a_machine_instant;
+use crate::python_helper_project_clock::helper_project_time_ns_of_a_machine_instant;
 use crate::python_logging::monotonic_clock_now_ns;
 use crate::python_node_link_data_access::HelperProcessDataPlaneLentToNativeCode;
 use crate::python_node_scope::worded_while_a_frame_runs;
@@ -228,7 +228,7 @@ fn module_host_of_one_node(
                 virtual_camera_stream_liveness,
                 virtual_camera_stream_close,
                 surface_read_into_host_memory,
-                stream_time_ns_of_a_machine_instant,
+                project_time_ns_of_a_machine_instant,
                 input_message_payload_descriptor,
                 input_message_lend_pooled_gpu_frame,
                 output_port_write_described,
@@ -381,11 +381,11 @@ unsafe extern "C" fn monotonic_now_ns(_node_host: *mut c_void) -> i64 {
     monotonic_clock_now_ns() as i64
 }
 
-unsafe extern "C" fn stream_time_ns_of_a_machine_instant(
+unsafe extern "C" fn project_time_ns_of_a_machine_instant(
     _node_host: *mut c_void,
     machine_instant_ns: i64,
 ) -> i64 {
-    helper_stream_time_ns_of_a_machine_instant(machine_instant_ns)
+    helper_project_time_ns_of_a_machine_instant(machine_instant_ns)
 }
 
 unsafe extern "C" fn log(

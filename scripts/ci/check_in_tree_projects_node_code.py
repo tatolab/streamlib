@@ -76,7 +76,7 @@ VENV_SYNC_TIMEOUT_SECONDS = 1800.0
 WORKSPACE_SOURCES_TABLE_PATH = ("tool", "tatolab", "workspace-sources")
 """Where an example's `pyproject.toml` names the checkout's packages it builds its modules from."""
 
-TATOLAB_STREAM_PYPROJECT = Path("sdk") / "tatolab-sdk" / "pyproject.toml"
+TATOLAB_COMP_PYPROJECT = Path("sdk") / "tatolab-sdk" / "pyproject.toml"
 """Where, under the repository's root, this checkout's `tatolab-sdk` states its version."""
 
 CHECK_TIMEOUT_SECONDS = 180.0
@@ -320,7 +320,7 @@ def the_directory_to_check(project: InTreeProject, scratch_directory: Path) -> P
 
 def this_checkouts_tatolab_sdk_version(repository: Path) -> str:
     """The version this checkout's `tatolab-sdk` states."""
-    return tomllib.loads((repository / TATOLAB_STREAM_PYPROJECT).read_text(encoding="utf-8"))["project"]["version"]
+    return tomllib.loads((repository / TATOLAB_COMP_PYPROJECT).read_text(encoding="utf-8"))["project"]["version"]
 
 
 def the_venv_sync_command(directory: Path, tatolab_sdk_version: str) -> list[str]:

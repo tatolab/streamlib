@@ -23,11 +23,11 @@ from collections.abc import Callable
 
 import pytest
 
-from block_wiring_streams import (
+from block_wiring_projects import (
     h264_round_trip,
     h265_round_trip,
 )
-from conftest import StreamRunWithNoVulkanDriverOutcome, TatolabdUnderTest
+from conftest import ProjectRunWithNoVulkanDriverOutcome, TatolabdUnderTest
 from tatolab.h264 import H264Decoder, H264Encoder
 from tatolab.h265 import H265Decoder, H265Encoder
 from tatolab.sdk import run_graph_generator
@@ -83,7 +83,7 @@ CODEC_STRING_PREFIX_BY_CODEC = {"h264": "avc1.64", "h265": "hvc1.1."}
 CODEC_ROUND_TRIPS = {
     "h264": {
         "comp": h264_round_trip,
-        "probed_stream": an_h264_round_trip_with_probes,
+        "probed_project": an_h264_round_trip_with_probes,
         "marker_classes": (H264Encoder, H264Decoder),
         "rendered_types": {
             "H264Encoder": "tatolab.h264.nodes:H264Encoder",
@@ -92,7 +92,7 @@ CODEC_ROUND_TRIPS = {
     },
     "h265": {
         "comp": h265_round_trip,
-        "probed_stream": an_h265_round_trip_with_probes,
+        "probed_project": an_h265_round_trip_with_probes,
         "marker_classes": (H265Encoder, H265Decoder),
         "rendered_types": {
             "H265Encoder": "tatolab.h265.nodes:H265Encoder",
@@ -107,7 +107,7 @@ CODEC_ROUND_TRIPS = {
 
 @pytest.mark.parametrize("marker_class", FOUR_CODEC_MARKERS)
 def test_node_name_defaults_to_the_type_name(
-    run_stream_on_tatolabd_with_no_vulkan_driver: "Callable[..., StreamRunWithNoVulkanDriverOutcome]", marker_class
+    run_stream_on_tatolabd_with_no_vulkan_driver: "Callable[..., ProjectRunWithNoVulkanDriverOutcome]", marker_class
 ):
     graph = run_graph_generator(ONE_CODEC_BLOCK_ALONE_BY_MARKER_CLASS[marker_class])
     (codec_node,) = [
@@ -121,7 +121,7 @@ def test_node_name_defaults_to_the_type_name(
 
 @pytest.mark.parametrize("codec", sorted(CODEC_ROUND_TRIPS))
 def test_the_round_trip_wires_without_an_adapter(
-    run_stream_on_tatolabd_with_no_vulkan_driver: "Callable[..., StreamRunWithNoVulkanDriverOutcome]", codec
+    run_stream_on_tatolabd_with_no_vulkan_driver: "Callable[..., ProjectRunWithNoVulkanDriverOutcome]", codec
 ):
     """Pattern into encoder, encoder into decoder — the port names compose as
     published, which is what makes three `comp_builder.add` calls and two
@@ -135,12 +135,12 @@ def test_the_round_trip_wires_without_an_adapter(
 
 
 def start_the_codec_round_trip(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]", codec: str
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]", codec: str
 ) -> TatolabdUnderTest:
     """The codec's probed round trip started on `tatolabd`, once every node is Running."""
-    tatolabd = start_tatolabd_running_stream(CODEC_ROUND_TRIPS[codec]["probed_stream"])
+    tatolabd = start_tatolabd_running_project(CODEC_ROUND_TRIPS[codec]["probed_project"])
     tatolabd.local_api_client().await_every_node_running(
-        project=tatolabd.await_the_latest_stream_loaded(),
+        project=tatolabd.await_the_latest_project_loaded(),
         timeout=READINESS_TIMEOUT_SECONDS,
     )
     return tatolabd
@@ -150,7 +150,7 @@ def the_codec_nodes_rendered_types(live_graph: dict, codec: str) -> "dict[str, s
     """The `type` `graph` renders for the two codec nodes, keyed by the node
     class each was added as."""
     marker_classes = CODEC_ROUND_TRIPS[codec]["marker_classes"]
-    compiled_graph = run_graph_generator(CODEC_ROUND_TRIPS[codec]["probed_stream"])
+    compiled_graph = run_graph_generator(CODEC_ROUND_TRIPS[codec]["probed_project"])
     marker_class_name_by_node_name = {
         node["name"]: marker_class.__name__
         for node in compiled_graph["nodes"]
@@ -168,7 +168,7 @@ def the_codec_nodes_rendered_types(live_graph: dict, codec: str) -> "dict[str, s
 @pytest.mark.parametrize("codec", sorted(CODEC_ROUND_TRIPS))
 @pytest.mark.rig_only_capability(reason="Vulkan Video")
 def test_the_codec_round_trip_publishes_decoded_frames_at_the_source_extent(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]", codec
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]", codec
 ):
     """The whole surface, end to end: module node class → helper process →
     hardware encode and decode in its helper → decoded Image frames read by a Python
@@ -179,11 +179,11 @@ def test_the_codec_round_trip_publishes_decoded_frames_at_the_source_extent(
     carrying the stream's color. That the stamp is the encoded frame's own rather
     than re-stamped at publication is the sibling test's, which has the
     encoded side's frame-header stamps to compare against."""
-    tatolabd = start_the_codec_round_trip(start_tatolabd_running_stream, codec)
+    tatolabd = start_the_codec_round_trip(start_tatolabd_running_project, codec)
     # The import path the node class resolved to is what identifies the
     # node, read back off the live graph the run loaded.
     rendered_types = the_codec_nodes_rendered_types(
-        tatolabd.local_api_client().graph(tatolabd.await_the_latest_stream_loaded()),
+        tatolabd.local_api_client().graph(tatolabd.await_the_latest_project_loaded()),
         codec,
     )
     decoded_frames = tatolabd.await_marker("DECODED_FRAMES_SEEN")
@@ -215,7 +215,7 @@ def test_the_codec_round_trip_publishes_decoded_frames_at_the_source_extent(
 @pytest.mark.parametrize("codec", sorted(CODEC_ROUND_TRIPS))
 @pytest.mark.rig_only_capability(reason="Vulkan Video")
 def test_the_encoded_channel_carries_bare_access_units_under_the_ports_stream_facts(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]", codec
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]", codec
 ):
     """The encoded-domain link, read from Python as a player reads it: every
     message the hardware encoder published is one bare Annex-B access unit
@@ -226,7 +226,7 @@ def test_the_encoded_channel_carries_bare_access_units_under_the_ports_stream_fa
     encoded stream must — the first message off a link is not necessarily the
     producer's first.
     """
-    tatolabd = start_the_codec_round_trip(start_tatolabd_running_stream, codec)
+    tatolabd = start_the_codec_round_trip(start_tatolabd_running_project, codec)
     tatolabd.await_marker("ENCODED_FRAMES_COMPLETE")
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
@@ -281,7 +281,7 @@ def test_the_encoded_channel_carries_bare_access_units_under_the_ports_stream_fa
 @pytest.mark.parametrize("codec", sorted(CODEC_ROUND_TRIPS))
 @pytest.mark.rig_only_capability(reason="Vulkan Video")
 def test_each_decoded_frame_carries_the_stamp_of_the_encoded_frame_it_came_from(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]", codec
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]", codec
 ):
     """The decoder stamps its output with the encoded frame's own timestamp,
     never the moment of publication — proven from Python by reading both
@@ -291,7 +291,7 @@ def test_each_decoded_frame_carries_the_stamp_of_the_encoded_frame_it_came_from(
     plausible clock, which is why this compares against the encoded side's
     frame-header stamps rather than asserting monotonicity.
     """
-    tatolabd = start_the_codec_round_trip(start_tatolabd_running_stream, codec)
+    tatolabd = start_the_codec_round_trip(start_tatolabd_running_project, codec)
     # Both, in whichever order they arrive: the run must not end before each
     # side has produced its own evidence, and neither probe's window bounds
     # the other's.

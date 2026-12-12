@@ -30,18 +30,18 @@ from runtime_process_under_test import (
     RuntimeProcessUnderTest,
 )
 from runtime_unit_under_test import (
-    STREAM_ON_RUNTIME_SUITE_DIRECTORY,
+    PROJECT_ON_RUNTIME_SUITE_DIRECTORY,
     SUITE_VENV_PREFIX,
     TEST_MACHINE_ROOT_ENVIRONMENT_VARIABLE,
     MachineDirectoriesUnderATestRoot,
     RuntimeUnitUnderTest,
     locate_the_runtime_unit,
 )
-from stream_runs_on_tatolabd import (
-    StreamOrGraph,
+from project_runs_on_tatolabd import (
+    CompOrGraph,
     TatolabRunOfAProject,
     write_a_hand_written_graph_project,
-    write_a_one_stream_project_of_a_suite_stream_function,
+    write_a_one_comp_project_of_a_suite_comp_function,
 )
 
 pytest_plugins = ["runtime_launching_fixtures", "project_scaffolding_fixtures"]
@@ -80,7 +80,7 @@ VULKAN_LOADER_DRIVER_FILE_VARIABLES = ("VK_DRIVER_FILES", "VK_ICD_FILENAMES", "V
 #: The engine's refusal when the Vulkan loader finds no driver, on every platform.
 NO_VULKAN_DRIVER_REFUSAL = "No usable Vulkan driver (ICD) was found"
 
-STREAM_UNLOAD_REMOVED_NODES_LOG_LINE_PATTERN = re.compile(
+PROJECT_UNLOAD_REMOVED_NODES_LOG_LINE_PATTERN = re.compile(
     r"\[stop\] Queued removal of (?P<node_count>\d+) node\(s\)"
 )
 
@@ -91,7 +91,7 @@ QUEUED_PROJECT_ACTION_LINE_PATTERN = re.compile(
     r"^(?:tatolab dev: )?(?P<action>\S+) queued: (?P<kind>\S+) of ", re.MULTILINE
 )
 
-#: The verb `run_stream` starts a stream with: the open of its project, which runs it.
+#: The verb `run_project` starts a stream with: the open of its project, which runs it.
 OPEN_VERB = "open"
 
 TATOLAB_RUN_TO_COMPLETION_TIMEOUT_SECONDS = 120.0
@@ -164,13 +164,13 @@ def pytest_sessionstart(session: pytest.Session) -> None:
             f"{lent_runtime_spec.origin or lent_runtime_spec.submodule_search_locations}: the "
             f"integration suite's venv holds `tatolab-sdk` only, and node interpreters "
             f"borrow the runtime from the lend. Unset PYTHONPATH, or rebuild the venv with "
-            f"`uv sync` in {STREAM_ON_RUNTIME_SUITE_DIRECTORY}.",
+            f"`uv sync` in {PROJECT_ON_RUNTIME_SUITE_DIRECTORY}.",
             returncode=4,
         )
     if importlib.util.find_spec("tatolab.sdk") is None:
         pytest.exit(
             f"the suite venv at {SUITE_VENV_PREFIX} cannot import `tatolab.sdk`. Build it "
-            f"with `uv sync` in {STREAM_ON_RUNTIME_SUITE_DIRECTORY}.",
+            f"with `uv sync` in {PROJECT_ON_RUNTIME_SUITE_DIRECTORY}.",
             returncode=4,
         )
 
@@ -367,25 +367,25 @@ class TatolabRunOrDevOnTheRuntime(RuntimeProcessUnderTest):
         assert len(ended_action["projects"]) == 1, (
             f"the load {ended_action['action']} took in other than one stream: {ended_action}"
         )
-        [loaded_stream] = ended_action["projects"]
-        project_id = loaded_stream["project_id"]
-        listed_streams = self._local_api().list_open_projects()
-        listed_stream = next(
-            (listed for listed in listed_streams if listed["project_id"] == project_id), None
+        [loaded_project] = ended_action["projects"]
+        project_id = loaded_project["project_id"]
+        listed_projects = self._local_api().list_open_projects()
+        listed_project = next(
+            (listed for listed in listed_projects if listed["project_id"] == project_id), None
         )
-        assert listed_stream is not None, (
+        assert listed_project is not None, (
             f"the load {ended_action['action']} took in {project_id}, which the runtime does not "
-            f"list: {listed_streams}"
+            f"list: {listed_projects}"
         )
-        assert loaded_stream["state"] == "running", (
+        assert loaded_project["state"] == "running", (
             f"the load {ended_action['action']} recorded {project_id} failed: "
-            f"{listed_stream['failed_because']}"
+            f"{listed_project['failed_because']}"
         )
         return {
             "project_id": project_id,
-            "display_name": listed_stream["display_name"],
-            "project_directory": listed_stream["location"]["project_directory"],
-            "project": listed_stream["location"]["project"],
+            "display_name": listed_project["display_name"],
+            "project_directory": listed_project["location"]["project_directory"],
+            "project": listed_project["location"]["project"],
         }
 
     def actions_once_ended(
@@ -400,7 +400,7 @@ class TatolabRunOrDevOnTheRuntime(RuntimeProcessUnderTest):
             for queued in self._actions_open_queued(timeout=timeout)
         ]
 
-    def failed_stream(
+    def failed_project(
         self, *, timeout: float = DEFAULT_RUNTIME_WAIT_TIMEOUT_SECONDS, occurrence: int = 1
     ) -> "tuple[str, str] | None":
         """The stream the `occurrence`-th load — or, for `open`, its open — recorded
@@ -422,8 +422,8 @@ class TatolabRunOrDevOnTheRuntime(RuntimeProcessUnderTest):
 
     def failed_because(self) -> "str | None":
         """Why the stream the load recorded failed is failed; `None` when none failed."""
-        failed_stream = self.failed_stream()
-        return failed_stream[1] if failed_stream is not None else None
+        failed_project = self.failed_project()
+        return failed_project[1] if failed_project is not None else None
 
     def close_the_project(self, *, timeout: float = DEFAULT_RUNTIME_WAIT_TIMEOUT_SECONDS) -> int:
         """Run `tatolab close --dir <dir>` on the project this load ran, once its stream is
@@ -491,22 +491,22 @@ class TatolabCommandsOfThisTest:
 
     def tatolab_run_of(
         self,
-        stream_or_graph: StreamOrGraph,
+        comp_or_graph: CompOrGraph,
         *,
         project_directory: "Path | None" = None,
         node_interpreter: "Path | None" = None,
     ) -> TatolabRunOfAProject:
-        """The `tatolab open` that loads `stream_or_graph`; see the module docstring."""
-        if isinstance(stream_or_graph, TatolabRunOfAProject):
+        """The `tatolab open` that loads `comp_or_graph`; see the module docstring."""
+        if isinstance(comp_or_graph, TatolabRunOfAProject):
             assert project_directory is None and node_interpreter is None, (
                 "a project run as it is names its own project"
             )
-            return stream_or_graph
+            return comp_or_graph
         self.written_project_count += 1
-        if isinstance(stream_or_graph, (dict, str)):
+        if isinstance(comp_or_graph, (dict, str)):
             return write_a_hand_written_graph_project(
                 self.scratch_directory / f"hand-written-graph-project-{self.written_project_count}",
-                stream_or_graph,
+                comp_or_graph,
                 reported_project_directory=project_directory,
                 node_interpreter=node_interpreter,
             ).tatolab_run
@@ -514,9 +514,9 @@ class TatolabCommandsOfThisTest:
             "a `@graph_generator` function of the suite runs in a one-stream project of its own; run "
             "another project's stream with `TatolabRunOfAProject`"
         )
-        return write_a_one_stream_project_of_a_suite_stream_function(
+        return write_a_one_comp_project_of_a_suite_comp_function(
             self.scratch_directory / f"suite-stream-project-{self.written_project_count}",
-            stream_or_graph,
+            comp_or_graph,
         )
 
 
@@ -536,7 +536,7 @@ class TatolabdUnderTest(RuntimeProcessUnderTest):
         self._tatolab_commands = tatolab_commands
         self.machine_directories = tatolab_commands.private_machine_directories.machine_directories
         #: Each `tatolab open` or `dev` started on this `tatolabd`, in order.
-        self.stream_runs: "list[TatolabRunOrDevOnTheRuntime]" = []
+        self.project_runs: "list[TatolabRunOrDevOnTheRuntime]" = []
 
     @property
     def local_api_socket_path(self) -> Path:
@@ -571,17 +571,17 @@ class TatolabdUnderTest(RuntimeProcessUnderTest):
         self.await_serving(timeout=timeout)
         return LocalApiClient(self.local_api_socket_path)
 
-    def await_the_latest_stream_loaded(
+    def await_the_latest_project_loaded(
         self, *, timeout: float = DEFAULT_RUNTIME_WAIT_TIMEOUT_SECONDS
     ) -> str:
         """Follow the latest `tatolab open`'s load to its end; return the id of the stream it
         loaded."""
-        assert self.stream_runs, "no `tatolab open` was started on this tatolabd"
-        return self.stream_runs[-1].await_loaded(timeout=timeout)["project_id"]
+        assert self.project_runs, "no `tatolab open` was started on this tatolabd"
+        return self.project_runs[-1].await_loaded(timeout=timeout)["project_id"]
 
-    def run_stream(
+    def run_project(
         self,
-        stream_or_graph: StreamOrGraph,
+        comp_or_graph: CompOrGraph,
         *,
         project_directory: "Path | None" = None,
         node_interpreter: "Path | None" = None,
@@ -589,11 +589,11 @@ class TatolabdUnderTest(RuntimeProcessUnderTest):
         verb: str = OPEN_VERB,
     ) -> TatolabRunOrDevOnTheRuntime:
         tatolab_run = self._tatolab_commands.tatolab_run_of(
-            stream_or_graph,
+            comp_or_graph,
             project_directory=project_directory,
             node_interpreter=node_interpreter,
         )
-        stream_run = self._tatolab_commands.start_tatolab(
+        project_run = self._tatolab_commands.start_tatolab(
             verb,
             "--dir",
             tatolab_run.dir_argument,
@@ -607,12 +607,12 @@ class TatolabdUnderTest(RuntimeProcessUnderTest):
                 tatolab_commands=self._tatolab_commands,
             ),
         )
-        self.stream_runs.append(stream_run)
-        return stream_run
+        self.project_runs.append(project_run)
+        return project_run
 
 
 @dataclass(frozen=True)
-class StreamRunWithNoVulkanDriverOutcome:
+class ProjectRunWithNoVulkanDriverOutcome:
     """How one `tatolab open` on a `tatolabd` that reaches no Vulkan driver ended."""
 
     #: Whether the stream's graph loaded — its start then refused at the GPU.
@@ -637,4 +637,4 @@ class StreamRunWithNoVulkanDriverOutcome:
     #: The graph of each stream the run took in, by stream id, as the runtime served it once
     #: the run ended, before the fixture removed its project; a stream holding no graph, as one
     #: recorded failed before its graph loaded, is left out.
-    graphs_of_the_streams_it_took_in: "dict[str, dict[str, Any]]"
+    graphs_of_the_comps_it_took_in: "dict[str, dict[str, Any]]"

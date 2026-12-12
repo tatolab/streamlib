@@ -351,24 +351,24 @@ impl ProjectRepository {
         &self,
         project: Uuid,
         staged_assets: &BTreeMap<Uuid, ProjectAsset>,
-        staged_documents: &BTreeMap<Uuid, StreamGraphDocument>,
+        staged_documents: &BTreeMap<Uuid, CompGraphDocument>,
     ) -> Result<(), ProjectRepositoryRefusal> {
         let project_text = project.to_string();
         let mut referencing_nodes = Vec::new();
-        for stream_asset in staged_assets
+        for comp_asset in staged_assets
             .values()
             .filter(|asset| asset.kind == ProjectAssetKind::Comp)
         {
-            let document: Value = match staged_documents.get(&stream_asset.asset) {
+            let document: Value = match staged_documents.get(&comp_asset.asset) {
                 Some(staged_document) => {
                     serde_json::from_slice(&staged_document.canonical_bytes()?)?
                 }
                 None => serde_json::from_slice(&std::fs::read(
-                    stream_asset.path.on_disk_under(&self.project_directory),
+                    comp_asset.path.on_disk_under(&self.project_directory),
                 )?)
                 .map_err(|why| {
                     ProjectRepositoryRefusal::GraphDocumentUnreadable {
-                        path: stream_asset.path.to_string(),
+                        path: comp_asset.path.to_string(),
                         why: why.to_string(),
                     }
                 })?,
@@ -382,7 +382,7 @@ impl ProjectRepository {
                 if value_references_the_import(node, &project_text) {
                     referencing_nodes.push(format!(
                         "{} node `{}` ({})",
-                        stream_asset.path,
+                        comp_asset.path,
                         node.get("name").and_then(Value::as_str).unwrap_or_default(),
                         node.get("id").and_then(Value::as_str).unwrap_or_default(),
                     ));

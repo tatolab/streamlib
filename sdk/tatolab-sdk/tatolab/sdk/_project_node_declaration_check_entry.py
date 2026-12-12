@@ -62,7 +62,7 @@ PATH_NOT_A_MODULE_FINDING_CODE = "path_not_a_python_module"
 
 ERROR_SEVERITY = "error"
 
-_TATOLAB_STREAM_DISTRIBUTION = "tatolab-sdk"
+_TATOLAB_PROJECT_DISTRIBUTION = "tatolab-sdk"
 
 type LineWriter = Callable[[dict[str, Any]], None]
 """What writes one line of the check's output, given its object."""
@@ -280,11 +280,11 @@ def _the_bytes_of(file_path: Path) -> Optional[bytes]:
 
 def _what_checks_the_declarations() -> list[str]:
     try:
-        tatolab_sdk_version = metadata.version(_TATOLAB_STREAM_DISTRIBUTION)
+        tatolab_sdk_version = metadata.version(_TATOLAB_PROJECT_DISTRIBUTION)
     except metadata.PackageNotFoundError:
         tatolab_sdk_version = "of no installed version"
     return [
-        f"{_TATOLAB_STREAM_DISTRIBUTION} {tatolab_sdk_version}",
+        f"{_TATOLAB_PROJECT_DISTRIBUTION} {tatolab_sdk_version}",
         f"Python {platform.python_version()}",
     ]
 

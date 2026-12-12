@@ -20,14 +20,14 @@ use uuid::Uuid;
 
 use crate::control_subscriptions_of_one_connection::{
     ControlSubscriptionsOfOneConnection, ProjectLogAsSubscribedWithItsEnd,
-    WhatAConnectionFollowsOfAStream,
+    WhatAConnectionFollowsOfAProject,
 };
 
 use super::{
     ContractAClientNames, ControlOperationDispatcher, ControlOperationRefusal,
-    ControlRequestOrigin, capture_device_on_the_wire, listed_stream_state_on_the_wire,
-    project_action_step_on_the_wire, refuse_a_relative_project_directory,
-    stream_location_on_the_wire,
+    ControlRequestOrigin, capture_device_on_the_wire, listed_project_state_on_the_wire,
+    project_action_step_on_the_wire, project_location_on_the_wire,
+    refuse_a_relative_project_directory,
 };
 
 impl ControlOperationDispatcher {
@@ -38,7 +38,7 @@ impl ControlOperationDispatcher {
         self.refuse_a_client_of_another_contract(client)
             .map_err(ControlOperationRefusal::ContractVersionMismatch)?;
         let this_runtime = self
-            .operations_on_the_loaded_streams
+            .operations_on_the_loaded_projects
             .describe_this_runtime();
         Ok(DiscoverResult {
             contract_version: CONTROL_CONTRACT_VERSION,
@@ -57,9 +57,9 @@ impl ControlOperationDispatcher {
     pub(super) async fn list_audio_capture_devices(
         &self,
     ) -> Result<ListAudioCaptureDevicesToolResult, ControlOperationRefusal> {
-        let operations_on_the_loaded_streams = Arc::clone(&self.operations_on_the_loaded_streams);
+        let operations_on_the_loaded_projects = Arc::clone(&self.operations_on_the_loaded_projects);
         tokio::task::spawn_blocking(move || {
-            operations_on_the_loaded_streams.list_audio_capture_devices()
+            operations_on_the_loaded_projects.list_audio_capture_devices()
         })
         .await
         .map_err(ControlOperationRefusal::the_task_did_not_finish(
@@ -78,9 +78,9 @@ impl ControlOperationDispatcher {
     pub(super) async fn list_video_capture_devices(
         &self,
     ) -> Result<ListVideoCaptureDevicesToolResult, ControlOperationRefusal> {
-        let operations_on_the_loaded_streams = Arc::clone(&self.operations_on_the_loaded_streams);
+        let operations_on_the_loaded_projects = Arc::clone(&self.operations_on_the_loaded_projects);
         tokio::task::spawn_blocking(move || {
-            operations_on_the_loaded_streams.list_video_capture_devices()
+            operations_on_the_loaded_projects.list_video_capture_devices()
         })
         .await
         .map_err(ControlOperationRefusal::the_task_did_not_finish(
@@ -97,9 +97,9 @@ impl ControlOperationDispatcher {
     pub(super) async fn list_open_projects(
         &self,
     ) -> Result<ListOpenProjectsToolResult, ControlOperationRefusal> {
-        let operations_on_the_loaded_streams = Arc::clone(&self.operations_on_the_loaded_streams);
+        let operations_on_the_loaded_projects = Arc::clone(&self.operations_on_the_loaded_projects);
         let listings = tokio::task::spawn_blocking(move || {
-            operations_on_the_loaded_streams.list_open_projects()
+            operations_on_the_loaded_projects.list_open_projects()
         })
         .await
         .map_err(ControlOperationRefusal::the_task_did_not_finish(
@@ -111,8 +111,8 @@ impl ControlOperationDispatcher {
                 .map(|listing| ListOpenProjectsToolResultProject {
                     project_id: listing.project_id,
                     display_name: listing.display_name,
-                    location: listing.stream_location.map(stream_location_on_the_wire),
-                    state: listed_stream_state_on_the_wire(listing.state),
+                    location: listing.project_location.map(project_location_on_the_wire),
+                    state: listed_project_state_on_the_wire(listing.state),
                     node_count: listing.node_count,
                     failed_because: listing.failed_because,
                     condition: Some(listing.condition),
@@ -129,7 +129,7 @@ impl ControlOperationDispatcher {
                     action: listing
                         .project_action_under_way
                         .map(|working_on_it| working_on_it.action_id),
-                    time_held: listing.stream_time_held,
+                    time_held: listing.project_time_held,
                 })
                 .collect(),
         })
@@ -141,22 +141,22 @@ impl ControlOperationDispatcher {
     ) -> Result<Value, ControlOperationRefusal> {
         match stream {
             Some(stream) => {
-                let operations_on_the_loaded_streams =
-                    Arc::clone(&self.operations_on_the_loaded_streams);
+                let operations_on_the_loaded_projects =
+                    Arc::clone(&self.operations_on_the_loaded_projects);
                 let async_runtime = tokio::runtime::Handle::current();
                 tokio::task::spawn_blocking(move || {
                     // A comp of an open project, named by its asset, answers its own level of
                     // the project's graph.
-                    let listings = operations_on_the_loaded_streams.list_open_projects();
-                    let streams_held = crate::stream_graph_transaction_executor::StreamsTheRuntimeHolds::listed_in(&listings);
+                    let listings = operations_on_the_loaded_projects.list_open_projects();
+                    let projects_held = crate::comp_graph_transaction_executor::ProjectsTheRuntimeHolds::listed_in(&listings);
                     let named = streamlib_project_repository::GraphEditComp::parse(stream.clone());
                     let (stream, comp_and_its_level) =
-                        match streams_held.the_stream_or_the_comp_named(&named) {
+                        match projects_held.the_comp_or_the_comp_named(&named) {
                             Ok((_, project_id, Some(comp))) => (project_id, Some((comp, vec![comp]))),
                             Ok(_) => (stream, None),
                             Err(_) => match named {
                                 streamlib_project_repository::GraphEditComp::CompAsset(comp) => {
-                                    match streams_held
+                                    match projects_held
                                         .the_open_project_placing_the_comp_inside_another(comp)
                                     {
                                         Some((_, project_id, level)) => {
@@ -170,33 +170,33 @@ impl ControlOperationDispatcher {
                                 }
                             },
                         };
-                    drop(streams_held);
-                    let streams = operations_on_the_loaded_streams
-                        .the_streams_to_read_or_edit(std::slice::from_ref(&stream))
+                    drop(projects_held);
+                    let streams = operations_on_the_loaded_projects
+                        .the_projects_to_read_or_edit(std::slice::from_ref(&stream))
                         .map_err(|refusal| {
                             ControlOperationRefusal::of_an_engine_error("graph", &refusal)
                         })?;
-                    let mut stream_graph = streams
+                    let mut comp_graph = streams
                         .runtime_operations_of(&stream)
-                        .and_then(|stream_operations| {
-                            async_runtime.block_on(stream_operations.to_json_async())
+                        .and_then(|project_runtime_operations| {
+                            async_runtime.block_on(project_runtime_operations.to_json_async())
                         })
                         .map_err(|refusal| {
                             ControlOperationRefusal::of_an_engine_error("graph export", &refusal)
                         })?;
-                    crate::handlers::give_the_stream_graph_its_listed_condition(
-                        &mut stream_graph,
+                    crate::handlers::give_the_comp_graph_its_listed_condition(
+                        &mut comp_graph,
                         &listings,
                     );
                     if let Some((comp, level)) = comp_and_its_level {
-                        stream_graph =
+                        comp_graph =
                             crate::link_checked_before_it_is_made::the_own_level_of_a_comp_rendered_through(
-                                &stream_graph,
+                                &comp_graph,
                                 comp,
                                 &level,
                             );
                     }
-                    Ok(stream_graph)
+                    Ok(comp_graph)
                 })
                 .await
                 .map_err(ControlOperationRefusal::the_task_did_not_finish(
@@ -204,7 +204,7 @@ impl ControlOperationDispatcher {
                 ))?
             }
             None => {
-                crate::handlers::machine_wide_graph_json(&self.operations_on_the_loaded_streams)
+                crate::handlers::machine_wide_graph_json(&self.operations_on_the_loaded_projects)
                     .await
                     .map_err(|refusal| {
                         ControlOperationRefusal::of_an_engine_error("graph export", &refusal)
@@ -304,15 +304,15 @@ impl ControlOperationDispatcher {
         })
     }
 
-    pub(super) async fn subscribe_to_stream_graph_changes(
+    pub(super) async fn subscribe_to_comp_graph_changes(
         &self,
         streams: Vec<String>,
         request_origin: &ControlRequestOrigin,
     ) -> Result<SubscribeGraphChangesResult, ControlOperationRefusal> {
-        self.follow_the_streams(
+        self.follow_the_projects(
             "subscribe_graph_changes",
             streams,
-            WhatAConnectionFollowsOfAStream::Graph,
+            WhatAConnectionFollowsOfAProject::Graph,
             request_origin,
         )
         .await
@@ -324,10 +324,10 @@ impl ControlOperationDispatcher {
         streams: Vec<String>,
         request_origin: &ControlRequestOrigin,
     ) -> Result<SubscribeInputValueChangesResult, ControlOperationRefusal> {
-        self.follow_the_streams(
+        self.follow_the_projects(
             "subscribe_input_value_changes",
             streams,
-            WhatAConnectionFollowsOfAStream::InputValues,
+            WhatAConnectionFollowsOfAProject::InputValues,
             request_origin,
         )
         .await
@@ -336,11 +336,11 @@ impl ControlOperationDispatcher {
 
     /// Follow `what` of each of `streams`, by stream id, on the connection `request_origin`
     /// arrived on, for the subscription `method_name`, answering every stream it follows that of.
-    async fn follow_the_streams(
+    async fn follow_the_projects(
         &self,
         method_name: &'static str,
         streams: Vec<String>,
-        what: WhatAConnectionFollowsOfAStream,
+        what: WhatAConnectionFollowsOfAProject,
         request_origin: &ControlRequestOrigin,
     ) -> Result<Vec<String>, ControlOperationRefusal> {
         let subscriptions = Arc::clone(
@@ -354,20 +354,20 @@ impl ControlOperationDispatcher {
                 "{method_name} failed: `streams` names no stream"
             )));
         }
-        let operations_on_the_loaded_streams = Arc::clone(&self.operations_on_the_loaded_streams);
+        let operations_on_the_loaded_projects = Arc::clone(&self.operations_on_the_loaded_projects);
         tokio::task::spawn_blocking(move || {
-            let streams_as_loaded_now = streams
+            let projects_as_loaded_now = streams
                 .iter()
                 .map(|stream| {
-                    operations_on_the_loaded_streams
-                        .loaded_project_identity_of_the_stream_a_call_names(stream)
+                    operations_on_the_loaded_projects
+                        .loaded_project_identity_of_the_project_a_call_names(stream)
                 })
                 .collect::<streamlib::sdk::error::Result<Vec<_>>>()
                 .map_err(|refusal| {
                     ControlOperationRefusal::of_an_engine_error(method_name, &refusal)
                 })?;
             subscriptions
-                .follow_the_streams(streams_as_loaded_now, what)
+                .follow_the_projects(projects_as_loaded_now, what)
                 .map_err(|not_subscribed| {
                     ControlOperationRefusal::failed(format!(
                         "{method_name} failed: {not_subscribed}"
@@ -389,9 +389,9 @@ impl ControlOperationDispatcher {
             request_origin,
         )?;
         subscriptions.subscribe_to_project_actions();
-        let operations_on_the_loaded_streams = Arc::clone(&self.operations_on_the_loaded_streams);
+        let operations_on_the_loaded_projects = Arc::clone(&self.operations_on_the_loaded_projects);
         tokio::task::spawn_blocking(move || SubscribeProjectActionChangesResult {
-            actions_under_way: operations_on_the_loaded_streams
+            actions_under_way: operations_on_the_loaded_projects
                 .project_actions_under_way()
                 .into_iter()
                 .map(|action| action.action_id)

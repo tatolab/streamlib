@@ -45,7 +45,7 @@ impl Graph {
         &self,
         nodes: &[NodeRunId],
     ) -> LinksATypeChoiceJudgedAgain {
-        let conversions = self.node_types_this_stream_resolves().pin_conversions();
+        let conversions = self.node_types_this_project_resolves().pin_conversions();
         let mut links: Vec<&Link> = Vec::new();
         let mut links_judged: HashSet<&LinkUniqueId> = HashSet::new();
         let marked = self.traversal().e(()).iter().filter(|link| {
@@ -205,7 +205,7 @@ pub(crate) fn a_saved_link_differs_by_a_type_choice(
     if the_nodes_whose_type_choices_reach_the_link(graph, from, to).is_empty() {
         return false;
     }
-    let conversions = graph.node_types_this_stream_resolves().pin_conversions();
+    let conversions = graph.node_types_this_project_resolves().pin_conversions();
     how_the_ends_of_a_link_differ_now(graph, from, to, &conversions).is_some()
 }
 

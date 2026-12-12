@@ -10,7 +10,7 @@ from collections.abc import Callable
 from conftest import TatolabdUnderTest
 
 
-StartTatolabdRunningStream = Callable[..., TatolabdUnderTest]
+StartTatolabdRunningProject = Callable[..., TatolabdUnderTest]
 
 
 def the_first_value_batch_read_after(

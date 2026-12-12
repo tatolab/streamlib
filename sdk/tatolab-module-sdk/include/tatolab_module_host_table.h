@@ -728,7 +728,7 @@ typedef struct ModuleHostTable {
      * the stream's capture-prompting policy, and write the format it opened in.
      * Minor 1.
      */
-    ModuleHostTableStatus (*audio_capture_stream_open)(void *node_host, const ModuleHostTableAudioCaptureStreamRequest *request, ModuleHostTableAudioStreamHandle *opened_stream, ModuleHostTableAudioStreamFormat *opened_format, ModuleHostTableErrorMessage *error_message);
+    ModuleHostTableStatus (*audio_capture_stream_open)(void *node_host, const ModuleHostTableAudioCaptureStreamRequest *request, ModuleHostTableAudioStreamHandle *opened_project, ModuleHostTableAudioStreamFormat *opened_format, ModuleHostTableErrorMessage *error_message);
     /**
      * Begin calling `block_callback` with `callback_context` for every block
      * the stream captures, replacing any callback an earlier call installed.
@@ -787,7 +787,7 @@ typedef struct ModuleHostTable {
      * requested format, and write the format and device period it opened
      * with. Minor 3.
      */
-    ModuleHostTableStatus (*audio_playback_stream_open)(void *node_host, const ModuleHostTableAudioPlaybackStreamRequest *request, ModuleHostTableAudioStreamHandle *opened_stream, ModuleHostTableOpenedAudioPlaybackStream *opened_playback_stream, ModuleHostTableErrorMessage *error_message);
+    ModuleHostTableStatus (*audio_playback_stream_open)(void *node_host, const ModuleHostTableAudioPlaybackStreamRequest *request, ModuleHostTableAudioStreamHandle *opened_project, ModuleHostTableOpenedAudioPlaybackStream *opened_playback_stream, ModuleHostTableErrorMessage *error_message);
     /**
      * Begin calling `fill_callback` with `callback_context` each time the
      * device needs samples, replacing any callback an earlier call installed.
@@ -900,7 +900,7 @@ typedef struct ModuleHostTable {
      * itself in a real-time stream, and the open step's time while the
      * stream's clock steps.
      */
-    int64_t (*stream_time_ns_of_a_machine_instant)(void *node_host, int64_t machine_instant_ns);
+    int64_t (*project_time_ns_of_a_machine_instant)(void *node_host, int64_t machine_instant_ns);
     /**
      * Minor 11: the descriptor of the payload a read message carries.
      */

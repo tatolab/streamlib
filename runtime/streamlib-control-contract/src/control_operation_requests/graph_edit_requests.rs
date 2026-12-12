@@ -9,16 +9,16 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use streamlib_project_repository::{
+    CompGraphAction, CompGraphActionLinkEnd, GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION,
     GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION, GRAPH_EDIT_NODE_ARGUMENT_DESCRIPTION,
-    GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION, GROUP_ARGUMENT_DESCRIPTION,
-    GROUP_COLOR_ARGUMENT_DESCRIPTION, GROUP_DESCRIPTION_ARGUMENT_DESCRIPTION,
-    GROUP_TITLE_ARGUMENT_DESCRIPTION, GraphEditComp,
+    GROUP_ARGUMENT_DESCRIPTION, GROUP_COLOR_ARGUMENT_DESCRIPTION,
+    GROUP_DESCRIPTION_ARGUMENT_DESCRIPTION, GROUP_TITLE_ARGUMENT_DESCRIPTION, GraphEditComp,
     IMPORT_GRAPH_GENERATOR_GENERATOR_ARGUMENT_DESCRIPTION,
     IMPORT_GRAPH_GENERATOR_NAME_ARGUMENT_DESCRIPTION, NODE_INPUT_ARGUMENT_DESCRIPTION,
     NODE_INPUT_MEMBER_ARGUMENT_DESCRIPTION, NODE_INPUT_VALUE_ARGUMENT_DESCRIPTION,
     NODE_STUDIO_FIELDS_ARGUMENT_DESCRIPTION, NOTE_ARGUMENT_DESCRIPTION,
     NOTE_POSITION_ARGUMENT_DESCRIPTION, NOTE_SIZE_ARGUMENT_DESCRIPTION,
-    NOTE_TEXT_ARGUMENT_DESCRIPTION, StreamGraphAction, StreamGraphActionLinkEnd, StudioCanvasPair,
+    NOTE_TEXT_ARGUMENT_DESCRIPTION, StudioCanvasPair,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::LinkCandidateEnd;
 use uuid::Uuid;
@@ -39,7 +39,7 @@ pub struct TransactRequest {
     #[schemars(
         description = "The operations, applied in order and whole or not at all, each tagged by its `operation` — `add_node`, `remove_node`, `connect`, `disconnect`, `set_node_input_value`, `rename_node`, `set_studio_fields`, `import_graph_generator`, `add_group`, `set_group_fields`, `remove_group`, `add_note`, `set_note_fields`, `remove_note`, `use_dependency_comp`, `collapse_selection_into_subgraph` or `unlock_subgraph` — with the arguments that operation's own tool takes. Every `comp` they name is a comp of one project."
     )]
-    pub operations: Vec<StreamGraphAction<GraphEditComp>>,
+    pub operations: Vec<CompGraphAction<GraphEditComp>>,
     /// Whether the edit is kept.
     #[schemars(description = GRAPH_EDIT_MODE_ARGUMENT_DESCRIPTION)]
     pub mode: Option<GraphEditMode>,
@@ -102,12 +102,12 @@ pub struct OneLinkGraphEditRequest {
     #[schemars(
         description = "The output port the link carries from: a node's UUID and its output port's name."
     )]
-    pub source: StreamGraphActionLinkEnd,
+    pub source: CompGraphActionLinkEnd,
     /// The input port the link carries into.
     #[schemars(
         description = "The input port the link carries into: a node's UUID and its input port's name."
     )]
-    pub target: StreamGraphActionLinkEnd,
+    pub target: CompGraphActionLinkEnd,
     /// Whether the edit is kept.
     #[schemars(description = GRAPH_EDIT_MODE_ARGUMENT_DESCRIPTION)]
     pub mode: Option<GraphEditMode>,
@@ -136,12 +136,12 @@ pub struct CheckLinkRequest {
     #[schemars(
         description = "The output port the link would carry from: a node's UUID and its output port's name."
     )]
-    pub source: StreamGraphActionLinkEnd,
+    pub source: CompGraphActionLinkEnd,
     /// The input port the link would carry into.
     #[schemars(
         description = "The input port the link would carry into: a node's UUID and its input port's name."
     )]
-    pub target: StreamGraphActionLinkEnd,
+    pub target: CompGraphActionLinkEnd,
 }
 
 /// `check_link_candidates`'s params: one placed end and the ends of the other direction it is
@@ -174,9 +174,9 @@ pub struct CheckLinkCandidatesRequest {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum LinkCandidatesFrom {
     /// An output, each candidate being an input it would carry into.
-    Output(StreamGraphActionLinkEnd),
+    Output(CompGraphActionLinkEnd),
     /// An input, each candidate being an output it would carry from.
-    Input(StreamGraphActionLinkEnd),
+    Input(CompGraphActionLinkEnd),
 }
 
 /// The candidate ends `check_link_candidates` judges, each of the direction other than its

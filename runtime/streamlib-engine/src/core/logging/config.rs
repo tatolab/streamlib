@@ -308,11 +308,11 @@ mod tests {
             Some(PrettyLogMirrorStandardStream::StandardError)
         );
         unsafe { std::env::set_var(env::QUIET, "1") };
-        let quiet_mirror_stream =
+        let quiet_mirror_project =
             config_mirroring_on_standard_error.effective_pretty_log_mirror_stream();
         unsafe { std::env::remove_var(env::QUIET) };
 
-        assert_eq!(quiet_mirror_stream, None);
+        assert_eq!(quiet_mirror_project, None);
     }
 
     #[test]

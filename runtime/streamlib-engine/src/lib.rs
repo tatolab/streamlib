@@ -280,7 +280,7 @@ pub mod sdk {
             DynamicNodeConstructorFn, EmptyConfig, GRAPH_NODE_TYPE_CATEGORY, GeneratedNode,
             InstalledModuleOfANodeType, NODE_REGISTRY, NodeInstance, NodeInstanceFactory, NodeSpec,
             NodeState, NodeStateComponent, NodeTypePortsDescribedOnTheWire,
-            NodeTypesOneStreamResolves, OutOfProcessFarSideLinkDelivery,
+            NodeTypesOneProjectResolves, OutOfProcessFarSideLinkDelivery,
             OutOfProcessLinkWireOutcome, OutOfProcessLinkWireReply, OutOfProcessLinkWiringEnvelope,
             VIEW_NODE_ARRAY_OUTPUT_ATTRIBUTE_NAME, the_descriptor_of_a_constant,
             the_node_types_of_the_graph_itself, the_pin_type_a_constant_holds_by_default, traits,

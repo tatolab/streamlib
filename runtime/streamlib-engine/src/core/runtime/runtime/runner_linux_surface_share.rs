@@ -10,14 +10,14 @@ use streamlib_runtime_client_contract::streamlib_runtime_directory::StreamlibRun
 use crate::core::runtime::RuntimeUniqueId;
 use crate::core::{Error, Result};
 
-use super::{EngineResourcesSharedByEveryStream, Runner};
+use super::{EngineResourcesSharedByEveryProject, Runner};
 
 impl Runner {
     /// Path of the runtime-internal surface-sharing Unix socket, bound during
     /// [`Runner::new`] at `<runtime directory>/surface-share-<runtime_id>.sock`.
     pub fn surface_socket_path(&self) -> &std::path::Path {
         &self
-            .engine_resources_shared_by_every_stream
+            .engine_resources_shared_by_every_project
             .surface_socket_path
     }
 }
@@ -98,7 +98,7 @@ pub(super) fn bring_up_surface_service(
 
 /// Stop the surface-sharing socket service here rather than leaving it to its
 /// `Drop`, so the socket file is gone before the engine's shutdown returns.
-pub(super) fn stop_the_surface_share_service(engine: &EngineResourcesSharedByEveryStream) {
+pub(super) fn stop_the_surface_share_service(engine: &EngineResourcesSharedByEveryProject) {
     crate::core::runtime::note_what_the_engine_teardown_is_waiting_on(
         "the surface-sharing service",
     );

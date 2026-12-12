@@ -135,7 +135,7 @@ impl HowAFunctionNodeIsCalled {
         config_value_indices_set_by_the_inputs_past_its_own: Vec<usize>,
         input_count: usize,
         state_values: Vec<f64>,
-        resumes_from_the_state_its_stream_carries: bool,
+        resumes_from_the_state_its_project_carries: bool,
         output_count: usize,
         how_it_carries_its_values: &HowAFunctionNodeCarriesValuesBeyondNumbers,
     ) -> std::result::Result<Self, String> {
@@ -218,7 +218,7 @@ impl HowAFunctionNodeIsCalled {
                     },
                 )));
             }
-            if resumes_from_the_state_its_stream_carries {
+            if resumes_from_the_state_its_project_carries {
                 called_through
                     .call_method1("resume_from_state_values", (state_values.clone(),))
                     .map_err(|refusal| {

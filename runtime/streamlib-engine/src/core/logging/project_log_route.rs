@@ -30,7 +30,7 @@ use streamlib_runtime_client_contract::runtime_log_file_paths::{
 use crate::core::logging::layer::JsonlSinkLayer;
 use crate::core::logging::worker::DrainWorkerRecordQueue;
 use crate::core::logging::writer::JsonlBatchedWriter;
-use crate::core::runtime::{StreamThisThreadWorksFor, mark_this_thread_as_working_for};
+use crate::core::runtime::{ProjectThisThreadWorksFor, mark_this_thread_as_working_for};
 
 /// How long a flush of a project's log for one emitter waits for the drain
 /// worker to write the records queued before it.
@@ -341,7 +341,7 @@ pub struct ProjectLogRouteEntry {
     emitting_action_id: Option<String>,
     /// The stream a thread carrying this entry works for, so a crash on it is
     /// pinned on the stream.
-    stream_a_thread_carrying_it_works_for: StreamThisThreadWorksFor,
+    project_a_thread_carrying_it_works_for: ProjectThisThreadWorksFor,
     /// This emitter's records a full queue dropped since the drain worker
     /// last reported them.
     records_dropped_from_a_full_queue: AtomicU64,
@@ -364,7 +364,7 @@ impl ProjectLogRouteEntry {
     /// The entry the stream `project_id` of the runtime `runtime_id` emits
     /// through into its project's log, for the project action `action_id`
     /// that loaded it, when one did.
-    pub fn for_a_stream_of_the_project_in(
+    pub fn for_a_comp_of_the_project_in(
         project_directory: &Path,
         runtime_id: &str,
         project_id: &str,
@@ -411,9 +411,9 @@ impl ProjectLogRouteEntry {
         Arc::new(Self {
             route,
             runtime_id: runtime_id.to_string(),
-            stream_a_thread_carrying_it_works_for: match emitting_project_id {
-                Some(project_id) => StreamThisThreadWorksFor::of_the_project_id(project_id),
-                None => StreamThisThreadWorksFor::NONE,
+            project_a_thread_carrying_it_works_for: match emitting_project_id {
+                Some(project_id) => ProjectThisThreadWorksFor::of_the_project_id(project_id),
+                None => ProjectThisThreadWorksFor::NONE,
             },
             emitting_project_id: emitting_project_id.map(str::to_string),
             emitting_action_id: emitting_action_id.map(str::to_string),
@@ -458,11 +458,11 @@ impl ProjectLogRouteEntry {
             .try_with(|entry| entry.borrow_mut().replace(Arc::clone(self)))
             .ok()
             .flatten();
-        let stream_worked_for_before =
-            mark_this_thread_as_working_for(self.stream_a_thread_carrying_it_works_for);
+        let project_worked_for_before =
+            mark_this_thread_as_working_for(self.project_a_thread_carrying_it_works_for);
         ProjectLogRouteEntryEnteredOnThisThread {
             entry_carried_before,
-            stream_worked_for_before,
+            project_worked_for_before,
             entered_on_this_thread_only: PhantomData,
         }
     }
@@ -584,13 +584,13 @@ impl Drop for TheRuntimesOwnLogWhileItsEngineLives {
 /// entry the thread carried before.
 pub struct ProjectLogRouteEntryEnteredOnThisThread {
     entry_carried_before: Option<Arc<ProjectLogRouteEntry>>,
-    stream_worked_for_before: StreamThisThreadWorksFor,
+    project_worked_for_before: ProjectThisThreadWorksFor,
     entered_on_this_thread_only: PhantomData<*const ()>,
 }
 
 impl Drop for ProjectLogRouteEntryEnteredOnThisThread {
     fn drop(&mut self) {
-        mark_this_thread_as_working_for(self.stream_worked_for_before);
+        mark_this_thread_as_working_for(self.project_worked_for_before);
         let entry_carried_before = self.entry_carried_before.take();
         let _ = PROJECT_LOG_ROUTE_ENTRY_OF_THIS_THREAD
             .try_with(|entry| *entry.borrow_mut() = entry_carried_before);
@@ -714,7 +714,7 @@ mod tests {
         let first_project = a_temporary_directory_at_owner_only_mode().unwrap();
         let second_project = a_temporary_directory_at_owner_only_mode().unwrap();
 
-        let camera = ProjectLogRouteEntry::for_a_stream_of_the_project_in(
+        let camera = ProjectLogRouteEntry::for_a_comp_of_the_project_in(
             first_project.path(),
             "R-test",
             "camera",
@@ -732,13 +732,13 @@ mod tests {
             &the_same_project_spelled_through_a_symlink,
         )
         .unwrap();
-        let spelled_otherwise = ProjectLogRouteEntry::for_a_stream_of_the_project_in(
+        let spelled_otherwise = ProjectLogRouteEntry::for_a_comp_of_the_project_in(
             &the_same_project_spelled_through_a_symlink,
             "R-test",
             "preview",
             None,
         );
-        let elsewhere = ProjectLogRouteEntry::for_a_stream_of_the_project_in(
+        let elsewhere = ProjectLogRouteEntry::for_a_comp_of_the_project_in(
             second_project.path(),
             "R-test",
             "camera",

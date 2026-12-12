@@ -326,7 +326,7 @@ pub struct InputMailboxesInner {
         parking_lot::RwLock<HashMap<String, serde_json::Map<String, serde_json::Value>>>,
     /// The clock of its stream, which stamps each read of an unlinked input's value; media time
     /// until it is reached.
-    stream_clock: Arc<std::sync::OnceLock<Arc<crate::core::context::ProjectClock>>>,
+    project_clock: Arc<std::sync::OnceLock<Arc<crate::core::context::ProjectClock>>>,
     /// Claims, in the process reading these mailboxes, the frame each Texture member of a bundle
     /// they hold names; unset until that process reaches it.
     claim_of_the_pooled_gpu_frames_its_bundles_hold:
@@ -356,7 +356,7 @@ impl InputMailboxesInner {
             input_ports_fed_by_function_node_islands: parking_lot::RwLock::default(),
             input_ports_read_as_their_pin_value_while_unlinked: parking_lot::RwLock::default(),
             bundle_values_set_on_its_inputs: parking_lot::RwLock::default(),
-            stream_clock: Arc::default(),
+            project_clock: Arc::default(),
             claim_of_the_pooled_gpu_frames_its_bundles_hold: std::sync::OnceLock::new(),
             queued_trigger_fires: parking_lot::Mutex::default(),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -371,11 +371,11 @@ impl InputMailboxesInner {
         }
     }
 
-    pub(crate) fn reach_the_stream_clock(
+    pub(crate) fn reach_the_project_clock(
         &self,
-        stream_clock: Arc<crate::core::context::ProjectClock>,
+        project_clock: Arc<crate::core::context::ProjectClock>,
     ) {
-        let _ = self.stream_clock.set(stream_clock);
+        let _ = self.project_clock.set(project_clock);
     }
 
     pub(crate) fn reach_upstream_stream_facts_by_inbound_link(

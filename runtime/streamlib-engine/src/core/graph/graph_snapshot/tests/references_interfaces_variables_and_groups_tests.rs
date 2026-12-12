@@ -34,8 +34,8 @@ fn an_input_holding_a_node_reference(
 /// A stream that described a gateway type, a track type whose input `gateway` takes a reference
 /// to a gateway, and a send type whose input `track` takes a reference to a track no other send
 /// names.
-fn node_types_with_a_track_naming_its_gateway_by_reference() -> NodeTypesOneStreamResolves {
-    let node_types = NodeTypesOneStreamResolves::new();
+fn node_types_with_a_track_naming_its_gateway_by_reference() -> NodeTypesOneProjectResolves {
+    let node_types = NodeTypesOneProjectResolves::new();
     let descriptor_of = |short_name: &str, import_path: &str| {
         crate::core::descriptors::NodeDescriptor::new(
             crate::core::descriptors::NodeClassShortName::new(short_name).unwrap(),
@@ -57,7 +57,7 @@ fn node_types_with_a_track_naming_its_gateway_by_reference() -> NodeTypesOneStre
         ),
     ] {
         node_types
-            .register_a_type_described_in_this_streams_node_interpreter(
+            .register_a_type_described_in_this_projects_node_interpreter(
                 descriptor,
                 crate::core::nodes::HowANodeOfADescribedTypeRuns::AsANodeItsConstructorBuilds(
                     Box::new(|_node| Err(Error::NotSupported("never constructed".into()))),
@@ -219,7 +219,7 @@ fn a_node_object_under_a_key_no_input_holds_a_reference_under_is_plain_config() 
 /// naming a stream — this one or another — or a machine is refused naming
 /// the key and `MoqTrackReceive` as how a stream reads a port outside it.
 #[test]
-fn a_link_end_naming_a_stream_or_a_machine_is_refused_naming_the_track_receive() {
+fn a_link_end_naming_a_project_or_a_machine_is_refused_naming_the_track_receive() {
     for (source, target, the_end_and_what_it_names) in [
         (
             serde_json::json!({"stream": "camera-rig", "node": "camerasource", "port": "video"}),
@@ -257,7 +257,7 @@ fn a_link_end_naming_a_stream_or_a_machine_is_refused_naming_the_track_receive()
             refusal,
             format!(
                 "Stream graph error: {the_end_and_what_it_names}: \
-                 {TRACK_RECEIVE_READS_ANOTHER_STREAMS_PORT}"
+                 {TRACK_RECEIVE_READS_ANOTHER_PROJECTS_PORT}"
             )
         );
     }
@@ -267,7 +267,7 @@ fn a_link_end_naming_a_stream_or_a_machine_is_refused_naming_the_track_receive()
 /// the state that runtime gave it, is refused naming how to read that
 /// stream's port, not for the key it rendered on the link.
 #[test]
-fn a_link_to_another_stream_as_an_older_runtime_rendered_it_is_refused_naming_the_track_receive() {
+fn a_link_to_another_project_as_an_older_runtime_rendered_it_is_refused_naming_the_track_receive() {
     let refusal = GraphSnapshot::from_graph_document(serde_json::json!({
         "nodes": [{"name": "camera", "type": a_registered_camera_class()}],
         "links": [{
@@ -312,7 +312,7 @@ fn a_link_end_carrying_a_key_it_is_not_written_with_is_refused_naming_the_keys_o
 fn an_empty_graph_is_valid() {
     let graph = GraphSnapshot::from_json_str(r#"{"nodes": []}"#).unwrap();
 
-    assert!(graph.validate(&NodeTypesOneStreamResolves::new()).is_ok());
+    assert!(graph.validate(&NodeTypesOneProjectResolves::new()).is_ok());
     assert!(graph.links.is_empty());
 }
 
@@ -362,9 +362,9 @@ const IMAGE_SOURCE_CLASS_FOR_THE_INTERFACE_TESTS: &str = "graph_snapshot_tests:I
 
 const PACKETS_SINK_CLASS_FOR_THE_INTERFACE_TESTS: &str = "graph_snapshot_tests:PacketsSink";
 
-fn node_types_with_an_image_source_and_a_packets_sink() -> NodeTypesOneStreamResolves {
+fn node_types_with_an_image_source_and_a_packets_sink() -> NodeTypesOneProjectResolves {
     use crate::core::descriptors::PortDescriptor;
-    let node_types = NodeTypesOneStreamResolves::new();
+    let node_types = NodeTypesOneProjectResolves::new();
     for (short_name, import_path, port) in [
         (
             "ImageSource",
@@ -400,7 +400,7 @@ fn node_types_with_an_image_source_and_a_packets_sink() -> NodeTypesOneStreamRes
             descriptor.with_input(port)
         };
         node_types
-            .register_a_type_described_in_this_streams_node_interpreter(
+            .register_a_type_described_in_this_projects_node_interpreter(
                 descriptor,
                 crate::core::nodes::HowANodeOfADescribedTypeRuns::AsANodeItsConstructorBuilds(
                     Box::new(|_node| Err(Error::NotSupported("never constructed".into()))),
@@ -554,7 +554,7 @@ fn a_variable_set_from_an_interface_port_other_than_a_graph_inputs_value_is_refu
 #[test]
 fn removing_a_node_a_link_to_an_interface_or_variable_node_names_is_refused_naming_the_link() {
     let resolution = a_variable_set_from("encoded", "value")
-        .with_graph_only_nodes_resolved(&NodeTypesOneStreamResolves::new())
+        .with_graph_only_nodes_resolved(&NodeTypesOneProjectResolves::new())
         .expect("resolves");
     let graph_only_nodes = &resolution.graph_only_nodes_as_drawn;
     let refusal = graph_only_nodes
@@ -610,10 +610,10 @@ fn a_graph_with_groups_compiles_to_the_graph_it_compiles_to_without_them() {
             .unwrap();
 
     let grouped_resolved = grouped
-        .with_graph_only_nodes_resolved(&NodeTypesOneStreamResolves::new())
+        .with_graph_only_nodes_resolved(&NodeTypesOneProjectResolves::new())
         .unwrap();
     let ungrouped_resolved = ungrouped
-        .with_graph_only_nodes_resolved(&NodeTypesOneStreamResolves::new())
+        .with_graph_only_nodes_resolved(&NodeTypesOneProjectResolves::new())
         .unwrap();
 
     assert_eq!(
@@ -688,7 +688,7 @@ fn a_node_of_a_type_taking_no_config_opens_exposing_none_of_the_fields_it_was_sa
         ]
     }))
     .unwrap();
-    let node_types = NodeTypesOneStreamResolves::new();
+    let node_types = NodeTypesOneProjectResolves::new();
 
     graph
         .validate(&node_types)

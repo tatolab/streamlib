@@ -22,11 +22,11 @@ fn compiled_to(evaluate_entry: ModuleHostTableFunctionNodeEvaluateEntry) -> Py<P
     })
 }
 
-fn a_stream_clock_the_test_sets() -> (Arc<AtomicI64>, Box<dyn Fn() -> i64 + Send + Sync>) {
-    let stream_time_ns = Arc::new(AtomicI64::new(0));
-    let read_by_the_island = Arc::clone(&stream_time_ns);
+fn a_project_clock_the_test_sets() -> (Arc<AtomicI64>, Box<dyn Fn() -> i64 + Send + Sync>) {
+    let project_time_ns = Arc::new(AtomicI64::new(0));
+    let read_by_the_island = Arc::clone(&project_time_ns);
     (
-        stream_time_ns,
+        project_time_ns,
         Box::new(move || read_by_the_island.load(Ordering::SeqCst)),
     )
 }

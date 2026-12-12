@@ -245,11 +245,11 @@ impl PinType {
             }
             Self::NodeReference { .. } => "a node reference, `{\"node\": \"<name>\"}`".to_owned(),
             Self::PinTypeChoice { .. } => match self.the_pin_types_a_choice_takes() {
-                Some(PinTypesAChoiceTakes::OneOfTheBundlesItsStreamDeclares([])) => {
+                Some(PinTypesAChoiceTakes::OneOfTheBundlesItsProjectDeclares([])) => {
                     "one of the bundles its project's node types declare, and they declare none"
                         .to_owned()
                 }
-                Some(PinTypesAChoiceTakes::OneOfTheBundlesItsStreamDeclares(bundles)) => format!(
+                Some(PinTypesAChoiceTakes::OneOfTheBundlesItsProjectDeclares(bundles)) => format!(
                     "one of the bundles its project's node types declare: {}",
                     bundles
                         .iter()
@@ -304,9 +304,9 @@ impl PinType {
             Self::PinTypeChoice { .. } => match self.the_pin_types_a_choice_takes() {
                 Some(
                     PinTypesAChoiceTakes::OneOf([first, ..])
-                    | PinTypesAChoiceTakes::OneOfTheBundlesItsStreamDeclares([first, ..]),
+                    | PinTypesAChoiceTakes::OneOfTheBundlesItsProjectDeclares([first, ..]),
                 ) => serde_json::to_value(first).unwrap_or(Value::Null),
-                Some(PinTypesAChoiceTakes::OneOfTheBundlesItsStreamDeclares([])) => Value::Null,
+                Some(PinTypesAChoiceTakes::OneOfTheBundlesItsProjectDeclares([])) => Value::Null,
                 _ => json!({ "type": "float" }),
             },
             Self::Texture { .. }

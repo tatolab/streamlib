@@ -13,7 +13,7 @@ use crate::core::compiler::compiler_ops::node_interpreter_spawn_host::{
     run_a_child_process_to_its_exit_within_handing_on_its_standard_error_lines,
 };
 use crate::core::error::Error;
-use crate::core::runtime::streams_loaded_in_this_runtime::each_projects_action_queue::ProjectActionVenvSyncReport;
+use crate::core::runtime::projects_loaded_in_this_runtime::each_projects_action_queue::ProjectActionVenvSyncReport;
 use crate::core::runtime::what_interrupted_a_load;
 use streamlib_consumer_rhi::runtime_unit_layout::carried_python_downloads_metadata_file_in;
 

@@ -145,7 +145,7 @@ impl VideoToolboxVideoDecoder {
             frames_discarded_awaiting_a_group_start = self
                 .group_entry_gate
                 .media_frames_discarded_awaiting_a_group_start(),
-            stream_entries = self.group_entry_gate.group_starts_entered_at(),
+            project_entries = self.group_entry_gate.group_starts_entered_at(),
             "{}: stopped",
             self.node.node_type_name
         );

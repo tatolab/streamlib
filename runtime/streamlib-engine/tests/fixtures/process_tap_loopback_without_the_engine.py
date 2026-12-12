@@ -191,7 +191,7 @@ def play_and_record_through_a_process_tap(signal, rate: int, speaker, mute_behav
     scope_output = coreaudio_hal_devices.PROPERTY_SCOPE_OUTPUT
     scope_input = coreaudio_hal_devices.PROPERTY_SCOPE_INPUT
     _require_32_bit_float(
-        coreaudio_hal_devices.stream_virtual_formats(speaker.object_id, scope_output),
+        coreaudio_hal_devices.project_virtual_formats(speaker.object_id, scope_output),
         f"{speaker.uid}'s output",
     )
     played = numpy.concatenate(
@@ -220,7 +220,7 @@ def play_and_record_through_a_process_tap(signal, rate: int, speaker, mute_behav
                 "read the tap through"
             )
         _require_32_bit_float(
-            coreaudio_hal_devices.stream_virtual_formats(aggregate.object_id, scope_input),
+            coreaudio_hal_devices.project_virtual_formats(aggregate.object_id, scope_input),
             f"{aggregate_device_uid}'s input",
         )
         capture_rate = int(aggregate.nominal_sample_rate)

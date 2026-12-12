@@ -701,7 +701,7 @@ impl From<TextureReadbackError> for Error {
 
 /// Convenience for callers that already work in `Result<T, Error>`.
 impl VulkanTextureReadback {
-    pub fn new_into_stream_error(
+    pub fn new_into_project_error(
         vulkan_device: &Arc<HostVulkanDevice>,
         descriptor: &TextureReadbackDescriptor<'_>,
     ) -> Result<Self> {

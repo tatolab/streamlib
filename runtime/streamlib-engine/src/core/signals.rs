@@ -926,7 +926,7 @@ mod tests {
             .expect("the record is written");
         assert!(crate::core::runtime::register_a_helper_process_group(
             helper_process_group,
-            crate::core::runtime::LoadedStreamTag::next_in_this_process()
+            crate::core::runtime::LoadedProjectTag::next_in_this_process()
                 .expect("a fresh stream tag")
         ));
 

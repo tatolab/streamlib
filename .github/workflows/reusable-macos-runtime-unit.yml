@@ -161,7 +161,7 @@ jobs:
 
       - name: The scaffolded stream runs on the driver the lend carries
         run: >-
-          bash scripts/check_scaffolded_stream_runs_on_the_driver_the_macos_lend_carries.sh
+          bash scripts/check_scaffolded_project_runs_on_the_driver_the_macos_lend_carries.sh
           "$GITHUB_WORKSPACE/target/tatolab-runtime" sdk/tatolab-sdk/dist
           "$RUNNER_TEMP/tatolab-h264-dist"
 

@@ -175,7 +175,7 @@ fn a_conversion_that_supplies_no_cast_gives_way_to_the_default_saying_so() {
     assert_eq!(
         retyped,
         SavedValueRetyped::TakesTheDefault(
-            WhyASavedValueTakesTheDefault::TheConversionRunsOnlyInAStartedStream(
+            WhyASavedValueTakesTheDefault::TheConversionRunsOnlyInAStartedProject(
                 NodeClassImportPath::of_built_in_node("SweepPosition")
             )
         )

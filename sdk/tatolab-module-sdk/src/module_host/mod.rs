@@ -353,10 +353,10 @@ impl ModuleHost {
     /// The time on the node's stream clock at `machine_instant_ns`, a reading
     /// of [`ModuleHost::monotonic_now_ns`]'s clock such as a device's capture
     /// stamp.
-    pub fn stream_time_ns_of_a_machine_instant(&self, machine_instant_ns: i64) -> i64 {
+    pub fn project_time_ns_of_a_machine_instant(&self, machine_instant_ns: i64) -> i64 {
         // SAFETY: the node host is retained by `self`.
         unsafe {
-            (self.module_host_table.stream_time_ns_of_a_machine_instant)(
+            (self.module_host_table.project_time_ns_of_a_machine_instant)(
                 self.module_host_table.node_host,
                 machine_instant_ns,
             )

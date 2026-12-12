@@ -161,7 +161,7 @@ def test_a_node_function_with_two_streams_in_is_refused():
         ) -> None: ...
 
 
-def test_a_value_input_beside_the_stream_is_not_counted():
+def test_a_value_input_beside_the_project_is_not_counted():
     """Mental-revert: count a value input as an input taking a wire, and an encoder with a bitrate
     is no conversion."""
     assert getattr(H264EncoderStatingItsMetaAbove, NODE_DECLARATION_CONVERSION_STAMP) is True

@@ -69,7 +69,7 @@ impl InputMailboxesInner {
     pub fn queue_a_trigger_fire_now(&self, port: &str) -> Result<()> {
         self.queue_a_trigger_fire(
             port,
-            crate::core::context::stream_time_now_ns_on(self.stream_clock.get().map(Arc::as_ref)),
+            crate::core::context::project_time_now_ns_on(self.project_clock.get().map(Arc::as_ref)),
         )
     }
 

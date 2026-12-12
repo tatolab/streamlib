@@ -23,8 +23,8 @@ from agent_loop_script_runner import (
 )
 from cli_launch_projects import NODE_READY_TIMEOUT_SECONDS
 from conftest import TatolabdUnderTest
-from stream_runs_on_tatolabd import TatolabRunOfAProject
-from test_cli_launch import STREAM_WITH_ONE_TEST_PATTERN_SOURCE
+from project_runs_on_tatolabd import TatolabRunOfAProject
+from test_cli_launch import PROJECT_WITH_ONE_TEST_PATTERN_SOURCE
 
 pytestmark = pytest.mark.requires_gpu
 
@@ -172,7 +172,7 @@ export default class InputValueInWords extends HTMLElement implements InputContr
 AGENT_LOOP_PROJECT_FILES = {
     "nodes/__init__.py": "",
     "nodes/clamp.py": CLAMP_SOURCE,
-    "stream.py": STREAM_WITH_ONE_TEST_PATTERN_SOURCE,
+    "stream.py": PROJECT_WITH_ONE_TEST_PATTERN_SOURCE,
     **{
         f"{PROJECT_INSTALLED_EXTENSION_SDK}/{kit_file}": text
         for kit_file, text in STAND_IN_EXTENSION_SDK_KIT_FILES.items()
@@ -193,7 +193,7 @@ def test_an_agent_loop_script_plays_through_on_a_runtime_unit(
     script = load_agent_loop_script(script_path)
     project_directory = make_tatolab_project(AGENT_LOOP_PROJECT_FILES)
     tatolabd = start_tatolabd()
-    tatolab_run = tatolabd.run_stream(
+    tatolab_run = tatolabd.run_project(
         TatolabRunOfAProject(working_directory=project_directory)
     )
     tatolab_run.await_loaded(timeout=NODE_READY_TIMEOUT_SECONDS)

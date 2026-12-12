@@ -16,8 +16,8 @@ const TINT_UUID: &str = "6f0a1c52-3d0e-4c1b-9a43-6a0c1f8f0a04";
 const TINT_NODE_TYPE: &str = "looks.nodes:Tint";
 
 /// A stream that described `Tint`, whose `reads_radius_of` input alone holds a node reference.
-fn node_types_describing_a_tint_that_reads_a_radius_by_reference() -> NodeTypesOneStreamResolves {
-    let node_types = NodeTypesOneStreamResolves::new();
+fn node_types_describing_a_tint_that_reads_a_radius_by_reference() -> NodeTypesOneProjectResolves {
+    let node_types = NodeTypesOneProjectResolves::new();
     let descriptor = crate::core::descriptors::NodeDescriptor::new(
         crate::core::descriptors::NodeClassShortName::new("Tint").unwrap(),
         crate::core::descriptors::NodeClassImportPath::new(TINT_NODE_TYPE).unwrap(),
@@ -47,7 +47,7 @@ fn node_types_describing_a_tint_that_reads_a_radius_by_reference() -> NodeTypesO
         .with_input_mode(crate::core::descriptors::NodeInputMode::WireOrValue),
     );
     node_types
-        .register_a_type_described_in_this_streams_node_interpreter(
+        .register_a_type_described_in_this_projects_node_interpreter(
             descriptor,
             crate::core::nodes::HowANodeOfADescribedTypeRuns::AsANodeItsConstructorBuilds(
                 Box::new(|_node| Err(Error::NotSupported("never constructed".into()))),
@@ -690,10 +690,10 @@ fn a_drawn_link_into_a_fragment_says_what_any_running_link_it_stands_for_convert
 /// Mental-revert: rendering a placed stream with only the Inputs its stream declares, as before,
 /// lists no `stream` input, so the stream it places reads no value on it.
 #[test]
-fn a_placed_stream_renders_its_stream_setting_as_an_input_reading_the_asset_it_places() {
+fn a_placed_comp_renders_its_comp_setting_as_an_input_reading_the_asset_it_places() {
     let placed_asset = serde_json::json!({"asset": "0b8f6f2e-9a51-4d3c-8f0e-2f6b4c1d7a10"});
     let mut graph = a_camera_through_look_holding_soft_into_a_display();
-    graph["nodes"][1]["type"] = serde_json::json!(STREAM_FRAGMENT_NODE_TYPE);
+    graph["nodes"][1]["type"] = serde_json::json!(COMP_NODE_TYPE);
     graph["nodes"][1]["input_values"] = serde_json::json!({"comp": placed_asset});
     let flattening = flattened(graph).expect("flattens");
     let mut render = a_render_of(&flattening.graph_the_runtime_runs);
@@ -730,7 +730,7 @@ fn a_placed_stream_renders_its_stream_setting_as_an_input_reading_the_asset_it_p
 /// `look` as a placed stream whose own `GraphInput` declares its Input as `input_port`.
 fn a_placed_look_whose_input_is_named(input_port: &str) -> serde_json::Value {
     let mut graph = a_camera_through_look_holding_soft_into_a_display();
-    graph["nodes"][1]["type"] = serde_json::json!(STREAM_FRAGMENT_NODE_TYPE);
+    graph["nodes"][1]["type"] = serde_json::json!(COMP_NODE_TYPE);
     graph["nodes"][1]["input_values"] =
         serde_json::json!({"comp": {"asset": "0b8f6f2e-9a51-4d3c-8f0e-2f6b4c1d7a10"}});
     graph["nodes"][1]["fragment"]["nodes"][0]["input_values"]["port"] =
@@ -742,7 +742,7 @@ fn a_placed_look_whose_input_is_named(input_port: &str) -> serde_json::Value {
 /// Mental-revert: without the refusal the placed stream flattens, and a link into its Input
 /// `stream` also marks its `stream` setting as fed by that link.
 #[test]
-fn a_placed_stream_whose_input_is_named_like_its_stream_setting_is_refused_naming_both() {
+fn a_placed_comp_whose_input_is_named_like_its_comp_setting_is_refused_naming_both() {
     for input_port in ["comp", "Comp"] {
         let refusal = flattened(a_placed_look_whose_input_is_named(input_port))
             .expect_err("an Input named like the placed stream's setting is refused")

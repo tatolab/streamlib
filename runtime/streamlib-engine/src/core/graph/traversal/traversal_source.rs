@@ -6,7 +6,7 @@
 use std::collections::HashSet;
 
 use crate::core::graph::{GraphNode, Link, NodeRunId};
-use crate::core::nodes::NodeTypesOneStreamResolves;
+use crate::core::nodes::NodeTypesOneProjectResolves;
 
 use petgraph::graph::{DiGraph, EdgeIndex, NodeIndex};
 
@@ -40,8 +40,8 @@ pub struct LinkTraversal<'a> {
 /// Entry point for mutable graph traversals.
 pub struct TraversalSourceMut<'a> {
     pub(in crate::core::graph::traversal) graph: &'a mut DiGraph<GraphNode, Link>,
-    pub(in crate::core::graph::traversal) node_types_this_stream_resolves:
-        &'a NodeTypesOneStreamResolves,
+    pub(in crate::core::graph::traversal) node_types_this_project_resolves:
+        &'a NodeTypesOneProjectResolves,
     pub(in crate::core::graph::traversal) node_names_the_graph_only_nodes_hold: &'a HashSet<String>,
 }
 
@@ -49,12 +49,12 @@ impl<'a> TraversalSourceMut<'a> {
     /// Create a new mutable traversal source for the given graph.
     pub(in crate::core::graph) fn new(
         graph: &'a mut DiGraph<GraphNode, Link>,
-        node_types_this_stream_resolves: &'a NodeTypesOneStreamResolves,
+        node_types_this_project_resolves: &'a NodeTypesOneProjectResolves,
         node_names_the_graph_only_nodes_hold: &'a HashSet<String>,
     ) -> Self {
         Self {
             graph,
-            node_types_this_stream_resolves,
+            node_types_this_project_resolves,
             node_names_the_graph_only_nodes_hold,
         }
     }

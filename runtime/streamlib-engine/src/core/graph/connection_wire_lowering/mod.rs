@@ -21,7 +21,7 @@ use crate::core::graph::graph_snapshot::{
 };
 use crate::core::graph::{GraphNodePorts, PortInfo, cast_exposed_name_to_url_safe};
 use crate::core::json_schema::{GraphResponse, LinkOutput, LinkPortRefOutput};
-use crate::core::nodes::NodeTypesOneStreamResolves;
+use crate::core::nodes::NodeTypesOneProjectResolves;
 use crate::core::{Error, PortDirection, Result};
 
 #[cfg(test)]
@@ -47,7 +47,7 @@ impl GraphSnapshot {
     /// its output is no port of its node, and when a second wire ends at the same input.
     pub fn with_connection_wires_lowered(
         &self,
-        node_types: &NodeTypesOneStreamResolves,
+        node_types: &NodeTypesOneProjectResolves,
     ) -> Result<(GraphSnapshot, ConnectionWiresAsDrawn)> {
         let mut ports_of_each_node_by_cast: HashMap<String, (Vec<PortInfo>, Vec<PortInfo>)> =
             HashMap::new();
@@ -153,7 +153,7 @@ impl GraphSnapshot {
     /// node: as a link of a graph document naming a port its node does not have is refused.
     fn the_refusal_of_a_wire_from_no_output(
         &self,
-        node_types: &NodeTypesOneStreamResolves,
+        node_types: &NodeTypesOneProjectResolves,
         link: &GraphSnapshotLink,
     ) -> Error {
         let no_output = || {

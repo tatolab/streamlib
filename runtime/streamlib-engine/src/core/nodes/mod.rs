@@ -22,9 +22,9 @@ mod node_type_ports_described_on_the_wire_tests;
 mod node_types_of_the_graph_itself;
 #[cfg(test)]
 mod node_types_of_the_graph_itself_tests;
-mod node_types_one_stream_resolves;
+mod node_types_one_project_resolves;
 mod out_of_process_link_wire_reply;
-mod placed_stream_node_type;
+mod placed_comp_node_type;
 mod project_view_node;
 pub use crate::core::graph::{NodeState, NodeStateComponent};
 
@@ -64,16 +64,18 @@ pub(crate) use node_types_of_the_graph_itself::{
     refuse_a_link_into_a_setting_of_a_node_of_the_graph_itself,
     the_settings_of_a_node_type_of_the_graph_itself,
 };
-pub(crate) use node_types_one_stream_resolves::{
+pub(crate) use node_types_one_project_resolves::{
     HowANodeOfADescribedTypeRuns, chooses_among_the_bundles_its_project_declares,
 };
-pub use node_types_one_stream_resolves::{InstalledModuleOfANodeType, NodeTypesOneStreamResolves};
+pub use node_types_one_project_resolves::{
+    InstalledModuleOfANodeType, NodeTypesOneProjectResolves,
+};
 pub(crate) use out_of_process_link_wire_reply::{
     LinksAwaitingTheirOutOfProcessWireReply, OutOfProcessCommandId, OutOfProcessLinkWireAnswerNoted,
 };
 pub use out_of_process_link_wire_reply::{OutOfProcessLinkWireOutcome, OutOfProcessLinkWireReply};
-pub(crate) use placed_stream_node_type::{
-    the_setting_of_a_placed_stream_named, the_settings_of_a_placed_stream,
+pub(crate) use placed_comp_node_type::{
+    the_setting_of_a_placed_comp_named, the_settings_of_a_placed_comp,
 };
 pub use project_view_node::VIEW_NODE_ARRAY_OUTPUT_ATTRIBUTE_NAME;
 pub(crate) use project_view_node::{

@@ -10,13 +10,13 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use streamlib_project_repository::{
-    StreamGraphDocument, StreamGraphDocumentLink, StreamGraphDocumentNode,
+    CompGraphDocument, CompGraphDocumentLink, CompGraphDocumentNode,
 };
 
 use super::link_ends_this_graph_cannot_take::{
     refuse_a_destination_this_graph_cannot_take, refuse_a_source_this_graph_cannot_take,
 };
-use super::{LiveGraphChangeOnOneStream, announce_or_hold, commit_live_graph_change};
+use super::{LiveGraphChangeOnOneComp, announce_or_hold, commit_live_graph_change};
 use crate::core::compiler::compiler_ops::function_node_island::{
     link_in, refuse_a_link_an_island_cannot_take,
     refuse_a_link_feeding_an_island_into_the_app_process,
@@ -34,9 +34,9 @@ use crate::core::graph::{
     cast_exposed_name_to_url_safe, refuse_a_link_its_pin_types_refuse,
     the_verdict_on_a_link_between_typed_ends,
 };
-use crate::core::nodes::{NodeSpec, NodeTypesOneStreamResolves};
+use crate::core::nodes::{NodeSpec, NodeTypesOneProjectResolves};
 use crate::core::pubsub::RuntimeEvent;
-use crate::core::runtime::streams_loaded_in_this_runtime::stream_graph_operation_applied_live::runs_as_no_node_of_its_own;
+use crate::core::runtime::projects_loaded_in_this_runtime::comp_graph_operation_applied_live::runs_as_no_node_of_its_own;
 use crate::core::runtime::{ANodeNotBuilt, WhatALiveConnectMakesOfALink};
 use crate::core::{Error, InputLinkPortRef, OutputLinkPortRef, PortDirection, Result};
 use crate::iceoryx2::ChannelName;
@@ -93,13 +93,13 @@ impl ALinkConnectedOrSetAside {
     fields(from = %from, to = %to),
 )]
 pub(in crate::core::runtime) async fn connect_impl(
-    live_graph_change: LiveGraphChangeOnOneStream,
+    live_graph_change: LiveGraphChangeOnOneComp,
     from: OutputLinkPortRef,
     to: InputLinkPortRef,
     a_link_connected: ALinkConnected,
     when_the_engine_cannot_wire_it: WhenTheEngineCannotWireALink,
 ) -> Result<ALinkConnectedOrSetAside> {
-    let LiveGraphChangeOnOneStream {
+    let LiveGraphChangeOnOneComp {
         compiler,
         live,
         stream,
@@ -233,7 +233,7 @@ fn the_verdict_of_ends_held_in(
     match the_verdict_a_connect_made_now_takes(graph, from.clone(), to.clone()) {
         Ok(verdict) => Ok(verdict),
         Err(refusal @ Error::PinLinkRefused(_)) => {
-            let conversions = graph.node_types_this_stream_resolves().pin_conversions();
+            let conversions = graph.node_types_this_project_resolves().pin_conversions();
             let Some(verdict) =
                 the_verdict_on_a_link_between_typed_ends(graph, &from, &to, &conversions)
             else {
@@ -663,9 +663,9 @@ impl Drop for NodeHeldForOneJudgment<'_> {
 /// as no node of its own, or one that is not built, such as one whose type is not described, is
 /// judged only as it is made; one reaching a node the level does not hold is refused.
 pub(in crate::core::runtime) fn what_a_connect_makes_of_each_link_at_a_placed_level(
-    node_types: &Arc<NodeTypesOneStreamResolves>,
-    level: &StreamGraphDocument,
-    links: &[StreamGraphDocumentLink],
+    node_types: &Arc<NodeTypesOneProjectResolves>,
+    level: &CompGraphDocument,
+    links: &[CompGraphDocumentLink],
 ) -> Vec<Result<WhatALiveConnectMakesOfALink>> {
     let (mut graph, node_of_each_node) = the_graph_a_placed_level_runs_as(node_types, level);
     let end = |node: uuid::Uuid| match node_of_each_node.get(&node) {
@@ -725,8 +725,8 @@ impl NodeOfAPlacedLevel {
 /// its own and whose type `node_types` describes, built, and each link of the level between two
 /// built nodes, as a saved graph holds it.
 fn the_graph_a_placed_level_runs_as(
-    node_types: &Arc<NodeTypesOneStreamResolves>,
-    level: &StreamGraphDocument,
+    node_types: &Arc<NodeTypesOneProjectResolves>,
+    level: &CompGraphDocument,
 ) -> (Graph, HashMap<uuid::Uuid, NodeOfAPlacedLevel>) {
     let mut graph = Graph::new_resolving_node_types_through(Arc::clone(node_types));
     let mut node_of_each_node = HashMap::new();
@@ -762,8 +762,8 @@ fn the_graph_a_placed_level_runs_as(
 /// type is not described or a load would not add it.
 fn the_node_a_placed_level_builds(
     graph: &mut Graph,
-    node_types: &NodeTypesOneStreamResolves,
-    node: &StreamGraphDocumentNode,
+    node_types: &NodeTypesOneProjectResolves,
+    node: &CompGraphDocumentNode,
 ) -> std::result::Result<NodeRunId, ANodeNotBuilt> {
     let not_built = |why: String| ANodeNotBuilt {
         node_name: node.name.clone(),

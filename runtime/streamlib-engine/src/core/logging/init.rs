@@ -398,7 +398,7 @@ fn build_components(
         pretty_log_mirror_sink,
     });
 
-    let layer = JsonlSinkLayer::feeding_a_drain_worker_that_writes_stream_log_files(
+    let layer = JsonlSinkLayer::feeding_a_drain_worker_that_writes_project_log_files(
         worker.record_queue.clone(),
         tunables,
     );

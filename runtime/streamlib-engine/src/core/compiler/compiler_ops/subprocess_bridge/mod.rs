@@ -484,11 +484,11 @@ impl SubprocessBridge {
 
     /// Wrap a socketpair parent end and spawn the reader thread, the escalate
     /// worker and the kernel build worker, which dispatch against `sandbox` and
-    /// what the helper's node reaches; with `native_escalate_stream`, a second worker
+    /// what the helper's node reaches; with `native_escalate_project`, a second worker
     /// answers the helper's native code over it, against the same registry.
     pub(crate) fn new(
         stream: UnixStream,
-        native_escalate_stream: Option<UnixStream>,
+        native_escalate_project: Option<UnixStream>,
         sandbox: GpuContextLimitedAccess,
         node_run_id: String,
         what_the_node_reaches: WhatAHelperPlacedNodeReaches,
@@ -530,16 +530,16 @@ impl SubprocessBridge {
             lifecycle_tx,
         )?;
         let (native_escalate_socket_for_shutting_down, native_escalate_worker_thread) =
-            match native_escalate_stream {
-                Some(native_escalate_stream) => {
+            match native_escalate_project {
+                Some(native_escalate_project) => {
                     let socket_for_shutting_down =
-                        native_escalate_stream.try_clone().map_err(|e| {
+                        native_escalate_project.try_clone().map_err(|e| {
                             Error::Runtime(format!(
                                 "failed to clone the native escalate socket for shutdown: {e}"
                             ))
                         })?;
                     let worker = spawn_the_native_escalate_worker(
-                        native_escalate_stream,
+                        native_escalate_project,
                         Arc::clone(&parent_side),
                         escalate_request_dispatch,
                     )?;

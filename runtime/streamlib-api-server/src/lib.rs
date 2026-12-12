@@ -3,9 +3,12 @@
 
 mod asset_media_facts_reads;
 mod axum_router_served_until_stopped;
+mod comp_graph_drops_raises_and_link_states;
+mod comp_graph_transaction_executor;
 mod control_json_rpc_adapter;
 mod control_operation_dispatcher;
-mod control_operations_on_loaded_streams;
+mod control_operations_on_comp_graph_history;
+mod control_operations_on_loaded_projects;
 mod control_operations_on_new_projects;
 mod control_operations_on_node_type_groups;
 mod control_operations_on_node_types;
@@ -17,7 +20,6 @@ mod control_operations_on_project_dependencies;
 mod control_operations_on_project_files;
 mod control_operations_on_project_node_types;
 mod control_operations_on_project_views;
-mod control_operations_on_stream_graph_history;
 mod control_operations_on_the_projects_ocio;
 #[cfg(test)]
 mod control_plane_stub_support;
@@ -46,13 +48,11 @@ mod one_control_call_answered;
 #[cfg(test)]
 mod project_asset_tools_tests;
 mod project_node_types_followed_for_changes;
+#[cfg(test)]
+mod project_tools_over_a_real_engine_tests;
 mod refusal_code_and_place;
-mod stream_graph_drops_raises_and_link_states;
-mod stream_graph_transaction_executor;
 #[cfg(test)]
-mod stream_tools_over_a_real_engine_tests;
-#[cfg(test)]
-mod two_streams_in_one_engine_tests;
+mod two_projects_in_one_engine_tests;
 
 pub use local_api_served_for_an_engine::{
     LocalApiServedForAnEngine, serve_the_local_api_for_an_engine,

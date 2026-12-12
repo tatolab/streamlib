@@ -16,7 +16,7 @@ import pytest
 from conftest import TatolabdUnderTest
 from local_api_client import LocalApiClient
 from runtime_process_under_test import ENGINE_STARTED_LOG_LINE
-from stream_runs_on_tatolabd import TatolabRunOfAProject
+from project_runs_on_tatolabd import TatolabRunOfAProject
 
 pytestmark = pytest.mark.requires_gpu
 
@@ -170,7 +170,7 @@ def node_named(graph: "dict[str, Any]", name: str) -> "dict[str, Any]":
 
 
 @dataclass(frozen=True)
-class LossCountingStreamRunning:
+class LossCountingProjectRunning:
     """The loss-counting stream, run on this test's `tatolabd`."""
 
     tatolabd: TatolabdUnderTest
@@ -187,7 +187,7 @@ class LossCountingStreamRunning:
 
 
 def await_metrics_satisfying(
-    loss_counting_stream: LossCountingStreamRunning,
+    loss_counting_stream: LossCountingProjectRunning,
     name: str,
     satisfied: "Callable[[dict[str, Any]], bool]",
     awaited: str,
@@ -208,7 +208,7 @@ def await_metrics_satisfying(
 
 def launch_the_loss_counting_node(
     make_tatolab_project: "Callable[..., Any]", start_tatolabd: "Callable[..., TatolabdUnderTest]"
-) -> LossCountingStreamRunning:
+) -> LossCountingProjectRunning:
     project_directory = make_tatolab_project(
         {
             "nodes/__init__.py": "",
@@ -221,12 +221,12 @@ def launch_the_loss_counting_node(
             "STREAMLIB_MAX_PAYLOAD_BYTES_PER_CHANNEL_UNTRUSTED_SESSION": str(HELPER_LINK_CEILING_BYTES)
         },
     )
-    tatolab_run = tatolabd.run_stream(
+    tatolab_run = tatolabd.run_project(
         TatolabRunOfAProject(working_directory=project_directory)
     )
     project_id = tatolab_run.await_loaded()["project_id"]
     tatolabd.await_stderr_containing(ENGINE_STARTED_LOG_LINE)
-    return LossCountingStreamRunning(
+    return LossCountingProjectRunning(
         tatolabd=tatolabd, local_api=tatolabd.local_api_client(), project_id=project_id
     )
 

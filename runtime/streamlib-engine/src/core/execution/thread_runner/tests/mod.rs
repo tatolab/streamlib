@@ -50,23 +50,23 @@ fn run_reactive_scheduling_loop_calling_on_process(
     shutdown_wake_fd: Option<OwnedFd>,
     mut on_process: impl FnMut(),
 ) {
-    let stream_clock = ProjectClock::starting_now(crate::core::context::ProjectClockSpec::Real);
+    let project_clock = ProjectClock::starting_now(crate::core::context::ProjectClockSpec::Real);
     let step_progress = StepProgressOfOneNode::default();
     let mut host = NodeSchedulingLoopHostOnAnEngineThread {
         node,
         shutdown_rx,
         shutdown_wake_fd,
-        stream_clock: &stream_clock,
+        project_clock: &project_clock,
         step_progress: &step_progress,
         process: |_counted_on_the_step_ledger| on_process(),
     };
     run_reactive_scheduling_loop("Preactive-scheduling", &mut host);
 }
 
-/// Wait on `stream_clock` for `deadline_ns` the way a continuous loop does,
+/// Wait on `project_clock` for `deadline_ns` the way a continuous loop does,
 /// on an engine thread's host over `shutdown_rx`.
-fn wait_for_stream_time_or_shutdown(
-    stream_clock: &ProjectClock,
+fn wait_for_project_time_or_shutdown(
+    project_clock: &ProjectClock,
     deadline_ns: i64,
     shutdown_rx: &crossbeam_channel::Receiver<()>,
     stops_waiting_early: impl Fn() -> bool,
@@ -77,11 +77,11 @@ fn wait_for_stream_time_or_shutdown(
         node: &node,
         shutdown_rx,
         shutdown_wake_fd: None,
-        stream_clock,
+        project_clock,
         step_progress: &step_progress,
         process: |_| {},
     };
-    wait_for_a_deadline_or_a_control(&mut host, stream_clock, deadline_ns, stops_waiting_early)
+    wait_for_a_deadline_or_a_control(&mut host, project_clock, deadline_ns, stops_waiting_early)
 }
 
 fn listener_fd_of(listener: &iceoryx2::port::listener::Listener<ipc_threadsafe::Service>) -> i32 {
@@ -735,13 +735,14 @@ fn a_real_time_loop_whose_runs_take_17_ms_of_a_16_ms_interval_runs_near_59_a_sec
     let run_starts_noted_by_the_loop = Arc::clone(&run_starts);
     let loop_thread = std::thread::spawn(move || {
         let node = Arc::new(Mutex::new(a_mock_output_only_node()));
-        let stream_clock = ProjectClock::starting_now(crate::core::context::ProjectClockSpec::Real);
+        let project_clock =
+            ProjectClock::starting_now(crate::core::context::ProjectClockSpec::Real);
         let step_progress = StepProgressOfOneNode::default();
         let mut host = NodeSchedulingLoopHostOnAnEngineThread {
             node: &node,
             shutdown_rx: &shutdown_receiver,
             shutdown_wake_fd: Some(shutdown_wake_fd),
-            stream_clock: &stream_clock,
+            project_clock: &project_clock,
             step_progress: &step_progress,
             process: |_| {
                 run_starts_noted_by_the_loop.lock().push(Instant::now());
@@ -775,7 +776,7 @@ fn a_real_time_loop_whose_runs_take_17_ms_of_a_16_ms_interval_runs_near_59_a_sec
     );
 }
 
-fn a_scaled_stream_clock(scale: f64) -> ProjectClock {
+fn a_scaled_project_clock(scale: f64) -> ProjectClock {
     ProjectClock::starting_now(crate::core::context::ProjectClockSpec::Scaled {
         scale,
         step_ns: crate::core::context::DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS,
@@ -783,26 +784,30 @@ fn a_scaled_stream_clock(scale: f64) -> ProjectClock {
 }
 
 #[test]
-fn a_wait_on_a_half_speed_stream_takes_twice_the_stream_time_on_the_machine_clock() {
-    let stream_clock = a_scaled_stream_clock(0.5);
+fn a_wait_on_a_half_speed_project_takes_twice_the_project_time_on_the_machine_clock() {
+    let project_clock = a_scaled_project_clock(0.5);
     let (_shutdown_tx, shutdown_rx) = crossbeam_channel::unbounded::<()>();
     let machine_started = Instant::now();
-    let deadline_stream_ns = stream_clock.now_ns() + 20_000_000;
+    let deadline_project_ns = project_clock.now_ns() + 20_000_000;
 
-    let outcome =
-        wait_for_stream_time_or_shutdown(&stream_clock, deadline_stream_ns, &shutdown_rx, || false);
+    let outcome = wait_for_project_time_or_shutdown(
+        &project_clock,
+        deadline_project_ns,
+        &shutdown_rx,
+        || false,
+    );
 
     assert_eq!(outcome, ContinuousLoopWaitOutcome::DeadlineReached);
     assert!(machine_started.elapsed() >= Duration::from_millis(40));
-    assert!(stream_clock.now_ns() >= deadline_stream_ns);
+    assert!(project_clock.now_ns() >= deadline_project_ns);
 }
 
 #[test]
 fn a_rescale_reaches_a_wait_already_under_way() {
-    let stream_clock = Arc::new(a_scaled_stream_clock(0.001));
+    let project_clock = Arc::new(a_scaled_project_clock(0.001));
     let (_shutdown_tx, shutdown_rx) = crossbeam_channel::unbounded::<()>();
-    let deadline_stream_ns = stream_clock.now_ns() + 50_000_000;
-    let rescaling_clock = Arc::clone(&stream_clock);
+    let deadline_project_ns = project_clock.now_ns() + 50_000_000;
+    let rescaling_clock = Arc::clone(&project_clock);
     let rescaler = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(20));
         rescaling_clock
@@ -811,8 +816,12 @@ fn a_rescale_reaches_a_wait_already_under_way() {
     });
     let machine_started = Instant::now();
 
-    let outcome =
-        wait_for_stream_time_or_shutdown(&stream_clock, deadline_stream_ns, &shutdown_rx, || false);
+    let outcome = wait_for_project_time_or_shutdown(
+        &project_clock,
+        deadline_project_ns,
+        &shutdown_rx,
+        || false,
+    );
 
     rescaler.join().expect("the rescaling thread finishes");
     assert_eq!(outcome, ContinuousLoopWaitOutcome::DeadlineReached);
@@ -821,13 +830,13 @@ fn a_rescale_reaches_a_wait_already_under_way() {
 
 #[test]
 fn a_shutdown_ends_a_continuous_wait_before_its_deadline() {
-    let stream_clock = a_scaled_stream_clock(0.001);
+    let project_clock = a_scaled_project_clock(0.001);
     let (shutdown_tx, shutdown_rx) = crossbeam_channel::unbounded::<()>();
     shutdown_tx.send(()).expect("the shutdown channel is open");
 
-    let outcome = wait_for_stream_time_or_shutdown(
-        &stream_clock,
-        stream_clock.now_ns() + 1_000_000_000,
+    let outcome = wait_for_project_time_or_shutdown(
+        &project_clock,
+        project_clock.now_ns() + 1_000_000_000,
         &shutdown_rx,
         || false,
     );
@@ -857,12 +866,12 @@ fn a_node_that_wrote_a_kept_message_before_any_link() -> (
 }
 
 /// Run `scheduling_loop` on its own thread over an engine thread's host for `node` on a stream
-/// clock of `stream_clock_spec`, link the node's `out1` and connect a reader while the loop
+/// clock of `project_clock_spec`, link the node's `out1` and connect a reader while the loop
 /// idles, and answer what the reader read within `deadline`.
 fn what_a_reader_connected_while_the_loop_idles_reads(
     node: Arc<Mutex<NodeInstance>>,
     output_writer: &crate::iceoryx2::OutputWriterInner,
-    stream_clock_spec: crate::core::context::ProjectClockSpec,
+    project_clock_spec: crate::core::context::ProjectClockSpec,
     deadline: Duration,
     scheduling_loop: impl FnOnce(
         &mut NodeSchedulingLoopHostOnAnEngineThread<'_, fn(bool)>,
@@ -879,17 +888,17 @@ fn what_a_reader_connected_while_the_loop_idles_reads(
         .take_receiver()
         .expect("a fresh shutdown channel holds its receiver");
     let loop_thread = std::thread::spawn(move || {
-        let stream_clock = ProjectClock::starting_now(stream_clock_spec);
+        let project_clock = ProjectClock::starting_now(project_clock_spec);
         let step_progress = StepProgressOfOneNode::default();
         let mut host = NodeSchedulingLoopHostOnAnEngineThread {
             node: &node,
             shutdown_rx: &shutdown_receiver,
             shutdown_wake_fd: Some(shutdown_wake_fd),
-            stream_clock: &stream_clock,
+            project_clock: &project_clock,
             step_progress: &step_progress,
             process: (|_| {}) as fn(bool),
         };
-        scheduling_loop(&mut host, &stream_clock);
+        scheduling_loop(&mut host, &project_clock);
     });
 
     let channel = a_test_channel("runner/kept-message", 2);
@@ -962,7 +971,7 @@ fn a_continuous_loop_behind_the_step_barrier_sends_a_kept_message() {
         Duration::from_secs(5),
         |host, stepped_clock| {
             assert!(stepped_clock.runs_behind_the_step_barrier());
-            run_continuous_scheduling_loop_on_its_stream_clock(host, stepped_clock, 10);
+            run_continuous_scheduling_loop_on_its_project_clock(host, stepped_clock, 10);
         },
     );
     assert_eq!(received.as_deref(), Some(&b"the value"[..]));

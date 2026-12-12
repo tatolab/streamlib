@@ -15,11 +15,11 @@ import pytest
 
 from conftest import (
     NO_VULKAN_DRIVER_REFUSAL,
-    STREAM_UNLOAD_REMOVED_NODES_LOG_LINE_PATTERN,
+    PROJECT_UNLOAD_REMOVED_NODES_LOG_LINE_PATTERN,
     TATOLAB_RUN_TO_COMPLETION_TIMEOUT_SECONDS,
     PrivateMachineDirectories,
     StartedRuntimeProcesses,
-    StreamRunWithNoVulkanDriverOutcome,
+    ProjectRunWithNoVulkanDriverOutcome,
     TatolabCommandsOfThisTest,
     TatolabdUnderTest,
     environment_overlaid_with,
@@ -27,14 +27,14 @@ from conftest import (
 )
 from runtime_process_under_test import (
     ENGINE_STARTED_LOG_LINE,
-    STREAM_START_BEGAN_LOG_LINE_PATTERN,
+    PROJECT_START_BEGAN_LOG_LINE_PATTERN,
     RuntimeProcessUnderTest,
 )
 from runtime_unit_under_test import (
     RuntimeUnitUnderTest,
     run_tatolab_verb_in_environment,
 )
-from stream_runs_on_tatolabd import StreamOrGraph
+from project_runs_on_tatolabd import CompOrGraph
 
 
 @pytest.fixture
@@ -130,23 +130,23 @@ def start_tatolabd(
 
 
 @pytest.fixture
-def start_tatolabd_running_stream(
+def start_tatolabd_running_project(
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
 ) -> "Callable[..., TatolabdUnderTest]":
-    """Start this test's `tatolabd`, then run `stream_or_graph` on it with `tatolab open`.
+    """Start this test's `tatolabd`, then run `comp_or_graph` on it with `tatolab open`.
 
-    `start_tatolabd_running_stream(stream_or_graph, *,
+    `start_tatolabd_running_project(comp_or_graph, *,
     project_directory=None, node_interpreter=None, extra_environment=None,
     working_directory=None) -> TatolabdUnderTest`. `extra_environment` and
     `working_directory` are `tatolabd`'s, so the stream's node interpreters
     inherit the environment. Returns as soon as `tatolab open` is started, its
-    load not awaited: the run is `tatolabd.stream_runs[-1]`, and
+    load not awaited: the run is `tatolabd.project_runs[-1]`, and
     `await_loaded()` on it waits for the load, while a refused load ends that
     run with its refusal and leaves `tatolabd` serving.
     """
 
     def start(
-        stream_or_graph: StreamOrGraph,
+        comp_or_graph: CompOrGraph,
         *,
         project_directory: "Path | None" = None,
         node_interpreter: "Path | None" = None,
@@ -156,8 +156,8 @@ def start_tatolabd_running_stream(
         started_tatolabd = start_tatolabd(
             extra_environment=extra_environment, working_directory=working_directory
         )
-        started_tatolabd.run_stream(
-            stream_or_graph,
+        started_tatolabd.run_project(
+            comp_or_graph,
             project_directory=project_directory,
             node_interpreter=node_interpreter,
         )
@@ -171,11 +171,11 @@ def run_stream_on_tatolabd_with_no_vulkan_driver(
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
     tatolab_commands_of_this_test: TatolabCommandsOfThisTest,
     tmp_path: Path,
-) -> "Callable[..., StreamRunWithNoVulkanDriverOutcome]":
+) -> "Callable[..., ProjectRunWithNoVulkanDriverOutcome]":
     """Run a stream on a `tatolabd` that reaches no Vulkan driver, to the end of the run.
 
-    `run_stream_on_tatolabd_with_no_vulkan_driver(stream_or_graph, *,
-    project_directory=None, node_interpreter=None, extra_environment=None) -> StreamRunWithNoVulkanDriverOutcome`, its load
+    `run_stream_on_tatolabd_with_no_vulkan_driver(comp_or_graph, *,
+    project_directory=None, node_interpreter=None, extra_environment=None) -> ProjectRunWithNoVulkanDriverOutcome`, its load
     followed to its end. Needs no device: a graph the compile or the load
     refuses ends the load with its stream failed and the reason; one it loads
     fails at its start, at the GPU, before any device opens. The runtime
@@ -204,34 +204,34 @@ def run_stream_on_tatolabd_with_no_vulkan_driver(
         return started_tatolabd
 
     def run(
-        stream_or_graph: StreamOrGraph,
+        comp_or_graph: CompOrGraph,
         *,
         project_directory: "Path | None" = None,
         node_interpreter: "Path | None" = None,
         extra_environment: "dict[str, str | None] | None" = None,
-    ) -> StreamRunWithNoVulkanDriverOutcome:
+    ) -> ProjectRunWithNoVulkanDriverOutcome:
         tatolabd = the_tatolabd_with_no_vulkan_driver(
             {**environment_reaching_no_vulkan_driver(tmp_path), **(extra_environment or {})}
         )
         tatolab_run = tatolab_commands_of_this_test.tatolab_run_of(
-            stream_or_graph,
+            comp_or_graph,
             project_directory=project_directory,
             node_interpreter=node_interpreter,
         )
         tatolabd_stderr_mark = tatolabd.stderr_line_count()
-        stream_run = tatolabd.run_stream(tatolab_run)
-        exit_status = stream_run.await_exit(timeout=TATOLAB_RUN_TO_COMPLETION_TIMEOUT_SECONDS)
+        project_run = tatolabd.run_project(tatolab_run)
+        exit_status = project_run.await_exit(timeout=TATOLAB_RUN_TO_COMPLETION_TIMEOUT_SECONDS)
         local_api = tatolabd.local_api_client()
         failed_or_refused_because: "str | None" = None
-        ids_of_the_streams_the_run_took_in: "set[str]" = set()
+        ids_of_the_projects_the_run_took_in: "set[str]" = set()
         if exit_status != 0:
-            failed_or_refused_because = stream_run.refusal()
+            failed_or_refused_because = project_run.refusal()
         else:
-            ended_actions = stream_run.actions_once_ended(
+            ended_actions = project_run.actions_once_ended(
                 timeout=TATOLAB_RUN_TO_COMPLETION_TIMEOUT_SECONDS
             )
-            failed_stream = stream_run.failed_stream()
-            ids_of_the_streams_the_run_took_in = {
+            failed_project = project_run.failed_project()
+            ids_of_the_projects_the_run_took_in = {
                 stream["project_id"]
                 for ended_action in ended_actions
                 for stream in ended_action["projects"]
@@ -240,36 +240,36 @@ def run_stream_on_tatolabd_with_no_vulkan_driver(
                 (ended_action for ended_action in ended_actions if ended_action["state"] == "failed"),
                 None,
             )
-            if failed_stream is not None:
-                failed_or_refused_because = failed_stream[1]
+            if failed_project is not None:
+                failed_or_refused_because = failed_project[1]
             elif failed_action is not None:
                 failed_or_refused_because = failed_action["failed_because"]
-            elif not ids_of_the_streams_the_run_took_in:
+            elif not ids_of_the_projects_the_run_took_in:
                 failed_or_refused_because = f"the load took in no stream: {ended_actions}"
-        listed_streams = local_api.list_open_projects()
+        listed_projects = local_api.list_open_projects()
         assert all(
-            listed["state"] == "failed" and listed["project_id"] in ids_of_the_streams_the_run_took_in
-            for listed in listed_streams
-        ), f"`{stream_run.command_description}` left the runtime holding {listed_streams}"
-        graphs_of_the_streams_it_took_in = {
+            listed["state"] == "failed" and listed["project_id"] in ids_of_the_projects_the_run_took_in
+            for listed in listed_projects
+        ), f"`{project_run.command_description}` left the runtime holding {listed_projects}"
+        graphs_of_the_comps_it_took_in = {
             listed["project_id"]: graph
-            for listed in listed_streams
+            for listed in listed_projects
             if (graph := local_api.graph_of_a_project_holding_one(listed["project_id"])) is not None
         }
-        for project_directory_of_a_failed_stream in sorted(
-            {listed["location"]["project_directory"] for listed in listed_streams if listed["location"]}
+        for project_directory_of_a_failed_comp in sorted(
+            {listed["location"]["project_directory"] for listed in listed_projects if listed["location"]}
         ):
             removal = local_api.call_tool(
-                "remove_project", {"project_directory": project_directory_of_a_failed_stream}
+                "remove_project", {"project_directory": project_directory_of_a_failed_comp}
             )
             local_api.project_action_once_ended(removal["action"])
-        listed_streams = local_api.list_open_projects()
+        listed_projects = local_api.list_open_projects()
         tatolabd_stderr_text = tatolabd.stderr_text_since(tatolabd_stderr_mark)
-        start_began = STREAM_START_BEGAN_LOG_LINE_PATTERN.search(tatolabd_stderr_text)
-        unload = STREAM_UNLOAD_REMOVED_NODES_LOG_LINE_PATTERN.search(tatolabd_stderr_text)
-        assert listed_streams == [], (
-            f"`{stream_run.command_description}` ended {exit_status} and left the runtime "
-            f"holding {listed_streams}; standard error:\n{stream_run.recent_stderr()}"
+        start_began = PROJECT_START_BEGAN_LOG_LINE_PATTERN.search(tatolabd_stderr_text)
+        unload = PROJECT_UNLOAD_REMOVED_NODES_LOG_LINE_PATTERN.search(tatolabd_stderr_text)
+        assert listed_projects == [], (
+            f"`{project_run.command_description}` ended {exit_status} and left the runtime "
+            f"holding {listed_projects}; standard error:\n{project_run.recent_stderr()}"
         )
         if start_began is not None:
             assert ENGINE_STARTED_LOG_LINE not in tatolabd_stderr_text, (
@@ -280,11 +280,11 @@ def run_stream_on_tatolabd_with_no_vulkan_driver(
                 and NO_VULKAN_DRIVER_REFUSAL in failed_or_refused_because
             ), (
                 f"a loaded stream was to be refused for the missing Vulkan driver; "
-                f"`{stream_run.command_description}` ended {exit_status}, the stream "
-                f"{failed_or_refused_because!r}:\n{stream_run.recent_stderr()}\ntatolabd:\n"
+                f"`{project_run.command_description}` ended {exit_status}, the stream "
+                f"{failed_or_refused_because!r}:\n{project_run.recent_stderr()}\ntatolabd:\n"
                 f"{tatolabd.recent_stderr()}"
             )
-        return StreamRunWithNoVulkanDriverOutcome(
+        return ProjectRunWithNoVulkanDriverOutcome(
             loaded=start_began is not None,
             loaded_project_id=start_began.group("project_id") if start_began else None,
             loaded_node_count=(
@@ -292,11 +292,11 @@ def run_stream_on_tatolabd_with_no_vulkan_driver(
             ),
             failed_or_refused=failed_or_refused_because is not None,
             failed_or_refused_because=failed_or_refused_because,
-            tatolab_run_stderr_text=stream_run.stderr_text,
+            tatolab_run_stderr_text=project_run.stderr_text,
             tatolabd_stderr_text_during_the_run=tatolabd_stderr_text,
             tatolabd=tatolabd,
             tatolab_run=tatolab_run,
-            graphs_of_the_streams_it_took_in=graphs_of_the_streams_it_took_in,
+            graphs_of_the_comps_it_took_in=graphs_of_the_comps_it_took_in,
         )
 
     return run

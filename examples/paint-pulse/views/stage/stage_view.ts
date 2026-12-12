@@ -11,11 +11,11 @@ import {
   drawThePortViewerFrame,
   drawThePortViewerPixels,
   type JsonValue,
-  type ListedStreamsReading,
+  type ListedProjectsReading,
   type OpenProjectReading,
   type StopWatching,
-  type StreamGraphAction,
-  type StreamGraphReading,
+  type CompGraphAction,
+  type CompGraphReading,
   type TatoAppViewConnection,
   type ViewInputEvent,
   wordsOfTheMessageRead,
@@ -122,7 +122,7 @@ function sendTheCamera(): void {
 function sendTheControl(control: SliderControl | OptionsControl | ToggleControl, value: number | boolean): void {
   const { projectFolder, stream } = target;
   if (connection === null || projectFolder === null || stream === null) return;
-  const operations: StreamGraphAction[] = control.sets.flatMap(([nodeName, input, shape]): StreamGraphAction[] => {
+  const operations: CompGraphAction[] = control.sets.flatMap(([nodeName, input, shape]): CompGraphAction[] => {
     const node = target.nodeIds.get(nodeName);
     if (node === undefined) return [];
     return [{ operation: "set_node_input_value", stream, node, input, value: shape !== undefined && typeof value === "number" ? shape(value) : value }];
@@ -337,7 +337,7 @@ function onOpenProject(reading: OpenProjectReading): void {
   if (target.projectFolder === null) panelStatus.textContent = "No project is open.";
 }
 
-function onStreamGraph(reading: StreamGraphReading): void {
+function onCompGraph(reading: CompGraphReading): void {
   if (reading.kind !== "read") {
     panelStatus.textContent = reading.because;
     return;
@@ -347,7 +347,7 @@ function onStreamGraph(reading: StreamGraphReading): void {
 }
 
 /** Find Paint Pulse's stream among those listed, the open project's first, and watch its graph for the node ids the sliders set. */
-function onListedStreams(reading: ListedStreamsReading): void {
+function onListedProjects(reading: ListedProjectsReading): void {
   if (reading.kind !== "listed") {
     panelStatus.textContent = reading.because;
     return;
@@ -363,7 +363,7 @@ function onListedStreams(reading: ListedStreamsReading): void {
   if (connection === null || ours.stream === target.stream) return;
   target.stream = ours.stream;
   stopWatchingTheGraph?.();
-  stopWatchingTheGraph = connection.watchStreamGraph(ours.stream, onStreamGraph, (because) => {
+  stopWatchingTheGraph = connection.watchCompGraph(ours.stream, onCompGraph, (because) => {
     panelStatus.textContent = because;
   });
 }
@@ -377,6 +377,6 @@ void connectToTatoApp().then((connected) => {
   connected.watchInput("video", onVideo, refused);
   connected.watchInput("audio", onAudio);
   connected.watchOpenProject(onOpenProject, refused);
-  connected.watchListedStreams(onListedStreams, refused);
+  connected.watchListedProjects(onListedProjects, refused);
   sendTheCamera();
 });

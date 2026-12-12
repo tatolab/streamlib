@@ -37,9 +37,9 @@ def test_a_set_variable_records_the_node_it_holds_as_a_reference() -> None:
     assert recorded["held"] == {"variable": "other"}
 
 
-def test_a_set_variable_refuses_a_node_of_another_stream_it_is_given_to_hold() -> None:
-    other_stream_builder = CompBuilder("other")
-    held_elsewhere = other_stream_builder.add(
+def test_a_set_variable_refuses_a_node_of_another_project_it_is_given_to_hold() -> None:
+    other_project_builder = CompBuilder("other")
+    held_elsewhere = other_project_builder.add(
         GetVariable, name="elsewhere", input_values={"variable": "other"}
     )
     comp_builder = CompBuilder("rig")

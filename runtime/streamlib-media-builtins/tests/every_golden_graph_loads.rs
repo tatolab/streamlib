@@ -10,7 +10,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_stream_of_the_test_project_at;
+use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 use sha2::{Digest, Sha256};
@@ -77,7 +77,7 @@ fn golden_graph_document(path: &Path) -> serde_json::Value {
 /// golden was recorded is read as its new type.
 fn node_types_in(graph_document: serde_json::Value) -> Vec<NodeClassImportPath> {
     let graph_document =
-        streamlib_project_repository::stream_document_in_the_current_shape(graph_document);
+        streamlib_project_repository::comp_document_in_the_current_shape(graph_document);
     graph_document["nodes"]
         .as_array()
         .expect("a graph holds nodes")
@@ -120,9 +120,9 @@ fn load_on_a_fresh_engine(graph: &GraphSnapshot) -> streamlib::sdk::error::Resul
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     Runner::new()
         .expect("a runtime constructs")
-        .load_stream_from_graph_snapshot(
+        .load_comp_from_graph_snapshot(
             graph,
-            options_loading_a_stream_of_the_test_project_at(project_directory.path(), "main"),
+            options_loading_a_comp_of_the_test_project_at(project_directory.path(), "main"),
         )
         .map(drop)
 }

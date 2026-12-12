@@ -54,10 +54,10 @@ def EncodedFrameProbe(
     """Reads the encoder's output as access units and reports each one."""
 
     frames_admitted = 0
-    entered_the_stream = False
+    entered_the_project = False
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
-        nonlocal entered_the_stream, frames_admitted
+        nonlocal entered_the_project, frames_admitted
         if frames_admitted >= ENCODED_FRAMES_REPORTED:
             return
         message = encoded_video_from_upstream.read_message()
@@ -67,10 +67,10 @@ def EncodedFrameProbe(
         # at a group start. The first message off this link is not necessarily
         # the producer's first — attaching mid-group hands over frames whose
         # keyframe is already gone.
-        if not entered_the_stream:
+        if not entered_the_project:
             if not message.starts_group:
                 return
-            entered_the_stream = True
+            entered_the_project = True
         frames_admitted += 1
         access_unit = bytes(memoryview(message.payload.payload).cast("B"))
         report = {

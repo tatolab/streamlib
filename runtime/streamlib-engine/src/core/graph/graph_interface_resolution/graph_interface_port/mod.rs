@@ -14,7 +14,7 @@ use crate::core::graph::graph_snapshot::{
 };
 use crate::core::graph::pin_type_resolution::states_one_type_exactly;
 use crate::core::json_schema::{GraphNodePortOnTheWire, LinkPortRefOutput, PortKindOnTheWire};
-use crate::core::nodes::NodeTypesOneStreamResolves;
+use crate::core::nodes::NodeTypesOneProjectResolves;
 use crate::core::{Error, Result};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     GraphInterfacePortDirectionOnTheWire, GraphInterfacePortOnTheWire,
@@ -31,7 +31,7 @@ impl GraphInterfacePort {
     /// `GraphOutput`'s source must write it, and each reader of a `GraphInput` must take it.
     pub(super) fn refuse_a_linked_port_that_does_not_meet_it(
         &self,
-        node_types: &NodeTypesOneStreamResolves,
+        node_types: &NodeTypesOneProjectResolves,
         linked_node: &GraphSnapshotNode,
         linked_port: &LinkPortRefOutput,
         linked_node_input_values: &serde_json::Map<String, serde_json::Value>,

@@ -39,7 +39,7 @@ pub(in crate::control_operations) const REMOVE_DEPENDENCY: ControlOperationExamp
         refusal: None,
     };
 
-pub(in crate::control_operations) const USE_DEPENDENCY_STREAM: ControlOperationExample =
+pub(in crate::control_operations) const USE_DEPENDENCY_PROJECT: ControlOperationExample =
     ControlOperationExample {
         params: || {
             json!({

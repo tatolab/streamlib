@@ -31,9 +31,9 @@ use crate::core::descriptors::{
     NodeDescriptor, NodeKind, PortDescriptor,
 };
 use crate::core::execution::ProcessExecution;
-use crate::core::graph::input_values::LiveInputValuesOfAStream;
+use crate::core::graph::input_values::LiveInputValuesOfAProject;
 use crate::core::graph::{InputLinkPortRef, NodeRunId, OutputLinkPortRef};
-use crate::core::nodes::{HowANodeOfADescribedTypeRuns, NodeSpec, NodeTypesOneStreamResolves};
+use crate::core::nodes::{HowANodeOfADescribedTypeRuns, NodeSpec, NodeTypesOneProjectResolves};
 use crate::core::test_support::{
     MockInputOnlyNode, a_view_of_a_project_reading_records, ensure_test_mocks_registered,
 };
@@ -74,11 +74,11 @@ fn a_described_node_type(
 /// A compiler of a stopped stream resolving a function node type, `switch`, a type its node code
 /// runs in a helper process, `meter`, and a view of its project, `program`, beside the natively
 /// compiled mocks.
-fn a_stopped_stream_resolving_a_function_node_type() -> Arc<Compiler> {
+fn a_stopped_project_resolving_a_function_node_type() -> Arc<Compiler> {
     ensure_test_mocks_registered();
-    let node_types = NodeTypesOneStreamResolves::new();
+    let node_types = NodeTypesOneProjectResolves::new();
     node_types
-        .register_a_type_described_in_this_streams_node_interpreter(
+        .register_a_type_described_in_this_projects_node_interpreter(
             a_described_node_type(
                 FUNCTION_NODE,
                 NodeKind::Function {
@@ -95,7 +95,7 @@ fn a_stopped_stream_resolving_a_function_node_type() -> Arc<Compiler> {
         )
         .unwrap();
     node_types
-        .register_a_type_described_in_this_streams_node_interpreter(
+        .register_a_type_described_in_this_projects_node_interpreter(
             a_described_node_type(HELPER_PROCESS_READER, NodeKind::Process, &["in1"], &[]),
             HowANodeOfADescribedTypeRuns::AsANodeItsConstructorBuilds(Box::new(|_node| {
                 Err(Error::NotSupported("a fixture runs no node".to_owned()))
@@ -110,7 +110,7 @@ fn a_stopped_stream_resolving_a_function_node_type() -> Arc<Compiler> {
     );
     windowed_reader.inputs[0].audio_window = Some(AudioWindowContract::MatchDevice {});
     node_types
-        .register_a_type_described_in_this_streams_node_interpreter(
+        .register_a_type_described_in_this_projects_node_interpreter(
             windowed_reader,
             HowANodeOfADescribedTypeRuns::AsANodeItsConstructorBuilds(Box::new(|_node| {
                 Err(Error::NotSupported("a fixture runs no node".to_owned()))
@@ -123,7 +123,7 @@ fn a_stopped_stream_resolving_a_function_node_type() -> Arc<Compiler> {
         (HELPER_PROCESS_MANUAL_READER, &["in1"][..], &[][..]),
     ] {
         node_types
-            .register_a_type_described_in_this_streams_node_interpreter(
+            .register_a_type_described_in_this_projects_node_interpreter(
                 a_described_node_type(import_path, NodeKind::Process, inputs, outputs),
                 HowANodeOfADescribedTypeRuns::AsANodeItsConstructorBuilds(Box::new(|_node| {
                     Err(Error::NotSupported("a fixture runs no node".to_owned()))
@@ -139,18 +139,17 @@ fn a_stopped_stream_resolving_a_function_node_type() -> Arc<Compiler> {
         NodeClassImportPath::new(HELPER_PROCESS_MANUAL_READER).unwrap(),
         ProcessExecution::Manual,
     );
-    node_types.replace_the_view_types_this_streams_project_brings(&[
+    node_types.replace_the_view_types_this_comps_project_brings(&[
         a_view_of_a_project_reading_records(VIEW_READER),
     ]);
     assert!(
-        node_types.is_a_view_type_of_this_streams_project(
-            &NodeClassImportPath::new(VIEW_READER).unwrap()
-        ),
+        node_types
+            .is_a_view_type_of_this_comps_project(&NodeClassImportPath::new(VIEW_READER).unwrap()),
         "the fixture's view is a node type"
     );
-    Arc::new(Compiler::new_of_a_stream(
+    Arc::new(Compiler::new_of_a_project(
         Arc::new(node_types),
-        LiveInputValuesOfAStream::default(),
+        LiveInputValuesOfAProject::default(),
     ))
 }
 
@@ -177,7 +176,7 @@ fn a_node_of(compiler: &Compiler, node_type: &str) -> NodeRunId {
 /// play, and a stream built with one never loads.
 #[test]
 fn a_function_node_into_a_natively_compiled_node_connects_for_the_pool_to_evaluate() {
-    let compiler = a_stopped_stream_resolving_a_function_node_type();
+    let compiler = a_stopped_project_resolving_a_function_node_type();
     let switch = a_node_of(&compiler, FUNCTION_NODE);
     let converter = a_node_of(
         &compiler,
@@ -199,7 +198,7 @@ fn a_function_node_into_a_natively_compiled_node_connects_for_the_pool_to_evalua
 /// Mental-revert: without the refusal, a stopped stream saves the link and fails at play.
 #[test]
 fn a_function_node_into_a_view_is_refused_and_never_made() {
-    let compiler = a_stopped_stream_resolving_a_function_node_type();
+    let compiler = a_stopped_project_resolving_a_function_node_type();
     let switch = a_node_of(&compiler, FUNCTION_NODE);
     let program = a_node_of(&compiler, VIEW_READER);
 
@@ -230,7 +229,7 @@ fn a_function_node_into_a_view_is_refused_and_never_made() {
 /// Mental-revert: refusing the link on a saved graph's load too fails the whole graph's open.
 #[test]
 fn a_saved_graphs_function_node_into_a_view_is_set_aside_as_it_opens() {
-    let compiler = a_stopped_stream_resolving_a_function_node_type();
+    let compiler = a_stopped_project_resolving_a_function_node_type();
     let switch = a_node_of(&compiler, FUNCTION_NODE);
     let program = a_node_of(&compiler, VIEW_READER);
 
@@ -250,7 +249,7 @@ fn a_saved_graphs_function_node_into_a_view_is_set_aside_as_it_opens() {
 
 #[test]
 fn a_function_node_into_a_node_its_node_code_runs_in_a_helper_process_connects() {
-    let compiler = a_stopped_stream_resolving_a_function_node_type();
+    let compiler = a_stopped_project_resolving_a_function_node_type();
     let switch = a_node_of(&compiler, FUNCTION_NODE);
     let meter = a_node_of(&compiler, HELPER_PROCESS_READER);
 
@@ -265,7 +264,7 @@ fn a_function_node_into_a_node_its_node_code_runs_in_a_helper_process_connects()
 
 #[test]
 fn a_function_node_into_another_function_node_connects() {
-    let compiler = a_stopped_stream_resolving_a_function_node_type();
+    let compiler = a_stopped_project_resolving_a_function_node_type();
     let upstream = a_node_of(&compiler, FUNCTION_NODE);
     let downstream = a_node_of(&compiler, FUNCTION_NODE);
 
@@ -286,7 +285,7 @@ fn a_function_node_into_another_function_node_connects() {
 /// take both links and save them.
 #[test]
 fn a_link_an_island_cannot_take_is_refused_by_connect_and_its_check_alike() {
-    let compiler = a_stopped_stream_resolving_a_function_node_type();
+    let compiler = a_stopped_project_resolving_a_function_node_type();
     let first = a_node_of(&compiler, FUNCTION_NODE);
     let second = a_node_of(&compiler, FUNCTION_NODE);
     let third = a_node_of(&compiler, FUNCTION_NODE);
@@ -361,7 +360,7 @@ fn without_the_link_ids_named(words: &str) -> String {
 /// A second link into a port an island feeds is caught at the edit.
 #[test]
 fn a_second_link_into_a_port_an_island_feeds_is_caught_at_the_edit() {
-    let compiler = a_stopped_stream_resolving_a_function_node_type();
+    let compiler = a_stopped_project_resolving_a_function_node_type();
     let first = a_node_of(&compiler, FUNCTION_NODE);
     let second = a_node_of(&compiler, FUNCTION_NODE);
     let meter = a_node_of(&compiler, HELPER_PROCESS_READER);
@@ -382,7 +381,7 @@ fn a_second_link_into_a_port_an_island_feeds_is_caught_at_the_edit() {
 /// An island into a port declaring an audio window is caught at the edit.
 #[test]
 fn an_island_into_a_port_declaring_an_audio_window_is_caught_at_the_edit() {
-    let compiler = a_stopped_stream_resolving_a_function_node_type();
+    let compiler = a_stopped_project_resolving_a_function_node_type();
     let switch = a_node_of(&compiler, FUNCTION_NODE);
     let windowed = a_node_of(&compiler, HELPER_PROCESS_WINDOWED_READER);
     assert_refused_made_now_and_set_aside_from_a_saved_graph(
@@ -396,7 +395,7 @@ fn an_island_into_a_port_declaring_an_audio_window_is_caught_at_the_edit() {
 /// A link closing a cycle of function nodes is caught at the edit.
 #[test]
 fn a_cycle_of_function_nodes_is_caught_at_the_edit() {
-    let compiler = a_stopped_stream_resolving_a_function_node_type();
+    let compiler = a_stopped_project_resolving_a_function_node_type();
     let first = a_node_of(&compiler, FUNCTION_NODE);
     let second = a_node_of(&compiler, FUNCTION_NODE);
     connect_on_this_thread(
@@ -420,7 +419,7 @@ fn a_cycle_of_function_nodes_is_caught_at_the_edit() {
 /// saved graph's link here and fails the stream at its start.
 #[test]
 fn an_island_into_a_node_in_the_app_process_is_caught_at_the_edit() {
-    let compiler = a_stopped_stream_resolving_a_function_node_type();
+    let compiler = a_stopped_project_resolving_a_function_node_type();
     let switch = a_node_of(&compiler, FUNCTION_NODE);
     let program = a_node_of(&compiler, VIEW_READER);
     assert_refused_made_now_and_set_aside_from_a_saved_graph(
@@ -435,7 +434,7 @@ fn an_island_into_a_node_in_the_app_process_is_caught_at_the_edit() {
 /// once the reader has a source.
 #[test]
 fn an_island_into_a_reactive_reader_only_islands_feed_is_caught_at_the_edit() {
-    let compiler = a_stopped_stream_resolving_a_function_node_type();
+    let compiler = a_stopped_project_resolving_a_function_node_type();
     let switch = a_node_of(&compiler, FUNCTION_NODE);
     let source = a_node_of(&compiler, HELPER_PROCESS_SOURCE);
     let reader = a_node_of(&compiler, HELPER_PROCESS_REACTIVE_READER);
@@ -484,7 +483,7 @@ fn an_island_into_a_reactive_reader_only_islands_feed_is_caught_at_the_edit() {
 /// when only islands would feed it, and taking out the reader too is not.
 #[test]
 fn a_removal_leaving_a_reactive_reader_fed_only_by_islands_is_caught_at_the_edit() {
-    let compiler = a_stopped_stream_resolving_a_function_node_type();
+    let compiler = a_stopped_project_resolving_a_function_node_type();
     let switch = a_node_of(&compiler, FUNCTION_NODE);
     let source = a_node_of(&compiler, HELPER_PROCESS_SOURCE);
     let reader = a_node_of(&compiler, HELPER_PROCESS_REACTIVE_READER);
@@ -529,7 +528,7 @@ fn a_removal_leaving_a_reactive_reader_fed_only_by_islands_is_caught_at_the_edit
 /// A second link into a port declaring an audio window is caught at the edit.
 #[test]
 fn a_second_link_into_a_windowed_port_is_caught_at_the_edit() {
-    let compiler = a_stopped_stream_resolving_a_function_node_type();
+    let compiler = a_stopped_project_resolving_a_function_node_type();
     let first = a_node_of(&compiler, HELPER_PROCESS_SOURCE);
     let second = a_node_of(&compiler, HELPER_PROCESS_SOURCE);
     let windowed = a_node_of(&compiler, HELPER_PROCESS_WINDOWED_READER);
@@ -550,7 +549,7 @@ fn a_second_link_into_a_windowed_port_is_caught_at_the_edit() {
 /// An output port past the destinations a channel carries is caught at the edit.
 #[test]
 fn an_output_past_its_destination_cap_is_caught_at_the_edit() {
-    let compiler = a_stopped_stream_resolving_a_function_node_type();
+    let compiler = a_stopped_project_resolving_a_function_node_type();
     let source = a_node_of(&compiler, HELPER_PROCESS_SOURCE);
     for _ in 0..streamlib_ipc_types::MAX_DESTINATIONS_PER_CHANNEL {
         let meter = a_node_of(&compiler, HELPER_PROCESS_READER);
@@ -573,7 +572,7 @@ fn an_output_past_its_destination_cap_is_caught_at_the_edit() {
 /// A destination past the inbound links it carries is caught at the edit.
 #[test]
 fn a_destination_past_its_inbound_cap_is_caught_at_the_edit() {
-    let compiler = a_stopped_stream_resolving_a_function_node_type();
+    let compiler = a_stopped_project_resolving_a_function_node_type();
     let meter = a_node_of(&compiler, HELPER_PROCESS_READER);
     for _ in 0..streamlib_ipc_types::MAX_INBOUND_LINKS_PER_DESTINATION {
         let source = a_node_of(&compiler, HELPER_PROCESS_SOURCE);
@@ -601,7 +600,7 @@ fn a_destination_past_its_inbound_cap_is_caught_at_the_edit() {
 #[test]
 fn the_function_node_pool_past_its_inbound_cap_is_caught_at_the_edit() {
     const READS_OF_EACH_ISLAND: usize = 30;
-    let compiler = a_stopped_stream_resolving_a_function_node_type();
+    let compiler = a_stopped_project_resolving_a_function_node_type();
     let an_island_link_reading_from_outside = |compiler: &Arc<Compiler>| {
         let switch = a_node_of(compiler, FUNCTION_NODE);
         for _ in 0..READS_OF_EACH_ISLAND {
@@ -645,7 +644,7 @@ fn the_function_node_pool_past_its_inbound_cap_is_caught_at_the_edit() {
 #[test]
 fn the_function_node_pool_past_its_inbound_cap_is_caught_at_a_link_into_an_island() {
     const READS_OF_EACH_ISLAND: usize = 30;
-    let compiler = a_stopped_stream_resolving_a_function_node_type();
+    let compiler = a_stopped_project_resolving_a_function_node_type();
     let islands_the_pool_takes =
         streamlib_ipc_types::MAX_INBOUND_LINKS_PER_DESTINATION / READS_OF_EACH_ISLAND;
     let mut refused = None;
@@ -683,7 +682,7 @@ fn the_function_node_pool_past_its_inbound_cap_is_caught_at_a_link_into_an_islan
 /// A saved graph's link the engine can wire is connected as any other.
 #[test]
 fn a_saved_graphs_link_the_engine_can_wire_is_connected() {
-    let compiler = a_stopped_stream_resolving_a_function_node_type();
+    let compiler = a_stopped_project_resolving_a_function_node_type();
     let switch = a_node_of(&compiler, FUNCTION_NODE);
     let meter = a_node_of(&compiler, HELPER_PROCESS_READER);
 

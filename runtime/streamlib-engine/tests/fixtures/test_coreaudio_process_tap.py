@@ -364,7 +364,7 @@ class CoreAudioShortOfATap(unittest.TestCase):
         if speaker is None:
             self.skipTest("no built-in speakers, or headphones on the jack")
         scope_output = coreaudio_hal_devices.PROPERTY_SCOPE_OUTPUT
-        formats = coreaudio_hal_devices.stream_virtual_formats(speaker.object_id, scope_output)
+        formats = coreaudio_hal_devices.project_virtual_formats(speaker.object_id, scope_output)
         self.assertTrue(formats)
         self.assertTrue(all(stream_format.is_32_bit_float for stream_format in formats))
         self.assertEqual(

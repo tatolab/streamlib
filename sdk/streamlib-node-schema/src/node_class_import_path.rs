@@ -209,7 +209,7 @@ mod tests {
     }
 
     #[test]
-    fn a_built_in_nodes_type_is_its_class_in_the_stream_package() {
+    fn a_built_in_nodes_type_is_its_class_in_the_project_package() {
         let audio_to_tensor = NodeClassImportPath::of_built_in_node("AudioToTensor");
 
         assert_eq!(audio_to_tensor.as_str(), "tatolab.sdk:AudioToTensor");
@@ -217,7 +217,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_class_in_the_stream_package_itself_names_a_built_in_node() {
+    fn only_a_class_in_the_comp_package_itself_names_a_built_in_node() {
         for not_a_built_in in [
             PYTHON_PATH,
             RUST_PATH,

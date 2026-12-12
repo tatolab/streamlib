@@ -8,7 +8,7 @@ use std::sync::Arc;
 use crate::core::runtime::RuntimeUniqueId;
 use crate::core::{Error, Result};
 
-use super::{EngineResourcesSharedByEveryStream, Runner};
+use super::{EngineResourcesSharedByEveryProject, Runner};
 
 impl Runner {
     /// The runtime-internal surface-sharing Mach service's name and
@@ -17,7 +17,7 @@ impl Runner {
         &self,
     ) -> &crate::apple::surface_share::MachSurfaceShareServiceRendezvous {
         &self
-            .engine_resources_shared_by_every_stream
+            .engine_resources_shared_by_every_project
             .surface_share_mach_service_rendezvous
     }
 }
@@ -73,7 +73,7 @@ pub(super) fn bring_up_mach_surface_share_service(
 /// answers helpers' reports against the timeline pairs, so it is joined before
 /// the pairs go, and both go while the device that made their semaphores still
 /// exists.
-pub(super) fn stop_the_surface_share_service(engine: &EngineResourcesSharedByEveryStream) {
+pub(super) fn stop_the_surface_share_service(engine: &EngineResourcesSharedByEveryProject) {
     crate::core::runtime::note_what_the_engine_teardown_is_waiting_on(
         "the surface-sharing service",
     );

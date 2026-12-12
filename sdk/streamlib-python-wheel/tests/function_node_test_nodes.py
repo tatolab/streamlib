@@ -100,7 +100,7 @@ def a_rust_function_node_declaration(**overrides: Any) -> "dict[str, Any]":
         "output_ports": [{"name": "result", "value_type": "float"}],
         "config_fields": [{"name": "weight", "value_type": "float", "default": 2.0}],
         "state_fields": [{"name": "calls", "value_type": "int", "default": 10.0}],
-        "stream_time_parameter": None,
+        "project_time_parameter": None,
         "state_parameter": "previous",
         "config_parameter": "config",
         "evaluate_entry_address": ctypes.cast(

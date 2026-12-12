@@ -48,7 +48,7 @@ pub(crate) struct SharedNativeServiceLeasesOfOneHelper {
 
 impl SharedNativeServiceLeasesOfOneHelper {
     /// None held yet; each lease is granted to `tenant_project_id`.
-    pub(crate) fn for_a_helper_of_the_stream(
+    pub(crate) fn for_a_helper_of_the_project(
         shared_native_services: Arc<SharedNativeServicesOfTheEngine>,
         tenant_project_id: String,
     ) -> Self {
@@ -70,7 +70,7 @@ impl SharedNativeServiceLeasesOfOneHelper {
 impl Default for SharedNativeServiceLeasesOfOneHelper {
     /// For a helper offered no service.
     fn default() -> Self {
-        Self::for_a_helper_of_the_stream(
+        Self::for_a_helper_of_the_project(
             SharedNativeServicesOfTheEngine::in_directory(std::path::PathBuf::new()),
             String::new(),
         )

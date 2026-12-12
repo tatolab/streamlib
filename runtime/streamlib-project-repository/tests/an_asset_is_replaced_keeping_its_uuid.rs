@@ -255,7 +255,7 @@ fn the_same_bytes_change_nothing_and_a_refused_replacement_leaves_no_copy_behind
 }
 
 #[test]
-fn a_stream_asset_and_an_asset_the_project_does_not_hold_are_never_replaced() {
+fn a_comp_asset_and_an_asset_the_project_does_not_hold_are_never_replaced() {
     let mut project = AProjectHoldingOneClip::new();
     let take_two = project.a_file_on_this_machine("take-two.mp4", b"take two");
     let stream = match &project
@@ -273,7 +273,7 @@ fn a_stream_asset_and_an_asset_the_project_does_not_hold_are_never_replaced() {
         .transaction
         .operations[0]
     {
-        ProjectOperation::StreamDocument(
+        ProjectOperation::CompDocument(
             streamlib_project_repository::ProjectCompDocumentOperation::CreateCompDocument {
                 comp: stream,
                 ..
@@ -296,7 +296,7 @@ fn a_stream_asset_and_an_asset_the_project_does_not_hold_are_never_replaced() {
             .map(|_| ())
             .unwrap_err();
         match (refused_as, refusal) {
-            ("stream", ProjectRepositoryRefusal::StreamAssetsAreNotReplaced(refused)) => {
+            ("stream", ProjectRepositoryRefusal::CompAssetsAreNotReplaced(refused)) => {
                 assert_eq!(refused, stream);
             }
             ("no such asset", ProjectRepositoryRefusal::NoSuchAsset(refused)) => {

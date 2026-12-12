@@ -169,7 +169,7 @@ fn the_highest_soft_limit_this_process_may_take(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::compiler::compiler_ops::node_interpreter_spawn_host::stream_interpreter_command_in_its_project_directory;
+    use crate::core::compiler::compiler_ops::node_interpreter_spawn_host::project_interpreter_command_in_its_project_directory;
     use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
     /// Set in the child process the test re-runs itself in.
@@ -183,7 +183,7 @@ mod tests {
     fn soft_limit_an_interpreter_the_runtime_starts_reports() -> libc::rlim_t {
         let project_directory =
             a_temporary_directory_at_owner_only_mode().expect("a project directory");
-        let output = stream_interpreter_command_in_its_project_directory(
+        let output = project_interpreter_command_in_its_project_directory(
             std::path::Path::new("/bin/sh"),
             project_directory.path(),
             std::path::Path::new("/opt/tatolab/lib/tatolab/lend"),

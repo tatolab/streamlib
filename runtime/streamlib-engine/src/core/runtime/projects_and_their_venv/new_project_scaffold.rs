@@ -10,7 +10,7 @@ use std::io::Write;
 use std::path::Path;
 
 use streamlib_project_repository::{
-    PROJECT_FILE_NAME, ProjectRepositoryRefusal, SAMPLE_PROJECT_MAIN_STREAM_DOCUMENT_PATH,
+    PROJECT_FILE_NAME, ProjectRepositoryRefusal, SAMPLE_PROJECT_MAIN_COMP_DOCUMENT_PATH,
     SampleProjectTheRuntimeUnitCarries, THIS_RUNTIME_VERSION, TatolabProjectFile,
 };
 use uuid::Uuid;
@@ -21,7 +21,7 @@ use crate::core::{Error, Result};
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 /// Where a new project's one stream asset's graph document sits in it.
-const NEW_PROJECT_SCAFFOLD_STREAM_DOCUMENT_PATH: &str = "comps/main.comp.json";
+const NEW_PROJECT_SCAFFOLD_COMP_DOCUMENT_PATH: &str = "comps/main.comp.json";
 
 /// The graph a new project's stream asset starts as, its nodes and links named by node name.
 const MAIN_GRAPH_DOCUMENT_TEMPLATE: &str =
@@ -59,7 +59,7 @@ pub(crate) struct NewProjectScaffold {
     /// The project's UUID.
     pub(crate) project: Uuid,
     /// Its stream asset `main`'s UUID: drawn fresh for the starter, the sample's own for a sample.
-    pub(crate) stream_asset: Uuid,
+    pub(crate) comp_asset: Uuid,
     /// The sample it is copied from; `None` renders the starter.
     pub(crate) sample: Option<SampleProjectTheRuntimeUnitCarries>,
 }
@@ -70,7 +70,7 @@ impl NewProjectScaffold {
         Self {
             project_name: the_project_name_of_the_folder(project_directory),
             project: Uuid::new_v4(),
-            stream_asset: Uuid::new_v4(),
+            comp_asset: Uuid::new_v4(),
             sample: None,
         }
     }
@@ -84,27 +84,28 @@ impl NewProjectScaffold {
         Self {
             project_name: the_project_name_of_the_folder(project_directory),
             project: Uuid::new_v4(),
-            stream_asset: sample.main_stream_asset,
+            comp_asset: sample.main_comp_asset,
             sample: Some(sample),
         }
     }
 
     /// Where the project it writes runs, as the one unit it opens as.
-    pub(crate) fn stream_location_in(&self, project_directory: &Path) -> ProjectLocation {
+    pub(crate) fn project_location_in(&self, project_directory: &Path) -> ProjectLocation {
         ProjectLocation {
             project_directory: project_directory.to_path_buf(),
             project: self.project,
-            stream_asset: self.project,
+            comp_asset: self.project,
         }
     }
 
     /// The id the project it writes is first recorded under.
     pub(crate) fn project_id_in(&self, project_directory: &Path) -> String {
-        self.stream_location_in(project_directory).project_id_named(
-            &self.project_name,
-            streamlib_project_repository::PROJECT_ROOT_GRAPH_DOCUMENT_PATH
-                .trim_end_matches(".comp.json"),
-        )
+        self.project_location_in(project_directory)
+            .project_id_named(
+                &self.project_name,
+                streamlib_project_repository::PROJECT_ROOT_GRAPH_DOCUMENT_PATH
+                    .trim_end_matches(".comp.json"),
+            )
     }
 
     /// Its `tatolab-project.json`, canonical.
@@ -133,7 +134,7 @@ impl NewProjectScaffold {
     fn main_graph_document_contents(&self) -> Result<String> {
         let mut graph = GraphSnapshot::from_json_str(MAIN_GRAPH_DOCUMENT_TEMPLATE)?
             .with_a_uuid_minted_for_each_node_holding_none();
-        graph.asset = Some(self.stream_asset);
+        graph.asset = Some(self.comp_asset);
         graph.display_name = Some(self.project_name.clone());
         String::from_utf8(graph.graph_document_bytes()?).map_err(|not_utf8| {
             Error::Runtime(format!("the graph document is not UTF-8: {not_utf8}"))
@@ -169,7 +170,7 @@ pub(crate) fn render_scaffold_template_files(
             rendered_contents: scaffold.project_file_contents()?,
         },
         ScaffoldedProjectFile {
-            path_in_project: NEW_PROJECT_SCAFFOLD_STREAM_DOCUMENT_PATH,
+            path_in_project: NEW_PROJECT_SCAFFOLD_COMP_DOCUMENT_PATH,
             rendered_contents: scaffold.main_graph_document_contents()?,
         },
         ScaffoldedProjectFile {
@@ -238,21 +239,20 @@ fn write_the_sample_project_into(
                 sample.listed.name
             )),
         })?;
-    let main_stream_document_path =
-        project_directory.join(SAMPLE_PROJECT_MAIN_STREAM_DOCUMENT_PATH);
+    let main_comp_document_path = project_directory.join(SAMPLE_PROJECT_MAIN_COMP_DOCUMENT_PATH);
     let mut graph = GraphSnapshot::from_json_str(
-        &fs::read_to_string(&main_stream_document_path).map_err(|io_failure| {
+        &fs::read_to_string(&main_comp_document_path).map_err(|io_failure| {
             Error::Runtime(format!(
                 "cannot read `{}`: {io_failure}",
-                main_stream_document_path.display()
+                main_comp_document_path.display()
             ))
         })?,
     )?;
     graph.display_name = Some(scaffold.project_name.clone());
-    fs::write(&main_stream_document_path, graph.graph_document_bytes()?).map_err(|io_failure| {
+    fs::write(&main_comp_document_path, graph.graph_document_bytes()?).map_err(|io_failure| {
         Error::Runtime(format!(
             "cannot write `{}`: {io_failure}",
-            main_stream_document_path.display()
+            main_comp_document_path.display()
         ))
     })
 }
@@ -367,7 +367,7 @@ mod tests {
         NewProjectScaffold {
             project_name: project_name.to_string(),
             project: Uuid::new_v4(),
-            stream_asset: Uuid::new_v4(),
+            comp_asset: Uuid::new_v4(),
             sample: None,
         }
     }
@@ -434,7 +434,7 @@ mod tests {
     }
 
     #[test]
-    fn the_starter_stream_is_a_graph_document_holding_one_test_pattern_source() {
+    fn the_starter_comp_is_a_graph_document_holding_one_test_pattern_source() {
         let scaffold = a_scaffold_named("probe-app");
         let rendered_files = render_scaffold_template_files("probe-app", &scaffold).unwrap();
 
@@ -443,9 +443,9 @@ mod tests {
         assert_eq!(project_file.project, scaffold.project);
         assert_eq!(project_file.name, "probe-app");
         let graph_document =
-            the_rendered_file_at(&rendered_files, NEW_PROJECT_SCAFFOLD_STREAM_DOCUMENT_PATH);
+            the_rendered_file_at(&rendered_files, NEW_PROJECT_SCAFFOLD_COMP_DOCUMENT_PATH);
         let graph = GraphSnapshot::from_json_str(graph_document).unwrap();
-        assert_eq!(graph.asset, Some(scaffold.stream_asset));
+        assert_eq!(graph.asset, Some(scaffold.comp_asset));
         let node_types: Vec<&str> = graph
             .nodes
             .iter()
@@ -473,7 +473,7 @@ mod tests {
             let rendered_files = render_scaffold_template_files("probe-app", scaffold).unwrap();
             GraphSnapshot::from_json_str(the_rendered_file_at(
                 &rendered_files,
-                NEW_PROJECT_SCAFFOLD_STREAM_DOCUMENT_PATH,
+                NEW_PROJECT_SCAFFOLD_COMP_DOCUMENT_PATH,
             ))
             .unwrap()
             .nodes
@@ -496,7 +496,7 @@ mod tests {
 
         assert_eq!(scaffold.project_name, "Bright Lens");
         for scaffolded_file in render_scaffold_template_files("bright-lens", &scaffold).unwrap() {
-            if scaffolded_file.path_in_project == NEW_PROJECT_SCAFFOLD_STREAM_DOCUMENT_PATH {
+            if scaffolded_file.path_in_project == NEW_PROJECT_SCAFFOLD_COMP_DOCUMENT_PATH {
                 assert_eq!(
                     GraphSnapshot::from_json_str(
                         &fs::read_to_string(
@@ -506,7 +506,7 @@ mod tests {
                     )
                     .unwrap()
                     .asset,
-                    Some(scaffold.stream_asset)
+                    Some(scaffold.comp_asset)
                 );
                 continue;
             }

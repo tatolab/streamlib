@@ -281,7 +281,7 @@ class NodeLinkDataAccess(Protocol):
         """
         ...
 
-    def adopt_the_stream_clock_board(self, service_name: str) -> None:
+    def adopt_the_project_clock_board(self, service_name: str) -> None:
         """Read the project's clock off the board the parent named, from now on.
 
         `ctx.time` and every write with no stamp then follow the project's clock.
@@ -289,7 +289,7 @@ class NodeLinkDataAccess(Protocol):
         """
         ...
 
-    def listen_for_each_stream_clock_board_publish(self, service_name: str) -> None:
+    def listen_for_each_project_clock_board_publish(self, service_name: str) -> None:
         """Wake on each publish of the project clock board the parent named.
 
         How a node in a stepped project learns a step opened. Raises
@@ -297,12 +297,12 @@ class NodeLinkDataAccess(Protocol):
         """
         ...
 
-    def stream_clock_board_publish_listener_fd(self) -> int | None:
+    def project_clock_board_publish_listener_fd(self) -> int | None:
         """The fd that turns readable once the project clock is published, if
         this node listens for it."""
         ...
 
-    def take_every_stream_clock_board_publish_noted(self) -> None:
+    def take_every_project_clock_board_publish_noted(self) -> None:
         """Clear the project clock listener's pending wake-ups."""
         ...
 

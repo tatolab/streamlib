@@ -8,16 +8,16 @@ use streamlib::sdk::descriptors::{
 };
 use streamlib::sdk::nodes::{NODE_REGISTRY, NodeSpec};
 use streamlib::sdk::runtime::Runner;
-use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_stream_of_the_test_project_at;
+use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 /// An empty stream loaded into `runner`, its project in `project_directory`.
-fn an_empty_stream_loaded_into(
+fn an_empty_project_loaded_into(
     runner: &Runner,
     project_directory: &std::path::Path,
-) -> std::sync::Arc<streamlib::sdk::runtime::LoadedStreamInThisRuntime> {
+) -> std::sync::Arc<streamlib::sdk::runtime::LoadedProjectInThisRuntime> {
     runner
-        .load_an_empty_stream(options_loading_a_stream_of_the_test_project_at(
+        .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
             project_directory,
             "main",
         ))
@@ -82,7 +82,7 @@ fn a_graph_node_renders_its_class_as_a_string_and_carries_no_structured_identity
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
 
-    let stream = an_empty_stream_loaded_into(&runner, project_directory.path());
+    let stream = an_empty_project_loaded_into(&runner, project_directory.path());
     stream
         .add_node(NodeSpec::new(camera.clone(), serde_json::json!({})))
         .unwrap();
@@ -118,7 +118,7 @@ fn two_classes_render_two_distinct_type_strings() {
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
 
-    let stream = an_empty_stream_loaded_into(&runner, project_directory.path());
+    let stream = an_empty_project_loaded_into(&runner, project_directory.path());
     stream
         .add_node(NodeSpec::new(source.clone(), serde_json::json!({})))
         .unwrap();

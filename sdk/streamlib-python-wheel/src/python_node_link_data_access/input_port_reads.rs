@@ -114,7 +114,7 @@ impl PythonNodeLinkDataAccess {
         read_shape: PortPayloadReadShape,
         offered_gpu_limited_access: Option<&Bound<'py, PythonGpuContextLimitedAccess>>,
     ) -> PyResult<Option<Bound<'py, PyAny>>> {
-        static TATOLAB_STREAM_MESSAGE_CLASS: PyOnceLock<Py<PyType>> = PyOnceLock::new();
+        static TATOLAB_PROJECT_MESSAGE_CLASS: PyOnceLock<Py<PyType>> = PyOnceLock::new();
         let Some((payload, message, inbound_link_name)) = self
             .read_message_naming_its_inbound_link(
                 python,
@@ -134,7 +134,7 @@ impl PythonNodeLinkDataAccess {
         )?;
         message_fields.set_item("lost_since_last_read", message.lost_since_last_read)?;
         message_fields.set_item("inbound_link", inbound_link_name.as_str())?;
-        TATOLAB_STREAM_MESSAGE_CLASS
+        TATOLAB_PROJECT_MESSAGE_CLASS
             .import(python, "tatolab.sdk._message", "Message")?
             .call((), Some(&message_fields))
             .map(Some)

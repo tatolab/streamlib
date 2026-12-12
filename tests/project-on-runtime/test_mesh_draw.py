@@ -15,7 +15,7 @@ from collections.abc import Callable
 
 import pytest
 
-import mesh_draw_streams
+import mesh_draw_projects
 from mesh_draw_probes import NATURAL_TORCH_DEVICE_TYPE, TRANSPARENT_BLACK_RGBA
 from runtime_process_under_test import RuntimeProcessUnderTest
 
@@ -23,10 +23,10 @@ pytestmark = pytest.mark.requires_gpu
 
 
 def run_probe(
-    start_tatolabd_running_stream: "Callable[..., RuntimeProcessUnderTest]", stream
+    start_tatolabd_running_project: "Callable[..., RuntimeProcessUnderTest]", stream
 ) -> dict:
     """The probe's one report, or a failure carrying its own traceback."""
-    tatolabd = start_tatolabd_running_stream(stream)
+    tatolabd = start_tatolabd_running_project(stream)
     observation = tatolabd.await_marker("PROBE_RESULT")
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
@@ -39,13 +39,13 @@ def run_probe(
 
 
 def test_a_python_node_draws_a_culled_depth_tested_cube_with_its_back_faces_hidden(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """The near faces and the cleared background, nothing else. Culling alone
     and the depth test alone each hide the back faces, and with neither a back
     face drawn later shows, so the result discriminates."""
     observed = run_probe(
-        start_tatolabd_running_stream, mesh_draw_streams.depth_tested_cube_draw_probe_alone
+        start_tatolabd_running_project, mesh_draw_projects.depth_tested_cube_draw_probe_alone
     )
 
     assert len(observed["near_faces"]) == 3, observed
@@ -62,13 +62,13 @@ def test_a_python_node_draws_a_culled_depth_tested_cube_with_its_back_faces_hidd
 
 @pytest.mark.rig_only_capability(reason="CUDA")
 def test_a_tensor_written_each_frame_moves_the_cube_its_vertex_stage_reads_it_in(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """One tensor, written with a new offset before each of two draws of the
     same geometry buffers: the cube moves from the left of the frame to its
     right, still showing only its near faces."""
     observed = run_probe(
-        start_tatolabd_running_stream, mesh_draw_streams.tensor_deformed_cube_draw_probe_alone
+        start_tatolabd_running_project, mesh_draw_projects.tensor_deformed_cube_draw_probe_alone
     )
 
     assert observed["binding_names"] == ["deformation"], observed

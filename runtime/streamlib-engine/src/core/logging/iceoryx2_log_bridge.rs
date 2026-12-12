@@ -203,8 +203,8 @@ mod tests {
     use streamlib_runtime_client_contract::runtime_log_event::LogLevel as RuntimeLogEventLevel;
 
     use super::*;
-    use crate::core::logging::one_stream_log_file_written_on_a_test_thread::{
-        OneStreamLogFileWrittenOnThisTestThread, read_every_record_of_a_jsonl_log,
+    use crate::core::logging::one_project_log_file_written_on_a_test_thread::{
+        OneProjectLogFileWrittenOnThisTestThread, read_every_record_of_a_jsonl_log,
     };
     use crate::core::logging::{LoggingTunables, StreamlibLoggingConfig};
 
@@ -346,7 +346,7 @@ mod tests {
         unsafe { std::env::set_var("RUST_LOG", "debug") };
         let project_directory =
             crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
-        let logging = OneStreamLogFileWrittenOnThisTestThread::install(
+        let logging = OneProjectLogFileWrittenOnThisTestThread::install(
             StreamlibLoggingConfig {
                 service_name: "test".into(),
                 pretty_log_mirror_stream: None,

@@ -9,7 +9,7 @@ pub(super) fn resolved(graph: serde_json::Value) -> Result<GraphSnapshotWithVari
         .expect("the graph parses")
         .with_graph_variables_resolved(
             &GraphFragmentsAsDrawn::default(),
-            &NodeTypesOneStreamResolves::new(),
+            &NodeTypesOneProjectResolves::new(),
         )
 }
 
@@ -114,13 +114,13 @@ pub(super) fn resolved_once_flattened(
 ) -> Result<GraphSnapshotWithVariablesResolved> {
     let flattening = GraphSnapshot::from_graph_document(graph)
         .expect("the graph parses")
-        .with_graph_fragments_flattened(&crate::core::nodes::NodeTypesOneStreamResolves::new())
+        .with_graph_fragments_flattened(&crate::core::nodes::NodeTypesOneProjectResolves::new())
         .expect("the fragments flatten");
     flattening
         .graph_the_runtime_runs
         .with_graph_variables_resolved(
             &flattening.fragments_as_drawn,
-            &NodeTypesOneStreamResolves::new(),
+            &NodeTypesOneProjectResolves::new(),
         )
 }
 
@@ -437,9 +437,9 @@ fn a_get_read_as_the_kind_of_value_its_variable_does_not_hold_is_refused() {
 }
 
 /// A stream that described `rig:Display`, which has an input `source`.
-fn node_types_describing_a_display_with_an_input_named_source() -> NodeTypesOneStreamResolves {
+fn node_types_describing_a_display_with_an_input_named_source() -> NodeTypesOneProjectResolves {
     use crate::core::descriptors::{NodeClassShortName, NodeDescriptor, PortDescriptor};
-    let node_types = NodeTypesOneStreamResolves::new();
+    let node_types = NodeTypesOneProjectResolves::new();
     let descriptor = NodeDescriptor::new(
         NodeClassShortName::new("Display").unwrap(),
         NodeClassImportPath::new("rig:Display").unwrap(),
@@ -452,7 +452,7 @@ fn node_types_describing_a_display_with_an_input_named_source() -> NodeTypesOneS
         PinDeclaration::exactly(PinType::String {}),
     ));
     node_types
-        .register_a_type_described_in_this_streams_node_interpreter(
+        .register_a_type_described_in_this_projects_node_interpreter(
             descriptor,
             crate::core::nodes::HowANodeOfADescribedTypeRuns::AsANodeItsConstructorBuilds(
                 Box::new(|_node| Err(Error::NotSupported("never constructed".into()))),

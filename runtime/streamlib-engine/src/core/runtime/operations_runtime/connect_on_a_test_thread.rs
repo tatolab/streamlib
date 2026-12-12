@@ -7,13 +7,13 @@
 use std::sync::Arc;
 
 use super::{
-    ALinkConnectedOrSetAside, InputValueChangesAConnectWaitsFor, LiveGraphChangeOnOneStream,
+    ALinkConnectedOrSetAside, InputValueChangesAConnectWaitsFor, LiveGraphChangeOnOneComp,
     WhenTheEngineCannotWireALink, connect_impl,
 };
 use crate::core::Result;
 use crate::core::compiler::Compiler;
 use crate::core::graph::{ALinkConnected, InputLinkPortRef, LinkUniqueId, OutputLinkPortRef};
-use crate::core::pubsub::LoadedStreamIdentity;
+use crate::core::pubsub::LoadedProjectIdentity;
 
 /// Connect `from` to `to` as a link made now, in the stopped stream `compiler` builds.
 pub(super) fn connect_on_this_thread(
@@ -94,13 +94,13 @@ fn connect_on_this_thread_judging(
         .build()
         .expect("current-thread runtime")
         .block_on(connect_impl(
-            LiveGraphChangeOnOneStream {
+            LiveGraphChangeOnOneComp {
                 compiler: Arc::clone(compiler),
                 live: None,
-                stream: LoadedStreamIdentity {
+                stream: LoadedProjectIdentity {
                     runtime_id: "Rconnecttest".to_string(),
                     project_id: "main".to_string(),
-                    stream_tag: crate::core::runtime::LoadedStreamTag::numbered_for_a_test(1),
+                    project_tag: crate::core::runtime::LoadedProjectTag::numbered_for_a_test(1),
                 },
                 held_for_one_commit: None,
                 one_input_value_change_at_a_time,

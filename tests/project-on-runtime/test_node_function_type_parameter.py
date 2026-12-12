@@ -13,7 +13,7 @@ from collections.abc import Callable
 
 import pytest
 
-from node_function_type_parameter_streams import (
+from node_function_type_parameter_projects import (
     a_test_pattern_handed_on_by_a_node_function_typed_by_its_parameter,
 )
 from conftest import TatolabdUnderTest
@@ -21,9 +21,9 @@ from conftest import TatolabdUnderTest
 
 @pytest.mark.requires_gpu
 def test_a_node_function_typed_by_its_parameter_hands_on_the_pictures_linked_into_it(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
-    tatolabd = start_tatolabd_running_stream(
+    tatolabd = start_tatolabd_running_project(
         a_test_pattern_handed_on_by_a_node_function_typed_by_its_parameter
     )
     pictures = tatolabd.await_marker("PICTURES_HANDED_ON")

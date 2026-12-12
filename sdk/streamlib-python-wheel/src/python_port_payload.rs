@@ -343,7 +343,7 @@ impl PythonPortPayloadLoan {
         };
         let timestamp_ns = self
             .timestamp_ns
-            .unwrap_or_else(crate::python_helper_stream_clock::helper_stream_clock_now_ns);
+            .unwrap_or_else(crate::python_helper_project_clock::helper_project_clock_now_ns);
         python
             .detach(|| {
                 output_writer.publish_output_port_payload_loan(

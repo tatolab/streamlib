@@ -35,7 +35,7 @@ mod batched_compute_dispatch_layout_and_refusal_tests;
 mod batched_compute_dispatch_ordering_and_cost_tests;
 mod compute_kernel_registration_and_binding_plan_tests;
 mod compute_kernel_release_tests;
-mod concurrent_stream_dispatch_tests;
+mod concurrent_project_dispatch_tests;
 mod single_compute_dispatch_tests;
 mod tensor_storage_buffer_dispatch_tests;
 

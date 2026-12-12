@@ -154,7 +154,7 @@ impl VideoDecodeOnADevice {
                     self.node.node_type_name
                 );
                 self.decoder.reset();
-            } else if group_start == VideoDecodeGroupStart::EnteringTheStream {
+            } else if group_start == VideoDecodeGroupStart::EnteringTheProject {
                 self.decoder.feed_discontinuity();
             }
         }

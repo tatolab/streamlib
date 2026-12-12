@@ -31,7 +31,7 @@ type NodeDeclarationFindingCode = Literal[
     "wire_only_input_with_a_default",
     "output_type_found_from_no_input",
     "type_parameter_types_several_inputs",
-    "field_typed_as_a_stream",
+    "field_typed_as_a_project",
     "pin_flow_not_taken",
     "attribute_not_a_pin",
     "pin_has_a_value",

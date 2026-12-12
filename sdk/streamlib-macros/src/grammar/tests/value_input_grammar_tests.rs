@@ -48,7 +48,7 @@ fn a_value_input_states_what_its_value_is_chosen_from() {
     );
     assert!(matches!(
         parsed.value_inputs[1].chosen_from,
-        ValueInputChosenFrom::TheBundlesItsStreamDeclares
+        ValueInputChosenFrom::TheBundlesItsProjectDeclares
     ));
     assert!(matches!(
         parsed.value_inputs[2].chosen_from,

@@ -24,14 +24,14 @@ const TINT: &str = "test_shaders:tint";
 
 /// The node types `scale`, a function node type whose `x` is a Float and whose `y` names no pin
 /// type, and `tint`, a shader node type taking an Image `image` and a Float `amount` from 0 to 1.
-fn node_types_resolving_a_function_and_a_shader_node_type() -> NodeTypesOneStreamResolves {
-    let node_types = NodeTypesOneStreamResolves::new();
+fn node_types_resolving_a_function_and_a_shader_node_type() -> NodeTypesOneProjectResolves {
+    let node_types = NodeTypesOneProjectResolves::new();
     register_a_function_and_a_shader_node_type(&node_types);
     node_types
 }
 
 /// Register `scale` and `tint` in `node_types`.
-fn register_a_function_and_a_shader_node_type(node_types: &NodeTypesOneStreamResolves) {
+fn register_a_function_and_a_shader_node_type(node_types: &NodeTypesOneProjectResolves) {
     let mut scale = a_function_node_type(SCALE, &["y"], &["result"]);
     scale.inputs[0].pin_declaration = Some(PinDeclaration {
         pin_type: crate::core::descriptors::DeclaredPinType::Any,
@@ -47,7 +47,7 @@ fn register_a_function_and_a_shader_node_type(node_types: &NodeTypesOneStreamRes
         .with_delivery_profile("newest"),
     );
     node_types
-        .register_a_type_described_in_this_streams_node_interpreter(
+        .register_a_type_described_in_this_projects_node_interpreter(
             scale,
             HowANodeOfADescribedTypeRuns::InsideTheReadOfEachNodeItFeeds {
                 node_once_promoted_to_its_own_process: Box::new(|node| {
@@ -93,7 +93,7 @@ fn register_a_function_and_a_shader_node_type(node_types: &NodeTypesOneStreamRes
             }),
         ));
     node_types
-        .register_a_type_described_in_this_streams_node_interpreter(
+        .register_a_type_described_in_this_projects_node_interpreter(
             tint,
             HowANodeOfADescribedTypeRuns::OnTheNativeShaderEvaluatorOfItsIsland {
                 shader_node_program: shader_program(
@@ -115,7 +115,7 @@ fn register_a_function_and_a_shader_node_type(node_types: &NodeTypesOneStreamRes
 
 /// The refusal, if any, of `value` set on input `input` of a node of `node_type` named `node`.
 fn the_refusal_of(
-    node_types: &NodeTypesOneStreamResolves,
+    node_types: &NodeTypesOneProjectResolves,
     node_type: &str,
     input: &str,
     value: Option<Value>,
@@ -212,20 +212,20 @@ fn a_shader_nodes_input_values_are_checked() {
 #[serial_test::serial]
 fn a_value_set_live_on_a_function_node_and_a_shader_node_is_the_pin_value_each_holds() {
     use crate::core::nodes::NodeSpec;
-    use crate::core::runtime::a_project_on_disk_for_a_test::options_loading_a_stream_of_the_test_project_at;
+    use crate::core::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
     use crate::core::runtime::{Runner, RuntimeOperations};
-    use streamlib_project_repository::StreamGraphOperation;
+    use streamlib_project_repository::CompGraphOperation;
 
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
     let stream = runner
-        .load_an_empty_stream(options_loading_a_stream_of_the_test_project_at(
+        .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
             project_directory.path(),
             "main",
         ))
         .expect("an empty stream loads");
-    register_a_function_and_a_shader_node_type(stream.node_types_this_stream_resolves());
+    register_a_function_and_a_shader_node_type(stream.node_types_this_project_resolves());
     let tokio_runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -252,8 +252,8 @@ fn a_value_set_live_on_a_function_node_and_a_shader_node_is_the_pin_value_each_h
             )
             .unwrap_or_else(|refusal| panic!("a `{node_type}` node is added: {refusal}"));
         tokio_runtime
-            .block_on(stream.apply_a_stream_graph_operation_live(
-                StreamGraphOperation::SetNodeInputValue {
+            .block_on(stream.apply_a_comp_graph_operation_live(
+                CompGraphOperation::SetNodeInputValue {
                     member: None,
                     node,
                     input: input.to_owned(),
@@ -264,8 +264,8 @@ fn a_value_set_live_on_a_function_node_and_a_shader_node_is_the_pin_value_each_h
             .unwrap_or_else(|refusal| panic!("`{input}` of `{node_type}` is set: {refusal}"));
         assert_eq!(the_pins_of(node)[input], value, "{node_type}");
         tokio_runtime
-            .block_on(stream.apply_a_stream_graph_operation_live(
-                StreamGraphOperation::SetNodeInputValue {
+            .block_on(stream.apply_a_comp_graph_operation_live(
+                CompGraphOperation::SetNodeInputValue {
                     member: None,
                     node,
                     input: input.to_owned(),
@@ -294,18 +294,18 @@ fn a_live_set_on_a_function_node_and_on_a_shader_node_is_held_apart_from_the_gra
     use crate::core::graph::input_values::{InputValueToSetLive, InputValuesSetLive};
     use crate::core::nodes::NodeSpec;
     use crate::core::runtime::Runner;
-    use crate::core::runtime::a_project_on_disk_for_a_test::options_loading_a_stream_of_the_test_project_at;
+    use crate::core::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
 
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
     let stream = runner
-        .load_an_empty_stream(options_loading_a_stream_of_the_test_project_at(
+        .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
             project_directory.path(),
             "main",
         ))
         .expect("an empty stream loads");
-    register_a_function_and_a_shader_node_type(stream.node_types_this_stream_resolves());
+    register_a_function_and_a_shader_node_type(stream.node_types_this_project_resolves());
     let added = |node_type: &str| {
         let node = uuid::Uuid::new_v4();
         stream
@@ -378,9 +378,9 @@ fn a_saved_set_on_a_shader_or_function_node_input_announces_no_graph_change() {
 
     use crate::core::nodes::NodeSpec;
     use crate::core::pubsub::{Event, EventListener, PUBSUB, RuntimeEvent, topics};
-    use crate::core::runtime::a_project_on_disk_for_a_test::options_loading_a_stream_of_the_test_project_at;
+    use crate::core::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
     use crate::core::runtime::{Runner, RuntimeOperations};
-    use streamlib_project_repository::StreamGraphOperation;
+    use streamlib_project_repository::CompGraphOperation;
 
     #[derive(Default)]
     struct ChangesCounted {
@@ -389,7 +389,7 @@ fn a_saved_set_on_a_shader_or_function_node_input_announces_no_graph_change() {
     }
     impl EventListener for ChangesCounted {
         fn on_event(&mut self, event: &Event) -> crate::core::error::Result<()> {
-            if let Event::OfALoadedStream { event, .. } = event {
+            if let Event::OfALoadedProject { event, .. } = event {
                 match event {
                     RuntimeEvent::GraphDidChange => self.graph_changes += 1,
                     RuntimeEvent::InputValueDidChange { .. } => self.input_value_changes += 1,
@@ -408,12 +408,12 @@ fn a_saved_set_on_a_shader_or_function_node_input_announces_no_graph_change() {
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
     let stream = runner
-        .load_an_empty_stream(options_loading_a_stream_of_the_test_project_at(
+        .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
             project_directory.path(),
             "main",
         ))
         .expect("an empty stream loads");
-    register_a_function_and_a_shader_node_type(stream.node_types_this_stream_resolves());
+    register_a_function_and_a_shader_node_type(stream.node_types_this_project_resolves());
     let tokio_runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -433,7 +433,7 @@ fn a_saved_set_on_a_shader_or_function_node_input_announces_no_graph_change() {
     let counted = Arc::new(Mutex::new(ChangesCounted::default()));
     PUBSUB
         .subscribe(
-            &topics::loaded_stream(stream.loaded_project_identity()),
+            &topics::loaded_project(stream.loaded_project_identity()),
             Arc::clone(&counted) as Arc<Mutex<dyn EventListener>>,
         )
         .expect("the stream's topic is subscribed");
@@ -450,8 +450,8 @@ fn a_saved_set_on_a_shader_or_function_node_input_announces_no_graph_change() {
     };
     let save = |node, input: &str, value| {
         tokio_runtime
-            .block_on(stream.apply_a_stream_graph_operation_live(
-                StreamGraphOperation::SetNodeInputValue {
+            .block_on(stream.apply_a_comp_graph_operation_live(
+                CompGraphOperation::SetNodeInputValue {
                     member: None,
                     node,
                     input: input.to_owned(),

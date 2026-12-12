@@ -113,7 +113,7 @@ impl ControlOperation for UseDependencyComp {
     const EFFECT: ControlOperationEffect = ControlOperationEffect::Changes;
     const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
         ControlOperationAgentToolListing::ReachedThroughCallOperation;
-    const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::USE_DEPENDENCY_STREAM);
+    const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::USE_DEPENDENCY_PROJECT);
 }
 
 /// `refresh_fragments`: refresh, as one transaction, every fragment whose graph generator a changed

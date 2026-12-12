@@ -106,18 +106,18 @@ pub trait FunctionNodeIslandEvaluatedAtEachRead: Send + Sync {
 /// island of no function nodes, stamped with the reader's time at each read.
 pub(crate) struct PinValueReadByAnUnlinkedInputPort {
     pin_value: f64,
-    stream_clock_now_ns: Arc<dyn Fn() -> i64 + Send + Sync>,
+    project_clock_now_ns: Arc<dyn Fn() -> i64 + Send + Sync>,
 }
 
 impl PinValueReadByAnUnlinkedInputPort {
-    /// `pin_value`, read at the time `stream_clock_now_ns` gives.
+    /// `pin_value`, read at the time `project_clock_now_ns` gives.
     pub(crate) fn read_at_the_time_of(
         pin_value: f64,
-        stream_clock_now_ns: Arc<dyn Fn() -> i64 + Send + Sync>,
+        project_clock_now_ns: Arc<dyn Fn() -> i64 + Send + Sync>,
     ) -> Self {
         Self {
             pin_value,
-            stream_clock_now_ns,
+            project_clock_now_ns,
         }
     }
 }
@@ -128,7 +128,7 @@ impl FunctionNodeIslandEvaluatedAtEachRead for PinValueReadByAnUnlinkedInputPort
     ) -> Result<FunctionNodeIslandOutputForOneRead> {
         Ok(FunctionNodeIslandOutputForOneRead {
             value: FunctionNodeIslandOutputValue::ControlValue(vec![self.pin_value]),
-            evaluated_at_ns: (self.stream_clock_now_ns)(),
+            evaluated_at_ns: (self.project_clock_now_ns)(),
         })
     }
 

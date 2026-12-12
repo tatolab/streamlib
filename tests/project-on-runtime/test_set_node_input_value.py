@@ -13,10 +13,10 @@ import time
 import pytest
 
 from helper_placement_observation import (
-    StartTatolabdRunningStream,
+    StartTatolabdRunningProject,
     the_first_value_batch_read_after,
 )
-from helper_placement_streams import (
+from helper_placement_projects import (
     python_class_reporting_its_level,
     python_sink_reading_the_pin_value_of_its_unlinked_input,
 )
@@ -26,15 +26,15 @@ pytestmark = pytest.mark.requires_gpu
 
 
 def test_a_python_class_reads_each_input_value_set_live_then_saved(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """A Python class whose `brightness` is linked to nothing reads its 0.25
     default; a live set is what it reads next, a saved set replaces it, and
     taking the saved value off reads the default again, in one process."""
-    tatolabd = start_tatolabd_running_stream(
+    tatolabd = start_tatolabd_running_project(
         python_sink_reading_the_pin_value_of_its_unlinked_input
     )
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_project_loaded()
     local_api = tatolabd.local_api_client()
     defaulted, occurrence = the_first_value_batch_read_after(tatolabd, 0, from_occurrence=1)
     assert defaulted["lowest"] == defaulted["highest"] == pytest.approx(0.25), defaulted
@@ -76,13 +76,13 @@ def test_a_python_class_reads_each_input_value_set_live_then_saved(
 
 
 def test_a_setting_a_python_class_holds_is_set_live_and_a_bad_one_refused(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """`ReportsEachBatchOfItsLevel` reads its `level` setting; a live
     set of `level` is what it reads next, and text for `level` is refused as a
     value the input does not take, naming the node and the input."""
-    tatolabd = start_tatolabd_running_stream(python_class_reporting_its_level)
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    tatolabd = start_tatolabd_running_project(python_class_reporting_its_level)
+    project_id = tatolabd.await_the_latest_project_loaded()
     local_api = tatolabd.local_api_client()
     configured, occurrence = the_first_value_batch_read_after(tatolabd, 0, from_occurrence=1)
     assert configured["lowest"] == configured["highest"] == pytest.approx(0.25), configured

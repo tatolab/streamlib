@@ -443,7 +443,7 @@ pub struct FunctionNodeDeclaration {
     /// Its state record's fields, each defaulted to its first call's value; none when stateless.
     pub state_fields: Vec<FunctionNodeRecordFieldWithItsDefault>,
     /// The parameter its function takes the reader's stream time as; none when it takes none.
-    pub stream_time_parameter: Option<&'static str>,
+    pub project_time_parameter: Option<&'static str>,
     /// The parameter its function takes its state as; none when stateless.
     pub state_parameter: Option<&'static str>,
     /// The parameter its function takes its config as; none when it takes no `config`.

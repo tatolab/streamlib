@@ -159,7 +159,7 @@ impl LocalApiMcpToolClient {
     ) -> Result<Self, LocalApiMcpToolClientFailure> {
         let local_api_socket_path_text = local_api_socket_path.display().to_string();
         let UpgradedLocalApiMcpStdioStream {
-            local_api_stream,
+            local_api_project,
             bytes_streamed_behind_the_response_head,
         } = match tokio::time::timeout(
             request_timeout,
@@ -185,11 +185,11 @@ impl LocalApiMcpToolClient {
                 ));
             }
         };
-        let (local_api_stream_read_half, local_api_stream_write_half) =
-            local_api_stream.into_split();
+        let (local_api_project_read_half, local_api_stream_write_half) =
+            local_api_project.into_split();
         // What hyper read past the `101`'s head comes before anything read from the socket.
         let local_api_stream_reader = std::io::Cursor::new(bytes_streamed_behind_the_response_head)
-            .chain(local_api_stream_read_half);
+            .chain(local_api_project_read_half);
         let connected = tokio::time::timeout(
             request_timeout,
             ().serve_with_lifecycle(

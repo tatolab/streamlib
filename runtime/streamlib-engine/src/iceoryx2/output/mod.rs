@@ -15,7 +15,7 @@ use super::{
     ChannelDataServiceLoanedSample, ChannelDataServicePublisher, DataChannelPayloadDescriptor,
     DataChannelSampleUserHeader, Iceoryx2Service, MessageGroupBoundary,
 };
-use crate::core::context::{ProjectClock, stream_time_now_ns_on};
+use crate::core::context::{ProjectClock, project_time_now_ns_on};
 use crate::core::descriptors::PortStreamFacts;
 use crate::core::error::{Error, Result};
 use crate::core::output_port_stream_facts::StreamFactsOfOutputPorts;
@@ -58,7 +58,7 @@ pub struct OutputWriterInner {
     declared_output_ports: Mutex<HashSet<String>>,
     bag_counts: Arc<BagCountsByOutputPort>,
     stream_facts_of_output_ports: std::sync::OnceLock<Arc<StreamFactsOfOutputPorts>>,
-    stream_clock: std::sync::OnceLock<Arc<ProjectClock>>,
+    project_clock: std::sync::OnceLock<Arc<ProjectClock>>,
     /// Each output port that keeps its last message, by name, with that message once it wrote
     /// one. Held apart from [`Self::channels`], so a port keeps it while no link reaches it.
     /// Locked after [`Self::channels`] wherever both are held.
@@ -165,18 +165,18 @@ impl OutputWriterInner {
             declared_output_ports: Mutex::new(HashSet::new()),
             bag_counts: Arc::new(BagCountsByOutputPort::default()),
             stream_facts_of_output_ports: std::sync::OnceLock::new(),
-            stream_clock: std::sync::OnceLock::new(),
+            project_clock: std::sync::OnceLock::new(),
             last_message_kept_by_output_port: Mutex::new(HashMap::new()),
             some_output_port_keeps_its_last_message: AtomicBool::new(false),
         }
     }
 
-    pub(crate) fn reach_the_stream_clock(&self, stream_clock: Arc<ProjectClock>) {
-        let _ = self.stream_clock.set(stream_clock);
+    pub(crate) fn reach_the_project_clock(&self, project_clock: Arc<ProjectClock>) {
+        let _ = self.project_clock.set(project_clock);
     }
 
     fn implicit_stamp_now_ns(&self) -> i64 {
-        stream_time_now_ns_on(self.stream_clock.get().map(Arc::as_ref))
+        project_time_now_ns_on(self.project_clock.get().map(Arc::as_ref))
     }
 
     pub(crate) fn reach_stream_facts_of_output_ports(

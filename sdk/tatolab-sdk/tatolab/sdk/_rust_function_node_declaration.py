@@ -101,7 +101,7 @@ class RustFunctionNodeDeclaration:
     output_ports: "tuple[RustFunctionNodeOutputPort, ...]"
     config_fields: "tuple[RustFunctionNodeRecordField, ...]"
     state_fields: "tuple[RustFunctionNodeRecordField, ...]"
-    stream_time_parameter: Optional[str]
+    project_time_parameter: Optional[str]
     state_parameter: Optional[str]
     config_parameter: Optional[str]
     evaluate_entry_address: int
@@ -166,10 +166,10 @@ class RustFunctionNode(FunctionNode[..., Any]):
             declaration.state_fields,
             _pop_the_parameter(arguments_by_name, declaration.state_parameter),
         )
-        now_ns = _pop_the_parameter(arguments_by_name, declaration.stream_time_parameter)
-        if declaration.stream_time_parameter is not None and now_ns is None:
+        now_ns = _pop_the_parameter(arguments_by_name, declaration.project_time_parameter)
+        if declaration.project_time_parameter is not None and now_ns is None:
             raise TypeError(
-                f"{self.__name__} takes the stream time as `{declaration.stream_time_parameter}`, "
+                f"{self.__name__} takes the stream time as `{declaration.project_time_parameter}`, "
                 f"and was handed none"
             )
         if arguments_by_name:
@@ -332,7 +332,7 @@ def declare_rust_function_node(
                 }
                 for output_port in declaration.output_ports
             ],
-            "time_parameter": declaration.stream_time_parameter,
+            "time_parameter": declaration.project_time_parameter,
             "state_parameter": declaration.state_parameter,
             "state_record_class": None,
             "config_parameter": declaration.config_parameter,
@@ -375,11 +375,11 @@ def read_rust_function_node_declaration(native_declaration: Mapping[str, Any]) -
         _a_config_field_named_apart_from_each_input(short_name, config_field, ports_by_cast_name)
         for config_field in reading.record_fields("config_fields")
     )
-    stream_time_parameter = reading.optional_text("stream_time_parameter")
+    project_time_parameter = reading.optional_text("project_time_parameter")
     state_parameter = reading.optional_text("state_parameter")
     config_parameter = reading.optional_text("config_parameter")
     _refuse_a_config_field_named_as_a_parameter(
-        short_name, config_fields, (stream_time_parameter, state_parameter, config_parameter)
+        short_name, config_fields, (project_time_parameter, state_parameter, config_parameter)
     )
     ports_by_cast_name = {}
     output_ports = tuple(
@@ -410,7 +410,7 @@ def read_rust_function_node_declaration(native_declaration: Mapping[str, Any]) -
         output_ports=output_ports,
         config_fields=config_fields,
         state_fields=reading.record_fields("state_fields"),
-        stream_time_parameter=stream_time_parameter,
+        project_time_parameter=project_time_parameter,
         state_parameter=state_parameter,
         config_parameter=config_parameter,
         evaluate_entry_address=reading.whole_number("evaluate_entry_address"),

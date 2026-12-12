@@ -325,16 +325,16 @@ def conformance_findings_for_runtime_backed_function(
 
 
 def runtime_backed_protocols_tatolab_sdk_declares(
-    stream_package: ModuleType,
+    project_package: ModuleType,
 ) -> dict[str, type]:
     """Every Protocol a module of `tatolab.sdk` declares `@runtime_backed_protocol`, by name.
 
     Every module is imported first, so a Protocol no import chain reaches is
     registered all the same.
     """
-    for submodule in pkgutil.iter_modules(stream_package.__path__, f"{stream_package.__name__}."):
+    for submodule in pkgutil.iter_modules(project_package.__path__, f"{project_package.__name__}."):
         importlib.import_module(submodule.name)
-    runtime_lend_module = importlib.import_module(f"{stream_package.__name__}._runtime_lend")
+    runtime_lend_module = importlib.import_module(f"{project_package.__name__}._runtime_lend")
     return dict(runtime_lend_module.runtime_backed_protocol_registry)
 
 
@@ -393,9 +393,9 @@ def holding_findings(
     held_by_stub = names_declared_in_engine_stub(stub_source)
     findings: list[ConformanceFinding] = []
     for exported_name in sorted(exported_names):
-        in_stream = exported_name in held_by_tatolab_sdk
+        in_project = exported_name in held_by_tatolab_sdk
         in_stub = exported_name in held_by_stub
-        if not in_stream and not in_stub:
+        if not in_project and not in_stub:
             findings.append(
                 ConformanceFinding(
                     exported_name,
@@ -403,7 +403,7 @@ def holding_findings(
                     "tatolab.sdk Protocol or runtime-backed function nor _engine.pyi",
                 )
             )
-        elif in_stream and in_stub:
+        elif in_project and in_stub:
             findings.append(
                 ConformanceFinding(exported_name, "declared in tatolab.sdk and in _engine.pyi")
             )
@@ -419,12 +419,12 @@ def holding_findings(
 
 def all_conformance_findings(
     engine_module: ModuleType,
-    stream_package: ModuleType,
+    project_package: ModuleType,
     native_callable_name_of_each_runtime_backed_function: Mapping[Callable[..., Any], str],
     stub_source: str,
 ) -> list[ConformanceFinding]:
     """Every finding for the engine against `tatolab.sdk` and `_engine.pyi`."""
-    protocols_by_name = runtime_backed_protocols_tatolab_sdk_declares(stream_package)
+    protocols_by_name = runtime_backed_protocols_tatolab_sdk_declares(project_package)
     native_names_runtime_backed_functions_forward_to = set(
         native_callable_name_of_each_runtime_backed_function.values()
     )
@@ -505,13 +505,13 @@ def main(arguments: list[str] | None = None) -> int:
     parsed = parser.parse_args(arguments)
     (
         engine_module,
-        stream_package,
+        project_package,
         native_callable_name_of_each_runtime_backed_function,
         stub_source,
     ) = _real_inputs()
     if parsed.print_stubtest_allowlist:
         for allowlist_entry in stubtest_allowlist_of_names_held_by_tatolab_sdk(
-            runtime_backed_protocols_tatolab_sdk_declares(stream_package),
+            runtime_backed_protocols_tatolab_sdk_declares(project_package),
             native_callable_name_of_each_runtime_backed_function.values(),
             stub_source,
         ):
@@ -519,7 +519,7 @@ def main(arguments: list[str] | None = None) -> int:
         return 0
     findings = all_conformance_findings(
         engine_module,
-        stream_package,
+        project_package,
         native_callable_name_of_each_runtime_backed_function,
         stub_source,
     )

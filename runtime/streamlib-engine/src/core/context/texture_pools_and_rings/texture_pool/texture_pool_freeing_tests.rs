@@ -24,8 +24,11 @@ fn a_16_high_rgba8_texture_of_width(width: u32) -> TexturePoolDescriptor {
 
 /// What a stream's stop runs on the texture pool, with no lease to wait
 /// out: flag the stream's slots, then free every unheld one due.
-fn free_what_a_stopped_stream_last_acquired(pool: &TexturePool, stream: LoadedStreamTag) -> usize {
-    pool.flag_every_slot_the_stream_last_acquired(stream);
+fn free_what_a_stopped_project_last_acquired(
+    pool: &TexturePool,
+    stream: LoadedProjectTag,
+) -> usize {
+    pool.flag_every_slot_the_project_last_acquired(stream);
     pool.free_every_unheld_slot_due_to_be_freed_waiting_for_its_gpu_work()
 }
 
@@ -195,34 +198,34 @@ fn a_texture_pool_slot_flagged_freed_as_soon_as_unheld_skips_the_idle_window() {
 }
 
 #[test]
-fn a_stopped_streams_unheld_texture_pool_slots_are_freed_and_its_held_ones_once_let_go() {
+fn a_stopped_projects_unheld_texture_pool_slots_are_freed_and_its_held_ones_once_let_go() {
     let Some(gpu) = gpu_context_or_skip() else {
         return;
     };
-    let stopping_stream = LoadedStreamTag::numbered_for_a_test(1);
-    let running_stream = LoadedStreamTag::numbered_for_a_test(2);
+    let stopping_project = LoadedProjectTag::numbered_for_a_test(1);
+    let running_project = LoadedProjectTag::numbered_for_a_test(2);
     let pool = gpu.texture_pool();
     let shape = a_16_high_rgba8_texture_of_width(16);
-    let unheld_of_the_stopping_stream = pool
-        .acquire(&shape, Some(stopping_stream))
+    let unheld_of_the_stopping_project = pool
+        .acquire(&shape, Some(stopping_project))
         .expect("a texture");
-    let still_held_by_the_stopping_stream = pool
-        .acquire(&shape, Some(stopping_stream))
+    let still_held_by_the_stopping_project = pool
+        .acquire(&shape, Some(stopping_project))
         .expect("a texture");
-    let unheld_of_the_running_stream = pool
-        .acquire(&shape, Some(running_stream))
+    let unheld_of_the_running_project = pool
+        .acquire(&shape, Some(running_project))
         .expect("a texture");
-    drop(unheld_of_the_stopping_stream);
-    drop(unheld_of_the_running_stream);
+    drop(unheld_of_the_stopping_project);
+    drop(unheld_of_the_running_project);
     assert_eq!(pool.slot_count_of_the_shape_of(&shape), 3);
 
     assert_eq!(
-        free_what_a_stopped_stream_last_acquired(pool, stopping_stream),
+        free_what_a_stopped_project_last_acquired(pool, stopping_project),
         1
     );
     assert_eq!(pool.slot_count_of_the_shape_of(&shape), 2);
 
-    drop(still_held_by_the_stopping_stream);
+    drop(still_held_by_the_stopping_project);
     wait_for_every_gpu_submission_made_so_far(&gpu);
     let _another_shape = pool
         .acquire(&a_16_high_rgba8_texture_of_width(32), None)
@@ -236,29 +239,31 @@ fn a_stopped_streams_unheld_texture_pool_slots_are_freed_and_its_held_ones_once_
 }
 
 #[test]
-fn a_texture_pool_slot_handed_out_again_belongs_to_the_stream_that_acquired_it_last() {
+fn a_texture_pool_slot_handed_out_again_belongs_to_the_project_that_acquired_it_last() {
     let Some(gpu) = gpu_context_or_skip() else {
         return;
     };
-    let first_stream = LoadedStreamTag::numbered_for_a_test(1);
-    let second_stream = LoadedStreamTag::numbered_for_a_test(2);
+    let first_project = LoadedProjectTag::numbered_for_a_test(1);
+    let second_project = LoadedProjectTag::numbered_for_a_test(2);
     let pool = gpu.texture_pool();
     let shape = a_16_high_rgba8_texture_of_width(16);
-    let first = pool.acquire(&shape, Some(first_stream)).expect("a texture");
+    let first = pool
+        .acquire(&shape, Some(first_project))
+        .expect("a texture");
     let slot_id = first.slot_id();
     drop(first);
     let second = pool
-        .acquire(&shape, Some(second_stream))
+        .acquire(&shape, Some(second_project))
         .expect("a texture");
     assert_eq!(second.slot_id(), slot_id);
     drop(second);
 
     assert_eq!(
-        free_what_a_stopped_stream_last_acquired(pool, first_stream),
+        free_what_a_stopped_project_last_acquired(pool, first_project),
         0
     );
     assert_eq!(
-        free_what_a_stopped_stream_last_acquired(pool, second_stream),
+        free_what_a_stopped_project_last_acquired(pool, second_project),
         1
     );
     assert_eq!(pool.slot_count_of_the_shape_of(&shape), 0);

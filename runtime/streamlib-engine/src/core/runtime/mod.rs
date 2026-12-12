@@ -16,9 +16,9 @@ pub mod a_node_written_as_one_function_for_a_test;
 #[cfg(test)]
 mod a_node_written_as_one_function_tests;
 #[cfg(any(test, feature = "test-support"))]
-pub mod a_project_on_disk_for_a_test;
+pub mod a_project_of_one_node_for_a_test;
 #[cfg(any(test, feature = "test-support"))]
-pub mod a_stream_of_one_node_for_a_test;
+pub mod a_project_on_disk_for_a_test;
 #[cfg(any(test, feature = "test-support"))]
 pub mod a_temporary_directory_for_a_test;
 pub(crate) mod address_chunk;
@@ -30,16 +30,16 @@ mod operations;
 mod operations_runtime;
 pub(crate) use operations_runtime::mark_this_thread_as_a_node_execution_thread;
 pub(crate) use projects_and_their_venv::project_venv_made_with_the_runtime_unit_uv::the_projects_venv_interpreter;
-pub(crate) use streams_loaded_in_this_runtime::loaded_stream::what_a_panic_said;
+pub(crate) use projects_loaded_in_this_runtime::loaded_project::what_a_panic_said;
 mod machine_state_and_process_end;
 mod node_interpreters;
 mod projects_and_their_venv;
+mod projects_loaded_in_this_runtime;
 #[allow(
     clippy::module_inception,
     reason = "the module holds the `Runtime` type its parent is named for"
 )]
 mod runtime;
-mod streams_loaded_in_this_runtime;
 
 pub use crate::core::compiler::compiler_ops::project_ocio_listed_in_the_projects_interpreter::{
     PROJECT_COLOR_CONFIG_LISTING_ENTRY_MODULE, list_a_projects_color_config,
@@ -69,29 +69,29 @@ pub(crate) use machine_state_and_process_end::end_the_process_at_once::{
 };
 pub use machine_state_and_process_end::engine_teardown_watchdog::{
     ArmedEngineTeardownWatchdog, EXIT_STATUS_OF_A_TEARDOWN_THE_WATCHDOG_ENDED,
-    TeardownProgressNoteOfOneStream, note_what_the_engine_teardown_is_waiting_on,
+    TeardownProgressNoteOfOneProject, note_what_the_engine_teardown_is_waiting_on,
 };
 pub(crate) use machine_state_and_process_end::engine_teardown_watchdog::{
-    ArmedTeardownWatchdogOfOneStream, ENGINE_TEARDOWN_WATCHDOG_BUDGET,
+    ArmedTeardownWatchdogOfOneProject, ENGINE_TEARDOWN_WATCHDOG_BUDGET,
     count_threads_abandoned_in_this_process,
 };
 pub use machine_state_and_process_end::machine_name::MachineName;
-pub use machine_state_and_process_end::runtime_crash_pinned_on_a_stream::{
+pub use machine_state_and_process_end::runtime_crash_pinned_on_a_project::{
     CrashOfThePreviousRuntimeRun, HowThePreviousRuntimeRunEnded, RuntimeRunInProgressRecord,
     pin_the_runtimes_crash_on_the_panic_that_escaped_the_main_thread,
 };
-pub(crate) use machine_state_and_process_end::runtime_crash_pinned_on_a_stream::{
-    StreamThisThreadWorksFor, end_the_run_in_progress_record_as_the_owner_ends_the_process,
-    mark_this_thread_as_working_for, pin_the_runtimes_crash_on_each_stream,
-    pin_the_runtimes_crash_on_no_stream,
+pub(crate) use machine_state_and_process_end::runtime_crash_pinned_on_a_project::{
+    ProjectThisThreadWorksFor, end_the_run_in_progress_record_as_the_owner_ends_the_process,
+    mark_this_thread_as_working_for, pin_the_runtimes_crash_on_each_project,
+    pin_the_runtimes_crash_on_no_project,
 };
 #[cfg(test)]
 pub(crate) use machine_state_and_process_end::runtime_shutdown_request::TheMachinesShutdownEscalationClearedOnDrop;
 pub(crate) use machine_state_and_process_end::runtime_shutdown_request::escalate_the_machines_shutdown_for_a_delivered_signal;
 pub use machine_state_and_process_end::runtime_shutdown_request::{
     RUNTIME_SHUTDOWN_REQUEST_OBSERVATION_POLL_INTERVAL, RuntimeShutdownEscalation,
-    ShutdownEscalationOfOneStream, is_the_machines_shutdown_requested,
-    request_the_shutdown_of_every_loaded_stream, take_the_machines_shutdown_escalation,
+    ShutdownEscalationOfOneProject, is_the_machines_shutdown_requested,
+    request_the_shutdown_of_every_loaded_project, take_the_machines_shutdown_escalation,
     the_machines_shutdown_escalation,
 };
 pub use machine_state_and_process_end::runtime_unique_id::RuntimeUniqueId;
@@ -100,7 +100,7 @@ pub use node_interpreters::helper_process_group_registry::{
 };
 pub(crate) use node_interpreters::helper_process_group_registry::{
     kill_every_registered_helper_process_group,
-    kill_every_registered_helper_process_group_of_one_stream,
+    kill_every_registered_helper_process_group_of_one_project,
 };
 pub use node_interpreters::open_descriptor_soft_limit::{
     OpenDescriptorSoftLimitRaise, raise_the_open_descriptor_soft_limit_to_its_ceiling,
@@ -121,35 +121,35 @@ pub use projects_and_their_venv::project_venv_sync_progress::{
 };
 pub(crate) use runtime::what_interrupted_a_load;
 pub use runtime::{
-    CreatedProjectFirstCommit, EveryStreamEndedDuringTheWait, OptionsForLoadingOneStream, Runner,
-    RunnerConstructionOptions, StreamLoadObservingInterrupts,
+    CreatedProjectFirstCommit, EveryStreamEndedDuringTheWait, OptionsForLoadingOneProject, Runner,
+    RunnerConstructionOptions, ProjectLoadObservingInterrupts,
 };
-pub use streams_loaded_in_this_runtime::function_node_states_carried_across_loads::{
-    FunctionNodeState, FunctionNodeStatesCarriedForEveryStream,
-    FunctionNodeStatesCarriedForOneStream, TheStoreOfEachNodeOfAStream,
+pub use projects_loaded_in_this_runtime::function_node_states_carried_across_loads::{
+    FunctionNodeState, FunctionNodeStatesCarriedForEveryProject,
+    FunctionNodeStatesCarriedForOneProject, TheStoreOfEachNodeOfAProject,
 };
-pub use streams_loaded_in_this_runtime::loaded_stream::{
-    HowALoadedStreamEnded, LoadedStreamInThisRuntime, LoadedStreamTag,
+pub use projects_loaded_in_this_runtime::loaded_project::{
+    HowALoadedStreamEnded, LoadedProjectInThisRuntime, LoadedProjectTag,
 };
-pub use streams_loaded_in_this_runtime::machine_state_directory::{
-    PendingProjectActionKind, PendingProjectActionOnTheRecord, STREAM_RECORD_SCHEMA_VERSION,
-    ProjectFailureKind, StreamRecord, StreamRecordAsRead, StreamRecordOfAnEarlierRuntime,
-    StreamRecordReadFailure, StreamRecordsInTheStateDirectory,
+pub use projects_loaded_in_this_runtime::machine_state_directory::{
+    PendingProjectActionKind, PendingProjectActionOnTheRecord, PROJECT_RECORD_SCHEMA_VERSION,
+    ProjectFailureKind, ProjectRecord, ProjectRecordAsRead, ProjectRecordOfAnEarlierRuntime,
+    ProjectRecordReadFailure, ProjectRecordsInTheStateDirectory,
 };
-pub use streams_loaded_in_this_runtime::operations_on_the_streams_loaded_in_this_runtime::OperationsOnTheStreamsLoadedInThisRuntime;
-pub use streams_loaded_in_this_runtime::output_port_viewer::{
+pub use projects_loaded_in_this_runtime::operations_on_the_projects_loaded_in_this_runtime::OperationsOnTheProjectsLoadedInThisRuntime;
+pub use projects_loaded_in_this_runtime::output_port_viewer::{
     OutputPortViewerChannelHandOff, OutputPortViewerHeldOpen,
 };
-pub use streams_loaded_in_this_runtime::each_projects_action_queue::{
+pub use projects_loaded_in_this_runtime::each_projects_action_queue::{
     FINISHED_PROJECT_ACTIONS_HELD_PER_PROJECT, ProjectLifecycleAction, ProjectLifecycleActionKind, ProjectActionQueued,
-    ProjectLifecycleActionState, ProjectLifecycleActionStep, ProjectActionWorkingOnAStream, StreamOfAProjectAction,
+    ProjectLifecycleActionState, ProjectLifecycleActionStep, ProjectActionWorkingOnAComp, CompOfAProjectAction,
 };
-pub use streams_loaded_in_this_runtime::status::RuntimeStatus;
-pub use streams_loaded_in_this_runtime::project_actions_of_this_runtime::{
-    CreateProjectRequest, LoadedStreamHolding, ProjectCreationQueued, ProjectLoadedFromScratch, ProjectOpenOrReloadRequest,
-    RUNTIME_CRASHES_IN_A_ROW_THAT_FAIL_A_STREAM, OpenProjectListing,
-    OpenProjectListingState, StreamReloadAtTheStart, StreamsToReadOrEdit,
+pub use projects_loaded_in_this_runtime::status::RuntimeStatus;
+pub use projects_loaded_in_this_runtime::project_actions_of_this_runtime::{
+    CreateProjectRequest, LoadedProjectHolding, ProjectCreationQueued, ProjectLoadedFromScratch, ProjectOpenOrReloadRequest,
+    RUNTIME_CRASHES_IN_A_ROW_THAT_FAIL_A_PROJECT, OpenProjectListing,
+    OpenProjectListingState, ProjectReloadAtTheStart, ProjectsToReadOrEdit,
 };
-pub use streams_loaded_in_this_runtime::stream_environment::StreamEnvironment;
-pub use streams_loaded_in_this_runtime::stream_input_declared_by_a_graph_input::TopLevelGraphInputDeclaringAStreamInput;
-pub use streams_loaded_in_this_runtime::stream_location_and_id::ProjectLocation;
+pub use projects_loaded_in_this_runtime::project_environment::ProjectEnvironment;
+pub use projects_loaded_in_this_runtime::stream_input_declared_by_a_graph_input::TopLevelGraphInputDeclaringAStreamInput;
+pub use projects_loaded_in_this_runtime::project_location_and_id::ProjectLocation;

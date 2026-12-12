@@ -7,13 +7,12 @@ use crate::core::descriptors::{PinDeclaration, PinType};
 use crate::core::graph::graph_snapshot::GraphSnapshot;
 use crate::core::nodes::{NODE_REGISTRY, NodeSpec};
 use crate::core::runtime::a_project_on_disk_for_a_test::{
-    options_loading_a_stream_of_the_test_project_at,
-    options_loading_a_stream_of_the_test_project_in,
+    options_loading_a_comp_of_the_test_project_at, options_loading_a_comp_of_the_test_project_in,
 };
 use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 use crate::core::runtime::{
-    LoadedStreamInThisRuntime, OptionsForLoadingOneStream, Runner, StreamLoadObservingInterrupts,
-    TheMachinesShutdownEscalationClearedOnDrop,
+    LoadedProjectInThisRuntime, OptionsForLoadingOneProject, ProjectLoadObservingInterrupts,
+    Runner, TheMachinesShutdownEscalationClearedOnDrop,
 };
 use crate::core::test_support::{
     THE_REFUSAL_OF_A_PORT_DECLARED_BY_FAMILY, a_view_that_does_not_open_in,
@@ -110,15 +109,15 @@ fn a_graph_of(node_types: &[&NodeClassImportPath]) -> GraphSnapshot {
         .expect("the test graph reads")
 }
 
-fn a_stream_with_no_environment(project_directory: &Path) -> OptionsForLoadingOneStream {
-    options_loading_a_stream_of_the_test_project_at(project_directory, "main")
+fn a_project_with_no_environment(project_directory: &Path) -> OptionsForLoadingOneProject {
+    options_loading_a_comp_of_the_test_project_at(project_directory, "main")
 }
 
 /// A project directory holding a stand-in venv interpreter that answers
 /// every describe with `described_node_types`.
 fn a_project_whose_interpreter_describes(
     described_node_types: serde_json::Value,
-) -> (tempfile::TempDir, StreamEnvironment) {
+) -> (tempfile::TempDir, ProjectEnvironment) {
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let interpreter = project_directory.path().join("stub-python");
@@ -130,15 +129,15 @@ fn a_project_whose_interpreter_describes(
         &interpreter,
         &format!("#!/bin/sh\ncat <<'DESCRIBED'\n{describe_document}\nDESCRIBED\n"),
     );
-    let stream_environment = StreamEnvironment {
+    let project_environment = ProjectEnvironment {
         project_directory: project_directory.path().to_path_buf(),
         interpreter,
     };
-    (project_directory, stream_environment)
+    (project_directory, project_environment)
 }
 
 /// A project directory holding a stand-in interpreter that hangs at import.
-fn a_project_whose_interpreter_hangs() -> (tempfile::TempDir, StreamEnvironment) {
+fn a_project_whose_interpreter_hangs() -> (tempfile::TempDir, ProjectEnvironment) {
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let interpreter = project_directory.path().join("stub-python");
@@ -146,11 +145,11 @@ fn a_project_whose_interpreter_hangs() -> (tempfile::TempDir, StreamEnvironment)
         &interpreter,
         "#!/bin/sh\nsleep 30 &\nwait\n",
     );
-    let stream_environment = StreamEnvironment {
+    let project_environment = ProjectEnvironment {
         project_directory: project_directory.path().to_path_buf(),
         interpreter,
     };
-    (project_directory, stream_environment)
+    (project_directory, project_environment)
 }
 
 fn a_described_type(node_type: &NodeClassImportPath, input_port: &str) -> serde_json::Value {
@@ -167,12 +166,12 @@ fn a_described_type(node_type: &NodeClassImportPath, input_port: &str) -> serde_
     })
 }
 
-fn input_port_names_the_stream_resolves_for(
-    stream: &LoadedStreamInThisRuntime,
+fn input_port_names_the_comp_resolves_for(
+    stream: &LoadedProjectInThisRuntime,
     node_type: &NodeClassImportPath,
 ) -> Vec<String> {
     stream
-        .node_types_this_stream_resolves()
+        .node_types_this_project_resolves()
         .descriptor(node_type)
         .expect("the stream resolves the type")
         .inputs
@@ -181,7 +180,7 @@ fn input_port_names_the_stream_resolves_for(
         .collect()
 }
 
-fn the_refusal_of(load: Result<Arc<LoadedStreamInThisRuntime>>, why_it_is_refused: &str) -> Error {
+fn the_refusal_of(load: Result<Arc<LoadedProjectInThisRuntime>>, why_it_is_refused: &str) -> Error {
     match load {
         Ok(stream) => panic!(
             "the project `{}` loaded, and {why_it_is_refused}",
@@ -203,53 +202,53 @@ fn refused_node_types(refusal: Error) -> (Vec<NodeClassImportPath>, String) {
 
 #[test]
 #[serial]
-fn a_loaded_stream_keeps_the_stream_environment_it_was_given() {
+fn a_loaded_project_keeps_the_project_environment_it_was_given() {
     let rust_type = a_rust_type_registered_as("RecordedEnvironmentSource");
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
-    let stream_environment = StreamEnvironment {
+    let project_environment = ProjectEnvironment {
         project_directory: project_directory.path().to_path_buf(),
         interpreter: project_directory.path().join(".venv/bin/python"),
     };
-    let project_directory_of_the_stream_with_no_environment =
+    let project_directory_of_the_project_with_no_environment =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
 
     let stream = runner
-        .load_stream_from_graph_snapshot(
+        .load_comp_from_graph_snapshot(
             &a_graph_of(&[&rust_type]),
-            options_loading_a_stream_of_the_test_project_in(stream_environment.clone(), "main"),
+            options_loading_a_comp_of_the_test_project_in(project_environment.clone(), "main"),
         )
         .expect("a graph of Rust types loads");
 
-    assert_eq!(stream.stream_environment(), Some(&stream_environment));
+    assert_eq!(stream.project_environment(), Some(&project_environment));
     assert_eq!(
         stream.project_directory(),
-        stream_environment.project_directory
+        project_environment.project_directory
     );
-    let stream_with_no_environment = runner
-        .load_an_empty_stream(options_loading_a_stream_of_the_test_project_at(
-            project_directory_of_the_stream_with_no_environment.path(),
+    let project_with_no_environment = runner
+        .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
+            project_directory_of_the_project_with_no_environment.path(),
             "no-environment",
         ))
         .expect("an empty stream loads");
-    assert_eq!(stream_with_no_environment.stream_environment(), None);
+    assert_eq!(project_with_no_environment.project_environment(), None);
 }
 
 /// A Rust type is never described, so a graph naming only Rust types
 /// loads with no environment and starts no interpreter.
 #[test]
 #[serial]
-fn a_graph_of_rust_types_needs_no_stream_environment() {
+fn a_graph_of_rust_types_needs_no_comp_environment() {
     let rust_type = a_rust_type_registered_as("NoEnvironmentSource");
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
 
     Runner::new()
         .unwrap()
-        .load_stream_from_graph_snapshot(
+        .load_comp_from_graph_snapshot(
             &a_graph_of(&[&rust_type]),
-            a_stream_with_no_environment(project_directory.path()),
+            a_project_with_no_environment(project_directory.path()),
         )
         .expect("a graph of Rust types loads with no environment");
 }
@@ -264,9 +263,9 @@ fn a_load_naming_a_type_to_describe_with_no_environment_refuses_it_by_name() {
     let runner = Runner::new().unwrap();
 
     let refusal = the_refusal_of(
-        runner.load_stream_from_graph_snapshot(
+        runner.load_comp_from_graph_snapshot(
             &a_graph_of(&[&rust_type, &python_type]),
-            a_stream_with_no_environment(project_directory.path()),
+            a_project_with_no_environment(project_directory.path()),
         ),
         "a type to describe needs an environment",
     );
@@ -275,7 +274,7 @@ fn a_load_naming_a_type_to_describe_with_no_environment_refuses_it_by_name() {
     assert_eq!(node_types, [python_type]);
     assert!(refusal.contains("no stream environment"), "{refusal}");
     assert!(
-        runner.ids_of_the_loaded_streams().is_empty(),
+        runner.ids_of_the_loaded_projects().is_empty(),
         "a refused load adds no stream"
     );
 }
@@ -289,7 +288,7 @@ fn a_load_a_machine_shutdown_interrupts_mid_describe_returns_and_loads_nothing()
     let _machine_level_cleared =
         TheMachinesShutdownEscalationClearedOnDrop::clear_now_and_on_drop();
     let python_type = import_path("my_app.hangs_at_import:Blur");
-    let (_project_directory, stream_environment) = a_project_whose_interpreter_hangs();
+    let (_project_directory, project_environment) = a_project_whose_interpreter_hangs();
     let runner = Runner::new().unwrap();
     runner
         .set_node_interpreter_lend_directory(LEND_DIRECTORY_FOR_TEST.into())
@@ -298,15 +297,15 @@ fn a_load_a_machine_shutdown_interrupts_mid_describe_returns_and_loads_nothing()
 
     let interrupter = std::thread::spawn(|| {
         std::thread::sleep(std::time::Duration::from_millis(300));
-        crate::core::runtime::request_the_shutdown_of_every_loaded_stream(
+        crate::core::runtime::request_the_shutdown_of_every_loaded_project(
             "the test interrupts the load",
         )
         .expect("the machine's shutdown is requested");
     });
     let load_outcome = runner
-        .load_stream_from_graph_snapshot_unless_a_machine_shutdown_is_requested(
+        .load_comp_from_graph_snapshot_unless_a_machine_shutdown_is_requested(
             &a_graph_of(&[&python_type]),
-            options_loading_a_stream_of_the_test_project_in(stream_environment, "main"),
+            options_loading_a_comp_of_the_test_project_in(project_environment, "main"),
         )
         .expect("a load a machine shutdown cut short is abandoned without a refusal");
     interrupter.join().unwrap();
@@ -317,9 +316,9 @@ fn a_load_a_machine_shutdown_interrupts_mid_describe_returns_and_loads_nothing()
     );
     assert!(matches!(
         load_outcome,
-        StreamLoadObservingInterrupts::AbandonedForAnInterrupt
+        ProjectLoadObservingInterrupts::AbandonedForAnInterrupt
     ));
-    assert!(runner.ids_of_the_loaded_streams().is_empty());
+    assert!(runner.ids_of_the_loaded_projects().is_empty());
 }
 
 /// An interrupt belongs to the stream whose load it cut short: the next
@@ -339,21 +338,21 @@ fn a_load_after_one_a_machine_shutdown_interrupted_describes_normally() {
             TheMachinesShutdownEscalationClearedOnDrop::clear_now_and_on_drop();
         let interrupter = std::thread::spawn(|| {
             std::thread::sleep(std::time::Duration::from_millis(300));
-            crate::core::runtime::request_the_shutdown_of_every_loaded_stream(
+            crate::core::runtime::request_the_shutdown_of_every_loaded_project(
                 "the test interrupts the load",
             )
             .expect("the machine's shutdown is requested");
         });
         let interrupted = runner
-            .load_stream_from_graph_snapshot_unless_a_machine_shutdown_is_requested(
+            .load_comp_from_graph_snapshot_unless_a_machine_shutdown_is_requested(
                 &a_graph_of(&[&interrupted_type]),
-                options_loading_a_stream_of_the_test_project_in(hanging_environment, "main"),
+                options_loading_a_comp_of_the_test_project_in(hanging_environment, "main"),
             )
             .expect("the interrupted load is abandoned");
         interrupter.join().unwrap();
         assert!(matches!(
             interrupted,
-            StreamLoadObservingInterrupts::AbandonedForAnInterrupt
+            ProjectLoadObservingInterrupts::AbandonedForAnInterrupt
         ));
     }
 
@@ -361,14 +360,14 @@ fn a_load_after_one_a_machine_shutdown_interrupted_describes_normally() {
         serde_json::json!([a_described_type(&later_type, "video")]),
     );
     let stream = runner
-        .load_stream_from_graph_snapshot(
+        .load_comp_from_graph_snapshot(
             &a_graph_of(&[&later_type]),
-            options_loading_a_stream_of_the_test_project_in(later_environment, "main"),
+            options_loading_a_comp_of_the_test_project_in(later_environment, "main"),
         )
         .expect("a later load describes its types");
 
     assert_eq!(
-        input_port_names_the_stream_resolves_for(&stream, &later_type),
+        input_port_names_the_comp_resolves_for(&stream, &later_type),
         ["video"]
     );
 }
@@ -383,9 +382,9 @@ fn a_view_that_does_not_open_beside_a_type_not_described_refuses_both_with_each_
     let python_type = import_path("my_app.beside_a_view_that_does_not_open:Blur");
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
-    let options = a_stream_with_no_environment(project_directory.path());
+    let options = a_project_with_no_environment(project_directory.path());
     let view_type = import_path(&streamlib_project_repository::the_view_type_of(
-        options.stream_location.project,
+        options.project_location.project,
         "stage",
     ));
     a_view_that_does_not_open_in(project_directory.path(), "stage");
@@ -393,7 +392,7 @@ fn a_view_that_does_not_open_beside_a_type_not_described_refuses_both_with_each_
     let refusal = the_refusal_of(
         Runner::new()
             .unwrap()
-            .load_stream_from_graph_snapshot(&a_graph_of(&[&view_type, &python_type]), options),
+            .load_comp_from_graph_snapshot(&a_graph_of(&[&view_type, &python_type]), options),
         "neither type is described",
     );
 
@@ -426,13 +425,13 @@ fn a_view_that_does_not_open_beside_a_type_not_described_refuses_both_with_each_
 #[serial]
 fn a_load_with_no_lend_directory_refuses_a_type_to_describe_by_name() {
     let python_type = import_path("my_app.load_with_no_lend_directory:Blur");
-    let (_project_directory, stream_environment) =
+    let (_project_directory, project_environment) =
         a_project_whose_interpreter_describes(serde_json::json!([]));
 
     let refusal = the_refusal_of(
-        Runner::new().unwrap().load_stream_from_graph_snapshot(
+        Runner::new().unwrap().load_comp_from_graph_snapshot(
             &a_graph_of(&[&python_type]),
-            options_loading_a_stream_of_the_test_project_in(stream_environment, "main"),
+            options_loading_a_comp_of_the_test_project_in(project_environment, "main"),
         ),
         "a type to describe needs a lend directory",
     );
@@ -444,13 +443,13 @@ fn a_load_with_no_lend_directory_refuses_a_type_to_describe_by_name() {
 
 #[test]
 #[serial]
-fn a_live_add_of_an_undescribed_type_into_a_stream_with_no_environment_is_refused_by_name() {
+fn a_live_add_of_an_undescribed_type_into_a_project_with_no_environment_is_refused_by_name() {
     let python_type = import_path("my_app.live_add_with_no_environment:Blur");
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
     let stream = runner
-        .load_an_empty_stream(a_stream_with_no_environment(project_directory.path()))
+        .load_an_empty_project(a_project_with_no_environment(project_directory.path()))
         .expect("an empty stream loads");
 
     let refusal = stream
@@ -467,8 +466,8 @@ fn a_live_add_of_an_undescribed_type_into_a_stream_with_no_environment_is_refuse
 /// described reaches the machine's registry.
 #[test]
 #[serial]
-fn two_streams_describe_one_class_each_in_their_own_interpreter() {
-    let loaded_type = import_path("my_app.described_by_two_streams:Blur");
+fn two_projects_describe_one_class_each_in_their_own_interpreter() {
+    let loaded_type = import_path("my_app.described_by_two_projects:Blur");
     let added_live_type = import_path("my_app.described_at_a_live_add:Blur");
 
     let runner = Runner::new().unwrap();
@@ -483,41 +482,41 @@ fn two_streams_describe_one_class_each_in_their_own_interpreter() {
             a_described_type(&loaded_type, "frames"),
             a_described_type(&added_live_type, "audio"),
         ]));
-    let first_stream = runner
-        .load_stream_from_graph_snapshot(
+    let first_project = runner
+        .load_comp_from_graph_snapshot(
             &a_graph_of(&[&loaded_type]),
-            options_loading_a_stream_of_the_test_project_in(first_environment, "first"),
+            options_loading_a_comp_of_the_test_project_in(first_environment, "first"),
         )
         .expect("the first stream describes the type");
-    let second_stream = runner
-        .load_stream_from_graph_snapshot(
+    let second_project = runner
+        .load_comp_from_graph_snapshot(
             &a_graph_of(&[&loaded_type]),
-            options_loading_a_stream_of_the_test_project_in(second_environment, "second"),
+            options_loading_a_comp_of_the_test_project_in(second_environment, "second"),
         )
         .expect("the second stream describes the type");
 
     assert_eq!(
-        input_port_names_the_stream_resolves_for(&first_stream, &loaded_type),
+        input_port_names_the_comp_resolves_for(&first_project, &loaded_type),
         ["video"]
     );
     assert_eq!(
-        input_port_names_the_stream_resolves_for(&second_stream, &loaded_type),
+        input_port_names_the_comp_resolves_for(&second_project, &loaded_type),
         ["frames"]
     );
 
-    second_stream
+    second_project
         .add_node(NodeSpec::new(
             added_live_type.clone(),
             serde_json::json!({}),
         ))
         .expect("a live add describes the type in the second stream's environment");
     assert_eq!(
-        input_port_names_the_stream_resolves_for(&second_stream, &added_live_type),
+        input_port_names_the_comp_resolves_for(&second_project, &added_live_type),
         ["audio"]
     );
     assert!(
-        first_stream
-            .node_types_this_stream_resolves()
+        first_project
+            .node_types_this_project_resolves()
             .descriptor(&added_live_type)
             .is_none(),
         "a live add into one stream described its type into another"
@@ -549,7 +548,7 @@ fn the_process_has_ended(process_id: libc::pid_t) -> bool {
 /// process group is gone with the describe.
 #[test]
 #[serial]
-fn a_load_refused_at_a_link_after_a_describe_adds_no_stream_and_leaves_nothing_running() {
+fn a_load_refused_at_a_link_after_a_describe_adds_no_project_and_leaves_nothing_running() {
     let python_type = import_path("my_app.refused_at_a_link:Camera");
     let port_name_too_long_for_a_channel = "v".repeat(60);
     let display_type = import_path(&format!(
@@ -598,7 +597,7 @@ fn a_load_refused_at_a_link_after_a_describe_adds_no_stream_and_leaves_nothing_r
             left_behind_process_id_file.display()
         ),
     );
-    let stream_environment = StreamEnvironment {
+    let project_environment = ProjectEnvironment {
         project_directory: project_directory.path().to_path_buf(),
         interpreter,
     };
@@ -608,7 +607,7 @@ fn a_load_refused_at_a_link_after_a_describe_adds_no_stream_and_leaves_nothing_r
         .expect("the runner's first lend directory");
 
     let refusal = the_refusal_of(
-        runner.load_stream_from_graph_snapshot(
+        runner.load_comp_from_graph_snapshot(
             &GraphSnapshot::from_graph_document(serde_json::json!({
                 "nodes": [
                     {"name": "camera", "type": python_type.as_str()},
@@ -620,7 +619,7 @@ fn a_load_refused_at_a_link_after_a_describe_adds_no_stream_and_leaves_nothing_r
                 }]
             }))
             .expect("the test graph reads"),
-            options_loading_a_stream_of_the_test_project_in(stream_environment, "main"),
+            options_loading_a_comp_of_the_test_project_in(project_environment, "main"),
         ),
         "the engine refuses the link",
     );
@@ -629,7 +628,7 @@ fn a_load_refused_at_a_link_after_a_describe_adds_no_stream_and_leaves_nothing_r
         matches!(refusal, Error::InvalidLink(_)),
         "the load must be refused at the link, after the describe: {refusal:?}"
     );
-    assert!(runner.ids_of_the_loaded_streams().is_empty());
+    assert!(runner.ids_of_the_loaded_projects().is_empty());
     let left_behind_process_id: libc::pid_t = std::fs::read_to_string(&left_behind_process_id_file)
         .expect("the describe's interpreter ran")
         .trim()
@@ -650,7 +649,7 @@ fn a_load_refused_at_a_link_after_a_describe_adds_no_stream_and_leaves_nothing_r
 /// and every other describe with an empty document.
 fn a_project_whose_installed_modules_describe_as(
     installed_modules_document: serde_json::Value,
-) -> (tempfile::TempDir, StreamEnvironment) {
+) -> (tempfile::TempDir, ProjectEnvironment) {
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let interpreter = project_directory.path().join("stub-python");
@@ -666,11 +665,11 @@ fn a_project_whose_installed_modules_describe_as(
                  *)\ncat <<'DESCRIBED'\n{empty_document}\nDESCRIBED\n;;\nesac\n"
         ),
     );
-    let stream_environment = StreamEnvironment {
+    let project_environment = ProjectEnvironment {
         project_directory: project_directory.path().to_path_buf(),
         interpreter,
     };
-    (project_directory, stream_environment)
+    (project_directory, project_environment)
 }
 
 fn an_installed_module_declaring(
@@ -693,7 +692,7 @@ fn an_installed_module_declaring(
 fn a_load_lists_the_node_types_installed_modules_declare_before_a_graph_names_one() {
     let rust_type = a_rust_type_registered_as("BesideAnInstalledModule");
     let installed_type = import_path("tatolab_blur.nodes:Blur");
-    let (_project_directory, stream_environment) =
+    let (_project_directory, project_environment) =
         a_project_whose_installed_modules_describe_as(serde_json::json!({
             "described_node_types": [a_described_type(&installed_type, "video")],
             "refused_node_types": [],
@@ -705,13 +704,13 @@ fn a_load_lists_the_node_types_installed_modules_declare_before_a_graph_names_on
         .expect("the runner's first lend directory");
 
     let stream = runner
-        .load_stream_from_graph_snapshot(
+        .load_comp_from_graph_snapshot(
             &a_graph_of(&[&rust_type]),
-            options_loading_a_stream_of_the_test_project_in(stream_environment, "main"),
+            options_loading_a_comp_of_the_test_project_in(project_environment, "main"),
         )
         .expect("a graph of a Rust type loads beside an installed module");
 
-    let node_types = stream.node_types_this_stream_resolves();
+    let node_types = stream.node_types_this_project_resolves();
     let installed = node_types.node_types_installed_modules_declare();
     assert_eq!(installed.len(), 1);
     let (descriptor, installed_module) = &installed[0];
@@ -725,12 +724,12 @@ fn a_load_lists_the_node_types_installed_modules_declare_before_a_graph_names_on
         }
     );
     assert_eq!(
-        input_port_names_the_stream_resolves_for(&stream, &installed_type),
+        input_port_names_the_comp_resolves_for(&stream, &installed_type),
         ["video"]
     );
     assert!(
         node_types
-            .descriptors_described_in_this_streams_node_interpreter_no_installed_module_declares()
+            .descriptors_described_in_this_projects_node_interpreter_no_installed_module_declares()
             .is_empty()
     );
     assert!(NODE_REGISTRY.descriptor(&installed_type).is_none());
@@ -748,7 +747,7 @@ fn a_load_lists_the_node_types_the_projects_own_code_declares_before_a_graph_nam
     let rust_type = a_rust_type_registered_as("BesideTheProjectsOwnCode");
     let project_type = import_path("nodes.meter:Thermometer");
     let refused_type = import_path("nodes.broken:Broken");
-    let (_project_directory, stream_environment) =
+    let (_project_directory, project_environment) =
         a_project_whose_installed_modules_describe_as(serde_json::json!({
             "described_node_types": [a_described_type(&project_type, "reading")],
             "refused_node_types": [{
@@ -764,24 +763,24 @@ fn a_load_lists_the_node_types_the_projects_own_code_declares_before_a_graph_nam
         .expect("the runner's first lend directory");
 
     let stream = runner
-        .load_stream_from_graph_snapshot(
+        .load_comp_from_graph_snapshot(
             &a_graph_of(&[&rust_type]),
-            options_loading_a_stream_of_the_test_project_in(stream_environment, "main"),
+            options_loading_a_comp_of_the_test_project_in(project_environment, "main"),
         )
         .expect("a graph of a Rust type loads beside the project's own code");
 
-    let node_types = stream.node_types_this_stream_resolves();
+    let node_types = stream.node_types_this_project_resolves();
     assert!(node_types.node_types_installed_modules_declare().is_empty());
     assert_eq!(
         node_types
-            .descriptors_described_in_this_streams_node_interpreter_no_installed_module_declares()
+            .descriptors_described_in_this_projects_node_interpreter_no_installed_module_declares()
             .into_iter()
             .map(|descriptor| descriptor.node_class_import_path)
             .collect::<Vec<_>>(),
         std::slice::from_ref(&project_type)
     );
     assert_eq!(
-        input_port_names_the_stream_resolves_for(&stream, &project_type),
+        input_port_names_the_comp_resolves_for(&stream, &project_type),
         ["reading"]
     );
     assert!(node_types.descriptor(&refused_type).is_none());
@@ -811,25 +810,25 @@ fn an_installed_module_that_cannot_be_described_leaves_the_load_standing() {
         .set_node_interpreter_lend_directory(LEND_DIRECTORY_FOR_TEST.into())
         .expect("the runner's first lend directory");
 
-    for (project_id, stream_environment) in [
+    for (project_id, project_environment) in [
         ("refusing", refusing_environment),
         ("silent", silent_environment),
     ] {
         let stream = runner
-            .load_stream_from_graph_snapshot(
+            .load_comp_from_graph_snapshot(
                 &a_graph_of(&[&rust_type]),
-                options_loading_a_stream_of_the_test_project_in(stream_environment, project_id),
+                options_loading_a_comp_of_the_test_project_in(project_environment, project_id),
             )
             .expect("the load stands without the installed module");
         assert!(
             stream
-                .node_types_this_stream_resolves()
+                .node_types_this_project_resolves()
                 .node_types_installed_modules_declare()
                 .is_empty()
         );
         assert!(
             stream
-                .node_types_this_stream_resolves()
+                .node_types_this_project_resolves()
                 .descriptor(&refused_type)
                 .is_none()
         );
@@ -873,7 +872,7 @@ fn a_conversion_an_installed_module_declares_is_offered_when_a_loaded_graph_name
         "refused_node_types": [],
         "installed_modules": [an_installed_module_declaring(&installed_type, "tatolab-sharpen")],
     });
-    let (_project_directory, stream_environment) =
+    let (_project_directory, project_environment) =
         a_project_whose_interpreter_describes_every_describe_as(document);
     let runner = Runner::new().unwrap();
     runner
@@ -881,15 +880,15 @@ fn a_conversion_an_installed_module_declares_is_offered_when_a_loaded_graph_name
         .expect("the runner's first lend directory");
 
     let stream = runner
-        .load_stream_from_graph_snapshot(
+        .load_comp_from_graph_snapshot(
             &a_graph_of(&[&installed_type]),
-            options_loading_a_stream_of_the_test_project_in(stream_environment, "main"),
+            options_loading_a_comp_of_the_test_project_in(project_environment, "main"),
         )
         .expect("a graph naming an installed module's conversion loads");
 
     assert!(
         stream
-            .node_types_this_stream_resolves()
+            .node_types_this_project_resolves()
             .pin_conversions()
             .iter()
             .any(|conversion| conversion.node_type == installed_type),
@@ -901,7 +900,7 @@ fn a_conversion_an_installed_module_declares_is_offered_when_a_loaded_graph_name
 /// installed modules or of the types a graph names, with `describe_document`.
 fn a_project_whose_interpreter_describes_every_describe_as(
     describe_document: serde_json::Value,
-) -> (tempfile::TempDir, StreamEnvironment) {
+) -> (tempfile::TempDir, ProjectEnvironment) {
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let interpreter = project_directory.path().join("stub-python");
@@ -909,9 +908,9 @@ fn a_project_whose_interpreter_describes_every_describe_as(
         &interpreter,
         &format!("#!/bin/sh\ncat <<'DESCRIBED'\n{describe_document}\nDESCRIBED\n"),
     );
-    let stream_environment = StreamEnvironment {
+    let project_environment = ProjectEnvironment {
         project_directory: project_directory.path().to_path_buf(),
         interpreter,
     };
-    (project_directory, stream_environment)
+    (project_directory, project_environment)
 }

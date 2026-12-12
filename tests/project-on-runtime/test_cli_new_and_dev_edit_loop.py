@@ -31,11 +31,11 @@ from cli_launch_projects import (
     FIRST_FRAME_REPORTER_MODULE,
     LIVE_HELPER_MARKER_NAME,
     NODE_READY_TIMEOUT_SECONDS,
-    STREAM_WITH_HELPER_PLACED_NODES_TEMPLATE,
-    load_the_projects_stream,
+    COMP_WITH_HELPER_PLACED_NODES_TEMPLATE,
+    load_the_projects_comp,
     project_files_with_helper_placed_nodes,
     project_id_of_the_project,
-    the_stream_stopped_log_line,
+    the_project_stopped_log_line,
 )
 from conftest import (
     PrivateMachineDirectories,
@@ -84,8 +84,8 @@ STARTER_SOURCE_OUTPUT_PORT = "video"
 
 # The edit loop's project: one test pattern source read by the reporter, the
 # node module each save edits.
-STREAM_WITH_THE_REPORTER_READING_ONE_TEST_PATTERN_SOURCE = (
-    STREAM_WITH_HELPER_PLACED_NODES_TEMPLATE % 1
+PROJECT_WITH_THE_REPORTER_READING_ONE_TEST_PATTERN_SOURCE = (
+    COMP_WITH_HELPER_PLACED_NODES_TEMPLATE % 1
 )
 EDITED_NODE_MODULE_PATH = FIRST_FRAME_REPORTER_MODULE.name
 
@@ -108,12 +108,12 @@ def await_dev_printed(dev: TatolabRunOrDevOnTheRuntime, text: str, *, timeout: f
         time.sleep(DEV_OUTPUT_POLL_INTERVAL_SECONDS)
 
 
-def the_first_streams_output(tatolabd: TatolabdUnderTest, project_id: str) -> str:
+def the_first_projects_output(tatolabd: TatolabdUnderTest, project_id: str) -> str:
     """`tatolabd`'s standard error through the first stop of the stream `project_id`."""
-    the_first_streams_stop = tatolabd.await_stderr_containing(
-        the_stream_stopped_log_line(project_id), timeout=CLEAN_EXIT_TIMEOUT_SECONDS
+    the_first_projects_stop = tatolabd.await_stderr_containing(
+        the_project_stopped_log_line(project_id), timeout=CLEAN_EXIT_TIMEOUT_SECONDS
     )
-    return tatolabd.stderr_text.split(the_first_streams_stop, 1)[0] + the_first_streams_stop
+    return tatolabd.stderr_text.split(the_first_projects_stop, 1)[0] + the_first_projects_stop
 
 
 def frames_written_on_a_port_while_a_viewer_holds_it(
@@ -205,7 +205,7 @@ def test_the_scaffolded_app_reaches_a_running_graph(
     queued_close = local_api.call_tool("close_project", {"project_directory": str(app_directory)})
     assert local_api.project_action_once_ended(queued_close["action"])["state"] == "done"
 
-    stream_output = the_first_streams_output(tatolabd, project_id)
+    stream_output = the_first_projects_output(tatolabd, project_id)
     assert_the_stream_carried_live_video(
         tatolabd, stream_output, frames_written, "the app `tatolab new` writes"
     )
@@ -256,7 +256,7 @@ def test_every_helper_interpreter_goes_live_inside_the_startup_budget(
     )
     tatolabd = start_tatolabd()
     launched_at = time.monotonic()
-    fleet = load_the_projects_stream(tatolabd, fleet_app, "dev")
+    fleet = load_the_projects_comp(tatolabd, fleet_app, "dev")
     # Waited for on a bound far above the budget rather than on the budget
     # itself: a wait that expires exactly at the ceiling can only ever report a
     # timeout, and what a blown budget should say is how long it actually took.
@@ -286,7 +286,7 @@ def test_every_helper_interpreter_goes_live_inside_the_startup_budget(
         f"a graph of {HELPER_PLACED_NODE_COUNT} helpers must still unload cleanly"
     )
     tatolabd.await_stderr_containing(
-        the_stream_stopped_log_line(project_id_of_the_project(fleet_app)),
+        the_project_stopped_log_line(project_id_of_the_project(fleet_app)),
         timeout=CLEAN_EXIT_TIMEOUT_SECONDS,
     )
 
@@ -325,7 +325,7 @@ def test_the_edit_loop_survives_a_bad_save_and_runs_a_good_one(
     """
     app_directory = make_tatolab_project(
         {
-            "stream.py": STREAM_WITH_THE_REPORTER_READING_ONE_TEST_PATTERN_SOURCE,
+            "stream.py": PROJECT_WITH_THE_REPORTER_READING_ONE_TEST_PATTERN_SOURCE,
             EDITED_NODE_MODULE_PATH: FIRST_FRAME_REPORTER_MODULE.read_text(encoding="utf-8"),
         }
     )
@@ -335,7 +335,7 @@ def test_the_edit_loop_survives_a_bad_save_and_runs_a_good_one(
     project_id = project_id_of_the_project(app_directory)
     local_api = tatolabd.local_api_client()
 
-    dev = load_the_projects_stream(tatolabd, app_directory, "dev")
+    dev = load_the_projects_comp(tatolabd, app_directory, "dev")
     dev.await_loaded(timeout=NODE_READY_TIMEOUT_SECONDS)
     tatolabd.await_stderr_containing(ENGINE_STARTED_LOG_LINE, timeout=NODE_READY_TIMEOUT_SECONDS)
     node_ids_before_the_bad_save = node_ids_of(
@@ -347,9 +347,9 @@ def test_the_edit_loop_survives_a_bad_save_and_runs_a_good_one(
     dev.await_stderr_containing(
         DEV_QUEUING_ANOTHER_LOAD_AFTER_A_SAVE, timeout=NODE_READY_TIMEOUT_SECONDS
     )
-    bad_saves_failed_stream = dev.failed_stream(timeout=NODE_READY_TIMEOUT_SECONDS, occurrence=2)
-    assert bad_saves_failed_stream is not None, dev.recent_stderr()
-    assert bad_saves_failed_stream[0] == project_id, bad_saves_failed_stream
+    bad_saves_failed_project = dev.failed_project(timeout=NODE_READY_TIMEOUT_SECONDS, occurrence=2)
+    assert bad_saves_failed_project is not None, dev.recent_stderr()
+    assert bad_saves_failed_project[0] == project_id, bad_saves_failed_project
     await_dev_printed(dev, f"the project `{project_id}` failed: ", timeout=NODE_READY_TIMEOUT_SECONDS)
     await_dev_printed(dev, "SyntaxError", timeout=NODE_READY_TIMEOUT_SECONDS)
     assert EDITED_NODE_MODULE_PATH in dev.stdout_text, dev.stdout_text[-4000:]
@@ -357,7 +357,7 @@ def test_the_edit_loop_survives_a_bad_save_and_runs_a_good_one(
         f"a bad save must not take `dev` down; standard error ended:\n{dev.recent_stderr()}"
     )
     tatolabd.await_stderr_containing(
-        the_stream_stopped_log_line(project_id), timeout=NODE_READY_TIMEOUT_SECONDS
+        the_project_stopped_log_line(project_id), timeout=NODE_READY_TIMEOUT_SECONDS
     )
     [listed] = local_api.list_open_projects()
     assert (listed["project_id"], listed["state"]) == (project_id, "failed"), listed

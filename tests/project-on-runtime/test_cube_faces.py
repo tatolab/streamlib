@@ -12,7 +12,7 @@ the fill made. Each probe runs in its own node interpreter and reports one
 
 import pytest
 
-import cube_faces_streams
+import cube_faces_projects
 from cube_faces_probes import FACE_COLORS, SAMPLED_LEVELS
 from test_mip_chain_floor import run_probe
 
@@ -21,11 +21,11 @@ AXIS_NAMES = ["+X", "-X", "+Y", "-Y", "+Z", "-Z"]
 
 @pytest.mark.requires_gpu
 def test_each_axis_samples_its_own_face_at_level_zero_and_at_a_filled_level(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     observed = run_probe(
-        start_tatolabd_running_stream,
-        cube_faces_streams.cube_axes_read_downstream,
+        start_tatolabd_running_project,
+        cube_faces_projects.cube_axes_read_downstream,
     )
 
     assert observed["shape"][:2] == [32, 96], observed["shape"]
@@ -38,11 +38,11 @@ def test_each_axis_samples_its_own_face_at_level_zero_and_at_a_filled_level(
 
 @pytest.mark.requires_gpu
 def test_a_cube_or_face_draw_that_cannot_be_is_refused_by_name(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     observed = run_probe(
-        start_tatolabd_running_stream,
-        cube_faces_streams.cube_refusal_probe_alone,
+        start_tatolabd_running_project,
+        cube_faces_projects.cube_refusal_probe_alone,
     )
 
     refusal = observed["faces_not_square"]

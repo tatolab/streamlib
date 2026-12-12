@@ -94,7 +94,7 @@ def test_the_scaffolded_venv_holds_no_runtime(
     assert runtime_probe.stdout.strip() == "True", "the project's venv holds a runtime"
 
 
-def test_the_scaffolded_graph_document_holds_its_stream_asset_and_a_uuid_on_each_node(
+def test_the_scaffolded_graph_document_holds_its_comp_asset_and_a_uuid_on_each_node(
     make_scaffolded_tatolab_project: "Callable[..., Path]",
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
 ):
@@ -117,7 +117,7 @@ def test_the_scaffolded_graph_document_holds_its_stream_asset_and_a_uuid_on_each
     assert graph_document["links"] == []
 
 
-def test_the_starter_stream_runs_no_camera_and_names_no_window(
+def test_the_starter_project_runs_no_camera_and_names_no_window(
     make_scaffolded_tatolab_project: "Callable[..., Path]",
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
 ):

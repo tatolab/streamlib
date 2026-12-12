@@ -12,7 +12,7 @@
 
 use super::bus::{EVENTS_QUEUED_PER_SUBSCRIPTION, PubSub};
 use super::events::{
-    Event, EventListener, KeyCode, KeyState, LoadedStreamIdentity, Modifiers, MouseButton,
+    Event, EventListener, KeyCode, KeyState, LoadedProjectIdentity, Modifiers, MouseButton,
     MouseState, RuntimeEvent, topics,
 };
 use parking_lot::Mutex;
@@ -59,34 +59,34 @@ fn number_of(event: &Event) -> usize {
     }
 }
 
-/// The stream `project_id`, tagged `stream_tag`, loaded in the runtime
+/// The stream `project_id`, tagged `project_tag`, loaded in the runtime
 /// `runtime_id`.
-fn a_loaded_stream(runtime_id: &str, project_id: &str, stream_tag: u32) -> LoadedStreamIdentity {
-    LoadedStreamIdentity {
+fn a_loaded_project(runtime_id: &str, project_id: &str, project_tag: u32) -> LoadedProjectIdentity {
+    LoadedProjectIdentity {
         runtime_id: runtime_id.to_string(),
         project_id: project_id.to_string(),
-        stream_tag: crate::core::runtime::LoadedStreamTag::numbered_for_a_test(stream_tag),
+        project_tag: crate::core::runtime::LoadedProjectTag::numbered_for_a_test(project_tag),
     }
 }
 
 /// The stream the tests that need one stream's topic publish on.
-fn the_test_stream() -> LoadedStreamIdentity {
-    a_loaded_stream("Rpubsubtest", "main", 1)
+fn the_test_project() -> LoadedProjectIdentity {
+    a_loaded_project("Rpubsubtest", "main", 1)
 }
 
-fn the_test_streams_topic() -> String {
-    topics::loaded_stream(&the_test_stream())
+fn the_test_projects_topic() -> String {
+    topics::loaded_project(&the_test_project())
 }
 
-fn an_event_of(stream: &LoadedStreamIdentity, event: RuntimeEvent) -> Event {
-    Event::OfALoadedStream {
+fn an_event_of(stream: &LoadedProjectIdentity, event: RuntimeEvent) -> Event {
+    Event::OfALoadedProject {
         stream: stream.clone(),
         event,
     }
 }
 
 fn sentinel() -> Event {
-    an_event_of(&the_test_stream(), RuntimeEvent::RuntimeStopped)
+    an_event_of(&the_test_project(), RuntimeEvent::RuntimeStopped)
 }
 
 /// Every event the listener received before the sentinel, which must arrive.
@@ -107,10 +107,10 @@ fn received_before_the_sentinel(received: &mpsc::Receiver<Event>) -> Vec<Event> 
 fn an_event_published_the_instant_subscribe_returns_is_delivered() {
     let bus = PubSub::new();
     let (listener, received) = forwarding_listener();
-    bus.subscribe(&the_test_streams_topic(), Arc::clone(&listener))
+    bus.subscribe(&the_test_projects_topic(), Arc::clone(&listener))
         .expect("subscribe");
 
-    let event = an_event_of(&the_test_stream(), RuntimeEvent::RuntimeStopping);
+    let event = an_event_of(&the_test_project(), RuntimeEvent::RuntimeStopping);
     bus.publish(&event.topic(), &event);
 
     assert_eq!(received.recv_timeout(DELIVERY_DEADLINE), Ok(event));
@@ -171,7 +171,7 @@ fn a_wildcard_listener_hears_every_topic_exactly_once() {
     for event in &published {
         bus.publish(&event.topic(), event);
     }
-    bus.publish(&the_test_streams_topic(), &sentinel());
+    bus.publish(&the_test_projects_topic(), &sentinel());
 
     assert_eq!(received_before_the_sentinel(&received), published);
 }
@@ -182,12 +182,12 @@ fn a_hundred_listeners_on_one_topic_each_receive_the_event() {
     let bus = PubSub::new();
     let listeners: Vec<_> = (0..100).map(|_| forwarding_listener()).collect();
     for (listener, _) in &listeners {
-        bus.subscribe(&the_test_streams_topic(), Arc::clone(listener))
+        bus.subscribe(&the_test_projects_topic(), Arc::clone(listener))
             .expect("subscribe");
     }
 
-    let event = an_event_of(&the_test_stream(), RuntimeEvent::GraphDidChange);
-    bus.publish(&the_test_streams_topic(), &event);
+    let event = an_event_of(&the_test_project(), RuntimeEvent::GraphDidChange);
+    bus.publish(&the_test_projects_topic(), &event);
 
     for (index, (_, received)) in listeners.iter().enumerate() {
         assert_eq!(
@@ -470,14 +470,14 @@ fn a_dropped_listeners_subscription_goes_at_the_next_publish() {
     let bus = PubSub::new();
     let (kept_listener, kept_received) = forwarding_listener();
     let (dropped_listener, _) = forwarding_listener();
-    bus.subscribe(&the_test_streams_topic(), Arc::clone(&kept_listener))
+    bus.subscribe(&the_test_projects_topic(), Arc::clone(&kept_listener))
         .expect("subscribe");
-    bus.subscribe(&the_test_streams_topic(), Arc::clone(&dropped_listener))
+    bus.subscribe(&the_test_projects_topic(), Arc::clone(&dropped_listener))
         .expect("subscribe");
     assert_eq!(bus.subscriptions_held(), 2);
 
     drop(dropped_listener);
-    bus.publish(&the_test_streams_topic(), &sentinel());
+    bus.publish(&the_test_projects_topic(), &sentinel());
 
     assert_eq!(bus.subscriptions_held(), 1);
     assert!(received_before_the_sentinel(&kept_received).is_empty());
@@ -528,27 +528,30 @@ fn two_buses_share_no_events() {
 /// runtime's `main` to this listener; one built from the runtime id and the
 /// name delivers the stream loaded under its name.
 #[test]
-fn a_streams_listener_hears_only_its_own_streams_events() {
+fn a_projects_listener_hears_only_its_own_projects_events() {
     let bus = PubSub::new();
-    let this_stream = a_loaded_stream("Rfirstruntime", "main", 1);
-    let another_stream_beside_it = a_loaded_stream("Rfirstruntime", "camera", 2);
-    let a_stream_of_the_same_name_elsewhere = a_loaded_stream("Rsecondruntime", "main", 3);
-    let a_stream_loaded_under_its_name = a_loaded_stream("Rfirstruntime", "main", 4);
+    let this_project = a_loaded_project("Rfirstruntime", "main", 1);
+    let another_project_beside_it = a_loaded_project("Rfirstruntime", "camera", 2);
+    let a_comp_of_the_same_name_elsewhere = a_loaded_project("Rsecondruntime", "main", 3);
+    let a_project_loaded_under_its_name = a_loaded_project("Rfirstruntime", "main", 4);
     let (listener, received) = forwarding_listener();
-    bus.subscribe(&topics::loaded_stream(&this_stream), Arc::clone(&listener))
-        .expect("subscribe");
+    bus.subscribe(
+        &topics::loaded_project(&this_project),
+        Arc::clone(&listener),
+    )
+    .expect("subscribe");
 
-    for other_stream in [
-        &another_stream_beside_it,
-        &a_stream_of_the_same_name_elsewhere,
-        &a_stream_loaded_under_its_name,
+    for other_project in [
+        &another_project_beside_it,
+        &a_comp_of_the_same_name_elsewhere,
+        &a_project_loaded_under_its_name,
     ] {
-        let event = an_event_of(other_stream, RuntimeEvent::GraphDidChange);
+        let event = an_event_of(other_project, RuntimeEvent::GraphDidChange);
         bus.publish(&event.topic(), &event);
     }
     // Published last: a listener's queue is FIFO, so its arriving first means
     // no other stream's event was delivered.
-    let own_event = an_event_of(&this_stream, RuntimeEvent::GraphDidChange);
+    let own_event = an_event_of(&this_project, RuntimeEvent::GraphDidChange);
     bus.publish(&own_event.topic(), &own_event);
 
     assert_eq!(received.recv_timeout(DELIVERY_DEADLINE), Ok(own_event));

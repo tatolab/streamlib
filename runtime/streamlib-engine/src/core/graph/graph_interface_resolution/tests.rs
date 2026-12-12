@@ -73,12 +73,12 @@ fn interface_nodes_leave_the_graph_the_runtime_runs_and_their_ports_are_kept_bes
     assert_eq!(ports[1].linked_ports[0].node, "display");
 }
 
-fn resolved_on_the_streams_top_level(
+fn resolved_on_the_comps_top_level(
     graph: serde_json::Value,
 ) -> Result<GraphSnapshotWithInterfaceResolved> {
     GraphSnapshot::from_graph_document(graph).and_then(|graph| {
         graph.with_graph_interface_resolved(
-            GraphInterfaceLevel::TheStreamsTopLevel,
+            GraphInterfaceLevel::TheCompsTopLevel,
             &the_pin_type_no_linked_port_states,
         )
     })
@@ -102,7 +102,7 @@ fn a_string_input_read_by_two_nodes(input_config: serde_json::Value) -> serde_js
 
 #[test]
 fn a_top_level_input_a_client_writes_runs_with_its_links_and_keeps_its_declared_port() {
-    let resolution = resolved_on_the_streams_top_level(a_string_input_read_by_two_nodes(
+    let resolution = resolved_on_the_comps_top_level(a_string_input_read_by_two_nodes(
         serde_json::json!({"port": "cue", "pin_type": {"type": "string"}, "default": "intro"}),
     ))
     .expect("the interface resolves");
@@ -129,7 +129,7 @@ fn a_top_level_input_a_client_writes_runs_with_its_links_and_keeps_its_declared_
 
 #[test]
 fn a_top_level_image_input_and_every_fragment_input_run_nothing() {
-    let top_level = resolved_on_the_streams_top_level(
+    let top_level = resolved_on_the_comps_top_level(
         a_camera_offered_as_an_output_and_a_display_fed_by_an_input(),
     )
     .expect("the interface resolves");
@@ -159,7 +159,7 @@ fn a_default_or_range_is_refused_where_no_client_writes_the_input_or_its_type_ca
         "{in_a_fragment}"
     );
     let refusal_on_the_top_level = |input_config: serde_json::Value| {
-        resolved_on_the_streams_top_level(a_string_input_read_by_two_nodes(input_config))
+        resolved_on_the_comps_top_level(a_string_input_read_by_two_nodes(input_config))
             .expect_err("the input is refused")
             .to_string()
     };
@@ -185,7 +185,7 @@ fn a_default_or_range_is_refused_where_no_client_writes_the_input_or_its_type_ca
         range_highest_first.contains("lowest first"),
         "{range_highest_first}"
     );
-    resolved_on_the_streams_top_level(a_string_input_read_by_two_nodes(
+    resolved_on_the_comps_top_level(a_string_input_read_by_two_nodes(
         serde_json::json!({"port": "cue", "pin_type": {"type": "float"}, "default": 0.5,
                                "range": [0, 1]}),
     ))
@@ -194,7 +194,7 @@ fn a_default_or_range_is_refused_where_no_client_writes_the_input_or_its_type_ca
 
 #[test]
 fn an_interface_node_choosing_no_pin_type_and_linked_to_nothing_runs_nothing() {
-    let resolution = resolved_on_the_streams_top_level(serde_json::json!({
+    let resolution = resolved_on_the_comps_top_level(serde_json::json!({
         "nodes": [
             {"name": "input1", "type": GRAPH_INPUT_NODE_TYPE, "input_values": {"port": "input1"}},
             {"name": "output1", "type": GRAPH_OUTPUT_NODE_TYPE,
@@ -254,7 +254,7 @@ fn an_interface_node_choosing_no_pin_type_takes_the_type_of_the_first_port_linke
     let resolution = GraphSnapshot::from_graph_document(graph)
         .and_then(|graph| {
             graph.with_graph_interface_resolved(
-                GraphInterfaceLevel::TheStreamsTopLevel,
+                GraphInterfaceLevel::TheCompsTopLevel,
                 &the_reader_takes_a_float_and_the_camera_writes_a_texture,
             )
         })
@@ -373,7 +373,7 @@ fn an_output_following_an_input_fed_by_a_graph_input_choosing_no_pin_type_carrie
     .expect("the graph is a graph document");
 
     let pin_type_into_out = the_pin_type_a_port_linked_to_an_interface_node_carries(
-        &NodeTypesOneStreamResolves::new(),
+        &NodeTypesOneProjectResolves::new(),
         &graph,
         &LinkPortRefOutput {
             node: "passer".into(),
@@ -644,7 +644,7 @@ fn a_graph_inputs_value_takes_its_declared_type_back_once_a_config_names_none() 
 /// Float on its port and on the stream's interface; one choosing a Texture runs nothing.
 #[test]
 fn a_graph_input_choosing_a_pin_type_carries_it_on_its_port_and_on_the_interface() {
-    let resolution = resolved_on_the_streams_top_level(a_string_input_read_by_two_nodes(
+    let resolution = resolved_on_the_comps_top_level(a_string_input_read_by_two_nodes(
         serde_json::json!({"port": "cue", "pin_type": {"type": "float"}, "value": 0.5,
                            "range": [0, 1]}),
     ))
@@ -666,7 +666,7 @@ fn a_graph_input_choosing_a_pin_type_carries_it_on_its_port_and_on_the_interface
         Some(PinType::Float { exact_size: None })
     );
 
-    let texture = resolved_on_the_streams_top_level(a_string_input_read_by_two_nodes(
+    let texture = resolved_on_the_comps_top_level(a_string_input_read_by_two_nodes(
         serde_json::json!({"port": "cue", "pin_type": {"type": "texture"}}),
     ))
     .expect("a Graph Input choosing a Texture resolves");
@@ -685,7 +685,7 @@ fn a_graph_input_choosing_a_pin_type_carries_it_on_its_port_and_on_the_interface
 #[test]
 fn a_graph_input_choosing_a_pin_type_refuses_a_value_or_a_choice_it_does_not_take() {
     let refusal_on_the_top_level = |input_config: serde_json::Value| {
-        resolved_on_the_streams_top_level(a_string_input_read_by_two_nodes(input_config))
+        resolved_on_the_comps_top_level(a_string_input_read_by_two_nodes(input_config))
             .expect_err("the input is refused")
             .to_string()
     };
@@ -825,7 +825,7 @@ fn a_graph_output_choosing_a_type_refuses_a_source_its_type_does_not_connect_to(
 /// Mental-revert: writing the chosen type onto the `value` ports in the value flow a stored
 /// value takes renders a Texture Input's port as a value, which no Texture output feeds.
 #[test]
-fn a_graph_input_choosing_a_texture_carries_it_as_a_stream() {
+fn a_graph_input_choosing_a_texture_carries_it_as_a_comp() {
     let descriptor =
         crate::core::nodes::the_node_type_of_a_graph_input().expect("the GraphInput type builds");
     let node = crate::core::graph::GraphNode::new(
@@ -855,7 +855,7 @@ fn a_graph_input_choosing_a_texture_carries_it_as_a_stream() {
         Some(crate::core::descriptors::PinFlow::Stream)
     );
 
-    let resolution = resolved_on_the_streams_top_level(a_string_input_read_by_two_nodes(
+    let resolution = resolved_on_the_comps_top_level(a_string_input_read_by_two_nodes(
         serde_json::json!({"port": "cue", "pin_type": {"type": "texture"}}),
     ))
     .expect("a Graph Input choosing a Texture resolves");
@@ -874,7 +874,7 @@ fn a_graph_input_choosing_a_texture_carries_it_as_a_stream() {
 /// node.
 #[test]
 fn a_top_level_graph_input_choosing_a_list_runs_as_a_source_node() {
-    let resolution = resolved_on_the_streams_top_level(a_string_input_read_by_two_nodes(
+    let resolution = resolved_on_the_comps_top_level(a_string_input_read_by_two_nodes(
         serde_json::json!({"port": "cue", "pin_type": {
             "type": "list_of", "element_type": {"type": "float"}
         }}),
@@ -892,7 +892,7 @@ fn a_top_level_graph_input_choosing_a_list_runs_as_a_source_node() {
 /// Graph Input's inputs.
 #[test]
 fn a_graph_input_renders_the_lifetime_it_saves() {
-    let resolution = resolved_on_the_streams_top_level(a_string_input_read_by_two_nodes(
+    let resolution = resolved_on_the_comps_top_level(a_string_input_read_by_two_nodes(
         serde_json::json!({"port": "cue", "pin_type": {"type": "float"}, "lifetime": "reset"}),
     ))
     .expect("a saved Float Input resolves");

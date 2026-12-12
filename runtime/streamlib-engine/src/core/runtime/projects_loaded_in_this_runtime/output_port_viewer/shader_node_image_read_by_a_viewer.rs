@@ -1,0 +1,121 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! A viewer's read of a shader node fused into another node's island: a fused node writes no
+//! Image of its own, so while a viewer reads it the node leaves the island and writes its Image,
+//! and it fuses again once no viewer has read it for a moment. The stream plays on through both,
+//! as it does through a link that splits or joins a fused group.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use crate::core::compiler::compiler_ops::shader_node_island::{
+    a_viewer_began_reading_the_image_of, a_viewer_stopped_reading_the_image_of, is_a_shader_node,
+    is_fused_into_the_shader_node_island_of_another, the_last_viewer_closed_for_good,
+    was_placed_fused_into_the_island_of_another,
+};
+use crate::core::compiler::{Compiler, PendingOperation};
+use crate::core::context::RuntimeContext;
+use crate::core::error::Result;
+use crate::core::graph::NodeRunId;
+use crate::core::pubsub::{LoadedProjectIdentity, RuntimeEvent};
+
+/// How long a shader node no viewer reads stays out of its group before it fuses again. Leaving
+/// the group restarts the node, and a client that closes its viewer while the node starts and
+/// opens it again once it runs, as the studio's does, would otherwise fuse and split the node
+/// again on every open, restarting it each time.
+const A_NODE_NO_VIEWER_READS_FUSES_AGAIN_AFTER: Duration = Duration::from_secs(2);
+
+/// One viewer reading a shader node's Image, counted on the node while it stays open; dropped,
+/// the count falls, and once it has stayed at none for
+/// [`A_NODE_NO_VIEWER_READS_FUSES_AGAIN_AFTER`] the node fuses again.
+pub(super) struct ShaderNodeImageReadByAViewer {
+    compiler: Arc<Compiler>,
+    stream: LoadedProjectIdentity,
+    node_run_id: NodeRunId,
+}
+
+impl ShaderNodeImageReadByAViewer {
+    /// Count a viewer reading the Image of `node_run_id` when it is a shader node, and, when the
+    /// node was fused into another's island, compile against `runtime_ctx` the island placed
+    /// anew without it, so the node writes its Image by the time this answers; `None` for a node
+    /// that is no shader node.
+    pub(super) fn began(
+        compiler: &Arc<Compiler>,
+        stream: &LoadedProjectIdentity,
+        runtime_ctx: &Arc<RuntimeContext>,
+        node_run_id: &NodeRunId,
+    ) -> Result<Option<Self>> {
+        let leaves_its_island = compiler.scope(|graph, tx| {
+            if !is_a_shader_node(graph, node_run_id) {
+                return None;
+            }
+            let leaves_its_island = a_viewer_began_reading_the_image_of(graph, node_run_id)
+                && was_placed_fused_into_the_island_of_another(graph, node_run_id);
+            if leaves_its_island {
+                tx.log(
+                    PendingOperation::PlaceAnewTheIslandOfAShaderNodeWhoseViewersChanged(
+                        node_run_id.clone(),
+                    ),
+                );
+            }
+            Some(leaves_its_island)
+        });
+        let Some(leaves_its_island) = leaves_its_island else {
+            return Ok(None);
+        };
+        let read_by_a_viewer = Self {
+            compiler: Arc::clone(compiler),
+            stream: stream.clone(),
+            node_run_id: node_run_id.clone(),
+        };
+        if leaves_its_island {
+            compiler.commit(runtime_ctx)?;
+        }
+        Ok(Some(read_by_a_viewer))
+    }
+}
+
+impl Drop for ShaderNodeImageReadByAViewer {
+    fn drop(&mut self) {
+        let Some(closed) = self
+            .compiler
+            .scope(|graph, _tx| a_viewer_stopped_reading_the_image_of(graph, &self.node_run_id))
+        else {
+            return;
+        };
+        let compiler = Arc::clone(&self.compiler);
+        let stream = self.stream.clone();
+        let node_run_id = self.node_run_id.clone();
+        let fuse_again_unless_read_again = move || {
+            std::thread::sleep(A_NODE_NO_VIEWER_READS_FUSES_AGAIN_AFTER);
+            // A viewer opened since, or a later close, keeps the node out of its group for now;
+            // a node the stream no longer holds, or one that would fuse into no island, stays.
+            let fuses_again = compiler.scope(|graph, tx| {
+                let fuses_again = the_last_viewer_closed_for_good(graph, &node_run_id, closed)
+                    && is_fused_into_the_shader_node_island_of_another(graph, &node_run_id)
+                    && !was_placed_fused_into_the_island_of_another(graph, &node_run_id);
+                if fuses_again {
+                    tx.log(
+                        PendingOperation::PlaceAnewTheIslandOfAShaderNodeWhoseViewersChanged(
+                            node_run_id.clone(),
+                        ),
+                    );
+                }
+                fuses_again
+            });
+            if fuses_again {
+                stream.publish_on_this_projects_topic(RuntimeEvent::GraphDidChange);
+            }
+        };
+        if let Err(spawn_failure) = std::thread::Builder::new()
+            .name("shader-node-fuses-again".to_string())
+            .spawn(fuse_again_unless_read_again)
+        {
+            tracing::warn!(
+                "a shader node no viewer reads stays out of its group: its fuse could not be \
+                 waited on: {spawn_failure}"
+            );
+        }
+    }
+}

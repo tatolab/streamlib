@@ -17,7 +17,7 @@ pub(super) fn wire_every_link_a_plan_adds(
     links_to_add: &[LinkUniqueId],
     links_to_wire_again: &[LinkUniqueId],
     iceoryx2_node: &Iceoryx2Node,
-    the_stream_the_compile_belongs_to: &LoadedStreamIdentity,
+    the_project_the_compile_belongs_to: &LoadedProjectIdentity,
 ) -> Result<usize> {
     let mut links_wired = 0;
     for link_id in links_to_add {
@@ -35,7 +35,7 @@ pub(super) fn wire_every_link_a_plan_adds(
             (link.source().to_string(), link.to_port().to_string())
         };
 
-        the_stream_the_compile_belongs_to.publish_on_this_streams_topic(
+        the_project_the_compile_belongs_to.publish_on_this_projects_topic(
             RuntimeEvent::CompilerWillWireLink {
                 link_id: link_id.to_string(),
                 from_port: from_port.clone(),
@@ -61,7 +61,7 @@ pub(super) fn wire_every_link_a_plan_adds(
             Err(refusal) => return Err(refusal),
         }
 
-        the_stream_the_compile_belongs_to.publish_on_this_streams_topic(
+        the_project_the_compile_belongs_to.publish_on_this_projects_topic(
             RuntimeEvent::CompilerDidWireLink {
                 link_id: link_id.to_string(),
                 from_port,

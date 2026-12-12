@@ -32,9 +32,9 @@ from helper_process_observation import (
     helper_process_is_still_alive,
 )
 from interpreter_lifecycle_nodes import TEARDOWN_RECORD_DIRECTORY_ENVIRONMENT_VARIABLE
-from interpreter_lifecycle_streams import (
+from interpreter_lifecycle_projects import (
     a_helper_still_importing,
-    a_process_the_stream_started_outlives_it,
+    a_process_the_project_started_outlives_it,
     a_teardown_only_a_forced_shutdown_cuts_short,
     one_node_asleep_in_its_callback,
     three_nodes_slow_to_tear_down,
@@ -43,11 +43,11 @@ from interpreter_lifecycle_streams import (
 from node_module_whose_describe_holds_the_load import NodeModuleWhoseDescribeHoldsTheLoad
 from runtime_process_under_test import (
     ENGINE_STARTED_LOG_LINE,
-    STREAM_NEVER_STARTED_LOG_LINE_FRAGMENT,
-    STREAM_START_BEGAN_LOG_LINE_PATTERN,
+    COMP_NEVER_STARTED_LOG_LINE_FRAGMENT,
+    PROJECT_START_BEGAN_LOG_LINE_PATTERN,
 )
 
-StartTatolabdRunningStream = Callable[..., TatolabdUnderTest]
+StartTatolabdRunningProject = Callable[..., TatolabdUnderTest]
 
 # How long `tatolabd` with a helper asleep in its callback may take to end after
 # a Ctrl-C: the one-second callback budget, the helper's own `stop()` and
@@ -69,7 +69,7 @@ CLEAN_EXIT_BUDGET_AFTER_OUTPUT_ENDS_SECONDS = 10.0
 # that waits on the survivor's hold of a helper's output cannot pass.
 EXIT_BUDGET_WHILE_A_SURVIVOR_SLEEPS_SECONDS = 10.0
 
-STREAM_LISTING_POLL_INTERVAL_SECONDS = 0.01
+PROJECT_LISTING_POLL_INTERVAL_SECONDS = 0.01
 
 #: How long the describing interpreter of a load given up to an interrupt may outlive it.
 DESCRIBING_INTERPRETER_OUTLIVING_AN_INTERRUPTED_LOAD_BUDGET_SECONDS = 5.0
@@ -77,10 +77,10 @@ DESCRIBING_INTERPRETER_OUTLIVING_AN_INTERRUPTED_LOAD_BUDGET_SECONDS = 5.0
 
 @pytest.mark.requires_gpu
 def test_ctrl_c_with_a_node_asleep_in_its_callback_exits_in_about_two_seconds(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """A helper asleep in `process()` costs one interrupt, and its `teardown()` runs."""
-    tatolabd = start_tatolabd_running_stream(one_node_asleep_in_its_callback)
+    tatolabd = start_tatolabd_running_project(one_node_asleep_in_its_callback)
     tatolabd.await_marker("ASLEEP_IN_PROCESS")
     interrupted_at = time.monotonic()
     tatolabd.interrupt()
@@ -97,14 +97,14 @@ def test_ctrl_c_with_a_node_asleep_in_its_callback_exits_in_about_two_seconds(
 
 @pytest.mark.requires_gpu
 def test_three_helpers_slow_to_stop_cost_about_one_ladder(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """Every helper walks its ladder at the same time.
 
     Each takes the one-second callback budget and three seconds of teardown, so
     one after another is over twelve seconds and at once is about four.
     """
-    tatolabd = start_tatolabd_running_stream(three_nodes_slow_to_tear_down)
+    tatolabd = start_tatolabd_running_project(three_nodes_slow_to_tear_down)
     tatolabd.await_marker("SLOW_TO_TEAR_DOWN_ASLEEP", occurrence=3)
     interrupted_at = time.monotonic()
     tatolabd.interrupt()
@@ -122,11 +122,11 @@ def test_three_helpers_slow_to_stop_cost_about_one_ladder(
 
 @pytest.mark.requires_gpu
 def test_a_second_ctrl_c_forces_the_shutdown_past_a_long_teardown(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """The second interrupt terminates a helper still inside its `teardown()`,
     and `tatolabd` stops gracefully, having abandoned nothing."""
-    tatolabd = start_tatolabd_running_stream(a_teardown_only_a_forced_shutdown_cuts_short)
+    tatolabd = start_tatolabd_running_project(a_teardown_only_a_forced_shutdown_cuts_short)
     tatolabd.await_marker("TEARDOWN_WORKER_PID")
     tatolabd.interrupt()
     tatolabd.await_marker("LONG_TEARDOWN_BEGAN")
@@ -146,7 +146,7 @@ def test_a_second_ctrl_c_forces_the_shutdown_past_a_long_teardown(
 
 @pytest.mark.requires_gpu
 def test_a_third_ctrl_c_kills_every_helper_process_group_and_exits_130(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """The third interrupt exits at once, taking the helper's group with it.
 
@@ -156,7 +156,7 @@ def test_a_third_ctrl_c_kills_every_helper_process_group_and_exits_130(
     interrupt's doing: the kernel's parent-death signal reaches the helper, never
     a process the helper forked.
     """
-    tatolabd = start_tatolabd_running_stream(a_teardown_only_a_forced_shutdown_cuts_short)
+    tatolabd = start_tatolabd_running_project(a_teardown_only_a_forced_shutdown_cuts_short)
     worker_pid = tatolabd.await_marker("TEARDOWN_WORKER_PID")["pid"]
     tatolabd.interrupt()
     tatolabd.await_marker("LONG_TEARDOWN_BEGAN")
@@ -176,7 +176,7 @@ def test_a_third_ctrl_c_kills_every_helper_process_group_and_exits_130(
 @pytest.mark.linux_only_capability(reason="only Linux owns SIGHUP")
 @pytest.mark.requires_gpu
 def test_sighup_tears_the_graph_down_gracefully(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """A closed terminal is a graceful shutdown, `teardown()` included.
 
@@ -186,7 +186,7 @@ def test_sighup_tears_the_graph_down_gracefully(
     """
     inherited_hangup_disposition = signal.signal(signal.SIGHUP, signal.SIG_DFL)
     try:
-        tatolabd = start_tatolabd_running_stream(one_node_asleep_in_its_callback)
+        tatolabd = start_tatolabd_running_project(one_node_asleep_in_its_callback)
     finally:
         signal.signal(signal.SIGHUP, inherited_hangup_disposition)
     tatolabd.await_marker("ASLEEP_IN_PROCESS")
@@ -200,7 +200,7 @@ def test_sighup_tears_the_graph_down_gracefully(
 
 @pytest.mark.requires_gpu
 def test_sigterm_from_the_app_that_started_tatolabd_stops_every_helper_gracefully(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
     tmp_path: Path,
 ):
     """Tato Studio's Quit: one `SIGTERM`, every helper's `teardown()`, a clean
@@ -208,7 +208,7 @@ def test_sigterm_from_the_app_that_started_tatolabd_stops_every_helper_gracefull
     for a running runtime."""
     teardown_record_directory = tmp_path / "teardown-records"
     teardown_record_directory.mkdir()
-    tatolabd = start_tatolabd_running_stream(
+    tatolabd = start_tatolabd_running_project(
         two_nodes_asleep_recording_their_teardown,
         extra_environment={TEARDOWN_RECORD_DIRECTORY_ENVIRONMENT_VARIABLE: str(teardown_record_directory)},
     )
@@ -237,10 +237,10 @@ def test_sigterm_from_the_app_that_started_tatolabd_stops_every_helper_gracefull
 
 
 def kill_a_tatolabd_holding_two_helpers_asleep_in_their_callbacks(
-    start_tatolabd_running_stream: StartTatolabdRunningStream, teardown_record_directory: Path
+    start_tatolabd_running_project: StartTatolabdRunningProject, teardown_record_directory: Path
 ) -> "list[int]":
     """SIGKILL `tatolabd`, never its helpers, and name the helpers that were alive."""
-    tatolabd = start_tatolabd_running_stream(
+    tatolabd = start_tatolabd_running_project(
         two_nodes_asleep_recording_their_teardown,
         extra_environment={TEARDOWN_RECORD_DIRECTORY_ENVIRONMENT_VARIABLE: str(teardown_record_directory)},
     )
@@ -254,14 +254,14 @@ def kill_a_tatolabd_holding_two_helpers_asleep_in_their_callbacks(
 
 @pytest.mark.requires_gpu
 def test_no_helper_outlives_an_app_killed_outright(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
     tmp_path: Path,
 ):
     """A `SIGKILL`ed `tatolabd` runs no teardown, and still leaves no helper behind."""
     teardown_record_directory = tmp_path / "teardown-records"
     teardown_record_directory.mkdir()
     helper_pids = kill_a_tatolabd_holding_two_helpers_asleep_in_their_callbacks(
-        start_tatolabd_running_stream, teardown_record_directory
+        start_tatolabd_running_project, teardown_record_directory
     )
 
     survivors = every_process_still_alive_after(
@@ -279,14 +279,14 @@ def test_no_helper_outlives_an_app_killed_outright(
 )
 @pytest.mark.requires_gpu
 def test_a_helper_whose_app_was_killed_still_runs_its_teardown_on_macos(
-    start_tatolabd_running_stream: StartTatolabdRunningStream, tmp_path: Path
+    start_tatolabd_running_project: StartTatolabdRunningProject, tmp_path: Path
 ):
     """The macOS watch ends the channel, so the helper runs the `teardown()` the
     engine can no longer ask for — its callback interrupted first."""
     teardown_record_directory = tmp_path / "teardown-records"
     teardown_record_directory.mkdir()
     helper_pids = kill_a_tatolabd_holding_two_helpers_asleep_in_their_callbacks(
-        start_tatolabd_running_stream, teardown_record_directory
+        start_tatolabd_running_project, teardown_record_directory
     )
     survivors = every_process_still_alive_after(
         helper_pids, HELPER_OUTLIVING_A_KILLED_RUNTIME_BUDGET_SECONDS
@@ -301,7 +301,7 @@ def test_a_helper_whose_app_was_killed_still_runs_its_teardown_on_macos(
 
 @pytest.mark.requires_gpu
 def test_a_process_the_app_started_never_holds_the_apps_output_past_its_exit(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """Whatever a stream starts inherits no copy of `tatolabd`'s own output.
 
@@ -314,7 +314,7 @@ def test_a_process_the_app_started_never_holds_the_apps_output_past_its_exit(
     helper's output that `tatolabd` joins without bound hangs its teardown for
     as long.
     """
-    tatolabd = start_tatolabd_running_stream(a_process_the_stream_started_outlives_it)
+    tatolabd = start_tatolabd_running_project(a_process_the_project_started_outlives_it)
     survivor_pid = tatolabd.await_marker("SURVIVOR_PID")["pid"]
     exited_at: "list[float]" = []
 
@@ -350,11 +350,11 @@ def test_a_process_the_app_started_never_holds_the_apps_output_past_its_exit(
 
 @pytest.mark.requires_gpu
 def test_ctrl_c_while_a_helper_is_still_importing_exits_promptly(
-    start_tatolabd_running_stream: StartTatolabdRunningStream,
+    start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """A helper thirty seconds into importing its node holds `tatolabd`
     for one interrupt, not for its import."""
-    tatolabd = start_tatolabd_running_stream(a_helper_still_importing)
+    tatolabd = start_tatolabd_running_project(a_helper_still_importing)
     tatolabd.await_stderr_containing("helper process started")
     time.sleep(1.0)
     interrupted_at = time.monotonic()
@@ -369,7 +369,7 @@ def test_ctrl_c_while_a_helper_is_still_importing_exits_promptly(
 
 
 def test_a_ctrl_c_while_a_slow_describe_loads_ends_tatolabd_before_anything_starts(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
     held_node_module: NodeModuleWhoseDescribeHoldsTheLoad,
     tmp_path: Path,
 ):
@@ -381,7 +381,7 @@ def test_a_ctrl_c_while_a_slow_describe_loads_ends_tatolabd_before_anything_star
     `preparing`; and no node interpreter left behind, the describing one
     included.
     """
-    tatolabd = start_tatolabd_running_stream(
+    tatolabd = start_tatolabd_running_project(
         {
             "comp": "held",
             "nodes": [{"name": "held", "type": f"{held_node_module.name}:LoadedFrameRelay", "config": {}}],
@@ -390,21 +390,21 @@ def test_a_ctrl_c_while_a_slow_describe_loads_ends_tatolabd_before_anything_star
         extra_environment=environment_reaching_no_vulkan_driver(tmp_path),
     )
     local_api = tatolabd.local_api_client()
-    streams_ever_listed: "list[dict[str, object]]" = []
+    projects_ever_listed: "list[dict[str, object]]" = []
 
-    def record_every_stream_listed_until_tatolabd_stops_answering() -> None:
+    def record_every_project_listed_until_tatolabd_stops_answering() -> None:
         while tatolabd.process.poll() is None:
             try:
-                streams_ever_listed.extend(local_api.list_open_projects())
+                projects_ever_listed.extend(local_api.list_open_projects())
             except Exception:
                 # The local API stops answering as tatolabd shuts down.
                 return
-            time.sleep(STREAM_LISTING_POLL_INTERVAL_SECONDS)
+            time.sleep(PROJECT_LISTING_POLL_INTERVAL_SECONDS)
 
-    stream_listing_watcher = threading.Thread(
-        target=record_every_stream_listed_until_tatolabd_stops_answering, daemon=True
+    project_listing_watcher = threading.Thread(
+        target=record_every_project_listed_until_tatolabd_stops_answering, daemon=True
     )
-    stream_listing_watcher.start()
+    project_listing_watcher.start()
     assert held_node_module.wait_until_the_load_reaches_the_import(), (
         f"the load never reached the describe:\n{tatolabd.recent_stderr()}"
     )
@@ -412,19 +412,19 @@ def test_a_ctrl_c_while_a_slow_describe_loads_ends_tatolabd_before_anything_star
     assert describing_interpreter_process_id is not None
     tatolabd.interrupt()
     exit_status = tatolabd.await_exit(timeout=15)
-    stream_listing_watcher.join(timeout=5)
+    project_listing_watcher.join(timeout=5)
     stderr_text = tatolabd.stderr_text
 
     assert exit_status == 0, tatolabd.recent_stderr()
-    assert STREAM_NEVER_STARTED_LOG_LINE_FRAGMENT in stderr_text, tatolabd.recent_stderr()
+    assert COMP_NEVER_STARTED_LOG_LINE_FRAGMENT in stderr_text, tatolabd.recent_stderr()
     assert tatolabd.refusal() is None, tatolabd.recent_stderr()
-    assert STREAM_START_BEGAN_LOG_LINE_PATTERN.search(stderr_text) is None, (
+    assert PROJECT_START_BEGAN_LOG_LINE_PATTERN.search(stderr_text) is None, (
         f"the stream began to start after the interrupt:\n{tatolabd.recent_stderr()}"
     )
     assert ENGINE_STARTED_LOG_LINE not in stderr_text, tatolabd.recent_stderr()
-    assert not stream_listing_watcher.is_alive()
-    assert all(listed["state"] == "preparing" for listed in streams_ever_listed), (
-        f"tatolabd listed {streams_ever_listed} while the load was being given up"
+    assert not project_listing_watcher.is_alive()
+    assert all(listed["state"] == "preparing" for listed in projects_ever_listed), (
+        f"tatolabd listed {projects_ever_listed} while the load was being given up"
     )
     assert helper_process_ids_started_in(stderr_text) == [], tatolabd.recent_stderr()
     assert a_process_is_gone_within(

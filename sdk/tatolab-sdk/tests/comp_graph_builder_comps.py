@@ -60,7 +60,7 @@ def every_kind_of_node(comp_builder: CompBuilder) -> None:
 
 
 @graph_generator
-def a_stream_setting_input_values(comp_builder: CompBuilder) -> None:
+def a_project_setting_input_values(comp_builder: CompBuilder) -> None:
     comp_builder.add(StandInMarker, input_values=NESTED_INPUT_VALUES)
 
 

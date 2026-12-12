@@ -35,9 +35,9 @@ const GATEWAY_SETTINGS_INPUT_PORT: &str = "settings";
 /// The port a receive node writes its track on.
 const RECEIVE_CONTENT_OUTPUT_PORT: &str = "content";
 
-fn the_ipc_of_the_stream(runtime_id: &str, project_id: &str) -> PyResult<MoqNodeIpc> {
+fn the_ipc_of_the_project(runtime_id: &str, project_id: &str) -> PyResult<MoqNodeIpc> {
     Ok(MoqNodeIpc::open_under_the_runtimes_domain_root(
-        MoqStreamServiceNames::of_the_stream(runtime_id, project_id),
+        MoqStreamServiceNames::of_the_project(runtime_id, project_id),
     )?)
 }
 
@@ -136,7 +136,7 @@ impl MoqGatewayThread {
             }
             .into());
         };
-        let ipc = the_ipc_of_the_stream(runtime_id, project_id)?;
+        let ipc = the_ipc_of_the_project(runtime_id, project_id)?;
         let settings_source =
             the_settings_source_of(Arc::clone(&settings_input.read), config_settings);
         let gateway =
@@ -259,7 +259,7 @@ impl MoqTrackDeclarationThread {
             &ModuleHost::from_python_module_host_table_capsule(module_host_table)?,
         );
         let catalog_entry = catalog_entry.map(json_of).transpose()?;
-        let ipc = the_ipc_of_the_stream(runtime_id, project_id)?;
+        let ipc = the_ipc_of_the_project(runtime_id, project_id)?;
         let declared = MoqTrackDeclared {
             track_node,
             gateway_node,
@@ -350,7 +350,7 @@ impl MoqTrackSendPublisher {
         );
         Ok(Self {
             publisher: the_publisher_taking_over(
-                the_ipc_of_the_stream(runtime_id, project_id)?,
+                the_ipc_of_the_project(runtime_id, project_id)?,
                 track_node,
             )?,
         })
@@ -466,9 +466,9 @@ impl MoqReceivedTrackOutput for MoqReceivedTrackModuleHostOutput {
         }
     }
 
-    fn stream_time_now_ns(&self) -> i64 {
+    fn project_time_now_ns(&self) -> i64 {
         self.module_host
-            .stream_time_ns_of_a_machine_instant(self.module_host.monotonic_now_ns())
+            .project_time_ns_of_a_machine_instant(self.module_host.monotonic_now_ns())
     }
 }
 
@@ -519,7 +519,7 @@ impl MoqTrackReceiveThread {
         let module_host = ModuleHost::from_python_module_host_table_capsule(module_host_table)?;
         forward_this_modules_tracing_records_to(&module_host);
         let content = module_host.open_output_port(RECEIVE_CONTENT_OUTPUT_PORT)?;
-        let ipc = the_ipc_of_the_stream(runtime_id, project_id)?;
+        let ipc = the_ipc_of_the_project(runtime_id, project_id)?;
         let asked = MoqTrackReceiveAsked {
             receive_node,
             gateway_node,
@@ -569,7 +569,7 @@ mod tests {
             .unwrap();
         let ipc = MoqNodeIpc::open_under_the_domain_root(
             domain_root.path(),
-            MoqStreamServiceNames::of_the_stream("run", "send-rewired-back"),
+            MoqStreamServiceNames::of_the_project("run", "send-rewired-back"),
         )
         .expect("the iceoryx2 node opens");
         let first = the_publisher_taking_over(ipc.clone(), "telemetry").expect("the first opens");

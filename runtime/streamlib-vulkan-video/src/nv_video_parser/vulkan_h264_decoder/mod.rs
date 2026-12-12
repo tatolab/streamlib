@@ -64,7 +64,7 @@ pub enum NalUnitType {
     Pps = 8,
     AccessUnitDelimiter = 9,
     EndOfSequence = 10,
-    EndOfStream = 11,
+    EndOfProject = 11,
     FillerData = 12,
     CodedSlicePrefix = 14,
     SubsetSps = 15,
@@ -86,7 +86,7 @@ impl NalUnitType {
             8 => Some(Self::Pps),
             9 => Some(Self::AccessUnitDelimiter),
             10 => Some(Self::EndOfSequence),
-            11 => Some(Self::EndOfStream),
+            11 => Some(Self::EndOfProject),
             12 => Some(Self::FillerData),
             14 => Some(Self::CodedSlicePrefix),
             15 => Some(Self::SubsetSps),
@@ -1048,7 +1048,7 @@ impl VulkanH264Decoder {
         }
     }
 
-    /// Reset all decoder state (EndOfStream equivalent).
+    /// Reset all decoder state (EndOfProject equivalent).
     pub fn end_of_stream(&mut self) {
         self.flush_decoded_picture_buffer();
         self.dpb = std::array::from_fn(|_| DpbEntry::default());

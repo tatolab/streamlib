@@ -332,7 +332,7 @@ impl PythonNodeLinkDataAccess {
         }
         drop(cpu_data_held);
         let timestamp_ns = timestamp_ns
-            .unwrap_or_else(crate::python_helper_stream_clock::helper_stream_clock_now_ns);
+            .unwrap_or_else(crate::python_helper_project_clock::helper_project_clock_now_ns);
         let group_boundary = if starts_group {
             MessageGroupBoundary::StartsGroup
         } else {
@@ -412,7 +412,7 @@ impl PythonNodeLinkDataAccess {
             return Ok(());
         };
         let timestamp_ns = timestamp_ns
-            .unwrap_or_else(crate::python_helper_stream_clock::helper_stream_clock_now_ns);
+            .unwrap_or_else(crate::python_helper_project_clock::helper_project_clock_now_ns);
         let group_boundary = if starts_group {
             MessageGroupBoundary::StartsGroup
         } else {

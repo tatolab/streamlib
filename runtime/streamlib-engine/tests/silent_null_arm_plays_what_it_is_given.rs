@@ -19,7 +19,7 @@ use streamlib_engine::core::context::SilentNullAudioDeviceBackend;
 mod audio_arm_playback_contract;
 use audio_arm_playback_contract::{
     assert_a_live_playback_stream_reports_no_failure_and_neither_does_a_stopped_one,
-    assert_a_stopped_stream_asks_nothing_and_a_restart_replaces_the_hand_off,
+    assert_a_stopped_project_asks_nothing_and_a_restart_replaces_the_hand_off,
     assert_the_device_asks_for_whole_periods_of_its_own_format,
 };
 
@@ -29,8 +29,8 @@ fn the_deviceless_arm_asks_for_whole_periods_of_the_format_it_reports() {
 }
 
 #[test]
-fn a_stopped_stream_asks_nothing_and_a_restart_replaces_the_hand_off() {
-    assert_a_stopped_stream_asks_nothing_and_a_restart_replaces_the_hand_off(
+fn a_stopped_project_asks_nothing_and_a_restart_replaces_the_hand_off() {
+    assert_a_stopped_project_asks_nothing_and_a_restart_replaces_the_hand_off(
         &SilentNullAudioDeviceBackend,
         None,
     );

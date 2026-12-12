@@ -64,7 +64,7 @@ fn the_machine_is_a_top_level_key_and_no_mesh_key_renders() {
 /// The graph of every stream carries the machine at its top level beside
 /// the streams, and nothing else.
 #[test]
-fn the_machine_wide_graph_is_the_machine_and_its_streams() {
+fn the_machine_wide_graph_is_the_machine_and_its_comps() {
     let machine_wide = MachineWideGraphResponse {
         machine: MACHINE_NAME.to_string(),
         projects: vec![Graph::new().to_graph_response(MACHINE_NAME.to_string())],

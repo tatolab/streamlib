@@ -102,7 +102,7 @@ impl GraphFragmentsAsDrawn {
     pub fn validate(
         &self,
         graph_the_runtime_runs: &GraphSnapshot,
-        node_types: &NodeTypesOneStreamResolves,
+        node_types: &NodeTypesOneProjectResolves,
     ) -> Result<()> {
         for fragment in &self.fragments {
             fragment.validate(graph_the_runtime_runs, node_types)?;

@@ -97,7 +97,7 @@ pub trait MoqReceivedTrackOutput: Send {
         packets_stream_facts: &serde_json::Value,
     );
     /// The stream's clock now, in nanoseconds.
-    fn stream_time_now_ns(&self) -> i64;
+    fn project_time_now_ns(&self) -> i64;
 }
 
 /// What a receive node asks its gateway for.
@@ -272,7 +272,7 @@ impl MoqReceivedContentWriting {
                     };
                 let timestamp_ns = self
                     .track_timestamp_rebasing
-                    .stamp_on_the_stream_clock(track_timestamp_ns, output.stream_time_now_ns());
+                    .stamp_on_the_project_clock(track_timestamp_ns, output.project_time_now_ns());
                 if !output.write_object(unit_payload, timestamp_ns, starts_group) {
                     output.declare_groups_given_up(1);
                     self.waiting_for_a_group_start = true;
@@ -308,7 +308,7 @@ impl TrackTimestampRebasedOntoTheStreamClock {
     /// The stamp of an object stamped `track_timestamp_ns` by its writer and
     /// arriving at `arrival_ns`; an object carrying no timestamp is stamped at
     /// arrival.
-    pub fn stamp_on_the_stream_clock(
+    pub fn stamp_on_the_project_clock(
         &mut self,
         track_timestamp_ns: Option<i128>,
         arrival_ns: i64,
@@ -370,7 +370,7 @@ mod tests {
             _packets_stream_facts: &serde_json::Value,
         ) {
         }
-        fn stream_time_now_ns(&self) -> i64 {
+        fn project_time_now_ns(&self) -> i64 {
             9_000_000_000
         }
     }
@@ -443,17 +443,17 @@ mod tests {
     fn the_track_keeps_its_spacing_and_a_restart_re_anchors_it() {
         let mut rebasing = TrackTimestampRebasedOntoTheStreamClock::default();
         assert_eq!(
-            rebasing.stamp_on_the_stream_clock(Some(1_000_000_000), 5_000_000_000),
+            rebasing.stamp_on_the_project_clock(Some(1_000_000_000), 5_000_000_000),
             5_000_000_000
         );
         assert_eq!(
-            rebasing.stamp_on_the_stream_clock(Some(1_033_000_000), 5_045_000_000),
+            rebasing.stamp_on_the_project_clock(Some(1_033_000_000), 5_045_000_000),
             5_033_000_000
         );
         assert_eq!(
-            rebasing.stamp_on_the_stream_clock(Some(0), 6_000_000_000),
+            rebasing.stamp_on_the_project_clock(Some(0), 6_000_000_000),
             6_000_000_000
         );
-        assert_eq!(rebasing.stamp_on_the_stream_clock(None, 7), 7);
+        assert_eq!(rebasing.stamp_on_the_project_clock(None, 7), 7);
     }
 }

@@ -44,7 +44,7 @@ SAVED_DOCUMENT_TIMEOUT_SECONDS = 30.0
 POLL_INTERVAL_SECONDS = 0.5
 
 #: More than the first picture: pictures keep reaching the tally.
-PICTURES_SHOWING_THE_STREAM_PLAYS = 2
+PICTURES_SHOWING_THE_PROJECT_PLAYS = 2
 
 #: Each port of each node by name, and the pin type `graph` names on it: the `type` of a typed
 #: pin, `None` on a pin that is not typed.
@@ -158,7 +158,7 @@ def input_port_named(node: dict[str, Any], input_name: str) -> dict[str, Any]:
     return port
 
 
-def assert_the_stream_runs_cleanly_through_its_links(graph: dict[str, Any]) -> None:
+def assert_the_project_runs_cleanly_through_its_links(graph: dict[str, Any]) -> None:
     """No node raises, and `glow` reads its numbers from the function nodes' links: a broken
     function node would leave it drawing from its defaults, still writing pictures."""
     raising_because_by_node_name = {
@@ -223,13 +223,13 @@ def await_pictures_through_glow(
     while True:
         graph = local_api.graph(project=project_id)
         if (
-            pictures_glow_wrote(graph) >= PICTURES_SHOWING_THE_STREAM_PLAYS
+            pictures_glow_wrote(graph) >= PICTURES_SHOWING_THE_PROJECT_PLAYS
             and every_island_glow_reads_answered_or_a_function_node_raised(graph)
         ):
             return graph
         if time.monotonic() >= deadline:
             raise AssertionError(
-                f"glow wrote fewer than {PICTURES_SHOWING_THE_STREAM_PLAYS} pictures, or an "
+                f"glow wrote fewer than {PICTURES_SHOWING_THE_PROJECT_PLAYS} pictures, or an "
                 f"island it reads neither answered nor raised, within "
                 f"{PICTURES_WRITTEN_TIMEOUT_SECONDS}s: {json.dumps(graph)[:4000]}\n"
                 f"{tatolabd.recent_stderr()}"
@@ -490,7 +490,7 @@ def test_the_sample_declaring_each_kind_of_pin_opens_plays_saves_and_reopens(
     assert {
         pin["name"]: pin.get("annotations", {}).get("control") for pin in caption["inputs"]
     } == CONTROL_NAMED_BY_EACH_CAPTION_INPUT, caption
-    assert_the_stream_runs_cleanly_through_its_links(graph)
+    assert_the_project_runs_cleanly_through_its_links(graph)
     assert_a_link_only_sweep_position_bridges_is_refused_naming_it(local_api, project_id, graph)
     assert_the_color_bars_connect_through_a_texture_format_convert(
         tatolabd, local_api, project_directory, project_id, graph
@@ -528,7 +528,7 @@ def test_the_sample_declaring_each_kind_of_pin_opens_plays_saves_and_reopens(
     )
     assert_the_open_runs(reopened, project_id)
     graph_after_the_reopen = await_pictures_through_glow(tatolabd, local_api, project_id)
-    assert_the_stream_runs_cleanly_through_its_links(graph_after_the_reopen)
+    assert_the_project_runs_cleanly_through_its_links(graph_after_the_reopen)
     for (node_name, input_name), value in SAVED_VALUE_BY_NODE_AND_INPUT.items():
         assert (
             values_the_node_holds(node_named(graph_after_the_reopen, node_name))[input_name]

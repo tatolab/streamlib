@@ -204,7 +204,7 @@ fn a_state_directory_path_that_is_not_a_directory_is_refused_naming_it() {
 }
 
 #[test]
-fn a_streams_directory_path_that_is_not_a_directory_is_refused_naming_it() {
+fn a_projects_directory_path_that_is_not_a_directory_is_refused_naming_it() {
     let runtime_unit = TemporaryRuntimeUnit::with_its_lend();
     let machine_root = TatolabTestMachineRoot::new();
     create_directory_and_its_missing_parents_at_the_process_umask(machine_root.state_directory())
@@ -214,7 +214,7 @@ fn a_streams_directory_path_that_is_not_a_directory_is_refused_naming_it() {
         std::fs::Permissions::from_mode(0o700),
     )
     .unwrap();
-    std::fs::write(machine_root.streams_directory(), "not a directory").unwrap();
+    std::fs::write(machine_root.projects_directory(), "not a directory").unwrap();
 
     let refusal = run_tatolabd_to_its_refusal(&runtime_unit, &machine_root, &[]);
 
@@ -223,7 +223,7 @@ fn a_streams_directory_path_that_is_not_a_directory_is_refused_naming_it() {
         "{refusal}"
     );
     assert!(
-        refusal.contains(&machine_root.streams_directory().display().to_string()),
+        refusal.contains(&machine_root.projects_directory().display().to_string()),
         "{refusal}"
     );
 }

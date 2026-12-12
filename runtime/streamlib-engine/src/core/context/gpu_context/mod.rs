@@ -38,7 +38,7 @@ impl RhiBlitter for NoOpBlitter {
 
 use super::surfaces_and_their_stores::surface_store::SurfaceStore;
 use super::texture_pools_and_rings::lease_aware_pool_slot_ring::LeaseAwarePoolMintedFrameGenerations;
-use super::texture_pools_and_rings::shared_pool_entry_freeing::LONGEST_A_STOPPING_STREAM_WAITS_FOR_THE_CHECK_OUT_LEASES_ON_ITS_POOL_ENTRIES;
+use super::texture_pools_and_rings::shared_pool_entry_freeing::LONGEST_A_STOPPING_PROJECT_WAITS_FOR_THE_CHECK_OUT_LEASES_ON_ITS_POOL_ENTRIES;
 use super::texture_pools_and_rings::slots_outliving_their_producers::SlotsOutlivingTheirProducers;
 use super::texture_pools_and_rings::texture_pool::{
     PooledTextureHandle, TexturePool, TexturePoolDescriptor,
@@ -160,10 +160,10 @@ pub struct GpuContext {
     engines_own_surface_store: Arc<std::sync::OnceLock<SurfaceStore>>,
     /// Where kernels this view builds keep their on-disk pipeline caches: the
     /// stream's, under its project. `None` on the engine's own context.
-    pipeline_cache_directory_of_its_stream: Option<Arc<std::path::Path>>,
+    pipeline_cache_directory_of_its_project: Option<Arc<std::path::Path>>,
     /// The loaded stream this view serves, which every shared pool entry it
     /// acquires is attributed to. `None` on the engine's own context.
-    loaded_stream_this_view_serves: Option<crate::core::runtime::LoadedStreamTag>,
+    loaded_project_this_view_serves: Option<crate::core::runtime::LoadedProjectTag>,
     /// The node output pool slots of this view's torn-down helpers that a
     /// reader still held when its helper went, each kept registered until
     /// nothing holds it. Each stream's view keeps its own: a slot is released
@@ -346,8 +346,8 @@ impl GpuContext {
             texture_pool,
             surface_store: Arc::new(Mutex::new(None)),
             engines_own_surface_store,
-            pipeline_cache_directory_of_its_stream: None,
-            loaded_stream_this_view_serves: None,
+            pipeline_cache_directory_of_its_project: None,
+            loaded_project_this_view_serves: None,
             slots_outliving_their_producers: Arc::default(),
             blitter,
             texture_cache: Arc::new(Mutex::new(HashMap::new())),
@@ -544,19 +544,19 @@ impl GpuContext {
     /// This context's view for one loaded stream: it shares the device and
     /// every pool, cache and gate, owns a surface-store slot holding
     /// `surface_store` and the stream's pipeline-cache directory, and
-    /// attributes the shared pool entries it acquires to `loaded_stream`.
-    pub(crate) fn view_for_one_loaded_stream(
+    /// attributes the shared pool entries it acquires to `loaded_project`.
+    pub(crate) fn view_for_one_loaded_project(
         &self,
-        loaded_stream: crate::core::runtime::LoadedStreamTag,
+        loaded_project: crate::core::runtime::LoadedProjectTag,
         surface_store: Option<SurfaceStore>,
-        pipeline_cache_directory_of_the_stream: &std::path::Path,
+        pipeline_cache_directory_of_the_project: &std::path::Path,
     ) -> Self {
         Self {
             surface_store: Arc::new(Mutex::new(surface_store)),
-            pipeline_cache_directory_of_its_stream: Some(Arc::from(
-                pipeline_cache_directory_of_the_stream,
+            pipeline_cache_directory_of_its_project: Some(Arc::from(
+                pipeline_cache_directory_of_the_project,
             )),
-            loaded_stream_this_view_serves: Some(loaded_stream),
+            loaded_project_this_view_serves: Some(loaded_project),
             slots_outliving_their_producers: Arc::default(),
             ..self.clone()
         }
@@ -564,8 +564,8 @@ impl GpuContext {
 
     /// Where kernels this context builds keep their pipeline caches, when it is
     /// a stream's view.
-    pub fn pipeline_cache_directory_of_its_stream(&self) -> Option<&std::path::Path> {
-        self.pipeline_cache_directory_of_its_stream.as_deref()
+    pub fn pipeline_cache_directory_of_its_project(&self) -> Option<&std::path::Path> {
+        self.pipeline_cache_directory_of_its_project.as_deref()
     }
 }
 

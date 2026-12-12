@@ -30,7 +30,7 @@ use crate::core::pubsub::RuntimeEvent;
 /// values change while its graph is read. Each value of a `kept` input is mirrored into the
 /// project's store when the stream names one.
 #[derive(Debug, Default)]
-pub struct LiveInputValuesOfAStream {
+pub struct LiveInputValuesOfAProject {
     values: RwLock<HashMap<Uuid, BTreeMap<String, LiveInputValue>>>,
     kept_values_mirrored_into: Option<LiveInputValuesKeptInTheProjectStore>,
 }
@@ -42,7 +42,7 @@ struct LiveInputValue {
     lifetime: NodeValueLifetime,
 }
 
-impl LiveInputValuesOfAStream {
+impl LiveInputValuesOfAProject {
     /// The live values of a stream that mirrors each value of a `kept` input into
     /// `project_store`, its project's store.
     pub(crate) fn mirrored_into(project_store: LiveInputValuesKeptInTheProjectStore) -> Self {
@@ -212,7 +212,7 @@ impl LiveInputValuesOfAStream {
         why: WhyTheNodeLeaves,
         inputs_kept: &HashSet<String>,
     ) {
-        if why == WhyTheNodeLeaves::TornDownWithItsStreamsRun {
+        if why == WhyTheNodeLeaves::TornDownWithItsProjectsRun {
             return;
         }
         let forgotten = {
@@ -601,7 +601,7 @@ pub enum LiveInputValueSetRefusal {
     TheNodeDoesNotRun {
         /// The index of the refused fire among those asked.
         set_index: usize,
-        /// Why the node does not run, as [`crate::core::Error::NodeOfAStreamIsNotRunning`].
+        /// Why the node does not run, as [`crate::core::Error::NodeOfAProjectIsNotRunning`].
         refusal: crate::core::Error,
     },
     /// A helper or island reading one of the values, or a node one fires, was not handed it.

@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use streamlib::sdk::error::{Error, Result};
-use streamlib::sdk::runtime::{OperationsOnTheStreamsLoadedInThisRuntime, Runner};
+use streamlib::sdk::runtime::{OperationsOnTheProjectsLoadedInThisRuntime, Runner};
 
 use crate::local_api_socket::{RunningLocalApiSocketServer, bind_local_api_socket};
 use crate::loopback_http_listener::ControlWebSocketRouteForTheLoopbackListener;
@@ -23,14 +23,14 @@ pub fn serve_the_local_api_for_an_engine(
     engine: &Arc<Runner>,
 ) -> Result<LocalApiServedForAnEngine> {
     let local_api_socket_path = engine.runtime_directory().local_api_socket_path();
-    let operations_on_the_loaded_streams =
-        Arc::clone(engine) as Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>;
+    let operations_on_the_loaded_projects =
+        Arc::clone(engine) as Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>;
     let mut control_websocket_route_for_the_loopback_listener = None;
     let running_local_api_socket_server = bind_local_api_socket(&local_api_socket_path)?
         .serve_router(
             |local_api_stopping_token| {
                 let local_api_routers = crate::handlers::build_router(
-                    operations_on_the_loaded_streams,
+                    operations_on_the_loaded_projects,
                     local_api_stopping_token,
                 );
                 control_websocket_route_for_the_loopback_listener =

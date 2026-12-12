@@ -17,8 +17,8 @@ use streamlib::sdk::graph::cast_exposed_name_to_url_safe;
 use streamlib::sdk::runtime::{ANodeTypesPort, RuntimeOperations, WhatALiveConnectMakesOfALink};
 use streamlib_control_contract::{CheckLink, CheckLinkRequest, Connect, ControlOperation};
 use streamlib_project_repository::{
-    GraphEditComp, ProjectRepositoriesOpenInThisRuntime, StreamGraphActionLinkEnd,
-    StreamGraphDocument, StreamGraphDocumentLinkEnd,
+    CompGraphActionLinkEnd, CompGraphDocument, CompGraphDocumentLinkEnd, GraphEditComp,
+    ProjectRepositoriesOpenInThisRuntime,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     ControlOperationRefusalCode, GraphNodePortOnTheWire, GraphNodePortsOnTheWire, GraphOnTheWire,
@@ -26,21 +26,21 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 };
 use uuid::Uuid;
 
+use crate::comp_graph_transaction_executor::{
+    AConnectJudgedInsideAPlacedComp, GraphRequestRefusal, GraphTransactionRefusal,
+    ProjectsTheRuntimeHolds, WhatAConnectAsks, WhereAnOperationEdits,
+    a_connect_judged_inside_a_placed_comp, the_current_name_of_a_port,
+    the_level_holds_both_ends_by_uuid, the_node_a_connects_end_names,
+    what_a_connect_asks_of_the_running_project,
+};
 use crate::control_operation_dispatcher::{ControlOperationDispatcher, ControlOperationRefusal};
 use crate::refusal_code_and_place::RefusalCodeAndPlace;
-use crate::stream_graph_transaction_executor::{
-    AConnectJudgedInsideAPlacedStream, GraphRequestRefusal, GraphTransactionRefusal,
-    StreamsTheRuntimeHolds, WhatAConnectAsks, WhereAnOperationEdits,
-    a_connect_judged_inside_a_placed_stream, the_current_name_of_a_port,
-    the_level_holds_both_ends_by_uuid, the_node_a_connects_end_names,
-    what_a_connect_asks_of_the_running_stream,
-};
 
 /// Why a link is not checked yet, in the runtime's words.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum LinkNotCheckedYet {
     /// It is inside a placed stream, under a non-empty `level`, which only `check_link` judges.
-    InsideAPlacedStream,
+    InsideAPlacedComp,
     /// It closes a loop of function nodes, which `connect` closes through a `PreviousValue`
     /// node it adds.
     ClosesALoopOfFunctionNodes,
@@ -51,7 +51,7 @@ pub(crate) enum LinkNotCheckedYet {
 impl std::fmt::Display for LinkNotCheckedYet {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self {
-            Self::InsideAPlacedStream => {
+            Self::InsideAPlacedComp => {
                 "the link is inside a placed stream; check each such link with `check_link`"
             }
             Self::ClosesALoopOfFunctionNodes => {
@@ -74,9 +74,9 @@ impl LinkNotCheckedYet {
 
 /// The running graph of one loaded stream, as each link checked on it reads it.
 pub(crate) struct TheRunningGraphLinksAreCheckedOn {
-    stream_asset: Uuid,
+    comp_asset: Uuid,
     project_id: String,
-    stream_operations: Arc<dyn RuntimeOperations>,
+    project_runtime_operations: Arc<dyn RuntimeOperations>,
     /// The directory of the stream's project, where the runtime lists one: a refusal of a port
     /// a node does not have suggests the ports its type has, as the project describes them.
     project_directory: Option<PathBuf>,
@@ -87,7 +87,7 @@ pub(crate) struct TheRunningGraphLinksAreCheckedOn {
     /// The level links are checked on, rendered: the stream's graph, or the comp's own level.
     rendered_graph: Value,
     /// The stream's whole graph, rendered.
-    rendered_graph_of_the_stream: Value,
+    rendered_graph_of_the_comp: Value,
     rendered: GraphOnTheWire,
 }
 
@@ -118,37 +118,37 @@ impl ControlOperationDispatcher {
         };
         if level.is_some_and(|level| !level.is_empty()) {
             return Err(NoRunningGraphToCheckLinksOn::Refused(
-                LinkNotCheckedYet::InsideAPlacedStream.refusing(method_name),
+                LinkNotCheckedYet::InsideAPlacedComp.refusing(method_name),
             ));
         }
-        let listings = self.operations_on_the_loaded_streams.list_open_projects();
-        let streams_the_runtime_holds = StreamsTheRuntimeHolds::listed_in(&listings);
-        let (stream_asset, project_id, comp) = streams_the_runtime_holds
-            .the_stream_or_the_comp_named(stream)
+        let listings = self.operations_on_the_loaded_projects.list_open_projects();
+        let projects_the_runtime_holds = ProjectsTheRuntimeHolds::listed_in(&listings);
+        let (comp_asset, project_id, comp) = projects_the_runtime_holds
+            .the_comp_or_the_comp_named(stream)
             .map_err(|runtime_words| {
                 NoRunningGraphToCheckLinksOn::CompNotFound(GraphRequestRefusal::coded(
                     RefusalCodeAndPlace::coded(ControlOperationRefusalCode::CompNotFound),
                     runtime_words,
                 ))
             })?;
-        let project_directory = streams_the_runtime_holds
+        let project_directory = projects_the_runtime_holds
             .the_location_of(&project_id)
             .map(|location| location.project_directory.clone());
-        let stream_operations = self
-            .operations_on_the_loaded_streams
-            .runtime_operations_of_the_stream_a_call_names(&project_id)
+        let project_runtime_operations = self
+            .operations_on_the_loaded_projects
+            .runtime_operations_of_the_project_a_call_names(&project_id)
             .map_err(of_an_engine_error)?;
-        let rendered_graph = stream_operations
+        let rendered_graph = project_runtime_operations
             .to_json_async()
             .await
             .map_err(of_an_engine_error)?;
-        let rendered_graph_of_the_stream = rendered_graph;
+        let rendered_graph_of_the_comp = rendered_graph;
         let rendered_graph = match comp {
-            Some(comp) => the_own_level_of_the_comp_rendered(&rendered_graph_of_the_stream, comp),
-            None => rendered_graph_of_the_stream.clone(),
+            Some(comp) => the_own_level_of_the_comp_rendered(&rendered_graph_of_the_comp, comp),
+            None => rendered_graph_of_the_comp.clone(),
         };
         let comp_name = comp.and_then(|comp| {
-            rendered_graph_of_the_stream["nodes"]
+            rendered_graph_of_the_comp["nodes"]
                 .as_array()?
                 .iter()
                 .find(|rendered| rendered["id"].as_str() == Some(comp.to_string().as_str()))?
@@ -163,14 +163,14 @@ impl ControlOperationDispatcher {
             )))
         })?;
         Ok(TheRunningGraphLinksAreCheckedOn {
-            stream_asset,
+            comp_asset,
             project_id,
-            stream_operations,
+            project_runtime_operations,
             project_directory,
             comp,
             comp_name,
             rendered_graph,
-            rendered_graph_of_the_stream,
+            rendered_graph_of_the_comp,
             rendered,
         })
     }
@@ -212,7 +212,7 @@ impl ControlOperationDispatcher {
             None => running_graph.check(&source, &target),
             Some(level) => {
                 running_graph
-                    .check_inside_a_placed_stream(
+                    .check_inside_a_placed_comp(
                         &level,
                         &source,
                         &target,
@@ -232,7 +232,7 @@ impl TheRunningGraphLinksAreCheckedOn {
     }
 
     /// The stream as the caller named it: the comp's asset for a comp, else the stream's id.
-    fn the_stream_as_its_caller_named_it(&self) -> String {
+    fn the_comp_as_its_caller_named_it(&self) -> String {
         self.comp
             .map_or_else(|| self.project_id.clone(), |comp| comp.to_string())
     }
@@ -247,9 +247,9 @@ impl TheRunningGraphLinksAreCheckedOn {
     /// current name or a name it had; otherwise refused as `connect` refuses such an end.
     pub(crate) fn the_placed_end(
         &self,
-        held: &StreamGraphActionLinkEnd,
+        held: &CompGraphActionLinkEnd,
         held_direction: PortDirection,
-    ) -> Result<StreamGraphDocumentLinkEnd, GraphRequestRefusal> {
+    ) -> Result<CompGraphDocumentLinkEnd, GraphRequestRefusal> {
         let node = the_node_a_connects_end_names(&held.node)?;
         let node_id = node.to_string();
         let Some(placed) = self
@@ -287,7 +287,7 @@ impl TheRunningGraphLinksAreCheckedOn {
             port,
             held_direction,
             Some(placed.node_type.as_str().to_owned()),
-            self.stream_operations.as_ref(),
+            self.project_runtime_operations.as_ref(),
         );
         if !the_ports_of(&placed.ports, held_direction)
             .iter()
@@ -295,7 +295,7 @@ impl TheRunningGraphLinksAreCheckedOn {
         {
             return Err(port_not_found());
         }
-        Ok(StreamGraphDocumentLinkEnd {
+        Ok(CompGraphDocumentLinkEnd {
             node,
             port,
             member: held.member.clone(),
@@ -309,10 +309,10 @@ impl TheRunningGraphLinksAreCheckedOn {
     /// stream's project is listed.
     pub(crate) fn check(
         &self,
-        source: &StreamGraphActionLinkEnd,
-        target: &StreamGraphActionLinkEnd,
+        source: &CompGraphActionLinkEnd,
+        target: &CompGraphActionLinkEnd,
     ) -> Result<LinkCheckResult, LinkNotCheckedYet> {
-        let refused_on_the_running_stream =
+        let refused_on_the_running_project =
             |edits: Option<WhereAnOperationEdits<'_>>, refusal: GraphRequestRefusal| {
                 let refusal = match &self.comp_name {
                     Some(comp_name) => {
@@ -333,12 +333,12 @@ impl TheRunningGraphLinksAreCheckedOn {
                     .into_the_refusal_on_the_wire(Connect::METHOD_NAME),
                 )
             };
-        let level_as_drawn = match StreamGraphDocument::from_value(self.rendered_graph.clone()) {
+        let level_as_drawn = match CompGraphDocument::from_value(self.rendered_graph.clone()) {
             Ok(level_as_drawn) => level_as_drawn,
-            Err(not_read) => return Ok(refused_on_the_running_stream(None, not_read.into())),
+            Err(not_read) => return Ok(refused_on_the_running_project(None, not_read.into())),
         };
         let at_its_own_level = WhereAnOperationEdits {
-            project_id: &self.the_stream_as_its_caller_named_it(),
+            project_id: &self.the_comp_as_its_caller_named_it(),
             level: &[],
             level_holds_both_link_ends: the_level_holds_both_ends_by_uuid(
                 &level_as_drawn,
@@ -347,16 +347,16 @@ impl TheRunningGraphLinksAreCheckedOn {
                 &HashMap::new(),
             ),
         };
-        let asked = match what_a_connect_asks_of_the_running_stream(
+        let asked = match what_a_connect_asks_of_the_running_project(
             source.clone(),
             target.clone(),
             &self.rendered_graph,
             &level_as_drawn,
-            self.stream_operations.as_ref(),
+            self.project_runtime_operations.as_ref(),
         ) {
             Ok(asked) => asked,
             Err(refusal) => {
-                return Ok(refused_on_the_running_stream(
+                return Ok(refused_on_the_running_project(
                     Some(at_its_own_level),
                     refusal,
                 ));
@@ -380,15 +380,15 @@ impl TheRunningGraphLinksAreCheckedOn {
         // there, as a transaction's connect stages it on the comp's document.
         if self.comp.is_some() {
             let connect =
-                streamlib_project_repository::StreamGraphOperation::Connect { link: link.clone() };
+                streamlib_project_repository::CompGraphOperation::Connect { link: link.clone() };
             if let Err(not_drawn) = level_as_drawn.clone().apply(&connect) {
-                return Ok(refused_on_the_running_stream(
+                return Ok(refused_on_the_running_project(
                     Some(at_its_own_level),
                     not_drawn.into(),
                 ));
             }
             if self
-                .stream_operations
+                .project_runtime_operations
                 .the_live_graph_takes_the_operation_only_as_drawn(&connect)
             {
                 return the_check_of_a_link_made(
@@ -397,9 +397,9 @@ impl TheRunningGraphLinksAreCheckedOn {
             }
         }
         the_check_of_what_a_live_connect_makes(
-            self.stream_operations
+            self.project_runtime_operations
                 .what_a_live_connect_makes_of_the_link(&link),
-            |refusal| refused_on_the_running_stream(Some(at_its_own_level), refusal),
+            |refusal| refused_on_the_running_project(Some(at_its_own_level), refusal),
         )
     }
 
@@ -408,11 +408,11 @@ impl TheRunningGraphLinksAreCheckedOn {
     /// each as `project_repositories` holds it, as a transaction's `connect` reads it, and judged
     /// among that level's nodes by the engine's own judgment of a link there; refused itself
     /// when the read does not finish.
-    async fn check_inside_a_placed_stream(
+    async fn check_inside_a_placed_comp(
         &self,
         level: &[Uuid],
-        source: &StreamGraphActionLinkEnd,
-        target: &StreamGraphActionLinkEnd,
+        source: &CompGraphActionLinkEnd,
+        target: &CompGraphActionLinkEnd,
         project_repositories: Arc<ProjectRepositoriesOpenInThisRuntime>,
     ) -> Result<Result<LinkCheckResult, LinkNotCheckedYet>, ControlOperationRefusal> {
         let refused_as_connect_refuses =
@@ -423,10 +423,10 @@ impl TheRunningGraphLinksAreCheckedOn {
                 )
             };
         let judged = {
-            let (stream_asset, project_id) = (self.stream_asset, self.project_id.clone());
+            let (comp_asset, project_id) = (self.comp_asset, self.project_id.clone());
             let project_directory = self.project_directory.clone();
-            let stream_operations = Arc::clone(&self.stream_operations);
-            let rendered_graph = self.rendered_graph_of_the_stream.clone();
+            let project_runtime_operations = Arc::clone(&self.project_runtime_operations);
+            let rendered_graph = self.rendered_graph_of_the_comp.clone();
             let level: Vec<Uuid> = self.comp.into_iter().chain(level.iter().copied()).collect();
             let (source, target) = (source.clone(), target.clone());
             tokio::task::spawn_blocking(move || {
@@ -438,13 +438,13 @@ impl TheRunningGraphLinksAreCheckedOn {
                 })?;
                 let project_repository =
                     project_repositories.the_project_repository_at(&project_directory)?;
-                Ok(a_connect_judged_inside_a_placed_stream(
+                Ok(a_connect_judged_inside_a_placed_comp(
                     source,
                     target,
-                    stream_asset,
+                    comp_asset,
                     &level,
                     &rendered_graph,
-                    stream_operations.as_ref(),
+                    project_runtime_operations.as_ref(),
                     &project_repository.lock(),
                 ))
             })
@@ -454,15 +454,15 @@ impl TheRunningGraphLinksAreCheckedOn {
                 CheckLink::METHOD_NAME
             )))?
         };
-        let AConnectJudgedInsideAPlacedStream {
+        let AConnectJudgedInsideAPlacedComp {
             level_holds_both_link_ends,
             made,
         } = match judged {
             Ok(judged) => judged,
             Err(refusal) => return Ok(Ok(refused_as_connect_refuses(None, refusal))),
         };
-        let inside_the_placed_stream = WhereAnOperationEdits {
-            project_id: &self.the_stream_as_its_caller_named_it(),
+        let inside_the_placed_comp = WhereAnOperationEdits {
+            project_id: &self.the_comp_as_its_caller_named_it(),
             level,
             level_holds_both_link_ends,
         };
@@ -470,7 +470,7 @@ impl TheRunningGraphLinksAreCheckedOn {
             Ok(Some(made)) => the_check_of_a_link_made(made),
             Ok(None) => Err(LinkNotCheckedYet::ClosesALoopOfFunctionNodes),
             Err(refusal) => Ok(refused_as_connect_refuses(
-                Some(inside_the_placed_stream),
+                Some(inside_the_placed_comp),
                 refusal,
             )),
         })
@@ -484,7 +484,7 @@ impl TheRunningGraphLinksAreCheckedOn {
     /// since no node holds the port yet.
     pub(crate) async fn check_with_node_types_ports(
         &self,
-        held: &StreamGraphDocumentLinkEnd,
+        held: &CompGraphDocumentLinkEnd,
         held_direction: PortDirection,
         node_types_ports: &[ANodeTypesPort<'_>],
     ) -> Vec<Result<LinkCheckResult, LinkNotCheckedYet>> {
@@ -495,7 +495,7 @@ impl TheRunningGraphLinksAreCheckedOn {
             )
         };
         match self
-            .stream_operations
+            .project_runtime_operations
             .what_a_live_connect_makes_of_links_with_node_types_ports(
                 held,
                 held_direction,

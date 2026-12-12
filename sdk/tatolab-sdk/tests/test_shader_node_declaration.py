@@ -103,7 +103,7 @@ def test_a_shader_node_is_never_called_in_python():
         blend()
 
 
-def test_a_shader_node_is_added_to_a_stream_like_any_node():
+def test_a_shader_node_is_added_to_a_project_like_any_node():
     comp_builder = CompBuilder("shaders")
     comp_builder.add(blend)
 

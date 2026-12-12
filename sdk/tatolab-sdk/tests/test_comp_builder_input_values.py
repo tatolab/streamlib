@@ -155,7 +155,7 @@ class _StampedPorts:
         setattr(self, NODE_DECLARATION_OUTPUT_PORTS_STAMP, [])
 
 
-def test_an_input_carrying_a_stream_is_refused_a_value_naming_the_link() -> None:
+def test_an_input_carrying_a_project_is_refused_a_value_naming_the_link() -> None:
     typed_pins = TypedNodePins.of(
         _StampedPorts(
             {
@@ -230,7 +230,7 @@ def test_a_slot_port_of_a_pin_group_takes_a_value_of_its_fields_type_and_a_link_
         ("layers.0.picture", "carries a stream and holds no value"),
     ],
 )
-def test_a_value_on_a_port_no_slot_holds_or_on_a_slots_stream_is_refused(set_on: str, refusal: str) -> None:
+def test_a_value_on_a_port_no_slot_holds_or_on_a_slots_project_is_refused(set_on: str, refusal: str) -> None:
     with pytest.raises((TypeError, ValueError), match=refusal):
         CompBuilder("rig").add(_LayeredOver, input_values={set_on: 0.5})
 

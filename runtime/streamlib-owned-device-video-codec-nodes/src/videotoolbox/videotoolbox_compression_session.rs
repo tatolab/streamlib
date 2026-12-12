@@ -517,18 +517,18 @@ fn annex_b_access_unit_from_compressed_sample(
     let format_description =
         format_description.ok_or("a compressed sample came back with no format description")?;
     let length_prefixed_sample = bytes_of_block_buffer(&block_buffer)?;
-    let parameter_sets_of_this_stream =
+    let parameter_sets_of_this_project =
         ParameterSetsOfAFormatDescription::of(elementary_stream, &format_description)?;
     let is_sync_point = is_sync_sample(sample_buffer);
     let parameter_sets_in_front = if is_sync_point {
-        parameter_sets_of_this_stream.every_parameter_set()?
+        parameter_sets_of_this_project.every_parameter_set()?
     } else {
         Vec::new()
     };
     let annex_b_access_unit_bytes = annex_b_access_unit_from_length_prefixed_sample(
         &length_prefixed_sample,
         &parameter_sets_in_front,
-        parameter_sets_of_this_stream.length_prefix_width,
+        parameter_sets_of_this_project.length_prefix_width,
     )
     .map_err(|refusal| format!("VideoToolbox's sample: {refusal}"))?;
     Ok(EncodedVideoAccessUnit {

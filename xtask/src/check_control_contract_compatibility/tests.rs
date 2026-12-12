@@ -352,7 +352,7 @@ fn a_value_added_to_a_closed_set_in_an_answer_is_refused() {
 
 #[test]
 fn a_keyword_beside_a_ref_is_compared_at_each_use_of_the_component() {
-    let with_a_first_stream_narrowed = |state_values: &[&str]| {
+    let with_a_first_project_narrowed = |state_values: &[&str]| {
         let mut contract = a_contract_at_version_one();
         let states: Vec<Value> = state_values
             .iter()
@@ -364,8 +364,8 @@ fn a_keyword_beside_a_ref_is_compared_at_each_use_of_the_component() {
         });
         contract
     };
-    let earlier = with_a_first_stream_narrowed(&["running"]);
-    let mut later = with_a_first_stream_narrowed(&["running", "warming"]);
+    let earlier = with_a_first_project_narrowed(&["running"]);
+    let mut later = with_a_first_project_narrowed(&["running", "warming"]);
     later["info"]["x-contract-revision"] =
         json!(the_counter_of(&earlier, "x-contract-revision") + 1);
 

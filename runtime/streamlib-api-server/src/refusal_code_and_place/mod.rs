@@ -6,7 +6,7 @@
 //! compile until it has a code.
 
 use streamlib::sdk::descriptors::{PinConversion, PinLinkRefusal};
-use streamlib::sdk::error::{Error, PortDirection, WhyANodeOfAStreamIsNotRunning};
+use streamlib::sdk::error::{Error, PortDirection, WhyANodeOfAProjectIsNotRunning};
 use streamlib_project_repository::ProjectRepositoryRefusal;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     ControlOperationRefusalCode, ControlOperationRefusalOnTheWire, NodeNotRunningBecauseOnTheWire,
@@ -93,11 +93,11 @@ impl RefusalCodeAndPlace {
             | ProjectRepositoryRefusal::AssetPathHoldsAnotherFile { path }
             | ProjectRepositoryRefusal::GraphOperationRefused { path, .. }
             | ProjectRepositoryRefusal::GraphDocumentUnreadable { path, .. }
-            | ProjectRepositoryRefusal::StreamDocumentEditedSinceItWasWritten { path } => {
+            | ProjectRepositoryRefusal::CompDocumentEditedSinceItWasWritten { path } => {
                 Self::of_the_file(Refused, path)
             }
-            ProjectRepositoryRefusal::NoSuchStream(_) => Self::coded(CompNotFound),
-            ProjectRepositoryRefusal::HoldsRetiredStreams { .. } => {
+            ProjectRepositoryRefusal::NoSuchProject(_) => Self::coded(CompNotFound),
+            ProjectRepositoryRefusal::HoldsRetiredProjects { .. } => {
                 Self::of_the_file(Refused, "streams")
             }
             ProjectRepositoryRefusal::ConfigReferencesNoAsset { node, .. } => Self {
@@ -120,12 +120,12 @@ impl RefusalCodeAndPlace {
             | ProjectRepositoryRefusal::ProjectDirectoryNotAbsolute(_)
             | ProjectRepositoryRefusal::AssetNamedTwice { .. }
             | ProjectRepositoryRefusal::NoSuchAsset(_)
-            | ProjectRepositoryRefusal::StreamAssetsAreNotImported
+            | ProjectRepositoryRefusal::CompAssetsAreNotImported
             | ProjectRepositoryRefusal::UploadImportedWithNoPathNamesNoFileName
             | ProjectRepositoryRefusal::ImportFileNameRefused { .. }
             | ProjectRepositoryRefusal::ExpectedSha256IsNotADigest(_)
-            | ProjectRepositoryRefusal::StreamAssetsAreNotReplaced(_)
-            | ProjectRepositoryRefusal::StreamAssetHasNoImportSettings(_)
+            | ProjectRepositoryRefusal::CompAssetsAreNotReplaced(_)
+            | ProjectRepositoryRefusal::CompAssetHasNoImportSettings(_)
             | ProjectRepositoryRefusal::AssetStillReferenced { .. }
             | ProjectRepositoryRefusal::BlankProjectName
             | ProjectRepositoryRefusal::BlankNodeTypeMovedIntoAGroup
@@ -165,7 +165,7 @@ impl RefusalCodeAndPlace {
             | ProjectRepositoryRefusal::ImportSourceNeitherAPathNorAnUpload(_)
             | ProjectRepositoryRefusal::TransactionFormatNewerThanThisRuntime { .. }
             | ProjectRepositoryRefusal::NoSuchSampleProject { .. }
-            | ProjectRepositoryRefusal::SampleProjectMainStreamHoldsNoAsset { .. }
+            | ProjectRepositoryRefusal::SampleProjectMainCompHoldsNoAsset { .. }
             | ProjectRepositoryRefusal::SampleProjectCopyWouldOverwrite { .. } => {
                 Self::coded(Refused)
             }
@@ -176,29 +176,29 @@ impl RefusalCodeAndPlace {
     /// `refused`, `Runtime` and `ShaderCompilation` among them, since the engine words
     /// refusals a caller can act on with them. The words-only variants that answer
     /// `runtime_failed` are `GpuError`, `TextureError`, `BufferError`, `ClockError`, `Io`,
-    /// `EngineResourceRefusedAtAStreamsStart`, `ReservedPublisherSubscriberSlotOccupied`,
+    /// `EngineResourceRefusedAtAProjectsStart`, `ReservedPublisherSubscriberSlotOccupied`,
     /// `BagDecodeFailed` and `BagEncodeFailed`, each a failure of the runtime's own resources.
     /// A variant with fields is coded by what it names.
     pub(crate) fn of_an_engine_error(refusal: &Error) -> Self {
         use ControlOperationRefusalCode::{
             InputTakesNoWire, InputValueNotValid, LinkAlreadyExists, LinkNeedsAModuleConversion,
-            LinkPinTypesDoNotConnect, LinkStreamsIntoAValueOnlyInput, NodeNameTaken, NodeNotFound,
+            LinkPinTypesDoNotConnect, LinkProjectsIntoAValueOnlyInput, NodeNameTaken, NodeNotFound,
             NodeNotRunning, NodeTypeNotFound, PortNotFound, Refused, RuntimeFailed,
             ShaderNodeFusedGroupNotBuilt,
         };
         match refusal {
-            Error::NodeOfAStreamIsNotRunning {
+            Error::NodeOfAProjectIsNotRunning {
                 not_running_because,
                 ..
             } => Self {
                 not_running_because: Some(match not_running_because {
-                    WhyANodeOfAStreamIsNotRunning::HeldFromItsDocument => {
+                    WhyANodeOfAProjectIsNotRunning::HeldFromItsDocument => {
                         NodeNotRunningBecauseOnTheWire::HeldFromItsDocument
                     }
-                    WhyANodeOfAStreamIsNotRunning::Preparing => {
+                    WhyANodeOfAProjectIsNotRunning::Preparing => {
                         NodeNotRunningBecauseOnTheWire::Preparing
                     }
-                    WhyANodeOfAStreamIsNotRunning::NodeFailed => {
+                    WhyANodeOfAProjectIsNotRunning::NodeFailed => {
                         NodeNotRunningBecauseOnTheWire::NodeFailed
                     }
                 }),
@@ -217,11 +217,11 @@ impl RefusalCodeAndPlace {
                 refused_input: (*direction == PortDirection::Input).then(|| port_name.clone()),
                 ..Self::coded(PortNotFound)
             },
-            Error::StreamHasNoInputNamed { input, .. } => Self {
+            Error::CompHasNoInputNamed { input, .. } => Self {
                 refused_input: Some(input.clone()),
                 ..Self::coded(PortNotFound)
             },
-            Error::NodeInAStreamHasNoOutputPortNamed { node, .. } => Self {
+            Error::NodeInACompHasNoOutputPortNamed { node, .. } => Self {
                 refused_node: Some(node.clone()),
                 ..Self::coded(PortNotFound)
             },
@@ -249,14 +249,14 @@ impl RefusalCodeAndPlace {
                     refused_input: Some(input_name.clone()),
                     ..Self::coded(InputTakesNoWire)
                 },
-                PinLinkRefusal::StreamIntoAValueOnlyInput {
+                PinLinkRefusal::ProjectIntoAValueOnlyInput {
                     node_name,
                     input_name,
                     ..
                 } => Self {
                     refused_node: Some(node_name.clone()),
                     refused_input: Some(input_name.clone()),
-                    ..Self::coded(LinkStreamsIntoAValueOnlyInput)
+                    ..Self::coded(LinkProjectsIntoAValueOnlyInput)
                 },
                 PinLinkRefusal::PinTypesDoNotConnect {
                     conversions_that_bridge,
@@ -280,7 +280,7 @@ impl RefusalCodeAndPlace {
                 }
             },
             Error::GpuError(_)
-            | Error::EngineResourceRefusedAtAStreamsStart(_)
+            | Error::EngineResourceRefusedAtAProjectsStart(_)
             | Error::TextureError(_)
             | Error::BufferError(_)
             | Error::SurfaceFrameRecycled { .. }

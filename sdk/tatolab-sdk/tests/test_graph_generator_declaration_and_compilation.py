@@ -36,13 +36,13 @@ from comp_graph_builder_comps import (
     RIG_CHANNEL_NAMES,
     StandInMarker,
     UndecoratedFilter,
-    a_stream_setting_input_values,
+    a_project_setting_input_values,
     every_kind_of_node,
     names_of_nodes_added,
 )
 
 
-STREAM_GRAPH_BUILDER_SOURCES = tuple(
+COMP_GRAPH_BUILDER_SOURCES = tuple(
     Path(tatolab.sdk.__file__).resolve().parent / module_file_name
     for module_file_name in (
         "_comp_graph_builder.py",
@@ -57,11 +57,11 @@ STREAM_GRAPH_BUILDER_SOURCES = tuple(
 RIG_MONITOR_TYPE = "comp_graph_builder_nodes:RigMonitor"
 
 
-class StreamBuildingFailure(Exception):
-    """The one exception `a_stream_that_raises` raises."""
+class ProjectBuildingFailure(Exception):
+    """The one exception `a_project_that_raises` raises."""
 
 
-THE_STREAM_BUILDING_FAILURE = StreamBuildingFailure("the camera rig is unplugged")
+THE_PROJECT_BUILDING_FAILURE = ProjectBuildingFailure("the camera rig is unplugged")
 
 
 @graph_generator
@@ -95,13 +95,13 @@ def adds_nothing(comp_builder: CompBuilder) -> None:
 
 
 @graph_generator
-def a_stream_that_raises(comp_builder: CompBuilder) -> None:
+def a_project_that_raises(comp_builder: CompBuilder) -> None:
     comp_builder.add(FrameInverter)
-    raise THE_STREAM_BUILDING_FAILURE
+    raise THE_PROJECT_BUILDING_FAILURE
 
 
 @graph_generator
-def a_stream_with_a_typed_duplicate(comp_builder: CompBuilder) -> None:
+def a_project_with_a_typed_duplicate(comp_builder: CompBuilder) -> None:
     comp_builder.add(FrameInverter, name="Front Camera")
     comp_builder.add(BrightnessReader, name="front-CAMERA")
 
@@ -171,32 +171,32 @@ def test_a_comp_that_adds_nothing_compiles_to_an_empty_graph() -> None:
 
 
 def test_each_compile_returns_a_fresh_graph() -> None:
-    first = run_graph_generator(a_stream_setting_input_values)
+    first = run_graph_generator(a_project_setting_input_values)
     first["nodes"][0]["input_values"]["overlay"]["labels"].append("mutated")
 
-    assert run_graph_generator(a_stream_setting_input_values)["nodes"][0]["input_values"][
+    assert run_graph_generator(a_project_setting_input_values)["nodes"][0]["input_values"][
         "overlay"
     ]["labels"] == ["left", "right"]
 
 
-def test_a_stream_function_that_raises_propagates_its_exception_unchanged() -> None:
-    with pytest.raises(StreamBuildingFailure) as raised:
-        run_graph_generator(a_stream_that_raises)
+def test_a_project_function_that_raises_propagates_its_exception_unchanged() -> None:
+    with pytest.raises(ProjectBuildingFailure) as raised:
+        run_graph_generator(a_project_that_raises)
 
-    assert raised.value is THE_STREAM_BUILDING_FAILURE
+    assert raised.value is THE_PROJECT_BUILDING_FAILURE
 
 
-def test_a_builder_refusal_inside_a_stream_function_propagates() -> None:
+def test_a_builder_refusal_inside_a_project_function_propagates() -> None:
     with pytest.raises(ValueError, match="'front-CAMERA'"):
-        run_graph_generator(a_stream_with_a_typed_duplicate)
+        run_graph_generator(a_project_with_a_typed_duplicate)
 
 
-def test_a_function_that_is_not_a_stream_is_refused_naming_the_decorator() -> None:
+def test_a_function_that_is_not_a_project_is_refused_naming_the_decorator() -> None:
     with pytest.raises(TypeError, match="decorate it with @graph_generator"):
         run_graph_generator(not_decorated)
 
 
-def test_stream_stamps_identity_name_and_description() -> None:
+def test_comp_stamps_identity_name_and_description() -> None:
     assert getattr(every_kind_of_node, "__streamlib_graph_generator_identity__") == (
         "comp_graph_builder_comps:every_kind_of_node"
     )
@@ -209,28 +209,28 @@ def test_stream_stamps_identity_name_and_description() -> None:
     )
 
 
-def test_stream_returns_the_function_it_declares_unchanged() -> None:
-    namespace: "dict[str, Any]" = {"__name__": "rig_streams"}
+def test_project_returns_the_function_it_declares_unchanged() -> None:
+    namespace: "dict[str, Any]" = {"__name__": "rig_projects"}
     exec("def main(comp_builder):\n    pass\n", namespace)
     undeclared_function = namespace["main"]
 
     assert graph_generator(undeclared_function) is undeclared_function
 
 
-def test_a_stream_with_no_docstring_has_an_empty_description() -> None:
-    assert getattr(a_stream_that_raises, "__streamlib_graph_generator_description__") == ""
+def test_a_project_with_no_docstring_has_an_empty_description() -> None:
+    assert getattr(a_project_that_raises, "__streamlib_graph_generator_description__") == ""
 
 
-def test_a_stream_in_the_entry_file_is_named_from_main() -> None:
+def test_a_comp_in_the_entry_file_is_named_from_main() -> None:
     entry_file_namespace: "dict[str, Any]" = {"__name__": "__main__"}
     exec("def main(comp_builder):\n    pass\n", entry_file_namespace)
 
-    entry_file_stream = graph_generator(entry_file_namespace["main"])
+    entry_file_project = graph_generator(entry_file_namespace["main"])
 
     assert (
-        getattr(entry_file_stream, "__streamlib_graph_generator_identity__") == "__main__:main"
+        getattr(entry_file_project, "__streamlib_graph_generator_identity__") == "__main__:main"
     )
-    assert getattr(entry_file_stream, "__streamlib_graph_generator_name__") == "main"
+    assert getattr(entry_file_project, "__streamlib_graph_generator_name__") == "main"
 
 
 @pytest.mark.parametrize(
@@ -242,7 +242,7 @@ def test_a_stream_in_the_entry_file_is_named_from_main() -> None:
     ],
     ids=["no-arguments", "a-name", "a-function-and-a-name"],
 )
-def test_stream_called_with_arguments_is_refused_naming_the_bare_form(
+def test_project_called_with_arguments_is_refused_naming_the_bare_form(
     misuse: Any,
 ) -> None:
     with pytest.raises(TypeError) as refusal:
@@ -267,7 +267,7 @@ def test_a_nested_function_is_refused_as_not_module_level() -> None:
 
 
 def test_a_method_is_refused_as_not_module_level() -> None:
-    namespace: "dict[str, Any]" = {"__name__": "rig_streams"}
+    namespace: "dict[str, Any]" = {"__name__": "rig_projects"}
     exec("class Streams:\n    def main(comp_builder):\n        pass\n", namespace)
 
     with pytest.raises(TypeError) as refusal:
@@ -275,7 +275,7 @@ def test_a_method_is_refused_as_not_module_level() -> None:
 
     message = str(refusal.value)
     assert "a graph generator is a module-level function" in message
-    assert "`rig_streams:Streams.main`" in message
+    assert "`rig_projects:Streams.main`" in message
 
 
 @pytest.mark.parametrize(
@@ -302,7 +302,7 @@ def test_a_method_is_refused_as_not_module_level() -> None:
 def test_a_function_not_taking_the_builder_then_named_settings_is_refused(
     source: str,
 ) -> None:
-    namespace: "dict[str, Any]" = {"__name__": "rig_streams"}
+    namespace: "dict[str, Any]" = {"__name__": "rig_projects"}
     exec(source, namespace)
 
     with pytest.raises(TypeError, match="as its one positional parameter") as refusal:
@@ -321,7 +321,7 @@ def test_a_function_not_taking_the_builder_then_named_settings_is_refused(
 def test_a_function_taking_the_builder_then_named_settings_is_a_graph_generator(
     source: str,
 ) -> None:
-    namespace: "dict[str, Any]" = {"__name__": "rig_streams"}
+    namespace: "dict[str, Any]" = {"__name__": "rig_projects"}
     exec(source, namespace)
 
     assert is_graph_generator(graph_generator(namespace["main"]))
@@ -369,11 +369,11 @@ def test_what_is_not_callable_is_refused_naming_the_bare_form(
     ],
     ids=["classmethod", "staticmethod", "property", "cached-property"],
 )
-def test_stream_stacked_over_a_class_member_decorator_is_refused_naming_it(
+def test_project_stacked_over_a_class_member_decorator_is_refused_naming_it(
     class_member_decorator: str, descriptor_type_as_written: str
 ) -> None:
     namespace: "dict[str, Any]" = {
-        "__name__": "rig_streams",
+        "__name__": "rig_projects",
         "functools": functools,
         "graph_generator": graph_generator,
     }
@@ -395,7 +395,7 @@ def test_stream_stacked_over_a_class_member_decorator_is_refused_naming_it(
 
 
 def test_a_lambda_is_refused_naming_def() -> None:
-    namespace: "dict[str, Any]" = {"__name__": "rig_streams"}
+    namespace: "dict[str, Any]" = {"__name__": "rig_projects"}
     exec("main = lambda stream: None\n", namespace)
 
     with pytest.raises(TypeError, match="`def`"):
@@ -412,14 +412,14 @@ def test_a_lambda_is_refused_naming_def() -> None:
     ids=["async", "generator", "async-generator"],
 )
 def test_a_function_whose_call_runs_none_of_its_body_is_refused(source: str) -> None:
-    namespace: "dict[str, Any]" = {"__name__": "rig_streams"}
+    namespace: "dict[str, Any]" = {"__name__": "rig_projects"}
     exec(source, namespace)
 
     with pytest.raises(TypeError, match="runs none of its body"):
         graph_generator(namespace["main"])
 
 
-def test_is_graph_generator_tells_a_stream_from_everything_else() -> None:
+def test_is_graph_generator_tells_a_comp_from_everything_else() -> None:
     assert is_graph_generator(every_kind_of_node)
     assert not is_graph_generator(names_of_nodes_added)
     assert not is_graph_generator(UndecoratedFilter)
@@ -441,7 +441,7 @@ def test_the_builder_is_on_the_public_surface_and_the_cli_helper_is_not() -> Non
     assert "is_graph_generator" not in tatolab.sdk.__all__
 
 
-def test_the_builder_is_not_importable_as_stream() -> None:
+def test_the_builder_is_not_importable_as_project() -> None:
     assert "Stream" not in tatolab.sdk.__all__
     with pytest.raises(ImportError, match="'Stream'"):
         exec("from tatolab.sdk import Stream", {})
@@ -449,7 +449,7 @@ def test_the_builder_is_not_importable_as_stream() -> None:
 
 def test_the_builder_modules_import_nothing_native() -> None:
     imported: "list[tuple[int, str]]" = []
-    for builder_source in STREAM_GRAPH_BUILDER_SOURCES:
+    for builder_source in COMP_GRAPH_BUILDER_SOURCES:
         module = ast.parse(builder_source.read_text(encoding="utf-8"))
         for statement in ast.walk(module):
             if isinstance(statement, ast.Import):
@@ -468,7 +468,7 @@ def test_the_builder_modules_import_nothing_native() -> None:
                 (1, "_node_declaration"),
                 (1, "_function_node_declaration"),
                 (1, "_node_function"),
-                (1, "_stream_clock_spec"),
+                (1, "_project_clock_spec"),
                 (1, "_comp_builder"),
                 (1, "_graph_generator_detection"),
                 (1, "_typed_node_pins"),

@@ -24,8 +24,8 @@ import sys
 from collections.abc import Callable, Sequence
 from typing import Any, Literal, final
 
-from tatolab.sdk import _node_context_protocols as _stream_protocols
-from tatolab.sdk import _node_function as _stream_node_function
+from tatolab.sdk import _node_context_protocols as _project_protocols
+from tatolab.sdk import _node_function as _project_node_function
 
 __all__ = [
     "MODULE_HOST_TABLE_ABI_MAJOR",
@@ -89,7 +89,7 @@ class FunctionNodeEvaluatedAsAStandaloneNode:
     def __new__(
         cls,
         *,
-        link_data_access: _stream_protocols.NodeLinkDataAccess,
+        link_data_access: _project_protocols.NodeLinkDataAccess,
         node_id: str,
         called_through: int | object,
         input_count: int,
@@ -109,8 +109,8 @@ class FunctionNodeEvaluatedAsAStandaloneNode:
         """
     def evaluate(
         self,
-        input_values: list[float | dict[str, Any] | bytes | _stream_protocols.UnreadMessage | None],
-    ) -> list[float | dict[str, Any] | bytes | _stream_protocols.UnreadMessage | None]:
+        input_values: list[float | dict[str, Any] | bytes | _project_protocols.UnreadMessage | None],
+    ) -> list[float | dict[str, Any] | bytes | _project_protocols.UnreadMessage | None]:
         """Call the node with `input_values` at the stream's time now, answering its outputs, a `float`, a `dict`, the `bytes` of a named type, the `UnreadMessage` it hands on, or `None` for one that hands out nothing."""
 
 class ComputeKernelReleased(RuntimeError):
@@ -228,7 +228,7 @@ class RunningNodeScope:
         """Write each `(input, value)` of `writes` in one write, so a build or a frame sees all of them or none, and a computed value reading several builds once; a value equal to the one its input holds builds nothing."""
     def run_frame(self, frame: Callable[[], object]) -> bool:
         """Take the values built since the last frame, then call `frame` with `get()` reading them, once every computed value has its first value; whether `frame` ran."""
-    def last_build_of(self, computed_value: _stream_node_function.NodeScopeComputedValue[Any]) -> LastBuildOfANodeScopeComputedValue:
+    def last_build_of(self, computed_value: _project_node_function.NodeScopeComputedValue[Any]) -> LastBuildOfANodeScopeComputedValue:
         """How the last build of `computed_value` went."""
     def builds_of_each_computed_value(self) -> list[BuildsOfANodeScopeComputedValue]:
         """How the builds of each computed value stand, in the order the node's body declared them."""
@@ -239,7 +239,7 @@ class RunningNodeScope:
 
 def feed_an_input_port_from_a_function_node_island(
     *,
-    link_data_access: _stream_protocols.NodeLinkDataAccess,
+    link_data_access: _project_protocols.NodeLinkDataAccess,
     input_port: str,
     function_nodes: list[
         tuple[
@@ -274,33 +274,33 @@ def feed_an_input_port_from_a_function_node_island(
 
 def stop_feeding_an_input_port_from_a_function_node_island(
     *,
-    link_data_access: _stream_protocols.NodeLinkDataAccess,
+    link_data_access: _project_protocols.NodeLinkDataAccess,
     input_port: str,
 ) -> bool:
     """Stop feeding `input_port` from the island feeding it; whether one did."""
 
 def take_each_function_node_raise_newly_noted(
     *,
-    link_data_access: _stream_protocols.NodeLinkDataAccess,
+    link_data_access: _project_protocols.NodeLinkDataAccess,
 ) -> list[tuple[str, str, str | None]]:
     """Each first raise of a run of a function node's raises noted since the last call, in the order noted: the node's id, what it raised as the graph shows it, and its Python traceback, `None` for a call refused outside Python."""
 
 def why_each_function_node_its_islands_call_is_raising(
     *,
-    link_data_access: _stream_protocols.NodeLinkDataAccess,
+    link_data_access: _project_protocols.NodeLinkDataAccess,
 ) -> dict[str, str]:
     """What each function node this helper's islands call raised at its last call, by the node's id; a node that ran cleanly is left out."""
 
 def read_the_message_at_an_input_port_unread(
     *,
-    link_data_access: _stream_protocols.NodeLinkDataAccess,
+    link_data_access: _project_protocols.NodeLinkDataAccess,
     input_port: str,
-) -> _stream_protocols.UnreadMessage | None:
+) -> _project_protocols.UnreadMessage | None:
     """The message `input_port` holds for this read, handed back unread; `None` when it holds none."""
 
 def read_the_control_value_at_an_input_port(
     *,
-    link_data_access: _stream_protocols.NodeLinkDataAccess,
+    link_data_access: _project_protocols.NodeLinkDataAccess,
     node_id: str,
     input_port: str,
 ) -> float | None:
@@ -308,7 +308,7 @@ def read_the_control_value_at_an_input_port(
 
 def read_the_parts_at_an_input_port(
     *,
-    link_data_access: _stream_protocols.NodeLinkDataAccess,
+    link_data_access: _project_protocols.NodeLinkDataAccess,
     node_id: str,
     input_port: str,
     value_type: str,
@@ -317,7 +317,7 @@ def read_the_parts_at_an_input_port(
 
 def read_the_stored_value_at_an_input_port(
     *,
-    link_data_access: _stream_protocols.NodeLinkDataAccess,
+    link_data_access: _project_protocols.NodeLinkDataAccess,
     node_id: str,
     input_port: str,
     pin_type: str,
@@ -326,7 +326,7 @@ def read_the_stored_value_at_an_input_port(
 
 def read_the_bundle_frame_at_an_input_port(
     *,
-    inputs: _stream_protocols.LinkInputDataReader,
+    inputs: _project_protocols.LinkInputDataReader,
     node_id: str,
     input_port: str,
     pin_type: str,
@@ -335,7 +335,7 @@ def read_the_bundle_frame_at_an_input_port(
 
 def write_the_bundle_frame_on_an_output_port(
     *,
-    outputs: _stream_protocols.LinkOutputDataWriter,
+    outputs: _project_protocols.LinkOutputDataWriter,
     output_port: str,
     pin_type: str,
     small_members: str,
@@ -346,7 +346,7 @@ def write_the_bundle_frame_on_an_output_port(
 
 def write_the_stored_value_on_an_output_port(
     *,
-    link_data_access: _stream_protocols.NodeLinkDataAccess,
+    link_data_access: _project_protocols.NodeLinkDataAccess,
     output_port: str,
     pin_type: str,
     record: dict[str, Any],
@@ -355,7 +355,7 @@ def write_the_stored_value_on_an_output_port(
 
 def read_the_named_value_at_an_input_port(
     *,
-    link_data_access: _stream_protocols.NodeLinkDataAccess,
+    link_data_access: _project_protocols.NodeLinkDataAccess,
     node_id: str,
     input_port: str,
 ) -> bytes | None:
@@ -363,7 +363,7 @@ def read_the_named_value_at_an_input_port(
 
 def write_the_named_value_on_an_output_port(
     *,
-    link_data_access: _stream_protocols.NodeLinkDataAccess,
+    link_data_access: _project_protocols.NodeLinkDataAccess,
     output_port: str,
     payload: bytes,
 ) -> None:
@@ -371,46 +371,46 @@ def write_the_named_value_on_an_output_port(
 
 def hand_an_unread_message_on(
     *,
-    link_data_access: _stream_protocols.NodeLinkDataAccess,
+    link_data_access: _project_protocols.NodeLinkDataAccess,
     output_port: str,
-    message: _stream_protocols.UnreadMessage,
+    message: _project_protocols.UnreadMessage,
 ) -> None:
     """Write `message` on `output_port` exactly as it arrived, its descriptor, stamp and group boundary unchanged."""
 
 def an_unread_message_carries_what_another_does(
     *,
-    message: _stream_protocols.UnreadMessage,
-    other: _stream_protocols.UnreadMessage,
+    message: _project_protocols.UnreadMessage,
+    other: _project_protocols.UnreadMessage,
 ) -> bool:
     """Whether `message` carries what `other` does: the same payload, described the same way, whatever each was stamped with."""
 
 def read_each_unlinked_input_port_as_its_pin_value(
     *,
-    link_data_access: _stream_protocols.NodeLinkDataAccess,
+    link_data_access: _project_protocols.NodeLinkDataAccess,
     pin_values: dict[str, float],
 ) -> None:
     """Read each input port of `pin_values` as its pin value while no link feeds it, in place of the pin values read before; a port left out reads only its links again."""
 
 def queue_a_fire_of_each_trigger_input(
     *,
-    link_data_access: _stream_protocols.NodeLinkDataAccess,
+    link_data_access: _project_protocols.NodeLinkDataAccess,
     fired: list[str],
 ) -> None:
     """Queue one fire of each Trigger input of `fired`, in order and stamped with this helper's stream time, for its node to read as a Trigger message; an input named twice fires twice."""
 
-def open_node_link_data_access_for_helper_process() -> _stream_protocols.NodeLinkDataAccess:
+def open_node_link_data_access_for_helper_process() -> _project_protocols.NodeLinkDataAccess:
     """A helper process's own data plane, opened in the iceoryx2 domain its parent handed it.
 
     Raises `RuntimeError` in a process its parent handed no domain root.
     """
 
 def open_runtime_context_full_access_for_helper_process(
-    link_data_access: _stream_protocols.NodeLinkDataAccess,
+    link_data_access: _project_protocols.NodeLinkDataAccess,
     runtime_id: str,
     node_id: str,
     escalate_request_to_parent: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
     release_to_parent_without_waiting: Callable[[dict[str, Any]], None] | None = None,
-) -> _stream_protocols.RuntimeContextFullAccess:
+) -> _project_protocols.RuntimeContextFullAccess:
     """The context a helper process hands its own node's privileged hooks.
 
     With both callables and the surface-share socket the parent's environment
@@ -419,36 +419,36 @@ def open_runtime_context_full_access_for_helper_process(
     """
 
 def limited_access_view_of_runtime_context_for_helper_process(
-    full_access_context: _stream_protocols.RuntimeContextFullAccess,
-) -> _stream_protocols.RuntimeContextLimitedAccess:
+    full_access_context: _project_protocols.RuntimeContextFullAccess,
+) -> _project_protocols.RuntimeContextLimitedAccess:
     """The limited-access view of the same node: same links and not-ready report."""
 
 def note_execution_mode_from_parent_on_runtime_context(
-    full_access_context: _stream_protocols.RuntimeContextFullAccess, execution_mode: str
+    full_access_context: _project_protocols.RuntimeContextFullAccess, execution_mode: str
 ) -> None:
     """Record on a helper's context the execution mode its parent runs the node
     in, refusing one that drives `process()` from inputs lent to native code."""
 
 def contents_editor_on_runtime_context(
-    full_access_context: _stream_protocols.RuntimeContextFullAccess,
+    full_access_context: _project_protocols.RuntimeContextFullAccess,
 ) -> Callable[[dict[str, Any]], dict[str, Any]] | None:
     """The callable the node edits what it holds inside it with, as it last named one with
     `edit_contents_with`; `None` for a node that edits no contents."""
 
 def contents_report_on_runtime_context(
-    full_access_context: _stream_protocols.RuntimeContextFullAccess,
+    full_access_context: _project_protocols.RuntimeContextFullAccess,
 ) -> tuple[int, str | None]:
     """What the node last reported holding inside it: `(reports made, the rows as JSON)`, the
     rows `None` before its first report and after one that took them away."""
 
 def not_ready_report_on_runtime_context(
-    full_access_context: _stream_protocols.RuntimeContextFullAccess,
+    full_access_context: _project_protocols.RuntimeContextFullAccess,
 ) -> tuple[str, int, int] | None:
     """What the node last reported on its context: `(reason, placeholder image
     width, placeholder image height)` while it is not ready, `None` while it is."""
 
 def note_stop_request_from_parent_on_runtime_context(
-    full_access_context: _stream_protocols.RuntimeContextFullAccess, stop_requested: bool
+    full_access_context: _project_protocols.RuntimeContextFullAccess, stop_requested: bool
 ) -> None:
     """Record on a helper's context whether its parent asked the node to stop."""
 
@@ -462,12 +462,12 @@ def wait_until_readable(fd: int, longest_wait_seconds: float | None = None) -> b
 def run_the_scheduling_loop_of_this_helper(
     *,
     node_interpreter: Any,
-    link_data_access: _stream_protocols.NodeLinkDataAccess,
+    link_data_access: _project_protocols.NodeLinkDataAccess,
     lifecycle_command_arrival_fd: int,
     execution_mode: str,
     interval_ms: int,
     paced_by_real_time: bool,
-    stream_clock_may_step: bool,
+    project_clock_may_step: bool,
 ) -> None:
     """Run the hosted node on the engine's scheduling loop for
     `execution_mode`, `"reactive"` or `"continuous"`, until a lifecycle command

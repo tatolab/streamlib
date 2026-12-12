@@ -178,7 +178,7 @@ fn the_rgba_readback_refuses_a_main10_clip_by_name() {
     assert!(
         matches!(
             refusal,
-            VideoError::StreamSampleFormatNotDecoded {
+            VideoError::ProjectSampleFormatNotDecoded {
                 bit_depth_luma: 10,
                 ..
             }

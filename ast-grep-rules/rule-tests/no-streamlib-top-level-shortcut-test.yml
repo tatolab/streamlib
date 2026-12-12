@@ -11,18 +11,18 @@ valid:
   - "fn a(x: streamlib::sdk::Texture) -> streamlib::sdk::Result<()> {}"
   - "impl streamlib::sdk::Node for X {}"
 invalid:
-  - "use streamlib::StreamRuntime;"
-  - "use streamlib::{sdk, StreamRuntime};"
-  - "fn f() { let r = streamlib::StreamRuntime::new(); }"
-  - "fn f() { m!(streamlib::StreamRuntime); }"
-  - "fn a(x: streamlib::StreamRuntime) {}"
+  - "use streamlib::ProjectRuntime;"
+  - "use streamlib::{sdk, ProjectRuntime};"
+  - "fn f() { let r = streamlib::ProjectRuntime::new(); }"
+  - "fn f() { m!(streamlib::ProjectRuntime); }"
+  - "fn a(x: streamlib::ProjectRuntime) {}"
   - "impl streamlib::Node for X {}"
   - "fn b() -> streamlib::Result<()> {}"
   - "fn c() { let c = streamlib::Config { a: 1 }; }"
   - "fn e<T: streamlib::Node>() {}"
-  - "fn g() { ::streamlib::StreamRuntime::new(); }"
-  - "use ::streamlib::StreamRuntime;"
+  - "fn g() { ::streamlib::ProjectRuntime::new(); }"
+  - "use ::streamlib::ProjectRuntime;"
   - |
     macro_rules! m {
-        ($($name:ident),*) => { $(use streamlib::StreamRuntime as $name;)* };
+        ($($name:ident),*) => { $(use streamlib::ProjectRuntime as $name;)* };
     }

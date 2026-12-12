@@ -208,7 +208,7 @@ impl ControlOperation for CreateComp {
     const EFFECT: ControlOperationEffect = ControlOperationEffect::Changes;
     const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
         ControlOperationAgentToolListing::ReachedThroughCallOperation;
-    const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::CREATE_STREAM);
+    const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::CREATE_COMP);
 }
 
 /// `delete_comp`: delete a comp from a project, as one transaction.
@@ -227,7 +227,7 @@ impl ControlOperation for DeleteComp {
     const EFFECT: ControlOperationEffect = ControlOperationEffect::Destroys;
     const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
         ControlOperationAgentToolListing::ReachedThroughCallOperation;
-    const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::DELETE_STREAM);
+    const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::DELETE_COMP);
 }
 
 /// `set_comp_display_name`: set the name a comp is shown under, as one transaction.
@@ -246,5 +246,5 @@ impl ControlOperation for SetCompDisplayName {
     const EFFECT: ControlOperationEffect = ControlOperationEffect::Changes;
     const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
         ControlOperationAgentToolListing::ReachedThroughCallOperation;
-    const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::SET_STREAM_DISPLAY_NAME);
+    const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::SET_COMP_DISPLAY_NAME);
 }

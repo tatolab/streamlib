@@ -43,7 +43,7 @@ fn a_start_whose_channel_cannot_open_is_refused_by_name_and_sets_up_no_node() {
     BODY_RUNS_OF_THE_SOURCE.store(0, Ordering::SeqCst);
     let project_directory = a_project_directory_this_test_owns();
     let runner = Runner::new().expect("Runner::new");
-    let stream = an_empty_stream_loaded_into(&runner, project_directory.path(), "wiring");
+    let stream = an_empty_project_loaded_into(&runner, project_directory.path(), "wiring");
     let source = stream
         .add_node(NodeSpec::new(
             SourceCountingItsBodyRuns::node_class_import_path(),
@@ -96,7 +96,7 @@ fn a_start_whose_channel_cannot_open_is_refused_by_name_and_sets_up_no_node() {
         "{refusal}"
     );
     runner
-        .unload_stream("wiring")
+        .unload_project("wiring")
         .expect("the stream a failed start leaves unloads cleanly");
     assert!(stream.has_ended());
     assert_eq!(

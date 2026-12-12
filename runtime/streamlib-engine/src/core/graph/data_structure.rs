@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use crate::core::context::ProjectClockSpec;
-use crate::core::nodes::NodeTypesOneStreamResolves;
+use crate::core::nodes::NodeTypesOneProjectResolves;
 
 use super::edges::Link;
 use super::nodes::{GraphNode, NodeRunId};
@@ -23,7 +23,7 @@ use crate::core::graph::display_view_of_a_viewer::{
     is_a_link_of_a_display_view_of_a_viewer, is_a_node_type_the_runtime_runs_for_itself,
 };
 use crate::core::graph::input_values::{
-    LiveInputValuesOfAStream, ValuesWiresCarryIntoSettings, the_value_an_input_reads,
+    LiveInputValuesOfAProject, ValuesWiresCarryIntoSettings, the_value_an_input_reads,
 };
 use crate::core::graph::pin_type_link_checks::the_verdict_on_a_link_between_typed_ends;
 use crate::core::graph::the_pin_a_port_resolves_to;
@@ -56,12 +56,12 @@ pub struct Graph {
     loaded_project_id: Option<String>,
 
     /// The UUID of the stream asset whose graph document this graph was loaded from.
-    stream_asset: Option<uuid::Uuid>,
+    comp_asset: Option<uuid::Uuid>,
     /// The display name the graph document of the stream this graph was loaded as writes.
-    stream_display_name: Option<String>,
+    comp_display_name: Option<String>,
 
     /// The clock the stream this graph was loaded as runs on.
-    stream_clock_spec: ProjectClockSpec,
+    project_clock_spec: ProjectClockSpec,
 
     /// Whether this graph is an open project's, whose root places each of its comps.
     project_root: bool,
@@ -74,7 +74,7 @@ pub struct Graph {
     comps_that_do_not_read: Vec<streamlib_project_repository::CompThatDoesNotRead>,
 
     /// The node types this graph's stream resolves.
-    node_types_this_stream_resolves: Arc<NodeTypesOneStreamResolves>,
+    node_types_this_project_resolves: Arc<NodeTypesOneProjectResolves>,
 
     /// The cast names of the nodes the loaded graph drew that the runtime does
     /// not run, which a node added live cannot take.
@@ -87,7 +87,7 @@ pub struct Graph {
     state: GraphState,
 
     /// The values set live on this graph's inputs, held apart from its nodes.
-    live_input_values: Arc<LiveInputValuesOfAStream>,
+    live_input_values: Arc<LiveInputValuesOfAProject>,
 
     /// The values the Value wires into this graph's settings read at setup carry, held apart
     /// from its nodes and kept across a restart of its run.
@@ -103,7 +103,7 @@ pub enum WhyTheNodeLeaves {
     /// Torn down as its stream's run ends — the stream unloaded, or held from its document
     /// after a refused start — to be put back as the graph held it: every value set live on its
     /// inputs is held.
-    TornDownWithItsStreamsRun,
+    TornDownWithItsProjectsRun,
 }
 
 impl Default for Graph {
@@ -205,35 +205,35 @@ impl Graph {
 
     /// Create a new empty Graph that resolves the natively compiled node types alone.
     pub fn new() -> Self {
-        Self::new_resolving_node_types_through(Arc::new(NodeTypesOneStreamResolves::new()))
+        Self::new_resolving_node_types_through(Arc::new(NodeTypesOneProjectResolves::new()))
     }
 
     /// Create a new empty Graph that resolves node types through its stream's lookup.
     pub fn new_resolving_node_types_through(
-        node_types_this_stream_resolves: Arc<NodeTypesOneStreamResolves>,
+        node_types_this_project_resolves: Arc<NodeTypesOneProjectResolves>,
     ) -> Self {
-        Self::new_of_a_stream(
-            node_types_this_stream_resolves,
-            LiveInputValuesOfAStream::default(),
+        Self::new_of_a_project(
+            node_types_this_project_resolves,
+            LiveInputValuesOfAProject::default(),
         )
     }
 
     /// Create a new empty Graph of a stream, resolving node types through its stream's lookup
     /// and holding `live_input_values`, empty, as the values set live on its inputs.
-    pub(crate) fn new_of_a_stream(
-        node_types_this_stream_resolves: Arc<NodeTypesOneStreamResolves>,
-        live_input_values: LiveInputValuesOfAStream,
+    pub(crate) fn new_of_a_project(
+        node_types_this_project_resolves: Arc<NodeTypesOneProjectResolves>,
+        live_input_values: LiveInputValuesOfAProject,
     ) -> Self {
         Self {
             digraph: DiGraph::new(),
             loaded_project_id: None,
-            stream_asset: None,
-            stream_display_name: None,
-            stream_clock_spec: ProjectClockSpec::Real,
+            comp_asset: None,
+            comp_display_name: None,
+            project_clock_spec: ProjectClockSpec::Real,
             project_root: false,
             comps_the_project_places: HashSet::new(),
             comps_that_do_not_read: Vec::new(),
-            node_types_this_stream_resolves,
+            node_types_this_project_resolves,
             node_names_the_graph_only_nodes_hold: HashSet::new(),
             compiled_at: None,
             state: GraphState::Idle,
@@ -243,7 +243,7 @@ impl Graph {
     }
 
     /// The values set live on this graph's inputs, which change under its read lock.
-    pub fn live_input_values(&self) -> &Arc<LiveInputValuesOfAStream> {
+    pub fn live_input_values(&self) -> &Arc<LiveInputValuesOfAProject> {
         &self.live_input_values
     }
 
@@ -296,7 +296,7 @@ impl Graph {
                     port.input_mode == Some(crate::core::descriptors::NodeInputMode::WireOrValue)
                 })
                 && self
-                    .node_types_this_stream_resolves()
+                    .node_types_this_project_resolves()
                     .runs_as_python(&node.node_type)
         })
     }
@@ -419,8 +419,8 @@ impl Graph {
     }
 
     /// The node types this graph's stream resolves.
-    pub fn node_types_this_stream_resolves(&self) -> &Arc<NodeTypesOneStreamResolves> {
-        &self.node_types_this_stream_resolves
+    pub fn node_types_this_project_resolves(&self) -> &Arc<NodeTypesOneProjectResolves> {
+        &self.node_types_this_project_resolves
     }
 
     // =========================================================================
@@ -442,7 +442,7 @@ impl Graph {
     pub fn traversal_mut(&mut self) -> TraversalSourceMut<'_> {
         TraversalSourceMut::new(
             &mut self.digraph,
-            &self.node_types_this_stream_resolves,
+            &self.node_types_this_project_resolves,
             &self.node_names_the_graph_only_nodes_hold,
         )
     }
@@ -486,23 +486,23 @@ impl Graph {
     }
 
     /// The UUID of the stream asset whose graph document this graph was loaded from.
-    pub fn stream_asset(&self) -> Option<uuid::Uuid> {
-        self.stream_asset
+    pub fn comp_asset(&self) -> Option<uuid::Uuid> {
+        self.comp_asset
     }
 
     /// Record the UUID of the stream asset whose graph document this graph was loaded from.
-    pub fn set_stream_asset(&mut self, stream_asset: Option<uuid::Uuid>) {
-        self.stream_asset = stream_asset;
+    pub fn set_comp_asset(&mut self, comp_asset: Option<uuid::Uuid>) {
+        self.comp_asset = comp_asset;
     }
 
     /// Record the display name the graph document of the stream this graph was loaded as writes.
     pub fn set_comp_display_name(&mut self, display_name: Option<String>) {
-        self.stream_display_name = display_name;
+        self.comp_display_name = display_name;
     }
 
     /// The clock the stream this graph was loaded as runs on.
-    pub fn stream_clock_spec(&self) -> ProjectClockSpec {
-        self.stream_clock_spec
+    pub fn project_clock_spec(&self) -> ProjectClockSpec {
+        self.project_clock_spec
     }
 
     /// Whether this graph is an open project's, whose root places each of its comps.
@@ -599,8 +599,8 @@ impl Graph {
     }
 
     /// Record the clock the stream this graph was loaded as runs on.
-    pub fn set_stream_clock_spec(&mut self, stream_clock_spec: ProjectClockSpec) {
-        self.stream_clock_spec = stream_clock_spec;
+    pub fn set_project_clock_spec(&mut self, project_clock_spec: ProjectClockSpec) {
+        self.project_clock_spec = project_clock_spec;
     }
 
     /// Get when the graph was compiled.
@@ -696,12 +696,10 @@ impl Graph {
         };
         let is_the_pool = |node: &&GraphNode| is_the_function_node_pool_type(&node.node_type);
         GraphResponse {
-            asset: self
-                .stream_asset
-                .map(|stream_asset| stream_asset.to_string()),
-            display_name: self.stream_display_name.clone(),
+            asset: self.comp_asset.map(|comp_asset| comp_asset.to_string()),
+            display_name: self.comp_display_name.clone(),
             project_id: self.loaded_project_id.clone(),
-            clock: (!self.stream_clock_spec.is_real()).then_some(self.stream_clock_spec),
+            clock: (!self.project_clock_spec.is_real()).then_some(self.project_clock_spec),
             project_root: self.project_root,
             comps_that_do_not_read: self.comps_that_do_not_read.clone(),
             nodes: self
@@ -737,7 +735,7 @@ impl Graph {
                     || carried.out_of_the_function_node_pool.id == link.id
             })
         };
-        let conversions = self.node_types_this_stream_resolves().pin_conversions();
+        let conversions = self.node_types_this_project_resolves().pin_conversions();
         let verdict_on = |from: &Link, to: &Link| {
             the_verdict_on_a_link_between_typed_ends(self, &from.source, &to.target, &conversions)
         };

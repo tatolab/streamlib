@@ -8,7 +8,7 @@
 //! nothing else. A document is upgraded to the current shape before it is read, so
 //! `graph`'s own output, which still renders a node's `config` and `pins`, reads into
 //! one with its live keys skipped, and any other key is refused by name. Loading one is
-//! [`Runner::load_stream_from_graph_snapshot`](crate::core::runtime::Runner::load_stream_from_graph_snapshot);
+//! [`Runner::load_comp_from_graph_snapshot`](crate::core::runtime::Runner::load_comp_from_graph_snapshot);
 //! there is no saver, because the render is the export.
 
 mod graph_document_refusals_and_link_end_naming;
@@ -49,7 +49,7 @@ use crate::core::graph::{
     refuse_a_second_referrer_of_a_node_that_takes_one,
 };
 use crate::core::json_schema::{LabeledNodeGroup, LinkPortRefOutput};
-use crate::core::nodes::NodeTypesOneStreamResolves;
+use crate::core::nodes::NodeTypesOneProjectResolves;
 use crate::core::{Error, PortDirection, Result};
 use streamlib_project_repository::CompThatDoesNotRead;
 
@@ -214,12 +214,12 @@ const GRAPH_LINK_END_KEYS: GraphDocumentObjectKeys = GraphDocumentObjectKeys {
 };
 
 /// The keys a link end naming another stream's or another machine's port
-/// would carry, each refused naming [`TRACK_RECEIVE_READS_ANOTHER_STREAMS_PORT`].
-const LINK_END_KEYS_NAMING_A_PORT_OUTSIDE_THIS_STREAM: [&str; 2] = ["machine", "stream"];
+/// would carry, each refused naming [`TRACK_RECEIVE_READS_ANOTHER_PROJECTS_PORT`].
+const LINK_END_KEYS_NAMING_A_PORT_OUTSIDE_THIS_PROJECT: [&str; 2] = ["machine", "stream"];
 
 /// How a comp reads a port outside it, as a refusal of a link end naming
 /// one says.
-const TRACK_RECEIVE_READS_ANOTHER_STREAMS_PORT: &str = "a link's ends are both in this \
+const TRACK_RECEIVE_READS_ANOTHER_PROJECTS_PORT: &str = "a link's ends are both in this \
      comp; read another project's track at a relay, on this machine or another, through a \
      `MoqTrackReceive` node";
 
@@ -336,7 +336,7 @@ impl GraphSnapshot {
     /// this one's, its live keys skipped and any other key refused by name.
     pub fn from_graph_document(graph_document: serde_json::Value) -> Result<Self> {
         let graph_document =
-            streamlib_project_repository::stream_document_in_the_current_shape(graph_document);
+            streamlib_project_repository::comp_document_in_the_current_shape(graph_document);
         refuse_a_key_this_runtime_does_not_read(&graph_document)?;
         let GraphSnapshotAsWritten {
             asset,
@@ -456,7 +456,7 @@ impl GraphSnapshot {
     /// Its variables and interface nodes are resolved first: the graph the
     /// runtime would run is checked, and each setter's value and each
     /// interface port with it.
-    pub fn validate(&self, node_types: &NodeTypesOneStreamResolves) -> Result<()> {
+    pub fn validate(&self, node_types: &NodeTypesOneProjectResolves) -> Result<()> {
         self.with_graph_only_nodes_resolved(node_types)?
             .validate(node_types)
     }
@@ -478,7 +478,7 @@ impl GraphSnapshot {
     /// inside a fragment that hold a node reference.
     pub fn with_graph_only_nodes_resolved(
         &self,
-        node_types: &NodeTypesOneStreamResolves,
+        node_types: &NodeTypesOneProjectResolves,
     ) -> Result<GraphSnapshotWithGraphOnlyNodesResolved> {
         let fragments = Self {
             groups: Vec::new(),
@@ -495,7 +495,7 @@ impl GraphSnapshot {
             .with_connection_wires_lowered(node_types)?;
         let top_level = &top_level;
         let interface = top_level.with_graph_interface_resolved(
-            GraphInterfaceLevel::TheStreamsTopLevel,
+            GraphInterfaceLevel::TheCompsTopLevel,
             &|linked_port, direction| {
                 the_pin_type_a_port_linked_to_an_interface_node_carries(
                     node_types,
@@ -526,7 +526,7 @@ impl GraphSnapshot {
     /// fragment's interface and the variables included, knows only the current names.
     fn with_each_port_under_its_current_name(
         mut self,
-        node_types: &NodeTypesOneStreamResolves,
+        node_types: &NodeTypesOneProjectResolves,
     ) -> Self {
         each_port_of_one_level_under_its_current_name(&mut self.nodes, &mut self.links, node_types);
         self
@@ -536,11 +536,11 @@ impl GraphSnapshot {
     /// already resolved.
     pub fn validate_a_graph_holding_no_graph_only_node(
         &self,
-        node_types: &NodeTypesOneStreamResolves,
+        node_types: &NodeTypesOneProjectResolves,
     ) -> Result<()> {
         let mut nodes_by_cast_name: HashMap<String, &GraphSnapshotNode> = HashMap::new();
         for node in &self.nodes {
-            node_types.refuse_a_node_this_stream_cannot_add(
+            node_types.refuse_a_node_this_project_cannot_add(
                 &node.name,
                 &node.node_type,
                 &node.input_values,
@@ -630,7 +630,7 @@ mod tests;
 fn each_port_of_one_level_under_its_current_name(
     nodes: &mut [GraphSnapshotNode],
     links: &mut Vec<GraphSnapshotLink>,
-    node_types: &NodeTypesOneStreamResolves,
+    node_types: &NodeTypesOneProjectResolves,
 ) {
     let mut ports_of_each_node: HashMap<String, GraphNodePorts> = HashMap::new();
     for node in nodes.iter_mut() {

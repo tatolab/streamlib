@@ -5,10 +5,10 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 use streamlib_project_repository::{
-    GraphOperationOnAComp, ProjectCompDocumentOperation, ProjectOperation, ProjectRepository,
-    ProjectTransactionAuthor, ProjectTransactionLineage, StreamDocumentsAnEditStaged,
-    StreamGraphDocumentLink, StreamGraphDocumentLinkEnd, StreamGraphDocumentNode,
-    StreamGraphOperation, graph_document_as_its_project_reads_it,
+    CompDocumentsAnEditStaged, CompGraphDocumentLink, CompGraphDocumentLinkEnd,
+    CompGraphDocumentNode, CompGraphOperation, GraphOperationOnAComp, ProjectCompDocumentOperation,
+    ProjectOperation, ProjectRepository, ProjectTransactionAuthor, ProjectTransactionLineage,
+    graph_document_as_its_project_reads_it,
 };
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 use uuid::Uuid;
@@ -73,7 +73,7 @@ impl ProjectPlacingTitleInMain {
         }
     }
 
-    fn placing(held_stream: Value, video_in_port: &str, main_links: Value) -> Self {
+    fn placing(held_project: Value, video_in_port: &str, main_links: Value) -> Self {
         let root = tempfile::tempdir().unwrap();
         let project_directory = root.path().join("stage");
         ProjectRepository::create(
@@ -97,7 +97,7 @@ impl ProjectPlacingTitleInMain {
                         "id": PLACING_NODE,
                         "name": "title",
                         "type": "tatolab.project:Comp",
-                        "input_values": { "comp": held_stream }
+                        "input_values": { "comp": held_project }
                     },
                     { "id": PREVIEW, "name": "preview", "type": "nodes.preview:Preview" }
                 ],
@@ -126,7 +126,7 @@ impl ProjectPlacingTitleInMain {
     fn main_as_the_repository_reads_it(&self) -> Value {
         ProjectRepository::open(&self.project_directory())
             .unwrap()
-            .stream_graph_document(uuid(MAIN))
+            .comp_graph_document(uuid(MAIN))
             .unwrap()
             .to_value()
     }
@@ -135,7 +135,7 @@ impl ProjectPlacingTitleInMain {
         graph_document_as_its_project_reads_it(
             &self.project_directory(),
             &self.main_on_disk(),
-            &StreamDocumentsAnEditStaged::default(),
+            &CompDocumentsAnEditStaged::default(),
         )
     }
 
@@ -216,14 +216,14 @@ fn a_document_link(
     source_port: &str,
     target: &str,
     target_port: &str,
-) -> StreamGraphDocumentLink {
-    StreamGraphDocumentLink {
-        source: StreamGraphDocumentLinkEnd {
+) -> CompGraphDocumentLink {
+    CompGraphDocumentLink {
+        source: CompGraphDocumentLinkEnd {
             node: uuid(source),
             port: source_port.to_owned(),
             member: None,
         },
-        target: StreamGraphDocumentLinkEnd {
+        target: CompGraphDocumentLinkEnd {
             node: uuid(target),
             port: target_port.to_owned(),
             member: None,
@@ -231,8 +231,8 @@ fn a_document_link(
     }
 }
 
-fn on(stream: &str, graph_operation: StreamGraphOperation) -> ProjectOperation {
-    ProjectOperation::StreamGraph(GraphOperationOnAComp {
+fn on(stream: &str, graph_operation: CompGraphOperation) -> ProjectOperation {
+    ProjectOperation::CompGraph(GraphOperationOnAComp {
         comp: uuid(stream),
         graph_operation,
     })
@@ -243,18 +243,18 @@ fn the_links_of(document: &Value) -> Vec<Value> {
 }
 
 #[test]
-fn a_link_made_onto_a_placed_streams_ports_is_written_by_each_interface_nodes_uuid() {
+fn a_link_made_onto_a_placed_comps_ports_is_written_by_each_interface_nodes_uuid() {
     let mut project = ProjectPlacingTitleInMain::new("video_in", json!([]));
     project.apply(vec![
         on(
             MAIN,
-            StreamGraphOperation::Connect {
+            CompGraphOperation::Connect {
                 link: a_document_link(CAMERA, "video", PLACING_NODE, "video_in"),
             },
         ),
         on(
             MAIN,
-            StreamGraphOperation::Connect {
+            CompGraphOperation::Connect {
                 link: a_document_link(PLACING_NODE, "video_out", PREVIEW, "video"),
             },
         ),
@@ -277,7 +277,7 @@ fn a_link_made_onto_a_placed_streams_ports_is_written_by_each_interface_nodes_uu
 }
 
 #[test]
-fn a_port_renamed_in_the_placed_streams_file_keeps_each_link_onto_it_under_the_new_name() {
+fn a_port_renamed_in_the_placed_comps_file_keeps_each_link_onto_it_under_the_new_name() {
     let project = ProjectPlacingTitleInMain::new(
         "video_in",
         json!([a_link(CAMERA, "video", PLACING_NODE, VIDEO_IN)]),
@@ -299,11 +299,8 @@ fn the_rename_of_title_video_in_carried_onto_main(
     from: &str,
     to: &str,
 ) -> Vec<ProjectOperation> {
-    let title_before = project
-        .repository
-        .stream_graph_document(uuid(TITLE))
-        .unwrap();
-    let rename = StreamGraphOperation::SetNodeInputValue {
+    let title_before = project.repository.comp_graph_document(uuid(TITLE)).unwrap();
+    let rename = CompGraphOperation::SetNodeInputValue {
         node: uuid(VIDEO_IN),
         input: "port".to_owned(),
         member: None,
@@ -314,20 +311,16 @@ fn the_rename_of_title_video_in_carried_onto_main(
     title_after.apply(&rename).unwrap();
     let carry = project
         .repository
-        .stream_graph_document(uuid(MAIN))
+        .comp_graph_document(uuid(MAIN))
         .unwrap()
-        .the_links_carried_onto_the_ports_of_a_placed_stream(
-            uuid(TITLE),
-            &title_before,
-            &title_after,
-        )
+        .the_links_carried_onto_the_ports_of_a_placed_comp(uuid(TITLE), &title_before, &title_after)
         .unwrap()
         .expect("the rename carries the link onto the renamed port");
     vec![on(TITLE, rename), on(MAIN, carry)]
 }
 
 #[test]
-fn a_port_renamed_by_a_transaction_leaves_the_placing_streams_file_as_it_was_and_undoes() {
+fn a_port_renamed_by_a_transaction_leaves_the_placing_comps_file_as_it_was_and_undoes() {
     let mut project = ProjectPlacingTitleInMain::new(
         "video_in",
         json!([a_link(CAMERA, "video", PLACING_NODE, VIDEO_IN)]),
@@ -354,7 +347,7 @@ fn a_port_renamed_by_a_transaction_leaves_the_placing_streams_file_as_it_was_and
 }
 
 #[test]
-fn a_document_linking_a_placed_stream_by_its_port_names_is_read_so_and_saved_by_uuid() {
+fn a_document_linking_a_placed_comp_by_its_port_names_is_read_so_and_saved_by_uuid() {
     let by_names = json!([
         a_link(CAMERA, "video", PLACING_NODE, "video_in"),
         a_link(PLACING_NODE, "video_out", PREVIEW, "video"),
@@ -372,7 +365,7 @@ fn a_document_linking_a_placed_stream_by_its_port_names_is_read_so_and_saved_by_
 
     project.apply(vec![on(
         MAIN,
-        StreamGraphOperation::RenameNode {
+        CompGraphOperation::RenameNode {
             node: uuid(PREVIEW),
             from: "preview".to_owned(),
             to: "monitor".to_owned(),
@@ -389,7 +382,7 @@ fn a_document_linking_a_placed_stream_by_its_port_names_is_read_so_and_saved_by_
 }
 
 #[test]
-fn a_link_naming_an_interface_node_the_placed_stream_does_not_hold_is_refused_by_name() {
+fn a_link_naming_an_interface_node_the_placed_comp_does_not_hold_is_refused_by_name() {
     let gone = "5f3c9a7e-1b2d-4e8f-a6c0-9d7b3e1f4a25";
     let project = ProjectPlacingTitleInMain::new(
         "video_in",
@@ -410,7 +403,7 @@ fn a_link_naming_an_interface_node_the_placed_stream_does_not_hold_is_refused_by
 fn the_rename_of_title_video_in_to(to: &str) -> ProjectOperation {
     on(
         TITLE,
-        StreamGraphOperation::SetNodeInputValue {
+        CompGraphOperation::SetNodeInputValue {
             node: uuid(VIDEO_IN),
             input: "port".to_owned(),
             member: None,
@@ -421,7 +414,7 @@ fn the_rename_of_title_video_in_to(to: &str) -> ProjectOperation {
 }
 
 #[test]
-fn a_port_renamed_in_its_own_stream_beside_an_edit_of_the_placing_stream_keeps_its_link() {
+fn a_port_renamed_in_its_own_comp_beside_an_edit_of_the_placing_comp_keeps_its_link() {
     let mut project = ProjectPlacingTitleInMain::new(
         "video_in",
         json!([a_link(CAMERA, "video", PLACING_NODE, VIDEO_IN)]),
@@ -431,7 +424,7 @@ fn a_port_renamed_in_its_own_stream_beside_an_edit_of_the_placing_stream_keeps_i
         the_rename_of_title_video_in_to("clip_in"),
         on(
             MAIN,
-            StreamGraphOperation::RenameNode {
+            CompGraphOperation::RenameNode {
                 node: uuid(PREVIEW),
                 from: "preview".to_owned(),
                 to: "monitor".to_owned(),
@@ -460,7 +453,7 @@ fn a_link_made_before_its_port_is_renamed_by_another_author_still_undoes() {
         &person,
         vec![on(
             MAIN,
-            StreamGraphOperation::Connect {
+            CompGraphOperation::Connect {
                 link: a_document_link(CAMERA, "video", PLACING_NODE, "video_in"),
             },
         )],
@@ -473,12 +466,12 @@ fn a_link_made_before_its_port_is_renamed_by_another_author_still_undoes() {
 }
 
 #[test]
-fn a_stream_created_and_placed_in_one_transaction_is_linked_by_its_interface_nodes_uuid() {
+fn a_comp_created_and_placed_in_one_transaction_is_linked_by_its_interface_nodes_uuid() {
     let mut project = ProjectPlacingTitleInMain::new("video_in", json!([]));
     let lower_third = "2c8f5a1d-6e3b-4d97-b0a4-f1e7c9d3b528";
     let lower_third_in = "9b4e2d7a-1c5f-4a38-8e60-d3b7f1a9c245";
     let placing_lower_third = "6e1a9d3c-7b2f-4c85-a9d0-b4f8e2c1d736";
-    let mut placing_node = StreamGraphDocumentNode {
+    let mut placing_node = CompGraphDocumentNode {
         id: uuid(placing_lower_third),
         name: "lower third".to_owned(),
         node_type: "tatolab.project:Comp".to_owned(),
@@ -492,7 +485,7 @@ fn a_stream_created_and_placed_in_one_transaction_is_linked_by_its_interface_nod
         .insert("stream".to_owned(), json!({ "asset": lower_third }));
 
     project.apply(vec![
-        ProjectOperation::StreamDocument(ProjectCompDocumentOperation::CreateCompDocument {
+        ProjectOperation::CompDocument(ProjectCompDocumentOperation::CreateCompDocument {
             comp: uuid(lower_third),
             path: streamlib_project_repository::ProjectRelativeAssetPath::parse(
                 "comps/lower_third.comp.json",
@@ -510,7 +503,7 @@ fn a_stream_created_and_placed_in_one_transaction_is_linked_by_its_interface_nod
         }),
         on(
             MAIN,
-            StreamGraphOperation::AddNode {
+            CompGraphOperation::AddNode {
                 node: placing_node,
                 links: vec![a_document_link(
                     CAMERA,
@@ -529,12 +522,12 @@ fn a_stream_created_and_placed_in_one_transaction_is_linked_by_its_interface_nod
 }
 
 #[test]
-fn a_link_onto_a_stream_placed_from_an_import_names_its_port_by_the_imports_interface_node() {
+fn a_link_onto_a_comp_placed_from_an_import_names_its_port_by_the_imports_interface_node() {
     let mut project = ProjectPlacingTitleInMain::placing_it_from_an_import(json!([]));
 
     project.apply(vec![on(
         MAIN,
-        StreamGraphOperation::Connect {
+        CompGraphOperation::Connect {
             link: a_document_link(CAMERA, "video", PLACING_NODE, "video_in"),
         },
     )]);
@@ -592,7 +585,7 @@ fn a_link_inside_a_placed_stream_onto_a_stream_it_places_runs_by_its_port_name()
     let read = graph_document_as_its_project_reads_it(
         &project.project_directory(),
         &main,
-        &StreamDocumentsAnEditStaged::default(),
+        &CompDocumentsAnEditStaged::default(),
     )
     .unwrap();
 
@@ -615,7 +608,7 @@ fn a_link_inside_a_placed_stream_onto_a_stream_it_places_runs_by_its_port_name()
 /// Mental-revert: keeping a carry as recorded, by the port's name then, refuses the undo, the
 /// link onto `title` holding the name the second rename gave it.
 #[test]
-fn a_port_renamed_through_its_placing_stream_undoes_once_another_author_renames_it_again() {
+fn a_port_renamed_through_its_placing_comp_undoes_once_another_author_renames_it_again() {
     let mut project = ProjectPlacingTitleInMain::new(
         "video_in",
         json!([a_link(CAMERA, "video", PLACING_NODE, VIDEO_IN)]),
@@ -629,7 +622,7 @@ fn a_port_renamed_through_its_placing_stream_undoes_once_another_author_renames_
     project.apply_by(&person, renamed_through_main);
     project.apply(vec![on(
         TITLE,
-        StreamGraphOperation::SetNodeInputValue {
+        CompGraphOperation::SetNodeInputValue {
             node: uuid(VIDEO_IN),
             input: "port".to_owned(),
             member: None,
@@ -661,7 +654,7 @@ fn a_link_naming_the_placing_node_by_its_name_is_saved_naming_its_port_by_uuid()
 
     project.apply(vec![on(
         MAIN,
-        StreamGraphOperation::RenameNode {
+        CompGraphOperation::RenameNode {
             node: uuid(PREVIEW),
             from: "preview".to_owned(),
             to: "monitor".to_owned(),
@@ -686,7 +679,7 @@ fn a_link_naming_the_placing_node_by_its_name_is_saved_naming_its_port_by_uuid()
 /// Mental-revert: reading each placed stream from disk alone names the link onto `title` by the
 /// port its document on disk declares.
 #[test]
-fn a_stream_an_edit_staged_is_placed_as_staged_rather_than_as_its_document_on_disk() {
+fn a_comp_an_edit_staged_is_placed_as_staged_rather_than_as_its_document_on_disk() {
     let project = ProjectPlacingTitleInMain::new(
         "video_in",
         json!([a_link(CAMERA, "video", PLACING_NODE, VIDEO_IN)]),
@@ -701,7 +694,7 @@ fn a_stream_an_edit_staged_is_placed_as_staged_rather_than_as_its_document_on_di
     )
     .unwrap();
     title_staged["nodes"][0]["input_values"]["port"] = json!("clip_in");
-    let mut staged = StreamDocumentsAnEditStaged::default();
+    let mut staged = CompDocumentsAnEditStaged::default();
     staged.stage(
         project.repository.project_file().project,
         uuid(TITLE),

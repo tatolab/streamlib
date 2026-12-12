@@ -21,7 +21,7 @@ use crate::core::rhi::{
     GpuDevice, NativeTextureHandle, Texture, TextureDescriptor, TextureFormat, TextureShape,
     TextureUsages, texture_never_crosses_a_process,
 };
-use crate::core::runtime::LoadedStreamTag;
+use crate::core::runtime::LoadedProjectTag;
 use crate::core::{Error, Result};
 
 /// How a pooled texture's allocation crosses a process boundary, decided at
@@ -336,7 +336,7 @@ impl TexturePoolInner {
     pub(crate) fn find_available_slot(
         &self,
         key: &TexturePoolKey,
-        acquiring_stream: Option<LoadedStreamTag>,
+        acquiring_project: Option<LoadedProjectTag>,
     ) -> Option<Arc<PoolSlot>> {
         let buckets = self.buckets.lock();
         let slot = buckets
@@ -346,7 +346,7 @@ impl TexturePoolInner {
         slot.freeing_bookkeeping
             .lock()
             .freeing_record
-            .note_handed_out_again_to(acquiring_stream);
+            .note_handed_out_again_to(acquiring_project);
         Some(Arc::clone(slot))
     }
 
@@ -394,9 +394,9 @@ impl TexturePoolInner {
     /// Flag every slot `stream` last acquired to be freed as soon as it is
     /// unheld, answering the surface-share ids a helper may hold any of them
     /// checked out under.
-    pub(crate) fn flag_every_slot_the_stream_last_acquired(
+    pub(crate) fn flag_every_slot_the_project_last_acquired(
         &self,
-        stream: LoadedStreamTag,
+        stream: LoadedProjectTag,
     ) -> Vec<String> {
         let buckets = self.buckets.lock();
         let mut surface_share_ids_naming_the_flagged_slots = Vec::new();
@@ -683,22 +683,22 @@ impl TexturePool {
         }
     }
 
-    /// A texture of the descriptor's shape for `acquiring_stream` (`None` for
+    /// A texture of the descriptor's shape for `acquiring_project` (`None` for
     /// the engine's own work): an unheld slot, or a fresh one; past the
     /// device's memory budget the allocation is refused by name. Frees at most
     /// one slot due to be freed.
     pub fn acquire(
         &self,
         desc: &TexturePoolDescriptor,
-        acquiring_stream: Option<LoadedStreamTag>,
+        acquiring_project: Option<LoadedProjectTag>,
     ) -> Result<PooledTextureHandle> {
         let key = TexturePoolKey::from_descriptor(desc);
-        if let Some(slot) = self.inner.find_available_slot(&key, acquiring_stream) {
+        if let Some(slot) = self.inner.find_available_slot(&key, acquiring_project) {
             self.inner.free_at_most_one_slot_due_to_be_freed();
             return Ok(self.create_handle_from_slot(&slot));
         }
         self.inner.free_at_most_one_slot_due_to_be_freed();
-        let slot = self.allocate_slot(desc, acquiring_stream)?;
+        let slot = self.allocate_slot(desc, acquiring_project)?;
         slot.try_acquire();
         self.inner.add_slot(Arc::clone(&slot));
         Ok(self.create_handle_from_slot(&slot))
@@ -707,11 +707,11 @@ impl TexturePool {
     /// Flag every slot `stream` last acquired to be freed as soon as it is
     /// unheld, answering the surface-share ids a helper may hold any of them
     /// checked out under.
-    pub(crate) fn flag_every_slot_the_stream_last_acquired(
+    pub(crate) fn flag_every_slot_the_project_last_acquired(
         &self,
-        stream: LoadedStreamTag,
+        stream: LoadedProjectTag,
     ) -> Vec<String> {
-        self.inner.flag_every_slot_the_stream_last_acquired(stream)
+        self.inner.flag_every_slot_the_project_last_acquired(stream)
     }
 
     /// Free every unheld slot due to be freed, waiting a bounded time for the
@@ -754,11 +754,11 @@ impl TexturePool {
         )
     }
 
-    /// Allocate a new texture slot, attributed to `acquiring_stream`.
+    /// Allocate a new texture slot, attributed to `acquiring_project`.
     fn allocate_slot(
         &self,
         desc: &TexturePoolDescriptor,
-        acquiring_stream: Option<LoadedStreamTag>,
+        acquiring_project: Option<LoadedProjectTag>,
     ) -> Result<Arc<PoolSlot>> {
         let mut texture_desc = TextureDescriptor::new(desc.width, desc.height, desc.format)
             .with_usage(desc.usage)
@@ -811,7 +811,7 @@ impl TexturePool {
             key: TexturePoolKey::from_descriptor(desc),
             in_use: AtomicBool::new(false),
             freeing_bookkeeping: Mutex::new(TexturePoolSlotFreeingBookkeeping {
-                freeing_record: SharedPoolEntryFreeingRecord::handed_out_to(acquiring_stream),
+                freeing_record: SharedPoolEntryFreeingRecord::handed_out_to(acquiring_project),
                 surface_share_ids_naming_the_slot: Vec::new(),
             }),
         }))

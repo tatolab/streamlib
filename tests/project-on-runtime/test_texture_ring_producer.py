@@ -19,7 +19,7 @@ from collections.abc import Callable
 
 import pytest
 
-import texture_ring_producer_streams
+import texture_ring_producer_projects
 from runtime_process_under_test import RuntimeProcessUnderTest
 from texture_ring_producer_probes import (
     FRAMES_PUBLISHED_WHILE_THE_FIRST_IS_HELD,
@@ -34,7 +34,7 @@ pytestmark = pytest.mark.requires_gpu
 
 
 def run_scenario(
-    start_tatolabd_running_stream: "Callable[..., RuntimeProcessUnderTest]",
+    start_tatolabd_running_project: "Callable[..., RuntimeProcessUnderTest]",
     scenario: str,
     awaited_reports: "int | None" = None,
     *,
@@ -45,7 +45,7 @@ def run_scenario(
     It is complete after `awaited_reports` reports, or at the first report from
     `awaited_probe`.
     """
-    tatolabd = start_tatolabd_running_stream(texture_ring_producer_streams.STREAM_BY_SCENARIO[scenario])
+    tatolabd = start_tatolabd_running_project(texture_ring_producer_projects.PROJECT_BY_SCENARIO[scenario])
     report_number = 0
     while awaited_reports is None or report_number < awaited_reports:
         report_number += 1
@@ -74,7 +74,7 @@ def slot_of(surface_id: str) -> str:
 
 
 def test_a_python_source_publishes_frames_from_the_slots_its_ring_rotates(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """The ring's depth plus what its link's mailbox and borrow quota keep, in
     distinct slots, and the frame past them reuses the first slot under a new
@@ -90,7 +90,7 @@ def test_a_python_source_publishes_frames_from_the_slots_its_ring_rotates(
     # channel keeps no history for a late reader, so the sink's count of frames
     # read is no measure of the run.
     reports = run_scenario(
-        start_tatolabd_running_stream,
+        start_tatolabd_running_project,
         "ring_rotation",
         awaited_probe="TextureRingPublishingVideoSource",
     )
@@ -114,14 +114,14 @@ def test_a_python_source_publishes_frames_from_the_slots_its_ring_rotates(
 
 
 def test_a_frame_a_consumer_holds_keeps_its_pixels_while_the_producer_produces(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """The consumer claims the first frame with a typed read and re-reads it as
     the producer publishes past the ring's whole rotation: the pixels are still
     frame 0's, and the held slot is never published from again."""
     later_frames = FRAMES_PUBLISHED_WHILE_THE_FIRST_IS_HELD
     reports = run_scenario(
-        start_tatolabd_running_stream,
+        start_tatolabd_running_project,
         "a_claimed_frame_holds_still",
         later_frames + 1,  # one report per later frame, plus the producer's
     )
@@ -143,14 +143,14 @@ def test_a_frame_a_consumer_holds_keeps_its_pixels_while_the_producer_produces(
 
 
 def test_the_same_schedule_with_no_claim_recycles_the_first_frame(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """The negative control: nothing holds the first frame, so the producer
     republishes its slot, and the old id is refused as recycled — never read
     back as a newer frame's pixels."""
     later_frames = FRAMES_PUBLISHED_WHILE_THE_FIRST_IS_HELD
     reports = run_scenario(
-        start_tatolabd_running_stream,
+        start_tatolabd_running_project,
         "an_unclaimed_frame_is_recycled",
         later_frames + 1,
     )
@@ -171,7 +171,7 @@ def test_the_same_schedule_with_no_claim_recycles_the_first_frame(
 
 
 def test_the_pixels_a_python_source_writes_are_read_by_another_process(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """The producer writes in a node interpreter of its own; the consumer resolves
     the published id in a second one and sees those bytes.
@@ -183,7 +183,7 @@ def test_the_pixels_a_python_source_writes_are_read_by_another_process(
     the pixels.
     """
     reports = run_scenario(
-        start_tatolabd_running_stream,
+        start_tatolabd_running_project,
         "published_frames_reach_a_downstream_consumer",
         RING_DEPTH + 1,  # one report per frame read, plus the producer's
     )
@@ -204,12 +204,12 @@ def test_the_pixels_a_python_source_writes_are_read_by_another_process(
 
 
 def test_the_producer_and_its_consumer_run_in_different_processes(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """The premise the two assertions above rest on — one Python node per
     node interpreter, so the surface id really did cross a boundary."""
     reports = run_scenario(
-        start_tatolabd_running_stream,
+        start_tatolabd_running_project,
         "published_frames_reach_a_downstream_consumer",
         RING_DEPTH + 1,  # one report per frame read, plus the producer's
     )

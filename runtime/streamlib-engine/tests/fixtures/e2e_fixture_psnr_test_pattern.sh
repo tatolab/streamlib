@@ -132,12 +132,12 @@ LOG_FILE="$OUTPUT_DIR/runtime.log"
 SENDER_RUN_LOG_FILE="$OUTPUT_DIR/sender_run.log"
 RECEIVER_RUN_LOG_FILE="$OUTPUT_DIR/receiver_run.log"
 
-stop_the_streams_and_the_runtime() {
+stop_the_projects_and_the_runtime() {
     remove_the_fixture_projects
     stop_the_fixture_runtime
     stop_the_fixture_relay
 }
-trap stop_the_streams_and_the_runtime EXIT
+trap stop_the_projects_and_the_runtime EXIT
 
 echo "[test-pattern-color] Output dir:        $OUTPUT_DIR"
 echo "[test-pattern-color] Codec:             $CODEC"
@@ -167,13 +167,13 @@ RECEIVER_PROJECT_DIR="$OUTPUT_DIR/codec-roundtrip-receiver"
 # A graph generator takes no argv, so the codec and the relay reach each one
 # in the environment its graph is built in.
 write_the_codec_roundtrip_project() {
-    local project_directory="$1" graph_function="$2" stream_name="$3"
+    local project_directory="$1" graph_function="$2" comp_name="$3"
     if ! STREAMLIB_FIXTURE_VIDEO_CODEC="$CODEC" \
             STREAMLIB_FIXTURE_RELAY_URL="$FIXTURE_RELAY_URL" \
-            write_a_one_stream_fixture_project "$project_directory" \
-                "$SCRIPT_DIR/codec_roundtrip_stream.py" "$graph_function" "$stream_name" \
+            write_a_one_comp_fixture_project "$project_directory" \
+                "$SCRIPT_DIR/codec_roundtrip_stream.py" "$graph_function" "$comp_name" \
                 "$FIXTURE_VENV_DIRECTORY"; then
-        echo "[test-pattern-color] FAIL: the graph of $stream_name could not be built" >&2
+        echo "[test-pattern-color] FAIL: the graph of $comp_name could not be built" >&2
         exit 1
     fi
 }

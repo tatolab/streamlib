@@ -10,7 +10,7 @@ use rmcp::RoleClient;
 use rmcp::model::ProtocolVersion;
 use rmcp::service::{ClientLifecycleMode, ClientServiceExt, RunningService};
 use serde_json::{Value, json};
-use streamlib::sdk::runtime::OperationsOnTheStreamsLoadedInThisRuntime;
+use streamlib::sdk::runtime::OperationsOnTheProjectsLoadedInThisRuntime;
 use streamlib_control_contract::{CONTROL_CONTRACT_REVISION, CONTROL_CONTRACT_VERSION};
 use streamlib_project_repository::{ProjectRepository, ProjectTransactionAuthor};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -32,9 +32,9 @@ pub(crate) struct ControlServedWithAnMcpClient {
 
 impl ControlServedWithAnMcpClient {
     pub(crate) async fn over(
-        operations_on_the_loaded_streams: Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
+        operations_on_the_loaded_projects: Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
     ) -> Self {
-        let served = LocalApiServedOnAFreshSocket::over(operations_on_the_loaded_streams);
+        let served = LocalApiServedOnAFreshSocket::over(operations_on_the_loaded_projects);
         let mcp_client = ()
             .serve_with_lifecycle(
                 mcp_transport_to(&served),
@@ -232,7 +232,7 @@ fn with_each_minted_uuid_masked(answer: Result<Value, Value>) -> Result<Value, V
 #[tokio::test]
 async fn each_operation_answers_over_control_what_its_mcp_tool_answers() {
     let served = ControlServedWithAnMcpClient::over_the_stub().await;
-    let stream_asset = crate::control_plane_stub_support::STUB_STREAM_ASSET;
+    let comp_asset = crate::control_plane_stub_support::STUB_COMP_ASSET;
     let calls = [
         ("describe_runtime", json!({})),
         ("list_audio_capture_devices", json!({})),
@@ -242,11 +242,11 @@ async fn each_operation_answers_over_control_what_its_mcp_tool_answers() {
         ("transact", json!({ "operations": [], "mode": "live" })),
         (
             "add_node",
-            json!({ "comp": stream_asset, "type": "nodes.fx:Fx", "mode": "live" }),
+            json!({ "comp": comp_asset, "type": "nodes.fx:Fx", "mode": "live" }),
         ),
         (
             "connect",
-            json!({ "comp": stream_asset, "mode": "live",
+            json!({ "comp": comp_asset, "mode": "live",
                         "source": { "node": "nowhere", "port": "video" },
                         "target": { "node": "nobody", "port": "video" } }),
         ),
@@ -264,7 +264,7 @@ async fn each_operation_answers_over_control_what_its_mcp_tool_answers() {
         ),
         (
             "remove_node",
-            json!({ "comp": stream_asset, "node": "nobody", "mode": "live" }),
+            json!({ "comp": comp_asset, "node": "nobody", "mode": "live" }),
         ),
         ("list_samples", json!({})),
         ("logs", json!({ "project_directory": "relative/rig" })),
@@ -507,7 +507,7 @@ async fn a_refused_transact_answers_its_code_and_the_operation_it_refused_over_c
                 "mode": "live",
                 "operations": [{
                     "operation": "remove_node",
-                    "comp": crate::control_plane_stub_support::STUB_STREAM_ASSET,
+                    "comp": crate::control_plane_stub_support::STUB_COMP_ASSET,
                     "node": absent_node,
                 }],
             }),
@@ -534,7 +534,7 @@ async fn a_refused_transact_answers_its_code_and_the_operation_it_refused_over_c
 }
 
 #[tokio::test]
-async fn a_transact_naming_a_stream_asset_no_stream_runs_answers_stream_not_found_over_control() {
+async fn a_transact_naming_a_comp_asset_no_comp_runs_answers_comp_not_found_over_control() {
     let served = ControlServedWithAnMcpClient::over_the_stub().await;
     let refused = served
         .control_call(
@@ -824,7 +824,7 @@ async fn the_typescript_client_is_served_and_hears_a_change_another_client_made(
         CONTROL_CONTRACT_VERSION
     );
     assert_eq!(
-        connected["listed_streams"],
+        connected["listed_projects"],
         crate::mcp::tests::first_text_block_json(
             &served
                 .mcp_tool_result("list_open_projects", json!({}))
@@ -832,8 +832,8 @@ async fn the_typescript_client_is_served_and_hears_a_change_another_client_made(
         )
     );
     assert_eq!(
-        connected["listed_streams_over_a_post"],
-        connected["listed_streams"]
+        connected["listed_projects_over_a_post"],
+        connected["listed_projects"]
     );
     assert_eq!(
         connected["empty_subscription_refusal"]["is_a_control_operation_error"], true,

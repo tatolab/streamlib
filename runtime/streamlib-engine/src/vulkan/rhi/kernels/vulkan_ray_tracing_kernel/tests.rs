@@ -427,7 +427,7 @@ fn trace_rays_produces_hit_and_miss_pixels() {
         .expect("set storage image");
     kernel.trace_rays(W, H, 1).expect("trace_rays");
 
-    let readback = VulkanTextureReadback::new_into_stream_error(
+    let readback = VulkanTextureReadback::new_into_project_error(
         &device,
         &TextureReadbackDescriptor {
             label: "rt-test-readback",

@@ -222,7 +222,7 @@ unsafe extern "C" fn monotonic_now_ns(_node_host: *mut c_void) -> i64 {
     1_000
 }
 
-unsafe extern "C" fn stream_time_at_half_the_machine_instant(
+unsafe extern "C" fn project_time_at_half_the_machine_instant(
     _node_host: *mut c_void,
     machine_instant_ns: i64,
 ) -> i64 {
@@ -782,7 +782,7 @@ fn v1_17_table_over(node_host: &'static StoodUpNodeHost) -> ModuleHostTable {
         virtual_camera_stream_liveness: virtual_camera_stream_liveness_ended,
         virtual_camera_stream_close,
         surface_read_into_host_memory: read_into_host_memory_filling_every_byte_with_the_handle,
-        stream_time_ns_of_a_machine_instant: stream_time_at_half_the_machine_instant,
+        project_time_ns_of_a_machine_instant: project_time_at_half_the_machine_instant,
         input_message_payload_descriptor: payload_descriptor_of_a_packets_unit_named_h264,
         input_message_lend_pooled_gpu_frame: lend_the_pooled_frame_as_surface_8,
         output_port_write_described,

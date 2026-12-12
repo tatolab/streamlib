@@ -88,14 +88,14 @@ fn pipe_mcp_host_io_to_the_runtimes_mcp_server(
     mcp_stdio_upgrade_timeout: Duration,
 ) -> Result<u8, TatolabCommandFailure> {
     let runtime_named_for_stderr = format!("the runtime at {}", local_api_socket_path.display());
-    let mcp_stream_not_opened = |why_not_opened: &dyn std::fmt::Display| {
+    let mcp_project_not_opened = |why_not_opened: &dyn std::fmt::Display| {
         TatolabCommandFailure::refused(format!(
             "{runtime_named_for_stderr} did not open its MCP stream: {why_not_opened}"
         ))
     };
     let pipe_tokio_runtime = tokio_runtime_for_a_local_api_connection().map_err(
         |local_api_connection_open_failure| {
-            mcp_stream_not_opened(&local_api_connection_open_failure)
+            mcp_project_not_opened(&local_api_connection_open_failure)
         },
     )?;
     let pipe_outcome: Result<McpStdioPipeEnding, TatolabCommandFailure> = pipe_tokio_runtime
@@ -107,9 +107,9 @@ fn pipe_mcp_host_io_to_the_runtimes_mcp_server(
             .await
             {
                 Ok(Ok(upgraded_mcp_stdio_stream)) => upgraded_mcp_stdio_stream,
-                Ok(Err(upgrade_failure)) => return Err(mcp_stream_not_opened(&upgrade_failure)),
+                Ok(Err(upgrade_failure)) => return Err(mcp_project_not_opened(&upgrade_failure)),
                 Err(_elapsed) => {
-                    return Err(mcp_stream_not_opened(&format_args!(
+                    return Err(mcp_project_not_opened(&format_args!(
                         "it did not answer within {mcp_stdio_upgrade_timeout:?}"
                     )));
                 }
@@ -155,15 +155,15 @@ async fn copy_both_ways_until_the_pipe_ends(
     mcp_host_output: impl AsyncWrite + Unpin,
 ) -> McpStdioPipeEnding {
     let UpgradedLocalApiMcpStdioStream {
-        local_api_stream,
+        local_api_project,
         bytes_streamed_behind_the_response_head,
     } = upgraded_mcp_stdio_stream;
-    let (local_api_stream_read_half, local_api_stream_write_half) = local_api_stream.into_split();
+    let (local_api_project_read_half, local_api_stream_write_half) = local_api_project.into_split();
     let mcp_host_input_to_the_runtime =
         copy_mcp_host_input_to_the_runtime(mcp_host_input, local_api_stream_write_half);
     let the_runtime_to_mcp_host_output = copy_the_runtime_to_mcp_host_output(
         &bytes_streamed_behind_the_response_head,
-        local_api_stream_read_half,
+        local_api_project_read_half,
         mcp_host_output,
     );
     tokio::pin!(mcp_host_input_to_the_runtime);
@@ -231,7 +231,7 @@ async fn copy_mcp_host_input_to_the_runtime(
 /// head, flushing every chunk so the host reads each message as it lands.
 async fn copy_the_runtime_to_mcp_host_output(
     bytes_streamed_behind_the_response_head: &[u8],
-    mut local_api_stream_read_half: OwnedReadHalf,
+    mut local_api_project_read_half: OwnedReadHalf,
     mut mcp_host_output: impl AsyncWrite + Unpin,
 ) -> RuntimeOutputCopyEnding {
     if let Err(output_failure) = write_and_flush_to_mcp_host_output(
@@ -244,7 +244,7 @@ async fn copy_the_runtime_to_mcp_host_output(
     }
     let mut runtime_output_chunk = vec![0_u8; MCP_STDIO_PIPE_CHUNK_BYTES];
     loop {
-        let read_byte_count = match local_api_stream_read_half
+        let read_byte_count = match local_api_project_read_half
             .read(&mut runtime_output_chunk)
             .await
         {
@@ -373,7 +373,7 @@ mod tests {
     }
 
     #[test]
-    fn the_pipe_opens_the_stream_with_one_upgrade_and_copies_both_ways_untouched() {
+    fn the_pipe_opens_the_project_with_one_upgrade_and_copies_both_ways_untouched() {
         // Neither side is valid MCP: the pipe must not read what it carries.
         let mcp_host_bytes = b"{\"not\": \"inspected\", \"bytes\": \"\\u00e9\"}\n".to_vec();
         let runtime_bytes_once_upgraded = b"\x00\xffnot even json\n".to_vec();
@@ -429,7 +429,7 @@ mod tests {
     }
 
     #[test]
-    fn stdin_ending_half_closes_the_stream_and_the_pipe_ends_when_the_runtime_closes() {
+    fn stdin_ending_half_closes_the_project_and_the_pipe_ends_when_the_runtime_closes() {
         let answer_owed_after_stdin_ended = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}\n";
         let stub_local_api_server = StubLocalApiServer::serve_answering_the_mcp_stdio_upgrade_with(
             StubMcpStdioUpgradeAnswer::EchoUntilTheClientHalfCloses {
@@ -482,7 +482,7 @@ mod tests {
     /// The stub writes its owed answer only once it reads the client's half-close, so the answer
     /// on the host's output proves the failed read still shut the write direction.
     #[test]
-    fn an_unreadable_stdin_half_closes_the_stream_and_is_refused_naming_stdin() {
+    fn an_unreadable_stdin_half_closes_the_project_and_is_refused_naming_stdin() {
         let answer_owed_once_stdin_ended = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}\n";
         let stub_local_api_server = StubLocalApiServer::serve_answering_the_mcp_stdio_upgrade_with(
             StubMcpStdioUpgradeAnswer::EchoUntilTheClientHalfCloses {
@@ -606,8 +606,10 @@ mod tests {
                 let mut mcp_host_output = Vec::new();
                 let pipe_ending = copy_both_ways_until_the_pipe_ends(
                     UpgradedLocalApiMcpStdioStream {
-                        local_api_stream: tokio::net::UnixStream::from_std(pipe_side_of_the_socket)
-                            .unwrap(),
+                        local_api_project: tokio::net::UnixStream::from_std(
+                            pipe_side_of_the_socket,
+                        )
+                        .unwrap(),
                         bytes_streamed_behind_the_response_head: hyper::body::Bytes::from_static(
                             b"streamed with the 101\n",
                         ),

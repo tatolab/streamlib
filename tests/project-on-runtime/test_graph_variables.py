@@ -5,16 +5,16 @@
 
 import pytest
 
-import graph_variable_streams
+import graph_variable_comps
 
 pytestmark = pytest.mark.requires_gpu
 
 
 def test_an_image_variable_read_twice_reaches_both_readers(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
-    tatolabd = start_tatolabd_running_stream(
-        graph_variable_streams.a_test_pattern_held_in_a_variable_and_read_twice
+    tatolabd = start_tatolabd_running_project(
+        graph_variable_comps.a_test_pattern_held_in_a_variable_and_read_twice
     )
     reads = tatolabd.await_every_marker(
         "GRAPH_VARIABLE_READ_FRONT", "GRAPH_VARIABLE_READ_BACK"
@@ -23,5 +23,5 @@ def test_an_image_variable_read_twice_reaches_both_readers(
     tatolabd.await_clean_exit()
 
     front, back = reads["GRAPH_VARIABLE_READ_FRONT"], reads["GRAPH_VARIABLE_READ_BACK"]
-    assert front["width"] == back["width"] == graph_variable_streams.PATTERN_WIDTH
+    assert front["width"] == back["width"] == graph_variable_comps.PATTERN_WIDTH
     assert front["pid"] != back["pid"], "each reader runs in a process of its own"

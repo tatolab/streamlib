@@ -23,7 +23,7 @@ mod out_of_process_link_wiring_component;
 mod pending_deletion_component;
 mod shader_node_fused_group_component;
 mod shutdown_channel_component;
-mod source_side_held_open_for_a_reader_outside_its_stream;
+mod source_side_held_open_for_a_reader_outside_its_project;
 mod state_component;
 mod step_progress_of_one_node_component;
 mod thread_handle_component;
@@ -73,8 +73,8 @@ pub use shader_node_fused_group_component::{
     ShaderNodeFusedGroupComponent, ShaderNodeFusedGroupOfAnIsland,
 };
 pub use shutdown_channel_component::ShutdownChannelComponent;
-pub(crate) use source_side_held_open_for_a_reader_outside_its_stream::{
-    SourceSideHeldOpenForAReaderOutsideItsStream, SourceSideOfALinkWiredOn,
+pub(crate) use source_side_held_open_for_a_reader_outside_its_project::{
+    SourceSideHeldOpenForAReaderOutsideItsProject, SourceSideOfALinkWiredOn,
 };
 pub use state_component::{
     HelperProcessRestartRecord, HelperProcessRestartsComponent, NodeContents,

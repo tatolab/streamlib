@@ -120,12 +120,12 @@ fn read_as_the_type_of_its_kind<'py>(
 /// The stream distribution's source root on `sys.path`, where the types
 /// of each kind of message a read builds live; a `cargo test` run has no installed
 /// `tatolab-sdk`.
-fn put_the_stream_distribution_source_on_sys_path(python: Python<'_>) {
-    let stream_distribution_source_root = concat!(env!("CARGO_MANIFEST_DIR"), "/../tatolab-sdk");
+fn put_the_project_distribution_source_on_sys_path(python: Python<'_>) {
+    let project_distribution_source_root = concat!(env!("CARGO_MANIFEST_DIR"), "/../tatolab-sdk");
     let sys_path = python.import("sys").unwrap().getattr("path").unwrap();
-    if !sys_path.contains(stream_distribution_source_root).unwrap() {
+    if !sys_path.contains(project_distribution_source_root).unwrap() {
         sys_path
-            .call_method1("insert", (0, stream_distribution_source_root))
+            .call_method1("insert", (0, project_distribution_source_root))
             .unwrap();
     }
 }

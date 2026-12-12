@@ -90,7 +90,7 @@ class InTreeProjectsTest(unittest.TestCase):
             write(directory / "python/tatolab/m/node.py")
             self.assertTrue(holds_python_of_its_own(project))
 
-    def test_python_in_a_streams_folder_that_is_no_project_is_a_projects_own(self) -> None:
+    def test_python_in_a_comps_folder_that_is_no_project_is_a_projects_own(self) -> None:
         with tempfile.TemporaryDirectory() as scratch:
             directory = Path(scratch)
             write(directory / "streams/s/node.py")

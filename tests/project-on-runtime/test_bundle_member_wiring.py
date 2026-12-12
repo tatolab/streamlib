@@ -15,7 +15,7 @@ from collections.abc import Callable
 import pytest
 
 from bundle_member_wiring_nodes import LEVEL_WRITTEN
-from bundle_member_wiring_streams import (
+from bundle_member_wiring_projects import (
     LABEL_SET_ON_MAKE_BUNDLE,
     LEVEL_SET_BESIDE_THE_PICTURE,
     TEST_PATTERN_HEIGHT,
@@ -31,8 +31,8 @@ pytestmark = pytest.mark.requires_gpu
 MEMBERS_READ_TIMEOUT_SECONDS = 120.0
 
 
-def test_a_number_wired_into_one_member_comes_out_of_that_member_on_a_running_stream(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+def test_a_number_wired_into_one_member_comes_out_of_that_member_on_a_running_project(
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
     """The level read off `BreakBundle`'s `level` member is the one wired into `MakeBundle`'s,
     not the 0.0 set on it, and its `label` member carries the label set on `MakeBundle`.
@@ -40,7 +40,7 @@ def test_a_number_wired_into_one_member_comes_out_of_that_member_on_a_running_st
     Fail-without-fix: a link end written without its `member` is a wire of the whole bundle into
     a Float input, refused at load.
     """
-    tatolabd = start_tatolabd_running_stream(a_number_into_one_member_and_each_member_out)
+    tatolabd = start_tatolabd_running_project(a_number_into_one_member_and_each_member_out)
     read = tatolabd.await_marker("BUNDLE_MEMBERS_READ", timeout=MEMBERS_READ_TIMEOUT_SECONDS)
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
@@ -49,7 +49,7 @@ def test_a_number_wired_into_one_member_comes_out_of_that_member_on_a_running_st
 
 
 def test_a_picture_wired_into_one_member_comes_out_of_that_member_beside_the_number(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
     """The picture read off `BreakBundle`'s `picture` member is the test pattern's, and its
     `level` member carries the level wired into `MakeBundle`, both off one Bundle frame.
@@ -57,7 +57,7 @@ def test_a_picture_wired_into_one_member_comes_out_of_that_member_beside_the_num
     Fail-without-fix: a link into a Texture member is refused at load, and a member is not taken
     from a Bundle frame at the read, so the reporter reads neither.
     """
-    tatolabd = start_tatolabd_running_stream(
+    tatolabd = start_tatolabd_running_project(
         a_picture_and_a_number_into_members_and_each_member_out
     )
     read = tatolabd.await_marker(
@@ -73,7 +73,7 @@ def test_a_picture_wired_into_one_member_comes_out_of_that_member_beside_the_num
 
 
 def test_a_number_set_beside_a_wired_picture_comes_out_of_its_member_beside_the_picture(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
     """The level read off `BreakBundle`'s `level` member is the one set on `MakeBundle`, which no
     wire reaches, beside the test pattern's picture wired into its `picture` member.
@@ -81,7 +81,7 @@ def test_a_number_set_beside_a_wired_picture_comes_out_of_its_member_beside_the_
     Fail-without-fix: a bundle holding a Texture takes no value, so the set level is refused at
     load and the stream plays nothing.
     """
-    tatolabd = start_tatolabd_running_stream(
+    tatolabd = start_tatolabd_running_project(
         a_picture_wired_and_a_number_set_into_members_and_each_member_out
     )
     read = tatolabd.await_marker(

@@ -31,7 +31,7 @@ from typing import Literal
 
 import pytest
 
-from conftest import StreamRunWithNoVulkanDriverOutcome, TatolabdUnderTest
+from conftest import ProjectRunWithNoVulkanDriverOutcome, TatolabdUnderTest
 from runtime_process_under_test import RuntimeProcessUnderTest
 from tatolab.sdk import CompBuilder, run_graph_generator, graph_generator
 from tatolab.testpattern import TestPatternSource
@@ -82,7 +82,7 @@ READ_TIMEOUT_SECONDS = 10.0
 READINESS_TIMEOUT_SECONDS = 20.0
 
 # The camera names carry this test's pid, so each stream is compiled in this
-# process rather than run from a `*_streams.py` module, whose compile has its own.
+# process rather than run from a `*_projects.py` module, whose compile has its own.
 REFUSED_CAMERA_NAME = "Refused cam"
 PIPEWIRE_BACKEND_CAMERA_NAME = f"StreamLib pipewire {os.getpid()}"
 PIPEWIRE_BACKEND_CAMERA_NODE_NAME = f"streamlib-camera-streamlib-pipewire-{os.getpid()}"
@@ -364,7 +364,7 @@ def a_test_pattern_into_a_loopback_camera_read_back_as_yuyv(
 
 @pytest.mark.linux_only_capability(reason="VirtualCameraSink is v4l2loopback")
 def test_node_name_defaults_to_the_type_name(
-    run_stream_on_tatolabd_with_no_vulkan_driver: "Callable[..., StreamRunWithNoVulkanDriverOutcome]",
+    run_stream_on_tatolabd_with_no_vulkan_driver: "Callable[..., ProjectRunWithNoVulkanDriverOutcome]",
 ):
     graph = run_graph_generator(a_virtual_camera_sink_alone)
     assert [node["name"] for node in graph["nodes"]] == ["virtualcamerasink"]
@@ -383,7 +383,7 @@ def test_node_name_defaults_to_the_type_name(
     reason=f"{CONTROL_NODE} is writable here, so the loopback backend opens rather than refusing",
 )
 def test_without_the_permission_the_sink_refuses_naming_the_verb_and_the_runtime_keeps_running(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
     """The complement of the camera tests: on a machine that has not run the
     verb, a sink forced onto the loopback backend opens no camera: its open camera,
@@ -391,10 +391,10 @@ def test_without_the_permission_the_sink_refuses_naming_the_verb_and_the_runtime
     the module, not permitted without the grant — with the sink's own text naming
     the verb, while the source runs beside it, and the engine shuts down cleanly
     rather than dying."""
-    tatolabd = start_tatolabd_running_stream(
+    tatolabd = start_tatolabd_running_project(
         run_graph_generator(a_test_pattern_into_a_loopback_camera_this_machine_may_refuse)
     )
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_project_loaded()
     local_api = tatolabd.local_api_client()
 
     refusal = local_api.await_the_diagnostic_of_a_node(
@@ -427,7 +427,7 @@ def test_without_the_permission_the_sink_refuses_naming_the_verb_and_the_runtime
 
 
 def assert_a_pipewiresrc_consumer_reads_frames_from_the_camera() -> None:
-    """A GStreamer consumer negotiates the camera's buffers and pulls frames from it."""
+    """A GProjecter consumer negotiates the camera's buffers and pulls frames from it."""
     gst_launch = shutil.which("gst-launch-1.0")
     if gst_launch is None:
         pytest.fail("a PipeWire daemon answers but gst-launch-1.0 is not installed to read it")
@@ -477,16 +477,16 @@ def the_pipewire_camera_created_or_its_refusal(
 @pytest.mark.linux_only_capability(reason="PipeWire is Linux")
 @pytest.mark.requires_gpu
 def test_the_pipewire_backend_opens_where_a_daemon_answers_and_is_refused_by_name_elsewhere(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
-    """Where a PipeWire daemon answers the sink creates its camera and a GStreamer
+    """Where a PipeWire daemon answers the sink creates its camera and a GProjecter
     consumer reads frames from it; where none does — a CI container — its open camera,
     a computed value, fails its build as its session missing, naming the backend and why,
     and the source keeps running beside it."""
-    tatolabd = start_tatolabd_running_stream(
+    tatolabd = start_tatolabd_running_project(
         run_graph_generator(a_test_pattern_into_a_camera_on_the_pipewire_backend)
     )
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_project_loaded()
 
     created, refusal = the_pipewire_camera_created_or_its_refusal(tatolabd, project_id)
     node_states = tatolabd.local_api_client().await_every_node_past_setup(
@@ -515,17 +515,17 @@ def test_the_pipewire_backend_opens_where_a_daemon_answers_and_is_refused_by_nam
 @pytest.mark.requires_gpu
 @needs_the_loopback_permission
 def test_a_camera_appears_while_the_graph_runs_and_is_gone_after_shutdown(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
     camera_name = FIRST_LOOPBACK_CAMERA_NAME
     second_name = SECOND_LOOPBACK_CAMERA_NAME
     assert not video_nodes_named(camera_name), "a stale camera carries this run's name"
 
-    tatolabd = start_tatolabd_running_stream(
+    tatolabd = start_tatolabd_running_project(
         run_graph_generator(a_test_pattern_into_two_loopback_cameras)
     )
     tatolabd.local_api_client().await_every_node_running(
-        project=tatolabd.await_the_latest_stream_loaded(),
+        project=tatolabd.await_the_latest_project_loaded(),
         timeout=READINESS_TIMEOUT_SECONDS,
     )
     first = await_camera(camera_name, present=True, tatolabd=tatolabd)
@@ -553,15 +553,15 @@ def test_a_camera_appears_while_the_graph_runs_and_is_gone_after_shutdown(
 @pytest.mark.requires_gpu
 @needs_the_loopback_permission
 def test_frames_reach_the_loopback_device_and_read_back_as_yuyv(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
     camera_name = FRAMES_CAMERA_NAME
     width, height = FRAMES_CAMERA_WIDTH, FRAMES_CAMERA_HEIGHT
-    tatolabd = start_tatolabd_running_stream(
+    tatolabd = start_tatolabd_running_project(
         run_graph_generator(a_test_pattern_into_a_loopback_camera_read_back_as_yuyv)
     )
     tatolabd.local_api_client().await_every_node_running(
-        project=tatolabd.await_the_latest_stream_loaded(),
+        project=tatolabd.await_the_latest_project_loaded(),
         timeout=READINESS_TIMEOUT_SECONDS,
     )
     (node,) = await_camera(camera_name, present=True, tatolabd=tatolabd)

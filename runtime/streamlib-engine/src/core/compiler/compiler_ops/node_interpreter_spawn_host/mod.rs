@@ -32,7 +32,7 @@ use crate::core::graph::{
 };
 use crate::core::nodes::{FunctionNodeCallUnderWayInTheFarSide, OutOfProcessLinkWiringEnvelope};
 use crate::core::runtime::{
-    LoadedStreamTag, ShutdownEscalationOfOneStream, StreamEnvironment,
+    LoadedProjectTag, ProjectEnvironment, ShutdownEscalationOfOneProject,
     start_the_interpreter_at_the_open_descriptor_soft_limit_the_runtime_started_with,
 };
 
@@ -128,7 +128,7 @@ pub(crate) fn node_interpreter_python_path(
     })
 }
 
-pub(crate) fn stream_interpreter_command_in_its_project_directory(
+pub(crate) fn project_interpreter_command_in_its_project_directory(
     interpreter: &Path,
     project_directory: &Path,
     lend_directory: &Path,
@@ -160,12 +160,12 @@ pub(crate) fn remove_every_python_variable_named_in(
 }
 
 pub(crate) fn node_interpreter_bootstrap_command(
-    stream_environment: &StreamEnvironment,
+    project_environment: &ProjectEnvironment,
     lend_directory: &Path,
 ) -> Result<Command> {
-    let mut command = stream_interpreter_command_in_its_project_directory(
-        &stream_environment.interpreter,
-        &stream_environment.project_directory,
+    let mut command = project_interpreter_command_in_its_project_directory(
+        &project_environment.interpreter,
+        &project_environment.project_directory,
         lend_directory,
     )?;
     command
@@ -182,9 +182,9 @@ pub(crate) struct SurfaceShareChannelNamedToTheHelperProcess<'a> {
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct LoadedStreamAHelperProcessBelongsTo {
-    pub(crate) stream_tag: LoadedStreamTag,
-    pub(crate) shutdown_escalation: ShutdownEscalationOfOneStream,
+pub(crate) struct LoadedProjectAHelperProcessBelongsTo {
+    pub(crate) project_tag: LoadedProjectTag,
+    pub(crate) shutdown_escalation: ShutdownEscalationOfOneProject,
 }
 
 pub(crate) struct NodeInterpreterSpawnHost {
@@ -196,10 +196,10 @@ pub(crate) struct NodeInterpreterSpawnHost {
     /// Every value set on the node, by input name, which its helper is set up with.
     node_input_values: serde_json::Map<String, serde_json::Value>,
     descriptor: NodeDescriptor,
-    stream_environment: StreamEnvironment,
+    project_environment: ProjectEnvironment,
     /// The directory holding the `tatolab/runtime/` the child borrows.
     node_interpreter_lend_directory: PathBuf,
-    the_stream_this_helper_belongs_to: LoadedStreamAHelperProcessBelongsTo,
+    the_project_this_helper_belongs_to: LoadedProjectAHelperProcessBelongsTo,
     child: Option<Child>,
     iceoryx2_domain_root: Option<PathBuf>,
     child_standard_error_tail: Option<ChildStandardStreamRecording>,
@@ -325,14 +325,14 @@ pub(super) fn standard_error_tail_as_a_refusal_quotes_it(standard_error_tail: &s
 
 /// How much of a standard output that is not the document a stream
 /// interpreter was to print a refusal quotes.
-const STREAM_INTERPRETER_STANDARD_OUTPUT_QUOTED_BYTES: usize = 512;
+const PROJECT_INTERPRETER_STANDARD_OUTPUT_QUOTED_BYTES: usize = 512;
 
-/// The first [`STREAM_INTERPRETER_STANDARD_OUTPUT_QUOTED_BYTES`] of a stream
+/// The first [`PROJECT_INTERPRETER_STANDARD_OUTPUT_QUOTED_BYTES`] of a stream
 /// interpreter's standard output, quoted.
 pub(super) fn standard_output_head_as_a_refusal_quotes_it(standard_output_bytes: &[u8]) -> String {
     let head = &standard_output_bytes[..standard_output_bytes
         .len()
-        .min(STREAM_INTERPRETER_STANDARD_OUTPUT_QUOTED_BYTES)];
+        .min(PROJECT_INTERPRETER_STANDARD_OUTPUT_QUOTED_BYTES)];
     let ellipsis = if head.len() < standard_output_bytes.len() {
         "…"
     } else {
@@ -343,50 +343,50 @@ pub(super) fn standard_output_head_as_a_refusal_quotes_it(standard_output_bytes:
 
 /// How long the wait for a stream interpreter parks before it re-reads whether
 /// it was cut short.
-const STREAM_INTERPRETER_EXIT_OBSERVATION_INTERVAL: Duration = Duration::from_millis(50);
+const PROJECT_INTERPRETER_EXIT_OBSERVATION_INTERVAL: Duration = Duration::from_millis(50);
 
 /// How the wait for a stream interpreter that runs to its own exit — a
 /// describe, a compile — ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum StreamInterpreterExitAwaited {
+pub(super) enum ProjectInterpreterExitAwaited {
     /// It exited, and is left unreaped.
     Exited,
     /// Its bound elapsed first.
     BoundElapsed,
     /// The shutdown of the stream it works for was requested first.
-    ItsStreamsShutdownRequested,
+    ItsProjectsShutdownRequested,
     /// The runtime's host interrupted it first.
     InterruptedByTheHost,
 }
 
 /// Wait up to `bound` for `child` to exit, leaving it unreaped, cut short
-/// whenever `is_its_streams_shutdown_requested` or `is_interrupted_by_the_host`
+/// whenever `is_its_projects_shutdown_requested` or `is_interrupted_by_the_host`
 /// reports true; a bound past what an [`Instant`] holds never elapses.
-pub(super) fn wait_for_a_stream_interpreter_to_exit(
+pub(super) fn wait_for_a_project_interpreter_to_exit(
     child: &Child,
     bound: Duration,
-    is_its_streams_shutdown_requested: &dyn Fn() -> bool,
+    is_its_projects_shutdown_requested: &dyn Fn() -> bool,
     is_interrupted_by_the_host: &dyn Fn() -> bool,
-) -> StreamInterpreterExitAwaited {
+) -> ProjectInterpreterExitAwaited {
     let deadline = Instant::now().checked_add(bound);
     loop {
         let observation_slice =
-            deadline.map_or(STREAM_INTERPRETER_EXIT_OBSERVATION_INTERVAL, |deadline| {
+            deadline.map_or(PROJECT_INTERPRETER_EXIT_OBSERVATION_INTERVAL, |deadline| {
                 deadline
                     .saturating_duration_since(Instant::now())
-                    .min(STREAM_INTERPRETER_EXIT_OBSERVATION_INTERVAL)
+                    .min(PROJECT_INTERPRETER_EXIT_OBSERVATION_INTERVAL)
             });
         if wait_for_a_child_to_become_collectable_within(child, observation_slice) {
-            return StreamInterpreterExitAwaited::Exited;
+            return ProjectInterpreterExitAwaited::Exited;
         }
-        if is_its_streams_shutdown_requested() {
-            return StreamInterpreterExitAwaited::ItsStreamsShutdownRequested;
+        if is_its_projects_shutdown_requested() {
+            return ProjectInterpreterExitAwaited::ItsProjectsShutdownRequested;
         }
         if is_interrupted_by_the_host() {
-            return StreamInterpreterExitAwaited::InterruptedByTheHost;
+            return ProjectInterpreterExitAwaited::InterruptedByTheHost;
         }
         if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
-            return StreamInterpreterExitAwaited::BoundElapsed;
+            return ProjectInterpreterExitAwaited::BoundElapsed;
         }
     }
 }
@@ -489,15 +489,21 @@ pub(crate) fn run_a_child_process_to_its_exit_within_handing_on_its_standard_err
                     standard_error_log_label,
                 ),
             });
-    let exit_awaited =
-        wait_for_a_stream_interpreter_to_exit(&child, bound, &|| false, is_interrupted_by_the_host);
+    let exit_awaited = wait_for_a_project_interpreter_to_exit(
+        &child,
+        bound,
+        &|| false,
+        is_interrupted_by_the_host,
+    );
     let exit_status =
         kill_the_process_group_and_reap_its_leader(&mut child, standard_error_log_label);
     let ended = match exit_awaited {
-        StreamInterpreterExitAwaited::Exited => HowABoundedChildProcessRunEnded::Exited,
-        StreamInterpreterExitAwaited::BoundElapsed => HowABoundedChildProcessRunEnded::BoundElapsed,
-        StreamInterpreterExitAwaited::ItsStreamsShutdownRequested
-        | StreamInterpreterExitAwaited::InterruptedByTheHost => {
+        ProjectInterpreterExitAwaited::Exited => HowABoundedChildProcessRunEnded::Exited,
+        ProjectInterpreterExitAwaited::BoundElapsed => {
+            HowABoundedChildProcessRunEnded::BoundElapsed
+        }
+        ProjectInterpreterExitAwaited::ItsProjectsShutdownRequested
+        | ProjectInterpreterExitAwaited::InterruptedByTheHost => {
             HowABoundedChildProcessRunEnded::InterruptedByTheHost
         }
     };
@@ -552,45 +558,45 @@ impl ChildStandardStreamRecording {
     }
 
     fn record(&self, written_bytes: &[u8]) {
-        let (recorded_stream_lock, _) = &*self.recorded_bytes_and_pipe_closed_signal;
-        let mut recorded_stream = recorded_stream_lock.lock();
-        match recorded_stream.kept_bytes {
+        let (recorded_project_lock, _) = &*self.recorded_bytes_and_pipe_closed_signal;
+        let mut recorded_project = recorded_project_lock.lock();
+        match recorded_project.kept_bytes {
             ChildStandardStreamKeptBytes::TheFirst(kept_byte_count) => {
                 let room_byte_count =
-                    kept_byte_count.saturating_sub(recorded_stream.recorded_bytes.len());
-                recorded_stream
+                    kept_byte_count.saturating_sub(recorded_project.recorded_bytes.len());
+                recorded_project
                     .recorded_bytes
                     .extend(&written_bytes[..written_bytes.len().min(room_byte_count)]);
             }
             ChildStandardStreamKeptBytes::TheLast(kept_byte_count) => {
-                recorded_stream.recorded_bytes.extend(written_bytes);
-                let overflow_byte_count = recorded_stream
+                recorded_project.recorded_bytes.extend(written_bytes);
+                let overflow_byte_count = recorded_project
                     .recorded_bytes
                     .len()
                     .saturating_sub(kept_byte_count);
-                recorded_stream.recorded_bytes.drain(..overflow_byte_count);
+                recorded_project.recorded_bytes.drain(..overflow_byte_count);
             }
         }
     }
 
     fn mark_the_pipe_closed(&self) {
-        let (recorded_stream_lock, pipe_closed_signal) =
+        let (recorded_project_lock, pipe_closed_signal) =
             &*self.recorded_bytes_and_pipe_closed_signal;
-        recorded_stream_lock.lock().pipe_closed = true;
+        recorded_project_lock.lock().pipe_closed = true;
         pipe_closed_signal.notify_all();
     }
 
     /// What was recorded, once the pipe has closed or `deadline` has passed.
     pub(super) fn bytes_once_closed_or_after(&self, deadline: Duration) -> Vec<u8> {
-        let (recorded_stream_lock, pipe_closed_signal) =
+        let (recorded_project_lock, pipe_closed_signal) =
             &*self.recorded_bytes_and_pipe_closed_signal;
-        let mut recorded_stream = recorded_stream_lock.lock();
+        let mut recorded_project = recorded_project_lock.lock();
         pipe_closed_signal.wait_while_for(
-            &mut recorded_stream,
-            |recorded_stream| !recorded_stream.pipe_closed,
+            &mut recorded_project,
+            |recorded_project| !recorded_project.pipe_closed,
             deadline,
         );
-        recorded_stream.recorded_bytes.make_contiguous().to_vec()
+        recorded_project.recorded_bytes.make_contiguous().to_vec()
     }
 
     /// What was recorded as trimmed text, once the pipe has closed or
@@ -711,9 +717,9 @@ pub(crate) fn spawn_host_for_graph_node(
     descriptor: &NodeDescriptor,
     child_execution_config: ExecutionConfig,
     node: &GraphNode,
-    stream_environment: &StreamEnvironment,
+    project_environment: &ProjectEnvironment,
     node_interpreter_lend_directory: &Path,
-    the_stream_this_helper_belongs_to: LoadedStreamAHelperProcessBelongsTo,
+    the_project_this_helper_belongs_to: LoadedProjectAHelperProcessBelongsTo,
 ) -> NodeInterpreterSpawnHost {
     let link_wiring = Arc::new(OutOfProcessLinkWiringEnvelope::for_a_far_side_driven_in(
         child_execution_config.execution,
@@ -724,9 +730,9 @@ pub(crate) fn spawn_host_for_graph_node(
         node_run_id: node.id.to_string(),
         node_input_values: node.input_values.clone(),
         descriptor: descriptor.clone(),
-        stream_environment: stream_environment.clone(),
+        project_environment: project_environment.clone(),
         node_interpreter_lend_directory: node_interpreter_lend_directory.to_path_buf(),
-        the_stream_this_helper_belongs_to,
+        the_project_this_helper_belongs_to,
         child: None,
         iceoryx2_domain_root: None,
         child_standard_error_tail: None,
@@ -764,9 +770,9 @@ pub(crate) fn spawn_host_for_a_function_node_promoted_to_its_own_process(
     function_node_import_path: &str,
     descriptor: &NodeDescriptor,
     node: &GraphNode,
-    stream_environment: &StreamEnvironment,
+    project_environment: &ProjectEnvironment,
     node_interpreter_lend_directory: &Path,
-    the_stream_this_helper_belongs_to: LoadedStreamAHelperProcessBelongsTo,
+    the_project_this_helper_belongs_to: LoadedProjectAHelperProcessBelongsTo,
 ) -> Result<NodeInterpreterSpawnHost> {
     let promotion = node
         .get::<FunctionNodePromotedToItsOwnProcessComponent>()
@@ -782,9 +788,9 @@ pub(crate) fn spawn_host_for_a_function_node_promoted_to_its_own_process(
         descriptor,
         ExecutionConfig::new(promotion.process_execution),
         node,
-        stream_environment,
+        project_environment,
         node_interpreter_lend_directory,
-        the_stream_this_helper_belongs_to,
+        the_project_this_helper_belongs_to,
     );
     host.link_wiring
         .number_the_function_node_its_far_side_runs_as_a_standalone_node(

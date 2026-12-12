@@ -427,7 +427,7 @@ def FieldsProbe(
     return each_frame
 
 
-class DeclaredByAnOlderTatolabStreamProbe:
+class DeclaredByAnOlderTatolabProjectProbe:
     """A class stamped as an older `tatolab-sdk`'s `@node.process` stamped one: declared,
     with its ports, and none of the fields and pins bare `@node` declares."""
 
@@ -435,6 +435,6 @@ class DeclaredByAnOlderTatolabStreamProbe:
         pass
 
 
-setattr(DeclaredByAnOlderTatolabStreamProbe, NODE_DECLARATION_DECLARED_STAMP, True)
-setattr(DeclaredByAnOlderTatolabStreamProbe, NODE_DECLARATION_INPUT_PORTS_STAMP, [])
-setattr(DeclaredByAnOlderTatolabStreamProbe, NODE_DECLARATION_OUTPUT_PORTS_STAMP, [])
+setattr(DeclaredByAnOlderTatolabProjectProbe, NODE_DECLARATION_DECLARED_STAMP, True)
+setattr(DeclaredByAnOlderTatolabProjectProbe, NODE_DECLARATION_INPUT_PORTS_STAMP, [])
+setattr(DeclaredByAnOlderTatolabProjectProbe, NODE_DECLARATION_OUTPUT_PORTS_STAMP, [])

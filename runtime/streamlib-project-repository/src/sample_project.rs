@@ -9,14 +9,14 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 use uuid::Uuid;
 
+use crate::project_comp_document::COMP_DOCUMENT_ASSET_KEY;
 use crate::project_file::{PROJECT_FILE_NAME, THIS_RUNTIME_VERSION, TatolabProjectFile};
 use crate::project_repository_refusal::ProjectRepositoryRefusal;
-use crate::project_stream_document::STREAM_DOCUMENT_ASSET_KEY;
 use crate::project_views::place_each_own_view_of_a_copy_by_its_type_in_the_copy;
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 /// Where a sample's one stream asset that a new project runs first sits in it.
-pub const SAMPLE_PROJECT_MAIN_STREAM_DOCUMENT_PATH: &str = "comps/main.comp.json";
+pub const SAMPLE_PROJECT_MAIN_COMP_DOCUMENT_PATH: &str = "comps/main.comp.json";
 
 /// Folders a sample's copy never carries, beside every hidden folder.
 const FOLDERS_A_SAMPLE_COPY_NEVER_CARRIES: [&str; 1] = ["__pycache__"];
@@ -42,7 +42,7 @@ pub struct SampleProjectTheRuntimeUnitCarries {
     /// Its project file as the sample writes it.
     pub project_file: TatolabProjectFile,
     /// The UUID of its `comps/main.comp.json` stream asset.
-    pub main_stream_asset: Uuid,
+    pub main_comp_asset: Uuid,
 }
 
 /// Every sample project in `samples_directory`, in name order; none when it is not there. A
@@ -109,16 +109,16 @@ fn read_a_sample_project_folder(
     sample_folder: &Path,
 ) -> Result<SampleProjectTheRuntimeUnitCarries, ProjectRepositoryRefusal> {
     let project_file = TatolabProjectFile::read_from_project_directory(sample_folder)?;
-    let main_stream_document_path = sample_folder.join(SAMPLE_PROJECT_MAIN_STREAM_DOCUMENT_PATH);
-    let main_stream_document: Value =
-        serde_json::from_slice(&std::fs::read(&main_stream_document_path)?)?;
-    let main_stream_asset = main_stream_document
-        .get(STREAM_DOCUMENT_ASSET_KEY)
+    let main_comp_document_path = sample_folder.join(SAMPLE_PROJECT_MAIN_COMP_DOCUMENT_PATH);
+    let main_comp_document: Value =
+        serde_json::from_slice(&std::fs::read(&main_comp_document_path)?)?;
+    let main_comp_asset = main_comp_document
+        .get(COMP_DOCUMENT_ASSET_KEY)
         .and_then(Value::as_str)
         .and_then(|written| Uuid::parse_str(written).ok())
         .ok_or_else(
-            || ProjectRepositoryRefusal::SampleProjectMainStreamHoldsNoAsset {
-                path: main_stream_document_path.clone(),
+            || ProjectRepositoryRefusal::SampleProjectMainCompHoldsNoAsset {
+                path: main_comp_document_path.clone(),
             },
         )?;
     Ok(SampleProjectTheRuntimeUnitCarries {
@@ -132,7 +132,7 @@ fn read_a_sample_project_folder(
             summary: project_file.description.clone().unwrap_or_default(),
         },
         project_file,
-        main_stream_asset,
+        main_comp_asset,
     })
 }
 
@@ -227,7 +227,7 @@ mod tests {
     use super::*;
     use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
-    const MAIN_STREAM_ASSET: &str = "0eaf9ee2-0f73-4154-a3f6-a99c261b850d";
+    const MAIN_COMP_ASSET: &str = "0eaf9ee2-0f73-4154-a3f6-a99c261b850d";
 
     fn a_sample_in(samples_directory: &Path, name: &str, description: Option<&str>) -> PathBuf {
         let sample_folder = samples_directory.join(name);
@@ -247,8 +247,8 @@ mod tests {
         )
         .unwrap();
         std::fs::write(
-            sample_folder.join(SAMPLE_PROJECT_MAIN_STREAM_DOCUMENT_PATH),
-            format!("{{\"asset\": \"{MAIN_STREAM_ASSET}\", \"nodes\": [], \"links\": []}}"),
+            sample_folder.join(SAMPLE_PROJECT_MAIN_COMP_DOCUMENT_PATH),
+            format!("{{\"asset\": \"{MAIN_COMP_ASSET}\", \"nodes\": [], \"links\": []}}"),
         )
         .unwrap();
         std::fs::write(sample_folder.join("nodes/lens.py"), "LENS = 1\n").unwrap();
@@ -326,7 +326,7 @@ mod tests {
         let samples_directory = tempfile::tempdir().unwrap();
         a_sample_in(samples_directory.path(), "lens", Some("A lens."));
         let sample = the_sample_project_named(Some(samples_directory.path()), "lens").unwrap();
-        assert_eq!(sample.main_stream_asset.to_string(), MAIN_STREAM_ASSET);
+        assert_eq!(sample.main_comp_asset.to_string(), MAIN_COMP_ASSET);
         let project_directory = tempfile::tempdir().unwrap();
         let project = Uuid::new_v4();
 

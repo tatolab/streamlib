@@ -5,10 +5,10 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Map;
 use streamlib_project_repository::{
-    GraphOperationOnAComp, PROJECT_HISTORY_DIRECTORY, ProjectAssetAction, ProjectAssetImportSource,
-    ProjectAssetOperation, ProjectOperation, ProjectRepository, ProjectRepositoryRefusal,
-    ProjectSettingsAction, ProjectTransactionAuthor, ProjectTransactionAuthorKind,
-    ProjectTransactionLineage, StreamGraphOperation, TatolabProjectFile,
+    CompGraphOperation, GraphOperationOnAComp, PROJECT_HISTORY_DIRECTORY, ProjectAssetAction,
+    ProjectAssetImportSource, ProjectAssetOperation, ProjectOperation, ProjectRepository,
+    ProjectRepositoryRefusal, ProjectSettingsAction, ProjectTransactionAuthor,
+    ProjectTransactionAuthorKind, ProjectTransactionLineage, TatolabProjectFile,
     every_view_a_project_and_its_imports_bring, the_view_type_of,
 };
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
@@ -289,7 +289,7 @@ fn a_duplicate_carries_the_files_and_history_under_a_new_uuid_and_leaves_the_run
 
 /// Give the project at `project_directory` a view `stage` and a stream `show` placing it by the
 /// type `stage_placed_as`.
-fn a_stage_view_and_a_stream_placing_it_as(project_directory: &Path, stage_placed_as: &str) {
+fn a_stage_view_and_a_project_placing_it_as(project_directory: &Path, stage_placed_as: &str) {
     create_directory_and_its_missing_parents_at_the_process_umask(
         project_directory.join("views/stage"),
     )
@@ -313,7 +313,7 @@ fn a_stage_view_and_a_stream_placing_it_as(project_directory: &Path, stage_place
     .unwrap();
 }
 
-fn the_type_the_show_stream_places_its_stage_by(project_directory: &Path) -> String {
+fn the_type_the_show_project_places_its_stage_by(project_directory: &Path) -> String {
     let show: serde_json::Value = serde_json::from_slice(
         &std::fs::read(project_directory.join("comps/show.comp.json")).unwrap(),
     )
@@ -325,7 +325,7 @@ fn the_type_the_show_stream_places_its_stage_by(project_directory: &Path) -> Str
 fn a_rename_keeps_each_view_type_and_a_duplicate_places_its_own_views_by_its_own_uuid() {
     let (project, mut repository) = ProjectInATemporaryRoot::created();
     let stage = the_view_type_of(repository.project_file().project, "stage");
-    a_stage_view_and_a_stream_placing_it_as(&project.project_directory, &stage);
+    a_stage_view_and_a_project_placing_it_as(&project.project_directory, &stage);
 
     apply_settings(
         &mut repository,
@@ -350,11 +350,11 @@ fn a_rename_keeps_each_view_type_and_a_duplicate_places_its_own_views_by_its_own
     let duplicate = repository.duplicate_into(&into, &person()).unwrap();
 
     assert_eq!(
-        the_type_the_show_stream_places_its_stage_by(&into),
+        the_type_the_show_project_places_its_stage_by(&into),
         the_view_type_of(duplicate.project_file().project, "stage")
     );
     assert_eq!(
-        the_type_the_show_stream_places_its_stage_by(&project.project_directory),
+        the_type_the_show_project_places_its_stage_by(&project.project_directory),
         stage,
         "the original's stream is left as it was"
     );
@@ -366,15 +366,15 @@ fn a_rename_keeps_each_view_type_and_a_duplicate_places_its_own_views_by_its_own
 ///
 /// Mental-revert: reading the stream as it is on disk saves the folder the edit never touched.
 #[test]
-fn an_edit_of_a_stream_placing_a_view_by_its_folder_saves_it_placed_by_the_views_uuid() {
+fn an_edit_of_a_comp_placing_a_view_by_its_folder_saves_it_placed_by_the_views_uuid() {
     for placed_by_its_projects_uuid in [false, true] {
-        an_edit_of_a_stream_placing_its_stage_saves_it_placed_by_the_views_uuid(
+        an_edit_of_a_comp_placing_its_stage_saves_it_placed_by_the_views_uuid(
             placed_by_its_projects_uuid,
         );
     }
 }
 
-fn an_edit_of_a_stream_placing_its_stage_saves_it_placed_by_the_views_uuid(
+fn an_edit_of_a_comp_placing_its_stage_saves_it_placed_by_the_views_uuid(
     placed_by_its_projects_uuid: bool,
 ) {
     let (project, repository) = ProjectInATemporaryRoot::created();
@@ -383,7 +383,7 @@ fn an_edit_of_a_stream_placing_its_stage_saves_it_placed_by_the_views_uuid(
     } else {
         "Robot cell:stage".to_owned()
     };
-    a_stage_view_and_a_stream_placing_it_as(&project.project_directory, &placed_as);
+    a_stage_view_and_a_project_placing_it_as(&project.project_directory, &placed_as);
     let mut repository = ProjectRepository::open(&project.project_directory).unwrap();
     let manifest: serde_json::Value = serde_json::from_slice(
         &std::fs::read(
@@ -414,7 +414,7 @@ fn an_edit_of_a_stream_placing_its_stage_saves_it_placed_by_the_views_uuid(
 
     assert_eq!(
         repository
-            .stream_graph_document(stream)
+            .comp_graph_document(stream)
             .unwrap()
             .node(node)
             .unwrap()
@@ -426,9 +426,9 @@ fn an_edit_of_a_stream_placing_its_stage_saves_it_placed_by_the_views_uuid(
             &person(),
             None,
             Vec::new(),
-            vec![ProjectOperation::StreamGraph(GraphOperationOnAComp {
+            vec![ProjectOperation::CompGraph(GraphOperationOnAComp {
                 comp: stream,
-                graph_operation: StreamGraphOperation::RenameNode {
+                graph_operation: CompGraphOperation::RenameNode {
                     node,
                     from: "stage".to_owned(),
                     to: "main stage".to_owned(),
@@ -439,7 +439,7 @@ fn an_edit_of_a_stream_placing_its_stage_saves_it_placed_by_the_views_uuid(
         .unwrap();
 
     assert_eq!(
-        the_type_the_show_stream_places_its_stage_by(&project.project_directory),
+        the_type_the_show_project_places_its_stage_by(&project.project_directory),
         stage
     );
 }

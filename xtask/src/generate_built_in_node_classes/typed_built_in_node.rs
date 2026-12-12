@@ -25,7 +25,7 @@ pub(super) const THE_FRAME_RATE_A_DOCSTRING_RENDERS: &str = "frame_rate";
 
 /// The annotations a port may state besides its type that no field or pin renders: what an
 /// output states of the stream it carries, which the runtime reads off the built-in itself.
-const ANNOTATIONS_OF_THE_STREAM_AN_OUTPUT_CARRIES: [&str; 4] = [
+const ANNOTATIONS_OF_THE_PROJECT_AN_OUTPUT_CARRIES: [&str; 4] = [
     THE_FRAME_RATE_A_DOCSTRING_RENDERS,
     "sample_rate",
     "sample_type",
@@ -70,9 +70,9 @@ pub(super) fn render_fields_and_pins(
         .chain(&descriptor.outputs)
         .find(|port| {
             port.annotations.as_ref().is_some_and(|annotations| {
-                annotations
-                    .keys()
-                    .any(|key| !ANNOTATIONS_OF_THE_STREAM_AN_OUTPUT_CARRIES.contains(&key.as_str()))
+                annotations.keys().any(|key| {
+                    !ANNOTATIONS_OF_THE_PROJECT_AN_OUTPUT_CARRIES.contains(&key.as_str())
+                })
             })
         })
     {

@@ -138,13 +138,13 @@ def audio_video_preview_view_ports(side: str) -> set[str]:
 
 
 @pytest.mark.parametrize(
-    "stream_document",
+    "comp_document",
     sorted((PROJECT_DIRECTORY / "streams").glob("*.comp.json")),
     ids=lambda path: path.name,
 )
-def test_each_stream_names_only_nodes_and_ports_the_project_brings(stream_document: Path):
-    graph = json.loads(stream_document.read_text())
-    assert stream_document.read_text() == json.dumps(graph, indent=2, sort_keys=True) + "\n"
+def test_each_comp_names_only_nodes_and_ports_the_project_brings(comp_document: Path):
+    graph = json.loads(comp_document.read_text())
+    assert comp_document.read_text() == json.dumps(graph, indent=2, sort_keys=True) + "\n"
     type_by_node_id = {node["id"]: node["type"] for node in graph["nodes"]}
     assert len(type_by_node_id) == len(graph["nodes"])
 

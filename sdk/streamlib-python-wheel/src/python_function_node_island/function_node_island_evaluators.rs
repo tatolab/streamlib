@@ -12,7 +12,7 @@ use streamlib::sdk::iceoryx2::{
     FunctionNodeIslandOutputValue, HelperProcessLossCountBoardWriter,
 };
 
-use crate::python_helper_stream_clock::helper_stream_clock_now_ns;
+use crate::python_helper_project_clock::helper_project_clock_now_ns;
 use crate::python_node_link_data_access::PythonNodeLinkDataAccess;
 
 use super::*;
@@ -28,7 +28,7 @@ pub(crate) struct FunctionNodeIslandEvaluatedInThisHelper {
     first_function_node_it_runs_as_python: Option<String>,
     reader_input_ports_its_links_from_outside_it_arrive_at: Vec<String>,
     pub(super) evaluation: Mutex<FunctionNodeIslandEvaluation>,
-    stream_clock_now_ns: Box<dyn Fn() -> i64 + Send + Sync>,
+    project_clock_now_ns: Box<dyn Fn() -> i64 + Send + Sync>,
 }
 
 impl FunctionNodeIslandEvaluatedAtEachRead for FunctionNodeIslandEvaluatedInThisHelper {
@@ -36,7 +36,7 @@ impl FunctionNodeIslandEvaluatedAtEachRead for FunctionNodeIslandEvaluatedInThis
         &self,
     ) -> Result<FunctionNodeIslandOutputForOneRead> {
         let mut evaluation = self.evaluation.lock();
-        let now_ns = (self.stream_clock_now_ns)();
+        let now_ns = (self.project_clock_now_ns)();
         if evaluation.last_evaluated_at_ns != Some(now_ns) {
             evaluation.evaluate_every_node_at(now_ns)?;
         }
@@ -108,13 +108,13 @@ pub(super) type FunctionNodeHandedOverByTheBootstrap = (
 
 /// An island member starts from its own initial state: no island calls a
 /// stateful node, so none resumes from a state its stream carries.
-const RESUMES_FROM_NO_STATE_ITS_STREAM_CARRIES: bool = false;
+const RESUMES_FROM_NO_STATE_ITS_PROJECT_CARRIES: bool = false;
 
 impl FunctionNodeIslandEvaluatedInThisHelper {
     pub(super) fn of_the_function_nodes_the_bootstrap_compiled(
         function_nodes: Vec<FunctionNodeHandedOverByTheBootstrap>,
         (island_output_node_index, island_output_index): (usize, usize),
-        stream_clock_now_ns: Box<dyn Fn() -> i64 + Send + Sync>,
+        project_clock_now_ns: Box<dyn Fn() -> i64 + Send + Sync>,
         call_breadcrumb_board_writer: Option<Arc<HelperProcessLossCountBoardWriter>>,
         how_it_carries_values_beyond_numbers: HowAFunctionNodeIslandCarriesValuesBeyondNumbers,
         where_it_notes_the_raises_of_its_function_nodes: WhereAnIslandNotesTheRaisesOfItsFunctionNodes,
@@ -244,7 +244,7 @@ impl FunctionNodeIslandEvaluatedInThisHelper {
                 config_value_indices_set_by_the_inputs_past_its_own,
                 where_each_input_takes_its_value_read.len(),
                 initial_state_values,
-                RESUMES_FROM_NO_STATE_ITS_STREAM_CARRIES,
+                RESUMES_FROM_NO_STATE_ITS_PROJECT_CARRIES,
                 output_count,
                 how_it_carries_its_values,
             )?;
@@ -323,7 +323,7 @@ impl FunctionNodeIslandEvaluatedInThisHelper {
                 call_breadcrumb_board_writer,
                 where_it_notes_the_raises_of_its_function_nodes,
             }),
-            stream_clock_now_ns,
+            project_clock_now_ns,
         })
     }
 }
@@ -387,7 +387,7 @@ impl FunctionNodeEvaluatedAsAStandaloneNode {
                 });
         let state_resumed_from =
             link_data_access.the_state_a_function_node_resumes_from(breadcrumb_number);
-        let resumes_from_the_state_its_stream_carries = !initial_state_values.is_empty()
+        let resumes_from_the_state_its_project_carries = !initial_state_values.is_empty()
             && state_resumed_from
                 .as_ref()
                 .is_some_and(|resumed| resumed.len() == initial_state_values.len());
@@ -398,7 +398,7 @@ impl FunctionNodeEvaluatedAsAStandaloneNode {
             config_value_indices_set_by_the_inputs_past_its_own,
             input_count,
             the_state_a_function_node_starts_from(initial_state_values, state_resumed_from),
-            resumes_from_the_state_its_stream_carries,
+            resumes_from_the_state_its_project_carries,
             output_count,
             &HowAFunctionNodeCarriesValuesBeyondNumbers {
                 outputs_that_may_hand_out_nothing,
@@ -435,7 +435,7 @@ impl FunctionNodeEvaluatedAsAStandaloneNode {
         python: Python<'py>,
         input_values: Vec<Bound<'py, PyAny>>,
     ) -> PyResult<Vec<Bound<'py, PyAny>>> {
-        let now_ns = helper_stream_clock_now_ns();
+        let now_ns = helper_project_clock_now_ns();
         let input_values = input_values
             .iter()
             .map(FunctionNodeValue::from_python)

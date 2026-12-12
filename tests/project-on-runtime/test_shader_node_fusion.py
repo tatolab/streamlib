@@ -21,7 +21,7 @@ from mcp.client.client import Client
 from mcp.client.stdio import StdioServerParameters
 from mcp.types import TextContent
 
-import shader_node_streams
+import shader_node_projects
 from conftest import PrivateMachineDirectories, TatolabdUnderTest
 from helper_process_observation import helper_process_ids_started_in
 from local_api_client import call_operation_tool_call
@@ -71,12 +71,12 @@ def blurred_chain_pixel_at_column(column: int) -> "list[int]":
     ]
 
 
-def run_the_stream_until_the_sink_reports(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]", stream
+def run_the_project_until_the_sink_reports(
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]", stream
 ) -> "tuple[dict[str, Any], dict[str, Any], str]":
     """Run `stream`, take the sink's first report and the live graph, then stop."""
-    tatolabd = start_tatolabd_running_stream(stream)
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    tatolabd = start_tatolabd_running_project(stream)
+    project_id = tatolabd.await_the_latest_project_loaded()
     report = tatolabd.await_marker("PROBE_RESULT")
     graph = tatolabd.local_api_client().graph(project=project_id)
     stderr_text = tatolabd.stderr_text
@@ -107,10 +107,10 @@ def assert_the_sink_read(report: "dict[str, Any]", pixel_at_column) -> None:
 
 
 def test_a_point_wise_chain_runs_as_one_kernel_in_one_submission_per_frame(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
-    report, graph, stderr_text = run_the_stream_until_the_sink_reports(
-        start_tatolabd_running_stream, shader_node_streams.point_wise_chain_fused
+    report, graph, stderr_text = run_the_project_until_the_sink_reports(
+        start_tatolabd_running_project, shader_node_projects.point_wise_chain_fused
     )
 
     for column in SAMPLED_COLUMNS:
@@ -133,11 +133,11 @@ def test_a_point_wise_chain_runs_as_one_kernel_in_one_submission_per_frame(
 
 
 def test_the_unfused_chain_writes_the_same_pixels_one_submission_per_node(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
-    report, graph, _ = run_the_stream_until_the_sink_reports(
-        start_tatolabd_running_stream,
-        shader_node_streams.point_wise_chain_unfused_by_a_second_reader_of_each_intermediate,
+    report, graph, _ = run_the_project_until_the_sink_reports(
+        start_tatolabd_running_project,
+        shader_node_projects.point_wise_chain_unfused_by_a_second_reader_of_each_intermediate,
     )
 
     for column in SAMPLED_COLUMNS:
@@ -151,11 +151,11 @@ def test_the_unfused_chain_writes_the_same_pixels_one_submission_per_node(
 
 
 def test_a_blur_in_the_middle_splits_the_chain_into_two_kernels_of_one_submission(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
-    report, graph, _ = run_the_stream_until_the_sink_reports(
-        start_tatolabd_running_stream,
-        shader_node_streams.chain_with_a_blur_in_the_middle,
+    report, graph, _ = run_the_project_until_the_sink_reports(
+        start_tatolabd_running_project,
+        shader_node_projects.chain_with_a_blur_in_the_middle,
     )
 
     assert_the_sink_read(report, blurred_chain_pixel_at_column)
@@ -250,12 +250,12 @@ def await_a_report_after(
 
 
 def test_a_live_edit_splitting_a_running_island_hands_its_host_the_new_group_without_a_stop(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
-    tatolabd = start_tatolabd_running_stream(
-        shader_node_streams.tint_into_invert_fused_publishing_until_stopped
+    tatolabd = start_tatolabd_running_project(
+        shader_node_projects.tint_into_invert_fused_publishing_until_stopped
     )
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_project_loaded()
     first_report = tatolabd.await_marker("PROBE_RESULT")
     assert "failure" not in first_report, first_report.get("failure")
     assert does_the_sink_read(first_report, tinted_then_inverted_pixel_at_column), (
@@ -302,12 +302,12 @@ def test_a_live_edit_splitting_a_running_island_hands_its_host_the_new_group_wit
 
 
 def test_a_live_link_fusing_two_running_islands_hands_the_host_the_new_group_without_a_stop(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
-    tatolabd = start_tatolabd_running_stream(
-        shader_node_streams.tint_and_invert_each_an_island_of_its_own_publishing_until_stopped
+    tatolabd = start_tatolabd_running_project(
+        shader_node_projects.tint_and_invert_each_an_island_of_its_own_publishing_until_stopped
     )
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_project_loaded()
     first_report = tatolabd.await_marker("PROBE_RESULT")
     assert "failure" not in first_report, first_report.get("failure")
     assert does_the_sink_read(first_report, inverted_pixel_at_column), first_report
@@ -359,12 +359,12 @@ def test_a_live_link_fusing_two_running_islands_hands_the_host_the_new_group_wit
 
 
 def test_a_shader_node_added_inside_a_playing_group_reaches_the_next_frames_keeping_every_node(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
-    tatolabd = start_tatolabd_running_stream(
-        shader_node_streams.tint_into_invert_fused_publishing_until_stopped
+    tatolabd = start_tatolabd_running_project(
+        shader_node_projects.tint_into_invert_fused_publishing_until_stopped
     )
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_project_loaded()
     first_report = tatolabd.await_marker("PROBE_RESULT")
     assert "failure" not in first_report, first_report.get("failure")
     assert does_the_sink_read(first_report, tinted_then_inverted_pixel_at_column), (
@@ -431,12 +431,12 @@ def test_a_shader_node_added_inside_a_playing_group_reaches_the_next_frames_keep
 
 
 def test_a_shader_node_removed_from_a_playing_group_leaves_the_next_frames_keeping_every_node(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
-    tatolabd = start_tatolabd_running_stream(
-        shader_node_streams.tint_into_swap_into_invert_fused_publishing_until_stopped
+    tatolabd = start_tatolabd_running_project(
+        shader_node_projects.tint_into_swap_into_invert_fused_publishing_until_stopped
     )
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_project_loaded()
     first_report = tatolabd.await_marker("PROBE_RESULT")
     assert "failure" not in first_report, first_report.get("failure")
     assert does_the_sink_read(
@@ -508,19 +508,19 @@ def await_the_fused_group(
         time.sleep(0.05)
 
 
-def test_a_viewer_of_a_fused_node_takes_it_out_of_its_group_until_it_closes_while_the_stream_plays(
+def test_a_viewer_of_a_fused_node_takes_it_out_of_its_group_until_it_closes_while_the_project_plays(
     runtime_unit: RuntimeUnitUnderTest,
     private_machine_directories: PrivateMachineDirectories,
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
     """A fused node writes no Image of its own, so a viewer of it takes it out of its group: it
     evaluates on its own while the viewer stays open, stays out while a viewer opens again soon
     after, and fuses again once none has read it for a moment. The sink
     reads the chain's pixels throughout, and every node keeps its id."""
-    tatolabd = start_tatolabd_running_stream(
-        shader_node_streams.tint_into_invert_fused_publishing_until_stopped
+    tatolabd = start_tatolabd_running_project(
+        shader_node_projects.tint_into_invert_fused_publishing_until_stopped
     )
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_project_loaded()
     first_report = tatolabd.await_marker("PROBE_RESULT")
     assert "failure" not in first_report, first_report.get("failure")
     local_api = tatolabd.local_api_client()

@@ -39,7 +39,7 @@ async fn tools_call_add_node_applies_the_node_live_and_answers_its_new_uuid_and_
             runtime,
             "add_node",
             json!({
-                "comp": STUB_STREAM_ASSET,
+                "comp": STUB_COMP_ASSET,
                 "type": "nodes.grayscale_effect:GrayscaleEffect",
                 "name": "Gray",
                 "mode": "live",
@@ -48,8 +48,8 @@ async fn tools_call_add_node_applies_the_node_live_and_answers_its_new_uuid_and_
         .await,
     );
 
-    let [streamlib_project_repository::StreamGraphOperation::AddNode { node, links }] =
-        &recorded_stream_graph_operations(&recorded)[..]
+    let [streamlib_project_repository::CompGraphOperation::AddNode { node, links }] =
+        &recorded_comp_graph_operations(&recorded)[..]
     else {
         panic!(
             "add_node reaches exactly one add, recorded {:?}",
@@ -87,7 +87,7 @@ async fn tools_call_add_node_carries_back_an_engine_refusal_in_its_own_words() {
         runtime,
         "add_node",
         json!({
-            "comp": STUB_STREAM_ASSET,
+            "comp": STUB_COMP_ASSET,
             "type": "nodes.grayscale_effect:GrayscaleEffect",
             "name": "gray",
             "mode": "live",
@@ -132,7 +132,7 @@ async fn a_transact_whose_live_add_the_engine_refuses_answers_the_engine_refusal
                 "mode": "live",
                 "operations": [{
                     "operation": "add_node",
-                    "comp": STUB_STREAM_ASSET,
+                    "comp": STUB_COMP_ASSET,
                     "type": "nodes.absent:Absent",
                     "name": "gray",
                 }],
@@ -148,14 +148,14 @@ async fn a_transact_whose_live_add_the_engine_refuses_answers_the_engine_refusal
 /// A committed edit is kept in the stream's graph document, so a stream whose directory
 /// holds no project is refused before anything is applied.
 #[tokio::test]
-async fn a_committed_edit_to_a_stream_whose_directory_holds_no_project_is_refused() {
+async fn a_committed_edit_to_a_comp_whose_directory_holds_no_project_is_refused() {
     let runtime = Arc::new(ControlPlaneMcpDispatchStubRuntime::new());
     let recorded = runtime.recorded_graph_mutations.clone();
 
     let body = tool_call_result(
         runtime,
         "add_node",
-        json!({ "comp": STUB_STREAM_ASSET, "type": "nodes.fx:Fx" }),
+        json!({ "comp": STUB_COMP_ASSET, "type": "nodes.fx:Fx" }),
     )
     .await;
 
@@ -174,7 +174,7 @@ async fn tools_call_add_node_without_a_name_answers_the_engines_name() {
         &tool_call_result(
             runtime,
             "add_node",
-            json!({ "comp": STUB_STREAM_ASSET, "type": "tatolab.moq:MoqTrackReceive", "mode": "live" }),
+            json!({ "comp": STUB_COMP_ASSET, "type": "tatolab.moq:MoqTrackReceive", "mode": "live" }),
         )
         .await,
     );
@@ -183,8 +183,8 @@ async fn tools_call_add_node_without_a_name_answers_the_engines_name() {
         crate::control_plane_stub_support::STUB_ADDED_NODE_NAME,
         "an unnamed node is answered with the name the engine gave it"
     );
-    let [streamlib_project_repository::StreamGraphOperation::AddNode { node, .. }] =
-        &recorded_stream_graph_operations(&recorded)[..]
+    let [streamlib_project_repository::CompGraphOperation::AddNode { node, .. }] =
+        &recorded_comp_graph_operations(&recorded)[..]
     else {
         panic!("expected one add, recorded {:?}", recorded.lock());
     };
@@ -204,7 +204,7 @@ async fn tools_call_add_node_refuses_an_argument_it_does_not_take() {
         runtime,
         "add_node",
         json!({
-            "comp": STUB_STREAM_ASSET,
+            "comp": STUB_COMP_ASSET,
             "type": "nodes.grayscale_effect:GrayscaleEffect",
             "display_name": "gray",
             "mode": "live",
@@ -225,7 +225,7 @@ async fn tools_call_connect_and_disconnect_name_each_end_by_its_nodes_uuid() {
     let recorded = runtime.recorded_graph_mutations.clone();
     let link_onto = |target_port: &str| {
         json!({
-            "comp": STUB_STREAM_ASSET,
+            "comp": STUB_COMP_ASSET,
             "source": { "node": STUB_CAMERA_NODE_UUID, "port": "video" },
             "target": { "node": STUB_EFFECT_NODE_UUID, "port": target_port },
             "mode": "live",
@@ -239,25 +239,25 @@ async fn tools_call_connect_and_disconnect_name_each_end_by_its_nodes_uuid() {
         &tool_call_result(runtime, "disconnect", link_onto("video_in")).await,
     );
 
-    let link_of = |target_port: &str| streamlib_project_repository::StreamGraphDocumentLink {
-        source: streamlib_project_repository::StreamGraphDocumentLinkEnd {
+    let link_of = |target_port: &str| streamlib_project_repository::CompGraphDocumentLink {
+        source: streamlib_project_repository::CompGraphDocumentLinkEnd {
             node: STUB_CAMERA_NODE_UUID.parse().unwrap(),
             port: "video".to_owned(),
             member: None,
         },
-        target: streamlib_project_repository::StreamGraphDocumentLinkEnd {
+        target: streamlib_project_repository::CompGraphDocumentLinkEnd {
             node: STUB_EFFECT_NODE_UUID.parse().unwrap(),
             port: target_port.to_owned(),
             member: None,
         },
     };
     assert_eq!(
-        recorded_stream_graph_operations(&recorded),
+        recorded_comp_graph_operations(&recorded),
         [
-            streamlib_project_repository::StreamGraphOperation::Connect {
+            streamlib_project_repository::CompGraphOperation::Connect {
                 link: link_of("mask")
             },
-            streamlib_project_repository::StreamGraphOperation::Disconnect {
+            streamlib_project_repository::CompGraphOperation::Disconnect {
                 link: link_of("video_in")
             },
         ]
@@ -282,13 +282,13 @@ async fn a_graph_tool_naming_a_node_by_its_name_or_an_absent_uuid_is_refused_nam
     for (tool_name, arguments, what_the_refusal_names) in [
         (
             "remove_node",
-            json!({ "comp": STUB_STREAM_ASSET, "node": "fx", "mode": "live" }),
+            json!({ "comp": STUB_COMP_ASSET, "node": "fx", "mode": "live" }),
             "`fx` is neither a node's UUID",
         ),
         (
             "connect",
             json!({
-                "comp": STUB_STREAM_ASSET,
+                "comp": STUB_COMP_ASSET,
                 "source": { "node": "camera", "port": "video" },
                 "target": { "node": STUB_EFFECT_NODE_UUID, "port": "video_in" },
                 "mode": "live",
@@ -297,7 +297,7 @@ async fn a_graph_tool_naming_a_node_by_its_name_or_an_absent_uuid_is_refused_nam
         ),
         (
             "set_node_input_value",
-            json!({ "comp": STUB_STREAM_ASSET, "node": absent_node_uuid, "input": "fps",
+            json!({ "comp": STUB_COMP_ASSET, "node": absent_node_uuid, "input": "fps",
                     "value": 60, "mode": "live" }),
             absent_node_uuid,
         ),
@@ -313,8 +313,8 @@ async fn a_graph_tool_naming_a_node_by_its_name_or_an_absent_uuid_is_refused_nam
     }
 }
 
-fn a_studio_at(position: [i64; 2]) -> streamlib_project_repository::StreamGraphNodeStudioFields {
-    streamlib_project_repository::StreamGraphNodeStudioFields {
+fn a_studio_at(position: [i64; 2]) -> streamlib_project_repository::CompGraphNodeStudioFields {
+    streamlib_project_repository::CompGraphNodeStudioFields {
         position: Some(position.map(Into::into)),
         ..Default::default()
     }
@@ -346,18 +346,18 @@ async fn each_node_edit_carries_what_the_node_held_before_it() {
         ("remove_node", json!({ "node": STUB_EFFECT_NODE_UUID })),
     ] {
         let mut arguments = arguments;
-        arguments["comp"] = json!(STUB_STREAM_ASSET);
+        arguments["comp"] = json!(STUB_COMP_ASSET);
         arguments["mode"] = json!("live");
         first_text_block_json(&tool_call_result(runtime.clone(), tool_name, arguments).await);
     }
 
     let camera: uuid::Uuid = STUB_CAMERA_NODE_UUID.parse().unwrap();
     let effect: uuid::Uuid = STUB_EFFECT_NODE_UUID.parse().unwrap();
-    let recorded = recorded_stream_graph_operations(&recorded);
-    use streamlib_project_repository::StreamGraphOperation;
+    let recorded = recorded_comp_graph_operations(&recorded);
+    use streamlib_project_repository::CompGraphOperation;
     assert_eq!(
         recorded[0],
-        StreamGraphOperation::SetNodeInputValue {
+        CompGraphOperation::SetNodeInputValue {
             member: None,
             node: camera,
             input: "fps".to_owned(),
@@ -367,7 +367,7 @@ async fn each_node_edit_carries_what_the_node_held_before_it() {
     );
     assert_eq!(
         recorded[1],
-        StreamGraphOperation::SetNodeInputValue {
+        CompGraphOperation::SetNodeInputValue {
             member: None,
             node: effect,
             input: "strength".to_owned(),
@@ -377,7 +377,7 @@ async fn each_node_edit_carries_what_the_node_held_before_it() {
     );
     assert_eq!(
         recorded[2],
-        StreamGraphOperation::RenameNode {
+        CompGraphOperation::RenameNode {
             node: effect,
             from: "fx".to_owned(),
             to: "glow".to_owned(),
@@ -385,13 +385,13 @@ async fn each_node_edit_carries_what_the_node_held_before_it() {
     );
     assert_eq!(
         recorded[3],
-        StreamGraphOperation::SetStudioFields {
+        CompGraphOperation::SetStudioFields {
             node: camera,
             from: Box::new(a_studio_at([0, 0])),
             to: Box::new(a_studio_at([4, 2])),
         }
     );
-    let StreamGraphOperation::RemoveNode { node, links } = &recorded[4] else {
+    let CompGraphOperation::RemoveNode { node, links } = &recorded[4] else {
         panic!("the last edit removes, recorded {recorded:?}");
     };
     assert_eq!(node.id, effect);
@@ -417,9 +417,9 @@ async fn transact_names_an_added_node_by_its_as_and_reverses_itself_when_refused
             json!({
                 "mode": "live",
                 "operations": [
-                    { "operation": "add_node", "comp": STUB_STREAM_ASSET,
+                    { "operation": "add_node", "comp": STUB_COMP_ASSET,
                       "type": "nodes.blur:Blur", "as": "blur" },
-                    { "operation": "connect", "comp": STUB_STREAM_ASSET,
+                    { "operation": "connect", "comp": STUB_COMP_ASSET,
                       "source": { "node": STUB_CAMERA_NODE_UUID, "port": "video" },
                       "target": { "node": "blur", "port": "video_in" } },
                 ],
@@ -441,20 +441,20 @@ async fn transact_names_an_added_node_by_its_as_and_reverses_itself_when_refused
         json!({
             "mode": "live",
             "operations": [
-                { "operation": "rename_node", "comp": STUB_STREAM_ASSET,
+                { "operation": "rename_node", "comp": STUB_COMP_ASSET,
                   "node": STUB_EFFECT_NODE_UUID, "name": "glow" },
-                { "operation": "remove_node", "comp": STUB_STREAM_ASSET,
+                { "operation": "remove_node", "comp": STUB_COMP_ASSET,
                   "node": "33333333-3333-4333-8333-333333333333" },
             ],
         }),
     )
     .await;
     assert_eq!(body["isError"], true, "body={body}");
-    use streamlib_project_repository::StreamGraphOperation;
+    use streamlib_project_repository::CompGraphOperation;
     let effect: uuid::Uuid = STUB_EFFECT_NODE_UUID.parse().unwrap();
     assert_eq!(
-        recorded_stream_graph_operations(&recorded),
-        [StreamGraphOperation::RenameNode {
+        recorded_comp_graph_operations(&recorded),
+        [CompGraphOperation::RenameNode {
             node: effect,
             from: "fx".to_owned(),
             to: "glow".to_owned()
@@ -476,9 +476,9 @@ async fn a_refused_graph_edit_answers_a_structured_refusal_naming_what_it_refuse
         json!({
             "mode": "live",
             "operations": [
-                { "operation": "rename_node", "comp": STUB_STREAM_ASSET,
+                { "operation": "rename_node", "comp": STUB_COMP_ASSET,
                   "node": STUB_EFFECT_NODE_UUID, "name": "glow" },
-                { "operation": "remove_node", "comp": STUB_STREAM_ASSET,
+                { "operation": "remove_node", "comp": STUB_COMP_ASSET,
                   "node": absent_node },
             ],
         }),
@@ -496,7 +496,7 @@ async fn a_refused_graph_edit_answers_a_structured_refusal_naming_what_it_refuse
         a_stub_holding_a_camera_linked_to_an_effect(),
         "connect",
         json!({
-            "comp": STUB_STREAM_ASSET, "mode": "live",
+            "comp": STUB_COMP_ASSET, "mode": "live",
             "source": { "node": absent_node, "port": "video" },
             "target": { "node": STUB_EFFECT_NODE_UUID, "port": "video_in" },
         }),
@@ -523,7 +523,7 @@ async fn a_graph_edit_under_a_blank_idempotency_key_is_refused() {
         runtime,
         "rename_node",
         json!({
-            "comp": STUB_STREAM_ASSET, "mode": "live", "node": STUB_EFFECT_NODE_UUID,
+            "comp": STUB_COMP_ASSET, "mode": "live", "node": STUB_EFFECT_NODE_UUID,
             "name": "glow", "idempotency_key": " ",
         }),
     )
@@ -544,13 +544,13 @@ async fn a_mutation_tool_with_malformed_arguments_is_a_tool_error_that_reaches_n
     for (tool_name, arguments, what_the_refusal_names) in [
         (
             "connect",
-            json!({ "comp": STUB_STREAM_ASSET, "source": { "node": STUB_CAMERA_NODE_UUID, "port": "video" } }),
+            json!({ "comp": STUB_COMP_ASSET, "source": { "node": STUB_CAMERA_NODE_UUID, "port": "video" } }),
             "target",
         ),
         (
             "connect",
             json!({
-                "comp": STUB_STREAM_ASSET,
+                "comp": STUB_COMP_ASSET,
                 "source": { "node": STUB_CAMERA_NODE_UUID, "port": "video" },
                 "target": { "node": STUB_EFFECT_NODE_UUID, "prot": "video_in" },
             }),
@@ -558,12 +558,12 @@ async fn a_mutation_tool_with_malformed_arguments_is_a_tool_error_that_reaches_n
         ),
         (
             "disconnect",
-            json!({ "comp": STUB_STREAM_ASSET, "link_id": "link-9" }),
+            json!({ "comp": STUB_COMP_ASSET, "link_id": "link-9" }),
             "link_id",
         ),
         (
             "remove_node",
-            json!({ "comp": STUB_STREAM_ASSET, "name": "fx" }),
+            json!({ "comp": STUB_COMP_ASSET, "name": "fx" }),
             "name",
         ),
         (

@@ -145,7 +145,7 @@ impl ProjectRelativeAssetPath {
 
     /// The name of the stream a graph document at this path holds: its file name without
     /// `.comp.json`.
-    pub fn stream_name(&self) -> &str {
+    pub fn comp_name(&self) -> &str {
         let file_name = self.file_name();
         file_name
             .strip_suffix(GRAPH_DOCUMENT_FILE_SUFFIX)
@@ -346,10 +346,8 @@ pub fn every_asset_uuid_the_project_holds(
     let mut asset_uuids: BTreeSet<Uuid> = read_every_asset_sidecar(project_directory)?
         .into_keys()
         .collect();
-    for stream_document in
-        crate::project_stream_document::project_stream_documents(project_directory)?
-    {
-        asset_uuids.insert(stream_document.stream_asset(project));
+    for comp_document in crate::project_comp_document::project_comp_documents(project_directory)? {
+        asset_uuids.insert(comp_document.comp_asset(project));
     }
     Ok(asset_uuids)
 }

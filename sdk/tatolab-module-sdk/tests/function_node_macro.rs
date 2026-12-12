@@ -204,7 +204,7 @@ fn a_stateless_function_node_declares_its_pins_and_its_result() {
     );
     assert!(declaration.config_fields.is_empty());
     assert!(declaration.state_fields.is_empty());
-    assert_eq!(declaration.stream_time_parameter, None);
+    assert_eq!(declaration.project_time_parameter, None);
     assert_eq!(declaration.state_parameter, None);
     assert_eq!(declaration.config_parameter, None);
     assert_eq!(
@@ -237,7 +237,7 @@ fn a_stateless_function_node_evaluates_through_its_entry() {
 fn a_stateful_function_node_declares_its_config_state_time_and_record_outputs() {
     let declaration = accumulate_function_node_declaration();
     assert_eq!(declaration.short_name, "Accumulate");
-    assert_eq!(declaration.stream_time_parameter, Some("now"));
+    assert_eq!(declaration.project_time_parameter, Some("now"));
     assert_eq!(declaration.state_parameter, Some("previous"));
     assert_eq!(declaration.config_parameter, Some("config"));
     assert_eq!(
@@ -399,7 +399,7 @@ fn a_declaration_reaches_python_as_the_dict_node_rust_function_reads() {
             declaration.evaluate_entry as usize
         );
         assert_eq!(
-            item("stream_time_parameter")
+            item("project_time_parameter")
                 .extract::<Option<String>>()
                 .unwrap(),
             Some("now".to_owned())

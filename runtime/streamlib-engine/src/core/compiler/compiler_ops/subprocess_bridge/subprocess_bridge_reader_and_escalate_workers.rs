@@ -388,7 +388,7 @@ fn release_the_kernel_an_unanswered_build_registered(
 
 /// Start the worker that answers the helper's native code over its own socket.
 pub(super) fn spawn_the_native_escalate_worker(
-    native_escalate_stream: UnixStream,
+    native_escalate_project: UnixStream,
     parent_side: Arc<ParentSideOfOneSubprocessBridgeSharedByItsThreads>,
     escalate_request_dispatch: EscalateRequestDispatch,
 ) -> Result<JoinHandle<()>> {
@@ -399,7 +399,7 @@ pub(super) fn spawn_the_native_escalate_worker(
         "native escalate worker",
         move || {
             native_escalate_worker_loop(
-                native_escalate_stream,
+                native_escalate_project,
                 &parent_side,
                 &escalate_request_dispatch,
             );
@@ -413,12 +413,12 @@ pub(super) fn spawn_the_native_escalate_worker(
 /// Only escalate requests travel here; any other frame is refused with an
 /// answer, so a native caller never waits on one that cannot come.
 fn native_escalate_worker_loop(
-    native_escalate_stream: UnixStream,
+    native_escalate_project: UnixStream,
     parent_side: &ParentSideOfOneSubprocessBridgeSharedByItsThreads,
     escalate_request_dispatch: &EscalateRequestDispatch,
 ) {
     let node_run_id = &parent_side.node_run_id;
-    let read_half = match native_escalate_stream.try_clone() {
+    let read_half = match native_escalate_project.try_clone() {
         Ok(read_half) => read_half,
         Err(clone_failure) => {
             tracing::warn!(
@@ -429,7 +429,7 @@ fn native_escalate_worker_loop(
         }
     };
     let mut reader = BufReader::new(read_half);
-    let mut writer = BufWriter::new(native_escalate_stream);
+    let mut writer = BufWriter::new(native_escalate_project);
     loop {
         let request = match read_frame(&mut reader) {
             Ok(request) => request,

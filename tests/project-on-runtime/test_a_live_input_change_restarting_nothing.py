@@ -17,13 +17,13 @@ from typing import Any
 
 import pytest
 
-from helper_placement_observation import StartTatolabdRunningStream
+from helper_placement_observation import StartTatolabdRunningProject
 from live_input_probe_nodes import (
     STUB_EXCLUSIVE_DEVICE_PATH_ENVIRONMENT_VARIABLE,
     StubExclusiveDevice,
 )
 from runtime_process_under_test import NOT_A_MARKER_LINE, MarkerLineParser
-from stream_runs_on_tatolabd import write_a_hand_written_graph_project
+from project_runs_on_tatolabd import write_a_hand_written_graph_project
 
 #: The probe, its `level` saved at 0.25, as the stream `main`'s one node.
 GRAPH_HOLDING_THE_PROBE = {
@@ -165,7 +165,7 @@ def test_a_second_holder_of_the_stub_device_is_refused_until_the_first_closes_it
 
 @pytest.mark.requires_gpu
 def test_an_input_of_a_python_node_set_through_transact_while_playing_restarts_nothing(
-    start_tatolabd_running_stream: StartTatolabdRunningStream, tmp_path: Path
+    start_tatolabd_running_project: StartTatolabdRunningProject, tmp_path: Path
 ):
     """Mental-revert: a set that rebuilds the probe reports a second setup, a teardown and a
     second open of its device, or reads the new level in another process; one held for a restart
@@ -173,7 +173,7 @@ def test_an_input_of_a_python_node_set_through_transact_while_playing_restarts_n
     project = write_a_hand_written_graph_project(
         tmp_path / "project", GRAPH_HOLDING_THE_PROBE
     )
-    tatolabd = start_tatolabd_running_stream(
+    tatolabd = start_tatolabd_running_project(
         project.tatolab_run,
         extra_environment={
             STUB_EXCLUSIVE_DEVICE_PATH_ENVIRONMENT_VARIABLE: str(
@@ -181,7 +181,7 @@ def test_an_input_of_a_python_node_set_through_transact_while_playing_restarts_n
             )
         },
     )
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_project_loaded()
     first_read = tatolabd.await_marker("PROBE_READ_LEVEL")
     assert first_read["level"] == pytest.approx(0.25), first_read
     local_api = tatolabd.local_api_client()
@@ -232,7 +232,7 @@ def test_an_input_of_a_python_node_set_through_transact_while_playing_restarts_n
 
 @pytest.mark.requires_gpu
 def test_a_node_written_as_one_function_rebuilds_only_what_read_an_input_set_while_playing(
-    start_tatolabd_running_stream: StartTatolabdRunningStream, tmp_path: Path
+    start_tatolabd_running_project: StartTatolabdRunningProject, tmp_path: Path
 ):
     """Mental-revert: a set that rebuilds the node runs its body again, in a new process; a
     helper that runs the body every frame reports it each frame; one that never closes what a
@@ -240,8 +240,8 @@ def test_a_node_written_as_one_function_rebuilds_only_what_read_an_input_set_whi
     project = write_a_hand_written_graph_project(
         tmp_path / "project", GRAPH_HOLDING_THE_NODE_FUNCTION
     )
-    tatolabd = start_tatolabd_running_stream(project.tatolab_run)
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    tatolabd = start_tatolabd_running_project(project.tatolab_run)
+    project_id = tatolabd.await_the_latest_project_loaded()
     first_read = tatolabd.await_marker("NODE_FUNCTION_READ_LEVEL")
     assert first_read["level"] == pytest.approx(0.25), first_read
     local_api = tatolabd.local_api_client()

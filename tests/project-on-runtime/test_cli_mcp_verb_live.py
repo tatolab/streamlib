@@ -29,8 +29,8 @@ from cli_launch_projects import NODE_READY_TIMEOUT_SECONDS
 from conftest import PrivateMachineDirectories, TatolabdUnderTest
 from local_api_client import each_comp_lifted_into_one_level
 from runtime_unit_under_test import REPOSITORY_ROOT, RuntimeUnitUnderTest
-from stream_runs_on_tatolabd import TatolabRunOfAProject
-from test_cli_launch import STREAM_WITH_ONE_TEST_PATTERN_SOURCE
+from project_runs_on_tatolabd import TatolabRunOfAProject
+from test_cli_launch import PROJECT_WITH_ONE_TEST_PATTERN_SOURCE
 
 pytestmark = pytest.mark.requires_gpu
 
@@ -64,13 +64,13 @@ def mcp_verb_command(runtime_unit: RuntimeUnitUnderTest) -> "list[str]":
     return [str(runtime_unit.tatolab_executable), "mcp"]
 
 
-def a_runtime_running_one_stream(
+def a_runtime_running_one_project(
     make_tatolab_project: "Callable[..., Path]",
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
 ) -> TatolabdUnderTest:
-    app_directory = make_tatolab_project({"stream.py": STREAM_WITH_ONE_TEST_PATTERN_SOURCE})
+    app_directory = make_tatolab_project({"stream.py": PROJECT_WITH_ONE_TEST_PATTERN_SOURCE})
     tatolabd = start_tatolabd()
-    tatolabd.run_stream(TatolabRunOfAProject(working_directory=app_directory)).await_loaded(
+    tatolabd.run_project(TatolabRunOfAProject(working_directory=app_directory)).await_loaded(
         timeout=NODE_READY_TIMEOUT_SECONDS
     )
     return tatolabd
@@ -94,8 +94,8 @@ def test_a_stdio_client_through_the_verb_reaches_the_runtimes_tools_and_resource
     make_tatolab_project: "Callable[..., Path]",
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
 ):
-    tatolabd = a_runtime_running_one_stream(make_tatolab_project, start_tatolabd)
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    tatolabd = a_runtime_running_one_project(make_tatolab_project, start_tatolabd)
+    project_id = tatolabd.await_the_latest_project_loaded()
     verb_command = mcp_verb_command(runtime_unit)
     verb = StdioServerParameters(
         command=verb_command[0],
@@ -110,10 +110,10 @@ def test_a_stdio_client_through_the_verb_reaches_the_runtimes_tools_and_resource
             graph_text = graph_result.content[0]
             assert isinstance(graph_text, TextContent), graph_result.content
             machine_graph = json.loads(graph_text.text)
-            (stream_graph,) = machine_graph["projects"]
+            (comp_graph,) = machine_graph["projects"]
             source_name = next(
                 graph_node["name"]
-                for graph_node in each_comp_lifted_into_one_level(stream_graph)["nodes"]
+                for graph_node in each_comp_lifted_into_one_level(comp_graph)["nodes"]
                 if graph_node["name"].startswith("testpatternsource")
             )
             resources = {
@@ -127,7 +127,7 @@ def test_a_stdio_client_through_the_verb_reaches_the_runtimes_tools_and_resource
                 "protocol_version": client.protocol_version,
                 "tool_names": [tool.name for tool in tools.tools],
                 "machine_graph": machine_graph,
-                "stream_graph": stream_graph,
+                "comp_graph": comp_graph,
                 "source_name": source_name,
                 "resources": resources,
             }
@@ -142,7 +142,7 @@ def test_a_stdio_client_through_the_verb_reaches_the_runtimes_tools_and_resource
     discovered = tatolabd.local_api_client().control_call("discover")
     assert discovered["contract_version"] == contract["info"]["x-contract-version"]
     assert discovered["operations"] == [method["name"] for method in contract["methods"]]
-    assert answered["stream_graph"]["project_id"] == project_id
+    assert answered["comp_graph"]["project_id"] == project_id
     assert answered["machine_graph"]["machine"], answered["machine_graph"]
     for uri, contents in answered["resources"].items():
         (document,) = contents
@@ -156,7 +156,7 @@ def test_closing_stdin_ends_the_verb_promptly(
     make_tatolab_project: "Callable[..., Path]",
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
 ):
-    a_runtime_running_one_stream(make_tatolab_project, start_tatolabd)
+    a_runtime_running_one_project(make_tatolab_project, start_tatolabd)
     verb = start_the_verb(runtime_unit, private_machine_directories.environment)
 
     started = time.monotonic()
@@ -173,7 +173,7 @@ def test_the_runtime_dying_ends_the_verb_non_zero_with_one_line_naming_its_socke
     make_tatolab_project: "Callable[..., Path]",
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
 ):
-    tatolabd = a_runtime_running_one_stream(make_tatolab_project, start_tatolabd)
+    tatolabd = a_runtime_running_one_project(make_tatolab_project, start_tatolabd)
     verb = start_the_verb(runtime_unit, private_machine_directories.environment)
     # Wait until the verb holds an open stream, so the kill lands on a live pipe.
     assert verb.stdin is not None

@@ -21,9 +21,9 @@ use super::helper_process_loss_count_board::{
     HelperProcessLossCountBoard, HelperProcessLossCountBoardWriter, inbound_link_slot_keys,
     output_port_keys,
 };
-use super::stream_clock_board::{
-    StreamClockBoard, StreamClockBoardPublishListener, StreamClockBoardReader,
-    stream_clock_board_publish_event_service_name,
+use super::project_clock_board::{
+    ProjectClockBoard, ProjectClockBoardPublishListener, ProjectClockBoardReader,
+    project_clock_board_publish_event_service_name,
 };
 use super::{
     DataChannelPayloadCacheLine, DataChannelSampleUserHeader, MAX_INPUT_PORT_BORROW_QUOTA,
@@ -43,8 +43,8 @@ use streamlib_ipc_types::{
     HelperProcessFunctionNodeCallBreadcrumbBoardEntry, HelperProcessFunctionNodeOverrunBoardEntry,
     HelperProcessFunctionNodeStateBoardEntry, HelperProcessLossCountBoardKey,
     HelperProcessNodeTimingsBoardEntry, HelperProcessStepProgressBoardEntry,
-    InboundLinkLossCountBoardSlot, OutputPortBagCountBoardEntry, StreamClockBoardEntry,
-    StreamClockBoardKey,
+    InboundLinkLossCountBoardSlot, OutputPortBagCountBoardEntry, ProjectClockBoardEntry,
+    ProjectClockBoardKey,
 };
 
 /// Nodes a channel or notify service admits per subscriber or notifier slot.
@@ -64,13 +64,13 @@ const LOSS_COUNT_BOARD_MAX_NODES: usize = 2 * ICEORYX2_NODES_ADMITTED_PER_PORT_S
 
 /// Readers a stream clock board admits: one per helper process the stream
 /// may hold at once.
-const STREAM_CLOCK_BOARD_MAX_READERS: usize = 256;
+const PROJECT_CLOCK_BOARD_MAX_READERS: usize = 256;
 
 /// Nodes a stream clock board admits: its engine's and every reader's, with
 /// the same headroom a channel gives each port slot for a node a crash left
 /// behind.
-const STREAM_CLOCK_BOARD_MAX_NODES: usize =
-    ICEORYX2_NODES_ADMITTED_PER_PORT_SLOT * (STREAM_CLOCK_BOARD_MAX_READERS + 1);
+const PROJECT_CLOCK_BOARD_MAX_NODES: usize =
+    ICEORYX2_NODES_ADMITTED_PER_PORT_SLOT * (PROJECT_CLOCK_BOARD_MAX_READERS + 1);
 
 /// Samples a channel publisher loans at once: every write loans, fills and sends
 /// one before the next.
@@ -458,19 +458,19 @@ impl Iceoryx2Node {
 
     /// Create the clock board a scaled or stepped stream publishes `initial`
     /// on, as its one writer.
-    pub fn create_stream_clock_board(
+    pub fn create_project_clock_board(
         &self,
         service_name: &str,
-        initial: StreamClockBoardEntry,
-    ) -> Result<StreamClockBoard> {
+        initial: ProjectClockBoardEntry,
+    ) -> Result<ProjectClockBoard> {
         let service = {
             let node = self.inner.lock();
             let iceoryx2_service_name = iceoryx2_service_name_of(service_name)?;
             node.service_builder(&iceoryx2_service_name)
-                .blackboard_creator::<StreamClockBoardKey>()
-                .max_readers(STREAM_CLOCK_BOARD_MAX_READERS)
-                .max_nodes(STREAM_CLOCK_BOARD_MAX_NODES)
-                .add::<StreamClockBoardEntry>(StreamClockBoardKey::STREAM_CLOCK, initial)
+                .blackboard_creator::<ProjectClockBoardKey>()
+                .max_readers(PROJECT_CLOCK_BOARD_MAX_READERS)
+                .max_nodes(PROJECT_CLOCK_BOARD_MAX_NODES)
+                .add::<ProjectClockBoardEntry>(ProjectClockBoardKey::PROJECT_CLOCK, initial)
                 .create()
                 .map_err(|refusal| {
                     Error::Runtime(format!(
@@ -479,7 +479,7 @@ impl Iceoryx2Node {
                 })?
         };
         let publish_event_service =
-            self.with_stream_clock_board_publish_event_service(service_name, |builder| {
+            self.with_project_clock_board_publish_event_service(service_name, |builder| {
                 builder.create().map_err(|refusal| {
                     Error::Runtime(format!(
                         "could not create the event each publish on the stream clock board \
@@ -487,16 +487,16 @@ impl Iceoryx2Node {
                     ))
                 })
             })??;
-        StreamClockBoard::writing(service_name.to_string(), service, publish_event_service)
+        ProjectClockBoard::writing(service_name.to_string(), service, publish_event_service)
     }
 
     /// Listen for each publish on the clock board a helper's stream published.
-    pub fn listen_for_each_stream_clock_board_publish(
+    pub fn listen_for_each_project_clock_board_publish(
         &self,
         board_service_name: &str,
-    ) -> Result<StreamClockBoardPublishListener> {
+    ) -> Result<ProjectClockBoardPublishListener> {
         let publish_event_service =
-            self.with_stream_clock_board_publish_event_service(board_service_name, |builder| {
+            self.with_project_clock_board_publish_event_service(board_service_name, |builder| {
                 builder.open().map_err(|refusal| {
                     Error::Runtime(format!(
                         "could not open the event each publish on the stream clock board \
@@ -514,7 +514,7 @@ impl Iceoryx2Node {
                  notifies refused this helper a listener: {refusal:?}"
                 ))
             })?;
-        Ok(StreamClockBoardPublishListener::listening(
+        Ok(ProjectClockBoardPublishListener::listening(
             listener,
             publish_event_service,
         ))
@@ -523,7 +523,7 @@ impl Iceoryx2Node {
     /// Hand `create_or_open` the builder of the event each publish on the clock
     /// board named `board_service_name` notifies, with the limits every opener
     /// presents.
-    fn with_stream_clock_board_publish_event_service<T>(
+    fn with_project_clock_board_publish_event_service<T>(
         &self,
         board_service_name: &str,
         create_or_open: impl FnOnce(
@@ -532,27 +532,27 @@ impl Iceoryx2Node {
     ) -> Result<T> {
         let node = self.inner.lock();
         let iceoryx2_service_name = iceoryx2_service_name_of(
-            &stream_clock_board_publish_event_service_name(board_service_name),
+            &project_clock_board_publish_event_service_name(board_service_name),
         )?;
         Ok(create_or_open(
             node.service_builder(&iceoryx2_service_name)
                 .event()
                 .max_notifiers(1)
-                .max_listeners(STREAM_CLOCK_BOARD_MAX_READERS)
-                .max_nodes(STREAM_CLOCK_BOARD_MAX_NODES),
+                .max_listeners(PROJECT_CLOCK_BOARD_MAX_READERS)
+                .max_nodes(PROJECT_CLOCK_BOARD_MAX_NODES),
         ))
     }
 
     /// Open the clock board a helper's stream published, as one of its readers.
-    pub fn open_stream_clock_board_reader(
+    pub fn open_project_clock_board_reader(
         &self,
         service_name: &str,
-    ) -> Result<StreamClockBoardReader> {
+    ) -> Result<ProjectClockBoardReader> {
         let service = {
             let node = self.inner.lock();
             let iceoryx2_service_name = iceoryx2_service_name_of(service_name)?;
             node.service_builder(&iceoryx2_service_name)
-                .blackboard_opener::<StreamClockBoardKey>()
+                .blackboard_opener::<ProjectClockBoardKey>()
                 .open()
                 .map_err(|refusal| {
                     Error::Runtime(format!(
@@ -561,7 +561,7 @@ impl Iceoryx2Node {
                     ))
                 })?
         };
-        StreamClockBoardReader::reading(service_name.to_string(), service)
+        ProjectClockBoardReader::reading(service_name.to_string(), service)
     }
 }
 

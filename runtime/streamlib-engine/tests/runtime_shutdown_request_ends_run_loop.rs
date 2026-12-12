@@ -3,12 +3,12 @@
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_stream_of_the_test_project_at;
+use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 use serial_test::serial;
 use streamlib::sdk::nodes::NodeSpec;
-use streamlib::sdk::runtime::{LoadedStreamInThisRuntime, Runner, RuntimeStatus};
+use streamlib::sdk::runtime::{LoadedProjectInThisRuntime, Runner, RuntimeStatus};
 use streamlib_engine::core::nodes::NODE_REGISTRY;
 use streamlib_engine::core::{Result, RuntimeContextFullAccess};
 
@@ -22,15 +22,15 @@ const SHUTDOWN_OBSERVED_WATCHDOG: Duration = Duration::from_secs(5);
 )]
 pub fn shutdown_requesting_test_node(ctx: &RuntimeContextFullAccess<'_>) -> Result<()> {
     ctx.runtime()
-        .request_this_streams_shutdown("integration test: the node decided the run is over")
+        .request_this_projects_shutdown("integration test: the node decided the run is over")
 }
 
-fn an_empty_stream_loaded_into(
+fn an_empty_project_loaded_into(
     runner: &Runner,
     project_directory: &std::path::Path,
-) -> Arc<LoadedStreamInThisRuntime> {
+) -> Arc<LoadedProjectInThisRuntime> {
     runner
-        .load_an_empty_stream(options_loading_a_stream_of_the_test_project_at(
+        .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
             project_directory,
             "main",
         ))
@@ -43,7 +43,7 @@ fn an_empty_stream_loaded_into(
 /// message.
 fn assert_the_wait_ends_before_the_watchdog(
     runner: &Arc<Runner>,
-    stream: &Arc<LoadedStreamInThisRuntime>,
+    stream: &Arc<LoadedProjectInThisRuntime>,
     what_requested_the_shutdown: &str,
     wait: impl FnOnce() -> Result<()> + Send + 'static,
 ) {
@@ -73,20 +73,20 @@ fn assert_the_wait_ends_before_the_watchdog(
         "the stream must run its normal teardown after {what_requested_the_shutdown}",
     );
     assert!(
-        runner.ids_of_the_loaded_streams().is_empty(),
+        runner.ids_of_the_loaded_projects().is_empty(),
         "a stream that ended must leave the stream table"
     );
 }
 
 #[test]
 #[serial]
-fn a_node_shutdown_request_ends_the_hosts_wait_on_its_stream() {
+fn a_node_shutdown_request_ends_the_hosts_wait_on_its_project() {
     NODE_REGISTRY.register::<ShutdownRequestingTestNode::Node>();
 
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
-    let stream = an_empty_stream_loaded_into(&runner, project_directory.path());
+    let stream = an_empty_project_loaded_into(&runner, project_directory.path());
     stream
         .add_node(NodeSpec::new(
             ShutdownRequestingTestNode::node_class_import_path(),
@@ -101,7 +101,7 @@ fn a_node_shutdown_request_ends_the_hosts_wait_on_its_stream() {
         &runner,
         &stream,
         "the node's shutdown request",
-        move || waiting_runner.wait_until_the_stream_ends(&waited_on),
+        move || waiting_runner.wait_until_the_project_ends(&waited_on),
     );
 }
 
@@ -113,10 +113,10 @@ fn a_request_issued_before_the_host_waits_still_ends_the_wait() {
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
-    let stream = an_empty_stream_loaded_into(&runner, project_directory.path());
+    let stream = an_empty_project_loaded_into(&runner, project_directory.path());
     stream.start().expect("stream start");
 
-    stream.ask_for_this_streams_shutdown("integration test: requested before the host waited");
+    stream.ask_for_this_projects_shutdown("integration test: requested before the host waited");
 
     let waiting_runner = Arc::clone(&runner);
     let waited_on = Arc::clone(&stream);
@@ -124,7 +124,7 @@ fn a_request_issued_before_the_host_waits_still_ends_the_wait() {
         &runner,
         &stream,
         "the request issued before the wait",
-        move || waiting_runner.wait_until_the_stream_ends(&waited_on),
+        move || waiting_runner.wait_until_the_project_ends(&waited_on),
     );
 }
 
@@ -143,10 +143,10 @@ fn a_machine_shutdown_requested_before_start_is_observed_by_the_signal_owners_wa
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
-    let stream = an_empty_stream_loaded_into(&runner, project_directory.path());
+    let stream = an_empty_project_loaded_into(&runner, project_directory.path());
 
     runner
-        .request_the_shutdown_of_every_loaded_stream(
+        .request_the_shutdown_of_every_loaded_project(
             "integration test: the host aborted before start()",
         )
         .expect("the machine's shutdown is requested");
@@ -160,7 +160,7 @@ fn a_machine_shutdown_requested_before_start_is_observed_by_the_signal_owners_wa
         move || {
             waiting_runner.run_owning_the_machine_shutdown_signals(|| {
                 waited_on.start()?;
-                waiting_runner.wait_until_the_stream_ends(&waited_on)
+                waiting_runner.wait_until_the_project_ends(&waited_on)
             })
         },
     );

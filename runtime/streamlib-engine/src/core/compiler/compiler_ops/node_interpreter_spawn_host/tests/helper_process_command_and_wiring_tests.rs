@@ -33,9 +33,9 @@ fn a_promoted_function_nodes_own_helper_reports_how_it_ran_it() {
             "a test double",
         ),
         &node,
-        &stream_environment_for_test(),
+        &project_environment_for_test(),
         Path::new(LEND_DIRECTORY_FOR_TEST),
-        the_stream_a_test_helper_belongs_to(),
+        the_project_a_test_helper_belongs_to(),
     )
     .unwrap();
 
@@ -78,9 +78,9 @@ fn a_promoted_function_node_feeding_a_setting_tells_its_helper_to_evaluate_it_at
                 "a test double",
             ),
             &node,
-            &stream_environment_for_test(),
+            &project_environment_for_test(),
             Path::new(LEND_DIRECTORY_FOR_TEST),
-            the_stream_a_test_helper_belongs_to(),
+            the_project_a_test_helper_belongs_to(),
         )
         .unwrap();
 
@@ -130,9 +130,9 @@ fn the_wiring_envelope_carries_the_mode_the_child_drives_its_node_in() {
             &descriptor,
             ExecutionConfig::new(child_execution),
             &node,
-            &stream_environment_for_test(),
+            &project_environment_for_test(),
             Path::new(LEND_DIRECTORY_FOR_TEST),
-            the_stream_a_test_helper_belongs_to(),
+            the_project_a_test_helper_belongs_to(),
         );
         assert_eq!(
             host.out_of_process_link_wiring()
@@ -226,7 +226,7 @@ fn a_link_held_during_a_setup_that_fails_is_refused_rather_than_left_pending() {
 /// bootstrap the lend directory holds, by path — never `-m`, never `-c`,
 /// never a fork, and never some other Python found on `PATH`.
 #[test]
-fn the_child_is_the_streams_interpreter_running_the_lent_bootstrap_by_path() {
+fn the_child_is_the_projects_interpreter_running_the_lent_bootstrap_by_path() {
     let command = spawn_host_for_test()
         .build_helper_process_command(
             "Rtest",
@@ -300,7 +300,7 @@ fn the_child_is_told_which_class_to_import_and_who_it_is() {
     assert_eq!(value_of(&environment, "STREAMLIB_PROJECT_ID"), Some("desk"));
     assert_eq!(
         value_of(&environment, "STREAMLIB_PROJECT_DIRECTORY"),
-        spawn_host.stream_environment.project_directory.to_str()
+        spawn_host.project_environment.project_directory.to_str()
     );
 }
 
@@ -539,17 +539,17 @@ fn only_the_variables_whose_names_begin_with_python_are_removed() {
 /// Asserted in a re-run of this test started with those variables,
 /// because the process running the tests carries none to inherit.
 #[test]
-fn every_inherited_python_variable_is_kept_from_a_stream_interpreter_and_its_python_path_is_the_lend_then_the_project()
+fn every_inherited_python_variable_is_kept_from_a_project_interpreter_and_its_python_path_is_the_lend_then_the_project()
  {
     if std::env::var_os(INHERITED_PYTHON_VARIABLES_CHILD_ENVIRONMENT_VARIABLE).is_some() {
-        assert_every_inherited_python_variable_is_kept_from_a_stream_interpreter();
+        assert_every_inherited_python_variable_is_kept_from_a_project_interpreter();
         return;
     }
 
     let re_run = Command::new(std::env::current_exe().unwrap())
         .args([
             "core::compiler::compiler_ops::node_interpreter_spawn_host::tests::helper_process_command_and_wiring_tests::\
-             every_inherited_python_variable_is_kept_from_a_stream_interpreter_and_its_python_path_is_the_lend_then_the_project",
+             every_inherited_python_variable_is_kept_from_a_project_interpreter_and_its_python_path_is_the_lend_then_the_project",
             "--exact",
             "--test-threads=1",
         ])
@@ -570,7 +570,7 @@ fn every_inherited_python_variable_is_kept_from_a_stream_interpreter_and_its_pyt
 }
 
 /// The re-run's half: the built commands, then a real child's environment.
-fn assert_every_inherited_python_variable_is_kept_from_a_stream_interpreter() {
+fn assert_every_inherited_python_variable_is_kept_from_a_project_interpreter() {
     for (name, value) in INHERITED_PYTHON_VARIABLES {
         assert_eq!(
             std::env::var(name).as_deref(),
@@ -594,7 +594,7 @@ fn assert_every_inherited_python_variable_is_kept_from_a_stream_interpreter() {
                 "my_app.filters:BlurNode",
             )
             .unwrap()],
-            &stream_environment_for_test(),
+            &project_environment_for_test(),
             Path::new(LEND_DIRECTORY_FOR_TEST),
         )
         .expect("the test directories hold no path-list separator");
@@ -620,7 +620,7 @@ fn assert_every_inherited_python_variable_is_kept_from_a_stream_interpreter() {
 
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
-    let started = stream_interpreter_command_in_its_project_directory(
+    let started = project_interpreter_command_in_its_project_directory(
         Path::new("/usr/bin/env"),
         project_directory.path(),
         Path::new(LEND_DIRECTORY_FOR_TEST),
@@ -657,7 +657,7 @@ fn assert_every_inherited_python_variable_is_kept_from_a_stream_interpreter() {
 #[test]
 fn a_project_directory_holding_the_path_list_separator_is_refused_by_name() {
     let refusal = node_interpreter_bootstrap_command(
-        &StreamEnvironment {
+        &ProjectEnvironment {
             project_directory: PathBuf::from("/home/someone/my:app"),
             interpreter: PathBuf::from("/home/someone/my:app/.venv/bin/python"),
         },

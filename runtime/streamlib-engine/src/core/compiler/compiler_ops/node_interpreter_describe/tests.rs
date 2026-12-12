@@ -10,11 +10,11 @@ use std::time::Instant;
 
 const GOOD_TYPE: &str = "my_app.filters:BlurNode";
 
-fn a_stream_whose_shutdown_is_not_requested() -> LoadedStreamAHelperProcessBelongsTo {
-    LoadedStreamAHelperProcessBelongsTo {
-        stream_tag: crate::core::runtime::LoadedStreamTag::next_in_this_process()
+fn a_project_whose_shutdown_is_not_requested() -> LoadedProjectAHelperProcessBelongsTo {
+    LoadedProjectAHelperProcessBelongsTo {
+        project_tag: crate::core::runtime::LoadedProjectTag::next_in_this_process()
             .expect("a fresh stream tag"),
-        shutdown_escalation: crate::core::runtime::ShutdownEscalationOfOneStream::default(),
+        shutdown_escalation: crate::core::runtime::ShutdownEscalationOfOneProject::default(),
     }
 }
 
@@ -26,7 +26,7 @@ fn import_path(path: &str) -> NodeClassImportPath {
 /// arguments, runs `body`, and exits however `body` does.
 struct StubNodeInterpreter {
     project_directory: tempfile::TempDir,
-    stream_environment: StreamEnvironment,
+    project_environment: ProjectEnvironment,
 }
 
 impl StubNodeInterpreter {
@@ -38,13 +38,13 @@ impl StubNodeInterpreter {
             &interpreter,
             &format!("#!/bin/sh\n{body}\n"),
         );
-        let stream_environment = StreamEnvironment {
+        let project_environment = ProjectEnvironment {
             project_directory: project_directory.path().to_path_buf(),
             interpreter,
         };
         Self {
             project_directory,
-            stream_environment,
+            project_environment,
         }
     }
 
@@ -53,26 +53,26 @@ impl StubNodeInterpreter {
         import_paths: &[&str],
         describe_bound: Duration,
     ) -> Result<Vec<PythonNodeDeclaration>> {
-        self.describe_in_the_stream(
+        self.describe_in_the_project(
             import_paths,
             describe_bound,
-            &a_stream_whose_shutdown_is_not_requested(),
+            &a_project_whose_shutdown_is_not_requested(),
         )
     }
 
-    fn describe_in_the_stream(
+    fn describe_in_the_project(
         &self,
         import_paths: &[&str],
         describe_bound: Duration,
-        the_stream_the_describe_belongs_to: &LoadedStreamAHelperProcessBelongsTo,
+        the_project_the_describe_belongs_to: &LoadedProjectAHelperProcessBelongsTo,
     ) -> Result<Vec<PythonNodeDeclaration>> {
         let import_paths: Vec<_> = import_paths.iter().map(|path| import_path(path)).collect();
         describe_node_types_in_a_node_interpreter_within(
             &import_paths,
-            &self.stream_environment,
+            &self.project_environment,
             Path::new("/opt/tatolab/lib/tatolab/lend"),
             describe_bound,
-            the_stream_the_describe_belongs_to,
+            the_project_the_describe_belongs_to,
             &|| false,
         )
         .and_then(NodeTypesOneDescribeAnswered::every_one_described)
@@ -311,7 +311,7 @@ fn an_interpreter_that_printed_no_document_refuses_every_type_naming_the_interpr
         [import_path(GOOD_TYPE), import_path("my_app.nodes:Sharpen")]
     );
     assert!(
-        refusal.contains(&stub.stream_environment.interpreter.display().to_string()),
+        refusal.contains(&stub.project_environment.interpreter.display().to_string()),
         "{refusal}"
     );
     assert!(
@@ -324,7 +324,7 @@ fn an_interpreter_that_printed_no_document_refuses_every_type_naming_the_interpr
 #[serial]
 fn an_interpreter_that_does_not_exist_refuses_every_type_saying_the_projects_venv_was_not_made() {
     let mut stub = StubNodeInterpreter::running("exit 0");
-    stub.stream_environment.interpreter = stub
+    stub.project_environment.interpreter = stub
         .project_directory
         .path()
         .join(".venv")
@@ -414,9 +414,9 @@ fn a_describe_past_its_bound_is_killed_with_its_group_and_refuses_every_type_nam
 #[serial]
 fn a_shutdown_requested_during_a_describe_kills_it_and_refuses_every_type_saying_so() {
     let stub = StubNodeInterpreter::running("sleep 30 &\nwait");
-    let the_stream = a_stream_whose_shutdown_is_not_requested();
+    let the_project = a_project_whose_shutdown_is_not_requested();
     let shutdown_requested_once_the_describe_has_started = {
-        let shutdown_escalation = the_stream.shutdown_escalation.clone();
+        let shutdown_escalation = the_project.shutdown_escalation.clone();
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(200));
             shutdown_escalation.raise_to_graceful();
@@ -424,10 +424,10 @@ fn a_shutdown_requested_during_a_describe_kills_it_and_refuses_every_type_saying
     };
     let started = Instant::now();
 
-    let refusal = match stub.describe_in_the_stream(
+    let refusal = match stub.describe_in_the_project(
         &[GOOD_TYPE],
         NODE_INTERPRETER_DESCRIBE_BOUND,
-        &the_stream,
+        &the_project,
     ) {
         Err(Error::NodeTypesNotDescribed {
             node_types,
@@ -459,10 +459,10 @@ fn a_describe_its_host_interrupts_is_killed_and_refuses_every_type_saying_so() {
 
     let refusal = match describe_node_types_in_a_node_interpreter_within(
         &[import_path(GOOD_TYPE)],
-        &stub.stream_environment,
+        &stub.project_environment,
         Path::new("/opt/tatolab/lib/tatolab/lend"),
         NODE_INTERPRETER_DESCRIBE_BOUND,
-        &a_stream_whose_shutdown_is_not_requested(),
+        &a_project_whose_shutdown_is_not_requested(),
         &|| started.elapsed() >= interrupted_after,
     ) {
         Err(Error::NodeTypesNotDescribed {
@@ -490,13 +490,13 @@ fn a_describe_its_host_interrupts_is_killed_and_refuses_every_type_saying_so() {
 fn a_project_directory_holding_the_path_list_separator_refuses_every_type_naming_it() {
     let refusal = describe_node_types_in_a_node_interpreter_within(
         &[import_path(GOOD_TYPE), import_path("my_app.nodes:Sharpen")],
-        &StreamEnvironment {
+        &ProjectEnvironment {
             project_directory: PathBuf::from("/home/someone/my:app"),
             interpreter: PathBuf::from("/home/someone/my:app/.venv/bin/python"),
         },
         Path::new("/opt/tatolab/lib/tatolab/lend"),
         NODE_INTERPRETER_DESCRIBE_BOUND,
-        &a_stream_whose_shutdown_is_not_requested(),
+        &a_project_whose_shutdown_is_not_requested(),
         &|| false,
     );
 
@@ -517,14 +517,14 @@ fn a_project_directory_holding_the_path_list_separator_refuses_every_type_naming
 }
 
 #[test]
-fn the_describe_command_carries_the_stream_environment_and_no_nodes_variables() {
-    let stream_environment = StreamEnvironment {
+fn the_describe_command_carries_the_project_environment_and_no_nodes_variables() {
+    let project_environment = ProjectEnvironment {
         project_directory: PathBuf::from("/home/someone/my_app"),
         interpreter: PathBuf::from("/home/someone/my_app/.venv/bin/python"),
     };
     let command = node_interpreter_describe_command(
         &[import_path(GOOD_TYPE), import_path("my_app.nodes:Sharpen")],
-        &stream_environment,
+        &project_environment,
         Path::new("/opt/tatolab/lib/tatolab/lend"),
     )
     .expect("the test directories hold no path-list separator");

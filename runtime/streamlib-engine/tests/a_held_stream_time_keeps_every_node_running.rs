@@ -18,9 +18,9 @@ use streamlib::sdk::graph::{InputLinkPortRef, OutputLinkPortRef};
 use streamlib::sdk::graph_snapshot::GraphSnapshot;
 use streamlib::sdk::iceoryx2::{InputMailboxes, OutputWriter};
 use streamlib::sdk::nodes::{NODE_REGISTRY, NodeSpec};
-use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_stream_of_the_test_project_at;
+use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
-use streamlib::sdk::runtime::{LoadedStreamInThisRuntime, Runner};
+use streamlib::sdk::runtime::{LoadedProjectInThisRuntime, Runner};
 use streamlib_engine::core::{ProjectClockSpec, Result, RuntimeContextLimitedAccess};
 
 /// Each message a sink took, by the sink's name: what it carried and its stamp.
@@ -112,8 +112,8 @@ fn load(
     runner: &Runner,
     project_directory: &Path,
     clock: ProjectClockSpec,
-) -> Result<Arc<LoadedStreamInThisRuntime>> {
-    runner.load_stream_from_graph_snapshot(
+) -> Result<Arc<LoadedProjectInThisRuntime>> {
+    runner.load_comp_from_graph_snapshot(
         &GraphSnapshot::from_graph_document(serde_json::json!({
             "project_id": "held",
             "clock": serde_json::to_value(clock).expect("a clock spec serializes"),
@@ -129,7 +129,7 @@ fn load(
             ],
         }))
         .expect("a graph document is a graph"),
-        options_loading_a_stream_of_the_test_project_at(project_directory, "held"),
+        options_loading_a_comp_of_the_test_project_at(project_directory, "held"),
     )
 }
 
@@ -157,9 +157,9 @@ fn wait_for(sink: &str, already: usize, more: usize) {
     }
 }
 
-fn a_held_streams_nodes_keep_running_and_carry_on_from_where_its_time_stood(
+fn a_held_projects_nodes_keep_running_and_carry_on_from_where_its_time_stood(
     clock: ProjectClockSpec,
-    stream_seconds_per_machine_second: f64,
+    project_seconds_per_machine_second: f64,
 ) {
     register_the_test_nodes();
     MESSAGES_TAKEN.lock().clear();
@@ -172,8 +172,8 @@ fn a_held_streams_nodes_keep_running_and_carry_on_from_where_its_time_stood(
     wait_for("ticks", 0, 5);
     wait_for("frames", 0, 5);
 
-    stream.set_its_stream_time_held(true);
-    assert!(stream.stream_time_is_held());
+    stream.set_its_project_time_held(true);
+    assert!(stream.project_time_is_held());
     let ticks_at_the_hold = taken_by("ticks").len();
     let frames_at_the_hold = taken_by("frames").len();
     // A message written as the hold landed may still be on its way.
@@ -221,8 +221,8 @@ fn a_held_streams_nodes_keep_running_and_carry_on_from_where_its_time_stood(
     let held_for = Duration::from_secs(1);
     std::thread::sleep(held_for);
     let released_at = Instant::now();
-    stream.set_its_stream_time_held(false);
-    assert!(!stream.stream_time_is_held());
+    stream.set_its_project_time_held(false);
+    assert!(!stream.project_time_is_held());
     let ticks_at_the_release = taken_by("ticks").len();
     wait_for("ticks", ticks_at_the_release, 3);
     let ticks_released_from = taken_by("ticks").len();
@@ -240,16 +240,16 @@ fn a_held_streams_nodes_keep_running_and_carry_on_from_where_its_time_stood(
         );
     }
     let released = &ticks[ticks_released_from..];
-    let stream_ns_since =
-        |machine: Duration| (machine.as_nanos() as f64 * stream_seconds_per_machine_second) as i64;
+    let project_ns_since =
+        |machine: Duration| (machine.as_nanos() as f64 * project_seconds_per_machine_second) as i64;
     let at_most_the_released_time_passed =
-        stream_ns_since(first_released_tick_seen_after + Duration::from_millis(20));
+        project_ns_since(first_released_tick_seen_after + Duration::from_millis(20));
     assert!(
         released[0].1 > held_at && released[0].1 - held_at <= at_most_the_released_time_passed,
         "released, stream time carries on from where it was held, advancing no further than \
          the time since the release ({at_most_the_released_time_passed} ns), not by the \
          {} ns held: held at {held_at}, then {:?}",
-        stream_ns_since(held_for),
+        project_ns_since(held_for),
         released
     );
     assert!(
@@ -260,8 +260,8 @@ fn a_held_streams_nodes_keep_running_and_carry_on_from_where_its_time_stood(
 
 #[test]
 #[serial]
-fn a_real_time_streams_nodes_keep_running_while_its_time_is_held() {
-    a_held_streams_nodes_keep_running_and_carry_on_from_where_its_time_stood(
+fn a_real_time_projects_nodes_keep_running_while_its_time_is_held() {
+    a_held_projects_nodes_keep_running_and_carry_on_from_where_its_time_stood(
         ProjectClockSpec::Real,
         1.0,
     );
@@ -269,8 +269,8 @@ fn a_real_time_streams_nodes_keep_running_while_its_time_is_held() {
 
 #[test]
 #[serial]
-fn a_slow_motion_streams_nodes_keep_running_while_its_time_is_held() {
-    a_held_streams_nodes_keep_running_and_carry_on_from_where_its_time_stood(
+fn a_slow_motion_projects_nodes_keep_running_while_its_time_is_held() {
+    a_held_projects_nodes_keep_running_and_carry_on_from_where_its_time_stood(
         ProjectClockSpec::Scaled {
             scale: 0.5,
             step_ns: 10_000_000,

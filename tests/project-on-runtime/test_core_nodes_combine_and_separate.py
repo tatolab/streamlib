@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 
 from conftest import TatolabdUnderTest
-from stream_runs_on_tatolabd import (
+from project_runs_on_tatolabd import (
     TatolabRunOfAProject,
     write_the_project_file_unless_there,
 )
@@ -96,7 +96,7 @@ def a_constant(name: str, value: float) -> "dict[str, Any]":
     return a_node(name, CONSTANT_NODE_TYPE, {"pin_type": {"type": "float"}, "value": value})
 
 
-def a_stream_of_numbers_through_the_combine_nodes() -> "dict[str, Any]":
+def a_project_of_numbers_through_the_combine_nodes() -> "dict[str, Any]":
     nodes = [
         a_constant("red", 0.2),
         a_constant("green", 0.4),
@@ -136,7 +136,7 @@ def a_stream_of_numbers_through_the_combine_nodes() -> "dict[str, Any]":
 
 
 def test_numbers_wired_through_the_combine_nodes_drive_a_color_and_a_vector_of_two(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
     tmp_path: Path,
 ):
     project_directory = tmp_path / "a-mix"
@@ -148,12 +148,12 @@ def test_numbers_wired_through_the_combine_nodes_drive_a_color_and_a_vector_of_t
     (project_directory / "nodes" / "__init__.py").write_text("", encoding="utf-8")
     (project_directory / "nodes" / "levels.py").write_text(NODES_OF_THE_PROJECT, encoding="utf-8")
     (project_directory / "comps" / "main.comp.json").write_text(
-        json.dumps(a_stream_of_numbers_through_the_combine_nodes(), indent=2) + "\n",
+        json.dumps(a_project_of_numbers_through_the_combine_nodes(), indent=2) + "\n",
         encoding="utf-8",
     )
 
-    tatolabd = start_tatolabd_running_stream(TatolabRunOfAProject(working_directory=project_directory))
-    ended_load = tatolabd.stream_runs[-1].action_once_ended(timeout=PROJECT_LOAD_TIMEOUT_SECONDS)
+    tatolabd = start_tatolabd_running_project(TatolabRunOfAProject(working_directory=project_directory))
+    ended_load = tatolabd.project_runs[-1].action_once_ended(timeout=PROJECT_LOAD_TIMEOUT_SECONDS)
     assert ended_load["state"] == "done", ended_load
     [listed] = tatolabd.local_api_client().list_open_projects()
     assert listed["failed_because"] is None, listed

@@ -13,8 +13,8 @@ use crate::core::graph::{
     ThreadHandleComponent, WhyTheNodeLeaves,
 };
 use crate::core::nodes::NodeState;
-use crate::core::pubsub::{LoadedStreamIdentity, RuntimeEvent};
-use crate::core::runtime::TeardownProgressNoteOfOneStream;
+use crate::core::pubsub::{LoadedProjectIdentity, RuntimeEvent};
+use crate::core::runtime::TeardownProgressNoteOfOneProject;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NodeThreadKind {
@@ -103,16 +103,16 @@ impl std::fmt::Display for DescriptionOfTheAbandonedNodeThreads<'_> {
 
 pub(crate) fn stop_node_threads_signaling_every_thread_before_joining_any(
     graph_arc: &Arc<RwLock<Graph>>,
-    the_stream_the_nodes_belong_to: &LoadedStreamIdentity,
+    the_project_the_nodes_belong_to: &LoadedProjectIdentity,
     node_run_ids: &[NodeRunId],
     budgets: NodeThreadJoinBudgets,
     is_shutdown_forced: impl Fn() -> bool,
-    teardown_progress_note: &TeardownProgressNoteOfOneStream,
+    teardown_progress_note: &TeardownProgressNoteOfOneProject,
     abandoned_node_threads: &Mutex<Vec<AbandonedNodeThreadStillRunning>>,
 ) -> Vec<NodeDisplayNameAndId> {
     let mut signaled_threads = Vec::with_capacity(node_run_ids.len());
     for node_run_id in node_run_ids {
-        the_stream_the_nodes_belong_to.publish_on_this_streams_topic(
+        the_project_the_nodes_belong_to.publish_on_this_projects_topic(
             RuntimeEvent::CompilerWillDestroyNode {
                 node_run_id: node_run_id.clone(),
             },
@@ -159,20 +159,20 @@ pub(crate) fn stop_node_threads_signaling_every_thread_before_joining_any(
         abandoned_nodes.len(),
         &format!(
             "removing nodes from the project `{}`",
-            the_stream_the_nodes_belong_to.project_id
+            the_project_the_nodes_belong_to.project_id
         ),
-        &the_stream_the_nodes_belong_to.project_id,
+        &the_project_the_nodes_belong_to.project_id,
     );
     abandoned_nodes
 }
 
 pub(crate) fn remove_nodes_signaling_every_thread_before_joining_any(
     graph_arc: &Arc<RwLock<Graph>>,
-    the_stream_the_nodes_belong_to: &LoadedStreamIdentity,
+    the_project_the_nodes_belong_to: &LoadedProjectIdentity,
     nodes_and_why_each_leaves: &[(NodeRunId, WhyTheNodeLeaves)],
     budgets: NodeThreadJoinBudgets,
     is_shutdown_forced: impl Fn() -> bool,
-    teardown_progress_note: &TeardownProgressNoteOfOneStream,
+    teardown_progress_note: &TeardownProgressNoteOfOneProject,
     abandoned_node_threads: &Mutex<Vec<AbandonedNodeThreadStillRunning>>,
 ) -> Result<Vec<NodeDisplayNameAndId>> {
     let node_run_ids: Vec<NodeRunId> = nodes_and_why_each_leaves
@@ -181,7 +181,7 @@ pub(crate) fn remove_nodes_signaling_every_thread_before_joining_any(
         .collect();
     let abandoned_nodes = stop_node_threads_signaling_every_thread_before_joining_any(
         graph_arc,
-        the_stream_the_nodes_belong_to,
+        the_project_the_nodes_belong_to,
         &node_run_ids,
         budgets,
         is_shutdown_forced,
@@ -206,7 +206,7 @@ pub(crate) fn remove_nodes_signaling_every_thread_before_joining_any(
                 continue;
             }
         }
-        the_stream_the_nodes_belong_to.publish_on_this_streams_topic(
+        the_project_the_nodes_belong_to.publish_on_this_projects_topic(
             RuntimeEvent::CompilerDidDestroyNode {
                 node_run_id: node_run_id.clone(),
             },
@@ -227,7 +227,7 @@ fn join_every_signaled_node_thread_within_its_budget(
     signaled_threads: Vec<SignaledNodeThread>,
     budgets: NodeThreadJoinBudgets,
     is_shutdown_forced: impl Fn() -> bool,
-    teardown_progress_note: &TeardownProgressNoteOfOneStream,
+    teardown_progress_note: &TeardownProgressNoteOfOneProject,
 ) -> Vec<AbandonedNodeThreadStillRunning> {
     let waiting_began = Instant::now();
     let mut shutdown_forced_at: Option<Instant> = None;
@@ -417,10 +417,10 @@ mod tests {
         let abandoned_node_threads = Mutex::new(Vec::new());
         let abandoned = remove_nodes_signaling_every_thread_before_joining_any(
             &graph_arc,
-            &LoadedStreamIdentity {
+            &LoadedProjectIdentity {
                 runtime_id: "node-thread-shutdown-test".to_string(),
                 project_id: "main".to_string(),
-                stream_tag: crate::core::runtime::LoadedStreamTag::numbered_for_a_test(1),
+                project_tag: crate::core::runtime::LoadedProjectTag::numbered_for_a_test(1),
             },
             &node_run_ids
                 .iter()
@@ -428,7 +428,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             budgets,
             is_shutdown_forced,
-            &TeardownProgressNoteOfOneStream::default(),
+            &TeardownProgressNoteOfOneProject::default(),
             &abandoned_node_threads,
         )
         .expect("the removal completes");

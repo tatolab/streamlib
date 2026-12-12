@@ -14,16 +14,16 @@ from collections.abc import Callable
 
 import pytest
 
-import mip_chain_floor_streams
+import mip_chain_floor_projects
 from runtime_process_under_test import RuntimeProcessUnderTest
 
 
 def run_probe(
-    start_tatolabd_running_stream: "Callable[..., RuntimeProcessUnderTest]", stream
+    start_tatolabd_running_project: "Callable[..., RuntimeProcessUnderTest]", stream
 ) -> dict:
     """One stream, one observation dict, or a failure carrying the probe's own
     traceback."""
-    tatolabd = start_tatolabd_running_stream(stream)
+    tatolabd = start_tatolabd_running_project(stream)
     observation = tatolabd.await_marker("PROBE_RESULT")
     # The test's runtimes share one machine root, and a runtime opens every
     # project the root records at its start: forgotten, this probe's project
@@ -54,18 +54,18 @@ def run_probe(
 
 @pytest.mark.requires_gpu
 def test_a_python_drawn_checkerboard_floor_is_an_even_gray_far_away_through_its_chain(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """The far rows through the filled chain are halfway between the checks
     and even; the same rows from level 0 alone are noise, which is what proves
     the chain, not the scene, made them even."""
     filtered = run_probe(
-        start_tatolabd_running_stream,
-        mip_chain_floor_streams.floor_through_the_chain_read_downstream,
+        start_tatolabd_running_project,
+        mip_chain_floor_projects.floor_through_the_chain_read_downstream,
     )
     aliased = run_probe(
-        start_tatolabd_running_stream,
-        mip_chain_floor_streams.floor_from_level_zero_read_downstream,
+        start_tatolabd_running_project,
+        mip_chain_floor_projects.floor_from_level_zero_read_downstream,
     )
 
     assert filtered["shape"][:2] == [256, 256], filtered["shape"]
@@ -95,11 +95,11 @@ def test_a_python_drawn_checkerboard_floor_is_an_even_gray_far_away_through_its_
 
 @pytest.mark.requires_gpu
 def test_a_fill_sampler_or_level_draw_that_cannot_be_is_refused_by_name(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     observed = run_probe(
-        start_tatolabd_running_stream,
-        mip_chain_floor_streams.mip_chain_refusal_probe_alone,
+        start_tatolabd_running_project,
+        mip_chain_floor_projects.mip_chain_refusal_probe_alone,
     )
 
     assert "has one mip level" in observed["fill_of_one_level"], observed[

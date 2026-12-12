@@ -111,7 +111,7 @@ fn the_refusal_of_a_top_level_graph_input_saved_with(settings: serde_json::Value
     }))
     .and_then(|graph| {
         graph.with_graph_interface_resolved(
-            GraphInterfaceLevel::TheStreamsTopLevel,
+            GraphInterfaceLevel::TheCompsTopLevel,
             &the_pin_type_no_linked_port_states,
         )
     })

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use serde::Serialize;
 
 use super::OutputWriterInner;
-use crate::core::context::stream_time_now_ns_on;
+use crate::core::context::project_time_now_ns_on;
 use crate::core::descriptors::PortStreamFacts;
 use crate::core::error::{Error, Result};
 use crate::core::graph::cast_exposed_name_to_url_safe;
@@ -81,9 +81,9 @@ impl OutputWriter {
         }
     }
 
-    pub fn stream_time_now_ns(&self) -> i64 {
+    pub fn project_time_now_ns(&self) -> i64 {
         self.host_inner().map_or_else(
-            || stream_time_now_ns_on(None),
+            || project_time_now_ns_on(None),
             OutputWriterInner::implicit_stamp_now_ns,
         )
     }

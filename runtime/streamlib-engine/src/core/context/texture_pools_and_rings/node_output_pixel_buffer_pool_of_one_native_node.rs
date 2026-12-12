@@ -13,7 +13,7 @@ use crate::core::context::texture_pools_and_rings::node_output_surface_pool::{
     NodeOutputSurfacePool, NodeOutputSurfacePoolHandOff, NodeOutputSurfacePoolRefusedLentSlot,
 };
 use crate::core::rhi::{PixelBuffer, PixelFormat, PublishedPixelBufferFrameId};
-use crate::core::runtime::LoadedStreamTag;
+use crate::core::runtime::LoadedProjectTag;
 use streamlib_ipc_types::GpuPoolSlotFrameDescriptorBody;
 
 /// How many frames a native node's output pool keeps in rotation before it
@@ -39,7 +39,7 @@ pub struct NodeOutputPixelBufferPoolOfOneNativeNode {
     node_run_id_of_the_owning_node: String,
     /// The stream the node runs in, which every slot it borrows is attributed
     /// to; `None` for a node the engine's own context serves.
-    loaded_stream_the_owning_node_runs_in: Option<LoadedStreamTag>,
+    loaded_project_the_owning_node_runs_in: Option<LoadedProjectTag>,
     output_pool_of_the_current_shape: Option<(
         PixelBufferPoolKey,
         NodeOutputSurfacePool<PixelBufferPoolSlot>,
@@ -51,13 +51,13 @@ pub struct NodeOutputPixelBufferPoolOfOneNativeNode {
 impl NodeOutputPixelBufferPoolOfOneNativeNode {
     pub(in crate::core::context) fn new(
         node_run_id_of_the_owning_node: &str,
-        loaded_stream_the_owning_node_runs_in: Option<LoadedStreamTag>,
+        loaded_project_the_owning_node_runs_in: Option<LoadedProjectTag>,
         shared_pixel_buffer_pool_manager: Arc<PixelBufferPoolManager>,
         engines_own_surface_store: Arc<OnceLock<SurfaceStore>>,
     ) -> Self {
         Self {
             node_run_id_of_the_owning_node: node_run_id_of_the_owning_node.to_string(),
-            loaded_stream_the_owning_node_runs_in,
+            loaded_project_the_owning_node_runs_in,
             output_pool_of_the_current_shape: None,
             shared_pixel_buffer_pool_manager,
             engines_own_surface_store,
@@ -82,7 +82,7 @@ impl NodeOutputPixelBufferPoolOfOneNativeNode {
         self.hand_back_the_output_pool_of_another_shape(shape);
         let Self {
             node_run_id_of_the_owning_node,
-            loaded_stream_the_owning_node_runs_in,
+            loaded_project_the_owning_node_runs_in,
             output_pool_of_the_current_shape,
             shared_pixel_buffer_pool_manager,
             engines_own_surface_store,
@@ -119,7 +119,7 @@ impl NodeOutputPixelBufferPoolOfOneNativeNode {
 
         let lent_slot = shared_pixel_buffer_pool_manager.lend_a_slot_to_a_native_node_output_pool(
             shape,
-            *loaded_stream_the_owning_node_runs_in,
+            *loaded_project_the_owning_node_runs_in,
         )?;
         match output_pool.hand_off_a_slot_its_lender_already_republished(lent_slot) {
             Ok(handed_off_slot) => Ok(NativeNodeOutputPixelBufferFrame {

@@ -92,7 +92,7 @@ async fn send_request_over_the_local_api_socket(
     local_api_socket_path: &Path,
     request: Request<LocalApiHttpRequestBody>,
 ) -> Result<Response<Incoming>, LocalApiHttpRequestFailure> {
-    let local_api_stream = tokio::net::UnixStream::connect(local_api_socket_path)
+    let local_api_project = tokio::net::UnixStream::connect(local_api_socket_path)
         .await
         .map_err(|connect_failure| {
             local_api_unreachable(
@@ -101,7 +101,7 @@ async fn send_request_over_the_local_api_socket(
             )
         })?;
     let (mut request_sender, local_api_connection) =
-        hyper::client::conn::http1::handshake(TokioIo::new(local_api_stream))
+        hyper::client::conn::http1::handshake(TokioIo::new(local_api_project))
             .await
             .map_err(|handshake_failure| {
                 local_api_unreachable(
@@ -135,7 +135,7 @@ async fn send_request_over_the_local_api_socket(
 #[derive(Debug)]
 pub(crate) struct UpgradedLocalApiMcpStdioStream {
     /// The socket, carrying MCP's stdio framing both ways.
-    pub(crate) local_api_stream: tokio::net::UnixStream,
+    pub(crate) local_api_project: tokio::net::UnixStream,
     /// What hyper read past the `101`'s head before handing the socket back.
     pub(crate) bytes_streamed_behind_the_response_head: Bytes,
 }
@@ -210,7 +210,7 @@ pub(crate) async fn upgrade_local_api_connection_to_mcp_stdio(
             LocalApiMcpStdioUpgradeFailure::UpgradedOverAnotherIo
         })?;
     Ok(UpgradedLocalApiMcpStdioStream {
-        local_api_stream: upgraded_connection_parts.io.into_inner(),
+        local_api_project: upgraded_connection_parts.io.into_inner(),
         bytes_streamed_behind_the_response_head: upgraded_connection_parts.read_buf,
     })
 }
@@ -392,12 +392,12 @@ mod mcp_stdio_upgrade_tests {
                 &scripted_local_api_socket.local_api_socket_path,
                 async |upgraded| {
                     let UpgradedLocalApiMcpStdioStream {
-                        mut local_api_stream,
+                        mut local_api_project,
                         bytes_streamed_behind_the_response_head,
                     } = upgraded.unwrap();
-                    local_api_stream.write_all(b"go on\n").await.unwrap();
+                    local_api_project.write_all(b"go on\n").await.unwrap();
                     let mut read_from_the_socket = Vec::new();
-                    local_api_stream
+                    local_api_project
                         .read_to_end(&mut read_from_the_socket)
                         .await
                         .unwrap();

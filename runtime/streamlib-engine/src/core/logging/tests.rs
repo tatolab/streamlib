@@ -11,8 +11,8 @@ use std::time::Duration;
 use serial_test::serial;
 use streamlib_runtime_client_contract::runtime_log_event::{LogLevel, SCHEMA_VERSION, Source};
 
-use crate::core::logging::one_stream_log_file_written_on_a_test_thread::{
-    OneStreamLogFileWrittenOnThisTestThread, STREAM_NAME_OF_A_TEST_STREAM_LOG,
+use crate::core::logging::one_project_log_file_written_on_a_test_thread::{
+    COMP_NAME_OF_A_TEST_COMP_LOG, OneProjectLogFileWrittenOnThisTestThread,
     read_every_record_of_a_jsonl_log,
 };
 use crate::core::logging::{
@@ -31,13 +31,13 @@ fn reset_for_test() {
 
 #[test]
 #[serial]
-fn a_streams_jsonl_file_is_created_as_its_route_opens() {
+fn a_projects_jsonl_file_is_created_as_its_route_opens() {
     reset_for_test();
     let tmp = crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
 
     let runtime_id = "Rtest1";
     let config = StreamlibLoggingConfig::for_runtime("test");
-    let logging = OneStreamLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
+    let logging = OneProjectLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
 
     tracing::info!(pipeline_id = "p1", node_run_id = "pr1", "hi");
 
@@ -53,7 +53,7 @@ fn a_streams_jsonl_file_is_created_as_its_route_opens() {
     assert!(
         events.iter().any(|e| e.message == "hi"
             && e.runtime_id == "Rtest1"
-            && e.project_id.as_deref() == Some(STREAM_NAME_OF_A_TEST_STREAM_LOG)
+            && e.project_id.as_deref() == Some(COMP_NAME_OF_A_TEST_COMP_LOG)
             && e.source == Source::Rust
             && e.pipeline_id.as_deref() == Some("p1")
             && e.node_run_id.as_deref() == Some("pr1")
@@ -72,7 +72,7 @@ fn stdout_mirror_suppressed_by_quiet_env_keeps_jsonl() {
 
     let runtime_id = "RtestQ";
     let config = StreamlibLoggingConfig::for_runtime("test");
-    let logging = OneStreamLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
+    let logging = OneProjectLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
 
     tracing::info!("still-writes-to-jsonl");
 
@@ -96,7 +96,7 @@ fn drop_triggers_flush_and_persists() {
 
     let runtime_id = "RtestDrop";
     let config = StreamlibLoggingConfig::for_runtime("test");
-    let logging = OneStreamLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
+    let logging = OneProjectLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
 
     for i in 0..50u64 {
         tracing::info!(i, "drop-flush-line");
@@ -137,7 +137,7 @@ fn time_triggered_flush_writes_without_size_trigger() {
             ..LoggingTunables::default()
         },
     };
-    let logging = OneStreamLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
+    let logging = OneProjectLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
 
     tracing::info!("single-line-timed-flush");
     std::thread::sleep(Duration::from_millis(250));
@@ -160,7 +160,7 @@ fn origin_fields_round_trip_via_event_fields() {
 
     let runtime_id = "RtestOrigin";
     let config = StreamlibLoggingConfig::for_runtime("test");
-    let logging = OneStreamLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
+    let logging = OneProjectLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
 
     tracing::info!(
         pipeline_id = "pl-42",
@@ -214,7 +214,7 @@ fn panic_hook_best_effort_flush() {
             ..LoggingTunables::default()
         },
     };
-    let logging = OneStreamLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
+    let logging = OneProjectLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
 
     // Simulated panic-hook path: the caller requests a best-effort
     // flush before the panic unwinds.
@@ -256,7 +256,8 @@ fn hot_path_is_not_blocked_on_io() {
             ..LoggingTunables::default()
         },
     };
-    let _logging = OneStreamLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
+    let _logging =
+        OneProjectLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
 
     const N: u32 = 10_000;
     let start = std::time::Instant::now();
@@ -303,7 +304,7 @@ fn rust_println_captured_via_fd_redirect() {
         intercept_stdio: true,
         tunables: LoggingTunables::default(),
     };
-    let logging = OneStreamLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
+    let logging = OneProjectLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
 
     // Dup fd 1 so the File wrapper owns a separate fd we can close
     // on drop without touching the interceptor's fd 1.
@@ -346,7 +347,7 @@ fn rust_c_printf_via_libc_captured() {
         intercept_stdio: true,
         tunables: LoggingTunables::default(),
     };
-    let logging = OneStreamLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
+    let logging = OneProjectLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
 
     unsafe {
         let bytes = b"hi-from-libc\n";
@@ -391,7 +392,7 @@ fn intercept_stdio_off_in_tests() {
         intercept_stdio: false,
         tunables: LoggingTunables::default(),
     };
-    let logging = OneStreamLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
+    let logging = OneProjectLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
 
     unsafe {
         let bytes = b"off-bypass-interceptor\n";
@@ -432,7 +433,7 @@ fn intercepted_fd2_uses_channel_fd2() {
         intercept_stdio: true,
         tunables: LoggingTunables::default(),
     };
-    let logging = OneStreamLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
+    let logging = OneProjectLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
 
     unsafe {
         let bytes = b"stderr-interception-line\n";
@@ -479,7 +480,7 @@ fn no_redirect_loop_when_mirror_enabled() {
         intercept_stdio: true,
         tunables: LoggingTunables::default(),
     };
-    let logging = OneStreamLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
+    let logging = OneProjectLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
 
     tracing::info!("unique-loop-token-xyz123");
 
@@ -524,7 +525,7 @@ fn reader_thread_shuts_down_on_runtime_drop() {
         intercept_stdio: true,
         tunables: LoggingTunables::default(),
     };
-    let logging = OneStreamLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
+    let logging = OneProjectLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
 
     // Put the readers through at least one wake-up so we're verifying
     // shutdown from a live-reader state, not a fresh-spawn state.
@@ -565,7 +566,7 @@ fn trace_compiled_out_in_release() {
 
     let runtime_id = "RtestTraceStrip";
     let config = StreamlibLoggingConfig::for_runtime("test");
-    let logging = OneStreamLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
+    let logging = OneProjectLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
 
     tracing::trace!("trace-release-stripped-token");
     tracing::debug!("debug-release-default-token");
@@ -619,7 +620,7 @@ fn debug_lives_in_release_default() {
 
     let runtime_id = "RtestDebugLive";
     let config = StreamlibLoggingConfig::for_runtime("test");
-    let logging = OneStreamLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
+    let logging = OneProjectLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
 
     tracing::debug!("debug-default-must-survive");
 
@@ -649,7 +650,7 @@ fn strip_debug_logging_feature_strips_debug() {
 
     let runtime_id = "RtestDebugStrip";
     let config = StreamlibLoggingConfig::for_runtime("test");
-    let logging = OneStreamLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
+    let logging = OneProjectLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
 
     tracing::debug!("debug-feature-stripped-token");
     tracing::info!("info-feature-keeps-token");
@@ -700,7 +701,7 @@ fn warn_and_error_never_stripped() {
 
     let runtime_id = "RtestWarnErr";
     let config = StreamlibLoggingConfig::for_runtime("test");
-    let logging = OneStreamLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
+    let logging = OneProjectLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
 
     tracing::warn!("warn-never-stripped-token");
     tracing::error!("error-never-stripped-token");
@@ -750,7 +751,7 @@ fn burst_surfaces_dropped_counter_record() {
             ..LoggingTunables::default()
         },
     };
-    let logging = OneStreamLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
+    let logging = OneProjectLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
 
     for i in 0..5_000u64 {
         tracing::info!(i, "burst-line");
@@ -773,7 +774,7 @@ fn burst_surfaces_dropped_counter_record() {
 
 #[test]
 #[serial]
-fn a_stream_logging_past_its_rotation_threshold_keeps_every_retained_record_whole() {
+fn a_project_logging_past_its_rotation_threshold_keeps_every_retained_record_whole() {
     reset_for_test();
     let tmp = crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
 
@@ -791,7 +792,7 @@ fn a_stream_logging_past_its_rotation_threshold_keeps_every_retained_record_whol
             retain_segments: Some(1000),
         },
     };
-    let logging = OneStreamLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
+    let logging = OneProjectLogFileWrittenOnThisTestThread::install(config, runtime_id, tmp.path());
 
     const EVENT_COUNT: u64 = 2_000;
     for i in 0..EVENT_COUNT {
@@ -830,7 +831,7 @@ fn a_stream_logging_past_its_rotation_threshold_keeps_every_retained_record_whol
 /// the pretty mirror only.
 #[test]
 #[serial]
-fn a_closed_stream_log_holds_every_record_queued_before_the_close_and_none_after() {
+fn a_closed_project_log_holds_every_record_queued_before_the_close_and_none_after() {
     reset_for_test();
     let tmp = crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
     let config = StreamlibLoggingConfig {
@@ -839,7 +840,7 @@ fn a_closed_stream_log_holds_every_record_queued_before_the_close_and_none_after
         ..StreamlibLoggingConfig::for_runtime("test")
     };
     let logging =
-        OneStreamLogFileWrittenOnThisTestThread::install(config, "RtestClose", tmp.path());
+        OneProjectLogFileWrittenOnThisTestThread::install(config, "RtestClose", tmp.path());
     let path = logging.jsonl_log_path();
 
     for i in 0..200u64 {
@@ -871,7 +872,7 @@ fn a_closed_stream_log_holds_every_record_queued_before_the_close_and_none_after
 /// the sync lands in the project's log.
 #[test]
 #[serial]
-fn a_synced_stream_log_holds_every_line_its_helpers_wrote_before_their_pipes_ended() {
+fn a_synced_project_log_holds_every_line_its_helpers_wrote_before_their_pipes_ended() {
     reset_for_test();
     let tmp = crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
     let config = StreamlibLoggingConfig {
@@ -880,7 +881,7 @@ fn a_synced_stream_log_holds_every_line_its_helpers_wrote_before_their_pipes_end
         ..StreamlibLoggingConfig::for_runtime("test")
     };
     let logging =
-        OneStreamLogFileWrittenOnThisTestThread::install(config, "RtestPipeEnd", tmp.path());
+        OneProjectLogFileWrittenOnThisTestThread::install(config, "RtestPipeEnd", tmp.path());
     let path = logging.jsonl_log_path();
 
     let (helper_pipe_read_end, mut helper_pipe_write_end) =

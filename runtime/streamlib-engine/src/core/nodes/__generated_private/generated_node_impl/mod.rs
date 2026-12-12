@@ -12,7 +12,7 @@ use crate::core::execution::ProcessExecution;
 use crate::core::graph::{HowItsHelpersRanAFunctionNode, HowOneReadersHelperRanEachFunctionNode};
 use crate::core::machine_global_unique_name::mint_machine_global_unique_name_suffix;
 use crate::core::nodes::{OutOfProcessLinkWireOutcome, OutOfProcessLinkWireReply};
-use crate::core::runtime::FunctionNodeStatesCarriedForOneStream;
+use crate::core::runtime::FunctionNodeStatesCarriedForOneProject;
 use crate::iceoryx2::{HelperPlacedNodeLossCounts, Iceoryx2Node};
 use serde_json::Value as JsonValue;
 
@@ -402,7 +402,7 @@ pub struct OutOfProcessLinkWiringEnvelope {
     /// The stream's function-node states, which the current spawn's board
     /// writes; `None` before any spawn of a far side calling a stateful node.
     function_node_states_its_far_side_writes:
-        Mutex<Option<Arc<FunctionNodeStatesCarriedForOneStream>>>,
+        Mutex<Option<Arc<FunctionNodeStatesCarriedForOneProject>>>,
 }
 
 impl std::fmt::Debug for OutOfProcessLinkWiringEnvelope {
@@ -481,7 +481,7 @@ impl OutOfProcessLinkWiringEnvelope {
     ) -> Result<JsonValue> {
         self.create_the_loss_count_board_for_this_helper_spawn_on(
             ctx.host_base().iceoryx2_node(),
-            ctx.host_base().this_streams_function_node_states(),
+            ctx.host_base().this_projects_function_node_states(),
             node_run_id,
             output_port_names,
         )
@@ -490,7 +490,7 @@ impl OutOfProcessLinkWiringEnvelope {
     pub(crate) fn create_the_loss_count_board_for_this_helper_spawn_on(
         &self,
         iceoryx2_node: &Iceoryx2Node,
-        function_node_states: &Arc<FunctionNodeStatesCarriedForOneStream>,
+        function_node_states: &Arc<FunctionNodeStatesCarriedForOneProject>,
         node_run_id: &str,
         output_port_names: Vec<String>,
     ) -> Result<JsonValue> {

@@ -332,13 +332,13 @@ fn test_bitstream_data_start_code() {
 #[test]
 fn test_bitstream_data_stream_markers() {
     let mut bs = BitstreamData::new(16);
-    assert_eq!(bs.get_stream_markers_count(), 0);
-    bs.add_stream_marker(10);
-    bs.add_stream_marker(20);
-    assert_eq!(bs.get_stream_markers_count(), 2);
-    assert_eq!(bs.stream_markers(), &[10, 20]);
-    bs.reset_stream_markers();
-    assert_eq!(bs.get_stream_markers_count(), 0);
+    assert_eq!(bs.get_project_markers_count(), 0);
+    bs.add_project_marker(10);
+    bs.add_project_marker(20);
+    assert_eq!(bs.get_project_markers_count(), 2);
+    assert_eq!(bs.project_markers(), &[10, 20]);
+    bs.reset_project_markers();
+    assert_eq!(bs.get_project_markers_count(), 0);
 }
 
 #[test]

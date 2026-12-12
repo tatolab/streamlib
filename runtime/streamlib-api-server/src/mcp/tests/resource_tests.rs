@@ -21,14 +21,14 @@ fn the_instructions_say_what_pending_and_error_mean() {
 }
 
 async fn listed_resources_result(
-    runtime: Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
+    runtime: Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
 ) -> Value {
     let (_served, client) = connected_mcp_client(runtime).await;
     wire_outcome(client.list_resources(None).await).unwrap()
 }
 
 async fn listed_resource_templates_result(
-    runtime: Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
+    runtime: Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
 ) -> Value {
     let (_served, client) = connected_mcp_client(runtime).await;
     wire_outcome(client.list_resource_templates(None).await).unwrap()
@@ -75,7 +75,7 @@ async fn resources_list_names_the_live_graph_and_the_actions_under_way() {
 /// The graph resource is every loaded stream's graph under the runtime's
 /// name, rendered at each read.
 #[tokio::test]
-async fn the_graph_resource_renders_every_loaded_streams_graph_as_it_stands_at_each_read() {
+async fn the_graph_resource_renders_every_loaded_comps_graph_as_it_stands_at_each_read() {
     let runtime = Arc::new(ControlPlaneMcpDispatchStubRuntime::new());
     let exported_graph = runtime.exported_graph.clone();
 

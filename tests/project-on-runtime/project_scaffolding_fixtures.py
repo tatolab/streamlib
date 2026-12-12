@@ -16,7 +16,7 @@ import pytest
 from conftest import TatolabdUnderTest
 from node_module_whose_describe_holds_the_load import NodeModuleWhoseDescribeHoldsTheLoad
 from runtime_unit_under_test import SUITE_VENV_PREFIX
-from stream_runs_on_tatolabd import write_the_graph_documents_the_stream_py_compiles_to
+from project_runs_on_tatolabd import write_the_graph_documents_the_comp_py_compiles_to
 
 
 @pytest.fixture
@@ -53,7 +53,7 @@ def make_tatolab_project(tmp_path: Path) -> "Callable[..., Path]":
             project_file.parent.mkdir(parents=True, exist_ok=True)
             project_file.write_text(text, encoding="utf-8")
         if "stream.py" in (files or {}):
-            write_the_graph_documents_the_stream_py_compiles_to(project_directory)
+            write_the_graph_documents_the_comp_py_compiles_to(project_directory)
         return project_directory
 
     return make

@@ -18,7 +18,7 @@ use streamlib::sdk::nodes::{
     NODE_REGISTRY, NodeTypePortsDescribedOnTheWire, the_descriptor_of_a_constant,
     the_node_types_of_the_graph_itself,
 };
-use streamlib::sdk::runtime::OperationsOnTheStreamsLoadedInThisRuntime;
+use streamlib::sdk::runtime::OperationsOnTheProjectsLoadedInThisRuntime;
 use streamlib_control_contract::{
     ControlOperation, DescribeNodeTypes, DescribeNodeTypesRequest, ListNodeTypes,
     ListNodeTypesRequest, ListPinTypes, ListPinTypesRequest, the_suggested_call,
@@ -56,7 +56,7 @@ impl ControlOperationDispatcher {
             .the_project_in(ListPinTypes::METHOD_NAME, project_directory.clone())
             .await?;
         let conversions: Vec<PinTypeConversionListed> = self
-            .the_conversions_the_projects_loaded_streams_resolve(project)
+            .the_conversions_the_projects_loaded_projects_resolve(project)
             .await?
             .into_values()
             .map(|conversion| PinTypeConversionListed {
@@ -115,7 +115,7 @@ impl ControlOperationDispatcher {
             )
             .await?;
         let described = self
-            .the_node_types_the_projects_loaded_streams_described(the_project_of(&listing)?)
+            .the_node_types_the_projects_loaded_projects_described(the_project_of(&listing)?)
             .await?;
         let ProjectNodeTypesReadFromSource {
             project_directory,
@@ -172,7 +172,7 @@ impl ControlOperationDispatcher {
             )
             .await?;
         let described = self
-            .the_node_types_the_projects_loaded_streams_described(the_project_of(&listing)?)
+            .the_node_types_the_projects_loaded_projects_described(the_project_of(&listing)?)
             .await?;
         let read_from_source: BTreeMap<&str, (&NodeTypeSourceOrigin, &NodeTypeReadFromSource)> =
             listing
@@ -244,21 +244,22 @@ impl ControlOperationDispatcher {
     /// The conversion each node type the project's loaded streams resolve states, as each
     /// stream's link verdict reads them, by type: the native ones when no stream is loaded, and
     /// a type two streams resolve the first's.
-    async fn the_conversions_the_projects_loaded_streams_resolve(
+    async fn the_conversions_the_projects_loaded_projects_resolve(
         &self,
         project: Uuid,
     ) -> Result<BTreeMap<String, PinConversion>, ControlOperationRefusal> {
-        let operations_on_the_loaded_streams = Arc::clone(&self.operations_on_the_loaded_streams);
+        let operations_on_the_loaded_projects = Arc::clone(&self.operations_on_the_loaded_projects);
         tokio::task::spawn_blocking(move || {
             let mut conversions: BTreeMap<String, PinConversion> = NODE_REGISTRY
                 .pin_conversions()
                 .iter()
                 .map(|conversion| (conversion.node_type.to_string(), conversion.clone()))
                 .collect();
-            for stream in the_loaded_streams_of(operations_on_the_loaded_streams.as_ref(), project)
+            for stream in
+                the_loaded_projects_of(operations_on_the_loaded_projects.as_ref(), project)
             {
-                for conversion in operations_on_the_loaded_streams
-                    .pin_conversions_of_the_stream_a_call_names(&stream)
+                for conversion in operations_on_the_loaded_projects
+                    .pin_conversions_of_the_comp_a_call_names(&stream)
                     .unwrap_or_else(|_| Arc::from([]))
                     .iter()
                 {
@@ -277,14 +278,14 @@ impl ControlOperationDispatcher {
 
     /// Every node type the loaded streams of `project` described in their own interpreter,
     /// those its installed modules declare among them; none while no stream of it is loaded.
-    async fn the_node_types_the_projects_loaded_streams_described(
+    async fn the_node_types_the_projects_loaded_projects_described(
         &self,
         project: Uuid,
     ) -> Result<NodeTypesDescribedInTheProjectsInterpreter, ControlOperationRefusal> {
-        let operations_on_the_loaded_streams = Arc::clone(&self.operations_on_the_loaded_streams);
+        let operations_on_the_loaded_projects = Arc::clone(&self.operations_on_the_loaded_projects);
         tokio::task::spawn_blocking(move || {
-            the_node_types_described_in_the_interpreter_of_each_stream_of(
-                operations_on_the_loaded_streams.as_ref(),
+            the_node_types_described_in_the_interpreter_of_each_project_of(
+                operations_on_the_loaded_projects.as_ref(),
                 project,
             )
         })
@@ -297,18 +298,18 @@ impl ControlOperationDispatcher {
 
 /// The node types each loaded stream of `project` described in its own interpreter, a stream
 /// unloaded while they are read left out.
-fn the_node_types_described_in_the_interpreter_of_each_stream_of(
-    operations_on_the_loaded_streams: &dyn OperationsOnTheStreamsLoadedInThisRuntime,
+fn the_node_types_described_in_the_interpreter_of_each_project_of(
+    operations_on_the_loaded_projects: &dyn OperationsOnTheProjectsLoadedInThisRuntime,
     project: Uuid,
 ) -> NodeTypesDescribedInTheProjectsInterpreter {
     let mut described = NodeTypesDescribedInTheProjectsInterpreter::new();
-    for stream in the_loaded_streams_of(operations_on_the_loaded_streams, project) {
+    for stream in the_loaded_projects_of(operations_on_the_loaded_projects, project) {
         let stream = stream.as_str();
-        let in_its_interpreter = operations_on_the_loaded_streams
-            .node_types_described_in_the_interpreter_of_the_stream_a_call_names(stream)
+        let in_its_interpreter = operations_on_the_loaded_projects
+            .node_types_described_in_the_interpreter_of_the_project_a_call_names(stream)
             .unwrap_or_default();
-        let from_its_installed_modules = operations_on_the_loaded_streams
-            .node_types_installed_modules_declare_in_the_stream_a_call_names(stream)
+        let from_its_installed_modules = operations_on_the_loaded_projects
+            .node_types_installed_modules_declare_in_the_comp_a_call_names(stream)
             .unwrap_or_default()
             .into_iter()
             .map(|(descriptor, _)| descriptor);
@@ -325,16 +326,16 @@ fn the_node_types_described_in_the_interpreter_of_each_stream_of(
 }
 
 /// The id of each stream of `project` this runtime lists.
-fn the_loaded_streams_of(
-    operations_on_the_loaded_streams: &dyn OperationsOnTheStreamsLoadedInThisRuntime,
+fn the_loaded_projects_of(
+    operations_on_the_loaded_projects: &dyn OperationsOnTheProjectsLoadedInThisRuntime,
     project: Uuid,
 ) -> Vec<String> {
-    operations_on_the_loaded_streams
+    operations_on_the_loaded_projects
         .list_open_projects()
         .into_iter()
         .filter(|listing| {
             listing
-                .stream_location
+                .project_location
                 .as_ref()
                 .is_some_and(|location| location.project == project)
         })

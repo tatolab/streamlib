@@ -45,11 +45,11 @@ fn a_tagged_union_a_reference_and_a_fixed_length_array_keep_their_shape() {
         typescript_type_of(
             &json!({ "oneOf": [
                 { "type": "object", "properties": { "operation": { "const": "add_node", "type": "string" } }, "required": ["operation"] },
-                { "$ref": "#/components/schemas/StreamGraphActionLinkEnd" }
+                { "$ref": "#/components/schemas/CompGraphActionLinkEnd" }
             ] }),
             0
         ),
-        "{\n  operation: \"add_node\";\n} | StreamGraphActionLinkEnd"
+        "{\n  operation: \"add_node\";\n} | CompGraphActionLinkEnd"
     );
     assert_eq!(
         typescript_type_of(

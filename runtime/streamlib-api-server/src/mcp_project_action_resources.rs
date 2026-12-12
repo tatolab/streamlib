@@ -16,7 +16,7 @@ use rmcp::model::{
 };
 use rmcp::service::SubscriptionContext;
 use serde_json::json;
-use streamlib::sdk::runtime::OperationsOnTheStreamsLoadedInThisRuntime;
+use streamlib::sdk::runtime::OperationsOnTheProjectsLoadedInThisRuntime;
 use streamlib_runtime_client_contract::local_api_wire_contract::ProjectActionsUnderWayResourceContents;
 use tokio::sync::broadcast::error::RecvError;
 use tokio_util::sync::CancellationToken;
@@ -80,7 +80,7 @@ pub(crate) fn accepted_project_action_subscriptions(requested: &SubscriptionFilt
 /// Send `context` an update for each project action resource it subscribed to as the actions
 /// it covers change, until it is canceled or the local API stops.
 pub(crate) async fn announce_project_action_changes_until_the_listen_ends(
-    operations_on_the_loaded_streams: &Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
+    operations_on_the_loaded_projects: &Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
     context: &SubscriptionContext,
     local_api_stopping_token: &CancellationToken,
 ) {
@@ -96,7 +96,7 @@ pub(crate) async fn announce_project_action_changes_until_the_listen_ends(
         return;
     }
     let mut project_action_changes =
-        operations_on_the_loaded_streams.listen_for_each_project_action_change();
+        operations_on_the_loaded_projects.listen_for_each_project_action_change();
     loop {
         let updated_resource_uris: Vec<String> = tokio::select! {
             () = context.cancelled() => return,
@@ -130,14 +130,14 @@ pub(crate) async fn announce_project_action_changes_until_the_listen_ends(
 
 /// Read the project action resource at `uri`, or `None` when `uri` names none.
 pub(crate) async fn read_project_action_resource(
-    operations_on_the_loaded_streams: &Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
+    operations_on_the_loaded_projects: &Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
     uri: &str,
 ) -> Option<Result<ReadResourceResult, McpError>> {
-    let operations_on_the_loaded_streams = Arc::clone(operations_on_the_loaded_streams);
+    let operations_on_the_loaded_projects = Arc::clone(operations_on_the_loaded_projects);
     let rendering = if uri == PROJECT_ACTIONS_UNDER_WAY_RESOURCE_URI {
         tokio::task::spawn_blocking(move || {
             serde_json::to_string_pretty(&ProjectActionsUnderWayResourceContents {
-                actions: operations_on_the_loaded_streams
+                actions: operations_on_the_loaded_projects
                     .project_actions_under_way()
                     .into_iter()
                     .map(describe_project_action_tool_result_of)
@@ -151,7 +151,7 @@ pub(crate) async fn read_project_action_resource(
     } else {
         let action_id = the_action_a_project_action_resource_uri_names(uri)?.to_owned();
         tokio::task::spawn_blocking(move || {
-            let project_action = operations_on_the_loaded_streams
+            let project_action = operations_on_the_loaded_projects
                 .describe_project_action(&action_id)
                 .map_err(|refusal| {
                     McpError::resource_not_found(

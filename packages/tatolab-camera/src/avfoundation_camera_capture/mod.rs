@@ -707,7 +707,7 @@ impl AvFoundationFrameDelivery {
         }
         let timestamp_ns = self
             .module_host
-            .stream_time_ns_of_a_machine_instant(capture_instant_ns);
+            .project_time_ns_of_a_machine_instant(capture_instant_ns);
         let image_frame = image_frame_payload_descriptor_of_a_converted_frame(
             &converted_frame_texture,
             width,

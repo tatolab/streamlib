@@ -22,8 +22,8 @@ from collections.abc import Callable
 
 import pytest
 
-from block_wiring_streams import microphone_through_the_opus_round_trip_into_a_speaker
-from conftest import StreamRunWithNoVulkanDriverOutcome, TatolabdUnderTest
+from block_wiring_projects import microphone_through_the_opus_round_trip_into_a_speaker
+from conftest import ProjectRunWithNoVulkanDriverOutcome, TatolabdUnderTest
 from opus_blocks_probes import (
     DECODED_BLOCKS_REPORTED,
     ENCODED_PACKETS_REPORTED,
@@ -77,7 +77,7 @@ ONE_OPUS_MARKER_ALONE_BY_MARKER_CLASS = {
 
 @pytest.mark.parametrize("marker_class", TWO_OPUS_MARKERS)
 def test_node_name_defaults_to_the_type_name(
-    run_stream_on_tatolabd_with_no_vulkan_driver: "Callable[..., StreamRunWithNoVulkanDriverOutcome]", marker_class
+    run_stream_on_tatolabd_with_no_vulkan_driver: "Callable[..., ProjectRunWithNoVulkanDriverOutcome]", marker_class
 ):
     graph = run_graph_generator(ONE_OPUS_MARKER_ALONE_BY_MARKER_CLASS[marker_class])
     [marker_node] = [
@@ -92,7 +92,7 @@ def test_node_name_defaults_to_the_type_name(
 
 
 def test_the_round_trip_wires_without_an_adapter(
-    run_stream_on_tatolabd_with_no_vulkan_driver: "Callable[..., StreamRunWithNoVulkanDriverOutcome]",
+    run_stream_on_tatolabd_with_no_vulkan_driver: "Callable[..., ProjectRunWithNoVulkanDriverOutcome]",
 ):
     """Source into encoder, encoder into decoder — the port names compose as
     published, which is what makes three `comp_builder.add` calls and two
@@ -108,11 +108,11 @@ def test_the_round_trip_wires_without_an_adapter(
 
 
 def start_the_opus_round_trip(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ) -> TatolabdUnderTest:
     """The round trip started on `tatolabd`, once every node is Running."""
-    tatolabd = start_tatolabd_running_stream(stereo_tone_through_the_opus_pair_probed_on_both_links)
-    project_id = tatolabd.await_the_latest_stream_loaded()
+    tatolabd = start_tatolabd_running_project(stereo_tone_through_the_opus_pair_probed_on_both_links)
+    project_id = tatolabd.await_the_latest_project_loaded()
     tatolabd.local_api_client().await_every_node_running(
         project=project_id, timeout=READINESS_TIMEOUT_SECONDS
     )
@@ -126,14 +126,14 @@ def _reported(tatolabd: RuntimeProcessUnderTest, marker_name: str) -> "list[dict
 
 @pytest.mark.requires_gpu
 def test_the_encoded_channel_carries_bare_opus_packets_under_an_opus_head(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
     """The encoded-domain link, read from Python as a player reads it: every
     message libopus produced is one bare Opus packet stamped on the message,
     opening its own group, and the port's stream facts name
     `opus` with an `OpusHead` naming the channel count and the lookahead.
     """
-    tatolabd = start_the_opus_round_trip(start_tatolabd_running_stream)
+    tatolabd = start_the_opus_round_trip(start_tatolabd_running_project)
     tatolabd.await_marker("ENCODED_PACKETS_COMPLETE")
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
@@ -183,7 +183,7 @@ def test_the_encoded_channel_carries_bare_opus_packets_under_an_opus_head(
 
 @pytest.mark.requires_gpu
 def test_the_decoded_blocks_are_one_per_packet_and_stamped_a_lookahead_earlier(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
     """The far side of the pair: what libopus reconstructed, read back as
     ordinary audio blocks.
@@ -204,7 +204,7 @@ def test_the_decoded_blocks_are_one_per_packet_and_stamped_a_lookahead_earlier(
     `Runtime` at all:
     `encoded_packet_to_audio_block_decoder.rs::a_later_blocks_derived_stamp_lands_on_the_stamp_of_the_packet_whose_input_it_carries`.
     """
-    tatolabd = start_the_opus_round_trip(start_tatolabd_running_stream)
+    tatolabd = start_the_opus_round_trip(start_tatolabd_running_project)
     tatolabd.await_every_marker("ENCODED_PACKETS_COMPLETE", "DECODED_BLOCKS_COMPLETE")
     tatolabd.interrupt()
     tatolabd.await_clean_exit()

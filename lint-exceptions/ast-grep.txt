@@ -58,7 +58,7 @@
 1 no-inline-test-module runtime/streamlib-api-server/src/mcp_project_action_resources.rs
 1 no-inline-test-module runtime/streamlib-api-server/src/new_node_file_template.rs
 1 no-inline-test-module runtime/streamlib-api-server/src/project_node_types_followed_for_changes.rs
-1 no-inline-test-module runtime/streamlib-api-server/src/stream_graph_drops_raises_and_link_states.rs
+1 no-inline-test-module runtime/streamlib-api-server/src/comp_graph_drops_raises_and_link_states.rs
 1 no-inline-test-module runtime/streamlib-asset-media-facts/src/asset_media_facts_cache.rs
 1 no-inline-test-module runtime/streamlib-asset-media-facts/src/audio_file_media_facts.rs
 1 no-inline-test-module runtime/streamlib-asset-media-facts/src/cube_lut_file_media_facts.rs
@@ -186,11 +186,11 @@
 1 no-inline-test-module runtime/streamlib-engine/src/core/runtime/projects_and_their_venv/project_first_party_packages_moved_to_the_runtime_version.rs
 1 no-inline-test-module runtime/streamlib-engine/src/core/runtime/projects_and_their_venv/project_node_code_a_load_describes.rs
 1 no-inline-test-module runtime/streamlib-engine/src/core/runtime/projects_and_their_venv/project_venv_sync_progress.rs
-1 no-inline-test-module runtime/streamlib-engine/src/core/runtime/streams_loaded_in_this_runtime/function_node_states_carried_across_loads.rs
-1 no-inline-test-module runtime/streamlib-engine/src/core/runtime/streams_loaded_in_this_runtime/local_node_type_registration.rs
-1 no-inline-test-module runtime/streamlib-engine/src/core/runtime/streams_loaded_in_this_runtime/each_projects_action_queue.rs
-1 no-inline-test-module runtime/streamlib-engine/src/core/runtime/streams_loaded_in_this_runtime/stream_location_and_id.rs
-1 no-inline-test-module runtime/streamlib-engine/src/core/runtime/streams_loaded_in_this_runtime/stream_step_coordinator.rs
+1 no-inline-test-module runtime/streamlib-engine/src/core/runtime/projects_loaded_in_this_runtime/function_node_states_carried_across_loads.rs
+1 no-inline-test-module runtime/streamlib-engine/src/core/runtime/projects_loaded_in_this_runtime/local_node_type_registration.rs
+1 no-inline-test-module runtime/streamlib-engine/src/core/runtime/projects_loaded_in_this_runtime/each_projects_action_queue.rs
+1 no-inline-test-module runtime/streamlib-engine/src/core/runtime/projects_loaded_in_this_runtime/project_location_and_id.rs
+1 no-inline-test-module runtime/streamlib-engine/src/core/runtime/projects_loaded_in_this_runtime/project_step_coordinator.rs
 1 no-inline-test-module runtime/streamlib-engine/src/core/shared_native_services.rs
 1 no-inline-test-module runtime/streamlib-engine/src/core/signals.rs
 1 no-inline-test-module runtime/streamlib-engine/src/core/stable_short_id.rs
@@ -212,7 +212,7 @@
 1 no-inline-test-module runtime/streamlib-engine/src/iceoryx2/mailbox.rs
 1 no-inline-test-module runtime/streamlib-engine/src/iceoryx2/message_group_loss_recovery_gate.rs
 1 no-inline-test-module runtime/streamlib-engine/src/iceoryx2/posix_shared_memory_headroom.rs
-1 no-inline-test-module runtime/streamlib-engine/src/iceoryx2/stream_clock_board.rs
+1 no-inline-test-module runtime/streamlib-engine/src/iceoryx2/project_clock_board.rs
 1 no-inline-test-module runtime/streamlib-engine/src/linux/dma_buf_mapped_for_cpu_reads.rs
 1 no-inline-test-module runtime/streamlib-engine/src/linux/folder_moved_to_the_freedesktop_trash.rs
 1 no-inline-test-module runtime/streamlib-engine/src/linux/pipewire_runtime_library.rs
@@ -267,9 +267,9 @@
 1 no-inline-test-module runtime/streamlib-project-repository/src/project_files_changed_outside_the_runtime_watch.rs
 1 no-inline-test-module runtime/streamlib-project-repository/src/project_history_repository.rs
 1 no-inline-test-module runtime/streamlib-project-repository/src/project_repositories_open_in_this_runtime.rs
-1 no-inline-test-module runtime/streamlib-project-repository/src/project_stream_document.rs
+1 no-inline-test-module runtime/streamlib-project-repository/src/project_comp_document.rs
 1 no-inline-test-module runtime/streamlib-project-repository/src/sample_project.rs
-1 no-inline-test-module runtime/streamlib-project-repository/src/stream_graph_default_port_and_variable_names.rs
+1 no-inline-test-module runtime/streamlib-project-repository/src/comp_graph_default_port_and_variable_names.rs
 1 no-inline-test-module runtime/streamlib-runtime-client-contract/src/directory_at_an_explicit_mode.rs
 1 no-inline-test-module runtime/streamlib-runtime-client-contract/src/machine_directories_test_root.rs
 1 no-inline-test-module runtime/streamlib-runtime-client-contract/src/owner_only_file_written_whole.rs
@@ -342,7 +342,7 @@
 1 no-inline-test-module runtime/tatolab-read-track/src/relay_track_object_dump.rs
 1 no-inline-test-module runtime/tatolabd/src/bundled_vulkan_driver_environment.rs
 1 no-inline-test-module runtime/tatolabd/src/crash_on_demand_test_node.rs
-1 no-inline-test-module runtime/tatolabd/src/machine_stream_hosting.rs
+1 no-inline-test-module runtime/tatolabd/src/machine_project_hosting.rs
 1 no-inline-test-module runtime/tatolabd/src/numbered_message_writer_test_node.rs
 1 no-inline-test-module runtime/tatolabd/src/paired_group_writer_test_node.rs
 1 no-inline-test-module runtime/tatolabd/src/runtime_unit_executable_beside_tatolabd.rs

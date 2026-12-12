@@ -3,7 +3,7 @@
 
 use crate::core::execution::ThreadPriority;
 use crate::core::graph::GraphNode;
-use crate::core::nodes::NodeTypesOneStreamResolves;
+use crate::core::nodes::NodeTypesOneProjectResolves;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum SchedulingStrategy {
@@ -23,7 +23,7 @@ impl SchedulingStrategy {
 }
 
 pub(crate) fn scheduling_strategy_for_node(
-    node_types: &NodeTypesOneStreamResolves,
+    node_types: &NodeTypesOneProjectResolves,
     node: &GraphNode,
 ) -> SchedulingStrategy {
     let priority = node_types
@@ -70,7 +70,7 @@ mod tests {
             vec![],
             vec![],
         );
-        match scheduling_strategy_for_node(&NodeTypesOneStreamResolves::new(), &node) {
+        match scheduling_strategy_for_node(&NodeTypesOneProjectResolves::new(), &node) {
             SchedulingStrategy::DedicatedThread { priority } => {
                 assert_eq!(priority, ThreadPriority::RealTime);
             }
@@ -78,7 +78,7 @@ mod tests {
     }
 
     #[test]
-    fn strategy_reads_priority_from_a_type_described_in_the_stream() {
+    fn strategy_reads_priority_from_a_type_described_in_the_project() {
         let path = class_import_path("Gizmotron");
         let descriptor = NodeDescriptor::new(
             NodeClassShortName::new("Gizmotron").unwrap(),
@@ -88,9 +88,9 @@ mod tests {
         .with_scheduling(NodeScheduling {
             priority: ThreadPriority::RealTime,
         });
-        let node_types = NodeTypesOneStreamResolves::new();
+        let node_types = NodeTypesOneProjectResolves::new();
         node_types
-            .register_a_type_described_in_this_streams_node_interpreter(
+            .register_a_type_described_in_this_projects_node_interpreter(
                 descriptor,
                 crate::core::nodes::HowANodeOfADescribedTypeRuns::AsANodeItsConstructorBuilds(
                     Box::new(|_node| Err(Error::NotSupported("never constructed".into()))),
@@ -123,7 +123,7 @@ mod tests {
             vec![],
             vec![],
         );
-        match scheduling_strategy_for_node(&NodeTypesOneStreamResolves::new(), &node) {
+        match scheduling_strategy_for_node(&NodeTypesOneProjectResolves::new(), &node) {
             SchedulingStrategy::DedicatedThread { priority } => {
                 assert_eq!(priority, ThreadPriority::Normal);
             }

@@ -3,14 +3,13 @@
 
 use std::collections::HashMap;
 use streamlib::sdk::runtime::a_project_on_disk_for_a_test::{
-    options_loading_a_stream_of_the_test_project_at,
-    the_location_of_a_stream_of_the_test_project_at,
+    options_loading_a_comp_of_the_test_project_at, the_location_of_a_comp_of_the_test_project_at,
 };
 
 use streamlib::sdk::descriptors::NodeClassImportPath;
 use streamlib::sdk::error::Error;
 use streamlib::sdk::nodes::{Config, GeneratedNode, NodeSpec};
-use streamlib::sdk::runtime::{LoadedStreamInThisRuntime, Runner};
+use streamlib::sdk::runtime::{LoadedProjectInThisRuntime, Runner};
 use streamlib::sdk::{App, THE_PROJECT_ID_AN_APP_LOADS};
 
 /// A manual node written as one function that does nothing, named after `$function_name` in
@@ -31,15 +30,15 @@ manual_fixture!(display_named_node);
 
 /// An engine with one empty stream loaded under the name an `App` gives its
 /// own, its project in `project_directory`.
-fn an_engine_loading_one_empty_stream(
+fn an_engine_loading_one_empty_project(
     project_directory: &std::path::Path,
 ) -> (
     std::sync::Arc<Runner>,
-    std::sync::Arc<LoadedStreamInThisRuntime>,
+    std::sync::Arc<LoadedProjectInThisRuntime>,
 ) {
     let runner = Runner::new().expect("runner runtime");
     let stream = runner
-        .load_an_empty_stream(options_loading_a_stream_of_the_test_project_at(
+        .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
             project_directory,
             THE_PROJECT_ID_AN_APP_LOADS,
         ))
@@ -47,7 +46,7 @@ fn an_engine_loading_one_empty_stream(
     (runner, stream)
 }
 
-fn register_session_reference<P>(registrar: &LoadedStreamInThisRuntime) -> NodeClassImportPath
+fn register_session_reference<P>(registrar: &LoadedProjectInThisRuntime) -> NodeClassImportPath
 where
     P: GeneratedNode + 'static,
     P::Config: Config,
@@ -74,17 +73,17 @@ fn normalize_node_uuids(graph_json: &serde_json::Value) -> String {
 }
 
 #[test]
-fn app_add_matches_the_streams_add_node_snapshot() {
+fn app_add_matches_the_comps_add_node_snapshot() {
     let project_directory = tempfile::tempdir().expect("a project directory");
     let (_registrar_runner, registrar) =
-        an_engine_loading_one_empty_stream(project_directory.path());
+        an_engine_loading_one_empty_project(project_directory.path());
     let alpha_ref = register_session_reference::<EquivAlpha::Node>(&registrar);
     let beta_ref = register_session_reference::<EquivBeta::Node>(&registrar);
 
     let config = serde_json::json!({});
 
     // App-built graph.
-    let app = App::new_at_stream_location(the_location_of_a_stream_of_the_test_project_at(
+    let app = App::new_at_project_location(the_location_of_a_comp_of_the_test_project_at(
         project_directory.path(),
         THE_PROJECT_ID_AN_APP_LOADS,
     ))
@@ -97,17 +96,17 @@ fn app_add_matches_the_streams_add_node_snapshot() {
 
     // Stream-built graph — the same operations, spelled out against a loaded
     // stream.
-    let (_runner, stream) = an_engine_loading_one_empty_stream(project_directory.path());
+    let (_runner, stream) = an_engine_loading_one_empty_project(project_directory.path());
     stream
         .add_node(NodeSpec::new(alpha_ref, config.clone()))
         .expect("stream add alpha");
     stream
         .add_node(NodeSpec::new(beta_ref, config))
         .expect("stream add beta");
-    let stream_snapshot = normalize_node_uuids(&stream.to_json().expect("stream graph json"));
+    let comp_snapshot = normalize_node_uuids(&stream.to_json().expect("stream graph json"));
 
     assert_eq!(
-        app_snapshot, stream_snapshot,
+        app_snapshot, comp_snapshot,
         "App-built and stream-built graphs must snapshot identically"
     );
 }
@@ -118,11 +117,11 @@ fn app_add_matches_the_streams_add_node_snapshot() {
 /// This holds regardless of what the runtime decides (it neither swallows nor
 /// rewraps the error), so it stays valid across the engine connect() fix.
 #[test]
-fn app_connect_is_a_faithful_passthrough_of_the_streams_connect() {
+fn app_connect_is_a_faithful_passthrough_of_the_projects_connect() {
     let project_directory = tempfile::tempdir().expect("a project directory");
     use streamlib::sdk::graph::{InputLinkPortRef, OutputLinkPortRef};
 
-    let app = App::new_at_stream_location(the_location_of_a_stream_of_the_test_project_at(
+    let app = App::new_at_project_location(the_location_of_a_comp_of_the_test_project_at(
         project_directory.path(),
         THE_PROJECT_ID_AN_APP_LOADS,
     ))
@@ -132,14 +131,14 @@ fn app_connect_is_a_faithful_passthrough_of_the_streams_connect() {
         .expect("add_local returns a connectable node");
 
     let via_app = app.connect((&node, "no_such_out"), (&node, "no_such_in"));
-    let via_stream = app.stream().connect(
+    let via_project = app.stream().connect(
         OutputLinkPortRef::new(node.node_run_id(), "no_such_out"),
         InputLinkPortRef::new(node.node_run_id(), "no_such_in"),
     );
 
     assert_eq!(
         format!("{:?}", via_app),
-        format!("{:?}", via_stream),
+        format!("{:?}", via_project),
         "App::connect must return exactly what the stream's connect returns"
     );
 }
@@ -182,7 +181,7 @@ fn app_connect_between_real_nodes_on_valid_ports_returns_ok() {
     let source_ref = register_ported_type("AppConnectOkSource", "_unused_in", "video");
     let sink_ref = register_ported_type("AppConnectOkSink", "video_in", "_unused_out");
 
-    let app = App::new_at_stream_location(the_location_of_a_stream_of_the_test_project_at(
+    let app = App::new_at_project_location(the_location_of_a_comp_of_the_test_project_at(
         project_directory.path(),
         THE_PROJECT_ID_AN_APP_LOADS,
     ))
@@ -211,7 +210,7 @@ fn app_connect_between_real_nodes_on_valid_ports_returns_ok() {
 #[test]
 fn add_local_hello_world_materializes_a_real_node() {
     let project_directory = tempfile::tempdir().expect("a project directory");
-    let app = App::new_at_stream_location(the_location_of_a_stream_of_the_test_project_at(
+    let app = App::new_at_project_location(the_location_of_a_comp_of_the_test_project_at(
         project_directory.path(),
         THE_PROJECT_ID_AN_APP_LOADS,
     ))
@@ -250,7 +249,7 @@ fn add_rejects_a_non_serializable_config() {
     // path works — the serialization error must fire first.
     let reference = NodeClassImportPath::new("app_sugar_test::Whatever").unwrap();
 
-    let app = App::new_at_stream_location(the_location_of_a_stream_of_the_test_project_at(
+    let app = App::new_at_project_location(the_location_of_a_comp_of_the_test_project_at(
         project_directory.path(),
         THE_PROJECT_ID_AN_APP_LOADS,
     ))
@@ -271,7 +270,7 @@ fn connect_to_nonexistent_port_surfaces_node_port_not_found() {
     let project_directory = tempfile::tempdir().expect("a project directory");
     use streamlib::sdk::error::PortDirection;
 
-    let app = App::new_at_stream_location(the_location_of_a_stream_of_the_test_project_at(
+    let app = App::new_at_project_location(the_location_of_a_comp_of_the_test_project_at(
         project_directory.path(),
         THE_PROJECT_ID_AN_APP_LOADS,
     ))
@@ -305,7 +304,7 @@ fn the_handle_reports_the_display_name_the_engine_assigned() {
     let project_directory = tempfile::tempdir().expect("a project directory");
     let reference = register_ported_type("AppDisplayNameDefault", "_unused_in", "_unused_out");
 
-    let app = App::new_at_stream_location(the_location_of_a_stream_of_the_test_project_at(
+    let app = App::new_at_project_location(the_location_of_a_comp_of_the_test_project_at(
         project_directory.path(),
         THE_PROJECT_ID_AN_APP_LOADS,
     ))
@@ -328,7 +327,7 @@ fn a_requested_display_name_is_cast_and_a_duplicate_is_refused() {
     let project_directory = tempfile::tempdir().expect("a project directory");
     let reference = register_ported_type("AppDisplayNameRequested", "_unused_in", "_unused_out");
 
-    let app = App::new_at_stream_location(the_location_of_a_stream_of_the_test_project_at(
+    let app = App::new_at_project_location(the_location_of_a_comp_of_the_test_project_at(
         project_directory.path(),
         THE_PROJECT_ID_AN_APP_LOADS,
     ))
@@ -355,7 +354,7 @@ fn a_requested_display_name_is_cast_and_a_duplicate_is_refused() {
 #[test]
 fn add_local_reaches_the_display_name_surface_too() {
     let project_directory = tempfile::tempdir().expect("a project directory");
-    let app = App::new_at_stream_location(the_location_of_a_stream_of_the_test_project_at(
+    let app = App::new_at_project_location(the_location_of_a_comp_of_the_test_project_at(
         project_directory.path(),
         THE_PROJECT_ID_AN_APP_LOADS,
     ))

@@ -15,7 +15,7 @@ from collections.abc import Callable
 
 import pytest
 
-import tensor_storage_buffer_streams
+import tensor_storage_buffer_projects
 from runtime_process_under_test import RuntimeProcessUnderTest
 from tensor_storage_buffer_probes import (
     CONTROL_PAINT_COLOR,
@@ -35,14 +35,14 @@ pytestmark = pytest.mark.requires_gpu
 
 
 def run_scenario(
-    start_tatolabd_running_stream: "Callable[..., RuntimeProcessUnderTest]",
+    start_tatolabd_running_project: "Callable[..., RuntimeProcessUnderTest]",
     scenario: str,
     awaited_reports: int,
 ) -> dict:
     """Run one scenario to completion, and return its reports by probe name;
     skip when the producer found no torch device to hand the tensor to."""
-    tatolabd = start_tatolabd_running_stream(
-        tensor_storage_buffer_streams.STREAM_BY_SCENARIO[scenario]
+    tatolabd = start_tatolabd_running_project(
+        tensor_storage_buffer_projects.PROJECT_BY_SCENARIO[scenario]
     )
     for report_number in range(awaited_reports):
         report = tatolabd.await_marker("PROBE_RESULT", occurrence=report_number + 1)
@@ -97,12 +97,12 @@ def assert_written_through_torch_with_no_copy(producer_report: dict, shape) -> N
 
 @pytest.mark.rig_only_capability(reason="CUDA")
 def test_a_tensor_written_through_torch_is_read_by_another_process(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """(1, 3, 640, 640) float32: written in one node interpreter through
     `torch.from_dlpack`, resolved by id in another, values equal."""
     reports = run_scenario(
-        start_tatolabd_running_stream,
+        start_tatolabd_running_project,
         "a_written_tensor_is_read_by_another_process",
         POOL_ROTATION_DEPTH + 1,
     )
@@ -123,12 +123,12 @@ def test_a_tensor_written_through_torch_is_read_by_another_process(
 
 
 @pytest.mark.rig_only_capability(reason="CUDA")
-def test_an_odd_shaped_tensor_round_trips(start_tatolabd_running_stream):
+def test_an_odd_shaped_tensor_round_trips(start_tatolabd_running_project):
     """(3, 7, 11) float16 — 462 bytes, no page multiple: CUDA maps the tensor's
     exact byte size, never the allocation's rounded one, and on macOS the
     capsule spans the tensor alone over its IOSurface's one 16 KiB row."""
     reports = run_scenario(
-        start_tatolabd_running_stream,
+        start_tatolabd_running_project,
         "an_odd_shaped_tensor_round_trips",
         POOL_ROTATION_DEPTH + 1,
     )
@@ -143,12 +143,12 @@ def test_an_odd_shaped_tensor_round_trips(start_tatolabd_running_stream):
 
 @pytest.mark.rig_only_capability(reason="CUDA")
 def test_a_reader_resolving_a_different_id_sees_different_values(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """The negative control: the comparison is not vacuous — the previous
     frame's tensor does not carry this frame's values."""
     reports = run_scenario(
-        start_tatolabd_running_stream,
+        start_tatolabd_running_project,
         "a_reader_resolving_a_different_id_sees_different_values",
         POOL_ROTATION_DEPTH,  # the sink skips frame 0, plus the producer's report
     )
@@ -166,12 +166,12 @@ def test_a_reader_resolving_a_different_id_sees_different_values(
 
 
 @pytest.mark.rig_only_capability(reason="CUDA")
-def test_a_tensor_a_consumer_holds_is_never_rewritten(start_tatolabd_running_stream):
+def test_a_tensor_a_consumer_holds_is_never_rewritten(start_tatolabd_running_project):
     """The consumer holds the first tensor open while the producer publishes
     several pool depths past it: its values stay frame 0's, and its slot is
     never published from again."""
     reports = run_scenario(
-        start_tatolabd_running_stream,
+        start_tatolabd_running_project,
         "a_held_tensor_is_never_rewritten",
         FRAMES_PUBLISHED_WHILE_THE_FIRST_IS_HELD + 1,
     )
@@ -193,14 +193,14 @@ def test_a_tensor_a_consumer_holds_is_never_rewritten(start_tatolabd_running_str
 
 @pytest.mark.rig_only_capability(reason="CUDA")
 def test_a_kernel_writes_a_tensor_bound_by_surface_id_and_a_draw_reads_one(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """A compute kernel fills a tensor with an index pattern and
     `torch.from_dlpack` sees exactly that pattern; a tensor the kernel never
     named keeps its sentinel. A draw paints the color its bound tensor holds,
     and a second tensor paints a second color."""
     reports = run_scenario(
-        start_tatolabd_running_stream, "a_kernel_binds_a_tensor_by_surface_id", 1
+        start_tatolabd_running_project, "a_kernel_binds_a_tensor_by_surface_id", 1
     )
     observed = reports["TensorStorageBufferKernelBindingProbe"][0]
 
@@ -235,13 +235,13 @@ def test_a_kernel_writes_a_tensor_bound_by_surface_id_and_a_draw_reads_one(
 
 @pytest.mark.rig_only_capability(reason="CUDA")
 def test_a_tensor_input_is_read_with_torch_from_dlpack_in_place(
-    start_tatolabd_running_stream,
+    start_tatolabd_running_project,
 ):
     """`torch.from_dlpack(frame["points"])` off a Tensor input pin, as the
     `Tensor` docs show: the attribute exports the tensor's own capsule rather
     than being refused as not-pixels."""
     reports = run_scenario(
-        start_tatolabd_running_stream,
+        start_tatolabd_running_project,
         "a_tensor_on_a_typed_pin_is_read_in_place",
         POOL_ROTATION_DEPTH,
     )
@@ -267,12 +267,12 @@ def test_a_tensor_input_is_read_with_torch_from_dlpack_in_place(
     ],
 )
 def test_mlx_reads_the_tensor_torch_mps_wrote_in_another_process(
-    start_tatolabd_running_stream, scenario, shape
+    start_tatolabd_running_project, scenario, shape
 ):
     """The reader hands the resolved tensor to MLX as well as torch: MLX sees
     the values torch-MPS wrote in the producer's process, over the same
     IOSurface pages."""
-    reports = run_scenario(start_tatolabd_running_stream, scenario, POOL_ROTATION_DEPTH + 1)
+    reports = run_scenario(start_tatolabd_running_project, scenario, POOL_ROTATION_DEPTH + 1)
     reads = reports["PublishedTensorReadingSink"]
     assert reads, "the sink resolved no tensor"
     for read in reads:

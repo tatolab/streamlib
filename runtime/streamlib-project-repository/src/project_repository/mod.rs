@@ -11,6 +11,8 @@ use uuid::Uuid;
 
 use crate::PROJECT_RUNTIME_DIRECTORY;
 use crate::canonical_project_json::canonical_project_json_bytes;
+use crate::comp_document_upgrade::recorded_transaction::upgrade_recorded_transaction_in_place;
+use crate::comp_graph_document::{CompGraphDocument, assets_a_nodes_input_values_reference};
 use crate::content_sha256::content_sha256_of;
 use crate::core_project_import::every_import_a_project_resolves;
 use crate::project_asset::{
@@ -23,6 +25,7 @@ use crate::project_asset_file_bytes::{
     AssetFileBytesRecorded, PROJECT_UPLOADS_DIRECTORY, copy_the_file_into_the_uploads_hashing_it,
     is_a_sha256_digest, the_bytes_recorded_of_the_file_at, the_upload_file_of,
 };
+use crate::project_comp_document::{COMP_DOCUMENT_ASSET_KEY, project_comp_documents};
 use crate::project_file::{
     PROJECT_FILE_NAME, ProjectImport, THIS_RUNTIME_VERSION, TatolabProjectFile,
 };
@@ -44,7 +47,6 @@ use crate::project_pyproject_import_sources::{
     PYPROJECT_FILE_NAME, pyproject_with_each_import_as_a_uv_path_source,
 };
 use crate::project_repository_refusal::ProjectRepositoryRefusal;
-use crate::project_stream_document::{STREAM_DOCUMENT_ASSET_KEY, project_stream_documents};
 use crate::project_transaction::{
     AppliedProjectTransaction, GraphOperationOnAComp, PROJECT_TRANSACTION_FORMAT_VERSION,
     ProjectAction, ProjectActionApplyOutcome, ProjectActionIdempotencyKey, ProjectAssetAction,
@@ -55,8 +57,6 @@ use crate::project_transaction::{
     ProjectTransactionEnvelopeHeader, ProjectTransactionLineage, ProjectTransactionReversal,
     ProjectTransactionUndoState,
 };
-use crate::stream_document_upgrade::recorded_transaction::upgrade_recorded_transaction_in_place;
-use crate::stream_graph_document::{StreamGraphDocument, assets_a_nodes_input_values_reference};
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 mod asset_effects;
@@ -65,10 +65,10 @@ mod assets_and_transactions;
 mod creating_and_opening;
 mod imports_and_dependencies;
 pub use imports_and_dependencies::ModuleArchiveImport;
+mod comp_documents;
 mod node_ui_elements_created;
-mod placed_stream_ports;
+mod placed_comp_ports;
 mod project_files;
-mod stream_documents;
 mod undo_and_redo;
 
 /// An import as `import_listing` answers it.
@@ -408,14 +408,14 @@ fn refuse_a_graph_document_path(
     Ok(())
 }
 
-fn is_a_stream_document(path: &ProjectRelativeAssetPath) -> bool {
+fn is_a_comp_document(path: &ProjectRelativeAssetPath) -> bool {
     path.as_str().ends_with(GRAPH_DOCUMENT_FILE_SUFFIX)
 }
 
-fn refuse_a_stream_document_path_without_its_suffix(
+fn refuse_a_comp_document_path_without_its_suffix(
     path: &ProjectRelativeAssetPath,
 ) -> Result<(), ProjectRepositoryRefusal> {
-    if !is_a_stream_document(path) {
+    if !is_a_comp_document(path) {
         return Err(ProjectRepositoryRefusal::AssetPathRefused {
             path: path.to_string(),
             why: "a stream asset's graph document is named `<name>.comp.json`",

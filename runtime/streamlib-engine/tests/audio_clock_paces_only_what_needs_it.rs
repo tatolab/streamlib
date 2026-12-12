@@ -14,7 +14,7 @@
 //! gate, which never builds `tests/` integration binaries.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_stream_of_the_test_project_at;
+use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 use serial_test::serial;
@@ -63,7 +63,7 @@ fn run_a_graph_of(node: NodeSpec) {
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
     let stream = runner
-        .load_an_empty_stream(options_loading_a_stream_of_the_test_project_at(
+        .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
             project_directory.path(),
             "main",
         ))
@@ -74,7 +74,7 @@ fn run_a_graph_of(node: NodeSpec) {
 }
 
 /// Mental revert: put `audio_clock.start()` back into
-/// `LoadedStreamInThisRuntime::start` and this
+/// `LoadedProjectInThisRuntime::start` and this
 /// fails — which is the whole of what the entry claims.
 #[test]
 #[serial]

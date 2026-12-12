@@ -26,7 +26,7 @@ use streamlib_runtime_client_contract::runtime_log_event::{LogLevel, RuntimeLogE
 /// A pathway on this thread, and the stream route the thread carries into
 /// one stream log under `tmp`; the fields drop in order, the route left
 /// before the pathway shuts down.
-type BenchPathwayWritingOneStreamLog = (
+type BenchPathwayWritingOneProjectLog = (
     ProjectLogRouteEntryEnteredOnThisThread,
     Arc<ProjectLogRouteEntry>,
     StreamlibLoggingGuard,
@@ -34,18 +34,18 @@ type BenchPathwayWritingOneStreamLog = (
 
 /// Install `config`'s pathway on this thread and route the thread's records
 /// into the log of the stream `bench` of `runtime_id` under `tmp`.
-fn install_pathway_writing_one_stream_log(
+fn install_pathway_writing_one_project_log(
     config: StreamlibLoggingConfig,
     tmp: &TempDir,
     runtime_id: &str,
-) -> BenchPathwayWritingOneStreamLog {
+) -> BenchPathwayWritingOneProjectLog {
     let guard = init_for_tests(config).expect("install logging pathway");
     let route =
-        ProjectLogRouteEntry::for_a_stream_of_the_project_in(tmp.path(), runtime_id, "bench", None);
+        ProjectLogRouteEntry::for_a_comp_of_the_project_in(tmp.path(), runtime_id, "bench", None);
     (route.enter_on_this_thread(), route, guard)
 }
 
-fn install_pathway(tmp: &TempDir, runtime_id: &str) -> BenchPathwayWritingOneStreamLog {
+fn install_pathway(tmp: &TempDir, runtime_id: &str) -> BenchPathwayWritingOneProjectLog {
     unsafe {
         std::env::set_var("STREAMLIB_QUIET", "1");
         std::env::set_var("RUST_LOG", "info");
@@ -62,7 +62,7 @@ fn install_pathway(tmp: &TempDir, runtime_id: &str) -> BenchPathwayWritingOneStr
             ..LoggingTunables::default()
         },
     };
-    install_pathway_writing_one_stream_log(config, tmp, runtime_id)
+    install_pathway_writing_one_project_log(config, tmp, runtime_id)
 }
 
 /// `tracing::info!` with 4 structured fields against a live pathway.
@@ -202,7 +202,7 @@ fn bench_burst_drops_surface(c: &mut Criterion) {
                     },
                 };
                 let (entered, route, guard) =
-                    install_pathway_writing_one_stream_log(config, &tmp, "RbenchBurst");
+                    install_pathway_writing_one_project_log(config, &tmp, "RbenchBurst");
 
                 const TOTAL_EVENTS: u64 = 10_000_000;
                 let deadline = Instant::now() + Duration::from_secs(1);

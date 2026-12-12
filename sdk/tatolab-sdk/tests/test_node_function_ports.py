@@ -108,7 +108,7 @@ def test_an_input_states_wire_only_and_its_lifetime() -> None:
     assert "lifetime" not in input_port(Blur, "radius")
 
 
-def test_an_input_pin_streams_its_type_and_states_no_default() -> None:
+def test_an_input_pin_projects_its_type_and_states_no_default() -> None:
     video = input_port(Blur, "video")
 
     assert video == {
@@ -162,14 +162,14 @@ def refusal_of(function: Callable[..., Any]) -> NodeDeclarationRefusal:
     return refused.value
 
 
-def input_of_a_stream_type(*, voice: Input[Audio]) -> None: ...
+def input_of_a_project_type(*, voice: Input[Audio]) -> None: ...
 
 
-def test_an_input_of_a_type_that_only_streams_is_refused_with_its_pin() -> None:
-    refusal = refusal_of(input_of_a_stream_type)
+def test_an_input_of_a_type_that_only_projects_is_refused_with_its_pin() -> None:
+    refusal = refusal_of(input_of_a_project_type)
 
-    assert refusal.finding_code == "field_typed_as_a_stream"
-    assert (refusal.node, refusal.pin) == ("input_of_a_stream_type", "voice")
+    assert refusal.finding_code == "field_typed_as_a_project"
+    assert (refusal.node, refusal.pin) == ("input_of_a_project_type", "voice")
     assert "To fix: `voice: InputPin[Audio]`" in str(refusal)
 
 

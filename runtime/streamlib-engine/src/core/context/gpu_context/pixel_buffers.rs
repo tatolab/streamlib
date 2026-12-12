@@ -40,7 +40,7 @@ impl GpuContext {
             width,
             height,
             format,
-            self.loaded_stream_this_view_serves,
+            self.loaded_project_this_view_serves,
         )
     }
 
@@ -50,7 +50,7 @@ impl GpuContext {
     ) -> crate::core::context::NodeOutputPixelBufferPoolOfOneNativeNode {
         crate::core::context::NodeOutputPixelBufferPoolOfOneNativeNode::new(
             node_run_id_of_the_owning_node,
-            self.loaded_stream_this_view_serves,
+            self.loaded_project_this_view_serves,
             Arc::clone(&self.pixel_buffer_pool_manager),
             Arc::clone(&self.engines_own_surface_store),
         )
@@ -372,23 +372,23 @@ impl GpuContext {
         Ok(())
     }
 
-    pub(crate) fn free_every_unheld_shared_pool_entry_the_stream_last_acquired(
+    pub(crate) fn free_every_unheld_shared_pool_entry_the_project_last_acquired(
         &self,
-        stream: crate::core::runtime::LoadedStreamTag,
+        stream: crate::core::runtime::LoadedProjectTag,
     ) {
-        let mut surface_ids_naming_the_streams_entries = self
+        let mut surface_ids_naming_the_projects_entries = self
             .texture_pool
-            .flag_every_slot_the_stream_last_acquired(stream);
-        surface_ids_naming_the_streams_entries.extend(
+            .flag_every_slot_the_project_last_acquired(stream);
+        surface_ids_naming_the_projects_entries.extend(
             self.pixel_buffer_pool_manager
-                .flag_every_slot_the_stream_last_acquired(stream),
+                .flag_every_slot_the_project_last_acquired(stream),
         );
         if let Some(check_out_leases) = SurfaceStore::check_out_lease_registry_of_the_engines_own(
             &self.engines_own_surface_store,
         ) {
             match check_out_leases.wait_until_no_check_out_lease_names_any_of(
-                &surface_ids_naming_the_streams_entries,
-                LONGEST_A_STOPPING_STREAM_WAITS_FOR_THE_CHECK_OUT_LEASES_ON_ITS_POOL_ENTRIES,
+                &surface_ids_naming_the_projects_entries,
+                LONGEST_A_STOPPING_PROJECT_WAITS_FOR_THE_CHECK_OUT_LEASES_ON_ITS_POOL_ENTRIES,
             ) {
                 Ok(true) => {}
                 still_leased_or_unreadable => tracing::debug!(
@@ -396,7 +396,7 @@ impl GpuContext {
                     "a checkout lease on a stopped stream's shared pool entries outlasted {:?} \
                      ({still_leased_or_unreadable:?}); those entries are freed once it is \
                      released",
-                    LONGEST_A_STOPPING_STREAM_WAITS_FOR_THE_CHECK_OUT_LEASES_ON_ITS_POOL_ENTRIES
+                    LONGEST_A_STOPPING_PROJECT_WAITS_FOR_THE_CHECK_OUT_LEASES_ON_ITS_POOL_ENTRIES
                 ),
             }
         }

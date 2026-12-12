@@ -10,7 +10,7 @@ mod bundled_vulkan_driver_environment;
 #[cfg(feature = "machine-directories-under-a-test-root")]
 mod crash_on_demand_test_node;
 mod loopback_http_listener_of_this_runtime;
-mod machine_stream_hosting;
+mod machine_project_hosting;
 #[cfg(feature = "machine-directories-under-a-test-root")]
 mod numbered_message_writer_test_node;
 #[cfg(feature = "machine-directories-under-a-test-root")]
@@ -99,7 +99,7 @@ fn main() -> ExitCode {
     }
 
     let hosted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        machine_stream_hosting::host_the_machines_streams_until_a_machine_shutdown(
+        machine_project_hosting::host_the_machines_projects_until_a_machine_shutdown(
             &tatolab_state_directory,
             node_interpreter_lend_directory,
             runtime_run_in_progress_record,

@@ -499,7 +499,7 @@ fn a_link_into_a_groups_count_is_refused_as_taking_no_wire() {
 
     let to_judge = compiler.scope(|graph, _tx| {
         let descriptor = graph
-            .node_types_this_stream_resolves()
+            .node_types_this_project_resolves()
             .descriptor(&class_path(LAYER_MIXER))
             .expect("the fixture's node type is registered");
         super::ANodeTypesPortToJudge::of(
@@ -708,7 +708,7 @@ fn a_check_of_a_link_into_a_slot_of_a_node_type_grows_its_group_as_connect_does(
     let source = a_node_of(&compiler, FLOAT_SOURCE);
     let to_judge = compiler.scope(|graph, _tx| {
         let descriptor = graph
-            .node_types_this_stream_resolves()
+            .node_types_this_project_resolves()
             .descriptor(&class_path(LAYER_MIXER))
             .expect("the fixture's node type is registered");
         super::ANodeTypesPortToJudge::of(
@@ -778,7 +778,7 @@ fn a_later_slots_value_renders_under_pins_and_no_config_field() {
     let compiler = Compiler::new();
     let inputs_and_settings = compiler.scope(|graph, _tx| {
         crate::core::json_schema::InputsAndSettingsOfANodeType::of(
-            graph.node_types_this_stream_resolves(),
+            graph.node_types_this_project_resolves(),
             &class_path(LAYER_MIXER),
         )
     });

@@ -25,7 +25,7 @@ from typing import Any
 import pytest
 
 from conftest import TatolabdUnderTest
-from stream_runs_on_tatolabd import (
+from project_runs_on_tatolabd import (
     TatolabRunOfAProject,
     write_the_project_file_unless_there,
 )
@@ -41,7 +41,7 @@ NOT_COPIED_WITH_THE_PROJECT = shutil.ignore_patterns(
     ".venv", ".tatolab", "__pycache__", "tests"
 )
 
-EVERY_SHADER_NODE_STREAM_NAME = "every_shader_node"
+EVERY_SHADER_NODE_COMP_NAME = "every_shader_node"
 
 AUDIO_VIDEO_PREVIEW_VIEW_TYPE = "3c8e1f47-9a2d-4b65-8e07-d14f6a2b9c58"
 
@@ -53,7 +53,7 @@ FRAMES_WRITTEN_TIMEOUT_SECONDS = 120.0
 GRAPH_POLL_INTERVAL_SECONDS = 0.5
 
 #: More than a start alone makes: a picture node that keeps running, not one still frame.
-EVALUATIONS_SHOWING_A_STREAM_KEEPS_RUNNING = 30
+EVALUATIONS_SHOWING_A_PROJECT_KEEPS_RUNNING = 30
 
 #: A channel carries at most 32 destinations; each canvas feeds fewer.
 LINKS_OUT_OF_ONE_CANVAS = 16
@@ -82,7 +82,7 @@ def shader_nodes_the_project_declares() -> "dict[str, list[dict[str, Any]]]":
     return signature_inputs_by_node_type
 
 
-def a_stream_of_canvases_into_one_of_each_shader_node() -> "dict[str, Any]":
+def a_project_of_canvases_into_one_of_each_shader_node() -> "dict[str, Any]":
     nodes: "list[dict[str, Any]]" = []
     links: "list[dict[str, Any]]" = []
     canvas_id = ""
@@ -140,10 +140,10 @@ def a_copy_of_the_core_nodes_project(directory: Path) -> Path:
         ignore=NOT_COPIED_WITH_THE_PROJECT,
     )
     (
-        project_directory / "comps" / f"{EVERY_SHADER_NODE_STREAM_NAME}.comp.json"
+        project_directory / "comps" / f"{EVERY_SHADER_NODE_COMP_NAME}.comp.json"
     ).write_text(
         json.dumps(
-            a_stream_of_canvases_into_one_of_each_shader_node(),
+            a_project_of_canvases_into_one_of_each_shader_node(),
             indent=2,
             sort_keys=True,
         )
@@ -154,12 +154,12 @@ def a_copy_of_the_core_nodes_project(directory: Path) -> Path:
 
 
 def names_of_the_nodes_feeding_the_audio_video_preview(
-    stream_document: "dict[str, Any]",
+    comp_document: "dict[str, Any]",
 ) -> "set[str]":
-    node_by_id = {node["id"]: node for node in stream_document["nodes"]}
+    node_by_id = {node["id"]: node for node in comp_document["nodes"]}
     return {
         node_by_id[link["source"]["node"]]["name"]
-        for link in stream_document["links"]
+        for link in comp_document["links"]
         if node_by_id[link["target"]["node"]]["type"] == AUDIO_VIDEO_PREVIEW_VIEW_TYPE
     }
 
@@ -205,21 +205,21 @@ def await_evaluations_of(
         time.sleep(GRAPH_POLL_INTERVAL_SECONDS)
 
 
-def test_each_stream_of_the_core_nodes_project_and_each_shader_node_keeps_running(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+def test_each_project_of_the_core_nodes_project_and_each_shader_node_keeps_running(
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
     tmp_path: Path,
 ):
     project_directory = a_copy_of_the_core_nodes_project(tmp_path)
-    stream_documents = {
-        stream_document_path.name.removesuffix(".comp.json"): json.loads(
-            stream_document_path.read_text(encoding="utf-8")
+    comp_documents = {
+        comp_document_path.name.removesuffix(".comp.json"): json.loads(
+            comp_document_path.read_text(encoding="utf-8")
         )
-        for stream_document_path in (project_directory / "comps").glob("*.comp.json")
+        for comp_document_path in (project_directory / "comps").glob("*.comp.json")
     }
-    tatolabd = start_tatolabd_running_stream(
+    tatolabd = start_tatolabd_running_project(
         TatolabRunOfAProject(working_directory=project_directory)
     )
-    ended_load = tatolabd.stream_runs[-1].action_once_ended(
+    ended_load = tatolabd.project_runs[-1].action_once_ended(
         timeout=PROJECT_LOAD_TIMEOUT_SECONDS
     )
     assert ended_load["state"] == "done", ended_load
@@ -229,27 +229,27 @@ def test_each_stream_of_the_core_nodes_project_and_each_shader_node_keeps_runnin
         for listed in tatolabd.local_api_client().list_open_projects()
     }
     assert listed_by_display_name.keys() == {
-        stream_document["display_name"] for stream_document in stream_documents.values()
+        comp_document["display_name"] for comp_document in comp_documents.values()
     }
-    why_each_failed_stream_failed = {
+    why_each_failed_project_failed = {
         display_name: listed["failed_because"]
         for display_name, listed in listed_by_display_name.items()
         if listed["failed_because"] is not None
     }
-    assert why_each_failed_stream_failed == {}
+    assert why_each_failed_project_failed == {}
 
-    for stream_name, stream_document in stream_documents.items():
+    for comp_name, comp_document in comp_documents.items():
         node_names_awaited = (
-            {node["name"] for node in stream_document["nodes"]}
-            if stream_name == EVERY_SHADER_NODE_STREAM_NAME
-            else names_of_the_nodes_feeding_the_audio_video_preview(stream_document)
+            {node["name"] for node in comp_document["nodes"]}
+            if comp_name == EVERY_SHADER_NODE_COMP_NAME
+            else names_of_the_nodes_feeding_the_audio_video_preview(comp_document)
         )
-        assert node_names_awaited, stream_name
+        assert node_names_awaited, comp_name
         await_evaluations_of(
             tatolabd,
-            listed_by_display_name[stream_document["display_name"]]["project_id"],
+            listed_by_display_name[comp_document["display_name"]]["project_id"],
             node_names_awaited,
-            at_least=EVALUATIONS_SHOWING_A_STREAM_KEEPS_RUNNING,
+            at_least=EVALUATIONS_SHOWING_A_PROJECT_KEEPS_RUNNING,
         )
 
     stderr_text = tatolabd.stderr_text
@@ -270,7 +270,7 @@ dependencies = ["tatolab-sdk"]
 """
 
 
-def a_stream_of_core_nodes_placed_from_the_runtimes_copy() -> "dict[str, Any]":
+def a_comp_of_core_nodes_placed_from_the_runtimes_copy() -> "dict[str, Any]":
     """A canvas tinted by an amount an `Lfo` moves, into the Program view: a process node, a
     shader node, a function node and a view, each named as an import's."""
     canvas, tint, lfo, preview = (str(uuid.uuid4()) for _ in range(4))
@@ -316,7 +316,7 @@ def a_stream_of_core_nodes_placed_from_the_runtimes_copy() -> "dict[str, Any]":
 
 
 def test_a_project_with_no_node_of_its_own_places_core_nodes_from_the_runtimes_copy(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
     tmp_path: Path,
 ):
     project_directory = tmp_path / "a-show"
@@ -327,15 +327,15 @@ def test_a_project_with_no_node_of_its_own_places_core_nodes_from_the_runtimes_c
     )
     (project_directory / ".python-version").write_text("3.12\n", encoding="utf-8")
     (project_directory / "comps" / "main.comp.json").write_text(
-        json.dumps(a_stream_of_core_nodes_placed_from_the_runtimes_copy(), indent=2)
+        json.dumps(a_comp_of_core_nodes_placed_from_the_runtimes_copy(), indent=2)
         + "\n",
         encoding="utf-8",
     )
 
-    tatolabd = start_tatolabd_running_stream(
+    tatolabd = start_tatolabd_running_project(
         TatolabRunOfAProject(working_directory=project_directory)
     )
-    ended_load = tatolabd.stream_runs[-1].action_once_ended(
+    ended_load = tatolabd.project_runs[-1].action_once_ended(
         timeout=PROJECT_LOAD_TIMEOUT_SECONDS
     )
     assert ended_load["state"] == "done", ended_load
@@ -370,7 +370,7 @@ def test_a_project_with_no_node_of_its_own_places_core_nodes_from_the_runtimes_c
         tatolabd,
         listed["project_id"],
         {"tint"},
-        at_least=EVALUATIONS_SHOWING_A_STREAM_KEEPS_RUNNING,
+        at_least=EVALUATIONS_SHOWING_A_PROJECT_KEEPS_RUNNING,
     )
 
     stderr_text = tatolabd.stderr_text
@@ -396,7 +396,7 @@ def write_a_project_placing_core_nodes(
     )
     (project_directory / ".python-version").write_text("3.12\n", encoding="utf-8")
     (project_directory / "comps" / "main.comp.json").write_text(
-        json.dumps(a_stream_of_core_nodes_placed_from_the_runtimes_copy(), indent=2)
+        json.dumps(a_comp_of_core_nodes_placed_from_the_runtimes_copy(), indent=2)
         + "\n",
         encoding="utf-8",
     )
@@ -422,7 +422,7 @@ def a_zip_of_the_project_that_followed_its_links(
     return zip_path
 
 
-def streams_of_the_project(
+def comps_of_the_project(
     tatolabd: TatolabdUnderTest, project_directory: Path
 ) -> "list[dict[str, Any]]":
     return [
@@ -433,15 +433,15 @@ def streams_of_the_project(
 
 
 def test_a_zip_of_an_opened_project_is_imported_and_unpacked_without_its_core_nodes(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
     tmp_path: Path,
 ):
     opened_project_directory = tmp_path / "a-show"
     write_a_project_placing_core_nodes(opened_project_directory, "a-show")
-    tatolabd = start_tatolabd_running_stream(
+    tatolabd = start_tatolabd_running_project(
         TatolabRunOfAProject(working_directory=opened_project_directory)
     )
-    ended_load = tatolabd.stream_runs[-1].action_once_ended(
+    ended_load = tatolabd.project_runs[-1].action_once_ended(
         timeout=PROJECT_LOAD_TIMEOUT_SECONDS
     )
     assert ended_load["state"] == "done", ended_load
@@ -457,10 +457,10 @@ def test_a_zip_of_an_opened_project_is_imported_and_unpacked_without_its_core_no
 
     importing_project_directory = tmp_path / "a-rig"
     write_a_project_placing_core_nodes(importing_project_directory, "a-rig")
-    tatolabd.run_stream(
+    tatolabd.run_project(
         TatolabRunOfAProject(working_directory=importing_project_directory)
     )
-    ended_load = tatolabd.stream_runs[-1].action_once_ended(
+    ended_load = tatolabd.project_runs[-1].action_once_ended(
         timeout=PROJECT_LOAD_TIMEOUT_SECONDS
     )
     assert ended_load["state"] == "done", ended_load
@@ -493,8 +493,8 @@ def test_a_zip_of_an_opened_project_is_imported_and_unpacked_without_its_core_no
         node_types_listed.count(f'"{CORE_NODES_IMPORT_FOLDER}/core_nodes.color:Invert"')
         == 1
     ), node_types_listed
-    [importing_stream] = streams_of_the_project(tatolabd, importing_project_directory)
-    assert importing_stream["failed_because"] is None, importing_stream
+    [importing_project] = comps_of_the_project(tatolabd, importing_project_directory)
+    assert importing_project["failed_because"] is None, importing_project
 
     unpacked_project_directory = tmp_path / "unpacked-show"
     local_api.call_tool(
@@ -502,21 +502,21 @@ def test_a_zip_of_an_opened_project_is_imported_and_unpacked_without_its_core_no
         {"source": str(zip_path), "project_directory": str(unpacked_project_directory)},
     )
     assert not (unpacked_project_directory / CORE_NODES_IMPORT_FOLDER).exists()
-    tatolabd.run_stream(
+    tatolabd.run_project(
         TatolabRunOfAProject(working_directory=unpacked_project_directory)
     )
-    ended_load = tatolabd.stream_runs[-1].action_once_ended(
+    ended_load = tatolabd.project_runs[-1].action_once_ended(
         timeout=PROJECT_LOAD_TIMEOUT_SECONDS
     )
     assert ended_load["state"] == "done", ended_load
     assert (unpacked_project_directory / CORE_NODES_IMPORT_FOLDER).is_symlink()
-    [unpacked_stream] = streams_of_the_project(tatolabd, unpacked_project_directory)
-    assert unpacked_stream["failed_because"] is None, unpacked_stream
+    [unpacked_project] = comps_of_the_project(tatolabd, unpacked_project_directory)
+    assert unpacked_project["failed_because"] is None, unpacked_project
     await_evaluations_of(
         tatolabd,
-        unpacked_stream["project_id"],
+        unpacked_project["project_id"],
         {"tint"},
-        at_least=EVALUATIONS_SHOWING_A_STREAM_KEEPS_RUNNING,
+        at_least=EVALUATIONS_SHOWING_A_PROJECT_KEEPS_RUNNING,
     )
 
     tatolabd.interrupt()

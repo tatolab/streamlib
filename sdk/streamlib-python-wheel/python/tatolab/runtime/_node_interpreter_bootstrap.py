@@ -24,7 +24,7 @@ OLDEST_PYTHON_THE_LENT_RUNTIME_LOADS_IN = (3, 12)
 DESCRIBE_ARGUMENT = "--describe"
 DESCRIBE_INSTALLED_MODULES_ARGUMENT = "--describe-installed-modules"
 CAST_A_SAVED_VALUE_ARGUMENT = "--cast-a-saved-value"
-OUT_OF_STREAM_RUN_ARGUMENTS = (
+OUT_OF_PROJECT_RUN_ARGUMENTS = (
     DESCRIBE_ARGUMENT,
     DESCRIBE_INSTALLED_MODULES_ARGUMENT,
     CAST_A_SAVED_VALUE_ARGUMENT,
@@ -110,7 +110,7 @@ if __name__ == "__main__":
     # Before the lent runtime and `tatolab.sdk` import, so nothing their
     # imports print reaches the document; only the interpreter's own site hooks
     # run earlier.
-    if sys.argv[1:2] and sys.argv[1] in OUT_OF_STREAM_RUN_ARGUMENTS:
+    if sys.argv[1:2] and sys.argv[1] in OUT_OF_PROJECT_RUN_ARGUMENTS:
         _reserve_stdout_for_the_described_document()
     _import_the_lent_runtime_or_refuse()
 
@@ -181,7 +181,7 @@ from tatolab.runtime._node_class_description import (
 )
 
 
-def _end_the_run_out_of_stream_without_finalizing_the_interpreter(exit_status: int) -> NoReturn:
+def _end_the_run_out_of_project_without_finalizing_the_interpreter(exit_status: int) -> NoReturn:
     """Exit at once, the document already written.
 
     Finalizing would join every non-daemon thread and run every atexit handler
@@ -487,7 +487,7 @@ def main(arguments: "list[str]") -> int:
         except BaseException:
             traceback.print_exc()
             describe_exit_status = 1
-        _end_the_run_out_of_stream_without_finalizing_the_interpreter(describe_exit_status)
+        _end_the_run_out_of_project_without_finalizing_the_interpreter(describe_exit_status)
     if arguments == [DESCRIBE_INSTALLED_MODULES_ARGUMENT]:
         _end_the_run_out_of_stream_once_its_parent_closes_stdin()
         log.install_helper_process_sink(write_a_describe_time_log_record_to_stderr)
@@ -496,7 +496,7 @@ def main(arguments: "list[str]") -> int:
         except BaseException:
             traceback.print_exc()
             describe_exit_status = 1
-        _end_the_run_out_of_stream_without_finalizing_the_interpreter(describe_exit_status)
+        _end_the_run_out_of_project_without_finalizing_the_interpreter(describe_exit_status)
     if arguments[:1] == [CAST_A_SAVED_VALUE_ARGUMENT] and len(arguments) == 3:
         _end_the_run_out_of_stream_once_its_parent_closes_stdin()
         log.install_helper_process_sink(write_a_describe_time_log_record_to_stderr)
@@ -505,7 +505,7 @@ def main(arguments: "list[str]") -> int:
         except BaseException:
             traceback.print_exc()
             cast_exit_status = 1
-        _end_the_run_out_of_stream_without_finalizing_the_interpreter(cast_exit_status)
+        _end_the_run_out_of_project_without_finalizing_the_interpreter(cast_exit_status)
     if arguments:
         _write_a_bootstrap_fatal_to_raw_stderr(
             f"a node interpreter takes no arguments, `{DESCRIBE_ARGUMENT}` and "

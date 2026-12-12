@@ -26,22 +26,22 @@ from pathlib import Path
 import pytest
 
 from conftest import (
-    StreamRunWithNoVulkanDriverOutcome,
+    ProjectRunWithNoVulkanDriverOutcome,
     TatolabdUnderTest,
     environment_reaching_no_vulkan_driver,
 )
 from helper_process_observation import assert_runs_in_a_process_of_its_own_beneath
 from node_module_whose_describe_holds_the_load import NodeModuleWhoseDescribeHoldsTheLoad
-from node_interpreter_lend_streams import interpreter_reporting_source_into_counting_sink
+from node_interpreter_lend_projects import interpreter_reporting_source_into_counting_sink
 from runtime_unit_under_test import SUITE_VENV_INTERPRETER, SUITE_VENV_PREFIX, RuntimeUnitUnderTest
-from stream_runs_on_tatolabd import (
+from project_runs_on_tatolabd import (
     TatolabRunOfAProject,
-    project_id_of_the_stream_in,
+    project_id_of_the_project_in,
     write_a_graph_document,
     write_the_project_file_unless_there,
 )
 
-RunStreamOnTatolabdWithNoVulkanDriver = Callable[..., StreamRunWithNoVulkanDriverOutcome]
+RunProjectOnTatolabdWithNoVulkanDriver = Callable[..., ProjectRunWithNoVulkanDriverOutcome]
 
 #: A mapped image that is CPython or a CPython extension module, on Linux or macOS.
 PYTHON_LIBRARY_IMAGE = re.compile(r"libpython|Python\.framework|\.abi3\.so$|\.cpython-[^/]*\.so$")
@@ -55,7 +55,7 @@ def graph_naming_one_node_of_type(node_type: str) -> "dict[str, object]":
     return {"comp": "nodeundertest", "nodes": [{"name": "nodeundertest", "type": node_type, "config": {}}]}
 
 
-def refused_naming(run_outcome: StreamRunWithNoVulkanDriverOutcome) -> str:
+def refused_naming(run_outcome: ProjectRunWithNoVulkanDriverOutcome) -> str:
     """Why the run refused the graph or failed its load; fails if the graph loaded."""
     assert not run_outcome.loaded, (
         f"the graph loaded; it should have been refused:\n"
@@ -65,7 +65,7 @@ def refused_naming(run_outcome: StreamRunWithNoVulkanDriverOutcome) -> str:
     return run_outcome.failed_or_refused_because
 
 
-def loaded_with(run_outcome: StreamRunWithNoVulkanDriverOutcome) -> int:
+def loaded_with(run_outcome: ProjectRunWithNoVulkanDriverOutcome) -> int:
     """How many of the stream's nodes a load that succeeded loaded; fails if it was refused."""
     assert run_outcome.loaded, (
         f"the graph was refused: {run_outcome.failed_or_refused_because}\n"
@@ -107,7 +107,7 @@ def assert_no_python_is_mapped_into(process_id: int) -> None:
 
 
 def test_a_type_whose_module_raises_at_import_is_refused_quoting_the_interpreters_stderr(
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunStreamOnTatolabdWithNoVulkanDriver, tmp_path: Path
+    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver, tmp_path: Path
 ):
     write_project_module(
         tmp_path,
@@ -130,7 +130,7 @@ def test_a_type_whose_module_raises_at_import_is_refused_quoting_the_interpreter
 
 
 def test_a_class_is_refused_by_name_showing_the_node_written_as_one_function(
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunStreamOnTatolabdWithNoVulkanDriver, tmp_path: Path
+    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver, tmp_path: Path
 ):
     write_project_module(
         tmp_path,
@@ -156,7 +156,7 @@ def test_a_class_is_refused_by_name_showing_the_node_written_as_one_function(
 
 
 def test_an_interpreter_that_cannot_load_the_lent_runtime_is_refused_naming_what_it_is(
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunStreamOnTatolabdWithNoVulkanDriver, tmp_path: Path
+    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver, tmp_path: Path
 ):
     """The project's interpreter execs a wrapper that drops the lend from
     `PYTHONPATH`, so the suite venv's interpreter — which has no runtime of its
@@ -202,7 +202,7 @@ def test_an_interpreter_that_cannot_load_the_lent_runtime_is_refused_naming_what
 
 
 def test_a_type_that_describes_registers_without_its_module_entering_this_process(
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunStreamOnTatolabdWithNoVulkanDriver, tmp_path: Path
+    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver, tmp_path: Path
 ):
     write_project_module(
         tmp_path,
@@ -231,7 +231,7 @@ def test_a_type_that_describes_registers_without_its_module_entering_this_proces
 
 
 def test_a_type_described_against_the_lend_imports_the_runtime_the_runtime_unit_lends(
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunStreamOnTatolabdWithNoVulkanDriver,
+    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
     runtime_unit: RuntimeUnitUnderTest,
     tmp_path: Path,
 ):
@@ -275,7 +275,7 @@ def test_a_type_described_against_the_lend_imports_the_runtime_the_runtime_unit_
 
 
 def test_a_relative_dir_names_the_project_from_the_callers_directory(
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunStreamOnTatolabdWithNoVulkanDriver, tmp_path: Path
+    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver, tmp_path: Path
 ):
     """The runtime reads the project's graph documents, and not the caller's directory,
     so `tatolab open --dir project` names the project from where it was typed."""
@@ -311,20 +311,20 @@ def test_a_relative_dir_names_the_project_from_the_callers_directory(
     )
 
     assert loaded_with(load_outcome) == 1
-    assert load_outcome.loaded_project_id == project_id_of_the_stream_in(
+    assert load_outcome.loaded_project_id == project_id_of_the_project_in(
         project_directory, "relatively_loaded"
     )
 
 
 def test_tatolabd_maps_no_python_while_a_node_interpreter_describes_a_node_type(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
     held_node_module: NodeModuleWhoseDescribeHoldsTheLoad,
     tmp_path: Path,
 ):
     """Describe runs in a node interpreter of its own, beneath `tatolabd`;
     `tatolabd`, mid-load with that interpreter parked at the node module's
     import, has no Python in it."""
-    tatolabd = start_tatolabd_running_stream(
+    tatolabd = start_tatolabd_running_project(
         graph_naming_one_node_of_type(f"{held_node_module.name}:LoadedFrameRelay"),
         project_directory=held_node_module.project_directory,
         extra_environment=environment_reaching_no_vulkan_driver(tmp_path),
@@ -349,10 +349,10 @@ def test_tatolabd_maps_no_python_while_a_node_interpreter_describes_a_node_type(
 
 @pytest.mark.requires_gpu
 def test_a_node_runs_in_a_node_interpreter_started_from_a_venv_holding_only_tatolab_sdk(
-    start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
     runtime_unit: RuntimeUnitUnderTest,
 ):
-    tatolabd = start_tatolabd_running_stream(interpreter_reporting_source_into_counting_sink)
+    tatolabd = start_tatolabd_running_project(interpreter_reporting_source_into_counting_sink)
     reported = tatolabd.await_every_marker("NODE_INTERPRETER", "BAGS_PROCESSED")
     assert_runs_in_a_process_of_its_own_beneath(
         reported["NODE_INTERPRETER"]["node_interpreter_process_id"], tatolabd.pid
@@ -362,7 +362,7 @@ def test_a_node_runs_in_a_node_interpreter_started_from_a_venv_holding_only_tato
     tatolabd.await_clean_exit()
 
     project_venv_interpreter = str(
-        tatolabd.stream_runs[-1].working_directory / ".venv" / "bin" / "python"
+        tatolabd.project_runs[-1].working_directory / ".venv" / "bin" / "python"
     )
     node_interpreter = reported["NODE_INTERPRETER"]
     bags_processed = reported["BAGS_PROCESSED"]

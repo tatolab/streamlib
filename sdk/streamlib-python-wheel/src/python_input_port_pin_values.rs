@@ -10,7 +10,7 @@ use std::sync::Arc;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
-use crate::python_helper_stream_clock::helper_stream_clock_now_ns;
+use crate::python_helper_project_clock::helper_project_clock_now_ns;
 use crate::python_node_link_data_access::PythonNodeLinkDataAccess;
 
 /// Read each input port of `pin_values` as its pin value while no link feeds
@@ -29,7 +29,7 @@ pub(crate) fn read_each_unlinked_input_port_as_its_pin_value(
         })?;
     input_mailboxes.read_each_unlinked_input_port_as_its_pin_value(
         pin_values,
-        Arc::new(helper_stream_clock_now_ns),
+        Arc::new(helper_project_clock_now_ns),
     );
     Ok(())
 }
@@ -51,7 +51,7 @@ pub(crate) fn queue_a_fire_of_each_trigger_input(
         let port = streamlib::sdk::graph::cast_exposed_name_to_url_safe(&input)
             .map_err(|refusal| PyValueError::new_err(refusal.to_string()))?;
         input_mailboxes
-            .queue_a_trigger_fire(&port, helper_stream_clock_now_ns())
+            .queue_a_trigger_fire(&port, helper_project_clock_now_ns())
             .map_err(|refusal| PyValueError::new_err(refusal.to_string()))?;
     }
     Ok(())

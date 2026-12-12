@@ -3,14 +3,14 @@
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_stream_of_the_test_project_at;
+use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 use parking_lot::Mutex;
 use serial_test::serial;
 use streamlib::sdk::nodes::{NodeSpec, computed};
 use streamlib::sdk::pubsub::{Event, EventListener, PUBSUB, RuntimeEvent, topics};
-use streamlib::sdk::runtime::{LoadedStreamInThisRuntime, Runner, RuntimeStatus};
+use streamlib::sdk::runtime::{LoadedProjectInThisRuntime, Runner, RuntimeStatus};
 use streamlib_engine::core::Result;
 use streamlib_engine::core::nodes::NODE_REGISTRY;
 
@@ -38,12 +38,12 @@ pub fn stop_ignoring_shutdown_test_node() {
     computed(|_build_ctx| Ok::<_, String>(IgnoresShutdownAsItDrops));
 }
 
-fn a_running_stream_with_a_node_that_ignores_shutdown(
+fn a_running_project_with_a_node_that_ignores_shutdown(
     display_name: &str,
 ) -> (
     tempfile::TempDir,
     Arc<Runner>,
-    Arc<LoadedStreamInThisRuntime>,
+    Arc<LoadedProjectInThisRuntime>,
     String,
 ) {
     NODE_REGISTRY.register::<StopIgnoringShutdownTestNode::Node>();
@@ -51,7 +51,7 @@ fn a_running_stream_with_a_node_that_ignores_shutdown(
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
     let stream = runner
-        .load_an_empty_stream(options_loading_a_stream_of_the_test_project_at(
+        .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
             project_directory.path(),
             "main",
         ))
@@ -76,7 +76,7 @@ struct RemovedNodeRunIdsRecorder(Arc<Mutex<Vec<String>>>);
 
 impl EventListener for RemovedNodeRunIdsRecorder {
     fn on_event(&mut self, event: &Event) -> Result<()> {
-        if let Event::OfALoadedStream {
+        if let Event::OfALoadedProject {
             event: RuntimeEvent::RuntimeDidRemoveNode { node_run_id },
             ..
         } = event
@@ -91,7 +91,7 @@ impl EventListener for RemovedNodeRunIdsRecorder {
     }
 }
 
-fn assert_the_graph_holds_no_node(stream: &LoadedStreamInThisRuntime) {
+fn assert_the_graph_holds_no_node(stream: &LoadedProjectInThisRuntime) {
     let graph = stream.to_json().expect("the graph serializes");
     assert!(
         graph["nodes"]
@@ -104,9 +104,9 @@ fn assert_the_graph_holds_no_node(stream: &LoadedStreamInThisRuntime) {
 
 #[test]
 #[serial]
-fn stopping_the_stream_abandons_the_thread_and_names_the_node() {
+fn stopping_the_comp_abandons_the_thread_and_names_the_node() {
     let (_project_directory, _runner, stream, node_run_id) =
-        a_running_stream_with_a_node_that_ignores_shutdown("stuck-on-stop");
+        a_running_project_with_a_node_that_ignores_shutdown("stuck-on-stop");
 
     let started = Instant::now();
     let refusal = stream
@@ -144,14 +144,14 @@ fn stopping_the_stream_abandons_the_thread_and_names_the_node() {
 #[serial]
 fn a_live_removal_abandons_the_thread_removes_the_node_and_fails_naming_it() {
     let (_project_directory, _runner, stream, node_run_id) =
-        a_running_stream_with_a_node_that_ignores_shutdown("stuck-on-removal");
+        a_running_project_with_a_node_that_ignores_shutdown("stuck-on-removal");
     let removed_node_run_ids = Arc::new(Mutex::new(Vec::new()));
     let recorder: Arc<Mutex<dyn EventListener>> = Arc::new(Mutex::new(RemovedNodeRunIdsRecorder(
         Arc::clone(&removed_node_run_ids),
     )));
     PUBSUB
         .subscribe(
-            &topics::loaded_stream(stream.loaded_project_identity()),
+            &topics::loaded_project(stream.loaded_project_identity()),
             Arc::clone(&recorder),
         )
         .expect("subscribe to the removal events");
