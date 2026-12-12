@@ -106,7 +106,7 @@ fn a_type_its_describe_refuses_holds_only_its_own_node_and_the_rest_is_described
         "{}",
         refused_placeholder.why_its_node_code_did_not_describe_it
     );
-    let render = held.to_json().unwrap();
+    let render = the_comps_lifted_out_of(held.to_json().unwrap());
     let state_of = |node_name: &str| {
         render["nodes"]
             .as_array()

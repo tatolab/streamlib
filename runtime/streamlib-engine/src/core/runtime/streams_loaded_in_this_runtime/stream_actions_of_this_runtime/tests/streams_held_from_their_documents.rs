@@ -62,7 +62,7 @@ fn a_replace_whose_node_code_does_not_describe_a_type_holds_the_stream_failed_fr
         listed
             .failed_because
             .as_deref()
-            .is_some_and(|why| why.contains("`absent`")),
+            .is_some_and(|why| why.contains("absent`")),
         "{listed:?}"
     );
 }
@@ -97,7 +97,7 @@ fn a_link_between_two_nodes_of_types_not_described_is_held_with_its_exposed_fiel
     assert!(held.is_held_from_its_document());
     assert_eq!(held.node_count(), 3);
     assert_eq!(
-        held.to_json().unwrap()["links"].as_array().unwrap().len(),
+        the_comps_lifted_out_of(held.to_json().unwrap())["links"].as_array().unwrap().len(),
         2
     );
     assert!(the_record_of(state_directory.path(), &camera).is_failed());
@@ -123,6 +123,7 @@ fn a_node_of_a_type_not_described_renders_each_value_not_known_as_config_on_an_i
         .loaded_stream_of_the_id(&camera)
         .unwrap()
         .to_json()
+        .map(the_comps_lifted_out_of)
         .unwrap();
     let absent = render["nodes"]
         .as_array()
@@ -203,7 +204,7 @@ fn a_stream_whose_graph_holds_a_link_its_validation_refuses_runs_with_that_link_
     let running = runner.loaded_stream_of_the_id(&camera).unwrap();
     assert!(!running.is_held_from_its_document());
     assert_eq!(running.node_count(), 2);
-    let rendered = running.to_json().unwrap();
+    let rendered = the_comps_lifted_out_of(running.to_json().unwrap());
     let links = rendered["links"].as_array().unwrap();
     assert_eq!(links.len(), 2, "{rendered}");
     let set_aside = links
@@ -252,7 +253,7 @@ fn an_edit_of_a_stream_holding_a_link_set_aside_keeps_it_and_refuses_a_new_link_
     )
     .expect("an edit keeps the link already set aside");
     assert!(
-        held.to_json().unwrap()["links"]
+        the_comps_lifted_out_of(held.to_json().unwrap())["links"]
             .as_array()
             .unwrap()
             .iter()
@@ -283,7 +284,7 @@ fn an_edit_of_a_stream_holding_a_link_set_aside_keeps_it_and_refuses_a_new_link_
     )
     .expect("taking the refused link out is an edit");
     assert_eq!(
-        held.to_json().unwrap()["links"].as_array().unwrap().len(),
+        the_comps_lifted_out_of(held.to_json().unwrap())["links"].as_array().unwrap().len(),
         1
     );
 }
@@ -334,7 +335,7 @@ fn a_function_node_input_no_value_reaches_waits_on_its_node_and_the_stream_runs(
             .collect::<Vec<_>>(),
         [(camera.clone(), StreamListingState::Running)]
     );
-    let rendered = held.to_json().unwrap();
+    let rendered = the_comps_lifted_out_of(held.to_json().unwrap());
     let remap = rendered["nodes"]
         .as_array()
         .unwrap()
@@ -415,7 +416,7 @@ fn a_recorded_stream_linking_into_a_graph_inputs_value_runs_with_that_link_set_a
         "a link set aside keeps nothing from running"
     );
     assert_eq!(running.node_count(), 3);
-    let rendered = running.to_json().unwrap();
+    let rendered = the_comps_lifted_out_of(running.to_json().unwrap());
     assert!(
         rendered["links"].as_array().unwrap().iter().any(|link| {
             link["state"] == "error"
@@ -574,7 +575,7 @@ fn a_recorded_stream_whose_document_feeds_an_island_into_the_app_process_opens_r
             "{graph}"
         );
     };
-    the_island_link_is_shown_failed(&running.to_json().unwrap());
+    the_island_link_is_shown_failed(&the_comps_lifted_out_of(running.to_json().unwrap()));
     let listed = runner
         .list_streams()
         .into_iter()
@@ -682,7 +683,7 @@ fn shader_nodes_in_a_cycle_fail_on_their_nodes_and_the_stream_runs() {
     held.start()
         .expect("a cycle of shader nodes fails its nodes, not the stream's start");
     let why_each_node_failed = || -> BTreeMap<(bool, String), serde_json::Value> {
-        held.to_json().unwrap()["nodes"]
+        the_comps_lifted_out_of(held.to_json().unwrap())["nodes"]
             .as_array()
             .unwrap()
             .iter()
@@ -730,7 +731,7 @@ fn shader_nodes_in_a_cycle_fail_on_their_nodes_and_the_stream_runs() {
         2,
         "the source and the sink run: {failed:?}"
     );
-    let rendered = held.to_json().unwrap();
+    let rendered = the_comps_lifted_out_of(held.to_json().unwrap());
     assert!(
         rendered["links"]
             .as_array()
@@ -784,7 +785,7 @@ fn a_saved_graph_placing_a_built_in_this_runtime_lacks_opens_holding_it_in_error
             .loaded_stream_of_the_id(&camera)
             .expect("the stream is held from its document");
         assert!(held.is_held_from_its_document(), "{removed_node_type}");
-        let render = held.to_json().unwrap();
+        let render = the_comps_lifted_out_of(held.to_json().unwrap());
         let removed = render["nodes"]
             .as_array()
             .unwrap()

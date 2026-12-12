@@ -814,16 +814,33 @@ fn render_each_link_of_one_comp_inside_its_placement(
             graph_response.links.push(link);
             continue;
         };
-        let Some(fragment) = graph_response.nodes[*source_placement]
-            .fragment
-            .as_mut()
-            .filter(|_| source_placement == target_placement)
-        else {
+        if source_placement != target_placement
+            || graph_response.nodes[*source_placement].fragment.is_none()
+        {
             graph_response.links.push(link);
             continue;
-        };
+        }
         link.source.node.clone_from(source);
         link.target.node.clone_from(target);
+        // Why it is set aside names each node of the comp by its own name, as the comp does.
+        let placement_name = &graph_response.nodes[*source_placement].name;
+        if let Some(why) = &mut link.error_reason {
+            let mut running_under = vec![format!(
+                "`{placement_name}{GRAPH_FRAGMENT_NODE_PATH_SEPARATOR}"
+            )];
+            if let Ok(cast) = cast_exposed_name_to_url_safe(placement_name) {
+                running_under.push(format!(
+                    "`{cast}{}",
+                    crate::core::graph::EXPOSED_NAME_REPLACEMENT_CHARACTER
+                ));
+            }
+            for prefix in running_under {
+                *why = why.replace(&prefix, "`");
+            }
+        }
+        let Some(fragment) = graph_response.nodes[*source_placement].fragment.as_mut() else {
+            continue;
+        };
         fragment.links.push(link);
     }
 }

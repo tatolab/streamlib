@@ -298,19 +298,23 @@ impl ProjectWithGraphDocuments {
             .join(format!("{stream_name}.graph.json"))
     }
 
-    /// Where this project's stream `stream_name` lives.
-    fn location_of(&self, stream_name: &str) -> StreamLocation {
+    /// Where this project runs, the comp `_comp_name` among the comps it runs as one unit.
+    fn location_of(&self, _comp_name: &str) -> StreamLocation {
         StreamLocation {
             project_directory: self.path().to_path_buf(),
             project: self.project,
-            stream_asset: self.stream_asset_of(stream_name),
+            stream_asset: self.project,
         }
     }
 
-    /// The stream id a first run records this project's stream `stream_name` under.
-    fn stream_id_of(&self, stream_name: &str) -> String {
-        self.location_of(stream_name)
-            .stream_id_named(TEST_PROJECT_NAME, stream_name)
+    /// The id a first run records this project under, the comp `comp_name` running in it.
+    fn stream_id_of(&self, comp_name: &str) -> String {
+        self.location_of(comp_name)
+            .stream_id_named(
+                TEST_PROJECT_NAME,
+                streamlib_project_repository::PROJECT_ROOT_GRAPH_DOCUMENT_PATH
+                    .trim_end_matches(".graph.json"),
+            )
     }
 
     /// Write `graph` as the graph document of the stream its `stream` names, holding that
@@ -387,6 +391,31 @@ impl ProjectWithGraphDocuments {
             from_scratch: None,
         }
     }
+}
+
+/// `render`, an open project's root as `graph` renders it, with the nodes and links of each
+/// top-level comp it places lifted to its own level, as one comp's own level reads; any other
+/// render as it is.
+fn the_comps_lifted_out_of(mut render: serde_json::Value) -> serde_json::Value {
+    if render["project_root"] != true {
+        return render;
+    }
+    let (mut nodes, mut links) = (Vec::new(), Vec::new());
+    for node in render["nodes"].as_array().into_iter().flatten() {
+        let fragment = &node["fragment"];
+        if node["type"] != streamlib_project_repository::STREAM_FRAGMENT_NODE_TYPE
+            || !fragment.is_object()
+        {
+            nodes.push(node.clone());
+            continue;
+        }
+        nodes.extend(fragment["nodes"].as_array().cloned().unwrap_or_default());
+        links.extend(fragment["links"].as_array().cloned().unwrap_or_default());
+    }
+    links.extend(render["links"].as_array().cloned().unwrap_or_default());
+    render["nodes"] = serde_json::Value::Array(nodes);
+    render["links"] = serde_json::Value::Array(links);
+    render
 }
 
 fn records_in(streams_directory: &Path) -> StreamRecordsInTheStateDirectory {
