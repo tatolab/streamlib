@@ -595,7 +595,7 @@ fn the_seconds_read_as_frames_warning() -> Value {
 async fn a_connected_link_carries_the_warnings_its_verdict_gives() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_function_nodes();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    engine.a_stream_loaded_from_its_graph_document(&project, "main");
 
     let connected = engine
         .the_answer_or_the_refusal_of(
@@ -615,7 +615,10 @@ async fn a_connected_link_carries_the_warnings_its_verdict_gives() {
         "{connected}"
     );
     let graph = engine
-        .the_answer_or_the_refusal_of("graph", json!({ "stream": stream_id }))
+        .the_answer_or_the_refusal_of(
+            "graph",
+            json!({ "stream": project.stream_asset_of("main") }),
+        )
         .await
         .unwrap_or_else(|refusal| panic!("graph answers: {refusal:?}"));
     let into_the_counter = graph["links"]

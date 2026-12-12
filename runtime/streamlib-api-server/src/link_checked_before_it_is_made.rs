@@ -537,14 +537,38 @@ fn the_check_of_a_link_made(
 /// `rendered_graph_of_the_project`, the project's render: rendered as `graph` renders a graph,
 /// its nodes and links those the comp's placement holds.
 fn the_own_level_of_the_comp_rendered(rendered_graph_of_the_project: &Value, comp: Uuid) -> Value {
-    let placement = rendered_graph_of_the_project["nodes"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|rendered| rendered["id"].as_str() == Some(comp.to_string().as_str()));
+    the_own_level_of_a_comp_rendered_through(rendered_graph_of_the_project, comp, &[comp])
+}
+
+/// The own level of the comp `comp`, which the open project's root reaches through the
+/// placements `level`, out of `rendered_graph_of_the_project`, the project's render: rendered as
+/// `graph` renders a graph, named by the comp's asset and placement, its nodes, links, groups
+/// and canvas those the last placement holds.
+pub(crate) fn the_own_level_of_a_comp_rendered_through(
+    rendered_graph_of_the_project: &Value,
+    comp: Uuid,
+    level: &[Uuid],
+) -> Value {
+    let mut placement: Option<&Value> = None;
+    let mut holding = rendered_graph_of_the_project;
+    for placing in level {
+        placement = holding["nodes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|rendered| rendered["id"].as_str() == Some(placing.to_string().as_str()));
+        match placement {
+            Some(found) => holding = &found["fragment"],
+            None => break,
+        }
+    }
     let mut own_level = rendered_graph_of_the_project.clone();
     if let Some(own_level) = own_level.as_object_mut() {
         own_level.remove("project_root");
+        own_level.insert("asset".to_owned(), Value::String(comp.to_string()));
+        if let Some(name) = placement.and_then(|placement| placement["name"].as_str()) {
+            own_level.insert("display_name".to_owned(), Value::String(name.to_owned()));
+        }
         for entities in ["nodes", "links"] {
             own_level.insert(
                 entities.to_owned(),
@@ -553,6 +577,15 @@ fn the_own_level_of_the_comp_rendered(rendered_graph_of_the_project: &Value, com
                     .filter(Value::is_array)
                     .unwrap_or_else(|| Value::Array(Vec::new())),
             );
+        }
+        for drawn_beside in ["groups", "studio"] {
+            own_level.remove(drawn_beside);
+            if let Some(drawn) = placement
+                .map(|placement| &placement["fragment"][drawn_beside])
+                .filter(|drawn| !drawn.is_null())
+            {
+                own_level.insert(drawn_beside.to_owned(), drawn.clone());
+            }
         }
     }
     own_level

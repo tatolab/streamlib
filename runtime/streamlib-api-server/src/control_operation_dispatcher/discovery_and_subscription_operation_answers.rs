@@ -144,6 +144,32 @@ impl ControlOperationDispatcher {
                     Arc::clone(&self.operations_on_the_loaded_streams);
                 let async_runtime = tokio::runtime::Handle::current();
                 tokio::task::spawn_blocking(move || {
+                    // A comp of an open project, named by its asset, answers its own level of
+                    // the project's graph.
+                    let listings = operations_on_the_loaded_streams.list_streams();
+                    let streams_held = crate::stream_graph_transaction_executor::StreamsTheRuntimeHolds::listed_in(&listings);
+                    let named = streamlib_project_repository::GraphEditStream::parse(stream.clone());
+                    let (stream, comp_and_its_level) =
+                        match streams_held.the_stream_or_the_comp_named(&named) {
+                            Ok((_, stream_id, Some(comp))) => (stream_id, Some((comp, vec![comp]))),
+                            Ok(_) => (stream, None),
+                            Err(_) => match named {
+                                streamlib_project_repository::GraphEditStream::StreamAsset(comp) => {
+                                    match streams_held
+                                        .the_open_project_placing_the_comp_inside_another(comp)
+                                    {
+                                        Some((_, stream_id, level)) => {
+                                            (stream_id, Some((comp, level)))
+                                        }
+                                        None => (stream, None),
+                                    }
+                                }
+                                streamlib_project_repository::GraphEditStream::StreamId(_) => {
+                                    (stream, None)
+                                }
+                            },
+                        };
+                    drop(streams_held);
                     let streams = operations_on_the_loaded_streams
                         .the_streams_to_read_or_edit(std::slice::from_ref(&stream))
                         .map_err(|refusal| {
@@ -159,8 +185,16 @@ impl ControlOperationDispatcher {
                         })?;
                     crate::handlers::give_the_stream_graph_its_listed_condition(
                         &mut stream_graph,
-                        &operations_on_the_loaded_streams.list_streams(),
+                        &listings,
                     );
+                    if let Some((comp, level)) = comp_and_its_level {
+                        stream_graph =
+                            crate::link_checked_before_it_is_made::the_own_level_of_a_comp_rendered_through(
+                                &stream_graph,
+                                comp,
+                                &level,
+                            );
+                    }
                     Ok(stream_graph)
                 })
                 .await
