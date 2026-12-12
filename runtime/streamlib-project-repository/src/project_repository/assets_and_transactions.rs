@@ -273,8 +273,7 @@ impl ProjectRepository {
         let project_file = self.project_file();
         if stream == project_file.project {
             let root = crate::ProjectStreamDocument::project_root(
-                project_file.project,
-                &project_file.name,
+                project_file,
                 &crate::the_top_level_stream_documents(&self.project_directory, stream)?,
             );
             let bytes = root

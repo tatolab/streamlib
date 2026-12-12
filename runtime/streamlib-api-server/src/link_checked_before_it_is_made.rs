@@ -379,9 +379,8 @@ impl TheRunningGraphLinksAreCheckedOn {
         // A comp's own level is drawn inside the project's root, so the link is first drawn
         // there, as a transaction's connect stages it on the comp's document.
         if self.comp.is_some() {
-            let connect = streamlib_project_repository::StreamGraphOperation::Connect {
-                link: link.clone(),
-            };
+            let connect =
+                streamlib_project_repository::StreamGraphOperation::Connect { link: link.clone() };
             if let Err(not_drawn) = level_as_drawn.clone().apply(&connect) {
                 return Ok(refused_on_the_running_stream(
                     Some(at_its_own_level),
@@ -392,7 +391,9 @@ impl TheRunningGraphLinksAreCheckedOn {
                 .stream_operations
                 .the_live_graph_takes_the_operation_only_as_drawn(&connect)
             {
-                return the_check_of_a_link_made(WhatALiveConnectMakesOfALink::JudgesItOnlyAsItIsMade);
+                return the_check_of_a_link_made(
+                    WhatALiveConnectMakesOfALink::JudgesItOnlyAsItIsMade,
+                );
             }
         }
         the_check_of_what_a_live_connect_makes(

@@ -524,3 +524,66 @@ fn a_project_moved_to_another_directory_keeps_each_streams_id_and_display_name()
     );
     let _ = std::fs::rename(&moved_to, project.path());
 }
+
+#[test]
+#[serial]
+fn the_clock_the_project_file_names_is_the_one_clock_the_open_project_runs_on() {
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
+    let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
+    let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
+    project.hold_the_streams(&["camera", "preview"], &[]);
+    let projects_clock = crate::core::context::StreamClockSpec::Scaled {
+        scale: 0.5,
+        step_ns: streamlib_runtime_client_contract::local_api_wire_contract::DEFAULT_SCALED_STREAM_CLOCK_STEP_NS,
+    };
+    let project_file = TatolabProjectFile {
+        clock: Some(projects_clock),
+        ..TatolabProjectFile::read_from_project_directory(project.path())
+            .expect("the project file reads")
+    };
+    std::fs::write(
+        project.path().join(PROJECT_FILE_NAME),
+        project_file
+            .canonical_bytes()
+            .expect("the project file serializes"),
+    )
+    .expect("the project file is written");
+
+    let run = runner
+        .load_the_project_off_its_queue(project.run_request())
+        .expect("the project runs");
+
+    let (stream, _, _) = the_one_running_stream_of(&run);
+    let rendered = runner
+        .loaded_stream_of_the_id(&stream.stream_id)
+        .expect("the project is loaded")
+        .to_json()
+        .expect("the project renders");
+    assert_eq!(
+        rendered["clock"],
+        serde_json::to_value(projects_clock).expect("a clock spec writes"),
+        "both comps run on the one clock the project file names"
+    );
+}
+
+#[test]
+#[serial]
+fn a_comp_whose_document_names_a_clock_fails_the_project_saying_the_clock_is_the_projects() {
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
+    let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
+    let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
+    let mut camera = the_graph_of_a_stream_named("camera");
+    camera["clock"] = serde_json::json!({ "mode": "real" });
+    project.write_the_graph_document(camera);
+
+    let run = runner
+        .load_the_project_off_its_queue(project.run_request())
+        .expect("a comp naming a clock is a failed project, not a refused run");
+
+    let (_, failed_because) = the_one_failed_stream_of(&run);
+    assert!(
+        failed_because.contains("`streams/camera.graph.json` names a `clock`")
+            && failed_because.contains("its project's clock"),
+        "{failed_because}"
+    );
+}

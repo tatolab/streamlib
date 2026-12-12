@@ -233,8 +233,8 @@ fn a_running_close_or_removal_refuses_its_cancel_and_a_running_load_takes_it() {
 fn a_fresh_runtime_finishes_the_marks_a_crash_left_in_order_before_it_queues_its_reloads() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     // Each its own project, one record each.
-    let [project, mic_project, preview_project] = [(); 3]
-        .map(|()| ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera")));
+    let [project, mic_project, preview_project] =
+        [(); 3].map(|()| ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera")));
     let records = records_in(state_directory.path());
     mic_project.hold_the_streams(&["mic"], &[]);
     let running = a_record_of(&project, "camera");

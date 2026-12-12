@@ -189,6 +189,7 @@ impl ProjectWithGraphDocuments {
             dependencies: Vec::new(),
             node_type_groups: Default::default(),
             ocio: None,
+            clock: None,
         };
         std::fs::write(
             project_directory.join(PROJECT_FILE_NAME),
@@ -314,12 +315,11 @@ impl ProjectWithGraphDocuments {
 
     /// The id a first run records this project under, the comp `comp_name` running in it.
     fn stream_id_of(&self, comp_name: &str) -> String {
-        self.location_of(comp_name)
-            .stream_id_named(
-                TEST_PROJECT_NAME,
-                streamlib_project_repository::PROJECT_ROOT_GRAPH_DOCUMENT_PATH
-                    .trim_end_matches(".graph.json"),
-            )
+        self.location_of(comp_name).stream_id_named(
+            TEST_PROJECT_NAME,
+            streamlib_project_repository::PROJECT_ROOT_GRAPH_DOCUMENT_PATH
+                .trim_end_matches(".graph.json"),
+        )
     }
 
     /// Write `graph` as the graph document of the stream its `stream` names, holding that

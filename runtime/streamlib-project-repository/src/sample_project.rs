@@ -33,7 +33,7 @@ pub struct SampleProjectListed {
 }
 
 /// One sample project a runtime unit carries, read from its folder.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SampleProjectTheRuntimeUnitCarries {
     /// Its folder in the samples directory.
     pub directory: PathBuf,

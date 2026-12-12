@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::path::{Component, Path};
 
 use serde::{Deserialize, Serialize};
+use streamlib_runtime_client_contract::local_api_wire_contract::StreamClockSpec;
 use uuid::Uuid;
 
 use crate::canonical_project_json::canonical_project_json_bytes;
@@ -15,7 +16,7 @@ pub const PROJECT_FILE_NAME: &str = "tatolab-project.json";
 
 /// What `tatolab-project.json` holds: the project's identity, how people see it, and the modules
 /// it imports.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TatolabProjectFile {
     /// The project's UUID, generated when the project was created and never changed.
@@ -44,6 +45,10 @@ pub struct TatolabProjectFile {
     /// file by its path inside the project. With none, OCIO's ACES studio config.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ocio: Option<String>,
+    /// The one clock every comp of the project runs on, as a graph document's `clock` names
+    /// it; with none, the machine's monotonic clock. A comp's own document names none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clock: Option<StreamClockSpec>,
 }
 
 /// Another project copied whole into `imports/<folder>/` and referenced there.
@@ -105,6 +110,7 @@ impl TatolabProjectFile {
             dependencies: Vec::new(),
             node_type_groups: BTreeMap::new(),
             ocio: None,
+            clock: None,
         }
     }
 

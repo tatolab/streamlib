@@ -116,7 +116,10 @@ fn a_project_is_shown_under_its_name_loaded_or_not_and_after_a_restart_whatever_
         holding.write_the_graph_document(graph);
     }
     let mut expected = vec![
-        (project.stream_id_of("camera"), TEST_PROJECT_NAME.to_string()),
+        (
+            project.stream_id_of("camera"),
+            TEST_PROJECT_NAME.to_string(),
+        ),
         (
             closed_project.stream_id_of("microphone"),
             TEST_PROJECT_NAME.to_string(),
@@ -214,7 +217,10 @@ fn the_listing_names_each_stream_by_id_display_name_and_location_and_one_not_loa
     closed.closed = true;
     records_in(state_directory.path()).write(&closed).unwrap();
     records_in(state_directory.path())
-        .write(&a_record_of(&project_of["d-not-re-loaded"], "d-not-re-loaded"))
+        .write(&a_record_of(
+            &project_of["d-not-re-loaded"],
+            "d-not-re-loaded",
+        ))
         .unwrap();
 
     let listing_of = |function_name: &str, state, node_count, condition| StreamListing {
@@ -394,7 +400,10 @@ fn a_run_leaves_a_project_its_host_loaded_and_replaces_its_own_record() {
     let (stream, _failed_because) = the_one_failed_stream_of(&run);
     assert_eq!(stream.stream_id, project.stream_id_of("studio"));
     assert!(!hosted.has_ended());
-    assert!(recorded.has_ended(), "the run replaced the recorded project");
+    assert!(
+        recorded.has_ended(),
+        "the run replaced the recorded project"
+    );
     assert_eq!(
         runner.ids_of_the_loaded_streams(),
         [hosting.stream_id_of("camera")],

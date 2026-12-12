@@ -97,7 +97,10 @@ fn a_link_between_two_nodes_of_types_not_described_is_held_with_its_exposed_fiel
     assert!(held.is_held_from_its_document());
     assert_eq!(held.node_count(), 3);
     assert_eq!(
-        the_comps_lifted_out_of(held.to_json().unwrap())["links"].as_array().unwrap().len(),
+        the_comps_lifted_out_of(held.to_json().unwrap())["links"]
+            .as_array()
+            .unwrap()
+            .len(),
         2
     );
     assert!(the_record_of(state_directory.path(), &camera).is_failed());
@@ -284,7 +287,10 @@ fn an_edit_of_a_stream_holding_a_link_set_aside_keeps_it_and_refuses_a_new_link_
     )
     .expect("taking the refused link out is an edit");
     assert_eq!(
-        the_comps_lifted_out_of(held.to_json().unwrap())["links"].as_array().unwrap().len(),
+        the_comps_lifted_out_of(held.to_json().unwrap())["links"]
+            .as_array()
+            .unwrap()
+            .len(),
         1
     );
 }

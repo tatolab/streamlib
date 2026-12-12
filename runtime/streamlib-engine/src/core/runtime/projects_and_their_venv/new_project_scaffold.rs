@@ -52,7 +52,7 @@ pub(crate) struct ScaffoldedProjectFile {
 
 /// A new project as the scaffold starts it: its name, its project's UUID and the UUID of its
 /// stream asset `main`, the project's drawn fresh.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct NewProjectScaffold {
     /// The project's name: the folder it is created in.
     pub(crate) project_name: String,
@@ -118,6 +118,7 @@ impl NewProjectScaffold {
             dependencies: Vec::new(),
             node_type_groups: Default::default(),
             ocio: None,
+            clock: None,
         };
         let bytes = project_file.canonical_bytes().map_err(|refusal| {
             Error::Runtime(format!("the project file was not written: {refusal}"))

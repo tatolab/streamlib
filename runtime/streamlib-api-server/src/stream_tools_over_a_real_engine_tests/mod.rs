@@ -580,8 +580,10 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
             "the comp `{stream_name}` is one the project places at its top level"
         );
         let root = streamlib_project_repository::the_project_root_graph_document(
-            project.project,
-            TEST_PROJECT_NAME,
+            &streamlib_project_repository::TatolabProjectFile::read_from_project_directory(
+                project.path(),
+            )
+            .expect("the project's file reads"),
             &top_level,
         );
         self.engine

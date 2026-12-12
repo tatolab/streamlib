@@ -214,8 +214,7 @@ impl ProjectAsALoadReadsIt {
                 .contains(&stream_document.stream_asset(project_file.project))
         });
         let stream_documents = vec![ProjectStreamDocument::project_root(
-            project_file.project,
-            &project_file.name,
+            &project_file,
             &stream_documents,
         )];
         let asset_uuids_the_project_holds =
@@ -316,6 +315,18 @@ fn the_graph_a_stream_document_holds(
         .map_err(|too_wide| why_it_holds_no_graph(format!("does not load: {too_wide}")))?;
     let document: serde_json::Value = serde_json::from_str(document_text)
         .map_err(|not_parsed| why_it_holds_no_graph(format!("does not parse: {not_parsed}")))?;
+    if !stream_document.is_the_project_root()
+        && document
+            .get(streamlib_project_repository::STREAM_DOCUMENT_CLOCK_KEY)
+            .is_some()
+    {
+        return Err(why_it_holds_no_graph(format!(
+            "names a `{clock}`, which a comp never names: every comp runs on its project's \
+             clock, which `{project_file}` names as `{clock}`",
+            clock = streamlib_project_repository::STREAM_DOCUMENT_CLOCK_KEY,
+            project_file = streamlib_project_repository::PROJECT_FILE_NAME,
+        )));
+    }
     let document = graph_document_as_its_project_reads_it(
         project_directory,
         &document,
@@ -417,11 +428,7 @@ fn the_graph_document_of_the_stream_at(
             stream_documents,
             project_file.project,
         );
-        let root = ProjectStreamDocument::project_root(
-            project_file.project,
-            &project_file.name,
-            &top_level,
-        );
+        let root = ProjectStreamDocument::project_root(&project_file, &top_level);
         return Ok((project_file, root));
     }
     let stream_document = stream_documents

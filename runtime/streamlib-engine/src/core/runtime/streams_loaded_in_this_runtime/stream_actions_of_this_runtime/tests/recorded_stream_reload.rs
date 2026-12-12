@@ -58,11 +58,12 @@ fn reloading_holds_each_recorded_stream_whose_venv_cannot_be_made_failed_and_kee
         ProjectWithGraphDocuments::with_no_venv(),
     );
     let records = records_in(state_directory.path());
-    for (holding, function_name) in [(&project, "a-camera"), (&microphone_project, "c-microphone")] {
+    for (holding, function_name) in [
+        (&project, "a-camera"),
+        (&microphone_project, "c-microphone"),
+    ] {
         holding.write_the_graph_document(the_graph_of_a_stream_named(function_name));
-        records
-            .write(&a_record_of(holding, function_name))
-            .unwrap();
+        records.write(&a_record_of(holding, function_name)).unwrap();
     }
     let malformed = state_directory.path().join("b-malformed.json");
     std::fs::write(&malformed, b"{").unwrap();
@@ -128,15 +129,17 @@ fn a_recorded_stream_closed_or_removed_between_the_listing_and_its_reload_stays_
     );
     let records = records_in(state_directory.path());
     for (holding, function_name) in [(&project, "a-closed"), (&removed_project, "b-removed")] {
-        records
-            .write(&a_record_of(holding, function_name))
-            .unwrap();
+        records.write(&a_record_of(holding, function_name)).unwrap();
     }
     let listed = records.read_every();
     let mut closed_since = the_record_of(state_directory.path(), &project.stream_id_of("a-closed"));
     closed_since.mark_closed();
     records.write(&closed_since).unwrap();
-    assert!(records.remove(&removed_project.stream_id_of("b-removed")).unwrap());
+    assert!(
+        records
+            .remove(&removed_project.stream_id_of("b-removed"))
+            .unwrap()
+    );
 
     let reloads = runner.reload_each_recorded_stream_listed(
         &records,

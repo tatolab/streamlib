@@ -593,8 +593,7 @@ impl LoadedStreamInThisRuntime {
         mut node_types_the_document_names: Vec<NodeClassImportPath>,
         what_drew_the_document: WhatDrewTheDocumentAReconcileTakes,
     ) -> Result<GraphDocumentAcceptedForAReconcile> {
-        if what_drew_the_document == WhatDrewTheDocumentAReconcileTakes::AGraphEdit
-        {
+        if what_drew_the_document == WhatDrewTheDocumentAReconcileTakes::AGraphEdit {
             node_types_the_document_names.retain(|node_type| {
                 self.node_types_this_stream_resolves()
                     .descriptor(node_type)

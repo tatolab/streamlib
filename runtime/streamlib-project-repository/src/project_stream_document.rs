@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::NODE_INPUT_VALUES_KEY;
+use crate::TatolabProjectFile;
 use crate::project_asset::{
     GRAPH_DOCUMENT_FILE_SUFFIX, ProjectRelativeAssetPath, project_files_ending_with,
 };
@@ -89,14 +90,18 @@ pub const PROJECT_ROOT_GRAPH_DOCUMENT_KEY: &str = "project_root";
 /// Where an open project's root graph document would sit, were it written: no file holds it.
 pub const PROJECT_ROOT_GRAPH_DOCUMENT_PATH: &str = "project.graph.json";
 
+/// The key a graph document names the clock it runs on under: a project's root carries the
+/// project's clock there, and a comp's own document names none.
+pub const STREAM_DOCUMENT_CLOCK_KEY: &str = "clock";
+
 /// The graph document an open project runs, which no file holds: the project's UUID as its
-/// asset, `project_name` as the name it is shown under, and one node placing each comp of `top_level_stream_documents`, in their order, under
+/// asset, its name as the name it is shown under, its clock as the clock it runs on, and one node placing each comp of `top_level_stream_documents`, in their order, under
 /// the comp's name and its asset's UUID, with no link between them.
 pub fn the_project_root_graph_document(
-    project: Uuid,
-    project_name: &str,
+    project_file: &TatolabProjectFile,
     top_level_stream_documents: &[ProjectStreamDocument],
 ) -> Value {
+    let project = project_file.project;
     let placing_nodes: Vec<Value> = top_level_stream_documents
         .iter()
         .map(|stream_document| {
@@ -111,25 +116,28 @@ pub fn the_project_root_graph_document(
             })
         })
         .collect();
-    json!({
+    let mut root = json!({
         (STREAM_DOCUMENT_ASSET_KEY): project.to_string(),
-        (STREAM_DOCUMENT_DISPLAY_NAME_KEY): project_name,
+        (STREAM_DOCUMENT_DISPLAY_NAME_KEY): project_file.name,
         (PROJECT_ROOT_GRAPH_DOCUMENT_KEY): true,
         "nodes": placing_nodes,
         "links": [],
-    })
+    });
+    if let Some(clock) = project_file.clock {
+        root[STREAM_DOCUMENT_CLOCK_KEY] =
+            serde_json::to_value(clock).expect("a clock spec writes as JSON");
+    }
+    root
 }
 
 impl ProjectStreamDocument {
     /// The root graph document of `project`, as [`the_project_root_graph_document`] makes it,
     /// at [`PROJECT_ROOT_GRAPH_DOCUMENT_PATH`].
     pub fn project_root(
-        project: Uuid,
-        project_name: &str,
+        project_file: &TatolabProjectFile,
         top_level_stream_documents: &[ProjectStreamDocument],
     ) -> Self {
-        let document =
-            the_project_root_graph_document(project, project_name, top_level_stream_documents);
+        let document = the_project_root_graph_document(project_file, top_level_stream_documents);
         Self {
             path: ProjectRelativeAssetPath::parse(PROJECT_ROOT_GRAPH_DOCUMENT_PATH)
                 .expect("the project root's path is a project-relative asset path"),
