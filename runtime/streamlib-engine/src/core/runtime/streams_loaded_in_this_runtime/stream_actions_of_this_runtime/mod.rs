@@ -215,6 +215,7 @@ impl ProjectAsALoadReadsIt {
         });
         let stream_documents = vec![ProjectStreamDocument::project_root(
             &project_file,
+            &project_directory,
             &stream_documents,
         )];
         let asset_uuids_the_project_holds =
@@ -287,8 +288,10 @@ fn the_graph_a_stream_document_holds(
         && let Ok(comps) =
             streamlib_project_repository::the_top_level_stream_documents(project_directory, project)
     {
+        let (comps, _comps_that_do_not_read) =
+            streamlib_project_repository::the_top_level_comps_that_read(project_directory, &comps);
         let mut graph_of_each_comp = Vec::with_capacity(comps.len());
-        for comp in &comps {
+        for comp in comps.iter().copied() {
             graph_of_each_comp.push(Ok(the_graph_a_stream_document_holds(
                 project_directory,
                 comp,
@@ -298,7 +301,7 @@ fn the_graph_a_stream_document_holds(
         // Two comps holding one node UUID are named by their own documents.
         project_runs::refuse_streams_whose_graph_documents_share_a_node_uuid(
             project_directory,
-            comps.iter().zip(&graph_of_each_comp),
+            comps.iter().copied().zip(&graph_of_each_comp),
         )
         .map_err(|refusal| refusal.to_string())?;
     }
@@ -315,18 +318,6 @@ fn the_graph_a_stream_document_holds(
         .map_err(|too_wide| why_it_holds_no_graph(format!("does not load: {too_wide}")))?;
     let document: serde_json::Value = serde_json::from_str(document_text)
         .map_err(|not_parsed| why_it_holds_no_graph(format!("does not parse: {not_parsed}")))?;
-    if !stream_document.is_the_project_root()
-        && document
-            .get(streamlib_project_repository::STREAM_DOCUMENT_CLOCK_KEY)
-            .is_some()
-    {
-        return Err(why_it_holds_no_graph(format!(
-            "names a `{clock}`, which a comp never names: every comp runs on its project's \
-             clock, which `{project_file}` names as `{clock}`",
-            clock = streamlib_project_repository::STREAM_DOCUMENT_CLOCK_KEY,
-            project_file = streamlib_project_repository::PROJECT_FILE_NAME,
-        )));
-    }
     let document = graph_document_as_its_project_reads_it(
         project_directory,
         &document,
@@ -428,7 +419,8 @@ fn the_graph_document_of_the_stream_at(
             stream_documents,
             project_file.project,
         );
-        let root = ProjectStreamDocument::project_root(&project_file, &top_level);
+        let root =
+            ProjectStreamDocument::project_root(&project_file, project_directory, &top_level);
         return Ok((project_file, root));
     }
     let stream_document = stream_documents

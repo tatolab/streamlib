@@ -694,6 +694,12 @@ export type DiagnosticKindOnTheWire = "project_venv_not_made" | "load_refused" |
  */
 export type DiagnosticPlaceOnTheWire = {
   on: "stream";
+} | {
+  /**
+   * The comp's name, as its project places it.
+   */
+  comp: string;
+  on: "comp";
 } | ({
   /**
    * The node's id, as `graph` lists it.
@@ -795,6 +801,11 @@ export interface StreamGraphOnTheWire {
    */
   project_root?: boolean;
   /**
+   * Each top-level comp an open project's root leaves out, since its document does not
+   * read, so the project's other comps still run: a spec key. Absent when none is.
+   */
+  comps_that_do_not_read?: Array<CompThatDoesNotRead>;
+  /**
    * Every node of the stream's own level.
    */
   nodes: Array<GraphNodeOnTheWire>;
@@ -868,6 +879,21 @@ export type StreamClockSpec = {
   stop_after_steps?: number | bigint | null;
   mode: "stepped";
 });
+
+/**
+ * A top-level comp an open project's root leaves out, since its document does not read, so the
+ * project's other comps still run.
+ */
+export interface CompThatDoesNotRead {
+  /**
+   * The comp's name, as the root would place it.
+   */
+  comp: string;
+  /**
+   * Why its document does not read.
+   */
+  why: string;
+}
 
 /**
  * A node of a stream's graph, a fragment holding the nodes and links of its graph generator's
@@ -6859,6 +6885,7 @@ export interface ControlContractComponents {
   GraphToolResult: GraphToolResult;
   StreamGraphOnTheWire: StreamGraphOnTheWire;
   StreamClockSpec: StreamClockSpec;
+  CompThatDoesNotRead: CompThatDoesNotRead;
   GraphNodeOnTheWire: GraphNodeOnTheWire;
   GraphNodeKindOnTheWire: GraphNodeKindOnTheWire;
   FunctionNodeLanguageOnTheWire: FunctionNodeLanguageOnTheWire;

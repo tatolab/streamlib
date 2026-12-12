@@ -348,6 +348,11 @@ pub enum DiagnosticRecoveryOnTheWire {
 pub enum DiagnosticPlaceOnTheWire {
     /// The stream as a whole.
     Stream,
+    /// One comp of an open project, as a whole.
+    Comp {
+        /// The comp's name, as its project places it.
+        comp: String,
+    },
     /// One node of the stream.
     Node {
         /// The node's id, as `graph` lists it.

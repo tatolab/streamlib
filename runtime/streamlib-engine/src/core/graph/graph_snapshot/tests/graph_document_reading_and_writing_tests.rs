@@ -51,6 +51,7 @@ fn a_graph_serializes_exactly_the_spec_keys() {
         stream: None,
         clock: StreamClockSpec::Real,
         project_root: false,
+        comps_that_do_not_read: Vec::new(),
         nodes: vec![GraphSnapshotNode {
             id: None,
             name: "camera".into(),
@@ -388,7 +389,7 @@ fn a_key_this_runtime_does_not_read_is_refused_naming_it_and_where_it_sits() {
             serde_json::json!({"nodes": [], "linkz": []}),
             [
                 "the graph carries the key `linkz`",
-                "`asset`, `display_name`, `stream`, `clock`, `project_root`, `nodes`, `links`, `groups` and `studio`",
+                "`asset`, `display_name`, `stream`, `clock`, `project_root`, `comps_that_do_not_read`, `nodes`, `links`, `groups` and `studio`",
             ],
         ),
         (

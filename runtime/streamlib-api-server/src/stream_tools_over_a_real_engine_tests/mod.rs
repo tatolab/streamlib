@@ -584,6 +584,7 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
                 project.path(),
             )
             .expect("the project's file reads"),
+            project.path(),
             &top_level,
         );
         self.engine

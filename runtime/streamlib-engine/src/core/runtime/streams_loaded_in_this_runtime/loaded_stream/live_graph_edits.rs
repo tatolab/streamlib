@@ -343,6 +343,7 @@ impl LoadedStreamInThisRuntime {
                 .iter()
                 .filter_map(|node| graph.the_health_and_diagnostics_of(node))
                 .flat_map(|(_, diagnostics)| diagnostics)
+                .chain(graph.the_diagnostic_of_each_comp_that_does_not_read())
                 .collect()
         })
     }
@@ -452,6 +453,7 @@ impl LoadedStreamInThisRuntime {
         self.compiler.scope(|this_streams_graph, _tx| {
             this_streams_graph.set_stream_clock_spec(graph.clock);
             this_streams_graph.set_project_root(graph.project_root);
+            this_streams_graph.set_comps_that_do_not_read(graph.comps_that_do_not_read.clone());
             this_streams_graph.set_comps_the_project_places(
                 resolution
                     .graph_only_nodes_as_drawn

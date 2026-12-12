@@ -474,6 +474,7 @@ fn in_comp(comp: &Option<String>) -> String {
 fn rendered_degraded_stream_line(stream_id: &str, diagnostic: &DiagnosticOnTheWire) -> String {
     let place: Cow<'_, str> = match &diagnostic.place {
         DiagnosticPlaceOnTheWire::Stream => Cow::Borrowed(""),
+        DiagnosticPlaceOnTheWire::Comp { comp } => Cow::Owned(format!("comp {comp}: ")),
         DiagnosticPlaceOnTheWire::Node {
             node_name, comp, ..
         } => Cow::Owned(format!("node {}{node_name}: ", in_comp(comp))),

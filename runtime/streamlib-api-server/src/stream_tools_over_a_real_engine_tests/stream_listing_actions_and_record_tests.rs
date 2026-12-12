@@ -737,14 +737,14 @@ async fn a_run_needing_a_venv_on_a_runtime_given_no_uv_records_it_failed_saying_
     );
 }
 
-/// A run whose graph document does not load finishes done with the stream failed, listed
-/// failed naming the document under the id its location computes to.
+/// A run whose one comp's graph document does not load finishes done with the project
+/// running and that comp left out, named on the project's listing.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_run_whose_graph_document_does_not_load_records_the_stream_failed_naming_it() {
+async fn a_run_whose_comp_does_not_load_runs_the_project_naming_the_comp_left_out() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     project.write_an_unloadable_graph_document("camera");
-    let camera_stream_id = project.stream_id_of("camera");
+    let project_id = project.stream_id_of("camera");
 
     let run = the_run_of_the_project_once_finished(
         &engine.operations_on_the_loaded_streams(),
@@ -756,24 +756,27 @@ async fn a_run_whose_graph_document_does_not_load_records_the_stream_failed_nami
     assert_eq!(
         run["streams"],
         json!([{
-            "stream": camera_stream_id,
+            "stream": project_id,
             "display_name": TEST_PROJECT_NAME,
-            "state": "failed",
+            "state": "running",
         }])
     );
-    let listing = the_listing_of(
-        &engine.operations_on_the_loaded_streams(),
-        &camera_stream_id,
-    )
-    .await;
-    assert_eq!(listing["state"], "failed");
+    let listing = the_listing_of(&engine.operations_on_the_loaded_streams(), &project_id).await;
+    assert_eq!(listing["state"], "running");
+    assert_eq!(listing["condition"]["health"], "degraded", "{listing}");
     assert!(
-        listing["failed_because"]
-            .as_str()
-            .is_some_and(|why| why.contains("`streams/camera.graph.json` does not load")),
+        listing["condition"]["diagnostics"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(
+                |diagnostic| diagnostic["place"] == json!({ "on": "comp", "comp": "camera" })
+                    && diagnostic["words"].as_str().is_some_and(
+                        |why| why.contains("`streams/camera.graph.json` does not load")
+                    )
+            ),
         "{listing}"
     );
-    assert_eq!(listing["location"], project.location_on_the_wire());
 }
 
 /// A run of a folder holding no `tatolab-project.json` fails its action saying so, and

@@ -62,6 +62,10 @@ pub struct StreamGraphOnTheWire {
     /// key. Absent for any other graph.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub project_root: bool,
+    /// Each top-level comp an open project's root leaves out, since its document does not
+    /// read, so the project's other comps still run: a spec key. Absent when none is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comps_that_do_not_read: Vec<CompThatDoesNotRead>,
     /// Every node of the stream's own level.
     pub nodes: Vec<GraphNodeOnTheWire>,
     /// Every link between those nodes' ports.
@@ -464,4 +468,16 @@ pub enum InputValueComesFromOnTheWire {
     Default,
     /// A link feeds the input; it holds no value.
     Wire,
+}
+
+/// A top-level comp an open project's root leaves out, since its document does not read, so the
+/// project's other comps still run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct CompThatDoesNotRead {
+    /// The comp's name, as the root would place it.
+    pub comp: String,
+    /// Why its document does not read.
+    pub why: String,
 }

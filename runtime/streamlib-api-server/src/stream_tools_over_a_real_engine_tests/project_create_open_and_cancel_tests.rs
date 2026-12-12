@@ -228,7 +228,7 @@ async fn open_project_queues_an_open_followed_by_describe_stream_action() {
             "streams": [{
                 "stream": project.stream_id_of("camera"),
                 "display_name": TEST_PROJECT_NAME,
-                "state": "failed",
+                "state": "running",
             }],
             "failed_because": null,
         })

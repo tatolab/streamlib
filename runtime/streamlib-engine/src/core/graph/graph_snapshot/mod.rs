@@ -51,6 +51,7 @@ use crate::core::graph::{
 use crate::core::json_schema::{LabeledNodeGroup, LinkPortRefOutput};
 use crate::core::nodes::NodeTypesOneStreamResolves;
 use crate::core::{Error, PortDirection, Result};
+use streamlib_project_repository::CompThatDoesNotRead;
 
 /// A graph a runtime runs: its nodes by class import path, config and name,
 /// and the links between their ports.
@@ -81,6 +82,11 @@ pub struct GraphSnapshot {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub project_root: bool,
 
+    /// Each top-level comp an open project's root leaves out, since its document does not
+    /// read, so the project's other comps still run.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub comps_that_do_not_read: Vec<CompThatDoesNotRead>,
+
     /// Every node, each under the name links name it by.
     pub nodes: Vec<GraphSnapshotNode>,
 
@@ -110,6 +116,8 @@ struct GraphSnapshotAsWritten {
     clock: StreamClockSpec,
     #[serde(default)]
     project_root: bool,
+    #[serde(default)]
+    comps_that_do_not_read: Vec<CompThatDoesNotRead>,
     nodes: Vec<GraphSnapshotNode>,
     #[serde(default)]
     links: Vec<GraphSnapshotLink>,
@@ -142,6 +150,7 @@ const GRAPH_DOCUMENT_KEYS: GraphDocumentObjectKeys = GraphDocumentObjectKeys {
         "stream",
         "clock",
         "project_root",
+        "comps_that_do_not_read",
         "nodes",
         "links",
         "groups",
@@ -333,6 +342,7 @@ impl GraphSnapshot {
             stream,
             clock,
             project_root,
+            comps_that_do_not_read,
             nodes,
             links,
             groups,
@@ -345,6 +355,7 @@ impl GraphSnapshot {
             stream,
             clock,
             project_root,
+            comps_that_do_not_read,
             nodes,
             links,
             groups,

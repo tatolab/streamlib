@@ -386,7 +386,6 @@ fn a_run_leaves_a_project_its_host_loaded_and_replaces_its_own_record() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("studio"));
-    project.write_an_unloadable_graph_document("studio");
     let hosting = ProjectWithGraphDocuments::with_no_venv();
     let hosted = a_stream_its_host_loaded(&runner, &hosting, "camera");
     let record = a_record_of(&project, "recorded-camera");
@@ -397,17 +396,24 @@ fn a_run_leaves_a_project_its_host_loaded_and_replaces_its_own_record() {
         .load_the_project_off_its_queue(project.run_request())
         .unwrap();
 
-    let (stream, _failed_because) = the_one_failed_stream_of(&run);
+    let (stream, _, _) = the_one_running_stream_of(&run);
     assert_eq!(stream.stream_id, project.stream_id_of("studio"));
+    assert!(stream.replaced_a_recorded_stream);
     assert!(!hosted.has_ended());
     assert!(
         recorded.has_ended(),
         "the run replaced the recorded project"
     );
+    let mut loaded = runner.ids_of_the_loaded_streams();
+    loaded.sort();
+    let mut expected = vec![
+        hosting.stream_id_of("camera"),
+        project.stream_id_of("studio"),
+    ];
+    expected.sort();
     assert_eq!(
-        runner.ids_of_the_loaded_streams(),
-        [hosting.stream_id_of("camera")],
-        "the project that does not load is held failed, not loaded"
+        loaded, expected,
+        "the host's project is left loaded beside the run's"
     );
 }
 

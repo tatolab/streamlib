@@ -6,7 +6,8 @@ use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_director
 
 #[test]
 #[serial]
-fn the_reload_at_the_start_reads_each_records_graph_document_and_fails_one_that_does_not_load() {
+fn the_reload_at_the_start_reads_each_records_graph_documents_and_leaves_out_a_comp_that_does_not_load()
+ {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let (camera_project, project) = (
@@ -20,31 +21,30 @@ fn the_reload_at_the_start_reads_each_records_graph_document_and_fails_one_that_
             .write(&a_record_of(holding, stream_name))
             .unwrap();
     }
-    // A comp that does not load fails its whole project.
-    let broken = project.stream_id_of("broken");
+    let with_a_broken_comp = project.stream_id_of("broken");
 
     let reloads = runner.reload_every_recorded_stream_not_closed_at_once();
 
-    assert!(
-        reloads.iter().any(|reload| matches!(
-            reload,
-            StreamReloadAtTheStart::Reloaded { stream_id }
-                if *stream_id == camera_project.stream_id_of("camera")
-        )),
-        "{reloads:?}"
+    for reloaded in [
+        camera_project.stream_id_of("camera"),
+        with_a_broken_comp.clone(),
+    ] {
+        assert!(
+            reloads.iter().any(|reload| matches!(
+                reload,
+                StreamReloadAtTheStart::Reloaded { stream_id } if *stream_id == reloaded
+            )),
+            "{reloads:?}"
+        );
+    }
+    assert_eq!(
+        the_comps_the_root_places(&runner, &with_a_broken_comp),
+        ["camera"]
     );
     assert!(
-        reloads.iter().any(|reload| matches!(
-            reload,
-            StreamReloadAtTheStart::NotReloaded { stream_id, refusal }
-                if *stream_id == broken && refusal.to_string().contains("does not load")
-        )),
-        "{reloads:?}"
-    );
-    assert!(
-        the_record_of(state_directory.path(), &broken)
-            .failed_because
-            .is_some_and(|failed_because| failed_because.contains("does not load"))
+        the_comps_the_project_leaves_out(&runner, &with_a_broken_comp)
+            .iter()
+            .any(|(comp, words)| comp == "broken" && words.contains("does not load"))
     );
 }
 

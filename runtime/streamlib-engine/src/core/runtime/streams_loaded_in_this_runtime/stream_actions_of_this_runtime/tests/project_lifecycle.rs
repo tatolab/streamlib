@@ -531,11 +531,11 @@ fn a_reload_after_an_edit_of_the_projects_node_code_loads_its_streams_again() {
 
 #[test]
 #[serial]
-fn a_reload_whose_document_no_longer_loads_records_the_kept_stream_failed() {
+fn a_reload_whose_comp_no_longer_loads_keeps_the_project_running_without_it() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
+    let project_id = project.stream_id_of("camera");
     a_project_opened_on(&runner, &project);
 
     project.write_an_unloadable_graph_document("camera");
@@ -543,11 +543,16 @@ fn a_reload_whose_document_no_longer_loads_records_the_kept_stream_failed() {
 
     assert!(
         runner
-            .loaded_stream_of_the_id_when_loaded(&camera)
-            .is_none()
+            .loaded_stream_of_the_id_when_loaded(&project_id)
+            .is_some()
     );
-    let record = the_record_of(state_directory.path(), &camera);
-    assert!(record.is_failed(), "{record:?}");
+    assert!(the_comps_the_root_places(&runner, &project_id).is_empty());
+    assert!(
+        the_comps_the_project_leaves_out(&runner, &project_id)
+            .iter()
+            .any(|(comp, _)| comp == "camera")
+    );
+    assert!(!the_record_of(state_directory.path(), &project_id).is_failed());
 }
 
 #[test]

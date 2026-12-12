@@ -70,6 +70,9 @@ pub struct Graph {
     /// graph.
     comps_the_project_places: HashSet<String>,
 
+    /// Each top-level comp an open project's root leaves out, since its document does not read.
+    comps_that_do_not_read: Vec<streamlib_project_repository::CompThatDoesNotRead>,
+
     /// The node types this graph's stream resolves.
     node_types_this_stream_resolves: Arc<NodeTypesOneStreamResolves>,
 
@@ -229,6 +232,7 @@ impl Graph {
             stream_clock_spec: StreamClockSpec::Real,
             project_root: false,
             comps_the_project_places: HashSet::new(),
+            comps_that_do_not_read: Vec::new(),
             node_types_this_stream_resolves,
             node_names_the_graph_only_nodes_hold: HashSet::new(),
             compiled_at: None,
@@ -521,6 +525,37 @@ impl Graph {
         self.comps_the_project_places = comps;
     }
 
+    /// Record each top-level comp an open project's root leaves out, since its document does
+    /// not read.
+    pub fn set_comps_that_do_not_read(
+        &mut self,
+        comps_that_do_not_read: Vec<streamlib_project_repository::CompThatDoesNotRead>,
+    ) {
+        self.comps_that_do_not_read = comps_that_do_not_read;
+    }
+
+    /// One diagnostic of the project for each top-level comp its root leaves out, since its
+    /// document does not read, placed at the comp.
+    pub fn the_diagnostic_of_each_comp_that_does_not_read(
+        &self,
+    ) -> Vec<streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticOnTheWire> {
+        self.comps_that_do_not_read
+            .iter()
+            .map(|left_out| {
+                streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticOnTheWire::of(
+                    streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticKindOnTheWire::LoadRefused,
+                    DiagnosticPlaceOnTheWire::Comp {
+                        comp: left_out.comp.clone(),
+                    },
+                    format!(
+                        "the comp `{}` is left out while the rest of the project runs: {}",
+                        left_out.comp, left_out.why
+                    ),
+                )
+            })
+            .collect()
+    }
+
     /// The comp of the open project `node` runs in, and its own name there; `None` for a node
     /// of no comp.
     pub fn the_comp_a_node_runs_in(
@@ -668,6 +703,7 @@ impl Graph {
             stream: self.loaded_stream_id.clone(),
             clock: (!self.stream_clock_spec.is_real()).then_some(self.stream_clock_spec),
             project_root: self.project_root,
+            comps_that_do_not_read: self.comps_that_do_not_read.clone(),
             nodes: self
                 .digraph
                 .node_weights()

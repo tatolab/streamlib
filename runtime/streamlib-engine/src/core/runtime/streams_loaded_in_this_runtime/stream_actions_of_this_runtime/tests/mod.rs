@@ -423,6 +423,23 @@ fn the_comps_lifted_out_of(mut render: serde_json::Value) -> serde_json::Value {
     render
 }
 
+/// Each comp the open project `project_id` leaves out, since its document does not read, by
+/// its name and the words its project's condition gives for it.
+fn the_comps_the_project_leaves_out(runner: &Runner, project_id: &str) -> Vec<(String, String)> {
+    runner
+        .list_streams()
+        .into_iter()
+        .filter(|listed| listed.stream_id == project_id)
+        .flat_map(|listed| listed.condition.diagnostics)
+        .filter_map(|diagnostic| match diagnostic.place {
+            streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticPlaceOnTheWire::Comp {
+                comp,
+            } => Some((comp, diagnostic.words)),
+            _ => None,
+        })
+        .collect()
+}
+
 /// The name of each comp the open project `project_id` places at its top level, in order.
 fn the_comps_the_root_places(runner: &Runner, project_id: &str) -> Vec<String> {
     runner

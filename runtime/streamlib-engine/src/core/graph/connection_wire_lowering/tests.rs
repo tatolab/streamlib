@@ -85,6 +85,7 @@ fn rendered(resolution: &GraphSnapshotWithGraphOnlyNodesResolved) -> GraphRespon
         stream: None,
         clock: Default::default(),
         project_root: false,
+        comps_that_do_not_read: Vec::new(),
         condition: None,
         nodes: resolution
             .graph_the_runtime_runs

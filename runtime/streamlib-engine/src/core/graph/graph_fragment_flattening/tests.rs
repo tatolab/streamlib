@@ -351,6 +351,7 @@ fn a_render_of(graph: &GraphSnapshot) -> GraphResponse {
         stream: None,
         clock: Default::default(),
         project_root: false,
+        comps_that_do_not_read: Vec::new(),
         condition: None,
         nodes: graph.nodes.iter().map(rendered_as_running).collect(),
         links: graph

@@ -323,10 +323,15 @@ impl LoadedStreamInThisRuntime {
             .graph_only_nodes_as_drawn
             .fragments_as_drawn
             .the_comps_a_projects_root_places();
+        let comps_that_do_not_read = resolution
+            .graph_the_runtime_runs
+            .comps_that_do_not_read
+            .clone();
         self.compiler.scope(|this_streams_graph, _tx| {
             this_streams_graph
                 .set_node_names_the_graph_only_nodes_hold(node_names_the_graph_only_nodes_hold);
             this_streams_graph.set_comps_the_project_places(comps_the_project_places);
+            this_streams_graph.set_comps_that_do_not_read(comps_that_do_not_read);
         });
         *self.graph_only_nodes_as_drawn.lock() = resolution.graph_only_nodes_as_drawn;
 

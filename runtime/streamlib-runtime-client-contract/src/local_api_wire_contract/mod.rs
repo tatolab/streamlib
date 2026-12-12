@@ -43,7 +43,7 @@ pub use graph_answer_node_component_wire_types::{
     ShaderNodeFusedGroupOnTheWire, WiredPropertyOnTheWire,
 };
 pub use graph_answer_wire_types::{
-    BundleMemberValueReadOnTheWire, ConfigNodeReferenceEdgeOnTheWire,
+    BundleMemberValueReadOnTheWire, CompThatDoesNotRead, ConfigNodeReferenceEdgeOnTheWire,
     FunctionNodeLanguageOnTheWire, GraphFragmentOnTheWire, GraphNodeKindOnTheWire,
     GraphNodeOnTheWire, GraphNodePortOnTheWire, GraphNodePortsOnTheWire, GraphToolResult,
     InputValueComesFromOnTheWire, InputValueReadOnTheWire, LabeledNodeGroup,

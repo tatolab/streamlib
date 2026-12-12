@@ -99,10 +99,13 @@ pub const STREAM_DOCUMENT_CLOCK_KEY: &str = "clock";
 /// the comp's name and its asset's UUID, with no link between them.
 pub fn the_project_root_graph_document(
     project_file: &TatolabProjectFile,
+    project_directory: &Path,
     top_level_stream_documents: &[ProjectStreamDocument],
 ) -> Value {
     let project = project_file.project;
-    let placing_nodes: Vec<Value> = top_level_stream_documents
+    let (comps_that_read, comps_that_do_not_read) =
+        the_top_level_comps_that_read(project_directory, top_level_stream_documents);
+    let placing_nodes: Vec<Value> = comps_that_read
         .iter()
         .map(|stream_document| {
             let stream_asset = stream_document.stream_asset(project).to_string();
@@ -127,7 +130,84 @@ pub fn the_project_root_graph_document(
         root[STREAM_DOCUMENT_CLOCK_KEY] =
             serde_json::to_value(clock).expect("a clock spec writes as JSON");
     }
+    if !comps_that_do_not_read.is_empty() {
+        root[PROJECT_ROOT_COMPS_THAT_DO_NOT_READ_KEY] =
+            serde_json::to_value(comps_that_do_not_read).expect("a comp left out writes as JSON");
+    }
     root
+}
+
+/// The key a project's root graph document names each top-level comp it leaves out under,
+/// since its document does not read.
+pub const PROJECT_ROOT_COMPS_THAT_DO_NOT_READ_KEY: &str = "comps_that_do_not_read";
+
+pub use streamlib_runtime_client_contract::local_api_wire_contract::CompThatDoesNotRead;
+
+/// Each of `top_level_stream_documents`, the top-level comps of the project at
+/// `project_directory`, whose document reads, with each placed comp it holds; and each whose
+/// document does not, with why.
+pub fn the_top_level_comps_that_read<'documents>(
+    project_directory: &Path,
+    top_level_stream_documents: &'documents [ProjectStreamDocument],
+) -> (
+    Vec<&'documents ProjectStreamDocument>,
+    Vec<CompThatDoesNotRead>,
+) {
+    let mut comps_that_read = Vec::new();
+    let mut comps_that_do_not_read = Vec::new();
+    for comp in top_level_stream_documents {
+        match why_a_comps_document_does_not_read(project_directory, comp) {
+            None => comps_that_read.push(comp),
+            Some(why) => comps_that_do_not_read.push(CompThatDoesNotRead {
+                comp: comp.stream_name().to_owned(),
+                why: format!("its graph document `{}` {why}", comp.path),
+            }),
+        }
+    }
+    (comps_that_read, comps_that_do_not_read)
+}
+
+/// Why the document of `comp`, a comp of the project at `project_directory`, does
+/// not read; `None` when it reads, each placed comp it holds included.
+fn why_a_comps_document_does_not_read(
+    project_directory: &Path,
+    comp: &ProjectStreamDocument,
+) -> Option<String> {
+    let bytes = match &comp.bytes {
+        Ok(bytes) => bytes,
+        Err(not_read) => return Some(format!("does not read: {not_read}")),
+    };
+    let document: Value = match serde_json::from_slice(bytes) {
+        Ok(document) => document,
+        Err(not_parsed) => return Some(format!("does not parse: {not_parsed}")),
+    };
+    if let Err(why) = comp.asset_written_in_it() {
+        return Some(format!("names no comp asset: {why}"));
+    }
+    if document.get(STREAM_DOCUMENT_CLOCK_KEY).is_some() {
+        return Some(format!(
+            "names a `{STREAM_DOCUMENT_CLOCK_KEY}`, which a comp never names: every comp runs \
+             on its project's clock, which `{}` names as `{STREAM_DOCUMENT_CLOCK_KEY}`",
+            crate::PROJECT_FILE_NAME
+        ));
+    }
+    for key in ["nodes", "links"] {
+        if let Some(value) = document.get(key)
+            && !value.is_array()
+        {
+            return Some(format!("does not load: its `{key}` is not a list"));
+        }
+    }
+    if document.get("nodes").is_none() {
+        return Some("does not load: it holds no `nodes`".to_owned());
+    }
+    crate::graph_document_as_its_project_reads_it(
+        project_directory,
+        &document,
+        &crate::StreamDocumentsAnEditStaged::default(),
+    )
+    .err()
+    .map(|not_resolved| format!("holds a placed comp that does not load: {not_resolved}"))
 }
 
 impl ProjectStreamDocument {
@@ -135,9 +215,14 @@ impl ProjectStreamDocument {
     /// at [`PROJECT_ROOT_GRAPH_DOCUMENT_PATH`].
     pub fn project_root(
         project_file: &TatolabProjectFile,
+        project_directory: &Path,
         top_level_stream_documents: &[ProjectStreamDocument],
     ) -> Self {
-        let document = the_project_root_graph_document(project_file, top_level_stream_documents);
+        let document = the_project_root_graph_document(
+            project_file,
+            project_directory,
+            top_level_stream_documents,
+        );
         Self {
             path: ProjectRelativeAssetPath::parse(PROJECT_ROOT_GRAPH_DOCUMENT_PATH)
                 .expect("the project root's path is a project-relative asset path"),

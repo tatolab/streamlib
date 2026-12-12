@@ -49,39 +49,39 @@ fn the_node_uuids_a_project_holds_take_each_placed_streams_nodes_under_their_pla
 
 #[test]
 #[serial]
-fn a_graph_document_that_does_not_load_is_recorded_failed_naming_the_document() {
+fn a_comp_whose_document_does_not_load_is_left_out_and_the_project_runs_naming_it() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
     project.write_an_unloadable_graph_document("camera");
-    let camera = project.stream_id_of("camera");
+    let project_id = project.stream_id_of("camera");
 
     let run = runner
         .load_the_project_off_its_queue(project.run_request())
-        .expect("a document that does not load is a failed stream, not a refused run");
+        .expect("a comp that does not load leaves the run going");
 
-    let (stream, failed_because) = the_one_failed_stream_of(&run);
+    let (stream, _, _) = the_one_running_stream_of(&run);
+    assert_eq!(stream.stream_id, project_id);
+    assert_eq!(stream.display_name, TEST_PROJECT_NAME);
+    assert!(the_comps_the_root_places(&runner, &project_id).is_empty());
+    let left_out = the_comps_the_project_leaves_out(&runner, &project_id);
     assert!(
-        failed_because.contains("`streams/camera.graph.json` does not load"),
-        "{failed_because}"
+        matches!(left_out.as_slice(), [(comp, words)]
+            if comp == "camera" && words.contains("`streams/camera.graph.json` does not load")),
+        "{left_out:?}"
     );
-    assert_eq!(stream.stream_id, camera);
-    assert_eq!(
-        stream.display_name, TEST_PROJECT_NAME,
-        "the project fails as one, shown under its name"
-    );
-    assert_eq!(stream.stream_location, project.location_of("camera"));
-    assert!(!stream.replaced_a_recorded_stream);
-    assert_eq!(run.project_directory, project.path());
-    assert!(runner.ids_of_the_loaded_streams().is_empty());
-    let recorded = the_record_of(state_directory.path(), &camera);
-    assert_eq!(recorded.location, project.location_of("camera"));
-    assert_eq!(recorded.failed_because.as_deref(), Some(failed_because));
     let listed = runner.list_streams();
     assert_eq!(listed.len(), 1);
-    assert_eq!(listed[0].display_name, TEST_PROJECT_NAME);
-    assert_eq!(listed[0].state, StreamListingState::Failed);
-    assert_eq!(listed[0].failed_because.as_deref(), Some(failed_because));
+    assert_eq!(listed[0].state, StreamListingState::Running);
+    assert_eq!(
+        listed[0].condition.health,
+        streamlib_runtime_client_contract::local_api_wire_contract::StreamHealthOnTheWire::Degraded
+    );
+    assert!(
+        the_record_of(state_directory.path(), &project_id)
+            .failed_because
+            .is_none()
+    );
 }
 
 #[test]
@@ -286,7 +286,7 @@ fn a_node_referencing_an_imported_image_asset_loads() {
 
 #[test]
 #[serial]
-fn a_graph_document_naming_no_stream_asset_is_recorded_failed_under_one_derived_from_its_path() {
+fn a_comp_whose_document_names_no_asset_is_left_out_naming_why_on_each_run() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
@@ -299,26 +299,28 @@ fn a_graph_document_naming_no_stream_asset_is_recorded_failed_under_one_derived_
         .load_the_project_off_its_queue(project.run_request())
         .unwrap();
 
-    let (stream, failed_because) = the_one_failed_stream_of(&first);
-    assert!(
-        failed_because.contains("names no stream asset"),
-        "{failed_because}"
-    );
+    let (stream, _, _) = the_one_running_stream_of(&first);
     assert_eq!(
-        the_one_failed_stream_of(&second).0.stream_id,
+        the_one_running_stream_of(&second).0.stream_id,
         stream.stream_id
+    );
+    let left_out = the_comps_the_project_leaves_out(&runner, &stream.stream_id);
+    assert!(
+        matches!(left_out.as_slice(), [(comp, words)]
+            if comp == "camera" && words.contains("names no comp asset")),
+        "{left_out:?}"
     );
     assert_eq!(records_in(state_directory.path()).read_every().len(), 1);
 }
 
 #[test]
 #[serial]
-fn a_running_stream_whose_graph_document_no_longer_loads_is_unloaded_and_recorded_failed() {
+fn a_running_comp_whose_document_no_longer_loads_is_left_out_of_the_running_project() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
-    let running = a_recorded_stream_loaded_without_its_start(
+    let project_id = project.stream_id_of("camera");
+    a_recorded_stream_loaded_without_its_start(
         &runner,
         state_directory.path(),
         &a_record_of(&project, "camera"),
@@ -329,15 +331,19 @@ fn a_running_stream_whose_graph_document_no_longer_loads_is_unloaded_and_recorde
         .load_the_project_off_its_queue(project.run_request())
         .unwrap();
 
-    let (stream, failed_because) = the_one_failed_stream_of(&run);
-    assert!(failed_because.contains("does not load"), "{failed_because}");
+    let (stream, _, node_count) = the_one_running_stream_of(&run);
     assert!(stream.replaced_a_recorded_stream);
-    assert!(running.has_ended(), "the old version is not running");
-    assert!(runner.ids_of_the_loaded_streams().is_empty());
+    assert_eq!(node_count, 0, "the comp that does not load runs no node");
+    assert!(the_comps_the_root_places(&runner, &project_id).is_empty());
     assert!(
-        the_record_of(state_directory.path(), &camera)
+        the_comps_the_project_leaves_out(&runner, &project_id)
+            .iter()
+            .any(|(comp, words)| comp == "camera" && words.contains("does not load"))
+    );
+    assert!(
+        the_record_of(state_directory.path(), &project_id)
             .failed_because
-            .is_some()
+            .is_none()
     );
 }
 
@@ -451,17 +457,24 @@ fn a_run_takes_in_every_graph_document_and_places_no_comp_whose_document_is_gone
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
     project.hold_the_streams(&["camera", "preview"], &["broken"]);
+    let project_id = project.stream_id_of("camera");
 
     let run = runner
         .load_the_project_off_its_queue(project.run_request())
         .expect("every graph document of the project is taken in");
 
-    // One comp that does not load fails the whole project, naming it.
-    let (stream, failed_because) = the_one_failed_stream_of(&run);
-    assert_eq!(stream.stream_id, project.stream_id_of("camera"));
+    // One comp that does not load is left out, named, while the others run.
+    let (stream, _, _) = the_one_running_stream_of(&run);
+    assert_eq!(stream.stream_id, project_id);
+    assert_eq!(
+        the_comps_the_root_places(&runner, &project_id),
+        ["camera", "preview"]
+    );
+    let left_out = the_comps_the_project_leaves_out(&runner, &project_id);
     assert!(
-        failed_because.contains("`streams/broken.graph.json` does not load"),
-        "{failed_because}"
+        matches!(left_out.as_slice(), [(comp, words)]
+            if comp == "broken" && words.contains("`streams/broken.graph.json` does not load")),
+        "{left_out:?}"
     );
     assert_eq!(records_in(state_directory.path()).read_every().len(), 1);
 
@@ -471,13 +484,13 @@ fn a_run_takes_in_every_graph_document_and_places_no_comp_whose_document_is_gone
         .unwrap();
 
     let (stream, _, _) = the_one_running_stream_of(&rerun);
-    let project_id = project.stream_id_of("camera");
     assert_eq!(stream.stream_id, project_id);
     assert_eq!(
         the_comps_the_root_places(&runner, &project_id),
         ["camera"],
         "a comp whose document is gone is placed no more"
     );
+    assert!(the_comps_the_project_leaves_out(&runner, &project_id).is_empty());
     assert_eq!(records_in(state_directory.path()).read_every().len(), 1);
 }
 
@@ -568,22 +581,27 @@ fn the_clock_the_project_file_names_is_the_one_clock_the_open_project_runs_on() 
 
 #[test]
 #[serial]
-fn a_comp_whose_document_names_a_clock_fails_the_project_saying_the_clock_is_the_projects() {
+fn a_comp_whose_document_names_a_clock_is_left_out_saying_the_clock_is_the_projects() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
+    project.write_the_graph_document(the_graph_of_a_stream_named("preview"));
     let mut camera = the_graph_of_a_stream_named("camera");
     camera["clock"] = serde_json::json!({ "mode": "real" });
     project.write_the_graph_document(camera);
+    let project_id = project.stream_id_of("camera");
 
-    let run = runner
+    runner
         .load_the_project_off_its_queue(project.run_request())
-        .expect("a comp naming a clock is a failed project, not a refused run");
+        .expect("a comp naming a clock leaves the run going");
 
-    let (_, failed_because) = the_one_failed_stream_of(&run);
+    assert_eq!(the_comps_the_root_places(&runner, &project_id), ["preview"]);
+    let left_out = the_comps_the_project_leaves_out(&runner, &project_id);
     assert!(
-        failed_because.contains("`streams/camera.graph.json` names a `clock`")
-            && failed_because.contains("its project's clock"),
-        "{failed_because}"
+        matches!(left_out.as_slice(), [(comp, words)]
+            if comp == "camera"
+                && words.contains("`streams/camera.graph.json` names a `clock`")
+                && words.contains("its project's clock")),
+        "{left_out:?}"
     );
 }

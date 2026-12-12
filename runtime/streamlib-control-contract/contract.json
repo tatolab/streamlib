@@ -8870,6 +8870,24 @@
           {
             "type": "object",
             "properties": {
+              "comp": {
+                "type": "string",
+                "description": "The comp's name, as its project places it."
+              },
+              "on": {
+                "type": "string",
+                "const": "comp"
+              }
+            },
+            "required": [
+              "on",
+              "comp"
+            ],
+            "description": "One comp of an open project, as a whole."
+          },
+          {
+            "type": "object",
+            "properties": {
               "node_id": {
                 "type": "string",
                 "description": "The node's id, as `graph` lists it."
@@ -9107,6 +9125,13 @@
             "type": "boolean",
             "description": "Whether this is an open project's graph, whose root places each of its comps: a spec\nkey. Absent for any other graph."
           },
+          "comps_that_do_not_read": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CompThatDoesNotRead"
+            },
+            "description": "Each top-level comp an open project's root leaves out, since its document does not\nread, so the project's other comps still run: a spec key. Absent when none is."
+          },
           "nodes": {
             "type": "array",
             "items": {
@@ -9259,6 +9284,25 @@
           }
         ],
         "description": "The clock a stream's spec names: the graph document's `clock` key, tagged by its `mode`."
+      },
+      "CompThatDoesNotRead": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "comp": {
+            "type": "string",
+            "description": "The comp's name, as the root would place it."
+          },
+          "why": {
+            "type": "string",
+            "description": "Why its document does not read."
+          }
+        },
+        "required": [
+          "comp",
+          "why"
+        ],
+        "description": "A top-level comp an open project's root leaves out, since its document does not read, so the\nproject's other comps still run."
       },
       "GraphNodeOnTheWire": {
         "type": "object",
