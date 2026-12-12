@@ -729,7 +729,7 @@ impl CompGraphTransactionExecutor<'_> {
                     name.strip_prefix(path.as_str())
                         .map(str::to_owned)
                         .or_else(|| {
-                            RunningNodeOfAComp::of_the_running_name_cast(
+                            RunningNodeOfAComp::of_the_running_name(
                                 name,
                                 &std::collections::HashSet::from([comp]),
                             )

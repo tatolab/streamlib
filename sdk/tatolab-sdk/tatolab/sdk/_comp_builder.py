@@ -16,10 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol, overload
 
 from ._built_in_node import BuiltInNode, InputValuesOfATypedBuiltInNode
-from ._exposed_name_cast import (
-    EXPOSED_NAME_MAXIMUM_LENGTH,
-    cast_exposed_name_to_url_safe,
-)
+from ._exposed_name_cast import cast_exposed_name_to_url_safe
 from ._function_node_declaration import FunctionNode
 from ._node_function import NodeFunction
 from ._node_declaration import NODE_DECLARATION_DECLARED_STAMP
@@ -477,9 +474,7 @@ class CompBuilder:
             return cast
         ordinal = 2
         while True:
-            suffix = f"-{ordinal}"
-            stem = cast[: EXPOSED_NAME_MAXIMUM_LENGTH - len(suffix)].rstrip("-")
-            candidate = f"{stem}{suffix}"
+            candidate = cast_exposed_name_to_url_safe(f"{cast}-{ordinal}")
             if candidate not in self._recorded_nodes_by_name:
                 return candidate
             ordinal += 1

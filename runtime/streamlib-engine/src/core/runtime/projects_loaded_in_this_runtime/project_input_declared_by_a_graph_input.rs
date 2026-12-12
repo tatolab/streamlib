@@ -97,13 +97,11 @@ fn the_graph_input_declaring_the_input<'graph>(
     let input_cast = cast_exposed_name_to_url_safe(input_name)?;
     let of_the_comp = |node: &GraphNode| {
         comp.is_none_or(|comp| {
-            cast_exposed_name_to_url_safe(&node.display_name).is_ok_and(|name_cast| {
-                RunningNodeOfAComp::of_the_running_name_cast(
-                    &name_cast,
-                    &std::collections::HashSet::from([comp]),
-                )
-                .is_some()
-            })
+            RunningNodeOfAComp::of_the_running_name(
+                &node.display_name,
+                &std::collections::HashSet::from([comp]),
+            )
+            .is_some()
         })
     };
     let graph_inputs: Vec<&GraphNode> = graph

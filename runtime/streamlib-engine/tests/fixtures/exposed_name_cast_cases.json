@@ -69,11 +69,11 @@
   },
   {
     "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "cast": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    "cast": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-6bd5e5"
   },
   {
     "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa b",
-    "cast": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    "cast": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-0a2ffb"
   },
   {
     "name": "",
@@ -134,5 +134,13 @@
   {
     "name": "BrightnessMeter",
     "cast": "brightnessmeter"
+  },
+  {
+    "name": "a_layer_1_that_never_sends_into_the_compositor/solidpremultipliedcolorsource",
+    "cast": "a_layer_1_that_never_sends_into_the_compositor-solidprem-11dd68"
+  },
+  {
+    "name": "a_layer_1_that_never_sends_into_the_compositor/solidpremultipliedcolorsource-2",
+    "cast": "a_layer_1_that_never_sends_into_the_compositor-solidprem-7af9f6"
   }
 ]

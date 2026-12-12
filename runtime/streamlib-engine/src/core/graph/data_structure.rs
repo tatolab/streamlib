@@ -565,14 +565,14 @@ impl Graph {
         if self.comps_the_project_places.is_empty() {
             return None;
         }
-        let name_cast = super::cast_exposed_name_to_url_safe(&node.display_name).ok()?;
         let comps: HashSet<&str> = self
             .comps_the_project_places
             .iter()
             .map(String::as_str)
             .collect();
-        super::graph_fragment_flattening::RunningNodeOfAComp::of_the_running_name_cast(
-            &name_cast, &comps,
+        super::graph_fragment_flattening::RunningNodeOfAComp::of_the_running_name(
+            &node.display_name,
+            &comps,
         )
     }
 

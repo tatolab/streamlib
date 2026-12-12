@@ -8,9 +8,9 @@ use petgraph::graph::DiGraph;
 use crate::core::descriptors::NodeClassImportPath;
 use crate::core::error::{Error, Result};
 use crate::core::graph::{
-    EXPOSED_NAME_MAXIMUM_LENGTH, GraphNode, GraphNodePorts, GraphNodeWithComponents, Link,
-    NodeContentsComponent, NodeFailureReasonComponent, NodeNotReadyBecauseComponent, NodeRunId,
-    NodeTraversalMut, ProcessRaisingBecauseComponent, StateComponent, TraversalSourceMut,
+    GraphNode, GraphNodePorts, GraphNodeWithComponents, Link, NodeContentsComponent,
+    NodeFailureReasonComponent, NodeNotReadyBecauseComponent, NodeRunId, NodeTraversalMut,
+    ProcessRaisingBecauseComponent, StateComponent, TraversalSourceMut,
     cast_exposed_name_to_url_safe, config_keys_of_a_node_type_holding_a_node_reference,
     config_node_reference_edges_of_one_node,
 };
@@ -226,8 +226,7 @@ fn the_requested_node_name_unless_taken(
 ///
 /// A given name that casts to one a node already has is [`Error::NodeNameTaken`]
 /// rather than suffixed, because a name the author typed is an address. A
-/// suffix is fitted by truncating the name before it, so the result stays
-/// within [`EXPOSED_NAME_MAXIMUM_LENGTH`].
+/// suffixed name is cast again, so it stays within the cast's bound.
 pub(crate) fn the_name_a_new_node_takes(
     graph: &DiGraph<GraphNode, Link>,
     node_names_the_graph_only_nodes_hold: &HashSet<String>,
@@ -254,8 +253,8 @@ pub(crate) fn the_name_a_new_node_takes(
 }
 
 /// The class's short name cast, with the next free `-2`, `-3` … appended while `is_taken` holds
-/// it; a suffix is fitted by truncating the name before it, so the result stays within
-/// [`EXPOSED_NAME_MAXIMUM_LENGTH`].
+/// it, the suffixed name cast again, so a name too long for the bound with its suffix ends in
+/// the hash the cast cuts it to.
 pub(crate) fn the_default_name_a_new_node_takes(
     node_types: &NodeTypesOneProjectResolves,
     node_class_import_path: &NodeClassImportPath,
@@ -268,10 +267,7 @@ pub(crate) fn the_default_name_a_new_node_takes(
     }
     let mut ordinal = 2usize;
     loop {
-        let suffix = format!("-{ordinal}");
-        let room_before_the_suffix = EXPOSED_NAME_MAXIMUM_LENGTH - suffix.len();
-        let stem = cast[..cast.len().min(room_before_the_suffix)].trim_end_matches('-');
-        let candidate = format!("{stem}{suffix}");
+        let candidate = cast_exposed_name_to_url_safe(&format!("{cast}-{ordinal}"))?.into_owned();
         if !is_taken(&candidate) {
             return Ok(candidate);
         }

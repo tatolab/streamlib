@@ -90,11 +90,11 @@ fn a_taken_suffix_is_skipped_rather_than_duplicated() {
     );
 }
 
-/// A suffix is fitted by cutting the name before it, so a defaulted
-/// duplicate of a name already at the bound stays within it. An
-/// unregistered type defaults to its import path, which is long enough.
+/// A suffixed name is cast again, so a defaulted duplicate of a name already
+/// at the bound stays within it and apart from it. An unregistered type
+/// defaults to its import path, which is long enough.
 #[test]
-fn a_suffix_on_a_name_at_the_bound_cuts_the_name_to_fit() {
+fn a_suffix_on_a_name_at_the_bound_is_cast_again_and_stays_apart() {
     let mut graph = test_graph();
     let a_long_import_path = crate::core::descriptors::NodeClassImportPath::new(format!(
         "{}:Node",
@@ -113,16 +113,18 @@ fn a_suffix_on_a_name_at_the_bound_cuts_the_name_to_fit() {
     }
 
     let names = node_names_in_the_graph(&graph);
-    assert_eq!(
-        names[0],
-        "m".repeat(crate::core::graph::EXPOSED_NAME_MAXIMUM_LENGTH)
-    );
-    assert_eq!(
-        names[1],
-        format!(
-            "{}-2",
-            "m".repeat(crate::core::graph::EXPOSED_NAME_MAXIMUM_LENGTH - 2)
-        )
+    let cast = |name: &str| {
+        crate::core::graph::cast_exposed_name_to_url_safe(name)
+            .expect("a long name casts")
+            .into_owned()
+    };
+    assert_eq!(names[0], cast(a_long_import_path.as_str()));
+    assert_eq!(names[1], cast(&format!("{}-2", names[0])));
+    assert_ne!(names[0], names[1]);
+    assert!(
+        names
+            .iter()
+            .all(|name| name.len() <= crate::core::graph::EXPOSED_NAME_MAXIMUM_LENGTH)
     );
 }
 

@@ -14,6 +14,7 @@ repository.workspace = true
 serde = { workspace = true }
 serde_json = { workspace = true }  # used by schemars for enum_values literals
 thiserror = { workspace = true }
+sha2 = { workspace = true }  # the hash a cast too long to keep whole ends in, so two long names never cut to one
 unicode-normalization = { workspace = true }  # NFKD + combining-mark test the exposed-name cast drops accents with
 schemars = { version = "1.2", features = ["uuid1"] }  # JsonSchema impls on the node-schema and descriptor types, which the control contract renders
 uuid = { version = "1.11", features = ["serde"] }  # an Asset pin's stored value names its asset by UUID

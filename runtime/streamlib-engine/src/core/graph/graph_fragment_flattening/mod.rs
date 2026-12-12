@@ -73,20 +73,22 @@ pub struct RunningNodeOfAComp {
 
 impl RunningNodeOfAComp {
     /// The comp of `comps`, by the names the root places them under, that the running node
-    /// named `running_name_cast` runs in, and its own name there: a comp's node runs under the
-    /// cast of `<comp>/<name>`, the longest comp it starts with taken. `None` for a node of no
-    /// comp.
-    pub fn of_the_running_name_cast(
-        running_name_cast: &str,
-        comps: &HashSet<&str>,
-    ) -> Option<Self> {
+    /// named `running_name` runs in, and its own name there: a comp's node runs under
+    /// `<comp>/<name>`, or the cast of it, the longest comp it starts with taken. A cast cut
+    /// to the bound names its comp only as given. `None` for a node of no comp.
+    pub fn of_the_running_name(running_name: &str, comps: &HashSet<&str>) -> Option<Self> {
         comps
             .iter()
             .filter_map(|comp| {
-                let comp_cast = cast_exposed_name_to_url_safe(comp).ok()?;
-                let own_name = running_name_cast
-                    .strip_prefix(comp_cast.as_ref())?
-                    .strip_prefix(super::EXPOSED_NAME_REPLACEMENT_CHARACTER)?;
+                let own_name = running_name
+                    .strip_prefix(*comp)
+                    .and_then(|rest| rest.strip_prefix(GRAPH_FRAGMENT_NODE_PATH_SEPARATOR))
+                    .or_else(|| {
+                        let comp_cast = cast_exposed_name_to_url_safe(comp).ok()?;
+                        running_name
+                            .strip_prefix(comp_cast.as_ref())?
+                            .strip_prefix(super::EXPOSED_NAME_REPLACEMENT_CHARACTER)
+                    })?;
                 (!own_name.is_empty()).then(|| Self {
                     comp: (*comp).to_owned(),
                     own_name: own_name.to_owned(),

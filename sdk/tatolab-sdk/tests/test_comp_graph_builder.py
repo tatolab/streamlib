@@ -45,6 +45,7 @@ from tatolab.sdk import (
 from tatolab.sdk._exposed_name_cast import (
     EXPOSED_NAME_MAXIMUM_LENGTH,
     ExposedNameCastsToNothingError,
+    cast_exposed_name_to_url_safe,
 )
 
 from comp_graph_builder_comps import (
@@ -230,7 +231,7 @@ def test_a_defaulted_name_skips_a_suffix_a_typed_name_holds() -> None:
     ]
 
 
-def test_a_suffix_on_a_name_at_the_bound_cuts_the_name_to_fit() -> None:
+def test_a_long_names_suffixed_copies_stay_apart_within_the_bound() -> None:
     comp_builder = CompBuilder("rig")
     long_named_marker = type(
         "m" * (EXPOSED_NAME_MAXIMUM_LENGTH + 7),
@@ -240,22 +241,11 @@ def test_a_suffix_on_a_name_at_the_bound_cuts_the_name_to_fit() -> None:
 
     names = names_of_nodes_added(comp_builder, *[long_named_marker] * 10)
 
-    assert names[0] == "m" * EXPOSED_NAME_MAXIMUM_LENGTH
-    assert names[1] == "m" * (EXPOSED_NAME_MAXIMUM_LENGTH - 2) + "-2"
-    assert names[9] == "m" * (EXPOSED_NAME_MAXIMUM_LENGTH - 3) + "-10"
+    assert names[0] == cast_exposed_name_to_url_safe("m" * (EXPOSED_NAME_MAXIMUM_LENGTH + 7))
+    assert names[1] == cast_exposed_name_to_url_safe(f"{names[0]}-2")
+    assert names[9] == cast_exposed_name_to_url_safe(f"{names[0]}-10")
+    assert len(set(names)) == len(names)
     assert all(len(name) <= EXPOSED_NAME_MAXIMUM_LENGTH for name in names)
-
-
-def test_a_cut_ending_in_a_dash_drops_it_before_the_suffix() -> None:
-    comp_builder = CompBuilder("rig")
-    marker_whose_cut_ends_in_a_dash = type(
-        "a" * 60 + " bcd", (), {"type": "stand_in_builtins::dash::DashNamed"}
-    )
-
-    assert names_of_nodes_added(comp_builder, *[marker_whose_cut_ends_in_a_dash] * 2) == [
-        "a" * 60 + "-bc",
-        "a" * 60 + "-2",
-    ]
 
 
 def test_a_typed_name_casting_to_nothing_is_refused_naming_it() -> None:

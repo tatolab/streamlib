@@ -40,8 +40,9 @@ pub use audio_window_contract::{
 };
 pub use error::{SchemaError, SchemaResult};
 pub use exposed_name_cast::{
-    EXPOSED_NAME_MAXIMUM_LENGTH, EXPOSED_NAME_REPLACEMENT_CHARACTER,
-    ExposedNameCastsToNothingError, cast_exposed_name_to_url_safe, is_in_exposed_name_cast_form,
+    EXPOSED_NAME_CUT_HASH_HEX_DIGITS, EXPOSED_NAME_MAXIMUM_LENGTH,
+    EXPOSED_NAME_REPLACEMENT_CHARACTER, ExposedNameCastsToNothingError,
+    cast_exposed_name_to_url_safe, is_in_exposed_name_cast_form,
 };
 pub use node_class_import_path::{
     BUILT_IN_NODE_CLASS_MODULE, CONSTANT_NODE_TYPE, GET_VARIABLE_NODE_TYPE, GRAPH_INPUT_NODE_TYPE,

@@ -145,7 +145,7 @@ impl GraphFragmentsAsDrawn {
             .iter()
             .filter(|node| !running_in_a_fragment_a_comp_holds.contains(&node.name))
             .filter_map(|node| {
-                RunningNodeOfAComp::of_the_running_name_cast(&node.name, &comps_placed)
+                RunningNodeOfAComp::of_the_running_name(&node.name, &comps_placed)
                     .map(|running| (node.name.clone(), running))
             })
             .collect();

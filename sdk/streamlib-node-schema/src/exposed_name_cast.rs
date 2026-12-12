@@ -3,6 +3,7 @@
 
 use std::borrow::Cow;
 
+use sha2::{Digest, Sha256};
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
@@ -11,6 +12,9 @@ pub const EXPOSED_NAME_MAXIMUM_LENGTH: usize = 63;
 
 /// The character a cast puts in place of each run of characters it does not keep.
 pub const EXPOSED_NAME_REPLACEMENT_CHARACTER: char = '-';
+
+/// How many hex digits of SHA-256 over a cast too long to keep whole end what is kept of it.
+pub const EXPOSED_NAME_CUT_HASH_HEX_DIGITS: usize = 6;
 
 /// A name whose cast is empty, `.` or `..`, so it can name nothing.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -29,8 +33,10 @@ pub struct ExposedNameCastsToNothingError {
 /// Cast `name` to lowercase RFC 3986 unreserved characters (`a-z 0-9 - . _ ~`).
 ///
 /// Accents are dropped, every other character becomes `-`, runs of `-` collapse,
-/// `-` is trimmed from both ends and the result is cut to
-/// [`EXPOSED_NAME_MAXIMUM_LENGTH`]. A name casting to empty, `.` or `..` is
+/// `-` is trimmed from both ends. A cast longer than [`EXPOSED_NAME_MAXIMUM_LENGTH`]
+/// keeps its start and ends in `-` and the first [`EXPOSED_NAME_CUT_HASH_HEX_DIGITS`]
+/// hex digits of SHA-256 over the whole cast, so two long names sharing a start, a comp's
+/// node names among them, never cut to one. A name casting to empty, `.` or `..` is
 /// refused. A name already in cast form comes back borrowed, so a lookup on the
 /// per-bag path allocates nothing.
 pub fn cast_exposed_name_to_url_safe(
@@ -52,9 +58,11 @@ pub fn cast_exposed_name_to_url_safe(
             cast.push(EXPOSED_NAME_REPLACEMENT_CHARACTER);
         }
     }
-    cast.truncate(EXPOSED_NAME_MAXIMUM_LENGTH);
     while cast.ends_with(EXPOSED_NAME_REPLACEMENT_CHARACTER) {
         cast.pop();
+    }
+    if cast.len() > EXPOSED_NAME_MAXIMUM_LENGTH {
+        cast = cut_to_the_bound_ending_in_its_hash(cast);
     }
 
     if cast_names_nothing(&cast) {
@@ -64,6 +72,23 @@ pub fn cast_exposed_name_to_url_safe(
         });
     }
     Ok(Cow::Owned(cast))
+}
+
+/// The start of `cast` that fits the bound beside `-` and the hash of the whole of it.
+fn cut_to_the_bound_ending_in_its_hash(mut cast: String) -> String {
+    let hash: String = Sha256::digest(cast.as_bytes())
+        .iter()
+        .flat_map(|byte| [byte >> 4, byte & 0x0f])
+        .take(EXPOSED_NAME_CUT_HASH_HEX_DIGITS)
+        .filter_map(|nibble| char::from_digit(u32::from(nibble), 16))
+        .collect();
+    cast.truncate(EXPOSED_NAME_MAXIMUM_LENGTH - EXPOSED_NAME_CUT_HASH_HEX_DIGITS - 1);
+    while cast.ends_with(EXPOSED_NAME_REPLACEMENT_CHARACTER) {
+        cast.pop();
+    }
+    cast.push(EXPOSED_NAME_REPLACEMENT_CHARACTER);
+    cast.push_str(&hash);
+    cast
 }
 
 /// Whether `name` is already what the cast makes of it.
