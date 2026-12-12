@@ -29,6 +29,8 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # The cargo-nextest `ci.yml` installs; a unit test holds the two equal.
+  NEXTEST_VERSION: 0.9.148
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
   RUST_BACKTRACE: 1
 
@@ -46,6 +48,11 @@ jobs:
       || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, x64, tatolab-gpu-rig]
     timeout-minutes: 120
+    env:
+      # The skip line `rig_only_capability_skip` prints, and the closed list it may name, as
+      # `ci.yml` sets them; the engine's `core::test_support` tests hold both workflows to it.
+      HARDWARE_TEST_SKIP_LINE_PREFIX: "hardware test skipped, needing "
+      HARDWARE_TEST_SKIP_LINE_REASONS: "Vulkan Video|DMA-BUF modifiers|CUDA|a camera|an audio device"
     steps:
       # `clean: false` keeps the ignored `target/` between runs, so the rig rebuilds only what a
       # change touched; untracked files left by an earlier run are still removed below.
@@ -77,6 +84,44 @@ jobs:
       - name: Build the runtime unit
         run: cargo xtask build-runtime --machine-directories-under-a-test-root 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
 
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@${{ env.NEXTEST_VERSION }}
+
+      # The engine's GPU tests on the rig's GPU, the frame-ordering test among them, under the
+      # Khronos validation layer with synchronization validation: the first validation error
+      # panics the test it happens in, so any error fails the job.
+      - name: Engine GPU tests under synchronization validation
+        env:
+          STREAMLIB_VULKAN_SYNC_VALIDATION: "1"
+          STREAMLIB_VULKAN_VALIDATION_ABORT_ON_ERROR: "1"
+        run: >-
+          cargo nextest run --locked --profile ci-synchronization-validation
+          -p streamlib-engine --features streamlib-engine/hardware-tests --lib
+          2>&1 | tee -a "$RUNNER_TEMP/rig.log"
+
+      - name: The validation layer reports a deliberate error
+        env:
+          STREAMLIB_VULKAN_SYNC_VALIDATION: "1"
+        run: >-
+          cargo nextest run --locked --profile ci-the-validation-layer-reports-an-error
+          -p streamlib-engine --features streamlib-engine/hardware-tests --lib
+          2>&1 | tee -a "$RUNNER_TEMP/rig.log"
+
+      # The validation tests skip where no messenger is installed; here the layer is on, so one
+      # that skipped means the rig lacks the layer.
+      - name: Every validation test ran under the layer
+        run: >-
+          python3 -I scripts/ci/check_hardware_test_skip_lines.py
+          --skip-line-prefix "$HARDWARE_TEST_SKIP_LINE_PREFIX"
+          --skip-line-reasons "$HARDWARE_TEST_SKIP_LINE_REASONS"
+          --expected-device NVIDIA
+          --synchronization-validation-is-on
+          target/nextest/ci-synchronization-validation/junit.xml
+          target/nextest/ci-the-validation-layer-reports-an-error/junit.xml
+          2>&1 | tee -a "$RUNNER_TEMP/rig.log"
+
       # The runtime syncs each sample's venv, which requires this checkout's `tatolab-stream`.
       - name: Build this checkout's tatolab-stream
         run: |
@@ -86,6 +131,18 @@ jobs:
       - name: The suite's venv, from its lockfile
         working-directory: tests/stream-on-runtime
         run: uv sync --frozen 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
+
+      # The frame-ordering test end to end, each reader in a process of its own, with the runtime
+      # under synchronization validation; a validation error ends the runtime, so the test fails.
+      - name: Every reader sees each picture fully drawn, under synchronization validation
+        working-directory: tests/stream-on-runtime
+        env:
+          UV_FIND_LINKS: ${{ runner.temp }}/tatolab-stream-dist
+          STREAMLIB_VULKAN_SYNC_VALIDATION: "1"
+          STREAMLIB_VULKAN_VALIDATION_ABORT_ON_ERROR: "1"
+        run: >-
+          .venv/bin/pytest -v -rfEs --basetemp="$RUNNER_TEMP/pytest-frame-ordering"
+          test_picture_read_before_drawn.py 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
 
       # Each example's project and venv go under the runner's own temporary directory, on disk
       # and emptied after each run, never the rig's size-capped `/tmp`.

@@ -35,6 +35,8 @@ use super::drm_and_opaque_fd_physical_device_probes::{
     drm_render_node_number_of_the_physical_device,
     physical_device_exports_an_opaque_fd_timeline_semaphore,
 };
+#[cfg(target_os = "linux")]
+use super::ray_tracing_device_extensions::enable_the_ray_tracing_pipeline_extensions_if_all_are_present;
 use super::{
     HostVulkanDevice, HostVulkanQueueFamilySelection, RayTracingPipelineProperties,
     VulkanLogicalDeviceDestroyedUnlessTaken,
@@ -351,46 +353,12 @@ impl HostVulkanDevice {
             has_external_memory
         };
 
-        // Ray-tracing pipeline extension chain — gates
-        // `VulkanRayTracingKernel` and `VulkanAccelerationStructure`.
-        // All four extensions must be present together; partial
-        // support is not a thing the engine exposes. The feature
-        // structs are pushed into the device-create chain only when
-        // every extension is available so devices without RT do not
-        // fail at create time on a missing-feature error.
         #[cfg(target_os = "linux")]
-        let has_ray_tracing_pipeline = {
-            let accel_struct_ext = c"VK_KHR_acceleration_structure";
-            let rt_pipeline_ext = c"VK_KHR_ray_tracing_pipeline";
-            let deferred_host_ext = c"VK_KHR_deferred_host_operations";
-            let pipeline_library_ext = c"VK_KHR_pipeline_library";
-            let all_present = available_device_ext_names.contains(&accel_struct_ext)
-                && available_device_ext_names.contains(&rt_pipeline_ext)
-                && available_device_ext_names.contains(&deferred_host_ext)
-                && available_device_ext_names.contains(&pipeline_library_ext);
-            if all_present {
-                device_extensions.push(accel_struct_ext.as_ptr());
-                device_extensions.push(rt_pipeline_ext.as_ptr());
-                device_extensions.push(deferred_host_ext.as_ptr());
-                device_extensions.push(pipeline_library_ext.as_ptr());
-                tracing::info!(
-                    "Vulkan ray-tracing extensions enabled \
-                     (acceleration_structure + ray_tracing_pipeline + \
-                      deferred_host_operations + pipeline_library)"
-                );
-            } else {
-                tracing::info!(
-                    "Vulkan ray-tracing extensions not available \
-                     (accel_struct={}, rt_pipeline={}, deferred_host={}, \
-                      pipeline_library={})",
-                    available_device_ext_names.contains(&accel_struct_ext),
-                    available_device_ext_names.contains(&rt_pipeline_ext),
-                    available_device_ext_names.contains(&deferred_host_ext),
-                    available_device_ext_names.contains(&pipeline_library_ext),
-                );
-            }
-            all_present
-        };
+        let has_ray_tracing_pipeline =
+            enable_the_ray_tracing_pipeline_extensions_if_all_are_present(
+                &available_device_ext_names,
+                &mut device_extensions,
+            );
         #[cfg(not(target_os = "linux"))]
         let has_ray_tracing_pipeline = false;
 
@@ -412,6 +380,10 @@ impl HostVulkanDevice {
             has_external_memory_dma_buf && has_image_drm_format_modifier && !device_is_software;
         #[cfg(not(target_os = "linux"))]
         let supports_dma_buf_export = false;
+        #[cfg(target_os = "linux")]
+        let supports_dma_buf_memory_import = has_external_memory_dma_buf;
+        #[cfg(not(target_os = "linux"))]
+        let supports_dma_buf_memory_import = false;
 
         #[cfg(target_os = "linux")]
         let supports_semaphore_export = has_external_semaphore_fd
@@ -909,6 +881,7 @@ impl HostVulkanDevice {
             supports_external_memory,
             device_is_software,
             supports_dma_buf_export,
+            supports_dma_buf_memory_import,
             supports_semaphore_export,
             supports_cross_device_dma_buf_probe,
             has_acquire_unmodified,

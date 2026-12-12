@@ -249,7 +249,7 @@ mod tests {
             TextureRegistration::new(mip_chain_held.texture().clone(), VulkanLayout::UNDEFINED);
         let depth = registration_of(
             TextureDescriptor::new(64, 64, TextureFormat::Depth32Float)
-                .with_usage(TextureUsages::RENDER_ATTACHMENT),
+                .with_usage(TextureUsages::DEPTH_ATTACHMENT),
         );
         assert!(
             flat.may_cross_a_process(),

@@ -159,8 +159,9 @@ fn a_buffer_lookup_that_cannot_import_closes_the_planes_it_received() {
             panic!("a memfd is not a DMA-BUF, so the import must refuse");
         };
         if import_device_is_up {
+            let refusal = refusal.to_string();
             assert!(
-                refusal.to_string().contains("is not a DMA-BUF"),
+                refusal.contains("is not a DMA-BUF") || refusal.contains("imports no DMA-BUF"),
                 "with an import device up, the refusal must come before the driver call: {refusal}"
             );
         }

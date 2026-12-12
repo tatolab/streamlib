@@ -12,6 +12,7 @@
 //! `hevc_vulkan` encoded at QP 2: rows 0–63 hold ten 32-wide bands of luma
 //! codes 400..=409, one code apart, over neutral chroma.
 
+use crate::core::compiler::compiler_ops::subprocess_escalate::registered_texture_readback_test_fixture::bytes_of_a_registered_texture;
 use std::collections::HashMap;
 use std::os::fd::{AsFd as _, AsRawFd as _, OwnedFd};
 use std::path::Path;
@@ -40,8 +41,7 @@ use crate::core::test_support::LiveSurfaceShareServiceForATest;
 use crate::core::test_support::rig_only_capability_skip::{
     RigOnlyCapability, skip_unless_this_machine_has,
 };
-use crate::host_rhi::{HostGpuDeviceExt as _, VulkanAccess, VulkanStage};
-use crate::vulkan::rhi::ImageCopyRegion;
+use crate::host_rhi::HostGpuDeviceExt as _;
 
 const MAIN10_CLIP: &str = "vulkan_hevc_main10_320x180.access_units";
 const BAND_COUNT: u32 = 10;
@@ -144,54 +144,12 @@ fn rgb_of_a_row_of_a_registered_rgba16_float_texture(
     surface_id: &str,
     row: u32,
 ) -> Vec<[f32; 3]> {
-    let registration = gpu
+    let width = gpu
         .producer_registered_texture_for_surface_id(surface_id)
-        .expect("the texture is registered in this process");
-    let known_layout = registration.current_layout();
-    let texture = registration.texture();
-    let (width, height) = (texture.width(), texture.height());
-    let byte_count = (width * height * 8) as usize;
-    let readback = gpu
-        .acquire_storage_buffer(
-            &crate::core::rhi::TensorStorageBufferLayout::of_bytes(byte_count as u64)
-                .expect("a non-zero readback"),
-        )
-        .expect("readback allocation");
-    let mut recorder = gpu
-        .create_command_recorder("decoded_main10_picture_test_readback")
-        .expect("recorder");
-    recorder.begin().expect("begin");
-    recorder
-        .record_image_barrier(
-            texture,
-            known_layout,
-            VulkanLayout::TRANSFER_SRC_OPTIMAL,
-            VulkanStage::ALL_COMMANDS,
-            VulkanStage::ALL_TRANSFER,
-            VulkanAccess::MEMORY_WRITE,
-            VulkanAccess::TRANSFER_READ,
-        )
-        .expect("to transfer-src");
-    recorder
-        .record_copy_image_to_buffer(
-            texture,
-            VulkanLayout::TRANSFER_SRC_OPTIMAL,
-            &readback,
-            ImageCopyRegion::tightly_packed(width, height),
-        )
-        .expect("read back");
-    recorder
-        .record_buffer_barrier(
-            &readback,
-            VulkanStage::ALL_TRANSFER,
-            VulkanStage::HOST,
-            VulkanAccess::TRANSFER_WRITE,
-            VulkanAccess::HOST_READ,
-        )
-        .expect("host-read barrier");
-    recorder.submit_and_wait().expect("submit the readback");
-    // SAFETY: the readback holds `byte_count` bytes the copy above wrote.
-    let texels = unsafe { std::slice::from_raw_parts(readback.mapped_ptr(), byte_count) };
+        .expect("the texture is registered in this process")
+        .texture()
+        .width();
+    let texels = bytes_of_a_registered_texture(gpu, surface_id, 8);
     let row_start = (row * width * 8) as usize;
     texels[row_start..row_start + (width * 8) as usize]
         .as_chunks::<8>()
