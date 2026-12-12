@@ -132,7 +132,7 @@ def test_a_span_ending_between_time_codes_plays_its_last_sample_before_starting_
     assert [record["time_code"] for record in frames_logged] == [0.0, 1.0, 1.5, 0.0]
 
 
-def test_asked_to_record_each_frame_a_still_camera_records_its_period_wait_and_gpu_time(
+def test_asked_to_record_each_frame_a_still_camera_records_its_period_wait_gpu_time_and_submission_split(
     tmp_path: Path, frames_logged: "list[dict[str, Any]]"
 ):
     each_frame, ctx, states, _, _ = a_scene_render(record_each_frame=ValueInput(True))
@@ -150,3 +150,12 @@ def test_asked_to_record_each_frame_a_still_camera_records_its_period_wait_and_g
         assert record["gpu_wait_ms"] == GraphicsDrawBatchStandIn.GPU_WAIT_MS
         assert record["cpu_ms_through_the_submit"] == GraphicsDrawBatchStandIn.THROUGH_THE_SUBMIT_MS
         assert record["gpu_ms"] > 0.0 and record["gpu_ms"] % GraphicsDrawBatchStandIn.DRAW_MS == 0.0
+        assert record["recording_ms"] == GraphicsDrawBatchStandIn.THROUGH_THE_SUBMIT_MS
+        assert record["wire_ms"] == GraphicsDrawBatchStandIn.WIRE_MS
+        assert record["parent_decode_ms"] == GraphicsDrawBatchStandIn.PARENT_DECODE_MS
+        assert record["binding_resolution_ms"] == GraphicsDrawBatchStandIn.BINDING_RESOLUTION_MS
+        assert record["gpu_execution_ms"] == GraphicsDrawBatchStandIn.GPU_EXECUTION_MS
+        assert record["parent_other_ms"] == GraphicsDrawBatchStandIn.PARENT_OTHER_MS
+        assert record["queue_wait_ms"] == GraphicsDrawBatchStandIn.GPU_WAIT_MS - GraphicsDrawBatchStandIn.GPU_EXECUTION_MS
+        assert record["pass_building_ms"] >= GraphicsDrawBatchStandIn.BUILDING_MS, "the list's time and the batch's"
+        assert record["submission_ended_ns"] > record["submission_began_ns"]

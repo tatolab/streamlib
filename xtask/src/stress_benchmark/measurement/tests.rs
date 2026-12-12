@@ -14,32 +14,13 @@ fn frame(node: &str, host_ms: u64, period_ms: f64, gpu_ms: f64) -> FrameRecord {
         cpu_ms_through_the_submit: Some(2.0),
         gpu_wait_ms: Some(gpu_ms + 0.5),
         gpu_ms: Some(gpu_ms),
+        submission_split: SubmissionSplit::default(),
+        submission: None,
     }
 }
 
-#[test]
-fn a_frame_record_is_read_from_its_project_log_line() {
-    let line = r#"{"schema_version":3,"host_ts":1797049217765069428,"message":"Scene Render drew a frame","node_run_id":"P1","attrs":{"cpu_ms_through_the_submit":3.0,"frame_period_ms":16.5,"gpu_ms":8.0,"gpu_wait_ms":9.0,"whole_frame_ms":15.0}}"#;
-    let record = FrameRecord::from_log_line(line).unwrap().unwrap();
-    assert_eq!(record.node_run_id, "P1");
-    assert_eq!(record.host_ns, 1_797_049_217_765_069_428);
-    assert_eq!(record.frame_period_ms, Some(16.5));
-    assert_eq!(record.gpu_wait_ms, Some(9.0));
-    assert_eq!(record.gpu_ms, Some(8.0));
-}
-
-#[test]
-fn a_node_s_first_frame_has_no_period_and_other_records_are_not_frames() {
-    let first = r#"{"host_ts":1,"message":"Scene Render drew a frame","node_run_id":"P1","attrs":{"whole_frame_ms":3055.9}}"#;
-    assert_eq!(
-        FrameRecord::from_log_line(first)
-            .unwrap()
-            .unwrap()
-            .frame_period_ms,
-        None
-    );
-    let other = r#"{"host_ts":1,"message":"a stream started","attrs":{}}"#;
-    assert_eq!(FrameRecord::from_log_line(other).unwrap(), None);
+fn window(start_ms: u64, end_ms: u64) -> MeasuredWindow {
+    MeasuredWindow::new(start_ms * MS, end_ms * MS).unwrap()
 }
 
 #[test]
@@ -53,7 +34,8 @@ fn the_window_s_frame_periods_gaps_and_gpu_share_are_measured_per_scene_render()
     records.push(frame("A", 5_000, 999.0, 5.0));
 
     let measured =
-        StressStreamMeasurement::of("a stress", None, &records, 1_000 * MS, 2_600 * MS, 2).unwrap();
+        StressStreamMeasurement::of("a stress", None, &records, &[], &window(1_000, 2_600), 2)
+            .unwrap();
 
     assert_eq!(measured.scene_renders.len(), 2);
     let a = &measured.scene_renders[0];
@@ -62,6 +44,7 @@ fn the_window_s_frame_periods_gaps_and_gpu_share_are_measured_per_scene_render()
     assert_eq!(a.frame_period.worst_ms, 40.0);
     assert_eq!(a.gaps, 4, "periods over 1.5 intervals, 24 ms");
     assert_eq!(a.cpu_wait.median_ms, 8.5);
+    assert!(a.submission_split.is_empty(), "no record names a part");
     assert_eq!(measured.scene_renders[1].gaps, 0);
     let gpu_ms_in_the_window = 100.0 * 8.0 + 100.0 * 4.0;
     assert!((measured.scene_render_gpu_busy_share - gpu_ms_in_the_window / 1_600.0).abs() < 1e-12);
@@ -69,11 +52,60 @@ fn the_window_s_frame_periods_gaps_and_gpu_share_are_measured_per_scene_render()
 }
 
 #[test]
+fn each_part_of_the_submissions_the_records_name_is_spread_in_the_parts_order() {
+    let records: Vec<FrameRecord> = (0..10u64)
+        .map(|index| FrameRecord {
+            submission_split: SubmissionSplit {
+                wire_ms: Some(1.0 + index as f64 / 10.0),
+                pass_building_ms: Some(2.5),
+                ..SubmissionSplit::default()
+            },
+            ..frame("A", 10 + index * 16, 16.0, 8.0)
+        })
+        .collect();
+
+    let measured =
+        StressStreamMeasurement::of("a stress", None, &records, &[], &window(0, 170), 1).unwrap();
+
+    let parts: Vec<(&str, f64)> = measured.scene_renders[0]
+        .submission_split
+        .iter()
+        .map(|part| (part.part, part.spread.worst_ms))
+        .collect();
+    assert_eq!(parts, [("pass building", 2.5), ("wire and hand-off", 1.9)]);
+    assert!(
+        measured
+            .report()
+            .contains("      wire and hand-off   1.40 / 1.90 / 1.90"),
+        "{}",
+        measured.report()
+    );
+}
+
+#[test]
+fn a_part_holding_a_time_that_is_no_time_refuses_the_measurement_by_name() {
+    let records = [FrameRecord {
+        submission_split: SubmissionSplit {
+            wire_ms: Some(-1.0),
+            ..SubmissionSplit::default()
+        },
+        ..frame("A", 10, 16.0, 8.0)
+    }];
+    let refusal = StressStreamMeasurement::of("a stress", None, &records, &[], &window(0, 20), 1)
+        .unwrap_err();
+    assert!(
+        format!("{refusal:#}").contains("wire and hand-off"),
+        "{refusal:#}"
+    );
+}
+
+#[test]
 fn a_scene_render_that_stopped_drawing_before_the_window_ended_has_a_gap_to_its_end() {
     let records: Vec<FrameRecord> = (0..10)
         .map(|index| frame("A", 10 + index * 16, 16.0, 8.0))
         .collect();
-    let measured = StressStreamMeasurement::of("a stress", None, &records, 0, 500 * MS, 1).unwrap();
+    let measured =
+        StressStreamMeasurement::of("a stress", None, &records, &[], &window(0, 500), 1).unwrap();
     let a = &measured.scene_renders[0];
     assert_eq!(
         a.gaps, 1,
@@ -85,11 +117,42 @@ fn a_scene_render_that_stopped_drawing_before_the_window_ended_has_a_gap_to_its_
 #[test]
 fn a_scene_render_that_drew_nothing_in_the_window_is_refused_by_count() {
     let records = vec![frame("A", 10, 16.0, 8.0), frame("A", 26, 16.0, 8.0)];
-    let refusal = StressStreamMeasurement::of("a stress", None, &records, 0, 100 * MS, 2)
+    let refusal = StressStreamMeasurement::of("a stress", None, &records, &[], &window(0, 100), 2)
         .unwrap_err()
         .to_string();
     assert!(
         refusal.contains("1 of the stream's 2 Scene Render(s)"),
         "{refusal}"
+    );
+}
+
+#[test]
+fn each_frame_s_line_has_a_column_for_every_heading() {
+    let with_a_split = FrameRecord {
+        submission_split: SubmissionSplit {
+            recording_ms: Some(0.375),
+            ..SubmissionSplit::default()
+        },
+        ..frame("A", 10, 16.0, 8.0)
+    };
+    let table = each_frame_table(&[&with_a_split]);
+    let lines: Vec<&str> = table.lines().collect();
+    let headings: Vec<&str> = lines[0].split('\t').collect();
+    let columns: Vec<&str> = lines[1].split('\t').collect();
+    assert_eq!(headings.len(), columns.len());
+    assert_eq!(headings[0], "scene render");
+    assert_eq!(*headings.last().unwrap(), "GPU time");
+    let recording = headings
+        .iter()
+        .position(|heading| *heading == "recording")
+        .unwrap();
+    assert_eq!(columns[recording], "0.375");
+    let wire = headings
+        .iter()
+        .position(|heading| *heading == "wire and hand-off")
+        .unwrap();
+    assert_eq!(
+        columns[wire], "",
+        "a part the record leaves out is left blank"
     );
 }

@@ -32,7 +32,11 @@ fn registered_intermediate(
 }
 
 /// Fill `texture`, registered as `surface_id`, with [`SEED_RGBA`].
-fn seed(sandbox: &GpuContextLimitedAccess, texture: &crate::core::rhi::Texture, surface_id: &str) {
+pub(super) fn seed(
+    sandbox: &GpuContextLimitedAccess,
+    texture: &crate::core::rhi::Texture,
+    surface_id: &str,
+) {
     sandbox
         .escalate(|full| {
             let (_pool_id, seed_buffer) = full.acquire_pixel_buffer(64, 64, PixelFormat::Rgba32)?;

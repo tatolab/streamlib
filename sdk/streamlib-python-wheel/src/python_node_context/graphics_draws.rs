@@ -330,14 +330,60 @@ fn wire_copies<'py>(
     Ok(Some(wire))
 }
 
-/// How long a graphics batch the parent ran took, as its reply says: the
-/// parent's CPU time up to the submission, its wait on the GPU, and the GPU's
-/// time on each draw, in milliseconds. A time the reply leaves out is `None`.
+/// How long a graphics batch the parent ran took, as its reply says, and its
+/// round trip as this helper timed it, in milliseconds: the parent's decode,
+/// resolution and CPU time up to the submission, its wait on the GPU, the
+/// GPU's time on the whole submission and on each draw, and its whole
+/// handling, with when this helper sent it. A time the reply leaves out is
+/// `None`.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub(crate) struct GraphicsBatchTimesTheParentReplied {
     pub(crate) gpu_time_of_each_draw_ms: Option<Vec<f64>>,
     pub(crate) cpu_ms_through_the_submit: Option<f64>,
     pub(crate) gpu_wait_ms: Option<f64>,
+    pub(crate) gpu_execution_ms: Option<f64>,
+    pub(crate) binding_resolution_ms: Option<f64>,
+    pub(crate) parent_decode_ms: Option<f64>,
+    pub(crate) parent_handled_ms: Option<f64>,
+    pub(crate) round_trip_ms: Option<f64>,
+    pub(crate) sent_at: Option<std::time::Instant>,
+}
+
+impl GraphicsBatchTimesTheParentReplied {
+    /// The times of a batch with nothing to run, which never reaches the parent.
+    fn of_an_empty_batch() -> Self {
+        Self {
+            gpu_time_of_each_draw_ms: Some(Vec::new()),
+            cpu_ms_through_the_submit: Some(0.0),
+            gpu_wait_ms: Some(0.0),
+            gpu_execution_ms: Some(0.0),
+            binding_resolution_ms: Some(0.0),
+            parent_decode_ms: Some(0.0),
+            parent_handled_ms: Some(0.0),
+            round_trip_ms: Some(0.0),
+            sent_at: None,
+        }
+    }
+
+    /// The round trip less the parent's handling: both sides' encoding, the
+    /// socket each way, the parent's parse of the bytes, and the hand-offs
+    /// between threads, GIL waits among them.
+    pub(crate) fn wire_ms(&self) -> Option<f64> {
+        Some(self.round_trip_ms? - self.parent_handled_ms?)
+    }
+
+    /// The parent's handling less its typed decode, resolution, CPU time
+    /// through the submit and wait on the GPU: dispatching the op and what it
+    /// does after the wait.
+    pub(crate) fn parent_other_ms(&self) -> Option<f64> {
+        Some(
+            self.parent_handled_ms?
+                - self.parent_decode_ms?
+                - self.binding_resolution_ms?
+                - self.cpu_ms_through_the_submit?
+                - self.gpu_wait_ms?,
+        )
+    }
 }
 
 /// What a batch has recorded, and where its scope stands.
@@ -351,11 +397,14 @@ pub(super) struct GraphicsDrawBatchRecording {
     /// One entry per `copy_after_the_draws()`, run after every draw in this
     /// order.
     copies_after_the_draws: Vec<RecordedCopy>,
-    /// Set by `__enter__`: a batch nobody entered would collect draws no
-    /// `__exit__` ever sends.
-    entered: bool,
     /// Set on leaving the scope, however it was left. A batch is not reusable.
     closed: bool,
+    /// When `__enter__` opened the scope, for how long the batch took to build;
+    /// a batch nobody entered would collect draws no `__exit__` ever sends.
+    entered_at: Option<std::time::Instant>,
+    /// How long the batch took to build, from `__enter__` to its request
+    /// leaving for the parent, set once the scope is left.
+    building_ms: Option<f64>,
     /// How long the batch took, set once it has run.
     times: GraphicsBatchTimesTheParentReplied,
 }
@@ -398,7 +447,7 @@ impl GraphicsDrawBatchRecording {
         if self.closed {
             return Err(PyRuntimeError::new_err(THIS_BATCH_HAS_ALREADY_RUN));
         }
-        if !self.entered {
+        if self.entered_at.is_none() {
             return Err(PyRuntimeError::new_err(THIS_BATCH_WAS_NEVER_ENTERED));
         }
         Ok(())
@@ -413,7 +462,7 @@ impl PythonGraphicsDrawBatch {
             if recording.closed {
                 return Err(PyRuntimeError::new_err(THIS_BATCH_HAS_ALREADY_RUN));
             }
-            if recording.entered {
+            if recording.entered_at.is_some() {
                 // An inner scope's exit would run the outer scope's draws,
                 // which the outer scope could then no longer discard.
                 return Err(PyRuntimeError::new_err(
@@ -421,7 +470,7 @@ impl PythonGraphicsDrawBatch {
                      `graphics_draw_batch()` for a second",
                 ));
             }
-            recording.entered = true;
+            recording.entered_at = Some(std::time::Instant::now());
         }
         Ok(python_self)
     }
@@ -452,16 +501,17 @@ impl PythonGraphicsDrawBatch {
         if left_by_a_raise {
             return Ok(false);
         }
-        if recorded.is_empty() && copies_before.is_empty() && copies_after.is_empty() {
-            self.recording.lock().times = GraphicsBatchTimesTheParentReplied {
-                gpu_time_of_each_draw_ms: Some(Vec::new()),
-                cpu_ms_through_the_submit: Some(0.0),
-                gpu_wait_ms: Some(0.0),
-            };
-            return Ok(false);
-        }
-        let times = self.run(python, recorded, copies_before, copies_after)?;
-        self.recording.lock().times = times;
+        let times = if recorded.is_empty() && copies_before.is_empty() && copies_after.is_empty() {
+            GraphicsBatchTimesTheParentReplied::of_an_empty_batch()
+        } else {
+            self.run(python, recorded, copies_before, copies_after)?
+        };
+        let mut recording = self.recording.lock();
+        let built_at = times.sent_at.unwrap_or_else(std::time::Instant::now);
+        recording.building_ms = recording
+            .entered_at
+            .map(|entered_at| milliseconds_between(entered_at, built_at));
+        recording.times = times;
         Ok(false)
     }
 
@@ -490,6 +540,59 @@ impl PythonGraphicsDrawBatch {
     #[getter]
     fn gpu_wait_ms(&self) -> Option<f64> {
         self.recording.lock().times.gpu_wait_ms
+    }
+
+    /// How long the GPU spent on this batch's whole submission, in
+    /// milliseconds; `gpu_wait_ms` less this is the time the submission spent
+    /// queued behind other work and the engine took to wake. `None` until the
+    /// batch has run, after a raise discarded it, or when the GPU's queue
+    /// writes no timestamps.
+    #[getter]
+    fn gpu_execution_ms(&self) -> Option<f64> {
+        self.recording.lock().times.gpu_execution_ms
+    }
+
+    /// How long this batch took to build, from entering the scope to its
+    /// request leaving for the engine, in milliseconds. `None` until the batch
+    /// has run, or after a raise discarded it.
+    #[getter]
+    fn building_ms(&self) -> Option<f64> {
+        self.recording.lock().building_ms
+    }
+
+    /// How long the engine took to decode this batch's parsed request into its
+    /// typed op, in milliseconds; parsing the bytes is on the wire. `None` until the batch has run, or after a raise
+    /// discarded it.
+    #[getter]
+    fn parent_decode_ms(&self) -> Option<f64> {
+        self.recording.lock().times.parent_decode_ms
+    }
+
+    /// How long the engine took to resolve this batch's kernels, bindings,
+    /// geometry, attachments and copies before recording it, in milliseconds.
+    /// `None` until the batch has run, or after a raise discarded it.
+    #[getter]
+    fn binding_resolution_ms(&self) -> Option<f64> {
+        self.recording.lock().times.binding_resolution_ms
+    }
+
+    /// How long this batch spent on the wire and in hand-offs, in
+    /// milliseconds: its round trip less the engine's handling of it, so both
+    /// sides' encoding, the socket each way, the engine's parse of the bytes,
+    /// and the hand-offs between threads and GIL waits on each side. `None`
+    /// until the batch has run, or after a raise discarded it.
+    #[getter]
+    fn wire_ms(&self) -> Option<f64> {
+        self.recording.lock().times.wire_ms()
+    }
+
+    /// How long the engine spent on this batch outside its decode,
+    /// resolution, recording and wait on the GPU, in milliseconds: dispatching
+    /// the op and its work after the wait. `None` until the batch has run, or
+    /// after a raise discarded it.
+    #[getter]
+    fn parent_other_ms(&self) -> Option<f64> {
+        self.recording.lock().times.parent_other_ms()
     }
 
     /// Add a copy of `source`'s pixels into `destination` to this batch, run
@@ -722,4 +825,9 @@ impl PythonGraphicsDrawBatch {
         let _ = (python, recorded, copies_before, copies_after);
         Err(gpu_unreachable_from_a_helper_process_error())
     }
+}
+
+/// The milliseconds from `earlier` to `later`.
+fn milliseconds_between(earlier: std::time::Instant, later: std::time::Instant) -> f64 {
+    later.saturating_duration_since(earlier).as_secs_f64() * 1000.0
 }

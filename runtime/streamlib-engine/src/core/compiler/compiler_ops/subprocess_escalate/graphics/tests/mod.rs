@@ -49,6 +49,7 @@ use crate::core::rhi::{
     TextureFormat, TextureUsages,
 };
 
+mod a_batch_s_reply_splits_its_time_tests;
 #[cfg(target_os = "linux")]
 mod a_picture_read_before_the_gpu_draws_it_tests;
 mod binding_planner_tests;

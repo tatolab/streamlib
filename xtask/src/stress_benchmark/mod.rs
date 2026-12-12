@@ -11,10 +11,12 @@
 //! 99th percentile and worst), the gaps longer than 1.5 times its interval, its CPU wait on the
 //! GPU per frame, and, for the stream, the GPU's busy share and the frames in flight.
 
+pub mod inference_overlap;
 pub mod measurement;
+pub mod records;
 pub mod staging;
 
-use std::io::{BufRead as _, BufReader, Read as _};
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -22,14 +24,13 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 use clap::Args;
 
-use self::measurement::{FrameRecord, StressStreamMeasurement};
+use self::inference_overlap::chrome_trace;
+use self::measurement::{StressStreamMeasurement, each_frame_table};
+use self::records::{FrameRecord, InferenceRecord, MeasuredWindow, records_in};
 use self::staging::stage_the_stress_stream_project;
 
 /// Where the stress streams' graph documents are, from the repository root.
 pub const STRESS_STREAMS_DIRECTORY: &str = "tests/stream-on-runtime/stress-streams";
-
-/// The message of the record Scene Render writes of each frame it draws, with `record_each_frame`.
-pub const SCENE_RENDER_FRAME_RECORD_MESSAGE: &str = "Scene Render drew a frame";
 
 /// Longest a stream may take to open, sync its venv and have every Scene Render draw a frame.
 const STREAM_DRAWS_WITHIN: Duration = Duration::from_secs(1800);
@@ -60,6 +61,9 @@ pub struct StressBenchmarkArguments {
     /// --machine-directories-under-a-test-root`.
     #[arg(long, default_value = "target/tatolab-runtime")]
     runtime_unit: PathBuf,
+    /// Print each measured frame's split, as `frames.tsv` holds it, beside the summary.
+    #[arg(long)]
+    print_each_frame: bool,
     /// Directory each stream's project, runtime log and `stress-benchmark.json` are written under.
     #[arg(long, default_value = "target/stress-benchmark")]
     out: PathBuf,
@@ -104,6 +108,7 @@ pub fn run(arguments: StressBenchmarkArguments) -> Result<()> {
             &out,
             warm_up,
             measured_for,
+            arguments.print_each_frame,
         )
         .with_context(|| format!("the stress stream {stream}"))?;
         println!("{}", measurement.report());
@@ -327,6 +332,7 @@ fn run_one_stress_stream(
     out: &Path,
     warm_up: Duration,
     measured_for: Duration,
+    print_each_frame: bool,
 ) -> Result<StressStreamMeasurement> {
     if out.exists() {
         std::fs::remove_dir_all(out)?;
@@ -350,7 +356,7 @@ fn run_one_stress_stream(
     );
     let opened_at = Instant::now();
     loop {
-        let drawing = frame_records_in(&log)?
+        let drawing = records_in::<FrameRecord>(&log)?
             .iter()
             .map(|record| record.node_run_id.as_str())
             .collect::<std::collections::BTreeSet<_>>()
@@ -388,10 +394,13 @@ fn run_one_stress_stream(
     // The window is set on the records' own `host_ts`, the runtime's clock, from the newest
     // record when the warm-up ends to `measured_for` after it.
     let window_start_ns = newest_record_ns(&log)?;
-    let window_end_ns = window_start_ns + measured_for.as_nanos() as u64;
+    let window = MeasuredWindow::new(
+        window_start_ns,
+        window_start_ns + u64::try_from(measured_for.as_nanos())?,
+    )?;
     std::thread::sleep(measured_for);
     let measured_at = Instant::now();
-    while newest_record_ns(&log)? < window_end_ns {
+    while newest_record_ns(&log)? < window.end_ns() {
         anyhow::ensure!(
             measured_at.elapsed() < RUNTIME_ANSWERS_WITHIN,
             "no frame was recorded past the measured window within {RUNTIME_ANSWERS_WITHIN:?}"
@@ -416,15 +425,49 @@ fn run_one_stress_stream(
     }
     drop(runtime);
 
-    let records = frame_records_in(&log)?;
+    let records = records_in::<FrameRecord>(&log)?;
+    let inferences = records_in::<InferenceRecord>(&log)?;
+    write_the_frame_table(out, &window.select(&records), print_each_frame)?;
+    write_the_inference_trace(out, &window.select(&records), &window.select(&inferences))?;
     StressStreamMeasurement::of(
         stream,
         selected_device_in(&std::fs::read_to_string(out.join("tatolabd.log"))?),
         &records,
-        window_start_ns,
-        window_end_ns,
+        &inferences,
+        &window,
         staged.scene_render_count,
     )
+}
+
+/// Write each measured frame's split as `frames.tsv`, and print it when asked.
+fn write_the_frame_table(
+    out: &Path,
+    frames: &[&FrameRecord],
+    print_each_frame: bool,
+) -> Result<()> {
+    let table = each_frame_table(frames);
+    std::fs::write(out.join("frames.tsv"), &table)?;
+    if print_each_frame {
+        print!("{table}");
+    }
+    Ok(())
+}
+
+/// Write the measured window's submissions and inferences as `trace.json`, when a model
+/// recorded its inferences.
+fn write_the_inference_trace(
+    out: &Path,
+    frames: &[&FrameRecord],
+    inferences: &[&InferenceRecord],
+) -> Result<()> {
+    if inferences.is_empty() {
+        return Ok(());
+    }
+    std::fs::write(
+        out.join("trace.json"),
+        serde_json::to_string(&chrome_trace(frames, inferences))?,
+    )?;
+    Ok(())
 }
 
 /// The Vulkan device a runtime's log says it selected.
@@ -443,39 +486,11 @@ pub fn selected_device_in(runtime_log: &str) -> Option<String> {
 
 /// The `host_ts` of the newest frame record in `log`.
 fn newest_record_ns(log: &Path) -> Result<u64> {
-    frame_records_in(log)?
+    records_in::<FrameRecord>(log)?
         .iter()
         .map(|record| record.host_ns)
         .max()
         .context("no frame is recorded")
-}
-
-/// Every frame record Scene Render wrote to `log`, a project's `project.jsonl`; none while the
-/// log is not there yet.
-fn frame_records_in(log: &Path) -> Result<Vec<FrameRecord>> {
-    let file = match std::fs::File::open(log) {
-        Ok(file) => file,
-        Err(missing) if missing.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(refused) => {
-            return Err(refused).with_context(|| format!("opening {}", log.display()));
-        }
-    };
-    let mut records = Vec::new();
-    let mut lines = BufReader::new(file);
-    let mut line = String::new();
-    loop {
-        line.clear();
-        // A line the runtime is still writing ends without a newline; it is read on the next pass.
-        if lines.read_line(&mut line)? == 0 || !line.ends_with('\n') {
-            break;
-        }
-        if line.contains(SCENE_RENDER_FRAME_RECORD_MESSAGE)
-            && let Some(record) = FrameRecord::from_log_line(&line)?
-        {
-            records.push(record);
-        }
-    }
-    Ok(records)
 }
 
 #[cfg(test)]

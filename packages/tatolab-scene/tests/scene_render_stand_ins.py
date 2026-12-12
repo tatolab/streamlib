@@ -169,12 +169,19 @@ class GeometryBufferStandIn:
 
 class GraphicsDrawBatchStandIn:
     """A batch that runs its draws, in order, when its `with` block ends without raising, and
-    records the kernels it drew; then each draw took the GPU `DRAW_MS`, the engine's CPU took
-    `THROUGH_THE_SUBMIT_MS` up to the submission and waited `GPU_WAIT_MS` on the GPU."""
+    records the kernels it drew; then each draw took the GPU `DRAW_MS` and the whole submission
+    `GPU_EXECUTION_MS`, the engine's CPU took `THROUGH_THE_SUBMIT_MS` up to the submission and
+    waited `GPU_WAIT_MS` on the GPU, and the rest of the split took the times below."""
 
     DRAW_MS = 0.25
     THROUGH_THE_SUBMIT_MS = 0.125
     GPU_WAIT_MS = 2.5
+    GPU_EXECUTION_MS = 2.0
+    BUILDING_MS = 0.5
+    WIRE_MS = 0.75
+    PARENT_DECODE_MS = 0.0625
+    BINDING_RESOLUTION_MS = 0.375
+    PARENT_OTHER_MS = 0.03125
     #: The most draws of one kernel a batch holds, as the engine counts them.
     DRAWS_OF_ONE_KERNEL = 8
 
@@ -187,6 +194,12 @@ class GraphicsDrawBatchStandIn:
         self.gpu_time_of_each_draw_ms: "list[float] | None" = None
         self.cpu_ms_through_the_submit: "float | None" = None
         self.gpu_wait_ms: "float | None" = None
+        self.gpu_execution_ms: "float | None" = None
+        self.building_ms: "float | None" = None
+        self.wire_ms: "float | None" = None
+        self.parent_decode_ms: "float | None" = None
+        self.binding_resolution_ms: "float | None" = None
+        self.parent_other_ms: "float | None" = None
 
     def __enter__(self) -> "GraphicsDrawBatchStandIn":
         return self
@@ -221,6 +234,12 @@ class GraphicsDrawBatchStandIn:
         self.gpu_time_of_each_draw_ms = [self.DRAW_MS] * len(self.recorded)
         self.cpu_ms_through_the_submit = self.THROUGH_THE_SUBMIT_MS
         self.gpu_wait_ms = self.GPU_WAIT_MS
+        self.gpu_execution_ms = self.GPU_EXECUTION_MS
+        self.building_ms = self.BUILDING_MS
+        self.wire_ms = self.WIRE_MS
+        self.parent_decode_ms = self.PARENT_DECODE_MS
+        self.binding_resolution_ms = self.BINDING_RESOLUTION_MS
+        self.parent_other_ms = self.PARENT_OTHER_MS
 
 
 class GpuStandIn:

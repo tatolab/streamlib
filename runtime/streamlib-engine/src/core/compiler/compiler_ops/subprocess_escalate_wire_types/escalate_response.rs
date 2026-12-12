@@ -218,6 +218,29 @@ pub(crate) struct EscalateResponseOk {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) gpu_wait_ms: Option<f64>,
 
+    /// How long the GPU spent on a `run_graphics_draw_batch`'s whole
+    /// submission, in milliseconds; its wait less this is the time it spent
+    /// queued behind other work and the waiting thread took to wake.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) gpu_execution_ms: Option<f64>,
+
+    /// How long the parent took to resolve a `run_graphics_draw_batch`'s
+    /// kernels, bindings, geometry, attachments and copies before recording
+    /// it, in milliseconds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) binding_resolution_ms: Option<f64>,
+
+    /// How long the parent took to decode a `run_graphics_draw_batch` request
+    /// from its parsed frame into the typed request, in milliseconds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) parent_decode_ms: Option<f64>,
+
+    /// How long the parent spent on a `run_graphics_draw_batch` from its
+    /// decode to its reply, in milliseconds; the helper's round trip less this
+    /// is the wire: both sides' encoding and parsing and the socket each way.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) parent_handled_ms: Option<f64>,
+
     /// Resolved usage tokens (set on acquire_texture responses). Array reflects
     /// the exact flags the host honored.
     #[serde(skip_serializing_if = "Option::is_none")]

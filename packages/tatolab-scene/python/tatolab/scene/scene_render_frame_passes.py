@@ -13,12 +13,13 @@ name.
 from __future__ import annotations
 
 import struct
+import time
 from dataclasses import dataclass
 from typing import Any, Sequence
 
 import numpy
 
-from tatolab.stream import RuntimeContextLimitedAccess
+from tatolab.stream import RuntimeContextLimitedAccess, monotonic_now_ns
 
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 
@@ -375,12 +376,26 @@ GPU_WAIT_TIMING = "gpu wait"
 @dataclass(frozen=True)
 class PassesDrawn:
     """How one submission of a frame's passes went: the GPU's time on each pass, by its name,
-    empty where the GPU's queue writes no timestamps; and the engine's CPU time up to the
-    submission and its wait on the GPU after it, `None` where the engine said neither."""
+    empty where the GPU's queue writes no timestamps; how long the batch took to build here and
+    spent on the wire; the engine's decode, resolution and CPU time up to the submission, its
+    wait on the GPU after it and the rest of its handling; and the GPU's time on the whole
+    submission. A time the engine
+    did not say is `None`."""
 
     gpu_time_of_each_pass: "list[tuple[str, float]]"
     cpu_ms_through_the_submit: "float | None" = None
     gpu_wait_ms: "float | None" = None
+    building_ms: "float | None" = None
+    wire_ms: "float | None" = None
+    parent_decode_ms: "float | None" = None
+    binding_resolution_ms: "float | None" = None
+    gpu_execution_ms: "float | None" = None
+    parent_other_ms: "float | None" = None
+    #: When the batch was sent and when it came back, on the engine's monotonic clock.
+    submission_began_ns: "int | None" = None
+    submission_ended_ns: "int | None" = None
+    #: When the batch was opened, a `time.perf_counter()`.
+    opened_at: "float | None" = None
 
 
 def draw_the_passes(
@@ -392,6 +407,7 @@ def draw_the_passes(
     """Draw `passes` in order as one submission, with each `(source, destination)` of
     `copies_before` copied ahead of them and of `copies_after` after them, handing back how it
     went."""
+    opened_at = time.perf_counter()
     with gpu.graphics_draw_batch() as frame:
         for source, destination in copies_before:
             frame.copy_before_the_draws(source, destination)
@@ -399,11 +415,22 @@ def draw_the_passes(
             frame.draw(each.kernel, **each.arguments)
         for source, destination in copies_after:
             frame.copy_after_the_draws(source, destination)
+        submission_began_ns = monotonic_now_ns()
+    submission_ended_ns = monotonic_now_ns()
     times = frame.gpu_time_of_each_draw_ms
     return PassesDrawn(
         [] if times is None else [(each.name, milliseconds) for each, milliseconds in zip(passes, times)],
         frame.cpu_ms_through_the_submit,
         frame.gpu_wait_ms,
+        frame.building_ms,
+        frame.wire_ms,
+        frame.parent_decode_ms,
+        frame.binding_resolution_ms,
+        frame.gpu_execution_ms,
+        frame.parent_other_ms,
+        submission_began_ns,
+        submission_ended_ns,
+        opened_at,
     )
 
 

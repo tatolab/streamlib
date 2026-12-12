@@ -21,6 +21,8 @@ from ._gpu_surface_protocols import (
 )
 from ._runtime_lend import runtime_backed_protocol
 
+from ._graphics_draw_batch_protocol import GraphicsDrawBatch
+
 if TYPE_CHECKING:
     from ._gpu_kernel_request_protocol import GraphicsKernelRequest
     from .color_info import ColorInfo
@@ -904,97 +906,5 @@ class KernelDispatchBatch(Protocol):
         One kernel may appear only once per batch: a recording binds a kernel
         through one descriptor set, so dispatching it again would give its
         earlier dispatch these bindings.
-        """
-        ...
-
-
-@runtime_backed_protocol
-class GraphicsDrawBatch(Protocol):
-    """A frame's draws recorded as one: one request, one submission, one stall.
-
-    A frame of four passes drawn one by one pays the round trip, the submission
-    and the fence wait four times; inside this scope it pays each once. Leaving
-    the scope normally runs the batch; leaving it by a raise runs nothing,
-    because half a frame is not what the author wrote. The scope returns when
-    the GPU work has retired and every target's pixels are written; until then,
-    and after a raise, its times are `None`.
-    """
-
-    @property
-    def gpu_time_of_each_draw_ms(self) -> list[float] | None:
-        """How long the GPU spent on each draw, in milliseconds, in order:
-        from the draw before it, or the batch's start, to this one finishing.
-        `None` also when the GPU's queue writes no timestamps."""
-        ...
-
-    @property
-    def cpu_ms_through_the_submit(self) -> float | None:
-        """The engine's CPU milliseconds on the batch through its submission."""
-        ...
-
-    @property
-    def gpu_wait_ms(self) -> float | None:
-        """The engine's milliseconds waiting on the GPU after the submission."""
-        ...
-
-    def __enter__(self) -> GraphicsDrawBatch: ...
-    def __exit__(
-        self,
-        exception_type: type[BaseException] | None = None,
-        exception: BaseException | None = None,
-        traceback: TracebackType | None = None,
-    ) -> Literal[False]: ...
-    def copy_before_the_draws(
-        self, source: GpuSurfaceHandle | str, destination: GpuSurfaceHandle | str
-    ) -> None:
-        """Add a copy of `source`'s pixels into `destination`, run ahead of
-        every draw of this batch in the same submission, so a draw reads what
-        it copied: one format and extent, as `copy_surface_to_surface` makes
-        one, a frame's first copies in costing no request of their own. It
-        adds no entry to `gpu_time_of_each_draw_ms`.
-        """
-        ...
-
-    def copy_after_the_draws(
-        self, source: GpuSurfaceHandle | str, destination: GpuSurfaceHandle | str
-    ) -> None:
-        """Add a copy of `source`'s pixels into `destination`, run after every
-        draw of this batch in the same submission: one format and extent, as
-        `copy_surface_to_surface` makes one, whose source may be a surface this
-        batch's draws write, a frame's last copy out costing no request of its
-        own. It adds no entry to `gpu_time_of_each_draw_ms`.
-        """
-        ...
-
-    def draw(
-        self,
-        kernel: GraphicsKernel,
-        bindings: dict[str, GpuSurfaceHandle | str | Sequence[GpuSurfaceHandle | str] | bytes],
-        color_targets: Sequence[GpuSurfaceHandle | str],
-        extent: tuple[int, int],
-        vertex_count: int | None = None,
-        instance_count: int = 1,
-        first_vertex: int = 0,
-        first_instance: int = 0,
-        push_constants: bytes | None = None,
-        vertex_buffers: Sequence[GeometryBuffer] = (),
-        index_buffer: GeometryBuffer | None = None,
-        index_type: str = "uint32",
-        index_count: int | None = None,
-        first_index: int = 0,
-        vertex_offset: int = 0,
-        depth_target: GpuSurfaceHandle | str | None = None,
-        keep: Sequence[GpuSurfaceHandle | str] | None = None,
-        color_target_mip_levels: Sequence[int] | None = None,
-        color_target_array_layers: Sequence[int] | None = None,
-    ) -> None:
-        """Add a draw of `kernel` to this batch, taking what `kernel.draw()`
-        takes. It is checked here, so a mistake raises at this line rather
-        than when the scope closes.
-
-        One kernel may be drawn up to eight times in one batch, each draw with
-        its own bindings and push constants; a ninth draw of it raises. A batch
-        with any draw the engine refuses is refused whole, before anything is
-        submitted.
         """
         ...

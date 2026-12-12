@@ -54,9 +54,39 @@ def timed(ctx: RuntimeContextLimitedAccess, part: str) -> Iterator[None]:
 #: What Scene Render's `record_each_frame` input does.
 RECORD_EACH_FRAME_DESCRIPTION = (
     "Write a debug record of each frame drawn to the log: how long it took, how long after the "
-    "frame before it began, how long it waited on the GPU and the GPU's time on its passes. A "
-    "playing camera records each frame either way."
+    "frame before it began, how long it waited on the GPU and the GPU's time on its passes, and "
+    "where its submission's time went: building its passes, the wire and hand-offs, the engine's "
+    "decode, resolution, recording and the rest of its handling, and the time queued. A playing camera records each frame either "
+    "way."
 )
+
+
+def the_frames_submission_split(passes: PassesDrawn, pass_list_ms: "float | None") -> "dict[str, float]":
+    """Where a frame's submission spent its time, as its record names each part: building its
+    passes here (their list and the batch, up to its request leaving), on the wire and in
+    hand-offs, the engine's typed decode, its resolution of the bindings, its recording through
+    the submit, the submission queued, the GPU's own execution, and the rest of the engine's
+    handling; and when the submission was sent and came back, on the engine's monotonic clock.
+    A part nobody timed is left out."""
+    split: "dict[str, float]" = {}
+    if pass_list_ms is not None and passes.building_ms is not None:
+        split["pass_building_ms"] = pass_list_ms + passes.building_ms
+    for name, milliseconds in (
+        ("wire_ms", passes.wire_ms),
+        ("parent_decode_ms", passes.parent_decode_ms),
+        ("binding_resolution_ms", passes.binding_resolution_ms),
+        ("recording_ms", passes.cpu_ms_through_the_submit),
+        ("gpu_execution_ms", passes.gpu_execution_ms),
+        ("parent_other_ms", passes.parent_other_ms),
+    ):
+        if milliseconds is not None:
+            split[name] = milliseconds
+    if passes.gpu_wait_ms is not None and passes.gpu_execution_ms is not None:
+        split["queue_wait_ms"] = max(0.0, passes.gpu_wait_ms - passes.gpu_execution_ms)
+    if passes.submission_began_ns is not None and passes.submission_ended_ns is not None:
+        split["submission_began_ns"] = passes.submission_began_ns
+        split["submission_ended_ns"] = passes.submission_ended_ns
+    return split
 
 
 class EachFrameRecorded:
@@ -70,16 +100,24 @@ class EachFrameRecorded:
     def __init__(self) -> None:
         self._began_before: "float | None" = None
         self._passes: "PassesDrawn | None" = None
+        self._pass_list_ms: "float | None" = None
 
-    def drawn(self, passes: PassesDrawn) -> None:
-        """Note how the frame being drawn's passes went, for its record."""
+    def drawn(self, passes: PassesDrawn, passes_began: "float | None" = None) -> None:
+        """Note how the frame being drawn's passes went, and when building their list began, a
+        `time.perf_counter()`, for its record."""
         self._passes = passes
+        self._pass_list_ms = (
+            None
+            if passes_began is None or passes.opened_at is None
+            else (passes.opened_at - passes_began) * 1000.0
+        )
 
     def published(self, began: float, time_code: "float | None", record_each_frame: bool) -> None:
         """Record the frame that began at `began`, a `time.perf_counter()`, while
         `record_each_frame` or while `time_code` says the camera plays."""
         began_before, self._began_before = self._began_before, began
         passes, self._passes = self._passes, None
+        pass_list_ms, self._pass_list_ms = self._pass_list_ms, None
         if not record_each_frame and time_code is None:
             return
         attributes: "dict[str, float]" = {"whole_frame_ms": (time.perf_counter() - began) * 1000.0}
@@ -92,6 +130,7 @@ class EachFrameRecorded:
                 attributes["gpu_wait_ms"] = passes.gpu_wait_ms
             if passes.gpu_time_of_each_pass:
                 attributes["gpu_ms"] = sum(milliseconds for _, milliseconds in passes.gpu_time_of_each_pass)
+            attributes.update(the_frames_submission_split(passes, pass_list_ms))
         if time_code is not None:
             attributes["time_code"] = time_code
         log.debug("Scene Render drew a frame", **attributes)
