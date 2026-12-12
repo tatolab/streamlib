@@ -35,6 +35,8 @@ dependencies = [
     "rust-function-node-fixture",
     # The virtual camera the camera tests present.
     "tatolab-virtualcamera",
+    # Scene, Model and Scene Render, which the stepped-clock picture test draws a scene with.
+    "tatolab-scene",
     "pytest>=7.0",
     "numpy>=2.1",
     # The OCIO probe runs Core Nodes' OCIO transform and checks it against OCIO's CPU result.
@@ -76,6 +78,7 @@ tatolab-moq = { path = "../../packages/tatolab-moq" }
 tatolab-testpattern = { path = "../../packages/tatolab-testpattern" }
 rust-function-node-fixture = { path = "../../packages/test-fixtures/rust-function-node-module" }
 tatolab-virtualcamera = { path = "../../packages/tatolab-virtualcamera" }
+tatolab-scene = { path = "../../packages/tatolab-scene" }
 
 [tool.pytest.ini_options]
 # The suite directory is on the import path, so a fixture stream's
