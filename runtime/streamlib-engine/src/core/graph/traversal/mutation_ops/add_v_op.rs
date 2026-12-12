@@ -80,6 +80,11 @@ impl<'a> TraversalSourceMut<'a> {
         if let Some(node_uuid) = spec.node_uuid {
             node.node_uuid = node_uuid;
         }
+        node.name_as_given = spec
+            .display_name
+            .as_deref()
+            .filter(|given| *given != node.display_name)
+            .map(str::to_owned);
         let input_values =
             crate::core::nodes::the_saved_values_without_any_on_an_output_a_panel_writes(
                 node_types,
@@ -172,7 +177,9 @@ impl TraversalSourceMut<'_> {
                 }
             }
         }
-        self.graph[node_index].display_name = cast.clone();
+        let renamed = &mut self.graph[node_index];
+        renamed.name_as_given = (requested_name != cast).then(|| requested_name.to_owned());
+        renamed.display_name = cast.clone();
         Ok(cast)
     }
 }

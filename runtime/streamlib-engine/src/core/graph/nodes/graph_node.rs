@@ -38,6 +38,10 @@ pub struct GraphNode {
     #[serde(rename = "type")]
     pub node_type: NodeClassImportPath,
     pub display_name: String,
+    /// The name the node was added under before the cast, when the cast changed it: a comp's
+    /// node's `<comp>/<name>`, which a cast cut to the bound no longer reads back.
+    #[serde(skip)]
+    pub(crate) name_as_given: Option<String>,
     pub ports: GraphNodePorts,
     /// How the node's type runs, read off its registered descriptor; `None`
     /// on a node whose type nothing registers.
@@ -142,6 +146,7 @@ impl GraphNode {
             studio: serde_json::Map::new(),
             node_type,
             display_name: display_name.into(),
+            name_as_given: None,
             ports,
             node_kind,
             components: ComponentMap::new(),

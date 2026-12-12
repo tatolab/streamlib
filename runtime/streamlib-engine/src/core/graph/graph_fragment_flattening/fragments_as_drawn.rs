@@ -116,6 +116,16 @@ impl GraphFragmentsAsDrawn {
     /// project's root places holds every node running in it: the ones an edit added live among
     /// them, and none an edit took out.
     pub fn render_into(&self, graph_response: &mut GraphResponse) {
+        self.render_into_knowing_the_comp_of_each_node(graph_response, &HashMap::new());
+    }
+
+    /// [`Self::render_into`], with the comp each running node runs in, by the name it runs
+    /// under, as the graph holds it: a cast cut to the bound names its comp only there.
+    pub fn render_into_knowing_the_comp_of_each_node(
+        &self,
+        graph_response: &mut GraphResponse,
+        comp_of_each_node_the_graph_holds: &HashMap<String, RunningNodeOfAComp>,
+    ) {
         if self.fragments.is_empty() {
             return;
         }
@@ -145,7 +155,11 @@ impl GraphFragmentsAsDrawn {
             .iter()
             .filter(|node| !running_in_a_fragment_a_comp_holds.contains(&node.name))
             .filter_map(|node| {
-                RunningNodeOfAComp::of_the_running_name(&node.name, &comps_placed)
+                comp_of_each_node_the_graph_holds
+                    .get(&node.name)
+                    .filter(|running| comps_placed.contains(running.comp.as_str()))
+                    .cloned()
+                    .or_else(|| RunningNodeOfAComp::of_the_running_name(&node.name, &comps_placed))
                     .map(|running| (node.name.clone(), running))
             })
             .collect();

@@ -75,7 +75,11 @@ impl CompGraphTransactionExecutor<'_> {
             &|placed_comp| {
                 let Some(project_repository) = project_repository else {
                     // A comp the open project's root places runs at a top level of its own, so a
-                    // live edit there reads the comp's document as it sits in the project.
+                    // live edit there reads the comp's document as this transaction staged it,
+                    // or as it sits in the project.
+                    if let Some(staged) = staged_graph_of_each_comp_not_running.get(&placed_comp) {
+                        return Ok(staged.clone());
+                    }
                     return the_document_of_a_comp_of_the_open_project(the_comp, placed_comp)
                         .ok_or_else(|| {
                             format!(
@@ -95,15 +99,24 @@ impl CompGraphTransactionExecutor<'_> {
     }
 }
 
-/// The document of the comp `comp` the open project `project` runs places at its root, as it sits
-/// in the project; `None` for a project that is not open, or a comp it does not place.
+/// The document of the comp `comp` the open project `project` runs places at its root, as it
+/// runs now: the comp the project's live graph renders inside the node placing it, each live
+/// edit so far in it, or else as it sits in the project; `None` for a project that is not open,
+/// or a comp it does not place.
 pub(super) fn the_document_of_a_comp_of_the_open_project(
     the_comp: &ProjectATransactionEdits,
     comp: Uuid,
 ) -> Option<CompGraphDocument> {
     let location = &the_comp.project_location;
-    if location.comp_asset != location.project || the_comp.staged_graph.node(comp).is_err() {
+    if location.comp_asset != location.project {
         return None;
+    }
+    let placing = the_comp.staged_graph.node(comp).ok()?;
+    if let Some(as_it_runs) = placing
+        .fragment
+        .and_then(|fragment| CompGraphDocument::from_value(*fragment).ok())
+    {
+        return Some(as_it_runs);
     }
     streamlib_project_repository::the_top_level_comp_documents(
         &location.project_directory,

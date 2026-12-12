@@ -98,7 +98,7 @@ fn the_graph_input_declaring_the_input<'graph>(
     let of_the_comp = |node: &GraphNode| {
         comp.is_none_or(|comp| {
             RunningNodeOfAComp::of_the_running_name(
-                &node.display_name,
+                node.name_as_given.as_deref().unwrap_or(&node.display_name),
                 &std::collections::HashSet::from([comp]),
             )
             .is_some()

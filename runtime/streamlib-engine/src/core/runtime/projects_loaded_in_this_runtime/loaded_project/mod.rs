@@ -552,8 +552,12 @@ impl LoadedProjectInThisRuntime {
             .machine_name
             .name()
             .to_string();
-        let (mut graph_response, stateful_function_nodes_by_node_uuid, value_of_each_graph_input) =
-            self.compiler.scope(|graph, _tx| {
+        let (
+            mut graph_response,
+            stateful_function_nodes_by_node_uuid,
+            value_of_each_graph_input,
+            comp_of_each_node,
+        ) = self.compiler.scope(|graph, _tx| {
                 let stateful_function_nodes_by_node_uuid: HashMap<uuid::Uuid, Vec<String>> =
                     graph
                         .traversal()
@@ -572,10 +576,24 @@ impl LoadedProjectInThisRuntime {
                             )
                         })
                         .collect();
+                let comp_of_each_node: HashMap<
+                    String,
+                    crate::core::graph::graph_fragment_flattening::RunningNodeOfAComp,
+                > = graph
+                    .traversal()
+                    .v(())
+                    .iter()
+                    .filter_map(|node| {
+                        graph
+                            .the_comp_a_node_runs_in(node)
+                            .map(|running| (node.display_name.clone(), running))
+                    })
+                    .collect();
                 (
                     graph.to_graph_response(machine_name),
                     stateful_function_nodes_by_node_uuid,
                     the_value_of_each_graph_input(graph),
+                    comp_of_each_node,
                 )
             });
         graph_response.references = self.reference_edges_the_nodes_hold(&graph_response.nodes);
@@ -585,7 +603,7 @@ impl LoadedProjectInThisRuntime {
         );
         self.graph_only_nodes_as_drawn
             .lock()
-            .render_into(&mut graph_response);
+            .render_into_knowing_the_comp_of_each_node(&mut graph_response, &comp_of_each_node);
         if graph_response.project_root {
             render_each_link_of_one_comp_inside_its_placement(&mut graph_response);
         }

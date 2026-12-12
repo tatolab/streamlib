@@ -571,7 +571,7 @@ impl Graph {
             .map(String::as_str)
             .collect();
         super::graph_fragment_flattening::RunningNodeOfAComp::of_the_running_name(
-            &node.display_name,
+            node.name_as_given.as_deref().unwrap_or(&node.display_name),
             &comps,
         )
     }

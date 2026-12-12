@@ -186,10 +186,27 @@ impl GraphOnlyNodesAsDrawn {
     /// the runtime runs, in the reverse of the order they were resolved: the
     /// interface, then the variables, then each fragment as a container.
     pub fn render_into(&self, graph_response: &mut GraphResponse) {
+        self.render_into_knowing_the_comp_of_each_node(graph_response, &Default::default());
+    }
+
+    /// [`Self::render_into`], with the comp each running node runs in, by the name it runs
+    /// under, as the graph holds it.
+    pub fn render_into_knowing_the_comp_of_each_node(
+        &self,
+        graph_response: &mut GraphResponse,
+        comp_of_each_node_the_graph_holds: &std::collections::HashMap<
+            String,
+            crate::core::graph::graph_fragment_flattening::RunningNodeOfAComp,
+        >,
+    ) {
         self.interface_as_drawn.render_into(graph_response);
         self.connection_wires_as_drawn.render_into(graph_response);
         self.variables_as_drawn.render_into(graph_response);
-        self.fragments_as_drawn.render_into(graph_response);
+        self.fragments_as_drawn
+            .render_into_knowing_the_comp_of_each_node(
+                graph_response,
+                comp_of_each_node_the_graph_holds,
+            );
         graph_response.groups = self.groups_as_drawn.clone();
         graph_response.studio = self.studio_as_drawn.clone();
         let cast = |name: &str| {

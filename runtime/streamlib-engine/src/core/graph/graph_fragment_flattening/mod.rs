@@ -85,9 +85,15 @@ impl RunningNodeOfAComp {
                     .and_then(|rest| rest.strip_prefix(GRAPH_FRAGMENT_NODE_PATH_SEPARATOR))
                     .or_else(|| {
                         let comp_cast = cast_exposed_name_to_url_safe(comp).ok()?;
-                        running_name
+                        let own_name = running_name
                             .strip_prefix(comp_cast.as_ref())?
-                            .strip_prefix(super::EXPOSED_NAME_REPLACEMENT_CHARACTER)
+                            .strip_prefix(super::EXPOSED_NAME_REPLACEMENT_CHARACTER)?;
+                        // A cast cut to the bound keeps no own name to read back.
+                        let runs_as =
+                            format!("{comp}{GRAPH_FRAGMENT_NODE_PATH_SEPARATOR}{own_name}");
+                        cast_exposed_name_to_url_safe(&runs_as)
+                            .is_ok_and(|cast| cast == running_name)
+                            .then_some(own_name)
                     })?;
                 (!own_name.is_empty()).then(|| Self {
                     comp: (*comp).to_owned(),
@@ -591,6 +597,35 @@ impl GraphFragmentAsDrawn {
         for running in running_inside {
             if !fragment.links.iter().any(|link| runs_as(link, &running)) {
                 fragment.links.push(running);
+            }
+        }
+        // A fused group names its members by the cast they run under; inside the comp, by
+        // their own names.
+        let own_name_of_each_running_cast: HashMap<String, &String> = own_name_of_each_running_node
+            .iter()
+            .flat_map(|(running_name, own_name)| {
+                let cast = cast_exposed_name_to_url_safe(running_name)
+                    .map(|cast| cast.into_owned())
+                    .ok();
+                std::iter::once(((*running_name).to_owned(), own_name))
+                    .chain(cast.map(|cast| (cast, own_name)))
+            })
+            .collect();
+        let own_name_or_as_it_runs = |name: &mut String| {
+            if let Some(own_name) = own_name_of_each_running_cast.get(name.as_str()) {
+                *name = (*own_name).clone();
+            }
+        };
+        for node in &mut fragment.nodes {
+            if let Some(fused_group) = node.components.fused_group.as_mut() {
+                own_name_or_as_it_runs(&mut fused_group.evaluated_by);
+                fused_group
+                    .members
+                    .iter_mut()
+                    .for_each(own_name_or_as_it_runs);
+                for kernel in fused_group.kernels.iter_mut().flatten() {
+                    kernel.iter_mut().for_each(own_name_or_as_it_runs);
+                }
             }
         }
     }
