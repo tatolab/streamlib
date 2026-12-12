@@ -7,6 +7,7 @@ use super::super::handle_lifecycle::{EscalateHandleRegistry, IndexBytesKeptOnThe
 use super::super::hex_encoded_wire_bytes::decode_hex;
 use super::super::kernel_sampler_choice::kernel_sampler_choices_from_wire;
 use super::super::kernel_shader_stage_source::registered_shader_stage_source;
+use super::super::milliseconds_of;
 use super::super::surface_bound_kernel_binding::{
     DeclaredKernelBindingUnderPlanning, SuppliedKernelBindingUnderPlanning, TexturesResolvedOnce,
     bound_surface_layout_publish_pairs, plan_supplied_surface_bound_kernel_bindings,
@@ -335,6 +336,7 @@ pub(in super::super) fn handle_run_graphics_draw_batch(
     match draw_the_graphics_batch(sandbox.host_inner(), registry, &req) {
         Ok(GraphicsBatchDrawn {
             texture_layouts_after_the_run,
+            binding_resolution,
             times,
         }) => EscalateResponse::Ok(EscalateResponseOk {
             request_id: rid,
@@ -344,6 +346,8 @@ pub(in super::super) fn handle_run_graphics_draw_batch(
                 .map(|draw_times| draw_times.into_iter().map(milliseconds_of).collect()),
             cpu_ms_through_the_submit: Some(milliseconds_of(times.cpu_time_through_the_submit)),
             gpu_wait_ms: Some(milliseconds_of(times.gpu_wait)),
+            gpu_execution_ms: times.gpu_execution.map(milliseconds_of),
+            binding_resolution_ms: Some(milliseconds_of(binding_resolution)),
             ..Default::default()
         }),
         Err(e) => EscalateResponse::Err(EscalateResponseErr {
@@ -357,12 +361,9 @@ pub(in super::super) fn handle_run_graphics_draw_batch(
 /// and how long it took on the CPU and on the GPU.
 struct GraphicsBatchDrawn {
     texture_layouts_after_the_run: Vec<EscalateResponseTextureLayoutAfterTheRun>,
+    /// The CPU's time resolving the batch before it was recorded.
+    binding_resolution: std::time::Duration,
     times: crate::core::context::GraphicsBatchTimes,
-}
-
-/// `duration` in milliseconds, as the escalate reply carries times.
-fn milliseconds_of(duration: std::time::Duration) -> f64 {
-    duration.as_secs_f64() * 1000.0
 }
 
 /// Resolve every draw of the batch, draw them as one recording, and publish
@@ -388,6 +389,7 @@ fn draw_the_graphics_batch(
 ) -> crate::core::error::Result<GraphicsBatchDrawn> {
     use crate::core::error::Error;
 
+    let resolution_started = std::time::Instant::now();
     let mut geometry_held_with_index_bytes_kept_on_the_host = registry.hold_the_geometry_buffers();
     let mut batch = Vec::with_capacity(req.draws.len());
     let mut bound_surfaces: Vec<(String, TextureRegistration)> = Vec::new();
@@ -423,6 +425,7 @@ fn draw_the_graphics_batch(
         .map_err(in_this_batch)?;
         batch.push(resolved);
     }
+    let binding_resolution = resolution_started.elapsed();
     let times = host_gpu_context.draw_graphics_kernel_batch_with_copies(
         &copies_before,
         &batch,
@@ -442,6 +445,7 @@ fn draw_the_graphics_batch(
             host_gpu_context.surface_store(),
             &bound_surfaces,
         ),
+        binding_resolution,
         times,
     })
 }

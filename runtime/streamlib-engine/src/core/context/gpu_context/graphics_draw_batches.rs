@@ -186,6 +186,11 @@ pub struct GraphicsBatchTimes {
     /// draw's barriers count as its own. `None` when the queue writes no
     /// timestamps, or the batch holds more draws than a recording marks.
     pub gpu_time_of_each_draw: Option<Vec<std::time::Duration>>,
+    /// How long the GPU spent on the batch's whole submission, from its
+    /// recording's first timestamp to its last; the wait less this is the
+    /// time the submission spent queued and the waiting thread took to wake.
+    /// `None` when the queue writes no timestamps.
+    pub gpu_execution: Option<std::time::Duration>,
 }
 
 impl GpuContext {
@@ -244,6 +249,7 @@ impl GpuContext {
                 cpu_time_through_the_submit: std::time::Duration::ZERO,
                 gpu_wait: std::time::Duration::ZERO,
                 gpu_time_of_each_draw: Some(Vec::new()),
+                gpu_execution: Some(std::time::Duration::ZERO),
             });
         }
         for (index, draw) in batch.iter().enumerate() {
@@ -357,15 +363,14 @@ impl GpuContext {
                     times
                 })
                 .filter(|times| times.len() == batch.len()),
+            gpu_execution: recorder.gpu_time_of_the_latest_submission(),
         };
         tracing::debug!(
             rhi_op = "draw_graphics_kernel_batch",
             draws = batch.len(),
             before_the_wait_ms = times.cpu_time_through_the_submit.as_secs_f64() * 1000.0,
             waited_ms = times.gpu_wait.as_secs_f64() * 1000.0,
-            gpu_execution_ms = recorder
-                .gpu_time_of_the_latest_submission()
-                .map(|gpu| gpu.as_secs_f64() * 1000.0),
+            gpu_execution_ms = times.gpu_execution.map(|gpu| gpu.as_secs_f64() * 1000.0),
             "GpuContext::draw_graphics_kernel_batch — one submission, one wait"
         );
         Ok(times)

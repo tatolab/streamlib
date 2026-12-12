@@ -6,9 +6,10 @@
 use std::collections::BTreeMap;
 
 use anyhow::{Context, Result};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
-use super::SCENE_RENDER_FRAME_RECORD_MESSAGE;
+use super::inference_overlap::{InferenceOverlap, inference_overlaps};
+use super::records::{FrameRecord, InferenceRecord, MeasuredWindow, SubmissionSplit};
 use crate::render_score::moving_clip::{FrameTimeSpread, SCENE_RENDER_INTERVAL_MS};
 
 /// A frame period past this many intervals is a gap: a frame that came late enough to be seen.
@@ -16,56 +17,6 @@ pub const GAP_INTERVALS: f64 = 1.5;
 
 /// The frames in flight of an engine that waits on each graphics batch before it returns.
 pub const FRAMES_IN_FLIGHT_OF_A_WAITED_BATCH: u32 = 1;
-
-/// One frame Scene Render recorded to the project's log.
-#[derive(Debug, Clone, PartialEq)]
-pub struct FrameRecord {
-    /// The Scene Render node's run, which tells two Scene Render nodes of a stream apart.
-    pub node_run_id: String,
-    /// When the runtime took the record, nanoseconds since the Unix epoch.
-    pub host_ns: u64,
-    /// How long after the frame before it this one began; absent from a node's first frame.
-    pub frame_period_ms: Option<f64>,
-    pub whole_frame_ms: Option<f64>,
-    pub cpu_ms_through_the_submit: Option<f64>,
-    /// How long the frame's submission waited on the GPU.
-    pub gpu_wait_ms: Option<f64>,
-    /// The GPU's time on the frame's passes.
-    pub gpu_ms: Option<f64>,
-}
-
-#[derive(Deserialize)]
-struct LogLine {
-    host_ts: u64,
-    message: String,
-    node_run_id: Option<String>,
-    #[serde(default)]
-    attrs: BTreeMap<String, serde_json::Value>,
-}
-
-impl FrameRecord {
-    /// The frame record a line of `project.jsonl` holds, or `None` for any other record.
-    pub fn from_log_line(line: &str) -> Result<Option<Self>> {
-        let parsed: LogLine =
-            serde_json::from_str(line).with_context(|| format!("a project log line: {line}"))?;
-        if parsed.message != SCENE_RENDER_FRAME_RECORD_MESSAGE {
-            return Ok(None);
-        }
-        let Some(node_run_id) = parsed.node_run_id else {
-            return Ok(None);
-        };
-        let number = |name: &str| parsed.attrs.get(name).and_then(serde_json::Value::as_f64);
-        Ok(Some(Self {
-            node_run_id,
-            host_ns: parsed.host_ts,
-            frame_period_ms: number("frame_period_ms"),
-            whole_frame_ms: number("whole_frame_ms"),
-            cpu_ms_through_the_submit: number("cpu_ms_through_the_submit"),
-            gpu_wait_ms: number("gpu_wait_ms"),
-            gpu_ms: number("gpu_ms"),
-        }))
-    }
-}
 
 /// The median, 99th percentile and worst of a series, in milliseconds.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -85,6 +36,17 @@ impl From<FrameTimeSpread> for Spread {
     }
 }
 
+impl Spread {
+    /// The spread of `values_ms`, or `None` for no values; refused for a value that is not a
+    /// finite, non-negative time.
+    pub fn of_any(values_ms: &[f64]) -> Result<Option<Self>> {
+        if values_ms.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(FrameTimeSpread::of(values_ms)?.into()))
+    }
+}
+
 impl std::fmt::Display for Spread {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
@@ -93,6 +55,15 @@ impl std::fmt::Display for Spread {
             self.median_ms, self.p99_ms, self.worst_ms
         )
     }
+}
+
+/// One part of the frames' submissions over the measured window.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct PartSpread {
+    /// The part's name in [`SubmissionSplit::PARTS`].
+    pub part: &'static str,
+    #[serde(flatten)]
+    pub spread: Spread,
 }
 
 /// One Scene Render node over the measured window.
@@ -109,6 +80,9 @@ pub struct SceneRenderMeasurement {
     pub cpu_through_the_submit: Spread,
     pub whole_frame: Spread,
     pub gpu_time: Spread,
+    /// Each part of the frames' submissions the records name, in [`SubmissionSplit::PARTS`]'s
+    /// order.
+    pub submission_split: Vec<PartSpread>,
 }
 
 /// A stress stream's measured window.
@@ -126,28 +100,24 @@ pub struct StressStreamMeasurement {
     /// batch's GPU work before the batch returns, so it is 1; the frame records hold nothing
     /// that counts more.
     pub frames_in_flight: u32,
+    /// How each model node's inference fell against each Scene Render's submissions, for each
+    /// model that recorded its inferences.
+    pub inference_overlap: Vec<InferenceOverlap>,
 }
 
 impl StressStreamMeasurement {
-    /// The measurement of `stream`, drawn on `device`, from the records taken in
-    /// `[window_start_ns, window_end_ns)`, refused unless each of its `scene_render_count` Scene
-    /// Renders drew in it.
+    /// The measurement of `stream`, drawn on `device`, from the frame and inference records
+    /// taken in `window`, refused unless each of its `scene_render_count` Scene Renders drew in
+    /// it.
     pub fn of(
         stream: &str,
         device: Option<String>,
         records: &[FrameRecord],
-        window_start_ns: u64,
-        window_end_ns: u64,
+        inferences: &[InferenceRecord],
+        window: &MeasuredWindow,
         scene_render_count: usize,
     ) -> Result<Self> {
-        anyhow::ensure!(
-            window_end_ns > window_start_ns,
-            "the measured window is empty"
-        );
-        let in_window: Vec<&FrameRecord> = records
-            .iter()
-            .filter(|record| (window_start_ns..window_end_ns).contains(&record.host_ns))
-            .collect();
+        let in_window = window.select(records);
         let mut by_node: BTreeMap<&str, Vec<&FrameRecord>> = BTreeMap::new();
         for record in &in_window {
             by_node.entry(&record.node_run_id).or_default().push(record);
@@ -157,58 +127,19 @@ impl StressStreamMeasurement {
             "{} of the stream's {scene_render_count} Scene Render(s) drew in the measured window",
             by_node.len()
         );
-        let gap_threshold_ms = SCENE_RENDER_INTERVAL_MS * GAP_INTERVALS;
         let scene_renders = by_node
             .into_iter()
-            .map(|(node_run_id, frames)| {
-                let values = |pick: fn(&FrameRecord) -> Option<f64>| -> Vec<f64> {
-                    frames.iter().filter_map(|frame| pick(frame)).collect()
-                };
-                let spread = |values: &[f64], what: &str| -> Result<Spread> {
-                    Ok(FrameTimeSpread::of(values)
-                        .with_context(|| format!("{node_run_id}'s {what} over the window"))?
-                        .into())
-                };
-                let mut periods = values(|frame| frame.frame_period_ms);
-                // A Scene Render that stopped drawing before the window ended has a period
-                // running to its end, which no record of its own holds.
-                let last_ns = frames
-                    .iter()
-                    .map(|frame| frame.host_ns)
-                    .max()
-                    .unwrap_or(window_start_ns);
-                let since_its_last_frame_ms = (window_end_ns - last_ns) as f64 / 1e6;
-                if since_its_last_frame_ms > gap_threshold_ms {
-                    periods.push(since_its_last_frame_ms);
-                }
-                Ok(SceneRenderMeasurement {
-                    node_run_id: node_run_id.to_owned(),
-                    frames: frames.len(),
-                    frame_period: spread(&periods, "frame period")?,
-                    gaps: periods
-                        .iter()
-                        .filter(|period| **period > gap_threshold_ms)
-                        .count(),
-                    gap_threshold_ms,
-                    cpu_wait: spread(&values(|frame| frame.gpu_wait_ms), "CPU wait on the GPU")?,
-                    cpu_through_the_submit: spread(
-                        &values(|frame| frame.cpu_ms_through_the_submit),
-                        "CPU time through the submit",
-                    )?,
-                    whole_frame: spread(&values(|frame| frame.whole_frame_ms), "whole frame")?,
-                    gpu_time: spread(&values(|frame| frame.gpu_ms), "GPU time")?,
-                })
-            })
+            .map(|(node_run_id, frames)| scene_render_over(node_run_id, &frames, window))
             .collect::<Result<Vec<_>>>()?;
-        let window_ms = (window_end_ns - window_start_ns) as f64 / 1e6;
         let gpu_ms: f64 = in_window.iter().filter_map(|record| record.gpu_ms).sum();
         Ok(Self {
             stream: stream.to_owned(),
             device,
-            measured_seconds: window_ms / 1000.0,
+            measured_seconds: window.duration_ms() / 1000.0,
             scene_renders,
-            scene_render_gpu_busy_share: gpu_ms / window_ms,
+            scene_render_gpu_busy_share: gpu_ms / window.duration_ms(),
             frames_in_flight: FRAMES_IN_FLIGHT_OF_A_WAITED_BATCH,
+            inference_overlap: inference_overlaps(&in_window, &window.select(inferences))?,
         })
     }
 
@@ -243,9 +174,129 @@ impl StressStreamMeasurement {
             ] {
                 lines.push(format!("    {label:<22}{spread}"));
             }
+            if !render.submission_split.is_empty() {
+                lines.push("    where each frame's submission spent its time:".to_owned());
+                for PartSpread { part, spread } in &render.submission_split {
+                    lines.push(format!("      {part:<20}{spread}"));
+                }
+            }
+        }
+        for overlap in &self.inference_overlap {
+            lines.push(format!(
+                "  {} beside Scene Render {} ({} inferences, {} ms): during {} of its {} \
+                 submissions{}, {:.0}% of its inference time",
+                overlap.model,
+                overlap.scene_render,
+                overlap.inferences,
+                overlap.inference_time,
+                overlap.submissions_overlapped,
+                overlap.submissions,
+                overlap
+                    .overlap_per_overlapped_submission
+                    .map_or_else(String::new, |spread| format!(", {spread} ms of each")),
+                overlap.share_of_inference_time_overlapping * 100.0
+            ));
         }
         lines.join("\n")
     }
+}
+
+/// The Scene Render `node_run_id` over `window`, from its `frames` in it.
+fn scene_render_over(
+    node_run_id: &str,
+    frames: &[&FrameRecord],
+    window: &MeasuredWindow,
+) -> Result<SceneRenderMeasurement> {
+    let gap_threshold_ms = SCENE_RENDER_INTERVAL_MS * GAP_INTERVALS;
+    let values = |pick: fn(&FrameRecord) -> Option<f64>| -> Vec<f64> {
+        frames.iter().filter_map(|frame| pick(frame)).collect()
+    };
+    let spread = |values: &[f64], what: &str| -> Result<Spread> {
+        Ok(FrameTimeSpread::of(values)
+            .with_context(|| format!("{node_run_id}'s {what} over the window"))?
+            .into())
+    };
+    let mut periods = values(|frame| frame.frame_period_ms);
+    // A Scene Render that stopped drawing before the window ended has a period running to its
+    // end, which no record of its own holds.
+    let last_ns = frames
+        .iter()
+        .map(|frame| frame.host_ns)
+        .max()
+        .unwrap_or(window.start_ns());
+    let since_its_last_frame_ms = (window.end_ns() - last_ns) as f64 / 1e6;
+    if since_its_last_frame_ms > gap_threshold_ms {
+        periods.push(since_its_last_frame_ms);
+    }
+    let submission_split = SubmissionSplit::PARTS
+        .iter()
+        .filter_map(|part| {
+            let times: Vec<f64> = frames
+                .iter()
+                .filter_map(|frame| (part.read)(&frame.submission_split))
+                .collect();
+            Spread::of_any(&times)
+                .with_context(|| format!("{node_run_id}'s {} over the window", part.name))
+                .transpose()
+                .map(|spread| {
+                    spread.map(|spread| PartSpread {
+                        part: part.name,
+                        spread,
+                    })
+                })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(SceneRenderMeasurement {
+        node_run_id: node_run_id.to_owned(),
+        frames: frames.len(),
+        frame_period: spread(&periods, "frame period")?,
+        gaps: periods
+            .iter()
+            .filter(|period| **period > gap_threshold_ms)
+            .count(),
+        gap_threshold_ms,
+        cpu_wait: spread(&values(|frame| frame.gpu_wait_ms), "CPU wait on the GPU")?,
+        cpu_through_the_submit: spread(
+            &values(|frame| frame.cpu_ms_through_the_submit),
+            "CPU time through the submit",
+        )?,
+        whole_frame: spread(&values(|frame| frame.whole_frame_ms), "whole frame")?,
+        gpu_time: spread(&values(|frame| frame.gpu_ms), "GPU time")?,
+        submission_split,
+    })
+}
+
+/// Each frame of `frames` and where its submission spent its time, one tab-separated line a
+/// frame under a header, in milliseconds.
+pub fn each_frame_table(frames: &[&FrameRecord]) -> String {
+    let header: Vec<&str> = [
+        "scene render",
+        "host time ns",
+        "frame period",
+        "whole frame",
+    ]
+    .into_iter()
+    .chain(SubmissionSplit::PARTS.iter().map(|part| part.name))
+    .chain(["GPU time"])
+    .collect();
+    let mut lines = vec![header.join("\t")];
+    let milliseconds = |value: Option<f64>| value.map_or_else(String::new, |ms| format!("{ms:.3}"));
+    for frame in frames {
+        let mut columns = vec![
+            frame.node_run_id.clone(),
+            frame.host_ns.to_string(),
+            milliseconds(frame.frame_period_ms),
+            milliseconds(frame.whole_frame_ms),
+        ];
+        columns.extend(
+            SubmissionSplit::PARTS
+                .iter()
+                .map(|part| milliseconds((part.read)(&frame.submission_split))),
+        );
+        columns.push(milliseconds(frame.gpu_ms));
+        lines.push(columns.join("\t"));
+    }
+    lines.join("\n") + "\n"
 }
 
 #[cfg(test)]

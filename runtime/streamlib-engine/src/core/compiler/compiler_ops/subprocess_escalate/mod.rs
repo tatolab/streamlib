@@ -433,13 +433,22 @@ pub(crate) fn process_bridge_message(
     what_the_node_reaches: &WhatAHelperPlacedNodeReaches,
     value: &serde_json::Value,
 ) -> Option<serde_json::Value> {
+    let decode_started = std::time::Instant::now();
     let parsed = try_parse_escalate_request(value)?;
-    let response = match parsed {
+    let decoded = decode_started.elapsed();
+    let is_a_graphics_batch = matches!(parsed, Ok(EscalateRequest::RunGraphicsDrawBatch(_)));
+    let mut response = match parsed {
         // Fire-and-forget ops (log) return `None` from the handler — no
         // reply is written back to the subprocess.
         Ok(op) => handle_escalate_op(sandbox, registry, what_the_node_reaches, op)?,
         Err(err) => err.into_response(),
     };
+    // A batch's reply says how long its decode and its whole handling took, so
+    // the helper can tell the parent's time from the wire's.
+    if is_a_graphics_batch && let EscalateResponse::Ok(answered) = &mut response {
+        answered.parent_decode_ms = Some(milliseconds_of(decoded));
+        answered.parent_handled_ms = Some(milliseconds_of(decode_started.elapsed()));
+    }
     Some(envelope_response(response))
 }
 
@@ -543,4 +552,9 @@ pub(super) fn assert_a_per_frame_op_waits_for_its_held_kernel_then_succeeds<Held
             "the {per_frame_op_name} that waited must then succeed: {reply:?}"
         );
     });
+}
+
+/// A duration in milliseconds, as an escalate reply carries times.
+fn milliseconds_of(duration: std::time::Duration) -> f64 {
+    duration.as_secs_f64() * 1000.0
 }

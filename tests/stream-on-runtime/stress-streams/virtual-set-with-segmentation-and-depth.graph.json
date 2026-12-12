@@ -1,0 +1,120 @@
+{
+  "asset": "5913b25c-4a7d-5139-81eb-05b95e03394b",
+  "links": [
+    {
+      "source": {
+        "node": "7b45d9fc-0154-52f3-aa46-2b3c753db9a2",
+        "port": "stage"
+      },
+      "target": {
+        "node": "aa6f944e-3885-5ba0-bc5e-504a58f0fedc",
+        "port": "scene"
+      }
+    },
+    {
+      "source": {
+        "node": "3fa4ba45-0772-5f1b-802b-03e3389c3a3f",
+        "port": "video"
+      },
+      "target": {
+        "node": "1d9f49b4-d81e-5d77-8ac9-7ceee0e70441",
+        "port": "video"
+      }
+    },
+    {
+      "source": {
+        "node": "3fa4ba45-0772-5f1b-802b-03e3389c3a3f",
+        "port": "video"
+      },
+      "target": {
+        "node": "f354372b-98e3-5e68-8e4b-5f6a59888938",
+        "port": "video"
+      }
+    }
+  ],
+  "nodes": [
+    {
+      "id": "7b45d9fc-0154-52f3-aa46-2b3c753db9a2",
+      "input_values": {
+        "scene": {
+          "asset": "17a9acc7-80bd-4da7-ad14-61cfa9e5f153"
+        }
+      },
+      "name": "scene",
+      "studio": {
+        "contract": 1,
+        "position": [
+          0,
+          0
+        ]
+      },
+      "type": "tatolab.scene:Scene"
+    },
+    {
+      "id": "aa6f944e-3885-5ba0-bc5e-504a58f0fedc",
+      "input_values": {
+        "width": 1920,
+        "height": 1080,
+        "record_each_frame": true
+      },
+      "name": "scene_render",
+      "studio": {
+        "contract": 1,
+        "position": [
+          500,
+          0
+        ]
+      },
+      "type": "tatolab.scene.scene_render:SceneRender"
+    },
+    {
+      "id": "3fa4ba45-0772-5f1b-802b-03e3389c3a3f",
+      "input_values": {
+        "width": 1280,
+        "height": 720
+      },
+      "name": "pattern",
+      "studio": {
+        "contract": 1,
+        "position": [
+          0,
+          300
+        ]
+      },
+      "type": "tatolab.testpattern:TestPatternSource"
+    },
+    {
+      "id": "1d9f49b4-d81e-5d77-8ac9-7ceee0e70441",
+      "input_values": {
+        "record_each_inference": true
+      },
+      "name": "segment_body_parts",
+      "studio": {
+        "contract": 1,
+        "position": [
+          250,
+          300
+        ]
+      },
+      "type": "tatolab.ai.segment_body_parts:SegmentBodyParts"
+    },
+    {
+      "id": "f354372b-98e3-5e68-8e4b-5f6a59888938",
+      "input_values": {
+        "model_input_size": 518,
+        "size": "small",
+        "record_each_inference": true
+      },
+      "name": "estimate_depth",
+      "studio": {
+        "contract": 1,
+        "position": [
+          250,
+          450
+        ]
+      },
+      "type": "tatolab.ai.estimate_depth:EstimateDepth"
+    }
+  ],
+  "stream": "virtual-set-with-segmentation-and-depth"
+}

@@ -36,6 +36,7 @@ from tatolab.stream import (
     node,
 )
 
+from .each_inference_recorded import RECORD_EACH_INFERENCE_DESCRIPTION, each_inference_recorded
 from .background_seen import BackgroundSeen
 from .body_part_values import (
     BODY_PARTS_MODEL_INPUT_SIDE,
@@ -144,6 +145,13 @@ def SegmentBodyParts(
             FormerlyNamed("background_colour_tolerance"),
         ]
     ] = Input(0.0),
+    record_each_inference: Input[
+        Annotated[
+            bool,
+            Description(RECORD_EACH_INFERENCE_DESCRIPTION),
+            Label("Record each inference"),
+        ]
+    ] = Input(False),
     person: OutputPin[
         Annotated[
             Texture,
@@ -215,6 +223,10 @@ def SegmentBodyParts(
         frame = video.read()
         if frame is None:
             return
+        with each_inference_recorded("segment body parts", record_each_inference.get()):
+            segment_and_hand_on_the_masks(frame_ctx, frame)
+
+    def segment_and_hand_on_the_masks(frame_ctx: RuntimeContextLimitedAccess, frame: Any) -> None:
         import torch
 
         segmenter_now = segmenter.get()

@@ -340,9 +340,10 @@ impl HelperProcessGpuExchangeClient {
     ///
     /// Returns when the parent's draws have retired: the batch is synchronous
     /// host-side, so every color target's pixels are visible on return and no
-    /// timeline value crosses back for this side to wait on. Hands back how
-    /// long the parent's CPU took up to the submission, how long it waited on
-    /// the GPU, and how long the GPU spent on each draw, in the batch's order.
+    /// timeline value crosses back for this side to wait on. Hands back the
+    /// times the parent's reply carries, from its decode to its wait on the
+    /// GPU and the GPU's time on each draw in the batch's order, and the round
+    /// trip as this side timed it from when it sent the request.
     pub(crate) fn run_graphics_draw_batch(
         &self,
         python: Python<'_>,
@@ -359,16 +360,24 @@ impl HelperProcessGpuExchangeClient {
         if let Some(copies_after_the_draws) = copies_after_the_draws {
             op.set_item("copies_after_the_draws", copies_after_the_draws)?;
         }
+        let sent = std::time::Instant::now();
         let run_response =
             escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, &op)?;
+        let round_trip_ms = sent.elapsed().as_secs_f64() * 1000.0;
         self.note_the_texture_layouts_a_run_left(&run_response);
         let field = |name: &str| run_response.get_item(name).ok();
+        let milliseconds = |name: &str| field(name).and_then(|ms| ms.extract::<f64>().ok());
         Ok(GraphicsBatchTimesTheParentReplied {
             gpu_time_of_each_draw_ms: field("gpu_time_of_each_draw_ms")
                 .and_then(|times| times.extract::<Vec<f64>>().ok()),
-            cpu_ms_through_the_submit: field("cpu_ms_through_the_submit")
-                .and_then(|ms| ms.extract::<f64>().ok()),
-            gpu_wait_ms: field("gpu_wait_ms").and_then(|ms| ms.extract::<f64>().ok()),
+            cpu_ms_through_the_submit: milliseconds("cpu_ms_through_the_submit"),
+            gpu_wait_ms: milliseconds("gpu_wait_ms"),
+            gpu_execution_ms: milliseconds("gpu_execution_ms"),
+            binding_resolution_ms: milliseconds("binding_resolution_ms"),
+            parent_decode_ms: milliseconds("parent_decode_ms"),
+            parent_handled_ms: milliseconds("parent_handled_ms"),
+            round_trip_ms: Some(round_trip_ms),
+            sent_at: Some(sent),
         })
     }
 

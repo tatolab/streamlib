@@ -884,6 +884,7 @@ def SceneRender(
             linear_texture = scene_linear_ring.next_texture_for_this_frame(gpu, frame_width, frame_height)
             depth_texture = depth_ring.next_texture_for_this_frame(gpu, frame_width, frame_height)
         extent = (frame_width, frame_height)
+        passes_began = time.perf_counter()
         # The passes in the order they draw, recorded into one submission the engine waits on
         # once: the shadows first, only in the frame after a change was taken up. The color
         # pass clears the depth attachment the depth and normals pass drew, since a surface
@@ -984,7 +985,7 @@ def SceneRender(
         shadows.drawn()
         finish.drawn()
         report_the_passes(ctx, passes_drawn)
-        frames_recorded.drawn(passes_drawn)
+        frames_recorded.drawn(passes_drawn, passes_began)
         render.write(TextureToWrite.of_texture(render_texture, SCENE_RENDER_COLOR), timestamp_ns=ctx.time)
         scene_linear.write(TextureToWrite.of_texture(linear_texture, SCENE_LINEAR_COLOR), timestamp_ns=ctx.time)
         depth.write(TextureToWrite.of_texture(depth_texture, ColorInfo()), timestamp_ns=ctx.time)

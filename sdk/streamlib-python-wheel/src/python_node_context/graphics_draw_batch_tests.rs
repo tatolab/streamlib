@@ -19,10 +19,11 @@ use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
 /// answered.
 const STAND_IN_PARENT: &str = r#"
 sent = []
+reply_times = {}
 
 def escalate_request_to_parent(op):
     sent.append(op)
-    return {"result": "ok", "request_id": op.get("request_id", "")}
+    return {"result": "ok", "request_id": op.get("request_id", ""), **reply_times}
 
 def release_to_parent_without_waiting(release_op):
     pass
@@ -137,6 +138,28 @@ assert [op["op"] for op in sent] == ["run_graphics_draw_batch"], sent
 draws = sent[0]["draws"]
 assert [draw["kernel_id"] for draw in draws] == ["kernel-first", "kernel-second"], draws
 assert [draw["color_target_uuids"] for draw in draws] == [["middle"], ["target"]], draws
+"#,
+    );
+}
+
+#[test]
+fn a_batch_splits_its_round_trip_into_the_engines_parts_the_wire_and_its_building() {
+    run_against_a_stand_in_parent(
+        r#"
+reply_times.update(
+    parent_handled_ms=10.0,
+    parent_decode_ms=1.0,
+    binding_resolution_ms=2.0,
+    cpu_ms_through_the_submit=3.0,
+    gpu_wait_ms=3.5,
+)
+assert batch_0.wire_ms is None and batch_0.parent_other_ms is None and batch_0.building_ms is None
+with batch_0 as frame:
+    draw_into(frame, first, "target")
+assert frame.parent_other_ms == 0.5, frame.parent_other_ms
+round_trip_ms = frame.wire_ms + 10.0
+assert 0.0 <= round_trip_ms < 1000.0, frame.wire_ms
+assert 0.0 <= frame.building_ms < 1000.0, frame.building_ms
 "#,
     );
 }

@@ -36,6 +36,7 @@ from tatolab.stream import (
     node,
 )
 
+from .each_inference_recorded import RECORD_EACH_INFERENCE_DESCRIPTION, each_inference_recorded
 from .depth_estimation_values import (
     DEPTH_ANYTHING_IMAGE_MEAN,
     DEPTH_ANYTHING_IMAGE_STD,
@@ -149,6 +150,13 @@ def EstimateDepth(
             Label("Input size"),
         ]
     ] = Input(518),
+    record_each_inference: Input[
+        Annotated[
+            bool,
+            Description(RECORD_EACH_INFERENCE_DESCRIPTION),
+            Label("Record each inference"),
+        ]
+    ] = Input(False),
     depth: OutputPin[
         Annotated[
             Texture,
@@ -186,6 +194,10 @@ def EstimateDepth(
         frame = video.read()
         if frame is None:
             return
+        with each_inference_recorded("estimate depth", record_each_inference.get()):
+            estimate_and_hand_on_depth(frame_ctx, frame)
+
+    def estimate_and_hand_on_depth(frame_ctx: RuntimeContextLimitedAccess, frame: Any) -> None:
         import torch
         import torch.nn.functional as functional
 
