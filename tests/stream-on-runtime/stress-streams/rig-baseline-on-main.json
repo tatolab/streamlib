@@ -1,0 +1,233 @@
+[
+  {
+    "stream": "two-scene-renders",
+    "device": "NVIDIA GeForce RTX 3090",
+    "measured_seconds": 10.0,
+    "scene_renders": [
+      {
+        "node_run_id": "Pmk7xv4uvhkkbkf1w1czegvob",
+        "frames": 606,
+        "frame_period": {
+          "median_ms": 16.20173799983604,
+          "p99_ms": 22.77073000004748,
+          "worst_ms": 24.96492499994929
+        },
+        "gaps": 3,
+        "gap_threshold_ms": 24.0,
+        "cpu_wait": {
+          "median_ms": 6.269275,
+          "p99_ms": 7.283825,
+          "worst_ms": 15.651134
+        },
+        "cpu_through_the_submit": {
+          "median_ms": 0.502683,
+          "p99_ms": 5.373661,
+          "worst_ms": 9.988712
+        },
+        "whole_frame": {
+          "median_ms": 15.549775999716076,
+          "p99_ms": 22.66992300064885,
+          "worst_ms": 24.872353999853654
+        },
+        "gpu_time": {
+          "median_ms": 6.089984,
+          "p99_ms": 6.99056,
+          "worst_ms": 15.509536
+        }
+      },
+      {
+        "node_run_id": "Pyayme76p0r5rjn1i5a47fuek",
+        "frames": 605,
+        "frame_period": {
+          "median_ms": 16.202417999920726,
+          "p99_ms": 22.948662000089826,
+          "worst_ms": 25.757084999895596
+        },
+        "gaps": 5,
+        "gap_threshold_ms": 24.0,
+        "cpu_wait": {
+          "median_ms": 6.288781,
+          "p99_ms": 13.11591,
+          "worst_ms": 15.234318
+        },
+        "cpu_through_the_submit": {
+          "median_ms": 0.487645,
+          "p99_ms": 3.762703,
+          "worst_ms": 10.583465
+        },
+        "whole_frame": {
+          "median_ms": 15.54286200007482,
+          "p99_ms": 22.85950599980424,
+          "worst_ms": 25.646310000411177
+        },
+        "gpu_time": {
+          "median_ms": 6.106848,
+          "p99_ms": 11.274688,
+          "worst_ms": 15.065248
+        }
+      }
+    ],
+    "scene_render_gpu_busy_share": 0.7542481119999992,
+    "frames_in_flight": 1
+  },
+  {
+    "stream": "virtual-set-1080p",
+    "device": "NVIDIA GeForce RTX 3090",
+    "measured_seconds": 10.0,
+    "scene_renders": [
+      {
+        "node_run_id": "Pfnq38dthm5e6mvcta1p8ik52",
+        "frames": 625,
+        "frame_period": {
+          "median_ms": 16.057937000368838,
+          "p99_ms": 16.902877000575245,
+          "worst_ms": 22.17173999997613
+        },
+        "gaps": 0,
+        "gap_threshold_ms": 24.0,
+        "cpu_wait": {
+          "median_ms": 6.1906620000000006,
+          "p99_ms": 6.498145,
+          "worst_ms": 6.54949
+        },
+        "cpu_through_the_submit": {
+          "median_ms": 0.375328,
+          "p99_ms": 0.632516,
+          "worst_ms": 2.463468
+        },
+        "whole_frame": {
+          "median_ms": 13.485440999829734,
+          "p99_ms": 15.473296999516606,
+          "worst_ms": 22.09930500066548
+        },
+        "gpu_time": {
+          "median_ms": 6.074272,
+          "p99_ms": 6.3912,
+          "worst_ms": 6.465472
+        }
+      }
+    ],
+    "scene_render_gpu_busy_share": 0.3806640511999995,
+    "frames_in_flight": 1
+  },
+  {
+    "stream": "virtual-set-4k",
+    "device": "NVIDIA GeForce RTX 3090",
+    "measured_seconds": 10.0,
+    "scene_renders": [
+      {
+        "node_run_id": "Paqqfg31g3l847z4hwpyup4z3",
+        "frames": 307,
+        "frame_period": {
+          "median_ms": 32.53365799992025,
+          "p99_ms": 35.101067000141484,
+          "worst_ms": 39.191730999846186
+        },
+        "gaps": 307,
+        "gap_threshold_ms": 24.0,
+        "cpu_wait": {
+          "median_ms": 24.662239999999997,
+          "p99_ms": 25.519233999999997,
+          "worst_ms": 25.812641
+        },
+        "cpu_through_the_submit": {
+          "median_ms": 0.400425,
+          "p99_ms": 0.7110029999999999,
+          "worst_ms": 0.7733399999999999
+        },
+        "whole_frame": {
+          "median_ms": 32.465041000250494,
+          "p99_ms": 34.995801000150095,
+          "worst_ms": 39.12102899994352
+        },
+        "gpu_time": {
+          "median_ms": 24.500096,
+          "p99_ms": 25.218816,
+          "worst_ms": 25.613824
+        }
+      }
+    ],
+    "scene_render_gpu_busy_share": 0.7523556096000004,
+    "frames_in_flight": 1
+  },
+  {
+    "stream": "virtual-set-instanced",
+    "device": "NVIDIA GeForce RTX 3090",
+    "measured_seconds": 10.0,
+    "scene_renders": [
+      {
+        "node_run_id": "Pknwbkb2pzrn8ue7qydjqmvqe",
+        "frames": 116,
+        "frame_period": {
+          "median_ms": 86.7151920001561,
+          "p99_ms": 89.21833099975629,
+          "worst_ms": 91.44573100002162
+        },
+        "gaps": 116,
+        "gap_threshold_ms": 24.0,
+        "cpu_wait": {
+          "median_ms": 74.033472,
+          "p99_ms": 75.30079,
+          "worst_ms": 75.550251
+        },
+        "cpu_through_the_submit": {
+          "median_ms": 0.514409,
+          "p99_ms": 0.920956,
+          "worst_ms": 2.767286
+        },
+        "whole_frame": {
+          "median_ms": 86.630270000569,
+          "p99_ms": 89.12364399930084,
+          "worst_ms": 91.34965199973522
+        },
+        "gpu_time": {
+          "median_ms": 73.91216,
+          "p99_ms": 75.1376,
+          "worst_ms": 75.366304
+        }
+      }
+    ],
+    "scene_render_gpu_busy_share": 0.8572897087999998,
+    "frames_in_flight": 1
+  },
+  {
+    "stream": "virtual-set-with-a-depth-model",
+    "device": "NVIDIA GeForce RTX 3090",
+    "measured_seconds": 10.0,
+    "scene_renders": [
+      {
+        "node_run_id": "Pss41e7vuobhxaq7ufkyj60gf",
+        "frames": 607,
+        "frame_period": {
+          "median_ms": 16.429819999757456,
+          "p99_ms": 18.422346999614092,
+          "worst_ms": 19.67882400003873
+        },
+        "gaps": 0,
+        "gap_threshold_ms": 24.0,
+        "cpu_wait": {
+          "median_ms": 6.325489999999999,
+          "p99_ms": 10.227128,
+          "worst_ms": 11.243737
+        },
+        "cpu_through_the_submit": {
+          "median_ms": 0.377574,
+          "p99_ms": 0.695207,
+          "worst_ms": 2.4751869999999996
+        },
+        "whole_frame": {
+          "median_ms": 15.188622000096077,
+          "p99_ms": 18.333521999920777,
+          "worst_ms": 19.616538000263972
+        },
+        "gpu_time": {
+          "median_ms": 6.233664,
+          "p99_ms": 9.985888,
+          "worst_ms": 11.034144
+        }
+      }
+    ],
+    "scene_render_gpu_busy_share": 0.4335641247999996,
+    "frames_in_flight": 1
+  }
+]

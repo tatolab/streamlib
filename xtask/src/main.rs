@@ -41,6 +41,7 @@ pub mod stage_runtime_unit_carried_packages;
 pub mod stage_runtime_unit_code_checkers;
 pub mod stage_runtime_unit_uv;
 pub mod stage_sample_projects;
+pub mod stress_benchmark;
 
 /// Tracked (and untracked-but-not-ignored) files under one repo-relative root.
 ///
@@ -597,6 +598,12 @@ enum Commands {
     /// a FLIP error map per shot and a contact sheet. See [`render_score`].
     RenderScore(render_score::RenderScoreArguments),
 
+    /// Run a stress stream of `tests/stream-on-runtime/stress-streams`, or `all` of them, on the
+    /// runtime unit under a machine root of its own, and measure it after its warm-up: each Scene
+    /// Render's frame period, gaps, CPU wait on the GPU per frame, and the GPU's busy share and
+    /// frames in flight. Writes `stress-benchmark.json`. See [`stress_benchmark`].
+    StressBenchmark(stress_benchmark::StressBenchmarkArguments),
+
     /// Write the render benchmark's moving clip as a USD layer: the reference camera's path, one
     /// time sample per frame, for the Scene node to override the set with while Scene Render
     /// plays the camera's time samples. See [`render_score::clip_camera`].
@@ -744,6 +751,7 @@ fn main() -> Result<()> {
         }
         Commands::Psnr(psnr_command) => psnr::run(psnr_command)?,
         Commands::RenderScore(arguments) => render_score::run(arguments)?,
+        Commands::StressBenchmark(arguments) => stress_benchmark::run(arguments)?,
         Commands::RenderScoreClipCamera(arguments) => render_score::clip_camera::run(arguments)?,
         Commands::RenderScoreFetchScene(arguments) => {
             render_score::reference_suite::fetch_scene::run(arguments)?
