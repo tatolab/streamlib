@@ -5,6 +5,7 @@
 //! whichever is drawn first, and a depth target that disagrees with its
 //! kernel is refused before anything is recorded.
 
+use crate::core::compiler::compiler_ops::subprocess_escalate::registered_texture_readback_test_fixture::A_TEST_READBACK_WAITS_AT_MOST_NS;
 use super::*;
 
 /// Two full-screen triangles from one instanced draw: an even instance at
@@ -342,7 +343,7 @@ fn a_rust_node_keeps_the_nearer_shape_through_the_host_rhi_and_across_a_resize()
                     )?;
                     let ticket =
                         readback.submit(color.texture(), TextureSourceLayout::ColorAttachment)?;
-                    let pixels = readback.wait_and_read(ticket, 2_000_000_000)?.to_vec();
+                    let pixels = readback.wait_and_read(ticket, A_TEST_READBACK_WAITS_AT_MOST_NS)?.to_vec();
                     assert_every_pixel_is(
                         &pixels,
                         NEAR_GREEN_RGBA,
@@ -400,7 +401,7 @@ fn a_rust_node_keeps_the_nearer_shape_through_the_host_rhi_and_across_a_resize()
                 )?;
                 let ticket =
                     readback.submit(color.texture(), TextureSourceLayout::ColorAttachment)?;
-                let pixels = readback.wait_and_read(ticket, 2_000_000_000)?.to_vec();
+                let pixels = readback.wait_and_read(ticket, A_TEST_READBACK_WAITS_AT_MOST_NS)?.to_vec();
                 assert_every_pixel_is(
                     &pixels,
                     NEAR_GREEN_RGBA,

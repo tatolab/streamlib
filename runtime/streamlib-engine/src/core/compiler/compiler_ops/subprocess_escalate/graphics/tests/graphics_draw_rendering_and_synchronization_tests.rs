@@ -5,6 +5,7 @@
 //! read back pixel by pixel, the escalate gate a draw every frame never
 //! enters, and the barriers its bindings get.
 
+use crate::core::compiler::compiler_ops::subprocess_escalate::registered_texture_readback_test_fixture::A_TEST_READBACK_WAITS_AT_MOST_NS;
 use super::*;
 
 /// The op end to end, over a real device: a draw resolves its binding
@@ -141,7 +142,9 @@ fn a_draw_reads_the_surface_its_binding_names_and_publishes_the_targets_layout()
                 held.1.texture(),
                 crate::core::rhi::TextureSourceLayout::ColorAttachment,
             )?;
-            Ok(readback.wait_and_read(ticket, 2_000_000_000)?.to_vec())
+            Ok(readback
+                .wait_and_read(ticket, A_TEST_READBACK_WAITS_AT_MOST_NS)?
+                .to_vec())
         })
         .expect("the color target reads back");
     for (pixel_index, pixel) in rendered.as_chunks::<4>().0.iter().enumerate() {
@@ -271,7 +274,9 @@ fn the_pixels_a_draw_does_not_cover_read_transparent_black() {
                 held.1.texture(),
                 crate::core::rhi::TextureSourceLayout::ColorAttachment,
             )?;
-            Ok(readback.wait_and_read(ticket, 2_000_000_000)?.to_vec())
+            Ok(readback
+                .wait_and_read(ticket, A_TEST_READBACK_WAITS_AT_MOST_NS)?
+                .to_vec())
         })
         .expect("the color target reads back");
     for (pixel_index, pixel) in rendered.as_chunks::<4>().0.iter().enumerate() {

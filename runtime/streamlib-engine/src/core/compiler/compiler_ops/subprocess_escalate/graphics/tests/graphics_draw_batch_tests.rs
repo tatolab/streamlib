@@ -4,6 +4,7 @@
 //! A batch of draws: one recording in which a later pass reads what an
 //! earlier one rendered, and the batches refused whole before anything runs.
 
+use crate::core::compiler::compiler_ops::subprocess_escalate::registered_texture_readback_test_fixture::A_TEST_READBACK_WAITS_AT_MOST_NS;
 use super::graphics_draw_rendering_and_synchronization_tests::{
     registered_draw_source_and_target, sampled_pass_draw_req,
 };
@@ -196,7 +197,9 @@ fn a_later_draw_in_a_batch_reads_what_an_earlier_draw_rendered() {
                 target.texture(),
                 crate::core::rhi::TextureSourceLayout::ColorAttachment,
             )?;
-            Ok(readback.wait_and_read(ticket, 2_000_000_000)?.to_vec())
+            Ok(readback
+                .wait_and_read(ticket, A_TEST_READBACK_WAITS_AT_MOST_NS)?
+                .to_vec())
         })
         .expect("the target reads back");
     for (pixel_index, pixel) in rendered.as_chunks::<4>().0.iter().enumerate() {
@@ -327,7 +330,9 @@ fn one_kernel_drawn_twice_in_a_batch_through_two_sets_draws_each_with_its_own_bi
                 target.texture(),
                 crate::core::rhi::TextureSourceLayout::ColorAttachment,
             )?;
-            Ok(readback.wait_and_read(ticket, 2_000_000_000)?.to_vec())
+            Ok(readback
+                .wait_and_read(ticket, A_TEST_READBACK_WAITS_AT_MOST_NS)?
+                .to_vec())
         })
         .expect("the target reads back");
     for (pixel_index, pixel) in rendered.as_chunks::<4>().0.iter().enumerate() {
@@ -717,7 +722,9 @@ fn a_copy_after_a_batchs_draws_copies_what_they_rendered() {
                 unused_target.texture(),
                 crate::core::rhi::TextureSourceLayout::ColorAttachment,
             )?;
-            Ok(readback.wait_and_read(ticket, 2_000_000_000)?.to_vec())
+            Ok(readback
+                .wait_and_read(ticket, A_TEST_READBACK_WAITS_AT_MOST_NS)?
+                .to_vec())
         })
         .expect("the target reads back");
     for (pixel_index, pixel) in rendered.as_chunks::<4>().0.iter().enumerate() {
@@ -818,7 +825,9 @@ fn a_draw_in_a_batch_reads_what_a_copy_before_the_draws_wrote() {
                 target.texture(),
                 crate::core::rhi::TextureSourceLayout::ColorAttachment,
             )?;
-            Ok(readback.wait_and_read(ticket, 2_000_000_000)?.to_vec())
+            Ok(readback
+                .wait_and_read(ticket, A_TEST_READBACK_WAITS_AT_MOST_NS)?
+                .to_vec())
         })
         .expect("the target reads back");
     let halved_seed = SEED_RGBA.map(|channel| channel / 2);

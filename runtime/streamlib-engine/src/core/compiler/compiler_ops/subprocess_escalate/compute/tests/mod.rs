@@ -5,6 +5,7 @@
 //!
 //! The fixtures the child files share.
 
+use crate::core::compiler::compiler_ops::subprocess_escalate::registered_texture_readback_test_fixture::A_TEST_READBACK_WAITS_AT_MOST_NS;
 use super::super::handle_lifecycle::EscalateHandleRegistry;
 use super::super::kernel_shader_stage_source::registered_shader_stage_source;
 use super::super::run_frames_with_the_escalate_gate_held;
@@ -254,7 +255,9 @@ fn read_back_rgba8(
             let readback =
                 full.create_texture_readback(label, 64, 64, TextureFormat::Rgba8Unorm)?;
             let ticket = readback.submit(texture, source_layout)?;
-            Ok(readback.wait_and_read(ticket, 2_000_000_000)?.to_vec())
+            Ok(readback
+                .wait_and_read(ticket, A_TEST_READBACK_WAITS_AT_MOST_NS)?
+                .to_vec())
         })
         .expect("the texture reads back")
 }
