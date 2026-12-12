@@ -585,6 +585,9 @@ impl LoadedStreamInThisRuntime {
         self.graph_only_nodes_as_drawn
             .lock()
             .render_into(&mut graph_response);
+        if graph_response.project_root {
+            render_each_link_of_one_comp_inside_its_placement(&mut graph_response);
+        }
         render_the_value_of_each_graph_input_into(
             &mut graph_response.nodes,
             value_of_each_graph_input,
@@ -771,6 +774,58 @@ fn render_the_value_of_a_graph_input_into(
         None => node.input_values.remove(GRAPH_INTERFACE_VALUE_PORT_NAME),
     };
     node.input_values.remove(GRAPH_INPUT_VALUE_FORMER_NAME);
+}
+
+/// Render each link the open project's root draws between two nodes of one top-level comp, a
+/// link set aside among them, inside that comp's placement, its ends named by their own names
+/// in the comp, as the comp draws its own links.
+fn render_each_link_of_one_comp_inside_its_placement(
+    graph_response: &mut crate::core::json_schema::GraphResponse,
+) {
+    use crate::core::graph::graph_fragment_flattening::GRAPH_FRAGMENT_NODE_PATH_SEPARATOR;
+    // The own name of each node of each placement, by the name it runs under in the project.
+    let mut placement_and_own_name_of_each_running_name: HashMap<String, (usize, String)> =
+        HashMap::new();
+    for (placement_index, placement) in graph_response.nodes.iter().enumerate() {
+        for drawn in placement
+            .fragment
+            .iter()
+            .flat_map(|fragment| fragment.nodes.iter())
+        {
+            let running_name = format!(
+                "{}{GRAPH_FRAGMENT_NODE_PATH_SEPARATOR}{}",
+                placement.name, drawn.name
+            );
+            if let Ok(running_name) = cast_exposed_name_to_url_safe(&running_name) {
+                placement_and_own_name_of_each_running_name.insert(
+                    running_name.into_owned(),
+                    (placement_index, drawn.name.clone()),
+                );
+            }
+        }
+    }
+    let links = std::mem::take(&mut graph_response.links);
+    for mut link in links {
+        let ends = (
+            placement_and_own_name_of_each_running_name.get(&link.source.node),
+            placement_and_own_name_of_each_running_name.get(&link.target.node),
+        );
+        let (Some((source_placement, source)), Some((target_placement, target))) = ends else {
+            graph_response.links.push(link);
+            continue;
+        };
+        let Some(fragment) = graph_response.nodes[*source_placement]
+            .fragment
+            .as_mut()
+            .filter(|_| source_placement == target_placement)
+        else {
+            graph_response.links.push(link);
+            continue;
+        };
+        link.source.node.clone_from(source);
+        link.target.node.clone_from(target);
+        fragment.links.push(link);
+    }
 }
 
 /// A task ended once it is let go.

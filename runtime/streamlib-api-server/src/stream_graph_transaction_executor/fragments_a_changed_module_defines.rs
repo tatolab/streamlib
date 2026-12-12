@@ -36,7 +36,7 @@ pub(super) fn the_module_a_project_file_is_imported_as(
     (!module_parts.is_empty()).then(|| module_parts.join("."))
 }
 
-/// An `import_graph_generator` for each top-level fragment of each loaded stream of the project
+/// An `import_graph_generator` for each top-level fragment of each comp of the running project
 /// at `project_directory` whose generator, or one nested in it, a module of `changed_files`
 /// defines, run with the promoted settings the fragment keeps.
 pub(crate) fn the_refresh_of_each_fragment_a_changed_module_defines(
@@ -57,15 +57,27 @@ pub(crate) fn the_refresh_of_each_fragment_a_changed_module_defines(
     let project_repository = project_repositories.the_project_repository_at(project_directory)?;
     let project_repository = project_repository.lock();
     let project = project_repository.project_file().project;
+    // Every comp of an open project runs in it, so each comp's fragments are refreshed once
+    // the project runs.
+    let the_project_runs = operations_on_the_loaded_streams
+        .list_streams()
+        .into_iter()
+        .any(|listing| {
+            listing.node_count.is_some()
+                && listing
+                    .stream_location
+                    .is_some_and(|stream_location| stream_location.project == project)
+        });
     let mut refreshes = Vec::new();
-    for listing in operations_on_the_loaded_streams.list_streams() {
-        let Some(stream_location) = listing.stream_location.filter(|stream_location| {
-            stream_location.project == project && listing.node_count.is_some()
-        }) else {
-            continue;
-        };
-        let staged_graph =
-            project_repository.stream_graph_document(stream_location.stream_asset)?;
+    if !the_project_runs {
+        return Ok(refreshes);
+    }
+    for comp in project_repository
+        .assets()?
+        .into_iter()
+        .filter(|asset| asset.kind == ProjectAssetKind::Stream)
+    {
+        let staged_graph = project_repository.stream_graph_document(comp.asset)?;
         for fragment_node in staged_graph.fragment_nodes() {
             if fragment_node.node_type == STREAM_FRAGMENT_NODE_TYPE {
                 continue;
@@ -82,7 +94,7 @@ pub(crate) fn the_refresh_of_each_fragment_a_changed_module_defines(
                 continue;
             }
             refreshes.push(StreamGraphAction::ImportGraphGenerator {
-                stream: stream_location.stream_asset,
+                stream: comp.asset,
                 level: Vec::new(),
                 generator: fragment_node.node_type,
                 name: Some(fragment_node.name),

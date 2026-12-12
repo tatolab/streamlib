@@ -747,7 +747,7 @@ async fn check_link_refuses_unchecked_a_link_reaching_a_fragment_node() {
         ],
         "links": [],
     }));
-    engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    // `left` places `main`, so the open project runs `left` at its top level.
     engine.a_stream_loaded_from_its_graph_document(&project, "left");
 
     let refusal = engine
