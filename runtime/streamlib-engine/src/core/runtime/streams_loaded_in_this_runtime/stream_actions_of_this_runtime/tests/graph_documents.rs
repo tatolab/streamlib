@@ -67,8 +67,8 @@ fn a_graph_document_that_does_not_load_is_recorded_failed_naming_the_document() 
     );
     assert_eq!(stream.stream_id, camera);
     assert_eq!(
-        stream.display_name, "camera",
-        "shown under its graph document's name"
+        stream.display_name, TEST_PROJECT_NAME,
+        "the project fails as one, shown under its name"
     );
     assert_eq!(stream.stream_location, project.location_of("camera"));
     assert!(!stream.replaced_a_recorded_stream);
@@ -79,7 +79,7 @@ fn a_graph_document_that_does_not_load_is_recorded_failed_naming_the_document() 
     assert_eq!(recorded.failed_because.as_deref(), Some(failed_because));
     let listed = runner.list_streams();
     assert_eq!(listed.len(), 1);
-    assert_eq!(listed[0].display_name, "camera");
+    assert_eq!(listed[0].display_name, TEST_PROJECT_NAME);
     assert_eq!(listed[0].state, StreamListingState::Failed);
     assert_eq!(listed[0].failed_because.as_deref(), Some(failed_because));
 }
@@ -151,10 +151,10 @@ fn a_project_two_of_whose_graph_documents_share_a_node_uuid_is_refused_naming_bo
     copied_by_hand["nodes"][0]["id"] = camera_document["nodes"][0]["id"].clone();
     project.write_the_graph_document(copied_by_hand);
 
-    let refusal = runner
+    let run = runner
         .load_the_project_off_its_queue(project.run_request())
-        .expect_err("two streams holding one node UUID refuse the load")
-        .to_string();
+        .expect("two comps holding one node UUID fail the project, not the run");
+    let (_, refusal) = the_one_failed_stream_of(&run);
 
     assert!(
         refusal.contains("`streams/camera.graph.json`")
@@ -197,11 +197,11 @@ fn a_stream_placed_twice_in_one_stream_and_again_in_another_shares_no_node_uuid(
         .load_the_project_off_its_queue(project.run_request())
         .expect("each placement's nodes hold UUIDs of their own");
 
-    let mut loaded = runner.ids_of_the_loaded_streams();
-    loaded.sort();
-    let mut placing = vec![project.stream_id_of("main"), project.stream_id_of("other")];
-    placing.sort();
-    assert_eq!(loaded, placing);
+    assert_eq!(
+        runner.ids_of_the_loaded_streams(),
+        vec![project.stream_id_of("main")],
+        "the project runs as one, placing `main` and `other`"
+    );
 }
 
 fn the_graph_of_a_stream_reading_the_image_asset(
@@ -343,7 +343,7 @@ fn a_running_stream_whose_graph_document_no_longer_loads_is_unloaded_and_recorde
 
 #[test]
 #[serial]
-fn a_project_whose_graph_documents_are_gone_unloads_and_forgets_its_streams() {
+fn a_project_whose_graph_documents_are_gone_runs_placing_no_comp() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
@@ -361,22 +361,37 @@ fn a_project_whose_graph_documents_are_gone_unloads_and_forgets_its_streams() {
         .load_the_project_off_its_queue(project.run_request())
         .unwrap();
 
-    assert!(emptied.streams.is_empty());
-    assert!(runner.ids_of_the_loaded_streams().is_empty());
-    assert_eq!(the_current_record_in(state_directory.path(), &camera), None);
+    // The open project still runs, placing no comp.
+    let (stream, _, _) = the_one_running_stream_of(&emptied);
+    assert_eq!(stream.stream_id, camera);
+    assert_eq!(
+        runner.ids_of_the_loaded_streams(),
+        std::slice::from_ref(&camera)
+    );
+    let root = runner
+        .loaded_stream_of_the_id(&camera)
+        .unwrap()
+        .to_json()
+        .unwrap();
+    assert_eq!(root["nodes"], serde_json::json!([]), "{root}");
 }
 
 #[test]
 #[serial]
-fn a_stream_another_stream_of_the_project_places_runs_only_inside_it() {
+fn a_comp_another_comp_of_the_project_places_runs_only_inside_it() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
     project.hold_the_streams(&["look", "main"], &[]);
     runner
         .load_the_project_off_its_queue(project.run_request())
-        .expect("both streams load while neither places the other");
-    assert_eq!(runner.ids_of_the_loaded_streams().len(), 2);
+        .expect("both comps load while neither places the other");
+    let main = project.stream_id_of("main");
+    assert_eq!(
+        the_comps_the_root_places(&runner, &main),
+        ["look", "main"],
+        "the project places both comps at its top level"
+    );
 
     let mut main_placing_look = the_graph_of_a_stream_named("main");
     main_placing_look["nodes"]
@@ -392,7 +407,6 @@ fn a_stream_another_stream_of_the_project_places_runs_only_inside_it() {
         .load_the_project_off_its_queue(project.run_request())
         .expect("the project loads with main placing look");
 
-    let main = project.stream_id_of("main");
     let streams_the_rerun_loaded: Vec<&str> = rerun
         .streams
         .iter()
@@ -404,15 +418,17 @@ fn a_stream_another_stream_of_the_project_places_runs_only_inside_it() {
         std::slice::from_ref(&main)
     );
     assert_eq!(
-        the_current_record_in(state_directory.path(), &project.stream_id_of("look")),
-        None,
-        "look is no stream of its own once main places it"
+        the_comps_the_root_places(&runner, &main),
+        ["main"],
+        "look is no top-level comp once main places it"
     );
-    let main_graph = runner
-        .loaded_stream_of_the_id(&main)
-        .unwrap()
-        .to_json()
-        .unwrap();
+    let main_graph = the_comps_lifted_out_of(
+        runner
+            .loaded_stream_of_the_id(&main)
+            .unwrap()
+            .to_json()
+            .unwrap(),
+    );
     let look_in_main = main_graph["nodes"]
         .as_array()
         .unwrap()
@@ -430,7 +446,7 @@ fn a_stream_another_stream_of_the_project_places_runs_only_inside_it() {
 
 #[test]
 #[serial]
-fn a_run_takes_in_every_graph_document_and_forgets_a_stream_whose_document_is_gone() {
+fn a_run_takes_in_every_graph_document_and_places_no_comp_whose_document_is_gone() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
@@ -440,56 +456,29 @@ fn a_run_takes_in_every_graph_document_and_forgets_a_stream_whose_document_is_go
         .load_the_project_off_its_queue(project.run_request())
         .expect("every graph document of the project is taken in");
 
-    let states: Vec<(&str, bool)> = run
-        .streams
-        .iter()
-        .map(|stream| {
-            (
-                stream.stream_id.as_str(),
-                matches!(stream.state, StreamStateAfterItsRun::Running { .. }),
-            )
-        })
-        .collect();
-    assert_eq!(
-        states,
-        [
-            (project.stream_id_of("broken").as_str(), false),
-            (project.stream_id_of("camera").as_str(), true),
-            (project.stream_id_of("preview").as_str(), true),
-        ],
-        "each document in path order"
+    // One comp that does not load fails the whole project, naming it.
+    let (stream, failed_because) = the_one_failed_stream_of(&run);
+    assert_eq!(stream.stream_id, project.stream_id_of("camera"));
+    assert!(
+        failed_because.contains("`streams/broken.graph.json` does not load"),
+        "{failed_because}"
     );
-    let mut loaded = runner.ids_of_the_loaded_streams();
-    loaded.sort();
-    let mut expected_loaded = vec![
-        project.stream_id_of("camera"),
-        project.stream_id_of("preview"),
-    ];
-    expected_loaded.sort();
-    assert_eq!(loaded, expected_loaded);
-    assert_eq!(records_in(state_directory.path()).read_every().len(), 3);
+    assert_eq!(records_in(state_directory.path()).read_every().len(), 1);
 
-    project.hold_the_streams(&["camera"], &["broken"]);
+    project.hold_the_streams(&["camera"], &[]);
     let rerun = runner
         .load_the_project_off_its_queue(project.run_request())
         .unwrap();
 
-    assert!(
-        rerun
-            .streams
-            .iter()
-            .all(|stream| stream.stream_id != project.stream_id_of("preview")),
-        "{rerun:?}"
-    );
+    let (stream, _, _) = the_one_running_stream_of(&rerun);
+    let project_id = project.stream_id_of("camera");
+    assert_eq!(stream.stream_id, project_id);
     assert_eq!(
-        the_current_record_in(state_directory.path(), &project.stream_id_of("preview")),
-        None
+        the_comps_the_root_places(&runner, &project_id),
+        ["camera"],
+        "a comp whose document is gone is placed no more"
     );
-    assert_eq!(
-        runner.ids_of_the_loaded_streams(),
-        [project.stream_id_of("camera")]
-    );
-    assert_eq!(records_in(state_directory.path()).read_every().len(), 2);
+    assert_eq!(records_in(state_directory.path()).read_every().len(), 1);
 }
 
 #[test]
@@ -523,7 +512,10 @@ fn a_project_moved_to_another_directory_keeps_each_streams_id_and_display_name()
 
     let (stream, _, _) = the_one_running_stream_of(&run);
     assert_eq!(stream.stream_id, camera);
-    assert_eq!(stream.display_name, "Front camera");
+    assert_eq!(
+        stream.display_name, TEST_PROJECT_NAME,
+        "the project runs under its own name, whatever its comps are shown under"
+    );
     assert_eq!(
         the_record_of(state_directory.path(), &camera)
             .location

@@ -288,13 +288,20 @@ fn the_graph_a_stream_document_holds(
         && let Ok(comps) =
             streamlib_project_repository::the_top_level_stream_documents(project_directory, project)
     {
+        let mut graph_of_each_comp = Vec::with_capacity(comps.len());
         for comp in &comps {
-            the_graph_a_stream_document_holds(
+            graph_of_each_comp.push(Ok(the_graph_a_stream_document_holds(
                 project_directory,
                 comp,
                 asset_uuids_the_project_holds,
-            )?;
+            )?));
         }
+        // Two comps holding one node UUID are named by their own documents.
+        project_runs::refuse_streams_whose_graph_documents_share_a_node_uuid(
+            project_directory,
+            comps.iter().zip(&graph_of_each_comp),
+        )
+        .map_err(|refusal| refusal.to_string())?;
     }
     let bytes = stream_document
         .bytes

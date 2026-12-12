@@ -62,15 +62,18 @@ fn a_stream_action_finds_a_stream_by_its_exact_id_alone() {
 fn removing_a_recorded_stream_unloads_it_and_forgets_its_record() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
-    let project = ProjectWithGraphDocuments::with_no_venv();
+    let (project, closed_project) = (
+        ProjectWithGraphDocuments::with_no_venv(),
+        ProjectWithGraphDocuments::with_no_venv(),
+    );
     let camera = project.stream_id_of("camera");
-    let microphone = project.stream_id_of("microphone");
+    let microphone = closed_project.stream_id_of("microphone");
     let running = a_recorded_stream_loaded_without_its_start(
         &runner,
         state_directory.path(),
         &a_record_of(&project, "camera"),
     );
-    let mut closed = a_record_of(&project, "microphone");
+    let mut closed = a_record_of(&closed_project, "microphone");
     closed.closed = true;
     records_in(state_directory.path()).write(&closed).unwrap();
 
@@ -98,22 +101,26 @@ fn removing_a_recorded_stream_unloads_it_and_forgets_its_record() {
 
 #[test]
 #[serial]
-fn a_display_name_its_graph_document_writes_shows_a_stream_loaded_or_not_and_after_a_restart() {
+fn a_project_is_shown_under_its_name_loaded_or_not_and_after_a_restart_whatever_its_comps_write() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let project = ProjectWithGraphDocuments::with_no_venv();
-    for (stream_name, display_name) in [
-        ("camera", "Hello camera"),
-        ("microphone", "  Desk mic ✨  "),
+    let (project, closed_project) = (
+        ProjectWithGraphDocuments::with_no_venv(),
+        ProjectWithGraphDocuments::with_no_venv(),
+    );
+    for (holding, stream_name, display_name) in [
+        (&project, "camera", "Hello camera"),
+        (&closed_project, "microphone", "  Desk mic ✨  "),
     ] {
         let mut graph = the_graph_of_a_stream_named(stream_name);
         graph["display_name"] = serde_json::json!(display_name);
-        project.write_the_graph_document(graph);
+        holding.write_the_graph_document(graph);
     }
-    let camera = project.stream_id_of("camera");
-    let microphone = project.stream_id_of("microphone");
     let mut expected = vec![
-        (camera.clone(), "Hello camera".to_string()),
-        (microphone, "  Desk mic ✨  ".to_string()),
+        (project.stream_id_of("camera"), TEST_PROJECT_NAME.to_string()),
+        (
+            closed_project.stream_id_of("microphone"),
+            TEST_PROJECT_NAME.to_string(),
+        ),
     ];
     expected.sort_by(|first, second| first.0.cmp(&second.0));
     let shown_as = |runner: &Runner| -> Vec<(String, String)> {
@@ -130,11 +137,11 @@ fn a_display_name_its_graph_document_writes_shows_a_stream_loaded_or_not_and_aft
             state_directory.path(),
             &a_record_of(&project, "camera"),
         );
-        let mut closed = a_record_of(&project, "microphone");
+        let mut closed = a_record_of(&closed_project, "microphone");
         closed.closed = true;
         records_in(state_directory.path()).write(&closed).unwrap();
 
-        assert_eq!(running.display_name(), "Hello camera");
+        assert_eq!(running.display_name(), TEST_PROJECT_NAME);
         assert_eq!(shown_as(&runner), expected);
     }
 
@@ -145,7 +152,7 @@ fn a_display_name_its_graph_document_writes_shows_a_stream_loaded_or_not_and_aft
 
 #[test]
 #[serial]
-fn a_loaded_stream_is_shown_under_the_name_its_stream_asset_is_given_and_keeps_its_id() {
+fn a_loaded_project_is_shown_under_the_name_it_is_given_and_keeps_its_id() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv();
@@ -159,7 +166,7 @@ fn a_loaded_stream_is_shown_under_the_name_its_stream_asset_is_given_and_keeps_i
 
     let shown = runner.show_the_stream_of_a_stream_asset_under(
         project.project,
-        project.stream_asset_of("camera"),
+        project.project,
         "Hello camera",
     );
 
@@ -173,11 +180,11 @@ fn a_loaded_stream_is_shown_under_the_name_its_stream_asset_is_given_and_keeps_i
     assert_eq!(
         runner.show_the_stream_of_a_stream_asset_under(
             project.project,
-            project.stream_asset_of("microphone"),
+            project.stream_asset_of("camera"),
             "Desk mic",
         ),
         None,
-        "a stream asset no loaded stream runs has no stream to show"
+        "a comp runs in its project, which a comp's new name never renames"
     );
 }
 
@@ -187,27 +194,33 @@ fn the_listing_names_each_stream_by_id_display_name_and_location_and_one_not_loa
 {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
-    let project = ProjectWithGraphDocuments::with_no_venv();
-    for recorded in ["b-recorded", "c-closed", "d-not-re-loaded"] {
-        project.write_the_graph_document(the_graph_of_a_stream_named(recorded));
-    }
-    a_stream_its_host_loaded(&runner, &project, "a-hosted");
+    // Each its own project, which runs as one unit.
+    let project_of: std::collections::HashMap<&str, ProjectWithGraphDocuments> =
+        ["a-hosted", "b-recorded", "c-closed", "d-not-re-loaded"]
+            .into_iter()
+            .map(|stream_name| {
+                let project = ProjectWithGraphDocuments::with_no_venv();
+                project.write_the_graph_document(the_graph_of_a_stream_named(stream_name));
+                (stream_name, project)
+            })
+            .collect();
+    a_stream_its_host_loaded(&runner, &project_of["a-hosted"], "a-hosted");
     a_recorded_stream_loaded_without_its_start(
         &runner,
         state_directory.path(),
-        &a_record_of(&project, "b-recorded"),
+        &a_record_of(&project_of["b-recorded"], "b-recorded"),
     );
-    let mut closed = a_record_of(&project, "c-closed");
+    let mut closed = a_record_of(&project_of["c-closed"], "c-closed");
     closed.closed = true;
     records_in(state_directory.path()).write(&closed).unwrap();
     records_in(state_directory.path())
-        .write(&a_record_of(&project, "d-not-re-loaded"))
+        .write(&a_record_of(&project_of["d-not-re-loaded"], "d-not-re-loaded"))
         .unwrap();
 
     let listing_of = |function_name: &str, state, node_count, condition| StreamListing {
-        stream_id: project.stream_id_of(function_name),
-        display_name: function_name.to_string(),
-        stream_location: Some(project.location_of(function_name)),
+        stream_id: project_of[function_name].stream_id_of(function_name),
+        display_name: TEST_PROJECT_NAME.to_string(),
+        stream_location: Some(project_of[function_name].location_of(function_name)),
         state,
         node_count,
         failed_because: None,
@@ -218,7 +231,7 @@ fn the_listing_names_each_stream_by_id_display_name_and_location_and_one_not_loa
     };
     let mut expected = [
         StreamListing {
-            display_name: project.stream_id_of("a-hosted"),
+            display_name: project_of["a-hosted"].stream_id_of("a-hosted"),
             ..listing_of(
                 "a-hosted",
                 StreamListingState::Running,
@@ -363,12 +376,13 @@ fn a_record_an_earlier_runtime_wrote_is_listed_failed_never_loaded_and_removed_b
 
 #[test]
 #[serial]
-fn a_run_leaves_a_stream_its_host_loaded_and_forgets_a_record_whose_document_is_gone() {
+fn a_run_leaves_a_project_its_host_loaded_and_replaces_its_own_record() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("studio"));
     project.write_an_unloadable_graph_document("studio");
-    let hosted = a_stream_its_host_loaded(&runner, &project, "camera");
+    let hosting = ProjectWithGraphDocuments::with_no_venv();
+    let hosted = a_stream_its_host_loaded(&runner, &hosting, "camera");
     let record = a_record_of(&project, "recorded-camera");
     let recorded =
         a_recorded_stream_loaded_without_its_start(&runner, state_directory.path(), &record);
@@ -380,14 +394,11 @@ fn a_run_leaves_a_stream_its_host_loaded_and_forgets_a_record_whose_document_is_
     let (stream, _failed_because) = the_one_failed_stream_of(&run);
     assert_eq!(stream.stream_id, project.stream_id_of("studio"));
     assert!(!hosted.has_ended());
-    assert!(recorded.has_ended());
+    assert!(recorded.has_ended(), "the run replaced the recorded project");
     assert_eq!(
         runner.ids_of_the_loaded_streams(),
-        [project.stream_id_of("camera")]
-    );
-    assert_eq!(
-        the_current_record_in(state_directory.path(), &record.stream_id),
-        None
+        [hosting.stream_id_of("camera")],
+        "the project that does not load is held failed, not loaded"
     );
 }
 
@@ -419,7 +430,7 @@ fn two_projects_of_one_stream_name_run_side_by_side_under_two_ids_and_neither_is
     assert_ne!(first.stream_id, second.stream_id);
     assert_eq!(
         (first.display_name.as_str(), second.display_name.as_str()),
-        ("main", "main")
+        (TEST_PROJECT_NAME, TEST_PROJECT_NAME)
     );
     let mut loaded_ids = runner.ids_of_the_loaded_streams();
     loaded_ids.sort();

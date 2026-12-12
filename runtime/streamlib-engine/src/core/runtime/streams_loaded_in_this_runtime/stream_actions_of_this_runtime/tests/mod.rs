@@ -418,6 +418,20 @@ fn the_comps_lifted_out_of(mut render: serde_json::Value) -> serde_json::Value {
     render
 }
 
+/// The name of each comp the open project `project_id` places at its top level, in order.
+fn the_comps_the_root_places(runner: &Runner, project_id: &str) -> Vec<String> {
+    runner
+        .loaded_stream_of_the_id(project_id)
+        .expect("the project is loaded")
+        .to_json()
+        .expect("the project renders")["nodes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|node| node["name"].as_str().map(str::to_owned))
+        .collect()
+}
+
 fn records_in(streams_directory: &Path) -> StreamRecordsInTheStateDirectory {
     StreamRecordsInTheStateDirectory::open(streams_directory).expect("the records open")
 }
