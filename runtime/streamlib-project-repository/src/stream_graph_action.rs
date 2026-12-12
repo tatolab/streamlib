@@ -592,7 +592,23 @@ impl<Stream> StreamGraphAction<Stream> {
     /// The same action, its level reached through the placement `placing` first: the action as
     /// the level placing that node sees it.
     pub fn under_the_placement(mut self, placing: Uuid) -> Self {
-        let level = match &mut self {
+        self.level_mut().insert(0, placing);
+        self
+    }
+
+    /// The placement the action's level is reached through first, and the action as the inside
+    /// of that placement sees it; `None` for an action at the stream's own level.
+    pub fn inside_its_outermost_placement(mut self) -> Option<(Uuid, Self)> {
+        let level = self.level_mut();
+        if level.is_empty() {
+            return None;
+        }
+        let placing = level.remove(0);
+        Some((placing, self))
+    }
+
+    fn level_mut(&mut self) -> &mut Vec<Uuid> {
+        match self {
             Self::AddNode { level, .. }
             | Self::RemoveNode { level, .. }
             | Self::Connect { level, .. }
@@ -612,9 +628,7 @@ impl<Stream> StreamGraphAction<Stream> {
             | Self::AddNote { level, .. }
             | Self::SetNoteFields { level, .. }
             | Self::RemoveNote { level, .. } => level,
-        };
-        level.insert(0, placing);
-        self
+        }
     }
 
     /// The stream whose graph the action is to.

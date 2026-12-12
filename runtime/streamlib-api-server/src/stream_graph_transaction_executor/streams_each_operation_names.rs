@@ -11,18 +11,23 @@ use super::*;
 
 impl StreamGraphTransactionExecutor<'_> {
     /// The stream asset each of `operations` names, in order, as the project's change feed
-    /// keeps a refusal of them under: a stream asset's UUID names itself, and a stream id the
-    /// asset of the stream the runtime holds under it; a stream id it holds no stream under
-    /// names none.
+    /// keeps a refusal of them under: a comp's asset names the open project placing it, any
+    /// other stream asset's UUID names itself, and a stream id the asset of the stream the
+    /// runtime holds under it; a stream id it holds no stream under names none.
     pub(crate) fn the_stream_assets_the_operations_name(
         &self,
         operations: &[StreamGraphAction<GraphEditStream>],
     ) -> Vec<Uuid> {
         let listings = self.operations_on_the_loaded_streams.list_streams();
+        let streams = StreamsTheRuntimeHolds::listed_in(&listings);
         operations
             .iter()
             .filter_map(|operation| match operation.stream() {
-                GraphEditStream::StreamAsset(stream_asset) => Some(*stream_asset),
+                GraphEditStream::StreamAsset(stream_asset) => Some(
+                    streams
+                        .the_open_project_placing_the_comp(*stream_asset)
+                        .map_or(*stream_asset, |(project, _)| project),
+                ),
                 GraphEditStream::StreamId(stream_id) => {
                     the_location_of_the_stream_listed_as(&listings, stream_id)
                         .map(|stream_location| stream_location.stream_asset)

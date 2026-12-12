@@ -55,9 +55,22 @@ impl StreamGraphTransactionExecutor<'_> {
             requests_and_the_stream_id_each_names,
             saved_value_retypes_worked_out_before_the_edit,
         } = requests;
+        // An edit inside a comp of an open project is kept as its caller sent it: to the comp's
+        // asset, at the level inside the comp.
         let actions_as_sent: Vec<ProjectAction> = requests_and_the_stream_id_each_names
             .iter()
-            .map(|(request, _)| ProjectAction::StreamGraph(request.clone()))
+            .map(|(request, stream_id)| {
+                let runs_an_open_project = stream_locations
+                    .get(stream_id)
+                    .is_some_and(|location| location.stream_asset == location.project);
+                let as_sent = match request.clone().inside_its_outermost_placement() {
+                    Some((comp, inside_the_comp)) if runs_an_open_project => {
+                        inside_the_comp.map_stream(|_| comp)
+                    }
+                    _ => request.clone(),
+                };
+                ProjectAction::StreamGraph(as_sent)
+            })
             .collect();
         let mut stream_ids_in_order: Vec<String> = Vec::new();
         for (_, stream_id) in &requests_and_the_stream_id_each_names {
