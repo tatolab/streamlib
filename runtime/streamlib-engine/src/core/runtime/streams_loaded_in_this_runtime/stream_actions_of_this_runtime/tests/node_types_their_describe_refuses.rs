@@ -131,7 +131,7 @@ fn a_type_its_describe_refuses_holds_only_its_own_node_and_the_rest_is_described
         failed_because.contains(&format!("`{}`", refused_type.as_str())),
         "{failed_because}"
     );
-    assert!(failed_because.contains("`broken`"), "{failed_because}");
+    assert!(failed_because.contains("broken`"), "{failed_because}");
     assert!(
         failed_because.contains(THE_REFUSAL_OF_THE_BROKEN_TYPE),
         "{failed_because}"

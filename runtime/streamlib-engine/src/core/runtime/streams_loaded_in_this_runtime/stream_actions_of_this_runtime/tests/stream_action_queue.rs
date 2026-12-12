@@ -232,13 +232,15 @@ fn a_running_close_or_removal_refuses_its_cancel_and_a_running_load_takes_it() {
 #[serial]
 fn a_fresh_runtime_finishes_the_marks_a_crash_left_in_order_before_it_queues_its_reloads() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
+    // Each its own project, one record each.
+    let [project, mic_project, preview_project] = [(); 3]
+        .map(|()| ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera")));
     let records = records_in(state_directory.path());
-    project.hold_the_streams(&["camera", "mic"], &[]);
+    mic_project.hold_the_streams(&["mic"], &[]);
     let running = a_record_of(&project, "camera");
-    let mut closed = a_record_of(&project, "mic");
+    let mut closed = a_record_of(&mic_project, "mic");
     closed.queue_the_pending_stream_action("R-3", PendingStreamActionKind::Close);
-    let mut removed = a_record_of(&project, "preview");
+    let mut removed = a_record_of(&preview_project, "preview");
     removed.queue_the_pending_stream_action("R-4", PendingStreamActionKind::Close);
     removed.queue_the_pending_stream_action("R-5", PendingStreamActionKind::Remove);
     for record in [&running, &closed, &removed] {

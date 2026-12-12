@@ -51,7 +51,7 @@ fn a_create_project_writes_the_scaffold_commits_it_and_loads_its_stream_under_th
     assert!(
         queued
             .stream_id
-            .starts_with(&format!("{folder_cast}-main-")),
+            .starts_with(&format!("{folder_cast}-project-")),
         "{}",
         queued.stream_id
     );
@@ -299,8 +299,8 @@ fn a_create_from_a_sample_copies_it_under_a_new_project_and_loads_its_main_strea
     let record = the_record_of(state_directory.path(), &queued.stream_id);
     assert_eq!(record.location.project, project_file.project);
     assert_eq!(
-        record.location.stream_asset.to_string(),
-        SAMPLE_MAIN_STREAM_ASSET_FOR_TEST
+        record.location.stream_asset, project_file.project,
+        "the project runs as one unit, placing the sample's comps"
     );
     assert_eq!(
         the_display_name_of_the_stream_at(&record.location, &record.stream_id),
@@ -361,18 +361,14 @@ fn an_open_project_answers_its_action_at_once_and_the_action_walks_to_done_with_
         .filter(|listing| listing.state == StreamListingState::Preparing)
         .collect();
     streams_preparing.sort_by(|first, second| first.stream_id.cmp(&second.stream_id));
-    let mut expected_preparing = vec![
-        project.stream_id_of("camera"),
-        project.stream_id_of("preview"),
-    ];
-    expected_preparing.sort();
+    let expected_preparing = vec![project.stream_id_of("camera")];
     assert_eq!(
         streams_preparing
             .iter()
             .map(|listing| listing.stream_id.clone())
             .collect::<Vec<_>>(),
         expected_preparing,
-        "each graph document's stream is listed preparing while the venv is made"
+        "the project is listed preparing while the venv is made"
     );
     for listing in &streams_preparing {
         assert_eq!(
@@ -394,16 +390,14 @@ fn an_open_project_answers_its_action_at_once_and_the_action_walks_to_done_with_
             .iter()
             .map(|stream| (stream.stream_id.clone(), stream.state))
             .collect::<Vec<_>>(),
-        [
-            (
-                project.stream_id_of("camera"),
-                Some(StreamListingState::Running)
-            ),
-            (
-                project.stream_id_of("preview"),
-                Some(StreamListingState::Running)
-            ),
-        ]
+        [(
+            project.stream_id_of("camera"),
+            Some(StreamListingState::Running)
+        )]
+    );
+    assert_eq!(
+        the_comps_the_root_places(&runner, &project.stream_id_of("camera")),
+        ["camera", "preview"]
     );
     assert!(
         runner
@@ -604,7 +598,7 @@ fn an_open_project_of_a_folder_that_is_no_project_fails_its_action_saying_why() 
 
 #[test]
 #[serial]
-fn a_queued_open_of_a_project_holding_no_graph_document_is_done_with_no_stream() {
+fn a_queued_open_of_a_project_holding_no_graph_document_runs_it_placing_no_comp() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
@@ -615,8 +609,16 @@ fn a_queued_open_of_a_project_holding_no_graph_document_is_done_with_no_stream()
     let done = the_stream_action_once_finished(&runner, &queued.action_id);
 
     assert_eq!(done.state, StreamActionState::Done, "{done:?}");
-    assert!(done.streams.is_empty(), "{done:?}");
-    assert!(records_in(state_directory.path()).read_every().is_empty());
+    let project_id = project.stream_id_of("main");
+    assert_eq!(
+        done.streams
+            .iter()
+            .map(|stream| stream.stream_id.as_str())
+            .collect::<Vec<_>>(),
+        [project_id.as_str()],
+        "{done:?}"
+    );
+    assert!(the_comps_the_root_places(&runner, &project_id).is_empty());
 }
 
 #[test]
@@ -745,16 +747,17 @@ fn a_graph_document_given_another_documents_node_uuid_while_its_project_prepares
     copied_by_hand["nodes"][0]["id"] = camera_document["nodes"][0]["id"].clone();
     project.write_the_graph_document(copied_by_hand);
     std::fs::write(&gate, "").unwrap();
-    let failed = the_stream_action_once_finished(&runner, &queued.action_id);
+    the_stream_action_once_finished(&runner, &queued.action_id);
 
-    assert_eq!(failed.state, StreamActionState::Failed, "{failed:?}");
-    let failed_because = failed.failed_because.unwrap_or_default();
+    // The project fails as one, naming both comps' documents.
+    let failed_because = the_record_of(state_directory.path(), &project.stream_id_of("camera"))
+        .failed_because
+        .unwrap_or_default();
     assert!(
         failed_because.contains("`streams/camera.graph.json`")
             && failed_because.contains("`streams/camera-copy.graph.json`"),
         "{failed_because}"
     );
-    assert!(runner.ids_of_the_loaded_streams().is_empty());
 }
 
 #[test]

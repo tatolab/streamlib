@@ -9,13 +9,18 @@ use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_director
 fn the_reload_at_the_start_reads_each_records_graph_document_and_fails_one_that_does_not_load() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
-    let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
+    let (camera_project, project) = (
+        ProjectWithGraphDocuments::with_no_venv().given_a_venv(),
+        ProjectWithGraphDocuments::with_no_venv().given_a_venv(),
+    );
+    camera_project.hold_the_streams(&["camera"], &[]);
     project.hold_the_streams(&["camera"], &["broken"]);
-    for stream_name in ["camera", "broken"] {
+    for (holding, stream_name) in [(&camera_project, "camera"), (&project, "broken")] {
         records_in(state_directory.path())
-            .write(&a_record_of(&project, stream_name))
+            .write(&a_record_of(holding, stream_name))
             .unwrap();
     }
+    // A comp that does not load fails its whole project.
     let broken = project.stream_id_of("broken");
 
     let reloads = runner.reload_every_recorded_stream_not_closed_at_once();
@@ -24,7 +29,7 @@ fn the_reload_at_the_start_reads_each_records_graph_document_and_fails_one_that_
         reloads.iter().any(|reload| matches!(
             reload,
             StreamReloadAtTheStart::Reloaded { stream_id }
-                if *stream_id == project.stream_id_of("camera")
+                if *stream_id == camera_project.stream_id_of("camera")
         )),
         "{reloads:?}"
     );
@@ -47,17 +52,21 @@ fn the_reload_at_the_start_reads_each_records_graph_document_and_fails_one_that_
 #[serial]
 fn reloading_holds_each_recorded_stream_whose_venv_cannot_be_made_failed_and_keeps_going() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let project = ProjectWithGraphDocuments::with_no_venv();
+    let (project, microphone_project, closed_project) = (
+        ProjectWithGraphDocuments::with_no_venv(),
+        ProjectWithGraphDocuments::with_no_venv(),
+        ProjectWithGraphDocuments::with_no_venv(),
+    );
     let records = records_in(state_directory.path());
-    for function_name in ["a-camera", "c-microphone"] {
-        project.write_the_graph_document(the_graph_of_a_stream_named(function_name));
+    for (holding, function_name) in [(&project, "a-camera"), (&microphone_project, "c-microphone")] {
+        holding.write_the_graph_document(the_graph_of_a_stream_named(function_name));
         records
-            .write(&a_record_of(&project, function_name))
+            .write(&a_record_of(holding, function_name))
             .unwrap();
     }
     let malformed = state_directory.path().join("b-malformed.json");
     std::fs::write(&malformed, b"{").unwrap();
-    let mut closed = a_record_of(&project, "d-closed");
+    let mut closed = a_record_of(&closed_project, "d-closed");
     closed.mark_closed();
     records.write(&closed).unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
@@ -80,7 +89,7 @@ fn reloading_holds_each_recorded_stream_whose_venv_cannot_be_made_failed_and_kee
                     })
                     .expect("the stream is recorded failed");
                 assert!(
-                    failed_because.contains(&project.interpreter().display().to_string()),
+                    failed_because.contains(".venv/bin/python"),
                     "{failed_because}"
                 );
                 assert!(failed_because.contains("carries no uv"), "{failed_because}");
@@ -97,7 +106,7 @@ fn reloading_holds_each_recorded_stream_whose_venv_cannot_be_made_failed_and_kee
     ids_not_reloaded.sort();
     let mut expected_ids = vec![
         project.stream_id_of("a-camera"),
-        project.stream_id_of("c-microphone"),
+        microphone_project.stream_id_of("c-microphone"),
     ];
     expected_ids.sort();
     assert_eq!(ids_not_reloaded, expected_ids);
@@ -113,18 +122,21 @@ fn reloading_holds_each_recorded_stream_whose_venv_cannot_be_made_failed_and_kee
 fn a_recorded_stream_closed_or_removed_between_the_listing_and_its_reload_stays_unloaded() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
-    let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
+    let (project, removed_project) = (
+        ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera")),
+        ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera")),
+    );
     let records = records_in(state_directory.path());
-    for function_name in ["a-closed", "b-removed"] {
+    for (holding, function_name) in [(&project, "a-closed"), (&removed_project, "b-removed")] {
         records
-            .write(&a_record_of(&project, function_name))
+            .write(&a_record_of(holding, function_name))
             .unwrap();
     }
     let listed = records.read_every();
     let mut closed_since = the_record_of(state_directory.path(), &project.stream_id_of("a-closed"));
     closed_since.mark_closed();
     records.write(&closed_since).unwrap();
-    assert!(records.remove(&project.stream_id_of("b-removed")).unwrap());
+    assert!(records.remove(&removed_project.stream_id_of("b-removed")).unwrap());
 
     let reloads = runner.reload_each_recorded_stream_listed(
         &records,
@@ -204,14 +216,17 @@ fn a_recorded_stream_loaded_between_the_listing_and_its_reload_is_left_as_it_is(
 #[serial]
 fn a_recorded_stream_implicated_in_two_crashes_in_a_row_is_failed_naming_the_last_cause() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
-    for function_name in ["crasher", "steady"] {
+    let (project, steady_project) = (
+        ProjectWithGraphDocuments::with_no_venv().given_a_venv(),
+        ProjectWithGraphDocuments::with_no_venv().given_a_venv(),
+    );
+    for (holding, function_name) in [(&project, "crasher"), (&steady_project, "steady")] {
         records_in(state_directory.path())
-            .write(&a_record_of(&project, function_name))
+            .write(&a_record_of(holding, function_name))
             .unwrap();
     }
     let crasher = project.stream_id_of("crasher");
-    let steady = project.stream_id_of("steady");
+    let steady = steady_project.stream_id_of("steady");
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
 
     let failed_by_the_first = runner
@@ -253,10 +268,14 @@ fn a_recorded_stream_implicated_in_two_crashes_in_a_row_is_failed_naming_the_las
                 listing.failed_because.is_some()
             ))
             .collect::<Vec<_>>(),
-        [
-            (crasher, StreamListingState::Failed, true),
-            (steady, StreamListingState::Running, false),
-        ]
+        {
+            let mut listed = vec![
+                (crasher, StreamListingState::Failed, true),
+                (steady, StreamListingState::Running, false),
+            ];
+            listed.sort_by(|first, second| first.0.cmp(&second.0));
+            listed
+        }
     );
 }
 
@@ -526,14 +545,12 @@ fn a_recorded_stream_whose_venv_is_gone_is_held_failed_at_the_start_naming_its_i
 
 #[test]
 #[serial]
-fn the_reload_at_the_start_makes_a_gone_venv_once_for_every_record_of_its_project() {
+fn the_reload_at_the_start_makes_a_gone_venv_once_for_a_project_of_two_comps() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     project.hold_the_streams(&["camera", "microphone"], &[]);
     let records = records_in(state_directory.path());
-    for stream_name in ["camera", "microphone"] {
-        records.write(&a_record_of(&project, stream_name)).unwrap();
-    }
+    records.write(&a_record_of(&project, "camera")).unwrap();
     let stub_uv = StubRuntimeUnitUv::making_the_venv_moved_aside_from(&project);
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     stub_uv.handed_to(&runner);
@@ -546,7 +563,7 @@ fn the_reload_at_the_start_makes_a_gone_venv_once_for_every_record_of_its_projec
             .all(|reload| matches!(reload, StreamReloadAtTheStart::Reloaded { .. })),
         "{reloads:?}"
     );
-    assert_eq!(reloads.len(), 2, "{reloads:?}");
+    assert_eq!(reloads.len(), 1, "one project, one record: {reloads:?}");
     assert_eq!(stub_uv.runs(), ["sync"]);
 }
 

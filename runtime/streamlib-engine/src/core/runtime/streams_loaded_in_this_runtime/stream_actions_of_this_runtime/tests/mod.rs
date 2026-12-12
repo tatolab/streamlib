@@ -226,12 +226,17 @@ impl ProjectWithGraphDocuments {
         let mut project_by_stream_id = std::collections::HashMap::new();
         let (first, second) = std::iter::repeat_with(Uuid::new_v4)
             .find_map(|project| {
+                let _ = stream_name;
                 let stream_id = StreamLocation {
                     project_directory: PathBuf::new(),
                     project,
-                    stream_asset: Self::the_stream_asset_in(project, stream_name),
+                    stream_asset: project,
                 }
-                .stream_id_named(TEST_PROJECT_NAME, stream_name);
+                .stream_id_named(
+                    TEST_PROJECT_NAME,
+                    streamlib_project_repository::PROJECT_ROOT_GRAPH_DOCUMENT_PATH
+                        .trim_end_matches(".graph.json"),
+                );
                 project_by_stream_id
                     .insert(stream_id, project)
                     .map(|colliding| (colliding, project))
