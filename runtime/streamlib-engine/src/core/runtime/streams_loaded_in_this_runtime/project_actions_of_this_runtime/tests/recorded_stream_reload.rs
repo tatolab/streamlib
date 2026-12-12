@@ -608,7 +608,7 @@ fn the_reload_at_the_start_never_lets_a_node_ask_the_user_and_its_node_refuses_b
         .loaded_stream_of_the_id_when_loaded(&camera)
         .expect("the rest of the stream re-loads");
     let refusal = reloaded
-        .wait_until_every_node_is_running(STREAM_ACTION_TEST_DEADLINE)
+        .wait_until_every_node_is_running(PROJECT_ACTION_TEST_DEADLINE)
         .expect_err("the node may not ask, so its setup refuses")
         .to_string();
     assert!(
@@ -642,16 +642,16 @@ fn an_open_after_the_reload_lets_the_node_ask_the_user() {
     runner.reload_every_recorded_stream_not_closed_at_once();
 
     let closed = runner.close_project(project.path()).unwrap();
-    the_stream_action_once_finished(&runner, &closed.action_id);
+    the_project_action_once_finished(&runner, &closed.action_id);
     let opened = runner
         .open_project(project_open_or_reload_request_of(project.path()))
         .expect("the closed project opens");
-    the_stream_action_once_finished(&runner, &opened.action_id);
+    the_project_action_once_finished(&runner, &opened.action_id);
 
     runner
         .loaded_stream_of_the_id_when_loaded(&camera)
         .expect("the started stream is loaded")
-        .wait_until_every_node_is_running(STREAM_ACTION_TEST_DEADLINE)
+        .wait_until_every_node_is_running(PROJECT_ACTION_TEST_DEADLINE)
         .expect("a start someone asked for may ask the user, so the node sets up");
     let listing = runner
         .list_open_projects()

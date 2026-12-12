@@ -9,7 +9,7 @@ use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_director
 fn an_action_whose_body_panics_is_recorded_failed_and_its_projects_next_action_runs() {
     let runner = a_runner_recording_its_streams_in(None);
     let project = a_temporary_directory_at_owner_only_mode().unwrap();
-    let queue_of_each_project = &runner.stream_actions.stream_action_queue_of_each_project;
+    let queue_of_each_project = &runner.project_actions.project_action_queue_of_each_project;
     let an_action_of_the_project = |action_id: &str| ProjectLifecycleAction {
         action_id: action_id.to_string(),
         project_directory: project.path().to_path_buf(),
@@ -20,25 +20,25 @@ fn an_action_whose_body_panics_is_recorded_failed_and_its_projects_next_action_r
         streams: Vec::new(),
         failed_because: None,
     };
-    let panicking = queue_of_each_project.queue_the_stream_action(
+    let panicking = queue_of_each_project.queue_the_project_action(
         an_action_of_the_project("test-1"),
         Box::new(|_: &Runner| panic!("a body panicking on purpose")),
         &runner.tokio_handle(),
     );
-    let after_it = queue_of_each_project.queue_the_stream_action(
+    let after_it = queue_of_each_project.queue_the_project_action(
         an_action_of_the_project("test-2"),
         Box::new(|runner: &Runner| {
             runner
-                .stream_actions
-                .stream_action_queue_of_each_project
-                .change_the_held_stream_action("test-2", |action| {
+                .project_actions
+                .project_action_queue_of_each_project
+                .change_the_held_project_action("test-2", |action| {
                     action.state = ProjectLifecycleActionState::Done
                 });
         }),
         &runner.tokio_handle(),
     );
 
-    let after_it_finished = the_stream_action_once_finished(&runner, &after_it.action_id);
+    let after_it_finished = the_project_action_once_finished(&runner, &after_it.action_id);
     let panicked = runner
         .describe_project_action(&panicking.action_id)
         .unwrap();
@@ -76,13 +76,13 @@ fn one_projects_actions_run_in_order_while_another_projects_run_beside_them() {
             waiting_on_its_venv.path(),
         ))
         .unwrap();
-    the_stream_action_once(&runner, &first.action_id, |action| {
+    the_project_action_once(&runner, &first.action_id, |action| {
         action.step == Some(ProjectLifecycleActionStep::MakingTheVenv)
     });
     let other_project = runner
         .open_project(project_open_or_reload_request_of(beside_it.path()))
         .unwrap();
-    let other_project_done = the_stream_action_once_finished(&runner, &other_project.action_id);
+    let other_project_done = the_project_action_once_finished(&runner, &other_project.action_id);
 
     assert_eq!(
         other_project_done.state,
@@ -110,11 +110,11 @@ fn one_projects_actions_run_in_order_while_another_projects_run_beside_them() {
         .list_open_projects()
         .into_iter()
         .filter(|listing| listing.state == OpenProjectListingState::Preparing)
-        .map(|listing| listing.stream_action_under_way)
+        .map(|listing| listing.project_action_under_way)
         .collect();
     assert_eq!(
         preparing_while_the_first_makes_the_venv,
-        [Some(StreamActionWorkingOnAStream {
+        [Some(ProjectActionWorkingOnAStream {
             action_id: first.action_id.clone(),
             step: Some(ProjectLifecycleActionStep::MakingTheVenv),
         })],
@@ -122,7 +122,7 @@ fn one_projects_actions_run_in_order_while_another_projects_run_beside_them() {
     );
 
     std::fs::write(&gate, "").unwrap();
-    let second_done = the_stream_action_once_finished(&runner, &second.action_id);
+    let second_done = the_project_action_once_finished(&runner, &second.action_id);
 
     assert_eq!(
         second_done.state,
@@ -156,7 +156,7 @@ fn an_action_never_held_is_refused_naming_it() {
 
     assert!(
         refusal_of(runner.describe_project_action("Rgone-7"))
-            .contains("the stream action `Rgone-7` is not held")
+            .contains("the project action `Rgone-7` is not held")
     );
 }
 
@@ -177,17 +177,17 @@ fn a_queued_close_canceled_takes_its_mark_off_and_a_load_canceled_in_its_venv_le
     let load = runner
         .reload_project(project_open_or_reload_request_of(project.path()))
         .unwrap();
-    the_stream_action_once(&runner, &load.action_id, |action| {
+    the_project_action_once(&runner, &load.action_id, |action| {
         action.step == Some(ProjectLifecycleActionStep::MakingTheVenv)
     });
     let close = runner.close_project(project.path()).unwrap();
 
     let close_canceled = runner.cancel_project_action(&close.action_id).unwrap();
     let load_asked_to_cancel = runner.cancel_project_action(&load.action_id).unwrap();
-    let load_canceled = the_stream_action_once_finished(&runner, &load.action_id);
+    let load_canceled = the_project_action_once_finished(&runner, &load.action_id);
 
     assert_eq!(close_canceled.state, ProjectLifecycleActionState::Canceled);
-    assert!(the_pending_stream_actions_on(state_directory.path(), &camera).is_empty());
+    assert!(the_pending_project_actions_on(state_directory.path(), &camera).is_empty());
     assert_eq!(
         load_asked_to_cancel.state,
         ProjectLifecycleActionState::InProgress
@@ -210,7 +210,7 @@ fn a_queued_close_canceled_takes_its_mark_off_and_a_load_canceled_in_its_venv_le
     assert!(refusal_of(runner.cancel_project_action("R-never")).contains("is not held"));
     let follow_on = runner.close_project(project.path()).unwrap();
     assert_eq!(
-        the_stream_action_once_finished(&runner, &follow_on.action_id).state,
+        the_project_action_once_finished(&runner, &follow_on.action_id).state,
         ProjectLifecycleActionState::Done
     );
 }
@@ -254,26 +254,26 @@ fn a_fresh_runtime_finishes_the_marks_a_crash_left_in_order_before_it_queues_its
     mic_project.hold_the_streams(&["mic"], &[]);
     let running = a_record_of(&project, "camera");
     let mut closed = a_record_of(&mic_project, "mic");
-    closed.queue_the_pending_stream_action("R-3", PendingStreamActionKind::Close);
+    closed.queue_the_pending_project_action("R-3", PendingProjectActionKind::Close);
     let mut removed = a_record_of(&preview_project, "preview");
-    removed.queue_the_pending_stream_action("R-4", PendingStreamActionKind::Close);
-    removed.queue_the_pending_stream_action("R-5", PendingStreamActionKind::Remove);
+    removed.queue_the_pending_project_action("R-4", PendingProjectActionKind::Close);
+    removed.queue_the_pending_project_action("R-5", PendingProjectActionKind::Remove);
     for record in [&running, &closed, &removed] {
         records.write(record).unwrap();
     }
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
 
-    runner.finish_the_pending_stream_actions_a_crash_left();
+    runner.finish_the_pending_project_actions_a_crash_left();
     let reloads = runner.queue_the_reload_of_every_project_at_the_start();
 
     assert_eq!(reloads.len(), 1, "one re-load per project: {reloads:?}");
     assert!(the_current_record_in(state_directory.path(), &removed.stream_id).is_none());
     let mic = the_record_of(state_directory.path(), &closed.stream_id);
     assert!(
-        mic.closed && mic.pending_stream_actions.is_empty(),
+        mic.closed && mic.pending_project_actions.is_empty(),
         "{mic:?}"
     );
-    let reload = the_stream_action_once_finished(&runner, &reloads[0].action_id);
+    let reload = the_project_action_once_finished(&runner, &reloads[0].action_id);
     assert_eq!(reload.kind, ProjectLifecycleActionKind::ReloadAtStart);
     assert_eq!(
         reload.state,
@@ -293,7 +293,7 @@ fn a_fresh_runtime_finishes_the_marks_a_crash_left_in_order_before_it_queues_its
     );
     assert!(
         the_record_of(state_directory.path(), &running.stream_id)
-            .pending_stream_actions
+            .pending_project_actions
             .is_empty()
     );
     assert_eq!(runner.ids_of_the_loaded_streams(), [running.stream_id]);

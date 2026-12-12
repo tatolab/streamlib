@@ -4,8 +4,8 @@
 use serde_json::{Value, json};
 
 use super::{
-    CLAMP_NODE, CLAMP_NODE_TYPE, COMMIT, COMPOSITOR_NODE, GROUP, NOTE, PROJECT_DIRECTORY,
-    SOURCE_NODE, SOURCE_NODE_TYPE, STREAM, TRANSACTION,
+    CLAMP_NODE, CLAMP_NODE_TYPE, COMMIT, COMP_ASSET, COMPOSITOR_NODE, GROUP, NOTE,
+    PROJECT_DIRECTORY, PROJECT_ID, SOURCE_NODE, SOURCE_NODE_TYPE, TRANSACTION,
 };
 use crate::control_operation::ControlOperationExample;
 
@@ -29,10 +29,10 @@ fn the_source_into_the_clamp() -> Value {
     })
 }
 
-/// `params` with the stream added.
-fn on_the_stream(params: Value) -> Value {
+/// `params` with the comp added.
+fn on_the_comp(params: Value) -> Value {
     let mut params = params;
-    params["comp"] = json!(STREAM);
+    params["comp"] = json!(COMP_ASSET);
     params
 }
 
@@ -53,19 +53,19 @@ pub(in crate::control_operations) const TRANSACT: ControlOperationExample =
                 "operations": [
                     {
                         "operation": "add_node",
-                        "comp": STREAM,
+                        "comp": COMP_ASSET,
                         "type": SOURCE_NODE_TYPE,
                         "as": "source",
                     },
                     {
                         "operation": "connect",
-                        "comp": STREAM,
+                        "comp": COMP_ASSET,
                         "source": { "node": "source", "port": "video" },
                         "target": { "node": COMPOSITOR_NODE, "port": "layers.0.picture" },
                     },
                     {
                         "operation": "set_node_input_value",
-                        "comp": STREAM,
+                        "comp": COMP_ASSET,
                         "node": "source",
                         "input": "width",
                         "value": 320,
@@ -82,33 +82,33 @@ pub(in crate::control_operations) const TRANSACT: ControlOperationExample =
                 "operations": [
                     {
                         "operation": "add_node",
-                        "comp": STREAM,
+                        "comp": COMP_ASSET,
                         "node": ADDED_SOURCE_NODE,
                         "type": SOURCE_NODE_TYPE,
                         "name": "source",
                     },
                     {
                         "operation": "connect",
-                        "comp": STREAM,
+                        "comp": COMP_ASSET,
                         "source": { "node": ADDED_SOURCE_NODE, "port": "video" },
                         "target": { "node": COMPOSITOR_NODE, "port": "layers.0.picture" },
                     },
                     {
                         "operation": "set_node_input_value",
-                        "comp": STREAM,
+                        "comp": COMP_ASSET,
                         "node": ADDED_SOURCE_NODE,
                         "input": "width",
                         "value": 320,
                     },
                 ],
                 "added_nodes": [{
-                    "project_id": STREAM,
+                    "project_id": PROJECT_ID,
                     "node": ADDED_SOURCE_NODE,
                     "name": "source",
                     "as": "source",
                 }],
                 "connected_links": [{
-                    "project_id": STREAM,
+                    "project_id": PROJECT_ID,
                     "source": { "node": ADDED_SOURCE_NODE, "port": "video" },
                     "target": { "node": COMPOSITOR_NODE, "port": "layers.0.picture" },
                     "state": "wired",
@@ -125,7 +125,7 @@ pub(in crate::control_operations) const TRANSACT: ControlOperationExample =
 pub(in crate::control_operations) const ADD_NODE: ControlOperationExample =
     ControlOperationExample {
         params: || {
-            on_the_stream(json!({
+            on_the_comp(json!({
                 "type": CLAMP_NODE_TYPE,
                 "name": "clamp",
             }))
@@ -136,14 +136,14 @@ pub(in crate::control_operations) const ADD_NODE: ControlOperationExample =
 
 pub(in crate::control_operations) const CONNECT: ControlOperationExample =
     ControlOperationExample {
-        params: || on_the_stream(the_source_into_the_compositor()),
+        params: || on_the_comp(the_source_into_the_compositor()),
         answer: None,
         refusal: None,
     };
 
 pub(in crate::control_operations) const CHECK_LINK: ControlOperationExample =
     ControlOperationExample {
-        params: || on_the_stream(the_source_into_the_clamp()),
+        params: || on_the_comp(the_source_into_the_clamp()),
         answer: Some(|| {
             json!({
                 "outcome": "refused",
@@ -170,7 +170,7 @@ pub(in crate::control_operations) const CHECK_LINK: ControlOperationExample =
 pub(in crate::control_operations) const CHECK_LINK_CANDIDATES: ControlOperationExample =
     ControlOperationExample {
         params: || {
-            on_the_stream(json!({
+            on_the_comp(json!({
                 "from": { "output": { "node": SOURCE_NODE, "port": "video" } },
                 "among": {
                     "ends": [
@@ -202,8 +202,8 @@ pub(in crate::control_operations) const CHECK_LINK_CANDIDATES: ControlOperationE
                 "refusal_code": "node_not_found",
                 "action": "check_link_candidates",
                 "refused_node": "8b3e6d1a-0c4f-4a7b-9e2d-5f8a1c4e7b30",
-                "suggested_call": { "operation": "graph", "params": { "comp": STREAM } },
-                "runtime_words": format!("check_link_candidates failed: the stream `{STREAM}` holds no node `8b3e6d1a-0c4f-4a7b-9e2d-5f8a1c4e7b30`"),
+                "suggested_call": { "operation": "graph", "params": { "comp": COMP_ASSET } },
+                "runtime_words": format!("check_link_candidates failed: the comp `{COMP_ASSET}` holds no node `8b3e6d1a-0c4f-4a7b-9e2d-5f8a1c4e7b30`"),
             })
         }),
     };
@@ -211,7 +211,7 @@ pub(in crate::control_operations) const CHECK_LINK_CANDIDATES: ControlOperationE
 pub(in crate::control_operations) const IMPORT_GRAPH_GENERATOR: ControlOperationExample =
     ControlOperationExample {
         params: || {
-            on_the_stream(json!({
+            on_the_comp(json!({
                 "generator": "generators.looks:night_look",
                 "name": "night_look",
             }))
@@ -222,28 +222,28 @@ pub(in crate::control_operations) const IMPORT_GRAPH_GENERATOR: ControlOperation
 
 pub(in crate::control_operations) const REMOVE_NODE: ControlOperationExample =
     ControlOperationExample {
-        params: || on_the_stream(json!({ "node": CLAMP_NODE })),
+        params: || on_the_comp(json!({ "node": CLAMP_NODE })),
         answer: None,
         refusal: None,
     };
 
 pub(in crate::control_operations) const DISCONNECT: ControlOperationExample =
     ControlOperationExample {
-        params: || on_the_stream(the_source_into_the_compositor()),
+        params: || on_the_comp(the_source_into_the_compositor()),
         answer: None,
         refusal: None,
     };
 
 pub(in crate::control_operations) const SET_NODE_INPUT_VALUE: ControlOperationExample =
     ControlOperationExample {
-        params: || on_the_stream(json!({ "node": CLAMP_NODE, "input": "high", "value": 0.8 })),
+        params: || on_the_comp(json!({ "node": CLAMP_NODE, "input": "high", "value": 0.8 })),
         answer: None,
         refusal: None,
     };
 
 pub(in crate::control_operations) const RENAME_NODE: ControlOperationExample =
     ControlOperationExample {
-        params: || on_the_stream(json!({ "node": CLAMP_NODE, "name": "brightness_clamp" })),
+        params: || on_the_comp(json!({ "node": CLAMP_NODE, "name": "brightness_clamp" })),
         answer: None,
         refusal: None,
     };
@@ -251,7 +251,7 @@ pub(in crate::control_operations) const RENAME_NODE: ControlOperationExample =
 pub(in crate::control_operations) const SET_STUDIO_FIELDS: ControlOperationExample =
     ControlOperationExample {
         params: || {
-            on_the_stream(json!({
+            on_the_comp(json!({
                 "node": CLAMP_NODE,
                 "studio": { "position": [420.0, 160.0], "comment": "Keeps the level under 1" },
             }))
@@ -263,7 +263,7 @@ pub(in crate::control_operations) const SET_STUDIO_FIELDS: ControlOperationExamp
 pub(in crate::control_operations) const ADD_GROUP: ControlOperationExample =
     ControlOperationExample {
         params: || {
-            on_the_stream(json!({
+            on_the_comp(json!({
                 "title": "Picture",
                 "color": "#3b82f6",
                 "nodes": [SOURCE_NODE, COMPOSITOR_NODE],
@@ -275,23 +275,21 @@ pub(in crate::control_operations) const ADD_GROUP: ControlOperationExample =
 
 pub(in crate::control_operations) const SET_GROUP_FIELDS: ControlOperationExample =
     ControlOperationExample {
-        params: || on_the_stream(json!({ "group": GROUP, "title": "Picture in" })),
+        params: || on_the_comp(json!({ "group": GROUP, "title": "Picture in" })),
         answer: None,
         refusal: None,
     };
 
 pub(in crate::control_operations) const COLLAPSE_SELECTION_INTO_SUBGRAPH: ControlOperationExample =
     ControlOperationExample {
-        params: || {
-            on_the_stream(json!({ "nodes": [SOURCE_NODE, CLAMP_NODE], "name": "picture_in" }))
-        },
+        params: || on_the_comp(json!({ "nodes": [SOURCE_NODE, CLAMP_NODE], "name": "picture_in" })),
         answer: None,
         refusal: None,
     };
 
 pub(in crate::control_operations) const UNLOCK_SUBGRAPH: ControlOperationExample =
     ControlOperationExample {
-        params: || on_the_stream(json!({ "fragment": "a3f6c9e2-5b8d-4e1a-9c7f-2d4b6e8a0c13" })),
+        params: || on_the_comp(json!({ "fragment": "a3f6c9e2-5b8d-4e1a-9c7f-2d4b6e8a0c13" })),
         answer: None,
         refusal: None,
     };
@@ -299,7 +297,7 @@ pub(in crate::control_operations) const UNLOCK_SUBGRAPH: ControlOperationExample
 pub(in crate::control_operations) const ADD_NOTE: ControlOperationExample =
     ControlOperationExample {
         params: || {
-            on_the_stream(json!({
+            on_the_comp(json!({
                 "text": "The compositor's back layer is the camera.",
                 "position": [80.0, 40.0],
                 "size": [240.0, 96.0],
@@ -312,7 +310,7 @@ pub(in crate::control_operations) const ADD_NOTE: ControlOperationExample =
 pub(in crate::control_operations) const SET_NOTE_FIELDS: ControlOperationExample =
     ControlOperationExample {
         params: || {
-            on_the_stream(json!({ "note": NOTE, "text": "The back layer is the test pattern." }))
+            on_the_comp(json!({ "note": NOTE, "text": "The back layer is the test pattern." }))
         },
         answer: None,
         refusal: None,
@@ -320,14 +318,14 @@ pub(in crate::control_operations) const SET_NOTE_FIELDS: ControlOperationExample
 
 pub(in crate::control_operations) const REMOVE_NOTE: ControlOperationExample =
     ControlOperationExample {
-        params: || on_the_stream(json!({ "note": NOTE })),
+        params: || on_the_comp(json!({ "note": NOTE })),
         answer: None,
         refusal: None,
     };
 
 pub(in crate::control_operations) const REMOVE_GROUP: ControlOperationExample =
     ControlOperationExample {
-        params: || on_the_stream(json!({ "group": GROUP })),
+        params: || on_the_comp(json!({ "group": GROUP })),
         answer: None,
         refusal: None,
     };
@@ -347,10 +345,10 @@ pub(in crate::control_operations) const UNDO: ControlOperationExample = ControlO
             "parent_commit": COMMIT,
             "author_kind": "agent",
             "author_name": "Assistant",
-            "operations": [{ "operation": "remove_node", "comp": STREAM, "node": SOURCE_NODE }],
+            "operations": [{ "operation": "remove_node", "comp": COMP_ASSET, "node": SOURCE_NODE }],
             "inverse_operations": [{
                 "operation": "add_node",
-                "comp": STREAM,
+                "comp": COMP_ASSET,
                 "node": SOURCE_NODE,
                 "type": SOURCE_NODE_TYPE,
                 "name": "source",

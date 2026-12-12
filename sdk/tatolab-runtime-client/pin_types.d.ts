@@ -127,7 +127,7 @@ export type PinType = {
    * Whether it chooses one of the bundles its stream's node types declare: on a placed
    * node, `among` lists each of them, and is empty while the stream declares none.
    */
-  among_the_bundles_its_stream_declares?: boolean;
+  among_the_bundles_its_project_declares?: boolean;
   type: "pin_type_choice";
 };
 

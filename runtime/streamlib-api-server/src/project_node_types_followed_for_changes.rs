@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The node types each project offered when this runtime last listed it, and the follower that
-//! lists a project again after a change that can alter them, or after a stream action when its
+//! lists a project again after a change that can alter them, or after a project action when its
 //! last listing was refused, so the project's feed announces each node type added, removed or
 //! updated.
 
@@ -176,34 +176,34 @@ impl ProjectNodeTypesLastListed {
         }
     }
 
-    /// Start following the change feed and the stream actions of `dispatcher`'s projects once,
+    /// Start following the change feed and the project actions of `dispatcher`'s projects once,
     /// listing again each project already listed after a change that can alter its node types,
-    /// and each whose last listing was refused after a stream action of it finishes.
+    /// and each whose last listing was refused after a project action of it finishes.
     pub(crate) fn follow_the_change_feed_once(&self, dispatcher: &ControlOperationDispatcher) {
         self.follower_started.get_or_init(|| {
             let mut change_feed = dispatcher
                 .project_repositories
                 .subscribe_to_the_change_feed();
-            let mut stream_action_changes = dispatcher
+            let mut project_action_changes = dispatcher
                 .operations_on_the_loaded_streams
-                .listen_for_each_stream_action_change();
+                .listen_for_each_project_action_change();
             let dispatcher = dispatcher.held_weakly();
             tokio::spawn(async move {
-                let mut stream_action_changes_still_arrive = true;
+                let mut project_action_changes_still_arrive = true;
                 loop {
                     let projects_to_list_again = tokio::select! {
                         announced = change_feed.recv() => {
                             projects_to_list_again_after_the_change_feed(&dispatcher, announced)
                         }
-                        changed_action_id = stream_action_changes.recv(),
-                            if stream_action_changes_still_arrive =>
+                        changed_action_id = project_action_changes.recv(),
+                            if project_action_changes_still_arrive =>
                         {
                             let projects_to_list_again =
-                                projects_to_list_again_after_a_stream_action_change(
+                                projects_to_list_again_after_a_project_action_change(
                                     &dispatcher,
                                     changed_action_id,
                                 );
-                            stream_action_changes_still_arrive = projects_to_list_again.is_some();
+                            project_action_changes_still_arrive = projects_to_list_again.is_some();
                             Some(projects_to_list_again.unwrap_or_default())
                         }
                     };
@@ -231,14 +231,14 @@ impl ProjectNodeTypesLastListed {
             .collect()
     }
 
-    /// Each project at `stream_action`'s directory whose last listing was refused, once the
+    /// Each project at `project_action`'s directory whose last listing was refused, once the
     /// action has finished: the action can have made the venv the listing reads with. The
     /// action and the listing both spell the directory with its symbolic links resolved.
-    fn projects_a_stream_action_can_make_listable(
+    fn projects_a_project_action_can_make_listable(
         &self,
-        stream_action: &ProjectLifecycleAction,
+        project_action: &ProjectLifecycleAction,
     ) -> Vec<Uuid> {
-        if !stream_action.state.is_finished() {
+        if !project_action.state.is_finished() {
             return Vec::new();
         }
         self.by_project
@@ -246,7 +246,7 @@ impl ProjectNodeTypesLastListed {
             .iter()
             .filter(|(_, last_listed)| {
                 last_listed.last_listing_was_refused
-                    && last_listed.project_directory == stream_action.project_directory
+                    && last_listed.project_directory == project_action.project_directory
             })
             .map(|(project, _)| *project)
             .collect()
@@ -338,9 +338,9 @@ fn projects_to_list_again_after_the_change_feed(
     }
 }
 
-/// Each project to list again after the stream action `changed_action_id` names changed; `None`
+/// Each project to list again after the project action `changed_action_id` names changed; `None`
 /// once no further change arrives or the dispatcher is gone.
-fn projects_to_list_again_after_a_stream_action_change(
+fn projects_to_list_again_after_a_project_action_change(
     dispatcher: &ControlOperationDispatcherHeldWeakly,
     changed_action_id: Result<String, RecvError>,
 ) -> Option<Vec<Uuid>> {
@@ -351,16 +351,16 @@ fn projects_to_list_again_after_a_stream_action_change(
                 dispatcher
                     .operations_on_the_loaded_streams
                     .describe_project_action(&changed_action_id)
-                    .map(|stream_action| {
+                    .map(|project_action| {
                         dispatcher
                             .project_node_types_last_listed
-                            .projects_a_stream_action_can_make_listable(&stream_action)
+                            .projects_a_project_action_can_make_listable(&project_action)
                     })
                     .unwrap_or_else(|not_described| {
                         tracing::debug!(
                             action = %changed_action_id,
                             %not_described,
-                            "a stream action that changed is not described, so no project is \
+                            "a project action that changed is not described, so no project is \
                              listed again after it"
                         );
                         Vec::new()
@@ -631,7 +631,7 @@ mod tests {
         );
     }
 
-    fn a_stream_action_of(
+    fn a_project_action_of(
         project_directory: &str,
         state: ProjectLifecycleActionState,
     ) -> ProjectLifecycleAction {
@@ -699,7 +699,7 @@ mod tests {
 
         assert!(
             last_listed
-                .projects_a_stream_action_can_make_listable(&a_stream_action_of(
+                .projects_a_project_action_can_make_listable(&a_project_action_of(
                     "/projects/show",
                     ProjectLifecycleActionState::Done
                 ))
@@ -708,7 +708,7 @@ mod tests {
     }
 
     #[test]
-    fn a_finished_stream_action_lists_again_only_its_project_last_refused() {
+    fn a_finished_project_action_lists_again_only_its_project_last_refused() {
         let last_listed = ProjectNodeTypesLastListed::default();
         let refused_listing_started = last_listed.start_a_listing();
         last_listed.take_in_the_refusal_of_a_listing(
@@ -717,7 +717,7 @@ mod tests {
             Path::new("/projects/show"),
         );
         let listable = |project_directory: &str, state: ProjectLifecycleActionState| {
-            last_listed.projects_a_stream_action_can_make_listable(&a_stream_action_of(
+            last_listed.projects_a_project_action_can_make_listable(&a_project_action_of(
                 project_directory,
                 state,
             ))

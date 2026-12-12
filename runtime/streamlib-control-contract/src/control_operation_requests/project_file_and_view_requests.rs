@@ -156,14 +156,14 @@ pub struct ListProjectNodeUiElementsRequest {
     pub project_directory: PathBuf,
 }
 
-/// What every required `stream` argument says.
-pub const PROJECT_ID_ARGUMENT_DESCRIPTION: &str = "The loaded stream this call is about, by the stream id `list_open_projects` and `graph` report. A stream not loaded is refused naming the loaded ones.";
+/// What every required `project_id` argument says.
+pub const PROJECT_ID_ARGUMENT_DESCRIPTION: &str = "The open project this call is about, by the project id `list_open_projects` and `graph` report. A project not open is refused naming the open ones.";
 
 /// `open_viewer`'s params.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OpenViewerRequest {
-    /// The loaded stream this call is about, by the stream id `list_open_projects` and `graph` report.
+    /// The open project this call is about, by the project id `list_open_projects` and `graph` report.
     #[schemars(description = PROJECT_ID_ARGUMENT_DESCRIPTION)]
     pub project_id: String,
     /// The node's id, as `graph` lists it under `id`.

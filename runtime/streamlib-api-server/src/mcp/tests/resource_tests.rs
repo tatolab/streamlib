@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Resources: the server instructions, and the live-graph and stream-action resources.
+//! Resources: the server instructions, and the live-graph and project-action resources.
 
 use super::*;
 
@@ -44,7 +44,7 @@ async fn resources_list_names_the_live_graph_and_the_actions_under_way() {
         .iter()
         .map(|resource| resource["uri"].as_str().unwrap())
         .collect();
-    assert_eq!(uris, ["streamlib://graph", "streamlib://stream-actions"]);
+    assert_eq!(uris, ["streamlib://graph", "streamlib://project-actions"]);
     for resource in result["resources"].as_array().unwrap() {
         assert_eq!(resource["mimeType"], "application/json", "{resource}");
         assert!(
@@ -66,7 +66,7 @@ async fn resources_list_names_the_live_graph_and_the_actions_under_way() {
         uri_templates,
         [
             "streamlib://project/{project}/transactions",
-            "streamlib://stream-action/{action}"
+            "streamlib://project-action/{action}"
         ],
         "{templates}"
     );

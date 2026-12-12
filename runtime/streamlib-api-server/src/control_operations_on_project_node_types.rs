@@ -266,7 +266,7 @@ impl ControlOperationDispatcher {
     }
 
     /// Keep that `project`'s listing started at `listing_started` was refused, and follow the
-    /// feed and the stream actions for what lists it again.
+    /// feed and the project actions for what lists it again.
     fn take_in_the_refusal_of_the_node_type_listing(
         &self,
         project: Uuid,

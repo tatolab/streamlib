@@ -4,6 +4,7 @@
 //! The streams this runtime holds: their loads, status, actions and records, live graph edits,
 //! steps and what their nodes write.
 
+pub(super) mod each_projects_action_queue;
 pub(super) mod function_node_states_carried_across_loads;
 pub(super) mod graph_change_listener;
 pub(super) mod live_graph_reconciled_to_a_graph_document;
@@ -13,9 +14,8 @@ pub(super) mod machine_state_directory;
 pub(super) mod node_of_a_stream_not_running;
 pub(super) mod operations_on_the_streams_loaded_in_this_runtime;
 pub(super) mod output_port_viewer;
-pub(super) mod project_stream_action_queue;
+pub(super) mod project_actions_of_this_runtime;
 pub(super) mod status;
-pub(super) mod stream_actions_of_this_runtime;
 pub(super) mod stream_condition;
 pub(super) mod stream_environment;
 pub(super) mod stream_graph_operation_applied_live;

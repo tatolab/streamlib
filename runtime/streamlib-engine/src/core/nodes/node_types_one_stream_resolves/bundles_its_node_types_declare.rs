@@ -15,27 +15,27 @@ use crate::core::graph::display_view_of_a_viewer::is_a_node_type_the_runtime_run
 type OrderOfAnOfferedBundle = (Option<String>, Vec<(String, String)>);
 
 impl NodeTypesOneStreamResolves {
-    /// List, on every port of `ports` that chooses among the bundles its stream declares, each
+    /// List, on every port of `ports` that chooses among the bundles its project declares, each
     /// bundle [`Self::the_bundles_its_node_types_declare`] finds, in place of any it listed.
     pub(crate) fn list_the_bundles_its_node_types_declare_on(&self, ports: &mut [PortInfo]) {
         if !ports
             .iter()
-            .any(chooses_among_the_bundles_its_stream_declares)
+            .any(chooses_among_the_bundles_its_project_declares)
         {
             return;
         }
         let bundles = self.the_bundles_its_node_types_declare();
         for port in ports {
-            for among in the_choices_among_the_bundles_its_stream_declares_on(port) {
+            for among in the_choices_among_the_bundles_its_project_declares_on(port) {
                 among.clone_from(&bundles);
             }
         }
     }
 
-    /// List in `pin_type`, when it chooses among the bundles its stream declares, each bundle
+    /// List in `pin_type`, when it chooses among the bundles its project declares, each bundle
     /// [`Self::the_bundles_its_node_types_declare`] finds, in place of any it listed.
     pub(crate) fn list_the_bundles_its_node_types_declare_in(&self, pin_type: &mut PinType) {
-        if let Some(among) = the_choice_among_the_bundles_its_stream_declares_in(pin_type) {
+        if let Some(among) = the_choice_among_the_bundles_its_project_declares_in(pin_type) {
             *among = self.the_bundles_its_node_types_declare();
         }
     }
@@ -79,29 +79,29 @@ impl NodeTypesOneStreamResolves {
     }
 }
 
-/// Whether `port` declares, or resolves to, a choice among the bundles its stream declares.
-pub(crate) fn chooses_among_the_bundles_its_stream_declares(port: &PortInfo) -> bool {
+/// Whether `port` declares, or resolves to, a choice among the bundles its project declares.
+pub(crate) fn chooses_among_the_bundles_its_project_declares(port: &PortInfo) -> bool {
     let declares_one = matches!(
         port.declared_pin_type.as_ref().map(|declared| &declared.pin_type),
-        Some(DeclaredPinType::Is { pin_type }) if is_a_choice_among_the_bundles_its_stream_declares(pin_type)
+        Some(DeclaredPinType::Is { pin_type }) if is_a_choice_among_the_bundles_its_project_declares(pin_type)
     );
     declares_one
         || port
             .pin
             .as_ref()
-            .is_some_and(|pin| is_a_choice_among_the_bundles_its_stream_declares(&pin.pin_type))
+            .is_some_and(|pin| is_a_choice_among_the_bundles_its_project_declares(&pin.pin_type))
 }
 
-fn is_a_choice_among_the_bundles_its_stream_declares(pin_type: &PinType) -> bool {
+fn is_a_choice_among_the_bundles_its_project_declares(pin_type: &PinType) -> bool {
     matches!(
         pin_type.the_pin_types_a_choice_takes(),
         Some(PinTypesAChoiceTakes::OneOfTheBundlesItsStreamDeclares(_))
     )
 }
 
-/// The list of each choice among the bundles its stream declares that `port` declares or
+/// The list of each choice among the bundles its project declares that `port` declares or
 /// resolves to.
-fn the_choices_among_the_bundles_its_stream_declares_on(
+fn the_choices_among_the_bundles_its_project_declares_on(
     port: &mut PortInfo,
 ) -> impl Iterator<Item = &mut Vec<PinType>> {
     let declared =
@@ -109,25 +109,25 @@ fn the_choices_among_the_bundles_its_stream_declares_on(
             .as_mut()
             .and_then(|declared| match &mut declared.pin_type {
                 DeclaredPinType::Is { pin_type } => {
-                    the_choice_among_the_bundles_its_stream_declares_in(pin_type)
+                    the_choice_among_the_bundles_its_project_declares_in(pin_type)
                 }
                 _ => None,
             });
     let resolved = port
         .pin
         .as_mut()
-        .and_then(|pin| the_choice_among_the_bundles_its_stream_declares_in(&mut pin.pin_type));
+        .and_then(|pin| the_choice_among_the_bundles_its_project_declares_in(&mut pin.pin_type));
     declared.into_iter().chain(resolved)
 }
 
-/// The list of `pin_type` when it chooses among the bundles its stream declares.
-fn the_choice_among_the_bundles_its_stream_declares_in(
+/// The list of `pin_type` when it chooses among the bundles its project declares.
+fn the_choice_among_the_bundles_its_project_declares_in(
     pin_type: &mut PinType,
 ) -> Option<&mut Vec<PinType>> {
     match pin_type {
         PinType::PinTypeChoice {
             among,
-            among_the_bundles_its_stream_declares: true,
+            among_the_bundles_its_project_declares: true,
         } => Some(among),
         _ => None,
     }

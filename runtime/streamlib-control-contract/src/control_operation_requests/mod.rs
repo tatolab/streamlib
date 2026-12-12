@@ -8,16 +8,16 @@ use std::path::PathBuf;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-mod asset_and_stream_requests;
+mod asset_and_comp_requests;
 mod dependency_requests;
 mod discovery_and_subscription_requests;
 mod graph_edit_requests;
 mod node_type_requests;
+mod project_action_requests;
 mod project_file_and_view_requests;
 mod project_lifecycle_requests;
-mod stream_action_requests;
 
-pub use asset_and_stream_requests::{
+pub use asset_and_comp_requests::{
     ASSET_ARGUMENT_DESCRIPTION, COMP_ASSET_ARGUMENT_DESCRIPTION,
     COMP_DISPLAY_NAME_ARGUMENT_DESCRIPTION, CreateCompRequest, DeleteAssetRequest,
     DeleteCompRequest, DescribeAssetRequest, ImportAssetRequest, ListAssetsRequest,
@@ -48,6 +48,11 @@ pub use graph_edit_requests::{
 pub use node_type_requests::{
     DescribeNodeTypesRequest, ListNodeTypesRequest, ListPinTypesRequest, SetNodeTypeGroupRequest,
 };
+pub use project_action_requests::{
+    OneProjectActionRequest, PROJECT_ACTION_ARGUMENT_DESCRIPTION,
+    PROJECT_ACTION_PROJECT_ARGUMENT_DESCRIPTION, SetProjectClockScaleRequest,
+    SetProjectTimeHeldRequest,
+};
 pub use project_file_and_view_requests::{
     CheckProjectCodeRequest, CloseViewerRequest, CreateNodeFileRequest, CreateNodeUiElementRequest,
     DisplayViewAViewerAsksFor, ListProjectFilesRequest, ListProjectNodeUiElementsRequest,
@@ -59,14 +64,9 @@ pub use project_lifecycle_requests::{
     OpenOrReloadProjectRequest, RenameProjectRequest, SetProjectCoverRequest,
     SetProjectDescriptionRequest, SetProjectOcioRequest,
 };
-pub use stream_action_requests::{
-    OneProjectActionRequest, PROJECT_ACTION_ARGUMENT_DESCRIPTION,
-    PROJECT_ACTION_PROJECT_ARGUMENT_DESCRIPTION, SetProjectClockScaleRequest,
-    SetProjectTimeHeldRequest,
-};
 
 /// What a graph edit's `mode` argument says.
-pub const GRAPH_EDIT_MODE_ARGUMENT_DESCRIPTION: &str = "`commit`, the default: the edit is applied to the running stream, written to the stream's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running stream alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one when the stream is loaded anew. Send a continuous gesture as one transaction when it ends.";
+pub const GRAPH_EDIT_MODE_ARGUMENT_DESCRIPTION: &str = "`commit`, the default: the edit is applied to the running project, written to the comp's graph document and recorded as one commit on the project's history, so it is kept on the next load and undo reverses it. `live`: applied to the running project alone, never in history, and gone on the next load, except a value set live on a `kept` input, which is held across the project's close and the next load while a `reset` input forgets its one when the project is opened anew. Send a continuous gesture as one transaction when it ends.";
 
 /// What a change's `author` argument says.
 pub const AUTHOR_ARGUMENT_DESCRIPTION: &str = "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.";
@@ -75,7 +75,7 @@ pub const AUTHOR_ARGUMENT_DESCRIPTION: &str = "Who the change is by, as history 
 pub const IDEMPOTENCY_KEY_ARGUMENT_DESCRIPTION: &str = "A key the caller mints once per user gesture, such as a slider drag committed on release. Sent again under a key the project's history holds, the action applies nothing and answers the transaction the key first applied. Omit it to apply the action each time it is sent. A `live` edit is never recorded, so its key is not kept.";
 
 /// What `project_directory` says where it names the project an operation acts on.
-pub const PROJECT_DIRECTORY_ARGUMENT_DESCRIPTION: &str = "The project, by absolute path: a folder holding `tatolab-project.json` and its stream assets' graph documents.";
+pub const PROJECT_DIRECTORY_ARGUMENT_DESCRIPTION: &str = "The project, by absolute path: a folder holding `tatolab-project.json` and its comp assets' graph documents.";
 
 /// What `asset_project_directory` says.
 pub const ASSET_PROJECT_DIRECTORY_ARGUMENT_DESCRIPTION: &str =
@@ -88,7 +88,7 @@ pub enum GraphEditMode {
     /// Applied, written to the graph document and recorded in history.
     #[default]
     Commit,
-    /// Applied to the running stream alone.
+    /// Applied to the running project alone.
     Live,
 }
 

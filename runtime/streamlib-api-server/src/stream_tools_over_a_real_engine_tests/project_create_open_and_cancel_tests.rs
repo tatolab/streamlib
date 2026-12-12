@@ -36,7 +36,8 @@ async fn create_project_in(
         .as_str()
         .expect("the action's id")
         .to_string();
-    let finished = the_stream_action_once_finished(operations_on_the_loaded_streams, &action).await;
+    let finished =
+        the_project_action_once_finished(operations_on_the_loaded_streams, &action).await;
     (queued, finished)
 }
 
@@ -195,7 +196,7 @@ async fn create_project_with_a_relative_directory_is_refused() {
 /// `open_project` answers its action at once, and the action is followed to `done` with the
 /// stream of the graph document that does not load failed.
 #[tokio::test(flavor = "multi_thread")]
-async fn open_project_queues_an_open_followed_by_describe_stream_action() {
+async fn open_project_queues_an_open_followed_by_describe_project_action() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let operations_on_the_loaded_streams = &engine.operations_on_the_loaded_streams();
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
@@ -217,7 +218,8 @@ async fn open_project_queues_an_open_followed_by_describe_stream_action() {
         .to_string();
     assert_eq!(queued["project_directory"], json!(project_directory));
 
-    let finished = the_stream_action_once_finished(operations_on_the_loaded_streams, &action).await;
+    let finished =
+        the_project_action_once_finished(operations_on_the_loaded_streams, &action).await;
 
     assert_eq!(
         finished,
@@ -242,7 +244,7 @@ async fn open_project_queues_an_open_followed_by_describe_stream_action() {
 /// killed and ends `canceled` with its stream never loaded; a second cancel is refused,
 /// the action finished.
 #[tokio::test(flavor = "multi_thread")]
-async fn cancel_stream_action_stops_a_running_venv_sync_and_the_action_ends_canceled() {
+async fn cancel_project_action_stops_a_running_venv_sync_and_the_action_ends_canceled() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let operations_on_the_loaded_streams = &engine.operations_on_the_loaded_streams();
     let project = ProjectWithGraphDocuments::with_no_venv();
@@ -273,7 +275,7 @@ exec sleep 30
         .as_str()
         .expect("the action's id")
         .to_string();
-    the_stream_action_once(operations_on_the_loaded_streams, &action, |described| {
+    the_project_action_once(operations_on_the_loaded_streams, &action, |described| {
         described["step"] == "making_the_venv"
     })
     .await;
@@ -288,7 +290,8 @@ exec sleep 30
         .await,
     )
     .expect("a running load takes its cancel");
-    let finished = the_stream_action_once_finished(operations_on_the_loaded_streams, &action).await;
+    let finished =
+        the_project_action_once_finished(operations_on_the_loaded_streams, &action).await;
 
     assert_eq!(cancel, json!({ "action": action, "state": "in_progress" }));
     assert_eq!(
@@ -366,7 +369,7 @@ exit 1
         .as_str()
         .expect("the action's id")
         .to_string();
-    the_stream_action_once(operations_on_the_loaded_streams, &action, |described| {
+    the_project_action_once(operations_on_the_loaded_streams, &action, |described| {
         described["step"] == "making_the_venv"
     })
     .await;
@@ -374,7 +377,7 @@ exit 1
     std::fs::remove_file(project.path().join("comps/screen.comp.json"))
         .expect("the screen stream's graph document is deleted");
     std::fs::write(&uv_released, "").expect("uv is released");
-    the_stream_action_once_finished(operations_on_the_loaded_streams, &action).await;
+    the_project_action_once_finished(operations_on_the_loaded_streams, &action).await;
 
     let listed = tool_answer(
         &tool_call_result(
@@ -442,7 +445,7 @@ exit 1
         .as_str()
         .expect("the action's id")
         .to_string();
-    the_stream_action_once(operations_on_the_loaded_streams, &action, |described| {
+    the_project_action_once(operations_on_the_loaded_streams, &action, |described| {
         described["step"] == "making_the_venv"
     })
     .await;
@@ -484,7 +487,8 @@ exit 1
     );
 
     std::fs::write(&uv_released, "").expect("uv is released");
-    let finished = the_stream_action_once_finished(operations_on_the_loaded_streams, &action).await;
+    let finished =
+        the_project_action_once_finished(operations_on_the_loaded_streams, &action).await;
     assert_eq!(finished["state"], "done", "{finished}");
     let listed = tool_answer(
         &tool_call_result(
@@ -526,7 +530,7 @@ exit 1
 /// An action the runtime never queued, and a relative project directory, are refused
 /// saying so.
 #[tokio::test(flavor = "multi_thread")]
-async fn describe_stream_action_and_open_project_refuse_what_the_runtime_cannot_hold() {
+async fn describe_project_action_and_open_project_refuse_what_the_runtime_cannot_hold() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let operations_on_the_loaded_streams = &engine.operations_on_the_loaded_streams();
 
@@ -540,7 +544,7 @@ async fn describe_stream_action_and_open_project_refuse_what_the_runtime_cannot_
     )
     .unwrap_err();
     assert!(
-        never_queued.contains("the stream action `Rgone-7` is not held"),
+        never_queued.contains("the project action `Rgone-7` is not held"),
         "{never_queued}"
     );
     let relative = tool_answer(

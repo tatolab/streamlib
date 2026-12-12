@@ -12,7 +12,7 @@ fn a_close_queued_behind_a_removal_of_its_project_is_refused() {
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let mut removed_with_its_project = a_record_of(&project, "camera");
     removed_with_its_project
-        .queue_the_pending_stream_action("R-1", PendingStreamActionKind::Remove);
+        .queue_the_pending_project_action("R-1", PendingProjectActionKind::Remove);
     records_in(state_directory.path())
         .write(&removed_with_its_project)
         .unwrap();
@@ -24,7 +24,7 @@ fn a_close_queued_behind_a_removal_of_its_project_is_refused() {
         "{refusal}"
     );
     assert_eq!(
-        the_pending_stream_actions_on(state_directory.path(), &removed_with_its_project.stream_id)
+        the_pending_project_actions_on(state_directory.path(), &removed_with_its_project.stream_id)
             .len(),
         1
     );
@@ -52,15 +52,15 @@ fn a_remove_project_unloads_and_forgets_every_stream_of_the_project_shown_prepar
     let run_ahead_of_it = runner
         .reload_project(project_open_or_reload_request_of(project.path()))
         .unwrap();
-    the_stream_action_once(&runner, &run_ahead_of_it.action_id, |action| {
+    the_project_action_once(&runner, &run_ahead_of_it.action_id, |action| {
         action.step == Some(ProjectLifecycleActionStep::MakingTheVenv)
     });
 
     let removal = runner.remove_project(project.path()).unwrap();
 
     assert_eq!(
-        the_pending_stream_actions_on(state_directory.path(), &mic.stream_id),
-        [(removal.action_id.clone(), PendingStreamActionKind::Remove)]
+        the_pending_project_actions_on(state_directory.path(), &mic.stream_id),
+        [(removal.action_id.clone(), PendingProjectActionKind::Remove)]
     );
     let mic_listed = runner
         .list_open_projects()
@@ -69,8 +69,8 @@ fn a_remove_project_unloads_and_forgets_every_stream_of_the_project_shown_prepar
         .unwrap();
     assert_eq!(mic_listed.state, OpenProjectListingState::Preparing);
     std::fs::write(&gate, "").unwrap();
-    the_stream_action_once_finished(&runner, &run_ahead_of_it.action_id);
-    let removed = the_stream_action_once_finished(&runner, &removal.action_id);
+    the_project_action_once_finished(&runner, &run_ahead_of_it.action_id);
+    let removed = the_project_action_once_finished(&runner, &removal.action_id);
 
     assert_eq!(removed.kind, ProjectLifecycleActionKind::Remove);
     assert_eq!(
@@ -109,7 +109,7 @@ fn a_delete_project_forgets_every_stream_of_the_project_and_moves_its_folder_to_
     let folder_name = project.path().file_name().unwrap().to_owned();
 
     let deletion = runner.delete_project(project.path()).unwrap();
-    let deleted = the_stream_action_once_finished(&runner, &deletion.action_id);
+    let deleted = the_project_action_once_finished(&runner, &deletion.action_id);
     unsafe { std::env::remove_var("XDG_DATA_HOME") };
 
     assert_eq!(deleted.kind, ProjectLifecycleActionKind::Delete);

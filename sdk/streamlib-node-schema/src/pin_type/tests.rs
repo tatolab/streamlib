@@ -60,7 +60,7 @@ fn a_pin_type_named(name: BuiltInPinTypeName) -> PinType {
             one_referrer_per_referenced_node: true,
         },
         BuiltInPinTypeName::PinTypeChoice => PinType::PinTypeChoice {
-            among_the_bundles_its_stream_declares: false,
+            among_the_bundles_its_project_declares: false,
             among: vec![PinType::Audio {}],
         },
     }
@@ -708,19 +708,19 @@ fn a_bundle_writes_and_reads_back_the_name_its_class_gives_it() {
     );
 }
 
-/// A choice among the bundles its stream declares takes exactly a bundle it lists, refusing any
+/// A choice among the bundles its project declares takes exactly a bundle it lists, refusing any
 /// other naming each it lists, and refuses every type while it lists none; a choice among any
 /// type takes any.
 ///
 /// Mental-revert: reading an empty list as any type takes a bundle of a stream that declares
 /// none.
 #[test]
-fn a_choice_among_the_bundles_its_stream_declares_takes_only_a_bundle_it_lists() {
+fn a_choice_among_the_bundles_its_project_declares_takes_only_a_bundle_it_lists() {
     let reading = a_bundle_named("Reading", "level");
     let tone = a_bundle_named("Tone", "pitch");
     let offering = |among: Vec<PinType>| PinType::PinTypeChoice {
         among,
-        among_the_bundles_its_stream_declares: true,
+        among_the_bundles_its_project_declares: true,
     };
     let as_written = |pin_type: &PinType| serde_json::to_value(pin_type).expect("serializes");
 
@@ -745,18 +745,18 @@ fn a_choice_among_the_bundles_its_stream_declares_takes_only_a_bundle_it_lists()
     assert!(any.check_value(&as_written(&reading)).is_ok());
 }
 
-/// A choice among the bundles its stream declares takes a bundle of a listed one's member names
+/// A choice among the bundles its project declares takes a bundle of a listed one's member names
 /// and types, unnamed as a value saved before bundles were named, or of the listed name; a
 /// member's default and meaning do not count, and another name or member type is refused.
 ///
 /// Mental-revert: matching a chosen bundle whole refuses the unnamed `Reading` an earlier graph
 /// holds, which undoing a set puts back.
 #[test]
-fn a_choice_among_the_bundles_its_stream_declares_takes_a_listed_bundle_unnamed_or_by_its_name() {
+fn a_choice_among_the_bundles_its_project_declares_takes_a_listed_bundle_unnamed_or_by_its_name() {
     let reading = a_bundle_named("Reading", "level");
     let offering = PinType::PinTypeChoice {
         among: vec![reading.clone()],
-        among_the_bundles_its_stream_declares: true,
+        among_the_bundles_its_project_declares: true,
     };
     let with = |name: Option<&str>, member_type: PinType, meaning: Option<&str>| {
         json!(PinType::Bundle {

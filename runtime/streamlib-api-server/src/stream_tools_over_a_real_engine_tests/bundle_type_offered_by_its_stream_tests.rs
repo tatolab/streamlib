@@ -147,13 +147,13 @@ async fn the_bundle_type_served_on(
 /// Mental-revert: serving the setting as its node type declares it lists no bundle, and reading
 /// the list when a node is placed leaves out the bundles described after it.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_placed_make_or_break_bundle_offers_exactly_the_bundles_its_stream_declares() {
+async fn a_placed_make_or_break_bundle_offers_exactly_the_bundles_its_project_declares() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let (stream_id, _, _, _) = a_stream_holding_a_make_and_a_break_bundle(&engine).await;
 
     let none_on_offer = json!({
         "type": "pin_type_choice",
-        "among_the_bundles_its_stream_declares": true,
+        "among_the_bundles_its_project_declares": true,
     });
     for node in ["make", "break"] {
         assert_eq!(
@@ -168,7 +168,7 @@ async fn a_placed_make_or_break_bundle_offers_exactly_the_bundles_its_stream_dec
     let both_on_offer = json!({
         "type": "pin_type_choice",
         "among": [a_reading(), a_tone()],
-        "among_the_bundles_its_stream_declares": true,
+        "among_the_bundles_its_project_declares": true,
     });
     for node in ["make", "break"] {
         let served = the_bundle_type_served_on(&engine, &stream_id, node).await;
@@ -236,7 +236,7 @@ async fn a_bundle_only_a_class_a_view_shadows_declares_is_not_offered() {
         json!({
             "type": "pin_type_choice",
             "among": [a_gauge, a_reading()],
-            "among_the_bundles_its_stream_declares": true,
+            "among_the_bundles_its_project_declares": true,
         })
     );
 }
@@ -440,7 +440,7 @@ async fn a_make_bundle_placed_alone_offers_the_bundles_its_projects_own_code_dec
         json!({
             "type": "pin_type_choice",
             "among": [a_reading(), a_tone()],
-            "among_the_bundles_its_stream_declares": true,
+            "among_the_bundles_its_project_declares": true,
         })
     );
 }

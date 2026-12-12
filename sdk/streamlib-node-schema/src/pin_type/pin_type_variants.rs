@@ -130,7 +130,7 @@ pub enum PinType {
         /// Whether it chooses one of the bundles its stream's node types declare: on a placed
         /// node, `among` lists each of them, and is empty while the stream declares none.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        among_the_bundles_its_stream_declares: bool,
+        among_the_bundles_its_project_declares: bool,
     },
 }
 

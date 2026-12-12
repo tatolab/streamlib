@@ -17,7 +17,7 @@ use common::{
     A_RUNTIME_STARTS_SERVING_WITHIN, SpawnedTatolabd, TatolabTestMachineRoot, TemporaryRuntimeUnit,
     a_native_only_stream_graph, a_stream_record, an_executable_standing_in_for_the_interpreter,
     call_a_tool_over_the_local_api, the_local_apis_answer_to, the_location_of_the_stream,
-    the_mode_of, the_reloads_queued_at_the_start, the_stream_action_once_ended,
+    the_mode_of, the_project_action_once_ended, the_reloads_queued_at_the_start,
 };
 
 /// This machine's hostname: the kernel's UTS node name, which `gethostname`
@@ -181,7 +181,7 @@ fn every_recorded_stream_not_closed_is_re_loaded_at_the_start_and_one_that_canno
     let reloads_queued = the_reloads_queued_at_the_start(&runtime.standard_error());
     assert_eq!(reloads_queued.len(), 1, "one re-load for the one project");
     let reload_once_ended =
-        the_stream_action_once_ended(&machine_root.local_api_socket_path(), &reloads_queued[0]);
+        the_project_action_once_ended(&machine_root.local_api_socket_path(), &reloads_queued[0]);
     assert_eq!(
         (&reload_once_ended["kind"], &reload_once_ended["state"]),
         (&"reload_at_start".into(), &"done".into()),
@@ -457,7 +457,7 @@ fn a_projects_run_log_is_kept_under_its_tatolab_folder_and_no_streamlib_folder_i
     );
     let reloads_queued = the_reloads_queued_at_the_start(&runtime.standard_error());
     assert_eq!(reloads_queued.len(), 1, "{}", runtime.standard_error());
-    the_stream_action_once_ended(&machine_root.local_api_socket_path(), &reloads_queued[0]);
+    the_project_action_once_ended(&machine_root.local_api_socket_path(), &reloads_queued[0]);
     let logged = call_a_tool_over_the_local_api(
         &machine_root.local_api_socket_path(),
         "logs",
@@ -556,7 +556,7 @@ fn a_streams_record_round_trips_through_a_restart_until_it_is_removed() {
         serde_json::json!({"project_directory": machine_root.project_directory()}),
     )
     .json();
-    let removal_once_ended = the_stream_action_once_ended(
+    let removal_once_ended = the_project_action_once_ended(
         &machine_root.local_api_socket_path(),
         removed["action"]
             .as_str()

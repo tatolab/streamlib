@@ -30,7 +30,7 @@ use crate::core::runtime::operations_runtime::GraphEditsHeldForOneCommit;
 use crate::core::runtime::operations_runtime::{
     ALinkConnectedOrSetAside, WhenTheEngineCannotWireALink, connect_impl,
 };
-use crate::core::runtime::streams_loaded_in_this_runtime::stream_actions_of_this_runtime::LoadedStreamHolding;
+use crate::core::runtime::streams_loaded_in_this_runtime::project_actions_of_this_runtime::LoadedStreamHolding;
 use crate::core::runtime::streams_loaded_in_this_runtime::stream_condition::ProjectFailure;
 use crate::core::runtime::{ProjectFailureKind, RuntimeOperations};
 use crate::core::{Error, InputLinkPortRef, OutputLinkPortRef, Result};

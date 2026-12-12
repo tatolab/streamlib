@@ -133,7 +133,7 @@ impl LoadedStreamInThisRuntime {
         let _one_start_or_stop_at_a_time = self.one_start_or_stop_at_a_time.lock();
         if self.this_streams_shutdown_escalation().is_requested() {
             return Err(StreamStartRefusal {
-                kind: ProjectFailureKind::StreamShuttingDown,
+                kind: ProjectFailureKind::ProjectShuttingDown,
                 refusal: Error::Runtime(format!(
                     "the stream `{}` was not started: its shutdown has been requested, and a \
                      stream that shut down is loaded again rather than restarted",
@@ -157,7 +157,7 @@ impl LoadedStreamInThisRuntime {
             self.stream_id(),
         )
         .map_err(StreamStartRefusal::as_a(
-            ProjectFailureKind::StreamClockNotRunnable,
+            ProjectFailureKind::ProjectClockNotRunnable,
         ))?;
         *self.status.lock() = RuntimeStatus::Starting;
         self.is_held_from_its_document
@@ -178,7 +178,7 @@ impl LoadedStreamInThisRuntime {
         let stream_clock = Arc::new(
             self.this_streams_clock_starting_now(engine, stream_clock_spec)
                 .map_err(StreamStartRefusal::as_a(
-                    ProjectFailureKind::StreamClockBoardNotMade,
+                    ProjectFailureKind::ProjectClockBoardNotMade,
                 ))?,
         );
         let audio_clock = platform_audio_clock_for_one_stream();

@@ -29,7 +29,7 @@ fn an_action_naming_no_stream_the_runtime_holds_is_refused_naming_the_loaded_and
 
 #[test]
 #[serial]
-fn a_stream_action_finds_a_stream_by_its_exact_id_alone() {
+fn a_project_action_finds_a_stream_by_its_exact_id_alone() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv();
@@ -232,7 +232,7 @@ fn the_listing_names_each_stream_by_id_display_name_and_location_and_one_not_loa
         failed_because: None,
         condition,
         capture_devices_whose_access_was_never_asked_for: Vec::new(),
-        stream_action_under_way: None,
+        project_action_under_way: None,
         stream_time_held: false,
     };
     let mut expected = [
@@ -520,7 +520,7 @@ fn a_run_starts_the_stream_under_its_locations_id_and_records_it() {
             failed_because: None,
             condition: ProjectConditionOnTheWire::healthy(ProjectLoadOnTheWire::Loaded),
             capture_devices_whose_access_was_never_asked_for: Vec::new(),
-            stream_action_under_way: None,
+            project_action_under_way: None,
             stream_time_held: false,
         },
         OpenProjectListing {
@@ -532,7 +532,7 @@ fn a_run_starts_the_stream_under_its_locations_id_and_records_it() {
             failed_because: None,
             condition: ProjectConditionOnTheWire::healthy(ProjectLoadOnTheWire::Loaded),
             capture_devices_whose_access_was_never_asked_for: Vec::new(),
-            stream_action_under_way: None,
+            project_action_under_way: None,
             stream_time_held: false,
         },
     ];

@@ -9,7 +9,7 @@ use super::{HowALoadedStreamEnded, LoadedStreamInThisRuntime, what_a_panic_said}
 use crate::core::context::RuntimeContext;
 use crate::core::pubsub::RuntimeEvent;
 use crate::core::runtime::ArmedTeardownWatchdogOfOneStream;
-use crate::core::runtime::streams_loaded_in_this_runtime::stream_actions_of_this_runtime::LoadedStreamHolding;
+use crate::core::runtime::streams_loaded_in_this_runtime::project_actions_of_this_runtime::LoadedStreamHolding;
 use crate::core::{Error, Result};
 
 impl LoadedStreamInThisRuntime {

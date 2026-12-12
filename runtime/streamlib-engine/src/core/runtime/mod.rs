@@ -132,7 +132,7 @@ pub use streams_loaded_in_this_runtime::loaded_stream::{
     HowALoadedStreamEnded, LoadedStreamInThisRuntime, LoadedStreamTag,
 };
 pub use streams_loaded_in_this_runtime::machine_state_directory::{
-    PendingStreamActionKind, PendingStreamActionOnTheRecord, STREAM_RECORD_SCHEMA_VERSION,
+    PendingProjectActionKind, PendingProjectActionOnTheRecord, STREAM_RECORD_SCHEMA_VERSION,
     ProjectFailureKind, StreamRecord, StreamRecordAsRead, StreamRecordOfAnEarlierRuntime,
     StreamRecordReadFailure, StreamRecordsInTheStateDirectory,
 };
@@ -140,12 +140,12 @@ pub use streams_loaded_in_this_runtime::operations_on_the_streams_loaded_in_this
 pub use streams_loaded_in_this_runtime::output_port_viewer::{
     OutputPortViewerChannelHandOff, OutputPortViewerHeldOpen,
 };
-pub use streams_loaded_in_this_runtime::project_stream_action_queue::{
-    FINISHED_STREAM_ACTIONS_HELD_PER_PROJECT, ProjectLifecycleAction, ProjectLifecycleActionKind, StreamActionQueued,
-    ProjectLifecycleActionState, ProjectLifecycleActionStep, StreamActionWorkingOnAStream, StreamOfAStreamAction,
+pub use streams_loaded_in_this_runtime::each_projects_action_queue::{
+    FINISHED_PROJECT_ACTIONS_HELD_PER_PROJECT, ProjectLifecycleAction, ProjectLifecycleActionKind, ProjectActionQueued,
+    ProjectLifecycleActionState, ProjectLifecycleActionStep, ProjectActionWorkingOnAStream, StreamOfAProjectAction,
 };
 pub use streams_loaded_in_this_runtime::status::RuntimeStatus;
-pub use streams_loaded_in_this_runtime::stream_actions_of_this_runtime::{
+pub use streams_loaded_in_this_runtime::project_actions_of_this_runtime::{
     CreateProjectRequest, LoadedStreamHolding, ProjectCreationQueued, ProjectLoadedFromScratch, ProjectOpenOrReloadRequest,
     RUNTIME_CRASHES_IN_A_ROW_THAT_FAIL_A_STREAM, OpenProjectListing,
     OpenProjectListingState, StreamReloadAtTheStart, StreamsToReadOrEdit,

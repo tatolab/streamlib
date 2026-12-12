@@ -4,8 +4,8 @@
 use serde_json::json;
 
 use super::{
-    COMPOSITOR_NODE, COMPOSITOR_NODE_TYPE, PROJECT, PROJECT_DIRECTORY, SOURCE_NODE,
-    SOURCE_NODE_TYPE, STREAM, STREAM_ACTION, STREAM_ASSET,
+    COMP_ASSET, COMPOSITOR_NODE, COMPOSITOR_NODE_TYPE, PROJECT, PROJECT_ACTION, PROJECT_DIRECTORY,
+    PROJECT_ID, SOURCE_NODE, SOURCE_NODE_TYPE,
 };
 use crate::control_operation::ControlOperationExample;
 
@@ -65,7 +65,7 @@ pub(in crate::control_operations) const LIST_STREAMS: ControlOperationExample =
         answer: Some(|| {
             json!({
                 "projects": [{
-                    "project_id": STREAM,
+                    "project_id": PROJECT_ID,
                     "display_name": "Main",
                     "location": {
                         "project_directory": PROJECT_DIRECTORY,
@@ -92,12 +92,12 @@ pub(in crate::control_operations) const LIST_STREAMS: ControlOperationExample =
     };
 
 pub(in crate::control_operations) const GRAPH: ControlOperationExample = ControlOperationExample {
-    params: || json!({ "comp": STREAM }),
+    params: || json!({ "comp": COMP_ASSET }),
     answer: Some(|| {
         json!({
-            "asset": STREAM_ASSET,
+            "asset": COMP_ASSET,
             "display_name": "Main",
-            "project_id": STREAM,
+            "project_id": PROJECT_ID,
             "machine": "ada-workstation",
             "nodes": [
                 {
@@ -159,7 +159,7 @@ pub(in crate::control_operations) const GRAPH: ControlOperationExample = Control
             "refusal_code": "comp_not_found",
             "action": "graph",
             "suggested_call": { "operation": "list_open_projects", "params": {} },
-            "runtime_words": format!("graph failed: the runtime holds no stream named `night-show-preview`; it holds `{STREAM}`"),
+            "runtime_words": format!("graph failed: the runtime holds no comp or open project named `night-show-preview`; it holds `{PROJECT_ID}`"),
         })
     }),
 };
@@ -168,8 +168,8 @@ pub(in crate::control_operations) const LOGS: ControlOperationExample = ControlO
     params: || {
         json!({
             "project_directory": PROJECT_DIRECTORY,
-            "project_id": STREAM,
-            "action": STREAM_ACTION,
+            "project_id": PROJECT_ID,
+            "action": PROJECT_ACTION,
             "count": 50,
         })
     },

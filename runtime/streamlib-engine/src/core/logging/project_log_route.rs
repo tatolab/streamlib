@@ -1,10 +1,10 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Where the records a project's streams and stream actions emit go: the
+//! Where the records a project's streams and project actions emit go: the
 //! project's one JSONL log, `<project>/.tatolab/logs/project.jsonl`, each
 //! record stamped with its runtime's id, the stream that emitted it and the
-//! stream action it belongs to.
+//! project action it belongs to.
 //!
 //! A thread carries an entry of a route from the moment it is entered until
 //! the entry drops; the logging layer reads the entry of the thread an event
@@ -50,7 +50,7 @@ pub const RUNTIME_OWN_LOG_INSTANCE_NAME: &str = "tatolabd";
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum ProjectLogRouteOwner {
     /// One project, by its directory: every stream loaded from it and every
-    /// stream action of it.
+    /// project action of it.
     Project(PathBuf),
     /// The runtime itself: the records no project's stream or action emitted.
     TheRuntimeItself,
@@ -101,7 +101,7 @@ fn project_log_routes_open_in_this_process()
     PROJECT_LOG_ROUTES.get_or_init(Mutex::default)
 }
 
-/// One project's JSONL log, shared by every stream and stream action of it;
+/// One project's JSONL log, shared by every stream and project action of it;
 /// the runtime's own log is a route of no project.
 pub struct ProjectLogRoute {
     owner: ProjectLogRouteOwner,
@@ -332,7 +332,7 @@ impl Drop for ProjectLogRoute {
 }
 
 /// One emitter's way into a [`ProjectLogRoute`]: the runtime's id, the stream
-/// that emits and the stream action it emits for, stamped on each record a
+/// that emits and the project action it emits for, stamped on each record a
 /// thread carrying the entry emits.
 pub struct ProjectLogRouteEntry {
     route: Arc<ProjectLogRoute>,
@@ -362,7 +362,7 @@ impl std::fmt::Debug for ProjectLogRouteEntry {
 
 impl ProjectLogRouteEntry {
     /// The entry the stream `stream_id` of the runtime `runtime_id` emits
-    /// through into its project's log, for the stream action `action_id`
+    /// through into its project's log, for the project action `action_id`
     /// that loaded it, when one did.
     pub fn for_a_stream_of_the_project_in(
         project_directory: &Path,
@@ -379,7 +379,7 @@ impl ProjectLogRouteEntry {
     }
 
     /// The entry the runtime `runtime_id` emits through into the project's
-    /// log under no stream while it loads the project, for the stream action
+    /// log under no stream while it loads the project, for the project action
     /// `action_id` when one loads it.
     pub fn for_the_project_in(
         project_directory: &Path,
@@ -439,7 +439,7 @@ impl ProjectLogRouteEntry {
         self.emitting_stream_id.as_deref()
     }
 
-    /// The id of the stream action the emitter's records belong to; `None`
+    /// The id of the project action the emitter's records belong to; `None`
     /// for a stream no action loaded and the runtime's own log.
     pub fn action_id(&self) -> Option<&str> {
         self.emitting_action_id.as_deref()

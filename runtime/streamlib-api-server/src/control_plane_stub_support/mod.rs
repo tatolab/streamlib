@@ -440,9 +440,9 @@ pub(crate) fn the_stub_streams_loaded_identity() -> ::streamlib::sdk::pubsub::Lo
         .clone()
 }
 
-/// The refusal every stream action meets on a stub runtime, which loads its
+/// The refusal every project action meets on a stub runtime, which loads its
 /// one stream and no other.
-pub(crate) fn the_stub_runtime_takes_no_stream_action(
+pub(crate) fn the_stub_runtime_takes_no_project_action(
     action: &str,
 ) -> ::streamlib::sdk::error::Error {
     ::streamlib::sdk::error::Error::Runtime(format!(
@@ -457,7 +457,7 @@ pub(crate) fn the_stub_runtime_takes_no_stream_action(
 /// every call naming it reaches a clone of the stub (whose state is shared
 /// behind `Arc`s); the node catalog is the native registry's,
 /// and its interpreter described nothing; the stub stream's log holds no
-/// record; it lists as running and carries no sample, every stream action is refused, and, handed no uv, it locks
+/// record; it lists as running and carries no sample, every project action is refused, and, handed no uv, it locks
 /// no project's requirements.
 ///
 /// [`OperationsOnTheStreamsLoadedInThisRuntime`]: ::streamlib::sdk::runtime::OperationsOnTheStreamsLoadedInThisRuntime
@@ -595,32 +595,32 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_stream {
             fn open_project(
                 &self,
                 _request: ::streamlib::sdk::runtime::ProjectOpenOrReloadRequest,
-            ) -> ::streamlib::sdk::error::Result<::streamlib::sdk::runtime::StreamActionQueued> {
-                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_stream_action(
+            ) -> ::streamlib::sdk::error::Result<::streamlib::sdk::runtime::ProjectActionQueued> {
+                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_project_action(
                     "open_project",
                 ))
             }
             fn close_project(
                 &self,
                 _project_directory: &::std::path::Path,
-            ) -> ::streamlib::sdk::error::Result<::streamlib::sdk::runtime::StreamActionQueued> {
-                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_stream_action(
+            ) -> ::streamlib::sdk::error::Result<::streamlib::sdk::runtime::ProjectActionQueued> {
+                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_project_action(
                     "close_project",
                 ))
             }
             fn make_the_projects_venv_current(
                 &self,
                 _project_directory: &::std::path::Path,
-            ) -> ::streamlib::sdk::error::Result<::streamlib::sdk::runtime::StreamActionQueued> {
-                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_stream_action(
+            ) -> ::streamlib::sdk::error::Result<::streamlib::sdk::runtime::ProjectActionQueued> {
+                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_project_action(
                     "make_the_projects_venv_current",
                 ))
             }
             fn reload_project(
                 &self,
                 _request: ::streamlib::sdk::runtime::ProjectOpenOrReloadRequest,
-            ) -> ::streamlib::sdk::error::Result<::streamlib::sdk::runtime::StreamActionQueued> {
-                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_stream_action(
+            ) -> ::streamlib::sdk::error::Result<::streamlib::sdk::runtime::ProjectActionQueued> {
+                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_project_action(
                     "reload_project",
                 ))
             }
@@ -629,7 +629,7 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_stream {
                 _request: ::streamlib::sdk::runtime::CreateProjectRequest,
             ) -> ::streamlib::sdk::error::Result<::streamlib::sdk::runtime::ProjectCreationQueued>
             {
-                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_stream_action(
+                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_project_action(
                     "create_project",
                 ))
             }
@@ -645,7 +645,7 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_stream {
                 &self,
                 _action_id: &str,
             ) -> ::streamlib::sdk::error::Result<::streamlib::sdk::runtime::ProjectLifecycleAction> {
-                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_stream_action(
+                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_project_action(
                     "describe_project_action",
                 ))
             }
@@ -653,14 +653,14 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_stream {
                 &self,
                 _action_id: &str,
             ) -> ::streamlib::sdk::error::Result<::streamlib::sdk::runtime::ProjectLifecycleAction> {
-                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_stream_action(
+                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_project_action(
                     "cancel_project_action",
                 ))
             }
-            fn stream_actions_under_way(&self) -> Vec<::streamlib::sdk::runtime::ProjectLifecycleAction> {
+            fn project_actions_under_way(&self) -> Vec<::streamlib::sdk::runtime::ProjectLifecycleAction> {
                 Vec::new()
             }
-            fn listen_for_each_stream_action_change(
+            fn listen_for_each_project_action_change(
                 &self,
             ) -> ::tokio::sync::broadcast::Receiver<String> {
                 ::tokio::sync::broadcast::channel(1).1
@@ -670,23 +670,23 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_stream {
                 _project: ::uuid::Uuid,
                 _stream_asset: ::uuid::Uuid,
             ) -> ::streamlib::sdk::error::Result<Option<String>> {
-                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_stream_action(
+                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_project_action(
                     "delete_asset",
                 ))
             }
             fn remove_project(
                 &self,
                 _project_directory: &::std::path::Path,
-            ) -> ::streamlib::sdk::error::Result<::streamlib::sdk::runtime::StreamActionQueued> {
-                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_stream_action(
+            ) -> ::streamlib::sdk::error::Result<::streamlib::sdk::runtime::ProjectActionQueued> {
+                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_project_action(
                     "remove_project",
                 ))
             }
             fn delete_project(
                 &self,
                 _project_directory: &::std::path::Path,
-            ) -> ::streamlib::sdk::error::Result<::streamlib::sdk::runtime::StreamActionQueued> {
-                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_stream_action(
+            ) -> ::streamlib::sdk::error::Result<::streamlib::sdk::runtime::ProjectActionQueued> {
+                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_project_action(
                     "delete_project",
                 ))
             }
@@ -702,13 +702,13 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_stream {
                 &self,
                 _project_directory: &::std::path::Path,
                 _stream_asset: ::uuid::Uuid,
-            ) -> Option<::streamlib::sdk::runtime::StreamActionQueued> {
+            ) -> Option<::streamlib::sdk::runtime::ProjectActionQueued> {
                 None
             }
             fn bring_the_streams_the_project_runs_as_its_own_in_line_with_what_it_places(
                 &self,
                 _project_directory: &::std::path::Path,
-            ) -> Option<::streamlib::sdk::runtime::StreamActionQueued> {
+            ) -> Option<::streamlib::sdk::runtime::ProjectActionQueued> {
                 None
             }
             fn the_project_is_open_once_its_queued_actions_run(
@@ -738,7 +738,7 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_stream {
                         ::streamlib_runtime_client_contract::local_api_wire_contract::ProjectLoadOnTheWire::Loaded,
                     ),
                     capture_devices_whose_access_was_never_asked_for: Vec::new(),
-                    stream_action_under_way: None,
+                    project_action_under_way: None,
                     stream_time_held: false,
                 }]
             }
@@ -747,7 +747,7 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_stream {
                 _stream_id: &str,
                 _scale: f64,
             ) -> ::streamlib::sdk::error::Result<::streamlib::sdk::context::ProjectClockReading> {
-                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_stream_action(
+                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_project_action(
                     "set_project_clock_scale",
                 ))
             }
@@ -756,7 +756,7 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_stream {
                 _stream_id: &str,
                 _held: bool,
             ) -> ::streamlib::sdk::error::Result<()> {
-                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_stream_action(
+                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_project_action(
                     "set_project_time_held",
                 ))
             }

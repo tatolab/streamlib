@@ -316,7 +316,7 @@ async fn close_project_and_remove_project_queue_actions_on_the_streams_the_runti
             .to_string(),
         "{close}"
     );
-    let closed = the_stream_action_once_finished(
+    let closed = the_project_action_once_finished(
         &engine.operations_on_the_loaded_streams(),
         close["action"].as_str().unwrap(),
     )
@@ -346,7 +346,7 @@ async fn close_project_and_remove_project_queue_actions_on_the_streams_the_runti
     )
     .await
     .unwrap();
-    let removed = the_stream_action_once_finished(
+    let removed = the_project_action_once_finished(
         &engine.operations_on_the_loaded_streams(),
         removal["action"].as_str().unwrap(),
     )
@@ -429,7 +429,7 @@ async fn the_stream_tools_name_delete_and_create_a_projects_streams_in_their_gra
     )
     .await
     .unwrap();
-    the_stream_action_once_finished(
+    the_project_action_once_finished(
         &engine.operations_on_the_loaded_streams(),
         deleted["action"]
             .as_str()
@@ -464,7 +464,7 @@ async fn the_stream_tools_name_delete_and_create_a_projects_streams_in_their_gra
         json!(project.path()),
         "a running project loads the comp it created: {load_of_the_project}"
     );
-    the_stream_action_once_finished(
+    the_project_action_once_finished(
         &engine.operations_on_the_loaded_streams(),
         created["action"].as_str().unwrap(),
     )
@@ -536,7 +536,7 @@ async fn undoing_a_stream_tool_brings_the_loaded_streams_back_in_line() {
     )
     .await
     .unwrap();
-    the_stream_action_once_finished(
+    the_project_action_once_finished(
         &engine.operations_on_the_loaded_streams(),
         created["action"]
             .as_str()
@@ -612,7 +612,7 @@ async fn a_record_an_earlier_runtime_wrote_is_listed_failed_until_it_is_removed(
     )
     .await
     .unwrap();
-    let removed = the_stream_action_once_finished(
+    let removed = the_project_action_once_finished(
         &engine.operations_on_the_loaded_streams(),
         removal["action"].as_str().unwrap(),
     )

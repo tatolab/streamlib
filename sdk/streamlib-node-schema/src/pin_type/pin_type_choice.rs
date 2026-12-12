@@ -37,16 +37,16 @@ impl PinType {
     pub fn a_choice_of_any() -> Self {
         Self::PinTypeChoice {
             among: Vec::new(),
-            among_the_bundles_its_stream_declares: false,
+            among_the_bundles_its_project_declares: false,
         }
     }
 
     /// A setting choosing one of the bundles its stream's node types declare, listing none
     /// until the runtime lists them for a placed node.
-    pub fn a_choice_among_the_bundles_its_stream_declares() -> Self {
+    pub fn a_choice_among_the_bundles_its_project_declares() -> Self {
         Self::PinTypeChoice {
             among: Vec::new(),
-            among_the_bundles_its_stream_declares: true,
+            among_the_bundles_its_project_declares: true,
         }
     }
 
@@ -55,13 +55,13 @@ impl PinType {
     pub fn the_pin_types_a_choice_takes(&self) -> Option<PinTypesAChoiceTakes<'_>> {
         let Self::PinTypeChoice {
             among,
-            among_the_bundles_its_stream_declares,
+            among_the_bundles_its_project_declares,
         } = self
         else {
             return None;
         };
         Some(
-            match (among.as_slice(), among_the_bundles_its_stream_declares) {
+            match (among.as_slice(), among_the_bundles_its_project_declares) {
                 (bundles, true) => PinTypesAChoiceTakes::OneOfTheBundlesItsStreamDeclares(bundles),
                 ([], false) => PinTypesAChoiceTakes::AnyPinType,
                 (pin_types, false) => PinTypesAChoiceTakes::OneOf(pin_types),

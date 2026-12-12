@@ -132,7 +132,7 @@ async fn a_control_stream_subscriber_is_sent_a_transact_another_client_made_and_
 }
 
 /// An import added to a project with a `pyproject.toml` has its venv synced on the project's
-/// stream action queue, off the answer, and the subscriber of its change feed is sent
+/// project action queue, off the answer, and the subscriber of its change feed is sent
 /// `venv_made_current` once that is done.
 ///
 /// Mental-revert: without `add_dependency` queueing the venv's making current, uv never runs and
@@ -284,7 +284,7 @@ async fn the_next_stream_graph_edit(
 
 /// A subscriber to a loaded stream's graph is sent each edit another client makes, is sent
 /// `missed` when the stream is unloaded and again when it is loaded once more, and follows it to
-/// its new load; a subscriber to the stream actions is sent each change of the close and the
+/// its new load; a subscriber to the project actions is sent each change of the close and the
 /// open.
 ///
 /// Mental-revert: a subscription left on the first load's topic hears nothing of the edit after
@@ -355,16 +355,16 @@ async fn a_stream_graph_subscriber_is_sent_each_edit_and_follows_its_stream_to_i
             .unwrap_or_else(|| panic!("{project_action} is queued: {queued}"))
             .to_owned();
         let finished =
-            the_stream_action_once_finished(&operations_on_the_loaded_streams, &action).await;
+            the_project_action_once_finished(&operations_on_the_loaded_streams, &action).await;
         assert_eq!(finished["state"], "done", "{project_action}: {finished}");
         loop {
-            let stream_action_change =
+            let project_action_change =
                 the_next_notification_under(&mut subscriber, "project_action_changed").await;
             assert_eq!(
-                stream_action_change["change"], "changed",
-                "{stream_action_change}"
+                project_action_change["change"], "changed",
+                "{project_action_change}"
             );
-            if stream_action_change["action"] == action {
+            if project_action_change["action"] == action {
                 break;
             }
         }

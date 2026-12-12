@@ -4,7 +4,7 @@
 use serde_json::json;
 
 use super::{
-    COMMIT, PROJECT, PROJECT_DIRECTORY, PROJECT_NAME, SOURCE_NODE, STREAM, TRANSACTION,
+    COMMIT, PROJECT, PROJECT_DIRECTORY, PROJECT_ID, PROJECT_NAME, SOURCE_NODE, TRANSACTION,
     TREMOLO_NODE_TYPE,
 };
 use crate::control_operation::ControlOperationExample;
@@ -213,7 +213,7 @@ pub(in crate::control_operations) const LIST_PROJECT_NODE_UI_ELEMENTS: ControlOp
 
 pub(in crate::control_operations) const OPEN_VIEWER: ControlOperationExample =
     ControlOperationExample {
-        params: || json!({ "project_id": STREAM, "node_id": SOURCE_NODE, "port": "video" }),
+        params: || json!({ "project_id": PROJECT_ID, "node_id": SOURCE_NODE, "port": "video" }),
         answer: None,
         refusal: None,
     };

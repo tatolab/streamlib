@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The params of the operations that edit a stream's graph, and of undo and redo.
+//! The params of the operations that edit a comp's graph, and of undo and redo.
 
 use std::path::PathBuf;
 
@@ -24,7 +24,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::LinkCandidateEnd
 use uuid::Uuid;
 
 /// How `set_node_input_value`'s `node` is described to its caller.
-const SET_NODE_INPUT_VALUE_NODE_ARGUMENT_DESCRIPTION: &str = "The node, by the UUID `graph` lists as its `id` and `add_node` answers. Omit it to set one of the stream's own inputs: `input` then names the port a top-level `GraphInput` declares, at the stream's top level, and the set is made on that node's `value`; a name no `GraphInput` declares is refused with `port_not_found`, naming the stream's inputs. A `transact` operation names its node.";
+const SET_NODE_INPUT_VALUE_NODE_ARGUMENT_DESCRIPTION: &str = "The node, by the UUID `graph` lists as its `id` and `add_node` answers. Omit it to set one of the comp's own inputs: `input` then names the port a top-level `GraphInput` declares, at the comp's top level, and the set is made on that node's `value`; a name no `GraphInput` declares is refused with `port_not_found`, naming the comp's inputs. A `transact` operation names its node.";
 
 use super::{
     AUTHOR_ARGUMENT_DESCRIPTION, GRAPH_EDIT_MODE_ARGUMENT_DESCRIPTION, GraphEditMode,
@@ -37,7 +37,7 @@ use super::{
 pub struct TransactRequest {
     /// The operations, applied in order and whole or not at all.
     #[schemars(
-        description = "The operations, applied in order and whole or not at all, each tagged by its `operation` — `add_node`, `remove_node`, `connect`, `disconnect`, `set_node_input_value`, `rename_node`, `set_studio_fields`, `import_graph_generator`, `add_group`, `set_group_fields`, `remove_group`, `add_note`, `set_note_fields`, `remove_note`, `use_dependency_comp`, `collapse_selection_into_subgraph` or `unlock_subgraph` — with the arguments that operation's own tool takes. Every `stream` they name is a stream of one project."
+        description = "The operations, applied in order and whole or not at all, each tagged by its `operation` — `add_node`, `remove_node`, `connect`, `disconnect`, `set_node_input_value`, `rename_node`, `set_studio_fields`, `import_graph_generator`, `add_group`, `set_group_fields`, `remove_group`, `add_note`, `set_note_fields`, `remove_note`, `use_dependency_comp`, `collapse_selection_into_subgraph` or `unlock_subgraph` — with the arguments that operation's own tool takes. Every `comp` they name is a comp of one project."
     )]
     pub operations: Vec<StreamGraphAction<GraphEditComp>>,
     /// Whether the edit is kept.
@@ -55,10 +55,10 @@ pub struct TransactRequest {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AddNodeRequest {
-    /// The stream the node is added to.
+    /// The comp the node is added to.
     #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
     pub comp: GraphEditComp,
-    /// The subgraph the edit is inside, by the fragment nodes leading to it; the stream's own
+    /// The subgraph the edit is inside, by the fragment nodes leading to it; the comp's own
     /// level when omitted.
     #[schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION)]
     pub level: Option<Vec<Uuid>>,
@@ -91,10 +91,10 @@ pub struct AddNodeRequest {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OneLinkGraphEditRequest {
-    /// The stream the link is in.
+    /// The comp the link is in.
     #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
     pub comp: GraphEditComp,
-    /// The subgraph the edit is inside, by the fragment nodes leading to it; the stream's own
+    /// The subgraph the edit is inside, by the fragment nodes leading to it; the comp's own
     /// level when omitted.
     #[schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION)]
     pub level: Option<Vec<Uuid>>,
@@ -123,13 +123,13 @@ pub struct OneLinkGraphEditRequest {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CheckLinkRequest {
-    /// The stream the link would be in.
+    /// The comp the link would be in.
     #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
     pub comp: GraphEditComp,
-    /// The subgraph the link would be inside, by the fragment nodes leading to it; the stream's
+    /// The subgraph the link would be inside, by the fragment nodes leading to it; the comp's
     /// own level when omitted.
     #[schemars(
-        description = "The subgraph the link would be inside, by the fragment nodes leading to it; omitted or empty for the stream's own level."
+        description = "The subgraph the link would be inside, by the fragment nodes leading to it; omitted or empty for the comp's own level."
     )]
     pub level: Option<Vec<Uuid>>,
     /// The output port the link would carry from.
@@ -149,12 +149,12 @@ pub struct CheckLinkRequest {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CheckLinkCandidatesRequest {
-    /// The stream the links would be in.
+    /// The comp the links would be in.
     #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
     pub comp: GraphEditComp,
-    /// The subgraph the links would be inside; the stream's own level when omitted.
+    /// The subgraph the links would be inside; the comp's own level when omitted.
     #[schemars(
-        description = "The subgraph the links would be inside, by the fragment nodes leading to it; omitted or empty for the stream's own level, the only level checked yet: a non-empty `level` is refused."
+        description = "The subgraph the links would be inside, by the fragment nodes leading to it; omitted or empty for the comp's own level, the only level checked yet: a non-empty `level` is refused."
     )]
     pub level: Option<Vec<Uuid>>,
     /// The placed end each candidate is judged against.
@@ -186,7 +186,7 @@ pub enum LinkCandidatesFrom {
 pub enum LinkCandidatesAmong {
     /// Every port of the other direction of every node at the level.
     PlacedPorts,
-    /// Every port of the other direction of every node type the stream resolves.
+    /// Every port of the other direction of every node type the comp resolves.
     NodeTypePorts,
     /// These ends alone.
     Ends(Vec<LinkCandidateEnd>),
@@ -196,10 +196,10 @@ pub enum LinkCandidatesAmong {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OneNodeGraphEditRequest {
-    /// The stream the edit is in.
+    /// The comp the edit is in.
     #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
     pub comp: GraphEditComp,
-    /// The subgraph the edit is inside, by the fragment nodes leading to it; the stream's own
+    /// The subgraph the edit is inside, by the fragment nodes leading to it; the comp's own
     /// level when omitted.
     #[schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION)]
     pub level: Option<Vec<Uuid>>,
@@ -221,14 +221,14 @@ pub struct OneNodeGraphEditRequest {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetNodeInputValueRequest {
-    /// The stream the edit is in.
+    /// The comp the edit is in.
     #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
     pub comp: GraphEditComp,
-    /// The subgraph the edit is inside, by the fragment nodes leading to it; the stream's own
+    /// The subgraph the edit is inside, by the fragment nodes leading to it; the comp's own
     /// level when omitted.
     #[schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION)]
     pub level: Option<Vec<Uuid>>,
-    /// The node, by its UUID; omitted, `input` names one of the stream's own inputs.
+    /// The node, by its UUID; omitted, `input` names one of the comp's own inputs.
     #[schemars(description = SET_NODE_INPUT_VALUE_NODE_ARGUMENT_DESCRIPTION)]
     pub node: Option<String>,
     /// The input, by name.
@@ -252,16 +252,16 @@ pub struct SetNodeInputValueRequest {
 }
 
 /// What `set_node_input_value`'s `mode` says.
-const SET_NODE_INPUT_VALUE_MODE_ARGUMENT_DESCRIPTION: &str = "`commit`, the default: the value is saved in the stream's graph document, set on the running node and recorded as one commit on the project's history, which undo reverses to the value it replaced. `live`: set on the running node alone, never in history; a `kept` input holds it across the project's close and the next load, and a `reset` input forgets it when the stream is loaded anew; send `commit` when a continuous gesture ends.";
+const SET_NODE_INPUT_VALUE_MODE_ARGUMENT_DESCRIPTION: &str = "`commit`, the default: the value is saved in the comp's graph document, set on the running node and recorded as one commit on the project's history, which undo reverses to the value it replaced. `live`: set on the running node alone, never in history; a `kept` input holds it across the project's close and the next load, and a `reset` input forgets it when the project is opened anew; send `commit` when a continuous gesture ends.";
 
 /// `rename_node`'s params.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RenameNodeRequest {
-    /// The stream the edit is in.
+    /// The comp the edit is in.
     #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
     pub comp: GraphEditComp,
-    /// The subgraph the edit is inside, by the fragment nodes leading to it; the stream's own
+    /// The subgraph the edit is inside, by the fragment nodes leading to it; the comp's own
     /// level when omitted.
     #[schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION)]
     pub level: Option<Vec<Uuid>>,
@@ -288,10 +288,10 @@ pub struct RenameNodeRequest {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetStudioFieldsRequest {
-    /// The stream the edit is in.
+    /// The comp the edit is in.
     #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
     pub comp: GraphEditComp,
-    /// The subgraph the edit is inside, by the fragment nodes leading to it; the stream's own
+    /// The subgraph the edit is inside, by the fragment nodes leading to it; the comp's own
     /// level when omitted.
     #[schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION)]
     pub level: Option<Vec<Uuid>>,
@@ -316,10 +316,10 @@ pub struct SetStudioFieldsRequest {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AddGroupRequest {
-    /// The stream the edit is in.
+    /// The comp the edit is in.
     #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
     pub comp: GraphEditComp,
-    /// The subgraph the edit is inside, by the fragment nodes leading to it; the stream's own
+    /// The subgraph the edit is inside, by the fragment nodes leading to it; the comp's own
     /// level when omitted.
     #[schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION)]
     pub level: Option<Vec<Uuid>>,
@@ -352,10 +352,10 @@ pub struct AddGroupRequest {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetGroupFieldsRequest {
-    /// The stream the edit is in.
+    /// The comp the edit is in.
     #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
     pub comp: GraphEditComp,
-    /// The subgraph the edit is inside, by the fragment nodes leading to it; the stream's own
+    /// The subgraph the edit is inside, by the fragment nodes leading to it; the comp's own
     /// level when omitted.
     #[schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION)]
     pub level: Option<Vec<Uuid>>,
@@ -386,7 +386,7 @@ pub struct SetGroupFieldsRequest {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AddNoteRequest {
-    /// The stream the edit is in.
+    /// The comp the edit is in.
     #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
     pub comp: GraphEditComp,
     /// The note's text.
@@ -413,7 +413,7 @@ pub struct AddNoteRequest {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetNoteFieldsRequest {
-    /// The stream the edit is in.
+    /// The comp the edit is in.
     #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
     pub comp: GraphEditComp,
     /// The note, by its UUID.
@@ -449,7 +449,7 @@ pub struct SetNoteFieldsRequest {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RemoveNoteRequest {
-    /// The stream the edit is in.
+    /// The comp the edit is in.
     #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
     pub comp: GraphEditComp,
     /// The note, by its UUID.
@@ -470,10 +470,10 @@ pub struct RemoveNoteRequest {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RemoveGroupRequest {
-    /// The stream the edit is in.
+    /// The comp the edit is in.
     #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
     pub comp: GraphEditComp,
-    /// The subgraph the edit is inside, by the fragment nodes leading to it; the stream's own
+    /// The subgraph the edit is inside, by the fragment nodes leading to it; the comp's own
     /// level when omitted.
     #[schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION)]
     pub level: Option<Vec<Uuid>>,
@@ -495,10 +495,10 @@ pub struct RemoveGroupRequest {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CollapseSelectionIntoSubgraphRequest {
-    /// The stream the edit is in.
+    /// The comp the edit is in.
     #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
     pub comp: GraphEditComp,
-    /// The subgraph the edit is inside, by the fragment nodes leading to it; the stream's own
+    /// The subgraph the edit is inside, by the fragment nodes leading to it; the comp's own
     /// level when omitted.
     #[schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION)]
     pub level: Option<Vec<Uuid>>,
@@ -507,9 +507,9 @@ pub struct CollapseSelectionIntoSubgraphRequest {
         description = "The nodes collapsed, each by its UUID, all of the level `level` names and none of that level's own `GraphInput` or `GraphOutput` nodes."
     )]
     pub nodes: Vec<String>,
-    /// The subgraph node's name, and the new stream's.
+    /// The subgraph node's name, and the new comp's.
     #[schemars(
-        description = "The subgraph node's name, cast to lowercase URL-safe, and the new stream's, `comps/<name>.comp.json`; refused when a node outside the selection or a stream of the project has it."
+        description = "The subgraph node's name, cast to lowercase URL-safe, and the new comp's, `comps/<name>.comp.json`; refused when a node outside the selection or a comp of the project has it."
     )]
     pub name: String,
     /// Whether the edit is kept.
@@ -527,16 +527,16 @@ pub struct CollapseSelectionIntoSubgraphRequest {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UnlockSubgraphRequest {
-    /// The stream the edit is in.
+    /// The comp the edit is in.
     #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
     pub comp: GraphEditComp,
-    /// The subgraph the edit is inside, by the fragment nodes leading to it; the stream's own
+    /// The subgraph the edit is inside, by the fragment nodes leading to it; the comp's own
     /// level when omitted.
     #[schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION)]
     pub level: Option<Vec<Uuid>>,
     /// The subgraph node, by its UUID.
     #[schemars(
-        description = "The subgraph node, by its UUID: one holding a graph generator's output, or one placing a stream, whose nodes come back as a copy under new UUIDs."
+        description = "The subgraph node, by its UUID: one holding a graph generator's output, or one placing a comp, whose nodes come back as a copy under new UUIDs."
     )]
     pub fragment: String,
     /// Whether the edit is kept.
@@ -554,7 +554,7 @@ pub struct UnlockSubgraphRequest {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ImportGraphGeneratorRequest {
-    /// The stream the edit is in.
+    /// The comp the edit is in.
     #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
     pub comp: GraphEditComp,
     /// The graph generator, by its import path.

@@ -65,7 +65,7 @@ pub(crate) use node_types_of_the_graph_itself::{
     the_settings_of_a_node_type_of_the_graph_itself,
 };
 pub(crate) use node_types_one_stream_resolves::{
-    HowANodeOfADescribedTypeRuns, chooses_among_the_bundles_its_stream_declares,
+    HowANodeOfADescribedTypeRuns, chooses_among_the_bundles_its_project_declares,
 };
 pub use node_types_one_stream_resolves::{InstalledModuleOfANodeType, NodeTypesOneStreamResolves};
 pub(crate) use out_of_process_link_wire_reply::{

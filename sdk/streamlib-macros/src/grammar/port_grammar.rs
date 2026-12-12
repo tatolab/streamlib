@@ -37,7 +37,7 @@ pub(crate) enum DeclaredPort {
 /// pin_type = from_input(<value input>), lifetime = kept | reset, flow = <PinFlow>,
 /// former_names = ["…"], may_be_unset = true, takes_a_value = true, <stream fact key> = …]`, or, for a value input of a node written as
 /// one function, `<name-string>, value = <Type>, default = <expression>[, description = "...",
-/// options = ["…", …] | among_the_bundles_its_stream_declares = true]`.
+/// options = ["…", …] | among_the_bundles_its_project_declares = true]`.
 ///
 /// A port states its pin type. A Texture port states the pixel formats it carries with
 /// `formats = […]`, and an output states what it knows of its stream as the annotations of its
@@ -103,7 +103,7 @@ pub(super) fn parse_port(
     let mut value_type: Option<syn::Type> = None;
     let mut value_default: Option<syn::Expr> = None;
     let mut options: Option<(proc_macro2::Span, Vec<LitStr>)> = None;
-    let mut among_the_bundles_its_stream_declares: Option<(proc_macro2::Span, bool)> = None;
+    let mut among_the_bundles_its_project_declares: Option<(proc_macro2::Span, bool)> = None;
     // The first key but those only a value input states, which a value input takes no other of.
     let mut first_port_key: Option<(String, proc_macro2::Span)> = None;
 
@@ -177,15 +177,15 @@ pub(super) fn parse_port(
                 reject_a_value_input_key_on_an_output(direction, &name, "options", key_span)?;
                 options = Some((key_span, parse_string_literals(&content, "options")?));
             }
-            "among_the_bundles_its_stream_declares" => {
+            "among_the_bundles_its_project_declares" => {
                 reject_a_value_input_key_on_an_output(
                     direction,
                     &name,
-                    "among_the_bundles_its_stream_declares",
+                    "among_the_bundles_its_project_declares",
                     key_span,
                 )?;
                 let stated: syn::LitBool = content.parse()?;
-                among_the_bundles_its_stream_declares = Some((key_span, stated.value));
+                among_the_bundles_its_project_declares = Some((key_span, stated.value));
             }
             "delivery_profile" => {
                 let lit: LitStr = content.parse()?;
@@ -294,7 +294,7 @@ pub(super) fn parse_port(
                         "unknown port key `{other}` — expected `delivery_profile`, \
                          `borrow_quota`, `description`, `label`, `audio_window`, `pin_type`, \
                          `lifetime`, `flow`, `former_names`, `may_be_unset`, `takes_a_value`, \
-                         `value`, `default`, `options`, `among_the_bundles_its_stream_declares`, \
+                         `value`, `default`, `options`, `among_the_bundles_its_project_declares`, \
                          or one of the stream fact keys `rate`, `frame_rate`, \
                          `dtype`, `formats`, `residency`"
                     ),
@@ -314,7 +314,7 @@ pub(super) fn parse_port(
         let chosen_from = value_input_chosen_from(
             &name,
             options,
-            among_the_bundles_its_stream_declares
+            among_the_bundles_its_project_declares
                 .and_then(|(key_span, stated)| stated.then_some(key_span)),
         )?;
         return Ok(DeclaredPort::Value(ParsedValueInput {
@@ -330,10 +330,10 @@ pub(super) fn parse_port(
     if let Some((key_span, _)) = &options {
         return Err(reject_a_choice_on_a_port(&name, "options", *key_span));
     }
-    if let Some((key_span, _)) = among_the_bundles_its_stream_declares {
+    if let Some((key_span, _)) = among_the_bundles_its_project_declares {
         return Err(reject_a_choice_on_a_port(
             &name,
-            "among_the_bundles_its_stream_declares",
+            "among_the_bundles_its_project_declares",
             key_span,
         ));
     }

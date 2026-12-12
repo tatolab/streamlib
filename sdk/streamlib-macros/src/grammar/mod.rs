@@ -308,7 +308,7 @@ pub(crate) struct ParsedValueInput {
     /// The value it holds until it is set, as `default = …` states it.
     pub default: syn::Expr,
     /// What its value is chosen from: any value of its type, the names `options = […]` lists, or
-    /// the bundles its stream declares, as `among_the_bundles_its_stream_declares = true` states.
+    /// the bundles its project declares, as `among_the_bundles_its_project_declares = true` states.
     pub chosen_from: ValueInputChosenFrom,
 }
 

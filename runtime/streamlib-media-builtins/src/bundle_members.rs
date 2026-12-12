@@ -28,7 +28,7 @@ const MEMBERS_OUTPUT_PORT: &str = "members";
         description = "The bundle the node carries: one a node type of the stream declares.",
         value = Option<PinType>,
         default = None,
-        among_the_bundles_its_stream_declares = true
+        among_the_bundles_its_project_declares = true
     ),
     input(
         "members",
@@ -70,7 +70,7 @@ pub fn make_bundle(
         description = "The bundle the node carries: one a node type of the stream declares.",
         value = Option<PinType>,
         default = None,
-        among_the_bundles_its_stream_declares = true
+        among_the_bundles_its_project_declares = true
     ),
     input(
         "bundle",

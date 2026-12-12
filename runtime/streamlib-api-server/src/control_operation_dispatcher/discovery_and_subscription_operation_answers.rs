@@ -26,7 +26,7 @@ use crate::control_subscriptions_of_one_connection::{
 use super::{
     ContractAClientNames, ControlOperationDispatcher, ControlOperationRefusal,
     ControlRequestOrigin, capture_device_on_the_wire, listed_stream_state_on_the_wire,
-    refuse_a_relative_project_directory, stream_action_step_on_the_wire,
+    project_action_step_on_the_wire, refuse_a_relative_project_directory,
     stream_location_on_the_wire,
 };
 
@@ -103,7 +103,7 @@ impl ControlOperationDispatcher {
         })
         .await
         .map_err(ControlOperationRefusal::the_task_did_not_finish(
-            "the stream action",
+            "the project action",
         ))?;
         Ok(ListOpenProjectsToolResult {
             projects: listings
@@ -122,12 +122,12 @@ impl ControlOperationDispatcher {
                         .map(capture_device_on_the_wire)
                         .collect(),
                     step: listing
-                        .stream_action_under_way
+                        .project_action_under_way
                         .as_ref()
                         .and_then(|working_on_it| working_on_it.step)
-                        .map(stream_action_step_on_the_wire),
+                        .map(project_action_step_on_the_wire),
                     action: listing
-                        .stream_action_under_way
+                        .project_action_under_way
                         .map(|working_on_it| working_on_it.action_id),
                     time_held: listing.stream_time_held,
                 })
@@ -380,7 +380,7 @@ impl ControlOperationDispatcher {
         )))?
     }
 
-    pub(super) async fn subscribe_to_stream_action_changes(
+    pub(super) async fn subscribe_to_project_action_changes(
         &self,
         request_origin: &ControlRequestOrigin,
     ) -> Result<SubscribeProjectActionChangesResult, ControlOperationRefusal> {
@@ -388,11 +388,11 @@ impl ControlOperationDispatcher {
             "subscribe_project_action_changes",
             request_origin,
         )?;
-        subscriptions.subscribe_to_stream_actions();
+        subscriptions.subscribe_to_project_actions();
         let operations_on_the_loaded_streams = Arc::clone(&self.operations_on_the_loaded_streams);
         tokio::task::spawn_blocking(move || SubscribeProjectActionChangesResult {
             actions_under_way: operations_on_the_loaded_streams
-                .stream_actions_under_way()
+                .project_actions_under_way()
                 .into_iter()
                 .map(|action| action.action_id)
                 .collect(),

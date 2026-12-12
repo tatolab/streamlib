@@ -116,14 +116,14 @@ pub struct RemoveDependencyRequest {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UseDependencyCompRequest {
-    /// The stream the edit is to, by its stream id or its stream asset's UUID.
+    /// The comp the edit is to, by its comp asset's UUID, or the open project's root, by its project id.
     #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
     pub comp: GraphEditComp,
     /// The imported project, by the UUID `add_dependency` answers and `tatolab-project.json` lists
     /// under `dependencies`.
     #[schemars(description = DEPENDENCY_PROJECT_ARGUMENT_DESCRIPTION)]
     pub project: String,
-    /// The imported project's stream, by its stream asset's UUID, the `asset` its graph document
+    /// The imported project's comp, by its comp asset's UUID, the `asset` its graph document
     /// under `imports/<folder>/` holds.
     #[schemars(description = DEPENDENCY_STREAM_ARGUMENT_DESCRIPTION)]
     pub dependency_comp: String,

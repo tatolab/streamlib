@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! What one open control connection subscribed to: projects' change feeds, loaded streams' live
-//! graphs and input values, read from `PUBSUB` on each stream's topic, and the stream actions.
+//! graphs and input values, read from `PUBSUB` on each stream's topic, and the project actions.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -31,7 +31,7 @@ pub(crate) struct ControlSubscriptionsOfOneConnection {
         Mutex<BTreeMap<PathBuf, ProjectLogSubscribed>>,
     followed_streams: Mutex<BTreeMap<String, StreamFollowed>>,
     heard_of_the_followed_streams: mpsc::Sender<HeardOfAFollowedStream>,
-    subscribed_to_stream_actions: AtomicBool,
+    subscribed_to_project_actions: AtomicBool,
 }
 
 impl std::fmt::Debug for ControlSubscriptionsOfOneConnection {
@@ -53,8 +53,8 @@ impl std::fmt::Debug for ControlSubscriptionsOfOneConnection {
                 &self.followed_streams.lock().keys().collect::<Vec<_>>(),
             )
             .field(
-                "subscribed_to_stream_actions",
-                &self.subscribed_to_stream_actions.load(Ordering::Relaxed),
+                "subscribed_to_project_actions",
+                &self.subscribed_to_project_actions.load(Ordering::Relaxed),
             )
             .finish()
     }
@@ -151,7 +151,7 @@ impl ControlSubscriptionsOfOneConnection {
             subscribed_project_logs_by_directory_with_symlinks_resolved: Mutex::new(BTreeMap::new()),
             followed_streams: Mutex::new(BTreeMap::new()),
             heard_of_the_followed_streams,
-            subscribed_to_stream_actions: AtomicBool::new(false),
+            subscribed_to_project_actions: AtomicBool::new(false),
         }
     }
 
@@ -363,15 +363,15 @@ impl ControlSubscriptionsOfOneConnection {
         streams_whose_load_changed
     }
 
-    /// Subscribe the connection to every stream action's changes.
-    pub(crate) fn subscribe_to_stream_actions(&self) {
-        self.subscribed_to_stream_actions
+    /// Subscribe the connection to every project action's changes.
+    pub(crate) fn subscribe_to_project_actions(&self) {
+        self.subscribed_to_project_actions
             .store(true, Ordering::Relaxed);
     }
 
-    /// Whether the connection subscribed to the stream actions' changes.
-    pub(crate) fn is_subscribed_to_stream_actions(&self) -> bool {
-        self.subscribed_to_stream_actions.load(Ordering::Relaxed)
+    /// Whether the connection subscribed to the project actions' changes.
+    pub(crate) fn is_subscribed_to_project_actions(&self) -> bool {
+        self.subscribed_to_project_actions.load(Ordering::Relaxed)
     }
 
     fn follow_one_load(

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The graph, logs and stream tools: a stream's graph and the reason a link was refused, a
-//! project's logs, the stream actions and the refusals they answer, and each listing state on the
+//! project's logs, the project actions and the refusals they answer, and each listing state on the
 //! wire.
 
 use super::*;
@@ -115,15 +115,15 @@ async fn tools_call_logs_refuses_a_call_naming_no_project_a_relative_one_or_a_ma
     }
 }
 
-/// The words the stub runtime refuses every stream action in: a refusal
+/// The words the stub runtime refuses every project action in: a refusal
 /// carrying them reached the runtime, one without them was refused before.
-const THE_STUB_RUNTIMES_STREAM_ACTION_REFUSAL: &str = "takes no stream action";
+const THE_STUB_RUNTIMES_PROJECT_ACTION_REFUSAL: &str = "takes no project action";
 
 /// Every stream tool refuses an argument it does not take, a required one
 /// missing, a relative project directory and a level that is not one of
-/// the three, naming what is wrong, before any stream action runs.
+/// the three, naming what is wrong, before any project action runs.
 #[tokio::test]
-async fn every_stream_tool_refuses_malformed_arguments_before_any_stream_action() {
+async fn every_stream_tool_refuses_malformed_arguments_before_any_project_action() {
     let absolute_project_directory = "/home/someone/projects/camera";
     for (tool_name, arguments, what_the_refusal_must_name) in [
         (
@@ -222,16 +222,16 @@ async fn every_stream_tool_refuses_malformed_arguments_before_any_stream_action(
              {text}"
         );
         assert!(
-            !text.contains(THE_STUB_RUNTIMES_STREAM_ACTION_REFUSAL),
+            !text.contains(THE_STUB_RUNTIMES_PROJECT_ACTION_REFUSAL),
             "{tool_name} {arguments} reached the runtime: {text}"
         );
     }
 }
 
-/// A stream action the runtime refuses reaches the caller as a tool error
+/// A project action the runtime refuses reaches the caller as a tool error
 /// in the runtime's own words, nothing added.
 #[tokio::test]
-async fn a_stream_action_the_runtime_refuses_is_a_tool_error_in_its_own_words() {
+async fn a_project_action_the_runtime_refuses_is_a_tool_error_in_its_own_words() {
     for (tool_name, arguments, action) in [
         (
             "open_project",
@@ -263,7 +263,7 @@ async fn a_stream_action_the_runtime_refuses_is_a_tool_error_in_its_own_words() 
         let refusal = crate::mcp::tests::the_refusal_of_a_tool_result(&body);
         assert_eq!(
             refusal.runtime_words,
-            crate::control_plane_stub_support::the_stub_runtime_takes_no_stream_action(action)
+            crate::control_plane_stub_support::the_stub_runtime_takes_no_project_action(action)
                 .to_string(),
             "{tool_name}"
         );

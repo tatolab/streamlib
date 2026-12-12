@@ -11,8 +11,8 @@ impl Runner {
         &self,
         project_directory: &Path,
     ) -> Option<bool> {
-        self.stream_actions
-            .stream_action_queue_of_each_project
+        self.project_actions
+            .project_action_queue_of_each_project
             .actions_under_way()
             .iter()
             .rev()
@@ -59,7 +59,7 @@ impl Runner {
         })
     }
 
-    /// Queue the opening of the project in `request`'s directory on its stream action queue,
+    /// Queue the opening of the project in `request`'s directory on its project action queue,
     /// answering the action's id at once: it reads every stream asset's graph document, makes
     /// the project's `.venv`, and loads each stream running, asking the user for a capture
     /// device it claims; a stream whose document gives no graph or whose load is refused is
@@ -69,7 +69,7 @@ impl Runner {
     /// the runtime's restarts until a `close_project`. Refused, with nothing queued, for a
     /// directory not named by its absolute path and for a project already open once its queued
     /// actions run, naming [`Self::reload_project`].
-    pub fn open_project(&self, request: ProjectOpenOrReloadRequest) -> Result<StreamActionQueued> {
+    pub fn open_project(&self, request: ProjectOpenOrReloadRequest) -> Result<ProjectActionQueued> {
         let project_directory =
             the_absolute_project_directory_resolved(&request.project_directory)?;
         if self.the_project_is_open_once_its_queued_actions_run(&project_directory) {
@@ -87,7 +87,7 @@ impl Runner {
         ))
     }
 
-    /// Queue the reload of the open project in `request`'s directory on its stream action
+    /// Queue the reload of the open project in `request`'s directory on its project action
     /// queue, answering the action's id at once: [`Self::queue_the_load_of_the_stream_assets_of_the_project`]'s load, which
     /// re-reads every stream asset's graph document and replaces each stream under its id,
     /// running, and retries its failed streams. A `request` from scratch brings the project to this runtime from nothing
@@ -96,7 +96,7 @@ impl Runner {
     pub fn reload_project(
         &self,
         request: ProjectOpenOrReloadRequest,
-    ) -> Result<StreamActionQueued> {
+    ) -> Result<ProjectActionQueued> {
         let project_directory =
             the_absolute_project_directory_resolved(&request.project_directory)?;
         if !self.the_project_is_open_once_its_queued_actions_run(&project_directory) {
@@ -123,7 +123,7 @@ impl Runner {
     /// Refused — with nothing queued — for a directory not named by its absolute path, a
     /// project whose removal is queued, and a project that is not open once its queued actions
     /// run.
-    pub fn close_project(&self, project_directory: &Path) -> Result<StreamActionQueued> {
+    pub fn close_project(&self, project_directory: &Path) -> Result<ProjectActionQueued> {
         let project_directory = the_absolute_project_directory_resolved(project_directory)?;
         if !self.the_project_is_open_once_its_queued_actions_run(&project_directory) {
             return Err(Error::Runtime(format!(
@@ -134,8 +134,8 @@ impl Runner {
                 self.recorded_stream_ids_listed_for_a_refusal()
             )));
         }
-        let action_id = self.next_stream_action_id();
-        let mut streams: Vec<StreamOfAStreamAction> = Vec::new();
+        let action_id = self.next_project_action_id();
+        let mut streams: Vec<StreamOfAProjectAction> = Vec::new();
         let ids_of_the_projects_records =
             self.ids_of_every_record_of_the_project(&project_directory);
         if let Some(stream_records) = self.stream_records() {
@@ -143,16 +143,16 @@ impl Runner {
                 let marked = stream_records.update(stream_id, |record| match record {
                     Some(record) => {
                         refuse_a_stream_whose_project_removal_is_queued(stream_id, record)?;
-                        record.queue_the_pending_stream_action(
+                        record.queue_the_pending_project_action(
                             &action_id,
-                            PendingStreamActionKind::Close,
+                            PendingProjectActionKind::Close,
                         );
                         Ok::<_, Error>(Some(record.clone()))
                     }
                     None => Ok(None),
                 });
                 match marked {
-                    Ok(Ok(Some(record))) => streams.push(StreamOfAStreamAction {
+                    Ok(Ok(Some(record))) => streams.push(StreamOfAProjectAction {
                         display_name: the_display_name_of_the_stream_at(
                             &record.location,
                             &record.stream_id,
@@ -164,7 +164,7 @@ impl Runner {
                     Ok(Ok(None)) => {}
                     Ok(Err(refusal)) | Err(refusal) => {
                         for stream_marked_already in &streams {
-                            self.finish_the_pending_stream_action_on_the_record(
+                            self.finish_the_pending_project_action_on_the_record(
                                 &stream_marked_already.stream_id,
                                 &action_id,
                             );
@@ -179,7 +179,7 @@ impl Runner {
                 .iter()
                 .any(|recorded| recorded == loaded.stream_id())
             {
-                streams.push(StreamOfAStreamAction {
+                streams.push(StreamOfAProjectAction {
                     stream_id: loaded.stream_id().to_string(),
                     display_name: loaded.display_name(),
                     stream_location: Some(loaded.stream_location().clone()),
@@ -203,12 +203,12 @@ impl Runner {
             failed_because: None,
         };
         Ok(self
-            .stream_actions
-            .stream_action_queue_of_each_project
-            .queue_the_stream_action(
+            .project_actions
+            .project_action_queue_of_each_project
+            .queue_the_project_action(
                 action,
                 Box::new(move |runner: &Runner| {
-                    runner.close_the_project_for_its_stream_action(
+                    runner.close_the_project_for_its_project_action(
                         &action_id,
                         &project_directory_closing,
                         &stream_ids,
@@ -218,22 +218,22 @@ impl Runner {
             ))
     }
 
-    /// Run the close the stream action `action_id` queued of the streams `stream_ids` of the
+    /// Run the close the project action `action_id` queued of the streams `stream_ids` of the
     /// project in `project_directory`: unload each loaded one, forget its function-node states, record each closed, close the project's store, and finish the
     /// action done, or failed naming each stream whose record was not written closed.
-    pub(super) fn close_the_project_for_its_stream_action(
+    pub(super) fn close_the_project_for_its_project_action(
         &self,
         action_id: &str,
         project_directory: &Path,
         stream_ids: &[String],
     ) {
-        let progress = self.progress_of_the_stream_action(action_id);
+        let progress = self.progress_of_the_project_action(action_id);
         progress.is_on(ProjectLifecycleActionStep::Unloading);
         let mut states = Vec::with_capacity(stream_ids.len());
         let mut not_closed = Vec::new();
         for stream_id in stream_ids {
-            let _one_stream_action_at_a_time =
-                self.stream_actions.one_stream_action_at_a_time.lock();
+            let _one_project_action_at_a_time =
+                self.project_actions.one_project_action_at_a_time.lock();
             if let Some(loaded) = self.loaded_stream_of_the_id_when_loaded(stream_id) {
                 unload_a_stream_an_action_took_back(&loaded, "its project closed");
             }
@@ -242,7 +242,7 @@ impl Runner {
                 Some(stream_records) => stream_records
                     .change_the_record(stream_id, |record| {
                         record.mark_closed();
-                        record.finish_the_pending_stream_action(action_id);
+                        record.finish_the_pending_project_action(action_id);
                     })
                     .map(|_| ()),
                 None => Ok(()),
@@ -269,7 +269,7 @@ impl Runner {
     }
 
     /// Queue a load of every stream asset of the project in `project_directory`, absolute and
-    /// resolved, on its stream action queue, answering the action's id at once;
+    /// resolved, on its project action queue, answering the action's id at once;
     /// [`Runner::describe_project_action`] follows it. The load reads each stream asset's graph
     /// document, makes the project's `.venv`, unbounded, and loads or fails each stream under
     /// the id its project and stream asset give it: a directory that does not exist or holds no
@@ -280,10 +280,10 @@ impl Runner {
         only_the_stream_assets: Option<BTreeSet<Uuid>>,
         kind: ProjectLifecycleActionKind,
         from_scratch: Option<ProjectLoadedFromScratch>,
-    ) -> StreamActionQueued {
+    ) -> ProjectActionQueued {
         let keeps_each_loaded_stream_whose_node_code_is_unchanged =
             kind == ProjectLifecycleActionKind::Load && from_scratch.is_none();
-        let queue_of_each_project = &self.stream_actions.stream_action_queue_of_each_project;
+        let queue_of_each_project = &self.project_actions.project_action_queue_of_each_project;
         let action_id = queue_of_each_project.next_action_id(
             self.engine_resources_shared_by_every_stream
                 .runtime_id
@@ -299,10 +299,10 @@ impl Runner {
             streams: Vec::new(),
             failed_because: None,
         };
-        queue_of_each_project.queue_the_stream_action(
+        queue_of_each_project.queue_the_project_action(
             action,
             Box::new(move |runner: &Runner| {
-                runner.load_the_project_for_its_stream_action(
+                runner.load_the_project_for_its_project_action(
                     &action_id,
                     ProjectStreamsToReadAndLoad {
                         project_directory,
@@ -369,7 +369,7 @@ impl Runner {
             None => NewProjectScaffold::of_a_new_project_in(&project_directory),
         };
         let stream_id = scaffold.stream_id_in(&project_directory);
-        let queue_of_each_project = &self.stream_actions.stream_action_queue_of_each_project;
+        let queue_of_each_project = &self.project_actions.project_action_queue_of_each_project;
         let action_id = queue_of_each_project.next_action_id(
             self.engine_resources_shared_by_every_stream
                 .runtime_id
@@ -382,7 +382,7 @@ impl Runner {
             state: ProjectLifecycleActionState::Queued,
             step: None,
             venv_sync: None,
-            streams: vec![StreamOfAStreamAction {
+            streams: vec![StreamOfAProjectAction {
                 stream_id: stream_id.clone(),
                 display_name: scaffold.project_name.clone(),
                 stream_location: Some(scaffold.stream_location_in(&project_directory)),
@@ -391,10 +391,10 @@ impl Runner {
             failed_because: None,
         };
         let project_directory_the_action_creates = project_directory.clone();
-        let queued = queue_of_each_project.queue_the_stream_action(
+        let queued = queue_of_each_project.queue_the_project_action(
             action,
             Box::new(move |runner: &Runner| {
-                runner.create_the_project_for_its_stream_action(
+                runner.create_the_project_for_its_project_action(
                     &action_id,
                     project_directory_the_action_creates,
                     &scaffold,
@@ -434,14 +434,14 @@ impl Runner {
             .and_then(sample_projects_directory_beside_the_lend)
     }
 
-    /// Run the load `request` the stream action `action_id` queued, reporting its steps, and
+    /// Run the load `request` the project action `action_id` queued, reporting its steps, and
     /// finish the action done, failed, or canceled once it saw its cancel.
-    pub(super) fn load_the_project_for_its_stream_action(
+    pub(super) fn load_the_project_for_its_project_action(
         &self,
         action_id: &str,
         request: ProjectStreamsToReadAndLoad,
     ) {
-        let progress = self.progress_of_the_stream_action(action_id);
+        let progress = self.progress_of_the_project_action(action_id);
         self.load_the_project_reporting_to(action_id, &progress, request);
     }
 
@@ -450,12 +450,12 @@ impl Runner {
     pub(super) fn load_the_project_reporting_to(
         &self,
         action_id: &str,
-        progress: &StreamActionProgress<'_>,
+        progress: &ProjectActionProgress<'_>,
         request: ProjectStreamsToReadAndLoad,
     ) {
         let run_outcome = match why_a_directory_is_no_project(&request.project_directory) {
             Some(why_it_is_no_project) => {
-                tracing::warn!("the stream action {action_id} failed: {why_it_is_no_project}");
+                tracing::warn!("the project action {action_id} failed: {why_it_is_no_project}");
                 Err(why_it_is_no_project)
             }
             None => self
@@ -467,18 +467,18 @@ impl Runner {
         self.finish_the_load_action(action_id, progress, run_outcome);
     }
 
-    /// Write `scaffold` into `project_directory` for the stream action
+    /// Write `scaffold` into `project_directory` for the project action
     /// `action_id` [`Runner::create_project`] queued, have the host commit it as the first
     /// commit of the project's history, then run its load; a scaffold that cannot be written
     /// or committed fails the action, written to the project's log, and a cancel seen before
     /// the write ends it canceled with nothing written.
-    pub(super) fn create_the_project_for_its_stream_action(
+    pub(super) fn create_the_project_for_its_project_action(
         &self,
         action_id: &str,
         project_directory: PathBuf,
         scaffold: &NewProjectScaffold,
     ) {
-        let progress = self.progress_of_the_stream_action(action_id);
+        let progress = self.progress_of_the_project_action(action_id);
         if progress.is_interrupted() {
             self.finish_the_load_action(
                 action_id,
@@ -497,7 +497,7 @@ impl Runner {
                     .as_str(),
                 Some(action_id),
             )
-            .run_entered(|| tracing::warn!("the stream action {action_id} failed: {not_written}"));
+            .run_entered(|| tracing::warn!("the project action {action_id} failed: {not_written}"));
             self.finish_the_load_action(action_id, &progress, Err(not_written.to_string()));
             return;
         }
@@ -518,13 +518,13 @@ impl Runner {
     pub(super) fn finish_the_load_action(
         &self,
         action_id: &str,
-        progress: &StreamActionProgress<'_>,
+        progress: &ProjectActionProgress<'_>,
         run_outcome: std::result::Result<StreamRunOutcome, String>,
     ) {
         let saw_its_cancel = progress.saw_its_cancel();
-        self.stream_actions
-            .stream_action_queue_of_each_project
-            .change_the_held_stream_action(action_id, |action| {
+        self.project_actions
+            .project_action_queue_of_each_project
+            .change_the_held_project_action(action_id, |action| {
                 action.step = None;
                 match run_outcome {
                     Ok(run_outcome) => {
@@ -536,7 +536,7 @@ impl Runner {
                         action.streams = run_outcome
                             .streams
                             .into_iter()
-                            .map(|stream| StreamOfAStreamAction {
+                            .map(|stream| StreamOfAProjectAction {
                                 state: Some(match stream.state {
                                     StreamStateAfterItsRun::Running { .. } => {
                                         OpenProjectListingState::Running

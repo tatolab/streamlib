@@ -33,7 +33,7 @@ use streamlib::sdk::graph_snapshot::GraphSnapshot;
 use streamlib::sdk::nodes::NODE_REGISTRY;
 use streamlib::sdk::runtime::{
     OpenProjectListing, OperationsOnTheStreamsLoadedInThisRuntime, OptionsForLoadingOneStream,
-    ProjectLocation, ProjectOpenOrReloadRequest, Runner, RuntimeOperations, StreamActionQueued,
+    ProjectActionQueued, ProjectLocation, ProjectOpenOrReloadRequest, Runner, RuntimeOperations,
     StreamEnvironment, StreamRecord, StreamRecordAsRead, StreamRecordsInTheStateDirectory,
 };
 use streamlib_control_contract::PROJECT_LOG_RECORDS_PER_NOTIFICATION;
@@ -104,7 +104,7 @@ mod texture_format_convert_inserted_on_a_link_tests;
 mod trigger_fire_tests;
 mod typed_pin_link_tests;
 mod value_input_linked_after_a_live_add_tests;
-mod venv_sync_stream_action_resource_tests;
+mod venv_sync_project_action_resource_tests;
 mod view_option_set_while_playing_tests;
 mod view_output_of_a_playing_stream_tests;
 
@@ -371,7 +371,7 @@ async fn tool_call_over_the_connection(
     .unwrap()
 }
 
-/// The one stream a finished stream action took in.
+/// The one stream a finished project action took in.
 fn the_one_stream_of(action: &Value) -> &Value {
     match action["projects"].as_array().map(Vec::as_slice) {
         Some([stream]) => stream,
@@ -385,7 +385,7 @@ async fn the_run_of_the_project_once_finished(
     operations_on_the_loaded_streams: &Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
     project_directory: &Path,
 ) -> Value {
-    the_project_action_once_finished(
+    the_action_a_tool_queued_once_finished(
         "open_project",
         operations_on_the_loaded_streams,
         project_directory,
@@ -395,7 +395,7 @@ async fn the_run_of_the_project_once_finished(
 
 /// `describe_project_action`'s answer for the action the tool `tool_name` queued on
 /// `project_directory`, once it has finished.
-async fn the_project_action_once_finished(
+async fn the_action_a_tool_queued_once_finished(
     tool_name: &str,
     operations_on_the_loaded_streams: &Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
     project_directory: &Path,
@@ -409,7 +409,7 @@ async fn the_project_action_once_finished(
         .await,
     )
     .expect("an action on a project is queued");
-    the_stream_action_once_finished(
+    the_project_action_once_finished(
         operations_on_the_loaded_streams,
         queued["action"].as_str().expect("the action's id"),
     )
@@ -441,18 +441,18 @@ async fn the_listing_of(
 
 /// `describe_project_action`'s answer for `action` once its `state` is `done`, `failed` or
 /// `canceled`.
-async fn the_stream_action_once_finished(
+async fn the_project_action_once_finished(
     operations_on_the_loaded_streams: &Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
     action: &str,
 ) -> Value {
-    the_stream_action_once(operations_on_the_loaded_streams, action, |described| {
+    the_project_action_once(operations_on_the_loaded_streams, action, |described| {
         ["done", "failed", "canceled"].contains(&described["state"].as_str().unwrap_or_default())
     })
     .await
 }
 
 /// `describe_project_action`'s answer for `action` once `reached` holds of it.
-async fn the_stream_action_once(
+async fn the_project_action_once(
     operations_on_the_loaded_streams: &Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
     action: &str,
     reached: impl Fn(&Value) -> bool,

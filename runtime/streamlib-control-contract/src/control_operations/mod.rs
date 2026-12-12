@@ -35,17 +35,17 @@ use crate::control_operation_requests::{
     UpdateDependencyRequest, UseDependencyCompRequest, WriteProjectFileRequest,
 };
 
-mod assets_and_streams;
+mod assets_and_comps;
 mod dependencies;
 mod discovery_and_subscriptions;
 mod graph_edits;
 mod node_types;
+mod project_actions;
 mod project_files_and_views;
 mod project_lifecycle;
-mod stream_actions;
 mod worked_examples;
 
-pub use assets_and_streams::{
+pub use assets_and_comps::{
     CreateComp, DeleteAsset, DeleteComp, DescribeAsset, ImportAsset, ListAssets, ListComps,
     ReadAssetPreview, RelocateAsset, ReplaceAsset, SetAssetSettings, SetCompDisplayName,
 };
@@ -66,6 +66,9 @@ pub use graph_edits::{
     UnlockSubgraph,
 };
 pub use node_types::{DescribeNodeTypes, ListNodeTypes, ListPinTypes, SetNodeTypeGroup};
+pub use project_actions::{
+    CancelProjectAction, DescribeProjectAction, SetProjectClockScale, SetProjectTimeHeld,
+};
 pub use project_files_and_views::{
     CheckProjectCode, CloseViewer, CreateNodeFile, CreateNodeUiElement, ListProjectFiles,
     ListProjectNodeUiElements, ListProjectViews, OpenViewer, ReadProjectFile, WriteProjectFile,
@@ -74,9 +77,6 @@ pub use project_lifecycle::{
     CloseProject, CreateProject, DeleteProject, DuplicateProject, ImportProject, ListColorSpaces,
     ListSamples, OpenProject, ReloadProject, RemoveProject, RenameProject, SetProjectCover,
     SetProjectDescription, SetProjectOcio,
-};
-pub use stream_actions::{
-    CancelProjectAction, DescribeProjectAction, SetProjectClockScale, SetProjectTimeHeld,
 };
 
 /// The contract's version: bumped only by a breaking change to an operation a release served.

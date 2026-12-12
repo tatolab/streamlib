@@ -3,7 +3,7 @@
 
 //! The streams a runtime records in its state directory: one record per
 //! stream, named by its id and written whole or not at all, changed only
-//! through one read-edit-write at a time, and the stream actions queued on it.
+//! through one read-edit-write at a time, and the project actions queued on it.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -52,15 +52,15 @@ pub enum ProjectFailureKind {
     /// Its code gave no graph, or its load was refused.
     LoadRefused,
     /// Its start was refused: its shutdown had been requested.
-    StreamShuttingDown,
+    ProjectShuttingDown,
     /// Its start was refused: its caller held graph edits of it open.
     GraphEditsHeldOpen,
     /// Its start was refused: the engine could not give it its GPU context.
     GpuContextNotMade,
     /// Its start was refused: it names a clock this runtime does not run.
-    StreamClockNotRunnable,
+    ProjectClockNotRunnable,
     /// Its start was refused: the board it publishes its clock on could not be made.
-    StreamClockBoardNotMade,
+    ProjectClockBoardNotMade,
     /// Its start was refused: the commit compiling its graph failed.
     GraphCompileFailed,
     /// Its start was refused: the coordinator stepping its clock did not start.
@@ -79,11 +79,11 @@ impl ProjectFailureKind {
         match self {
             Self::ProjectVenvNotMade => DiagnosticKindOnTheWire::ProjectVenvNotMade,
             Self::LoadRefused => DiagnosticKindOnTheWire::LoadRefused,
-            Self::StreamShuttingDown => DiagnosticKindOnTheWire::StreamShuttingDown,
+            Self::ProjectShuttingDown => DiagnosticKindOnTheWire::ProjectShuttingDown,
             Self::GraphEditsHeldOpen => DiagnosticKindOnTheWire::GraphEditsHeldOpen,
             Self::GpuContextNotMade => DiagnosticKindOnTheWire::GpuContextNotMade,
-            Self::StreamClockNotRunnable => DiagnosticKindOnTheWire::StreamClockNotRunnable,
-            Self::StreamClockBoardNotMade => DiagnosticKindOnTheWire::StreamClockBoardNotMade,
+            Self::ProjectClockNotRunnable => DiagnosticKindOnTheWire::ProjectClockNotRunnable,
+            Self::ProjectClockBoardNotMade => DiagnosticKindOnTheWire::ProjectClockBoardNotMade,
             Self::GraphCompileFailed => DiagnosticKindOnTheWire::GraphCompileFailed,
             Self::StepCoordinatorNotStarted => DiagnosticKindOnTheWire::StepCoordinatorNotStarted,
             Self::NodeTypeNotDescribed => DiagnosticKindOnTheWire::NodeTypeNotDescribed,
@@ -100,13 +100,13 @@ impl ProjectFailureKind {
         match self {
             Self::GraphEditsHeldOpen
             | Self::GpuContextNotMade
-            | Self::StreamClockNotRunnable
-            | Self::StreamClockBoardNotMade
+            | Self::ProjectClockNotRunnable
+            | Self::ProjectClockBoardNotMade
             | Self::GraphCompileFailed
             | Self::StepCoordinatorNotStarted => true,
             Self::ProjectVenvNotMade
             | Self::LoadRefused
-            | Self::StreamShuttingDown
+            | Self::ProjectShuttingDown
             | Self::NodeTypeNotDescribed
             | Self::LinkRefused
             | Self::KeepsCrashingTheRuntime => false,
@@ -141,28 +141,28 @@ pub struct StreamRecord {
     /// The close and remove actions queued on the stream and not yet
     /// finished, in queue order; each is finalized only by its own action.
     #[serde(default)]
-    pub pending_stream_actions: Vec<PendingStreamActionOnTheRecord>,
+    pub pending_project_actions: Vec<PendingProjectActionOnTheRecord>,
     /// Whether its stream time is held, so every load of it, the runtime's next start's
     /// included, runs it held.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stream_time_held: bool,
 }
 
-/// A stream action queued on a record, which the runtime's start finishes when
+/// A project action queued on a record, which the runtime's start finishes when
 /// a crash left it unfinished.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct PendingStreamActionOnTheRecord {
+pub struct PendingProjectActionOnTheRecord {
     /// The action's id.
     pub action_id: String,
     /// What the action does to the record once it runs.
-    pub kind: PendingStreamActionKind,
+    pub kind: PendingProjectActionKind,
 }
 
-/// What a pending stream action does to its record.
+/// What a pending project action does to its record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum PendingStreamActionKind {
+pub enum PendingProjectActionKind {
     /// Records the stream's project closed.
     Close,
     /// Forgets the record.
@@ -186,7 +186,7 @@ impl StreamRecord {
             failed_because: None,
             failed_as: None,
             runtime_crashes_in_a_row_implicating_it: 0,
-            pending_stream_actions: Vec::new(),
+            pending_project_actions: Vec::new(),
             stream_time_held: false,
         }
     }
@@ -240,11 +240,11 @@ impl StreamRecord {
     /// closed once its pending actions run, nor being removed.
     pub fn starts_again_by_itself(&self) -> bool {
         self.waits_to_start_again()
-            && !self.is_closed_once_its_pending_stream_actions_run()
+            && !self.is_closed_once_its_pending_project_actions_run()
             && !self
-                .pending_stream_actions
+                .pending_project_actions
                 .iter()
-                .any(|pending| pending.kind == PendingStreamActionKind::Remove)
+                .any(|pending| pending.kind == PendingProjectActionKind::Remove)
     }
 
     /// Whether the stream waits for the runtime to start it again, a queued close or removal
@@ -338,22 +338,22 @@ impl StreamRecord {
     }
 
     /// Whether the stream's project is closed once its pending closes have run.
-    pub fn is_closed_once_its_pending_stream_actions_run(&self) -> bool {
+    pub fn is_closed_once_its_pending_project_actions_run(&self) -> bool {
         self.closed
             || self
-                .pending_stream_actions
+                .pending_project_actions
                 .iter()
-                .any(|pending| pending.kind == PendingStreamActionKind::Close)
+                .any(|pending| pending.kind == PendingProjectActionKind::Close)
     }
 
     /// Queue the pending action `action_id` of `kind` on the record.
-    pub fn queue_the_pending_stream_action(
+    pub fn queue_the_pending_project_action(
         &mut self,
         action_id: &str,
-        kind: PendingStreamActionKind,
+        kind: PendingProjectActionKind,
     ) {
-        self.pending_stream_actions
-            .push(PendingStreamActionOnTheRecord {
+        self.pending_project_actions
+            .push(PendingProjectActionOnTheRecord {
                 action_id: action_id.to_string(),
                 kind,
             });
@@ -361,8 +361,8 @@ impl StreamRecord {
 
     /// Take the pending action `action_id` off the record, its action having
     /// finished it.
-    pub fn finish_the_pending_stream_action(&mut self, action_id: &str) {
-        self.pending_stream_actions
+    pub fn finish_the_pending_project_action(&mut self, action_id: &str) {
+        self.pending_project_actions
             .retain(|pending| pending.action_id != action_id);
     }
 
@@ -370,7 +370,7 @@ impl StreamRecord {
     /// disk: the pending actions and whether its stream time is held, which a load does not
     /// change.
     pub fn keep_the_attributes_of(&mut self, current: &StreamRecord) {
-        self.pending_stream_actions = current.pending_stream_actions.clone();
+        self.pending_project_actions = current.pending_project_actions.clone();
         self.stream_time_held = current.stream_time_held;
     }
 }
@@ -686,10 +686,10 @@ fn forget_what_an_earlier_runtime_recorded_that_this_one_does_not(
     for retired_field in RETIRED_PLAYBACK_FIELDS {
         record_fields.remove(retired_field);
     }
-    if let Some(serde_json::Value::Array(pending_stream_actions)) =
-        record_fields.get_mut("pending_stream_actions")
+    if let Some(serde_json::Value::Array(pending_project_actions)) =
+        record_fields.get_mut("pending_project_actions")
     {
-        pending_stream_actions.retain(|pending| {
+        pending_project_actions.retain(|pending| {
             pending.get("kind").and_then(serde_json::Value::as_str)
                 != Some(RETIRED_PENDING_STOP_KIND)
         });
@@ -763,7 +763,7 @@ fn read_a_stream_record(
         return Err(failure(format!(
             "it records the stream `{recorded_stream_id}`, whose record is \
              `{recorded_stream_id}.{STREAM_RECORD_FILE_EXTENSION}` and not this file, so no \
-             stream action on `{record_file_stem}` reaches it; rename it or remove it"
+             project action on `{record_file_stem}` reaches it; rename it or remove it"
         )));
     }
     Ok(StreamRecordAsRead::Current(record))

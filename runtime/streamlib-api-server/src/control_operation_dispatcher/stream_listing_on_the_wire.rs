@@ -42,7 +42,7 @@ pub(super) fn capture_device_on_the_wire(
     }
 }
 
-pub(crate) fn stream_action_step_on_the_wire(
+pub(crate) fn project_action_step_on_the_wire(
     step: ProjectLifecycleActionStep,
 ) -> ProjectActionStepOnTheWire {
     match step {

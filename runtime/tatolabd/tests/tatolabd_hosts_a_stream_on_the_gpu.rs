@@ -23,7 +23,7 @@ use common::{
     TemporaryRuntimeUnit, a_native_only_stream_graph, a_stream_graph_crashing_while,
     a_stream_record, an_executable_standing_in_for_the_interpreter, call_a_tool_over_the_local_api,
     expect_the_runtime_to_crash_on_segv, the_local_apis_answer_to, the_location_of_the_stream,
-    the_reloads_queued_at_the_start, the_stream_action_once_ended,
+    the_project_action_once_ended, the_reloads_queued_at_the_start,
 };
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
@@ -67,7 +67,7 @@ fn the_listed_streams_once_the_reloads_ended(
     local_api_socket_path: &Path,
 ) -> serde_json::Value {
     for reload in the_reloads_queued_at_the_start(&runtime.standard_error()) {
-        the_stream_action_once_ended(local_api_socket_path, &reload);
+        the_project_action_once_ended(local_api_socket_path, &reload);
     }
     call_a_tool_over_the_local_api(
         local_api_socket_path,
@@ -219,7 +219,7 @@ fn a_stream_crashing_the_runtime_twice_is_failed_every_other_comes_back_and_a_ru
         serde_json::json!({"project_directory": machine_root.project_directory()}),
     )
     .json();
-    let start_once_ended = the_stream_action_once_ended(
+    let start_once_ended = the_project_action_once_ended(
         &machine_root.local_api_socket_path(),
         started["action"]
             .as_str()

@@ -739,7 +739,7 @@ mod tests {
                  "condition": {"load": "loaded", "health": "healthy", "diagnostics": []}},
                 {"project_id": "main", "display_name": "main", "state": "failed", "location": null,
                  "node_count": null, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": "an earlier runtime recorded it",
-                 "condition": {"load": "not_loaded", "health": "failed", "diagnostics": [{"kind": "recorded_by_an_earlier_runtime", "place": {"on": "project"}, "words": "an earlier runtime recorded it", "recovery": "remove_the_stream"}]}},
+                 "condition": {"load": "not_loaded", "health": "failed", "diagnostics": [{"kind": "recorded_by_an_earlier_runtime", "place": {"on": "project"}, "words": "an earlier runtime recorded it", "recovery": "remove_the_project"}]}},
             ]
         }))
         .unwrap();

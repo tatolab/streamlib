@@ -140,7 +140,7 @@ impl ControlNotification for ProjectChanged {
     ];
 }
 
-/// What changed in a loaded stream's live graph.
+/// What changed in a comp of an open project's live graph.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum GraphChangeKindOnTheWire {
@@ -229,7 +229,7 @@ impl ControlNotification for InputValueChanged {
     ];
 }
 
-/// What happened to the stream actions a connection follows.
+/// What happened to the project actions a connection follows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ProjectActionChangeKindOnTheWire {
@@ -249,14 +249,14 @@ pub struct ProjectActionChangedNotificationParams {
     pub action: Option<String>,
 }
 
-/// `project_action_changed`: one stream action changed.
+/// `project_action_changed`: one project action changed.
 pub struct ProjectActionChanged;
 
 impl ControlNotification for ProjectActionChanged {
     type Params = ProjectActionChangedNotificationParams;
     const METHOD_NAME: &'static str = "project_action_changed";
     const ONE_LINE_DOC: &'static str =
-        "A stream action changed, which `describe_project_action` describes, or `missed`.";
+        "A project action changed, which `describe_project_action` describes, or `missed`.";
     const SUBSCRIBED_BY_METHOD_NAME: &'static str = "subscribe_project_action_changes";
     const SINCE_CONTRACT_VERSION: u32 = 7;
     const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;

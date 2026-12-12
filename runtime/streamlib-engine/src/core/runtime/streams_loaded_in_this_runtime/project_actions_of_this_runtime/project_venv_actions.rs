@@ -59,7 +59,7 @@ impl Runner {
         project_directory: &Path,
         from_scratch: Option<ProjectLoadedFromScratch>,
         is_interrupted: &dyn Fn() -> bool,
-        report_of_the_venv_sync: Option<StreamActionVenvSyncReport>,
+        report_of_the_venv_sync: Option<ProjectActionVenvSyncReport>,
     ) -> std::result::Result<(), ProjectVenvNotMade> {
         refuse_a_project_directory_no_venv_is_made_in(project_directory)?;
         let packages_this_runtime_unit_carries = self.packages_this_runtime_unit_carries();
@@ -127,16 +127,16 @@ impl Runner {
     }
 
     /// Queue the making current of the `.venv` of the project in `project_directory` on its
-    /// stream action queue, answering the action's id at once: the venv is made, or synced
+    /// project action queue, answering the action's id at once: the venv is made, or synced
     /// again when what it was synced with changed, as a load makes it, and no stream is read,
     /// loaded, started or unloaded. Refused, with nothing queued, for a directory not named by
     /// its absolute path.
     pub fn make_the_projects_venv_current(
         &self,
         project_directory: &Path,
-    ) -> Result<StreamActionQueued> {
+    ) -> Result<ProjectActionQueued> {
         let project_directory = the_absolute_project_directory_resolved(project_directory)?;
-        let queue_of_each_project = &self.stream_actions.stream_action_queue_of_each_project;
+        let queue_of_each_project = &self.project_actions.project_action_queue_of_each_project;
         let action_id = queue_of_each_project.next_action_id(
             self.engine_resources_shared_by_every_stream
                 .runtime_id
@@ -152,10 +152,10 @@ impl Runner {
             streams: Vec::new(),
             failed_because: None,
         };
-        Ok(queue_of_each_project.queue_the_stream_action(
+        Ok(queue_of_each_project.queue_the_project_action(
             action,
             Box::new(move |runner: &Runner| {
-                runner.make_the_projects_venv_current_for_its_stream_action(
+                runner.make_the_projects_venv_current_for_its_project_action(
                     &action_id,
                     &project_directory,
                 );
@@ -164,14 +164,14 @@ impl Runner {
         ))
     }
 
-    /// Run the making current of the venv the stream action `action_id` queued of the project
+    /// Run the making current of the venv the project action `action_id` queued of the project
     /// in `project_directory`, and finish the action, failed for why the venv was not made.
-    pub(super) fn make_the_projects_venv_current_for_its_stream_action(
+    pub(super) fn make_the_projects_venv_current_for_its_project_action(
         &self,
         action_id: &str,
         project_directory: &Path,
     ) {
-        let progress = self.progress_of_the_stream_action(action_id);
+        let progress = self.progress_of_the_project_action(action_id);
         progress.is_on(ProjectLifecycleActionStep::MakingTheVenv);
         let made = self.make_the_projects_venv(
             project_directory,

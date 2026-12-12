@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A venv sync followed package by package through the stream action resources.
+//! A venv sync followed package by package through the project action resources.
 
 use super::*;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
@@ -11,7 +11,7 @@ use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_direc
 /// package uv is fetching with its size, and once the sync ends the action's own resource holds
 /// what uv installed, each package at its version.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_venv_sync_is_followed_package_by_package_through_the_stream_action_resources() {
+async fn a_venv_sync_is_followed_package_by_package_through_the_project_action_resources() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = ProjectWithGraphDocuments::with_no_venv();
     project.write_the_graph_document(the_graph_of_a_stream_named("camera"));
@@ -51,7 +51,7 @@ mkdir -p .venv/bin && printf '#!/bin/sh\\nexit 0\\n' > .venv/bin/python && chmod
     let mut subscription = following_connection
         .listen(
             rmcp::model::SubscriptionFilter::builder()
-                .resource_subscription("streamlib://stream-actions".to_owned())
+                .resource_subscription("streamlib://project-actions".to_owned())
                 .build(),
         )
         .await
@@ -80,8 +80,8 @@ mkdir -p .venv/bin && printf '#!/bin/sh\\nexit 0\\n' > .venv/bin/python && chmod
         let rmcp::model::ServerNotification::ResourceUpdatedNotification(update) = update else {
             panic!("expected notifications/resources/updated, got {update:?}");
         };
-        assert_eq!(update.params.uri, "streamlib://stream-actions");
-        let under_way = read_the_resource("streamlib://stream-actions".to_owned()).await;
+        assert_eq!(update.params.uri, "streamlib://project-actions");
+        let under_way = read_the_resource("streamlib://project-actions".to_owned()).await;
         let the_action = &under_way["actions"][0];
         if the_action["venv_sync"]["downloads_started"] == 2 {
             break the_action.clone();
@@ -112,8 +112,8 @@ mkdir -p .venv/bin && printf '#!/bin/sh\\nexit 0\\n' > .venv/bin/python && chmod
     );
 
     std::fs::write(&downloads_released, "").expect("the downloads are released");
-    the_stream_action_once_finished(&engine.operations_on_the_loaded_streams(), &action).await;
-    let finished = read_the_resource(format!("streamlib://stream-action/{action}")).await;
+    the_project_action_once_finished(&engine.operations_on_the_loaded_streams(), &action).await;
+    let finished = read_the_resource(format!("streamlib://project-action/{action}")).await;
     let venv_sync = &finished["venv_sync"];
     assert_eq!(
         (
@@ -147,7 +147,7 @@ mkdir -p .venv/bin && printf '#!/bin/sh\\nexit 0\\n' > .venv/bin/python && chmod
         ]
     );
     assert_eq!(
-        read_the_resource("streamlib://stream-actions".to_owned()).await,
+        read_the_resource("streamlib://project-actions".to_owned()).await,
         json!({ "actions": [] })
     );
 }

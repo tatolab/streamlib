@@ -16,7 +16,7 @@ struct StreamRemoveOutcome {
 }
 
 impl Runner {
-    /// Compile and load `request` on this thread, as a stream action's load
+    /// Compile and load `request` on this thread, as a project action's load
     /// does, with no action queued and a machine shutdown its interrupt.
     fn load_the_project_off_its_queue(
         &self,
@@ -29,7 +29,8 @@ impl Runner {
     /// runtime wrote included — then unload it if it is loaded. Refused when the
     /// runtime holds no stream of that id.
     fn remove_one_stream(&self, stream_id: &str) -> Result<StreamRemoveOutcome> {
-        let _one_stream_action_at_a_time = self.stream_actions.one_stream_action_at_a_time.lock();
+        let _one_project_action_at_a_time =
+            self.project_actions.one_project_action_at_a_time.lock();
         let loaded = self.loaded_stream_of_the_id_when_loaded(stream_id);
         let forgotten = match self.stream_records() {
             Some(stream_records) => stream_records.remove(stream_id)?,
@@ -509,7 +510,7 @@ fn a_stream_loaded_from_an_unwritten_record(
     let graph = GraphSnapshot::from_graph_document(the_graph_of_a_stream_named(&display_name))
         .expect("the graph reads");
     runner
-        .load_a_recorded_stream(OneStreamAStreamActionLoads::recorded_by(
+        .load_a_recorded_stream(OneStreamAProjectActionLoads::recorded_by(
             record,
             &display_name,
             &graph,
@@ -708,16 +709,16 @@ fn a_uv_making_the_venv_once_released(
     (stub_uv, gate)
 }
 
-/// How long a test waits for a stream action to reach what it asserts.
-const STREAM_ACTION_TEST_DEADLINE: Duration = Duration::from_secs(30);
+/// How long a test waits for a project action to reach what it asserts.
+const PROJECT_ACTION_TEST_DEADLINE: Duration = Duration::from_secs(30);
 
-/// The stream action `action_id` once `reached` holds of it.
-fn the_stream_action_once(
+/// The project action `action_id` once `reached` holds of it.
+fn the_project_action_once(
     runner: &Runner,
     action_id: &str,
     reached: impl Fn(&ProjectLifecycleAction) -> bool,
 ) -> ProjectLifecycleAction {
-    let deadline = Instant::now() + STREAM_ACTION_TEST_DEADLINE;
+    let deadline = Instant::now() + PROJECT_ACTION_TEST_DEADLINE;
     loop {
         let action = runner
             .describe_project_action(action_id)
@@ -733,9 +734,9 @@ fn the_stream_action_once(
     }
 }
 
-/// The stream action `action_id` once it has finished.
-fn the_stream_action_once_finished(runner: &Runner, action_id: &str) -> ProjectLifecycleAction {
-    the_stream_action_once(runner, action_id, |action| action.state.is_finished())
+/// The project action `action_id` once it has finished.
+fn the_project_action_once_finished(runner: &Runner, action_id: &str) -> ProjectLifecycleAction {
+    the_project_action_once(runner, action_id, |action| action.state.is_finished())
 }
 
 fn project_open_or_reload_request_of(project_directory: &Path) -> ProjectOpenOrReloadRequest {
@@ -756,7 +757,7 @@ fn a_project_opened_on(
     let queued = runner
         .open_project(project_open_or_reload_request_of(project.path()))
         .expect("an open of a project is queued");
-    let opened = the_stream_action_once_finished(runner, &queued.action_id);
+    let opened = the_project_action_once_finished(runner, &queued.action_id);
     assert_eq!(
         opened.state,
         ProjectLifecycleActionState::Done,
@@ -773,7 +774,7 @@ fn the_project_reloaded(
     let queued = runner
         .reload_project(project_open_or_reload_request_of(project.path()))
         .expect("a reload of an open project is queued");
-    let reloaded = the_stream_action_once_finished(runner, &queued.action_id);
+    let reloaded = the_project_action_once_finished(runner, &queued.action_id);
     assert_eq!(
         reloaded.state,
         ProjectLifecycleActionState::Done,
@@ -783,12 +784,12 @@ fn the_project_reloaded(
 }
 
 /// The pending actions on the record of `stream_id`, as `(action, kind)`.
-fn the_pending_stream_actions_on(
+fn the_pending_project_actions_on(
     streams_directory: &Path,
     stream_id: &str,
-) -> Vec<(String, PendingStreamActionKind)> {
+) -> Vec<(String, PendingProjectActionKind)> {
     the_record_of(streams_directory, stream_id)
-        .pending_stream_actions
+        .pending_project_actions
         .into_iter()
         .map(|pending| (pending.action_id, pending.kind))
         .collect()
@@ -796,6 +797,7 @@ fn the_pending_stream_actions_on(
 
 mod graph_documents;
 mod node_types_their_describe_refuses;
+mod project_action_queue;
 mod project_lifecycle;
 mod project_removal;
 mod project_venv;
@@ -803,7 +805,6 @@ mod projects_opened_running;
 mod recorded_stream_reload;
 mod refused_starts_made_again;
 mod run_refusals;
-mod stream_action_queue;
 mod stream_records;
 mod streams_held_from_their_documents;
 mod views_that_do_not_open;

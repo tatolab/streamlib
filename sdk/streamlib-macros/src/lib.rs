@@ -16,7 +16,7 @@ use syn::{Item, ItemFn, parse_macro_input};
 /// are the node's value inputs as `Input<T>` handles, each declared with `input("name", value =
 /// T, default = …)`, a String chosen from a list stating `options = ["…", …]` and an
 /// `Option<PinType>` choosing a bundle its stream declares stating
-/// `among_the_bundles_its_stream_declares = true`, and named after its input, its
+/// `among_the_bundles_its_project_declares = true`, and named after its input, its
 /// `InputMailboxes`, its `OutputWriter` and the `&RuntimeContextFullAccess<'_>` the body runs
 /// with.
 #[proc_macro_attribute]

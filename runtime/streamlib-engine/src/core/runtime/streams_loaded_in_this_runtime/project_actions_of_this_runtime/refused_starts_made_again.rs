@@ -46,8 +46,8 @@ impl Runner {
             return;
         }
         let Some(runner) = self
-            .stream_actions
-            .stream_action_queue_of_each_project
+            .project_actions
+            .project_action_queue_of_each_project
             .the_runner_actions_run_on()
         else {
             stream.log_route().run_entered(|| {
@@ -72,7 +72,8 @@ impl Runner {
         &self,
         stream: &Arc<LoadedStreamInThisRuntime>,
     ) -> AStartAgain {
-        let _one_stream_action_at_a_time = self.stream_actions.one_stream_action_at_a_time.lock();
+        let _one_project_action_at_a_time =
+            self.project_actions.one_project_action_at_a_time.lock();
         let stream_id = stream.stream_id().to_string();
         let still_this_stream = self
             .loaded_stream_of_the_id_when_loaded(&stream_id)

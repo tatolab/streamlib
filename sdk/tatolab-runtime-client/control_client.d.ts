@@ -24,15 +24,15 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   subscribe_project_changes(params: ControlOperations["subscribe_project_changes"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["subscribe_project_changes"]["result"]>;
   /**
-   * Send this connection a `graph_changed` notification for each change in the named loaded streams' live graphs.
+   * Send this connection a `graph_changed` notification for each change in the named open projects' live graphs.
    */
   subscribe_graph_changes(params: ControlOperations["subscribe_graph_changes"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["subscribe_graph_changes"]["result"]>;
   /**
-   * Send this connection an `input_value_changed` notification for each change of the value an input of the named loaded streams reads.
+   * Send this connection an `input_value_changed` notification for each change of the value an input of the named open projects reads.
    */
   subscribe_input_value_changes(params: ControlOperations["subscribe_input_value_changes"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["subscribe_input_value_changes"]["result"]>;
   /**
-   * Send this connection a `project_action_changed` notification each time a stream action changes.
+   * Send this connection a `project_action_changed` notification each time a project action changes.
    */
   subscribe_project_action_changes(params?: ControlOperations["subscribe_project_action_changes"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["subscribe_project_action_changes"]["result"]>;
   /**
@@ -52,27 +52,27 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   list_video_capture_devices(params?: ControlOperations["list_video_capture_devices"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["list_video_capture_devices"]["result"]>;
   /**
-   * List every stream the runtime holds, by stream id, with its location and state.
+   * List every project the runtime holds, by project id, with its location and state.
    */
   list_open_projects(params?: ControlOperations["list_open_projects"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["list_open_projects"]["result"]>;
   /**
-   * Export a loaded stream's graph, or every loaded stream's, with each node's and link's state.
+   * Export a comp's graph, an open project's, or every open project's, with each node's and link's state.
    */
   graph(params?: ControlOperations["graph"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["graph"]["result"]>;
   /**
-   * Apply operations on one project's stream graphs as one transaction, whole or not at all.
+   * Apply operations on one project's comp graphs as one transaction, whole or not at all.
    */
   transact(params: ControlOperations["transact"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["transact"]["result"]>;
   /**
-   * Add a node to a loaded stream's graph by its type's import path, as one transaction.
+   * Add a node to a comp's graph by its type's import path, as one transaction.
    */
   add_node(params: ControlOperations["add_node"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["add_node"]["result"]>;
   /**
-   * Link an output port to an input port in one loaded stream, as one transaction.
+   * Link an output port to an input port in one comp of an open project, as one transaction.
    */
   connect(params: ControlOperations["connect"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["connect"]["result"]>;
   /**
-   * Answer what `connect` would answer for one link in a loaded stream, changing nothing.
+   * Answer what `connect` would answer for one link in a comp of an open project, changing nothing.
    */
   check_link(params: ControlOperations["check_link"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["check_link"]["result"]>;
   /**
@@ -80,15 +80,15 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   check_link_candidates(params: ControlOperations["check_link_candidates"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["check_link_candidates"]["result"]>;
   /**
-   * Run one of the project's `@graph_generator` functions in the stream's own interpreter and place what it builds in a loaded stream's graph as a fragment node, as one transaction.
+   * Run one of the project's `@graph_generator` functions in the project's own interpreter and place what it builds in a comp's graph as a fragment node, as one transaction.
    */
   import_graph_generator(params: ControlOperations["import_graph_generator"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["import_graph_generator"]["result"]>;
   /**
-   * Remove a node from a loaded stream's graph by its UUID, as one transaction, stopping it.
+   * Remove a node from a comp's graph by its UUID, as one transaction, stopping it.
    */
   remove_node(params: ControlOperations["remove_node"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["remove_node"]["result"]>;
   /**
-   * Take out the link between an output port and an input port in one loaded stream, as one transaction, each end a node's UUID and a port name.
+   * Take out the link between an output port and an input port in one comp of an open project, as one transaction, each end a node's UUID and a port name.
    */
   disconnect(params: ControlOperations["disconnect"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["disconnect"]["result"]>;
   /**
@@ -104,7 +104,7 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   set_studio_fields(params: ControlOperations["set_studio_fields"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["set_studio_fields"]["result"]>;
   /**
-   * Make a labeled group of nodes of one level of a loaded stream, its own or the subgraph `level` names, as one transaction.
+   * Make a labeled group of nodes of one level of a comp of an open project, its own or the subgraph `level` names, as one transaction.
    */
   add_group(params: ControlOperations["add_group"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["add_group"]["result"]>;
   /**
@@ -112,15 +112,15 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   set_group_fields(params: ControlOperations["set_group_fields"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["set_group_fields"]["result"]>;
   /**
-   * Collapse nodes of one level of a loaded stream, its own or the subgraph `level` names, into one subgraph node, as one transaction.
+   * Collapse nodes of one level of a comp of an open project, its own or the subgraph `level` names, into one subgraph node, as one transaction.
    */
   collapse_selection_into_subgraph(params: ControlOperations["collapse_selection_into_subgraph"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["collapse_selection_into_subgraph"]["result"]>;
   /**
-   * Unlock a subgraph node of one level of a loaded stream, its own or the subgraph `level` names, as one transaction.
+   * Unlock a subgraph node of one level of a comp of an open project, its own or the subgraph `level` names, as one transaction.
    */
   unlock_subgraph(params: ControlOperations["unlock_subgraph"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["unlock_subgraph"]["result"]>;
   /**
-   * Place a canvas note on a loaded stream's graph, as one transaction.
+   * Place a canvas note on a comp's graph, as one transaction.
    */
   add_note(params: ControlOperations["add_note"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["add_note"]["result"]>;
   /**
@@ -128,7 +128,7 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   set_note_fields(params: ControlOperations["set_note_fields"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["set_note_fields"]["result"]>;
   /**
-   * Take a canvas note off a loaded stream's graph, as one transaction.
+   * Take a canvas note off a comp's graph, as one transaction.
    */
   remove_note(params: ControlOperations["remove_note"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["remove_note"]["result"]>;
   /**
@@ -136,7 +136,7 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   remove_group(params: ControlOperations["remove_group"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["remove_group"]["result"]>;
   /**
-   * Queue the open of a project: its streams are loaded running.
+   * Queue the open of a project: it is loaded, every comp of it, and runs.
    */
   open_project(params: ControlOperations["open_project"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["open_project"]["result"]>;
   /**
@@ -144,19 +144,19 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   reload_project(params: ControlOperations["reload_project"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["reload_project"]["result"]>;
   /**
-   * Queue the close of an open project: its streams are unloaded and stay closed until it is opened.
+   * Queue the close of an open project: it is unloaded and stays closed until it is opened.
    */
   close_project(params: ControlOperations["close_project"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["close_project"]["result"]>;
   /**
-   * Queue the removal of a project from the runtime: its streams are unloaded and their records forgotten.
+   * Queue the removal of a project from the runtime: it is unloaded and its record forgotten.
    */
   remove_project(params: ControlOperations["remove_project"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["remove_project"]["result"]>;
   /**
-   * Describe one stream action by its id: its state, its step and each stream it reached.
+   * Describe one project action by its id: its state, its step and the project it reached.
    */
   describe_project_action(params: ControlOperations["describe_project_action"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["describe_project_action"]["result"]>;
   /**
-   * Cancel one stream action that is still queued or under way.
+   * Cancel one project action that is still queued or under way.
    */
   cancel_project_action(params: ControlOperations["cancel_project_action"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["cancel_project_action"]["result"]>;
   /**
@@ -228,15 +228,15 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   replace_asset(params: ControlOperations["replace_asset"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["replace_asset"]["result"]>;
   /**
-   * Create a stream in a project, as one transaction.
+   * Create a comp in a project, as one transaction.
    */
   create_comp(params: ControlOperations["create_comp"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["create_comp"]["result"]>;
   /**
-   * Delete a stream from a project, as one transaction.
+   * Delete a comp from a project, as one transaction.
    */
   delete_comp(params: ControlOperations["delete_comp"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["delete_comp"]["result"]>;
   /**
-   * Set the name a stream is shown under, as one transaction.
+   * Set the name a comp is shown under, as one transaction.
    */
   set_comp_display_name(params: ControlOperations["set_comp_display_name"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["set_comp_display_name"]["result"]>;
   /**
@@ -256,7 +256,7 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   remove_dependency(params: ControlOperations["remove_dependency"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["remove_dependency"]["result"]>;
   /**
-   * Place an imported project's stream in a loaded stream's graph as a fragment node, as one transaction.
+   * Place an imported project's comp in a comp's graph as a fragment node, as one transaction.
    */
   use_dependency_comp(params: ControlOperations["use_dependency_comp"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["use_dependency_comp"]["result"]>;
   /**
@@ -280,7 +280,7 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   write_project_file(params: ControlOperations["write_project_file"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["write_project_file"]["result"]>;
   /**
-   * Check a project's code on disk without running a stream, answering each finding as data.
+   * Check a project's code on disk without running it, answering each finding as data.
    */
   check_project_code(params: ControlOperations["check_project_code"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["check_project_code"]["result"]>;
   /**
@@ -324,11 +324,11 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   close_viewer(params: ControlOperations["close_viewer"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["close_viewer"]["result"]>;
   /**
-   * Run a started stream's scaled clock at another scale from now on.
+   * Run a started project's scaled clock at another scale from now on.
    */
   set_project_clock_scale(params: ControlOperations["set_project_clock_scale"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["set_project_clock_scale"]["result"]>;
   /**
-   * Hold a loaded stream's time while every node keeps running, or release it.
+   * Hold an open project's time while every node keeps running, or release it.
    */
   set_project_time_held(params: ControlOperations["set_project_time_held"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["set_project_time_held"]["result"]>;
   /**
@@ -364,7 +364,7 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   on_input_value_changed(listener: (params: ControlNotifications["input_value_changed"]) => void): () => void;
   /**
-   * Hear each `project_action_changed` the connection is sent, checked against the contract; the returned function stops it. A stream action changed, which `describe_project_action` describes, or `missed`.
+   * Hear each `project_action_changed` the connection is sent, checked against the contract; the returned function stops it. A project action changed, which `describe_project_action` describes, or `missed`.
    */
   on_project_action_changed(listener: (params: ControlNotifications["project_action_changed"]) => void): () => void;
   /**

@@ -428,7 +428,7 @@ impl ValueInputsEmitted<'_> {
                     )
                 },
                 ValueInputChosenFrom::TheBundlesItsStreamDeclares => quote! {
-                    __streamlib_sdk::descriptors::the_choice_among_the_bundles_its_stream_declares::<
+                    __streamlib_sdk::descriptors::the_choice_among_the_bundles_its_project_declares::<
                         #value_type,
                     >()
                 },

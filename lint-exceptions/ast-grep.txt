@@ -55,7 +55,7 @@
 1 no-inline-test-module runtime/streamlib-api-server/src/loopback_http_listener.rs
 1 no-inline-test-module runtime/streamlib-api-server/src/mcp_project_change_feed.rs
 1 no-inline-test-module runtime/streamlib-api-server/src/mcp_stdio_upgrade.rs
-1 no-inline-test-module runtime/streamlib-api-server/src/mcp_stream_action_resources.rs
+1 no-inline-test-module runtime/streamlib-api-server/src/mcp_project_action_resources.rs
 1 no-inline-test-module runtime/streamlib-api-server/src/new_node_file_template.rs
 1 no-inline-test-module runtime/streamlib-api-server/src/project_node_types_followed_for_changes.rs
 1 no-inline-test-module runtime/streamlib-api-server/src/stream_graph_drops_raises_and_link_states.rs
@@ -188,7 +188,7 @@
 1 no-inline-test-module runtime/streamlib-engine/src/core/runtime/projects_and_their_venv/project_venv_sync_progress.rs
 1 no-inline-test-module runtime/streamlib-engine/src/core/runtime/streams_loaded_in_this_runtime/function_node_states_carried_across_loads.rs
 1 no-inline-test-module runtime/streamlib-engine/src/core/runtime/streams_loaded_in_this_runtime/local_node_type_registration.rs
-1 no-inline-test-module runtime/streamlib-engine/src/core/runtime/streams_loaded_in_this_runtime/project_stream_action_queue.rs
+1 no-inline-test-module runtime/streamlib-engine/src/core/runtime/streams_loaded_in_this_runtime/each_projects_action_queue.rs
 1 no-inline-test-module runtime/streamlib-engine/src/core/runtime/streams_loaded_in_this_runtime/stream_location_and_id.rs
 1 no-inline-test-module runtime/streamlib-engine/src/core/runtime/streams_loaded_in_this_runtime/stream_step_coordinator.rs
 1 no-inline-test-module runtime/streamlib-engine/src/core/shared_native_services.rs
@@ -334,7 +334,7 @@
 1 no-inline-test-module runtime/tatolab-cli/src/runtime_log_record_decoding_and_filters.rs
 1 no-inline-test-module runtime/tatolab-cli/src/runtime_logs_verb.rs
 1 no-inline-test-module runtime/tatolab-cli/src/runtime_observation_verbs.rs
-1 no-inline-test-module runtime/tatolab-cli/src/stream_actions_on_the_runtime.rs
+1 no-inline-test-module runtime/tatolab-cli/src/project_actions_on_the_runtime.rs
 1 no-inline-test-module runtime/tatolab-cli/src/stream_argument_resolution_through_the_listing.rs
 1 no-inline-test-module runtime/tatolab-cli/src/verb_output_table.rs
 1 no-inline-test-module runtime/tatolab-cli/src/verb_standard_output.rs

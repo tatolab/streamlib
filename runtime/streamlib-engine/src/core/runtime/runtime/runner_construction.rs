@@ -15,7 +15,7 @@ use crate::core::context::GpuContext;
 use crate::core::runtime::MachineName;
 use crate::core::runtime::RuntimeUniqueId;
 use crate::core::runtime::node_interpreters::node_interpreter_launch_record::RuntimeUnitPathTheHostHandsTheEngineOnce;
-use crate::core::runtime::streams_loaded_in_this_runtime::stream_actions_of_this_runtime::StreamActionsOfTheEngine;
+use crate::core::runtime::streams_loaded_in_this_runtime::project_actions_of_this_runtime::ProjectActionsOfTheEngine;
 use crate::core::{Error, Result};
 use crate::iceoryx2::Iceoryx2Node;
 
@@ -185,11 +185,11 @@ impl Runner {
                 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
                 process_logging_pathway_hold,
             }),
-            stream_actions: StreamActionsOfTheEngine::default(),
+            project_actions: ProjectActionsOfTheEngine::default(),
         });
         runner
-            .stream_actions
-            .stream_action_queue_of_each_project
+            .project_actions
+            .project_action_queue_of_each_project
             .run_every_action_on(Arc::downgrade(&runner));
         Ok(runner)
     }

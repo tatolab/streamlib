@@ -207,7 +207,7 @@ async fn a_graph_generator_seeds_a_stream_create_stream_just_made() {
     )
     .await
     .expect("the stream is created");
-    let load_of_the_created_stream = the_stream_action_once_finished(
+    let load_of_the_created_stream = the_project_action_once_finished(
         &engine.operations_on_the_loaded_streams(),
         created["action"]
             .as_str()

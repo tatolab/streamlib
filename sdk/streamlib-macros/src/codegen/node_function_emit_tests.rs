@@ -140,7 +140,7 @@ fn a_value_input_chosen_from_a_list_is_declared_with_the_list() {
             execution = reactive,
             input("format", value = String, default = "a", options = ["a", "b"]),
             input("bundle_type", value = Option<PinType>, default = None,
-                  among_the_bundles_its_stream_declares = true),
+                  among_the_bundles_its_project_declares = true),
         },
         quote! {
             fn a_node(
@@ -159,7 +159,7 @@ fn a_value_input_chosen_from_a_list_is_declared_with_the_list() {
     );
     assert!(
         rendered.contains(
-            "the_input_taking_no_wire(\"bundle_type\",\"\",__streamlib_sdk::descriptors::the_choice_among_the_bundles_its_stream_declares::<Option<PinType>,>(),"
+            "the_input_taking_no_wire(\"bundle_type\",\"\",__streamlib_sdk::descriptors::the_choice_among_the_bundles_its_project_declares::<Option<PinType>,>(),"
         ),
         "{rendered}"
     );

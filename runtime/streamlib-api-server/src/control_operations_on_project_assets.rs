@@ -11,7 +11,7 @@ use std::sync::Arc;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as STANDARD_BASE64;
 use streamlib::sdk::error::Result as StreamlibResult;
-use streamlib::sdk::runtime::{OperationsOnTheStreamsLoadedInThisRuntime, StreamActionQueued};
+use streamlib::sdk::runtime::{OperationsOnTheStreamsLoadedInThisRuntime, ProjectActionQueued};
 use streamlib_asset_media_facts::{
     AssetMediaFactsCacheOfAProject, AssetMediaFactsCachedInTheProject,
 };
@@ -558,7 +558,7 @@ impl ControlOperationDispatcher {
             .await?;
         if let Some(transaction) = transaction_applied_now {
             let loads_queued = self
-                .a_stream_action_off_the_async_runtime(move |operations_on_the_loaded_streams| {
+                .a_project_action_off_the_async_runtime(move |operations_on_the_loaded_streams| {
                     bring_the_loaded_streams_in_line_with_the_stream_documents_of(
                         operations_on_the_loaded_streams,
                         project,
@@ -591,7 +591,7 @@ pub(crate) fn bring_the_loaded_streams_in_line_with_the_stream_documents_of(
     project: Uuid,
     project_directory: &Path,
     transaction: &ProjectTransaction,
-) -> StreamlibResult<Vec<StreamActionQueued>> {
+) -> StreamlibResult<Vec<ProjectActionQueued>> {
     let mut comp_changed = None;
     for operation in &transaction.operations {
         match operation {

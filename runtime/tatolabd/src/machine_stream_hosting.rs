@@ -17,8 +17,8 @@ use streamlib::sdk::logging::PrettyLogMirrorStandardStream;
 use streamlib::sdk::runtime::{
     ArmedEngineTeardownWatchdog, DescriptionOfTheAbandonedNodeThreads,
     EXIT_STATUS_OF_A_TEARDOWN_THE_WATCHDOG_ENDED, HowALoadedStreamEnded,
-    HowThePreviousRuntimeRunEnded, LoadedStreamInThisRuntime, OpenDescriptorSoftLimitRaise, Runner,
-    RunnerConstructionOptions, RuntimeRunInProgressRecord, StreamActionQueued,
+    HowThePreviousRuntimeRunEnded, LoadedStreamInThisRuntime, OpenDescriptorSoftLimitRaise,
+    ProjectActionQueued, Runner, RunnerConstructionOptions, RuntimeRunInProgressRecord,
     note_what_the_engine_teardown_is_waiting_on,
     raise_the_open_descriptor_soft_limit_to_its_ceiling,
 };
@@ -28,11 +28,11 @@ use streamlib_runtime_client_contract::tatolab_state_directory::TatolabStateDire
 use crate::loopback_http_listener_of_this_runtime::serve_the_loopback_http_listener_of_this_runtime;
 use crate::refusal_on_standard_error::{EXIT_STATUS_OF_A_REFUSAL, write_refusal_to_standard_error};
 
-/// How long the end of the run waits for a stream action the local API began —
+/// How long the end of the run waits for a project action the local API began —
 /// a load the machine shutdown is giving up — to hand the engine back. Each
 /// such action observes the shutdown within its own poll interval and kills
 /// what it started.
-const STREAM_ACTIONS_IN_FLIGHT_RETURN_BUDGET: Duration = Duration::from_secs(10);
+const PROJECT_ACTIONS_IN_FLIGHT_RETURN_BUDGET: Duration = Duration::from_secs(10);
 
 /// The most pages one browser host process renders before the next page goes
 /// to a further one: every page's raster and compositing runs on its CEF GPU
@@ -231,7 +231,7 @@ pub(crate) fn host_the_machines_streams_until_a_machine_shutdown(
             "the runtime cannot record streams: {stream_records_refusal}"
         ));
     }
-    engine.finish_the_pending_stream_actions_a_crash_left();
+    engine.finish_the_pending_project_actions_a_crash_left();
     engine.count_the_previous_runtime_runs_end_against_the_recorded_streams(
         how_the_previous_run_ended,
     );
@@ -271,11 +271,11 @@ pub(crate) fn host_the_machines_streams_until_a_machine_shutdown(
             // Inside the run: a load the local API began gives itself up only
             // on reading the machine's shutdown, which the run's end clears.
             if !engine.wait_until_this_reference_alone_holds_the_engine(
-                STREAM_ACTIONS_IN_FLIGHT_RETURN_BUDGET,
+                PROJECT_ACTIONS_IN_FLIGHT_RETURN_BUDGET,
             ) {
                 tracing::warn!(
-                    "a stream action the local API began still held the engine \
-                     {STREAM_ACTIONS_IN_FLIGHT_RETURN_BUDGET:?} after it stopped serving"
+                    "a project action the local API began still held the engine \
+                     {PROJECT_ACTIONS_IN_FLIGHT_RETURN_BUDGET:?} after it stopped serving"
                 );
             }
             // Inside the run, so a second interrupt still forces every
@@ -327,7 +327,7 @@ fn log_the_open_descriptor_soft_limit_raise(raise: &OpenDescriptorSoftLimitRaise
 
 /// One line once the start's re-loads are queued, naming each action; the
 /// engine has already logged the reason for each record it skipped.
-fn log_the_reloads_queued_at_the_start(reloads: &[StreamActionQueued]) {
+fn log_the_reloads_queued_at_the_start(reloads: &[ProjectActionQueued]) {
     let actions: Vec<&str> = reloads
         .iter()
         .map(|reload| reload.action_id.as_str())

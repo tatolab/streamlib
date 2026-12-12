@@ -300,14 +300,14 @@ async fn the_graph_resource_renders_every_stream() {
 }
 
 /// The instructions an agent reads before its first call say both ends of a
-/// link are in the stream `connect` names, and how a stream reads another
-/// stream's port.
+/// link are in the comp `connect` names, and how a project reads another
+/// project's port.
 #[test]
-fn the_instructions_say_both_ends_of_a_connect_are_in_its_stream_and_name_the_track_receive() {
+fn the_instructions_say_both_ends_of_a_connect_are_in_its_comp_and_name_the_track_receive() {
     let instructions = crate::mcp::LOCAL_API_MCP_SERVER_INSTRUCTIONS;
     for said in [
-        "Both ends of a link are ports in the one stream it names",
-        "a stream reads another stream's port at a MoQ relay through a MoqTrackReceive node",
+        "Both ends of a link are ports in the one comp it names",
+        "a project reads another project's port at a MoQ relay through a MoqTrackReceive node",
     ] {
         assert!(
             instructions.contains(said),

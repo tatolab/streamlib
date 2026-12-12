@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The MCP resources the runtime serves beside its tools: its live graph and the
-//! stream actions under way, each rendered at the moment it is read.
+//! project actions under way, each rendered at the moment it is read.
 //!
 //! Each is read-only. The graph is the `graph` operation's answer without a
 //! stream.
@@ -28,7 +28,7 @@ pub(crate) fn resources_list_result() -> ListResourcesResult {
             .with_title("Live graph")
             .with_description("Every loaded stream's running graph as the `graph` tool returns it without `stream`: `machine`, this machine's name, and under `streams` each stream's nodes by name with their types, ports, input values and state, and its links with their state.")
             .with_mime_type(JSON_RESOURCE_MIME_TYPE),
-        crate::mcp_stream_action_resources::stream_actions_under_way_resource(),
+        crate::mcp_project_action_resources::project_actions_under_way_resource(),
     ])
 }
 

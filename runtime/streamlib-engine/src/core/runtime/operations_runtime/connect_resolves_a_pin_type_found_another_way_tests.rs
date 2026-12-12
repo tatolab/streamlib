@@ -206,7 +206,7 @@ fn register_the_fixture_node_types() {
                                 },
                                 a_note(),
                             ],
-                            among_the_bundles_its_stream_declares: false,
+                            among_the_bundles_its_project_declares: false,
                         }),
                     )
                     .with_input_mode(NodeInputMode::HandedToItsNode)

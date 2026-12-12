@@ -4,10 +4,10 @@
 use super::*;
 
 impl Runner {
-    /// The next stream action id of this runtime.
-    pub(super) fn next_stream_action_id(&self) -> String {
-        self.stream_actions
-            .stream_action_queue_of_each_project
+    /// The next project action id of this runtime.
+    pub(super) fn next_project_action_id(&self) -> String {
+        self.project_actions
+            .project_action_queue_of_each_project
             .next_action_id(
                 self.engine_resources_shared_by_every_stream
                     .runtime_id
@@ -15,46 +15,48 @@ impl Runner {
             )
     }
 
-    /// How the running stream action `action_id` reports its progress, it
+    /// How the running project action `action_id` reports its progress, it
     /// marked in progress.
-    pub(super) fn progress_of_the_stream_action(
+    pub(super) fn progress_of_the_project_action(
         &self,
         action_id: &str,
-    ) -> StreamActionProgress<'_> {
-        let progress = StreamActionProgress::of_the_stream_action(
-            &self.stream_actions.stream_action_queue_of_each_project,
+    ) -> ProjectActionProgress<'_> {
+        let progress = ProjectActionProgress::of_the_project_action(
+            &self.project_actions.project_action_queue_of_each_project,
             action_id,
         );
         progress.has_begun();
         progress
     }
 
-    /// The stream action `action_id`, refused when the engine never held it or
+    /// The project action `action_id`, refused when the engine never held it or
     /// let it go among its project's older finished actions; its records stay
     /// in the project's log.
     pub fn describe_project_action(&self, action_id: &str) -> Result<ProjectLifecycleAction> {
-        self.stream_actions
-            .stream_action_queue_of_each_project
-            .held_stream_action(action_id)
-            .ok_or_else(|| a_stream_action_not_held(action_id))
+        self.project_actions
+            .project_action_queue_of_each_project
+            .held_project_action(action_id)
+            .ok_or_else(|| a_project_action_not_held(action_id))
     }
 
-    /// Every queued or running stream action, the earliest queued first.
-    pub fn stream_actions_under_way(&self) -> Vec<ProjectLifecycleAction> {
-        self.stream_actions
-            .stream_action_queue_of_each_project
+    /// Every queued or running project action, the earliest queued first.
+    pub fn project_actions_under_way(&self) -> Vec<ProjectLifecycleAction> {
+        self.project_actions
+            .project_action_queue_of_each_project
             .actions_under_way()
     }
 
-    /// Receive the id of each stream action as it is queued or changes — its state, its step,
+    /// Receive the id of each project action as it is queued or changes — its state, its step,
     /// its streams or its venv sync — from now on.
-    pub fn listen_for_each_stream_action_change(&self) -> tokio::sync::broadcast::Receiver<String> {
-        self.stream_actions
-            .stream_action_queue_of_each_project
-            .listen_for_each_stream_action_change()
+    pub fn listen_for_each_project_action_change(
+        &self,
+    ) -> tokio::sync::broadcast::Receiver<String> {
+        self.project_actions
+            .project_action_queue_of_each_project
+            .listen_for_each_project_action_change()
     }
 
-    /// Cancel the stream action `action_id`. One still queued is dropped,
+    /// Cancel the project action `action_id`. One still queued is dropped,
     /// its pending marks taken off its streams' records, and finished
     /// canceled. A running load stops at the step it is on and
     /// finishes canceled once it sees the cancel: a stream it was loading is
@@ -63,20 +65,20 @@ impl Runner {
     /// short, and for an action already finished or not held.
     pub fn cancel_project_action(&self, action_id: &str) -> Result<ProjectLifecycleAction> {
         let canceled = self
-            .stream_actions
-            .stream_action_queue_of_each_project
-            .cancel_the_stream_action(action_id, refuse_the_cancel_of_a_running_unload)?;
+            .project_actions
+            .project_action_queue_of_each_project
+            .cancel_the_project_action(action_id, refuse_the_cancel_of_a_running_unload)?;
         let action = match canceled {
-            StreamActionCancelOutcome::DroppedFromItsQueue(action) => {
+            ProjectActionCancelOutcome::DroppedFromItsQueue(action) => {
                 for stream in &action.streams {
-                    self.finish_the_pending_stream_action_on_the_record(
+                    self.finish_the_pending_project_action_on_the_record(
                         &stream.stream_id,
                         action_id,
                     );
                 }
                 action
             }
-            StreamActionCancelOutcome::AskedOfTheRunningAction(action) => action,
+            ProjectActionCancelOutcome::AskedOfTheRunningAction(action) => action,
         };
         ProjectLogRouteEntry::for_the_project_in(
             &action.project_directory,
@@ -87,7 +89,7 @@ impl Runner {
         )
         .run_entered(|| {
             tracing::info!(
-                "the stream action {action_id} ({}) was asked to cancel while {}",
+                "the project action {action_id} ({}) was asked to cancel while {}",
                 action.kind.as_str(),
                 action.state.as_str()
             )
@@ -106,14 +108,14 @@ impl Runner {
     ) {
         let mut streams_an_earlier_action_works_on: Vec<String> = Vec::new();
         for action in self
-            .stream_actions
-            .stream_action_queue_of_each_project
+            .project_actions
+            .project_action_queue_of_each_project
             .actions_under_way()
         {
             if !action.kind.works_on_its_projects_streams() {
                 continue;
             }
-            let working_on_it = StreamActionWorkingOnAStream {
+            let working_on_it = ProjectActionWorkingOnAStream {
                 action_id: action.action_id.clone(),
                 step: action.step,
             };
@@ -178,7 +180,7 @@ impl Runner {
                             action.kind,
                             listing.condition.clone(),
                         );
-                        listing.stream_action_under_way = Some(working_on_it.clone());
+                        listing.project_action_under_way = Some(working_on_it.clone());
                     }
                     None => listings.push(OpenProjectListing {
                         stream_id,
@@ -192,7 +194,7 @@ impl Runner {
                             ProjectConditionOnTheWire::healthy(ProjectLoadOnTheWire::NotLoaded),
                         ),
                         capture_devices_whose_access_was_never_asked_for: Vec::new(),
-                        stream_action_under_way: Some(working_on_it.clone()),
+                        project_action_under_way: Some(working_on_it.clone()),
                         stream_time_held: false,
                     }),
                 }

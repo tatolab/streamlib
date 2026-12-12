@@ -472,9 +472,9 @@ impl ControlOperationDispatcher {
         else {
             return;
         };
-        let mut stream_action_changes = self
+        let mut project_action_changes = self
             .operations_on_the_loaded_streams
-            .listen_for_each_stream_action_change();
+            .listen_for_each_project_action_change();
         let queued = match self
             .operations_on_the_loaded_streams
             .make_the_projects_venv_current(&project_directory)
@@ -493,7 +493,7 @@ impl ControlOperationDispatcher {
         let project_repositories = Arc::clone(&self.project_repositories);
         tokio::spawn(async move {
             loop {
-                match stream_action_changes.recv().await {
+                match project_action_changes.recv().await {
                     Ok(changed_action_id) if changed_action_id != queued.action_id => continue,
                     Ok(_) | Err(RecvError::Lagged(_)) => {}
                     Err(RecvError::Closed) => return,

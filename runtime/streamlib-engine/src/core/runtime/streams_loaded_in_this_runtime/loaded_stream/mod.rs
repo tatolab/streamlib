@@ -28,7 +28,7 @@ use crate::core::pubsub::{EventListener, LoadedStreamIdentity, PUBSUB, RuntimeEv
 use crate::core::runtime::node_interpreters::node_interpreter_launch_record::NodeInterpreterLaunchRecordOfOneStream;
 use crate::core::runtime::runtime::EngineResourcesSharedByEveryStream;
 use crate::core::runtime::streams_loaded_in_this_runtime::graph_change_listener::GraphChangeListener;
-use crate::core::runtime::streams_loaded_in_this_runtime::stream_actions_of_this_runtime::LoadedStreamHolding;
+use crate::core::runtime::streams_loaded_in_this_runtime::project_actions_of_this_runtime::LoadedStreamHolding;
 use crate::core::runtime::streams_loaded_in_this_runtime::stream_step_coordinator::{
     StepLedgerReading, StreamStepCoordinatorOfOneStream,
 };

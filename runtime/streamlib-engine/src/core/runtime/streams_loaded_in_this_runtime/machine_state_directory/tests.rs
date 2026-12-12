@@ -80,7 +80,7 @@ fn a_record_of_schema_8_or_earlier_is_read_as_an_earlier_runtimes() {
                 "stopped": false,
                 "failed_because": null,
                 "runtime_crashes_in_a_row_implicating_it": 0,
-                "pending_stream_actions": [],
+                "pending_project_actions": [],
             }))
             .unwrap(),
         )
@@ -141,11 +141,11 @@ fn a_failure_reads_back_with_its_kind_and_one_recorded_before_kinds_reads_as_a_r
     for kind in [
         ProjectFailureKind::ProjectVenvNotMade,
         ProjectFailureKind::LoadRefused,
-        ProjectFailureKind::StreamShuttingDown,
+        ProjectFailureKind::ProjectShuttingDown,
         ProjectFailureKind::GraphEditsHeldOpen,
         ProjectFailureKind::GpuContextNotMade,
-        ProjectFailureKind::StreamClockNotRunnable,
-        ProjectFailureKind::StreamClockBoardNotMade,
+        ProjectFailureKind::ProjectClockNotRunnable,
+        ProjectFailureKind::ProjectClockBoardNotMade,
         ProjectFailureKind::GraphCompileFailed,
         ProjectFailureKind::StepCoordinatorNotStarted,
         ProjectFailureKind::NodeTypeNotDescribed,
@@ -203,8 +203,8 @@ fn a_record_whose_start_was_refused_starts_again_by_itself_until_its_project_clo
     for kind in [
         ProjectFailureKind::GraphEditsHeldOpen,
         ProjectFailureKind::GpuContextNotMade,
-        ProjectFailureKind::StreamClockNotRunnable,
-        ProjectFailureKind::StreamClockBoardNotMade,
+        ProjectFailureKind::ProjectClockNotRunnable,
+        ProjectFailureKind::ProjectClockBoardNotMade,
         ProjectFailureKind::GraphCompileFailed,
         ProjectFailureKind::StepCoordinatorNotStarted,
     ] {
@@ -217,7 +217,7 @@ fn a_record_whose_start_was_refused_starts_again_by_itself_until_its_project_clo
     for kind in [
         ProjectFailureKind::ProjectVenvNotMade,
         ProjectFailureKind::LoadRefused,
-        ProjectFailureKind::StreamShuttingDown,
+        ProjectFailureKind::ProjectShuttingDown,
         ProjectFailureKind::NodeTypeNotDescribed,
         ProjectFailureKind::LinkRefused,
         ProjectFailureKind::KeepsCrashingTheRuntime,
@@ -237,9 +237,9 @@ fn a_record_whose_start_was_refused_starts_again_by_itself_until_its_project_clo
     let mut closed = refused();
     closed.mark_closed();
     let mut closing = refused();
-    closing.queue_the_pending_stream_action("action-1", PendingStreamActionKind::Close);
+    closing.queue_the_pending_project_action("action-1", PendingProjectActionKind::Close);
     let mut being_removed = refused();
-    being_removed.queue_the_pending_stream_action("action-2", PendingStreamActionKind::Remove);
+    being_removed.queue_the_pending_project_action("action-2", PendingProjectActionKind::Remove);
     for record in [&closing, &being_removed] {
         assert!(
             record.waits_to_start_again(),
@@ -276,7 +276,7 @@ fn a_record_holds_its_id_and_location_under_the_current_schema_and_no_display_na
     let written = serde_json::to_value(&record).unwrap();
 
     assert_eq!(written["schema_version"], STREAM_RECORD_SCHEMA_VERSION);
-    assert_eq!(written["pending_stream_actions"], serde_json::json!([]));
+    assert_eq!(written["pending_project_actions"], serde_json::json!([]));
     assert_eq!(written["stream_id"], record.stream_id);
     assert_eq!(
         written["location"],
@@ -379,9 +379,9 @@ fn updates_from_many_threads_each_keep_what_the_others_changed() {
             scope.spawn(move || {
                 records
                     .change_the_record(&stream_id, |recorded| {
-                        recorded.queue_the_pending_stream_action(
+                        recorded.queue_the_pending_project_action(
                             &format!("R-{action_number}"),
-                            PendingStreamActionKind::Close,
+                            PendingProjectActionKind::Close,
                         );
                     })
                     .unwrap();
@@ -393,7 +393,7 @@ fn updates_from_many_threads_each_keep_what_the_others_changed() {
     else {
         panic!("the record is gone");
     };
-    assert_eq!(updated.pending_stream_actions.len(), 16);
+    assert_eq!(updated.pending_project_actions.len(), 16);
 }
 
 #[test]
@@ -401,7 +401,8 @@ fn a_loads_record_keeps_the_pending_actions_queued_while_it_loaded() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let records = StreamRecordsInTheStateDirectory::open(state_directory.path()).unwrap();
     let mut renamed_while_it_loaded = a_record_of("camera-app", "preview");
-    renamed_while_it_loaded.queue_the_pending_stream_action("R-3", PendingStreamActionKind::Close);
+    renamed_while_it_loaded
+        .queue_the_pending_project_action("R-3", PendingProjectActionKind::Close);
     records.write(&renamed_while_it_loaded).unwrap();
     let mut what_the_load_made = a_record_of("camera-app", "preview");
     what_the_load_made.failed_because = Some("it raised".to_string());
@@ -412,8 +413,8 @@ fn a_loads_record_keeps_the_pending_actions_queued_while_it_loaded() {
 
     assert_eq!(written.failed_because.as_deref(), Some("it raised"));
     assert_eq!(
-        written.pending_stream_actions,
-        renamed_while_it_loaded.pending_stream_actions
+        written.pending_project_actions,
+        renamed_while_it_loaded.pending_project_actions
     );
     assert_eq!(
         records.read(&written.stream_id).unwrap(),
@@ -473,7 +474,7 @@ fn a_record_an_earlier_runtime_wrote_paused_or_stopped_reads_back_running() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let records = StreamRecordsInTheStateDirectory::open(state_directory.path()).unwrap();
     let mut record = a_record_of("camera-app", "preview");
-    record.queue_the_pending_stream_action("R-2", PendingStreamActionKind::Remove);
+    record.queue_the_pending_project_action("R-2", PendingProjectActionKind::Remove);
 
     let read_back = read_back_as_written_with(
         &records,
@@ -481,7 +482,7 @@ fn a_record_an_earlier_runtime_wrote_paused_or_stopped_reads_back_running() {
         serde_json::json!({
             "paused": true,
             "stopped": true,
-            "pending_stream_actions": [
+            "pending_project_actions": [
                 { "action_id": "R-1", "kind": "stop" },
                 { "action_id": "R-2", "kind": "remove" },
             ],
@@ -521,13 +522,13 @@ fn a_record_this_runtime_writes_carries_no_pause_and_no_stop() {
 #[test]
 fn a_pending_close_records_a_record_closed_until_its_action_finishes_it() {
     let mut record = a_record_of("camera-app", "preview");
-    assert!(!record.is_closed_once_its_pending_stream_actions_run());
+    assert!(!record.is_closed_once_its_pending_project_actions_run());
 
-    record.queue_the_pending_stream_action("R-1", PendingStreamActionKind::Close);
-    assert!(record.is_closed_once_its_pending_stream_actions_run());
-    record.finish_the_pending_stream_action("R-1");
-    assert!(!record.is_closed_once_its_pending_stream_actions_run());
-    assert!(record.pending_stream_actions.is_empty());
+    record.queue_the_pending_project_action("R-1", PendingProjectActionKind::Close);
+    assert!(record.is_closed_once_its_pending_project_actions_run());
+    record.finish_the_pending_project_action("R-1");
+    assert!(!record.is_closed_once_its_pending_project_actions_run());
+    assert!(record.pending_project_actions.is_empty());
 }
 
 #[test]

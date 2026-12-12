@@ -27,8 +27,8 @@ use crate::core::nodes::InstalledModuleOfANodeType;
 use crate::core::pubsub::LoadedStreamIdentity;
 use crate::core::runtime::operations::RuntimeOperations;
 use crate::core::runtime::{
-    CreateProjectRequest, MachineName, OpenProjectListing, ProjectCreationQueued,
-    ProjectLifecycleAction, ProjectOpenOrReloadRequest, Runner, StreamActionQueued,
+    CreateProjectRequest, MachineName, OpenProjectListing, ProjectActionQueued,
+    ProjectCreationQueued, ProjectLifecycleAction, ProjectOpenOrReloadRequest, Runner,
     StreamsToReadOrEdit,
 };
 
@@ -37,7 +37,7 @@ use crate::core::runtime::{
 /// actions.
 ///
 /// `open_project`, `reload_project`, `close_project` and `remove_project` answer at once, their
-/// actions running on the project's stream action queue; every
+/// actions running on the project's project action queue; every
 /// other call may block on the stream table, so the local API calls each from a
 /// blocking task.
 ///
@@ -126,19 +126,19 @@ pub trait OperationsOnTheStreamsLoadedInThisRuntime: Send + Sync {
     fn ids_of_the_loaded_streams(&self) -> Vec<String>;
 
     /// [`Runner::open_project`].
-    fn open_project(&self, request: ProjectOpenOrReloadRequest) -> Result<StreamActionQueued>;
+    fn open_project(&self, request: ProjectOpenOrReloadRequest) -> Result<ProjectActionQueued>;
 
     /// [`Runner::reload_project`].
-    fn reload_project(&self, request: ProjectOpenOrReloadRequest) -> Result<StreamActionQueued>;
+    fn reload_project(&self, request: ProjectOpenOrReloadRequest) -> Result<ProjectActionQueued>;
 
     /// [`Runner::close_project`].
-    fn close_project(&self, project_directory: &Path) -> Result<StreamActionQueued>;
+    fn close_project(&self, project_directory: &Path) -> Result<ProjectActionQueued>;
 
     /// [`Runner::make_the_projects_venv_current`].
     fn make_the_projects_venv_current(
         &self,
         project_directory: &Path,
-    ) -> Result<StreamActionQueued>;
+    ) -> Result<ProjectActionQueued>;
 
     /// [`Runner::create_project`].
     fn create_project(&self, request: CreateProjectRequest) -> Result<ProjectCreationQueued>;
@@ -152,11 +152,11 @@ pub trait OperationsOnTheStreamsLoadedInThisRuntime: Send + Sync {
     /// [`Runner::cancel_project_action`].
     fn cancel_project_action(&self, action_id: &str) -> Result<ProjectLifecycleAction>;
 
-    /// [`Runner::stream_actions_under_way`].
-    fn stream_actions_under_way(&self) -> Vec<ProjectLifecycleAction>;
+    /// [`Runner::project_actions_under_way`].
+    fn project_actions_under_way(&self) -> Vec<ProjectLifecycleAction>;
 
-    /// [`Runner::listen_for_each_stream_action_change`].
-    fn listen_for_each_stream_action_change(&self) -> tokio::sync::broadcast::Receiver<String>;
+    /// [`Runner::listen_for_each_project_action_change`].
+    fn listen_for_each_project_action_change(&self) -> tokio::sync::broadcast::Receiver<String>;
 
     /// [`Runner::forget_the_stream_of_a_deleted_stream_asset`].
     fn forget_the_stream_of_a_deleted_stream_asset(
@@ -166,10 +166,10 @@ pub trait OperationsOnTheStreamsLoadedInThisRuntime: Send + Sync {
     ) -> Result<Option<String>>;
 
     /// [`Runner::remove_project`].
-    fn remove_project(&self, project_directory: &Path) -> Result<StreamActionQueued>;
+    fn remove_project(&self, project_directory: &Path) -> Result<ProjectActionQueued>;
 
     /// [`Runner::delete_project`].
-    fn delete_project(&self, project_directory: &Path) -> Result<StreamActionQueued>;
+    fn delete_project(&self, project_directory: &Path) -> Result<ProjectActionQueued>;
 
     /// [`Runner::show_the_stream_of_a_stream_asset_under`].
     fn show_the_stream_of_a_stream_asset_under(
@@ -184,13 +184,13 @@ pub trait OperationsOnTheStreamsLoadedInThisRuntime: Send + Sync {
         &self,
         project_directory: &Path,
         stream_asset: Uuid,
-    ) -> Option<StreamActionQueued>;
+    ) -> Option<ProjectActionQueued>;
 
     /// [`Runner::bring_the_streams_the_project_runs_as_its_own_in_line_with_what_it_places`].
     fn bring_the_streams_the_project_runs_as_its_own_in_line_with_what_it_places(
         &self,
         project_directory: &Path,
-    ) -> Option<StreamActionQueued>;
+    ) -> Option<ProjectActionQueued>;
 
     /// [`Runner::list_open_projects`].
     fn list_open_projects(&self) -> Vec<OpenProjectListing>;
@@ -340,22 +340,22 @@ impl OperationsOnTheStreamsLoadedInThisRuntime for Runner {
         Runner::ids_of_the_loaded_streams(self)
     }
 
-    fn open_project(&self, request: ProjectOpenOrReloadRequest) -> Result<StreamActionQueued> {
+    fn open_project(&self, request: ProjectOpenOrReloadRequest) -> Result<ProjectActionQueued> {
         Runner::open_project(self, request)
     }
 
-    fn reload_project(&self, request: ProjectOpenOrReloadRequest) -> Result<StreamActionQueued> {
+    fn reload_project(&self, request: ProjectOpenOrReloadRequest) -> Result<ProjectActionQueued> {
         Runner::reload_project(self, request)
     }
 
-    fn close_project(&self, project_directory: &Path) -> Result<StreamActionQueued> {
+    fn close_project(&self, project_directory: &Path) -> Result<ProjectActionQueued> {
         Runner::close_project(self, project_directory)
     }
 
     fn make_the_projects_venv_current(
         &self,
         project_directory: &Path,
-    ) -> Result<StreamActionQueued> {
+    ) -> Result<ProjectActionQueued> {
         Runner::make_the_projects_venv_current(self, project_directory)
     }
 
@@ -374,12 +374,12 @@ impl OperationsOnTheStreamsLoadedInThisRuntime for Runner {
         Runner::cancel_project_action(self, action_id)
     }
 
-    fn stream_actions_under_way(&self) -> Vec<ProjectLifecycleAction> {
-        Runner::stream_actions_under_way(self)
+    fn project_actions_under_way(&self) -> Vec<ProjectLifecycleAction> {
+        Runner::project_actions_under_way(self)
     }
 
-    fn listen_for_each_stream_action_change(&self) -> tokio::sync::broadcast::Receiver<String> {
-        Runner::listen_for_each_stream_action_change(self)
+    fn listen_for_each_project_action_change(&self) -> tokio::sync::broadcast::Receiver<String> {
+        Runner::listen_for_each_project_action_change(self)
     }
 
     fn forget_the_stream_of_a_deleted_stream_asset(
@@ -390,7 +390,7 @@ impl OperationsOnTheStreamsLoadedInThisRuntime for Runner {
         Runner::forget_the_stream_of_a_deleted_stream_asset(self, project, stream_asset)
     }
 
-    fn remove_project(&self, project_directory: &Path) -> Result<StreamActionQueued> {
+    fn remove_project(&self, project_directory: &Path) -> Result<ProjectActionQueued> {
         Runner::remove_project(self, project_directory)
     }
 
@@ -407,21 +407,21 @@ impl OperationsOnTheStreamsLoadedInThisRuntime for Runner {
         &self,
         project_directory: &Path,
         stream_asset: Uuid,
-    ) -> Option<StreamActionQueued> {
+    ) -> Option<ProjectActionQueued> {
         Runner::load_the_stream_of_a_created_stream_asset(self, project_directory, stream_asset)
     }
 
     fn bring_the_streams_the_project_runs_as_its_own_in_line_with_what_it_places(
         &self,
         project_directory: &Path,
-    ) -> Option<StreamActionQueued> {
+    ) -> Option<ProjectActionQueued> {
         Runner::bring_the_streams_the_project_runs_as_its_own_in_line_with_what_it_places(
             self,
             project_directory,
         )
     }
 
-    fn delete_project(&self, project_directory: &Path) -> Result<StreamActionQueued> {
+    fn delete_project(&self, project_directory: &Path) -> Result<ProjectActionQueued> {
         Runner::delete_project(self, project_directory)
     }
 

@@ -35,7 +35,7 @@ async fn the_run_over_the_connection_once_finished(
         .await,
     )
     .expect("a run of a project is queued");
-    the_stream_action_once_finished(
+    the_project_action_once_finished(
         operations_on_the_loaded_streams,
         queued["action"].as_str().expect("the action's id"),
     )
@@ -112,7 +112,7 @@ async fn an_open_project_end_to_end_outlives_its_connection_through_close_open_a
         ),
     ] {
         let queued = call(tool_name, arguments).await.unwrap();
-        let finished = the_stream_action_once_finished(
+        let finished = the_project_action_once_finished(
             &operations_on_the_loaded_streams,
             queued["action"].as_str().unwrap(),
         )

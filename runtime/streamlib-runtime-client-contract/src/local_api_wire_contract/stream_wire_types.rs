@@ -52,7 +52,7 @@ pub struct ListOpenProjectsToolResultProject {
     /// for its access — the runtime re-loaded it on its own at its start — once each; a
     /// `close_project` then `open_project` of its project asks. Empty when it is not loaded.
     pub capture_devices_whose_access_was_never_asked_for: Vec<CaptureDeviceOnTheWire>,
-    /// The stream action preparing it, as `describe_project_action` takes it; `null` unless it
+    /// The project action preparing it, as `describe_project_action` takes it; `null` unless it
     /// is `preparing`.
     pub action: Option<String>,
     /// The step that action is on; `null` while it waits in its project's queue, and unless the
@@ -98,9 +98,9 @@ pub enum ListedProjectState {
     Closed,
     /// Skipped at the runtime's start until a `reload_project` of its project retries it.
     Failed,
-    /// A stream action of its project that loads it is queued or under way on it.
+    /// A project action of its project that loads it is queued or under way on it.
     Preparing,
-    /// A stream action of its project that unloads it — a close, a removal or a delete — is
+    /// A project action of its project that unloads it — a close, a removal or a delete — is
     /// queued or under way on it.
     Closing,
 }
@@ -124,7 +124,7 @@ impl std::fmt::Display for ListedProjectState {
     }
 }
 
-/// The result of `open_project`, `reload_project` and `close_project`: the stream action each
+/// The result of `open_project`, `reload_project` and `close_project`: the project action each
 /// queued on the project's queue.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
@@ -135,7 +135,7 @@ pub struct ProjectActionQueuedToolResult {
     pub project_directory: PathBuf,
 }
 
-/// What a stream action does.
+/// What a project action does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
@@ -156,7 +156,7 @@ pub enum ProjectActionKindOnTheWire {
     MakeVenvCurrent,
 }
 
-/// Where a stream action is in its life.
+/// Where a project action is in its life.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
@@ -187,7 +187,7 @@ impl ProjectActionStateOnTheWire {
     }
 }
 
-/// The step a running stream action is on.
+/// The step a running project action is on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
@@ -325,7 +325,7 @@ pub enum ProjectVenvSyncPackageStateOnTheWire {
     Uninstalled,
 }
 
-/// The resource `streamlib://stream-actions`: every stream action queued or under way.
+/// The resource `streamlib://project-actions`: every project action queued or under way.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct ProjectActionsUnderWayResourceContents {

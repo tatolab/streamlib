@@ -76,6 +76,6 @@ pub use port_stream_facts::{
 };
 pub use value_input_declaration::{
     ValueInputChoosingAPinType, ValueInputChosenFromOptions, ValueInputPinType,
-    the_choice_among_the_bundles_its_stream_declares, the_input_taking_no_wire,
+    the_choice_among_the_bundles_its_project_declares, the_input_taking_no_wire,
     the_menu_of_a_value_input,
 };

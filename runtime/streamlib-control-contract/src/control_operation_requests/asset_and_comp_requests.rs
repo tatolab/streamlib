@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The params of the operations on a project's assets and stream assets, and their kind.
+//! The params of the operations on a project's assets and comp assets, and their kind.
 
 use std::path::PathBuf;
 
@@ -20,11 +20,11 @@ pub const ASSET_ARGUMENT_DESCRIPTION: &str =
     "The asset, by the UUID `import_asset` or `list_assets` answered.";
 
 /// What `stream_asset` says.
-pub const COMP_ASSET_ARGUMENT_DESCRIPTION: &str = "The stream asset, by the UUID `create_comp` answered as `asset` or `list_open_projects` reports as its location's `stream_asset`.";
+pub const COMP_ASSET_ARGUMENT_DESCRIPTION: &str = "The comp asset, by the UUID `create_comp` answered as `asset` or `list_open_projects` reports as its location's `stream_asset`.";
 
 /// What `stream_display_name` says.
 pub const COMP_DISPLAY_NAME_ARGUMENT_DESCRIPTION: &str =
-    "The name the stream is shown under, written in its graph document; refused when blank.";
+    "The name the comp is shown under, written in its graph document; refused when blank.";
 
 /// What an asset is, as a caller names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
@@ -218,13 +218,13 @@ pub struct CreateCompRequest {
     /// The project, by absolute path.
     #[schemars(description = ASSET_PROJECT_DIRECTORY_ARGUMENT_DESCRIPTION)]
     pub project_directory: PathBuf,
-    /// Where the stream's graph document sits in the project, `/`-separated and relative to the
+    /// Where the comp's graph document sits in the project, `/`-separated and relative to the
     /// project directory and ending `.comp.json`, such as `comps/preview.comp.json`.
     #[schemars(
-        description = "Where the stream's graph document sits in the project, `/`-separated and relative to the project directory and ending `.comp.json`, such as `comps/preview.comp.json`."
+        description = "Where the comp's graph document sits in the project, `/`-separated and relative to the project directory and ending `.comp.json`, such as `comps/preview.comp.json`."
     )]
     pub path: String,
-    /// The name the stream is shown under, written in its graph document.
+    /// The name the comp is shown under, written in its graph document.
     #[schemars(description = COMP_DISPLAY_NAME_ARGUMENT_DESCRIPTION)]
     pub display_name: String,
     /// Who the change is by, as history records it and undo follows it.
@@ -242,7 +242,7 @@ pub struct DeleteCompRequest {
     /// The project, by absolute path.
     #[schemars(description = ASSET_PROJECT_DIRECTORY_ARGUMENT_DESCRIPTION)]
     pub project_directory: PathBuf,
-    /// The stream asset, by the UUID `create_comp` answered as `asset` or `list_open_projects` reports
+    /// The comp asset, by the UUID `create_comp` answered as `asset` or `list_open_projects` reports
     /// as its location's `stream_asset`.
     #[schemars(description = COMP_ASSET_ARGUMENT_DESCRIPTION)]
     pub comp: String,
@@ -261,11 +261,11 @@ pub struct SetCompDisplayNameRequest {
     /// The project, by absolute path.
     #[schemars(description = ASSET_PROJECT_DIRECTORY_ARGUMENT_DESCRIPTION)]
     pub project_directory: PathBuf,
-    /// The stream asset, by the UUID `create_comp` answered as `asset` or `list_open_projects` reports
+    /// The comp asset, by the UUID `create_comp` answered as `asset` or `list_open_projects` reports
     /// as its location's `stream_asset`.
     #[schemars(description = COMP_ASSET_ARGUMENT_DESCRIPTION)]
     pub comp: String,
-    /// The name the stream is shown under, written in its graph document.
+    /// The name the comp is shown under, written in its graph document.
     #[schemars(description = COMP_DISPLAY_NAME_ARGUMENT_DESCRIPTION)]
     pub display_name: String,
     /// Who the change is by, as history records it and undo follows it.

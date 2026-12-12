@@ -159,7 +159,7 @@ async fn answer_the_control_json_rpc_websocket_upgrade(
 }
 
 /// Serve one WebSocket: answer each request as it completes, send each change of a subscribed
-/// project, stream graph and stream action, and end once the client closes and every answer is
+/// project, stream graph and project action, and end once the client closes and every answer is
 /// written, or the local API stops.
 async fn serve_control_json_rpc_over_a_websocket(
     dispatcher: ControlOperationDispatcher,
@@ -489,8 +489,8 @@ async fn send_a_notification<Notification: ControlNotification>(
 /// follows as an `input_value_changed`, at most once each
 /// [`ONE_INPUT_VALUE_CHANGE_SENT_AT_MOST_EVERY`] for one input, and one of a stream whose graph
 /// alone it follows as `edited`, at most once each [`A_VALUE_CHANGE_TOLD_AS_EDITED_AT_MOST_EVERY`]
-/// for the stream, and each stream action change as a `project_action_changed` once the connection subscribed to
-/// them, until the connection ends. Each stream action change also moves each followed stream to
+/// for the stream, and each project action change as a `project_action_changed` once the connection subscribed to
+/// them, until the connection ends. Each project action change also moves each followed stream to
 /// the load it has now, sending `missed` for one whose load changed.
 async fn send_stream_graph_and_action_changes_until_the_connection_ends(
     operations_on_the_loaded_streams: Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
@@ -499,8 +499,8 @@ async fn send_stream_graph_and_action_changes_until_the_connection_ends(
     outgoing_message_sender: mpsc::Sender<Value>,
     connection_ended: CancellationToken,
 ) {
-    let mut stream_action_changes =
-        operations_on_the_loaded_streams.listen_for_each_stream_action_change();
+    let mut project_action_changes =
+        operations_on_the_loaded_streams.listen_for_each_project_action_change();
     let mut drops_raises_and_link_states_sampling =
         tokio::time::interval(STREAM_GRAPH_DROPS_RAISES_AND_LINK_STATES_SAMPLED_EVERY);
     drops_raises_and_link_states_sampling
@@ -615,16 +615,16 @@ async fn send_stream_graph_and_action_changes_until_the_connection_ends(
                     return;
                 }
             }
-            stream_action_change = stream_action_changes.recv() => {
-                let stream_action_notification = match stream_action_change {
+            project_action_change = project_action_changes.recv() => {
+                let project_action_notification = match project_action_change {
                     Ok(action) => ProjectActionChangedNotificationParams {
                         change: ProjectActionChangeKindOnTheWire::Changed,
                         action: Some(action),
                     },
-                    Err(RecvError::Lagged(missed_stream_action_change_count)) => {
+                    Err(RecvError::Lagged(missed_project_action_change_count)) => {
                         tracing::debug!(
-                            missed_stream_action_change_count,
-                            "a control WebSocket fell behind the stream actions; it is sent `missed`"
+                            missed_project_action_change_count,
+                            "a control WebSocket fell behind the project actions; it is sent `missed`"
                         );
                         ProjectActionChangedNotificationParams {
                             change: ProjectActionChangeKindOnTheWire::Missed,
@@ -633,10 +633,10 @@ async fn send_stream_graph_and_action_changes_until_the_connection_ends(
                     }
                     Err(RecvError::Closed) => return,
                 };
-                if subscriptions.is_subscribed_to_stream_actions()
+                if subscriptions.is_subscribed_to_project_actions()
                     && send_a_notification::<ProjectActionChanged>(
                         &outgoing_message_sender,
-                        stream_action_notification,
+                        project_action_notification,
                     )
                     .await
                     .is_err()

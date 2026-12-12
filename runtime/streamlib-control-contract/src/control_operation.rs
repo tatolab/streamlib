@@ -100,9 +100,9 @@ pub enum ControlOperationStability {
 pub enum ControlOperationGroup {
     /// A project as a whole.
     Project,
-    /// The streams a runtime holds.
-    Stream,
-    /// The edits of a stream's graph.
+    /// The open projects a runtime runs: opening, closing, their actions and their clocks.
+    Running,
+    /// The edits of a comp's graph.
     Graph,
     /// A project's assets.
     Asset,
@@ -114,7 +114,7 @@ pub enum ControlOperationGroup {
     NodeType,
     /// The Tato Studio views a project brings.
     View,
-    /// Reading what a runtime and its streams are doing.
+    /// Reading what a runtime and its open projects are doing.
     Observe,
 }
 

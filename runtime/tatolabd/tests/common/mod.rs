@@ -830,16 +830,16 @@ pub(crate) fn the_reloads_queued_at_the_start(standard_error: &str) -> Vec<Strin
         .collect()
 }
 
-/// How long a stream action queued over the local API takes to end.
-pub(crate) const A_STREAM_ACTION_ENDS_WITHIN: Duration = Duration::from_secs(120);
+/// How long a project action queued over the local API takes to end.
+pub(crate) const A_PROJECT_ACTION_ENDS_WITHIN: Duration = Duration::from_secs(120);
 
 /// `describe_project_action`'s answer for `action_id` once its `state` is `done`
 /// or `failed`.
-pub(crate) fn the_stream_action_once_ended(
+pub(crate) fn the_project_action_once_ended(
     local_api_socket_path: &Path,
     action_id: &str,
 ) -> serde_json::Value {
-    let deadline = Instant::now() + A_STREAM_ACTION_ENDS_WITHIN;
+    let deadline = Instant::now() + A_PROJECT_ACTION_ENDS_WITHIN;
     loop {
         let described = call_a_tool_over_the_local_api(
             local_api_socket_path,
@@ -852,8 +852,8 @@ pub(crate) fn the_stream_action_once_ended(
         }
         assert!(
             Instant::now() < deadline,
-            "the stream action `{action_id}` did not end within \
-             {A_STREAM_ACTION_ENDS_WITHIN:?}: {described}"
+            "the project action `{action_id}` did not end within \
+             {A_PROJECT_ACTION_ENDS_WITHIN:?}: {described}"
         );
         std::thread::sleep(Duration::from_millis(100));
     }

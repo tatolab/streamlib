@@ -275,10 +275,10 @@ async fn a_projects_node_types_added_removed_and_updated_are_announced_on_its_fe
 }
 
 /// A project's node types listed while its venv's interpreter does not answer the listing are
-/// refused; once a stream action of the project has finished and the interpreter answers, the
+/// refused; once a project action of the project has finished and the interpreter answers, the
 /// project is listed again and the feed names every node type it offers as added.
 ///
-/// Mental-revert: with the refusal not kept, or the follower not hearing stream actions, nothing
+/// Mental-revert: with the refusal not kept, or the follower not hearing project actions, nothing
 /// is announced after the action finishes.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_project_refused_its_node_type_listing_is_listed_again_once_an_action_of_it_finishes() {
@@ -312,7 +312,7 @@ async fn a_project_refused_its_node_type_listing_is_listed_again_once_an_action_
         &cell.interpreter(),
         STUB_VENV_INTERPRETER_PRINTING_THE_PROJECTS_NODE_TYPE_LISTING,
     );
-    the_project_action_once_finished(
+    the_action_a_tool_queued_once_finished(
         "open_project",
         &operations_on_the_loaded_streams,
         cell.path(),
@@ -325,13 +325,13 @@ async fn a_project_refused_its_node_type_listing_is_listed_again_once_an_action_
     );
 }
 
-/// Over a runtime whose stream action changes have stopped arriving, a node file saved in a
+/// Over a runtime whose project action changes have stopped arriving, a node file saved in a
 /// listed project's folder still lists it again.
 ///
-/// Mental-revert: with the follower ending when the stream action changes close, nothing is
+/// Mental-revert: with the follower ending when the project action changes close, nothing is
 /// announced after the save.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_project_is_listed_again_after_a_change_once_stream_action_changes_stop_arriving() {
+async fn a_project_is_listed_again_after_a_change_once_project_action_changes_stop_arriving() {
     let cell = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("main"));
     write_an_executable_script_from_a_child_process(
         &cell.interpreter(),

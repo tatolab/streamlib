@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The params of the operations that describe the runtime, its streams, logs and changes.
+//! The params of the operations that describe the runtime, its open projects, logs and changes.
 
 use std::path::PathBuf;
 
@@ -11,8 +11,8 @@ use uuid::Uuid;
 
 use super::PROJECT_DIRECTORY_ARGUMENT_DESCRIPTION;
 
-/// What `graph`'s `stream` argument says.
-pub const GRAPH_COMP_ARGUMENT_DESCRIPTION: &str = "The loaded stream whose graph to export, by the stream id `list_open_projects` reports. Omit it for every loaded stream's graph under the machine's name.";
+/// What `graph`'s `comp` argument says.
+pub const GRAPH_COMP_ARGUMENT_DESCRIPTION: &str = "The comp whose own level to export, by the asset UUID `list_comps` answers, or an open project's whole graph, by the project id `list_open_projects` reports, each comp it places with its nodes. Omit it for every open project's graph under the machine's name.";
 
 /// `describe_runtime`'s params: none.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -38,7 +38,7 @@ pub struct ListOpenProjectsRequest {}
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GraphRequest {
-    /// The stream whose graph to export; every loaded stream's when absent.
+    /// The comp or open project whose graph to export; every open project's when absent.
     #[schemars(description = GRAPH_COMP_ARGUMENT_DESCRIPTION)]
     pub comp: Option<String>,
 }
@@ -67,7 +67,7 @@ pub struct SubscribeProjectChangesRequest {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SubscribeGraphChangesRequest {
-    /// The loaded streams, by stream id, whose graph changes the connection is sent; refused when
+    /// The open projects, by project id, whose graph changes the connection is sent; refused when
     /// empty or when one is not loaded.
     pub projects: Vec<String>,
 }
@@ -76,7 +76,7 @@ pub struct SubscribeGraphChangesRequest {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SubscribeInputValueChangesRequest {
-    /// The loaded streams, by stream id, whose input value changes the connection is sent;
+    /// The open projects, by project id, whose input value changes the connection is sent;
     /// refused when empty or when one is not loaded.
     pub projects: Vec<String>,
 }

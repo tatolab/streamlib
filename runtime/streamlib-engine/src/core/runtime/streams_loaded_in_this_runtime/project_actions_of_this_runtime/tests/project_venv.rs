@@ -37,7 +37,7 @@ fn making_a_projects_venv_current_syncs_it_with_the_runtime_unit_uv_and_loads_no
         .make_the_projects_venv_current(project.path())
         .unwrap();
 
-    let done = the_stream_action_once_finished(&runner, &queued.action_id);
+    let done = the_project_action_once_finished(&runner, &queued.action_id);
     assert_eq!(done.state, ProjectLifecycleActionState::Done, "{done:?}");
     assert_eq!(done.kind, ProjectLifecycleActionKind::MakeTheVenvCurrent);
     assert!(done.streams.is_empty(), "{:?}", done.streams);
@@ -58,7 +58,7 @@ fn a_projects_streams_keep_their_listed_state_while_its_venv_is_made_current() {
     let opened = runner
         .open_project(project_open_or_reload_request_of(project.path()))
         .unwrap();
-    the_stream_action_once_finished(&runner, &opened.action_id);
+    the_project_action_once_finished(&runner, &opened.action_id);
     let the_listed_states = |runner: &Runner| {
         runner
             .list_open_projects()
@@ -68,7 +68,7 @@ fn a_projects_streams_keep_their_listed_state_while_its_venv_is_made_current() {
                     listing.stream_id,
                     listing.state,
                     listing.failed_because,
-                    listing.stream_action_under_way,
+                    listing.project_action_under_way,
                 )
             })
             .collect::<Vec<_>>()
@@ -85,13 +85,13 @@ fn a_projects_streams_keep_their_listed_state_while_its_venv_is_made_current() {
     let queued = runner
         .make_the_projects_venv_current(project.path())
         .unwrap();
-    the_stream_action_once(&runner, &queued.action_id, |action| {
+    the_project_action_once(&runner, &queued.action_id, |action| {
         action.step == Some(ProjectLifecycleActionStep::MakingTheVenv)
     });
 
     assert_eq!(the_listed_states(&runner), listed_before_the_sync);
     std::fs::write(&gate, "").unwrap();
-    let done = the_stream_action_once_finished(&runner, &queued.action_id);
+    let done = the_project_action_once_finished(&runner, &queued.action_id);
     assert_eq!(done.state, ProjectLifecycleActionState::Done, "{done:?}");
     assert_eq!(stub_uv.runs().len(), 2, "{:?}", stub_uv.runs());
 }
@@ -109,7 +109,7 @@ fn making_a_projects_venv_current_fails_in_uvs_words_when_its_sync_fails() {
         .make_the_projects_venv_current(project.path())
         .unwrap();
 
-    let failed = the_stream_action_once_finished(&runner, &queued.action_id);
+    let failed = the_project_action_once_finished(&runner, &queued.action_id);
     assert_eq!(
         failed.state,
         ProjectLifecycleActionState::Failed,
@@ -398,7 +398,7 @@ fn a_from_scratch_reload_makes_the_venv_again_and_records_the_project_updated_wi
     let opened = runner
         .open_project(project_open_or_reload_request_of(project.path()))
         .expect("an open of a project is queued");
-    the_stream_action_once_finished(&runner, &opened.action_id);
+    the_project_action_once_finished(&runner, &opened.action_id);
     assert_eq!(stub_uv.runs(), ["sync"]);
     let camera = project.stream_id_of("camera");
     let stream_the_open_loaded = runner.loaded_stream_of_the_id(&camera).unwrap();
@@ -410,7 +410,7 @@ fn a_from_scratch_reload_makes_the_venv_again_and_records_the_project_updated_wi
     let queued = runner
         .reload_project(a_from_scratch_request_of(project.path(), false))
         .expect("a from-scratch reload of an open project is queued");
-    let reloaded = the_stream_action_once_finished(&runner, &queued.action_id);
+    let reloaded = the_project_action_once_finished(&runner, &queued.action_id);
 
     assert_eq!(
         reloaded.state,
@@ -466,7 +466,7 @@ fn a_from_scratch_open_asked_to_moves_each_unrecorded_import_folder_to_the_trash
     let queued = runner
         .open_project(a_from_scratch_request_of(project.path(), true))
         .expect("a from-scratch open is queued");
-    let opened = the_stream_action_once_finished(&runner, &queued.action_id);
+    let opened = the_project_action_once_finished(&runner, &queued.action_id);
     unsafe { std::env::remove_var("XDG_DATA_HOME") };
 
     assert_eq!(
@@ -501,7 +501,7 @@ fn a_from_scratch_open_on_a_runtime_given_no_uv_fails_with_nothing_of_the_projec
     let queued = runner
         .open_project(a_from_scratch_request_of(project.path(), true))
         .expect("a from-scratch open is queued");
-    the_stream_action_once_finished(&runner, &queued.action_id);
+    the_project_action_once_finished(&runner, &queued.action_id);
 
     assert!(unrecorded_import_folder.is_dir());
     assert!(marker_in_the_venv.is_file());
@@ -536,7 +536,7 @@ fn a_from_scratch_open_whose_first_party_packages_do_not_move_fails_and_leaves_t
     let queued = runner
         .open_project(a_from_scratch_request_of(project.path(), false))
         .expect("a from-scratch open is queued");
-    the_stream_action_once_finished(&runner, &queued.action_id);
+    the_project_action_once_finished(&runner, &queued.action_id);
 
     assert_eq!(
         stub_uv.runs(),
@@ -574,7 +574,7 @@ fn a_from_scratch_open_whose_venv_is_not_made_leaves_the_project_not_updated() {
     let queued = runner
         .open_project(a_from_scratch_request_of(project.path(), false))
         .expect("a from-scratch open is queued");
-    the_stream_action_once_finished(&runner, &queued.action_id);
+    the_project_action_once_finished(&runner, &queued.action_id);
 
     assert_eq!(
         the_runtime_version_last_updated_with(&project),

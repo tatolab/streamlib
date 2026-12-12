@@ -124,7 +124,7 @@ fn a_graph_edit_names_its_stream_by_its_stream_id_or_by_its_stream_assets_uuid()
             { "operation": "remove_node", "comp": stream_asset, "node": "camera" },
         ] })),
     ) else {
-        panic!("a transact naming a stream by either name parses");
+        panic!("a transact naming a comp by either name parses");
     };
     assert_eq!(
         transact
@@ -142,7 +142,7 @@ fn a_graph_edit_names_its_stream_by_its_stream_id_or_by_its_stream_assets_uuid()
         Some(serde_json::json!({ "comp": "main-0a1b2c", "node": "camera",
                                  "input": "gain", "value": 1.0 })),
     ) else {
-        panic!("set_node_input_value naming a stream by its stream id parses");
+        panic!("set_node_input_value naming an open project by its project id parses");
     };
     assert_eq!(set.comp, GraphEditComp::ProjectId("main-0a1b2c".to_owned()));
 }

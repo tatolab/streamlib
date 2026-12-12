@@ -231,7 +231,7 @@ fn a_bundle_object(members: &[BundleMember]) -> Value {
 }
 
 /// A pin type: one of `pin_types`, each as the contract writes it; a bundle by its `type` tag
-/// when it is one of the bundles its stream declares, which the runtime matches to one it
+/// when it is one of the bundles its project declares, which the runtime matches to one it
 /// offers; else any pin type by a built-in `type` tag.
 fn a_pin_type_choice(takes: PinTypesAChoiceTakes<'_>) -> Value {
     let tags_it_takes = match takes {

@@ -17,7 +17,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use super::streams_loaded_in_this_runtime::loaded_stream::LoadedStreamInThisRuntime;
-use super::streams_loaded_in_this_runtime::stream_actions_of_this_runtime::StreamActionsOfTheEngine;
+use super::streams_loaded_in_this_runtime::project_actions_of_this_runtime::ProjectActionsOfTheEngine;
 use super::{ProjectLocation, RuntimeShutdownEscalation, StreamEnvironment};
 use crate::core::context::{CaptureDeviceAccessPrompting, GpuContext};
 use crate::core::graph::cast_exposed_name_to_url_safe;
@@ -106,9 +106,9 @@ pub struct Runner {
     // hold them, and their last drop must never land on one of this runtime's workers.
     _tokio_runtime_the_runner_owns: Option<TokioRuntimeShutDownWithinItsBudget>,
     pub(super) engine_resources_shared_by_every_stream: Arc<EngineResourcesSharedByEveryStream>,
-    /// Where this runtime keeps its streams, and the lock its stream actions
+    /// Where this runtime keeps its streams, and the lock its project actions
     /// take one at a time.
-    pub(super) stream_actions: StreamActionsOfTheEngine,
+    pub(super) project_actions: ProjectActionsOfTheEngine,
 }
 
 /// What a host chooses as it constructs a [`Runner`].
@@ -224,7 +224,7 @@ impl OptionsForLoadingOneStream {
 }
 
 /// How a load watched for an interrupt — a machine shutdown request, or the
-/// cancel of the stream action loading it — ended.
+/// cancel of the project action loading it — ended.
 pub enum StreamLoadObservingInterrupts {
     /// The stream loaded and nothing interrupted it.
     Loaded(Arc<LoadedStreamInThisRuntime>),
@@ -282,12 +282,12 @@ pub(super) fn a_stream_id_already_loaded_refusal(
 }
 
 /// What interrupted a load, as its log lines name it: a machine shutdown
-/// request, else the cancel of the stream action loading it.
+/// request, else the cancel of the project action loading it.
 pub(crate) fn what_interrupted_a_load() -> &'static str {
     if crate::core::runtime::is_the_machines_shutdown_requested() {
         "a machine shutdown was requested"
     } else {
-        "its stream action was canceled"
+        "its project action was canceled"
     }
 }
 

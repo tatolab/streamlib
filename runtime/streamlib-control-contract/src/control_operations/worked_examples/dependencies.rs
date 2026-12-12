@@ -3,7 +3,7 @@
 
 use serde_json::json;
 
-use super::{IMPORTED_PROJECT, PROJECT_DIRECTORY, STREAM};
+use super::{COMP_ASSET, IMPORTED_PROJECT, PROJECT_DIRECTORY};
 use crate::control_operation::ControlOperationExample;
 
 pub(in crate::control_operations) const ADD_DEPENDENCY: ControlOperationExample =
@@ -43,7 +43,7 @@ pub(in crate::control_operations) const USE_DEPENDENCY_STREAM: ControlOperationE
     ControlOperationExample {
         params: || {
             json!({
-                "comp": STREAM,
+                "comp": COMP_ASSET,
                 "project": IMPORTED_PROJECT,
                 "dependency_comp": "c7a2e5f8-1b4d-4e9a-8c3f-6d0b2e5a8c14",
                 "name": "warm_look",

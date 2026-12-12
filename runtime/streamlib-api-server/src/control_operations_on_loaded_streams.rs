@@ -237,7 +237,7 @@ impl ControlOperationDispatcher {
     ) -> Result<SetProjectClockScaleToolResult, ControlOperationRefusal> {
         let stream_for_the_result = stream.clone();
         let rescaled = self
-            .a_stream_action_off_the_async_runtime(move |operations_on_the_loaded_streams| {
+            .a_project_action_off_the_async_runtime(move |operations_on_the_loaded_streams| {
                 operations_on_the_loaded_streams.set_project_clock_scale(&stream, scale)
             })
             .await?;
@@ -255,7 +255,7 @@ impl ControlOperationDispatcher {
         }: SetProjectTimeHeldRequest,
     ) -> Result<SetProjectTimeHeldToolResult, ControlOperationRefusal> {
         let stream_for_the_result = stream.clone();
-        self.a_stream_action_off_the_async_runtime(move |operations_on_the_loaded_streams| {
+        self.a_project_action_off_the_async_runtime(move |operations_on_the_loaded_streams| {
             operations_on_the_loaded_streams.set_project_time_held(&stream, held)
         })
         .await?;

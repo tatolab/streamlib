@@ -55,7 +55,7 @@ fn a_create_project_writes_the_scaffold_commits_it_and_loads_its_stream_under_th
         "{}",
         queued.stream_id
     );
-    let done = the_stream_action_once_finished(&runner, &queued.action_id);
+    let done = the_project_action_once_finished(&runner, &queued.action_id);
     assert_eq!(done.state, ProjectLifecycleActionState::Done, "{done:?}");
     assert_eq!(done.kind, ProjectLifecycleActionKind::Open);
     assert_eq!(
@@ -116,7 +116,7 @@ fn a_create_over_a_scaffold_file_fails_its_action_with_nothing_written() {
         })
         .expect("a create over a scaffold file is queued, and its action fails");
 
-    let failed = the_stream_action_once_finished(&runner, &queued.action_id);
+    let failed = the_project_action_once_finished(&runner, &queued.action_id);
     assert_eq!(
         failed.state,
         ProjectLifecycleActionState::Failed,
@@ -268,7 +268,7 @@ fn a_create_from_a_sample_copies_it_under_a_new_project_and_loads_its_main_strea
         })
         .expect("a create from a sample is queued");
 
-    let done = the_stream_action_once_finished(&runner, &queued.action_id);
+    let done = the_project_action_once_finished(&runner, &queued.action_id);
     assert_eq!(done.state, ProjectLifecycleActionState::Done, "{done:?}");
     assert_eq!(
         done.streams
@@ -332,7 +332,7 @@ fn a_create_from_a_sample_the_unit_does_not_carry_is_refused_naming_the_ones_it_
         "{refusal}"
     );
     assert!(!project.path().join(PROJECT_FILE_NAME).exists());
-    assert!(runner.stream_actions_under_way().is_empty());
+    assert!(runner.project_actions_under_way().is_empty());
 }
 
 #[test]
@@ -352,7 +352,7 @@ fn an_open_project_answers_its_action_at_once_and_the_action_walks_to_done_with_
         .expect("an open of a project is queued");
 
     assert_eq!(queued.project_directory, project_directory);
-    let making_the_venv = the_stream_action_once(&runner, &queued.action_id, |action| {
+    let making_the_venv = the_project_action_once(&runner, &queued.action_id, |action| {
         action.step == Some(ProjectLifecycleActionStep::MakingTheVenv)
     });
     assert_eq!(
@@ -377,8 +377,8 @@ fn an_open_project_answers_its_action_at_once_and_the_action_walks_to_done_with_
     );
     for listing in &streams_preparing {
         assert_eq!(
-            listing.stream_action_under_way,
-            Some(StreamActionWorkingOnAStream {
+            listing.project_action_under_way,
+            Some(ProjectActionWorkingOnAStream {
                 action_id: queued.action_id.clone(),
                 step: Some(ProjectLifecycleActionStep::MakingTheVenv),
             })
@@ -386,7 +386,7 @@ fn an_open_project_answers_its_action_at_once_and_the_action_walks_to_done_with_
     }
 
     std::fs::write(&gate, "").unwrap();
-    let done = the_stream_action_once_finished(&runner, &queued.action_id);
+    let done = the_project_action_once_finished(&runner, &queued.action_id);
 
     assert_eq!(done.state, ProjectLifecycleActionState::Done, "{done:?}");
     assert_eq!(done.step, None);
@@ -410,7 +410,7 @@ fn an_open_project_answers_its_action_at_once_and_the_action_walks_to_done_with_
             .iter()
             .all(|listing| listing.state == OpenProjectListingState::Running
                 && listing.node_count.is_some()
-                && listing.stream_action_under_way.is_none()),
+                && listing.project_action_under_way.is_none()),
         "{:?}",
         runner.list_open_projects()
     );
@@ -439,7 +439,7 @@ fn a_closed_project_unloads_its_streams_records_them_closed_and_a_fresh_runtime_
     let queued = runner
         .close_project(project.path())
         .expect("a close of an open project is queued");
-    let closed = the_stream_action_once_finished(&runner, &queued.action_id);
+    let closed = the_project_action_once_finished(&runner, &queued.action_id);
 
     assert_eq!(
         closed.state,
@@ -450,7 +450,7 @@ fn a_closed_project_unloads_its_streams_records_them_closed_and_a_fresh_runtime_
     assert!(runner.ids_of_the_loaded_streams().is_empty());
     let record = the_record_of(state_directory.path(), &camera);
     assert!(record.closed, "{record:?}");
-    assert!(record.pending_stream_actions.is_empty(), "{record:?}");
+    assert!(record.pending_project_actions.is_empty(), "{record:?}");
     assert!(
         project.path().join(".venv").exists(),
         "a close erases nothing it synced"
@@ -596,7 +596,7 @@ fn an_open_project_of_a_folder_that_is_no_project_fails_its_action_saying_why() 
         let queued = runner
             .open_project(project_open_or_reload_request_of(&project_directory))
             .expect("an open refuses nothing at the call");
-        let failed = the_stream_action_once_finished(&runner, &queued.action_id);
+        let failed = the_project_action_once_finished(&runner, &queued.action_id);
 
         assert_eq!(
             failed.state,
@@ -627,7 +627,7 @@ fn a_queued_open_of_a_project_holding_no_graph_document_runs_it_placing_no_comp(
     let queued = runner
         .open_project(project_open_or_reload_request_of(project.path()))
         .unwrap();
-    let done = the_stream_action_once_finished(&runner, &queued.action_id);
+    let done = the_project_action_once_finished(&runner, &queued.action_id);
 
     assert_eq!(done.state, ProjectLifecycleActionState::Done, "{done:?}");
     let project_id = project.stream_id_of("main");
@@ -655,7 +655,7 @@ fn a_stream_whose_project_is_preparing_is_held_from_its_document_alone_and_loads
     let queued = runner
         .open_project(project_open_or_reload_request_of(project.path()))
         .expect("an open of a project is queued");
-    the_stream_action_once(&runner, &queued.action_id, |action| {
+    the_project_action_once(&runner, &queued.action_id, |action| {
         action.step == Some(ProjectLifecycleActionStep::MakingTheVenv)
     });
 
@@ -685,7 +685,7 @@ fn a_stream_whose_project_is_preparing_is_held_from_its_document_alone_and_loads
         }));
     project.write_the_graph_document(edited);
     std::fs::write(&gate, "").unwrap();
-    let done = the_stream_action_once_finished(&runner, &queued.action_id);
+    let done = the_project_action_once_finished(&runner, &queued.action_id);
 
     assert_eq!(done.state, ProjectLifecycleActionState::Done, "{done:?}");
     assert_eq!(
@@ -710,7 +710,7 @@ fn a_load_waits_for_an_edit_made_through_a_stream_held_from_its_document() {
     let queued = runner
         .open_project(project_open_or_reload_request_of(project.path()))
         .expect("an open of a project is queued");
-    the_stream_action_once(&runner, &queued.action_id, |action| {
+    the_project_action_once(&runner, &queued.action_id, |action| {
         action.step == Some(ProjectLifecycleActionStep::MakingTheVenv)
     });
 
@@ -718,7 +718,7 @@ fn a_load_waits_for_an_edit_made_through_a_stream_held_from_its_document() {
         .the_streams_to_read_or_edit(std::slice::from_ref(&camera))
         .expect("a stream preparing is held from its document alone");
     std::fs::write(&gate, "").unwrap();
-    the_stream_action_once(&runner, &queued.action_id, |action| {
+    the_project_action_once(&runner, &queued.action_id, |action| {
         action.step == Some(ProjectLifecycleActionStep::Starting)
     });
     let mut edited = the_graph_of_a_stream_named("camera");
@@ -731,7 +731,7 @@ fn a_load_waits_for_an_edit_made_through_a_stream_held_from_its_document() {
         }));
     project.write_the_graph_document(edited);
     drop(streams_being_edited);
-    let done = the_stream_action_once_finished(&runner, &queued.action_id);
+    let done = the_project_action_once_finished(&runner, &queued.action_id);
 
     assert_eq!(done.state, ProjectLifecycleActionState::Done, "{done:?}");
     assert_eq!(
@@ -757,7 +757,7 @@ fn a_graph_document_given_another_documents_node_uuid_while_its_project_prepares
     let queued = runner
         .open_project(project_open_or_reload_request_of(project.path()))
         .expect("an open of a project is queued");
-    the_stream_action_once(&runner, &queued.action_id, |action| {
+    the_project_action_once(&runner, &queued.action_id, |action| {
         action.step == Some(ProjectLifecycleActionStep::MakingTheVenv)
     });
 
@@ -768,7 +768,7 @@ fn a_graph_document_given_another_documents_node_uuid_while_its_project_prepares
     copied_by_hand["nodes"][0]["id"] = camera_document["nodes"][0]["id"].clone();
     project.write_the_graph_document(copied_by_hand);
     std::fs::write(&gate, "").unwrap();
-    the_stream_action_once_finished(&runner, &queued.action_id);
+    the_project_action_once_finished(&runner, &queued.action_id);
 
     // The project fails as one, naming both comps' documents.
     let failed_because = the_record_of(state_directory.path(), &project.stream_id_of("camera"))
@@ -792,7 +792,7 @@ fn a_stream_of_a_closed_project_is_held_from_its_document_alone() {
     let queued = runner
         .close_project(project.path())
         .expect("a close of an open project is queued");
-    the_stream_action_once_finished(&runner, &queued.action_id);
+    the_project_action_once_finished(&runner, &queued.action_id);
 
     let streams = runner
         .the_streams_to_read_or_edit(std::slice::from_ref(&camera))
@@ -839,7 +839,7 @@ fn the_node_catalog_of_a_stream_of_a_closed_project_lists_the_native_types_readi
     let queued = runner
         .close_project(project.path())
         .expect("a close of an open project is queued");
-    the_stream_action_once_finished(&runner, &queued.action_id);
+    the_project_action_once_finished(&runner, &queued.action_id);
 
     let catalog_while_closed = runner
         .node_catalog_of_the_stream_a_call_names(&camera)

@@ -37,7 +37,7 @@ fn the_node_uuids_a_project_holds_take_each_placed_streams_nodes_under_their_pla
     )
     .expect("the placing stream's document");
 
-    let node_uuids = crate::core::runtime::streams_loaded_in_this_runtime::stream_actions_of_this_runtime::every_node_uuid_the_graph_documents_of_the_project_hold(
+    let node_uuids = crate::core::runtime::streams_loaded_in_this_runtime::project_actions_of_this_runtime::every_node_uuid_the_graph_documents_of_the_project_hold(
         project_directory.path(),
     )
     .expect("every document reads and resolves");
@@ -506,7 +506,7 @@ fn a_project_moved_to_another_directory_keeps_each_streams_id_and_display_name()
         .load_the_project_off_its_queue(project.run_request())
         .unwrap();
     let closed = runner.close_project(project.path()).unwrap();
-    the_stream_action_once_finished(&runner, &closed.action_id);
+    the_project_action_once_finished(&runner, &closed.action_id);
     let moved_to = project.path().with_file_name(format!(
         "{}-moved",
         project.path().file_name().unwrap().to_string_lossy()

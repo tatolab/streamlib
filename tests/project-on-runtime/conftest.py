@@ -84,10 +84,10 @@ STREAM_UNLOAD_REMOVED_NODES_LOG_LINE_PATTERN = re.compile(
     r"\[stop\] Queued removal of (?P<node_count>\d+) node\(s\)"
 )
 
-#: The line `tatolab open`, `reload`, `close` and `rm` print for the stream action they
+#: The line `tatolab open`, `reload`, `close` and `rm` print for the project action they
 #: queued, and `tatolab dev`'s note on standard error for each action it queues, prefixed
 #: `tatolab dev: `.
-QUEUED_STREAM_ACTION_LINE_PATTERN = re.compile(
+QUEUED_PROJECT_ACTION_LINE_PATTERN = re.compile(
     r"^(?:tatolab dev: )?(?P<action>\S+) queued: (?P<kind>\S+) of ", re.MULTILINE
 )
 
@@ -311,7 +311,7 @@ class TatolabRunOrDevOnTheRuntime(RuntimeProcessUnderTest):
             f"`{self.command_description}` exited {exit_status}, its load refused: "
             f"{self.refusal()}\nstandard error:\n{self.recent_stderr()}"
         )
-        queued_actions = list(QUEUED_STREAM_ACTION_LINE_PATTERN.finditer(self.stdout_text))
+        queued_actions = list(QUEUED_PROJECT_ACTION_LINE_PATTERN.finditer(self.stdout_text))
         assert queued_actions, (
             f"`{self.command_description}` exited 0 naming no action; standard output:\n"
             f"{self.stdout_text}"
@@ -331,7 +331,7 @@ class TatolabRunOrDevOnTheRuntime(RuntimeProcessUnderTest):
 
         def observe(line: str) -> Any:
             nonlocal queued_note_count
-            queued_note = QUEUED_STREAM_ACTION_LINE_PATTERN.match(line.rstrip("\n"))
+            queued_note = QUEUED_PROJECT_ACTION_LINE_PATTERN.match(line.rstrip("\n"))
             if queued_note is None:
                 return NOT_YET_SEEN
             queued_note_count += 1
@@ -439,7 +439,7 @@ class TatolabRunOrDevOnTheRuntime(RuntimeProcessUnderTest):
             f"standard error:\n"
             f"{close.recent_stderr()}"
         )
-        queued_close = QUEUED_STREAM_ACTION_LINE_PATTERN.search(close.stdout_text)
+        queued_close = QUEUED_PROJECT_ACTION_LINE_PATTERN.search(close.stdout_text)
         assert queued_close is not None, f"`tatolab close` printed no action: {close.stdout_text}"
         close_once_ended = self._local_api().project_action_once_ended(
             queued_close.group("action"), timeout=timeout

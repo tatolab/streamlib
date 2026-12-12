@@ -26,7 +26,7 @@ impl ControlOperationDispatcher {
             refuse_a_relative_project_directory(project_directory)?;
         }
         let queued = self
-            .a_stream_action_off_the_async_runtime(move |operations_on_the_loaded_streams| {
+            .a_project_action_off_the_async_runtime(move |operations_on_the_loaded_streams| {
                 operations_on_the_loaded_streams.create_project(CreateProjectInTheRuntimeRequest {
                     project_directory,
                     sample,

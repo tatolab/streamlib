@@ -9,7 +9,7 @@ use std::sync::{Arc, Weak};
 
 use serde::Serialize;
 use serde_json::Value;
-use streamlib::sdk::runtime::{OperationsOnTheStreamsLoadedInThisRuntime, StreamActionQueued};
+use streamlib::sdk::runtime::{OperationsOnTheStreamsLoadedInThisRuntime, ProjectActionQueued};
 use streamlib_control_contract::{
     ControlContractVersionMismatch, ControlOperationCall, DescribeRuntimeRequest, DiscoverRequest,
     DiscoverResult, GraphEditMode, GraphRequest, ListAudioCaptureDevicesRequest,
@@ -61,13 +61,13 @@ use crate::stream_graph_transaction_executor::{
 mod contract_a_client_names;
 mod discovery_and_subscription_operation_answers;
 mod graph_edit_operation_answers;
+mod project_action_operation_answers;
 mod project_lifecycle_operation_answers;
-mod stream_action_operation_answers;
 mod stream_listing_on_the_wire;
 
 use stream_listing_on_the_wire::capture_device_on_the_wire;
 pub(crate) use stream_listing_on_the_wire::{
-    listed_stream_state_on_the_wire, stream_action_step_on_the_wire, stream_location_on_the_wire,
+    listed_stream_state_on_the_wire, project_action_step_on_the_wire, stream_location_on_the_wire,
 };
 
 pub(crate) use contract_a_client_names::ContractAClientNames;
@@ -122,8 +122,8 @@ pub(crate) enum ControlOperationAnswer {
     CheckLink(LinkCheckResult),
     /// `check_link_candidates`': what `check_link` would answer for each candidate.
     CheckLinkCandidates(LinkCandidatesCheckResult),
-    /// A queued project stream action's: its id and its project.
-    ProjectStreamActionQueued(ProjectActionQueuedToolResult),
+    /// A queued project project action's: its id and its project.
+    ProjectProjectActionQueued(ProjectActionQueuedToolResult),
     /// `remove_project`'s.
     RemoveProject(RemoveProjectToolResult),
     /// `describe_project_action`'s.
@@ -435,7 +435,7 @@ impl ControlOperationDispatcher {
             ControlOperationCall::SubscribeProjectActionChanges(
                 SubscribeProjectActionChangesRequest {},
             ) => self
-                .subscribe_to_stream_action_changes(request_origin)
+                .subscribe_to_project_action_changes(request_origin)
                 .await
                 .map(ControlOperationAnswer::SubscribeProjectActionChanges),
             ControlOperationCall::DescribeRuntime(DescribeRuntimeRequest {}) => {
@@ -532,10 +532,10 @@ impl ControlOperationDispatcher {
                 self.answer_remove_project(request).await
             }
             ControlOperationCall::DescribeProjectAction(request) => {
-                self.answer_describe_stream_action(request).await
+                self.answer_describe_project_action(request).await
             }
             ControlOperationCall::CancelProjectAction(request) => {
-                self.answer_cancel_stream_action(request).await
+                self.answer_cancel_project_action(request).await
             }
             ControlOperationCall::RenameProject(request) => self
                 .rename_project(request, request_origin)
@@ -778,23 +778,23 @@ impl ControlOperationDispatcher {
             .map_err(|refusal| ControlOperationRefusal::of_an_engine_error(method_name, &refusal))
     }
 
-    /// Run the blocking stream action `action` over the runtime's streams on a blocking task; a
+    /// Run the blocking project action `action` over the runtime's streams on a blocking task; a
     /// refusal is the engine's own words.
-    pub(crate) async fn a_stream_action_off_the_async_runtime<
-        StreamActionOutcome: Send + 'static,
+    pub(crate) async fn a_project_action_off_the_async_runtime<
+        ProjectActionOutcome: Send + 'static,
     >(
         &self,
         action: impl FnOnce(
             &dyn OperationsOnTheStreamsLoadedInThisRuntime,
-        ) -> streamlib::sdk::error::Result<StreamActionOutcome>
+        ) -> streamlib::sdk::error::Result<ProjectActionOutcome>
         + Send
         + 'static,
-    ) -> Result<StreamActionOutcome, ControlOperationRefusal> {
+    ) -> Result<ProjectActionOutcome, ControlOperationRefusal> {
         let operations_on_the_loaded_streams = Arc::clone(&self.operations_on_the_loaded_streams);
         tokio::task::spawn_blocking(move || action(operations_on_the_loaded_streams.as_ref()))
             .await
             .map_err(ControlOperationRefusal::the_task_did_not_finish(
-                "the stream action",
+                "the project action",
             ))?
             .map_err(|refusal| {
                 ControlOperationRefusal::coded(
@@ -804,19 +804,19 @@ impl ControlOperationDispatcher {
             })
     }
 
-    async fn a_project_stream_action_queued_by(
+    async fn a_project_action_queued_by(
         &self,
         project_directory: PathBuf,
         queue_the_action: impl FnOnce(
             &dyn OperationsOnTheStreamsLoadedInThisRuntime,
             PathBuf,
-        ) -> streamlib::sdk::error::Result<StreamActionQueued>
+        ) -> streamlib::sdk::error::Result<ProjectActionQueued>
         + Send
         + 'static,
-    ) -> Result<StreamActionQueued, ControlOperationRefusal> {
+    ) -> Result<ProjectActionQueued, ControlOperationRefusal> {
         refuse_a_relative_project_directory(&project_directory)
             .map_err(ControlOperationRefusal::failed)?;
-        self.a_stream_action_off_the_async_runtime(move |operations_on_the_loaded_streams| {
+        self.a_project_action_off_the_async_runtime(move |operations_on_the_loaded_streams| {
             queue_the_action(operations_on_the_loaded_streams, project_directory)
         })
         .await

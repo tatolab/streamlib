@@ -76,7 +76,7 @@ fn the_node_type_of_a_constant() -> Result<NodeDescriptor> {
             "The type of the value the Constant holds.",
             PinType::PinTypeChoice {
                 among: the_pin_types_a_constant_offers(),
-                among_the_bundles_its_stream_declares: false,
+                among_the_bundles_its_project_declares: false,
             },
             false,
             Some(

@@ -84,7 +84,7 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
         tool_name: &str,
         project: &ProjectWithGraphDocuments,
     ) {
-        let finished = the_project_action_once_finished(
+        let finished = the_action_a_tool_queued_once_finished(
             tool_name,
             &self.operations_on_the_loaded_streams(),
             project.path(),

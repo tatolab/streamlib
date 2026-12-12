@@ -97,8 +97,8 @@ fn each_failure_kind_is_answered_as_the_diagnostic_kind_of_its_name() {
             DiagnosticKindOnTheWire::LoadRefused,
         ),
         (
-            ProjectFailureKind::StreamShuttingDown,
-            DiagnosticKindOnTheWire::StreamShuttingDown,
+            ProjectFailureKind::ProjectShuttingDown,
+            DiagnosticKindOnTheWire::ProjectShuttingDown,
         ),
         (
             ProjectFailureKind::GraphEditsHeldOpen,
@@ -109,12 +109,12 @@ fn each_failure_kind_is_answered_as_the_diagnostic_kind_of_its_name() {
             DiagnosticKindOnTheWire::GpuContextNotMade,
         ),
         (
-            ProjectFailureKind::StreamClockNotRunnable,
-            DiagnosticKindOnTheWire::StreamClockNotRunnable,
+            ProjectFailureKind::ProjectClockNotRunnable,
+            DiagnosticKindOnTheWire::ProjectClockNotRunnable,
         ),
         (
-            ProjectFailureKind::StreamClockBoardNotMade,
-            DiagnosticKindOnTheWire::StreamClockBoardNotMade,
+            ProjectFailureKind::ProjectClockBoardNotMade,
+            DiagnosticKindOnTheWire::ProjectClockBoardNotMade,
         ),
         (
             ProjectFailureKind::GraphCompileFailed,

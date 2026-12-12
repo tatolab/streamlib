@@ -42,7 +42,7 @@ impl PinTypeInItsGraph {
 }
 
 /// The pin `port`, a port of `node` at `direction`, resolves to in `graph`, as `graph` serves
-/// it: the pin it declares exactly, a choice among the bundles its stream declares listing
+/// it: the pin it declares exactly, a choice among the bundles its project declares listing
 /// them, else its one type and its flow; `None` while it is one of several, any or untyped.
 pub(crate) fn the_pin_a_port_resolves_to(
     graph: &Graph,

@@ -38,12 +38,12 @@ impl ProjectConditionOnTheWire {
 #[cfg_attr(feature = "json-schema", schemars(extend("x-may-grow" = true)))]
 #[serde(rename_all = "snake_case")]
 pub enum ProjectLoadOnTheWire {
-    /// A stream action of its project loads it, or loads it again.
+    /// A project action of its project loads it, or loads it again.
     Loading,
     /// Loaded: its graph is held in the runtime to read and edit, and it runs unless it is
     /// failed. A failed stream that is loaded holds its graph from its document.
     Loaded,
-    /// A stream action of its project unloads it.
+    /// A project action of its project unloads it.
     Unloading,
     /// Not loaded: its project is closed, or it was never loaded or did not load. `graph` reads
     /// it from its saved document.
@@ -202,17 +202,17 @@ pub enum DiagnosticKindOnTheWire {
     /// start or a frame run on that thread. The words carry what the panic said.
     NodePanicked,
     /// A start was refused: the stream's shutdown had been requested.
-    StreamShuttingDown,
+    ProjectShuttingDown,
     /// A start was refused: its caller held graph edits of the stream open.
     GraphEditsHeldOpen,
     /// A start was refused: the engine could not give the stream its GPU context.
     GpuContextNotMade,
     /// A start was refused: the stream names a clock this runtime does not run. The words say
     /// which value of it.
-    StreamClockNotRunnable,
+    ProjectClockNotRunnable,
     /// A start was refused: the board the stream publishes its clock on to its helpers could
     /// not be made.
-    StreamClockBoardNotMade,
+    ProjectClockBoardNotMade,
     /// A start was refused: the commit compiling the stream's graph failed.
     GraphCompileFailed,
     /// A start was refused: the coordinator that steps the stream's clock did not start.
@@ -252,7 +252,7 @@ impl DiagnosticKindOnTheWire {
             | Self::ComputedValueBuildPanicked
             | Self::ComputedValueComparisonPanicked
             | Self::NodePanicked
-            | Self::StreamClockNotRunnable => DiagnosticRecoveryOnTheWire::FixTheCode,
+            | Self::ProjectClockNotRunnable => DiagnosticRecoveryOnTheWire::FixTheCode,
             Self::NodePacesItselfInASteppedClock
             | Self::NodeIsolationTierUntrusted
             | Self::HelperProcessKeepsDying => DiagnosticRecoveryOnTheWire::FixTheCode,
@@ -268,7 +268,7 @@ impl DiagnosticKindOnTheWire {
             }
             Self::GraphEditsHeldOpen
             | Self::GpuContextNotMade
-            | Self::StreamClockBoardNotMade
+            | Self::ProjectClockBoardNotMade
             | Self::GraphCompileFailed
             | Self::StepCoordinatorNotStarted => DiagnosticRecoveryOnTheWire::WaitForTheStart,
             Self::DeviceMissing
@@ -282,10 +282,10 @@ impl DiagnosticKindOnTheWire {
             | Self::LinkNotWired
             | Self::LinkPinTypesDiffer
             | Self::ShaderNodeInACycle => DiagnosticRecoveryOnTheWire::FixTheLink,
-            Self::KeepsCrashingTheRuntime | Self::StreamShuttingDown | Self::Other => {
+            Self::KeepsCrashingTheRuntime | Self::ProjectShuttingDown | Self::Other => {
                 DiagnosticRecoveryOnTheWire::RetryTheLoad
             }
-            Self::RecordedByAnEarlierRuntime => DiagnosticRecoveryOnTheWire::RemoveTheStream,
+            Self::RecordedByAnEarlierRuntime => DiagnosticRecoveryOnTheWire::RemoveTheProject,
             Self::NodeNotReady | Self::ComputedValueNotYetBuilt => {
                 DiagnosticRecoveryOnTheWire::WaitForTheNode
             }
@@ -312,7 +312,7 @@ pub enum DiagnosticRecoveryOnTheWire {
     FixTheLink,
     /// Forget the stream with `remove_project` of the project directory its record names; this
     /// runtime never loads it. A record that names no project directory is not reached that way.
-    RemoveTheStream,
+    RemoveTheProject,
     /// Nothing: the node reports itself ready once it is.
     WaitForTheNode,
     /// Set or wire a new value on an input the failed build read, or fix the code the words

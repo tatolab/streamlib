@@ -102,7 +102,7 @@ pub struct RuntimeLogEvent {
     pub host_ts: u64,
 
     /// The `RuntimeUniqueId` of the runtime that emitted the record, verbatim: one of its
-    /// streams or stream actions, into the project's log, or the runtime itself, into its own
+    /// streams or project actions, into the project's log, or the runtime itself, into its own
     /// log. Empty for a record no runtime emitted, which reaches only the pretty mirror.
     pub runtime_id: String,
 
@@ -111,8 +111,8 @@ pub struct RuntimeLogEvent {
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub project_id: Option<String>,
 
-    /// The id of the stream action the record belongs to — a running stream's records carry
-    /// the action that loaded it. `None` where no stream action is entered: the runtime's own
+    /// The id of the project action the record belongs to — a running stream's records carry
+    /// the action that loaded it. `None` where no project action is entered: the runtime's own
     /// log, a stream its host loaded, and a schema-1 record.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub action: Option<String>,

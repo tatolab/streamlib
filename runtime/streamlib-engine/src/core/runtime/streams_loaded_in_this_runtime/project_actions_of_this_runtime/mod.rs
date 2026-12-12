@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The stream actions a runtime takes for its owner: run a project's stream assets, each
+//! The project actions a runtime takes for its owner: run a project's stream assets, each
 //! loaded from its graph document and recorded under the id its project and stream asset
 //! give it — failed when its document does not read or its load is refused; close and
 //! remove a project; rename a stream; list what the runtime holds; and re-load the recorded streams
@@ -33,11 +33,11 @@ use crate::core::runtime::projects_and_their_venv::new_project_scaffold::{NewPro
 use crate::core::runtime::projects_and_their_venv::project_first_party_packages_moved_to_the_runtime_version::{FirstPartyPackageMove, move_the_projects_first_party_packages_to_the_runtime_version};
 use crate::core::runtime::projects_and_their_venv::project_folder_moved_to_the_trash::{move_a_folder_to_the_trash, move_the_project_folder_to_the_trash};
 use crate::core::runtime::projects_and_their_venv::project_node_code_a_load_describes::ProjectNodeCodeContentHash;
-use crate::core::runtime::streams_loaded_in_this_runtime::project_stream_action_queue::{
-    ProjectLifecycleAction, StreamActionCancelOutcome, ProjectLifecycleActionKind, StreamActionProgress,
-    StreamActionQueueOfEachProject, StreamActionQueued, ProjectLifecycleActionState, ProjectLifecycleActionStep,
-    StreamActionVenvSyncReport, StreamActionWorkingOnAStream, StreamOfAStreamAction,
-    a_stream_action_not_held,
+use crate::core::runtime::streams_loaded_in_this_runtime::each_projects_action_queue::{
+    ProjectLifecycleAction, ProjectActionCancelOutcome, ProjectLifecycleActionKind, ProjectActionProgress,
+    ProjectActionQueueOfEachProject, ProjectActionQueued, ProjectLifecycleActionState, ProjectLifecycleActionStep,
+    ProjectActionVenvSyncReport, ProjectActionWorkingOnAStream, StreamOfAProjectAction,
+    a_project_action_not_held,
 };
 use crate::core::runtime::projects_and_their_venv::project_venv_made_with_the_runtime_unit_uv::{
     PackagesTheRuntimeUnitCarries, ProjectVenvNotMade,
@@ -54,7 +54,7 @@ use crate::core::runtime::runtime::{
 };
 use crate::core::runtime::{
     CrashOfThePreviousRuntimeRun, HowThePreviousRuntimeRunEnded, LoadedStreamInThisRuntime,
-    LoadedStreamTag, OptionsForLoadingOneStream, PendingStreamActionKind, Runner,
+    LoadedStreamTag, OptionsForLoadingOneStream, PendingProjectActionKind, Runner,
     StreamEnvironment, ProjectFailureKind, StreamLoadObservingInterrupts, ProjectLocation, StreamRecord,
     StreamRecordAsRead, StreamRecordReadFailure, StreamRecordsInTheStateDirectory,
     is_the_machines_shutdown_requested,
@@ -139,7 +139,7 @@ pub struct ProjectCreationQueued {
     pub stream_id: String,
 }
 
-/// What a stream action's load of a project reads and loads.
+/// What a project action's load of a project reads and loads.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ProjectStreamsToReadAndLoad {
     /// The project, by absolute path.
@@ -544,9 +544,9 @@ pub enum OpenProjectListingState {
     /// `reload_project` retries it; or it kept crashing the runtime, and is held at a start with none of its node code
     /// read; or it was recorded by an earlier runtime, and is never loaded.
     Failed,
-    /// A stream action queued or running loads it.
+    /// A project action queued or running loads it.
     Preparing,
-    /// A stream action queued or running unloads it: its project's close, removal or delete.
+    /// A project action queued or running unloads it: its project's close, removal or delete.
     Closing,
 }
 
@@ -591,8 +591,8 @@ pub struct OpenProjectListing {
     /// had asked the user for its access; a close and open of its project asks. Empty
     /// when it is not loaded.
     pub capture_devices_whose_access_was_never_asked_for: Vec<PrivacyGatedCaptureDevice>,
-    /// The stream action working on it while one is queued or running.
-    pub stream_action_under_way: Option<StreamActionWorkingOnAStream>,
+    /// The project action working on it while one is queued or running.
+    pub project_action_under_way: Option<ProjectActionWorkingOnAStream>,
     /// Whether its stream time is held, loaded or as its record keeps it.
     pub stream_time_held: bool,
 }
@@ -640,25 +640,25 @@ pub enum StreamReloadAtTheStart {
 /// Where a runtime records its streams, and the lock that lets one stream
 /// action run at a time.
 #[derive(Default)]
-pub(crate) struct StreamActionsOfTheEngine {
+pub(crate) struct ProjectActionsOfTheEngine {
     stream_records: OnceLock<Arc<StreamRecordsInTheStateDirectory>>,
     /// Held across an action's check, load and record, and across the re-load
     /// at the runtime's start of one record, its venv made included — never
     /// across a load's venv or compile.
-    one_stream_action_at_a_time: Mutex<()>,
-    /// Each project's serial queue of stream actions, and the actions held.
-    pub(in crate::core::runtime) stream_action_queue_of_each_project:
-        StreamActionQueueOfEachProject,
+    one_project_action_at_a_time: Mutex<()>,
+    /// Each project's serial queue of project actions, and the actions held.
+    pub(in crate::core::runtime) project_action_queue_of_each_project:
+        ProjectActionQueueOfEachProject,
     /// The node code each stream a project's load loaded was described from, by stream id.
     node_code_each_loaded_stream_was_described_from:
         Mutex<HashMap<String, ProjectNodeCodeContentHash>>,
 }
 
-/// One stream a stream action loads, recorded by the runtime under its id: its display name
+/// One stream a project action loads, recorded by the runtime under its id: its display name
 /// and location, the graph its document holds, where its interpreters start, and whether its
 /// capture devices may ask the user.
 #[derive(Clone)]
-struct OneStreamAStreamActionLoads<'load> {
+struct OneStreamAProjectActionLoads<'load> {
     stream_id: &'load str,
     display_name: &'load str,
     stream_location: &'load ProjectLocation,
@@ -673,7 +673,7 @@ struct OneStreamAStreamActionLoads<'load> {
     is_interrupted: &'load dyn Fn() -> bool,
 }
 
-impl<'load> OneStreamAStreamActionLoads<'load> {
+impl<'load> OneStreamAProjectActionLoads<'load> {
     /// The stream `record` records, shown as `display_name`, with the graph `graph` its
     /// document holds, its load abandoned by a machine shutdown request.
     fn recorded_by(
@@ -804,9 +804,9 @@ fn refuse_a_stream_whose_project_removal_is_queued(
     record: &StreamRecord,
 ) -> Result<()> {
     if record
-        .pending_stream_actions
+        .pending_project_actions
         .iter()
-        .any(|pending| pending.kind == PendingStreamActionKind::Remove)
+        .any(|pending| pending.kind == PendingProjectActionKind::Remove)
     {
         return Err(Error::Runtime(format!(
             "the stream `{stream_id}` is being removed with its project, so it is not \
@@ -850,12 +850,12 @@ fn unload_a_stream_an_action_took_back(stream: &Arc<LoadedStreamInThisRuntime>, 
     }
 }
 
-/// Refuse the cancel of the running stream action `running` when it unloads
+/// Refuse the cancel of the running project action `running` when it unloads
 /// its streams: a close, removal or delete that has begun cannot be cut short.
 fn refuse_the_cancel_of_a_running_unload(running: &ProjectLifecycleAction) -> Result<()> {
     if running.kind.unloads_its_streams() {
         return Err(Error::Configuration(format!(
-            "the stream action `{}` is a running {}, which has begun unloading its streams and \
+            "the project action `{}` is a running {}, which has begun unloading its streams and \
              cannot be cut short; it ends done",
             running.action_id,
             running.kind.as_str()
@@ -864,13 +864,13 @@ fn refuse_the_cancel_of_a_running_unload(running: &ProjectLifecycleAction) -> Re
     Ok(())
 }
 
+mod project_action_queue;
 mod project_lifecycle_actions;
 mod project_removal_actions;
 mod project_runs;
 mod project_venv_actions;
 mod recorded_stream_reload;
 mod refused_starts_made_again;
-mod stream_action_queue;
 mod stream_clock_actions;
 mod stream_records;
 mod stream_time_actions;

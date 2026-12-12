@@ -14,14 +14,14 @@ use parking_lot::MutexGuard;
 
 /// The streams a read or an edit names, each as the runtime operations it answers through:
 /// a loaded stream as it is loaded, and a stream the runtime lists and has not loaded held
-/// from its graph document alone. While it holds a stream from its document no stream action
+/// from its graph document alone. While it holds a stream from its document no project action
 /// runs, so no load reads that document, or enters that stream in the table, before an edit
 /// made through it is in the document.
 pub struct StreamsToReadOrEdit<'runner> {
     runtime_operations_of_each_stream: HashMap<String, Arc<dyn RuntimeOperations>>,
     each_stream_of_this_runtime: HashMap<String, Arc<LoadedStreamInThisRuntime>>,
     held_from_their_documents_alone: Vec<StreamHeldFromItsDocumentAlone>,
-    no_stream_action_while_any_is_held: Option<MutexGuard<'runner, ()>>,
+    no_project_action_while_any_is_held: Option<MutexGuard<'runner, ()>>,
 }
 
 impl StreamsToReadOrEdit<'_> {
@@ -33,7 +33,7 @@ impl StreamsToReadOrEdit<'_> {
             runtime_operations_of_each_stream,
             each_stream_of_this_runtime: HashMap::new(),
             held_from_their_documents_alone: Vec::new(),
-            no_stream_action_while_any_is_held: None,
+            no_project_action_while_any_is_held: None,
         }
     }
 
@@ -84,7 +84,7 @@ impl Drop for StreamsToReadOrEdit<'_> {
         for held in self.held_from_their_documents_alone.drain(..) {
             tear_down_a_stream_that_never_entered_the_table(&held.stream);
         }
-        self.no_stream_action_while_any_is_held.take();
+        self.no_project_action_while_any_is_held.take();
     }
 }
 
@@ -116,11 +116,11 @@ impl Runner {
             }
             return Ok(streams);
         }
-        // One of them is not loaded: resolve every one of them while no stream action runs, so
+        // One of them is not loaded: resolve every one of them while no project action runs, so
         // none is loaded or unloaded between its lookup and the edits made through it.
         let mut streams = StreamsToReadOrEdit::of_streams_each_loaded(HashMap::new());
-        streams.no_stream_action_while_any_is_held =
-            Some(self.stream_actions.one_stream_action_at_a_time.lock());
+        streams.no_project_action_while_any_is_held =
+            Some(self.project_actions.one_project_action_at_a_time.lock());
         for stream_id in stream_ids {
             if streams
                 .runtime_operations_of_each_stream
@@ -143,7 +143,7 @@ impl Runner {
     }
 
     /// The stream `stream_id`, which this runtime lists and has not loaded, held from its graph
-    /// document on its own, built while no stream action runs.
+    /// document on its own, built while no project action runs.
     fn the_stream_held_from_its_document_alone(
         &self,
         stream_id: &str,

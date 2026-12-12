@@ -480,7 +480,7 @@ impl NodeTypesOneStreamResolves {
     }
 
     /// The input and output ports `node_type` declares, native first, each choice among the
-    /// bundles its stream declares listing them.
+    /// bundles its project declares listing them.
     pub fn port_info(&self, node_type: &NodeClassImportPath) -> Option<GraphNodePorts> {
         self.placeholder_of_the_node_type_not_described(node_type)
             .map(|placeholder| placeholder.input_and_output_port_info)
@@ -980,7 +980,7 @@ impl NodeTypesOneStreamResolves {
 
 mod bundles_its_node_types_declare;
 
-pub(crate) use bundles_its_node_types_declare::chooses_among_the_bundles_its_stream_declares;
+pub(crate) use bundles_its_node_types_declare::chooses_among_the_bundles_its_project_declares;
 
 #[cfg(test)]
 mod tests;

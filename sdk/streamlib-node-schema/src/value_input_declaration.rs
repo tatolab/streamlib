@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! What a value input of a Rust node function is declared with: the pin type of the value it
-//! holds, a list it is chosen from, or the bundles its stream declares, and the input itself.
+//! holds, a list it is chosen from, or the bundles its project declares, and the input itself.
 
 use serde_json::Value;
 
@@ -95,9 +95,9 @@ pub fn the_menu_of_a_value_input<T: ValueInputChosenFromOptions>(option_names: &
 }
 
 /// A value input choosing one of the bundles its stream's node types declare, which
-/// `among_the_bundles_its_stream_declares = true` declares on a value input.
+/// `among_the_bundles_its_project_declares = true` declares on a value input.
 #[diagnostic::on_unimplemented(
-    message = "`among_the_bundles_its_stream_declares = true` marks a value input of type `{Self}`, and only an `Option<PinType>` chooses a pin type"
+    message = "`among_the_bundles_its_project_declares = true` marks a value input of type `{Self}`, and only an `Option<PinType>` chooses a pin type"
 )]
 pub trait ValueInputChoosingAPinType {}
 
@@ -105,9 +105,9 @@ impl ValueInputChoosingAPinType for Option<PinType> {}
 
 /// The pin type choice a value input of type `T` is declared with when it chooses one of the
 /// bundles its stream's node types declare, which the runtime lists for a placed node.
-pub fn the_choice_among_the_bundles_its_stream_declares<T: ValueInputChoosingAPinType>() -> PinType
+pub fn the_choice_among_the_bundles_its_project_declares<T: ValueInputChoosingAPinType>() -> PinType
 {
-    PinType::a_choice_among_the_bundles_its_stream_declares()
+    PinType::a_choice_among_the_bundles_its_project_declares()
 }
 
 /// The value input `name` taking no wire, declared as: described by `description`, of

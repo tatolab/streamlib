@@ -8,7 +8,7 @@ use crate::core::descriptors::NodeKind;
 use crate::core::error::{Error, Result};
 use crate::core::graph::{Graph, GraphNode};
 use crate::core::nodes::{
-    NodeTypesOneStreamResolves, chooses_among_the_bundles_its_stream_declares,
+    NodeTypesOneStreamResolves, chooses_among_the_bundles_its_project_declares,
 };
 use serde_json::Value as JsonValue;
 
@@ -62,7 +62,7 @@ pub(crate) fn refuse_a_pin_value_a_process_node_cannot_read(
         return Ok(());
     };
     let mut port = port.typed_by_its_setting_in(&node.ports.inputs, &node.input_values);
-    if chooses_among_the_bundles_its_stream_declares(&port) {
+    if chooses_among_the_bundles_its_project_declares(&port) {
         node_types.list_the_bundles_its_node_types_declare_on(std::slice::from_mut(port.to_mut()));
     }
     refuse_a_value_the_input_port_does_not_take(

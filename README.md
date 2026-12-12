@@ -385,7 +385,7 @@ machine, naming the node by the `id` `graph` lists; `set_node_input_value` sets 
 input, and set live on a node of one of the project's Tato Studio views it is a value the view
 publishes on its output of that name. Every tool about one stream names it with `stream`, and
 `connect` links two ports of that one stream. Beside them the runtime serves the live graph and
-the stream actions under way as resources, and four prompts whose every step is a tool call. An agent can write a
+the project actions under way as resources, and four prompts whose every step is a tool call. An agent can write a
 node into a module of the project, or `uv add` a package that ships one, then add it by
 its `module:FunctionName` path and connect it into the running stream. The runtime never imports it:
 the node runs in its own process, started from the stream's venv, like every other Python node.

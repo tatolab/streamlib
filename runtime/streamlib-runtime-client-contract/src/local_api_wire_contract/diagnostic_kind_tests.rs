@@ -71,8 +71,8 @@ fn each_node_failure_and_start_refusal_kind_is_spelled_as_the_wire_carries_it() 
             "fix_the_code",
         ),
         (
-            DiagnosticKindOnTheWire::StreamShuttingDown,
-            "stream_shutting_down",
+            DiagnosticKindOnTheWire::ProjectShuttingDown,
+            "project_shutting_down",
             "retry_the_load",
         ),
         (
@@ -86,13 +86,13 @@ fn each_node_failure_and_start_refusal_kind_is_spelled_as_the_wire_carries_it() 
             "wait_for_the_start",
         ),
         (
-            DiagnosticKindOnTheWire::StreamClockNotRunnable,
-            "stream_clock_not_runnable",
+            DiagnosticKindOnTheWire::ProjectClockNotRunnable,
+            "project_clock_not_runnable",
             "fix_the_code",
         ),
         (
-            DiagnosticKindOnTheWire::StreamClockBoardNotMade,
-            "stream_clock_board_not_made",
+            DiagnosticKindOnTheWire::ProjectClockBoardNotMade,
+            "project_clock_board_not_made",
             "wait_for_the_start",
         ),
         (

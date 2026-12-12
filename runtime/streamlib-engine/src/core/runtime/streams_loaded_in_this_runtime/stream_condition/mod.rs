@@ -11,8 +11,8 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     ProjectHealthOnTheWire, ProjectLoadOnTheWire,
 };
 
+use super::each_projects_action_queue::ProjectLifecycleActionKind;
 use super::machine_state_directory::ProjectFailureKind;
-use super::project_stream_action_queue::ProjectLifecycleActionKind;
 use crate::core::Error;
 
 /// Why a stream cannot run: what its failure is, where it applies, in the runtime's words.
@@ -121,7 +121,7 @@ pub(crate) fn the_condition_of_a_stream(
     }
 }
 
-/// The condition of a stream `listed` so while a stream action of `kind` works on it: loading
+/// The condition of a stream `listed` so while a project action of `kind` works on it: loading
 /// or unloading, as the action does. An action that loads or unloads it retries or ends what
 /// failed, so it shows healthy.
 pub(crate) fn the_condition_while_an_action_works_on_it(

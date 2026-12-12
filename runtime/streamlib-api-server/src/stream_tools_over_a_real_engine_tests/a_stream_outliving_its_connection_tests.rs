@@ -120,7 +120,7 @@ impl OperationsOnTheStreamsLoadedInThisRuntime
     fn ids_of_the_loaded_streams(&self) -> Vec<String> {
         self.engine.ids_of_the_loaded_streams()
     }
-    fn open_project(&self, request: ProjectOpenOrReloadRequest) -> Result<StreamActionQueued> {
+    fn open_project(&self, request: ProjectOpenOrReloadRequest) -> Result<ProjectActionQueued> {
         let stream_id = request
             .project_directory
             .file_name()
@@ -132,15 +132,15 @@ impl OperationsOnTheStreamsLoadedInThisRuntime
                 self.project_directory.path(),
                 &stream_id,
             ))?;
-        Ok(StreamActionQueued {
+        Ok(ProjectActionQueued {
             action_id: ACTION_ID_THE_EMPTY_STREAM_RUN_ANSWERS.to_string(),
             project_directory: request.project_directory,
         })
     }
-    fn reload_project(&self, request: ProjectOpenOrReloadRequest) -> Result<StreamActionQueued> {
+    fn reload_project(&self, request: ProjectOpenOrReloadRequest) -> Result<ProjectActionQueued> {
         self.open_project(request)
     }
-    fn close_project(&self, project_directory: &Path) -> Result<StreamActionQueued> {
+    fn close_project(&self, project_directory: &Path) -> Result<ProjectActionQueued> {
         OperationsOnTheStreamsLoadedInThisRuntime::close_project(
             self.engine.as_ref(),
             project_directory,
@@ -149,7 +149,7 @@ impl OperationsOnTheStreamsLoadedInThisRuntime
     fn make_the_projects_venv_current(
         &self,
         project_directory: &Path,
-    ) -> Result<StreamActionQueued> {
+    ) -> Result<ProjectActionQueued> {
         OperationsOnTheStreamsLoadedInThisRuntime::make_the_projects_venv_current(
             self.engine.as_ref(),
             project_directory,
@@ -178,11 +178,11 @@ impl OperationsOnTheStreamsLoadedInThisRuntime
     ) -> Result<streamlib::sdk::runtime::ProjectLifecycleAction> {
         self.engine.cancel_project_action(action_id)
     }
-    fn stream_actions_under_way(&self) -> Vec<streamlib::sdk::runtime::ProjectLifecycleAction> {
-        self.engine.stream_actions_under_way()
+    fn project_actions_under_way(&self) -> Vec<streamlib::sdk::runtime::ProjectLifecycleAction> {
+        self.engine.project_actions_under_way()
     }
-    fn listen_for_each_stream_action_change(&self) -> tokio::sync::broadcast::Receiver<String> {
-        self.engine.listen_for_each_stream_action_change()
+    fn listen_for_each_project_action_change(&self) -> tokio::sync::broadcast::Receiver<String> {
+        self.engine.listen_for_each_project_action_change()
     }
     fn forget_the_stream_of_a_deleted_stream_asset(
         &self,
@@ -192,13 +192,13 @@ impl OperationsOnTheStreamsLoadedInThisRuntime
         self.engine
             .forget_the_stream_of_a_deleted_stream_asset(project, stream_asset)
     }
-    fn remove_project(&self, project_directory: &Path) -> Result<StreamActionQueued> {
+    fn remove_project(&self, project_directory: &Path) -> Result<ProjectActionQueued> {
         OperationsOnTheStreamsLoadedInThisRuntime::remove_project(
             self.engine.as_ref(),
             project_directory,
         )
     }
-    fn delete_project(&self, project_directory: &Path) -> Result<StreamActionQueued> {
+    fn delete_project(&self, project_directory: &Path) -> Result<ProjectActionQueued> {
         OperationsOnTheStreamsLoadedInThisRuntime::delete_project(
             self.engine.as_ref(),
             project_directory,
@@ -221,7 +221,7 @@ impl OperationsOnTheStreamsLoadedInThisRuntime
         &self,
         project_directory: &Path,
         stream_asset: uuid::Uuid,
-    ) -> Option<StreamActionQueued> {
+    ) -> Option<ProjectActionQueued> {
         OperationsOnTheStreamsLoadedInThisRuntime::load_the_stream_of_a_created_stream_asset(
             self.engine.as_ref(),
             project_directory,
@@ -231,7 +231,7 @@ impl OperationsOnTheStreamsLoadedInThisRuntime
     fn bring_the_streams_the_project_runs_as_its_own_in_line_with_what_it_places(
         &self,
         project_directory: &Path,
-    ) -> Option<StreamActionQueued> {
+    ) -> Option<ProjectActionQueued> {
         OperationsOnTheStreamsLoadedInThisRuntime::bring_the_streams_the_project_runs_as_its_own_in_line_with_what_it_places(
             self.engine.as_ref(),
             project_directory,

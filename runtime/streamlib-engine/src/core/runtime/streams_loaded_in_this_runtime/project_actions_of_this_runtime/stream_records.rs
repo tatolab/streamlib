@@ -16,7 +16,7 @@ impl Runner {
             )));
         }
         let stream_records = Arc::new(StreamRecordsInTheStateDirectory::open(streams_directory)?);
-        self.stream_actions
+        self.project_actions
             .stream_records
             .set(stream_records)
             .map_err(|_| {
@@ -78,7 +78,7 @@ impl Runner {
 
     /// Take the pending mark of the action `action_id` off the record of
     /// `stream_id`, when it has one.
-    pub(super) fn finish_the_pending_stream_action_on_the_record(
+    pub(super) fn finish_the_pending_project_action_on_the_record(
         &self,
         stream_id: &str,
         action_id: &str,
@@ -87,10 +87,10 @@ impl Runner {
             return;
         };
         if let Err(not_finished) = stream_records.change_the_record(stream_id, |record| {
-            record.finish_the_pending_stream_action(action_id);
+            record.finish_the_pending_project_action(action_id);
         }) {
             tracing::error!(
-                "the stream action {action_id} stays pending on the record of the stream \
+                "the project action {action_id} stays pending on the record of the stream \
                  `{stream_id}`: {not_finished}"
             );
         }
@@ -159,7 +159,7 @@ impl Runner {
                     condition,
                     capture_devices_whose_access_was_never_asked_for: stream
                         .capture_devices_whose_access_was_never_asked_for(),
-                    stream_action_under_way: None,
+                    project_action_under_way: None,
                     stream_time_held: stream.stream_time_is_held(),
                 }
             })
@@ -180,7 +180,7 @@ impl Runner {
                         node_count: None,
                         failed_because: record.failed_because,
                         capture_devices_whose_access_was_never_asked_for: Vec::new(),
-                        stream_action_under_way: None,
+                        project_action_under_way: None,
                     },
                     Ok(StreamRecordAsRead::RecordedByAnEarlierRuntime(earlier)) => {
                         OpenProjectListing {
@@ -200,7 +200,7 @@ impl Runner {
                             stream_location: None,
                             node_count: None,
                             capture_devices_whose_access_was_never_asked_for: Vec::new(),
-                            stream_action_under_way: None,
+                            project_action_under_way: None,
                             stream_time_held: false,
                         }
                     }
@@ -228,7 +228,7 @@ impl Runner {
     // =========================================================================
 
     pub(super) fn stream_records(&self) -> Option<&StreamRecordsInTheStateDirectory> {
-        self.stream_actions.stream_records.get().map(Arc::as_ref)
+        self.project_actions.stream_records.get().map(Arc::as_ref)
     }
 
     pub(super) fn stream_record_of_the_id(

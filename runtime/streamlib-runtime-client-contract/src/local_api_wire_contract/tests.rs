@@ -82,9 +82,9 @@ fn the_machine_runtime_lock_holders_answer_is_its_pid_alone() {
     );
 }
 
-/// Each stream-action result in the order and spelling the runtime writes its keys.
+/// Each project-action result in the order and spelling the runtime writes its keys.
 #[test]
-fn every_stream_action_result_serializes_its_keys_in_wire_order() {
+fn every_project_action_result_serializes_its_keys_in_wire_order() {
     fn wire_text(result: &impl Serialize) -> String {
         serde_json::to_string(result).unwrap()
     }
@@ -173,7 +173,7 @@ fn every_stream_action_result_serializes_its_keys_in_wire_order() {
                 },
             ],
         }),
-        r#"{"projects":[{"project_id":"cam-main-0a1b2c","display_name":"Desk camera","location":{"project_directory":"/srv/cam","project":"00000000-0000-0000-0000-000000000001"},"state":"running","condition":{"load":"loaded","health":"degraded","diagnostics":[{"kind":"node_not_ready","place":{"on":"node","node_id":"n-1","node_name":"camera"},"words":"waiting for its first frame","recovery":"wait_for_the_node"}]},"node_count":4,"failed_because":null,"capture_devices_whose_access_was_never_asked_for":["camera","microphone"],"action":null,"step":null,"time_held":true},{"project_id":"main","display_name":"main","location":null,"state":"failed","condition":{"load":"not_loaded","health":"failed","diagnostics":[{"kind":"recorded_by_an_earlier_runtime","place":{"on":"project"},"words":"an earlier runtime recorded it","recovery":"remove_the_stream"}]},"node_count":null,"failed_because":"an earlier runtime recorded it","capture_devices_whose_access_was_never_asked_for":[],"action":null,"step":null,"time_held":false},{"project_id":"desk-0a1b2c","display_name":"desk","location":{"project_directory":"/srv/desk","project":"00000000-0000-0000-0000-000000000003"},"state":"preparing","condition":{"load":"loading","health":"healthy","diagnostics":[]},"node_count":null,"failed_because":null,"capture_devices_whose_access_was_never_asked_for":[],"action":"Rabc-3","step":"making_the_venv","time_held":false}]}"#
+        r#"{"projects":[{"project_id":"cam-main-0a1b2c","display_name":"Desk camera","location":{"project_directory":"/srv/cam","project":"00000000-0000-0000-0000-000000000001"},"state":"running","condition":{"load":"loaded","health":"degraded","diagnostics":[{"kind":"node_not_ready","place":{"on":"node","node_id":"n-1","node_name":"camera"},"words":"waiting for its first frame","recovery":"wait_for_the_node"}]},"node_count":4,"failed_because":null,"capture_devices_whose_access_was_never_asked_for":["camera","microphone"],"action":null,"step":null,"time_held":true},{"project_id":"main","display_name":"main","location":null,"state":"failed","condition":{"load":"not_loaded","health":"failed","diagnostics":[{"kind":"recorded_by_an_earlier_runtime","place":{"on":"project"},"words":"an earlier runtime recorded it","recovery":"remove_the_project"}]},"node_count":null,"failed_because":"an earlier runtime recorded it","capture_devices_whose_access_was_never_asked_for":[],"action":null,"step":null,"time_held":false},{"project_id":"desk-0a1b2c","display_name":"desk","location":{"project_directory":"/srv/desk","project":"00000000-0000-0000-0000-000000000003"},"state":"preparing","condition":{"load":"loading","health":"healthy","diagnostics":[]},"node_count":null,"failed_because":null,"capture_devices_whose_access_was_never_asked_for":[],"action":"Rabc-3","step":"making_the_venv","time_held":false}]}"#
     );
     assert_eq!(
         wire_text(&ProjectActionQueuedToolResult {

@@ -30,7 +30,7 @@ from typing import Any
 import pytest
 
 from conftest import (
-    QUEUED_STREAM_ACTION_LINE_PATTERN,
+    QUEUED_PROJECT_ACTION_LINE_PATTERN,
     PrivateMachineDirectories,
     TatolabdUnderTest,
     TatolabRunOrDevOnTheRuntime,
@@ -68,9 +68,9 @@ def follow_every_action_the_verb_queued(
     *,
     timeout: float = STREAM_RUNNING_TIMEOUT_SECONDS,
 ) -> "list[dict[str, Any]]":
-    """Follow each stream action a `tatolab open`, `close` or `rm` printed it
+    """Follow each project action a `tatolab open`, `close` or `rm` printed it
     queued to `done`, in order; return each as `describe_project_action` ended it."""
-    queued_actions = list(QUEUED_STREAM_ACTION_LINE_PATTERN.finditer(verb_standard_output))
+    queued_actions = list(QUEUED_PROJECT_ACTION_LINE_PATTERN.finditer(verb_standard_output))
     assert queued_actions, verb_standard_output
     local_api = tatolabd.local_api_client()
     described_actions = []
@@ -87,7 +87,7 @@ def follow_the_action_the_verb_queued(
     *,
     timeout: float = STREAM_RUNNING_TIMEOUT_SECONDS,
 ) -> "dict[str, Any]":
-    """The last stream action the verb printed it queued, once every one of them is `done`."""
+    """The last project action the verb printed it queued, once every one of them is `done`."""
     return follow_every_action_the_verb_queued(tatolabd, verb_standard_output, timeout=timeout)[-1]
 
 
@@ -149,7 +149,7 @@ def write_the_record_run_leaves(
         "closed": closed,
         "failed_because": None,
         "runtime_crashes_in_a_row_implicating_it": 0,
-        "pending_stream_actions": [],
+        "pending_project_actions": [],
     }
     record_path = stream_record_path(
         private_machine_directories.machine_directories, record["stream_id"]

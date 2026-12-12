@@ -39,10 +39,10 @@ fn a_start_inside_open_graph_edits_is_refused_as_graph_edits_held_open() {
     runner.shut_down().expect("the engine shuts down");
 }
 
-/// A start of a stream whose shutdown was requested is refused as `stream_shutting_down`.
+/// A start of a stream whose shutdown was requested is refused as `project_shutting_down`.
 #[test]
 #[serial]
-fn a_start_of_a_stream_shutting_down_is_refused_as_stream_shutting_down() {
+fn a_start_of_a_project_shutting_down_is_refused_as_project_shutting_down() {
     let project_directory = a_project_directory_this_test_owns();
     let runner = Runner::new().expect("Runner::new");
     let stream = an_empty_stream_loaded_into(&runner, project_directory.path(), "ending");
@@ -54,10 +54,10 @@ fn a_start_of_a_stream_shutting_down_is_refused_as_stream_shutting_down() {
         .start()
         .expect_err("a start of a stream shutting down is refused");
 
-    assert_eq!(refusal.kind, ProjectFailureKind::StreamShuttingDown);
+    assert_eq!(refusal.kind, ProjectFailureKind::ProjectShuttingDown);
     assert_eq!(
         refusal.kind.on_the_wire(),
-        DiagnosticKindOnTheWire::StreamShuttingDown
+        DiagnosticKindOnTheWire::ProjectShuttingDown
     );
     assert!(
         refusal
@@ -106,11 +106,11 @@ fn a_start_given_no_gpu_context_is_refused_as_gpu_context_not_made() {
 #[test]
 fn each_cause_of_a_refused_start_reads_as_a_kind_of_its_own() {
     let causes = [
-        ProjectFailureKind::StreamShuttingDown,
+        ProjectFailureKind::ProjectShuttingDown,
         ProjectFailureKind::GraphEditsHeldOpen,
         ProjectFailureKind::GpuContextNotMade,
-        ProjectFailureKind::StreamClockNotRunnable,
-        ProjectFailureKind::StreamClockBoardNotMade,
+        ProjectFailureKind::ProjectClockNotRunnable,
+        ProjectFailureKind::ProjectClockBoardNotMade,
         ProjectFailureKind::GraphCompileFailed,
         ProjectFailureKind::StepCoordinatorNotStarted,
     ];
@@ -128,7 +128,7 @@ fn each_kind_of_a_refused_start_names_its_recovery() {
 
     let recoveries = [
         (
-            ProjectFailureKind::StreamShuttingDown,
+            ProjectFailureKind::ProjectShuttingDown,
             DiagnosticRecoveryOnTheWire::RetryTheLoad,
         ),
         (
@@ -140,11 +140,11 @@ fn each_kind_of_a_refused_start_names_its_recovery() {
             DiagnosticRecoveryOnTheWire::WaitForTheStart,
         ),
         (
-            ProjectFailureKind::StreamClockNotRunnable,
+            ProjectFailureKind::ProjectClockNotRunnable,
             DiagnosticRecoveryOnTheWire::FixTheCode,
         ),
         (
-            ProjectFailureKind::StreamClockBoardNotMade,
+            ProjectFailureKind::ProjectClockBoardNotMade,
             DiagnosticRecoveryOnTheWire::WaitForTheStart,
         ),
         (
@@ -160,7 +160,7 @@ fn each_kind_of_a_refused_start_names_its_recovery() {
         assert_eq!(kind.on_the_wire().recovery(), recovery, "{kind:?}");
         assert_eq!(
             kind.is_a_refused_start_the_runtime_makes_again(),
-            kind != ProjectFailureKind::StreamShuttingDown,
+            kind != ProjectFailureKind::ProjectShuttingDown,
             "{kind:?}"
         );
     }

@@ -16,8 +16,8 @@ mod common;
 use common::{
     SpawnedTatolabd, TatolabTestMachineRoot, TemporaryRuntimeUnit, a_stream_graph_crashing_while,
     a_stream_record, an_executable_standing_in_for_the_interpreter, call_a_tool_over_the_local_api,
-    expect_the_runtime_to_crash_on_segv, the_reloads_queued_at_the_start,
-    the_stream_action_once_ended,
+    expect_the_runtime_to_crash_on_segv, the_project_action_once_ended,
+    the_reloads_queued_at_the_start,
 };
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
@@ -63,7 +63,7 @@ fn a_stream_crashing_the_runtime_twice_is_failed_named_with_its_reason_and_a_run
     );
     let reloads_queued = the_reloads_queued_at_the_start(&runtime.standard_error());
     assert_eq!(reloads_queued.len(), 1, "one re-load for the one project");
-    the_stream_action_once_ended(&machine_root.local_api_socket_path(), &reloads_queued[0]);
+    the_project_action_once_ended(&machine_root.local_api_socket_path(), &reloads_queued[0]);
     let listed = call_a_tool_over_the_local_api(
         &machine_root.local_api_socket_path(),
         "list_open_projects",
@@ -108,7 +108,7 @@ fn a_stream_crashing_the_runtime_twice_is_failed_named_with_its_reason_and_a_run
         serde_json::json!({"project_directory": machine_root.project_directory()}),
     )
     .json();
-    let retry_once_ended = the_stream_action_once_ended(
+    let retry_once_ended = the_project_action_once_ended(
         &machine_root.local_api_socket_path(),
         retried["action"]
             .as_str()
@@ -175,7 +175,7 @@ fn a_recorded_stream_whose_venv_was_deleted_comes_back_failed_naming_the_venv() 
     let reloads_queued = the_reloads_queued_at_the_start(&runtime.standard_error());
     assert_eq!(reloads_queued.len(), 1, "one re-load for the one project");
     let reload_once_ended =
-        the_stream_action_once_ended(&machine_root.local_api_socket_path(), &reloads_queued[0]);
+        the_project_action_once_ended(&machine_root.local_api_socket_path(), &reloads_queued[0]);
     let listed = call_a_tool_over_the_local_api(
         &machine_root.local_api_socket_path(),
         "list_open_projects",

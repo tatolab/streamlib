@@ -22,7 +22,7 @@ pub use streamlib_node_schema::pin_type::{
 };
 pub use streamlib_node_schema::value_input_declaration::{
     ValueInputChoosingAPinType, ValueInputChosenFromOptions, ValueInputPinType,
-    the_choice_among_the_bundles_its_stream_declares, the_input_taking_no_wire,
+    the_choice_among_the_bundles_its_project_declares, the_input_taking_no_wire,
     the_menu_of_a_value_input,
 };
 pub use streamlib_node_schema::{

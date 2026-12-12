@@ -1066,7 +1066,7 @@ jobs:
           brew install molten-vk vulkan-loader vulkan-tools
           vulkaninfo --summary
 
-      # Their stream-action and real-engine tests create and load a stream,
+      # Their project-action and real-engine tests create and load a stream,
       # whose start builds the engine's GPU context.
       - name: Engine and local API server tests on the Metal device
         if: github.event_name != 'pull_request'

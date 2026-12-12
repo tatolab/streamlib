@@ -56,7 +56,7 @@ def the_tool_names_the_contract_lists(contract: "dict[str, Any]") -> "list[str]"
     ] + [tool["name"] for tool in contract["x-agent-discovery-tools"]]
 
 
-STREAM_ACTIONS_RESOURCE_URI = "streamlib://stream-actions"
+PROJECT_ACTIONS_RESOURCE_URI = "streamlib://project-actions"
 LIVE_GRAPH_RESOURCE_URI = "streamlib://graph"
 
 
@@ -120,7 +120,7 @@ def test_a_stdio_client_through_the_verb_reaches_the_runtimes_tools_and_resource
                 uri: (await client.read_resource(uri)).contents
                 for uri in (
                     LIVE_GRAPH_RESOURCE_URI,
-                    STREAM_ACTIONS_RESOURCE_URI,
+                    PROJECT_ACTIONS_RESOURCE_URI,
                 )
             }
             return {

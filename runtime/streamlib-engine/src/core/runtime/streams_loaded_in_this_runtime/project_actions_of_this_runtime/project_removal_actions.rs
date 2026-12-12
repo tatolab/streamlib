@@ -10,9 +10,9 @@ impl Runner {
     /// carries the removal as a pending mark until it is forgotten. Refused
     /// for a directory not named by its absolute path, and for a project the
     /// runtime holds no stream of.
-    pub fn remove_project(&self, project_directory: &Path) -> Result<StreamActionQueued> {
+    pub fn remove_project(&self, project_directory: &Path) -> Result<ProjectActionQueued> {
         let project_directory = the_absolute_project_directory_resolved(project_directory)?;
-        let action_id = self.next_stream_action_id();
+        let action_id = self.next_project_action_id();
         let streams = self
             .every_stream_of_the_project_marked_for_its_removal(&action_id, &project_directory)?;
         if streams.is_empty() {
@@ -37,7 +37,7 @@ impl Runner {
     /// project and forgets every record of it, as a removal does, then moves the
     /// project's folder to this machine's Trash. Refused for a directory not
     /// named by its absolute path, and for one that holds no project.
-    pub fn delete_project(&self, project_directory: &Path) -> Result<StreamActionQueued> {
+    pub fn delete_project(&self, project_directory: &Path) -> Result<ProjectActionQueued> {
         let project_directory = the_absolute_project_directory_resolved(project_directory)?;
         if !project_directory.join(PROJECT_FILE_NAME).is_file() {
             return Err(Error::NotFound(format!(
@@ -45,7 +45,7 @@ impl Runner {
                 project_directory.display()
             )));
         }
-        let action_id = self.next_stream_action_id();
+        let action_id = self.next_project_action_id();
         let streams = self
             .every_stream_of_the_project_marked_for_its_removal(&action_id, &project_directory)?;
         Ok(self.queue_the_removal_of_the_project(
@@ -63,21 +63,21 @@ impl Runner {
         &self,
         action_id: &str,
         project_directory: &Path,
-    ) -> Result<Vec<StreamOfAStreamAction>> {
-        let mut streams: Vec<StreamOfAStreamAction> = Vec::new();
+    ) -> Result<Vec<StreamOfAProjectAction>> {
+        let mut streams: Vec<StreamOfAProjectAction> = Vec::new();
         for stream_id in self.ids_of_every_record_of_the_project(project_directory) {
             let marked = match self.stream_records() {
                 Some(stream_records) => {
                     match stream_records.change_the_record(&stream_id, |record| {
-                        record.queue_the_pending_stream_action(
+                        record.queue_the_pending_project_action(
                             action_id,
-                            PendingStreamActionKind::Remove,
+                            PendingProjectActionKind::Remove,
                         );
                     }) {
                         Ok(marked) => marked,
                         Err(not_marked) => {
                             for stream_marked_already in &streams {
-                                self.finish_the_pending_stream_action_on_the_record(
+                                self.finish_the_pending_project_action_on_the_record(
                                     &stream_marked_already.stream_id,
                                     action_id,
                                 );
@@ -88,7 +88,7 @@ impl Runner {
                 }
                 None => None,
             };
-            streams.push(StreamOfAStreamAction {
+            streams.push(StreamOfAProjectAction {
                 display_name: marked.as_ref().map_or_else(
                     || stream_id.clone(),
                     |record| the_display_name_of_the_stream_at(&record.location, &record.stream_id),
@@ -104,7 +104,7 @@ impl Runner {
                     .iter()
                     .any(|stream| stream.stream_id == loaded.stream_id())
             {
-                streams.push(StreamOfAStreamAction {
+                streams.push(StreamOfAProjectAction {
                     stream_id: loaded.stream_id().to_string(),
                     display_name: loaded.display_name(),
                     stream_location: Some(loaded.stream_location().clone()),
@@ -122,8 +122,8 @@ impl Runner {
         action_id: String,
         project_directory: PathBuf,
         kind: ProjectLifecycleActionKind,
-        streams: Vec<StreamOfAStreamAction>,
-    ) -> StreamActionQueued {
+        streams: Vec<StreamOfAProjectAction>,
+    ) -> ProjectActionQueued {
         let action = ProjectLifecycleAction {
             action_id: action_id.clone(),
             project_directory: project_directory.clone(),
@@ -134,29 +134,29 @@ impl Runner {
             streams,
             failed_because: None,
         };
-        self.stream_actions
-            .stream_action_queue_of_each_project
-            .queue_the_stream_action(
+        self.project_actions
+            .project_action_queue_of_each_project
+            .queue_the_project_action(
                 action,
                 Box::new(move |runner: &Runner| match kind {
                     ProjectLifecycleActionKind::Delete => runner
-                        .delete_the_project_for_its_stream_action(&action_id, &project_directory),
+                        .delete_the_project_for_its_project_action(&action_id, &project_directory),
                     _ => runner
-                        .remove_the_project_for_its_stream_action(&action_id, &project_directory),
+                        .remove_the_project_for_its_project_action(&action_id, &project_directory),
                 }),
                 &self.tokio_handle(),
             )
     }
 
-    /// Run the removal the stream action `action_id` queued of the project in
+    /// Run the removal the project action `action_id` queued of the project in
     /// `project_directory`: unload every loaded stream of the project and
     /// forget every record of it, and finish the action.
-    pub(super) fn remove_the_project_for_its_stream_action(
+    pub(super) fn remove_the_project_for_its_project_action(
         &self,
         action_id: &str,
         project_directory: &Path,
     ) {
-        let progress = self.progress_of_the_stream_action(action_id);
+        let progress = self.progress_of_the_project_action(action_id);
         progress.is_on(ProjectLifecycleActionStep::Unloading);
         let not_forgotten = self.unload_and_forget_every_stream_of_the_project(project_directory);
         progress.finish(if not_forgotten.is_empty() {
@@ -166,16 +166,16 @@ impl Runner {
         });
     }
 
-    /// Run the deletion the stream action `action_id` queued of the project in
+    /// Run the deletion the project action `action_id` queued of the project in
     /// `project_directory`: unload and forget every stream of it as a removal
     /// does, then move its folder to the Trash, and finish the action. A record
     /// left unforgotten leaves the folder where it is.
-    pub(super) fn delete_the_project_for_its_stream_action(
+    pub(super) fn delete_the_project_for_its_project_action(
         &self,
         action_id: &str,
         project_directory: &Path,
     ) {
-        let progress = self.progress_of_the_stream_action(action_id);
+        let progress = self.progress_of_the_project_action(action_id);
         progress.is_on(ProjectLifecycleActionStep::Unloading);
         let not_forgotten = self.unload_and_forget_every_stream_of_the_project(project_directory);
         if !not_forgotten.is_empty() {
@@ -205,7 +205,8 @@ impl Runner {
         &self,
         project_directory: &Path,
     ) -> Vec<String> {
-        let _one_stream_action_at_a_time = self.stream_actions.one_stream_action_at_a_time.lock();
+        let _one_project_action_at_a_time =
+            self.project_actions.one_project_action_at_a_time.lock();
         let loaded_of_the_project: Vec<Arc<LoadedStreamInThisRuntime>> = self
             .every_loaded_stream()
             .into_iter()
@@ -302,7 +303,8 @@ impl Runner {
         let Some(stream_records) = self.stream_records() else {
             return Ok(None);
         };
-        let _one_stream_action_at_a_time = self.stream_actions.one_stream_action_at_a_time.lock();
+        let _one_project_action_at_a_time =
+            self.project_actions.one_project_action_at_a_time.lock();
         let Some(record) = stream_records
             .read_every()
             .into_iter()

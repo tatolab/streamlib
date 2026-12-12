@@ -555,7 +555,7 @@ pub struct AssetTransactionToolResult {
     pub transaction: String,
     /// The commit on the project history's `main` that records it.
     pub commit: String,
-    /// The stream action loading the stream a created stream asset holds, while its project
+    /// The project action loading the stream a created stream asset holds, while its project
     /// runs; absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action: Option<String>,

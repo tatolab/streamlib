@@ -3,7 +3,7 @@
 
 use serde_json::json;
 
-use super::{ASSET, PROJECT, PROJECT_DIRECTORY, STREAM_ASSET};
+use super::{ASSET, COMP_ASSET, PROJECT, PROJECT_DIRECTORY};
 use crate::control_operation::ControlOperationExample;
 
 pub(in crate::control_operations) const LIST_ASSETS: ControlOperationExample =
@@ -22,7 +22,7 @@ pub(in crate::control_operations) const LIST_COMPS: ControlOperationExample =
                 "project": PROJECT,
                 "comps": [
                     {
-                        "asset": STREAM_ASSET,
+                        "asset": COMP_ASSET,
                         "name": "main",
                         "display_name": "Main",
                         "path": "comps/main.comp.json",
@@ -137,7 +137,7 @@ pub(in crate::control_operations) const CREATE_STREAM: ControlOperationExample =
 
 pub(in crate::control_operations) const DELETE_STREAM: ControlOperationExample =
     ControlOperationExample {
-        params: || json!({ "project_directory": PROJECT_DIRECTORY, "comp": STREAM_ASSET }),
+        params: || json!({ "project_directory": PROJECT_DIRECTORY, "comp": COMP_ASSET }),
         answer: None,
         refusal: None,
     };
@@ -147,7 +147,7 @@ pub(in crate::control_operations) const SET_STREAM_DISPLAY_NAME: ControlOperatio
         params: || {
             json!({
                 "project_directory": PROJECT_DIRECTORY,
-                "comp": STREAM_ASSET,
+                "comp": COMP_ASSET,
                 "display_name": "Main show",
             })
         },

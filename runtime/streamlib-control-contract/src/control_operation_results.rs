@@ -59,7 +59,7 @@ pub struct SubscribeProjectLogRecordsResult {
 /// began, which the client describes once to follow from.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct SubscribeProjectActionChangesResult {
-    /// The id of each stream action queued or running as the subscription began.
+    /// The id of each project action queued or running as the subscription began.
     pub actions_under_way: Vec<String>,
 }
 

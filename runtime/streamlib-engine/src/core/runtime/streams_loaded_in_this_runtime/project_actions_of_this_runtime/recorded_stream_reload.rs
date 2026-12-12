@@ -5,12 +5,12 @@ use super::project_venv_actions::the_project_directory_whose_venv_holds;
 use super::*;
 
 impl Runner {
-    /// Finish, in order, every pending stream action a crash left on a
+    /// Finish, in order, every pending project action a crash left on a
     /// record — a close recorded closed, a removal forgotten — before the runtime
     /// counts its previous run's end and serves any call.
-    pub fn finish_the_pending_stream_actions_a_crash_left(&self) {
+    pub fn finish_the_pending_project_actions_a_crash_left(&self) {
         if let Some(stream_records) = self.stream_records() {
-            finish_the_pending_stream_actions_a_crash_left_on_the_records(stream_records);
+            finish_the_pending_project_actions_a_crash_left_on_the_records(stream_records);
         }
     }
 
@@ -55,11 +55,11 @@ impl Runner {
     /// start, and answer the actions. Each loads only those records of its project, a failed
     /// one held from its document; a record failed for crashing the runtime, one an
     /// earlier runtime wrote and one that cannot be read are logged and left in place.
-    pub fn queue_the_reload_of_every_project_at_the_start(&self) -> Vec<StreamActionQueued> {
+    pub fn queue_the_reload_of_every_project_at_the_start(&self) -> Vec<ProjectActionQueued> {
         let Some(stream_records) = self.stream_records() else {
             return Vec::new();
         };
-        let mut streams_of_each_project: Vec<(PathBuf, Vec<StreamOfAStreamAction>)> = Vec::new();
+        let mut streams_of_each_project: Vec<(PathBuf, Vec<StreamOfAProjectAction>)> = Vec::new();
         for read in stream_records.read_every() {
             let record = match read {
                 Ok(StreamRecordAsRead::Current(record)) => record,
@@ -85,7 +85,7 @@ impl Runner {
             }
             let project_directory = std::fs::canonicalize(&record.location.project_directory)
                 .unwrap_or_else(|_| record.location.project_directory.clone());
-            let stream = StreamOfAStreamAction {
+            let stream = StreamOfAProjectAction {
                 display_name: the_display_name_of_the_stream_at(
                     &record.location,
                     &record.stream_id,
@@ -105,7 +105,7 @@ impl Runner {
         streams_of_each_project
             .into_iter()
             .map(|(project_directory, streams)| {
-                let action_id = self.next_stream_action_id();
+                let action_id = self.next_project_action_id();
                 let stream_ids: Vec<String> = streams
                     .iter()
                     .map(|stream| stream.stream_id.clone())
@@ -120,13 +120,13 @@ impl Runner {
                     streams,
                     failed_because: None,
                 };
-                self.stream_actions
-                    .stream_action_queue_of_each_project
-                    .queue_the_stream_action(
+                self.project_actions
+                    .project_action_queue_of_each_project
+                    .queue_the_project_action(
                         action,
                         Box::new(move |runner: &Runner| {
                             runner
-                                .reload_the_records_for_its_stream_action(&action_id, &stream_ids);
+                                .reload_the_records_for_its_project_action(&action_id, &stream_ids);
                         }),
                         &self.tokio_handle(),
                     )
@@ -134,17 +134,17 @@ impl Runner {
             .collect()
     }
 
-    /// Run the re-load at the start the stream action `action_id` queued of
+    /// Run the re-load at the start the project action `action_id` queued of
     /// the records `stream_ids`, and finish the action done with each
     /// stream's state; a stream left unloaded but not recorded failed — an
     /// engine refusal or an interrupt, re-loaded at the next start — keeps
     /// no state.
-    pub(super) fn reload_the_records_for_its_stream_action(
+    pub(super) fn reload_the_records_for_its_project_action(
         &self,
         action_id: &str,
         stream_ids: &[String],
     ) {
-        let progress = self.progress_of_the_stream_action(action_id);
+        let progress = self.progress_of_the_project_action(action_id);
         progress.is_on(ProjectLifecycleActionStep::Starting);
         let Some(stream_records) = self.stream_records() else {
             progress.finish(Ok(Vec::new()));
@@ -220,8 +220,8 @@ impl Runner {
                 }
                 _ => None,
             };
-            let one_stream_action_at_a_time =
-                self.stream_actions.one_stream_action_at_a_time.lock();
+            let one_project_action_at_a_time =
+                self.project_actions.one_project_action_at_a_time.lock();
             let record = match stream_records.read(&stream_id) {
                 Ok(Some(StreamRecordAsRead::Current(record))) => record,
                 Ok(Some(StreamRecordAsRead::RecordedByAnEarlierRuntime(earlier))) => {
@@ -280,7 +280,7 @@ impl Runner {
                 continue;
             }
             let Some(venv_made_outside_the_lock) = venv_made_outside_the_lock else {
-                drop(one_stream_action_at_a_time);
+                drop(one_project_action_at_a_time);
                 listed.push_front(Ok(StreamRecordAsRead::Current(record)));
                 continue;
             };
@@ -498,7 +498,8 @@ impl Runner {
         let Some(stream_records) = self.stream_records() else {
             return Vec::new();
         };
-        let _one_stream_action_at_a_time = self.stream_actions.one_stream_action_at_a_time.lock();
+        let _one_project_action_at_a_time =
+            self.project_actions.one_project_action_at_a_time.lock();
         let mut streams_failed = Vec::new();
         for read in stream_records.read_every() {
             let Ok(StreamRecordAsRead::Current(mut record)) = read else {
@@ -582,7 +583,7 @@ impl Runner {
         is_interrupted: &dyn Fn() -> bool,
     ) -> Result<StreamStateAfterItsRun> {
         let loaded = self.load_a_recorded_stream_held_from_its_document_when_refused(
-            OneStreamAStreamActionLoads::recorded_by(stream_record, display_name, graph)
+            OneStreamAProjectActionLoads::recorded_by(stream_record, display_name, graph)
                 .abandoned_once(is_interrupted),
         );
         let (stream, load_refusal) = match loaded {
@@ -689,7 +690,7 @@ impl Runner {
         start_after_the_load: StreamStartAfterItsLoad,
         is_interrupted: &dyn Fn() -> bool,
     ) -> Result<(Arc<LoadedStreamInThisRuntime>, Option<StreamStartRefusal>)> {
-        let stream_to_load = OneStreamAStreamActionLoads::recorded_by(record, display_name, graph)
+        let stream_to_load = OneStreamAProjectActionLoads::recorded_by(record, display_name, graph)
             .with_capture_device_access_prompting(capture_device_access_prompting)
             .reading_none_of_its_node_code(
                 record
@@ -737,7 +738,7 @@ impl Runner {
     /// refusal.
     pub(super) fn load_a_recorded_stream_held_from_its_document_when_refused(
         &self,
-        stream_to_load: OneStreamAStreamActionLoads<'_>,
+        stream_to_load: OneStreamAProjectActionLoads<'_>,
     ) -> Result<LoadedOrHeldFromItsDocument> {
         let held_from_its_document = stream_to_load.clone();
         let load_refusal = match self.load_a_recorded_stream(stream_to_load) {
@@ -773,9 +774,9 @@ impl Runner {
     /// Load `stream_to_load` without starting it.
     pub(super) fn load_a_recorded_stream(
         &self,
-        stream_to_load: OneStreamAStreamActionLoads<'_>,
+        stream_to_load: OneStreamAProjectActionLoads<'_>,
     ) -> Result<Arc<LoadedStreamInThisRuntime>> {
-        let OneStreamAStreamActionLoads {
+        let OneStreamAProjectActionLoads {
             stream_id,
             display_name,
             stream_location,
@@ -811,7 +812,7 @@ impl Runner {
                 let why_it_was_abandoned = if is_the_machines_shutdown_requested() {
                     "the machine is shutting every stream down"
                 } else {
-                    "its stream action was canceled"
+                    "its project action was canceled"
                 };
                 return Err(Error::Runtime(format!(
                     "the stream `{stream_id}` was not loaded: {why_it_was_abandoned}"
@@ -879,17 +880,17 @@ pub(super) fn record_a_refused_load_failed(
     )
 }
 
-/// Finish, in order, every pending stream action a crash left on a record
+/// Finish, in order, every pending project action a crash left on a record
 /// of `stream_records`: a removal forgets the record, and a close records it
 /// closed.
-pub(super) fn finish_the_pending_stream_actions_a_crash_left_on_the_records(
+pub(super) fn finish_the_pending_project_actions_a_crash_left_on_the_records(
     stream_records: &StreamRecordsInTheStateDirectory,
 ) {
     for read in stream_records.read_every() {
         let Ok(StreamRecordAsRead::Current(record)) = read else {
             continue;
         };
-        if record.pending_stream_actions.is_empty() {
+        if record.pending_project_actions.is_empty() {
             continue;
         }
         let stream_id = record.stream_id;
@@ -897,32 +898,32 @@ pub(super) fn finish_the_pending_stream_actions_a_crash_left_on_the_records(
             let Some(record) = recorded.as_mut() else {
                 return;
             };
-            let pending_stream_actions = std::mem::take(&mut record.pending_stream_actions);
-            for pending in &pending_stream_actions {
+            let pending_project_actions = std::mem::take(&mut record.pending_project_actions);
+            for pending in &pending_project_actions {
                 tracing::info!(
-                    "the stream action {} left the stream `{stream_id}` pending its {:?}; \
+                    "the project action {} left the stream `{stream_id}` pending its {:?}; \
                      it is finished now",
                     pending.action_id,
                     pending.kind
                 );
             }
-            if pending_stream_actions
+            if pending_project_actions
                 .iter()
-                .any(|pending| pending.kind == PendingStreamActionKind::Remove)
+                .any(|pending| pending.kind == PendingProjectActionKind::Remove)
             {
                 *recorded = None;
                 return;
             }
-            for pending in pending_stream_actions {
+            for pending in pending_project_actions {
                 match pending.kind {
-                    PendingStreamActionKind::Close => record.mark_closed(),
-                    PendingStreamActionKind::Remove => {}
+                    PendingProjectActionKind::Close => record.mark_closed(),
+                    PendingProjectActionKind::Remove => {}
                 }
             }
         });
         if let Err(not_finished) = finished {
             tracing::error!(
-                "the pending stream actions of the stream `{stream_id}` were not finished: \
+                "the pending project actions of the stream `{stream_id}` were not finished: \
                  {not_finished}"
             );
         }

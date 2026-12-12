@@ -36,7 +36,7 @@ fn a_value_input_states_what_its_value_is_chosen_from() {
         execution = reactive,
         input("format", value = String, default = "a", options = ["a", "b"]),
         input("bundle_type", value = Option<PinType>, default = None,
-              among_the_bundles_its_stream_declares = true),
+              among_the_bundles_its_project_declares = true),
         input("gain", value = f32, default = 0.5),
     });
     let ValueInputChosenFrom::Options(options) = &parsed.value_inputs[0].chosen_from else {
@@ -61,7 +61,7 @@ fn a_value_input_chosen_from_options_and_the_bundles_is_an_error() {
     let msg = parse_err(quote! {
         execution = reactive,
         input("kind", value = Option<PinType>, default = None, options = ["a"],
-              among_the_bundles_its_stream_declares = true),
+              among_the_bundles_its_project_declares = true),
     });
     assert!(
         msg.contains("value input `kind` is chosen from `options = […]` or among the bundles"),
@@ -181,10 +181,10 @@ fn a_port_stating_a_default_is_told_a_port_takes_none() {
 fn a_bundle_choice_on_a_port_is_an_error_even_when_false() {
     let msg = parse_err(quote! {
         execution = reactive,
-        input("x", pin_type = Float, among_the_bundles_its_stream_declares = false),
+        input("x", pin_type = Float, among_the_bundles_its_project_declares = false),
     });
     assert!(
-        msg.contains("port `x` declares `among_the_bundles_its_stream_declares`"),
+        msg.contains("port `x` declares `among_the_bundles_its_project_declares`"),
         "got: {msg}"
     );
 }

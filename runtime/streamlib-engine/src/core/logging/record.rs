@@ -41,7 +41,7 @@ pub(crate) struct LogRecord {
     /// Subprocess-monotonic sequence number. Escape hatch for recovering
     /// per-source order. `None` for local tracing records.
     pub source_seq: Option<u64>,
-    /// The route entry of the stream or stream action that emitted the
+    /// The route entry of the stream or project action that emitted the
     /// record, read from the emitting thread; `None` sends it to the runtime's
     /// own log and the pretty mirror only.
     pub project_log_route_entry: Option<Arc<ProjectLogRouteEntry>>,

@@ -284,7 +284,7 @@ class PinTypeChoicePinType(TypedDict):
     its stream declares.
     """
 
-    among_the_bundles_its_stream_declares: NotRequired[bool]
+    among_the_bundles_its_project_declares: NotRequired[bool]
     """Whether it chooses one of the bundles its stream's node types declare: on a
     placed node, `among` lists each of them, and is empty while the stream declares
     none.

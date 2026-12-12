@@ -369,7 +369,7 @@ fn a_close_ends_the_starts_again_of_a_stream_whose_start_was_refused() {
     );
 
     let closed = runner.close_project(project.path()).unwrap();
-    let closed = the_stream_action_once_finished(&runner, &closed.action_id);
+    let closed = the_project_action_once_finished(&runner, &closed.action_id);
 
     assert_eq!(
         closed.state,

@@ -22,13 +22,13 @@ impl Runner {
     /// holds, a second copy of a project another directory holds, and on a runtime given no
     /// state directory.
     ///
-    /// Run for the stream action `progress` reports when one runs it: the
+    /// Run for the project action `progress` reports when one runs it: the
     /// project's log entered with the action's id, each step reported, and a
     /// refusal written to the project's log.
     pub(super) fn run_the_project_reporting_to(
         &self,
         request: ProjectStreamsToReadAndLoad,
-        progress: Option<&StreamActionProgress<'_>>,
+        progress: Option<&ProjectActionProgress<'_>>,
         is_interrupted: &dyn Fn() -> bool,
     ) -> Result<StreamRunOutcome> {
         let _in_the_projects_log = self.enter_the_log_of_the_project_a_load_takes_in(
@@ -45,7 +45,10 @@ impl Runner {
                 if let Some(progress) = progress
                     && !progress.saw_its_cancel()
                 {
-                    tracing::warn!("the stream action {} failed: {refusal}", progress.action_id);
+                    tracing::warn!(
+                        "the project action {} failed: {refusal}",
+                        progress.action_id
+                    );
                 }
             }
             (Ok(_), None) => {}
@@ -54,7 +57,7 @@ impl Runner {
             && progress.saw_its_cancel()
         {
             tracing::info!(
-                "the stream action {} was canceled at the step it was on; the streams it had not \
+                "the project action {} was canceled at the step it was on; the streams it had not \
                  reached stay as recorded",
                 progress.action_id
             );
@@ -91,7 +94,7 @@ impl Runner {
     pub(super) fn run_the_project_in_its_log(
         &self,
         request: ProjectStreamsToReadAndLoad,
-        progress: Option<&StreamActionProgress<'_>>,
+        progress: Option<&ProjectActionProgress<'_>>,
         is_interrupted: &dyn Fn() -> bool,
     ) -> Result<StreamRunOutcome> {
         let report_the_step = |step: ProjectLifecycleActionStep| {
@@ -124,8 +127,8 @@ impl Runner {
             })
             .collect();
         {
-            let _one_stream_action_at_a_time =
-                self.stream_actions.one_stream_action_at_a_time.lock();
+            let _one_project_action_at_a_time =
+                self.project_actions.one_project_action_at_a_time.lock();
             for stream_asset in &stream_assets {
                 self.refuse_a_run_of_a_stream_whose_id_another_holds(
                     stream_records,
@@ -143,7 +146,7 @@ impl Runner {
                             stream_records,
                             &stream_asset.stream_location,
                         );
-                        StreamOfAStreamAction {
+                        StreamOfAProjectAction {
                             stream_id: recorded.as_ref().map_or_else(
                                 || {
                                     self.the_stream_id_a_run_records(
@@ -173,7 +176,7 @@ impl Runner {
             &project.project_directory,
             from_scratch,
             is_interrupted,
-            progress.map(StreamActionProgress::report_of_the_next_venv_sync),
+            progress.map(ProjectActionProgress::report_of_the_next_venv_sync),
         ) {
             Ok(()) => {
                 if let Some(lend_directory) = self
@@ -200,7 +203,8 @@ impl Runner {
         report_the_step(ProjectLifecycleActionStep::Starting);
         let node_code_of_the_project =
             ProjectNodeCodeContentHash::of_the_project_at(&project.project_directory);
-        let _one_stream_action_at_a_time = self.stream_actions.one_stream_action_at_a_time.lock();
+        let _one_project_action_at_a_time =
+            self.project_actions.one_project_action_at_a_time.lock();
         // Read again, so each stream loads its document as edits made while its project
         // prepared left it.
         let project_as_it_starts = ProjectAsALoadReadsIt::read(&project_directory)?;
@@ -216,7 +220,7 @@ impl Runner {
                 .collect();
         let mut streams_loaded_or_failed = Vec::with_capacity(stream_assets.len());
         for stream_asset in stream_assets {
-            if progress.is_some_and(StreamActionProgress::is_cancelled) {
+            if progress.is_some_and(ProjectActionProgress::is_cancelled) {
                 return Ok(StreamRunOutcome {
                     project_directory,
                     streams: streams_loaded_or_failed,
@@ -274,7 +278,7 @@ impl Runner {
         node_code_of_the_project: ProjectNodeCodeContentHash,
     ) -> Option<StreamLoadedOrFailedByARun> {
         let described_from = self
-            .stream_actions
+            .project_actions
             .node_code_each_loaded_stream_was_described_from
             .lock()
             .get(stream_id)
@@ -329,7 +333,7 @@ impl Runner {
         node_code_of_the_project: ProjectNodeCodeContentHash,
     ) {
         let mut node_code_each_loaded_stream_was_described_from = self
-            .stream_actions
+            .project_actions
             .node_code_each_loaded_stream_was_described_from
             .lock();
         match loaded_or_failed.state {
@@ -363,13 +367,13 @@ impl Runner {
     }
 
     /// Queue a load of the open project in `project_directory`, whose comps changed, on the
-    /// project's stream action queue: the project kept loaded is brought in line with the comps
+    /// project's project action queue: the project kept loaded is brought in line with the comps
     /// its root places now. `None`, with nothing queued, when the project is not open.
     pub fn load_the_stream_of_a_created_stream_asset(
         &self,
         project_directory: &Path,
         _stream_asset: Uuid,
-    ) -> Option<StreamActionQueued> {
+    ) -> Option<ProjectActionQueued> {
         let project_directory = std::fs::canonicalize(project_directory)
             .unwrap_or_else(|_| project_directory.to_path_buf());
         if !self.the_project_is_open_once_its_queued_actions_run(&project_directory) {
@@ -390,7 +394,7 @@ impl Runner {
     pub fn bring_the_streams_the_project_runs_as_its_own_in_line_with_what_it_places(
         &self,
         project_directory: &Path,
-    ) -> Option<StreamActionQueued> {
+    ) -> Option<ProjectActionQueued> {
         let project_directory = std::fs::canonicalize(project_directory)
             .unwrap_or_else(|_| project_directory.to_path_buf());
         let loaded = self.every_loaded_stream().into_iter().find(|loaded| {

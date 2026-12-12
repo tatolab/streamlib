@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use streamlib::sdk::runtime::{
-    OperationsOnTheStreamsLoadedInThisRuntime, ProjectLoadedFromScratch,
-    ProjectOpenOrReloadRequest, StreamActionQueued,
+    OperationsOnTheStreamsLoadedInThisRuntime, ProjectActionQueued, ProjectLoadedFromScratch,
+    ProjectOpenOrReloadRequest,
 };
 use streamlib_control_contract::{OneProjectByItsDirectoryRequest, OpenOrReloadProjectRequest};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
@@ -53,7 +53,7 @@ impl ControlOperationDispatcher {
         queue_it: impl FnOnce(
             &dyn OperationsOnTheStreamsLoadedInThisRuntime,
             ProjectOpenOrReloadRequest,
-        ) -> streamlib::sdk::error::Result<StreamActionQueued>
+        ) -> streamlib::sdk::error::Result<ProjectActionQueued>
         + Send
         + 'static,
     ) -> Result<ControlOperationAnswer, ControlOperationRefusal> {
@@ -81,7 +81,7 @@ impl ControlOperationDispatcher {
             )
             .await;
         }
-        self.a_project_stream_action_queued_by(
+        self.a_project_action_queued_by(
             project_directory,
             move |operations_on_the_loaded_streams, project_directory| {
                 queue_it(
@@ -95,7 +95,7 @@ impl ControlOperationDispatcher {
         )
         .await
         .map(|queued| {
-            ControlOperationAnswer::ProjectStreamActionQueued(ProjectActionQueuedToolResult {
+            ControlOperationAnswer::ProjectProjectActionQueued(ProjectActionQueuedToolResult {
                 action: queued.action_id,
                 project_directory: queued.project_directory,
             })
@@ -107,7 +107,7 @@ impl ControlOperationDispatcher {
         close_project_request: OneProjectByItsDirectoryRequest,
     ) -> Result<ControlOperationAnswer, ControlOperationRefusal> {
         let OneProjectByItsDirectoryRequest { project_directory } = close_project_request;
-        self.a_project_stream_action_queued_by(
+        self.a_project_action_queued_by(
             project_directory,
             |operations_on_the_loaded_streams, project_directory| {
                 operations_on_the_loaded_streams.close_project(&project_directory)
@@ -115,7 +115,7 @@ impl ControlOperationDispatcher {
         )
         .await
         .map(|queued| {
-            ControlOperationAnswer::ProjectStreamActionQueued(ProjectActionQueuedToolResult {
+            ControlOperationAnswer::ProjectProjectActionQueued(ProjectActionQueuedToolResult {
                 action: queued.action_id,
                 project_directory: queued.project_directory,
             })
@@ -127,7 +127,7 @@ impl ControlOperationDispatcher {
         remove_project_request: OneProjectByItsDirectoryRequest,
     ) -> Result<ControlOperationAnswer, ControlOperationRefusal> {
         let OneProjectByItsDirectoryRequest { project_directory } = remove_project_request;
-        self.a_project_stream_action_queued_by(
+        self.a_project_action_queued_by(
             project_directory,
             |operations_on_the_loaded_streams, project_directory| {
                 operations_on_the_loaded_streams.remove_project(&project_directory)
