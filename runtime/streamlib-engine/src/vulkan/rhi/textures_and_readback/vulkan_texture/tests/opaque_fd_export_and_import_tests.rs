@@ -71,84 +71,6 @@ fn opaque_fd_image_export_round_trip_and_cross_flavor_rejection() {
     }
 }
 
-/// Record `record` into a one-shot command buffer on `queue`, submit it and
-/// wait for its fence.
-pub(super) fn submit_one_shot_commands_and_wait(
-    device: &vulkanalia::Device,
-    queue: vk::Queue,
-    queue_family_index: u32,
-    record: impl FnOnce(vk::CommandBuffer),
-) {
-    // SAFETY: every handle is created and destroyed here, on `device`, and
-    // the fence wait retires the submission before the pool is destroyed.
-    unsafe {
-        let command_pool = device
-            .create_command_pool(
-                &vk::CommandPoolCreateInfo::builder()
-                    .queue_family_index(queue_family_index)
-                    .flags(vk::CommandPoolCreateFlags::TRANSIENT),
-                None,
-            )
-            .expect("a command pool");
-        let command_buffer = device
-            .allocate_command_buffers(
-                &vk::CommandBufferAllocateInfo::builder()
-                    .command_pool(command_pool)
-                    .level(vk::CommandBufferLevel::PRIMARY)
-                    .command_buffer_count(1),
-            )
-            .expect("a command buffer")[0];
-        device
-            .begin_command_buffer(
-                command_buffer,
-                &vk::CommandBufferBeginInfo::builder()
-                    .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT),
-            )
-            .expect("the command buffer begins");
-        record(command_buffer);
-        device
-            .end_command_buffer(command_buffer)
-            .expect("the command buffer ends");
-        let fence = device
-            .create_fence(&vk::FenceCreateInfo::default(), None)
-            .expect("a fence");
-        let command_buffers = [command_buffer];
-        let submit_info = vk::SubmitInfo::builder().command_buffers(&command_buffers);
-        device
-            .queue_submit(queue, &[submit_info], fence)
-            .expect("the commands submit");
-        device
-            .wait_for_fences(&[fence], true, u64::MAX)
-            .expect("the commands complete");
-        device.destroy_fence(fence, None);
-        device.destroy_command_pool(command_pool, None);
-    }
-}
-
-/// A barrier of the whole color image from `old_layout` to `new_layout`.
-pub(super) fn whole_color_image_barrier(
-    image: vk::Image,
-    old_layout: vk::ImageLayout,
-    new_layout: vk::ImageLayout,
-) -> vk::ImageMemoryBarrier {
-    vk::ImageMemoryBarrier::builder()
-        .src_access_mask(vk::AccessFlags::MEMORY_WRITE)
-        .dst_access_mask(vk::AccessFlags::MEMORY_READ | vk::AccessFlags::MEMORY_WRITE)
-        .old_layout(old_layout)
-        .new_layout(new_layout)
-        .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-        .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-        .image(image)
-        .subresource_range(
-            vk::ImageSubresourceRange::builder()
-                .aspect_mask(vk::ImageAspectFlags::COLOR)
-                .level_count(1)
-                .layer_count(1)
-                .build(),
-        )
-        .build()
-}
-
 /// A node output pool's worth of 1080p OPAQUE_FD images, each cleared to
 /// its own color and imported onto a consumer device that holds every
 /// import at once — as a module's per-slot import cache does — reads back
@@ -159,12 +81,10 @@ pub(super) fn whole_color_image_barrier(
 )]
 #[test]
 fn every_opaque_fd_image_of_a_held_pool_reads_back_on_a_consumer_as_the_exporter_wrote_it() {
-    use std::os::fd::{FromRawFd as _, OwnedFd};
-
-    use crate::vulkan::rhi::HostVulkanBuffer;
-    use streamlib_consumer_rhi::{
-        ConsumerVulkanBuffer, ConsumerVulkanDevice, ConsumerVulkanTexture,
+    use crate::vulkan::rhi::opaque_fd_consumer_readback_test_fixture::{
+        ReadbackSharedWithConsumer, submit_one_shot_commands_and_wait, whole_color_image_barrier,
     };
+    use streamlib_consumer_rhi::{ConsumerVulkanDevice, ConsumerVulkanTexture};
 
     const WIDTH: u32 = 1920;
     const HEIGHT: u32 = 1080;
@@ -192,23 +112,7 @@ fn every_opaque_fd_image_of_a_held_pool_reads_back_on_a_consumer_as_the_exporter
         }
     };
 
-    let readback_exported_by_the_host =
-        HostVulkanBuffer::new_opaque_fd_export(&device, READBACK_BYTE_SIZE)
-            .expect("a host-visible readback buffer the host exports");
-    let readback_fd = readback_exported_by_the_host
-        .export_opaque_fd_memory()
-        .expect("the readback buffer's fd");
-    let readback_on_the_consumer =
-        ConsumerVulkanBuffer::from_opaque_fd_at_stated_memory_type_index(
-            &consumer_device,
-            // SAFETY: a fresh fd the export just returned; nothing else holds it.
-            unsafe { OwnedFd::from_raw_fd(readback_fd) },
-            READBACK_BYTE_SIZE as vk::DeviceSize,
-            readback_exported_by_the_host
-                .vma_allocation_memory_type_index()
-                .expect("the readback buffer states its memory type index"),
-        )
-        .expect("the readback buffer imports onto the consumer");
+    let readback = ReadbackSharedWithConsumer::new(&device, &consumer_device, READBACK_BYTE_SIZE);
 
     let descriptor = TextureDescriptor::new(WIDTH, HEIGHT, TextureFormat::Rgba8Unorm).with_usage(
         TextureUsages::TEXTURE_BINDING
@@ -290,72 +194,13 @@ fn every_opaque_fd_image_of_a_held_pool_reads_back_on_a_consumer_as_the_exporter
 
     let mut slots_read_back_wrong = Vec::new();
     for (slot, _exported, imported) in &held_pool {
-        imported
-            .acquire_from_foreign_layout(
-                streamlib_consumer_rhi::VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
-            )
-            .expect("the consumer acquires the image");
-        let consumer = consumer_device.device();
-        submit_one_shot_commands_and_wait(
-            consumer,
-            consumer_device.queue(),
-            consumer_device.queue_family_index(),
-            |command_buffer| unsafe {
-                consumer.cmd_pipeline_barrier(
-                    command_buffer,
-                    vk::PipelineStageFlags::ALL_COMMANDS,
-                    vk::PipelineStageFlags::TRANSFER,
-                    vk::DependencyFlags::empty(),
-                    &[] as &[vk::MemoryBarrier],
-                    &[] as &[vk::BufferMemoryBarrier],
-                    &[whole_color_image_barrier(
-                        imported.image(),
-                        vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-                        vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-                    )],
-                );
-                consumer.cmd_copy_image_to_buffer(
-                    command_buffer,
-                    imported.image(),
-                    vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-                    readback_on_the_consumer.buffer(),
-                    &[vk::BufferImageCopy::builder()
-                        .image_subresource(
-                            vk::ImageSubresourceLayers::builder()
-                                .aspect_mask(vk::ImageAspectFlags::COLOR)
-                                .layer_count(1)
-                                .build(),
-                        )
-                        .image_extent(vk::Extent3D {
-                            width: WIDTH,
-                            height: HEIGHT,
-                            depth: 1,
-                        })
-                        .build()],
-                );
-                consumer.cmd_pipeline_barrier(
-                    command_buffer,
-                    vk::PipelineStageFlags::TRANSFER,
-                    vk::PipelineStageFlags::ALL_COMMANDS,
-                    vk::DependencyFlags::empty(),
-                    &[] as &[vk::MemoryBarrier],
-                    &[] as &[vk::BufferMemoryBarrier],
-                    &[whole_color_image_barrier(
-                        imported.image(),
-                        vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-                        vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-                    )],
-                );
-            },
+        let read_back = readback.read_back_on_the_consumer(
+            &consumer_device,
+            imported,
+            streamlib_consumer_rhi::VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
+            WIDTH,
+            HEIGHT,
         );
-        // SAFETY: the copy above completed, and the readback buffer is the
-        // host's own host-visible coherent export of the same memory.
-        let read_back = unsafe {
-            std::slice::from_raw_parts(
-                readback_exported_by_the_host.mapped_ptr(),
-                READBACK_BYTE_SIZE as usize,
-            )
-        };
         let expected = slot_color(*slot);
         let (pixels_read_back, _) = read_back.as_chunks::<4>();
         let pixels_read_back_wrong = pixels_read_back
