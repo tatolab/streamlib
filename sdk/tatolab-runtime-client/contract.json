@@ -7789,7 +7789,7 @@
           },
           {
             "type": "string",
-            "const": "link_projects_into_a_value_only_input",
+            "const": "link_streams_into_a_value_only_input",
             "description": "The link sent carries a Project or a Trigger into an input its node is handed, which takes\na Value wire only, since the engine reads each value the wire carries and hands it to the\nnode; `refused_input` names the input, and the runtime's words the node to place between\nthem."
           },
           {

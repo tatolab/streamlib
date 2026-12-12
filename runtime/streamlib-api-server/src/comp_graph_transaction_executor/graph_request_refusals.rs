@@ -439,7 +439,7 @@ impl GraphTransactionRefusal {
                 matches!(
                     code_and_place.refusal_code,
                     ControlOperationRefusalCode::InputTakesNoWire
-                        | ControlOperationRefusalCode::LinkProjectsIntoAValueOnlyInput
+                        | ControlOperationRefusalCode::LinkStreamsIntoAValueOnlyInput
                 )
             })
             .map(|link| link.target.node.clone());

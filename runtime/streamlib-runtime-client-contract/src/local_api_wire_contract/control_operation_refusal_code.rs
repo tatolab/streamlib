@@ -57,7 +57,7 @@ pub enum ControlOperationRefusalCode {
     /// a Value wire only, since the engine reads each value the wire carries and hands it to the
     /// node; `refused_input` names the input, and the runtime's words the node to place between
     /// them.
-    LinkProjectsIntoAValueOnlyInput,
+    LinkStreamsIntoAValueOnlyInput,
     /// The project holds no file or folder at the path sent; `refused_file` names it.
     FileNotFound,
     /// The file changed, or was taken out, since it was read, so the write was not made;
