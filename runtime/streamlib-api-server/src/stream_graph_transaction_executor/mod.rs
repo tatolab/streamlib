@@ -73,6 +73,7 @@ mod live_application_and_reversal;
 mod pin_group_edits;
 mod placements_reconciled_in_the_batch;
 use live_application_and_reversal::{StreamATransactionEdits, the_open_batch_of};
+mod levels_a_request_reaches;
 mod ports_of_the_node_a_refusal_names;
 mod request_application;
 mod request_to_graph_operation;

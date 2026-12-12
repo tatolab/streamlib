@@ -801,6 +801,7 @@ mod project_action_queue;
 mod project_lifecycle;
 mod project_removal;
 mod project_venv;
+mod projects_held_from_their_documents_while_preparing_or_closed;
 mod projects_opened_running;
 mod recorded_stream_reload;
 mod refused_starts_made_again;

@@ -37,7 +37,7 @@ const PYPROJECT_TOML_DISTRIBUTION_NAME_PLACEHOLDER: &str = "name = \"tatolab-sdk
 
 /// The template's `tatolab-sdk` requirement, raised on render to this runtime's own version:
 /// a project depending on an older `tatolab-sdk` is refused by the runtime that created it.
-const PYPROJECT_TOML_TATOLAB_STREAM_REQUIREMENT_PLACEHOLDER: &str = "\"tatolab-sdk>=0.54.2\"";
+const PYPROJECT_TOML_TATOLAB_SDK_REQUIREMENT_PLACEHOLDER: &str = "\"tatolab-sdk>=0.54.2\"";
 
 /// The distribution name a directory whose name casts to nothing is given.
 const FALLBACK_DISTRIBUTION_NAME: &str = "tatolab-sdk-project";
@@ -159,7 +159,7 @@ pub(crate) fn render_scaffold_template_files(
             &format!("name = \"{distribution_name}\""),
         )
         .replace(
-            PYPROJECT_TOML_TATOLAB_STREAM_REQUIREMENT_PLACEHOLDER,
+            PYPROJECT_TOML_TATOLAB_SDK_REQUIREMENT_PLACEHOLDER,
             &format!("\"tatolab-sdk>={}\"", env!("CARGO_PKG_VERSION")),
         );
 
@@ -359,7 +359,7 @@ mod tests {
     #[test]
     fn the_tatolab_sdk_requirement_placeholder_is_present_in_its_template() {
         assert!(
-            PYPROJECT_TOML_TEMPLATE.contains(PYPROJECT_TOML_TATOLAB_STREAM_REQUIREMENT_PLACEHOLDER)
+            PYPROJECT_TOML_TEMPLATE.contains(PYPROJECT_TOML_TATOLAB_SDK_REQUIREMENT_PLACEHOLDER)
         );
     }
 

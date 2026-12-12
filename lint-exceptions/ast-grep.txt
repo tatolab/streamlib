@@ -330,12 +330,12 @@
 1 no-inline-test-module runtime/tatolab-cli/src/local_api_unix_socket_http_client.rs
 1 no-inline-test-module runtime/tatolab-cli/src/machine_runtime_local_api_socket.rs
 1 no-inline-test-module runtime/tatolab-cli/src/project_log_records_from_the_runtime.rs
-1 no-inline-test-module runtime/tatolab-cli/src/runtime_gone_while_following_a_stream.rs
+1 no-inline-test-module runtime/tatolab-cli/src/runtime_gone_while_following_a_project.rs
 1 no-inline-test-module runtime/tatolab-cli/src/runtime_log_record_decoding_and_filters.rs
 1 no-inline-test-module runtime/tatolab-cli/src/runtime_logs_verb.rs
 1 no-inline-test-module runtime/tatolab-cli/src/runtime_observation_verbs.rs
 1 no-inline-test-module runtime/tatolab-cli/src/project_actions_on_the_runtime.rs
-1 no-inline-test-module runtime/tatolab-cli/src/stream_argument_resolution_through_the_listing.rs
+1 no-inline-test-module runtime/tatolab-cli/src/project_argument_resolution_through_the_listing.rs
 1 no-inline-test-module runtime/tatolab-cli/src/verb_output_table.rs
 1 no-inline-test-module runtime/tatolab-cli/src/verb_standard_output.rs
 1 no-inline-test-module runtime/tatolab-read-track/src/main.rs

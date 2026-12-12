@@ -565,7 +565,7 @@ fn the_first_party_module_links_a_pyproject_names_are_each_one_file_in_the_links
         .unwrap()
         .is_empty()
     );
-    assert!(distribution_names_are_one("tatolab_sdk", "Tatolab-Stream"));
+    assert!(distribution_names_are_one("tatolab_sdk", "Tatolab-Sdk"));
 }
 
 #[test]

@@ -4,7 +4,7 @@
 //! A `connect` inside a placed stream, judged among the nodes of the level it is made at as the
 //! project's documents hold that level, and made nowhere.
 
-use super::request_application::the_level_reached;
+use super::levels_a_request_reaches::the_level_reached;
 use super::*;
 
 /// A `connect` inside a placed stream, judged and made nowhere: whether the level it is made at

@@ -72,6 +72,7 @@ impl PortsAPlacedStreamDeclares {
 
     /// These ports, followed by `others`: a name or an interface node both declare is found
     /// among these.
+    #[cfg(feature = "history")]
     pub(crate) fn followed_by(mut self, others: Self) -> Self {
         self.port_of_each_interface_node
             .extend(others.port_of_each_interface_node);
@@ -178,6 +179,7 @@ pub(crate) fn each_end_on_a_placing_node_renamed<Refusal>(
 /// UUID of the interface node declaring it in the ports `ports_of` reads the node's stream to
 /// declare; a port no interface node declares is left as it is. The placing nodes are those
 /// `value` holds and `placing_nodes_beside`, each by its UUID with the stream it holds.
+#[cfg(feature = "history")]
 pub(crate) fn each_link_onto_a_placed_stream_named_by_its_interface_node(
     value: &mut Value,
     placing_nodes_beside: &[(Uuid, Value)],

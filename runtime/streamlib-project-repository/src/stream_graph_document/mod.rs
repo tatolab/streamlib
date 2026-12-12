@@ -863,6 +863,7 @@ impl StreamGraphDocument {
     }
 
     /// Make `edit` on the document as one JSON object, keeping what it makes of every key.
+    #[cfg(feature = "history")]
     pub(crate) fn edit_as_one_value(&mut self, edit: impl FnOnce(&mut Value)) {
         let mut value = self.to_value();
         edit(&mut value);
