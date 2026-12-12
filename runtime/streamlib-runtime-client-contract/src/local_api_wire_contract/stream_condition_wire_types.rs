@@ -1,13 +1,13 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A stream's condition as `list_open_projects` and `graph` answer it, each part apart: whether its
-//! graph is loaded and whether it is healthy; and each problem a stream or a node has, as a typed diagnostic naming its kind, where it applies, the runtime's words and the
+//! A project's condition as `list_open_projects` and `graph` answer it, each part apart: whether its
+//! graph is loaded and whether it is healthy; and each problem a project or a node has, as a typed diagnostic naming its kind, where it applies, the runtime's words and the
 //! recovery that applies.
 
 use serde::{Deserialize, Serialize};
 
-/// A stream's load and health, and every diagnostic that explains its health.
+/// A project's load and health, and every diagnostic that explains its health.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct ProjectConditionOnTheWire {
@@ -15,13 +15,13 @@ pub struct ProjectConditionOnTheWire {
     pub load: ProjectLoadOnTheWire,
     /// Whether it is healthy.
     pub health: ProjectHealthOnTheWire,
-    /// Each problem behind its health: the stream's own, then each of its nodes'. Empty while it
+    /// Each problem behind its health: the project's own, then each of its nodes'. Empty while it
     /// is `healthy`.
     pub diagnostics: Vec<DiagnosticOnTheWire>,
 }
 
 impl ProjectConditionOnTheWire {
-    /// The condition of a healthy stream with `load`.
+    /// The condition of a healthy project with `load`.
     pub fn healthy(load: ProjectLoadOnTheWire) -> Self {
         Self {
             load,
@@ -31,7 +31,7 @@ impl ProjectConditionOnTheWire {
     }
 }
 
-/// Whether a stream's graph is loaded in the runtime. The set grows: a value a client does not
+/// Whether a comp's graph is loaded in the runtime. The set grows: a value a client does not
 /// know reads as `not_loaded`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
@@ -41,7 +41,7 @@ pub enum ProjectLoadOnTheWire {
     /// A project action of its project loads it, or loads it again.
     Loading,
     /// Loaded: its graph is held in the runtime to read and edit, and it runs unless it is
-    /// failed. A failed stream that is loaded holds its graph from its document.
+    /// failed. A failed project that is loaded holds its graph from its document.
     Loaded,
     /// A project action of its project unloads it.
     Unloading,
@@ -52,7 +52,7 @@ pub enum ProjectLoadOnTheWire {
     NotLoaded,
 }
 
-/// Whether a stream is healthy. The set grows: a value a client does not know reads as
+/// Whether a project is healthy. The set grows: a value a client does not know reads as
 /// `failed`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
@@ -90,7 +90,7 @@ pub enum NodeHealthOnTheWire {
     Failed,
 }
 
-/// One problem a stream or a node has.
+/// One problem a project or a node has.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct DiagnosticOnTheWire {
@@ -130,16 +130,16 @@ impl DiagnosticOnTheWire {
 pub enum DiagnosticKindOnTheWire {
     /// The project's venv could not be made from its `pyproject.toml`.
     ProjectVenvNotMade,
-    /// The stream's code gave no graph, or its load was refused.
+    /// The project's code gave no graph, or its load was refused.
     LoadRefused,
     /// A node's type is not one its project's node code describes, so the node is held as its
     /// document writes it and runs nothing.
     NodeTypeNotDescribed,
     /// A link the graph's validation refused is held as drawn and never wired.
     LinkRefused,
-    /// The stream was implicated in the runtime's crashes too many times in a row.
+    /// The project was implicated in the runtime's crashes too many times in a row.
     KeepsCrashingTheRuntime,
-    /// An earlier runtime recorded the stream in a form this one does not load.
+    /// An earlier runtime recorded the project in a form this one does not load.
     RecordedByAnEarlierRuntime,
     /// A node's `process()` or function body keeps raising.
     NodeRaising,
@@ -181,7 +181,7 @@ pub enum DiagnosticKindOnTheWire {
     /// it started, and the last time the engine could not start a new one. The words name how
     /// often, and the last refusal.
     HelperProcessNotRestarted,
-    /// A node failed: it paces its own callbacks, and its stream's clock steps, whose
+    /// A node failed: it paces its own callbacks, and its project's clock steps, whose
     /// steps every node runs on.
     NodePacesItselfInASteppedClock,
     /// A node failed: its `setup()` returned an error, which the words carry.
@@ -201,21 +201,21 @@ pub enum DiagnosticKindOnTheWire {
     /// A node failed: the thread the engine runs it on panicked, in its setup, its
     /// start or a frame run on that thread. The words carry what the panic said.
     NodePanicked,
-    /// A start was refused: the stream's shutdown had been requested.
+    /// A start was refused: the project's shutdown had been requested.
     ProjectShuttingDown,
-    /// A start was refused: its caller held graph edits of the stream open.
+    /// A start was refused: its caller held graph edits of the project open.
     GraphEditsHeldOpen,
-    /// A start was refused: the engine could not give the stream its GPU context.
+    /// A start was refused: the engine could not give the project its GPU context.
     GpuContextNotMade,
-    /// A start was refused: the stream names a clock this runtime does not run. The words say
+    /// A start was refused: the project names a clock this runtime does not run. The words say
     /// which value of it.
     ProjectClockNotRunnable,
-    /// A start was refused: the board the stream publishes its clock on to its helpers could
+    /// A start was refused: the board the project publishes its clock on to its helpers could
     /// not be made.
     ProjectClockBoardNotMade,
-    /// A start was refused: the commit compiling the stream's graph failed.
+    /// A start was refused: the commit compiling the comp's graph failed.
     GraphCompileFailed,
-    /// A start was refused: the coordinator that steps the stream's clock did not start.
+    /// A start was refused: the coordinator that steps the project's clock did not start.
     StepCoordinatorNotStarted,
     /// A node's setup or the build of one of its computed values was refused by its device,
     /// which is not attached, or no device of its kind is. The words name the device.
@@ -304,13 +304,13 @@ impl DiagnosticKindOnTheWire {
 #[serde(rename_all = "snake_case")]
 pub enum DiagnosticRecoveryOnTheWire {
     /// Fix the code the words name; a saved node file reloads it, and `reload_project` retries
-    /// the stream.
+    /// the project.
     FixTheCode,
     /// Fix the project's dependencies in its `pyproject.toml`, then `reload_project`.
     FixTheDependencies,
     /// Remove or reconnect the link the place names.
     FixTheLink,
-    /// Forget the stream with `remove_project` of the project directory its record names; this
+    /// Forget the project with `remove_project` of the project directory its record names; this
     /// runtime never loads it. A record that names no project directory is not reached that way.
     RemoveTheProject,
     /// Nothing: the node reports itself ready once it is.
@@ -320,22 +320,22 @@ pub enum DiagnosticRecoveryOnTheWire {
     ChangeAnInputTheBuildRead,
     /// Set or wire a new value on an input of the failed node the place names, change a link of
     /// it, or fix its code: the runtime makes that node anew in place from the change, while the
-    /// rest of its stream runs.
+    /// rest of its project runs.
     ChangeAnInput,
     /// Nothing: the cause lies outside the graph, and the runtime tries again by itself, waiting
-    /// twice as long after each failure, while the rest of its stream runs: it makes the failed
+    /// twice as long after each failure, while the rest of its project runs: it makes the failed
     /// node the place names anew in place, or builds again the computed value of it a device
     /// refused. A change of an input or a link of the node tries again at once.
     WaitWhileTheRuntimeRetries,
     /// Close the project with `close_project` and open it again with `open_project`: an open
-    /// asks the machine's person for the capture device's access, which a stream re-loaded on
+    /// asks the machine's person for the capture device's access, which a project re-loaded on
     /// the runtime's own never asks for.
     CloseAndOpenTheProject,
-    /// Nothing: the stream stays loaded, its graph there to read and edit, and the runtime starts
+    /// Nothing: the project stays loaded, its graph there to read and edit, and the runtime starts
     /// it again by itself, after waits that double up to half a minute and at once on each edit
     /// of it, from the graph it holds then. An edit that removes what the words name starts it.
     WaitForTheStart,
-    /// Load the stream again with `reload_project` of its project.
+    /// Load the project again with `reload_project` of its project.
     // `#[serde(other)]` holds only on the last variant, so a new recovery goes above this one.
     #[serde(other)]
     RetryTheLoad,
@@ -353,7 +353,7 @@ pub enum DiagnosticPlaceOnTheWire {
         /// The comp's name, as its project places it.
         comp: String,
     },
-    /// One node of the stream.
+    /// One node of the project.
     Node {
         /// The node's id, as `graph` lists it.
         node_id: String,
@@ -365,7 +365,7 @@ pub enum DiagnosticPlaceOnTheWire {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         comp: Option<String>,
     },
-    /// One link of the stream's graph, by the node names and ports its document draws it
+    /// One link of the comp's graph, by the node names and ports its document draws it
     /// between.
     Link {
         /// The name of the node the link leaves.

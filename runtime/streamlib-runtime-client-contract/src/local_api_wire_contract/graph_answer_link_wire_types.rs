@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::PinLinkMarksOnTheWire;
 
-/// One link of a stream's graph, from an output port to an input port.
+/// One link of a comp's graph, from an output port to an input port.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct GraphLinkOnTheWire {
@@ -26,7 +26,7 @@ pub struct GraphLinkOnTheWire {
     #[serde(default)]
     pub state: GraphLinkStateOnTheWire,
     /// Why the link is in the `error` state, in the words of the helper process that could not
-    /// open its port, or of the graph's validation that refused it as its stream loaded. Absent
+    /// open its port, or of the graph's validation that refused it as its project loaded. Absent
     /// in every other state, so a reader that finds it knows the link carries nothing and will
     /// not start to: disconnect it and wire again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -38,7 +38,7 @@ pub struct GraphLinkOnTheWire {
     pub components: GraphLinkComponentsOnTheWire,
 }
 
-/// One end of a link of a stream's graph: a node by its name, one of its ports, and the member
+/// One end of a link of a comp's graph: a node by its name, one of its ports, and the member
 /// of a bundle port the link starts or ends at, if any.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
@@ -53,7 +53,7 @@ pub struct GraphLinkPortRefOnTheWire {
     pub member: Option<String>,
 }
 
-/// The state of a link of a stream's graph.
+/// The state of a link of a comp's graph.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
@@ -83,7 +83,7 @@ pub struct GraphLinkComponentsOnTheWire {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_deletion: Option<bool>,
     /// On a link from a function node island into a reader that cannot evaluate it, the ports of
-    /// the stream's function node pool it is carried through.
+    /// the project's function node pool it is carried through.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub carried_through_the_function_node_pool:
         Option<LinkCarriedThroughTheFunctionNodePoolOnTheWire>,
@@ -91,7 +91,7 @@ pub struct GraphLinkComponentsOnTheWire {
     /// that reader the link is read through, sorted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read_through_the_reader_of_its_function_node_island: Option<Vec<String>>,
-    /// On a link with an end on a graph interface node, the port of the stream that node
+    /// On a link with an end on a graph interface node, the port of the comp that node
     /// declares.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub graph_interface: Option<GraphInterfacePortOnTheWire>,
@@ -167,7 +167,7 @@ impl schemars::JsonSchema for GraphLinkStateComponentOnTheWire {
     }
 }
 
-/// The two ports of the stream's function node pool a link is carried through.
+/// The two ports of the project's function node pool a link is carried through.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct LinkCarriedThroughTheFunctionNodePoolOnTheWire {
@@ -177,14 +177,14 @@ pub struct LinkCarriedThroughTheFunctionNodePoolOnTheWire {
     pub output_port: String,
 }
 
-/// The port of its stream a graph interface node declares, on the node and on each link with an
+/// The port of its comp a graph interface node declares, on the node and on each link with an
 /// end on it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct GraphInterfacePortOnTheWire {
-    /// Whether the stream takes the port in or gives it out.
+    /// Whether the comp takes the port in or gives it out.
     pub direction: GraphInterfacePortDirectionOnTheWire,
-    /// The port's name on the stream.
+    /// The port's name on the comp.
     pub port: String,
     /// The pin type the port carries, the one its node's `pin_type` input chooses; absent
     /// while the runtime waits for a link to settle it.
@@ -200,14 +200,14 @@ pub struct GraphInterfacePortOnTheWire {
     pub current_value: Option<serde_json::Value>,
 }
 
-/// Whether a stream takes a port it declares in or gives it out.
+/// Whether a comp takes a port it declares in or gives it out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum GraphInterfacePortDirectionOnTheWire {
-    /// The stream takes it in, through a `GraphInput` node.
+    /// The comp takes it in, through a `GraphInput` node.
     Input,
-    /// The stream gives it out, through a `GraphOutput` node.
+    /// The comp gives it out, through a `GraphOutput` node.
     Output,
 }
 

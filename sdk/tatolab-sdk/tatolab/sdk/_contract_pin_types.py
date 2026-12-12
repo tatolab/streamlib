@@ -281,12 +281,12 @@ class PinTypeChoicePinType(TypedDict):
 
     among: NotRequired[list[PinType]]
     """The types it may choose; empty chooses any, unless it chooses among the bundles
-    its stream declares.
+    its project declares.
     """
 
     among_the_bundles_its_project_declares: NotRequired[bool]
-    """Whether it chooses one of the bundles its stream's node types declare: on a
-    placed node, `among` lists each of them, and is empty while the stream declares
+    """Whether it chooses one of the bundles its project's node types declare: on a
+    placed node, `among` lists each of them, and is empty while the project declares
     none.
     """
 

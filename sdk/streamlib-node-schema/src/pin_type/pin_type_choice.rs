@@ -41,7 +41,7 @@ impl PinType {
         }
     }
 
-    /// A setting choosing one of the bundles its stream's node types declare, listing none
+    /// A setting choosing one of the bundles its project's node types declare, listing none
     /// until the runtime lists them for a placed node.
     pub fn a_choice_among_the_bundles_its_project_declares() -> Self {
         Self::PinTypeChoice {

@@ -417,8 +417,8 @@ export interface DescribeRuntimeToolResult {
    */
   runtime_log_directory?: string | null;
   /**
-   * The machine's name, the first part of `<machine>/<stream id>/<node>/<port>`: the name
-   * `graph` gives every loaded stream's graph under.
+   * The machine's name, the first part of `<machine>/<project id>/<node>/<port>`: the name
+   * `graph` gives every open project's graph under.
    */
   machine: string;
   /**
@@ -542,25 +542,25 @@ export type ListOpenProjectsRequest = Record<string, never>;
  */
 export interface ListOpenProjectsToolResult {
   /**
-   * Every stream the runtime holds.
+   * Every project the runtime holds.
    */
   projects: Array<ListOpenProjectsToolResultProject>;
 }
 
 /**
- * One stream of a [`ListOpenProjectsToolResult`].
+ * One project of a [`ListOpenProjectsToolResult`].
  */
 export interface ListOpenProjectsToolResultProject {
   /**
-   * The stream's id; every tool naming the stream takes it.
+   * The project's id; every tool naming the running project takes it.
    */
   project_id: string;
   /**
-   * The label the stream is shown under.
+   * The label the project is shown under: its name.
    */
   display_name: string;
   /**
-   * Where the stream's code lives; `null` for a record an earlier runtime wrote.
+   * Where the project's code lives; `null` for a record an earlier runtime wrote.
    */
   location?: ProjectLocationOnTheWire | null;
   /**
@@ -583,7 +583,7 @@ export interface ListOpenProjectsToolResultProject {
    */
   failed_because?: string | null;
   /**
-   * Each capture device a node of the loaded stream refused because nobody has asked the user
+   * Each capture device a node of the loaded project refused because nobody has asked the user
    * for its access — the runtime re-loaded it on its own at its start — once each; a
    * `close_project` then `open_project` of its project asks. Empty when it is not loaded.
    */
@@ -595,7 +595,7 @@ export interface ListOpenProjectsToolResultProject {
   action?: string | null;
   /**
    * The step that action is on; `null` while it waits in its project's queue, and unless the
-   * stream is `preparing`.
+   * project is `preparing`.
    */
   step?: ProjectActionStepOnTheWire | null;
   /**
@@ -622,12 +622,12 @@ export interface ProjectLocationOnTheWire {
 }
 
 /**
- * The state of one stream `list_open_projects` lists.
+ * The state of one project `list_open_projects` lists.
  */
 export type ListedProjectState = "running" | "closed" | "failed" | "preparing" | "closing";
 
 /**
- * A stream's load and health, and every diagnostic that explains its health.
+ * A project's load and health, and every diagnostic that explains its health.
  */
 export interface ProjectConditionOnTheWire {
   /**
@@ -639,26 +639,26 @@ export interface ProjectConditionOnTheWire {
    */
   health: ProjectHealthOnTheWire;
   /**
-   * Each problem behind its health: the stream's own, then each of its nodes'. Empty while it
+   * Each problem behind its health: the project's own, then each of its nodes'. Empty while it
    * is `healthy`.
    */
   diagnostics: Array<DiagnosticOnTheWire>;
 }
 
 /**
- * Whether a stream's graph is loaded in the runtime. The set grows: a value a client does not
+ * Whether a comp's graph is loaded in the runtime. The set grows: a value a client does not
  * know reads as `not_loaded`.
  */
 export type ProjectLoadOnTheWire = "loading" | "loaded" | "unloading" | "not_loaded";
 
 /**
- * Whether a stream is healthy. The set grows: a value a client does not know reads as
+ * Whether a project is healthy. The set grows: a value a client does not know reads as
  * `failed`.
  */
 export type ProjectHealthOnTheWire = "healthy" | "degraded" | "failed";
 
 /**
- * One problem a stream or a node has.
+ * One problem a project or a node has.
  */
 export interface DiagnosticOnTheWire {
   /**
@@ -764,30 +764,31 @@ export interface GraphRequest {
 }
 
 /**
- * `graph`'s answer: the graph of the stream it names, or every loaded stream's graph under the
- * machine's name when it names none.
+ * `graph`'s answer: the graph of the comp or open project it names, or every open project's
+ * graph under the machine's name when it names none.
  */
 export type GraphToolResult = GraphOnTheWire | MachineWideGraphOnTheWire;
 
 /**
- * One stream's graph: its spec keys, the stream document's own, with the live keys beside
- * them, so it loads back as a graph document.
+ * One comp's graph, or an open project's: its spec keys, the comp document's own, with the
+ * live keys beside them, so it loads back as a comp document.
  */
 export interface GraphOnTheWire {
   /**
-   * The UUID of the stream asset whose graph document this graph was loaded from: a spec key.
+   * The UUID of the comp whose document this graph was loaded from, or of the project whose
+   * root it is: a spec key.
    */
   asset?: string | null;
   /**
-   * The name the stream is shown under: a spec key, which its graph document writes.
+   * The name the comp is shown under: a spec key, which its document writes.
    */
   display_name?: string | null;
   /**
-   * The stream id this graph was loaded under, its stream's address. Absent until a load.
+   * The id of the open project this graph runs in. Absent until a load.
    */
   project_id?: string | null;
   /**
-   * The clock the stream runs on, tagged by its `mode`: a spec key. Absent when it runs on
+   * The clock the project runs on, tagged by its `mode`: a spec key. Absent when it runs on
    * real time.
    */
   clock?: ProjectClockSpec | null;
@@ -802,7 +803,7 @@ export interface GraphOnTheWire {
    */
   comps_that_do_not_read?: Array<CompThatDoesNotRead>;
   /**
-   * Every node of the stream's own level.
+   * Every node of the comp's own level.
    */
   nodes: Array<GraphNodeOnTheWire>;
   /**
@@ -815,12 +816,12 @@ export interface GraphOnTheWire {
    */
   references?: Array<ConfigNodeReferenceEdgeOnTheWire>;
   /**
-   * The name of the machine the stream runs on, the first part of
-   * `<machine>/<stream id>/<node>/<port>`.
+   * The name of the machine the project runs on, the first part of
+   * `<machine>/<project id>/<node>/<port>`.
    */
   machine: string;
   /**
-   * Every labeled group of the stream's own level: a spec key, read by nothing that runs.
+   * Every labeled group of the comp's own level: a spec key, read by nothing that runs.
    */
   groups?: Array<LabeledNodeGroup>;
   /**
@@ -829,22 +830,22 @@ export interface GraphOnTheWire {
    */
   studio?: unknown;
   /**
-   * The stream's function node pool, rendered as a node is: a live key, absent when no
+   * The project's function node pool, rendered as a node is: a live key, absent when no
    * island runs in it. It is no node of the graph, so it is never a link's end; each link it
    * carries renders as the link it was given, naming the pool's ports under
    * `carried_through_the_function_node_pool`.
    */
   function_node_pool?: GraphNodeOnTheWire | null;
   /**
-   * Whether the stream's graph is loaded and whether it is healthy, apart,
+   * Whether the project's graph is loaded and whether it is healthy, apart,
    * with each diagnostic behind its health: a live key, absent where the graph is no
-   * stream's the runtime holds.
+   * open project's the runtime holds.
    */
   condition?: ProjectConditionOnTheWire | null;
 }
 
 /**
- * The clock a stream's spec names: the graph document's `clock` key, tagged by its `mode`.
+ * The clock a project's spec names: the graph document's `clock` key, tagged by its `mode`.
  */
 export type ProjectClockSpec = {
   mode: "real";
@@ -869,7 +870,7 @@ export type ProjectClockSpec = {
    */
   pace?: number | null;
   /**
-   * The step after which the stream stops itself, at least the first; it runs on while
+   * The step after which the project stops itself, at least the first; it runs on while
    * absent or null.
    */
   stop_after_steps?: number | bigint | null;
@@ -892,12 +893,12 @@ export interface CompThatDoesNotRead {
 }
 
 /**
- * A node of a stream's graph, a fragment holding the nodes and links of its graph generator's
+ * A node of a comp's graph, a fragment holding the nodes and links of its graph generator's
  * stored output.
  */
 export interface GraphNodeOnTheWire {
   /**
-   * The node's UUID: a spec key, kept across every run and restart of its stream.
+   * The node's UUID: a spec key, kept across every run and restart of its project.
    */
   id: string;
   /**
@@ -972,7 +973,7 @@ export interface GraphNodePortsOnTheWire {
 }
 
 /**
- * One port of a node of a stream's graph.
+ * One port of a node of a comp's graph.
  */
 export interface GraphNodePortOnTheWire {
   /**
@@ -1041,7 +1042,7 @@ export interface GraphNodePortOnTheWire {
    * On an input, whether a link may end at it: `false` on an input of a type no message
    * carries, and every input its node is handed on a `GraphInput`, `GraphOutput`,
    * `SetVariable` or `GetVariable`. Absent on an output, on the `value` port of a graph
-   * interface or graph variable, and on an input value of a placed stream.
+   * interface or graph variable, and on an input value of a placed comp.
    */
   takes_a_wire?: boolean | null;
   /**
@@ -1154,7 +1155,7 @@ export interface GraphNodeComponentsOnTheWire {
   diagnostics?: Array<DiagnosticOnTheWire>;
   /**
    * On a node in a helper process of its own, the helper processes started for it since its
-   * stream loaded.
+   * project loaded.
    */
   helper_process_restarts?: HelperProcessRestartsOnTheWire | null;
   /**
@@ -1196,11 +1197,11 @@ export interface GraphNodeComponentsOnTheWire {
    */
   fused_group?: ShaderNodeFusedGroupOnTheWire | null;
   /**
-   * On a stateful function node, each field of the state its stream carries now, by field.
+   * On a stateful function node, each field of the state its project carries now, by field.
    */
   function_node_state?: { [key: string]: unknown } | null;
   /**
-   * On a graph interface node, the port of the stream it declares.
+   * On a graph interface node, the port of the comp it declares.
    */
   graph_interface?: GraphInterfacePortOnTheWire | null;
   /**
@@ -1226,11 +1227,11 @@ export type NodeStateOnTheWire = "Pending" | "Idle" | "Running" | "Stopping" | "
 export type NodeHealthOnTheWire = "healthy" | "not_ready" | "raising" | "failed";
 
 /**
- * The helper processes started for a node since its stream loaded.
+ * The helper processes started for a node since its project loaded.
  */
 export interface HelperProcessRestartsOnTheWire {
   /**
-   * New helper processes started since the stream loaded.
+   * New helper processes started since the project loaded.
    */
   restart_count: number;
   /**
@@ -1401,16 +1402,16 @@ export interface ShaderNodeFusedGroupOnTheWire {
 }
 
 /**
- * The port of its stream a graph interface node declares, on the node and on each link with an
+ * The port of its comp a graph interface node declares, on the node and on each link with an
  * end on it.
  */
 export interface GraphInterfacePortOnTheWire {
   /**
-   * Whether the stream takes the port in or gives it out.
+   * Whether the comp takes the port in or gives it out.
    */
   direction: GraphInterfacePortDirectionOnTheWire;
   /**
-   * The port's name on the stream.
+   * The port's name on the comp.
    */
   port: string;
   /**
@@ -1426,7 +1427,7 @@ export interface GraphInterfacePortOnTheWire {
 }
 
 /**
- * Whether a stream takes a port it declares in or gives it out.
+ * Whether a comp takes a port it declares in or gives it out.
  */
 export type GraphInterfacePortDirectionOnTheWire = "input" | "output";
 
@@ -1505,7 +1506,7 @@ export interface GraphFragmentOnTheWire {
 }
 
 /**
- * One link of a stream's graph, from an output port to an input port.
+ * One link of a comp's graph, from an output port to an input port.
  */
 export interface GraphLinkOnTheWire {
   /**
@@ -1531,7 +1532,7 @@ export interface GraphLinkOnTheWire {
   state?: GraphLinkStateOnTheWire;
   /**
    * Why the link is in the `error` state, in the words of the helper process that could not
-   * open its port, or of the graph's validation that refused it as its stream loaded. Absent
+   * open its port, or of the graph's validation that refused it as its project loaded. Absent
    * in every other state, so a reader that finds it knows the link carries nothing and will
    * not start to: disconnect it and wire again.
    */
@@ -1554,7 +1555,7 @@ export interface GraphLinkOnTheWire {
 }
 
 /**
- * One end of a link of a stream's graph: a node by its name, one of its ports, and the member
+ * One end of a link of a comp's graph: a node by its name, one of its ports, and the member
  * of a bundle port the link starts or ends at, if any.
  */
 export interface GraphLinkPortRefOnTheWire {
@@ -1574,7 +1575,7 @@ export interface GraphLinkPortRefOnTheWire {
 }
 
 /**
- * The state of a link of a stream's graph.
+ * The state of a link of a comp's graph.
  */
 export type GraphLinkStateOnTheWire = "pending" | "wired" | "disconnecting" | "disconnected" | "error";
 
@@ -1659,7 +1660,7 @@ export interface GraphLinkComponentsOnTheWire {
   pending_deletion?: boolean | null;
   /**
    * On a link from a function node island into a reader that cannot evaluate it, the ports of
-   * the stream's function node pool it is carried through.
+   * the project's function node pool it is carried through.
    */
   carried_through_the_function_node_pool?: LinkCarriedThroughTheFunctionNodePoolOnTheWire | null;
   /**
@@ -1668,7 +1669,7 @@ export interface GraphLinkComponentsOnTheWire {
    */
   read_through_the_reader_of_its_function_node_island?: Array<string> | null;
   /**
-   * On a link with an end on a graph interface node, the port of the stream that node
+   * On a link with an end on a graph interface node, the port of the comp that node
    * declares.
    */
   graph_interface?: GraphInterfacePortOnTheWire | null;
@@ -1684,7 +1685,7 @@ export interface GraphLinkComponentsOnTheWire {
 export type GraphLinkStateComponentOnTheWire = "Pending" | "Wired" | "Disconnecting" | "Disconnected" | "Error";
 
 /**
- * The two ports of the stream's function node pool a link is carried through.
+ * The two ports of the project's function node pool a link is carried through.
  */
 export interface LinkCarriedThroughTheFunctionNodePoolOnTheWire {
   /**
@@ -1736,15 +1737,15 @@ export interface ConfigNodeReferenceEdgeOnTheWire {
 }
 
 /**
- * Every loaded stream's graph under the machine's name.
+ * Every open project's graph under the machine's name.
  */
 export interface MachineWideGraphOnTheWire {
   /**
-   * The machine's name, the first part of `<machine>/<stream id>/<node>/<port>`.
+   * The machine's name, the first part of `<machine>/<project id>/<node>/<port>`.
    */
   machine: string;
   /**
-   * Each loaded stream's graph, as a call naming that stream answers it.
+   * Each open project's graph, as a call naming that project answers it.
    */
   projects: Array<GraphOnTheWire>;
 }
@@ -1776,7 +1777,7 @@ export interface TransactRequest {
  */
 export type StreamGraphAction = ({
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -1802,7 +1803,7 @@ export type StreamGraphAction = ({
   operation: "add_node";
 }) | {
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -1816,7 +1817,7 @@ export type StreamGraphAction = ({
   operation: "remove_node";
 } | {
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -1834,7 +1835,7 @@ export type StreamGraphAction = ({
   operation: "connect";
 } | {
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -1852,7 +1853,7 @@ export type StreamGraphAction = ({
   operation: "disconnect";
 } | {
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -1870,7 +1871,7 @@ export type StreamGraphAction = ({
   operation: "rename_node";
 } | {
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -1888,7 +1889,7 @@ export type StreamGraphAction = ({
   operation: "set_studio_fields";
 } | ({
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -1910,7 +1911,7 @@ export type StreamGraphAction = ({
   operation: "import_graph_generator";
 }) | ({
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -1936,7 +1937,7 @@ export type StreamGraphAction = ({
   operation: "add_group";
 }) | ({
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -1962,7 +1963,7 @@ export type StreamGraphAction = ({
   operation: "set_group_fields";
 }) | ({
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -1988,7 +1989,7 @@ export type StreamGraphAction = ({
   operation: "use_dependency_comp";
 }) | ({
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2010,7 +2011,7 @@ export type StreamGraphAction = ({
   operation: "collapse_selection_into_subgraph";
 }) | {
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2024,7 +2025,7 @@ export type StreamGraphAction = ({
   operation: "unlock_subgraph";
 } | {
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2046,7 +2047,7 @@ export type StreamGraphAction = ({
   operation: "add_note";
 } | ({
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2072,7 +2073,7 @@ export type StreamGraphAction = ({
   operation: "set_note_fields";
 }) | {
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2086,7 +2087,7 @@ export type StreamGraphAction = ({
   operation: "remove_note";
 } | {
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2100,7 +2101,7 @@ export type StreamGraphAction = ({
   operation: "remove_group";
 } | ({
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2126,7 +2127,7 @@ export type StreamGraphAction = ({
   operation: "set_node_input_value";
 }) | {
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2144,7 +2145,7 @@ export type StreamGraphAction = ({
   operation: "edit_node_contents";
 } | {
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2232,7 +2233,7 @@ export type ProjectTransactionAuthorKindArgument = "person" | "agent";
 export interface GraphTransactionToolResult {
   /**
    * `commit`, written to the graph documents and recorded in history, or `live`, applied
-   * to the running streams alone.
+   * to the running project alone.
    */
   mode: string;
   /**
@@ -2244,8 +2245,8 @@ export interface GraphTransactionToolResult {
    */
   commit?: string | null;
   /**
-   * Each operation as applied, in order, tagged by its `operation`, its `stream` by
-   * stream id.
+   * Each operation as applied, in order, tagged by its `operation`, its `comp` by
+   * the comp's UUID.
    */
   operations: Array<unknown>;
   /**
@@ -2279,7 +2280,7 @@ export interface GraphTransactionToolResult {
  */
 export interface GraphTransactionAddedNode {
   /**
-   * The stream it was added to, by stream id.
+   * The open project it was added to, by project id.
    */
   project_id: string;
   /**
@@ -2311,11 +2312,11 @@ export interface GraphTransactionAddedNode {
 export type GraphTransactionNodeInsertedBecause = "converts_pin_types" | "closes_a_loop" | "for_another_reason";
 
 /**
- * A link a graph transaction made, with the state the stream's graph reads it in.
+ * A link a graph transaction made, with the state the comp's graph reads it in.
  */
 export interface GraphTransactionConnectedLink {
   /**
-   * The stream it was made in, by stream id.
+   * The open project it was made in, by project id.
    */
   project_id: string;
   /**
@@ -2347,7 +2348,7 @@ export interface GraphTransactionConnectedLink {
   warnings?: Array<PinLinkWarningOnTheWire>;
   /**
    * Why the link was saved without its two ends being judged, when it was: inside a placed
-   * stream, it reaches a node that runs as no node of its own, or one that is not built to
+   * comp, it reaches a node that runs as no node of its own, or one that is not built to
    * judge it, such as one whose type is not described.
    */
   not_judged_because?: string | null;
@@ -2358,7 +2359,7 @@ export interface GraphTransactionConnectedLink {
  */
 export interface GraphTransactionAddedGroup {
   /**
-   * The stream it was made in, by stream id.
+   * The open project it was made in, by project id.
    */
   project_id: string;
   /**
@@ -2376,7 +2377,7 @@ export interface GraphTransactionAddedGroup {
  */
 export interface GraphTransactionAddedNote {
   /**
-   * The stream it was placed in, by stream id.
+   * The open project it was placed in, by project id.
    */
   project_id: string;
   /**
@@ -2391,7 +2392,7 @@ export interface GraphTransactionAddedNote {
  */
 export interface GraphTransactionInputOverriddenByALink {
   /**
-   * The stream the node is in, by stream id.
+   * The open project the node is in, by project id.
    */
   project_id: string;
   /**
@@ -2419,7 +2420,7 @@ export interface GraphTransactionInputOverriddenByALink {
  */
 export interface GraphTransactionSavedValueRetyped {
   /**
-   * The stream the `GraphInput` is in, by stream id.
+   * The open project the `GraphInput` is in, by project id.
    */
   project_id: string;
   /**
@@ -2455,7 +2456,7 @@ export interface GraphTransactionSavedValueRetyped {
  */
 export interface AddNodeRequest {
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2493,7 +2494,7 @@ export interface AddNodeRequest {
  */
 export interface OneLinkGraphEditRequest {
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2527,7 +2528,7 @@ export interface OneLinkGraphEditRequest {
  */
 export interface CheckLinkRequest {
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2612,7 +2613,7 @@ export interface ConvertNodeToInsertOnTheWire {
  */
 export interface CheckLinkCandidatesRequest {
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2735,7 +2736,7 @@ export interface LinkCandidateNotChecked {
  */
 export interface ImportGraphGeneratorRequest {
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2765,7 +2766,7 @@ export interface ImportGraphGeneratorRequest {
  */
 export interface OneNodeGraphEditRequest {
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2795,7 +2796,7 @@ export interface OneNodeGraphEditRequest {
  */
 export interface SetNodeInputValueRequest {
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2837,7 +2838,7 @@ export interface SetNodeInputValueRequest {
  */
 export interface RenameNodeRequest {
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2871,7 +2872,7 @@ export interface RenameNodeRequest {
  */
 export interface SetStudioFieldsRequest {
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2905,7 +2906,7 @@ export interface SetStudioFieldsRequest {
  */
 export interface AddGroupRequest {
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2947,7 +2948,7 @@ export interface AddGroupRequest {
  */
 export interface SetGroupFieldsRequest {
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2989,7 +2990,7 @@ export interface SetGroupFieldsRequest {
  */
 export interface CollapseSelectionIntoSubgraphRequest {
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -3023,7 +3024,7 @@ export interface CollapseSelectionIntoSubgraphRequest {
  */
 export interface UnlockSubgraphRequest {
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -3053,7 +3054,7 @@ export interface UnlockSubgraphRequest {
  */
 export interface AddNoteRequest {
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -3087,7 +3088,7 @@ export interface AddNoteRequest {
  */
 export interface SetNoteFieldsRequest {
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -3125,7 +3126,7 @@ export interface SetNoteFieldsRequest {
  */
 export interface RemoveNoteRequest {
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -3151,7 +3152,7 @@ export interface RemoveNoteRequest {
  */
 export interface RemoveGroupRequest {
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -3228,7 +3229,7 @@ export interface RemoveProjectToolResult {
    */
   action: string;
   /**
-   * The project whose streams it unloads and forgets, symlinks resolved.
+   * The project it unloads and forgets, symlinks resolved.
    */
   project_directory: string;
 }
@@ -3273,7 +3274,7 @@ export interface DescribeProjectActionToolResult {
    */
   venv_sync?: ProjectVenvSyncOnTheWire | null;
   /**
-   * The streams it works on, once its project's graph documents named them.
+   * The project it works on, once its comp documents were read.
    */
   projects: Array<DescribeProjectActionToolResultProject>;
   /**
@@ -3373,15 +3374,15 @@ export type ProjectVenvSyncPackageKindOnTheWire = "distribution" | "python_inter
 export type ProjectVenvSyncPackageStateOnTheWire = "downloading" | "downloaded" | "building" | "built" | "installed" | "uninstalled";
 
 /**
- * One stream of a [`DescribeProjectActionToolResult`].
+ * The project a [`DescribeProjectActionToolResult`] takes in.
  */
 export interface DescribeProjectActionToolResultProject {
   /**
-   * The stream's id.
+   * The project's id.
    */
   project_id: string;
   /**
-   * The label the stream is shown under.
+   * The label the project is shown under: its name.
    */
   display_name: string;
   /**
@@ -3664,7 +3665,7 @@ export interface DeleteProjectToolResult {
    */
   action: string;
   /**
-   * The project whose streams it forgets and whose folder it moves to the Trash, symlinks
+   * The project it forgets and whose folder it moves to the Trash, symlinks
    * resolved.
    */
   project_directory: string;
@@ -3751,7 +3752,7 @@ export interface ProjectAssetWithItsMediaFactsOnTheWire {
    */
   asset: string;
   /**
-   * `stream`, `media`, `scene` or `data`.
+   * `comp`, `media`, `scene` or `data`.
    */
   kind: string;
   /**
@@ -3771,7 +3772,7 @@ export interface ProjectAssetWithItsMediaFactsOnTheWire {
    */
   import_settings: { [key: string]: unknown };
   /**
-   * `read`, `reading` or `unreadable`; `null` for a stream asset, whose graph `graph` serves.
+   * `read`, `reading` or `unreadable`; `null` for a comp, whose graph `graph` serves.
    */
   media_facts_state?: string | null;
   /**
@@ -4254,8 +4255,8 @@ export interface AssetTransactionToolResult {
    */
   commit: string;
   /**
-   * The project action loading the stream a created stream asset holds, while its project
-   * runs; absent otherwise.
+   * The project action loading the project again with the comp it created, while the
+   * project runs; absent otherwise.
    */
   action?: string | null;
 }
@@ -4269,7 +4270,7 @@ export interface ProjectAssetOnTheWire {
    */
   asset: string;
   /**
-   * `stream`, `media`, `scene` or `data`.
+   * `comp`, `media`, `scene` or `data`.
    */
   kind: string;
   /**
@@ -4425,7 +4426,7 @@ export interface DeleteCompRequest {
    */
   project_directory: string;
   /**
-   * The comp asset, by the UUID `create_comp` answered as `asset` or `list_open_projects` reports as its location's `stream_asset`.
+   * The comp, by the UUID `create_comp` answered as `asset` or `list_comps` answers as its `asset`.
    */
   comp: string;
   /**
@@ -4447,7 +4448,7 @@ export interface SetCompDisplayNameRequest {
    */
   project_directory: string;
   /**
-   * The comp asset, by the UUID `create_comp` answered as `asset` or `list_open_projects` reports as its location's `stream_asset`.
+   * The comp, by the UUID `create_comp` answered as `asset` or `list_comps` answers as its `asset`.
    */
   comp: string;
   /**
@@ -4664,7 +4665,7 @@ export interface RemoveDependencyRequest {
  */
 export interface UseDependencyCompRequest {
   /**
-   * The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -5618,7 +5619,7 @@ export interface NodeTypeInputDescribed {
    */
   default_value?: unknown;
   /**
-   * Whether a value set live on it outlives its stream being loaded anew. Absent where only
+   * Whether a value set live on it outlives its project being loaded anew. Absent where only
    * source describes its node type.
    */
   lifetime?: NodeValueLifetime | null;
@@ -6172,7 +6173,7 @@ export interface LogsToolResult {
    */
   project_directory: string;
   /**
-   * The records after `after` that match the call's `stream` and `action`, oldest first, each
+   * The records after `after` that match the call's `project_id` and `action`, oldest first, each
    * as the project's JSONL log holds it.
    */
   records: Array<unknown>;
@@ -6234,11 +6235,11 @@ export interface DisplayViewAViewerAsksFor {
  */
 export interface OpenViewerToolResult {
   /**
-   * The viewer's id, which `close_viewer` takes: `<stream>/<node_id>/<port>`.
+   * The viewer's id, which `close_viewer` takes: `<project_id>/<node_id>/<port>`.
    */
   viewer: string;
   /**
-   * The stream's id.
+   * The project's id.
    */
   project_id: string;
   /**
@@ -6354,11 +6355,11 @@ export interface SetProjectClockScaleRequest {
  */
 export interface SetProjectClockScaleToolResult {
   /**
-   * The stream's id.
+   * The project's id.
    */
   project_id: string;
   /**
-   * Stream seconds per machine second from now on.
+   * Project seconds per machine second from now on.
    */
   scale: number;
 }
@@ -6382,7 +6383,7 @@ export interface SetProjectTimeHeldRequest {
  */
 export interface SetProjectTimeHeldToolResult {
   /**
-   * The stream's id.
+   * The project's id.
    */
   project_id: string;
   /**

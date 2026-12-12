@@ -18,7 +18,7 @@ use super::{
 pub struct RemoveProjectToolResult {
     /// The queued removal, as `describe_project_action` takes it.
     pub action: String,
-    /// The project whose streams it unloads and forgets, symlinks resolved.
+    /// The project it unloads and forgets, symlinks resolved.
     pub project_directory: PathBuf,
 }
 
@@ -28,7 +28,7 @@ pub struct RemoveProjectToolResult {
 pub struct DeleteProjectToolResult {
     /// The queued deletion, as `describe_project_action` takes it.
     pub action: String,
-    /// The project whose streams it forgets and whose folder it moves to the Trash, symlinks
+    /// The project it forgets and whose folder it moves to the Trash, symlinks
     /// resolved.
     pub project_directory: PathBuf,
 }
@@ -120,7 +120,7 @@ pub struct ImportProjectToolResult {
 pub struct ProjectAssetOnTheWire {
     /// The asset's UUID, which the runtime made at import and which a rename or move keeps.
     pub asset: String,
-    /// `stream`, `media`, `scene` or `data`.
+    /// `comp`, `media`, `scene` or `data`.
     pub kind: String,
     /// Its path in the project, `/`-separated, relative to the project directory.
     pub path: String,
@@ -229,7 +229,7 @@ pub struct ProjectAssetWithItsMediaFactsOnTheWire {
     /// The asset.
     #[serde(flatten)]
     pub asset: ProjectAssetOnTheWire,
-    /// `read`, `reading` or `unreadable`; `null` for a stream asset, whose graph `graph` serves.
+    /// `read`, `reading` or `unreadable`; `null` for a comp, whose graph `graph` serves.
     pub media_facts_state: Option<String>,
     /// Why the runtime could not read the asset's bytes, in its own words, while `unreadable`.
     pub media_facts_unreadable_because: Option<String>,
@@ -512,11 +512,11 @@ pub struct SuggestedOperationCall {
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum NodeNotRunningBecauseOnTheWire {
-    /// Its stream holds its graph from its document with nothing running: it failed, and its
+    /// Its project holds its graph from its document with nothing running: it failed, and its
     /// condition names the failure and what recovers it, or its project is closed or still
     /// being prepared, as `list_open_projects` lists it.
     HeldFromItsDocument,
-    /// Its stream is starting, or has not compiled the node yet.
+    /// Its project is starting, or has not compiled the node yet.
     Preparing,
     /// The node failed.
     NodeFailed,
@@ -555,8 +555,8 @@ pub struct AssetTransactionToolResult {
     pub transaction: String,
     /// The commit on the project history's `main` that records it.
     pub commit: String,
-    /// The project action loading the stream a created stream asset holds, while its project
-    /// runs; absent otherwise.
+    /// The project action loading the project again with the comp it created, while the
+    /// project runs; absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action: Option<String>,
 }

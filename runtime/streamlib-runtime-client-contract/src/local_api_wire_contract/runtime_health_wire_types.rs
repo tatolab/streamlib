@@ -18,8 +18,8 @@ pub struct DescribeRuntimeToolResult {
     /// The folder the runtime's own log is written to, absolute for `tatolabd`; `None` when it
     /// keeps none.
     pub runtime_log_directory: Option<PathBuf>,
-    /// The machine's name, the first part of `<machine>/<stream id>/<node>/<port>`: the name
-    /// `graph` gives every loaded stream's graph under.
+    /// The machine's name, the first part of `<machine>/<project id>/<node>/<port>`: the name
+    /// `graph` gives every open project's graph under.
     pub machine: String,
     /// Tato Studio Camera's state on this machine, which says what the person must do before a
     /// `VirtualCameraSink` can feed it. Optional on the wire, so a client reads a runtime older

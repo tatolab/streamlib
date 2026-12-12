@@ -94,7 +94,7 @@ pub fn the_menu_of_a_value_input<T: ValueInputChosenFromOptions>(option_names: &
     }
 }
 
-/// A value input choosing one of the bundles its stream's node types declare, which
+/// A value input choosing one of the bundles its project's node types declare, which
 /// `among_the_bundles_its_project_declares = true` declares on a value input.
 #[diagnostic::on_unimplemented(
     message = "`among_the_bundles_its_project_declares = true` marks a value input of type `{Self}`, and only an `Option<PinType>` chooses a pin type"
@@ -104,7 +104,7 @@ pub trait ValueInputChoosingAPinType {}
 impl ValueInputChoosingAPinType for Option<PinType> {}
 
 /// The pin type choice a value input of type `T` is declared with when it chooses one of the
-/// bundles its stream's node types declare, which the runtime lists for a placed node.
+/// bundles its project's node types declare, which the runtime lists for a placed node.
 pub fn the_choice_among_the_bundles_its_project_declares<T: ValueInputChoosingAPinType>() -> PinType
 {
     PinType::a_choice_among_the_bundles_its_project_declares()

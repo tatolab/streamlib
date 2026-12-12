@@ -7755,12 +7755,12 @@
           {
             "type": "string",
             "const": "node_not_found",
-            "description": "The stream holds no node of the UUID or `as` label sent; `refused_node` names it, when the\ncall named one."
+            "description": "The comp holds no node of the UUID or `as` label sent; `refused_node` names it, when the\ncall named one."
           },
           {
             "type": "string",
             "const": "node_type_not_found",
-            "description": "No node type of the name sent is one the stream can add."
+            "description": "No node type of the name sent is one the comp can add."
           },
           {
             "type": "string",
@@ -7905,12 +7905,12 @@
           {
             "type": "string",
             "const": "held_from_its_document",
-            "description": "Its stream holds its graph from its document with nothing running: it failed, and its\ncondition names the failure and what recovers it, or its project is closed or still\nbeing prepared, as `list_open_projects` lists it."
+            "description": "Its project holds its graph from its document with nothing running: it failed, and its\ncondition names the failure and what recovers it, or its project is closed or still\nbeing prepared, as `list_open_projects` lists it."
           },
           {
             "type": "string",
             "const": "preparing",
-            "description": "Its stream is starting, or has not compiled the node yet."
+            "description": "Its project is starting, or has not compiled the node yet."
           },
           {
             "type": "string",
@@ -8251,7 +8251,7 @@
           },
           "machine": {
             "type": "string",
-            "description": "The machine's name, the first part of `<machine>/<stream id>/<node>/<port>`: the name\n`graph` gives every loaded stream's graph under."
+            "description": "The machine's name, the first part of `<machine>/<project id>/<node>/<port>`: the name\n`graph` gives every open project's graph under."
           },
           "tato_studio_camera": {
             "$ref": "#/components/schemas/TatoStudioCameraStateOnTheWire",
@@ -8497,7 +8497,7 @@
             "items": {
               "$ref": "#/components/schemas/ListOpenProjectsToolResultProject"
             },
-            "description": "Every stream the runtime holds."
+            "description": "Every project the runtime holds."
           }
         },
         "required": [
@@ -8510,11 +8510,11 @@
         "properties": {
           "project_id": {
             "type": "string",
-            "description": "The stream's id; every tool naming the stream takes it."
+            "description": "The project's id; every tool naming the running project takes it."
           },
           "display_name": {
             "type": "string",
-            "description": "The label the stream is shown under."
+            "description": "The label the project is shown under: its name."
           },
           "location": {
             "anyOf": [
@@ -8525,7 +8525,7 @@
                 "type": "null"
               }
             ],
-            "description": "Where the stream's code lives; `null` for a record an earlier runtime wrote."
+            "description": "Where the project's code lives; `null` for a record an earlier runtime wrote."
           },
           "state": {
             "$ref": "#/components/schemas/ListedProjectState",
@@ -8564,7 +8564,7 @@
             "items": {
               "$ref": "#/components/schemas/CaptureDeviceOnTheWire"
             },
-            "description": "Each capture device a node of the loaded stream refused because nobody has asked the user\nfor its access — the runtime re-loaded it on its own at its start — once each; a\n`close_project` then `open_project` of its project asks. Empty when it is not loaded."
+            "description": "Each capture device a node of the loaded project refused because nobody has asked the user\nfor its access — the runtime re-loaded it on its own at its start — once each; a\n`close_project` then `open_project` of its project asks. Empty when it is not loaded."
           },
           "action": {
             "type": [
@@ -8582,7 +8582,7 @@
                 "type": "null"
               }
             ],
-            "description": "The step that action is on; `null` while it waits in its project's queue, and unless the\nstream is `preparing`."
+            "description": "The step that action is on; `null` while it waits in its project's queue, and unless the\nproject is `preparing`."
           },
           "time_held": {
             "type": "boolean",
@@ -8596,7 +8596,7 @@
           "state",
           "capture_devices_whose_access_was_never_asked_for"
         ],
-        "description": "One stream of a [`ListOpenProjectsToolResult`]."
+        "description": "One project of a [`ListOpenProjectsToolResult`]."
       },
       "ProjectLocationOnTheWire": {
         "type": "object",
@@ -8645,7 +8645,7 @@
             "description": "A project action of its project that unloads it — a close, a removal or a delete — is\nqueued or under way on it."
           }
         ],
-        "description": "The state of one stream `list_open_projects` lists."
+        "description": "The state of one project `list_open_projects` lists."
       },
       "ProjectConditionOnTheWire": {
         "type": "object",
@@ -8663,7 +8663,7 @@
             "items": {
               "$ref": "#/components/schemas/DiagnosticOnTheWire"
             },
-            "description": "Each problem behind its health: the stream's own, then each of its nodes'. Empty while it\nis `healthy`."
+            "description": "Each problem behind its health: the project's own, then each of its nodes'. Empty while it\nis `healthy`."
           }
         },
         "required": [
@@ -8671,7 +8671,7 @@
           "health",
           "diagnostics"
         ],
-        "description": "A stream's load and health, and every diagnostic that explains its health."
+        "description": "A project's load and health, and every diagnostic that explains its health."
       },
       "ProjectLoadOnTheWire": {
         "oneOf": [
@@ -8683,7 +8683,7 @@
           {
             "type": "string",
             "const": "loaded",
-            "description": "Loaded: its graph is held in the runtime to read and edit, and it runs unless it is\nfailed. A failed stream that is loaded holds its graph from its document."
+            "description": "Loaded: its graph is held in the runtime to read and edit, and it runs unless it is\nfailed. A failed project that is loaded holds its graph from its document."
           },
           {
             "type": "string",
@@ -8696,7 +8696,7 @@
             "description": "Not loaded: its project is closed, or it was never loaded or did not load. `graph` reads\nit from its saved document."
           }
         ],
-        "description": "Whether a stream's graph is loaded in the runtime. The set grows: a value a client does not\nknow reads as `not_loaded`.",
+        "description": "Whether a comp's graph is loaded in the runtime. The set grows: a value a client does not\nknow reads as `not_loaded`.",
         "x-may-grow": true
       },
       "ProjectHealthOnTheWire": {
@@ -8717,7 +8717,7 @@
             "description": "It cannot run until the recovery its diagnostic names is made, or the runtime retries it."
           }
         ],
-        "description": "Whether a stream is healthy. The set grows: a value a client does not know reads as\n`failed`.",
+        "description": "Whether a project is healthy. The set grows: a value a client does not know reads as\n`failed`.",
         "x-may-grow": true
       },
       "DiagnosticOnTheWire": {
@@ -8746,7 +8746,7 @@
           "words",
           "recovery"
         ],
-        "description": "One problem a stream or a node has."
+        "description": "One problem a project or a node has."
       },
       "DiagnosticKindOnTheWire": {
         "oneOf": [
@@ -8758,7 +8758,7 @@
           {
             "type": "string",
             "const": "load_refused",
-            "description": "The stream's code gave no graph, or its load was refused."
+            "description": "The project's code gave no graph, or its load was refused."
           },
           {
             "type": "string",
@@ -8773,12 +8773,12 @@
           {
             "type": "string",
             "const": "keeps_crashing_the_runtime",
-            "description": "The stream was implicated in the runtime's crashes too many times in a row."
+            "description": "The project was implicated in the runtime's crashes too many times in a row."
           },
           {
             "type": "string",
             "const": "recorded_by_an_earlier_runtime",
-            "description": "An earlier runtime recorded the stream in a form this one does not load."
+            "description": "An earlier runtime recorded the project in a form this one does not load."
           },
           {
             "type": "string",
@@ -8848,7 +8848,7 @@
           {
             "type": "string",
             "const": "node_paces_itself_in_a_stepped_clock",
-            "description": "A node failed: it paces its own callbacks, and its stream's clock steps, whose\nsteps every node runs on."
+            "description": "A node failed: it paces its own callbacks, and its project's clock steps, whose\nsteps every node runs on."
           },
           {
             "type": "string",
@@ -8883,37 +8883,37 @@
           {
             "type": "string",
             "const": "project_shutting_down",
-            "description": "A start was refused: the stream's shutdown had been requested."
+            "description": "A start was refused: the project's shutdown had been requested."
           },
           {
             "type": "string",
             "const": "graph_edits_held_open",
-            "description": "A start was refused: its caller held graph edits of the stream open."
+            "description": "A start was refused: its caller held graph edits of the project open."
           },
           {
             "type": "string",
             "const": "gpu_context_not_made",
-            "description": "A start was refused: the engine could not give the stream its GPU context."
+            "description": "A start was refused: the engine could not give the project its GPU context."
           },
           {
             "type": "string",
             "const": "project_clock_not_runnable",
-            "description": "A start was refused: the stream names a clock this runtime does not run. The words say\nwhich value of it."
+            "description": "A start was refused: the project names a clock this runtime does not run. The words say\nwhich value of it."
           },
           {
             "type": "string",
             "const": "project_clock_board_not_made",
-            "description": "A start was refused: the board the stream publishes its clock on to its helpers could\nnot be made."
+            "description": "A start was refused: the board the project publishes its clock on to its helpers could\nnot be made."
           },
           {
             "type": "string",
             "const": "graph_compile_failed",
-            "description": "A start was refused: the commit compiling the stream's graph failed."
+            "description": "A start was refused: the commit compiling the comp's graph failed."
           },
           {
             "type": "string",
             "const": "step_coordinator_not_started",
-            "description": "A start was refused: the coordinator that steps the stream's clock did not start."
+            "description": "A start was refused: the coordinator that steps the project's clock did not start."
           },
           {
             "type": "string",
@@ -9010,7 +9010,7 @@
               "node_id",
               "node_name"
             ],
-            "description": "One node of the stream."
+            "description": "One node of the project."
           },
           {
             "type": "object",
@@ -9050,7 +9050,7 @@
               "to_node",
               "to_port"
             ],
-            "description": "One link of the stream's graph, by the node names and ports its document draws it\nbetween."
+            "description": "One link of the comp's graph, by the node names and ports its document draws it\nbetween."
           }
         ],
         "description": "Where a problem applies."
@@ -9060,7 +9060,7 @@
           {
             "type": "string",
             "const": "fix_the_code",
-            "description": "Fix the code the words name; a saved node file reloads it, and `reload_project` retries\nthe stream."
+            "description": "Fix the code the words name; a saved node file reloads it, and `reload_project` retries\nthe project."
           },
           {
             "type": "string",
@@ -9075,7 +9075,7 @@
           {
             "type": "string",
             "const": "remove_the_project",
-            "description": "Forget the stream with `remove_project` of the project directory its record names; this\nruntime never loads it. A record that names no project directory is not reached that way."
+            "description": "Forget the project with `remove_project` of the project directory its record names; this\nruntime never loads it. A record that names no project directory is not reached that way."
           },
           {
             "type": "string",
@@ -9090,27 +9090,27 @@
           {
             "type": "string",
             "const": "change_an_input",
-            "description": "Set or wire a new value on an input of the failed node the place names, change a link of\nit, or fix its code: the runtime makes that node anew in place from the change, while the\nrest of its stream runs."
+            "description": "Set or wire a new value on an input of the failed node the place names, change a link of\nit, or fix its code: the runtime makes that node anew in place from the change, while the\nrest of its project runs."
           },
           {
             "type": "string",
             "const": "wait_while_the_runtime_retries",
-            "description": "Nothing: the cause lies outside the graph, and the runtime tries again by itself, waiting\ntwice as long after each failure, while the rest of its stream runs: it makes the failed\nnode the place names anew in place, or builds again the computed value of it a device\nrefused. A change of an input or a link of the node tries again at once."
+            "description": "Nothing: the cause lies outside the graph, and the runtime tries again by itself, waiting\ntwice as long after each failure, while the rest of its project runs: it makes the failed\nnode the place names anew in place, or builds again the computed value of it a device\nrefused. A change of an input or a link of the node tries again at once."
           },
           {
             "type": "string",
             "const": "close_and_open_the_project",
-            "description": "Close the project with `close_project` and open it again with `open_project`: an open\nasks the machine's person for the capture device's access, which a stream re-loaded on\nthe runtime's own never asks for."
+            "description": "Close the project with `close_project` and open it again with `open_project`: an open\nasks the machine's person for the capture device's access, which a project re-loaded on\nthe runtime's own never asks for."
           },
           {
             "type": "string",
             "const": "wait_for_the_start",
-            "description": "Nothing: the stream stays loaded, its graph there to read and edit, and the runtime starts\nit again by itself, after waits that double up to half a minute and at once on each edit\nof it, from the graph it holds then. An edit that removes what the words name starts it."
+            "description": "Nothing: the project stays loaded, its graph there to read and edit, and the runtime starts\nit again by itself, after waits that double up to half a minute and at once on each edit\nof it, from the graph it holds then. An edit that removes what the words name starts it."
           },
           {
             "type": "string",
             "const": "retry_the_load",
-            "description": "Load the stream again with `reload_project` of its project."
+            "description": "Load the project again with `reload_project` of its project."
           }
         ],
         "description": "What recovers from a problem. The set grows: a recovery a client does not know reads as\n`retry_the_load`.",
@@ -9141,17 +9141,17 @@
           {
             "type": "string",
             "const": "reading_the_graph_documents",
-            "description": "Reading the project's file and each stream asset's graph document."
+            "description": "Reading the project's file and each comp's document."
           },
           {
             "type": "string",
             "const": "starting",
-            "description": "Loading and starting the streams the graph documents hold."
+            "description": "Loading and starting the project the comp documents hold."
           },
           {
             "type": "string",
             "const": "unloading",
-            "description": "Unloading the streams it works on."
+            "description": "Unloading the project it works on."
           }
         ],
         "description": "The step a running project action is on."
@@ -9174,14 +9174,14 @@
         "anyOf": [
           {
             "$ref": "#/components/schemas/GraphOnTheWire",
-            "description": "The graph of the stream `stream` named."
+            "description": "The graph of the comp or open project `comp` named."
           },
           {
             "$ref": "#/components/schemas/MachineWideGraphOnTheWire",
-            "description": "Every loaded stream's graph, when no `stream` was named."
+            "description": "Every open project's graph, when no `comp` was named."
           }
         ],
-        "description": "`graph`'s answer: the graph of the stream it names, or every loaded stream's graph under the\nmachine's name when it names none."
+        "description": "`graph`'s answer: the graph of the comp or open project it names, or every open project's\ngraph under the machine's name when it names none."
       },
       "GraphOnTheWire": {
         "type": "object",
@@ -9191,21 +9191,21 @@
               "string",
               "null"
             ],
-            "description": "The UUID of the stream asset whose graph document this graph was loaded from: a spec key."
+            "description": "The UUID of the comp whose document this graph was loaded from, or of the project whose\nroot it is: a spec key."
           },
           "display_name": {
             "type": [
               "string",
               "null"
             ],
-            "description": "The name the stream is shown under: a spec key, which its graph document writes."
+            "description": "The name the comp is shown under: a spec key, which its document writes."
           },
           "project_id": {
             "type": [
               "string",
               "null"
             ],
-            "description": "The stream id this graph was loaded under, its stream's address. Absent until a load."
+            "description": "The id of the open project this graph runs in. Absent until a load."
           },
           "clock": {
             "anyOf": [
@@ -9216,7 +9216,7 @@
                 "type": "null"
               }
             ],
-            "description": "The clock the stream runs on, tagged by its `mode`: a spec key. Absent when it runs on\nreal time."
+            "description": "The clock the project runs on, tagged by its `mode`: a spec key. Absent when it runs on\nreal time."
           },
           "project_root": {
             "type": "boolean",
@@ -9234,7 +9234,7 @@
             "items": {
               "$ref": "#/components/schemas/GraphNodeOnTheWire"
             },
-            "description": "Every node of the stream's own level."
+            "description": "Every node of the comp's own level."
           },
           "links": {
             "type": "array",
@@ -9252,14 +9252,14 @@
           },
           "machine": {
             "type": "string",
-            "description": "The name of the machine the stream runs on, the first part of\n`<machine>/<stream id>/<node>/<port>`."
+            "description": "The name of the machine the project runs on, the first part of\n`<machine>/<project id>/<node>/<port>`."
           },
           "groups": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/LabeledNodeGroup"
             },
-            "description": "Every labeled group of the stream's own level: a spec key, read by nothing that runs."
+            "description": "Every labeled group of the comp's own level: a spec key, read by nothing that runs."
           },
           "studio": {
             "description": "What Tato Studio draws beside the nodes, its canvas notes, under the studio contract: a\nspec key, read by nothing that runs."
@@ -9273,7 +9273,7 @@
                 "type": "null"
               }
             ],
-            "description": "The stream's function node pool, rendered as a node is: a live key, absent when no\nisland runs in it. It is no node of the graph, so it is never a link's end; each link it\ncarries renders as the link it was given, naming the pool's ports under\n`carried_through_the_function_node_pool`."
+            "description": "The project's function node pool, rendered as a node is: a live key, absent when no\nisland runs in it. It is no node of the graph, so it is never a link's end; each link it\ncarries renders as the link it was given, naming the pool's ports under\n`carried_through_the_function_node_pool`."
           },
           "condition": {
             "anyOf": [
@@ -9284,7 +9284,7 @@
                 "type": "null"
               }
             ],
-            "description": "Whether the stream's graph is loaded and whether it is healthy, apart,\nwith each diagnostic behind its health: a live key, absent where the graph is no\nstream's the runtime holds."
+            "description": "Whether the project's graph is loaded and whether it is healthy, apart,\nwith each diagnostic behind its health: a live key, absent where the graph is no\nopen project's the runtime holds."
           }
         },
         "required": [
@@ -9292,7 +9292,7 @@
           "links",
           "machine"
         ],
-        "description": "One stream's graph: its spec keys, the stream document's own, with the live keys beside\nthem, so it loads back as a graph document."
+        "description": "One comp's graph, or an open project's: its spec keys, the comp document's own, with the\nlive keys beside them, so it loads back as a comp document."
       },
       "ProjectClockSpec": {
         "oneOf": [
@@ -9365,7 +9365,7 @@
                 ],
                 "format": "uint64",
                 "minimum": 1,
-                "description": "The step after which the stream stops itself, at least the first; it runs on while\nabsent or null.",
+                "description": "The step after which the project stops itself, at least the first; it runs on while\nabsent or null.",
                 "default": null
               },
               "mode": {
@@ -9380,7 +9380,7 @@
             "description": "Advances `step_ns` at a time, once every node finished the step."
           }
         ],
-        "description": "The clock a stream's spec names: the graph document's `clock` key, tagged by its `mode`."
+        "description": "The clock a project's spec names: the graph document's `clock` key, tagged by its `mode`."
       },
       "CompThatDoesNotRead": {
         "type": "object",
@@ -9406,7 +9406,7 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "The node's UUID: a spec key, kept across every run and restart of its stream."
+            "description": "The node's UUID: a spec key, kept across every run and restart of its project."
           },
           "type": {
             "type": "string",
@@ -9483,7 +9483,7 @@
           "ports",
           "components"
         ],
-        "description": "A node of a stream's graph, a fragment holding the nodes and links of its graph generator's\nstored output."
+        "description": "A node of a comp's graph, a fragment holding the nodes and links of its graph generator's\nstored output."
       },
       "GraphNodeKindOnTheWire": {
         "oneOf": [
@@ -9622,7 +9622,7 @@
               "boolean",
               "null"
             ],
-            "description": "On an input, whether a link may end at it: `false` on an input of a type no message\ncarries, and every input its node is handed on a `GraphInput`, `GraphOutput`,\n`SetVariable` or `GetVariable`. Absent on an output, on the `value` port of a graph\ninterface or graph variable, and on an input value of a placed stream."
+            "description": "On an input, whether a link may end at it: `false` on an input of a type no message\ncarries, and every input its node is handed on a `GraphInput`, `GraphOutput`,\n`SetVariable` or `GetVariable`. Absent on an output, on the `value` port of a graph\ninterface or graph variable, and on an input value of a placed comp."
           },
           "value": {
             "description": "The value it reads, null when it reads nothing; absent when a link feeds it, and on a\nbundle input."
@@ -9670,7 +9670,7 @@
         "required": [
           "name"
         ],
-        "description": "One port of a node of a stream's graph."
+        "description": "One port of a node of a comp's graph."
       },
       "PortKindOnTheWire": {
         "oneOf": [
@@ -10608,11 +10608,11 @@
                 "items": {
                   "$ref": "#/components/schemas/PinType"
                 },
-                "description": "The types it may choose; empty chooses any, unless it chooses among the bundles its\nstream declares."
+                "description": "The types it may choose; empty chooses any, unless it chooses among the bundles its\nproject declares."
               },
               "among_the_bundles_its_project_declares": {
                 "type": "boolean",
-                "description": "Whether it chooses one of the bundles its stream's node types declare: on a placed\nnode, `among` lists each of them, and is empty while the stream declares none."
+                "description": "Whether it chooses one of the bundles its project's node types declare: on a placed\nnode, `among` lists each of them, and is empty while the project declares none."
               },
               "type": {
                 "type": "string",
@@ -11135,7 +11135,7 @@
           {
             "type": "string",
             "const": "saved",
-            "description": "The value the stream's graph document holds."
+            "description": "The value the comp's document holds."
           },
           {
             "type": "string",
@@ -11264,7 +11264,7 @@
                 "type": "null"
               }
             ],
-            "description": "On a node in a helper process of its own, the helper processes started for it since its\nstream loaded."
+            "description": "On a node in a helper process of its own, the helper processes started for it since its\nproject loaded."
           },
           "metrics": {
             "anyOf": [
@@ -11363,7 +11363,7 @@
               "null"
             ],
             "additionalProperties": true,
-            "description": "On a stateful function node, each field of the state its stream carries now, by field."
+            "description": "On a stateful function node, each field of the state its project carries now, by field."
           },
           "graph_interface": {
             "anyOf": [
@@ -11374,7 +11374,7 @@
                 "type": "null"
               }
             ],
-            "description": "On a graph interface node, the port of the stream it declares."
+            "description": "On a graph interface node, the port of the comp it declares."
           },
           "graph_variable": {
             "anyOf": [
@@ -11478,7 +11478,7 @@
             "type": "integer",
             "format": "uint32",
             "minimum": 0,
-            "description": "New helper processes started since the stream loaded."
+            "description": "New helper processes started since the project loaded."
           },
           "last_exit_reason": {
             "type": [
@@ -11491,7 +11491,7 @@
         "required": [
           "restart_count"
         ],
-        "description": "The helper processes started for a node since its stream loaded."
+        "description": "The helper processes started for a node since its project loaded."
       },
       "NodeMetricsOnTheWire": {
         "type": "object",
@@ -11768,11 +11768,11 @@
         "properties": {
           "direction": {
             "$ref": "#/components/schemas/GraphInterfacePortDirectionOnTheWire",
-            "description": "Whether the stream takes the port in or gives it out."
+            "description": "Whether the comp takes the port in or gives it out."
           },
           "port": {
             "type": "string",
-            "description": "The port's name on the stream."
+            "description": "The port's name on the comp."
           },
           "pin_type": {
             "anyOf": [
@@ -11793,22 +11793,22 @@
           "direction",
           "port"
         ],
-        "description": "The port of its stream a graph interface node declares, on the node and on each link with an\nend on it."
+        "description": "The port of its comp a graph interface node declares, on the node and on each link with an\nend on it."
       },
       "GraphInterfacePortDirectionOnTheWire": {
         "oneOf": [
           {
             "type": "string",
             "const": "input",
-            "description": "The stream takes it in, through a `GraphInput` node."
+            "description": "The comp takes it in, through a `GraphInput` node."
           },
           {
             "type": "string",
             "const": "output",
-            "description": "The stream gives it out, through a `GraphOutput` node."
+            "description": "The comp gives it out, through a `GraphOutput` node."
           }
         ],
-        "description": "Whether a stream takes a port it declares in or gives it out."
+        "description": "Whether a comp takes a port it declares in or gives it out."
       },
       "GraphVariableOnTheWire": {
         "type": "object",
@@ -11939,7 +11939,7 @@
               "string",
               "null"
             ],
-            "description": "Why the link is in the `error` state, in the words of the helper process that could not\nopen its port, or of the graph's validation that refused it as its stream loaded. Absent\nin every other state, so a reader that finds it knows the link carries nothing and will\nnot start to: disconnect it and wire again."
+            "description": "Why the link is in the `error` state, in the words of the helper process that could not\nopen its port, or of the graph's validation that refused it as its project loaded. Absent\nin every other state, so a reader that finds it knows the link carries nothing and will\nnot start to: disconnect it and wire again."
           },
           "free_conversion": {
             "type": "boolean",
@@ -11963,7 +11963,7 @@
           "target",
           "components"
         ],
-        "description": "One link of a stream's graph, from an output port to an input port."
+        "description": "One link of a comp's graph, from an output port to an input port."
       },
       "GraphLinkPortRefOnTheWire": {
         "type": "object",
@@ -11988,7 +11988,7 @@
           "node",
           "port"
         ],
-        "description": "One end of a link of a stream's graph: a node by its name, one of its ports, and the member\nof a bundle port the link starts or ends at, if any."
+        "description": "One end of a link of a comp's graph: a node by its name, one of its ports, and the member\nof a bundle port the link starts or ends at, if any."
       },
       "GraphLinkStateOnTheWire": {
         "oneOf": [
@@ -12018,7 +12018,7 @@
             "description": "Wiring failed; `error_reason` says why."
           }
         ],
-        "description": "The state of a link of a stream's graph."
+        "description": "The state of a link of a comp's graph."
       },
       "PinLinkWarningOnTheWire": {
         "oneOf": [
@@ -12196,7 +12196,7 @@
                 "type": "null"
               }
             ],
-            "description": "On a link from a function node island into a reader that cannot evaluate it, the ports of\nthe stream's function node pool it is carried through."
+            "description": "On a link from a function node island into a reader that cannot evaluate it, the ports of\nthe project's function node pool it is carried through."
           },
           "read_through_the_reader_of_its_function_node_island": {
             "type": [
@@ -12217,7 +12217,7 @@
                 "type": "null"
               }
             ],
-            "description": "On a link with an end on a graph interface node, the port of the stream that node\ndeclares."
+            "description": "On a link with an end on a graph interface node, the port of the comp that node\ndeclares."
           },
           "graph_variable": {
             "anyOf": [
@@ -12279,7 +12279,7 @@
           "input_port",
           "output_port"
         ],
-        "description": "The two ports of the stream's function node pool a link is carried through."
+        "description": "The two ports of the project's function node pool a link is carried through."
       },
       "LabeledNodeGroup": {
         "type": "object",
@@ -12331,21 +12331,21 @@
         "properties": {
           "machine": {
             "type": "string",
-            "description": "The machine's name, the first part of `<machine>/<stream id>/<node>/<port>`."
+            "description": "The machine's name, the first part of `<machine>/<project id>/<node>/<port>`."
           },
           "projects": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/GraphOnTheWire"
             },
-            "description": "Each loaded stream's graph, as a call naming that stream answers it."
+            "description": "Each open project's graph, as a call naming that project answers it."
           }
         },
         "required": [
           "machine",
           "projects"
         ],
-        "description": "Every loaded stream's graph under the machine's name."
+        "description": "Every open project's graph under the machine's name."
       },
       "TransactRequest": {
         "type": "object",
@@ -12401,7 +12401,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -12455,7 +12455,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -12487,7 +12487,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -12524,7 +12524,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -12561,7 +12561,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -12598,7 +12598,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -12636,7 +12636,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -12682,7 +12682,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -12736,7 +12736,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -12789,7 +12789,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -12840,7 +12840,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -12887,7 +12887,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -12919,7 +12919,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -12973,7 +12973,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -13038,7 +13038,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -13070,7 +13070,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -13102,7 +13102,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -13149,7 +13149,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -13187,7 +13187,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -13391,7 +13391,7 @@
         "properties": {
           "mode": {
             "type": "string",
-            "description": "`commit`, written to the graph documents and recorded in history, or `live`, applied\nto the running streams alone."
+            "description": "`commit`, written to the graph documents and recorded in history, or `live`, applied\nto the running project alone."
           },
           "transaction": {
             "type": [
@@ -13410,7 +13410,7 @@
           "operations": {
             "type": "array",
             "items": true,
-            "description": "Each operation as applied, in order, tagged by its `operation`, its `stream` by\nstream id."
+            "description": "Each operation as applied, in order, tagged by its `operation`, its `comp` by\nthe comp's UUID."
           },
           "added_nodes": {
             "type": "array",
@@ -13468,7 +13468,7 @@
         "properties": {
           "project_id": {
             "type": "string",
-            "description": "The stream it was added to, by stream id."
+            "description": "The open project it was added to, by project id."
           },
           "node": {
             "type": "string",
@@ -13527,7 +13527,7 @@
         "properties": {
           "project_id": {
             "type": "string",
-            "description": "The stream it was made in, by stream id."
+            "description": "The open project it was made in, by project id."
           },
           "source": {
             "$ref": "#/components/schemas/GraphLinkEndOnTheWire",
@@ -13567,7 +13567,7 @@
               "string",
               "null"
             ],
-            "description": "Why the link was saved without its two ends being judged, when it was: inside a placed\nstream, it reaches a node that runs as no node of its own, or one that is not built to\njudge it, such as one whose type is not described."
+            "description": "Why the link was saved without its two ends being judged, when it was: inside a placed\ncomp, it reaches a node that runs as no node of its own, or one that is not built to\njudge it, such as one whose type is not described."
           }
         },
         "required": [
@@ -13575,14 +13575,14 @@
           "source",
           "target"
         ],
-        "description": "A link a graph transaction made, with the state the stream's graph reads it in."
+        "description": "A link a graph transaction made, with the state the comp's graph reads it in."
       },
       "GraphTransactionAddedGroup": {
         "type": "object",
         "properties": {
           "project_id": {
             "type": "string",
-            "description": "The stream it was made in, by stream id."
+            "description": "The open project it was made in, by project id."
           },
           "group": {
             "type": "string",
@@ -13605,7 +13605,7 @@
         "properties": {
           "project_id": {
             "type": "string",
-            "description": "The stream it was placed in, by stream id."
+            "description": "The open project it was placed in, by project id."
           },
           "note": {
             "type": "string",
@@ -13623,7 +13623,7 @@
         "properties": {
           "project_id": {
             "type": "string",
-            "description": "The stream the node is in, by stream id."
+            "description": "The open project the node is in, by project id."
           },
           "node": {
             "type": "string",
@@ -13656,7 +13656,7 @@
         "properties": {
           "project_id": {
             "type": "string",
-            "description": "The stream the `GraphInput` is in, by stream id."
+            "description": "The open project the `GraphInput` is in, by project id."
           },
           "node": {
             "type": "string",
@@ -13703,7 +13703,7 @@
         "properties": {
           "comp": {
             "type": "string",
-            "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
           },
           "level": {
             "type": [
@@ -13777,7 +13777,7 @@
         "properties": {
           "comp": {
             "type": "string",
-            "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
           },
           "level": {
             "type": [
@@ -13841,7 +13841,7 @@
         "properties": {
           "comp": {
             "type": "string",
-            "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
           },
           "level": {
             "type": [
@@ -13982,7 +13982,7 @@
         "properties": {
           "comp": {
             "type": "string",
-            "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
           },
           "level": {
             "type": [
@@ -14109,7 +14109,7 @@
               "node",
               "port"
             ],
-            "description": "A port of a node the stream's graph holds."
+            "description": "A port of a node the comp's graph holds."
           },
           {
             "type": "object",
@@ -14210,7 +14210,7 @@
         "properties": {
           "comp": {
             "type": "string",
-            "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
           },
           "generator": {
             "type": "string",
@@ -14265,7 +14265,7 @@
         "properties": {
           "comp": {
             "type": "string",
-            "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
           },
           "level": {
             "type": [
@@ -14324,7 +14324,7 @@
         "properties": {
           "comp": {
             "type": "string",
-            "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
           },
           "level": {
             "type": [
@@ -14400,7 +14400,7 @@
         "properties": {
           "comp": {
             "type": "string",
-            "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
           },
           "level": {
             "type": [
@@ -14464,7 +14464,7 @@
         "properties": {
           "comp": {
             "type": "string",
-            "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
           },
           "level": {
             "type": [
@@ -14529,7 +14529,7 @@
         "properties": {
           "comp": {
             "type": "string",
-            "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
           },
           "level": {
             "type": [
@@ -14610,7 +14610,7 @@
         "properties": {
           "comp": {
             "type": "string",
-            "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
           },
           "level": {
             "type": [
@@ -14690,7 +14690,7 @@
         "properties": {
           "comp": {
             "type": "string",
-            "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
           },
           "level": {
             "type": [
@@ -14757,7 +14757,7 @@
         "properties": {
           "comp": {
             "type": "string",
-            "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
           },
           "level": {
             "type": [
@@ -14816,7 +14816,7 @@
         "properties": {
           "comp": {
             "type": "string",
-            "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
           },
           "text": {
             "type": "string",
@@ -14886,7 +14886,7 @@
         "properties": {
           "comp": {
             "type": "string",
-            "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
           },
           "note": {
             "type": "string",
@@ -14967,7 +14967,7 @@
         "properties": {
           "comp": {
             "type": "string",
-            "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
           },
           "note": {
             "type": "string",
@@ -15015,7 +15015,7 @@
         "properties": {
           "comp": {
             "type": "string",
-            "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
           },
           "level": {
             "type": [
@@ -15137,7 +15137,7 @@
           },
           "project_directory": {
             "type": "string",
-            "description": "The project whose streams it unloads and forgets, symlinks resolved."
+            "description": "The project it unloads and forgets, symlinks resolved."
           }
         },
         "required": [
@@ -15206,7 +15206,7 @@
             "items": {
               "$ref": "#/components/schemas/DescribeProjectActionToolResultProject"
             },
-            "description": "The streams it works on, once its project's graph documents named them."
+            "description": "The project it works on, once its comp documents were read."
           },
           "failed_because": {
             "type": [
@@ -15230,37 +15230,37 @@
           {
             "type": "string",
             "const": "open",
-            "description": "Opens a project, loading each of its streams running."
+            "description": "Opens a project, loading it running."
           },
           {
             "type": "string",
             "const": "load",
-            "description": "Re-loads graph documents of an open project, each stream running."
+            "description": "Re-loads the comp documents of an open project, running it again."
           },
           {
             "type": "string",
             "const": "close",
-            "description": "Unloads every stream of a project, recording each closed."
+            "description": "Unloads a project, recording it closed."
           },
           {
             "type": "string",
             "const": "remove",
-            "description": "Unloads every stream of a project and forgets every record of it."
+            "description": "Unloads a project and forgets every record of it."
           },
           {
             "type": "string",
             "const": "delete",
-            "description": "Unloads and forgets every stream of a project, then moves its folder to the Trash."
+            "description": "Unloads and forgets a project, then moves its folder to the Trash."
           },
           {
             "type": "string",
             "const": "reload_at_start",
-            "description": "Re-loads, at the runtime's start, a project's streams neither closed nor failed."
+            "description": "Re-loads, at the runtime's start, a project neither closed nor failed."
           },
           {
             "type": "string",
             "const": "make_venv_current",
-            "description": "Makes a project's venv current with what it holds now, touching no stream."
+            "description": "Makes a project's venv current with what it holds now, touching nothing that runs."
           }
         ],
         "description": "What a project action does."
@@ -15280,7 +15280,7 @@
           {
             "type": "string",
             "const": "done",
-            "description": "Finished; each stream it took in is running or failed."
+            "description": "Finished; the project it took in is running or failed."
           },
           {
             "type": "string",
@@ -15481,11 +15481,11 @@
         "properties": {
           "project_id": {
             "type": "string",
-            "description": "The stream's id."
+            "description": "The project's id."
           },
           "display_name": {
             "type": "string",
-            "description": "The label the stream is shown under."
+            "description": "The label the project is shown under: its name."
           },
           "state": {
             "anyOf": [
@@ -15503,7 +15503,7 @@
           "project_id",
           "display_name"
         ],
-        "description": "One stream of a [`DescribeProjectActionToolResult`]."
+        "description": "The project a [`DescribeProjectActionToolResult`] takes in."
       },
       "CancelProjectActionToolResult": {
         "type": "object",
@@ -15918,7 +15918,7 @@
           },
           "project_directory": {
             "type": "string",
-            "description": "The project whose streams it forgets and whose folder it moves to the Trash, symlinks\nresolved."
+            "description": "The project it forgets and whose folder it moves to the Trash, symlinks\nresolved."
           }
         },
         "required": [
@@ -16059,7 +16059,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "`stream`, `media`, `scene` or `data`."
+            "description": "`comp`, `media`, `scene` or `data`."
           },
           "path": {
             "type": "string",
@@ -16085,7 +16085,7 @@
               "string",
               "null"
             ],
-            "description": "`read`, `reading` or `unreadable`; `null` for a stream asset, whose graph `graph` serves."
+            "description": "`read`, `reading` or `unreadable`; `null` for a comp, whose graph `graph` serves."
           },
           "media_facts_unreadable_because": {
             "type": [
@@ -16888,7 +16888,7 @@
               "string",
               "null"
             ],
-            "description": "The project action loading the stream a created stream asset holds, while its project\nruns; absent otherwise."
+            "description": "The project action loading the project again with the comp it created, while the\nproject runs; absent otherwise."
           }
         },
         "required": [
@@ -16907,7 +16907,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "`stream`, `media`, `scene` or `data`."
+            "description": "`comp`, `media`, `scene` or `data`."
           },
           "path": {
             "type": "string",
@@ -17155,7 +17155,7 @@
           },
           "comp": {
             "type": "string",
-            "description": "The comp asset, by the UUID `create_comp` answered as `asset` or `list_open_projects` reports as its location's `stream_asset`."
+            "description": "The comp, by the UUID `create_comp` answered as `asset` or `list_comps` answers as its `asset`."
           },
           "author": {
             "anyOf": [
@@ -17192,7 +17192,7 @@
           },
           "comp": {
             "type": "string",
-            "description": "The comp asset, by the UUID `create_comp` answered as `asset` or `list_open_projects` reports as its location's `stream_asset`."
+            "description": "The comp, by the UUID `create_comp` answered as `asset` or `list_comps` answers as its `asset`."
           },
           "display_name": {
             "type": "string",
@@ -17530,7 +17530,7 @@
         "properties": {
           "comp": {
             "type": "string",
-            "description": "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
           },
           "project": {
             "type": "string",
@@ -18628,7 +18628,7 @@
             "required": [
               "source"
             ],
-            "description": "The node types the runtime brings itself, which every stream can add."
+            "description": "The node types the runtime brings itself, which every comp can add."
           }
         ],
         "description": "One named type a module declares with `@named_pin_type`, which a pin typed with it carries\nas the bytes its class packs and links only to a pin of the same name or an input of any\ntype.",
@@ -18789,7 +18789,7 @@
             "required": [
               "source"
             ],
-            "description": "The node types the runtime brings itself, which every stream can add."
+            "description": "The node types the runtime brings itself, which every comp can add."
           }
         ],
         "description": "One source's node types, graph generators, and the modules of it that could not be read.",
@@ -18930,7 +18930,7 @@
           {
             "type": "string",
             "const": "interpreter",
-            "description": "A loaded stream of the project described it in its own interpreter, every port typed\nas the code states it."
+            "description": "The loaded project described it in its own interpreter, every port typed\nas the code states it."
           }
         ],
         "description": "Where the runtime's description of a node type comes from."
@@ -19276,7 +19276,7 @@
             "required": [
               "source"
             ],
-            "description": "The node types the runtime brings itself, which every stream can add."
+            "description": "The node types the runtime brings itself, which every comp can add."
           }
         ],
         "description": "One node type's inputs and outputs, as the best description the runtime has states them."
@@ -19339,7 +19339,7 @@
                 "type": "null"
               }
             ],
-            "description": "Whether a value set live on it outlives its stream being loaded anew. Absent where only\nsource describes its node type."
+            "description": "Whether a value set live on it outlives its project being loaded anew. Absent where only\nsource describes its node type."
           },
           "value_json_schema": {
             "description": "The JSON Schema a value set on it must satisfy, its range folded in; absent on an input\nthat holds no stored value and where its type is found with the graph."
@@ -19474,7 +19474,7 @@
           {
             "type": "string",
             "const": "reset",
-            "description": "Forgotten when its stream is loaded anew — the project's close, a reload that loads the\nstream again, the runtime's end: its live value is dropped, and the next load reads its\nsaved value, or its declared default where it has none."
+            "description": "Forgotten when its project is loaded anew — the project's close, a reload that loads it\nagain, the runtime's end: its live value is dropped, and the next load reads its\nsaved value, or its declared default where it has none."
           }
         ],
         "description": "How long a value set live on an input lives, as the input declares it, or as a `GraphInput`\nstates it for the value it publishes."
@@ -19649,7 +19649,7 @@
             "required": [
               "source"
             ],
-            "description": "The node types the runtime brings itself, which every stream can add."
+            "description": "The node types the runtime brings itself, which every comp can add."
           }
         ],
         "description": "A node type named that the runtime could not describe."
@@ -20269,7 +20269,7 @@
           "records": {
             "type": "array",
             "items": true,
-            "description": "The records after `after` that match the call's `stream` and `action`, oldest first, each\nas the project's JSONL log holds it."
+            "description": "The records after `after` that match the call's `project_id` and `action`, oldest first, each\nas the project's JSONL log holds it."
           },
           "next_after": {
             "type": "string",
@@ -20358,11 +20358,11 @@
         "properties": {
           "viewer": {
             "type": "string",
-            "description": "The viewer's id, which `close_viewer` takes: `<stream>/<node_id>/<port>`."
+            "description": "The viewer's id, which `close_viewer` takes: `<project_id>/<node_id>/<port>`."
           },
           "project_id": {
             "type": "string",
-            "description": "The stream's id."
+            "description": "The project's id."
           },
           "node_id": {
             "type": "string",
@@ -20525,12 +20525,12 @@
         "properties": {
           "project_id": {
             "type": "string",
-            "description": "The stream's id."
+            "description": "The project's id."
           },
           "scale": {
             "type": "number",
             "format": "double",
-            "description": "Stream seconds per machine second from now on."
+            "description": "Project seconds per machine second from now on."
           }
         },
         "required": [
@@ -20563,7 +20563,7 @@
         "properties": {
           "project_id": {
             "type": "string",
-            "description": "The stream's id."
+            "description": "The project's id."
           },
           "time_held": {
             "type": "boolean",
@@ -20934,7 +20934,7 @@
             "required": [
               "source"
             ],
-            "description": "The node types the runtime brings itself, which every stream can add."
+            "description": "The node types the runtime brings itself, which every comp can add."
           }
         ],
         "description": "One node type a project offers and the source its code comes from, as a change on the\nproject's feed names it: the source's fields beside the node type's row, as\n`list_node_types` lists each.",

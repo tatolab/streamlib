@@ -14,7 +14,7 @@ pub(crate) enum ValueInputChosenFrom {
     AnyValueOfItsType,
     /// One of the names `options = ["…", …]` lists, for a String.
     Options(Vec<LitStr>),
-    /// One of the bundles its stream's node types declare, as
+    /// One of the bundles its project's node types declare, as
     /// `among_the_bundles_its_project_declares = true` states, for an `Option<PinType>`.
     TheBundlesItsStreamDeclares,
 }

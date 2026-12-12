@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The clock a stream's spec names, as its graph document writes it and `graph` answers it.
+//! The clock a project's spec names, as its graph document writes it and `graph` answers it.
 
 use serde::{Deserialize, Serialize};
 
@@ -13,7 +13,7 @@ fn default_scaled_stream_clock_step_ns() -> u64 {
     DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS
 }
 
-/// The clock a stream's spec names: the graph document's `clock` key, tagged by its `mode`.
+/// The clock a project's spec names: the graph document's `clock` key, tagged by its `mode`.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
@@ -41,7 +41,7 @@ pub enum ProjectClockSpec {
         #[serde(default)]
         #[cfg_attr(feature = "json-schema", schemars(extend("exclusiveMinimum" = 0)))]
         pace: Option<f64>,
-        /// The step after which the stream stops itself, at least the first; it runs on while
+        /// The step after which the project stops itself, at least the first; it runs on while
         /// absent or null.
         #[serde(default)]
         #[cfg_attr(feature = "json-schema", schemars(range(min = 1)))]

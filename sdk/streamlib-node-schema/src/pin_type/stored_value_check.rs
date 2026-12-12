@@ -246,11 +246,11 @@ impl PinType {
             Self::NodeReference { .. } => "a node reference, `{\"node\": \"<name>\"}`".to_owned(),
             Self::PinTypeChoice { .. } => match self.the_pin_types_a_choice_takes() {
                 Some(PinTypesAChoiceTakes::OneOfTheBundlesItsStreamDeclares([])) => {
-                    "one of the bundles its stream's node types declare, and they declare none"
+                    "one of the bundles its project's node types declare, and they declare none"
                         .to_owned()
                 }
                 Some(PinTypesAChoiceTakes::OneOfTheBundlesItsStreamDeclares(bundles)) => format!(
-                    "one of the bundles its stream's node types declare: {}",
+                    "one of the bundles its project's node types declare: {}",
                     bundles
                         .iter()
                         .map(PinType::to_string)

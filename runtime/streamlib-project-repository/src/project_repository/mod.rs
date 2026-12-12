@@ -402,7 +402,7 @@ fn refuse_a_graph_document_path(
     if path.as_str().ends_with(GRAPH_DOCUMENT_FILE_SUFFIX) {
         return Err(ProjectRepositoryRefusal::AssetPathRefused {
             path: path.to_string(),
-            why: "it names a stream's graph document, which only the stream verbs write",
+            why: "it names a comp's document, which only the comp verbs write",
         });
     }
     Ok(())

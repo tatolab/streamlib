@@ -134,7 +134,7 @@ pub enum ProjectRepositoryRefusal {
     DuplicateIntoTheProjectItself { into: PathBuf },
     #[error("the project holds no stream asset {0}")]
     NoSuchStream(Uuid),
-    #[error("{0:?} cannot be a stream's display name: it shows nothing")]
+    #[error("{0:?} cannot be a comp's display name: it shows nothing")]
     DisplayNameShowsNothing(String),
     #[error("the graph document {path} refused the change: {why}")]
     GraphOperationRefused { path: String, why: String },

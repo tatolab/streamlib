@@ -33,7 +33,7 @@ pub struct GraphLinkEndOnTheWire {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct GraphTransactionAddedNode {
-    /// The stream it was added to, by stream id.
+    /// The open project it was added to, by project id.
     pub project_id: String,
     /// The UUID the runtime made for it.
     pub node: String,
@@ -80,7 +80,7 @@ pub enum GraphTransactionNodeInsertedBecause {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct GraphTransactionAddedGroup {
-    /// The stream it was made in, by stream id.
+    /// The open project it was made in, by project id.
     pub project_id: String,
     /// The UUID the runtime made for it.
     pub group: String,
@@ -92,17 +92,17 @@ pub struct GraphTransactionAddedGroup {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct GraphTransactionAddedNote {
-    /// The stream it was placed in, by stream id.
+    /// The open project it was placed in, by project id.
     pub project_id: String,
     /// The UUID the runtime made for it.
     pub note: String,
 }
 
-/// A link a graph transaction made, with the state the stream's graph reads it in.
+/// A link a graph transaction made, with the state the comp's graph reads it in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct GraphTransactionConnectedLink {
-    /// The stream it was made in, by stream id.
+    /// The open project it was made in, by project id.
     pub project_id: String,
     /// The output port it carries from.
     pub source: GraphLinkEndOnTheWire,
@@ -118,7 +118,7 @@ pub struct GraphTransactionConnectedLink {
     #[serde(flatten)]
     pub marks: PinLinkMarksOnTheWire,
     /// Why the link was saved without its two ends being judged, when it was: inside a placed
-    /// stream, it reaches a node that runs as no node of its own, or one that is not built to
+    /// comp, it reaches a node that runs as no node of its own, or one that is not built to
     /// judge it, such as one whose type is not described.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub not_judged_because: Option<String>,
@@ -129,7 +129,7 @@ pub struct GraphTransactionConnectedLink {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct GraphTransactionInputOverriddenByALink {
-    /// The stream the node is in, by stream id.
+    /// The open project the node is in, by project id.
     pub project_id: String,
     /// The node's UUID.
     pub node: String,
@@ -147,7 +147,7 @@ pub struct GraphTransactionInputOverriddenByALink {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct GraphTransactionSavedValueRetyped {
-    /// The stream the `GraphInput` is in, by stream id.
+    /// The open project the `GraphInput` is in, by project id.
     pub project_id: String,
     /// The `GraphInput`'s UUID.
     pub node: String,
@@ -174,7 +174,7 @@ pub struct GraphTransactionSavedValueRetyped {
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct GraphTransactionToolResult {
     /// `commit`, written to the graph documents and recorded in history, or `live`, applied
-    /// to the running streams alone.
+    /// to the running project alone.
     pub mode: String,
     /// The transaction's UUID; absent on a live one, which history never records.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -182,8 +182,8 @@ pub struct GraphTransactionToolResult {
     /// The commit on the project history's `main` that records it; absent on a live one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commit: Option<String>,
-    /// Each operation as applied, in order, tagged by its `operation`, its `stream` by
-    /// stream id.
+    /// Each operation as applied, in order, tagged by its `operation`, its `comp` by
+    /// the comp's UUID.
     pub operations: Vec<serde_json::Value>,
     /// Each node it added.
     pub added_nodes: Vec<GraphTransactionAddedNode>,

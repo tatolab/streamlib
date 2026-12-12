@@ -9,7 +9,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use streamlib_project_repository::{
     DEPENDENCY_PROJECT_ARGUMENT_DESCRIPTION, DEPENDENCY_STREAM_ARGUMENT_DESCRIPTION,
-    DEPENDENCY_STREAM_NAME_ARGUMENT_DESCRIPTION, GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION,
+    DEPENDENCY_STREAM_NAME_ARGUMENT_DESCRIPTION, GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION,
     GraphEditComp,
 };
 
@@ -117,7 +117,7 @@ pub struct RemoveDependencyRequest {
 #[serde(deny_unknown_fields)]
 pub struct UseDependencyCompRequest {
     /// The comp the edit is to, by its comp asset's UUID, or the open project's root, by its project id.
-    #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
+    #[schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION)]
     pub comp: GraphEditComp,
     /// The imported project, by the UUID `add_dependency` answers and `tatolab-project.json` lists
     /// under `dependencies`.

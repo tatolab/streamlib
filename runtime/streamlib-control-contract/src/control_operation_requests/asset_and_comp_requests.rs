@@ -20,7 +20,7 @@ pub const ASSET_ARGUMENT_DESCRIPTION: &str =
     "The asset, by the UUID `import_asset` or `list_assets` answered.";
 
 /// What `stream_asset` says.
-pub const COMP_ASSET_ARGUMENT_DESCRIPTION: &str = "The comp asset, by the UUID `create_comp` answered as `asset` or `list_open_projects` reports as its location's `stream_asset`.";
+pub const COMP_ASSET_ARGUMENT_DESCRIPTION: &str = "The comp, by the UUID `create_comp` answered as `asset` or `list_comps` answers as its `asset`.";
 
 /// What `stream_display_name` says.
 pub const COMP_DISPLAY_NAME_ARGUMENT_DESCRIPTION: &str =

@@ -521,7 +521,7 @@ fn a_graph_answer_reads_as_one_stream_or_every_stream_and_writes_back_as_it_was_
     let every_stream = serde_json::json!({ "machine": "rig", "projects": [one_stream.clone()] });
 
     let read_one: GraphToolResult = serde_json::from_value(one_stream.clone()).unwrap();
-    let GraphToolResult::OneStream(graph) = &read_one else {
+    let GraphToolResult::OneComp(graph) = &read_one else {
         panic!("one stream's graph reads as one stream: {read_one:?}");
     };
     let inputs = &graph.nodes[0].ports.inputs;
@@ -620,7 +620,7 @@ fn a_graph_answer_reads_as_one_stream_or_every_stream_and_writes_back_as_it_was_
 
     let read_every: GraphToolResult = serde_json::from_value(every_stream.clone()).unwrap();
     assert!(
-        matches!(read_every, GraphToolResult::EveryStream(_)),
+        matches!(read_every, GraphToolResult::EveryProject(_)),
         "every stream's graph reads as every stream: {read_every:?}"
     );
     assert_eq!(serde_json::to_value(&read_every).unwrap(), every_stream);
@@ -629,7 +629,7 @@ fn a_graph_answer_reads_as_one_stream_or_every_stream_and_writes_back_as_it_was_
 /// A link not wired is recovered on the link: the runtime wires it again by itself, and a
 /// reconnect tries again at once.
 ///
-/// Mental-revert: mapping it to another recovery sends the person away from the link the stream
+/// Mental-revert: mapping it to another recovery sends the person away from the link the project
 /// recovers in by itself.
 #[test]
 fn a_link_not_wired_is_spelled_as_the_wire_carries_it_and_recovered_on_the_link() {

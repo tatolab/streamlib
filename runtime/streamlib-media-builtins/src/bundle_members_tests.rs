@@ -26,7 +26,7 @@ fn the_port<'descriptor>(
 }
 
 /// Each node carries the bundle its `bundle_type` input chooses on its one input and its one
-/// output, and that input chooses one of the bundles its stream's node types declare, holds
+/// output, and that input chooses one of the bundles its project's node types declare, holds
 /// none until it is set, and is read each run.
 ///
 /// Mental-revert: a port stating a type of its own would carry it whatever `bundle_type` holds,

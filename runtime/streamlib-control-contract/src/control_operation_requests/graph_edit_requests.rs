@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 use streamlib_project_repository::{
     GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION, GRAPH_EDIT_NODE_ARGUMENT_DESCRIPTION,
-    GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION, GROUP_ARGUMENT_DESCRIPTION,
+    GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION, GROUP_ARGUMENT_DESCRIPTION,
     GROUP_COLOR_ARGUMENT_DESCRIPTION, GROUP_DESCRIPTION_ARGUMENT_DESCRIPTION,
     GROUP_TITLE_ARGUMENT_DESCRIPTION, GraphEditComp,
     IMPORT_GRAPH_GENERATOR_GENERATOR_ARGUMENT_DESCRIPTION,
@@ -56,7 +56,7 @@ pub struct TransactRequest {
 #[serde(deny_unknown_fields)]
 pub struct AddNodeRequest {
     /// The comp the node is added to.
-    #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
+    #[schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION)]
     pub comp: GraphEditComp,
     /// The subgraph the edit is inside, by the fragment nodes leading to it; the comp's own
     /// level when omitted.
@@ -92,7 +92,7 @@ pub struct AddNodeRequest {
 #[serde(deny_unknown_fields)]
 pub struct OneLinkGraphEditRequest {
     /// The comp the link is in.
-    #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
+    #[schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION)]
     pub comp: GraphEditComp,
     /// The subgraph the edit is inside, by the fragment nodes leading to it; the comp's own
     /// level when omitted.
@@ -124,7 +124,7 @@ pub struct OneLinkGraphEditRequest {
 #[serde(deny_unknown_fields)]
 pub struct CheckLinkRequest {
     /// The comp the link would be in.
-    #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
+    #[schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION)]
     pub comp: GraphEditComp,
     /// The subgraph the link would be inside, by the fragment nodes leading to it; the comp's
     /// own level when omitted.
@@ -150,7 +150,7 @@ pub struct CheckLinkRequest {
 #[serde(deny_unknown_fields)]
 pub struct CheckLinkCandidatesRequest {
     /// The comp the links would be in.
-    #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
+    #[schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION)]
     pub comp: GraphEditComp,
     /// The subgraph the links would be inside; the comp's own level when omitted.
     #[schemars(
@@ -197,7 +197,7 @@ pub enum LinkCandidatesAmong {
 #[serde(deny_unknown_fields)]
 pub struct OneNodeGraphEditRequest {
     /// The comp the edit is in.
-    #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
+    #[schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION)]
     pub comp: GraphEditComp,
     /// The subgraph the edit is inside, by the fragment nodes leading to it; the comp's own
     /// level when omitted.
@@ -222,7 +222,7 @@ pub struct OneNodeGraphEditRequest {
 #[serde(deny_unknown_fields)]
 pub struct SetNodeInputValueRequest {
     /// The comp the edit is in.
-    #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
+    #[schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION)]
     pub comp: GraphEditComp,
     /// The subgraph the edit is inside, by the fragment nodes leading to it; the comp's own
     /// level when omitted.
@@ -259,7 +259,7 @@ const SET_NODE_INPUT_VALUE_MODE_ARGUMENT_DESCRIPTION: &str = "`commit`, the defa
 #[serde(deny_unknown_fields)]
 pub struct RenameNodeRequest {
     /// The comp the edit is in.
-    #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
+    #[schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION)]
     pub comp: GraphEditComp,
     /// The subgraph the edit is inside, by the fragment nodes leading to it; the comp's own
     /// level when omitted.
@@ -289,7 +289,7 @@ pub struct RenameNodeRequest {
 #[serde(deny_unknown_fields)]
 pub struct SetStudioFieldsRequest {
     /// The comp the edit is in.
-    #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
+    #[schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION)]
     pub comp: GraphEditComp,
     /// The subgraph the edit is inside, by the fragment nodes leading to it; the comp's own
     /// level when omitted.
@@ -317,7 +317,7 @@ pub struct SetStudioFieldsRequest {
 #[serde(deny_unknown_fields)]
 pub struct AddGroupRequest {
     /// The comp the edit is in.
-    #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
+    #[schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION)]
     pub comp: GraphEditComp,
     /// The subgraph the edit is inside, by the fragment nodes leading to it; the comp's own
     /// level when omitted.
@@ -353,7 +353,7 @@ pub struct AddGroupRequest {
 #[serde(deny_unknown_fields)]
 pub struct SetGroupFieldsRequest {
     /// The comp the edit is in.
-    #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
+    #[schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION)]
     pub comp: GraphEditComp,
     /// The subgraph the edit is inside, by the fragment nodes leading to it; the comp's own
     /// level when omitted.
@@ -387,7 +387,7 @@ pub struct SetGroupFieldsRequest {
 #[serde(deny_unknown_fields)]
 pub struct AddNoteRequest {
     /// The comp the edit is in.
-    #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
+    #[schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION)]
     pub comp: GraphEditComp,
     /// The note's text.
     #[schemars(description = NOTE_TEXT_ARGUMENT_DESCRIPTION)]
@@ -414,7 +414,7 @@ pub struct AddNoteRequest {
 #[serde(deny_unknown_fields)]
 pub struct SetNoteFieldsRequest {
     /// The comp the edit is in.
-    #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
+    #[schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION)]
     pub comp: GraphEditComp,
     /// The note, by its UUID.
     #[schemars(description = NOTE_ARGUMENT_DESCRIPTION)]
@@ -450,7 +450,7 @@ pub struct SetNoteFieldsRequest {
 #[serde(deny_unknown_fields)]
 pub struct RemoveNoteRequest {
     /// The comp the edit is in.
-    #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
+    #[schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION)]
     pub comp: GraphEditComp,
     /// The note, by its UUID.
     #[schemars(description = NOTE_ARGUMENT_DESCRIPTION)]
@@ -471,7 +471,7 @@ pub struct RemoveNoteRequest {
 #[serde(deny_unknown_fields)]
 pub struct RemoveGroupRequest {
     /// The comp the edit is in.
-    #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
+    #[schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION)]
     pub comp: GraphEditComp,
     /// The subgraph the edit is inside, by the fragment nodes leading to it; the comp's own
     /// level when omitted.
@@ -496,7 +496,7 @@ pub struct RemoveGroupRequest {
 #[serde(deny_unknown_fields)]
 pub struct CollapseSelectionIntoSubgraphRequest {
     /// The comp the edit is in.
-    #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
+    #[schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION)]
     pub comp: GraphEditComp,
     /// The subgraph the edit is inside, by the fragment nodes leading to it; the comp's own
     /// level when omitted.
@@ -528,7 +528,7 @@ pub struct CollapseSelectionIntoSubgraphRequest {
 #[serde(deny_unknown_fields)]
 pub struct UnlockSubgraphRequest {
     /// The comp the edit is in.
-    #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
+    #[schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION)]
     pub comp: GraphEditComp,
     /// The subgraph the edit is inside, by the fragment nodes leading to it; the comp's own
     /// level when omitted.
@@ -555,7 +555,7 @@ pub struct UnlockSubgraphRequest {
 #[serde(deny_unknown_fields)]
 pub struct ImportGraphGeneratorRequest {
     /// The comp the edit is in.
-    #[schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION)]
+    #[schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION)]
     pub comp: GraphEditComp,
     /// The graph generator, by its import path.
     #[schemars(description = IMPORT_GRAPH_GENERATOR_GENERATOR_ARGUMENT_DESCRIPTION)]

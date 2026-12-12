@@ -79,7 +79,7 @@ impl LinkCheckResult {
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum LinkCandidateEnd {
-    /// A port of a node the stream's graph holds.
+    /// A port of a node the comp's graph holds.
     PlacedPort {
         /// The node, by the UUID `graph` lists as its `id`.
         node: String,

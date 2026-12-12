@@ -12,7 +12,7 @@ use uuid::Uuid;
 use crate::StudioCanvasPair;
 
 /// How a graph action's `comp` is described to its caller.
-pub const GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION: &str = "The comp the edit is to: the comp id `list_open_projects` answers as `comp`, or its comp asset's UUID, the `asset` its graph document holds, which `list_open_projects` reports as its `location`'s `stream_asset`. A string in UUID form names a comp asset, and any other a comp id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.";
+pub const GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION: &str = "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.";
 /// How a graph action's `level` is described to its caller.
 pub const GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION: &str = "The subgraph the edit is inside, as the path of fragment node UUIDs from the comp's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the comp's own level. Each node on the path places a comp of the project, and the edit is made on the document of the comp the last one places, which every comp placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a comp placed from an import is edited in the import's own project.";
 /// How a graph action's `node` is described to its caller.
@@ -158,7 +158,7 @@ impl JsonSchema for GraphEditComp {
 pub enum StreamGraphAction<Comp = Uuid> {
     /// Place a node, answering the UUID the runtime makes for it.
     AddNode {
-        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
+        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION))]
         comp: Comp,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -199,7 +199,7 @@ pub enum StreamGraphAction<Comp = Uuid> {
     },
     /// Take a node out, with every link it has.
     RemoveNode {
-        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
+        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION))]
         comp: Comp,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -210,7 +210,7 @@ pub enum StreamGraphAction<Comp = Uuid> {
     /// Link an output port to an input port. A link that would close a loop of function nodes
     /// with no `PreviousValue` node in it adds one and runs through it.
     Connect {
-        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
+        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION))]
         comp: Comp,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -228,7 +228,7 @@ pub enum StreamGraphAction<Comp = Uuid> {
     },
     /// Take out the link between two ports.
     Disconnect {
-        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
+        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION))]
         comp: Comp,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -246,7 +246,7 @@ pub enum StreamGraphAction<Comp = Uuid> {
     },
     /// Give a node another name.
     RenameNode {
-        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
+        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION))]
         comp: Comp,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -263,7 +263,7 @@ pub enum StreamGraphAction<Comp = Uuid> {
     },
     /// Replace a node's studio fields whole.
     SetStudioFields {
-        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
+        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION))]
         comp: Comp,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -281,7 +281,7 @@ pub enum StreamGraphAction<Comp = Uuid> {
     /// Run one of the project's graph generators and place what it builds as a fragment, or
     /// refresh the fragment of that name with a fresh run.
     ImportGraphGenerator {
-        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
+        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION))]
         comp: Comp,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -303,7 +303,7 @@ pub enum StreamGraphAction<Comp = Uuid> {
     },
     /// Make a labeled group of nodes of one level of the comp.
     AddGroup {
-        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
+        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION))]
         comp: Comp,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -326,7 +326,7 @@ pub enum StreamGraphAction<Comp = Uuid> {
     },
     /// Set a labeled group's title, description or color.
     SetGroupFields {
-        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
+        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION))]
         comp: Comp,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -345,7 +345,7 @@ pub enum StreamGraphAction<Comp = Uuid> {
     },
     /// Place a comp of an imported project as a fragment node referencing it.
     UseDependencyComp {
-        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
+        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION))]
         comp: Comp,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -371,7 +371,7 @@ pub enum StreamGraphAction<Comp = Uuid> {
     /// project, `comps/<name>.comp.json`, and place it where they were, each link that crossed
     /// the selection carried through a `GraphInput` or `GraphOutput` of the new comp.
     CollapseSelectionIntoSubgraph {
-        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
+        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION))]
         comp: Comp,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -403,7 +403,7 @@ pub enum StreamGraphAction<Comp = Uuid> {
     /// Replace a subgraph node of one level of the comp with the nodes and links it places, as
     /// plain nodes no refresh or edit of a placed comp reaches.
     UnlockSubgraph {
-        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
+        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION))]
         comp: Comp,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -418,7 +418,7 @@ pub enum StreamGraphAction<Comp = Uuid> {
     },
     /// Place a canvas note on the comp's graph, answering the UUID the runtime makes for it.
     AddNote {
-        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
+        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION))]
         comp: Comp,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -432,7 +432,7 @@ pub enum StreamGraphAction<Comp = Uuid> {
     },
     /// Set a canvas note's text, position or size.
     SetNoteFields {
-        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
+        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION))]
         comp: Comp,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -451,7 +451,7 @@ pub enum StreamGraphAction<Comp = Uuid> {
     },
     /// Take a canvas note off the comp's graph.
     RemoveNote {
-        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
+        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION))]
         comp: Comp,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -461,7 +461,7 @@ pub enum StreamGraphAction<Comp = Uuid> {
     },
     /// Take out a labeled group, its nodes left ungrouped.
     RemoveGroup {
-        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
+        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION))]
         comp: Comp,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -472,7 +472,7 @@ pub enum StreamGraphAction<Comp = Uuid> {
     /// Set the value one of a node's inputs holds while no link feeds it, or take it off so the
     /// input reads its declared default.
     SetNodeInputValue {
-        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
+        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION))]
         comp: Comp,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -493,7 +493,7 @@ pub enum StreamGraphAction<Comp = Uuid> {
     /// `set_node_input_value` is, and kept, undone and saved as one. Refused while the node does
     /// not run, and with the node's own words for an edit it refuses.
     EditNodeContents {
-        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
+        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION))]
         comp: Comp,
         #[cfg_attr(
             feature = "mcp-tool-json-schema",
@@ -521,7 +521,7 @@ pub enum StreamGraphAction<Comp = Uuid> {
     /// Add, take out, duplicate or move one element of a node's pin group, each link and value
     /// of the elements it shifts moving with them, as one step of history.
     EditPinGroup {
-        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_STREAM_ARGUMENT_DESCRIPTION))]
+        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION))]
         comp: Comp,
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]

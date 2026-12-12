@@ -31,10 +31,10 @@ pub enum ControlOperationRefusalCode {
     InputValueNotValid,
     /// No open project the runtime holds, or no comp the project holds, is the one named.
     CompNotFound,
-    /// The stream holds no node of the UUID or `as` label sent; `refused_node` names it, when the
+    /// The comp holds no node of the UUID or `as` label sent; `refused_node` names it, when the
     /// call named one.
     NodeNotFound,
-    /// No node type of the name sent is one the stream can add.
+    /// No node type of the name sent is one the comp can add.
     NodeTypeNotFound,
     /// Another node of the graph already has the name sent.
     NodeNameTaken,
