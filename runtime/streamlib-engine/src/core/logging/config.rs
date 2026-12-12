@@ -22,7 +22,7 @@ pub(super) mod env {
     pub(crate) const FSYNC_ON_EVERY_BATCH: &str = "STREAMLIB_LOG_FSYNC_ON_EVERY_BATCH";
     /// Bytes after which the active JSONL segment rotates; `0` never rotates.
     pub(crate) const ROTATE_BYTES: &str = "STREAMLIB_LOG_ROTATE_BYTES";
-    /// JSONL segments kept per stream log, the active one included; `0` keeps every one.
+    /// JSONL segments kept per project log, the active one included; `0` keeps every one.
     pub(crate) const RETAIN_SEGMENTS: &str = "STREAMLIB_LOG_RETAIN_SEGMENTS";
 }
 
@@ -88,7 +88,7 @@ pub struct LoggingTunables {
     pub fsync_on_every_batch: Option<bool>,
     /// Bytes after which the active JSONL segment rotates; `Some(0)` never rotates.
     pub rotate_bytes: Option<u64>,
-    /// JSONL segments kept per stream log, the active one included; `Some(0)` keeps every one.
+    /// JSONL segments kept per project log, the active one included; `Some(0)` keeps every one.
     pub retain_segments: Option<usize>,
 }
 
@@ -160,7 +160,7 @@ impl StreamlibLoggingConfig {
         }
     }
 
-    /// The stream the pretty mirror is installed on, if any, accounting for
+    /// The project the pretty mirror is installed on, if any, accounting for
     /// `STREAMLIB_QUIET`.
     pub(crate) fn effective_pretty_log_mirror_stream(
         &self,

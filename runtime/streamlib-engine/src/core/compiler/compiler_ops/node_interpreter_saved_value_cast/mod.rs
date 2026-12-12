@@ -60,8 +60,8 @@ enum SavedValueCastDocument {
     NotRunBecause(String),
 }
 
-/// Where a function node conversion's body runs outside a project: the stream's interpreter, the
-/// runtime it lends, the stream its run belongs to, and the host's interrupt, which kills a
+/// Where a function node conversion's body runs outside a project: the comp's interpreter, the
+/// runtime it lends, the project its run belongs to, and the host's interrupt, which kills a
 /// cast as it kills a describe.
 #[derive(Clone)]
 pub(crate) struct WhereAConversionRunsOutOfProject {

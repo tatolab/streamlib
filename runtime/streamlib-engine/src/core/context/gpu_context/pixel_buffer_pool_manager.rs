@@ -40,7 +40,7 @@ pub(super) const MAX_BUFFER_CACHE_SIZE: usize = 512;
 ///
 /// Buffers are pre-allocated at pool creation. `acquire()` cycles through
 /// buffers, skipping any currently in use, and grows when every one is held;
-/// no count caps it. A slot is freed once unheld and idle, or once the stream
+/// no count caps it. A slot is freed once unheld and idle, or once the project
 /// that last acquired it stops. A slot may be lent to a native node's output
 /// pool, which publishes from it under its own count; at that pool's teardown
 /// an unheld slot is freed and a held one comes back, generation kept.
@@ -442,14 +442,14 @@ impl PixelBufferPoolManager {
     /// helper's checkout lease on any of them names.
     pub(in crate::core::context) fn flag_every_slot_the_project_last_acquired(
         &self,
-        stream: LoadedProjectTag,
+        project: LoadedProjectTag,
     ) -> Vec<String> {
         let mut pools = self.lock_the_shared_rings();
         let mut pool_slot_keys_of_the_flagged_slots = Vec::new();
         for ring_pool in pools.values_mut() {
             for slot in ring_pool.ring.slots_mut() {
                 let freeing_record = &mut slot.resource_mut().freeing_record;
-                if freeing_record.was_last_acquired_by(stream) {
+                if freeing_record.was_last_acquired_by(project) {
                     freeing_record.flag_freed_as_soon_as_unheld();
                     pool_slot_keys_of_the_flagged_slots.push(slot.pool_slot_key().to_string());
                 }

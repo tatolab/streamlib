@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Pinning a crash of the runtime on the stream whose thread crashed it.
+//! Pinning a crash of the runtime on the project whose thread crashed it.
 //!
 //! Failure isolation: a
 //! thread working for a project carries the project's id; handlers for the
@@ -56,7 +56,7 @@ const LATEST_PANICS_KEPT_FOR_AN_ESCAPE_TO_MATCH: usize = 16;
 /// The file descriptor slot's value while a run's record is being begun.
 const RUN_IN_PROGRESS_RECORD_BEING_BEGUN: libc::c_int = -2;
 
-/// The stream a thread works for, by its id, held where a fatal-signal
+/// The project a thread works for, by its id, held where a fatal-signal
 /// handler can read it without allocating or locking.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ProjectThisThreadWorksFor {
@@ -74,13 +74,13 @@ impl ProjectThisThreadWorksFor {
     /// The project `project_id` names, cut at the longest id a thread
     /// carries.
     pub(crate) fn of_the_project_id(project_id: &str) -> Self {
-        let mut stream = Self::NONE;
+        let mut project = Self::NONE;
         let carried = project_id
             .len()
             .min(LONGEST_PROJECT_ID_A_THREAD_CARRIES_FOR_ITS_CRASH);
-        stream.project_id_bytes[..carried].copy_from_slice(&project_id.as_bytes()[..carried]);
-        stream.project_id_length = carried as u8;
-        stream
+        project.project_id_bytes[..carried].copy_from_slice(&project_id.as_bytes()[..carried]);
+        project.project_id_length = carried as u8;
+        project
     }
 
     fn project_id_bytes(&self) -> &[u8] {
@@ -132,7 +132,7 @@ fn the_project_this_thread_works_for_key() -> Option<libc::pthread_key_t> {
 /// Mark the calling thread as working for `stream` until it is marked again,
 /// returning what it worked for before.
 pub(crate) fn mark_this_thread_as_working_for(
-    stream: ProjectThisThreadWorksFor,
+    project: ProjectThisThreadWorksFor,
 ) -> ProjectThisThreadWorksFor {
     let Some(key) = the_project_this_thread_works_for_key() else {
         return ProjectThisThreadWorksFor::NONE;
@@ -148,7 +148,7 @@ pub(crate) fn mark_this_thread_as_working_for(
                 return ProjectThisThreadWorksFor::NONE;
             }
         }
-        (*project_slot).replace(stream)
+        (*project_slot).replace(project)
     }
 }
 
@@ -188,13 +188,13 @@ static LATEST_PANICS: parking_lot::Mutex<VecDeque<PanicOfAThread>> =
 #[derive(Debug, Clone)]
 struct PanicOfAThread {
     thread: std::thread::ThreadId,
-    stream: ProjectThisThreadWorksFor,
+    project: ProjectThisThreadWorksFor,
     what_it_said: String,
     location: String,
 }
 
 /// The run of the runtime in progress, recorded in a file the runtime removes
-/// at its clean end; a crash leaves it behind, naming every stream it was
+/// at its clean end; a crash leaves it behind, naming every project it was
 /// pinned on.
 ///
 /// Dropped without an end while no panic unwinds — a start refused before it
@@ -231,11 +231,11 @@ impl HowThePreviousRuntimeRunEnded {
 /// What the previous run's crash was pinned on.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CrashOfThePreviousRuntimeRun {
-    /// Each stream the crash was pinned on, by its id, with the first
+    /// Each project the crash was pinned on, by its id, with the first
     /// cause pinned on it.
     pub causes_by_implicated_project: BTreeMap<String, String>,
     /// Each cause pinned on a thread no stream owns. With none here and no
-    /// stream implicated, the run ended with no line written: a `SIGKILL`, or
+    /// project implicated, the run ended with no line written: a `SIGKILL`, or
     /// an out-of-memory kill.
     pub causes_on_threads_no_project_owns: Vec<String>,
 }
@@ -419,7 +419,7 @@ pub(crate) fn pin_the_runtimes_crash_on_each_project(project_ids: &[String], cau
     }
 }
 
-/// Append a line pinning the runtime's crash on no stream.
+/// Append a line pinning the runtime's crash on no project.
 pub(crate) fn pin_the_runtimes_crash_on_no_project(cause: &str) {
     append_a_crash_line(b"", &[a_cause_fit_for_one_record_line(cause).as_bytes()]);
 }
@@ -427,7 +427,7 @@ pub(crate) fn pin_the_runtimes_crash_on_no_project(cause: &str) {
 /// Pin the runtime's crash on the stream whose thread raised the panic that
 /// escaped the main thread with `escaped_panic_payload` — the latest panic
 /// the hook saw that said the same, on the calling thread first, then on any
-/// thread for a panic resumed from another — or on no stream when the hook
+/// thread for a panic resumed from another — or on no project when the hook
 /// saw none.
 pub fn pin_the_runtimes_crash_on_the_panic_that_escaped_the_main_thread(
     escaped_panic_payload: &(dyn std::any::Any + Send),
@@ -447,14 +447,14 @@ pub fn pin_the_runtimes_crash_on_the_panic_that_escaped_the_main_thread(
             .or_else(|| saying_the_same().next())
             .cloned()
     };
-    let (stream, location) = the_hooks_panic
+    let (project, location) = the_hooks_panic
         .map_or((ProjectThisThreadWorksFor::NONE, String::new()), |panic| {
-            (panic.stream, panic.location)
+            (panic.project, panic.location)
         });
     let cause = a_cause_fit_for_one_record_line(&format!(
         "a panic that escaped the main thread: {what_it_said}{location}"
     ));
-    append_a_crash_line(stream.project_id_bytes(), &[cause.as_bytes()]);
+    append_a_crash_line(project.project_id_bytes(), &[cause.as_bytes()]);
 }
 
 /// Remove the run-in-progress record as the owner ends the process at once —
@@ -588,9 +588,9 @@ extern "C" fn pin_the_crash_on_the_threads_project_then_hand_the_signal_on(
     signal_context: *mut libc::c_void,
 ) {
     let a_panic_is_unwinding = std::thread::panicking();
-    let mut stream = the_project_this_thread_works_for();
-    if stream.is_none() && a_panic_is_unwinding {
-        stream = PROJECT_THIS_THREAD_WORKED_FOR_AT_ITS_LAST_PANIC
+    let mut project = the_project_this_thread_works_for();
+    if project.is_none() && a_panic_is_unwinding {
+        project = PROJECT_THIS_THREAD_WORKED_FOR_AT_ITS_LAST_PANIC
             .try_with(Cell::get)
             .unwrap_or(ProjectThisThreadWorksFor::NONE);
     }
@@ -604,7 +604,7 @@ extern "C" fn pin_the_crash_on_the_threads_project_then_hand_the_signal_on(
         b""
     };
     append_a_crash_line(
-        stream.project_id_bytes(),
+        project.project_id_bytes(),
         &[signal_name.as_bytes(), while_a_panic_unwound],
     );
     hand_the_signal_on(signal, signal_information, signal_context);
@@ -666,18 +666,18 @@ fn hand_the_signal_on(
     }
 }
 
-/// A hook noting each panic's thread, stream and message, composed with the
+/// A hook noting each panic's thread, project and message, composed with the
 /// hook before it. It writes nothing: a caught panic records nothing, and one
 /// that aborts or escapes the main thread is pinned where the process ends.
 fn install_the_panic_hook() {
     let previous_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |panic_information| {
-        let stream = the_project_this_thread_works_for();
+        let project = the_project_this_thread_works_for();
         let _ = PROJECT_THIS_THREAD_WORKED_FOR_AT_ITS_LAST_PANIC
-            .try_with(|at_the_last_panic| at_the_last_panic.set(stream));
+            .try_with(|at_the_last_panic| at_the_last_panic.set(project));
         let panic_of_this_thread = PanicOfAThread {
             thread: std::thread::current().id(),
-            stream,
+            project,
             what_it_said: what_a_panic_said(panic_information.payload()).to_string(),
             location: panic_information
                 .location()

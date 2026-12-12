@@ -56,11 +56,11 @@ fn a_project_resolving_a_reactive_reader(
         "comp": "main", "nodes": [], "links": [],
     }));
     let project_id = engine.a_comp_loaded_from_its_graph_document(&project, "main");
-    let stream = engine
+    let loaded_project = engine
         .engine
         .loaded_project_of_the_id(&project_id)
         .expect("the project is loaded");
-    let node_types = stream.node_types_this_project_resolves();
+    let node_types = loaded_project.node_types_this_project_resolves();
     for (descriptor, execution) in [
         (
             a_node_type(SOURCE_TYPE, NodeKind::Process, &[], &["out"]),
@@ -94,23 +94,23 @@ async fn add_a_reader_fed_by_a_source_and_an_island(
     engine: &AnEngineRecordingItsProjectsInATemporaryStateDirectory,
     project: &ProjectWithGraphDocuments,
 ) {
-    let stream = project.comp_asset_of("main");
+    let loaded_project = project.comp_asset_of("main");
     engine
         .the_answer_or_the_refusal_of(
             "transact",
             json!({
                 "author": an_agent_named("alice"),
                 "operations": [
-                    { "operation": "add_node", "comp": stream, "type": SWITCH_TYPE,
+                    { "operation": "add_node", "comp": loaded_project, "type": SWITCH_TYPE,
                       "name": "switch", "as": "switch" },
-                    { "operation": "add_node", "comp": stream, "type": READER_TYPE,
+                    { "operation": "add_node", "comp": loaded_project, "type": READER_TYPE,
                       "name": "reader", "as": "reader" },
-                    { "operation": "connect", "comp": stream,
+                    { "operation": "connect", "comp": loaded_project,
                       "source": { "node": "switch", "port": "result" },
                       "target": { "node": "reader", "port": "in1" } },
-                    { "operation": "add_node", "comp": stream, "type": SOURCE_TYPE,
+                    { "operation": "add_node", "comp": loaded_project, "type": SOURCE_TYPE,
                       "name": "source", "as": "source" },
-                    { "operation": "connect", "comp": stream,
+                    { "operation": "connect", "comp": loaded_project,
                       "source": { "node": "source", "port": "out" },
                       "target": { "node": "reader", "port": "in2" } },
                 ],
@@ -256,14 +256,14 @@ async fn a_transaction_swapping_the_island_feeding_a_port_is_taken() {
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
     let (project_id, project) = a_project_resolving_a_reactive_reader(&engine);
     add_a_reader_fed_by_a_source_and_an_island(&engine, &project).await;
-    let stream = project.comp_asset_of("main");
+    let loaded_project = project.comp_asset_of("main");
     engine
         .the_answer_or_the_refusal_of(
             "transact",
             json!({
                 "author": an_agent_named("alice"),
                 "operations": [
-                    { "operation": "add_node", "comp": stream, "type": SWITCH_TYPE,
+                    { "operation": "add_node", "comp": loaded_project, "type": SWITCH_TYPE,
                       "name": "other_switch" },
                 ],
             }),
@@ -279,10 +279,10 @@ async fn a_transaction_swapping_the_island_feeding_a_port_is_taken() {
             json!({
                 "author": an_agent_named("alice"),
                 "operations": [
-                    { "operation": "disconnect", "comp": stream,
+                    { "operation": "disconnect", "comp": loaded_project,
                       "source": { "node": uuid_of("switch"), "port": "result" },
                       "target": { "node": uuid_of("reader"), "port": "in1" } },
-                    { "operation": "connect", "comp": stream,
+                    { "operation": "connect", "comp": loaded_project,
                       "source": { "node": uuid_of("other_switch"), "port": "result" },
                       "target": { "node": uuid_of("reader"), "port": "in1" } },
                 ],

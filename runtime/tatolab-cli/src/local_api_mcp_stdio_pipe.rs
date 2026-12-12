@@ -147,7 +147,7 @@ fn pipe_mcp_host_io_to_the_runtimes_mcp_server(
     }
 }
 
-/// Copy the host's input to the runtime and the runtime's stream to the host's output until the
+/// Copy the host's input to the runtime and the runtime's project to the host's output until the
 /// runtime's side ends or the host stops reading.
 async fn copy_both_ways_until_the_pipe_ends(
     upgraded_mcp_stdio_stream: UpgradedLocalApiMcpStdioStream,

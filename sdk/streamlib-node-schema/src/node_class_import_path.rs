@@ -30,7 +30,7 @@ use crate::error::{SchemaError, SchemaResult};
 #[serde(transparent)]
 pub struct NodeClassImportPath(String);
 
-/// The module a stream imports every built-in node's class from, so a
+/// The module a project imports every built-in node's class from, so a
 /// built-in's type is `tatolab.sdk:<Class>`.
 pub const BUILT_IN_NODE_CLASS_MODULE: &str = "tatolab.sdk";
 

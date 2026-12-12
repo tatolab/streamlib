@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A graph action is the action its commit records, and what the control, project-change and
-//! stream-graph subscribers are sent of it.
+//! comp-graph subscribers are sent of it.
 
 use super::*;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
@@ -283,8 +283,8 @@ async fn the_next_comp_graph_edit(
     }
 }
 
-/// A subscriber to a loaded stream's graph is sent each edit another client makes, is sent
-/// `missed` when the stream is unloaded and again when it is loaded once more, and follows it to
+/// A subscriber to a loaded comp's graph is sent each edit another client makes, is sent
+/// `missed` when the project is unloaded and again when it is loaded once more, and follows it to
 /// its new load; a subscriber to the project actions is sent each change of the close and the
 /// open.
 ///
@@ -375,7 +375,7 @@ async fn a_comp_graph_subscriber_is_sent_each_edit_and_follows_its_comp_to_its_n
             if comp_graph_change["change"] == "missed" {
                 assert_eq!(
                     comp_graph_change["project_id"], project_id,
-                    "the stream's graph {how_the_comp_graph_is_left}"
+                    "the comp's graph {how_the_comp_graph_is_left}"
                 );
                 break;
             }
@@ -449,7 +449,7 @@ const WHAT_THE_SOURCE_HOLDS_FIRST: &str = "/World/Chair";
 /// The path [`ProjectToolsTestSourceWhoseContentsChange`] comes to hold.
 const WHAT_THE_SOURCE_COMES_TO_HOLD: &str = "/World/Armchair";
 
-/// Whether a subscriber to the running stream `comp_name` of `nodes` reads a graph that
+/// Whether a subscriber to the running comp `comp_name` of `nodes` reads a graph that
 /// `carries` what the test waits for after a `drops_raises_or_link_states_changed`, within ten
 /// seconds.
 async fn a_graph_read_after_a_sampled_change_carries(
@@ -522,7 +522,7 @@ async fn a_graph_read_after_a_sampled_change_carries(
     .is_ok()
 }
 
-/// A subscriber to a running stream's graph is sent `drops_raises_or_link_states_changed` once a
+/// A subscriber to a running comp's graph is sent `drops_raises_or_link_states_changed` once a
 /// node's `process()` raises, which no graph event reports, and the graph it reads then carries
 /// the raise.
 ///
@@ -531,7 +531,7 @@ async fn a_graph_read_after_a_sampled_change_carries(
 #[tokio::test(flavor = "multi_thread")]
 #[cfg_attr(
     not(feature = "hardware-tests"),
-    ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
 )]
 async fn a_comp_graph_subscriber_is_sent_a_raise_no_graph_event_reports() {
     static REGISTERED: std::sync::Once = std::sync::Once::new();
@@ -568,7 +568,7 @@ async fn a_comp_graph_subscriber_is_sent_a_raise_no_graph_event_reports() {
 #[tokio::test(flavor = "multi_thread")]
 #[cfg_attr(
     not(feature = "hardware-tests"),
-    ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
 )]
 async fn a_comp_graph_subscriber_is_sent_contents_a_node_comes_to_hold() {
     static REGISTERED: std::sync::Once = std::sync::Once::new();
@@ -598,7 +598,7 @@ async fn a_comp_graph_subscriber_is_sent_contents_a_node_comes_to_hold() {
     );
 }
 
-/// `subscribe_graph_changes` is refused on a one-shot `POST /control`, for no stream, and
+/// `subscribe_graph_changes` is refused on a one-shot `POST /control`, for no comp, and
 /// for a stream not loaded, and `subscribe_project_action_changes` on a one-shot `POST /control`.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stream_subscription_is_refused_off_the_websocket_and_for_a_stream_not_loaded() {
@@ -623,14 +623,14 @@ async fn a_stream_subscription_is_refused_off_the_websocket_and_for_a_stream_not
     }
 
     let mut subscriber = served.control_websocket().await;
-    for (id, streams, refusal_names) in [
+    for (id, loaded_projects, refusal_names) in [
         (1, json!([]), "names no project".to_owned()),
-        (2, json!(["no-such-stream"]), "no-such-stream".to_owned()),
+        (2, json!(["no-such-project"]), "no-such-project".to_owned()),
     ] {
         subscriber
             .send(
                 json!({ "jsonrpc": "2.0", "id": id, "method": "subscribe_graph_changes",
-                          "params": { "projects": streams } }),
+                          "params": { "projects": loaded_projects } }),
             )
             .await;
         let refused = subscriber.next_message().await;

@@ -563,7 +563,7 @@ pub(crate) fn wait_for_every_gpu_submission_made_so_far(gpu: &crate::core::conte
 
 /// A view of a project, of the type `view_type`, reading records on `in1`, as the project's
 /// `views/` folder would bring it: a node type that runs in the app process and that the
-/// stream's function node pool does not evaluate.
+/// project's function node pool does not evaluate.
 pub(crate) fn a_view_of_a_project_reading_records(
     view_type: &str,
 ) -> streamlib_project_repository::ProjectViewFolderRead {
@@ -696,7 +696,7 @@ mod rig_only_capability_skip_closed_list_tests {
         let platform_markers_test = std::fs::read_to_string(
             repository_root().join("sdk/tatolab-sdk/tests/test_platform_markers.py"),
         )
-        .expect("the stream suite's platform-marker test reads");
+        .expect("the project suite's platform-marker test reads");
         assert_eq!(
             every_closed_list_reason_the_helper_names(),
             python_set_literal_strings(

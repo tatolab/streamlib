@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The sink a running stream in `test_comp_graph_load_on_tatolabd.py` is read back through."""
+"""The sink a running comp in `test_comp_graph_load_on_tatolabd.py` is read back through."""
 
 from typing import Annotated, Callable
 

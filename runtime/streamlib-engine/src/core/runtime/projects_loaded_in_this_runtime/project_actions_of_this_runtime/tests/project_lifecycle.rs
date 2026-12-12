@@ -56,9 +56,12 @@ fn a_create_project_writes_the_scaffold_commits_it_and_loads_its_comp_under_the_
     assert_eq!(done.state, ProjectLifecycleActionState::Done, "{done:?}");
     assert_eq!(done.kind, ProjectLifecycleActionKind::Open);
     assert_eq!(
-        done.streams
+        done.comps
             .iter()
-            .map(|stream| (stream.project_id.clone(), stream.display_name.clone()))
+            .map(|loaded_project| (
+                loaded_project.project_id.clone(),
+                loaded_project.display_name.clone()
+            ))
             .collect::<Vec<_>>(),
         [(queued.project_id.clone(), folder_name.clone())]
     );
@@ -82,7 +85,7 @@ fn a_create_project_writes_the_scaffold_commits_it_and_loads_its_comp_under_the_
     assert_eq!(
         the_display_name_of_the_comp_at(&record.location, &record.project_id),
         folder_name,
-        "the scaffold's graph document shows its stream under the folder's name"
+        "the scaffold's graph document shows its comp under the folder's name"
     );
     assert_eq!(record.location.project, project_file.project);
     assert!(
@@ -268,9 +271,12 @@ fn a_create_from_a_sample_copies_it_under_a_new_project_and_loads_its_main_comp(
     let done = the_project_action_once_finished(&runner, &queued.action_id);
     assert_eq!(done.state, ProjectLifecycleActionState::Done, "{done:?}");
     assert_eq!(
-        done.streams
+        done.comps
             .iter()
-            .map(|stream| (stream.project_id.clone(), stream.display_name.clone()))
+            .map(|loaded_project| (
+                loaded_project.project_id.clone(),
+                loaded_project.display_name.clone()
+            ))
             .collect::<Vec<_>>(),
         [(queued.project_id.clone(), folder_name.clone())]
     );
@@ -388,9 +394,9 @@ fn an_open_project_answers_its_action_at_once_and_the_action_walks_to_done_with_
     assert_eq!(done.state, ProjectLifecycleActionState::Done, "{done:?}");
     assert_eq!(done.step, None);
     assert_eq!(
-        done.streams
+        done.comps
             .iter()
-            .map(|stream| (stream.project_id.clone(), stream.state))
+            .map(|loaded_project| (loaded_project.project_id.clone(), loaded_project.state))
             .collect::<Vec<_>>(),
         [(
             project.project_id_of("camera"),
@@ -417,7 +423,7 @@ fn an_open_project_answers_its_action_at_once_and_the_action_walks_to_done_with_
             .every_loaded_project()
             .iter()
             .all(|held| !held.is_held_from_its_document() && held.runtime_context.lock().is_some()),
-        "an open starts every stream"
+        "an open starts every project"
     );
     let record = the_record_of(state_directory.path(), &project.project_id_of("camera"));
     assert!(!record.closed && !record.is_failed(), "{record:?}");
@@ -499,15 +505,15 @@ fn a_reload_with_the_node_code_unchanged_keeps_the_loaded_comp_and_reconciles_it
     let kept = runner.loaded_project_of_the_id(&camera).unwrap();
     assert!(
         Arc::ptr_eq(&opened, &kept),
-        "the stream is kept, not loaded again"
+        "the project is kept, not loaded again"
     );
     assert_eq!(kept.node_count(), 2, "the second node is reconciled in");
     assert!(!kept.is_held_from_its_document() && kept.runtime_context.lock().is_some());
     assert_eq!(
         reloaded
-            .streams
+            .comps
             .iter()
-            .map(|stream| (stream.project_id.as_str(), stream.state))
+            .map(|loaded_project| (loaded_project.project_id.as_str(), loaded_project.state))
             .collect::<Vec<_>>(),
         [(camera.as_str(), Some(OpenProjectListingState::Running))],
         "{reloaded:?}"
@@ -532,7 +538,7 @@ fn a_reload_after_an_edit_of_the_projects_node_code_loads_its_comps_again() {
     let loaded_again = runner.loaded_project_of_the_id(&camera).unwrap();
     assert!(
         !Arc::ptr_eq(&opened, &loaded_again),
-        "the stream is loaded again"
+        "the project is loaded again"
     );
     assert!(!loaded_again.is_held_from_its_document());
 }
@@ -628,9 +634,9 @@ fn a_queued_open_of_a_project_holding_no_graph_document_runs_it_placing_no_comp(
     assert_eq!(done.state, ProjectLifecycleActionState::Done, "{done:?}");
     let project_id = project.project_id_of("main");
     assert_eq!(
-        done.streams
+        done.comps
             .iter()
-            .map(|stream| stream.project_id.as_str())
+            .map(|loaded_project| loaded_project.project_id.as_str())
             .collect::<Vec<_>>(),
         [project_id.as_str()],
         "{done:?}"
@@ -676,7 +682,7 @@ fn a_lifecycle_verb_on_a_project_in_another_state_is_refused_naming_the_verb_tha
 
 const LEVEL_NODE_UUID: &str = "9e9e9e9e-9e9e-4e9e-8e9e-9e9e9e9e9e9e";
 
-/// The graph of a stream `levels` holding one `GraphInput`, `level`, of `pin_type` saving
+/// The graph of a comp `levels` holding one `GraphInput`, `level`, of `pin_type` saving
 /// `value`.
 fn the_graph_of_a_comp_holding_a_graph_input_saving(
     pin_type: serde_json::Value,

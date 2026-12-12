@@ -7495,7 +7495,7 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 
-- [chacha20 0.10.2](https://github.com/RustCrypto/stream-ciphers)
+- [chacha20 0.10.2](https://github.com/RustCrypto/project-ciphers)
 
 ````text
 Copyright (c) 2019-2026 The RustCrypto Project Developers

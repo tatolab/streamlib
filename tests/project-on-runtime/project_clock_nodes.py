@@ -137,7 +137,7 @@ def ContinuousTickCounterSource() -> Callable[[RuntimeContextLimitedAccess], Non
     return _ContinuousTickCounterSource().each_frame
 
 
-#: The interval of the counter whose clock crosses 1×, in stream milliseconds,
+#: The interval of the counter whose clock crosses 1×, in project milliseconds,
 #: and its clock's step.
 CROSSING_TICK_COUNTER_INTERVAL_MS = 100
 

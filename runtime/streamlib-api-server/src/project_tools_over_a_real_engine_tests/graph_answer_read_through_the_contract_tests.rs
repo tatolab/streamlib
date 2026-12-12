@@ -42,7 +42,7 @@ fn a_project_whose_mixers_read_their_gain_from_each_place() -> ProjectWithGraphD
     }))
 }
 
-/// What the TypeScript client read from `graph` of `project_id` and of every loaded stream over
+/// What the TypeScript client read from `graph` of `project_id` and of every loaded comp over
 /// `socket_path`, and each key it found that the contract does not state.
 async fn the_graph_the_typescript_client_reads(socket_path: &Path, project_id: &str) -> Value {
     let fixture_script = Path::new(env!("CARGO_MANIFEST_DIR")).join(

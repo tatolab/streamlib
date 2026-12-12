@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! [`App`] — thin authoring sugar over a [`Runner`](crate::sdk::runtime::Runner)
-//! and the one stream it loads.
+//! and the one project it loads.
 //!
 //! Every method is a direct delegation to an existing engine or project op;
 //! `App` adds no runtime state of its own and owns no graph capability the
@@ -44,7 +44,7 @@ pub const THE_PROJECT_ID_AN_APP_LOADS: &str = "main";
 
 pub struct App {
     runner: Arc<Runner>,
-    stream: Arc<LoadedProjectInThisRuntime>,
+    project: Arc<LoadedProjectInThisRuntime>,
 }
 
 impl App {
@@ -52,12 +52,12 @@ impl App {
     /// `project_location`, under the id [`THE_PROJECT_ID_AN_APP_LOADS`].
     pub fn new_at_project_location(project_location: ProjectLocation) -> Result<Self> {
         let runner = Runner::new()?;
-        let stream =
+        let project =
             runner.load_an_empty_project(OptionsForLoadingOneProject::at_project_location(
                 THE_PROJECT_ID_AN_APP_LOADS,
                 project_location,
             ))?;
-        Ok(Self { runner, stream })
+        Ok(Self { runner, project })
     }
 
     pub fn add(
@@ -80,7 +80,7 @@ impl App {
         P::Config: Config,
     {
         let config = to_config_value(config)?;
-        let node_class_import_path = self.stream.add_local::<P>(config.clone())?;
+        let node_class_import_path = self.project.add_local::<P>(config.clone())?;
         self.add_spec(NodeSpec::new(node_class_import_path, config), display_name)
     }
 
@@ -89,7 +89,7 @@ impl App {
         from: AppPortEndpoint<'_>,
         to: AppPortEndpoint<'_>,
     ) -> Result<LinkUniqueId> {
-        self.stream.connect(
+        self.project.connect(
             OutputLinkPortRef::new(from.0.node_run_id(), from.1),
             InputLinkPortRef::new(to.0.node_run_id(), to.1),
         )
@@ -99,8 +99,8 @@ impl App {
     /// ends, then shut the engine down.
     pub fn run(&self) -> Result<()> {
         let run_outcome = self.runner.run_owning_the_machine_shutdown_signals(|| {
-            self.stream.start()?;
-            self.runner.wait_until_the_project_ends(&self.stream)
+            self.project.start()?;
+            self.runner.wait_until_the_project_ends(&self.project)
         });
         let shut_down_outcome = self.runner.shut_down();
         run_outcome.and(shut_down_outcome)
@@ -112,10 +112,10 @@ impl App {
         &self.runner
     }
 
-    /// The stream this `App` loaded — the escape hatch for any graph
+    /// The comp this `App` loaded — the escape hatch for any graph
     /// operation the sugar doesn't wrap.
-    pub fn stream(&self) -> &Arc<LoadedProjectInThisRuntime> {
-        &self.stream
+    pub fn project(&self) -> &Arc<LoadedProjectInThisRuntime> {
+        &self.project
     }
 
     /// Add `spec` under an optional requested display name.
@@ -125,7 +125,7 @@ impl App {
         requested_display_name: Option<&str>,
     ) -> Result<AddedNode> {
         spec.display_name = requested_display_name.map(str::to_string);
-        let added = self.stream.add_node_reporting_its_name(spec)?;
+        let added = self.project.add_node_reporting_its_name(spec)?;
         Ok(AddedNode {
             node_run_id: added.node_run_id,
             display_name: added.name,

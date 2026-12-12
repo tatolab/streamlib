@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Install the unified logging pathway: one tracing subscriber per process
-//! (env filter + the layer that routes each record to the stream that
+//! (env filter + the layer that routes each record to the project that
 //! emitted it) and the drain worker thread behind it, installed once and kept
 //! for the process's life.
 
@@ -224,7 +224,7 @@ pub(crate) fn request_a_best_effort_flush() {
 
 /// A logging pathway installed as one thread's default subscriber, for
 /// tests and benches. On `Drop`, restores the thread's previous dispatcher,
-/// then writes every queued record, `fdatasync`s every stream file it wrote
+/// then writes every queued record, `fdatasync`s every project file it wrote
 /// to, and joins its drain worker.
 pub struct StreamlibLoggingGuard {
     worker: Option<WorkerHandle>,

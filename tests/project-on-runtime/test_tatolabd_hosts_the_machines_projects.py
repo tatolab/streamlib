@@ -9,7 +9,7 @@ test's machine root, as a user at a terminal does: every verb with no runtime,
 `describe_runtime` across a restart, and an agent doing it all over
 `tatolab mcp` with a JSON-RPC client speaking over the verb's stdin and stdout.
 
-A started stream needs a GPU context, so the tests that start one are
+A started project needs a GPU context, so the tests that start one are
 `requires_gpu`; their streams are a test pattern into a Python node that reads
 its frames, so no camera and no display is needed.
 """
@@ -99,8 +99,8 @@ def first_rendering_of_the_stream_once_tatolabd_serves(
     answers, and return the first rendering that holds `project_id` with the
     count of renderings read before it.
 
-    `tatolabd` serves before it re-loads its recorded streams, and the watch reads
-    from the moment it answers, so the stream's first rendering is the earliest
+    `tatolabd` serves before it re-loads its recorded projects, and the watch reads
+    from the moment it answers, so the project's first rendering is the earliest
     any client of the runtime could have seen the port.
     """
     tatolabd = start_tatolabd(wait_until_serving=False)
@@ -311,7 +311,7 @@ def test_every_verb_that_reaches_the_runtime_fails_at_once_naming_the_socket_and
         )
 
     assert start_tatolabd().local_api_client().list_open_projects() == [], (
-        "no verb may hold the machine lock or leave a stream behind"
+        "no verb may hold the machine lock or leave a project behind"
     )
 
 
@@ -393,7 +393,7 @@ def test_an_agent_does_all_of_it_over_tatolab_mcp(
     def the_one_comp_of_the_project_action_once_done(
         agent: McpJsonRpcClientOverTheVerb, project_directory: Path, tool_name: str
     ) -> "dict[str, Any]":
-        """The one stream the action `tool_name` queued of `project_directory` took in, once
+        """The one project the action `tool_name` queued of `project_directory` took in, once
         `describe_project_action` says the action is done."""
         queued = agent.call_tool(tool_name, {"project_directory": str(project_directory)})
         assert queued["project_directory"] == str(project_directory), queued
@@ -404,13 +404,13 @@ def test_an_agent_does_all_of_it_over_tatolab_mcp(
             assert time.monotonic() < deadline, described
             time.sleep(0.1)
         assert described["state"] == "done", described
-        [stream] = described["projects"]
-        return stream
+        [loaded_project] = described["projects"]
+        return loaded_project
 
     def open_the_project(
         agent: McpJsonRpcClientOverTheVerb, project_directory: Path
     ) -> "dict[str, Any]":
-        """The one stream of `project_directory` once `open_project`, which runs it, is done."""
+        """The one project of `project_directory` once `open_project`, which runs it, is done."""
         return the_one_comp_of_the_project_action_once_done(agent, project_directory, "open_project")
 
     # Two projects run, both running.
@@ -461,7 +461,7 @@ def test_an_agent_does_all_of_it_over_tatolab_mcp(
     bravo_open = agent.call_tool("open_project", {"project_directory": str(bravo_project)})
     assert bravo_open["project_directory"] == str(bravo_project), bravo_open
     bravo_open_once_ended = local_api.project_action_once_ended(bravo_open["action"])
-    assert [stream["state"] for stream in bravo_open_once_ended["projects"]] == ["running"], (
+    assert [loaded_project["state"] for loaded_project in bravo_open_once_ended["projects"]] == ["running"], (
         bravo_open_once_ended
     )
     local_api.await_every_node_running(project=bravo_project_id, timeout=PROJECT_RUNNING_TIMEOUT_SECONDS)
@@ -472,7 +472,7 @@ def test_an_agent_does_all_of_it_over_tatolab_mcp(
     assert listed_through(agent) == {alpha_project_id: alpha_running}
     assert not project_record_path(tatolabd.machine_directories, bravo_project_id).exists()
 
-    # Run again by the agent, then the agent quits: the stream runs on, recorded.
+    # Run again by the agent, then the agent quits: the project runs on, recorded.
     assert open_the_project(agent, bravo_project) == {
         "project_id": bravo_project_id,
         "display_name": BRAVO_PROJECT_FUNCTION,
@@ -496,7 +496,7 @@ def test_an_agent_does_all_of_it_over_tatolab_mcp(
         "project_id": bravo_project_id,
         "display_name": BRAVO_PROJECT_FUNCTION,
         "state": "running",
-    }, "the run replaces the recorded stream under its id"
+    }, "the run replaces the recorded comp under its id"
     local_api.await_every_node_running(project=bravo_project_id, timeout=PROJECT_RUNNING_TIMEOUT_SECONDS)
     assert crashing_agent.kill() == -signal.SIGKILL
     local_api.await_every_node_running(project=bravo_project_id, timeout=PROJECT_RUNNING_TIMEOUT_SECONDS)

@@ -95,22 +95,22 @@ fn connect_reaches_a_camel_case_rust_port_by_its_spelling_or_its_cast() {
         let project_directory =
             a_temporary_directory_at_owner_only_mode().expect("a project directory");
         let runner = Runner::new().unwrap();
-        let stream = an_empty_project_loaded_into(&runner, project_directory.path());
-        let source_id = stream
+        let project = an_empty_project_loaded_into(&runner, project_directory.path());
+        let source_id = project
             .add_node(NodeSpec::new(source.clone(), serde_json::json!({})))
             .unwrap();
-        let sink_id = stream
+        let sink_id = project
             .add_node(NodeSpec::new(sink.clone(), serde_json::json!({})))
             .unwrap();
 
-        stream
+        project
             .connect(
                 OutputLinkPortRef::new(&source_id, port_spelling),
                 InputLinkPortRef::new(&sink_id, "video_in"),
             )
             .unwrap_or_else(|refusal| panic!("{port_spelling:?} names the port: {refusal}"));
 
-        let graph_document = stream.to_json().expect("the graph renders");
+        let graph_document = project.to_json().expect("the graph renders");
         assert_eq!(
             graph_document["links"][0]["source"]["port"], "videoout",
             "the link holds the cast whichever spelling connected it"

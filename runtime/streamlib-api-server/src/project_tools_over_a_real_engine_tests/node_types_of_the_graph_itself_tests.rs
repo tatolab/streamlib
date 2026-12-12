@@ -3,8 +3,8 @@
 
 //! `GraphInput`, `GraphOutput`, `SetVariable` and `GetVariable` over a real engine: listed among
 //! the runtime's own node types in the Graph category, described with typed inputs and outputs,
-//! and added by their listed names, so an agent builds a stream holding a variable from the
-//! listing alone, its `GetVariable` offering the stream's variables.
+//! and added by their listed names, so an agent builds a project holding a variable from the
+//! listing alone, its `GetVariable` offering the project's variables.
 
 use super::input_value_set_tests::{
     MIXER_NODE_UUID, a_project_whose_main_comp_holds_a_mixer, the_input_values_of,
@@ -182,7 +182,7 @@ async fn an_agent_builds_a_project_with_a_variable_from_the_listing_alone() {
     let project = a_project_whose_main_comp_holds_a_mixer();
     a_venv_listing_no_node_type_of_its_own_in(&project);
     let project_id = engine.a_comp_loaded_from_its_graph_document(&project, "main");
-    let stream = project.comp_asset_of("main");
+    let comp = project.comp_asset_of("main");
     let listing = tool_answer(
         &tool_call_result(
             engine.operations_on_the_loaded_projects(),
@@ -200,7 +200,7 @@ async fn an_agent_builds_a_project_with_a_variable_from_the_listing_alone() {
             .unwrap_or_else(|| panic!("`{short_name}` is listed: {listing}"))
     };
     let set_on = |node: &str, input: &str, value: Value| {
-        json!({ "operation": "set_node_input_value", "comp": stream, "node": node,
+        json!({ "operation": "set_node_input_value", "comp": comp, "node": node,
                 "input": input, "value": value })
     };
     let transact = |operations: Value| {
@@ -213,16 +213,16 @@ async fn an_agent_builds_a_project_with_a_variable_from_the_listing_alone() {
 
     tool_answer(
         &transact(json!([
-            { "operation": "add_node", "comp": stream, "as": "set_level", "name": "set_level",
+            { "operation": "add_node", "comp": comp, "as": "set_level", "name": "set_level",
               "type": listed_type("SetVariable") },
             set_on("set_level", "variable", json!("level")),
-            { "operation": "add_node", "comp": stream, "as": "get_level", "name": "get_level",
+            { "operation": "add_node", "comp": comp, "as": "get_level", "name": "get_level",
               "type": listed_type("GetVariable") },
             set_on("get_level", "variable", json!("level")),
-            { "operation": "connect", "comp": stream,
+            { "operation": "connect", "comp": comp,
               "source": { "node": MIXER_NODE_UUID, "port": "level" },
               "target": { "node": "set_level", "port": "value" } },
-            { "operation": "connect", "comp": stream,
+            { "operation": "connect", "comp": comp,
               "source": { "node": "get_level", "port": "value" },
               "target": { "node": MIXER_NODE_UUID, "port": "gain" } },
         ]))
@@ -253,7 +253,7 @@ async fn an_agent_builds_a_project_with_a_variable_from_the_listing_alone() {
 
     tool_answer(
         &transact(json!([
-            { "operation": "add_node", "comp": stream, "as": "set_monitor",
+            { "operation": "add_node", "comp": comp, "as": "set_monitor",
               "type": listed_type("SetVariable") },
             set_on("set_monitor", "variable", json!("monitor")),
             set_on("set_monitor", "node_reference", json!({ "node": "monitor" })),
@@ -283,9 +283,9 @@ async fn renaming_a_variable_keeps_every_getter_reading_it() {
     let project = a_project_whose_main_comp_holds_a_mixer();
     a_venv_listing_no_node_type_of_its_own_in(&project);
     let project_id = engine.a_comp_loaded_from_its_graph_document(&project, "main");
-    let stream = project.comp_asset_of("main");
+    let comp = project.comp_asset_of("main");
     let set_on = |node: &str, input: &str, value: Value| {
-        json!({ "operation": "set_node_input_value", "comp": stream, "node": node,
+        json!({ "operation": "set_node_input_value", "comp": comp, "node": node,
                 "input": input, "value": value })
     };
     let transact = |operations: Value| {
@@ -297,16 +297,16 @@ async fn renaming_a_variable_keeps_every_getter_reading_it() {
     };
     let answer = tool_answer(
         &transact(json!([
-            { "operation": "add_node", "comp": stream, "as": "set_level", "name": "set_level",
+            { "operation": "add_node", "comp": comp, "as": "set_level", "name": "set_level",
               "type": "tatolab.sdk:SetVariable" },
             set_on("set_level", "variable", json!("level")),
-            { "operation": "add_node", "comp": stream, "as": "get_level", "name": "get_level",
+            { "operation": "add_node", "comp": comp, "as": "get_level", "name": "get_level",
               "type": "tatolab.sdk:GetVariable" },
             set_on("get_level", "variable", json!("level")),
-            { "operation": "connect", "comp": stream,
+            { "operation": "connect", "comp": comp,
               "source": { "node": MIXER_NODE_UUID, "port": "level" },
               "target": { "node": "set_level", "port": "value" } },
-            { "operation": "connect", "comp": stream,
+            { "operation": "connect", "comp": comp,
               "source": { "node": "get_level", "port": "value" },
               "target": { "node": MIXER_NODE_UUID, "port": "gain" } },
         ]))
@@ -367,9 +367,9 @@ async fn clearing_a_getters_variable_is_refused_rather_than_kept_reading_its_set
     let project = a_project_whose_main_comp_holds_a_mixer();
     a_venv_listing_no_node_type_of_its_own_in(&project);
     let project_id = engine.a_comp_loaded_from_its_graph_document(&project, "main");
-    let stream = project.comp_asset_of("main");
+    let comp = project.comp_asset_of("main");
     let set_on = |node: &str, input: &str, value: Value| {
-        json!({ "operation": "set_node_input_value", "comp": stream, "node": node,
+        json!({ "operation": "set_node_input_value", "comp": comp, "node": node,
                 "input": input, "value": value })
     };
     let transact = |operations: Value| {
@@ -381,10 +381,10 @@ async fn clearing_a_getters_variable_is_refused_rather_than_kept_reading_its_set
     };
     tool_answer(
         &transact(json!([
-            { "operation": "add_node", "comp": stream, "as": "set_level", "name": "set_level",
+            { "operation": "add_node", "comp": comp, "as": "set_level", "name": "set_level",
               "type": "tatolab.sdk:SetVariable" },
             set_on("set_level", "variable", json!("level")),
-            { "operation": "add_node", "comp": stream, "as": "get_level", "name": "get_level",
+            { "operation": "add_node", "comp": comp, "as": "get_level", "name": "get_level",
               "type": "tatolab.sdk:GetVariable" },
             set_on("get_level", "variable", json!("level")),
         ]))
@@ -397,7 +397,7 @@ async fn clearing_a_getters_variable_is_refused_rather_than_kept_reading_its_set
         .to_string();
     let before = the_input_values_of(&project.the_graph_document_of("main"), &getter_uuid);
 
-    let left_out = json!({ "operation": "set_node_input_value", "comp": stream,
+    let left_out = json!({ "operation": "set_node_input_value", "comp": comp,
                            "node": getter_uuid, "input": "variable" });
     for cleared in [
         set_on(&getter_uuid, "variable", Value::Null),

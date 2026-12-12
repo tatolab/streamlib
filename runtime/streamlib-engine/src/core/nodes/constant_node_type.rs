@@ -4,7 +4,7 @@
 //! What a `Constant` declares: its `pin_type` setting, a choice among the small types, and its
 //! one `value` input and one `value` output, both of the type that setting chooses. A Constant
 //! runs as the value source a top-level `GraphInput` runs as, without declaring an Input of its
-//! stream.
+//! project.
 
 use std::sync::LazyLock;
 

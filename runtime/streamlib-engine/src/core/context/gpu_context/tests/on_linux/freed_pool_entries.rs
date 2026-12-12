@@ -180,7 +180,7 @@ fn a_stopped_projects_pool_entries_are_freed_and_their_ids_retired() {
     assert_eq!(
         shared_ring_slots_and_generations(&gpu, LEASE_TEST_SURFACE_SHAPE),
         vec![(held_slot_key.clone(), frame_generation_of(&held_frame))],
-        "only the slot the stream still holds outlived its stop"
+        "only the slot the project still holds outlived its stop"
     );
     for (pool_slot_key, _) in &projects_slots {
         assert_eq!(
@@ -204,7 +204,7 @@ fn a_stopped_projects_pool_entries_are_freed_and_their_ids_retired() {
     assert_eq!(
         shared_ring_slots_and_generations(&gpu, engines_shape),
         engines_slots_before_the_stop,
-        "the engine's own slots went with a stream's stop"
+        "the engine's own slots went with a project's stop"
     );
 
     drop(held_buffer);
@@ -217,7 +217,7 @@ fn a_stopped_projects_pool_entries_are_freed_and_their_ids_retired() {
         .expect("the engine's next frame");
     assert!(
         shared_ring_slots_and_generations(&gpu, LEASE_TEST_SURFACE_SHAPE).is_empty(),
-        "the stopped stream's slot it let go of waited out the idle window"
+        "the stopped project's slot it let go of waited out the idle window"
     );
     assert!(!live_service.is_registered(&held_slot_key));
     assert!(is_refused_as_recycled_everywhere(
@@ -317,7 +317,7 @@ fn a_freed_pixel_buffer_slot_whose_canvas_a_reader_holds_is_destroyed_only_once_
     gpu.free_every_unheld_shared_pool_entry_the_project_last_acquired(stopped_project);
     assert!(
         shared_ring_slots_and_generations(&gpu, LEASE_TEST_SURFACE_SHAPE).is_empty(),
-        "the stopped stream's slots outlived its stop"
+        "the stopped project's slots outlived its stop"
     );
     assert_eq!(
         gpu.pixel_buffer_pool_manager
@@ -451,7 +451,7 @@ fn a_freed_entry_is_destroyed_only_once_the_gpu_work_submitted_before_its_releas
 
     assert!(
         ring_slots_while_gated.is_empty(),
-        "the stopped stream's slots stayed in their ring"
+        "the stopped project's slots stayed in their ring"
     );
     assert_eq!(
         texture_slots_while_gated, 0,

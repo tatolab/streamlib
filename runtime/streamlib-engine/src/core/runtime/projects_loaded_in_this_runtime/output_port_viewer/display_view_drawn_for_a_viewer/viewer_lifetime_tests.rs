@@ -64,7 +64,7 @@ fn a_texture_camera() -> ARunningCameraWithNoLinks {
 
 fn resolve_the_display_view_type_in(camera: &ARunningCameraWithNoLinks) {
     camera
-        .stream
+        .project
         .node_types_this_project_resolves()
         .register_a_described_type_that_runs_no_node_for_a_test(
             NodeDescriptor::new(
@@ -121,7 +121,7 @@ fn the_aces_view() -> DisplayViewAViewerAsksFor {
 /// The display view's node of `camera`'s stream, as the compiler's graph holds it: its id and
 /// whether it stands, the first one any stands.
 fn the_display_view_in(camera: &ARunningCameraWithNoLinks) -> Option<(NodeRunId, bool)> {
-    camera.stream.compiler.scope_reading(|graph| {
+    camera.project.compiler.scope_reading(|graph| {
         let mut display_views: Vec<(NodeRunId, bool)> = graph
             .traversal()
             .v(())
@@ -136,7 +136,7 @@ fn the_display_view_in(camera: &ARunningCameraWithNoLinks) -> Option<(NodeRunId,
 
 /// Whether a standing link runs from `camera`'s `out1` into `display_view`'s picture.
 fn a_standing_link_runs_into(camera: &ARunningCameraWithNoLinks, display_view: &NodeRunId) -> bool {
-    camera.stream.compiler.scope_reading(|graph| {
+    camera.project.compiler.scope_reading(|graph| {
         graph.traversal().e(()).iter().any(|link| {
             link.source().node_run_id() == &camera.camera_id
                 && link.source().port_name() == "out1"
@@ -152,7 +152,7 @@ fn a_standing_link_runs_into(camera: &ARunningCameraWithNoLinks, display_view: &
 fn run_the_stand_in_once_the_open_adds_it(
     camera: &ARunningCameraWithNoLinks,
 ) -> std::thread::JoinHandle<Arc<OutputWriterInner>> {
-    let compiler = Arc::clone(&camera.stream.compiler);
+    let compiler = Arc::clone(&camera.project.compiler);
     std::thread::spawn(move || {
         let gave_up_at = Instant::now() + TAKEN_OUT_WITHIN;
         loop {
@@ -182,7 +182,7 @@ fn run_the_stand_in_once_the_open_adds_it(
                         .traversal_mut()
                         .v(&display_view)
                         .first_mut()
-                        .expect("the display view is in the stream");
+                        .expect("the display view is in the project");
                     NodeInstanceWithItsOutOfProcessLinkWiring::from(instance).attach_to(node);
                 });
                 return output;
@@ -203,7 +203,7 @@ fn open_through(
 ) -> Result<OutputPortViewerHeldOpen> {
     camera.async_runtime.block_on(
         camera
-            .stream
+            .project
             .open_a_viewer_through_a_display_view_listed_by(
                 &camera.camera_node_uuid,
                 port,
@@ -219,9 +219,9 @@ fn open_through(
 fn what_graph_and_a_reconcile_read(
     camera: &ARunningCameraWithNoLinks,
 ) -> (serde_json::Value, serde_json::Value, Vec<Uuid>, usize) {
-    let rendered = camera.stream.to_json().unwrap();
+    let rendered = camera.project.to_json().unwrap();
     let mut live_nodes: Vec<Uuid> = camera
-        .stream
+        .project
         .the_live_nodes()
         .into_iter()
         .map(|node| node.node_uuid)
@@ -231,13 +231,13 @@ fn what_graph_and_a_reconcile_read(
         rendered["nodes"].clone(),
         rendered["links"].clone(),
         live_nodes,
-        camera.stream.the_live_links_by_node_uuid().len(),
+        camera.project.the_live_links_by_node_uuid().len(),
     )
 }
 
 /// While a viewer through a display view stays open, its display view stands in the stream,
 /// linked from the viewed port, and `graph` and a reconcile read the stream as before; once the
-/// viewer drops, the display view and its link leave the stream.
+/// viewer drops, the display view and its link leave the project.
 ///
 /// Mental-revert: with the guard's Drop doing nothing the display view outlives its viewer; with
 /// the guard not stored on the viewer it leaves the project while the viewer is still open.
@@ -273,7 +273,7 @@ fn a_display_view_stands_while_its_viewer_is_open_and_leaves_once_it_drops() {
     let (display_view, stands) =
         the_display_view_in(&camera).expect("the display view is in the stream");
     assert!(stands, "the display view stands while its viewer is open");
-    let name = camera.stream.compiler.scope_reading(|graph| {
+    let name = camera.project.compiler.scope_reading(|graph| {
         graph
             .traversal()
             .v(&display_view)
@@ -284,7 +284,7 @@ fn a_display_view_stands_while_its_viewer_is_open_and_leaves_once_it_drops() {
         name.as_deref()
             .is_some_and(|name| name.starts_with(DISPLAY_VIEW_NAME_PREFIX)
                 && name.len() == DISPLAY_VIEW_NAME_PREFIX.len() + 32),
-        "the display view takes a name no node of the stream is given: {name:?}"
+        "the display view takes a name no node of the project is given: {name:?}"
     );
     assert!(
         a_standing_link_runs_into(&camera, &display_view),
@@ -293,7 +293,7 @@ fn a_display_view_stands_while_its_viewer_is_open_and_leaves_once_it_drops() {
     assert_eq!(
         what_graph_and_a_reconcile_read(&camera),
         read_before,
-        "graph and a reconcile read the stream as they did before the viewer opened"
+        "graph and a reconcile read the comp as they did before the viewer opened"
     );
 
     drop(viewer);
@@ -371,7 +371,7 @@ fn a_frame_the_display_view_hands_on_unchanged_reaches_its_viewer_holding_its_po
     }
 
     let camera = a_texture_camera();
-    let engine_resources = Arc::clone(camera.stream.engine_resources_shared_by_every_project());
+    let engine_resources = Arc::clone(camera.project.engine_resources_shared_by_every_project());
     engine_resources.serve_viewed_frames_from(Arc::new(TheFramesOwnPoolSlot));
     engine_resources
         .a_connected_surface_store_owned_by("engine:a-forwarded-pool".to_string())

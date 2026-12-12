@@ -97,7 +97,7 @@ def a_tensor_to_audio_conversion(comp_builder: tatolab.sdk.CompBuilder) -> None:
     )
 
 
-def test_a_project_of_built_ins_compiles_with_no_runtime_installed():
+def test_a_comp_of_built_ins_compiles_with_no_runtime_installed():
     graph = run_graph_generator(a_tensor_to_audio_conversion)
 
     assert [(node["name"], node["type"]) for node in graph["nodes"]] == [

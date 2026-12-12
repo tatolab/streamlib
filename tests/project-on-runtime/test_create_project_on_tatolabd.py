@@ -195,7 +195,7 @@ def test_create_project_through_tatolab_mcp_runs_the_scaffold_under_its_folder_a
     run_once_ended = local_api.project_action_once_ended(queued_run["action"])
 
     assert run_once_ended["state"] == "done", run_once_ended
-    states_by_project = {stream["project_id"]: stream["state"] for stream in run_once_ended["projects"]}
+    states_by_project = {project["project_id"]: project["state"] for project in run_once_ended["projects"]}
     assert states_by_project.pop(created["project_id"]) == "running", run_once_ended
     [(broken_project, broken_state)] = states_by_project.items()
     assert broken_state == "failed", run_once_ended
@@ -214,7 +214,7 @@ def test_create_project_through_tatolab_mcp_runs_the_scaffold_under_its_folder_a
     start_once_ended = local_api.project_action_once_ended(queued_open["action"])
 
     assert start_once_ended["state"] == "done", start_once_ended
-    states_after_the_run = {stream["project_id"]: stream["state"] for stream in start_once_ended["projects"]}
+    states_after_the_run = {project["project_id"]: project["state"] for project in start_once_ended["projects"]}
     assert states_after_the_run[created["project_id"]] == "running", start_once_ended
     assert_uv_made_a_venv_whose_interpreter_runs(project_directory)
 
@@ -280,7 +280,7 @@ def test_create_project_with_no_network_and_empty_uv_caches_runs_the_starter_and
     start_once_ended = local_api.project_action_once_ended(queued_open["action"])
 
     assert start_once_ended["state"] == "done", start_once_ended
-    assert {stream["project_id"]: stream["state"] for stream in start_once_ended["projects"]} == {
+    assert {project["project_id"]: project["state"] for project in start_once_ended["projects"]} == {
         created["project_id"]: "running"
     }, start_once_ended
     assert_uv_made_a_venv_whose_interpreter_runs(project_directory)

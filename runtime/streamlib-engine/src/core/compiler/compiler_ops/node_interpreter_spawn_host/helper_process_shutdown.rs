@@ -46,7 +46,7 @@ impl NodeInterpreterSpawnHost {
         self.shutdown_was_already_asked_of_this_helper = true;
         // No channel is no failure to report: a helper whose crash was already
         // noticed had its bridge dropped then, and warning twice more about a
-        // command nobody could have taken is the stream of noise
+        // command nobody could have taken is the project of noise
         // `exchange_with_child` exists to avoid. A helper that is merely
         // unresponsive still has its bridge, and is still asked.
         if self.bridge.is_none() {

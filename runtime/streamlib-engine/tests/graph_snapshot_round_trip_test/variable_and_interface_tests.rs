@@ -227,7 +227,7 @@ fn a_variable_read_by_a_node_named_as_typed_renders_its_link_once() {
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
-    let stream = load(&runner, project_directory.path(), graph).expect("the project loads");
+    let project = load(&runner, project_directory.path(), graph).expect("the project loads");
     let links_into = |rendered: &serde_json::Value, node: &str| -> Vec<serde_json::Value> {
         rendered["links"]
             .as_array()
@@ -237,7 +237,7 @@ fn a_variable_read_by_a_node_named_as_typed_renders_its_link_once() {
             .cloned()
             .collect()
     };
-    let rendered = the_graph_document_of(&stream);
+    let rendered = the_graph_document_of(&project);
     let into_the_back_display = links_into(&rendered, "back-display");
     assert_eq!(into_the_back_display.len(), 1, "{into_the_back_display:?}");
     assert_eq!(into_the_back_display[0]["source"]["node"], "get-camera-2");
@@ -274,7 +274,7 @@ fn a_projects_interface_renders_as_drawn_loads_back_and_a_type_that_does_not_con
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let first_runner = Runner::new().unwrap();
     let first = load(&first_runner, project_directory.path(), graph.clone())
-        .expect("a stream declaring an Output and an Input loads");
+        .expect("a project declaring an Output and an Input loads");
     let rendered = the_graph_document_of(&first);
     let camera_out = rendered["nodes"]
         .as_array()

@@ -215,9 +215,9 @@ fn a_node_object_under_a_key_no_input_holds_a_reference_under_is_plain_config() 
         .expect("a key no input holds a reference under is never read as a reference");
 }
 
-/// A link's ends are both in the stream that loads the graph, so an end
-/// naming a stream — this one or another — or a machine is refused naming
-/// the key and `MoqTrackReceive` as how a stream reads a port outside it.
+/// A link's ends are both in the comp that loads the graph, so an end
+/// naming a project — this one or another — or a machine is refused naming
+/// the key and `MoqTrackReceive` as how a project reads a port outside it.
 #[test]
 fn a_link_end_naming_a_project_or_a_machine_is_refused_naming_the_track_receive() {
     for (source, target, the_end_and_what_it_names) in [
@@ -251,21 +251,21 @@ fn a_link_end_naming_a_project_or_a_machine_is_refused_naming_the_track_receive(
             "nodes": [{"name": "camera", "type": a_registered_camera_class()}],
             "links": [{"source": source, "target": target}]
         }))
-        .expect_err("a link end naming a stream or a machine is refused at load")
+        .expect_err("a link end naming a project or a machine is refused at load")
         .to_string();
         assert_eq!(
             refusal,
             format!(
-                "Stream graph error: {the_end_and_what_it_names}: \
+                "Comp graph error: {the_end_and_what_it_names}: \
                  {TRACK_RECEIVE_READS_ANOTHER_PROJECTS_PORT}"
             )
         );
     }
 }
 
-/// A graph an older runtime rendered, holding a link to another stream in
+/// A graph an older runtime rendered, holding a link to another comp in
 /// the state that runtime gave it, is refused naming how to read that
-/// stream's port, not for the key it rendered on the link.
+/// project's port, not for the key it rendered on the link.
 #[test]
 fn a_link_to_another_project_as_an_older_runtime_rendered_it_is_refused_naming_the_track_receive() {
     let refusal = GraphSnapshot::from_graph_document(serde_json::json!({
@@ -277,7 +277,7 @@ fn a_link_to_another_project_as_an_older_runtime_rendered_it_is_refused_naming_t
             "awaiting_remote_reason": "the stream `camera-rig` is not loaded on this machine",
         }]
     }))
-    .expect_err("a link to another stream is refused at load")
+    .expect_err("a link to another project is refused at load")
     .to_string();
     assert!(
         refusal.contains("names the stream `camera-rig`")

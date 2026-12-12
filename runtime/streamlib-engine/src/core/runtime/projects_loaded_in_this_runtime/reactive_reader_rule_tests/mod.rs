@@ -74,13 +74,13 @@ fn a_stopped_project_resolving_a_reactive_reader() -> (
     ensure_test_mocks_registered();
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = Runner::new().expect("the engine builds");
-    let stream = runner
+    let loaded_project = runner
         .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
             project_directory.path(),
             "a",
         ))
         .expect("the project loads");
-    let node_types = stream.node_types_this_project_resolves();
+    let node_types = loaded_project.node_types_this_project_resolves();
     node_types
         .register_a_type_described_in_this_projects_node_interpreter(
             a_described_node_type(
@@ -120,7 +120,7 @@ fn a_stopped_project_resolving_a_reactive_reader() -> (
         NodeClassImportPath::new(MANUAL_READER).unwrap(),
         ProcessExecution::Manual,
     );
-    (runner, stream, project_directory)
+    (runner, loaded_project, project_directory)
 }
 
 /// A graph document holding `nodes`, each `(name, type)` under a UUID its name derives, and
@@ -145,8 +145,8 @@ fn a_document_of(nodes: &[(&str, &str)], links: &[((&str, &str), (&str, &str))])
     })
 }
 
-fn load(stream: &LoadedProjectInThisRuntime, document: Value) {
-    stream
+fn load(loaded_project: &LoadedProjectInThisRuntime, document: Value) {
+    loaded_project
         .load_graph_snapshot_into_this_comp(
             &GraphSnapshot::from_graph_document(document).unwrap(),
             None,
@@ -155,8 +155,8 @@ fn load(stream: &LoadedProjectInThisRuntime, document: Value) {
 }
 
 /// Each link the stream holds set aside, as `(source node, why)`.
-fn the_links_set_aside(stream: &LoadedProjectInThisRuntime) -> Vec<(String, String)> {
-    stream
+fn the_links_set_aside(loaded_project: &LoadedProjectInThisRuntime) -> Vec<(String, String)> {
+    loaded_project
         .graph_only_nodes_as_drawn
         .lock()
         .links_set_aside
@@ -165,22 +165,25 @@ fn the_links_set_aside(stream: &LoadedProjectInThisRuntime) -> Vec<(String, Stri
         .collect()
 }
 
-fn the_live_links(stream: &LoadedProjectInThisRuntime) -> usize {
-    stream
+fn the_live_links(loaded_project: &LoadedProjectInThisRuntime) -> usize {
+    loaded_project
         .compiler
         .scope_reading(|graph| graph.traversal().e(()).iter().count())
 }
 
-fn the_live_nodes(stream: &LoadedProjectInThisRuntime) -> usize {
-    stream
+fn the_live_nodes(loaded_project: &LoadedProjectInThisRuntime) -> usize {
+    loaded_project
         .compiler
         .scope_reading(|graph| graph.traversal().v(()).iter().count())
 }
 
-/// The link the stream holds out of the node named `source_name`.
-fn the_link_out_of(stream: &LoadedProjectInThisRuntime, source_name: &str) -> LinkUniqueId {
-    let source = stream.the_node_named(source_name).unwrap().node_run_id;
-    stream.compiler.scope_reading(|graph| {
+/// The link the project holds out of the node named `source_name`.
+fn the_link_out_of(loaded_project: &LoadedProjectInThisRuntime, source_name: &str) -> LinkUniqueId {
+    let source = loaded_project
+        .the_node_named(source_name)
+        .unwrap()
+        .node_run_id;
+    loaded_project.compiler.scope_reading(|graph| {
         graph
             .traversal()
             .e(())
@@ -214,9 +217,9 @@ fn a_reactive_reader_fed_by_a_source_and_an_island() -> Value {
 /// its island has no source yet when it is made.
 #[test]
 fn a_load_listing_an_island_link_before_the_links_feeding_its_island_sets_nothing_aside() {
-    let (_runner, stream, _project) = a_stopped_project_resolving_a_reactive_reader();
+    let (_runner, loaded_project, _project) = a_stopped_project_resolving_a_reactive_reader();
     load(
-        &stream,
+        &loaded_project,
         a_document_of(
             &[
                 ("source", SOURCE),
@@ -232,29 +235,29 @@ fn a_load_listing_an_island_link_before_the_links_feeding_its_island_sets_nothin
         ),
     );
 
-    assert_eq!(the_links_set_aside(&stream), Vec::new());
-    assert_eq!(the_live_links(&stream), 3);
+    assert_eq!(the_links_set_aside(&loaded_project), Vec::new());
+    assert_eq!(the_live_links(&loaded_project), 3);
 }
 
 /// A load whose reactive reader only an island feeds sets the island's link aside, naming why,
 /// and holds every node.
 #[test]
 fn a_load_whose_reactive_reader_only_an_island_feeds_sets_the_island_link_aside() {
-    let (_runner, stream, _project) = a_stopped_project_resolving_a_reactive_reader();
+    let (_runner, loaded_project, _project) = a_stopped_project_resolving_a_reactive_reader();
     load(
-        &stream,
+        &loaded_project,
         a_document_of(
             &[("switch", SWITCH), ("reader", REACTIVE_READER)],
             &[(("switch", "result"), ("reader", "in1"))],
         ),
     );
 
-    let set_aside = the_links_set_aside(&stream);
+    let set_aside = the_links_set_aside(&loaded_project);
     assert_eq!(set_aside.len(), 1, "{set_aside:?}");
     assert_eq!(set_aside[0].0, "switch");
     assert!(set_aside[0].1.contains("would never run"), "{set_aside:?}");
-    assert_eq!(the_live_links(&stream), 0);
-    assert_eq!(the_live_nodes(&stream), 2);
+    assert_eq!(the_live_links(&loaded_project), 0);
+    assert_eq!(the_live_nodes(&loaded_project), 2);
 }
 
 /// Disconnecting a reactive reader's only source, or removing that source, through the stream
@@ -264,16 +267,19 @@ fn a_load_whose_reactive_reader_only_an_island_feeds_sets_the_island_link_aside(
 /// reader to an island that never wakes it.
 #[test]
 fn a_disconnect_or_a_removal_stranding_a_reactive_reader_is_refused_by_the_project() {
-    let (_runner, stream, _project) = a_stopped_project_resolving_a_reactive_reader();
-    load(&stream, a_reactive_reader_fed_by_a_source_and_an_island());
-    let source_link = the_link_out_of(&stream, "source");
-    let source = stream.the_node_named("source").unwrap().node_run_id;
+    let (_runner, loaded_project, _project) = a_stopped_project_resolving_a_reactive_reader();
+    load(
+        &loaded_project,
+        a_reactive_reader_fed_by_a_source_and_an_island(),
+    );
+    let source_link = the_link_out_of(&loaded_project, "source");
+    let source = loaded_project.the_node_named("source").unwrap().node_run_id;
 
-    let disconnect_refused = stream
+    let disconnect_refused = loaded_project
         .disconnect(&source_link)
         .expect_err("the reader would never run again")
         .to_string();
-    let removal_refused = stream
+    let removal_refused = loaded_project
         .remove_node(&source)
         .expect_err("the reader would never run again")
         .to_string();
@@ -292,8 +298,8 @@ fn a_disconnect_or_a_removal_stranding_a_reactive_reader_is_refused_by_the_proje
             "{refused}"
         );
     }
-    assert_eq!(the_live_links(&stream), 2);
-    assert_eq!(the_live_nodes(&stream), 3);
+    assert_eq!(the_live_links(&loaded_project), 2);
+    assert_eq!(the_live_nodes(&loaded_project), 3);
 }
 
 /// A stopped stream's reconcile to a document that takes out a reactive reader's only source
@@ -302,10 +308,13 @@ fn a_disconnect_or_a_removal_stranding_a_reactive_reader_is_refused_by_the_proje
 /// Mental-revert: leaving the kept island link connected fails the project at its start.
 #[test]
 fn a_reconcile_taking_out_a_reactive_readers_only_source_sets_the_kept_island_link_aside() {
-    let (_runner, stream, _project) = a_stopped_project_resolving_a_reactive_reader();
-    load(&stream, a_reactive_reader_fed_by_a_source_and_an_island());
+    let (_runner, loaded_project, _project) = a_stopped_project_resolving_a_reactive_reader();
+    load(
+        &loaded_project,
+        a_reactive_reader_fed_by_a_source_and_an_island(),
+    );
 
-    stream
+    loaded_project
         .reconcile_the_live_graph_to_the_graph_document_from_synchronous_code(
             a_document_of(
                 &[("switch", SWITCH), ("reader", REACTIVE_READER)],
@@ -315,12 +324,12 @@ fn a_reconcile_taking_out_a_reactive_readers_only_source_sets_the_kept_island_li
         )
         .expect("the reconcile sets the island link aside");
 
-    let set_aside = the_links_set_aside(&stream);
+    let set_aside = the_links_set_aside(&loaded_project);
     assert_eq!(set_aside.len(), 1, "{set_aside:?}");
     assert_eq!(set_aside[0].0, "switch");
     assert!(set_aside[0].1.contains("would never run"), "{set_aside:?}");
-    assert_eq!(the_live_links(&stream), 0);
-    assert_eq!(the_live_nodes(&stream), 2);
+    assert_eq!(the_live_links(&loaded_project), 0);
+    assert_eq!(the_live_nodes(&loaded_project), 2);
 }
 
 fn an_async_runtime() -> tokio::runtime::Runtime {
@@ -348,9 +357,9 @@ fn a_document_link(
     .unwrap()
 }
 
-/// The removal of the node named `name`, as the stream draws it.
-fn the_removal_of(stream: &LoadedProjectInThisRuntime, name: &str) -> CompGraphOperation {
-    let document = CompGraphDocument::from_value(stream.to_json().unwrap()).unwrap();
+/// The removal of the node named `name`, as the project draws it.
+fn the_removal_of(loaded_project: &LoadedProjectInThisRuntime, name: &str) -> CompGraphOperation {
+    let document = CompGraphDocument::from_value(loaded_project.to_json().unwrap()).unwrap();
     CompGraphOperation::RemoveNode {
         node: document.node(the_uuid_of(name)).unwrap(),
         links: Vec::new(),
@@ -367,9 +376,13 @@ fn a_document_node(name: &str, node_type: &str) -> CompGraphDocumentNode {
     .unwrap()
 }
 
-fn a_graph_edit_batch_of(stream: &Arc<LoadedProjectInThisRuntime>) -> Box<dyn GraphEditBatch> {
-    <LoadedProjectInThisRuntime as RuntimeOperations>::open_a_graph_edit_batch(Arc::clone(stream))
-        .expect("the batch opens")
+fn a_graph_edit_batch_of(
+    loaded_project: &Arc<LoadedProjectInThisRuntime>,
+) -> Box<dyn GraphEditBatch> {
+    <LoadedProjectInThisRuntime as RuntimeOperations>::open_a_graph_edit_batch(Arc::clone(
+        loaded_project,
+    ))
+    .expect("the batch opens")
 }
 
 /// A batch of graph edits taking out a source, its island and their reader is judged by the
@@ -378,40 +391,50 @@ fn a_graph_edit_batch_of(stream: &Arc<LoadedProjectInThisRuntime>) -> Box<dyn Gr
 /// Mental-revert: judging each removal of the batch on its own refuses the source's.
 #[test]
 fn a_batch_taking_out_a_source_its_island_and_their_reader_is_taken() {
-    let (_runner, stream, _project) = a_stopped_project_resolving_a_reactive_reader();
+    let (_runner, loaded_project, _project) = a_stopped_project_resolving_a_reactive_reader();
     let async_runtime = an_async_runtime();
-    load(&stream, a_reactive_reader_fed_by_a_source_and_an_island());
+    load(
+        &loaded_project,
+        a_reactive_reader_fed_by_a_source_and_an_island(),
+    );
 
-    let batch = a_graph_edit_batch_of(&stream);
+    let batch = a_graph_edit_batch_of(&loaded_project);
     for name in ["source", "switch", "reader"] {
         async_runtime
-            .block_on(batch.apply_a_comp_graph_operation_live(the_removal_of(&stream, name)))
+            .block_on(
+                batch.apply_a_comp_graph_operation_live(the_removal_of(&loaded_project, name)),
+            )
             .expect("the batch judges its end");
     }
     batch.close().expect("the batch leaves no reader stranded");
 
-    assert_eq!(the_live_nodes(&stream), 0);
-    assert_eq!(the_live_links(&stream), 0);
+    assert_eq!(the_live_nodes(&loaded_project), 0);
+    assert_eq!(the_live_links(&loaded_project), 0);
 }
 
 /// A batch of graph edits that leaves a reactive reader fed only by an island is refused as it
 /// closes, and takes back every edit it made.
 #[test]
 fn a_batch_leaving_a_reactive_reader_fed_only_by_an_island_is_refused_as_it_closes() {
-    let (_runner, stream, _project) = a_stopped_project_resolving_a_reactive_reader();
+    let (_runner, loaded_project, _project) = a_stopped_project_resolving_a_reactive_reader();
     let async_runtime = an_async_runtime();
-    load(&stream, a_reactive_reader_fed_by_a_source_and_an_island());
+    load(
+        &loaded_project,
+        a_reactive_reader_fed_by_a_source_and_an_island(),
+    );
 
-    let batch = a_graph_edit_batch_of(&stream);
+    let batch = a_graph_edit_batch_of(&loaded_project);
     async_runtime
-        .block_on(batch.apply_a_comp_graph_operation_live(the_removal_of(&stream, "source")))
+        .block_on(
+            batch.apply_a_comp_graph_operation_live(the_removal_of(&loaded_project, "source")),
+        )
         .expect("the batch judges its end");
     let refused = batch.close().expect_err("the reader would never run");
 
     assert!(refused.to_string().contains("would never run"), "{refused}");
-    assert_eq!(the_live_nodes(&stream), 3);
-    assert_eq!(the_live_links(&stream), 2);
-    assert!(stream.the_node_named("source").is_ok());
+    assert_eq!(the_live_nodes(&loaded_project), 3);
+    assert_eq!(the_live_links(&loaded_project), 2);
+    assert!(loaded_project.the_node_named("source").is_ok());
 }
 
 /// Two writers' batches on one stream never interleave: the second opens only once the first
@@ -421,21 +444,26 @@ fn a_batch_leaving_a_reactive_reader_fed_only_by_an_island_is_refused_as_it_clos
 /// logged into the first writer's held commit, the first is refused and takes it back too.
 #[test]
 fn two_overlapping_writers_on_one_project_are_judged_apart() {
-    let (_runner, stream, _project) = a_stopped_project_resolving_a_reactive_reader();
+    let (_runner, loaded_project, _project) = a_stopped_project_resolving_a_reactive_reader();
     let async_runtime = Arc::new(an_async_runtime());
-    load(&stream, a_reactive_reader_fed_by_a_source_and_an_island());
+    load(
+        &loaded_project,
+        a_reactive_reader_fed_by_a_source_and_an_island(),
+    );
 
-    let first = a_graph_edit_batch_of(&stream);
+    let first = a_graph_edit_batch_of(&loaded_project);
     async_runtime
-        .block_on(first.apply_a_comp_graph_operation_live(the_removal_of(&stream, "source")))
+        .block_on(
+            first.apply_a_comp_graph_operation_live(the_removal_of(&loaded_project, "source")),
+        )
         .expect("the batch judges its end");
     let the_first_closed = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let second_writer = {
-        let stream = Arc::clone(&stream);
+        let loaded_project = Arc::clone(&loaded_project);
         let async_runtime = Arc::clone(&async_runtime);
         let the_first_closed = Arc::clone(&the_first_closed);
         std::thread::spawn(move || {
-            let second = a_graph_edit_batch_of(&stream);
+            let second = a_graph_edit_batch_of(&loaded_project);
             let opened_once_the_first_closed =
                 the_first_closed.load(std::sync::atomic::Ordering::SeqCst);
             async_runtime
@@ -466,30 +494,44 @@ fn two_overlapping_writers_on_one_project_are_judged_apart() {
         opened_once_the_first_closed,
         "the second writer waited for the first"
     );
-    assert!(stream.the_node_named("source").is_ok());
-    assert_eq!(the_live_links(&stream), 1);
+    assert!(loaded_project.the_node_named("source").is_ok());
+    assert_eq!(the_live_links(&loaded_project), 1);
 }
 
 /// A batch dropped open takes back what it made and holds nothing: the stream's next writer
 /// opens at once.
 #[test]
 fn an_abandoned_batch_leaves_nothing_held() {
-    let (_runner, stream, _project) = a_stopped_project_resolving_a_reactive_reader();
+    let (_runner, loaded_project, _project) = a_stopped_project_resolving_a_reactive_reader();
     let async_runtime = an_async_runtime();
-    load(&stream, a_reactive_reader_fed_by_a_source_and_an_island());
+    load(
+        &loaded_project,
+        a_reactive_reader_fed_by_a_source_and_an_island(),
+    );
 
-    let batch = a_graph_edit_batch_of(&stream);
+    let batch = a_graph_edit_batch_of(&loaded_project);
     async_runtime
-        .block_on(batch.apply_a_comp_graph_operation_live(the_removal_of(&stream, "source")))
+        .block_on(
+            batch.apply_a_comp_graph_operation_live(the_removal_of(&loaded_project, "source")),
+        )
         .expect("the batch judges its end");
     drop(batch);
 
-    assert!(stream.one_writer_of_the_graph_at_a_time.try_lock().is_ok());
-    assert!(!stream.compiler.the_transaction_is_held_for_one_commit());
-    assert_eq!(the_live_nodes(&stream), 3);
-    assert_eq!(the_live_links(&stream), 2);
-    stream
-        .remove_node(&stream.the_node_named("switch").unwrap().node_run_id)
+    assert!(
+        loaded_project
+            .one_writer_of_the_graph_at_a_time
+            .try_lock()
+            .is_ok()
+    );
+    assert!(
+        !loaded_project
+            .compiler
+            .the_transaction_is_held_for_one_commit()
+    );
+    assert_eq!(the_live_nodes(&loaded_project), 3);
+    assert_eq!(the_live_links(&loaded_project), 2);
+    loaded_project
+        .remove_node(&loaded_project.the_node_named("switch").unwrap().node_run_id)
         .expect("the stream's next writer opens at once");
 }
 
@@ -500,10 +542,10 @@ fn an_abandoned_batch_leaves_nothing_held() {
 /// the batch connects the source the reader needs.
 #[test]
 fn a_batch_disconnecting_a_link_set_aside_among_its_edits_is_judged_at_its_end() {
-    let (_runner, stream, _project) = a_stopped_project_resolving_a_reactive_reader();
+    let (_runner, loaded_project, _project) = a_stopped_project_resolving_a_reactive_reader();
     let async_runtime = an_async_runtime();
     load(
-        &stream,
+        &loaded_project,
         a_document_of(
             &[
                 ("source", SOURCE),
@@ -513,9 +555,9 @@ fn a_batch_disconnecting_a_link_set_aside_among_its_edits_is_judged_at_its_end()
             &[(("switch", "result"), ("reader", "in1"))],
         ),
     );
-    assert_eq!(the_links_set_aside(&stream).len(), 1);
+    assert_eq!(the_links_set_aside(&loaded_project).len(), 1);
 
-    let batch = a_graph_edit_batch_of(&stream);
+    let batch = a_graph_edit_batch_of(&loaded_project);
     for edit in [
         CompGraphOperation::Disconnect {
             link: a_document_link(("switch", "result"), ("reader", "in1")),
@@ -535,24 +577,24 @@ fn a_batch_disconnecting_a_link_set_aside_among_its_edits_is_judged_at_its_end()
         .close()
         .expect("the batch's end feeds the reader a source");
 
-    assert_eq!(the_links_set_aside(&stream), Vec::new());
-    assert_eq!(the_live_links(&stream), 2);
+    assert_eq!(the_links_set_aside(&loaded_project), Vec::new());
+    assert_eq!(the_live_links(&loaded_project), 2);
 }
 
 /// An add whose links list the island link into the new reader before its source link is
 /// taken: the reader rule is judged once every link is made.
 #[test]
 fn an_add_listing_the_island_link_first_is_taken_on_a_stopped_project() {
-    let (_runner, stream, _project) = a_stopped_project_resolving_a_reactive_reader();
+    let (_runner, loaded_project, _project) = a_stopped_project_resolving_a_reactive_reader();
     let async_runtime = an_async_runtime();
     load(
-        &stream,
+        &loaded_project,
         a_document_of(&[("source", SOURCE), ("switch", SWITCH)], &[]),
     );
 
     async_runtime
         .block_on(
-            stream.apply_a_comp_graph_operation_live(CompGraphOperation::AddNode {
+            loaded_project.apply_a_comp_graph_operation_live(CompGraphOperation::AddNode {
                 node: a_document_node("reader", REACTIVE_READER),
                 links: vec![
                     a_document_link(("switch", "result"), ("reader", "in1")),
@@ -562,17 +604,17 @@ fn an_add_listing_the_island_link_first_is_taken_on_a_stopped_project() {
         )
         .expect("the add feeds its reader a source");
 
-    assert_eq!(the_live_links(&stream), 2);
-    assert_eq!(the_live_nodes(&stream), 3);
+    assert_eq!(the_live_links(&loaded_project), 2);
+    assert_eq!(the_live_nodes(&loaded_project), 3);
 }
 
 /// A reconcile to a document listing the island link into a reader before its source link sets
 /// nothing aside.
 #[test]
 fn a_reconcile_listing_the_island_link_first_sets_nothing_aside_on_a_stopped_project() {
-    let (_runner, stream, _project) = a_stopped_project_resolving_a_reactive_reader();
+    let (_runner, loaded_project, _project) = a_stopped_project_resolving_a_reactive_reader();
     load(
-        &stream,
+        &loaded_project,
         a_document_of(
             &[
                 ("source", SOURCE),
@@ -583,7 +625,7 @@ fn a_reconcile_listing_the_island_link_first_sets_nothing_aside_on_a_stopped_pro
         ),
     );
 
-    stream
+    loaded_project
         .reconcile_the_live_graph_to_the_graph_document_from_synchronous_code(
             a_document_of(
                 &[
@@ -600,11 +642,11 @@ fn a_reconcile_listing_the_island_link_first_sets_nothing_aside_on_a_stopped_pro
         )
         .expect("the reconcile feeds the reader a source");
 
-    assert_eq!(the_links_set_aside(&stream), Vec::new());
-    assert_eq!(the_live_links(&stream), 2);
+    assert_eq!(the_links_set_aside(&loaded_project), Vec::new());
+    assert_eq!(the_live_links(&loaded_project), 2);
 }
 
-/// What a stream announces on its topic, each connect by its source node's run id, until it
+/// What a project announces on its topic, each connect by its source node's run id, until it
 /// announces the graph changed.
 struct ConnectsAnnounced(Arc<parking_lot::Mutex<(Vec<String>, bool)>>);
 
@@ -632,7 +674,7 @@ impl EventListener for ConnectsAnnounced {
 
 /// Listen on `stream`'s topic for the connects it announces.
 fn listen_for_the_connects_of(
-    stream: &LoadedProjectInThisRuntime,
+    loaded_project: &LoadedProjectInThisRuntime,
 ) -> (
     Arc<parking_lot::Mutex<(Vec<String>, bool)>>,
     Arc<parking_lot::Mutex<dyn EventListener>>,
@@ -643,7 +685,7 @@ fn listen_for_the_connects_of(
     ));
     PUBSUB
         .subscribe(
-            &topics::loaded_project(stream.loaded_project_identity()),
+            &topics::loaded_project(loaded_project.loaded_project_identity()),
             Arc::clone(&listener),
         )
         .unwrap();
@@ -661,7 +703,7 @@ fn the_connects_announced_once_the_graph_changed(
     }
     std::thread::sleep(std::time::Duration::from_millis(50));
     let announced = announced.lock();
-    assert!(announced.1, "the stream announces its graph changed");
+    assert!(announced.1, "the comp announces its graph changed");
     announced.0.clone()
 }
 
@@ -672,10 +714,10 @@ fn the_connects_announced_once_the_graph_changed(
 /// sweep then sets aside.
 #[test]
 fn a_load_announces_no_connect_of_an_island_link_it_sets_aside() {
-    let (_runner, stream, _project) = a_stopped_project_resolving_a_reactive_reader();
-    let (announced, _listener) = listen_for_the_connects_of(&stream);
+    let (_runner, loaded_project, _project) = a_stopped_project_resolving_a_reactive_reader();
+    let (announced, _listener) = listen_for_the_connects_of(&loaded_project);
     load(
-        &stream,
+        &loaded_project,
         a_document_of(
             &[
                 ("source", SOURCE),
@@ -689,12 +731,12 @@ fn a_load_announces_no_connect_of_an_island_link_it_sets_aside() {
             ],
         ),
     );
-    let switch = stream
+    let switch = loaded_project
         .the_node_named("switch")
         .unwrap()
         .node_run_id
         .to_string();
-    let source = stream
+    let source = loaded_project
         .the_node_named("source")
         .unwrap()
         .node_run_id
@@ -702,7 +744,7 @@ fn a_load_announces_no_connect_of_an_island_link_it_sets_aside() {
 
     let connects = the_connects_announced_once_the_graph_changed(&announced);
 
-    assert_eq!(the_links_set_aside(&stream).len(), 1);
+    assert_eq!(the_links_set_aside(&loaded_project).len(), 1);
     assert!(!connects.contains(&switch), "{connects:?}");
     assert_eq!(connects, vec![source.clone(), source], "{connects:?}");
 }
@@ -713,15 +755,15 @@ fn a_load_announces_no_connect_of_an_island_link_it_sets_aside() {
 /// close takes back.
 #[test]
 fn a_refused_batch_announces_no_connect() {
-    let (_runner, stream, _project) = a_stopped_project_resolving_a_reactive_reader();
+    let (_runner, loaded_project, _project) = a_stopped_project_resolving_a_reactive_reader();
     let async_runtime = an_async_runtime();
     load(
-        &stream,
+        &loaded_project,
         a_document_of(&[("switch", SWITCH), ("reader", REACTIVE_READER)], &[]),
     );
-    let (announced, _listener) = listen_for_the_connects_of(&stream);
+    let (announced, _listener) = listen_for_the_connects_of(&loaded_project);
 
-    let batch = a_graph_edit_batch_of(&stream);
+    let batch = a_graph_edit_batch_of(&loaded_project);
     async_runtime
         .block_on(
             batch.apply_a_comp_graph_operation_live(CompGraphOperation::Connect {
@@ -730,9 +772,9 @@ fn a_refused_batch_announces_no_connect() {
         )
         .expect("the batch judges its end");
     batch.close().expect_err("the reader would never run");
-    stream
+    loaded_project
         .rename_node(
-            &stream.the_node_named("reader").unwrap().node_run_id,
+            &loaded_project.the_node_named("reader").unwrap().node_run_id,
             "renamed",
         )
         .unwrap();
@@ -741,7 +783,7 @@ fn a_refused_batch_announces_no_connect() {
         the_connects_announced_once_the_graph_changed(&announced),
         Vec::<String>::new()
     );
-    assert_eq!(the_live_links(&stream), 0);
+    assert_eq!(the_live_links(&loaded_project), 0);
 }
 
 /// A load listing each island's link into its reader before the source links its island reads
@@ -753,7 +795,7 @@ fn a_refused_batch_announces_no_connect() {
 fn a_load_listing_island_links_before_their_sources_sets_aside_the_links_past_the_pools_cap() {
     const READS_OF_EACH_ISLAND: usize = 30;
     let islands = streamlib_ipc_types::MAX_INBOUND_LINKS_PER_DESTINATION / READS_OF_EACH_ISLAND + 1;
-    let (_runner, stream, _project) = a_stopped_project_resolving_a_reactive_reader();
+    let (_runner, loaded_project, _project) = a_stopped_project_resolving_a_reactive_reader();
     let mut nodes: Vec<(String, &str)> = Vec::new();
     let mut island_links = Vec::new();
     let mut source_links = Vec::new();
@@ -781,9 +823,9 @@ fn a_load_listing_island_links_before_their_sources_sets_aside_the_links_past_th
         })
         .collect();
 
-    load(&stream, a_document_of(&nodes, &links));
+    load(&loaded_project, a_document_of(&nodes, &links));
 
-    let set_aside = the_links_set_aside(&stream);
+    let set_aside = the_links_set_aside(&loaded_project);
     let past_the_cap =
         islands * READS_OF_EACH_ISLAND - streamlib_ipc_types::MAX_INBOUND_LINKS_PER_DESTINATION;
     assert_eq!(set_aside.len(), past_the_cap, "{set_aside:?}");
@@ -803,10 +845,10 @@ fn a_load_listing_island_links_before_their_sources_sets_aside_the_links_past_th
 /// link into a port an island feeds.
 #[test]
 fn a_batch_swapping_the_island_feeding_a_port_is_taken() {
-    let (_runner, stream, _project) = a_stopped_project_resolving_a_reactive_reader();
+    let (_runner, loaded_project, _project) = a_stopped_project_resolving_a_reactive_reader();
     let async_runtime = an_async_runtime();
     load(
-        &stream,
+        &loaded_project,
         a_document_of(
             &[
                 ("source", SOURCE),
@@ -821,7 +863,7 @@ fn a_batch_swapping_the_island_feeding_a_port_is_taken() {
         ),
     );
 
-    let batch = a_graph_edit_batch_of(&stream);
+    let batch = a_graph_edit_batch_of(&loaded_project);
     for operation in [
         CompGraphOperation::Disconnect {
             link: a_document_link(("switch", "result"), ("reader", "in1")),
@@ -836,10 +878,13 @@ fn a_batch_swapping_the_island_feeding_a_port_is_taken() {
     }
     batch.close().expect("the swap closes");
 
-    assert_eq!(the_live_links(&stream), 2);
-    let other_switch = stream.the_node_named("other_switch").unwrap().node_run_id;
-    let reader = stream.the_node_named("reader").unwrap().node_run_id;
-    let link_into_the_port = stream.compiler.scope_reading(|graph| {
+    assert_eq!(the_live_links(&loaded_project), 2);
+    let other_switch = loaded_project
+        .the_node_named("other_switch")
+        .unwrap()
+        .node_run_id;
+    let reader = loaded_project.the_node_named("reader").unwrap().node_run_id;
+    let link_into_the_port = loaded_project.compiler.scope_reading(|graph| {
         graph
             .link_into(&reader, "in1")
             .map(|link| link.source().node_run_id().clone())
@@ -856,7 +901,7 @@ fn a_batch_swapping_the_island_feeding_a_port_is_taken() {
 fn a_batch_swapping_a_source_an_island_reads_at_the_pools_cap_is_taken() {
     const READS_OF_EACH_ISLAND: usize = 32;
     let islands = streamlib_ipc_types::MAX_INBOUND_LINKS_PER_DESTINATION / READS_OF_EACH_ISLAND;
-    let (_runner, stream, _project) = a_stopped_project_resolving_a_reactive_reader();
+    let (_runner, loaded_project, _project) = a_stopped_project_resolving_a_reactive_reader();
     let async_runtime = an_async_runtime();
     let mut nodes: Vec<(String, &str)> = vec![("spare".to_owned(), SOURCE)];
     let mut links = Vec::new();
@@ -882,14 +927,14 @@ fn a_batch_swapping_a_source_an_island_reads_at_the_pools_cap_is_taken() {
             ((source.as_str(), *output), (target.as_str(), *input))
         })
         .collect();
-    load(&stream, a_document_of(&nodes, &links));
+    load(&loaded_project, a_document_of(&nodes, &links));
     assert_eq!(
-        the_links_set_aside(&stream),
+        the_links_set_aside(&loaded_project),
         Vec::new(),
         "the pool is at its cap"
     );
 
-    let batch = a_graph_edit_batch_of(&stream);
+    let batch = a_graph_edit_batch_of(&loaded_project);
     for operation in [
         CompGraphOperation::Disconnect {
             link: a_document_link(("source_0_0", "out"), ("switch_0", "x")),
@@ -905,10 +950,10 @@ fn a_batch_swapping_a_source_an_island_reads_at_the_pools_cap_is_taken() {
     batch.close().expect("the swap closes");
 
     assert_eq!(
-        the_live_links(&stream),
+        the_live_links(&loaded_project),
         islands * (READS_OF_EACH_ISLAND + 1)
     );
-    let _ = the_link_out_of(&stream, "spare");
+    let _ = the_link_out_of(&loaded_project, "spare");
 }
 
 /// A saved graph holding a link from a function node into a view, in the app process, loads as
@@ -919,19 +964,19 @@ fn a_batch_swapping_a_source_an_island_reads_at_the_pools_cap_is_taken() {
 /// drawing it leaves the person nothing to see or remove.
 #[test]
 fn a_saved_graphs_island_into_the_app_process_is_shown_failed_and_removed_by_a_disconnect() {
-    let (_runner, stream, project) = a_stopped_project_resolving_a_reactive_reader();
+    let (_runner, loaded_project, project) = a_stopped_project_resolving_a_reactive_reader();
     let async_runtime = an_async_runtime();
     a_view_reading_records_in(project.path(), "program");
     let view_reader = the_view_type_of_the_test_project_at(project.path(), "program");
     load(
-        &stream,
+        &loaded_project,
         a_document_of(
             &[("switch", SWITCH), ("program", &view_reader)],
             &[(("switch", "result"), ("program", "in1"))],
         ),
     );
-    let the_link_into_the_program = |stream: &LoadedProjectInThisRuntime| {
-        let graph = stream.to_json().expect("the graph renders");
+    let the_link_into_the_program = |loaded_project: &LoadedProjectInThisRuntime| {
+        let graph = loaded_project.to_json().expect("the graph renders");
         graph["links"]
             .as_array()
             .unwrap()
@@ -940,7 +985,7 @@ fn a_saved_graphs_island_into_the_app_process_is_shown_failed_and_removed_by_a_d
             .cloned()
     };
 
-    let shown = the_link_into_the_program(&stream).expect("the saved link is shown");
+    let shown = the_link_into_the_program(&loaded_project).expect("the saved link is shown");
     assert_eq!(shown["state"], "error", "{shown}");
     assert!(
         shown["error_reason"]
@@ -948,9 +993,13 @@ fn a_saved_graphs_island_into_the_app_process_is_shown_failed_and_removed_by_a_d
             .is_some_and(|why| why.contains("app process")),
         "{shown}"
     );
-    assert_eq!(the_live_links(&stream), 0, "the link is never wired");
+    assert_eq!(
+        the_live_links(&loaded_project),
+        0,
+        "the link is never wired"
+    );
 
-    let batch = a_graph_edit_batch_of(&stream);
+    let batch = a_graph_edit_batch_of(&loaded_project);
     async_runtime
         .block_on(
             batch.apply_a_comp_graph_operation_live(CompGraphOperation::Disconnect {
@@ -960,8 +1009,8 @@ fn a_saved_graphs_island_into_the_app_process_is_shown_failed_and_removed_by_a_d
         .expect("the person removes the link");
     batch.close().expect("the disconnect closes");
 
-    assert_eq!(the_link_into_the_program(&stream), None);
-    assert_eq!(the_links_set_aside(&stream), Vec::new());
+    assert_eq!(the_link_into_the_program(&loaded_project), None);
+    assert_eq!(the_links_set_aside(&loaded_project), Vec::new());
 }
 
 mod links_leaving_tests;

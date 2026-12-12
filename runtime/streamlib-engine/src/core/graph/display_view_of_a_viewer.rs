@@ -4,7 +4,7 @@
 //! The node the runtime runs for a port viewer that asks for a display and view: linked from the
 //! port the viewer names, it takes each frame through that view of the project's OCIO config,
 //! and the viewer reads its output. It is the viewer's, not the stream's: `graph` never lists it
-//! or its link, a reconcile to the stream's document never takes it out, and no edit draws it
+//! or its link, a reconcile to the comp's document never takes it out, and no edit draws it
 //! into the document.
 
 use crate::core::compiler::compiler_ops::function_node_pool::is_the_function_node_pool_type;

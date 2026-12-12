@@ -99,7 +99,7 @@ fn a_helper_listening_on_its_project_clock_wakes_when_a_step_opens() {
 
     Python::initialize();
     Python::attach(|python| {
-        let board_name = format!("wiring{}_steps/stream-clock", std::process::id());
+        let board_name = format!("wiring{}_steps/project-clock", std::process::id());
         let clock = ProjectClock::starting_at(
             ProjectClockSpec::Stepped {
                 step_ns: 1_000_000,

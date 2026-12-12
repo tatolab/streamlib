@@ -11,7 +11,7 @@ use crate::core::context::RuntimeContext;
 use crate::core::error::{Error, Result};
 
 /// A commit that failed, and whether it failed after its compile took something out of the
-/// running stream or built into it, so a take-back of what it was asked to do leaves the stream
+/// running project or built into it, so a take-back of what it was asked to do leaves the project
 /// changed.
 #[derive(Debug)]
 pub(crate) struct ACommitFailed {

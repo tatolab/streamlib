@@ -15,7 +15,7 @@ use super::each_projects_action_queue::ProjectLifecycleActionKind;
 use super::machine_state_directory::ProjectFailureKind;
 use crate::core::Error;
 
-/// Why a stream cannot run: what its failure is, where it applies, in the runtime's words.
+/// Why a project cannot run: what its failure is, where it applies, in the runtime's words.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectFailure {
     /// What the failure is.
@@ -52,7 +52,7 @@ impl fmt::Display for ProjectFailure {
     }
 }
 
-/// Why a stream's start was refused: what the failure is, and the refusal it was refused with.
+/// Why a project's start was refused: what the failure is, and the refusal it was refused with.
 #[derive(Debug)]
 pub struct ProjectStartRefusal {
     /// What the failure is.

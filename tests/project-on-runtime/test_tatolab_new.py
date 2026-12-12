@@ -98,7 +98,7 @@ def test_the_scaffolded_graph_document_holds_its_comp_asset_and_a_uuid_on_each_n
     make_scaffolded_tatolab_project: "Callable[..., Path]",
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
 ):
-    """The runtime mints the project's, the stream asset's and every node's UUID into what
+    """The runtime mints the project's, the comp asset's and every node's UUID into what
     `new` writes."""
     app_directory = scaffold_with_tatolab_new(make_scaffolded_tatolab_project, start_tatolabd)
 

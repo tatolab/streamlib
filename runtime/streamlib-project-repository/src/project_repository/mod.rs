@@ -418,7 +418,7 @@ fn refuse_a_comp_document_path_without_its_suffix(
     if !is_a_comp_document(path) {
         return Err(ProjectRepositoryRefusal::AssetPathRefused {
             path: path.to_string(),
-            why: "a stream asset's graph document is named `<name>.comp.json`",
+            why: "a comp asset's graph document is named `<name>.comp.json`",
         });
     }
     Ok(())

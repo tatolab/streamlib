@@ -35,7 +35,7 @@ GRAPH_DOCUMENTS_DIRECTORY_NAME = "comps"
 #: What every graph document's file name ends with; the comp's name is what comes before it.
 GRAPH_DOCUMENT_FILE_SUFFIX = ".comp.json"
 
-#: The top-level key of a graph document holding its stream asset's UUID.
+#: The top-level key of a graph document holding its comp asset's UUID.
 GRAPH_DOCUMENT_ASSET_KEY = "asset"
 
 #: The comp a hand-written graph is named when it names none of its own.
@@ -114,7 +114,7 @@ CompOrGraph = Any
 
 
 class CompFunctionNotRunnableFromTheSuiteProject(ValueError):
-    """A `@graph_generator` function whose node classes a one-stream project could not import."""
+    """A `@graph_generator` function whose node classes a one-comp project could not import."""
 
 
 def write_the_project_file_unless_there(
@@ -150,7 +150,7 @@ def graph_document_path_of(project_directory: Path, comp_name: str) -> Path:
 
 
 def comp_asset_held_at(graph_document_path: Path) -> "str | None":
-    """The stream asset UUID the graph document at `graph_document_path` holds, if it reads."""
+    """The comp asset UUID the graph document at `graph_document_path` holds, if it reads."""
     try:
         document = json.loads(graph_document_path.read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError):
@@ -161,7 +161,7 @@ def comp_asset_held_at(graph_document_path: Path) -> "str | None":
 
 def graph_nodes_holding_a_uuid_each(graph: "dict[str, Any]", asset: str) -> "dict[str, Any]":
     """`graph` with a UUID given to each node holding no `id` at every level, as the runtime
-    gives one: the same UUID for a node of one path of names in every write of one stream
+    gives one: the same UUID for a node of one path of names in every write of one project
     asset."""
     return nodes_holding_a_uuid_each(graph, uuid.UUID(asset), "")
 
@@ -236,8 +236,8 @@ def graph_text_with_the_asset_opened_into_it(graph_text: str, asset: str) -> str
 def write_a_graph_document(
     project_directory: Path, comp_name: str, graph: "dict[str, Any] | str"
 ) -> Path:
-    """Write `graph` as the graph document of the stream `comp_name`, holding the stream
-    asset UUID an earlier document of that stream held, else a fresh one; return its path."""
+    """Write `graph` as the graph document of the comp `comp_name`, holding the comp
+    asset UUID an earlier document of that comp held, else a fresh one; return its path."""
     graph_document_path = graph_document_path_of(project_directory, comp_name)
     asset = comp_asset_held_at(graph_document_path) or str(uuid.uuid4())
     if isinstance(graph, dict):
@@ -326,9 +326,9 @@ def hand_written_comp_name_of(graph: "dict[str, Any] | str") -> str:
 
 
 def project_id_named(project_name: str, comp_name: str, project: str, comp_asset: str) -> str:
-    """The stream id the runtime records a stream under at its first load,
-    `<project>-<stream>-<hash>`, written out from the plan's rule as the suite's own oracle:
-    the project's name and the stream's, each cast, a part casting to nothing left out, both
+    """The project id the runtime records a project under at its first load,
+    `<project>-<comp>-<hash>`, written out from the plan's rule as the suite's own oracle:
+    the project's name and the comp's, each cast, a part casting to nothing left out, both
     cut to fit 63 characters, and six hex digits of SHA-256 over `<project>\\n<stream asset>`."""
     location_hash = hashlib.sha256(f"{project}\n{comp_asset}".encode()).hexdigest()[
         :PROJECT_ID_HASH_HEX_DIGITS

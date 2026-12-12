@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""A node function's `InputPin` of several types takes each of them, each narrowed where it is written, and reads them as one project."""
+"""A node function's `InputPin` of several types takes each of them, each narrowed where it is written, and reads them as one stream."""
 
 from __future__ import annotations
 
@@ -47,7 +47,7 @@ def the_port(port_name: str) -> "dict[str, Any]":
     return port
 
 
-def test_each_type_is_taken_narrowed_as_it_is_written_and_projects():
+def test_each_type_is_taken_narrowed_as_it_is_written_and_streams():
     assert the_port("tracks") == {
         "name": "tracks",
         "description": "Video or audio, one track per link",
@@ -74,7 +74,7 @@ def test_types_traveling_as_several_kinds_of_message_are_each_taken_and_may_be_u
     }
 
 
-def _a_trigger_beside_a_project() -> None:
+def _a_trigger_beside_a_stream() -> None:
     @node(execution="reactive")
     def Mixed(
         *,
@@ -92,7 +92,7 @@ def _numbers() -> None:
         return None
 
 
-def _a_project_beside_a_number() -> None:
+def _a_stream_beside_a_number() -> None:
     @node(execution="reactive")
     def Mixed(
         *,
@@ -131,9 +131,9 @@ def _a_field_of_several_types() -> None:
 @pytest.mark.parametrize(
     ("declare", "finding_code"),
     [
-        (_a_trigger_beside_a_project, "pin_type_not_read_yet"),
+        (_a_trigger_beside_a_stream, "pin_type_not_read_yet"),
         (_numbers, "pin_type_not_read_yet"),
-        (_a_project_beside_a_number, "pin_type_not_read_yet"),
+        (_a_stream_beside_a_number, "pin_type_not_read_yet"),
         (_a_narrowing_of_another_type, "pin_annotation_not_taken"),
         (_an_output_of_several_types, "pin_type_not_read_yet"),
         (_a_field_of_several_types, "pin_type_not_read_yet"),

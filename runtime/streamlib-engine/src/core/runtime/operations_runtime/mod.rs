@@ -69,7 +69,7 @@ type LiveCommitContext = Option<Arc<RuntimeContext>>;
 pub(super) struct LiveGraphChangeOnOneComp {
     compiler: Arc<Compiler>,
     live: LiveCommitContext,
-    stream: LoadedProjectIdentity,
+    project: LoadedProjectIdentity,
     /// The graph edits held for one commit this change joins, which keep its events until
     /// they close.
     held_for_one_commit: Option<Arc<GraphEditsHeldForOneCommit>>,
@@ -79,14 +79,14 @@ pub(super) struct LiveGraphChangeOnOneComp {
 /// Announce `event`, which names `of_the_link` when it is about one, on `stream`'s topic, or
 /// keep it with `held_for_one_commit` until those edits close.
 fn announce_or_hold(
-    stream: &LoadedProjectIdentity,
+    project: &LoadedProjectIdentity,
     held_for_one_commit: Option<&GraphEditsHeldForOneCommit>,
     of_the_link: Option<&LinkUniqueId>,
     event: RuntimeEvent,
 ) {
     match held_for_one_commit {
         Some(held) => held.hold_the_event(of_the_link, event),
-        None => stream.publish_on_this_projects_topic(event),
+        None => project.publish_on_this_projects_topic(event),
     }
 }
 
@@ -168,13 +168,13 @@ pub(super) async fn add_node_impl(
     let LiveGraphChangeOnOneComp {
         compiler,
         live,
-        stream,
+        project,
         held_for_one_commit,
         ..
     } = live_graph_change;
     let emit_will_add = |id: &NodeRunId| {
         announce_or_hold(
-            &stream,
+            &project,
             held_for_one_commit.as_deref(),
             None,
             RuntimeEvent::RuntimeWillAddNode {
@@ -185,7 +185,7 @@ pub(super) async fn add_node_impl(
 
     let emit_did_add = |id: &NodeRunId| {
         announce_or_hold(
-            &stream,
+            &project,
             held_for_one_commit.as_deref(),
             None,
             RuntimeEvent::RuntimeDidAddNode {
@@ -283,7 +283,7 @@ pub(super) async fn add_node_impl(
     commit_live_graph_change(&compiler, live).await?;
 
     announce_or_hold(
-        &stream,
+        &project,
         held_for_one_commit.as_deref(),
         None,
         RuntimeEvent::GraphDidChange,
@@ -337,7 +337,7 @@ pub(super) async fn remove_node_impl(
     let LiveGraphChangeOnOneComp {
         compiler,
         live,
-        stream,
+        project,
         held_for_one_commit,
         ..
     } = live_graph_change;
@@ -361,7 +361,7 @@ pub(super) async fn remove_node_impl(
         },
         RuntimeEvent::GraphDidChange,
     ] {
-        announce_or_hold(&stream, held_for_one_commit.as_deref(), None, event);
+        announce_or_hold(&project, held_for_one_commit.as_deref(), None, event);
     }
 
     removal_outcome
@@ -402,7 +402,7 @@ impl LoadedProjectInThisRuntime {
         LiveGraphChangeOnOneComp {
             compiler: Arc::clone(&self.compiler),
             live: self.live_commit_context(),
-            stream: self.loaded_project_identity().clone(),
+            project: self.loaded_project_identity().clone(),
             held_for_one_commit: GraphEditsHeldForOneCommit::the_ones_this_task_holds(),
             one_input_value_change_at_a_time: InputValueChangesAConnectWaitsFor::TheProjectsOne(
                 Arc::clone(&self.one_input_value_change_at_a_time),
@@ -423,7 +423,7 @@ impl LoadedProjectInThisRuntime {
             .map(Path::to_path_buf)
     }
 
-    /// `operation`, polled with this stream's log route entered wherever it
+    /// `operation`, polled with this project's log route entered wherever it
     /// runs.
     fn in_this_projects_log_route<'operation, T>(
         &self,
@@ -800,17 +800,17 @@ impl RuntimeOperations for LoadedProjectInThisRuntime {
     }
 
     fn remove_node(&self, node_run_id: &NodeRunId) -> Result<()> {
-        let stream = self.this_project_held_for_a_task()?;
+        let project = self.this_project_held_for_a_task()?;
         let node_run_id = node_run_id.clone();
         let joined = the_reader_rule_is_left_to_the_close();
         // Judged holding the stream's one writer, as `remove_node_async` judges it.
         self.in_one_commit_from_synchronous_code(move |change| async move {
-            stream.refuse_a_node_change_a_drawn_link_names(
+            project.refuse_a_node_change_a_drawn_link_names(
                 &node_run_id,
                 NodeChangeADrawnLinkBlocks::Removal,
             )?;
             if !joined {
-                stream
+                project
                     .refuse_a_removal_this_project_cannot_take(ARemoval::OfANode(&node_run_id))?;
             }
             remove_node_impl(change, node_run_id).await
@@ -833,12 +833,12 @@ impl RuntimeOperations for LoadedProjectInThisRuntime {
     }
 
     fn disconnect(&self, link_id: &LinkUniqueId) -> Result<()> {
-        let stream = self.this_project_held_for_a_task()?;
+        let project = self.this_project_held_for_a_task()?;
         let link_id = link_id.clone();
         let joined = the_reader_rule_is_left_to_the_close();
         self.in_one_commit_from_synchronous_code(move |change| async move {
             if !joined {
-                stream.refuse_a_removal_this_project_cannot_take(ARemoval::OfALink(&link_id))?;
+                project.refuse_a_removal_this_project_cannot_take(ARemoval::OfALink(&link_id))?;
             }
             disconnect_impl(change, link_id).await
         })

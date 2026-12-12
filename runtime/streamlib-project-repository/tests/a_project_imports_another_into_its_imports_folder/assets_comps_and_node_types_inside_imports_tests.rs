@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What resolves inside an import: its assets, the streams and fragments it
+//! What resolves inside an import: its assets, the comps and fragments it
 //! loads, an import opened as its own project, the paths refused or passed
 //! over, and the node types its own code defines.
 
@@ -32,7 +32,7 @@ fn a_transaction_in_an_import_opened_as_its_own_project_commits_on_the_enclosing
             None,
             Vec::new(),
             vec![ProjectOperation::CompGraph(GraphOperationOnAComp {
-                comp: imports.arm.stream,
+                comp: imports.arm.comp_asset,
                 graph_operation: CompGraphOperation::AddNode {
                     node: CompGraphDocumentNode {
                         id: Uuid::new_v4(),
@@ -88,7 +88,7 @@ fn an_asset_path_inside_imports_is_refused() {
 fn a_created_comp_document_referencing_an_asset_the_project_does_not_hold_is_refused() {
     let root = tempfile::tempdir().unwrap();
     let mut cell = ProjectWithOneComp::created_in(root.path(), "cell");
-    let stream = Uuid::new_v4();
+    let comp_asset = Uuid::new_v4();
     let missing_asset = Uuid::new_v4();
     let nested_node = Uuid::new_v4();
 
@@ -100,9 +100,9 @@ fn a_created_comp_document_referencing_an_asset_the_project_does_not_hold_is_ref
             Vec::new(),
             vec![ProjectOperation::CompDocument(
                 ProjectCompDocumentOperation::CreateCompDocument {
-                    comp: stream,
+                    comp: comp_asset,
                     path: ProjectRelativeAssetPath::parse("comps/made.comp.json").unwrap(),
-                    document: json!({ "asset": stream, "links": [], "nodes": [{
+                    document: json!({ "asset": comp_asset, "links": [], "nodes": [{
                         "id": Uuid::new_v4(), "name": "generated", "type": "generators:Look",
                         "fragment": { "links": [], "nodes": [{
                             "id": nested_node, "name": "lut", "type": "nodes:Lut",
@@ -256,7 +256,7 @@ fn a_node_type_an_imports_own_code_defines_is_led_by_its_folder_at_every_depth()
     arm.add_a_node(
         "claw",
         COMP_NODE_TYPE,
-        json!({ "comp": { "asset": gripper.stream, "from": gripper.project() } }),
+        json!({ "comp": { "asset": gripper.comp_asset, "from": gripper.project() } }),
     );
     let mut cell = ProjectWithOneComp::created_in(root.path(), "cell");
     write_node_code(&cell, "nodes/cell.py");
@@ -273,7 +273,7 @@ fn a_node_type_an_imports_own_code_defines_is_led_by_its_folder_at_every_depth()
     cell.add_a_node(
         "arm",
         COMP_NODE_TYPE,
-        json!({ "comp": { "asset": arm.stream, "from": arm.project() } }),
+        json!({ "comp": { "asset": arm.comp_asset, "from": arm.project() } }),
     );
 
     let resolved = graph_document_as_its_project_reads_it(
@@ -326,7 +326,7 @@ fn a_node_type_an_imports_own_code_defines_is_led_by_its_folder_at_every_depth()
     );
     assert_eq!(
         cell.main_document()["nodes"][1]["input_values"],
-        json!({ "comp": { "asset": arm.stream, "from": arm.project() } }),
+        json!({ "comp": { "asset": arm.comp_asset, "from": arm.project() } }),
         "the stored document keeps its reference; nothing is written back"
     );
 }
@@ -372,7 +372,7 @@ fn a_fragment_holds_a_reference_and_each_load_reads_the_comp_it_names() {
     let stored = imports.cell.main_document();
     assert!(
         stored["nodes"][0].get("fragment").is_none(),
-        "a stream fragment stores no nodes: {stored}"
+        "a comp fragment stores no nodes: {stored}"
     );
     let resolved = graph_document_as_its_project_reads_it(
         &imports.cell.directory(),
@@ -412,7 +412,7 @@ fn a_fragment_holds_a_reference_and_each_load_reads_the_comp_it_names() {
     .unwrap();
     assert_eq!(
         reloaded["nodes"][0]["fragment"]["nodes"][0]["name"], "grade-edited",
-        "an edit of the module's stream changes what the next load reads"
+        "an edit of the module's project changes what the next load reads"
     );
 }
 
@@ -425,7 +425,7 @@ fn a_comp_that_holds_itself_through_another_is_refused_at_load_by_name() {
         cell.directory().join("comps/other.comp.json"),
         json!({ "asset": other, "links": [], "nodes": [{
             "id": Uuid::new_v4(), "name": "back", "type": COMP_NODE_TYPE,
-            "input_values": { "comp": { "asset": cell.stream } } }] })
+            "input_values": { "comp": { "asset": cell.comp_asset } } }] })
         .to_string(),
     )
     .unwrap();
@@ -464,7 +464,7 @@ fn a_project_with_a_module_zipped_and_unzipped_elsewhere_reads_the_modules_comp_
     let resolved = graph_document_as_its_project_reads_it(
         elsewhere.path(),
         &reopened
-            .comp_graph_document(imports.cell.stream)
+            .comp_graph_document(imports.cell.comp_asset)
             .unwrap()
             .to_value(),
         &streamlib_project_repository::CompDocumentsAnEditStaged::default(),

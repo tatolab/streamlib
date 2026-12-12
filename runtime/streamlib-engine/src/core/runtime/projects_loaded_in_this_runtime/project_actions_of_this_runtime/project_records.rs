@@ -4,13 +4,13 @@
 use super::*;
 
 impl Runner {
-    /// Record this runtime's streams in `projects_directory`, created
+    /// Record this runtime's projects in `projects_directory`, created
     /// owner-only when absent. Refused a second time; a runtime never given
-    /// one records no stream, and so runs none.
+    /// one records no project, and so runs none.
     pub fn record_projects_in_the_state_directory(&self, projects_directory: &Path) -> Result<()> {
         if let Some(project_records) = self.project_records() {
             return Err(Error::Configuration(format!(
-                "this runtime already records its streams in {}; it records them in one \
+                "this runtime already records its projects in {}; it records them in one \
                  directory for its life",
                 project_records.projects_directory().display()
             )));
@@ -22,8 +22,8 @@ impl Runner {
             .set(project_records)
             .map_err(|_| {
                 Error::Configuration(format!(
-                    "this runtime was handed a streams directory twice at once; it records its \
-                     streams in {} only",
+                    "this runtime was handed a projects directory twice at once; it records its \
+                     projects in {} only",
                     projects_directory.display()
                 ))
             })?;
@@ -311,7 +311,7 @@ impl Runner {
         names_listed_for_a_refusal(recorded_ids, "none")
     }
 
-    /// The record of the stream at `project_location`, its project and stream asset, when one
+    /// The record of the comp at `project_location`, its project and comp asset, when one
     /// is recorded, wherever the project sat when it was.
     pub(super) fn the_record_of_the_project_at(
         &self,

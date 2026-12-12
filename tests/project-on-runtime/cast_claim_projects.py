@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The streams `test_cast_claim.py` starts on `tatolabd`: one probe off one real source.
+"""The projects `test_cast_claim.py` starts on `tatolabd`: one probe off one real source.
 
 The camera is what the lifetime probes need — only a real capture pool
 recycles a slot underneath a held frame. The native test pattern serves the

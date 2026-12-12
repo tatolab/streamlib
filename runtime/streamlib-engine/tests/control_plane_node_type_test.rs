@@ -82,12 +82,12 @@ fn a_graph_node_renders_its_class_as_a_string_and_carries_no_structured_identity
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
 
-    let stream = an_empty_project_loaded_into(&runner, project_directory.path());
-    stream
+    let project = an_empty_project_loaded_into(&runner, project_directory.path());
+    project
         .add_node(NodeSpec::new(camera.clone(), serde_json::json!({})))
         .unwrap();
 
-    let graph = stream.to_json().expect("graph json");
+    let graph = project.to_json().expect("graph json");
     let node = &graph["nodes"][0];
 
     assert_eq!(
@@ -118,15 +118,15 @@ fn two_classes_render_two_distinct_type_strings() {
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
 
-    let stream = an_empty_project_loaded_into(&runner, project_directory.path());
-    stream
+    let project = an_empty_project_loaded_into(&runner, project_directory.path());
+    project
         .add_node(NodeSpec::new(source.clone(), serde_json::json!({})))
         .unwrap();
-    stream
+    project
         .add_node(NodeSpec::new(sink.clone(), serde_json::json!({})))
         .unwrap();
 
-    let graph = stream.to_json().expect("graph json");
+    let graph = project.to_json().expect("graph json");
     let rendered: Vec<&str> = graph["nodes"]
         .as_array()
         .expect("nodes array")

@@ -778,7 +778,7 @@ impl ControlOperationDispatcher {
             .map_err(|refusal| ControlOperationRefusal::of_an_engine_error(method_name, &refusal))
     }
 
-    /// Run the blocking project action `action` over the runtime's streams on a blocking task; a
+    /// Run the blocking project action `action` over the runtime's comps on a blocking task; a
     /// refusal is the engine's own words.
     pub(crate) async fn a_project_action_off_the_async_runtime<
         ProjectActionOutcome: Send + 'static,

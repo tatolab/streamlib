@@ -296,7 +296,7 @@ install_tatolab() {
 	say_what_an_earlier_registered_service_is_now
 	say "Tatolab $build_version is installed. Start the runtime in a terminal of its own with:"
 	say "  tatolabd"
-	say "then a stream with:"
+	say "then a project with:"
 	say "  tatolab new my-project"
 }
 

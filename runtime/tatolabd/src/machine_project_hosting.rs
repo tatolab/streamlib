@@ -1,11 +1,11 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Hosting the machine's streams: the engine built over the state directory,
+//! Hosting the machine's projects: the engine built over the state directory,
 //! the previous run's crash counted against the recorded streams, the local
 //! API served at its fixed socket, every recorded
 //! stream neither closed nor failed re-loaded, the run until a machine shutdown is
-//! requested and every stream has ended, and a teardown that drops the engine
+//! requested and every project has ended, and a teardown that drops the engine
 //! — or leaves it beneath the threads a project abandoned.
 
 use std::path::PathBuf;
@@ -266,7 +266,7 @@ pub(crate) fn host_the_machines_projects_until_a_machine_shutdown(
 
             projects_loaded_at_or_after_the_machine_shutdown_request =
                 engine.every_loaded_project();
-            // First, so no call reaches a stream as it ends.
+            // First, so no call reaches a project as it ends.
             drop(local_api_served_for_the_engine.take());
             drop(loopback_http_listener.take());
             // Inside the run: a load the local API began gives itself up only
@@ -280,9 +280,9 @@ pub(crate) fn host_the_machines_projects_until_a_machine_shutdown(
                 );
             }
             // Inside the run, so a second interrupt still forces every
-            // stream's teardown and a third still ends the process.
+            // project's teardown and a third still ends the process.
             let every_stream_ended_during_the_wait = engine.wait_until_every_project_has_ended();
-            // A load in flight at the request may have inserted its stream
+            // A load in flight at the request may have inserted its project
             // after the snapshot above; the wait saw it.
             add_each_project_not_already_among(
                 &mut projects_loaded_at_or_after_the_machine_shutdown_request,
@@ -290,7 +290,7 @@ pub(crate) fn host_the_machines_projects_until_a_machine_shutdown(
             );
             if projects_loaded_at_or_after_the_machine_shutdown_request
                 .iter()
-                .any(|stream| project_teardown_abandoned_by_its_watchdog(stream).is_some())
+                .any(|project| project_teardown_abandoned_by_its_watchdog(project).is_some())
             {
                 // The teardown names the abandonment, so it is written once.
                 return Ok(());
@@ -342,12 +342,12 @@ fn log_the_reloads_queued_at_the_start(reloads: &[ProjectActionQueued]) {
 
 /// Add to `projects` each of `projects_to_add` it does not already hold.
 fn add_each_project_not_already_among(
-    streams: &mut Vec<Arc<LoadedProjectInThisRuntime>>,
+    projects: &mut Vec<Arc<LoadedProjectInThisRuntime>>,
     projects_to_add: Vec<Arc<LoadedProjectInThisRuntime>>,
 ) {
-    for stream in projects_to_add {
-        if !streams.iter().any(|held| Arc::ptr_eq(held, &stream)) {
-            streams.push(stream);
+    for project in projects_to_add {
+        if !projects.iter().any(|held| Arc::ptr_eq(held, &project)) {
+            projects.push(project);
         }
     }
 }
@@ -355,15 +355,15 @@ fn add_each_project_not_already_among(
 /// How `stream`'s teardown was abandoned by its watchdog, or `None` when it
 /// was not.
 fn project_teardown_abandoned_by_its_watchdog(
-    stream: &LoadedProjectInThisRuntime,
+    project: &LoadedProjectInThisRuntime,
 ) -> Option<String> {
-    match stream.how_this_stream_ended() {
+    match project.how_this_stream_ended() {
         Some(HowALoadedStreamEnded::AbandonedByItsTeardownWatchdog {
             what_its_teardown_was_waiting_on,
         }) => Some(format!(
             "the teardown of the project `{}` outlived its watchdog while waiting on \
              {what_its_teardown_was_waiting_on}, and was abandoned",
-            stream.project_id()
+            project.project_id()
         )),
         _ => None,
     }
@@ -442,11 +442,11 @@ fn tear_the_engine_down(
     let teardowns_abandoned_by_their_watchdogs: Vec<String> =
         projects_loaded_at_or_after_the_machine_shutdown_request
             .iter()
-            .filter_map(|stream| project_teardown_abandoned_by_its_watchdog(stream))
+            .filter_map(|project| project_teardown_abandoned_by_its_watchdog(project))
             .collect();
     let abandoned_node_threads: Vec<_> = projects_loaded_at_or_after_the_machine_shutdown_request
         .iter()
-        .flat_map(|stream| stream.node_threads_abandoned_and_still_running())
+        .flat_map(|project| project.node_threads_abandoned_and_still_running())
         .collect();
     if !teardowns_abandoned_by_their_watchdogs.is_empty() || !abandoned_node_threads.is_empty() {
         // The report goes straight to the real standard error, because the

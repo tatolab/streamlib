@@ -48,7 +48,7 @@ fn the_uuid_of(name: &str) -> Uuid {
 
 const AUDIO: &str = "audio";
 
-/// The stream `a` of a project on disk, loaded and not started, holding `nodes`, each
+/// The comp `a` of a project on disk, loaded and not started, holding `nodes`, each
 /// `(name, type)`, and `links`, each `((node, output), (node, input))`.
 fn a_project_holding(
     nodes: &[(&str, &str)],
@@ -349,7 +349,7 @@ fn a_refused_batch_on_a_playing_project_leaves_it_as_it_was() {
     );
     assert_eq!(the_links_standing(&stream), ["one -> windowed"]);
     assert_eq!(stream.status(), RuntimeStatus::Started);
-    stream.stop().expect("the stream stops");
+    stream.stop().expect("the project stops");
 }
 
 /// A stop of a playing project while a batch is open on another thread waits for the batch to
@@ -388,7 +388,7 @@ fn a_stop_waits_for_an_open_batch_then_tears_every_node_down() {
         stopping
             .join()
             .unwrap()
-            .expect("the stop tears the stream down");
+            .expect("the stop tears the project down");
 
         assert!(
             !stopped_before_the_batch_let_go,
@@ -487,7 +487,7 @@ fn a_batch_whose_commit_fails_after_a_removal_says_it_was_not_taken_back_whole()
     );
     assert!(stream.the_node_named("idle").is_err(), "the removal ran");
     assert_eq!(stream.status(), RuntimeStatus::Started);
-    stream.stop().expect("the stream stops");
+    stream.stop().expect("the project stops");
 }
 
 /// A forced shutdown of a playing stream ends it even while a batch stays open: the stop gives
@@ -540,7 +540,7 @@ fn a_forced_shutdown_ends_a_project_whose_batch_stays_open() {
 
         assert!(
             ended,
-            "the forced shutdown ended the stream (closed: {closed})"
+            "the forced shutdown ended the project (closed: {closed})"
         );
         assert_eq!(
             stopped,
@@ -549,7 +549,7 @@ fn a_forced_shutdown_ends_a_project_whose_batch_stays_open() {
         );
         assert_eq!(
             after_the_batch_let_go, stopped,
-            "the batch letting go left the stopped stream as it was (closed: {closed}, \
+            "the batch letting go left the stopped project as it was (closed: {closed}, \
              close: {closed_or_dropped:?})"
         );
         if closed {

@@ -14,7 +14,7 @@ fn solid_color_image(pixel_width: u32, pixel_height: u32, rgb: [u8; 3]) -> Rgba8
 fn a_ctu_padded_decode_crops_to_the_reference_extent_before_it_is_scored() {
     let reference = solid_color_image(8, 4, [30, 60, 90]);
     let mut padded = reference.rgba_bytes.clone();
-    // Two rows of the garbage a CTU-padded stream carries past the crop.
+    // Two rows of the garbage a CTU-padded project carries past the crop.
     padded.extend(std::iter::repeat_n(0xA5u8, 8 * 2 * 4));
     let decoded = Rgba8Image::from_rgba_bytes(8, 6, padded).unwrap();
 

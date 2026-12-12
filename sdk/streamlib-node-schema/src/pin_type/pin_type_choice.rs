@@ -13,7 +13,7 @@ pub enum PinTypesAChoiceTakes<'choice> {
     AnyPinType,
     /// Exactly one of these.
     OneOf(&'choice [PinType]),
-    /// A bundle its stream's node types declare, as
+    /// A bundle its project's node types declare, as
     /// [`PinType::is_a_bundle_chosen_as_the_one_offered`] matches it to one of these; none
     /// while they are empty.
     OneOfTheBundlesItsProjectDeclares(&'choice [PinType]),

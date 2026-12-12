@@ -399,7 +399,7 @@ impl ControlOperationDispatcher {
     pub(crate) async fn use_dependency_comp(
         &self,
         UseDependencyCompRequest {
-            comp: stream,
+            comp: comp_asset,
             project,
             dependency_comp: dependency_project,
             name,
@@ -412,7 +412,7 @@ impl ControlOperationDispatcher {
         ControlOperationRefusal,
     > {
         let operation = CompGraphAction::UseDependencyComp {
-            comp: stream,
+            comp: comp_asset,
             level: Vec::new(),
             project,
             dependency_comp: dependency_project,

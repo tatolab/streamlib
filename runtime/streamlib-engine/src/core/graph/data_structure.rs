@@ -55,12 +55,12 @@ pub struct Graph {
     /// The id of the stream this graph was loaded as, until then `None`.
     loaded_project_id: Option<String>,
 
-    /// The UUID of the stream asset whose graph document this graph was loaded from.
+    /// The UUID of the comp asset whose graph document this graph was loaded from.
     comp_asset: Option<uuid::Uuid>,
     /// The display name the graph document of the stream this graph was loaded as writes.
     comp_display_name: Option<String>,
 
-    /// The clock the stream this graph was loaded as runs on.
+    /// The clock the comp this graph was loaded as runs on.
     project_clock_spec: ProjectClockSpec,
 
     /// Whether this graph is an open project's, whose root places each of its comps.
@@ -94,7 +94,7 @@ pub struct Graph {
     values_wires_carry_into_settings: Arc<ValuesWiresCarryIntoSettings>,
 }
 
-/// Why a node leaves its stream's graph, which decides what the stream forgets of it.
+/// Why a node leaves its comp's graph, which decides what the comp forgets of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WhyTheNodeLeaves {
     /// Removed from the graph: every value set live on its inputs is forgotten, and the
@@ -485,12 +485,12 @@ impl Graph {
         self.loaded_project_id = Some(project_id);
     }
 
-    /// The UUID of the stream asset whose graph document this graph was loaded from.
+    /// The UUID of the comp asset whose graph document this graph was loaded from.
     pub fn comp_asset(&self) -> Option<uuid::Uuid> {
         self.comp_asset
     }
 
-    /// Record the UUID of the stream asset whose graph document this graph was loaded from.
+    /// Record the UUID of the comp asset whose graph document this graph was loaded from.
     pub fn set_comp_asset(&mut self, comp_asset: Option<uuid::Uuid>) {
         self.comp_asset = comp_asset;
     }

@@ -21,7 +21,7 @@ fn a_node_whose_frame_panics() -> impl FnMut(&RuntimeContextLimitedAccess<'_>) -
     |_ctx| panic!("a frame it could not read")
 }
 
-/// A project whose stream `main` holds one [`ANodeWhoseFramePanics`] `panicking`.
+/// A project whose comp `main` holds one [`ANodeWhoseFramePanics`] `panicking`.
 fn a_project_whose_one_node_panics_in_its_frame() -> ProjectWithGraphDocuments {
     static REGISTERED: std::sync::Once = std::sync::Once::new();
     REGISTERED.call_once(|| NODE_REGISTRY.register::<ANodeWhoseFramePanics::Node>());
@@ -77,7 +77,7 @@ async fn a_node_whose_frame_panics_is_served_as_node_panicked_by_graph_and_list_
     );
     assert_eq!(
         listing["state"], "running",
-        "the stream plays on: {listing}"
+        "the project plays on: {listing}"
     );
     let graph = served
         .control_call("graph", json!({ "comp": project.comp_asset_of("main") }))

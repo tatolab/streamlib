@@ -17,12 +17,12 @@ use crate::core::runtime::projects_loaded_in_this_runtime::machine_state_directo
 fn a_start_inside_open_graph_edits_is_refused_as_graph_edits_held_open() {
     let project_directory = a_project_directory_this_test_owns();
     let runner = Runner::new().expect("Runner::new");
-    let stream = an_empty_project_loaded_into(&runner, project_directory.path(), "edits");
-    let open_edits = Arc::clone(&stream)
+    let project = an_empty_project_loaded_into(&runner, project_directory.path(), "edits");
+    let open_edits = Arc::clone(&project)
         .open_a_graph_edit_batch_of_this_comp()
         .expect("a batch of graph edits opens");
 
-    let refusal = stream
+    let refusal = project
         .start()
         .expect_err("a start inside open graph edits is refused");
 
@@ -45,14 +45,14 @@ fn a_start_inside_open_graph_edits_is_refused_as_graph_edits_held_open() {
 fn a_start_of_a_project_shutting_down_is_refused_as_project_shutting_down() {
     let project_directory = a_project_directory_this_test_owns();
     let runner = Runner::new().expect("Runner::new");
-    let stream = an_empty_project_loaded_into(&runner, project_directory.path(), "ending");
-    stream
+    let project = an_empty_project_loaded_into(&runner, project_directory.path(), "ending");
+    project
         .this_projects_shutdown_escalation()
         .raise_to_graceful();
 
-    let refusal = stream
+    let refusal = project
         .start()
-        .expect_err("a start of a stream shutting down is refused");
+        .expect_err("a start of a project shutting down is refused");
 
     assert_eq!(refusal.kind, ProjectFailureKind::ProjectShuttingDown);
     assert_eq!(
@@ -77,9 +77,9 @@ fn a_start_given_no_gpu_context_is_refused_as_gpu_context_not_made() {
     runner
         .install_setup_hook(|_| Err(Error::Configuration("the GPU setup is refused".into())))
         .expect("a hook installed before any start is queued");
-    let stream = an_empty_project_loaded_into(&runner, project_directory.path(), "no-gpu");
+    let project = an_empty_project_loaded_into(&runner, project_directory.path(), "no-gpu");
 
-    let refusal = stream
+    let refusal = project
         .start()
         .expect_err("a start given no GPU context is refused");
 

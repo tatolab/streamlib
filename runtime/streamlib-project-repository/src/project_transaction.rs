@@ -108,7 +108,7 @@ impl From<ProjectAssetImportSource> for String {
 pub enum ProjectAction {
     /// An action on the project's assets.
     Asset(ProjectAssetAction),
-    /// An action on one of the project's stream graphs.
+    /// An action on one of the project's comp graphs.
     CompGraph(crate::comp_graph_action::CompGraphAction),
     /// An action on how people see the project.
     Settings(ProjectSettingsAction),
@@ -205,12 +205,12 @@ pub enum ProjectAssetAction {
         asset: Uuid,
         source: ProjectAssetImportSource,
     },
-    /// Write a new stream asset's graph document at `path`, holding no node, shown as
+    /// Write a new comp asset's graph document at `path`, holding no node, shown as
     /// `display_name`.
     CreateComp { path: String, display_name: String },
     /// Take a stream asset's graph document out of the project.
     DeleteComp { comp_asset: Uuid },
-    /// Show a stream asset under `display_name`, written in its graph document.
+    /// Show a comp asset under `display_name`, written in its graph document.
     SetCompDisplayName {
         comp_asset: Uuid,
         display_name: String,
@@ -458,24 +458,24 @@ impl ProjectImportOperation {
     }
 }
 
-/// One stream asset's graph document written into the project or taken out of it whole,
+/// One comp asset's graph document written into the project or taken out of it whole,
 /// recorded with the document so its inverse can restore it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case")]
 pub enum ProjectCompDocumentOperation {
-    /// The stream asset's graph document was written at `path`.
+    /// The comp asset's graph document was written at `path`.
     CreateCompDocument {
         comp: Uuid,
         path: ProjectRelativeAssetPath,
         document: Value,
     },
-    /// The stream asset's graph document at `path` was taken out.
+    /// The comp asset's graph document at `path` was taken out.
     DeleteCompDocument {
         comp: Uuid,
         path: ProjectRelativeAssetPath,
         document: Value,
     },
-    /// The name the stream asset is shown under changed in its graph document at `path`;
+    /// The name the comp asset is shown under changed in its graph document at `path`;
     /// `None` shows it under its file name.
     SetCompDisplayName {
         comp: Uuid,
@@ -630,17 +630,17 @@ pub struct GraphOperationOnAComp {
     pub graph_operation: CompGraphOperation,
 }
 
-/// One change a transaction made to a project: to its assets, or to a stream's graph.
+/// One change a transaction made to a project: to its assets, or to a comp's graph.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum ProjectOperation {
     /// A change to the project's assets.
     Asset(ProjectAssetOperation),
-    /// A change to one stream's graph.
+    /// A change to one comp's graph.
     CompGraph(GraphOperationOnAComp),
     /// A change to the projects this one imports.
     Import(ProjectImportOperation),
-    /// A stream asset's graph document written or taken out whole.
+    /// A comp asset's graph document written or taken out whole.
     CompDocument(ProjectCompDocumentOperation),
     /// A file of the project that is no asset written or taken out.
     File(ProjectFileOperation),

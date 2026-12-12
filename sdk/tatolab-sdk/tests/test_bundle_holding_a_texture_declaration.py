@@ -68,7 +68,7 @@ def refusal_of(annotation: Any, *, form: PinForm) -> NodeDeclarationRefusal:
 def test_a_field_refuses_a_bundle_holding_a_texture_with_an_input_pin_as_the_fix() -> None:
     refusal = refusal_of(Framed, form="field")
 
-    assert refusal.finding_code == "field_typed_as_a_project"
+    assert refusal.finding_code == "field_typed_as_a_stream"
     assert str(refusal) == (
         "`Crop`'s input `framed` is a field typed `Framed`, a bundle whose member `picture` is a "
         "Texture, which holds no stored value, so only a pin carries it. To fix: "

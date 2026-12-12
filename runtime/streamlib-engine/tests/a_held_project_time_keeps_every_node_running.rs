@@ -168,7 +168,7 @@ fn a_held_projects_nodes_keep_running_and_carry_on_from_where_its_time_stood(
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
     let stream = load(&runner, project_directory.path(), clock).expect("the project loads");
-    stream.start().expect("the stream starts");
+    stream.start().expect("the project starts");
     wait_for("ticks", 0, 5);
     wait_for("frames", 0, 5);
 
@@ -230,7 +230,7 @@ fn a_held_projects_nodes_keep_running_and_carry_on_from_where_its_time_stood(
     let first_released_tick_seen_after = released_at.elapsed();
     wait_for("ticks", ticks_released_from, 10);
     THE_DEVICE_STOPS.store(true, Ordering::SeqCst);
-    stream.stop().expect("the stream stops");
+    stream.stop().expect("the project stops");
 
     let ticks = taken_by("ticks");
     for pair in ticks.windows(2) {

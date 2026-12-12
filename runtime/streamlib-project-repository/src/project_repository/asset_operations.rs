@@ -263,9 +263,9 @@ impl ProjectRepository {
             ProjectAssetAction::CreateComp { path, display_name } => {
                 let display_name = refuse_a_display_name_that_shows_nothing(display_name)?;
                 let path = ProjectRelativeAssetPath::parse(&path)?;
-                let stream = Uuid::new_v4();
+                let the_comp = Uuid::new_v4();
                 let mut document = CompGraphDocument::from_value(serde_json::json!({
-                    COMP_DOCUMENT_ASSET_KEY: stream,
+                    COMP_DOCUMENT_ASSET_KEY: the_comp,
                 }))
                 .map_err(|why| {
                     ProjectRepositoryRefusal::GraphDocumentUnreadable {
@@ -277,7 +277,7 @@ impl ProjectRepository {
                 Ok(Some(StagedAssetChange {
                     operation: ProjectOperation::CompDocument(
                         ProjectCompDocumentOperation::CreateCompDocument {
-                            comp: stream,
+                            comp: the_comp,
                             path,
                             document: document.to_value(),
                         },
@@ -323,13 +323,13 @@ impl ProjectRepository {
     pub(super) fn deletion_of_the_comp_document(
         &self,
         staged_assets: &BTreeMap<Uuid, ProjectAsset>,
-        stream: Uuid,
+        the_comp: Uuid,
     ) -> Result<Option<StagedAssetChange>, ProjectRepositoryRefusal> {
-        let (path, document) = self.read_comp_graph_document(staged_assets, stream)?;
+        let (path, document) = self.read_comp_graph_document(staged_assets, the_comp)?;
         Ok(Some(StagedAssetChange {
             operation: ProjectOperation::CompDocument(
                 ProjectCompDocumentOperation::DeleteCompDocument {
-                    comp: stream,
+                    comp: the_comp,
                     path,
                     document: serde_json::from_slice(&document.canonical_bytes()?)?,
                 },

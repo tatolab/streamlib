@@ -72,8 +72,8 @@ pub(crate) struct PythonNodeLinkDataAccess {
     /// by breadcrumb number, as the setup command's board carries it; a node
     /// it names no state for starts from its state record's defaults.
     function_node_states_resumed_from: OnceLock<HashMap<u32, Vec<f64>>>,
-    /// The wake on each publish of this helper's stream clock, once its setup
-    /// found the stream stepped.
+    /// The wake on each publish of this helper's project clock, once its setup
+    /// found the project stepped.
     project_clock_board_publish_listener: OnceLock<ProjectClockBoardPublishListener>,
     declared_input_ports: parking_lot::Mutex<HashSet<String>>,
     declared_output_ports: parking_lot::Mutex<HashSet<String>>,
@@ -152,8 +152,8 @@ impl PythonNodeLinkDataAccess {
             .map_err(PyRuntimeError::new_err)
     }
 
-    /// Wake on each publish of this helper's stream clock from here on: how a
-    /// node in a stepped stream learns a step opened.
+    /// Wake on each publish of this helper's project clock from here on: how a
+    /// node in a stepped project learns a step opened.
     fn listen_for_each_project_clock_board_publish(
         &self,
         python: Python<'_>,
@@ -175,7 +175,7 @@ impl PythonNodeLinkDataAccess {
             })
     }
 
-    /// The fd that turns readable once the stream clock is published; `None`
+    /// The fd that turns readable once the project clock is published; `None`
     /// before this helper listens for it.
     ///
     /// Owned by the listener, which lives as long as this object: the caller

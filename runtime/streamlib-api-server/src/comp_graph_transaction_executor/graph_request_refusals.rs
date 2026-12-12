@@ -26,7 +26,7 @@ use crate::refusal_code_and_place::RefusalCodeAndPlace;
 /// `node_unless_the_refusal_names_one`, since a refusal naming one of the many is the more exact.
 ///
 /// It also names the project and the level the operation edits, by the project id and the path of
-/// placed streams, when its caller knows them, and whether that level holds, by UUID, the node
+/// placed comps, when its caller knows them, and whether that level holds, by UUID, the node
 /// at each end of the link it names, so a refusal can suggest a call into them.
 #[derive(Clone, Default)]
 pub(crate) struct WhatAGraphOperationNames {
@@ -39,7 +39,7 @@ pub(crate) struct WhatAGraphOperationNames {
     level_holds_both_link_ends: bool,
 }
 
-/// The stream and level an operation edits, and whether that level holds, by UUID, the node at
+/// The project and level an operation edits, and whether that level holds, by UUID, the node at
 /// each end of the link the operation names.
 #[derive(Clone, Copy)]
 pub(crate) struct WhereAnOperationEdits<'stream> {
@@ -260,7 +260,7 @@ impl GraphRequestRefusal {
         }
     }
 
-    /// The refusal of a node `node` the action names that its stream does not hold, in the
+    /// The refusal of a node `node` the action names that its project does not hold, in the
     /// runtime's words `why_no_node_is_it`.
     pub(super) fn of_a_node_not_found(node: &str, why_no_node_is_it: String) -> Self {
         Self::coded(

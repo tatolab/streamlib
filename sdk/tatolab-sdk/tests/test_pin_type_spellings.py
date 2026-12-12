@@ -164,7 +164,7 @@ def test_each_spelling_only_a_pin_carries_names_its_pin_type_on_a_pin_and_is_ref
     declared_pin_type = declared.declaration["pin_type"]
     assert declared_pin_type["kind"] == "is"
     assert declared_pin_type["pin_type"]["type"] == spelling.pin_type_name
-    assert as_a_field.value.finding_code == "field_typed_as_a_project"
+    assert as_a_field.value.finding_code == "field_typed_as_a_stream"
     assert f"InputPin[{spelling.written_form}]" in str(as_a_field.value)
     assert as_a_parameter.value.finding_code == "pin_type_not_read_yet"
 

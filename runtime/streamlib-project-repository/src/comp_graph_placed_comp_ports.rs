@@ -44,7 +44,7 @@ impl PlacedCompPortDirection {
 }
 
 /// Each `GraphInput` and `GraphOutput` node of a placed comp, by UUID, with the port it
-/// declares on the node placing the stream.
+/// declares on the node placing the comp.
 pub(crate) struct PortsAPlacedCompDeclares {
     port_of_each_interface_node: Vec<(Uuid, PlacedCompPortDirection, String)>,
 }
@@ -175,10 +175,10 @@ pub(crate) fn each_end_on_a_placing_node_renamed<Refusal>(
     Ok(())
 }
 
-/// Each link end, at any depth of `value`, on a node placing a stream, its port named by the
-/// UUID of the interface node declaring it in the ports `ports_of` reads the node's stream to
+/// Each link end, at any depth of `value`, on a node placing a comp, its port named by the
+/// UUID of the interface node declaring it in the ports `ports_of` reads the node's comp to
 /// declare; a port no interface node declares is left as it is. The placing nodes are those
-/// `value` holds and `placing_nodes_beside`, each by its UUID with the stream it holds.
+/// `value` holds and `placing_nodes_beside`, each by its UUID with the comp it holds.
 #[cfg(feature = "history")]
 pub(crate) fn each_link_onto_a_placed_comp_named_by_its_interface_node(
     value: &mut Value,
@@ -380,7 +380,7 @@ pub(crate) fn with_the_nodes_and_links_of_the_level<Made>(
 }
 
 /// The refusal of a link end on the node `placing_node` naming, by its UUID, the interface node
-/// `interface_node` its stream does not hold.
+/// `interface_node` its comp does not hold.
 pub(crate) fn the_refusal_of_an_interface_node_the_placed_comp_does_not_hold(
     placing_node: &Map<String, Value>,
     direction: PlacedCompPortDirection,

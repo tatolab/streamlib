@@ -17,7 +17,7 @@ use super::input_value_set_tests::the_input_named;
 use super::*;
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
-/// How long a write on a playing stream may take to reach a viewer of the output.
+/// How long a write on a playing project may take to reach a viewer of the output.
 const ARRIVES_WITHIN: Duration = Duration::from_secs(10);
 
 /// The UUID the graph document gives its `deck`.
@@ -31,7 +31,7 @@ fn a_project_whose_comp_holds_the_deck() -> ProjectWithGraphDocuments {
     ]))
 }
 
-/// A project bringing the view `deck`, whose stream `main` holds `nodes`.
+/// A project bringing the view `deck`, whose comp `main` holds `nodes`.
 fn a_project_bringing_the_deck_whose_comp_holds(nodes: Value) -> ProjectWithGraphDocuments {
     let project = ProjectWithGraphDocuments::holding(json!({
         "comp": "main", "nodes": nodes, "links": [],

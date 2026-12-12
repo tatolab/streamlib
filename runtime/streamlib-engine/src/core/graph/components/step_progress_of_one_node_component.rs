@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use streamlib_ipc_types::HelperProcessStepProgressBoardEntry;
 
-/// What one node has done in its stream's steps: its entry on the step ledger
+/// What one node has done in its project's steps: its entry on the step ledger
 /// the step coordinator reads before it closes a step.
 #[derive(Debug, Default)]
 pub struct StepProgressOfOneNode {
@@ -83,7 +83,7 @@ impl StepProgressOfOneNode {
     }
 
     /// Note that this node runs its own callbacks (execution = manual) and
-    /// stands inside the step barrier, so its stream's clock never steps.
+    /// stands inside the step barrier, so its project's clock never steps.
     pub fn note_it_paces_its_own_callbacks(&self) {
         self.paces_its_own_callbacks.store(true, Ordering::Release);
     }

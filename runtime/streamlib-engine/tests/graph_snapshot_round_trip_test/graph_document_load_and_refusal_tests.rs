@@ -90,7 +90,7 @@ fn a_graph_document_saved_from_a_running_comp_loads_back_as_the_same_graph() {
     );
     assert_eq!(
         rendered_second["project_id"], "built-in-code",
-        "a stream built in code renders its own name, and a load of it keeps that name"
+        "a project built in code renders its own name, and a load of it keeps that name"
     );
 }
 
@@ -122,7 +122,7 @@ fn a_loaded_project_is_keyed_by_the_cast_of_the_name_its_load_gives_and_one_cast
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
-    let stream = load(
+    let project = load(
         &runner,
         project_directory.path(),
         serde_json::json!({
@@ -131,19 +131,19 @@ fn a_loaded_project_is_keyed_by_the_cast_of_the_name_its_load_gives_and_one_cast
         }),
     )
     .expect("the graph loads");
-    assert_eq!(the_graph_document_of(&stream)["project_id"], "my-stream");
-    assert_eq!(runner.ids_of_the_loaded_projects(), ["my-stream"]);
+    assert_eq!(the_graph_document_of(&project)["project_id"], "my-project");
+    assert_eq!(runner.ids_of_the_loaded_projects(), ["my-project"]);
     assert!(
         Arc::ptr_eq(
             &runner
-                .loaded_project_of_the_id("my-stream")
+                .loaded_project_of_the_id("my-project")
                 .expect("a lookup takes the project id"),
-            &stream
+            &project
         ),
-        "a lookup by the id the name cast to finds the stream"
+        "a lookup by the id the name cast to finds the project"
     );
     assert!(
-        runner.loaded_project_of_the_id("My Stream").is_err(),
+        runner.loaded_project_of_the_id("My Project").is_err(),
         "a lookup matches the id exactly and never casts what it is given"
     );
 
@@ -156,14 +156,14 @@ fn a_loaded_project_is_keyed_by_the_cast_of_the_name_its_load_gives_and_one_cast
                 "nodes": [{"name": "camera", "type": camera.as_str()}]
             }),
         ),
-        "a stream name casting to nothing is refused",
+        "a project name casting to nothing is refused",
     )
     .to_string();
     assert!(
         refusal.contains("cannot load the project `!!!`"),
         "{refusal}"
     );
-    assert_eq!(runner.ids_of_the_loaded_projects(), ["my-stream"]);
+    assert_eq!(runner.ids_of_the_loaded_projects(), ["my-project"]);
 }
 
 /// A project name already loaded is refused naming where the first project came
@@ -206,7 +206,7 @@ fn a_project_id_already_loaded_is_refused_naming_where_the_first_came_from() {
     assert!(refusal.contains("`main`"), "{refusal}");
     assert!(
         refusal.contains(&first_project_directory.path().display().to_string()),
-        "the refusal must name where the first stream came from: {refusal}"
+        "the refusal must name where the first project came from: {refusal}"
     );
     assert!(refusal.contains("at_project_location"), "{refusal}");
     assert_eq!(runner.ids_of_the_loaded_projects(), ["main"]);
@@ -311,12 +311,12 @@ fn an_unresolved_node_renders_under_the_requested_path_and_refuses_to_load() {
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
-    let stream = an_empty_project_loaded_into(&runner, project_directory.path(), "main");
-    let _ = stream.add_node(NodeSpec::new(
+    let project = an_empty_project_loaded_into(&runner, project_directory.path(), "main");
+    let _ = project.add_node(NodeSpec::new(
         NodeClassImportPath::new(UNRESOLVED).unwrap(),
         serde_json::json!({}),
     ));
-    let rendered = the_graph_document_of(&stream);
+    let rendered = the_graph_document_of(&project);
     assert_eq!(rendered["nodes"][0]["type"], UNRESOLVED);
 
     let reloading_runner = Runner::new().unwrap();
@@ -371,7 +371,7 @@ fn a_load_refused_at_a_link_adds_no_project() {
     );
     assert!(
         runner.ids_of_the_loaded_projects().is_empty(),
-        "a load refused at a link added a stream"
+        "a load refused at a link added a project"
     );
     load(
         &runner,
@@ -397,7 +397,7 @@ fn a_projects_clock_loads_renders_and_loads_back() {
     });
 
     let first_runner = Runner::new().unwrap();
-    let first = load(&first_runner, project_directory.path(), graph).expect("the stream loads");
+    let first = load(&first_runner, project_directory.path(), graph).expect("the project loads");
     let rendered = the_graph_document_of(&first);
     assert_eq!(
         rendered["clock"],
@@ -417,7 +417,7 @@ fn a_stream_on_real_time_renders_no_clock_key() {
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
-    let stream = load(
+    let project = load(
         &runner,
         project_directory.path(),
         serde_json::json!({
@@ -425,8 +425,8 @@ fn a_stream_on_real_time_renders_no_clock_key() {
             "nodes": [{"name": "source", "type": source.as_str()}],
         }),
     )
-    .expect("the stream loads");
-    assert!(the_graph_document_of(&stream).get("clock").is_none());
+    .expect("the project loads");
+    assert!(the_graph_document_of(&project).get("clock").is_none());
 }
 
 #[test]
@@ -455,7 +455,7 @@ fn a_clock_this_runtime_does_not_run_is_refused_at_load_naming_the_project() {
         );
         assert!(
             refusal.to_string().contains("`warped`"),
-            "{refusal} names the stream"
+            "{refusal} names the project"
         );
     }
 }

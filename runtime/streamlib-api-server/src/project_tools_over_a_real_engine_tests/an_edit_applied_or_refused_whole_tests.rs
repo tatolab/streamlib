@@ -12,8 +12,8 @@ const GAIN_NODE_UUID: &str = "5e5e5e5e-5e5e-4e5e-8e5e-5e5e5e5e5e5e";
 const SETTER_INSIDE_NODE_UUID: &str = "4d4d4d4d-4d4d-4d4d-8d4d-4d4d4d4d4d4d";
 
 impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
-    /// Assert the graph document of `project`'s stream `main`, read with what it places, equals
-    /// the running graph of the loaded stream `project_id`, after the edit `edit`.
+    /// Assert the graph document of `project`'s comp `main`, read with what it places, equals
+    /// the running graph of the loaded comp `project_id`, after the edit `edit`.
     fn assert_mains_document_equals_its_running_graph_after(
         &self,
         project: &ProjectWithGraphDocuments,
@@ -23,8 +23,8 @@ impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
         self.assert_the_document_equals_the_running_graph_after(project, "main", project_id, edit);
     }
 
-    /// Assert the graph document of `project`'s stream `comp_name`, read with what it places,
-    /// equals the running graph of its loaded stream `project_id`, after the edit `edit`.
+    /// Assert the graph document of `project`'s comp `comp_name`, read with what it places,
+    /// equals the running graph of its loaded comp `project_id`, after the edit `edit`.
     fn assert_the_document_equals_the_running_graph_after(
         &self,
         project: &ProjectWithGraphDocuments,
@@ -285,7 +285,7 @@ async fn an_unlock_the_running_graph_refuses_is_refused_whole() {
 /// which carries `zeta`'s link onto the renamed port too: `zeta`'s running graph takes it in the
 /// same transaction, and its document equals its running graph.
 ///
-/// Mental-revert: bringing a stream the transaction does not name to its live graph as drawn,
+/// Mental-revert: bringing a comp the transaction does not name to its live graph as drawn,
 /// not to its graph as the carry staged it, leaves `zeta` running its link onto the old port
 /// name while its document holds the new one.
 #[tokio::test(flavor = "multi_thread")]
@@ -360,7 +360,7 @@ async fn a_link_carried_onto_a_renamed_port_reaches_a_comp_the_transaction_does_
         &project,
         "zeta",
         &zeta_id,
-        "a port of a stream it places renamed from another stream",
+        "a port of a comp it places renamed from another comp",
     );
     engine.assert_mains_document_equals_its_running_graph_after(
         &project,

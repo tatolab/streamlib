@@ -42,8 +42,8 @@ fn a_project_whose_main_comp_holds_a_float_input(linked: bool) -> ProjectWithGra
 }
 
 /// The `set_node_input_value` operation setting `input` of `warmth_base` in `stream` to `value`.
-pub(super) fn set_on_warmth_base(stream: Uuid, input: &str, value: Value) -> Value {
-    json!({ "operation": "set_node_input_value", "comp": stream,
+pub(super) fn set_on_warmth_base(comp: Uuid, input: &str, value: Value) -> Value {
+    json!({ "operation": "set_node_input_value", "comp": comp,
             "node": WARMTH_BASE_NODE_UUID, "input": input, "value": value })
 }
 
@@ -58,7 +58,7 @@ async fn a_cleared_graph_input_value_stays_cleared_and_a_transact_clearing_it_re
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_comp_holds_a_float_input(false);
     let project_id = engine.a_comp_loaded_from_its_graph_document(&project, "main");
-    let stream = project.comp_asset_of("main");
+    let comp = project.comp_asset_of("main");
     let transact = |operations: Value| {
         tool_call_result(
             engine.operations_on_the_loaded_projects(),
@@ -70,7 +70,7 @@ async fn a_cleared_graph_input_value_stays_cleared_and_a_transact_clearing_it_re
     let set = the_node_named(&engine.the_live_graph_of(&project_id), "warmth_base");
     assert_eq!(set["input_values"]["value"], json!(0.1), "{set}");
 
-    tool_answer(&transact(json!([set_on_warmth_base(stream, "value", Value::Null)])).await)
+    tool_answer(&transact(json!([set_on_warmth_base(comp, "value", Value::Null)])).await)
         .expect("the value is cleared");
     let cleared = the_node_named(&engine.the_live_graph_of(&project_id), "warmth_base");
     assert!(cleared["input_values"].get("value").is_none(), "{cleared}");
@@ -78,9 +78,9 @@ async fn a_cleared_graph_input_value_stays_cleared_and_a_transact_clearing_it_re
     let string = json!({ "type": "string" });
     tool_answer(
         &transact(json!([
-            set_on_warmth_base(stream, "value", Value::Null),
-            set_on_warmth_base(stream, "range", Value::Null),
-            set_on_warmth_base(stream, "pin_type", string.clone()),
+            set_on_warmth_base(comp, "value", Value::Null),
+            set_on_warmth_base(comp, "range", Value::Null),
+            set_on_warmth_base(comp, "pin_type", string.clone()),
         ]))
         .await,
     )
@@ -103,15 +103,15 @@ async fn a_graph_input_choosing_a_type_a_client_does_not_write_is_refused_for_th
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_comp_holds_a_float_input(false);
     engine.a_comp_loaded_from_its_graph_document(&project, "main");
-    let stream = project.comp_asset_of("main");
+    let comp = project.comp_asset_of("main");
 
     let refusal = tool_answer(
         &tool_call_result(
             engine.operations_on_the_loaded_projects(),
             "transact",
             json!({ "author": an_agent_named("alice"), "operations": [
-                set_on_warmth_base(stream, "value", Value::Null),
-                set_on_warmth_base(stream, "pin_type", json!({ "type": "texture" })),
+                set_on_warmth_base(comp, "value", Value::Null),
+                set_on_warmth_base(comp, "pin_type", json!({ "type": "texture" })),
             ] }),
         )
         .await,
@@ -138,16 +138,16 @@ async fn a_linked_graph_input_retyped_with_its_value_cleared_is_refused_naming_t
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_comp_holds_a_float_input(true);
     let project_id = engine.a_comp_loaded_from_its_graph_document(&project, "main");
-    let stream = project.comp_asset_of("main");
+    let comp = project.comp_asset_of("main");
 
     let refusal = tool_answer(
         &tool_call_result(
             engine.operations_on_the_loaded_projects(),
             "transact",
             json!({ "author": an_agent_named("alice"), "operations": [
-                set_on_warmth_base(stream, "value", Value::Null),
-                set_on_warmth_base(stream, "range", Value::Null),
-                set_on_warmth_base(stream, "pin_type", json!({ "type": "string" })),
+                set_on_warmth_base(comp, "value", Value::Null),
+                set_on_warmth_base(comp, "range", Value::Null),
+                set_on_warmth_base(comp, "pin_type", json!({ "type": "string" })),
             ] }),
         )
         .await,
@@ -164,7 +164,7 @@ async fn a_linked_graph_input_retyped_with_its_value_cleared_is_refused_naming_t
     );
 }
 
-/// A project whose stream `main` holds the `GraphInput` `warmth_base` of `pin_type`, saving
+/// A project whose comp `main` holds the `GraphInput` `warmth_base` of `pin_type`, saving
 /// `value` with the settings `annotations`, by [`WARMTH_BASE_NODE_UUID`], the built-in
 /// conversions registered.
 pub(super) fn a_project_whose_main_comp_holds_an_input_saving(
@@ -233,12 +233,12 @@ async fn a_float_input_choosing_an_integer_casts_its_saved_value_and_one_undo_pu
         json!({ "range": [0, 1] }),
     );
     let project_id = engine.a_comp_loaded_from_its_graph_document(&project, "main");
-    let stream = project.comp_asset_of("main");
+    let comp = project.comp_asset_of("main");
 
     let retyped = transact_by_alice(
         &engine,
         json!([set_on_warmth_base(
-            stream,
+            comp,
             "pin_type",
             json!({ "type": "integer" })
         )]),
@@ -288,12 +288,12 @@ async fn an_integer_input_choosing_a_float_saves_the_same_value_as_a_float() {
         json!({}),
     );
     let project_id = engine.a_comp_loaded_from_its_graph_document(&project, "main");
-    let stream = project.comp_asset_of("main");
+    let comp = project.comp_asset_of("main");
 
     let retyped = transact_by_alice(
         &engine,
         json!([set_on_warmth_base(
-            stream,
+            comp,
             "pin_type",
             json!({ "type": "float" })
         )]),
@@ -322,12 +322,12 @@ async fn a_value_cast_by_a_retype_is_held_within_the_inputs_range() {
         json!({ "range": [0.5, 1] }),
     );
     let project_id = engine.a_comp_loaded_from_its_graph_document(&project, "main");
-    let stream = project.comp_asset_of("main");
+    let comp = project.comp_asset_of("main");
 
     let retyped = transact_by_alice(
         &engine,
         json!([set_on_warmth_base(
-            stream,
+            comp,
             "pin_type",
             json!({ "type": "integer" })
         )]),
@@ -349,12 +349,12 @@ async fn a_retype_no_conversion_reaches_gives_way_to_the_default_saying_why() {
         json!({}),
     );
     let project_id = engine.a_comp_loaded_from_its_graph_document(&project, "main");
-    let stream = project.comp_asset_of("main");
+    let comp = project.comp_asset_of("main");
 
     let retyped = transact_by_alice(
         &engine,
         json!([set_on_warmth_base(
-            stream,
+            comp,
             "pin_type",
             json!({ "type": "string" })
         )]),
@@ -416,12 +416,12 @@ async fn a_retype_only_a_modules_conversion_reaches_gives_way_to_the_default_nam
     );
     let project_id = engine.a_comp_loaded_from_its_graph_document(&project, "main");
     a_projects_float_to_string_conversion(&engine, &project_id, "nodes.format:LevelAsText");
-    let stream = project.comp_asset_of("main");
+    let comp = project.comp_asset_of("main");
 
     let retyped = transact_by_alice(
         &engine,
         json!([set_on_warmth_base(
-            stream,
+            comp,
             "pin_type",
             json!({ "type": "string" })
         )]),
@@ -449,7 +449,7 @@ async fn a_retype_only_a_modules_conversion_reaches_gives_way_to_the_default_nam
     );
 }
 
-/// The stream `project_id` casting a saved value through each function node conversion it
+/// The project `project_id` casting a saved value through each function node conversion it
 /// describes from now on with `cast`, standing in for its body's one run outside a project: a cast
 /// that starts a process, as the body's does.
 pub(super) fn a_function_node_conversions_body_standing_in_as(
@@ -485,7 +485,7 @@ pub(super) fn as_a_percentage(value: &Value) -> std::result::Result<Value, Saved
 #[tokio::test(flavor = "multi_thread")]
 #[cfg_attr(
     not(feature = "hardware-tests"),
-    ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
 )]
 async fn a_transact_retyping_a_running_graph_input_saves_its_new_value_and_the_next_set_takes() {
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
@@ -495,7 +495,7 @@ async fn a_transact_retyping_a_running_graph_input_saves_its_new_value_and_the_n
         json!({}),
     );
     let project_id = engine.a_comp_started_from_its_graph_document(&project, "main");
-    let stream = project.comp_asset_of("main");
+    let comp = project.comp_asset_of("main");
     let answered_within_a_minute = |operations: Value| {
         tokio::time::timeout(
             std::time::Duration::from_secs(60),
@@ -504,8 +504,8 @@ async fn a_transact_retyping_a_running_graph_input_saves_its_new_value_and_the_n
     };
 
     let retyped = answered_within_a_minute(json!([
-        set_on_warmth_base(stream, "pin_type", json!({ "type": "string" })),
-        set_on_warmth_base(stream, "value", json!("x")),
+        set_on_warmth_base(comp, "pin_type", json!({ "type": "string" })),
+        set_on_warmth_base(comp, "value", json!("x")),
     ]))
     .await
     .expect("the transaction answers");
@@ -515,7 +515,7 @@ async fn a_transact_retyping_a_running_graph_input_saves_its_new_value_and_the_n
         (json!("x"), json!("x"), json!({ "type": "string" }))
     );
 
-    answered_within_a_minute(json!([set_on_warmth_base(stream, "value", json!("y"))]))
+    answered_within_a_minute(json!([set_on_warmth_base(comp, "value", json!("y"))]))
         .await
         .expect("the next transaction answers")
         .expect("the next value is set");
@@ -537,12 +537,12 @@ async fn a_retype_only_a_function_node_conversion_reaches_saves_what_its_body_gi
     let project_id = engine.a_comp_loaded_from_its_graph_document(&project, "main");
     a_function_node_conversions_body_standing_in_as(&engine, &project_id, as_a_percentage);
     a_projects_float_to_string_conversion(&engine, &project_id, "nodes.format:LevelAsPercent");
-    let stream = project.comp_asset_of("main");
+    let comp = project.comp_asset_of("main");
 
     let retyped = transact_by_alice(
         &engine,
         json!([set_on_warmth_base(
-            stream,
+            comp,
             "pin_type",
             json!({ "type": "string" })
         )]),
@@ -594,12 +594,12 @@ async fn a_function_node_conversion_that_cannot_run_out_of_project_gives_way_to_
         ))
     });
     a_projects_float_to_string_conversion(&engine, &project_id, "nodes.format:LevelAsPercent");
-    let stream = project.comp_asset_of("main");
+    let comp = project.comp_asset_of("main");
 
     let retyped = transact_by_alice(
         &engine,
         json!([set_on_warmth_base(
-            stream,
+            comp,
             "pin_type",
             json!({ "type": "string" })
         )]),
@@ -638,12 +638,12 @@ async fn a_retype_two_conversions_reach_gives_way_to_the_default_naming_both() {
     for node_type in ["nodes.format:LevelAsText", "nodes.format:LevelAsPercent"] {
         a_projects_float_to_string_conversion(&engine, &project_id, node_type);
     }
-    let stream = project.comp_asset_of("main");
+    let comp = project.comp_asset_of("main");
 
     let retyped = transact_by_alice(
         &engine,
         json!([set_on_warmth_base(
-            stream,
+            comp,
             "pin_type",
             json!({ "type": "string" })
         )]),
@@ -674,13 +674,13 @@ async fn a_retype_refused_partway_leaves_the_type_the_value_and_the_history_as_t
         json!({ "range": [0, 1] }),
     );
     let project_id = engine.a_comp_loaded_from_its_graph_document(&project, "main");
-    let stream = project.comp_asset_of("main");
+    let comp = project.comp_asset_of("main");
     let document_before = project.the_graph_document_of("main");
 
     let refusal = transact_by_alice(
         &engine,
         json!([set_on_warmth_base(
-            stream,
+            comp,
             "pin_type",
             json!({ "type": "string" })
         )]),

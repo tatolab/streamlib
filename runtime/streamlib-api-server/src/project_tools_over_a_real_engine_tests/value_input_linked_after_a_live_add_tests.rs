@@ -107,14 +107,14 @@ async fn a_value_input_of_a_node_added_while_playing_takes_a_link_made_later() {
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_comp_holds_a_level_writer();
     engine.playing(&project).await;
-    let stream = project.comp_asset_of("main");
+    let comp = project.comp_asset_of("main");
     let project_id = project.project_id_of("main");
 
     transact_by_alice(
         &engine,
-        json!([{ "operation": "add_node", "comp": stream, "name": "reader", "as": "reader",
+        json!([{ "operation": "add_node", "comp": comp, "name": "reader", "as": "reader",
                  "type": ProjectToolsTestLevelReader::node_class_import_path().as_str() },
-               { "operation": "set_node_input_value", "comp": stream, "node": "reader",
+               { "operation": "set_node_input_value", "comp": comp, "node": "reader",
                  "input": "level", "value": THE_LEVEL_HELD_UNLINKED }]),
     )
     .await
@@ -127,7 +127,7 @@ async fn a_value_input_of_a_node_added_while_playing_takes_a_link_made_later() {
 
     transact_by_alice(
         &engine,
-        json!([{ "operation": "connect", "comp": stream,
+        json!([{ "operation": "connect", "comp": comp,
                  "source": { "node": writer, "port": "level" },
                  "target": { "node": reader, "port": "level" } }]),
     )

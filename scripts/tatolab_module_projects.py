@@ -9,7 +9,7 @@ import copies whole into `imports/<folder>/`: the project file, the module's REA
 license files, its top-level comps, and every wheel the release built for it under `wheels/`, which its
 `pyproject.toml` declares as uv path sources, one per platform, so a project importing it
 syncs with no Rust toolchain and no index serving the module. The catalog,
-`catalog/v1.json`, lists each archive with its SHA-256, the `@node`s and `@stream`s it
+`catalog/v1.json`, lists each archive with its SHA-256, the `@node`s and `@project`s it
 brings, read by the `tatolab.sdk` listing the runtime runs, never by parsing source here,
 under `platforms` each machine a wheel of it installs on, left out when its one wheel is
 pure, so an app can say a module brings nothing on a machine its wheels leave out, and under

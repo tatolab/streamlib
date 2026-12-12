@@ -17,7 +17,7 @@ use crate::core::pubsub::{Event, EventListener, RuntimeEvent};
 
 use crate::core::runtime::RuntimeStatus;
 
-/// Listener, subscribed to one stream's topic, that compiles that stream's graph when it changes,
+/// Listener, subscribed to one comp's topic, that compiles that comp's graph when it changes,
 /// and makes a failed node of it anew in place: at once when an input of it changes, and after a
 /// wait, doubling with each failure, when its cause lies outside the graph.
 pub(crate) struct GraphChangeListener {
@@ -47,7 +47,7 @@ impl GraphChangeListener {
     }
 
     /// Make the node `node_run_id` anew once its cause may have passed, when it failed for a
-    /// cause the runtime retries while the stream is started: after the wait its failures so far
+    /// cause the runtime retries while the project is started: after the wait its failures so far
     /// earn, unless it was made anew meanwhile.
     fn make_anew_after_a_wait_when_the_runtime_retries(&self, node_run_id: &NodeRunId) {
         let Some(state) = self

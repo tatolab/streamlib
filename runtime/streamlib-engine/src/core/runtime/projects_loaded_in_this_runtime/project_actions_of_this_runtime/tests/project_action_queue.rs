@@ -17,7 +17,7 @@ fn an_action_whose_body_panics_is_recorded_failed_and_its_projects_next_action_r
         state: ProjectLifecycleActionState::Queued,
         step: None,
         venv_sync: None,
-        streams: Vec::new(),
+        comps: Vec::new(),
         failed_because: None,
     };
     let panicking = queue_of_each_project.queue_the_project_action(
@@ -224,7 +224,7 @@ fn a_running_close_or_removal_refuses_its_cancel_and_a_running_load_takes_it() {
         state: ProjectLifecycleActionState::InProgress,
         step: None,
         venv_sync: None,
-        streams: Vec::new(),
+        comps: Vec::new(),
         failed_because: None,
     };
 
@@ -282,9 +282,9 @@ fn a_fresh_runtime_finishes_the_marks_a_crash_left_in_order_before_it_queues_its
     );
     assert_eq!(
         reload
-            .streams
+            .comps
             .iter()
-            .map(|stream| (stream.project_id.clone(), stream.state))
+            .map(|loaded_project| (loaded_project.project_id.clone(), loaded_project.state))
             .collect::<Vec<_>>(),
         [(
             running.project_id.clone(),

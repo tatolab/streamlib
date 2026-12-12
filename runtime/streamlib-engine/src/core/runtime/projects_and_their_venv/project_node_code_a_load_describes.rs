@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 /// The content hash of every file a load describes a project's node types from — its Python
 /// sources, its dependency files and its views' manifests — so a reload tells whether any of
-/// them changed since a stream's load.
+/// them changed since a project's load.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::core::runtime) struct ProjectNodeCodeContentHash(u64);
 

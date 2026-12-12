@@ -13,10 +13,10 @@ name: CI
 #                              skipped on a pull request that changes no path the
 #                              workspace's Rust build reads; the loom models,
 #                              doctests and test-root suites run off pull requests
-#   Integration test (Linux)   real streams on a real `tatolabd`: builds the
+#   Integration test (Linux)   real projects on a real `tatolabd`: builds the
 #                              runtime binaries those tests drive (a test fixture,
-#                              never shipped), then the stream package, wheel and
-#                              end-to-end stream tests; nightly on `main`
+#                              never shipped), then the project package, wheel and
+#                              end-to-end project tests; nightly on `main`
 #   Build (macOS)              the Apple path compiles, is lint-clean and its test
 #                              suites pass; merge queue and `main`
 #   Integration test (macOS)   the same end-to-end tests on macOS; nightly on
@@ -488,8 +488,8 @@ jobs:
   # The runtime unit — `tatolabd`, `tatolab`, and the lend a node
   # interpreter borrows `tatolab.runtime` from — and every suite that runs on
   # it: the wheel's own, the integration suite (one `tatolabd` per test, each
-  # fixture stream loaded with `tatolab open` and driven over its local API, on
-  # the lavapipe the unit carries) and a scaffolded stream; nightly on `main`
+  # fixture project loaded with `tatolab open` and driven over its local API, on
+  # the lavapipe the unit carries) and a scaffolded project; nightly on `main`
   # and on a manual dispatch only.
   integration-test-linux:
     name: Integration test (Linux)
@@ -664,7 +664,7 @@ jobs:
           .venv/bin/python -m pytest tests/ -v -m "not requires_gpu"
 
       # The Core Nodes project: each node's group, description and Slang
-      # signature, and each of its streams against the nodes it brings.
+      # signature, and each of its projects against the nodes it brings.
       - name: tatolab-core-nodes suite
         working-directory: packages/tatolab-core-nodes
         run: |
@@ -1126,7 +1126,7 @@ jobs:
 
   # The aarch64-apple-darwin runtime unit, in debug, and every suite that runs
   # on it: the wheel's stub and Python suite on this binary, a scaffolded
-  # stream on the Vulkan driver the lend carries, the integration suite's
+  # project on the Vulkan driver the lend carries, the integration suite's
   # GPU-free half, the extension, whose clock is read per platform, and the
   # stream suite on this floor. A stock Mac has no Vulkan driver and neither
   # does the runner image, so a stream that runs here ran on the MoltenVK
@@ -1271,12 +1271,12 @@ jobs:
           PYTHONPATH="$GITHUB_WORKSPACE/target/tatolab-runtime/lib/tatolab/lend" \
             .venv/bin/python -m pytest tests/ -v -m "not requires_gpu"
 
-      - name: The scaffolded stream runs on the driver the lend carries
+      - name: The scaffolded project runs on the driver the lend carries
         run: |
           bash scripts/check_scaffolded_project_runs_on_the_driver_the_macos_lend_carries.sh \
             "$GITHUB_WORKSPACE/target/tatolab-runtime" "$RUNNER_TEMP/tatolab-sdk-dist"
 
-      # A stream's venv exactly as a third party's holds the extension:
+      # A project's venv exactly as a third party's holds the extension:
       # `tatolab-sdk` and the extension, and no engine. Its tests wire the
       # test pattern to the publisher and the publisher to the H.264 and Opus
       # nodes, so the venv holds those three modules too.

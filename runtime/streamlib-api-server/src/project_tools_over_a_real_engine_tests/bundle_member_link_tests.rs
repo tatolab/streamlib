@@ -109,9 +109,9 @@ fn a_project_whose_main_comp_holds_a_sensor_and_a_meter(links: Value) -> Project
 }
 
 /// The link from member `member` of the sensor's reading into the meter's level, in `stream`.
-fn the_link_from_the_member(stream: &Value, member: &str) -> Value {
+fn the_link_from_the_member(comp: &Value, member: &str) -> Value {
     json!({
-        "comp": stream,
+        "comp": comp,
         "source": { "node": SENSOR_UUID, "port": "reading", "member": member },
         "target": { "node": METER_UUID, "port": "level" },
     })
@@ -124,13 +124,13 @@ async fn each_member_of_a_placed_bundle_output_is_a_candidate_checked_as_check_l
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_comp_holds_a_sensor_and_a_meter(json!([]));
     engine.a_comp_loaded_from_its_graph_document(&project, "main");
-    let stream = json!(project.comp_asset_of("main"));
+    let comp = json!(project.comp_asset_of("main"));
 
     let answer = engine
         .the_answer_or_the_refusal_of(
             "check_link_candidates",
             json!({
-                "comp": stream,
+                "comp": comp,
                 "from": { "input": { "node": METER_UUID, "port": "level" } },
                 "among": "placed_ports",
                 "include_refused": true,
@@ -165,7 +165,7 @@ async fn each_member_of_a_placed_bundle_output_is_a_candidate_checked_as_check_l
         .zip(["level", "label"])
     {
         let checked = engine
-            .the_answer_or_the_refusal_of("check_link", the_link_from_the_member(&stream, member))
+            .the_answer_or_the_refusal_of("check_link", the_link_from_the_member(&comp, member))
             .await
             .expect("check_link answers");
         assert_eq!(candidate["check"], checked, "{member}");
@@ -179,9 +179,9 @@ async fn a_member_the_bundle_does_not_hold_is_refused_naming_the_members_it_has(
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_comp_holds_a_sensor_and_a_meter(json!([]));
     engine.a_comp_loaded_from_its_graph_document(&project, "main");
-    let stream = json!(project.comp_asset_of("main"));
+    let comp = json!(project.comp_asset_of("main"));
 
-    let mut connect = the_link_from_the_member(&stream, "depth");
+    let mut connect = the_link_from_the_member(&comp, "depth");
     connect["author"] = an_agent_named("alice");
     let refusal = engine
         .the_answer_or_the_refusal_of("connect", connect)
@@ -232,13 +232,13 @@ async fn each_member_of_a_placed_bundle_input_is_a_candidate_checked_as_check_li
         json!([]),
     );
     engine.a_comp_loaded_from_its_graph_document(&project, "main");
-    let stream = json!(project.comp_asset_of("main"));
+    let comp = json!(project.comp_asset_of("main"));
 
     let answer = engine
         .the_answer_or_the_refusal_of(
             "check_link_candidates",
             json!({
-                "comp": stream,
+                "comp": comp,
                 "from": { "output": { "node": DIAL_UUID, "port": "level" } },
                 "among": "placed_ports",
                 "include_refused": true,
@@ -276,7 +276,7 @@ async fn each_member_of_a_placed_bundle_input_is_a_candidate_checked_as_check_li
             .the_answer_or_the_refusal_of(
                 "check_link",
                 json!({
-                    "comp": stream,
+                    "comp": comp,
                     "source": { "node": DIAL_UUID, "port": "level" },
                     "target": { "node": PANEL_UUID, "port": "reading", "member": candidate["end"]["member"] },
                 }),

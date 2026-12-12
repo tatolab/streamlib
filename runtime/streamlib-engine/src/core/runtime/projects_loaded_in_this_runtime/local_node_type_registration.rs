@@ -48,17 +48,17 @@ mod tests {
         let project_directory =
             a_temporary_directory_at_owner_only_mode().expect("a project directory");
         let runner = Runner::new().unwrap();
-        let stream = runner
+        let project = runner
             .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
                 project_directory.path(),
                 "main",
             ))
             .unwrap();
-        let source_type = stream
+        let source_type = project
             .add_local::<AddLocalSource::Node>(serde_json::json!({}))
             .unwrap();
 
-        let refusal = stream
+        let refusal = project
             .add_node(
                 NodeSpec::new(source_type.clone(), serde_json::json!({"frame_width": 640}))
                     .with_display_name("front"),

@@ -41,7 +41,7 @@ pub struct SampleProjectTheRuntimeUnitCarries {
     pub listed: SampleProjectListed,
     /// Its project file as the sample writes it.
     pub project_file: TatolabProjectFile,
-    /// The UUID of its `comps/main.comp.json` stream asset.
+    /// The UUID of its `comps/main.comp.json` comp asset.
     pub main_comp_asset: Uuid,
 }
 

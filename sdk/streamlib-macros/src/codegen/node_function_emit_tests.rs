@@ -129,7 +129,7 @@ fn each_value_input_is_declared_on_the_descriptor_with_its_default() {
 }
 
 /// A value input chosen from its options is declared a Menu of them, and one choosing a bundle
-/// its stream declares is declared that choice, each checked against the type it holds.
+/// its project declares is declared that choice, each checked against the type it holds.
 ///
 /// Mental-revert: declaring each by its type alone serves `format` as a plain String and
 /// `bundle_type` as a choice of any pin type.

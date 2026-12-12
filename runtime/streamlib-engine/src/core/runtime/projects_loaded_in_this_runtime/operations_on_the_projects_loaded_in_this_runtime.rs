@@ -57,7 +57,7 @@ pub trait OperationsOnTheProjectsLoadedInThisRuntime: Send + Sync {
     /// order an unset `device_id` picks from.
     fn list_video_capture_devices(&self) -> Result<ListVideoCaptureDevicesToolResult>;
 
-    /// The operations on the loaded stream `project_id` names. Refused with
+    /// The operations on the loaded project `project_id` names. Refused with
     /// [`Error::NotFound`](crate::core::error::Error::NotFound) naming the loaded projects when it is not loaded.
     fn runtime_operations_of_the_project_a_call_names(
         &self,
@@ -72,13 +72,13 @@ pub trait OperationsOnTheProjectsLoadedInThisRuntime: Send + Sync {
         project_id: &str,
     ) -> Result<LoadedProjectIdentity>;
 
-    /// The node types the stream `project_id` names resolves: a loaded stream's
+    /// The node types the project `project_id` names resolves: a loaded project's
     /// native ones, the views its project brings and the ones described in its
-    /// own interpreter; a stream this runtime lists and has not loaded, held
+    /// own interpreter; a project this runtime lists and has not loaded, held
     /// from its graph document alone, the native ones and the views its project
     /// brings, as none of its node code is read. Refused with
     /// [`Error::NotFound`](crate::core::error::Error::NotFound) naming the
-    /// loaded and the recorded streams for a stream this runtime does not hold.
+    /// loaded and the recorded projects for a project this runtime does not hold.
     fn node_catalog_of_the_comp_a_call_names(
         &self,
         project_id: &str,
@@ -93,7 +93,7 @@ pub trait OperationsOnTheProjectsLoadedInThisRuntime: Send + Sync {
     ) -> Result<Vec<NodeDescriptor>>;
 
     /// The node types installed modules declare in the `tatolab.nodes`
-    /// entry points of the loaded stream `project_id` names, each with the
+    /// entry points of the loaded project `project_id` names, each with the
     /// distribution declaring it, with the same
     /// [`Error::NotFound`](crate::core::error::Error::NotFound) refusal.
     fn node_types_installed_modules_declare_in_the_comp_a_call_names(
@@ -110,10 +110,10 @@ pub trait OperationsOnTheProjectsLoadedInThisRuntime: Send + Sync {
     ) -> Result<Arc<[PinConversion]>>;
 
     /// Run the project's graph generator `generator` over `promoted_settings` as a fragment
-    /// named `fragment_name`, or its own name, in the own interpreter of the loaded stream
+    /// named `fragment_name`, or its own name, in the own interpreter of the loaded comp
     /// `project_id` names, answering the fragment node it is stored as, its nodes and links by
     /// name; refused with the project's own traceback, and as
-    /// [`Error::NotFound`](crate::core::error::Error::NotFound) for a stream not loaded.
+    /// [`Error::NotFound`](crate::core::error::Error::NotFound) for a project not loaded.
     fn run_a_graph_generator_in_the_interpreter_of_the_comp_a_call_names(
         &self,
         project_id: &str,

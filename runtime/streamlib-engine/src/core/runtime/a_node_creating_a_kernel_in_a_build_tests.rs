@@ -23,13 +23,13 @@ use crate::core::runtime::a_project_of_one_node_for_a_test::{
 #[serial]
 #[cfg_attr(
     not(feature = "hardware-tests"),
-    ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
 )]
 fn a_build_creates_a_kernel_through_its_nodes_context_and_a_frame_is_refused_one() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let node_type = the_node_type_creating_a_kernel_in_a_build();
     let played = a_project_of_one_node(project_directory.path(), node_type, Value::Null);
-    start(&played.stream);
+    start(&played.project);
 
     let ran = once_it_holds(what_the_kernel_creating_node_ran, |ran| {
         ran.refusal_in_the_latest_frame.is_some()

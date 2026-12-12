@@ -14,9 +14,9 @@ impl Runner {
         }
     }
 
-    /// Record closed every stream an earlier run left open, in place of re-loading its
+    /// Record closed every comp an earlier run left open, in place of re-loading its
     /// project, as a runtime an app runs as its child does at its start: the app opens each
-    /// project again as one of its windows shows it. Answers the ids of the streams recorded
+    /// project again as one of its windows shows it. Answers the ids of the comps recorded
     /// closed; a record an earlier runtime wrote, one that cannot be read and one that cannot
     /// be written are logged and left in place.
     pub fn close_every_project_left_open_at_the_start(&self) -> Vec<String> {
@@ -86,7 +86,7 @@ impl Runner {
             }
             let project_directory = std::fs::canonicalize(&record.location.project_directory)
                 .unwrap_or_else(|_| record.location.project_directory.clone());
-            let stream = CompOfAProjectAction {
+            let comp = CompOfAProjectAction {
                 display_name: the_display_name_of_the_comp_at(&record.location, &record.project_id),
                 project_id: record.project_id,
                 project_location: Some(record.location),
@@ -96,18 +96,16 @@ impl Runner {
                 .iter_mut()
                 .find(|(project, _)| *project == project_directory)
             {
-                Some((_, streams)) => streams.push(stream),
-                None => comps_of_each_project.push((project_directory, vec![stream])),
+                Some((_, comps)) => comps.push(comp),
+                None => comps_of_each_project.push((project_directory, vec![comp])),
             }
         }
         comps_of_each_project
             .into_iter()
-            .map(|(project_directory, streams)| {
+            .map(|(project_directory, comps)| {
                 let action_id = self.next_project_action_id();
-                let project_ids: Vec<String> = streams
-                    .iter()
-                    .map(|stream| stream.project_id.clone())
-                    .collect();
+                let project_ids: Vec<String> =
+                    comps.iter().map(|comp| comp.project_id.clone()).collect();
                 let action = ProjectLifecycleAction {
                     action_id: action_id.clone(),
                     project_directory,
@@ -115,7 +113,7 @@ impl Runner {
                     state: ProjectLifecycleActionState::Queued,
                     step: None,
                     venv_sync: None,
-                    streams,
+                    comps,
                     failed_because: None,
                 };
                 self.project_actions
@@ -181,9 +179,9 @@ impl Runner {
         progress.finish(Ok(states));
     }
 
-    /// Re-load each record of `listed` from its stream asset's graph document as it is on
+    /// Re-load each record of `listed` from its comp asset's graph document as it is on
     /// disk. The local API serves while this runs, so each record is read again under the
-    /// one-action lock and loaded from that read: a stream closed or removed since the
+    /// one-action lock and loaded from that read: a project closed or removed since the
     /// listing stays unloaded, and one loaded since is left as it is. A document that gives
     /// no graph records its comp failed. Once `is_interrupted`, the comp being re-loaded
     /// and every one after it stay unloaded and are re-loaded at the runtime's next start. A
@@ -320,8 +318,8 @@ impl Runner {
                 )
             });
             match reloaded {
-                Ok((stream, Some(start_refusal))) => {
-                    let (ended, kind) = (stream.has_ended(), start_refusal.kind);
+                Ok((comp, Some(start_refusal))) => {
+                    let (ended, kind) = (comp.has_ended(), start_refusal.kind);
                     let then = if ended {
                         "ending it"
                     } else if kind.is_a_refused_start_the_runtime_makes_again() {
@@ -358,7 +356,7 @@ impl Runner {
                         ProjectReloadAtTheStart::HeldFromItsDocument { project_id }
                     });
                 }
-                Ok((stream, None)) => {
+                Ok((comp, None)) => {
                     let why_it_cannot_run = why_its_venv_was_not_made
                         .clone()
                         .map(|why| {
@@ -367,7 +365,7 @@ impl Runner {
                                 why,
                             )
                         })
-                        .or_else(|| stream.why_its_graph_as_held_keeps_this_comp_from_running());
+                        .or_else(|| comp.why_its_graph_as_held_keeps_this_comp_from_running());
                     if let Some(why_it_cannot_run) = why_it_cannot_run
                         && !held_by_its_failure
                     {
@@ -407,7 +405,7 @@ impl Runner {
                     tracing::info!(
                         "the project `{project_id}` re-loaded from {} with {} nodes",
                         record.location,
-                        stream.node_count()
+                        comp.node_count()
                     );
                     reloads.push(ProjectReloadAtTheStart::Reloaded { project_id });
                 }
@@ -480,9 +478,9 @@ impl Runner {
 
     /// Count how the runtime's previous run ended against every current
     /// record not failed for crashing the runtime, before any re-load: a clean end resets each crash
-    /// count; a crash adds one to each stream it was pinned on — failing it at
+    /// count; a crash adds one to each project it was pinned on — failing it at
     /// [`RUNTIME_CRASHES_IN_A_ROW_THAT_FAIL_A_PROJECT`] — and resets every
-    /// other's. Returns the ids of the streams it failed.
+    /// other's. Returns the ids of the projects it failed.
     pub fn count_the_previous_runtime_runs_end_against_the_recorded_projects(
         &self,
         how_the_previous_run_ended: &HowThePreviousRuntimeRunEnded,
@@ -586,12 +584,11 @@ impl Runner {
             OneCompAProjectActionLoads::recorded_by(project_record, display_name, graph)
                 .abandoned_once(is_interrupted),
         );
-        let (stream, load_refusal) = match loaded {
-            Ok(LoadedOrHeldFromItsDocument::Loaded(stream)) => (stream, None),
-            Ok(LoadedOrHeldFromItsDocument::HeldFromItsDocument {
-                stream,
-                load_refusal,
-            }) => (stream, Some(load_refusal)),
+        let (comp, load_refusal) = match loaded {
+            Ok(LoadedOrHeldFromItsDocument::Loaded(comp)) => (comp, None),
+            Ok(LoadedOrHeldFromItsDocument::HeldFromItsDocument { comp, load_refusal }) => {
+                (comp, Some(load_refusal))
+            }
             Err(load_refusal) => {
                 return record_a_refused_load_failed(
                     project_records,
@@ -606,11 +603,11 @@ impl Runner {
                 .write_the_record_a_load_made(project_record.clone())
                 .map(|written| *project_record = written)
         {
-            unload_a_project_an_action_took_back(&stream, "its record was not written");
+            unload_a_project_an_action_took_back(&comp, "its record was not written");
             return Err(not_written);
         }
         if let Some(load_refusal) = load_refusal {
-            stream.hold_from_its_document_without_a_start();
+            comp.hold_from_its_document_without_a_start();
             return record_a_refused_load_failed(
                 project_records,
                 project_record,
@@ -618,9 +615,8 @@ impl Runner {
                 load_refusal,
             );
         }
-        if let Some(why_it_cannot_run) = stream.why_its_graph_as_held_keeps_this_comp_from_running()
-        {
-            stream.hold_from_its_document_without_a_start();
+        if let Some(why_it_cannot_run) = comp.why_its_graph_as_held_keeps_this_comp_from_running() {
+            comp.hold_from_its_document_without_a_start();
             return record_a_comp_held_from_its_document_failed(
                 project_records,
                 project_record,
@@ -628,9 +624,9 @@ impl Runner {
             );
         }
         if start_after_the_load == ProjectStartAfterItsLoad::HeldFromItsDocument {
-            return Ok(self.hold_a_loaded_comp_from_its_document(&stream));
+            return Ok(self.hold_a_loaded_comp_from_its_document(&comp));
         }
-        if let Err(start_refusal) = stream.start() {
+        if let Err(start_refusal) = comp.start() {
             let refused_as = start_refusal.kind;
             let recorded_failed = record_a_refused_load_failed(
                 project_records,
@@ -638,12 +634,12 @@ impl Runner {
                 refused_as,
                 start_refusal.refusal,
             );
-            self.hold_a_project_whose_start_was_refused_and_start_it_again(&stream, refused_as);
+            self.hold_a_project_whose_start_was_refused_and_start_it_again(&comp, refused_as);
             return recorded_failed;
         }
         Ok(ProjectStateAfterItsRun::Running {
-            project_tag: stream.project_tag(),
-            node_count: stream.node_count(),
+            project_tag: comp.project_tag(),
+            node_count: comp.node_count(),
         })
     }
 
@@ -651,12 +647,12 @@ impl Runner {
     /// document: its graph there to read and edit and nothing running.
     fn hold_a_loaded_comp_from_its_document(
         &self,
-        stream: &Arc<LoadedProjectInThisRuntime>,
+        comp: &Arc<LoadedProjectInThisRuntime>,
     ) -> ProjectStateAfterItsRun {
-        stream.hold_from_its_document_without_a_start();
+        comp.hold_from_its_document_without_a_start();
         ProjectStateAfterItsRun::HeldFromItsDocument {
-            project_tag: stream.project_tag(),
-            node_count: stream.node_count(),
+            project_tag: comp.project_tag(),
+            node_count: comp.node_count(),
         }
     }
 
@@ -678,7 +674,7 @@ impl Runner {
     /// Load a recorded stream from `record` and the graph `graph` its document holds, started
     /// or held from its document as `start_after_the_load` says, its capture devices asking the user
     /// as `capture_device_access_prompting` says, the load abandoned once `is_interrupted`
-    /// reports true. A refused start holds the stream loaded for the runtime to start again by
+    /// reports true. A refused start holds the project loaded for the runtime to start again by
     /// itself, or ends it, answered beside it.
     pub(super) fn load_a_recorded_project_from_its_record(
         &self,
@@ -698,13 +694,13 @@ impl Runner {
                     .filter(|_| record.is_failed_for_crashing_the_runtime()),
             )
             .abandoned_once(is_interrupted);
-        let stream = self.load_a_recorded_project(project_to_load)?;
+        let comp = self.load_a_recorded_project(project_to_load)?;
         let start_refusal = self.start_a_loaded_recorded_comp_unless_it_is_held_from_its_document(
-            &stream,
+            &comp,
             start_after_the_load,
         );
-        stream.log_route().write_every_record_it_emitted_and_sync();
-        Ok((stream, start_refusal))
+        comp.log_route().write_every_record_it_emitted_and_sync();
+        Ok((comp, start_refusal))
     }
 
     /// Start `stream` as `start_after_the_load` says, or hold it from its document when that says so
@@ -712,20 +708,20 @@ impl Runner {
     /// runtime to start again by itself, and is answered.
     pub(super) fn start_a_loaded_recorded_comp_unless_it_is_held_from_its_document(
         &self,
-        stream: &Arc<LoadedProjectInThisRuntime>,
+        comp: &Arc<LoadedProjectInThisRuntime>,
         start_after_the_load: ProjectStartAfterItsLoad,
     ) -> Option<ProjectStartRefusal> {
-        let held_from_its_document = stream
+        let held_from_its_document = comp
             .why_its_graph_as_held_keeps_this_comp_from_running()
             .is_some();
         if held_from_its_document
             || start_after_the_load == ProjectStartAfterItsLoad::HeldFromItsDocument
         {
-            stream.hold_from_its_document_without_a_start();
+            comp.hold_from_its_document_without_a_start();
             return None;
         }
-        let start_refusal = stream.start().err()?;
-        self.hold_a_project_whose_start_was_refused_and_start_it_again(stream, start_refusal.kind);
+        let start_refusal = comp.start().err()?;
+        self.hold_a_project_whose_start_was_refused_and_start_it_again(comp, start_refusal.kind);
         Some(start_refusal)
     }
 
@@ -740,7 +736,7 @@ impl Runner {
     ) -> Result<LoadedOrHeldFromItsDocument> {
         let held_from_its_document = project_to_load.clone();
         let load_refusal = match self.load_a_recorded_project(project_to_load) {
-            Ok(stream) => return Ok(LoadedOrHeldFromItsDocument::Loaded(stream)),
+            Ok(comp) => return Ok(LoadedOrHeldFromItsDocument::Loaded(comp)),
             Err(load_refusal) => load_refusal,
         };
         if held_from_its_document
@@ -755,10 +751,7 @@ impl Runner {
         match self.load_a_recorded_project(
             held_from_its_document.reading_none_of_its_node_code(Some(why_none_of_it_is_read)),
         ) {
-            Ok(stream) => Ok(LoadedOrHeldFromItsDocument::HeldFromItsDocument {
-                stream,
-                load_refusal,
-            }),
+            Ok(comp) => Ok(LoadedOrHeldFromItsDocument::HeldFromItsDocument { comp, load_refusal }),
             Err(refused_even_so) => {
                 tracing::warn!(
                     "the comp whose load was refused was not held from its document either: \
@@ -799,13 +792,13 @@ impl Runner {
             }
             None => load_options,
         };
-        let stream = match self.load_project_held_as_unless_interrupted(
+        let comp = match self.load_project_held_as_unless_interrupted(
             graph,
             load_options,
             LoadedProjectHolding::RecordedByTheRuntime,
             is_interrupted,
         )? {
-            ProjectLoadObservingInterrupts::Loaded(stream) => stream,
+            ProjectLoadObservingInterrupts::Loaded(comp) => comp,
             ProjectLoadObservingInterrupts::AbandonedForAnInterrupt => {
                 let why_it_was_abandoned = if is_the_machines_shutdown_requested() {
                     "the machine is shutting every project down"
@@ -817,7 +810,7 @@ impl Runner {
                 )));
             }
         };
-        Ok(stream)
+        Ok(comp)
     }
 }
 
@@ -826,23 +819,23 @@ impl Runner {
 pub(super) enum LoadedOrHeldFromItsDocument {
     Loaded(Arc<LoadedProjectInThisRuntime>),
     HeldFromItsDocument {
-        stream: Arc<LoadedProjectInThisRuntime>,
+        comp: Arc<LoadedProjectInThisRuntime>,
         /// Why the load as its document says was refused.
         load_refusal: Error,
     },
 }
 
-/// The graph the document of `record`'s stream asset holds as it is on disk now, or why
+/// The graph the document of `record`'s comp asset holds as it is on disk now, or why
 /// there is none: the project is gone from where it was recorded, or no document holds the
-/// stream asset, or the document holds no graph.
+/// comp asset, or the document holds no graph.
 pub(super) fn the_graph_the_recorded_comp_holds(
     record: &ProjectRecord,
 ) -> std::result::Result<GraphSnapshot, String> {
     the_graph_the_document_of_the_comp_at_holds(&record.location)
 }
 
-/// The graph the document of the stream asset at `location` holds as it is on disk now, or
-/// why there is none: the project is gone from where it was, or no document holds the stream
+/// The graph the document of the comp asset at `location` holds as it is on disk now, or
+/// why there is none: the project is gone from where it was, or no document holds the comp
 /// asset, or the document holds no graph.
 pub(super) fn the_graph_the_document_of_the_comp_at_holds(
     location: &ProjectLocation,

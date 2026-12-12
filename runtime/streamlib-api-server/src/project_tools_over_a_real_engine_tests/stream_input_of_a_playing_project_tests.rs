@@ -17,7 +17,7 @@ use super::*;
 /// Every record a [`ProjectToolsTestRecordsRecorder`] has read, by any recorder.
 static RECORDS_READ: Mutex<Vec<Value>> = Mutex::new(Vec::new());
 
-/// How long a value set on a playing stream may take to reach a node reading it.
+/// How long a value set on a playing project may take to reach a node reading it.
 const ARRIVES_WITHIN: Duration = Duration::from_secs(10);
 
 /// A native reader of Strings on its input `cue`, which records the Records message each one
@@ -110,7 +110,7 @@ impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
                 .as_array()
                 .into_iter()
                 .flatten()
-                .all(|stream| stream["state"] != "failed"),
+                .all(|loaded_project| loaded_project["state"] != "failed"),
             "open_project: {opened}"
         );
     }

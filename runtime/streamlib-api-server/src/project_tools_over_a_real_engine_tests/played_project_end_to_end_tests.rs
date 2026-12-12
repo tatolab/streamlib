@@ -48,7 +48,7 @@ async fn the_run_over_the_connection_once_finished(
 #[tokio::test(flavor = "multi_thread")]
 #[cfg_attr(
     not(feature = "hardware-tests"),
-    ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
 )]
 async fn an_open_project_end_to_end_outlives_its_connection_through_close_open_and_remove() {
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
@@ -131,12 +131,12 @@ async fn an_open_project_end_to_end_outlives_its_connection_through_close_open_a
 /// `tatolab dev`'s reload: a run of a project replaces its recorded comp under
 /// the same id and another load, whichever connection carries it; a bad save
 /// records the comp failed and unloads it; a graph document of another comp
-/// loads it under its own id, and a run once a document is gone forgets its stream;
+/// loads it under its own id, and a run once a document is gone forgets its comp;
 /// and closing every connection unloads nothing.
 #[tokio::test(flavor = "multi_thread")]
 #[cfg_attr(
     not(feature = "hardware-tests"),
-    ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
 )]
 async fn a_run_of_a_recorded_location_replaces_its_project_from_any_connection() {
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
@@ -183,7 +183,7 @@ async fn a_run_of_a_recorded_location_replaces_its_project_from_any_connection()
     );
     assert!(
         engine.engine.ids_of_the_loaded_projects().is_empty(),
-        "a bad save unloads the running stream"
+        "a bad save unloads the running project"
     );
 
     project.write_the_graph_document(the_graph_of_a_comp_named("camera"));

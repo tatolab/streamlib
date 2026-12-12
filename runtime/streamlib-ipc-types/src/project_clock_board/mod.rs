@@ -3,10 +3,10 @@
 
 use iceoryx2::prelude::*;
 
-/// The key of the one entry on a stream's clock blackboard.
+/// The key of the one entry on a project's clock blackboard.
 ///
 /// Pinned under its own iceoryx2 type name: the engine creates the board and
-/// every helper of the stream opens it, and both must present the same key type.
+/// every helper of the project opens it, and both must present the same key type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, ZeroCopySend)]
 #[type_name("ProjectClockBoardKey")]
 #[repr(C)]
@@ -50,19 +50,19 @@ pub struct ProjectClockBoardEntry {
     pub a_step_is_open: u32,
     /// The step open now; zero unless a step is open.
     pub step_index: u64,
-    /// Stream nanoseconds per step; zero unless the clock steps.
+    /// Project nanoseconds per step; zero unless the clock steps.
     pub step_ns: u64,
     /// Project time at the anchor, in nanoseconds.
     pub base_ns: i64,
     /// The machine monotonic reading `base_ns` was taken at, in nanoseconds.
     pub anchor_ns: i64,
-    /// Stream seconds per machine second, as `f64::to_bits`.
+    /// Project seconds per machine second, as `f64::to_bits`.
     pub scale_f64_bits: u64,
     /// Steps paced to this multiple of real time, as `f64::to_bits`; zero when unpaced.
     pub pace_f64_bits: u64,
     /// Project time while it is held, in nanoseconds; zero unless held.
     pub held_at_project_ns: i64,
-    /// How far project time runs behind the pace time: the pace time that passed while stream
+    /// How far project time runs behind the pace time: the pace time that passed while comp
     /// time was held, in nanoseconds.
     pub project_ns_behind_the_pace: i64,
     /// One while project time is held, zero otherwise.

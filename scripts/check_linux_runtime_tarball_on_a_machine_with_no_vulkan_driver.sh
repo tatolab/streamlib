@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 #
 # Runs the Linux runtime tarball on two machines with no Vulkan driver and
-# starts a stream on each:
+# starts a project on each:
 #
 #   scripts/check_linux_runtime_tarball_on_a_machine_with_no_vulkan_driver.sh <tarball>
 #
@@ -138,7 +138,7 @@ cat /tmp/tatolabd.log
 echo "---"
 
 if [ "$tatolabd_survived_the_project_start" != yes ]; then
-	echo "error: tatolabd exited during the stream start" >&2
+	echo "error: tatolabd exited during the project start" >&2
 	exit 1
 fi
 if ! grep -q 'Vulkan loader library opened.*_vulkan_driver/libvulkan\.so\.1' /tmp/tatolabd.log; then

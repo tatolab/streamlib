@@ -56,7 +56,7 @@ def CountsBagsFromUpstreamSink(
     *,
     bags_from_upstream: InputPin[Annotated[EncodedVideo, StreamDelivery("ordered")]],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
-    """Announces once it has processed enough messages to call the stream live."""
+    """Announces once it has processed enough messages to call the project live."""
 
     bags_processed = 0
 

@@ -5,8 +5,8 @@ use streamlib::sdk::nodes::NodeState;
 
 use super::*;
 
-/// A connection following a stream's input values alone is sent `missed`, the change that tells
-/// it to read the stream again when its listener lost events or the stream was loaded again, and
+/// A connection following a project's input values alone is sent `missed`, the change that tells
+/// it to read the project again when its listener lost events or the project was loaded again, and
 /// no other graph change; one following the graph is sent every graph change.
 ///
 /// Mental-revert: sending a graph change only to a connection following the graph drops the

@@ -52,7 +52,7 @@ pub(crate) fn the_settings_of_a_graph_variable_node(
     }
 }
 
-/// The settings of a `GetVariable` in a stream whose setters on its level and the enclosing
+/// The settings of a `GetVariable` in a project whose setters on its level and the enclosing
 /// ones set `variables`: its `variable`, a menu of them.
 pub(crate) fn the_settings_of_a_get_variable_offering(variables: &[String]) -> Vec<PortDescriptor> {
     vec![setting(

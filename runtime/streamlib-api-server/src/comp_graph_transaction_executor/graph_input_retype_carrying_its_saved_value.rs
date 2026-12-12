@@ -36,7 +36,7 @@ use serde::Deserialize;
 
 use super::*;
 
-/// The saved value a retype carries: the stream asset, level and node the request names, the
+/// The saved value a retype carries: the comp asset, level and node the request names, the
 /// input the value is saved under, and what the answer names of it, among it the value it saves
 /// next.
 struct SavedValueARetypeCarries {
@@ -72,7 +72,7 @@ struct ASavedValueRetypeWorkedOut {
 }
 
 /// What became of each saved value a transaction retypes, worked out before it took any lock,
-/// by the stream asset and node: the first retype of each node the transaction names, found in
+/// by the comp asset and node: the first retype of each node the transaction names, found in
 /// the documents as they stood then.
 #[derive(Default)]
 pub(super) struct SavedValueRetypesWorkedOutBeforeTheEdit {
@@ -101,7 +101,7 @@ const AN_EARLIER_CHANGE_IN_THE_TRANSACTION_TOUCHED_THE_INPUT: &str = "an earlier
      out before the transaction took the project's lock, and a module's conversion does not run \
      under it";
 
-/// The stream asset, level, node and chosen type of `request` when it sets `pin_type` on a node;
+/// The comp asset, level, node and chosen type of `request` when it sets `pin_type` on a node;
 /// `None` for any other request.
 fn what_a_retype_names(request: &CompGraphAction) -> Option<(Uuid, &[Uuid], &str, &Value)> {
     let CompGraphAction::SetNodeInputValue {

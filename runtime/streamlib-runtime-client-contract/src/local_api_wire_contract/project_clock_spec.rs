@@ -23,7 +23,7 @@ pub enum ProjectClockSpec {
     Real,
     /// `base + scale × elapsed` on the machine's monotonic clock.
     Scaled {
-        /// Stream seconds per machine second; greater than zero.
+        /// Project seconds per machine second; greater than zero.
         #[cfg_attr(feature = "json-schema", schemars(extend("exclusiveMinimum" = 0)))]
         scale: f64,
         /// Project nanoseconds per step when the scale runs behind the step barrier; at least one.

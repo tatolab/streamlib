@@ -83,7 +83,7 @@ use streamlib_runtime_client_contract::directory_at_an_explicit_mode;
 
 const LEND_DIRECTORY_FOR_TEST: &str = "/opt/tatolab/lib/tatolab/lend";
 
-/// A runner handed a lend directory, recording its streams in
+/// A runner handed a lend directory, recording its projects in
 /// `projects_directory` when one is given.
 fn a_runner_recording_its_projects_in(projects_directory: Option<&Path>) -> Arc<Runner> {
     ensure_test_mocks_registered();
@@ -288,12 +288,12 @@ impl ProjectWithGraphDocuments {
         }
     }
 
-    /// The stream asset UUID the stream `comp_name` of the project `project` is given.
+    /// The comp asset UUID the comp `comp_name` of the project `project` is given.
     fn the_comp_asset_in(project: Uuid, comp_name: &str) -> Uuid {
         Uuid::new_v5(&project, comp_name.as_bytes())
     }
 
-    /// The stream asset UUID of this project's stream `comp_name`.
+    /// The comp asset UUID of this project's comp `comp_name`.
     fn comp_asset_of(&self, comp_name: &str) -> Uuid {
         Self::the_comp_asset_in(self.project, comp_name)
     }
@@ -348,7 +348,7 @@ impl ProjectWithGraphDocuments {
         self.write_the_graph_document_bytes(&comp_name, &document.to_string());
     }
 
-    /// Write the graph document of the stream `comp_name` holding its asset UUID and a
+    /// Write the graph document of the comp `comp_name` holding its asset UUID and a
     /// `nodes` that is no list, which does not load as a graph.
     fn write_an_unloadable_graph_document(&self, comp_name: &str) {
         self.write_the_graph_document_bytes(
@@ -548,9 +548,9 @@ fn refusal_of<T: std::fmt::Debug>(outcome: Result<T>) -> String {
 fn the_one_running_project_of(
     run: &ProjectRunOutcome,
 ) -> (&ProjectLoadedOrFailedByARun, LoadedProjectTag, usize) {
-    match run.streams.as_slice() {
+    match run.projects.as_slice() {
         [
-            stream @ ProjectLoadedOrFailedByARun {
+            loaded_project @ ProjectLoadedOrFailedByARun {
                 state:
                     ProjectStateAfterItsRun::Running {
                         project_tag,
@@ -558,21 +558,25 @@ fn the_one_running_project_of(
                     },
                 ..
             },
-        ] => (stream, *project_tag, *node_count),
-        streams => panic!("the run took in one running project, and took in {streams:?}"),
+        ] => (loaded_project, *project_tag, *node_count),
+        loaded_projects => {
+            panic!("the run took in one running project, and took in {loaded_projects:?}")
+        }
     }
 }
 
 /// The one project `run` took in, which is failed, and why.
 fn the_one_failed_project_of(run: &ProjectRunOutcome) -> (&ProjectLoadedOrFailedByARun, &str) {
-    match run.streams.as_slice() {
+    match run.projects.as_slice() {
         [
-            stream @ ProjectLoadedOrFailedByARun {
+            loaded_project @ ProjectLoadedOrFailedByARun {
                 state: ProjectStateAfterItsRun::Failed { failed_because },
                 ..
             },
-        ] => (stream, failed_because),
-        streams => panic!("the run took in one failed project, and took in {streams:?}"),
+        ] => (loaded_project, failed_because),
+        loaded_projects => {
+            panic!("the run took in one failed project, and took in {loaded_projects:?}")
+        }
     }
 }
 
@@ -586,7 +590,7 @@ impl<'a> ProjectsDirectoryRefusingWrites<'a> {
     fn from_now_on(projects_directory: &'a Path) -> Self {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(projects_directory, std::fs::Permissions::from_mode(0o500))
-            .expect("the streams directory is made read-only");
+            .expect("the projects directory is made read-only");
         Self { projects_directory }
     }
 }
@@ -601,12 +605,12 @@ impl Drop for ProjectsDirectoryRefusingWrites<'_> {
     }
 }
 
-/// A previous run's crash pinned on each of `streams`, `SIGSEGV` on each.
-fn a_crash_pinned_on(streams: &[&str]) -> HowThePreviousRuntimeRunEnded {
+/// A previous run's crash pinned on each of `projects`, `SIGSEGV` on each.
+fn a_crash_pinned_on(loaded_projects: &[&str]) -> HowThePreviousRuntimeRunEnded {
     HowThePreviousRuntimeRunEnded::Crashed(CrashOfThePreviousRuntimeRun {
-        causes_by_implicated_project: streams
+        causes_by_implicated_project: loaded_projects
             .iter()
-            .map(|stream| (stream.to_string(), "SIGSEGV".to_string()))
+            .map(|loaded_project| (loaded_project.to_string(), "SIGSEGV".to_string()))
             .collect(),
         causes_on_threads_no_project_owns: Vec::new(),
     })

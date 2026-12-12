@@ -124,7 +124,7 @@ impl PythonNodeLinkDataAccess {
         self.loss_count_board_writer.get().cloned()
     }
 
-    /// The wake on each publish of this helper's stream clock, once it listens
+    /// The wake on each publish of this helper's project clock, once it listens
     /// for them.
     pub(crate) fn project_clock_board_publish_listener_of_this_helper(
         &self,

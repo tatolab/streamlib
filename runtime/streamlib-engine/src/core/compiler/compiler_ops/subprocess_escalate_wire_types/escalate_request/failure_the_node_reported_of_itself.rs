@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The helper's node failed in a way it cannot recover from: the graph shows
-/// it in error with `reason`, and the rest of the stream keeps running.
+/// it in error with `reason`, and the rest of the project keeps running.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EscalateRequestFailTheNode {

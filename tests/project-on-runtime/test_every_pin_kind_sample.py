@@ -401,7 +401,7 @@ def assert_a_retype_casts_through_the_samples_own_conversion_or_says_why_not(
     assert not_cast.get("conversions_that_fit") == [
         "nodes.accent_at_the_moment:AccentAtTheMoment"
     ], not_cast
-    assert "takes the stream's time as `now`" in not_cast.get("default_because", ""), not_cast
+    assert "takes the project's time as `now`" in not_cast.get("default_because", ""), not_cast
     local_api.call_tool("undo", {"project_directory": project_directory})
 
     graph_undone = local_api.graph(project=project_id)
@@ -414,7 +414,7 @@ def assert_a_retype_casts_through_the_samples_own_conversion_or_says_why_not(
 def assert_the_open_runs(opened: "dict[str, Any]", project_id: str) -> None:
     """The open `opened` ended done with `project_id` running, as an open runs its project."""
     assert opened["state"] == "done", json.dumps(opened)
-    assert {stream["project_id"]: stream["state"] for stream in opened["projects"]} == {
+    assert {loaded_project["project_id"]: loaded_project["state"] for loaded_project in opened["projects"]} == {
         project_id: "running"
     }, opened
 

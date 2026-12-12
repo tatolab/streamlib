@@ -7,7 +7,7 @@
 //! The runtime's host offers a service by name, executable and state
 //! directory. The first lease on it starts it under one
 //! [`SupervisedChildProcess`]; it is kept running while any lease is held,
-//! and stopped a grace after the last is given back, so a stream that reloads
+//! and stopped a grace after the last is given back, so a project that reloads
 //! keeps the same service.
 //!
 //! Launch contract: a service is started as

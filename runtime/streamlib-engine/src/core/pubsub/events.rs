@@ -18,8 +18,8 @@ pub mod topics {
 
     /// The topic one loaded stream's events publish on:
     /// `stream:<runtime id>/<stream name>#<stream tag>`.
-    pub fn loaded_project(stream: &LoadedProjectIdentity) -> String {
-        format!("stream:{stream}")
+    pub fn loaded_project(project: &LoadedProjectIdentity) -> String {
+        format!("stream:{project}")
     }
 
     /// Keyboard input events
@@ -47,7 +47,7 @@ pub trait EventListener: Send {
 }
 
 /// The loaded project an event belongs to: the runtime that loaded it, its
-/// stream id, and its process-unique tag, which tells apart two streams loaded
+/// project id, and its process-unique tag, which tells apart two projects loaded
 /// under one id — one abandoned by its watchdog and the one loaded after it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct LoadedProjectIdentity {
@@ -63,7 +63,7 @@ impl LoadedProjectIdentity {
     /// Publish `event` on this project's topic.
     pub fn publish_on_this_projects_topic(&self, event: RuntimeEvent) {
         let event = Event::OfALoadedProject {
-            stream: self.clone(),
+            project: self.clone(),
             event,
         };
         PUBSUB.publish(&event.topic(), &event);
@@ -83,9 +83,9 @@ impl std::fmt::Display for LoadedProjectIdentity {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Event {
-    /// An event of one loaded stream, published on its topic.
+    /// An event of one loaded project, published on its topic.
     OfALoadedProject {
-        stream: LoadedProjectIdentity,
+        project: LoadedProjectIdentity,
         event: RuntimeEvent,
     },
     /// Keyboard, mouse and window input, published on the input topics.
@@ -107,7 +107,7 @@ impl Event {
     /// You can still use custom topic strings directly.
     pub fn topic(&self) -> String {
         match self {
-            Event::OfALoadedProject { stream, .. } => topics::loaded_project(stream),
+            Event::OfALoadedProject { project, .. } => topics::loaded_project(project),
             Event::KeyboardMouseOrWindowInput(input_event) => match input_event {
                 KeyboardMouseOrWindowInputEvent::KeyboardInput { .. } => {
                     topics::KEYBOARD.to_string()
@@ -162,11 +162,11 @@ impl Event {
     /// `OfALoadedProject.GraphDidChange (<runtime id>/main#1)`.
     pub fn log_name(&self) -> String {
         match self {
-            Event::OfALoadedProject { stream, event } => {
+            Event::OfALoadedProject { project, event } => {
                 format!(
                     "OfALoadedProject.{} ({})",
                     debug_variant_name(event),
-                    stream
+                    project
                 )
             }
             Event::KeyboardMouseOrWindowInput(inner) => {
@@ -212,7 +212,7 @@ pub enum RuntimeEvent {
     RuntimeStopFailed {
         error: String,
     },
-    /// Emitted when this stream's shutdown is requested.
+    /// Emitted when this project's shutdown is requested.
     RuntimeShutdown,
 
     // ===== Runtime Errors =====
@@ -595,12 +595,12 @@ mod tests {
 
     #[test]
     fn test_event_topic_routing() {
-        let stream = a_loaded_project_identity();
+        let project = a_loaded_project_identity();
         let event = Event::OfALoadedProject {
-            stream: stream.clone(),
+            project: project.clone(),
             event: RuntimeEvent::RuntimeStarted,
         };
-        assert_eq!(event.topic(), topics::loaded_project(&stream));
+        assert_eq!(event.topic(), topics::loaded_project(&project));
         assert_eq!(event.topic(), "stream:Rtest/main#7");
 
         // Keyboard input → KEYBOARD
@@ -655,7 +655,7 @@ mod tests {
     #[test]
     fn each_log_name_names_its_variant_without_its_fields() {
         let of_a_loaded_project = Event::OfALoadedProject {
-            stream: a_loaded_project_identity(),
+            project: a_loaded_project_identity(),
             event: RuntimeEvent::RuntimeStartFailed {
                 error: "no device".to_string(),
             },
@@ -728,11 +728,11 @@ mod tests {
     fn test_event_serialization_roundtrip() {
         let events = vec![
             Event::OfALoadedProject {
-                stream: a_loaded_project_identity(),
+                project: a_loaded_project_identity(),
                 event: RuntimeEvent::RuntimeStarted,
             },
             Event::OfALoadedProject {
-                stream: a_loaded_project_identity(),
+                project: a_loaded_project_identity(),
                 event: RuntimeEvent::GraphDidChange,
             },
             Event::node("test-proc", NodeEvent::Started),
@@ -744,7 +744,7 @@ mod tests {
                 height: 1080,
             }),
             Event::OfALoadedProject {
-                stream: a_loaded_project_identity(),
+                project: a_loaded_project_identity(),
                 event: RuntimeEvent::RuntimeWillConnect {
                     from: OutputLinkPortRef::new("Pcam", "video_out"),
                     to: InputLinkPortRef::new("Pdisplay", "video_in"),

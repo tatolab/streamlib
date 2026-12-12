@@ -3,7 +3,7 @@
 
 //! An output pin group's count, over a real engine: `set_node_input_value` on the input named
 //! after the group saves the count in the graph document, gives the node that many slots in the
-//! stream's graph, and one undo takes both back.
+//! comp's graph, and one undo takes both back.
 
 use streamlib::sdk::descriptors::{
     NodeClassImportPath, NodeClassShortName, PinDeclaration, PinGroupDescriptor, PinType,

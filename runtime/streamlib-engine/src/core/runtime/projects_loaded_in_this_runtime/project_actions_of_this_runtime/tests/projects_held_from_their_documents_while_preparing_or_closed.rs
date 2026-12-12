@@ -28,10 +28,10 @@ fn a_comp_whose_project_is_preparing_is_held_from_its_document_alone_and_loads_t
         action.step == Some(ProjectLifecycleActionStep::MakingTheVenv)
     });
 
-    let streams = runner
+    let loaded_projects = runner
         .the_projects_to_read_or_edit(std::slice::from_ref(&camera))
         .expect("a stream preparing is held from its document alone");
-    let graph = streams
+    let graph = loaded_projects
         .runtime_operations_of(&camera)
         .and_then(|held_alone| held_alone.to_json())
         .expect("the graph held from its document renders");
@@ -40,9 +40,9 @@ fn a_comp_whose_project_is_preparing_is_held_from_its_document_alone_and_loads_t
         runner
             .loaded_project_of_the_id_when_loaded(&camera)
             .is_none(),
-        "a stream held alone is never entered in the stream table"
+        "a project held alone is never entered in the project table"
     );
-    drop(streams);
+    drop(loaded_projects);
 
     let mut edited = the_graph_of_a_comp_named("camera");
     edited["nodes"]
@@ -163,16 +163,16 @@ fn a_comp_of_a_closed_project_is_held_from_its_document_alone() {
         .expect("a close of an open project is queued");
     the_project_action_once_finished(&runner, &queued.action_id);
 
-    let streams = runner
+    let loaded_projects = runner
         .the_projects_to_read_or_edit(std::slice::from_ref(&camera))
         .expect("a stream of a closed project is held from its document alone");
-    let graph = streams
+    let graph = loaded_projects
         .runtime_operations_of(&camera)
         .and_then(|held_alone| held_alone.to_json())
         .expect("the graph held from its document renders");
 
     assert_eq!(graph["nodes"].as_array().map(Vec::len), Some(1), "{graph}");
-    drop(streams);
+    drop(loaded_projects);
     assert!(runner.ids_of_the_loaded_projects().is_empty());
     assert_eq!(
         runner.list_open_projects()[0].state,
@@ -223,21 +223,21 @@ fn the_node_catalog_of_a_comp_of_a_closed_project_lists_the_native_types_reading
     let types_while_closed = types_of(&catalog_while_closed);
     assert!(
         types_while_closed.contains(MockOutputOnlyNode::Node::node_class_import_path().as_str()),
-        "the native type of the stream's node is listed"
+        "the native type of the project's node is listed"
     );
     assert!(
         types_while_closed.contains(&format!("{}:meter", project.project)),
-        "the view the stream's project brings is listed"
+        "the view the comp's project brings is listed"
     );
     // Other tests may register native types meanwhile, so the catalog read later holds at least
-    // every type of the one read while the stream was loaded.
+    // every type of the one read while the project was loaded.
     assert!(
         types_of(&catalog_while_loaded).is_subset(&types_while_closed),
-        "the closed stream lists every type it listed while loaded"
+        "the closed project lists every type it listed while loaded"
     );
     assert!(
         runner.ids_of_the_loaded_projects().is_empty(),
-        "reading the catalog leaves the stream unloaded"
+        "reading the catalog leaves the project unloaded"
     );
     assert_eq!(
         runner.list_open_projects()[0].state,
@@ -253,7 +253,7 @@ fn the_node_catalog_of_a_project_this_runtime_does_not_hold_is_refused_naming_it
 
     let refusal = runner
         .node_catalog_of_the_comp_a_call_names("nowhere")
-        .expect_err("a stream this runtime does not hold is refused");
+        .expect_err("a project this runtime does not hold is refused");
 
     assert!(matches!(refusal, Error::NotFound(_)), "{refusal}");
     assert!(
@@ -274,7 +274,7 @@ fn a_comp_this_runtime_does_not_list_is_not_held_from_any_document() {
     let refusal = runner
         .the_projects_to_read_or_edit(&["nowhere".to_owned()])
         .err()
-        .expect("a stream not listed is refused");
+        .expect("a project not listed is refused");
 
     assert!(matches!(refusal, Error::NotFound(_)), "{refusal}");
 }

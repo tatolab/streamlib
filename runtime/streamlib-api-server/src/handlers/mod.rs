@@ -108,7 +108,7 @@ async fn health() -> &'static str {
 }
 
 /// Every loaded comp's graph under the machine's name: what the `graph` operation and the
-/// `streamlib://graph` resource answer when no stream is named. A stream unloaded while this
+/// `streamlib://graph` resource answer when no comp is named. A comp unloaded while this
 /// renders is left out.
 pub(crate) async fn machine_wide_graph_json(
     operations_on_the_loaded_projects: &Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,

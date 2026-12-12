@@ -99,7 +99,7 @@ struct NodeClassAnInstalledDistributionDeclares {
     distribution_version: String,
 }
 
-/// What the describe run at a stream's launch found: each installed class it described
+/// What the describe run at a project's launch found: each installed class it described
 /// with the distribution declaring it, and each it refused with the reason; and
 /// beside them each class of the project's own code it described or refused.
 pub(crate) struct NodeTypesDescribedAtTheProjectsLaunch {
@@ -744,7 +744,7 @@ fn the_declaration_a_describe_document_reads_of(
 
 /// Register every class installed distributions declare into
 /// `node_types_of_the_project`, each recorded under the distribution declaring
-/// it, then every class of the project's own code the stream has not described.
+/// it, then every class of the project's own code the comp has not described.
 /// A class a natively compiled type already holds is skipped, and an installed
 /// one the project already described keeps its registration and gains the record.
 pub(crate) fn register_the_node_types_described_at_the_projects_launch(
@@ -820,7 +820,7 @@ pub(crate) fn register_the_node_types_described_at_the_projects_launch(
     registered
 }
 
-/// Register `declaration`, described when the stream launched, into `node_types_of_the_project`
+/// Register `declaration`, described when the project launched, into `node_types_of_the_project`
 /// under the installed module declaring it, if one does; its node type, or `None` with a
 /// warning when the registration is refused.
 fn register_one_described_node_type_at_launch(

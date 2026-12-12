@@ -68,7 +68,7 @@ def test_adding_a_node_loads_nothing_into_the_app(
 
     The compile in the project's interpreter, the describe that learns its
     ports at load, and the helper hosting it are each a process `tatolabd`
-    started, never `tatolabd` itself. Checked once the stream has loaded and again once
+    started, never `tatolabd` itself. Checked once the project has loaded and again once
     bags are flowing: a host that constructed the class lazily, on its first
     frame, would pass the first check and fail the second.
 
@@ -225,7 +225,7 @@ def test_a_native_builtin_stays_in_the_app_process(
     helper_pids = helper_process_ids_started_in(tatolabd.stderr_text)
 
     assert helper_pids == [sink_pid], (
-        f"a stream of one native built-in and one Python node started {helper_pids} — "
+        f"a project of one native built-in and one Python node started {helper_pids} — "
         f"the built-in must not get a process of its own, and the sink must:\n"
         f"{tatolabd.recent_stderr()}"
     )
@@ -251,7 +251,7 @@ def test_function_nodes_run_inside_the_read_of_the_class_they_feed_with_no_proce
     helper_pids = helper_process_ids_started_in(tatolabd.stderr_text)
 
     assert helper_pids == [sink_pid], (
-        f"a stream of two function nodes and one Python class started {helper_pids}; only "
+        f"a project of two function nodes and one Python class started {helper_pids}; only "
         f"the class gets a process:\n{tatolabd.recent_stderr()}"
     )
     values = values_read["values"]
@@ -259,7 +259,7 @@ def test_function_nodes_run_inside_the_read_of_the_class_they_feed_with_no_proce
         f"`Remap` maps the wave's -1..1 onto 0..1, and the class read {values}"
     )
     assert len(set(values)) > 1, (
-        f"the island is evaluated at each read on the stream's moving clock, and every read "
+        f"the island is evaluated at each read on the project's moving clock, and every read "
         f"returned {values[0]}"
     )
 
@@ -294,7 +294,7 @@ def test_islands_no_reader_can_evaluate_run_in_one_function_node_pool_per_projec
         f"two islands into built-ins and one Python class started {helper_pids}; the class and "
         f"one pool get a process:\n{tatolabd.recent_stderr()}"
     )
-    assert_graph_shows_the_graph_it_was_given(graph, "while the stream runs")
+    assert_graph_shows_the_graph_it_was_given(graph, "while the project runs")
     pool = graph["function_node_pool"]
     assert len(pool["input_values"]["carries"]) == 2, pool
     carried_links = [
@@ -397,7 +397,7 @@ def test_a_gate_hands_a_python_classs_messages_on_unread_while_open_and_nothing_
     tatolabd.await_clean_exit()
     helper_pids = helper_process_ids_started_in(tatolabd.stderr_text)
     assert len(helper_pids) == 2, (
-        f"only the two classes get a process, and the stream started {helper_pids}:\n"
+        f"only the two classes get a process, and the project started {helper_pids}:\n"
         f"{tatolabd.recent_stderr()}"
     )
 
@@ -495,7 +495,7 @@ def test_a_gate_reading_a_python_class_hands_each_message_on_to_each_of_two_pyth
         )
     helper_pids = helper_process_ids_started_in(tatolabd.stderr_text)
     assert len(helper_pids) == 3 and set(counts_read_by_each_sink) <= set(helper_pids), (
-        f"only the three classes get a process, and the stream started {helper_pids}:\n"
+        f"only the three classes get a process, and the project started {helper_pids}:\n"
         f"{tatolabd.recent_stderr()}"
     )
 
@@ -504,7 +504,7 @@ def test_the_pool_reads_a_python_class_for_a_gate_a_native_converter_reads(
     start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """`<Python class> -> Gate -> FloatToInteger -> <Python class>`: the
-    converter runs no node code, so the stream's pool reads the source's
+    converter runs no node code, so the project's pool reads the source's
     channel, evaluates `Gate` and hands each level on unread, as it arrived.
     """
     tatolabd = start_tatolabd_running_project(
@@ -524,7 +524,7 @@ def test_the_pool_reads_a_python_class_for_a_gate_a_native_converter_reads(
     )
     helper_pids = helper_process_ids_started_in(tatolabd.stderr_text)
     assert len(helper_pids) == 3 and levels_read["sink_pid"] in helper_pids, (
-        f"the source, the sink and one pool get a process, and the stream started {helper_pids}:\n"
+        f"the source, the sink and one pool get a process, and the project started {helper_pids}:\n"
         f"{tatolabd.recent_stderr()}"
     )
 
@@ -676,7 +676,7 @@ def test_a_project_whose_pool_runs_takes_an_edit_and_closes_and_opens_again(
     comp_asset = local_api.the_comp_placed_alone(project_id)
 
     running = local_api.graph(project_id)
-    assert_graph_shows_the_graph_it_was_given(running, "while the stream runs")
+    assert_graph_shows_the_graph_it_was_given(running, "while the project runs")
     (carried_link,) = [
         link for link in running["links"] if "carried_through_the_function_node_pool" in link["components"]
     ]
@@ -724,7 +724,7 @@ def test_a_function_node_run_as_python_that_a_native_half_reads_runs_in_the_pool
     `LabelsTheLevel` formats a string, which no compiled body does, and its
     describe says so. Its reader is driven manually, as a class lending ports
     to native code is, and a native read holds no Python interpreter lock, so
-    the stream places the node in its pool before it runs: the class's port is
+    the comp places the node in its pool before it runs: the class's port is
     fed by a channel from the pool, and lending it to native code is taken.
 
     Fail-without-fix: the island stays inside the class's read, and the lend
@@ -772,7 +772,7 @@ def test_a_function_node_that_does_not_compile_runs_as_python_inside_the_read_of
     helper_pids = helper_process_ids_started_in(tatolabd.stderr_text)
 
     assert helper_pids == [sink_pid], (
-        f"a stream of one function node and one Python class started {helper_pids}; only the "
+        f"a project of one function node and one Python class started {helper_pids}; only the "
         f"class gets a process:\n{tatolabd.recent_stderr()}"
     )
     assert records_read["records"] == [{"label": "high", "spelled": "0.75"}] * 10, (
@@ -807,12 +807,12 @@ def test_rust_function_nodes_run_inside_the_read_of_the_class_they_feed_beside_p
 
     class_pids = {values_read["sink_pid"], counts_read["pid"]}
     assert len(set(helper_pids)) == 3 and class_pids < set(helper_pids), (
-        f"a stream of five function nodes and two Python classes started {helper_pids}; "
+        f"a project of five function nodes and two Python classes started {helper_pids}; "
         f"the classes and the stateful counter get a process:\n{tatolabd.recent_stderr()}"
     )
     values = values_read["values"]
     assert all(0.0 <= value <= 1.0 for value in values), values
-    assert len(set(values)) > 1, f"the island moves with the stream's clock: {values}"
+    assert len(set(values)) > 1, f"the island moves with the project's clock: {values}"
     counts = counts_read["counts"]
     assert counts == [counts[0] + offset for offset in range(len(counts))], (
         f"the Rust counter's reader reads each count it wrote once, in order: {counts}"

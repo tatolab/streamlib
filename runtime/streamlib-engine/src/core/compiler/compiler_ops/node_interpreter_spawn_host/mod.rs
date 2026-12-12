@@ -327,7 +327,7 @@ pub(super) fn standard_error_tail_as_a_refusal_quotes_it(standard_error_tail: &s
 /// interpreter was to print a refusal quotes.
 const PROJECT_INTERPRETER_STANDARD_OUTPUT_QUOTED_BYTES: usize = 512;
 
-/// The first [`PROJECT_INTERPRETER_STANDARD_OUTPUT_QUOTED_BYTES`] of a stream
+/// The first [`PROJECT_INTERPRETER_STANDARD_OUTPUT_QUOTED_BYTES`] of a project
 /// interpreter's standard output, quoted.
 pub(super) fn standard_output_head_as_a_refusal_quotes_it(standard_output_bytes: &[u8]) -> String {
     let head = &standard_output_bytes[..standard_output_bytes
@@ -345,7 +345,7 @@ pub(super) fn standard_output_head_as_a_refusal_quotes_it(standard_output_bytes:
 /// it was cut short.
 const PROJECT_INTERPRETER_EXIT_OBSERVATION_INTERVAL: Duration = Duration::from_millis(50);
 
-/// How the wait for a stream interpreter that runs to its own exit — a
+/// How the wait for a project interpreter that runs to its own exit — a
 /// describe, a compile — ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ProjectInterpreterExitAwaited {

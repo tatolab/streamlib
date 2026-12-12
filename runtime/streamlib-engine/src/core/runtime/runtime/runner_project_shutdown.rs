@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Unloading streams, waiting on them to end, and shutting the engine down.
+//! Unloading projects, waiting on them to end, and shutting the engine down.
 
 use std::ops::ControlFlow;
 use std::sync::Arc;
@@ -28,17 +28,17 @@ impl Runner {
     /// stopped and out of the table, or abandoned by its watchdog — reporting
     /// how it ended.
     pub fn unload_project(&self, project_id: &str) -> Result<()> {
-        let stream = self.loaded_project_of_the_id(project_id)?;
+        let project = self.loaded_project_of_the_id(project_id)?;
         request_a_projects_shutdown_and_wait_until_it_has_ended(
-            &stream,
-            "the stream is being unloaded",
+            &project,
+            "the project is being unloaded",
         );
-        stream.how_this_stream_ended_as_a_waiter_reports_it()
+        project.how_this_stream_ended_as_a_waiter_reports_it()
     }
 
     /// Raise the machine's shutdown level to graceful, exactly as a first
     /// signal does: whoever owns the machine's shutdown signals walks every
-    /// loaded stream to it.
+    /// loaded project to it.
     pub fn request_the_shutdown_of_every_loaded_project(&self, reason: &str) -> Result<()> {
         crate::core::runtime::request_the_shutdown_of_every_loaded_project(reason)
     }
@@ -66,15 +66,15 @@ impl Runner {
     /// shutdown, an unload or its watchdog — reporting how it ended.
     pub fn wait_until_the_project_ends(
         &self,
-        stream: &Arc<LoadedProjectInThisRuntime>,
+        project: &Arc<LoadedProjectInThisRuntime>,
     ) -> Result<()> {
-        self.block_until(&|| stream.has_ended());
-        stream.how_this_stream_ended_as_a_waiter_reports_it()
+        self.block_until(&|| project.has_ended());
+        project.how_this_stream_ended_as_a_waiter_reports_it()
     }
 
     /// Block until every loaded project has ended, including each loaded while
     /// the wait runs and each already out of the table whose end is not yet
-    /// recorded, returning every stream it saw and the first that ended with a
+    /// recorded, returning every project it saw and the first that ended with a
     /// failure.
     pub fn wait_until_every_project_has_ended(&self) -> EveryStreamEndedDuringTheWait {
         let engine = &self.engine_resources_shared_by_every_project;
@@ -82,17 +82,17 @@ impl Runner {
             Mutex::new(Vec::new());
         self.block_until(&|| {
             let mut projects_seen = projects_seen_during_the_wait.lock();
-            for stream in engine.every_project_still_held_whose_end_is_not_yet_recorded() {
-                if !projects_seen.iter().any(|seen| Arc::ptr_eq(seen, &stream)) {
-                    projects_seen.push(stream);
+            for project in engine.every_project_still_held_whose_end_is_not_yet_recorded() {
+                if !projects_seen.iter().any(|seen| Arc::ptr_eq(seen, &project)) {
+                    projects_seen.push(project);
                 }
             }
-            projects_seen.iter().all(|stream| stream.has_ended())
+            projects_seen.iter().all(|project| project.has_ended())
         });
         let projects_seen_during_the_wait = projects_seen_during_the_wait.into_inner();
         let how_the_first_failed_stream_ended = projects_seen_during_the_wait
             .iter()
-            .map(|stream| stream.how_this_stream_ended_as_a_waiter_reports_it())
+            .map(|project| project.how_this_stream_ended_as_a_waiter_reports_it())
             .find(Result::is_err)
             .unwrap_or(Ok(()));
         EveryStreamEndedDuringTheWait {
@@ -102,7 +102,7 @@ impl Runner {
     }
 
     /// Block until the machine's shutdown is requested — a signal, or the
-    /// request the Rust SDK makes — with zero, one or many streams loaded.
+    /// request the Rust SDK makes — with zero, one or many projects loaded.
     pub fn wait_until_a_machine_shutdown_is_requested(&self) {
         self.block_until(&crate::core::runtime::is_the_machines_shutdown_requested);
     }
@@ -164,13 +164,13 @@ impl Runner {
         if machines_level < RuntimeShutdownEscalation::Graceful {
             return;
         }
-        for stream in self
+        for project in self
             .engine_resources_shared_by_every_project
             .every_loaded_project()
         {
-            stream.ask_for_this_projects_shutdown("the machine is shutting down every project");
+            project.ask_for_this_projects_shutdown("the machine is shutting down every project");
             if machines_level >= RuntimeShutdownEscalation::Forced {
-                stream.force_this_projects_shutdown("the machine's shutdown was forced");
+                project.force_this_projects_shutdown("the machine's shutdown was forced");
             }
         }
     }
@@ -185,13 +185,13 @@ impl Runner {
     ) -> Result<()> {
         let engine = &self.engine_resources_shared_by_every_project;
         let every_project = engine.every_project_still_held_whose_end_is_not_yet_recorded();
-        for stream in &every_project {
-            stream.ask_for_this_projects_shutdown(reason);
+        for project in &every_project {
+            project.ask_for_this_projects_shutdown(reason);
         }
         let mut first_failed_end = Ok(());
-        for stream in &every_project {
-            request_a_projects_shutdown_and_wait_until_it_has_ended(stream, reason);
-            if let Err(end_failure) = stream.how_this_stream_ended_as_a_waiter_reports_it()
+        for project in &every_project {
+            request_a_projects_shutdown_and_wait_until_it_has_ended(project, reason);
+            if let Err(end_failure) = project.how_this_stream_ended_as_a_waiter_reports_it()
                 && first_failed_end.is_ok()
             {
                 first_failed_end = Err(end_failure);
@@ -200,7 +200,7 @@ impl Runner {
         first_failed_end
     }
 
-    /// Shut every loaded stream down at once, each under its own watchdog,
+    /// Shut every loaded project down at once, each under its own watchdog,
     /// then stop the surface-sharing service. Idempotent; dropping the
     /// `Runner` runs it. A load after it is refused.
     pub fn shut_down(&self) -> Result<()> {

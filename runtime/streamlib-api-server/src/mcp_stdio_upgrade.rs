@@ -10,7 +10,7 @@
 //! `rmcp`'s alone: concurrency, `notifications/cancelled`, the in-flight
 //! answers a closing stream still owes, and `subscriptions/listen`.
 //!
-//! A stream a run loads over a connection is recorded and outlives it.
+//! A project a run loads over a connection is recorded and outlives it.
 //!
 //! `tatolab mcp` and `tatolab dev` are the clients: each sends the upgrade.
 
@@ -551,7 +551,7 @@ pub(crate) mod tests {
 
         let ended = tokio::time::timeout(Duration::from_secs(5), subscription.next())
             .await
-            .expect("the stream ends once the local API stops");
+            .expect("the project ends once the local API stops");
         assert!(matches!(ended, Ok(None)), "{ended:?}");
         assert!(
             matches!(subscription.end(), Some(SubscriptionEnd::Graceful(_))),
@@ -559,7 +559,7 @@ pub(crate) mod tests {
         );
         tokio::time::timeout(Duration::from_secs(5), client.waiting())
             .await
-            .expect("the node closes the upgraded stream once the local API stops")
+            .expect("the node closes the upgraded project once the local API stops")
             .unwrap();
     }
 }

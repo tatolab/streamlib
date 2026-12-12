@@ -77,7 +77,7 @@ pub(super) fn the_project_describing_three_node_types_of_two_bundles(
     }
 }
 
-/// A loaded stream `main` holding a `make` of `MakeBundle` and a `break` of `BreakBundle`; its
+/// A loaded project `main` holding a `make` of `MakeBundle` and a `break` of `BreakBundle`; its
 /// id, the project and the two nodes' UUIDs.
 async fn a_project_holding_a_make_and_a_break_bundle(
     engine: &AnEngineRecordingItsProjectsInATemporaryStateDirectory,
@@ -89,7 +89,7 @@ async fn a_project_holding_a_make_and_a_break_bundle(
     (project_id, project, make, break_)
 }
 
-/// `project`'s stream `main`, loaded holding a `make` of `MakeBundle` and a `break` of
+/// `project`'s comp `main`, loaded holding a `make` of `MakeBundle` and a `break` of
 /// `BreakBundle`; its id and the two nodes' UUIDs.
 async fn a_make_and_a_break_bundle_placed_in(
     engine: &AnEngineRecordingItsProjectsInATemporaryStateDirectory,
@@ -178,7 +178,7 @@ async fn a_placed_make_or_break_bundle_offers_exactly_the_bundles_its_project_de
 }
 
 /// A bundle only a described class declares whose name a view of the project also has is not
-/// offered, since the stream resolves that name as the view; the view's own bundle, and those of
+/// offered, since the project resolves that name as the view; the view's own bundle, and those of
 /// classes no view shadows, are.
 ///
 /// Mental-revert: listing every described class's bundles offers `Tone`, which no node type the
@@ -211,7 +211,7 @@ async fn a_bundle_only_a_class_a_view_shadows_declares_is_not_offered() {
     let [the_view] = node_types
         .descriptors_of_the_view_types_this_comps_project_brings()
         .try_into()
-        .expect("the stream resolves the project's one view");
+        .expect("the comp resolves the project's one view");
     let the_view_type = the_view.node_class_import_path.as_str().to_owned();
     for descriptor in [
         a_python_function_node_type(
@@ -260,7 +260,7 @@ async fn a_bundle_its_project_does_not_declare_is_refused_and_one_it_declares_is
                     "author": an_agent_named("alice") }),
         )
         .await
-        .expect_err("a bundle no node type of the stream declares is refused");
+        .expect_err("a bundle no node type of the project declares is refused");
     assert_eq!(
         refusal.refusal_code,
         ControlOperationRefusalCode::InputValueNotValid,
@@ -382,9 +382,9 @@ fn a_described_class_of_the_projects_own_code(
     })
 }
 
-/// A stream whose project's own code declares a `Thermometer` giving a reading and a `Synth`
-/// taking a tone, holding only a placed Make Bundle, offers both bundles: the stream's
-/// interpreter describes the project's classes when the stream loads, before a node names one.
+/// A comp whose project's own code declares a `Thermometer` giving a reading and a `Synth`
+/// taking a tone, holding only a placed Make Bundle, offers both bundles: the comp's
+/// interpreter describes the project's classes when the comp loads, before a node names one.
 ///
 /// Mental-revert: describing only the classes installed distributions declare at load leaves the
 /// project's own unnamed until a node of one is placed, and the Make Bundle offers no bundle.

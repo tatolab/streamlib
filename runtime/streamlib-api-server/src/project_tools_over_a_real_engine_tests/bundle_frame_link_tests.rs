@@ -122,9 +122,9 @@ async fn a_bundle_holding_a_texture_into_an_untyped_input_is_refused_by_connect_
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_comp_holds_two_sources_and_a_send();
     engine.a_comp_loaded_from_its_graph_document(&project, "main");
-    let stream = json!(project.comp_asset_of("main"));
+    let comp = json!(project.comp_asset_of("main"));
     let link = json!({
-        "comp": stream,
+        "comp": comp,
         "source": { "node": FRAMED_SOURCE_UUID, "port": "framed" },
         "target": { "node": SEND_UUID, "port": "content" },
     });
@@ -165,13 +165,13 @@ async fn a_bundle_of_small_members_into_an_untyped_input_connects_as_before() {
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_comp_holds_two_sources_and_a_send();
     engine.a_comp_loaded_from_its_graph_document(&project, "main");
-    let stream = json!(project.comp_asset_of("main"));
+    let comp = json!(project.comp_asset_of("main"));
 
     engine
         .the_answer_or_the_refusal_of(
             "connect",
             json!({
-                "comp": stream,
+                "comp": comp,
                 "source": { "node": READING_SOURCE_UUID, "port": "reading" },
                 "target": { "node": SEND_UUID, "port": "content" },
                 "author": an_agent_named("alice"),

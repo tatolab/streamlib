@@ -6,7 +6,7 @@
 use super::*;
 
 /// A Value wire into a setting of a `GraphInput` read at setup, its `port`, is refused: the
-/// setting declares the stream's interface rather than running on a value.
+/// setting declares the comp's interface rather than running on a value.
 ///
 /// Mental-revert: without the `GraphInput` rule a String Value wire into `port` connects.
 #[test]
@@ -15,10 +15,10 @@ fn a_value_wire_into_the_port_of_a_graph_input_is_refused() {
     let project_directory = a_project_on_disk();
     let name = Uuid::new_v4();
     let echo = Uuid::new_v4();
-    let (_runner, stream) =
+    let (_runner, project) =
         a_runner_holding_the_project_of_the_project_at(project_directory.path());
     load_the_graph_inputs(
-        &stream,
+        &project,
         vec![
             a_graph_input_in_a_document(
                 name,
@@ -33,10 +33,10 @@ fn a_value_wire_into_the_port_of_a_graph_input_is_refused() {
         ],
     );
 
-    let refusal = stream
+    let refusal = project
         .connect(
-            OutputLinkPortRef::new(the_run_id_of(&stream, name), VALUE),
-            InputLinkPortRef::new(the_run_id_of(&stream, echo), "port"),
+            OutputLinkPortRef::new(the_run_id_of(&project, name), VALUE),
+            InputLinkPortRef::new(the_run_id_of(&project, echo), "port"),
         )
         .expect_err("a wire into a setting of a GraphInput is refused")
         .to_string();
@@ -45,7 +45,7 @@ fn a_value_wire_into_the_port_of_a_graph_input_is_refused() {
         refusal.contains("input `port` of `echo`, which takes no wire"),
         "{refusal}"
     );
-    assert_eq!(stream.to_json().unwrap()["links"], json!([]));
+    assert_eq!(project.to_json().unwrap()["links"], json!([]));
 }
 
 /// A comp document holding a link into the `port` of a top-level `GraphInput`, a setting read
@@ -57,7 +57,7 @@ fn a_value_wire_into_the_port_of_a_graph_input_is_refused() {
 #[serial]
 fn a_document_linking_into_the_port_of_a_graph_input_is_refused_at_load() {
     let project_directory = a_project_on_disk();
-    let (_runner, stream) =
+    let (_runner, project) =
         a_runner_holding_the_project_of_the_project_at(project_directory.path());
     let document = json!({
         "nodes": [
@@ -72,7 +72,7 @@ fn a_document_linking_into_the_port_of_a_graph_input_is_refused_at_load() {
         }],
     });
 
-    let refusal = stream
+    let refusal = project
         .load_graph_snapshot_into_this_comp(
             &GraphSnapshot::from_graph_document(document).unwrap(),
             None,
@@ -84,5 +84,5 @@ fn a_document_linking_into_the_port_of_a_graph_input_is_refused_at_load() {
         refusal.contains("input `port` of `echo`, which takes no wire"),
         "{refusal}"
     );
-    assert_eq!(stream.node_count(), 0, "the refused load added no node");
+    assert_eq!(project.node_count(), 0, "the refused load added no node");
 }

@@ -1,9 +1,9 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A value set live on a running stream is not a graph edit: it renders no graph, starts no
+//! A value set live on a running comp is not a graph edit: it renders no graph, starts no
 //! compile and publishes no graph change; `graph` renders where each input's value comes from;
-//! a connection subscribed to the stream's input value changes is sent each input at most once
+//! a connection subscribed to the project's input value changes is sent each input at most once
 //! each 33 ms and ends on the last value, and one that follows the graph alone is sent `edited`
 //! at most once each 500 ms.
 
@@ -25,7 +25,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::ControlOperation
 const LIVE_SETS_SENT: u32 = 600;
 const ONE_LIVE_SET_EVERY: Duration = Duration::from_micros(16_667);
 
-/// What one stream's topic carried: graph changes and input value changes.
+/// What one comp's topic carried: graph changes and input value changes.
 #[derive(Default)]
 struct EventsOfOneProjectCounted {
     graph_changes: u64,
@@ -116,7 +116,7 @@ async fn six_hundred_live_sets_render_no_graph_start_no_compile_and_change_no_gr
             &topics::loaded_project(&loaded_project),
             Arc::clone(&counted) as Arc<Mutex<dyn EventListener>>,
         )
-        .expect("the stream's topic is subscribed");
+        .expect("the project's topic is subscribed");
     let pins_before =
         the_node_named(&engine.the_live_graph_of(&project_id), "mixer")["pins"].clone();
     let graph_renders_before = graph_renders_of(&loaded_project);
@@ -199,7 +199,7 @@ async fn every_message_until(
     messages
 }
 
-/// A connection subscribed to a stream's graph and its input value changes is sent no `edited`
+/// A connection subscribed to a comp's graph and its input value changes is sent no `edited`
 /// over six hundred live sets at sixty a second, and `input_value_changed` for the input at most
 /// once each 33 ms, ending on the last value; a connection that follows the graph alone is
 /// sent `edited` at most once each 500 ms and no `input_value_changed`.

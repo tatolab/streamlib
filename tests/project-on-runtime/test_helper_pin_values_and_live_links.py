@@ -295,10 +295,10 @@ def test_a_typed_node_built_with_input_values_starts_with_them_and_reopens_with_
         f"the level 1.0 scaled by the gain 0.5 its input values hold, and the class read {started}"
     )
 
-    def the_gain_of_the_scaled_node(stream: str) -> "tuple[dict, dict]":
+    def the_gain_of_the_scaled_node(project: str) -> "tuple[dict, dict]":
         (scaled,) = [
             node
-            for node in local_api.graph(stream)["nodes"]
+            for node in local_api.graph(project)["nodes"]
             if node["name"] == "scaled"
         ]
         (gain,) = [port for port in scaled["ports"]["inputs"] if port["name"] == "gain"]
@@ -335,7 +335,7 @@ def test_a_setting_of_a_python_class_added_while_playing_takes_a_link_made_in_a_
     start_tatolabd_running_project: StartTatolabdRunningProject,
 ):
     """A class reading its `width` setting, as `SolidColor` reads its size, added while the
-    stream plays reads the 4 it holds; a link from a running source's `width`, made in a later
+    project plays reads the 4 it holds; a link from a running source's `width`, made in a later
     edit, is wired and drives the setting, so the class reads 7.
 
     Fail-without-fix: the helper takes the setting it reads unlinked for a port already opened,

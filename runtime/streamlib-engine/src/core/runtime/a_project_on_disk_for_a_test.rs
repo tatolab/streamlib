@@ -26,9 +26,9 @@ pub fn options_loading_a_comp_of_the_test_project_at(
     )
 }
 
-/// Where the stream `comp_name` of the project in `project_directory` lives, writing the
-/// project's `tatolab-project.json` when it holds none; its stream asset's UUID is derived
-/// from the project's and the stream's name.
+/// Where the comp `comp_name` of the project in `project_directory` lives, writing the
+/// project's `tatolab-project.json` when it holds none; its comp asset's UUID is derived
+/// from the project's and the comp's name.
 pub fn the_location_of_a_comp_of_the_test_project_at(
     project_directory: &Path,
     comp_name: &str,

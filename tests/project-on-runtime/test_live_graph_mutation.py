@@ -318,7 +318,7 @@ def test_a_node_written_after_launch_is_added_wired_and_removed_live(
     assert pattern["components"]["state"] == "Running"
     assert graph_before["links"] == []
 
-    # The module lands beside the entry file only now, after the stream has
+    # The module lands beside the entry file only now, after the project has
     # been running for a while.
     (app_directory / "nodes" / "live_added_effect.py").write_text(LIVE_ADDED_EFFECT_SOURCE)
 

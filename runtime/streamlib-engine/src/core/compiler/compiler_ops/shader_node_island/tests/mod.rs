@@ -214,36 +214,36 @@ fn source_into_tint_into_blur_into_tint_into_sink() -> SourceIntoTintIntoBlurInt
 
 #[test]
 fn a_shader_chain_is_one_island_evaluated_by_the_node_whose_image_leaves_it() {
-    let stream = source_into_tint_into_blur_into_tint_into_sink();
-    for member in [&stream.tint, &stream.blur, &stream.tint_again] {
+    let comp = source_into_tint_into_blur_into_tint_into_sink();
+    for member in [&comp.tint, &comp.blur, &comp.tint_again] {
         assert_eq!(
-            the_host_of_the_shader_node_island_of(&stream.graph, member),
-            stream.tint_again
+            the_host_of_the_shader_node_island_of(&comp.graph, member),
+            comp.tint_again
         );
     }
     assert!(is_fused_into_the_shader_node_island_of_another(
-        &stream.graph,
-        &stream.tint
+        &comp.graph,
+        &comp.tint
     ));
     assert!(!is_fused_into_the_shader_node_island_of_another(
-        &stream.graph,
-        &stream.tint_again
+        &comp.graph,
+        &comp.tint_again
     ));
     let (island, member_nodes) =
-        the_shader_node_island_hosted_by(&stream.graph, &stream.tint_again).unwrap();
+        the_shader_node_island_hosted_by(&comp.graph, &comp.tint_again).unwrap();
     assert_eq!(
         member_nodes,
         [
-            stream.tint.clone(),
-            stream.blur.clone(),
-            stream.tint_again.clone()
+            comp.tint.clone(),
+            comp.blur.clone(),
+            comp.tint_again.clone()
         ]
     );
     assert_eq!(
         island.the_input_port_each_evaluation_waits_on(),
         the_host_input_port_a_fused_shader_node_input_is_read_at(
-            &stream.tint_again,
-            &stream.tint,
+            &comp.tint_again,
+            &comp.tint,
             "image"
         )
         .port_name()
@@ -254,26 +254,26 @@ fn a_shader_chain_is_one_island_evaluated_by_the_node_whose_image_leaves_it() {
 /// was wired, whatever the edit leaves.
 #[test]
 fn links_inside_an_island_are_calls_and_a_link_into_a_fused_node_reads_at_its_host() {
-    let mut stream = the_chain_placed_and_running();
-    let second_sink = add(&mut stream.graph, "test_projects:sink");
+    let mut comp = the_chain_placed_and_running();
+    let second_sink = add(&mut comp.graph, "test_projects:sink");
     link(
-        &mut stream.graph,
-        (&stream.blur, "result"),
+        &mut comp.graph,
+        (&comp.blur, "result"),
         (&second_sink, "video"),
     );
-    remove_live(&mut stream.graph, &stream.links[1]);
-    let how_each_link_is_wired: Vec<HowALinkIsWired> = stream
+    remove_live(&mut comp.graph, &comp.links[1]);
+    let how_each_link_is_wired: Vec<HowALinkIsWired> = comp
         .links
         .iter()
-        .map(|link_id| how_a_link_is_wired(&stream.graph, link_id).unwrap())
+        .map(|link_id| how_a_link_is_wired(&comp.graph, link_id).unwrap())
         .collect();
     assert_eq!(
         how_each_link_is_wired,
         [
             HowALinkIsWired::ThroughAChannelIntoTheHostOfItsShaderNodeIsland(
                 the_host_input_port_a_fused_shader_node_input_is_read_at(
-                    &stream.tint_again,
-                    &stream.tint,
+                    &comp.tint_again,
+                    &comp.tint,
                     "image"
                 )
             ),
@@ -286,74 +286,68 @@ fn links_inside_an_island_are_calls_and_a_link_into_a_fused_node_reads_at_its_ho
 
 #[test]
 fn a_shader_whose_image_fans_out_or_reaches_a_non_shader_node_is_not_fused() {
-    let mut stream = source_into_tint_into_blur_into_tint_into_sink();
-    let second_sink = add(&mut stream.graph, "test_projects:sink");
+    let mut comp = source_into_tint_into_blur_into_tint_into_sink();
+    let second_sink = add(&mut comp.graph, "test_projects:sink");
     link(
-        &mut stream.graph,
-        (&stream.tint, "result"),
+        &mut comp.graph,
+        (&comp.tint, "result"),
         (&second_sink, "video"),
     );
     assert!(!is_fused_into_the_shader_node_island_of_another(
-        &stream.graph,
-        &stream.tint
+        &comp.graph,
+        &comp.tint
     ));
     assert_eq!(
-        the_host_of_the_shader_node_island_of(&stream.graph, &stream.tint),
-        stream.tint
+        the_host_of_the_shader_node_island_of(&comp.graph, &comp.tint),
+        comp.tint
     );
     assert_eq!(
-        the_host_of_the_shader_node_island_of(&stream.graph, &stream.blur),
-        stream.tint_again
+        the_host_of_the_shader_node_island_of(&comp.graph, &comp.blur),
+        comp.tint_again
     );
     assert!(!is_fused_into_the_shader_node_island_of_another(
-        &stream.graph,
-        &stream.source
+        &comp.graph,
+        &comp.source
     ));
 }
 
 #[test]
 fn placing_the_islands_hands_the_island_to_its_host_and_its_group_to_every_member() {
-    let mut stream = source_into_tint_into_blur_into_tint_into_sink();
+    let mut comp = source_into_tint_into_blur_into_tint_into_sink();
     let every_node = [
-        stream.source.clone(),
-        stream.tint.clone(),
-        stream.blur.clone(),
-        stream.tint_again.clone(),
-        stream.sink.clone(),
+        comp.source.clone(),
+        comp.tint.clone(),
+        comp.blur.clone(),
+        comp.tint_again.clone(),
+        comp.sink.clone(),
     ];
-    let placed = place_each_shader_node_island_on_its_host(&mut stream.graph, &every_node).unwrap();
+    let placed = place_each_shader_node_island_on_its_host(&mut comp.graph, &every_node).unwrap();
     assert_eq!(
         placed.fused_into_another,
-        HashSet::from([stream.tint.clone(), stream.blur.clone()])
+        HashSet::from([comp.tint.clone(), comp.blur.clone()])
     );
     assert!(placed.in_a_cycle_no_node_evaluates.is_empty());
-    let host = stream
-        .graph
-        .traversal()
-        .v(&stream.tint_again)
-        .first()
-        .unwrap();
+    let host = comp.graph.traversal().v(&comp.tint_again).first().unwrap();
     let hosted = host.get::<ShaderNodeIslandHostedHereComponent>().unwrap();
     assert_eq!(hosted.island.members().len(), 3);
-    for member in [&stream.tint, &stream.blur, &stream.tint_again] {
-        let node = stream.graph.traversal().v(member).first().unwrap();
+    for member in [&comp.tint, &comp.blur, &comp.tint_again] {
+        let node = comp.graph.traversal().v(member).first().unwrap();
         let fused_group = node.get::<ShaderNodeFusedGroupComponent>().unwrap();
         assert!(Arc::ptr_eq(&fused_group.0, &hosted.fused_group));
     }
-    let rendered = stream
+    let rendered = comp
         .graph
         .traversal()
-        .v(&stream.tint)
+        .v(&comp.tint)
         .first()
         .unwrap()
         .render_components();
     let rendered = serde_json::to_value(rendered).unwrap();
     assert_eq!(
         rendered["fused_group"]["evaluated_by"],
-        stream
-            .graph
+        comp.graph
             .traversal()
-            .v(&stream.tint_again)
+            .v(&comp.tint_again)
             .first()
             .unwrap()
             .display_name
@@ -369,16 +363,16 @@ fn sorted<T: Ord + Clone>(items: &[T]) -> Vec<T> {
 /// The chain of [`source_into_tint_into_blur_into_tint_into_sink`], placed as a running comp
 /// places it.
 fn the_chain_placed_and_running() -> SourceIntoTintIntoBlurIntoTintIntoSink {
-    let mut stream = source_into_tint_into_blur_into_tint_into_sink();
+    let mut comp = source_into_tint_into_blur_into_tint_into_sink();
     let every_node = [
-        stream.source.clone(),
-        stream.tint.clone(),
-        stream.blur.clone(),
-        stream.tint_again.clone(),
-        stream.sink.clone(),
+        comp.source.clone(),
+        comp.tint.clone(),
+        comp.blur.clone(),
+        comp.tint_again.clone(),
+        comp.sink.clone(),
     ];
-    place_each_shader_node_island_on_its_host(&mut stream.graph, &every_node).unwrap();
-    stream
+    place_each_shader_node_island_on_its_host(&mut comp.graph, &every_node).unwrap();
+    comp
 }
 
 /// Mark `link_id` pending deletion, as a live edit removing it leaves it until its compile.
@@ -451,24 +445,24 @@ fn the_name_of(graph: &Graph, node_id: &NodeRunId) -> String {
 /// Mental-revert: restarting the island stops and builds again its host, `tint_again`.
 #[test]
 fn a_shader_node_added_inside_a_running_group_is_handed_to_its_host_restarting_nothing() {
-    let mut stream = the_chain_placed_and_running();
-    let hand_over_before = the_hand_over_of(&stream.graph, &stream.tint_again);
-    let vignette = add(&mut stream.graph, "test_shaders:tint");
-    let tint_into_blur = stream.links[1].clone();
-    remove_live(&mut stream.graph, &tint_into_blur);
+    let mut comp = the_chain_placed_and_running();
+    let hand_over_before = the_hand_over_of(&comp.graph, &comp.tint_again);
+    let vignette = add(&mut comp.graph, "test_shaders:tint");
+    let tint_into_blur = comp.links[1].clone();
+    remove_live(&mut comp.graph, &tint_into_blur);
     let tint_into_vignette = link(
-        &mut stream.graph,
-        (&stream.tint, "result"),
+        &mut comp.graph,
+        (&comp.tint, "result"),
         (&vignette, "image"),
     );
     let vignette_into_blur = link(
-        &mut stream.graph,
+        &mut comp.graph,
         (&vignette, "result"),
-        (&stream.blur, "image"),
+        (&comp.blur, "image"),
     );
 
     let placed_anew = the_shader_node_islands_a_live_edit_places_anew(
-        &stream.graph,
+        &comp.graph,
         std::slice::from_ref(&vignette),
         &[],
         &[tint_into_blur, tint_into_vignette, vignette_into_blur],
@@ -478,19 +472,19 @@ fn a_shader_node_added_inside_a_running_group_is_handed_to_its_host_restarting_n
     assert_eq!(
         placed_anew,
         ShaderNodeIslandsALiveEditPlacesAnew {
-            hosts_handed_their_island_anew: vec![stream.tint_again.clone()],
-            fused_nodes_placed_anew: sorted(&[stream.tint.clone(), stream.blur.clone()]),
+            hosts_handed_their_island_anew: vec![comp.tint_again.clone()],
+            fused_nodes_placed_anew: sorted(&[comp.tint.clone(), comp.blur.clone()]),
             nodes_whose_place_changes: Vec::new(),
             links_wired_anew: Vec::new(),
         }
     );
 
     compile_the_placement(
-        &mut stream.graph,
+        &mut comp.graph,
         &placed_anew,
         std::slice::from_ref(&vignette),
     );
-    let hand_over_after = the_hand_over_of(&stream.graph, &stream.tint_again);
+    let hand_over_after = the_hand_over_of(&comp.graph, &comp.tint_again);
     assert!(
         Arc::ptr_eq(&hand_over_before, &hand_over_after),
         "the evaluator already running on the host takes the new group"
@@ -501,12 +495,12 @@ fn a_shader_node_added_inside_a_running_group_is_handed_to_its_host_restarting_n
     } = hand_over_after
         .take()
         .expect("the host is handed its group");
-    let names: Vec<String> = [&stream.tint, &vignette, &stream.blur, &stream.tint_again]
+    let names: Vec<String> = [&comp.tint, &vignette, &comp.blur, &comp.tint_again]
         .into_iter()
-        .map(|node_id| the_name_of(&stream.graph, node_id))
+        .map(|node_id| the_name_of(&comp.graph, node_id))
         .collect();
     assert_eq!(island.member_names(), names);
-    let vignette_node = stream.graph.traversal().v(&vignette).first().unwrap();
+    let vignette_node = comp.graph.traversal().v(&vignette).first().unwrap();
     assert!(vignette_node.has::<ShaderNodeFusedIntoTheIslandOfAnotherComponent>());
     assert!(Arc::ptr_eq(
         &vignette_node
@@ -523,27 +517,26 @@ fn a_shader_node_added_inside_a_running_group_is_handed_to_its_host_restarting_n
 /// Mental-revert: skipping the links of a removed node leaves the host evaluating the node gone.
 #[test]
 fn a_shader_node_removed_from_a_running_group_is_handed_out_of_its_host_restarting_nothing() {
-    let mut stream = the_chain_placed_and_running();
-    for link_id in [&stream.links[1], &stream.links[2]] {
-        remove_live(&mut stream.graph, link_id);
+    let mut comp = the_chain_placed_and_running();
+    for link_id in [&comp.links[1], &comp.links[2]] {
+        remove_live(&mut comp.graph, link_id);
     }
-    stream
-        .graph
+    comp.graph
         .traversal_mut()
-        .v(&stream.blur)
+        .v(&comp.blur)
         .first_mut()
         .unwrap()
         .insert(PendingDeletionComponent);
     let tint_into_tint_again = link(
-        &mut stream.graph,
-        (&stream.tint, "result"),
-        (&stream.tint_again, "image"),
+        &mut comp.graph,
+        (&comp.tint, "result"),
+        (&comp.tint_again, "image"),
     );
 
     let placed_anew = the_shader_node_islands_a_live_edit_places_anew(
-        &stream.graph,
+        &comp.graph,
         &[],
-        std::slice::from_ref(&stream.blur),
+        std::slice::from_ref(&comp.blur),
         std::slice::from_ref(&tint_into_tint_again),
         &[],
     )
@@ -551,24 +544,24 @@ fn a_shader_node_removed_from_a_running_group_is_handed_out_of_its_host_restarti
     assert_eq!(
         placed_anew,
         ShaderNodeIslandsALiveEditPlacesAnew {
-            hosts_handed_their_island_anew: vec![stream.tint_again.clone()],
-            fused_nodes_placed_anew: vec![stream.tint.clone()],
+            hosts_handed_their_island_anew: vec![comp.tint_again.clone()],
+            fused_nodes_placed_anew: vec![comp.tint.clone()],
             nodes_whose_place_changes: Vec::new(),
             links_wired_anew: Vec::new(),
         }
     );
 
-    stream.graph.traversal_mut().v(&stream.blur).drop();
-    compile_the_placement(&mut stream.graph, &placed_anew, &[]);
-    let island = the_hand_over_of(&stream.graph, &stream.tint_again)
+    comp.graph.traversal_mut().v(&comp.blur).drop();
+    compile_the_placement(&mut comp.graph, &placed_anew, &[]);
+    let island = the_hand_over_of(&comp.graph, &comp.tint_again)
         .take()
         .expect("the host is handed its group")
         .island;
     assert_eq!(
         island.member_names(),
         [
-            the_name_of(&stream.graph, &stream.tint),
-            the_name_of(&stream.graph, &stream.tint_again)
+            the_name_of(&comp.graph, &comp.tint),
+            the_name_of(&comp.graph, &comp.tint_again)
         ]
     );
 }
@@ -581,15 +574,15 @@ fn a_shader_node_removed_from_a_running_group_is_handed_out_of_its_host_restarti
 /// the island.
 #[test]
 fn a_second_reader_of_a_fused_node_splits_the_running_group_restarting_no_host() {
-    let mut stream = the_chain_placed_and_running();
-    let second_sink = add(&mut stream.graph, "test_projects:sink");
+    let mut comp = the_chain_placed_and_running();
+    let second_sink = add(&mut comp.graph, "test_projects:sink");
     let into_a_fused_node_output = link(
-        &mut stream.graph,
-        (&stream.blur, "result"),
+        &mut comp.graph,
+        (&comp.blur, "result"),
         (&second_sink, "video"),
     );
     let placed_anew = the_shader_node_islands_a_live_edit_places_anew(
-        &stream.graph,
+        &comp.graph,
         std::slice::from_ref(&second_sink),
         &[],
         std::slice::from_ref(&into_a_fused_node_output),
@@ -599,10 +592,10 @@ fn a_second_reader_of_a_fused_node_splits_the_running_group_restarting_no_host()
     assert_eq!(
         placed_anew,
         ShaderNodeIslandsALiveEditPlacesAnew {
-            hosts_handed_their_island_anew: vec![stream.tint_again.clone()],
-            fused_nodes_placed_anew: vec![stream.tint.clone()],
-            nodes_whose_place_changes: vec![stream.blur.clone()],
-            links_wired_anew: sorted(&stream.links[0..3]),
+            hosts_handed_their_island_anew: vec![comp.tint_again.clone()],
+            fused_nodes_placed_anew: vec![comp.tint.clone()],
+            nodes_whose_place_changes: vec![comp.blur.clone()],
+            links_wired_anew: sorted(&comp.links[0..3]),
         }
     );
 }
@@ -663,20 +656,16 @@ fn a_link_fusing_two_running_groups_hands_both_to_the_host_restarting_it_not() {
 /// Mental-revert: refusing a link from a function node into a running group asks for a stop.
 #[test]
 fn a_link_into_a_running_group_from_outside_it_places_nothing_anew() {
-    let mut stream = the_chain_placed_and_running();
-    let lfo = add(&mut stream.graph, "test_ops:lfo");
+    let mut comp = the_chain_placed_and_running();
+    let lfo = add(&mut comp.graph, "test_ops:lfo");
     let into_the_host = link(
-        &mut stream.graph,
+        &mut comp.graph,
         (&lfo, "result"),
-        (&stream.tint_again, "amount"),
+        (&comp.tint_again, "amount"),
     );
-    let into_a_fused_node = link(
-        &mut stream.graph,
-        (&lfo, "result"),
-        (&stream.tint, "amount"),
-    );
+    let into_a_fused_node = link(&mut comp.graph, (&lfo, "result"), (&comp.tint, "amount"));
     let placed_anew = the_shader_node_islands_a_live_edit_places_anew(
-        &stream.graph,
+        &comp.graph,
         std::slice::from_ref(&lfo),
         &[],
         &[into_the_host, into_a_fused_node],
@@ -689,19 +678,19 @@ fn a_link_into_a_running_group_from_outside_it_places_nothing_anew() {
 /// Removing every node of a running comp places nothing anew.
 #[test]
 fn a_teardown_places_nothing_anew() {
-    let stream = the_chain_placed_and_running();
+    let comp = the_chain_placed_and_running();
     let every_node = [
-        stream.source.clone(),
-        stream.tint.clone(),
-        stream.blur.clone(),
-        stream.tint_again.clone(),
-        stream.sink.clone(),
+        comp.source.clone(),
+        comp.tint.clone(),
+        comp.blur.clone(),
+        comp.tint_again.clone(),
+        comp.sink.clone(),
     ];
     let placed_anew = the_shader_node_islands_a_live_edit_places_anew(
-        &stream.graph,
+        &comp.graph,
         &[],
         &every_node,
-        &stream.links,
+        &comp.links,
         &[],
     )
     .unwrap();
@@ -715,27 +704,27 @@ fn a_teardown_places_nothing_anew() {
 /// removes are gone.
 #[test]
 fn a_group_that_does_not_build_refuses_the_edit_and_leaves_the_running_group_as_it_was() {
-    let mut stream = the_chain_placed_and_running();
+    let mut comp = the_chain_placed_and_running();
     let (island_before, _) =
-        the_shader_node_island_hosted_by(&stream.graph, &stream.tint_again).unwrap();
-    let programless = add(&mut stream.graph, "test_shaders:programless");
-    let blur_into_tint_again = stream.links[2].clone();
-    remove_live(&mut stream.graph, &blur_into_tint_again);
+        the_shader_node_island_hosted_by(&comp.graph, &comp.tint_again).unwrap();
+    let programless = add(&mut comp.graph, "test_shaders:programless");
+    let blur_into_tint_again = comp.links[2].clone();
+    remove_live(&mut comp.graph, &blur_into_tint_again);
     let added = [
         link(
-            &mut stream.graph,
-            (&stream.blur, "result"),
+            &mut comp.graph,
+            (&comp.blur, "result"),
             (&programless, "image"),
         ),
         link(
-            &mut stream.graph,
+            &mut comp.graph,
             (&programless, "result"),
-            (&stream.tint_again, "image"),
+            (&comp.tint_again, "image"),
         ),
     ];
 
     let refusal = the_shader_node_islands_a_live_edit_places_anew(
-        &stream.graph,
+        &comp.graph,
         std::slice::from_ref(&programless),
         &[],
         &[[blur_into_tint_again].as_slice(), &added].concat(),
@@ -744,24 +733,16 @@ fn a_group_that_does_not_build_refuses_the_edit_and_leaves_the_running_group_as_
     .unwrap_err();
     match &refusal {
         Error::ShaderNodeFusedGroupNotBuilt { evaluated_by, why } => {
-            assert_eq!(
-                evaluated_by,
-                &the_name_of(&stream.graph, &stream.tint_again)
-            );
+            assert_eq!(evaluated_by, &the_name_of(&comp.graph, &comp.tint_again));
             assert!(why.contains("holds no shader program"), "{why}");
         }
         refusal => panic!("refused as another kind: {refusal:?}"),
     }
     assert!(
-        !refusal.to_string().contains("stop the stream"),
+        !refusal.to_string().contains("stop the project"),
         "{refusal}"
     );
-    let host = stream
-        .graph
-        .traversal()
-        .v(&stream.tint_again)
-        .first()
-        .unwrap();
+    let host = comp.graph.traversal().v(&comp.tint_again).first().unwrap();
     let hosted = host.get::<ShaderNodeIslandHostedHereComponent>().unwrap();
     assert_eq!(hosted.island, island_before);
     assert!(hosted.handed_to_its_evaluator.take().is_none());
@@ -769,36 +750,35 @@ fn a_group_that_does_not_build_refuses_the_edit_and_leaves_the_running_group_as_
 
 #[test]
 fn a_node_whose_place_changes_reads_its_old_host_and_forgets_every_part_of_its_build() {
-    let mut stream = source_into_tint_into_blur_into_tint_into_sink();
+    let mut comp = source_into_tint_into_blur_into_tint_into_sink();
     let every_node = [
-        stream.source.clone(),
-        stream.tint.clone(),
-        stream.blur.clone(),
-        stream.tint_again.clone(),
-        stream.sink.clone(),
+        comp.source.clone(),
+        comp.tint.clone(),
+        comp.blur.clone(),
+        comp.tint_again.clone(),
+        comp.sink.clone(),
     ];
-    place_each_shader_node_island_on_its_host(&mut stream.graph, &every_node).unwrap();
+    place_each_shader_node_island_on_its_host(&mut comp.graph, &every_node).unwrap();
     assert_eq!(
-        the_host_the_island_of_a_fused_node_was_placed_on(&stream.graph, &stream.tint),
-        Some(stream.tint_again.clone())
+        the_host_the_island_of_a_fused_node_was_placed_on(&comp.graph, &comp.tint),
+        Some(comp.tint_again.clone())
     );
     let island = [
-        stream.tint.clone(),
-        stream.blur.clone(),
-        stream.tint_again.clone(),
+        comp.tint.clone(),
+        comp.blur.clone(),
+        comp.tint_again.clone(),
     ];
     for node_id in &island {
-        stream
-            .graph
+        comp.graph
             .traversal_mut()
             .v(node_id)
             .first_mut()
             .unwrap()
             .insert(NodeMetrics::default());
     }
-    forget_the_build_of_each_node_restarted(&mut stream.graph, &island);
+    forget_the_build_of_each_node_restarted(&mut comp.graph, &island);
     for node_id in &island {
-        let node = stream.graph.traversal().v(node_id).first().unwrap();
+        let node = comp.graph.traversal().v(node_id).first().unwrap();
         assert!(!node.has::<NodeMetrics>());
         assert!(!node.has::<ShaderNodeIslandHostedHereComponent>());
         assert!(!node.has::<ShaderNodeFusedIntoTheIslandOfAnotherComponent>());

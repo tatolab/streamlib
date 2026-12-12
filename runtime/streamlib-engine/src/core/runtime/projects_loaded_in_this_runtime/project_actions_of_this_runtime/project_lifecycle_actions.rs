@@ -89,9 +89,9 @@ impl Runner {
 
     /// Queue the reload of the open project in `request`'s directory on its project action
     /// queue, answering the action's id at once: [`Self::queue_the_load_of_the_comp_assets_of_the_project`]'s load, which
-    /// re-reads every stream asset's graph document and replaces each stream under its id,
-    /// running, and retries its failed streams. A `request` from scratch brings the project to this runtime from nothing
-    /// first, as [`ProjectLoadedFromScratch`] says, and loads every stream afresh. Refused, with nothing queued, for a directory not named by its absolute
+    /// re-reads every comp asset's graph document and replaces each comp under its id,
+    /// running, and retries its failed comps. A `request` from scratch brings the project to this runtime from nothing
+    /// first, as [`ProjectLoadedFromScratch`] says, and loads every project afresh. Refused, with nothing queued, for a directory not named by its absolute
     /// path and for a project that is not open, naming [`Self::open_project`].
     pub fn reload_project(
         &self,
@@ -135,7 +135,7 @@ impl Runner {
             )));
         }
         let action_id = self.next_project_action_id();
-        let mut streams: Vec<CompOfAProjectAction> = Vec::new();
+        let mut comps: Vec<CompOfAProjectAction> = Vec::new();
         let ids_of_the_projects_records =
             self.ids_of_every_record_of_the_project(&project_directory);
         if let Some(project_records) = self.project_records() {
@@ -152,7 +152,7 @@ impl Runner {
                     None => Ok(None),
                 });
                 match marked {
-                    Ok(Ok(Some(record))) => streams.push(CompOfAProjectAction {
+                    Ok(Ok(Some(record))) => comps.push(CompOfAProjectAction {
                         display_name: the_display_name_of_the_comp_at(
                             &record.location,
                             &record.project_id,
@@ -163,7 +163,7 @@ impl Runner {
                     }),
                     Ok(Ok(None)) => {}
                     Ok(Err(refusal)) | Err(refusal) => {
-                        for project_marked_already in &streams {
+                        for project_marked_already in &comps {
                             self.finish_the_pending_project_action_on_the_record(
                                 &project_marked_already.project_id,
                                 &action_id,
@@ -179,7 +179,7 @@ impl Runner {
                 .iter()
                 .any(|recorded| recorded == loaded.project_id())
             {
-                streams.push(CompOfAProjectAction {
+                comps.push(CompOfAProjectAction {
                     project_id: loaded.project_id().to_string(),
                     display_name: loaded.display_name(),
                     project_location: Some(loaded.project_location().clone()),
@@ -187,10 +187,7 @@ impl Runner {
                 });
             }
         }
-        let project_ids: Vec<String> = streams
-            .iter()
-            .map(|stream| stream.project_id.clone())
-            .collect();
+        let project_ids: Vec<String> = comps.iter().map(|comp| comp.project_id.clone()).collect();
         let project_directory_closing = project_directory.clone();
         let action = ProjectLifecycleAction {
             action_id: action_id.clone(),
@@ -199,7 +196,7 @@ impl Runner {
             state: ProjectLifecycleActionState::Queued,
             step: None,
             venv_sync: None,
-            streams,
+            comps,
             failed_because: None,
         };
         Ok(self
@@ -268,12 +265,12 @@ impl Runner {
         });
     }
 
-    /// Queue a load of every stream asset of the project in `project_directory`, absolute and
+    /// Queue a load of every comp asset of the project in `project_directory`, absolute and
     /// resolved, on its project action queue, answering the action's id at once;
-    /// [`Runner::describe_project_action`] follows it. The load reads each stream asset's graph
-    /// document, makes the project's `.venv`, unbounded, and loads or fails each stream under
-    /// the id its project and stream asset give it: a directory that does not exist or holds no
-    /// `tatolab-project.json`, and an id another stream holds, fail the action.
+    /// [`Runner::describe_project_action`] follows it. The load reads each comp asset's graph
+    /// document, makes the project's `.venv`, unbounded, and loads or fails each comp under
+    /// the id its project and comp asset give it: a directory that does not exist or holds no
+    /// `tatolab-project.json`, and an id another comp holds, fail the action.
     pub(super) fn queue_the_load_of_the_comp_assets_of_the_project(
         &self,
         project_directory: PathBuf,
@@ -296,7 +293,7 @@ impl Runner {
             state: ProjectLifecycleActionState::Queued,
             step: None,
             venv_sync: None,
-            streams: Vec::new(),
+            comps: Vec::new(),
             failed_because: None,
         };
         queue_of_each_project.queue_the_project_action(
@@ -382,7 +379,7 @@ impl Runner {
             state: ProjectLifecycleActionState::Queued,
             step: None,
             venv_sync: None,
-            streams: vec![CompOfAProjectAction {
+            comps: vec![CompOfAProjectAction {
                 project_id: project_id.clone(),
                 display_name: scaffold.project_name.clone(),
                 project_location: Some(scaffold.project_location_in(&project_directory)),
@@ -533,11 +530,11 @@ impl Runner {
                         } else {
                             ProjectLifecycleActionState::Done
                         };
-                        action.streams = run_outcome
-                            .streams
+                        action.comps = run_outcome
+                            .projects
                             .into_iter()
-                            .map(|stream| CompOfAProjectAction {
-                                state: Some(match stream.state {
+                            .map(|comp| CompOfAProjectAction {
+                                state: Some(match comp.state {
                                     ProjectStateAfterItsRun::Running { .. } => {
                                         OpenProjectListingState::Running
                                     }
@@ -546,9 +543,9 @@ impl Runner {
                                         OpenProjectListingState::Failed
                                     }
                                 }),
-                                project_id: stream.project_id,
-                                display_name: stream.display_name,
-                                project_location: Some(stream.project_location),
+                                project_id: comp.project_id,
+                                display_name: comp.display_name,
+                                project_location: Some(comp.project_location),
                             })
                             .collect();
                     }

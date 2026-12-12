@@ -94,7 +94,7 @@ impl LoadedProjectInThisRuntime {
         Ok(rescaled)
     }
 
-    /// The display name of a node in this stream that runs its own callbacks
+    /// The display name of a node in this project that runs its own callbacks
     /// inside the step barrier and has not stopped or failed, when one does.
     fn a_node_that_paces_its_own_callbacks(&self) -> Option<String> {
         self.compiler.scope_reading(|graph| {
@@ -182,7 +182,7 @@ impl LoadedProjectInThisRuntime {
         );
         let audio_clock = platform_audio_clock_for_one_stream();
 
-        // The context holds this stream as its runtime operations; the cycle
+        // The context holds this project as its runtime operations; the cycle
         // is broken when `stop()` clears the context.
         let this_project_as_its_runtime_operations: Arc<dyn RuntimeOperations> =
             Arc::clone(self) as Arc<dyn RuntimeOperations>;
@@ -323,8 +323,8 @@ impl LoadedProjectInThisRuntime {
         });
     }
 
-    /// This stream's view of the engine's GPU context: its own surface store,
-    /// owned as `<runtime id>/<stream name>#<stream tag>` and connected to the
+    /// This project's view of the engine's GPU context: its own surface store,
+    /// owned as `<runtime id>/<project name>#<project tag>` and connected to the
     /// engine's one surface-sharing service, and its own pipeline-cache
     /// directory.
     fn this_projects_view_of_the_engines_gpu_context(

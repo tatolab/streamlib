@@ -26,7 +26,7 @@ use streamlib_runtime_client_contract::runtime_log_event::{LogLevel, Source};
 
 pub(crate) struct JsonlSinkLayer {
     record_queue: DrainWorkerRecordQueue,
-    /// How the stream log files the queue's drain worker writes batch, sync
+    /// How the project log files the queue's drain worker writes batch, sync
     /// and rotate; `None` for a queue no drain worker empties, such as a
     /// helper process's capture ring.
     project_log_file_tunables: Option<ResolvedTunables>,

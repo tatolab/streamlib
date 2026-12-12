@@ -37,7 +37,7 @@ const STEP_COORDINATOR_START_RECHECK: Duration = Duration::from_millis(100);
 /// held, or a paced step is not due, before it looks at the clock and for a stop again.
 const STEP_COORDINATOR_CLOCK_RECHECK: Duration = Duration::from_millis(50);
 
-/// One node's entry on a stream's step ledger.
+/// One node's entry on a project's step ledger.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StepLedgerEntryOfOneNode {
     pub(crate) display_name: String,
@@ -55,7 +55,7 @@ impl StepLedgerEntryOfOneNode {
     }
 }
 
-/// One link's bag counts on a stream's step ledger: what its producer wrote,
+/// One link's bag counts on a project's step ledger: what its producer wrote,
 /// and what its destination took or lost.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct StepLedgerEntryOfOneLink {
@@ -78,7 +78,7 @@ impl StepLedgerEntryOfOneLink {
     }
 }
 
-/// A stream's step ledger as read at one moment.
+/// A project's step ledger as read at one moment.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct StepLedgerReading {
     pub(crate) nodes_by_node_run_id: BTreeMap<String, StepLedgerEntryOfOneNode>,
@@ -294,14 +294,14 @@ impl Drop for ProjectStepCoordinatorOfOneProject {
 impl ProjectStepCoordinatorOfOneProject {
     /// Start the step barrier of `stream`, which runs `project_clock`.
     pub(crate) fn start(
-        stream: Weak<LoadedProjectInThisRuntime>,
+        project: Weak<LoadedProjectInThisRuntime>,
         project_id: &str,
         project_clock: Arc<ProjectClock>,
     ) -> Result<Self> {
         let (stop_requested, stop_request_arrival) = crossbeam_channel::bounded::<()>(1);
         let thread = std::thread::Builder::new()
             .name(format!("project-steps-{project_id}"))
-            .spawn(move || run_the_step_barrier(&stream, &project_clock, &stop_request_arrival))
+            .spawn(move || run_the_step_barrier(&project, &project_clock, &stop_request_arrival))
             .map_err(|spawn_failure| {
                 Error::Runtime(format!(
                     "the step coordinator of the project `{project_id}` could not start: \
@@ -334,7 +334,7 @@ enum OpenStepWatchOutcome {
 }
 
 fn run_the_step_barrier(
-    stream: &Weak<LoadedProjectInThisRuntime>,
+    project: &Weak<LoadedProjectInThisRuntime>,
     project_clock: &ProjectClock,
     stop_request_arrival: &crossbeam_channel::Receiver<()>,
 ) {
@@ -345,8 +345,8 @@ fn run_the_step_barrier(
         )
     };
     let ask_for_the_projects_shutdown = |reason: &str| {
-        if let Some(stream) = stream.upgrade() {
-            stream.ask_for_this_projects_shutdown(reason);
+        if let Some(project) = project.upgrade() {
+            project.ask_for_this_projects_shutdown(reason);
         }
     };
     let mut baselines = StepLedgerLinkBaselines::default();
@@ -356,7 +356,7 @@ fn run_the_step_barrier(
         if a_stop_was_requested() {
             return;
         }
-        let Some(project_now) = stream.upgrade() else {
+        let Some(project_now) = project.upgrade() else {
             return;
         };
         let Some(step_index) = project_clock.step_open_behind_the_barrier() else {
@@ -388,7 +388,7 @@ fn run_the_step_barrier(
         drop(project_now);
 
         match watch_the_open_step_until_it_closes(
-            stream,
+            project,
             project_clock,
             step_index,
             &mut baselines,
@@ -444,7 +444,7 @@ fn run_the_step_barrier(
 /// Read the ledger until step `step_index` closes on two equal readings in a
 /// row, a node fails, or the step is no longer the one open.
 fn watch_the_open_step_until_it_closes(
-    stream: &Weak<LoadedProjectInThisRuntime>,
+    project: &Weak<LoadedProjectInThisRuntime>,
     project_clock: &ProjectClock,
     step_index: u64,
     baselines: &mut StepLedgerLinkBaselines,
@@ -459,17 +459,17 @@ fn watch_the_open_step_until_it_closes(
         if project_clock.step_open_behind_the_barrier() != Some(step_index) {
             return OpenStepWatchOutcome::NoLongerOpen;
         }
-        let Some(stream) = stream.upgrade() else {
+        let Some(project) = project.upgrade() else {
             return OpenStepWatchOutcome::StopTheCoordinator;
         };
-        let reading = stream.step_ledger_reading();
+        let reading = project.step_ledger_reading();
         if let Some(failed_node) = reading.a_failed_node() {
-            stream.ask_for_this_projects_shutdown(&format!(
+            project.ask_for_this_projects_shutdown(&format!(
                 "the node `{failed_node}` failed while step {step_index} was open"
             ));
             return OpenStepWatchOutcome::StopTheCoordinator;
         }
-        drop(stream);
+        drop(project);
         baselines.follow_the_links_in(&reading);
         let closes = reading.lets_the_step_close(step_index, baselines);
         if closes && previous_reading.as_ref() == Some(&reading) {

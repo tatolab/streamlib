@@ -525,7 +525,7 @@ fn a_type_described_in_the_project_validates_against_that_projects_ports() {
 
     graph
         .validate(&node_types)
-        .expect("the stream resolves the type it described");
+        .expect("the project resolves the type it described");
     assert!(
         matches!(
             graph.validate(&NodeTypesOneProjectResolves::new()),

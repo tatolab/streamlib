@@ -1,10 +1,10 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The project actions a runtime takes for its owner: run a project's stream assets, each
-//! loaded from its graph document and recorded under the id its project and stream asset
+//! The project actions a runtime takes for its owner: run a project's comp assets, each
+//! loaded from its graph document and recorded under the id its project and comp asset
 //! give it — failed when its document does not read or its load is refused; close and
-//! remove a project; rename a stream; list what the runtime holds; and re-load the recorded streams
+//! remove a project; rename a comp; list what the runtime holds; and re-load the recorded comps
 //! at start.
 
 use std::collections::{BTreeSet, HashMap};
@@ -75,7 +75,7 @@ use crate::core::runtime::projects_loaded_in_this_runtime::live_graph_reconciled
     LinksAReconcileMakes,
 };
 
-/// How a loaded stream is held: recorded by the runtime, or living as long as
+/// How a loaded project is held: recorded by the runtime, or living as long as
 /// the process that hosts its library [`Runner`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LoadedProjectHolding {
@@ -99,7 +99,7 @@ impl std::fmt::Display for LoadedProjectHolding {
 /// The project [`Runner::open_project`] or [`Runner::reload_project`] queues a load of.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectOpenOrReloadRequest {
-    /// The project whose every stream asset is loaded, by absolute path.
+    /// The project whose every comp asset is loaded, by absolute path.
     pub project_directory: PathBuf,
     /// How the load brings the project to this runtime from nothing; `None` for a load that
     /// makes current only what changed.
@@ -108,7 +108,7 @@ pub struct ProjectOpenOrReloadRequest {
 
 /// A load that brings a project to this runtime from nothing: its first-party packages are
 /// moved to this runtime's version whatever its history holds, its `.venv` is removed and made
-/// again, every stream is loaded afresh, and the project is recorded updated with this
+/// again, every comp is loaded afresh, and the project is recorded updated with this
 /// runtime's version. A runtime given no uv fails it with nothing of the project removed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProjectLoadedFromScratch {
@@ -143,21 +143,21 @@ pub struct ProjectCreationQueued {
 struct ProjectCompsToReadAndLoad {
     /// The project, by absolute path.
     project_directory: PathBuf,
-    /// The stream assets the load reads and loads; `None` reads every one the project holds.
+    /// The comp assets the load reads and loads; `None` reads every one the project holds.
     only_the_comp_assets: Option<BTreeSet<Uuid>>,
-    /// Whether a stream it finds loaded is kept and its live graph reconciled to its graph
-    /// document while the project's node code is as it was at the stream's load, rather than
+    /// Whether a comp it finds loaded is kept and its live graph reconciled to its graph
+    /// document while the project's node code is as it was at the comp's load, rather than
     /// replaced.
     keeps_each_loaded_project_whose_node_code_is_unchanged: bool,
     /// How the load brings the project to this runtime from nothing, when it does.
     from_scratch: Option<ProjectLoadedFromScratch>,
 }
 
-/// Whether a stream a load loads starts, or is held from its document because it failed before
+/// Whether a comp a load loads starts, or is held from its document because it failed before
 /// its start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ProjectStartAfterItsLoad {
-    /// The stream is held loaded from its document, its graph there to read and edit, nothing
+    /// The comp is held loaded from its document, its graph there to read and edit, nothing
     /// running and nothing claimed, since it failed before its start.
     HeldFromItsDocument,
     /// The project starts.
@@ -175,7 +175,7 @@ impl ProjectStartAfterItsLoad {
     }
 }
 
-/// A project as a load reads it: where it sits, its project file, and each stream asset's
+/// A project as a load reads it: where it sits, its project file, and each comp asset's
 /// graph document, read as it is on disk.
 struct ProjectAsALoadReadsIt {
     /// The project's directory, symlinks resolved.
@@ -185,7 +185,7 @@ struct ProjectAsALoadReadsIt {
     /// The project's root graph document, which places each of its top-level comps and runs as
     /// the project's one graph; alone, since the project runs as one.
     comp_documents: Vec<ProjectCompDocument>,
-    /// Each stream asset another stream of the project places, which runs only inside it.
+    /// Each comp asset another comp of the project places, which runs only inside it.
     comp_assets_another_comp_places: BTreeSet<Uuid>,
     /// Every asset the project holds, by UUID, which a node's config may reference.
     asset_uuids_the_project_holds: BTreeSet<Uuid>,
@@ -238,9 +238,9 @@ impl ProjectAsALoadReadsIt {
         }
     }
 
-    /// The stream asset whose document is `comp_document`, read: its location, name and
+    /// The comp asset whose document is `comp_document`, read: its location, name and
     /// graph, or why the document gives none.
-    /// The UUID of each stream asset whose graph document the project holds.
+    /// The UUID of each comp asset whose graph document the project holds.
     fn comp_assets(&self) -> Vec<Uuid> {
         self.comp_documents
             .iter()
@@ -262,7 +262,7 @@ impl ProjectAsALoadReadsIt {
     }
 }
 
-/// One stream asset a load read: where it lives, its name, and the graph its document holds
+/// One comp asset a load read: where it lives, its name, and the graph its document holds
 /// or why it holds none.
 struct CompAssetRead {
     project_location: ProjectLocation,
@@ -272,7 +272,7 @@ struct CompAssetRead {
 }
 
 /// The graph `comp_document` holds, or why it holds none: it does not read, it names no
-/// stream asset, or it does not load as a graph.
+/// comp asset, or it does not load as a graph.
 fn the_graph_a_comp_document_holds(
     project_directory: &Path,
     comp_document: &ProjectCompDocument,
@@ -395,7 +395,7 @@ fn every_node_uuid_the_graph_documents_of_the_project_hold(
     Some(uuids)
 }
 
-/// The project file of the stream at `location` and the graph document holding its stream
+/// The project file of the comp at `location` and the graph document holding its comp
 /// asset, or why its project or document is not where it was recorded.
 fn the_graph_document_of_the_comp_at(
     location: &ProjectLocation,
@@ -426,7 +426,7 @@ fn the_graph_document_of_the_comp_at(
         .find(|comp_document| comp_document.comp_asset(project_file.project) == location.comp_asset)
         .ok_or_else(|| {
             format!(
-                "no graph document in {} holds its stream asset {} any more",
+                "no graph document in {} holds its comp asset {} any more",
                 project_directory.display(),
                 location.comp_asset
             )
@@ -447,7 +447,7 @@ pub(in crate::core::runtime) fn the_graph_document_json_of_the_comp_at(
     serde_json::from_slice(bytes).map_err(|why| format!("its graph document is not JSON: {why}"))
 }
 
-/// The name the stream at `location` is shown under, read from its graph document; its
+/// The name the comp at `location` is shown under, read from its graph document; its
 /// `project_id` while the document does not read.
 fn the_display_name_of_the_comp_at(location: &ProjectLocation, project_id: &str) -> String {
     the_graph_document_of_the_comp_at(location).map_or_else(
@@ -456,17 +456,17 @@ fn the_display_name_of_the_comp_at(location: &ProjectLocation, project_id: &str)
     )
 }
 
-/// What a load of a project did: each stream it loaded and started, or
+/// What a load of a project did: each comp it loaded and started, or
 /// recorded failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ProjectRunOutcome {
     /// The project the run was given.
     pub project_directory: PathBuf,
     /// Each project the run loaded or recorded failed.
-    pub streams: Vec<ProjectLoadedOrFailedByARun>,
+    pub projects: Vec<ProjectLoadedOrFailedByARun>,
 }
 
-/// One stream a load of a project loaded, started or held from its document, or recorded failed.
+/// One comp a load of a project loaded, started or held from its document, or recorded failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ProjectLoadedOrFailedByARun {
     /// The stream's id, computed from its location.
@@ -499,7 +499,7 @@ impl ProjectLoadedOrFailedByARun {
     }
 }
 
-/// Whether a stream a load of a project took in runs, or why it is failed.
+/// Whether a comp a load of a project took in runs, or why it is failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ProjectStateAfterItsRun {
     /// Loaded and started.
@@ -526,7 +526,7 @@ pub(crate) enum ProjectStateAfterItsRun {
     },
 }
 
-/// The state one stream of [`Runner::list_open_projects`] is in.
+/// The state one comp of [`Runner::list_open_projects`] is in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum OpenProjectListingState {
     /// Loaded and running; or recorded, neither closed nor failed, and re-loaded at the
@@ -565,7 +565,7 @@ impl std::fmt::Display for OpenProjectListingState {
     }
 }
 
-/// One stream the runtime holds, as [`Runner::list_open_projects`] lists it.
+/// One comp the runtime holds, as [`Runner::list_open_projects`] lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenProjectListing {
     /// The stream's id.
@@ -598,29 +598,29 @@ pub struct OpenProjectListing {
 pub const RUNTIME_CRASHES_IN_A_ROW_THAT_FAIL_A_PROJECT: u32 = 2;
 
 /// What the re-load of a project's records at the start
-/// did with one record; a stream it left unloaded because it is closed,
+/// did with one record; a project it left unloaded because it is closed,
 /// removed or already loaded is not reported.
 #[derive(Debug)]
 pub enum ProjectReloadAtTheStart {
-    /// The recorded stream loaded and started.
+    /// The recorded project loaded and started.
     Reloaded {
         /// The stream's id.
         project_id: String,
     },
-    /// The recorded stream, failed, loaded and held from its document: by its recorded
+    /// The recorded comp, failed, loaded and held from its document: by its recorded
     /// failure, or its node code not describing a type its graph names.
     HeldFromItsDocument {
         /// The stream's id.
         project_id: String,
     },
-    /// The recorded stream is failed, so it was skipped.
+    /// The recorded project is failed, so it was skipped.
     SkippedAsFailed {
         /// The stream's id.
         project_id: String,
         /// Why it is failed.
         failed_because: String,
     },
-    /// The recorded stream did not re-load, and is recorded failed for it —
+    /// The recorded project did not re-load, and is recorded failed for it —
     /// unless the refusal was the engine's own, or a machine shutdown
     /// abandoned the re-load, when it is re-loaded at the next start.
     NotReloaded {
@@ -633,7 +633,7 @@ pub enum ProjectReloadAtTheStart {
     RecordUnreadable(ProjectRecordReadFailure),
 }
 
-/// Where a runtime records its streams, and the lock that lets one stream
+/// Where a runtime records its projects, and the lock that lets one project
 /// action run at a time.
 #[derive(Default)]
 pub(crate) struct ProjectActionsOfTheEngine {
@@ -645,12 +645,12 @@ pub(crate) struct ProjectActionsOfTheEngine {
     /// Each project's serial queue of project actions, and the actions held.
     pub(in crate::core::runtime) project_action_queue_of_each_project:
         ProjectActionQueueOfEachProject,
-    /// The node code each stream a project's load loaded was described from, by stream id.
+    /// The node code each comp a project's load loaded was described from, by comp id.
     node_code_each_loaded_project_was_described_from:
         Mutex<HashMap<String, ProjectNodeCodeContentHash>>,
 }
 
-/// One stream a project action loads, recorded by the runtime under its id: its display name
+/// One comp a project action loads, recorded by the runtime under its id: its display name
 /// and location, the graph its document holds, where its interpreters start, and whether its
 /// capture devices may ask the user.
 #[derive(Clone)]

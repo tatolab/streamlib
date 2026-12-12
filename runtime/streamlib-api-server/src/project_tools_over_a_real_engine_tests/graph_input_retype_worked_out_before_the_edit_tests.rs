@@ -16,7 +16,7 @@ use super::graph_input_retyped_through_transact_tests::{
 use crate::control_operation_dispatcher::{ControlOperationDispatcher, ControlRequestOrigin};
 
 /// One run of a function node conversion's stand-in: the value it was handed, whether the
-/// project's lock was free, and whether no stream's edit batch was open on its thread.
+/// project's lock was free, and whether no comp's edit batch was open on its thread.
 #[derive(Debug, PartialEq)]
 struct ARunOfTheCast {
     value: Value,
@@ -110,14 +110,14 @@ async fn a_retype_casting_through_a_function_node_conversion_with_the_project_un
     let runs =
         the_runs_of_a_cast_checking_what_it_runs_under(&engine, &dispatcher, &project, &project_id);
     a_projects_float_to_string_conversion(&engine, &project_id, "nodes.format:LevelAsPercent");
-    let stream = project.comp_asset_of("main");
+    let comp = project.comp_asset_of("main");
 
     let retyped = tokio::time::timeout(
         Duration::from_secs(60),
         transact_through(
             &dispatcher,
             json!([set_on_warmth_base(
-                stream,
+                comp,
                 "pin_type",
                 json!({ "type": "string" })
             )]),
@@ -166,7 +166,7 @@ async fn a_function_node_conversion_casts_a_retyped_value_with_the_project_unloc
 #[tokio::test(flavor = "multi_thread")]
 #[cfg_attr(
     not(feature = "hardware-tests"),
-    ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
 )]
 async fn on_a_running_project_a_function_node_conversion_casts_with_no_edit_batch_open() {
     a_retype_casting_through_a_function_node_conversion_with_the_project_unlocked(true).await;
@@ -196,13 +196,13 @@ async fn a_retype_after_a_set_on_the_same_input_runs_no_modules_conversion_and_s
         as_a_percentage(value)
     });
     a_projects_float_to_string_conversion(&engine, &project_id, "nodes.format:LevelAsPercent");
-    let stream = project.comp_asset_of("main");
+    let comp = project.comp_asset_of("main");
 
     let retyped = transact_by_alice(
         &engine,
         json!([
-            set_on_warmth_base(stream, "value", json!(0.3)),
-            set_on_warmth_base(stream, "pin_type", json!({ "type": "string" })),
+            set_on_warmth_base(comp, "value", json!(0.3)),
+            set_on_warmth_base(comp, "pin_type", json!({ "type": "string" })),
         ]),
     )
     .await
@@ -250,8 +250,8 @@ async fn two_identical_retypes_in_one_transaction_run_a_modules_conversion_once(
         as_a_percentage(value)
     });
     a_projects_float_to_string_conversion(&engine, &project_id, "nodes.format:LevelAsPercent");
-    let stream = project.comp_asset_of("main");
-    let retype = set_on_warmth_base(stream, "pin_type", json!({ "type": "string" }));
+    let comp = project.comp_asset_of("main");
+    let retype = set_on_warmth_base(comp, "pin_type", json!({ "type": "string" }));
 
     let retyped = transact_by_alice(&engine, json!([retype.clone(), retype]))
         .await

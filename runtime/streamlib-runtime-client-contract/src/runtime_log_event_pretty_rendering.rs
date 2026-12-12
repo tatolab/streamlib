@@ -26,8 +26,8 @@ pub fn format_event_pretty(event: &RuntimeLogEvent, out: &mut String) {
     if !event.runtime_id.is_empty() {
         let _ = write!(out, "{}/", event.runtime_id);
     }
-    if let Some(stream) = &event.project_id {
-        let _ = write!(out, "{}/", stream);
+    if let Some(project) = &event.project_id {
+        let _ = write!(out, "{}/", project);
     }
     let _ = write!(
         out,

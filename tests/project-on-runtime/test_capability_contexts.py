@@ -9,7 +9,7 @@ Full-access hooks (`setup`/`teardown`/`start`/`stop`) get
 writes outside the hooks, which is what the manual-source pattern is built on.
 
 Every probe runs in its own node interpreter and reports one
-`MARKER:PROBE_RESULT` JSON line; each test starts the probe's stream on
+`MARKER:PROBE_RESULT` JSON line; each test starts the probe's project on
 `tatolabd` and asserts on that line. Nothing in an observation is a live
 object — types travel as their names, because the observation crosses a
 process boundary.

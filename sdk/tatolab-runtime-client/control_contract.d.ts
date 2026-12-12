@@ -851,7 +851,7 @@ export type ProjectClockSpec = {
   mode: "real";
 } | ({
   /**
-   * Stream seconds per machine second; greater than zero.
+   * Project seconds per machine second; greater than zero.
    */
   scale: number;
   /**

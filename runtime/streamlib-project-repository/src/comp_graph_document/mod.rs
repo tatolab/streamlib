@@ -167,7 +167,7 @@ pub struct CompGraphDocumentLinkEnd {
     pub member: Option<String>,
 }
 
-/// One link of a stream's graph, from an output port to an input port.
+/// One link of a comp's graph, from an output port to an input port.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct CompGraphDocumentLink {
     /// The output port it carries from.
@@ -190,7 +190,7 @@ pub struct CompGraphGroupFields {
     pub color: String,
 }
 
-/// One labeled group of a stream's graph document; a node belongs to it by naming its `id`
+/// One labeled group of a comp's graph document; a node belongs to it by naming its `id`
 /// as the node's `studio.group`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CompGraphDocumentGroup {
@@ -242,7 +242,7 @@ impl From<NodeNotRead> for String {
     }
 }
 
-/// A stream's graph document, as the runtime reads and edits it: a JSON object whose keys it
+/// A comp's graph document, as the runtime reads and edits it: a JSON object whose keys it
 /// keeps whether or not it reads them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CompGraphDocument {
@@ -261,14 +261,14 @@ impl CompGraphDocument {
             .unwrap_or(false)
     }
 
-    /// The name its stream asset is shown under, `None` when it writes none.
+    /// The name its comp asset is shown under, `None` when it writes none.
     pub fn display_name(&self) -> Option<&str> {
         self.every_other_key
             .get(COMP_DOCUMENT_DISPLAY_NAME_KEY)
             .and_then(Value::as_str)
     }
 
-    /// Show its stream asset under `display_name`, or under its file name for `None`.
+    /// Show its comp asset under `display_name`, or under its file name for `None`.
     pub fn set_display_name(&mut self, display_name: Option<&str>) {
         match display_name {
             Some(display_name) => {

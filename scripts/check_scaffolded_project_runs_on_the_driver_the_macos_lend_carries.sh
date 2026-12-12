@@ -2,7 +2,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 #
-# `tatolab new`'s starter stream — one test pattern source — created and run on
+# `tatolab new`'s starter project — one test pattern source — created and run on
 # this Mac's `tatolabd`, on the Vulkan driver the runtime unit's lend carries:
 #
 #   scripts/check_scaffolded_project_runs_on_the_driver_the_macos_lend_carries.sh \

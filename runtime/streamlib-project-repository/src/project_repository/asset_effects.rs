@@ -15,22 +15,22 @@ impl ProjectRepository {
     ) -> Result<(), ProjectRepositoryRefusal> {
         let asset_text = asset.asset.to_string();
         let mut referencing_documents = Vec::new();
-        for (stream, staged_document) in staged_documents {
-            if *stream == asset.asset {
+        for (comp, staged_document) in staged_documents {
+            if *comp == asset.asset {
                 continue;
             }
             let document: Value = serde_json::from_slice(&staged_document.canonical_bytes()?)?;
             if value_references_the_asset(&document, &asset_text) {
                 referencing_documents.push(
                     staged_assets
-                        .get(stream)
-                        .map_or_else(|| stream.to_string(), |held| held.path.to_string()),
+                        .get(comp)
+                        .map_or_else(|| comp.to_string(), |held| held.path.to_string()),
                 );
             }
         }
         let staged_paths: BTreeSet<String> = staged_documents
             .keys()
-            .filter_map(|stream| staged_assets.get(stream))
+            .filter_map(|comp| staged_assets.get(comp))
             .map(|held| held.path.to_string())
             .collect();
         for referencing in self.graph_documents_referencing(asset.asset, &asset.path)? {
@@ -256,7 +256,7 @@ impl ProjectRepository {
         Ok(())
     }
 
-    /// Write `asset`'s sidecar; a stream asset has none, its UUID being inside its document.
+    /// Write `asset`'s sidecar; a comp asset has none, its UUID being inside its document.
     pub(super) fn write_sidecar(
         &self,
         asset: &ProjectAsset,

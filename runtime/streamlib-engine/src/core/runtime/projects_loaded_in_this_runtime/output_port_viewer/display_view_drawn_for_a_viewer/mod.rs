@@ -46,23 +46,23 @@ const HOW_OFTEN_AN_OPEN_ASKS_WHETHER_ITS_DISPLAY_VIEW_RUNS: Duration = Duration:
 /// a node of the project meets it.
 const DISPLAY_VIEW_NAME_PREFIX: &str = "viewer-display-view-";
 
-/// The display view a viewer reads, in the stream while the viewer stays open; dropped, it and
+/// The display view a viewer reads, in the project while the viewer stays open; dropped, it and
 /// its link are taken out of the stream as a removal of any node is, off the thread that drops
 /// it, which may be one of the engine's async workers.
 pub(super) struct DisplayViewDrawnForAViewer {
-    stream: Weak<LoadedProjectInThisRuntime>,
+    project: Weak<LoadedProjectInThisRuntime>,
     node_run_id: NodeRunId,
 }
 
 impl Drop for DisplayViewDrawnForAViewer {
     fn drop(&mut self) {
-        let stream = self.stream.clone();
+        let project = self.project.clone();
         let node_run_id = self.node_run_id.clone();
         let take_it_out = move || {
-            let Some(stream) = stream.upgrade() else {
+            let Some(project) = project.upgrade() else {
                 return;
             };
-            let stands = stream.compiler.scope_reading(|graph| {
+            let stands = project.compiler.scope_reading(|graph| {
                 graph
                     .traversal()
                     .v(&node_run_id)
@@ -73,7 +73,7 @@ impl Drop for DisplayViewDrawnForAViewer {
                 return;
             }
             let removed = node_run_id.clone();
-            if let Err(not_removed) = stream.in_one_commit_from_synchronous_code(move |change| {
+            if let Err(not_removed) = project.in_one_commit_from_synchronous_code(move |change| {
                 remove_node_impl(change, removed)
             }) {
                 tracing::warn!(
@@ -276,7 +276,7 @@ impl LoadedProjectInThisRuntime {
             }
         };
         let display_view_drawn = DisplayViewDrawnForAViewer {
-            stream: Arc::downgrade(&self.this_project_held_for_a_task()?),
+            project: Arc::downgrade(&self.this_project_held_for_a_task()?),
             node_run_id: added.node_run_id,
         };
         self.connect_async(
@@ -319,7 +319,7 @@ impl LoadedProjectInThisRuntime {
                 WhereTheDisplayViewStands::Runs(node_uuid) => return Ok(node_uuid),
                 WhereTheDisplayViewStands::LeftTheProject => {
                     return Err(Error::Runtime(
-                        "the display view a viewer was to read left the stream as it started"
+                        "the display view a viewer was to read left the project as it started"
                             .to_string(),
                     ));
                 }

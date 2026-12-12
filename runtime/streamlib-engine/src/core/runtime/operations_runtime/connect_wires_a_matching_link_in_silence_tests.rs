@@ -42,7 +42,7 @@ fn a_fixture_graph_change(compiler: Arc<Compiler>) -> LiveGraphChangeOnOneComp {
     LiveGraphChangeOnOneComp {
         compiler,
         live: None,
-        stream: the_fixtures_project(),
+        project: the_fixtures_project(),
         held_for_one_commit: None,
         one_input_value_change_at_a_time: Default::default(),
     }

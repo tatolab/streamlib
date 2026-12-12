@@ -49,7 +49,7 @@ pub const RUNTIME_OWN_LOG_INSTANCE_NAME: &str = "tatolabd";
 /// Whose records a log route carries.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum ProjectLogRouteOwner {
-    /// One project, by its directory: every stream loaded from it and every
+    /// One project, by its directory: every comp loaded from it and every
     /// project action of it.
     Project(PathBuf),
     /// The runtime itself: the records no project's comp or action emitted.
@@ -340,7 +340,7 @@ pub struct ProjectLogRouteEntry {
     emitting_project_id: Option<String>,
     emitting_action_id: Option<String>,
     /// The stream a thread carrying this entry works for, so a crash on it is
-    /// pinned on the stream.
+    /// pinned on the project.
     project_a_thread_carrying_it_works_for: ProjectThisThreadWorksFor,
     /// This emitter's records a full queue dropped since the drain worker
     /// last reported them.

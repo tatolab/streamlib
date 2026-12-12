@@ -4,8 +4,8 @@
 //! `tatolabd` hosting the machine's streams, GPU-free: the local API at its
 //! fixed socket, the state directory and the runtime's own log, the recorded
 //! streams it re-loads at its start, and an interrupt's clean stop. A stream's
-//! start creates the GPU context, so every stream here is refused at its start
-//! — the Vulkan loader is left no driver — and the started stream is asserted
+//! start creates the GPU context, so every project here is refused at its start
+//! — the Vulkan loader is left no driver — and the started project is asserted
 //! under `hardware-tests`. Built with
 //! `--features machine-directories-under-a-test-root`.
 
@@ -294,7 +294,7 @@ fn every_recorded_project_not_closed_is_re_loaded_at_the_start_and_one_that_cann
             &front_listing["node_count"],
         ),
         (&"failed".into(), &"loaded".into(), &1.into()),
-        "a start the missing GPU refused holds the stream loaded, failed: {listed}"
+        "a start the missing GPU refused holds the project loaded, failed: {listed}"
     );
     assert_eq!(
         front_listing["condition"]["diagnostics"]

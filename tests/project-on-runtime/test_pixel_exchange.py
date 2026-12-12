@@ -13,7 +13,7 @@ memory rather than a recycled pool slot.
 
 Every probe runs in its own node interpreter and reports one
 `MARKER:PROBE_RESULT` JSON line through the helper log drain; each test starts
-the probe's stream on `tatolabd` and asserts on that line.
+the probe's project on `tatolabd` and asserts on that line.
 """
 
 from collections.abc import Callable

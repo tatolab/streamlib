@@ -78,9 +78,9 @@ fn the_test_projects_topic() -> String {
     topics::loaded_project(&the_test_project())
 }
 
-fn an_event_of(stream: &LoadedProjectIdentity, event: RuntimeEvent) -> Event {
+fn an_event_of(project: &LoadedProjectIdentity, event: RuntimeEvent) -> Event {
     Event::OfALoadedProject {
-        stream: stream.clone(),
+        project: project.clone(),
         event,
     }
 }
@@ -519,14 +519,14 @@ fn two_buses_share_no_events() {
     assert!(received_before_the_sentinel(&second_received).is_empty());
 }
 
-/// A stream's listener hears only its own stream's events — not another
-/// stream's in the same runtime, not a stream of the same name in another
-/// runtime, and not a stream loaded under its name in the same runtime, as one
+/// A project's listener hears only its own project's events — not another
+/// project's in the same runtime, not a project of the same name in another
+/// runtime, and not a project loaded under its name in the same runtime, as one
 /// loaded after a project its watchdog abandoned is.
 ///
-/// Mental-revert: a topic built from the stream name alone delivers the other
+/// Mental-revert: a topic built from the project name alone delivers the other
 /// runtime's `main` to this listener; one built from the runtime id and the
-/// name delivers the stream loaded under its name.
+/// name delivers the project loaded under its name.
 #[test]
 fn a_projects_listener_hears_only_its_own_projects_events() {
     let bus = PubSub::new();
@@ -550,7 +550,7 @@ fn a_projects_listener_hears_only_its_own_projects_events() {
         bus.publish(&event.topic(), &event);
     }
     // Published last: a listener's queue is FIFO, so its arriving first means
-    // no other stream's event was delivered.
+    // no other project's event was delivered.
     let own_event = an_event_of(&this_project, RuntimeEvent::GraphDidChange);
     bus.publish(&own_event.topic(), &own_event);
 

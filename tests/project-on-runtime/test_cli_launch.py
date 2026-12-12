@@ -142,7 +142,7 @@ def test_a_loaded_project_runs_on_past_the_verb_that_loaded_it_until_tatolab_clo
         f"`tatolab {verb}` must exit cleanly; standard error:\n{project_run.recent_stderr()}"
     )
     assert local_api.list_open_projects() == [listed_running], (
-        f"the stream runs on once `tatolab {verb}` has ended"
+        f"the project runs on once `tatolab {verb}` has ended"
     )
     assert the_project_stopped_log_line(project_id) not in tatolabd.stderr_text
 
@@ -157,7 +157,7 @@ def test_a_loaded_project_runs_on_past_the_verb_that_loaded_it_until_tatolab_clo
         "node_count": None,
     }
     assert local_api.list_open_projects() == [listed_closed], (
-        "`tatolab close` unloads the stream and records it closed"
+        "`tatolab close` unloads the project and records it closed"
     )
     assert tatolabd.process.poll() is None, "the runtime outlives the stream it unloaded"
 
@@ -359,7 +359,7 @@ def test_every_observation_verb_reaches_a_loaded_project_through_the_local_api_s
     run_tatolab_observation_verb: "Callable[..., subprocess.CompletedProcess[str]]",
 ):
     """`tatolab projects`, `graph` and `logs`, driven the way a user drives them:
-    a separate process, naming the stream. `graph` counts the bags the source
+    a separate process, naming the comp. `graph` counts the bags the source
     writes once a connect has wired its output."""
     app_directory = make_tatolab_project(project_files_with_helper_placed_nodes(1))
     tatolabd = start_tatolabd()
@@ -503,7 +503,7 @@ def test_a_bad_config_is_reported_without_a_launcher_traceback(
     project_run = load_the_projects_comp(tatolabd, app_directory)
 
     failed_project = project_run.failed_project(timeout=NODE_READY_TIMEOUT_SECONDS)
-    assert failed_project is not None, f"the load must record the stream failed: {project_run.stdout_text}"
+    assert failed_project is not None, f"the load must record the project failed: {project_run.stdout_text}"
     failed_project_id, failed_because = failed_project
     assert "Traceback (most recent call last)" not in failed_because, (
         f"an engine-side failure must not arrive as a launcher traceback; it was:\n{failed_because}"
@@ -612,7 +612,7 @@ def test_a_run_takes_in_every_graph_document_and_forgets_a_comp_whose_document_i
 ):
     """`open` loads every graph document of the project, each its own stream: two
     run, and one that does not load is failed saying why; a reload once a document
-    is gone unloads and forgets its stream."""
+    is gone unloads and forgets its project."""
     app_directory = make_tatolab_project({"project.py": PROJECT_PY_WITH_TWO_PROJECTS})
     write_a_graph_document(app_directory, "broken", '{"nodes": "not a list"}')
     tatolabd = start_tatolabd()

@@ -4,7 +4,7 @@
 use super::*;
 
 impl ProjectRepository {
-    /// Write each staged graph document, as its file is to hold it, at the path its stream
+    /// Write each staged graph document, as its file is to hold it, at the path its comp
     /// asset holds once the transaction applies, answering what each held before so a refusal
     /// can restore it.
     pub(super) fn write_staged_documents(
@@ -13,8 +13,8 @@ impl ProjectRepository {
         staged_documents: &BTreeMap<Uuid, CompGraphDocument>,
     ) -> Result<Vec<ProjectFileAsItWasBeforeAWrite>, ProjectRepositoryRefusal> {
         let mut written_documents = Vec::with_capacity(staged_documents.len());
-        for (stream, staged_document) in staged_documents {
-            let Some(comp_asset) = staged_assets.get(stream) else {
+        for (the_comp, staged_document) in staged_documents {
+            let Some(comp_asset) = staged_assets.get(the_comp) else {
                 continue;
             };
             let on_disk = comp_asset.path.on_disk_under(&self.project_directory);
@@ -54,7 +54,7 @@ impl ProjectRepository {
         Ok(taken_out)
     }
 
-    /// Stage `operation` on the stream assets and their graph documents.
+    /// Stage `operation` on the comp assets and their graph documents.
     pub(super) fn apply_operation_to_comp_documents(
         &self,
         staged_assets: &mut BTreeMap<Uuid, ProjectAsset>,
@@ -64,7 +64,7 @@ impl ProjectRepository {
     ) -> Result<(), ProjectRepositoryRefusal> {
         match operation {
             ProjectCompDocumentOperation::CreateCompDocument {
-                comp: stream,
+                comp: the_comp,
                 path,
                 document,
             } => {
@@ -83,9 +83,9 @@ impl ProjectRepository {
                         path: path.to_string(),
                     });
                 }
-                if let Some(earlier) = staged_assets.get(stream) {
+                if let Some(earlier) = staged_assets.get(the_comp) {
                     return Err(ProjectRepositoryRefusal::AssetNamedTwice {
-                        asset: *stream,
+                        asset: *the_comp,
                         first: earlier.path.to_string(),
                         second: path.to_string(),
                     });
@@ -97,10 +97,10 @@ impl ProjectRepository {
                 if document
                     .get(COMP_DOCUMENT_ASSET_KEY)
                     .and_then(Value::as_str)
-                    != Some(stream.to_string().as_str())
+                    != Some(the_comp.to_string().as_str())
                 {
                     return Err(unreadable(format!(
-                        "its `{COMP_DOCUMENT_ASSET_KEY}` does not name its stream asset {stream}"
+                        "its `{COMP_DOCUMENT_ASSET_KEY}` does not name its comp asset {the_comp}"
                     )));
                 }
                 let staged_document =
@@ -116,9 +116,9 @@ impl ProjectRepository {
                     )?;
                 }
                 staged_assets.insert(
-                    *stream,
+                    *the_comp,
                     ProjectAsset {
-                        asset: *stream,
+                        asset: *the_comp,
                         kind: ProjectAssetKind::Comp,
                         content_sha256: content_sha256_of(&bytes),
                         content_byte_len: bytes.len() as u64,
@@ -126,22 +126,22 @@ impl ProjectRepository {
                         path: path.clone(),
                     },
                 );
-                staged_documents.insert(*stream, staged_document);
+                staged_documents.insert(*the_comp, staged_document);
                 comp_documents_taken_out.remove(path);
             }
             ProjectCompDocumentOperation::DeleteCompDocument {
-                comp: stream,
+                comp: the_comp,
                 path,
                 document,
             } => {
                 let comp_asset = staged_assets
-                    .get(stream)
+                    .get(the_comp)
                     .filter(|asset| asset.kind == ProjectAssetKind::Comp && asset.path == *path)
                     .cloned()
-                    .ok_or(ProjectRepositoryRefusal::NoSuchProject(*stream))?;
-                let document_as_it_is = match staged_documents.get(stream) {
+                    .ok_or(ProjectRepositoryRefusal::NoSuchProject(*the_comp))?;
+                let document_as_it_is = match staged_documents.get(the_comp) {
                     Some(staged_document) => staged_document.clone(),
-                    None => self.read_comp_graph_document(staged_assets, *stream)?.1,
+                    None => self.read_comp_graph_document(staged_assets, *the_comp)?.1,
                 };
                 let document_as_it_was_written = CompGraphDocument::from_value(document.clone())
                     .map_err(|why| ProjectRepositoryRefusal::GraphDocumentUnreadable {
@@ -162,25 +162,25 @@ impl ProjectRepository {
                     staged_assets,
                     staged_documents,
                 )?;
-                staged_assets.remove(stream);
-                staged_documents.remove(stream);
+                staged_assets.remove(the_comp);
+                staged_documents.remove(the_comp);
                 comp_documents_taken_out.insert(path.clone());
             }
             ProjectCompDocumentOperation::SetCompDisplayName {
-                comp: stream,
+                comp: the_comp,
                 path,
                 from,
                 to,
             } => {
-                if !staged_assets.get(stream).is_some_and(|asset| {
+                if !staged_assets.get(the_comp).is_some_and(|asset| {
                     asset.kind == ProjectAssetKind::Comp && asset.path == *path
                 }) {
-                    return Err(ProjectRepositoryRefusal::NoSuchProject(*stream));
+                    return Err(ProjectRepositoryRefusal::NoSuchProject(*the_comp));
                 }
-                let staged_document = match staged_documents.entry(*stream) {
+                let staged_document = match staged_documents.entry(*the_comp) {
                     Entry::Occupied(staged) => staged.into_mut(),
                     Entry::Vacant(unstaged) => {
-                        unstaged.insert(self.read_comp_graph_document(staged_assets, *stream)?.1)
+                        unstaged.insert(self.read_comp_graph_document(staged_assets, *the_comp)?.1)
                     }
                 };
                 if staged_document.display_name() != from.as_deref() {

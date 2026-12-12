@@ -264,7 +264,7 @@ fn a_fused_group_that_does_not_build_reads_back_with_its_code_naming_its_evaluat
     );
     assert_eq!(read.refused_node.as_deref(), Some("vignette"));
     assert!(
-        !read.runtime_words.contains("stop the stream"),
+        !read.runtime_words.contains("stop the project"),
         "{}",
         read.runtime_words
     );

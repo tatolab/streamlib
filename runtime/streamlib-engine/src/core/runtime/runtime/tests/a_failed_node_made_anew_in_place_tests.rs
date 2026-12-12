@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A failed node of a playing stream is made anew where it stands, while every other node keeps
+//! A failed node of a playing project is made anew where it stands, while every other node keeps
 //! running: at once when an input of it changes, and by the runtime itself, after a wait, when
 //! its cause lies outside the graph and has passed.
 
@@ -277,7 +277,7 @@ impl ThreeNodesOnStubDevices {
 
     /// Assert the failed node runs again within [`RUNS_AGAIN_WITHIN`], made anew where it stands:
     /// every node keeps its node run id and no other node is set up again since `before`. The
-    /// engine is shut down before the asserts, so a failed one leaves no stream running.
+    /// engine is shut down before the asserts, so a failed one leaves no project running.
     fn assert_made_anew_in_place_alone(
         self,
         before: (HashMap<Uuid, NodeRunId>, Vec<usize>),
@@ -408,7 +408,7 @@ fn a_node_failed_on_a_bad_value_runs_again_once_the_value_changes() {
 /// again; every node keeps its node run id.
 ///
 /// Mental-revert: without the runtime's retry the node stays failed, as
-/// `helper_process_stopped_answering`, until the stream is stopped and played again.
+/// `helper_process_stopped_answering`, until the project is stopped and played again.
 #[test]
 #[serial]
 fn a_node_whose_stub_device_stopped_answering_runs_again_once_it_answers() {

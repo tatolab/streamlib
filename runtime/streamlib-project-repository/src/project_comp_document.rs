@@ -14,9 +14,9 @@ use crate::project_asset::{
 };
 use crate::project_repository_refusal::ProjectRepositoryRefusal;
 
-/// The top-level key of a graph document that holds its stream asset's UUID.
+/// The top-level key of a graph document that holds its comp asset's UUID.
 pub const COMP_DOCUMENT_ASSET_KEY: &str = "asset";
-/// The key a graph document writes the name its stream asset is shown under at.
+/// The key a graph document writes the name its comp asset is shown under at.
 pub const COMP_DOCUMENT_DISPLAY_NAME_KEY: &str = "display_name";
 
 /// One stream asset's graph document as it sits in its project: its path and its bytes, or why
@@ -35,7 +35,7 @@ impl ProjectCompDocument {
         self.path.comp_name()
     }
 
-    /// The name the stream is shown under: the one its document writes, or, while it writes
+    /// The name the comp is shown under: the one its document writes, or, while it writes
     /// none it can be read by, its [`Self::comp_name`].
     pub fn display_name(&self) -> String {
         self.bytes
@@ -65,7 +65,7 @@ impl ProjectCompDocument {
             .ok_or_else(|| {
                 format!(
                     "the graph document holds no `{COMP_DOCUMENT_ASSET_KEY}`, the UUID of its \
-                     stream asset"
+                     comp asset"
                 )
             })?;
         Uuid::parse_str(written).map_err(|not_a_uuid| {
@@ -73,8 +73,8 @@ impl ProjectCompDocument {
         })
     }
 
-    /// The stream asset's UUID: the one the document holds, or, while it holds none it can be
-    /// read by, one derived from `project` and the document's path, so the stream still has an
+    /// The comp asset's UUID: the one the document holds, or, while it holds none it can be
+    /// read by, one derived from `project` and the document's path, so the comp still has an
     /// identity to be recorded failed under.
     pub fn comp_asset(&self, project: Uuid) -> Uuid {
         self.asset_written_in_it()
@@ -260,7 +260,7 @@ pub fn the_top_level_ones_of(
 
 /// The folder an earlier runtime kept a project's graph documents in, as comps; a project
 /// that still holds it is refused.
-pub(crate) const RETIRED_STREAMS_DIRECTORY: &str = "streams";
+pub(crate) const RETIRED_STREAMS_DIRECTORY: &str = "projects";
 
 /// Every comp's graph document in the project at `project_directory`, sorted by path; a
 /// document that does not read is kept with why, so the others still load. Refused for a
@@ -370,16 +370,16 @@ mod tests {
     #[test]
     fn a_project_holding_a_streams_folder_is_refused_saying_streams_are_no_longer_supported() {
         let project_directory = tempfile::tempdir().unwrap();
-        let retired = project_directory.path().join("streams");
+        let retired = project_directory.path().join("projects");
         create_directory_and_its_missing_parents_at_the_process_umask(&retired).unwrap();
         std::fs::write(retired.join("main.graph.json"), "{}").unwrap();
 
         let refusal = project_comp_documents(project_directory.path())
-            .expect_err("a project holding streams is refused")
+            .expect_err("a project holding comps is refused")
             .to_string();
 
         assert!(
-            refusal.contains("streams are no longer supported")
+            refusal.contains("projects are no longer supported")
                 && refusal.contains("comps/<name>.comp.json"),
             "{refusal}"
         );

@@ -37,13 +37,13 @@ fn an_engine_loading_one_empty_project(
     std::sync::Arc<LoadedProjectInThisRuntime>,
 ) {
     let runner = Runner::new().expect("runner runtime");
-    let stream = runner
+    let project = runner
         .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
             project_directory,
             THE_PROJECT_ID_AN_APP_LOADS,
         ))
-        .expect("the empty stream loads");
-    (runner, stream)
+        .expect("the empty project loads");
+    (runner, project)
 }
 
 fn register_session_reference<P>(registrar: &LoadedProjectInThisRuntime) -> NodeClassImportPath
@@ -92,22 +92,22 @@ fn app_add_matches_the_comps_add_node_snapshot() {
         .expect("app add alpha");
     app.add(beta_ref.clone(), config.clone(), None)
         .expect("app add beta");
-    let app_snapshot = normalize_node_uuids(&app.stream().to_json().expect("app graph json"));
+    let app_snapshot = normalize_node_uuids(&app.project().to_json().expect("app graph json"));
 
-    // Stream-built graph — the same operations, spelled out against a loaded
-    // stream.
-    let (_runner, stream) = an_engine_loading_one_empty_project(project_directory.path());
-    stream
+    // Comp-built graph — the same operations, spelled out against a loaded
+    // project.
+    let (_runner, project) = an_engine_loading_one_empty_project(project_directory.path());
+    project
         .add_node(NodeSpec::new(alpha_ref, config.clone()))
         .expect("project add alpha");
-    stream
+    project
         .add_node(NodeSpec::new(beta_ref, config))
         .expect("project add beta");
-    let comp_snapshot = normalize_node_uuids(&stream.to_json().expect("stream graph json"));
+    let comp_snapshot = normalize_node_uuids(&project.to_json().expect("comp graph json"));
 
     assert_eq!(
         app_snapshot, comp_snapshot,
-        "App-built and stream-built graphs must snapshot identically"
+        "App-built and comp-built graphs must snapshot identically"
     );
 }
 
@@ -131,7 +131,7 @@ fn app_connect_is_a_faithful_passthrough_of_the_projects_connect() {
         .expect("add_local returns a connectable node");
 
     let via_app = app.connect((&node, "no_such_out"), (&node, "no_such_in"));
-    let via_project = app.stream().connect(
+    let via_project = app.project().connect(
         OutputLinkPortRef::new(node.node_run_id(), "no_such_out"),
         InputLinkPortRef::new(node.node_run_id(), "no_such_in"),
     );
@@ -220,7 +220,7 @@ fn add_local_hello_world_materializes_a_real_node() {
         .add_local::<MaterializeNode::Node>(serde_json::json!({}), None)
         .expect("add_local materializes a node");
 
-    let graph_json = app.stream().to_json().expect("graph json");
+    let graph_json = app.project().to_json().expect("graph json");
     let node_types: Vec<&str> = graph_json["nodes"]
         .as_array()
         .expect("nodes array")
@@ -234,7 +234,7 @@ fn add_local_hello_world_materializes_a_real_node() {
     );
 
     let node_id = node.node_run_id();
-    app.stream()
+    app.project()
         .remove_node(node_id)
         .unwrap_or_else(|why| panic!("the add_local id {node_id} must name a real node: {why}"));
 }

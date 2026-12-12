@@ -97,7 +97,7 @@ fn graph_lists_neither_a_viewers_display_view_nor_its_link() {
             .to_owned(),
     ];
     expected.sort_unstable();
-    assert_eq!(node_types, expected, "the stream's own nodes alone");
+    assert_eq!(node_types, expected, "the project's own nodes alone");
     assert_eq!(rendered.links.len(), 1, "{:?}", rendered.links);
     assert_eq!(rendered.links[0].target.port, "in1");
 }

@@ -25,7 +25,7 @@ impl GpuContext {
     }
 
     /// Clear this view's surface store, closing its connection to the
-    /// surface-sharing service. Called as the stream whose view this is stops.
+    /// surface-sharing service. Called as the project whose view this is stops.
     pub(crate) fn clear_surface_store(&self) {
         *self.surface_store.lock() = None;
     }

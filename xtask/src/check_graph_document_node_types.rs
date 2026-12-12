@@ -3,7 +3,7 @@
 
 //! Holds every graph document's package node types to the module that defines each class.
 //!
-//! A node's type is its class's own `__module__:__qualname__`, and the stream's
+//! A node's type is its class's own `__module__:__qualname__`, and the project's
 //! interpreter refuses any other spelling at load. A package re-exports its nodes
 //! from its top-level module, so `tatolab.camera:CameraSource` imports fine in a
 //! REPL yet names a class that identifies as

@@ -11,7 +11,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::ControlOperation
 const GAIN_NODE_UUID: &str = "6f6f6f6f-6f6f-4f6f-8f6f-6f6f6f6f6f6f";
 
 /// A loaded comp `main`, holding a source, placing the comp `sub`, which holds a node `gain`
-/// whose `gain` input holds 1.0: the project, `main`'s stream id and the UUID of the node
+/// whose `gain` input holds 1.0: the project, `main`'s comp id and the UUID of the node
 /// placing `sub`.
 async fn main_placing_sub(
     engine: &AnEngineRecordingItsProjectsInATemporaryStateDirectory,
@@ -64,7 +64,7 @@ fn the_nodes_and_links_with_those_placed_by(graph: &Value, placing_node: &str) -
     })
 }
 
-/// Assert the documents of `project`'s stream `main`, read with what they place, equal `running`,
+/// Assert the documents of `project`'s comp `main`, read with what they place, equal `running`,
 /// `main`'s running graph, at its own level and inside the fragment of its node `placing_node`.
 fn assert_mains_documents_equal_its_running_graph(
     project: &ProjectWithGraphDocuments,
@@ -89,7 +89,7 @@ fn assert_mains_documents_equal_its_running_graph(
 /// refused whole in `main`'s words, `main`'s and `sub`'s documents and `main`'s running graph
 /// are as they were, and the documents still equal the running graph.
 ///
-/// Mental-revert: bringing `main` to the streams it places only once the documents hold the
+/// Mental-revert: bringing `main` to the comps it places only once the documents hold the
 /// edit commits the fragment to `sub`'s document, answers the transaction as applied, and logs
 /// `main`'s refusal.
 #[tokio::test(flavor = "multi_thread")]
@@ -140,9 +140,9 @@ async fn an_edit_a_placement_refuses_is_refused_whole_and_leaves_every_project_a
 
 /// `main` places `sub`, whose document was since written, outside any transaction, to hold a node
 /// of a type no comp resolves; an edit of the comp `other`, which places nothing, commits, as
-/// no stream the edit changes is placed by `main`.
+/// no comp the edit changes is placed by `main`.
 ///
-/// Mental-revert: bringing every loaded stream holding a stream fragment to what it places
+/// Mental-revert: bringing every loaded comp holding a comp fragment to what it places
 /// inside the transaction refuses the edit of `other` in `main`'s words, the type not found.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_edit_no_placement_reaches_commits_while_a_placement_is_out_of_step() {
@@ -180,7 +180,7 @@ async fn an_edit_no_placement_reaches_commits_while_a_placement_is_out_of_step()
             ] }),
         )
         .await
-        .expect("an edit of a stream main does not place commits");
+        .expect("an edit of a comp main does not place commits");
 
     assert_eq!(
         project.the_graph_document_of("other")["nodes"][0]["input_values"]["gain"],

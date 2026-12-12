@@ -1,19 +1,19 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The stream each operation of a transaction names, by its stream id or its stream asset's
-//! UUID, read from one listing of the streams the runtime holds as the stream asset history
-//! records and the stream the operation applies to.
+//! The comp each operation of a transaction names, by its comp id or its comp asset's
+//! UUID, read from one listing of the comps the runtime holds as the comp asset history
+//! records and the project the operation applies to.
 
 use streamlib::sdk::runtime::OpenProjectListing;
 
 use super::*;
 
 impl CompGraphTransactionExecutor<'_> {
-    /// The stream asset each of `operations` names, in order, as the project's change feed
+    /// The comp asset each of `operations` names, in order, as the project's change feed
     /// keeps a refusal of them under: a comp's asset names the open project placing it, any
-    /// other stream asset's UUID names itself, and a stream id the asset of the stream the
-    /// runtime holds under it; a stream id it holds no stream under names none.
+    /// other comp asset's UUID names itself, and a comp id the asset of the comp the
+    /// runtime holds under it; a project id it holds no project under names none.
     pub(crate) fn the_comp_assets_the_operations_name(
         &self,
         operations: &[CompGraphAction<GraphEditComp>],
@@ -84,7 +84,7 @@ pub(super) fn each_operation_apart_from_where_it_applies(
 
 /// Each of `operations` to the stream asset its `stream` names, with the stream id of the
 /// stream it applies to, read from `listings`, one listing of the streams the runtime holds, as
-/// [`ProjectsTheRuntimeHolds::the_comp_named`] reads it. A name that matches no stream is
+/// [`ProjectsTheRuntimeHolds::the_comp_named`] reads it. A name that matches no project is
 /// refused with `comp_not_found` at its operation, naming the projects the runtime holds.
 pub(super) fn the_comp_each_operation_names(
     operations: Vec<CompGraphAction<GraphEditComp>>,
@@ -156,14 +156,14 @@ pub(super) struct CompAnOperationNames {
     pub(super) levels_reaching_it: usize,
 }
 
-/// The streams one listing of the runtime's streams holds, by stream id and by stream asset.
+/// The comps one listing of the runtime's comps holds, by comp id and by comp asset.
 pub(crate) struct ProjectsTheRuntimeHolds<'listed> {
     listings: &'listed [OpenProjectListing],
     project_id_of_each_comp_asset: HashMap<Uuid, &'listed str>,
 }
 
 impl<'listed> ProjectsTheRuntimeHolds<'listed> {
-    /// The streams `listings` lists; a stream asset two listings run is run by the loaded one
+    /// The comps `listings` lists; a comp asset two listings run is run by the loaded one
     /// over one only recorded.
     pub(crate) fn listed_in(listings: &'listed [OpenProjectListing]) -> Self {
         let mut listings_loaded_last: Vec<&OpenProjectListing> = listings.iter().collect();
@@ -337,7 +337,7 @@ fn the_words_of_a_project_id_no_comp_is_held_under(
     listings: &[OpenProjectListing],
 ) -> String {
     format!(
-        "the runtime holds no project `{project_id}`; the streams it holds are: {}",
+        "the runtime holds no project `{project_id}`; the comps it holds are: {}",
         sorted_and_joined_or_none(
             listings
                 .iter()
@@ -348,14 +348,14 @@ fn the_words_of_a_project_id_no_comp_is_held_under(
     )
 }
 
-/// Why no stream runs the stream asset `comp_asset`, naming each stream asset of
-/// `project_id_of_each_comp_asset` with the stream running it.
+/// Why no comp runs the comp asset `comp_asset`, naming each comp asset of
+/// `project_id_of_each_comp_asset` with the comp running it.
 fn the_words_of_a_comp_asset_no_comp_runs(
     comp_asset: Uuid,
     project_id_of_each_comp_asset: &HashMap<Uuid, &str>,
 ) -> String {
     format!(
-        "no stream the runtime holds runs the stream asset {comp_asset}; the stream assets it \
+        "no comp the runtime holds runs the comp asset {comp_asset}; the comp assets it \
          holds are: {}",
         sorted_and_joined_or_none(
             project_id_of_each_comp_asset

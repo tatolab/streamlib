@@ -12,7 +12,7 @@ fn a_run_on_a_runtime_given_no_state_directory_is_refused_by_name() {
 
     let refusal = refusal_of(runner.load_the_project_off_its_queue(project.run_request()));
 
-    assert!(refusal.contains("records no stream"), "{refusal}");
+    assert!(refusal.contains("records no project"), "{refusal}");
     assert!(refusal.contains("state directory"), "{refusal}");
     assert!(runner.ids_of_the_loaded_projects().is_empty());
 }
@@ -175,7 +175,7 @@ fn a_run_whose_project_file_does_not_read_is_refused_leaving_the_running_project
             .unwrap()
             .project_tag(),
         running.project_tag(),
-        "the running stream is the one loaded before the replace"
+        "the running comp is the one loaded before the replace"
     );
     assert!(!running.has_ended());
     assert_eq!(
@@ -306,7 +306,7 @@ fn a_replace_whose_record_is_not_written_leaves_the_running_project_as_it_was() 
     assert_eq!(
         running.project_tag(),
         first_project_tag,
-        "the stream running is the previous record's, not the one whose record was refused"
+        "the project running is the previous record's, not the one whose record was refused"
     );
     assert_eq!(
         the_current_record_in(&projects_directory, &camera),

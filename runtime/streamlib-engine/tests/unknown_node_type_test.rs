@@ -36,10 +36,10 @@ fn add_node_with_unknown_type_returns_typed_error() {
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
-    let stream = an_empty_project_loaded_into(&runner, project_directory.path());
+    let project = an_empty_project_loaded_into(&runner, project_directory.path());
     let ident = unknown_ident();
 
-    let result = stream.add_node(NodeSpec::new(ident.clone(), serde_json::json!({})));
+    let result = project.add_node(NodeSpec::new(ident.clone(), serde_json::json!({})));
 
     match result {
         Err(Error::UnknownNodeType { ident: returned }) => {
@@ -59,19 +59,19 @@ fn unknown_node_type_leaves_failed_node_in_graph_with_error_state() {
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
-    let stream = an_empty_project_loaded_into(&runner, project_directory.path());
+    let project = an_empty_project_loaded_into(&runner, project_directory.path());
     let ident = unknown_ident();
 
     // Add — expect typed error, but the node IS added as a side effect for
     // observability. Mentally revert the `add_v_op.rs` change (return empty
     // traversal on miss) and this test fails — the graph stays empty.
-    let _ = stream
+    let _ = project
         .add_node(NodeSpec::new(ident.clone(), serde_json::json!({})))
         .expect_err("registry miss should error");
 
     // Inspect the graph via the public `to_json` API — the failed node must
     // be visible with components.state == "Error".
-    let graph_json = stream.to_json().expect("to_json should succeed");
+    let graph_json = project.to_json().expect("to_json should succeed");
     let nodes = graph_json
         .get("nodes")
         .and_then(|v| v.as_array())

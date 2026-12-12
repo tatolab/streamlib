@@ -4,7 +4,7 @@
 //! The clock of the project this helper's node runs in, as `ctx.time`, the
 //! implicit write stamp and `ctx.project_clock` read it.
 //!
-//! A helper process hosts one node of one stream, so the clock it adopts at
+//! A helper process hosts one node of one project, so the clock it adopts at
 //! `setup` is the process's own. Before it adopts one, project time is the
 //! machine's monotonic clock.
 
@@ -21,7 +21,7 @@ use streamlib::sdk::iceoryx2::{ProjectClockBoardEntry, ProjectClockBoardReader};
 
 use crate::python_logging::monotonic_clock_now_ns;
 
-/// The board this helper reads its stream's clock off; unset until `setup` adopts it.
+/// The board this helper reads its project's clock off; unset until `setup` adopts it.
 static PROJECT_CLOCK_BOARD_THIS_HELPER_READS: OnceLock<ProjectClockBoardReader> = OnceLock::new();
 
 /// Read this helper's stream clock off `board` from now on.

@@ -93,7 +93,7 @@ class InTreeProjectsTest(unittest.TestCase):
     def test_python_in_a_comps_folder_that_is_no_project_is_a_projects_own(self) -> None:
         with tempfile.TemporaryDirectory() as scratch:
             directory = Path(scratch)
-            write(directory / "streams/s/node.py")
+            write(directory / "projects/s/node.py")
             self.assertTrue(holds_python_of_its_own(InTreeProject("p", directory, True)))
 
     def test_a_module_without_a_project_file_is_checked_in_a_scratch_project_of_its_package(self) -> None:

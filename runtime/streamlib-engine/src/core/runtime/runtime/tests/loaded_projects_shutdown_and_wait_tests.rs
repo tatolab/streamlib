@@ -1,12 +1,12 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Stopping, unloading and waiting on the streams loaded in one engine, and the machine's shutdown reaching them.
+//! Stopping, unloading and waiting on the projects loaded in one engine, and the machine's shutdown reaching them.
 
 use super::two_projects_sharing_one_engine_tests::TickCountingInTheFirstProject;
 use super::*;
 
-/// A stream's shutdown thread stops a stream an embedding host already
+/// A project's shutdown thread stops a project an embedding host already
 /// stopped, so the second `stop()` must be a no-op rather than a second
 /// full teardown that republishes the transition to every subscriber.
 ///
@@ -50,19 +50,19 @@ fn stopping_an_already_stopped_project_is_a_no_op() {
 
     let project_directory = a_project_directory_this_test_owns();
     let runner = Runner::new().expect("a runner boots without a graph");
-    let stream = an_empty_project_loaded_into(&runner, project_directory.path(), "main");
+    let project = an_empty_project_loaded_into(&runner, project_directory.path(), "main");
     let counts = Arc::new(Mutex::new(StopTransitionCounter::default()));
     let listener: Arc<Mutex<dyn EventListener>> =
         Arc::new(Mutex::new(CountingListener(Arc::clone(&counts))));
     PUBSUB
         .subscribe(
-            &topics::loaded_project(stream.loaded_project_identity()),
+            &topics::loaded_project(project.loaded_project_identity()),
             Arc::clone(&listener),
         )
         .expect("subscribe establishes the subscriber");
 
-    stream.stop().expect("the first stop succeeds");
-    stream.stop().expect("the second stop succeeds");
+    project.stop().expect("the first stop succeeds");
+    project.stop().expect("the second stop succeeds");
 
     // Delivery is not synchronous with the publish, so wait for the first
     // teardown's pair to land before counting — otherwise a duplicate that
@@ -99,10 +99,10 @@ fn one_projects_shutdown_ends_it_and_leaves_the_other_loaded() {
         an_empty_project_loaded_into(&runner, project_directory.path(), "left-running");
     let (recorded_by_the_other, _listener) = record_every_event_on_the_topic_of(&left_running);
 
-    shut_down.ask_for_this_projects_shutdown("the test shuts one stream down");
+    shut_down.ask_for_this_projects_shutdown("the test shuts one project down");
     assert!(
         shut_down.wait_for_this_projects_end_within(A_PROJECT_ENDS_WITHIN),
-        "the stream whose shutdown was requested never ended"
+        "the project whose shutdown was requested never ended"
     );
 
     assert_eq!(
@@ -133,8 +133,8 @@ fn one_projects_shutdown_ends_it_and_leaves_the_other_loaded() {
     );
 }
 
-/// A graph change in one stream is logged on its own compiler and heard
-/// by its own listener; the other stream's transaction, graph and topic
+/// A graph change in one comp is logged on its own compiler and heard
+/// by its own listener; the other comp's transaction, graph and topic
 /// see nothing.
 #[test]
 #[serial]
@@ -166,11 +166,11 @@ fn one_comps_graph_change_reaches_only_its_own_compiler_and_topic() {
             .logged_pending_operations()
             .iter()
             .any(|op| matches!(op, PendingOperation::AddNode(id) if *id == node_run_id)),
-        "the change is logged on its own stream's compiler"
+        "the change is logged on its own project's compiler"
     );
     assert!(
         untouched.compiler.logged_pending_operations().is_empty(),
-        "another stream's change reached this stream's compiler"
+        "another project's change reached this project's compiler"
     );
     assert_eq!(untouched.to_json().unwrap()["nodes"], serde_json::json!([]));
     assert!(
@@ -180,15 +180,15 @@ fn one_comps_graph_change_reaches_only_its_own_compiler_and_topic() {
                 event,
                 Event::OfALoadedProject {
                     event: RuntimeEvent::GraphDidChange,
-                    stream,
-                } if stream.project_id == "changed"
+                    project,
+                } if project.project_id == "changed"
             )),
-        "the changed stream's listener never heard its graph change"
+        "the changed comp's listener never heard its graph change"
     );
     assert!(
         recorded_before_a_sentinel_on_the_topic_of(&untouched, &recorded_by_the_untouched)
             .is_empty(),
-        "the untouched stream's listener heard another stream's graph change"
+        "the untouched comp's listener heard another comp's graph change"
     );
 }
 
@@ -246,22 +246,22 @@ fn the_watchdog_on_one_projects_teardown_unloads_it_and_leaves_the_other_alive()
     let _ = alive_projects_helper.wait();
     let _ = hung_projects_helper.wait();
 
-    assert!(ended, "the watchdog never ended the hung stream");
+    assert!(ended, "the watchdog never ended the hung project");
     assert!(
         matches!(
             how_it_ended,
             Some(HowALoadedStreamEnded::AbandonedByItsTeardownWatchdog { .. })
         ),
-        "the hung stream ended as {how_it_ended:?}"
+        "the hung project ended as {how_it_ended:?}"
     );
     assert_eq!(names_once_it_ended, ["alive"]);
     assert!(
         hung_helper_exited,
-        "the watchdog left the hung stream's helper process group running"
+        "the watchdog left the hung project's helper process group running"
     );
     assert!(
         alive_helper_still_running,
-        "the watchdog killed another stream's helper process group"
+        "the watchdog killed another project's helper process group"
     );
     assert!(!alive.has_ended());
     assert_eq!(alive.status(), RuntimeStatus::Initial);
@@ -300,7 +300,7 @@ fn a_call_naming_a_project_not_loaded_is_refused_naming_the_loaded_projects() {
         let refusal = runner
             .runtime_operations_of_the_project_a_call_names(project_id_not_loaded)
             .err()
-            .expect("an id no loaded stream holds is refused")
+            .expect("an id no loaded project holds is refused")
             .to_string();
         assert!(
             refusal.contains(&format!("no project with the id `{project_id_not_loaded}`"))
@@ -354,11 +354,11 @@ fn the_machines_shutdown_walks_every_loaded_project_to_its_end() {
     every_project_has_ended
         .recv_timeout(A_PROJECT_ENDS_WITHIN)
         .expect("the machine's shutdown never ended every project")
-        .expect("every stream ended cleanly");
+        .expect("every project ended cleanly");
 
-    for stream in [&first, &second] {
+    for project in [&first, &second] {
         assert_eq!(
-            stream.how_this_stream_ended(),
+            project.how_this_stream_ended(),
             Some(HowALoadedStreamEnded::Stopped)
         );
     }
@@ -369,7 +369,7 @@ fn the_machines_shutdown_walks_every_loaded_project_to_its_end() {
 /// returned with the others, so a teardown scanning what the wait returns
 /// cannot miss it.
 ///
-/// Only the wait's own walk to the machine's shutdown ends that stream, so
+/// Only the wait's own walk to the machine's shutdown ends that project, so
 /// the wait has polled while it was loaded.
 #[test]
 #[serial]
@@ -402,19 +402,19 @@ fn a_project_loaded_while_every_project_is_awaited_is_among_the_projects_the_wai
 
     let every_stream_ended_during_the_wait = every_project_has_ended
         .recv_timeout(A_PROJECT_ENDS_WITHIN)
-        .expect("the wait never returned once every stream had ended")
+        .expect("the wait never returned once every project had ended")
         .expect("the waiting thread owned the machine's shutdown signals");
     every_stream_ended_during_the_wait
         .how_the_first_failed_stream_ended
-        .expect("every stream ended cleanly");
-    for stream in [&first, &loaded_during_the_wait] {
+        .expect("every project ended cleanly");
+    for project in [&first, &loaded_during_the_wait] {
         assert!(
             every_stream_ended_during_the_wait
                 .projects_seen_during_the_wait
                 .iter()
-                .any(|seen| Arc::ptr_eq(seen, stream)),
+                .any(|seen| Arc::ptr_eq(seen, project)),
             "the wait returned no `{}`",
-            stream.project_id()
+            project.project_id()
         );
     }
     assert_eq!(
@@ -467,7 +467,7 @@ fn the_wait_for_every_project_returns_a_project_out_of_the_table_once_its_end_is
         }
         assert!(
             Instant::now() < deadline,
-            "the wait never looked at the stream out of the table"
+            "the wait never looked at the project out of the table"
         );
         std::thread::yield_now();
     }
@@ -475,7 +475,7 @@ fn the_wait_for_every_project_returns_a_project_out_of_the_table_once_its_end_is
 
     let (how_it_ended_as_the_wait_returned, the_wait_saw_it) = the_wait_has_returned
         .recv_timeout(A_PROJECT_ENDS_WITHIN)
-        .expect("the wait never returned once the stream had ended");
+        .expect("the wait never returned once the project had ended");
     assert_eq!(
         how_it_ended_as_the_wait_returned,
         Some(HowALoadedStreamEnded::Stopped)
@@ -499,12 +499,12 @@ fn the_engines_shutdown_returns_only_once_a_project_out_of_the_table_has_its_end
 
     runner.shut_down().expect("the engine shuts down cleanly");
 
-    for stream in [&leaving, &loaded] {
+    for project in [&leaving, &loaded] {
         assert_eq!(
-            stream.how_this_stream_ended(),
+            project.how_this_stream_ended(),
             Some(HowALoadedStreamEnded::Stopped),
             "`{}`",
-            stream.project_id()
+            project.project_id()
         );
     }
 }
@@ -518,7 +518,7 @@ fn the_wait_for_a_machine_shutdown_returns_once_one_is_requested_and_ends_every_
         crate::core::runtime::TheMachinesShutdownEscalationClearedOnDrop::clear_now_and_on_drop();
     let project_directory = a_project_directory_this_test_owns();
     let runner = Runner::new().expect("Runner::new");
-    let stream = an_empty_project_loaded_into(&runner, project_directory.path(), "first");
+    let project = an_empty_project_loaded_into(&runner, project_directory.path(), "first");
 
     let (wait_returned, the_wait_has_returned) = std::sync::mpsc::channel();
     let waiting_runner = Arc::clone(&runner);
@@ -535,7 +535,7 @@ fn the_wait_for_a_machine_shutdown_returns_once_one_is_requested_and_ends_every_
             .is_err(),
         "the wait returned before any machine shutdown was requested"
     );
-    assert!(!stream.has_ended());
+    assert!(!project.has_ended());
 
     crate::core::runtime::request_the_shutdown_of_every_loaded_project(
         "the test shuts the machine down",
@@ -546,7 +546,7 @@ fn the_wait_for_a_machine_shutdown_returns_once_one_is_requested_and_ends_every_
         .recv_timeout(A_PROJECT_ENDS_WITHIN)
         .expect("the wait never saw the machine's shutdown request")
         .expect("the wait owned the machine's shutdown signals");
-    assert!(stream.wait_for_this_projects_end_within(A_PROJECT_ENDS_WITHIN));
+    assert!(project.wait_for_this_projects_end_within(A_PROJECT_ENDS_WITHIN));
 }
 
 /// A machine shutdown requested after a wait's walk of the streams but before
@@ -563,7 +563,7 @@ fn a_machine_shutdown_requested_between_the_walk_and_the_check_still_ends_every_
         crate::core::runtime::TheMachinesShutdownEscalationClearedOnDrop::clear_now_and_on_drop();
     let project_directory = a_project_directory_this_test_owns();
     let runner = Runner::new().expect("Runner::new");
-    let stream = an_empty_project_loaded_into(&runner, project_directory.path(), "first");
+    let project = an_empty_project_loaded_into(&runner, project_directory.path(), "first");
 
     runner
         .run_owning_the_machine_shutdown_signals(|| {
@@ -577,7 +577,7 @@ fn a_machine_shutdown_requested_between_the_walk_and_the_check_still_ends_every_
             Ok(())
         })
         .expect("the wait owned the machine's shutdown signals");
-    assert!(stream.wait_for_this_projects_end_within(A_PROJECT_ENDS_WITHIN));
+    assert!(project.wait_for_this_projects_end_within(A_PROJECT_ENDS_WITHIN));
 }
 
 /// The wait for the last other reference returns once another holder
@@ -620,10 +620,10 @@ fn the_wait_for_the_last_other_reference_walks_every_loaded_project_to_the_machi
         crate::core::runtime::TheMachinesShutdownEscalationClearedOnDrop::clear_now_and_on_drop();
     let project_directory = a_project_directory_this_test_owns();
     let runner = Runner::new().expect("Runner::new");
-    let stream = an_empty_project_loaded_into(&runner, project_directory.path(), "first");
+    let project = an_empty_project_loaded_into(&runner, project_directory.path(), "first");
 
     let waiting_runner = Arc::clone(&runner);
-    let waiting_project = Arc::clone(&stream);
+    let waiting_project = Arc::clone(&project);
     let (wait_returned, the_wait_has_returned) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let outcome = waiting_runner.run_owning_the_machine_shutdown_signals(|| {
@@ -643,7 +643,7 @@ fn the_wait_for_the_last_other_reference_walks_every_loaded_project_to_the_machi
     assert!(!alone, "the test's own reference still holds the engine");
     assert!(
         stream_ended_during_the_wait,
-        "the wait never walked the loaded stream to the machine's shutdown"
+        "the wait never walked the loaded project to the machine's shutdown"
     );
 }
 
@@ -714,11 +714,11 @@ fn a_forced_machine_shutdown_forces_a_project_an_unload_is_waiting_on() {
     );
     assert!(
         !returned_while_held,
-        "the unload returned while the stream's teardown was still held"
+        "the unload returned while the project's teardown was still held"
     );
     unload_outcome
         .expect("the unload never returned once its teardown was let go")
-        .expect("the stream unloads cleanly");
+        .expect("the project unloads cleanly");
     assert_eq!(
         unloading.how_this_stream_ended(),
         Some(HowALoadedStreamEnded::Stopped)
@@ -774,7 +774,7 @@ fn a_forced_machine_shutdown_abandons_a_held_native_callback_an_unload_is_waitin
             serde_json::json!({}),
         ))
         .expect("the holding source is added");
-    holding.start().expect("the stream starts");
+    holding.start().expect("the project starts");
     let callback_begun_by = std::time::Instant::now() + Duration::from_secs(30);
     while !THE_HELD_CALLBACK_HAS_BEGUN.load(Ordering::SeqCst) {
         assert!(

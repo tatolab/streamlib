@@ -13,7 +13,7 @@ use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener
 const PREVIEW_NODE_UUID: &str = "9e7e9e7e-9e7e-4e7e-8e7e-9e7e9e7e9e7e";
 
 /// A project bringing the view `preview`, whose options are `fit`, a menu of `fit` and
-/// `actual_size`, `safe_areas`, a boolean, and `guides`, free-form; its stream `main` holds one
+/// `actual_size`, `safe_areas`, a boolean, and `guides`, free-form; its project `main` holds one
 /// node of it.
 fn a_project_whose_comp_holds_a_preview() -> ProjectWithGraphDocuments {
     let project = ProjectWithGraphDocuments::holding(json!({

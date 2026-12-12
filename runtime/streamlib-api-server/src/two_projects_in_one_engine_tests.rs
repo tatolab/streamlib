@@ -30,11 +30,11 @@ use crate::mcp::tests::{first_text_block_json, resource_document, tool_call_resu
 #[streamlib::sdk::node(execution = manual)]
 pub(crate) fn two_projects_test_idle_node() {}
 
-/// An engine with the streams `first` and `second` loaded, each holding one
-/// idle node named after its stream.
-/// The stream asset the stream `first` runs.
+/// An engine with the projects `first` and `second` loaded, each holding one
+/// idle node named after its project.
+/// The comp asset the comp `first` runs.
 const FIRST_COMP_ASSET: Uuid = Uuid::from_u128(0xf1);
-/// The stream asset the stream `second` runs.
+/// The comp asset the comp `second` runs.
 const SECOND_COMP_ASSET: Uuid = Uuid::from_u128(0x5ec0);
 
 struct AnEngineLoadingTwoProjects {
@@ -57,7 +57,7 @@ impl AnEngineLoadingTwoProjects {
             ("second", 1, SECOND_COMP_ASSET),
         ]
         .map(|(project_id, project, comp_asset)| {
-            let stream = engine
+            let loaded_project = engine
                 .load_an_empty_project(OptionsForLoadingOneProject::at_project_location(
                     project_id.to_owned(),
                     ProjectLocation {
@@ -70,10 +70,10 @@ impl AnEngineLoadingTwoProjects {
             let mut idle_node =
                 NodeSpec::new(TwoProjectsTestIdleNode::node_class_import_path(), json!({}));
             idle_node.display_name = Some(format!("idle-in-{project_id}"));
-            stream
+            loaded_project
                 .add_node_reporting_its_name(idle_node)
                 .expect("the idle node is added");
-            stream
+            loaded_project
         });
         Self {
             engine,
@@ -165,7 +165,7 @@ async fn a_mutation_lands_only_in_the_comp_it_names() {
     );
     assert!(
         !node_names_in(&loaded.first.to_json().unwrap()).contains(&"added-to-second".to_string()),
-        "the stream the call did not name is untouched"
+        "the project the call did not name is untouched"
     );
 }
 
@@ -204,7 +204,7 @@ async fn a_project_not_loaded_is_refused_naming_the_loaded_ones() {
 }
 
 /// `graph` naming no comp renders both under the machine's name; a tool
-/// acting on one stream that names none is refused naming the argument,
+/// acting on one project that names none is refused naming the argument,
 /// however many streams are loaded.
 #[tokio::test(flavor = "multi_thread")]
 async fn graph_without_a_comp_renders_both_and_a_one_comp_tool_naming_none_is_refused() {
@@ -219,19 +219,19 @@ async fn graph_without_a_comp_renders_both_and_a_one_comp_tool_naming_none_is_re
         .await,
     );
     assert_eq!(machine_wide["machine"], loaded.engine.machine_name().name());
-    let streams = machine_wide["projects"]
+    let loaded_projects = machine_wide["projects"]
         .as_array()
-        .expect("a streams array");
+        .expect("a projects array");
     assert_eq!(
-        streams
+        loaded_projects
             .iter()
             .map(|graph| graph["project_id"].as_str().unwrap_or_default())
             .collect::<Vec<_>>(),
         ["first", "second"],
         "{machine_wide}"
     );
-    assert_eq!(node_names_in(&streams[0]), ["idle-in-first"]);
-    assert_eq!(node_names_in(&streams[1]), ["idle-in-second"]);
+    assert_eq!(node_names_in(&loaded_projects[0]), ["idle-in-first"]);
+    assert_eq!(node_names_in(&loaded_projects[1]), ["idle-in-second"]);
 
     loaded
         .engine
@@ -248,11 +248,11 @@ async fn graph_without_a_comp_renders_both_and_a_one_comp_tool_naming_none_is_re
     assert!(unnamed.contains("comp"), "{unnamed}");
     assert!(
         node_names_in(&loaded.first.to_json().unwrap()).contains(&"idle-in-first".to_string()),
-        "a call naming no stream reaches none, even with one loaded"
+        "a call naming no project reaches none, even with one loaded"
     );
 }
 
-/// `describe_runtime` names the machine `graph` gives every loaded stream's
+/// `describe_runtime` names the machine `graph` gives every loaded comp's
 /// graph under.
 #[tokio::test(flavor = "multi_thread")]
 async fn describe_runtime_names_the_machine_the_graph_names() {

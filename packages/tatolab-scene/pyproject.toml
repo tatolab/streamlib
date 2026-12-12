@@ -20,7 +20,7 @@ classifiers = [
     "Programming Language :: Python :: Implementation :: CPython",
     "Topic :: Multimedia :: Graphics :: 3D Modeling",
 ]
-# The stream package and nothing of the engine: the node here runs in a node
+# The project package and nothing of the engine: the node here runs in a node
 # interpreter, which borrows `tatolab.runtime` from the runtime that starts it.
 # A minimum, never an exact pin, as a third party's package depends on it.
 dependencies = [

@@ -141,7 +141,7 @@ pub(crate) enum StorageBufferAllocationFlavor {
 /// The refusal of a surface-share call made through a GPU context no surface
 /// store is connected to.
 const NO_SURFACE_STORE_IS_CONNECTED_TO_THIS_GPU_CONTEXT: &str = "no surface store is connected to this GPU context: a project's view of the engine's GPU \
-     context holds one from the stream's start until its stop, so start the stream first";
+     context holds one from the project's start until its stop, so start the project first";
 
 #[derive(Clone)]
 pub struct GpuContext {
@@ -150,24 +150,24 @@ pub struct GpuContext {
     pixel_buffer_pool_manager: Arc<PixelBufferPoolManager>,
     lease_aware_pool_minted_frame_generations: Arc<LeaseAwarePoolMintedFrameGenerations>,
     /// Surface store for cross-process GPU surface sharing. Each loaded
-    /// stream's view holds a slot of its own, set as the stream starts and
+    /// project's view holds a slot of its own, set as the project starts and
     /// cleared as it stops; the engine's own context holds the engine's.
     surface_store: Arc<Mutex<Option<SurfaceStore>>>,
     /// The engine's own surface store, owned by the runtime id for the
     /// engine's life and shared by every view: the pixel-buffer pools and the
     /// export stagings — engine-wide state every project reads — register
-    /// through it, so a stream's stop never takes their registrations.
+    /// through it, so a project's stop never takes their registrations.
     engines_own_surface_store: Arc<std::sync::OnceLock<SurfaceStore>>,
     /// Where kernels this view builds keep their on-disk pipeline caches: the
     /// stream's, under its project. `None` on the engine's own context.
     pipeline_cache_directory_of_its_project: Option<Arc<std::path::Path>>,
-    /// The loaded stream this view serves, which every shared pool entry it
+    /// The loaded project this view serves, which every shared pool entry it
     /// acquires is attributed to. `None` on the engine's own context.
     loaded_project_this_view_serves: Option<crate::core::runtime::LoadedProjectTag>,
     /// The node output pool slots of this view's torn-down helpers that a
     /// reader still held when its helper went, each kept registered until
     /// nothing holds it. Each stream's view keeps its own: a slot is released
-    /// through its stream's surface store.
+    /// through its project's surface store.
     slots_outliving_their_producers: Arc<SlotsOutlivingTheirProducers>,
     /// GPU blitter for efficient buffer-to-buffer copies with texture caching.
     blitter: Arc<dyn RhiBlitter>,
@@ -543,7 +543,7 @@ impl GpuContext {
 
     /// This context's view for one loaded stream: it shares the device and
     /// every pool, cache and gate, owns a surface-store slot holding
-    /// `surface_store` and the stream's pipeline-cache directory, and
+    /// `surface_store` and the project's pipeline-cache directory, and
     /// attributes the shared pool entries it acquires to `loaded_project`.
     pub(crate) fn view_for_one_loaded_project(
         &self,

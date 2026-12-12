@@ -21,12 +21,12 @@ use crate::core::runtime::{
 };
 use crate::iceoryx2::Iceoryx2Node;
 
-/// The loaded stream a [`RuntimeContext`] serves: its identity, its project
+/// The loaded comp a [`RuntimeContext`] serves: its identity, its project
 /// directory, its own shutdown escalation, its teardown's progress note and
 /// its log route.
 #[derive(Debug)]
 pub(crate) struct LoadedProjectARuntimeContextBelongsTo {
-    /// The runtime id, stream id and tag the stream's events carry.
+    /// The runtime id, project id and tag the project's events carry.
     pub(crate) identity: LoadedProjectIdentity,
     /// The directory the project's project lives in.
     pub(crate) project_directory: Arc<std::path::Path>,
@@ -34,12 +34,12 @@ pub(crate) struct LoadedProjectARuntimeContextBelongsTo {
     pub(crate) shutdown_escalation: ShutdownEscalationOfOneProject,
     /// What the project's teardown is waiting on, read by its watchdog.
     pub(crate) teardown_progress_note: TeardownProgressNoteOfOneProject,
-    /// Where the records the stream's threads emit go.
+    /// Where the records the project's threads emit go.
     pub(crate) log_route: Arc<ProjectLogRouteEntry>,
     /// Whether the stream's capture devices may ask the user for access
     /// nobody has answered yet.
     pub(crate) capture_device_access_prompting: super::CaptureDeviceAccessPrompting,
-    /// The state of each of the stream's stateful function nodes, carried
+    /// The state of each of the project's stateful function nodes, carried
     /// across its helpers and its loads.
     pub(crate) function_node_states:
         Arc<crate::core::runtime::FunctionNodeStatesCarriedForOneProject>,
@@ -47,7 +47,7 @@ pub(crate) struct LoadedProjectARuntimeContextBelongsTo {
     pub(crate) project_stores: Arc<super::ProjectStoresOpenInThisRuntime>,
 }
 
-/// One node's keys of its stream's project store, opened each time they are used.
+/// One node's keys of its comp's project store, opened each time they are used.
 #[derive(Clone, Debug)]
 pub(crate) struct StoreOfOneNodeOpenedOnFirstUse {
     pub(crate) project_stores: Arc<super::ProjectStoresOpenInThisRuntime>,

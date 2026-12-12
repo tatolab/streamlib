@@ -24,7 +24,7 @@ const WAITED_ON_WITHIN: Duration = Duration::from_secs(10);
 /// A project holding one node.
 pub struct AProjectOfOneNode {
     _runner: Arc<Runner>,
-    pub stream: Arc<LoadedProjectInThisRuntime>,
+    pub project: Arc<LoadedProjectInThisRuntime>,
     pub node: Uuid,
     pub node_run_id: NodeRunId,
 }
@@ -36,19 +36,19 @@ pub fn a_project_of_one_node(
     input_values: Value,
 ) -> AProjectOfOneNode {
     let runner = Runner::new().expect("Runner::new");
-    let stream = runner
+    let project = runner
         .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
             project_directory,
             "main",
         ))
         .expect("an empty project loads");
     let node = Uuid::new_v4();
-    let node_run_id = stream
+    let node_run_id = project
         .add_node(NodeSpec::new(node_type, input_values).with_node_uuid(node))
         .expect("the node is added");
     AProjectOfOneNode {
         _runner: runner,
-        stream,
+        project,
         node,
         node_run_id,
     }
@@ -61,14 +61,14 @@ pub fn a_playing_project_of_one_node(
     input_values: Value,
 ) -> AProjectOfOneNode {
     let played = a_project_of_one_node(project_directory, node_type, input_values);
-    start(&played.stream);
+    start(&played.project);
     played
 }
 
 /// Start `stream` and wait until every node runs.
-pub fn start(stream: &Arc<LoadedProjectInThisRuntime>) {
-    stream.start().expect("the stream starts");
-    stream
+pub fn start(project: &Arc<LoadedProjectInThisRuntime>) {
+    project.start().expect("the project starts");
+    project
         .wait_until_every_node_is_running(Duration::from_secs(30))
         .expect("every node runs");
 }
@@ -83,8 +83,8 @@ pub fn on_the_tests_own_runtime<T>(operation: impl std::future::Future<Output = 
 }
 
 /// Set input `input` of `node` to `value` while `stream` plays.
-pub fn set_the_input(stream: &LoadedProjectInThisRuntime, node: Uuid, input: &str, value: Value) {
-    on_the_tests_own_runtime(stream.apply_a_comp_graph_operation_live(
+pub fn set_the_input(project: &LoadedProjectInThisRuntime, node: Uuid, input: &str, value: Value) {
+    on_the_tests_own_runtime(project.apply_a_comp_graph_operation_live(
         CompGraphOperation::SetNodeInputValue {
             node,
             input: input.to_owned(),

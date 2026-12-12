@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The clock one stream runs on, and the spec a graph names it by.
+//! The clock one comp runs on, and the spec a graph names it by.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -73,7 +73,7 @@ pub fn refuse_a_project_clock_this_runtime_cannot_run(
     }
 }
 
-/// Which clock a stream runs on and where it stands, as a node reads it.
+/// Which clock a project runs on and where it stands, as a node reads it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ProjectClockReading {
     /// `real`, `scaled` or `stepped`.
@@ -195,7 +195,7 @@ pub fn machine_time_ns_a_published_clock_reaches(
     }
 }
 
-/// The clock one loaded stream runs on, built at its start.
+/// The clock one loaded project runs on, built at its start.
 ///
 /// Its pace time is in the machine's monotonic epoch, derived from
 /// [`MediaClock`] readings and step counts alone; in a real-time stream it is

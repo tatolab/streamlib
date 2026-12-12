@@ -16,7 +16,7 @@ use crate::core::pubsub::{
     Event, EventListener, LoadedProjectIdentity, PUBSUB, RuntimeEvent, topics,
 };
 
-/// What one start again of a stream whose start was refused came to.
+/// What one start again of a project whose start was refused came to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AStartAgain {
     /// It started.
@@ -38,11 +38,11 @@ impl Runner {
     /// instead while the machine shuts down, or when its graph is not put back.
     pub(super) fn hold_a_project_whose_start_was_refused_and_start_it_again(
         &self,
-        stream: &Arc<LoadedProjectInThisRuntime>,
+        project: &Arc<LoadedProjectInThisRuntime>,
         refused_as: ProjectFailureKind,
     ) {
-        hold_a_comp_whose_start_was_refused_from_its_document(stream);
-        if stream.has_ended() || !refused_as.is_a_refused_start_the_runtime_makes_again() {
+        hold_a_comp_whose_start_was_refused_from_its_document(project);
+        if project.has_ended() || !refused_as.is_a_refused_start_the_runtime_makes_again() {
             return;
         }
         let Some(runner) = self
@@ -50,17 +50,17 @@ impl Runner {
             .project_action_queue_of_each_project
             .the_runner_actions_run_on()
         else {
-            stream.log_route().run_entered(|| {
+            project.log_route().run_entered(|| {
                 tracing::warn!(
                     "the project `{}` is held, and not started again: no runner runs its actions",
-                    stream.project_id()
+                    project.project_id()
                 )
             });
             return;
         };
-        let edits = EditsOfOneProjectFromNowOn::of_or_never(stream);
-        stream.start_again_by(self.tokio_handle().spawn(
-            start_again_until_nothing_is_left_to_start(runner, Arc::downgrade(stream), edits),
+        let edits = EditsOfOneProjectFromNowOn::of_or_never(project);
+        project.start_again_by(self.tokio_handle().spawn(
+            start_again_until_nothing_is_left_to_start(runner, Arc::downgrade(project), edits),
         ));
     }
 
@@ -70,18 +70,18 @@ impl Runner {
     /// refused again holds the project as its first refusal did and records the new refusal.
     fn start_again_a_project_whose_start_was_refused(
         &self,
-        stream: &Arc<LoadedProjectInThisRuntime>,
+        project: &Arc<LoadedProjectInThisRuntime>,
     ) -> AStartAgain {
         let _one_project_action_at_a_time =
             self.project_actions.one_project_action_at_a_time.lock();
-        let project_id = stream.project_id().to_string();
+        let project_id = project.project_id().to_string();
         let still_this_project = self
             .loaded_project_of_the_id_when_loaded(&project_id)
-            .is_some_and(|loaded| Arc::ptr_eq(&loaded, stream));
+            .is_some_and(|loaded| Arc::ptr_eq(&loaded, project));
         if !still_this_project
             || is_the_machines_shutdown_requested()
-            || stream.has_ended()
-            || !stream.is_held_from_its_document()
+            || project.has_ended()
+            || !project.is_held_from_its_document()
         {
             return AStartAgain::NothingLeftToStart;
         }
@@ -96,10 +96,10 @@ impl Runner {
                 return AStartAgain::NotYet;
             }
         }
-        let started = stream.log_route().run_entered(|| stream.start());
+        let started = project.log_route().run_entered(|| project.start());
         match started {
             Ok(()) => {
-                stream.log_route().run_entered(|| {
+                project.log_route().run_entered(|| {
                     tracing::info!(
                         "the project `{project_id}`, its start refused, was started again by the \
                          runtime"
@@ -120,7 +120,7 @@ impl Runner {
                 let made_again = start_refusal
                     .kind
                     .is_a_refused_start_the_runtime_makes_again();
-                stream.log_route().run_entered(|| {
+                project.log_route().run_entered(|| {
                     tracing::warn!(
                         "the project `{project_id}` was refused its start again{}: {start_refusal}",
                         if made_again {
@@ -130,8 +130,8 @@ impl Runner {
                         }
                     )
                 });
-                hold_a_comp_whose_start_was_refused_from_its_document(stream);
-                let ended = stream.has_ended();
+                hold_a_comp_whose_start_was_refused_from_its_document(project);
+                let ended = project.has_ended();
                 if let Err(not_recorded) =
                     self.change_the_record_of_the_project(&project_id, |record| {
                         record.record_its_refused_start(
@@ -159,7 +159,7 @@ impl Runner {
 /// the async workers, and the runner is held only while one runs, so it is never let go on them.
 async fn start_again_until_nothing_is_left_to_start(
     runner: Weak<Runner>,
-    stream: Weak<LoadedProjectInThisRuntime>,
+    project: Weak<LoadedProjectInThisRuntime>,
     mut edits: EditsOfOneProjectFromNowOn,
 ) {
     let mut waits = DoublingWait::new();
@@ -171,16 +171,16 @@ async fn start_again_until_nothing_is_left_to_start(
             }
             () = edits.the_next_one() => {}
         }
-        let (runner, stream) = (Weak::clone(&runner), Weak::clone(&stream));
+        let (runner, project) = (Weak::clone(&runner), Weak::clone(&project));
         let started_again = tokio::task::spawn_blocking(move || {
-            let (Some(runner), Some(stream)) = (runner.upgrade(), stream.upgrade()) else {
+            let (Some(runner), Some(project)) = (runner.upgrade(), project.upgrade()) else {
                 return WhatComesNext::NothingMore;
             };
-            match runner.start_again_a_project_whose_start_was_refused(&stream) {
+            match runner.start_again_a_project_whose_start_was_refused(&project) {
                 // Heard afresh past the refused start's own hold, which put the graph back and
                 // announced it.
                 AStartAgain::RefusedAgain => WhatComesNext::AnotherStartHearing(
-                    EditsOfOneProjectFromNowOn::of_or_never(&stream),
+                    EditsOfOneProjectFromNowOn::of_or_never(&project),
                 ),
                 AStartAgain::NotYet => WhatComesNext::AnotherStart,
                 AStartAgain::Landed | AStartAgain::NothingLeftToStart => WhatComesNext::NothingMore,
@@ -222,13 +222,13 @@ struct EditsOfOneProjectFromNowOn {
 
 impl EditsOfOneProjectFromNowOn {
     /// The edits of the stream `stream` announced from now on.
-    fn of(stream: &LoadedProjectIdentity) -> Result<Self> {
+    fn of(project: &LoadedProjectIdentity) -> Result<Self> {
         let an_edit_landed = Arc::new(Notify::new());
         let subscription: Arc<parking_lot::Mutex<dyn EventListener>> =
             Arc::new(parking_lot::Mutex::new(EditsHeardOnAProjectsTopic {
                 an_edit_landed: Arc::clone(&an_edit_landed),
             }));
-        PUBSUB.subscribe(&topics::loaded_project(stream), Arc::clone(&subscription))?;
+        PUBSUB.subscribe(&topics::loaded_project(project), Arc::clone(&subscription))?;
         Ok(Self {
             an_edit_landed,
             _subscription: Some(subscription),
@@ -237,13 +237,13 @@ impl EditsOfOneProjectFromNowOn {
 
     /// The edits of `stream` announced from now on, or none ever when they cannot be heard, the
     /// stream then started again only after its waits.
-    fn of_or_never(stream: &LoadedProjectInThisRuntime) -> Self {
-        Self::of(stream.loaded_project_identity()).unwrap_or_else(|not_heard| {
-            stream.log_route().run_entered(|| {
+    fn of_or_never(project: &LoadedProjectInThisRuntime) -> Self {
+        Self::of(project.loaded_project_identity()).unwrap_or_else(|not_heard| {
+            project.log_route().run_entered(|| {
                 tracing::warn!(
                     "the project `{}` is started again only after its waits, its edits not \
                      heard: {not_heard}",
-                    stream.project_id()
+                    project.project_id()
                 )
             });
             Self::never()

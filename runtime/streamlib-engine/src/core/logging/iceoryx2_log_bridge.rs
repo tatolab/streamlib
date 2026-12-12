@@ -376,7 +376,7 @@ mod tests {
         let record = records
             .iter()
             .find(|record| record.target == "iceoryx2")
-            .expect("the bridged record reaches the stream's JSONL");
+            .expect("the bridged record reaches the project's JSONL");
 
         assert_eq!(record.level, RuntimeLogEventLevel::Warn);
         assert_eq!(

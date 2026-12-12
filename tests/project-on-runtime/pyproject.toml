@@ -1,9 +1,9 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-# The integration suite: compile a fixture stream, start `tatolabd` on it, and
-# drive it over its local API. Its venv is the venv every fixture stream's
-# node interpreters start from, so it holds `tatolab-sdk`, the stream's
+# The integration suite: compile a fixture project, start `tatolabd` on it, and
+# drive it over its local API. Its venv is the venv every fixture project's
+# node interpreters start from, so it holds `tatolab-sdk`, the project's
 # own dependencies and the test tooling — and never `tatolab.runtime`, which a
 # node interpreter borrows from the runtime unit's lend.
 [project]

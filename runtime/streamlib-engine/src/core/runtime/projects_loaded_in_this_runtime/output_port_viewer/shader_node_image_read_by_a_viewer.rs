@@ -31,7 +31,7 @@ const A_NODE_NO_VIEWER_READS_FUSES_AGAIN_AFTER: Duration = Duration::from_secs(2
 /// [`A_NODE_NO_VIEWER_READS_FUSES_AGAIN_AFTER`] the node fuses again.
 pub(super) struct ShaderNodeImageReadByAViewer {
     compiler: Arc<Compiler>,
-    stream: LoadedProjectIdentity,
+    project: LoadedProjectIdentity,
     node_run_id: NodeRunId,
 }
 
@@ -42,7 +42,7 @@ impl ShaderNodeImageReadByAViewer {
     /// that is no shader node.
     pub(super) fn began(
         compiler: &Arc<Compiler>,
-        stream: &LoadedProjectIdentity,
+        project: &LoadedProjectIdentity,
         runtime_ctx: &Arc<RuntimeContext>,
         node_run_id: &NodeRunId,
     ) -> Result<Option<Self>> {
@@ -66,7 +66,7 @@ impl ShaderNodeImageReadByAViewer {
         };
         let read_by_a_viewer = Self {
             compiler: Arc::clone(compiler),
-            stream: stream.clone(),
+            project: project.clone(),
             node_run_id: node_run_id.clone(),
         };
         if leaves_its_island {
@@ -85,7 +85,7 @@ impl Drop for ShaderNodeImageReadByAViewer {
             return;
         };
         let compiler = Arc::clone(&self.compiler);
-        let stream = self.stream.clone();
+        let project = self.project.clone();
         let node_run_id = self.node_run_id.clone();
         let fuse_again_unless_read_again = move || {
             std::thread::sleep(A_NODE_NO_VIEWER_READS_FUSES_AGAIN_AFTER);
@@ -105,7 +105,7 @@ impl Drop for ShaderNodeImageReadByAViewer {
                 fuses_again
             });
             if fuses_again {
-                stream.publish_on_this_projects_topic(RuntimeEvent::GraphDidChange);
+                project.publish_on_this_projects_topic(RuntimeEvent::GraphDidChange);
             }
         };
         if let Err(spawn_failure) = std::thread::Builder::new()

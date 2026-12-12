@@ -286,7 +286,7 @@ mod tests {
         assert_eq!(
             Value::Object(the_input_values_of_a_get_reading("blur", &level)),
             json!({"variable": "blur"}),
-            "the stream refuses two setters of one variable on a level, naming both"
+            "the project refuses two setters of one variable on a level, naming both"
         );
         assert_eq!(
             Value::Object(the_input_values_of_a_get_reading("outer", &level)),

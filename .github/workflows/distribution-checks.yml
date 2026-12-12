@@ -11,7 +11,7 @@ name: Distribution Checks
 #                               carry their license; a scaffold locks this
 #                               run's `tatolab-sdk`
 #   Linux runtime tarball       the portability gate at the glibc floor, and a
-#                               stream started on machines with no Vulkan driver
+#                               project started on machines with no Vulkan driver
 #   macOS runtime unit          the release build proven on a runner with no
 #                               Vulkan SDK
 #   Module wheels               every module wheel installs beside this run's
@@ -67,7 +67,7 @@ jobs:
       - name: The tatolab-sdk wheel and sdist ship tatolab as a namespace package
         run: |
           set -euo pipefail
-          unzip -Z1 sdk/tatolab-sdk/dist/*.whl > /tmp/stream-wheel-member-names.txt
+          unzip -Z1 sdk/tatolab-sdk/dist/*.whl > /tmp/project-wheel-member-names.txt
           # An sdist's members sit under its `<name>-<version>/` directory.
           tar -tzf sdk/tatolab-sdk/dist/*.tar.gz | sed 's|^[^/]*/||' \
             > /tmp/project-sdist-member-names.txt
@@ -162,7 +162,7 @@ jobs:
       # release, which a release tag raises, so PyPI can hold a newer one and the
       # scaffold locks that. A scaffold that capped its version would lock one
       # older than the one just built.
-      - name: A scaffolded stream locks the tatolab-sdk this run built or a newer one
+      - name: A scaffolded project locks the tatolab-sdk this run built or a newer one
         run: |
           set -euo pipefail
           cp -R sdk/tatolab-sdk/scaffold_template /tmp/scaffold-check
@@ -223,9 +223,9 @@ jobs:
           bash scripts/check_linux_runtime_tarball_portability.sh
           "$RUNNER_TEMP"/linux-runtime-tarball/tatolab-runtime-*-x86_64-linux.tar.gz
 
-      # The stream `tatolab new` scaffolds imports `tatolab.testpattern`, a wheel
+      # The project `tatolab new` scaffolds imports `tatolab.testpattern`, a wheel
       # the tarball carries.
-      - name: The tarball starts a stream on machines with no Vulkan driver
+      - name: The tarball starts a project on machines with no Vulkan driver
         if: ${{ !cancelled() }}
         run: >-
           bash scripts/check_linux_runtime_tarball_on_a_machine_with_no_vulkan_driver.sh

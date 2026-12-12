@@ -26,9 +26,9 @@ fn a_16_high_rgba8_texture_of_width(width: u32) -> TexturePoolDescriptor {
 /// out: flag the project's slots, then free every unheld one due.
 fn free_what_a_stopped_project_last_acquired(
     pool: &TexturePool,
-    stream: LoadedProjectTag,
+    project: LoadedProjectTag,
 ) -> usize {
-    pool.flag_every_slot_the_project_last_acquired(stream);
+    pool.flag_every_slot_the_project_last_acquired(project);
     pool.free_every_unheld_slot_due_to_be_freed_waiting_for_its_gpu_work()
 }
 

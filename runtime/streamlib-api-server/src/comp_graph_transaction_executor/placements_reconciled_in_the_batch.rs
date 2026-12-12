@@ -12,16 +12,16 @@ use streamlib_project_repository::{CompDocumentsAnEditStaged, the_comps_a_live_g
 /// Each loaded comp a transaction brought, in its batch, to the comps it places, by its
 /// project id, beside what it is put back to when the transaction is refused: a project the
 /// transaction names to its graph document as it stood, and any other to its live graph as
-/// drawn, each to the streams it placed before.
+/// drawn, each to the comps it placed before.
 #[derive(Default)]
 pub(super) struct PlacementsReconciledInTheirBatches {
     graph_put_back_to_of_each_project_id: BTreeMap<String, Option<Value>>,
 }
 
 impl CompGraphTransactionExecutor<'_> {
-    /// The graph document of the stream asset `comp_asset`, whose loaded stream
+    /// The graph document of the comp asset `comp_asset`, whose loaded comp
     /// `project_runtime_operations` runs, as it stands: the one `project_repository` holds, or, with no
-    /// repository, the one the stream's live graph renders.
+    /// repository, the one the comp's live graph renders.
     pub(super) fn the_comp_graph_document_as_it_stands(
         &self,
         project_repository: Option<&ProjectRepository>,
@@ -56,8 +56,8 @@ impl CompGraphTransactionExecutor<'_> {
         )
     }
 
-    /// Each of `loaded`, none a stream `named` names, that places, at any depth, a stream of the
-    /// project `project_repository` holds that an edit of the stream assets `edited` can change:
+    /// Each of `loaded`, none a comp `named` names, that places, at any depth, a comp of the
+    /// project `project_repository` holds that an edit of the comp assets `edited` can change:
     /// one of them, or one they place, at any depth, as their documents are on disk now.
     pub(super) fn the_placements_an_edit_can_reach(
         &self,
@@ -96,9 +96,9 @@ impl CompGraphTransactionExecutor<'_> {
             .collect()
     }
 
-    /// Bring each of `streams` that places, at any depth, a stream whose document the
+    /// Bring each of `comps` that places, at any depth, a comp whose document the
     /// transaction changes, and each of `taking_their_edits_through_their_staged_graph`, whose
-    /// edits place a stream or follow one that does, to the streams it places, inside its batch:
+    /// edits place a comp or follow one that does, to the comps it places, inside its batch:
     /// a comp `named` names, or one taking its edits through its staged graph, to its graph as
     /// staged, any other to its live graph as drawn, each comp it places as the transaction has
     /// staged it; each is recorded in `reconciled`. Refused at the first project that refuses, in
@@ -271,7 +271,7 @@ fn places_one_of_the_projects(
 }
 
 /// The graphs a transaction has staged that a reconcile of its placements reads: the graph of
-/// each stream it edits that is not running, and each comp the running project holds as staged.
+/// each comp it edits that is not running, and each comp the running project holds as staged.
 #[derive(Clone, Copy)]
 pub(super) struct StagedGraphsAPlacementReads<'staged> {
     pub(super) staged_graph_of_each_comp_not_running: &'staged BTreeMap<Uuid, CompGraphDocument>,
@@ -321,7 +321,7 @@ fn the_comp_documents_the_transaction_changes(
         .filter(|asset| asset.kind == ProjectAssetKind::Comp)
         .map(|asset| (asset.asset, asset.path.comp_name().to_owned()))
         .collect();
-    // A stream not running staged beside a loaded one of the same stream asset holds the
+    // A comp not running staged beside a loaded one of the same comp asset holds the
     // edits made through a placement of it, so it is staged last.
     let staged_graph_of_each_comp = streams
         .values()

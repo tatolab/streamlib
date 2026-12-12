@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""An input of a Python node set through `transact` while its stream plays restarts nothing:
+"""An input of a Python node set through `transact` while its project plays restarts nothing:
 the probe reads the new value in the process it set up in, ran its setup once and no teardown,
 took its stub exclusive device, a file lock, once and was never refused it, the stream still
 runs healthy, and its graph document equals its running graph. A node written as one function
@@ -222,7 +222,7 @@ def test_an_input_of_a_python_node_set_through_transact_while_playing_restarts_n
     ]
     assert listed["state"] == "running", listed
     assert listed["condition"]["health"] == "healthy", (
-        f"a stream holding an edit not live is degraded: {listed}"
+        f"a project holding an edit not live is degraded: {listed}"
     )
     assert_the_graph_document_equals_the_running_graph(
         json.loads(project.graph_document_path.read_text(encoding="utf-8")),

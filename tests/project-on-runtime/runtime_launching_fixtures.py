@@ -172,7 +172,7 @@ def run_stream_on_tatolabd_with_no_vulkan_driver(
     tatolab_commands_of_this_test: TatolabCommandsOfThisTest,
     tmp_path: Path,
 ) -> "Callable[..., ProjectRunWithNoVulkanDriverOutcome]":
-    """Run a stream on a `tatolabd` that reaches no Vulkan driver, to the end of the run.
+    """Run a project on a `tatolabd` that reaches no Vulkan driver, to the end of the run.
 
     `run_stream_on_tatolabd_with_no_vulkan_driver(comp_or_graph, *,
     project_directory=None, node_interpreter=None, extra_environment=None) -> ProjectRunWithNoVulkanDriverOutcome`, its load
@@ -180,8 +180,8 @@ def run_stream_on_tatolabd_with_no_vulkan_driver(
     refuses ends the load with its stream failed and the reason; one it loads
     fails at its start, at the GPU, before any device opens. The runtime
     outlives either: `tatolabd` still serves, holding at most the run's own
-    streams, recorded failed, whose projects are removed so the next run starts
-    from nothing — anything else fails the test, as does a loaded stream whose
+    comps, recorded failed, whose projects are removed so the next run starts
+    from nothing — anything else fails the test, as does a loaded project whose
     load ended any other way, so a driver override that did not take cannot
     start a stream's devices unseen.
 
@@ -232,9 +232,9 @@ def run_stream_on_tatolabd_with_no_vulkan_driver(
             )
             failed_project = project_run.failed_project()
             ids_of_the_projects_the_run_took_in = {
-                stream["project_id"]
+                project["project_id"]
                 for ended_action in ended_actions
-                for stream in ended_action["projects"]
+                for project in ended_action["projects"]
             }
             failed_action = next(
                 (ended_action for ended_action in ended_actions if ended_action["state"] == "failed"),
@@ -273,14 +273,14 @@ def run_stream_on_tatolabd_with_no_vulkan_driver(
         )
         if start_began is not None:
             assert ENGINE_STARTED_LOG_LINE not in tatolabd_stderr_text, (
-                f"the engine started a stream that was to end at the GPU:\n{tatolabd.recent_stderr()}"
+                f"the engine started a project that was to end at the GPU:\n{tatolabd.recent_stderr()}"
             )
             assert (
                 failed_or_refused_because is not None
                 and NO_VULKAN_DRIVER_REFUSAL in failed_or_refused_because
             ), (
-                f"a loaded stream was to be refused for the missing Vulkan driver; "
-                f"`{project_run.command_description}` ended {exit_status}, the stream "
+                f"a loaded project was to be refused for the missing Vulkan driver; "
+                f"`{project_run.command_description}` ended {exit_status}, the project "
                 f"{failed_or_refused_because!r}:\n{project_run.recent_stderr()}\ntatolabd:\n"
                 f"{tatolabd.recent_stderr()}"
             )

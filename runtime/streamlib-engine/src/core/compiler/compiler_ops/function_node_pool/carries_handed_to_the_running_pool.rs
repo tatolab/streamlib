@@ -15,7 +15,7 @@ use crate::core::graph::{
     Graph, GraphNodePorts, GraphNodeWithComponents, LinkUniqueId, NodeInstanceComponent, NodeRunId,
 };
 
-/// The carries a commit made through the stream's running pool, beside what the pool held
+/// The carries a commit made through the project's running pool, beside what the pool held
 /// before them, which a refusal puts back.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct CarriesHandedToTheRunningFunctionNodePool {

@@ -89,7 +89,7 @@ fn the_uuid_of_each_node_of_look_in(
         .collect()
 }
 
-/// `import_graph_generator` places a generator's run as a fragment the running stream runs;
+/// `import_graph_generator` places a generator's run as a fragment the running comp runs;
 /// run again it refreshes that fragment, each node keeping its UUID by name, and one undo
 /// brings the fragment back as it was.
 #[tokio::test(flavor = "multi_thread")]
@@ -180,7 +180,7 @@ async fn an_imported_graph_generator_runs_as_a_fragment_and_a_rerun_keeps_each_n
     );
 }
 
-/// A stream `create_comp` just made loads holding no node, and `import_graph_generator`
+/// A comp `create_comp` just made loads holding no node, and `import_graph_generator`
 /// fills it as its first content.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_graph_generator_seeds_a_comp_create_comp_just_made() {
@@ -216,7 +216,7 @@ async fn a_graph_generator_seeds_a_comp_create_comp_just_made() {
     .await;
     assert_eq!(
         load_of_the_created_project["state"], "done",
-        "the empty stream loads: {load_of_the_created_project}"
+        "the empty project loads: {load_of_the_created_project}"
     );
 
     project.next_look_run_places(a_source_into_a_sink_fragment(false));
@@ -225,7 +225,7 @@ async fn a_graph_generator_seeds_a_comp_create_comp_just_made() {
         json!({ "comp": created["asset"]["asset"], "generator": LOOK_GENERATOR }),
     )
     .await
-    .expect("the generator seeds the new stream");
+    .expect("the generator seeds the new project");
     assert_eq!(placed["added_nodes"][0]["name"], "look", "{placed}");
     assert_eq!(
         the_uuid_of_each_node_of_look_in(&project.the_graph_document_of("looks"))
@@ -331,7 +331,7 @@ async fn refresh_fragments_reruns_the_fragments_a_changed_module_defines() {
     );
 }
 
-/// A `connect` to a port a fragment's `GraphInput` declares links the running stream to each
+/// A `connect` to a port a fragment's `GraphInput` declares links the running comp to each
 /// node that input feeds, and `graph` draws the link to the fragment.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_link_connected_to_a_fragments_port_feeds_the_nodes_its_input_feeds() {

@@ -81,7 +81,7 @@ pub(in crate::core::runtime) struct LiveLinkAsGiven {
 /// judges a link made now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::core::runtime) enum LinksAReconcileMakes {
-    /// Each link, the document being a saved graph: read from disk, or as the stream drew it.
+    /// Each link, the document being a saved graph: read from disk, or as the comp drew it.
     EachAsASavedGraphsLink,
     /// A link the live graph held when the reconcile began though `connect` would refuse it made
     /// now, a saved graph's link the reconcile remakes, as a saved graph's while its two ends are
@@ -90,11 +90,11 @@ pub(in crate::core::runtime) enum LinksAReconcileMakes {
 }
 
 /// What drew the document a reconcile brings the live graph to, which sets the node types it
-/// describes in the stream's interpreter and what it does with a link it keeps that the engine
+/// describes in the project's interpreter and what it does with a link it keeps that the engine
 /// cannot wire.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum WhatDrewTheDocumentAReconcileTakes {
-    /// A saved graph, read from disk or as the stream drew it: every type it names is described
+    /// A saved graph, read from disk or as the comp drew it: every type it names is described
     /// anew, as a load does, and a kept link the engine cannot wire is set aside so the project
     /// still plays.
     ASavedGraph,
@@ -164,7 +164,7 @@ fn cast_name(name: &str) -> Result<String> {
 }
 
 impl LoadedProjectInThisRuntime {
-    /// Bring this stream's live graph to the graph `graph_document` holds, each node matched by its
+    /// Bring this comp's live graph to the graph `graph_document` holds, each node matched by its
     /// UUID: a node the document no longer holds, or holds as another type, taken out; a kept node
     /// renamed, reconfigured and repinned to the document's; each new node added; and the links
     /// made to be the document's. The document is resolved and validated whole, as a load is,
@@ -172,8 +172,8 @@ impl LoadedProjectInThisRuntime {
     /// fails the reconcile once every node and link is made. Each link it makes as a saved graph's,
     /// as `links_it_makes` says, is kept when its pin types or Image formats alone refuse it and
     /// both its ends travel as one kind of message, and is set aside, not made, when the engine
-    /// cannot wire it; so is a link the stream held set aside before, and a link the live graph
-    /// keeps that the engine cannot wire once the reconcile made its links. Each stream fragment placing a stream `comp_documents_an_edit_staged` holds places it as the
+    /// cannot wire it; so is a link the comp held set aside before, and a link the live graph
+    /// keeps that the engine cannot wire once the reconcile made its links. Each comp fragment placing a comp `comp_documents_an_edit_staged` holds places it as the
     /// edit staged it rather than as its document is on disk.
     pub(in crate::core::runtime) async fn reconcile_the_live_graph_to_the_graph_document(
         &self,
@@ -190,7 +190,7 @@ impl LoadedProjectInThisRuntime {
         .await
     }
 
-    /// Bring this stream's live graph to `graph_document`, the document a graph edit drew, as
+    /// Bring this comp's live graph to `graph_document`, the document a graph edit drew, as
     /// [`Self::reconcile_the_live_graph_to_the_graph_document`] does, as
     /// [`WhatDrewTheDocumentAReconcileTakes::AGraphEdit`] says.
     pub(in crate::core::runtime) async fn reconcile_the_live_graph_to_the_graph_document_an_edit_drew(
@@ -208,16 +208,16 @@ impl LoadedProjectInThisRuntime {
         .await
     }
 
-    /// Bring this stream's live graph to the graph `graph_document` holds, from synchronous
+    /// Bring this comp's live graph to the graph `graph_document` holds, from synchronous
     /// code, as [`Self::reconcile_the_live_graph_to_the_graph_document`] does.
     pub(in crate::core::runtime) fn reconcile_the_live_graph_to_the_graph_document_from_synchronous_code(
         self: &Arc<Self>,
         graph_document: serde_json::Value,
         links_it_makes: LinksAReconcileMakes,
     ) -> Result<()> {
-        let stream = Arc::clone(self);
+        let project = Arc::clone(self);
         self.block_on_the_engines_tokio_runtime(async move {
-            stream
+            project
                 .reconcile_the_live_graph_to_the_graph_document(
                     graph_document,
                     links_it_makes,

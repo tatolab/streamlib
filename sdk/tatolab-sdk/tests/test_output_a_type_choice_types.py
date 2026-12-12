@@ -210,7 +210,7 @@ def _a_narrowing_on_the_whole_union() -> None:
         (_a_narrowing_on_the_whole_union, "pin_annotation_not_taken", "narrow each type"),
     ],
 )
-def test_a_type_choice_is_refused_unless_it_types_one_output_of_several_projects(
+def test_a_type_choice_is_refused_unless_it_types_one_output_of_several_streams(
     declare: Any, finding_code: str, words: str
 ):
     with pytest.raises(NodeDeclarationRefusal, match=words) as refused:

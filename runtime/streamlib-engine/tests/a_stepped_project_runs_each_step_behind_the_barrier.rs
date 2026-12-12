@@ -221,7 +221,7 @@ fn wait_for_the_project_to_end(stream: &LoadedProjectInThisRuntime, budget: Dura
     while !stream.has_ended() {
         assert!(
             Instant::now() < ends_by,
-            "the stream did not stop itself within {budget:?}"
+            "the project did not stop itself within {budget:?}"
         );
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -361,7 +361,7 @@ fn a_node_that_paces_itself_fails_a_stepped_project_naming_it() {
 
     let refusal = stream
         .wait_until_every_node_is_running(Duration::from_secs(10))
-        .expect_err("a self-paced node never runs in a stepped stream")
+        .expect_err("a self-paced node never runs in a stepped project")
         .to_string();
     assert!(
         refusal.contains("`camera`") && refusal.contains("clock steps"),
@@ -558,7 +558,7 @@ fn a_live_rescale_across_real_time_moves_a_running_project_into_its_steps_and_ou
 
     let stepping = stream
         .set_project_clock_scale(4.0)
-        .expect("a running scaled stream rescales above real time");
+        .expect("a running scaled project rescales above real time");
     assert_eq!((stepping.mode, stepping.step_ns), ("scaled", Some(STEP_NS)));
     let ticks_before_the_steps = TICKS_THE_SINK_TOOK.lock().len();
     let stepping_from = Instant::now();
@@ -567,7 +567,7 @@ fn a_live_rescale_across_real_time_moves_a_running_project_into_its_steps_and_ou
 
     let free = stream
         .set_project_clock_scale(0.5)
-        .expect("a stream in steps rescales back under real time");
+        .expect("a project in steps rescales back under real time");
     assert_eq!((free.step_ns, free.step_index), (None, None));
     let ticks_before_running_free = TICKS_THE_SINK_TOOK.lock().len();
     wait_for_the_sink_to_take(ticks_before_running_free + 3, Duration::from_secs(30));
@@ -634,14 +634,14 @@ fn a_scale_above_real_time_is_refused_naming_a_node_that_paces_itself() {
 
     let refusal = stream
         .set_project_clock_scale(2.0)
-        .expect_err("a node that paces itself keeps its stream under real time")
+        .expect_err("a node that paces itself keeps its project under real time")
         .to_string();
     assert!(
         refusal.contains("`camera`") && !refusal.contains("live-camera"),
         "the refusal names the node that paces itself: {refusal}"
     );
     assert_eq!(stream.set_project_clock_scale(0.75).unwrap().scale, 0.75);
-    stream.stop().expect("the stream stops");
+    stream.stop().expect("the project stops");
 
     let beside_real_time_only = load(
         &runner,
@@ -693,7 +693,7 @@ fn a_node_that_paces_itself_fails_a_project_scaled_above_real_time_naming_it() {
 
     let refusal = stream
         .wait_until_every_node_is_running(Duration::from_secs(10))
-        .expect_err("a self-paced node never runs in a stream whose clock steps")
+        .expect_err("a self-paced node never runs in a project whose clock steps")
         .to_string();
     assert!(
         refusal.contains("`camera`") && refusal.contains("clock steps"),

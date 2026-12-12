@@ -102,13 +102,13 @@ async fn a_disconnect_of_a_middle_element_leaves_it_in_place_unwired() {
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
     let project = a_project_whose_mixer_has_three_linked_slots();
     let project_id = engine.a_comp_loaded_from_its_graph_document(&project, "main");
-    let stream = json!(project.comp_asset_of("main"));
+    let comp = json!(project.comp_asset_of("main"));
 
     engine
         .the_answer_or_the_refusal_of(
             "disconnect",
             json!({
-                "comp": stream,
+                "comp": comp,
                 "source": { "node": SOURCE_UUIDS[1], "port": "value" },
                 "target": { "node": MIXER_UUID, "port": "layers.1.layer" },
                 "author": an_agent_named("alice"),
@@ -145,7 +145,7 @@ async fn a_remove_of_a_middle_element_moves_the_later_link_down_and_one_undo_put
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
     let project = a_project_whose_mixer_has_three_linked_slots();
     let project_id = engine.a_comp_loaded_from_its_graph_document(&project, "main");
-    let stream = json!(project.comp_asset_of("main"));
+    let comp = json!(project.comp_asset_of("main"));
     let as_loaded = [
         "s0/value -> mixer/layers.0.layer",
         "s1/value -> mixer/layers.1.layer",
@@ -163,7 +163,7 @@ async fn a_remove_of_a_middle_element_moves_the_later_link_down_and_one_undo_put
                 "author": an_agent_named("alice"),
                 "operations": [{
                     "operation": "edit_pin_group",
-                    "comp": stream,
+                    "comp": comp,
                     "node": MIXER_UUID,
                     "group": "layers",
                     "edit": { "kind": "remove", "element": 1 },

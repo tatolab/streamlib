@@ -264,7 +264,7 @@ impl BrowserHostTabOfOneNode {
 
     /// Send `message`. One refused before a byte was written leaves the
     /// connection as it was; a send that failed or ran past its budget leaves
-    /// the stream partly written, so it ends the connection.
+    /// the project partly written, so it ends the connection.
     fn send_to_the_browser_host(
         &self,
         message: &TabProtocolMessageFromNode,

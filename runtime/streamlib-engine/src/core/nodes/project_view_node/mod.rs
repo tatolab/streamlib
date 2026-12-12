@@ -4,9 +4,9 @@
 //! The value source: a node that publishes the value each of its settings is set to on its output
 //! of the same name. A node of a project view's type, the plug a Tato Studio view takes in a
 //! project, whose linked inputs a panel reads through a viewer and whose outputs carry what a
-//! panel sets their same-named inputs to; a stream's top-level `GraphInput`, whose `value`
+//! panel sets their same-named inputs to; a comp's top-level `GraphInput`, whose `value`
 //! output carries the value its `value` input is set to; and a `Constant`, which does the same
-//! without declaring an Input of its stream.
+//! without declaring an Input of its project.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -47,7 +47,7 @@ use view_node_settings::the_setting_inputs_of_a_view_node;
 /// the port linked into it through a viewer, so the link never holds its writer back.
 const VIEW_NODE_INPUT_DELIVERY_PROFILE: &str = "newest";
 
-/// The node type the view `view` is in a stream, or why no node takes it: a view that does not
+/// The node type the view `view` is in a project, or why no node takes it: a view that does not
 /// open, or one placed in an area, which has no node.
 pub(crate) fn the_node_type_of_a_project_view(
     view: &ProjectViewFolderRead,
@@ -118,7 +118,7 @@ fn the_input_of_an_output_a_panel_writes(port: &TatolabViewDeclaredPort) -> Port
 }
 
 /// Whether input `input` of a node of `node_type` is the input of an output a panel writes, on a
-/// view this stream's project brings: a setting of the name of one of the type's outputs.
+/// view this comp's project brings: a setting of the name of one of the type's outputs.
 fn is_the_input_of_an_output_a_panel_writes(
     node_types: &NodeTypesOneProjectResolves,
     node_type: &NodeClassImportPath,

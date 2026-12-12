@@ -1,9 +1,9 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The parts of a stream's live graph that change without a graph event — each node's drop and
+//! The parts of a comp's live graph that change without a graph event — each node's drop and
 //! refusal counts, the raise its `process()` keeps, why it is not ready and what it holds, and
-//! each link's state — sampled per followed stream so a control connection is sent
+//! each link's state — sampled per followed project so a control connection is sent
 //! `drops_raises_or_link_states_changed`.
 
 use std::collections::BTreeMap;
@@ -49,7 +49,7 @@ pub(crate) fn the_drops_raises_and_link_states_of_a_comp_graph(comp_graph: &Valu
     serde_json::json!({ "nodes": nodes, "links": links })
 }
 
-/// The drops, raises and link states one connection last sampled of each stream it follows.
+/// The drops, raises and link states one connection last sampled of each project it follows.
 #[derive(Default)]
 pub(crate) struct CompGraphDropsRaisesAndLinkStatesLastSampled {
     last_sampled_by_project: BTreeMap<String, Value>,
@@ -66,19 +66,19 @@ impl CompGraphDropsRaisesAndLinkStatesLastSampled {
     ) -> Vec<String> {
         let mut projects_whose_sample_changed = Vec::new();
         let mut last_sampled_by_project = BTreeMap::new();
-        for (stream, sampled) in sampled_by_project {
-            let last_sampled = self.last_sampled_by_project.remove(&stream);
+        for (project, sampled) in sampled_by_project {
+            let last_sampled = self.last_sampled_by_project.remove(&project);
             let kept = match (sampled, last_sampled) {
                 (Some(sampled), last_sampled) => {
                     if last_sampled.as_ref() != Some(&sampled) {
-                        projects_whose_sample_changed.push(stream.clone());
+                        projects_whose_sample_changed.push(project.clone());
                     }
                     Some(sampled)
                 }
                 (None, last_sampled) => last_sampled,
             };
             if let Some(kept) = kept {
-                last_sampled_by_project.insert(stream, kept);
+                last_sampled_by_project.insert(project, kept);
             }
         }
         self.last_sampled_by_project = last_sampled_by_project;

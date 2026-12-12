@@ -128,7 +128,7 @@ pub(super) struct TheMixerInsideAPlacedComp {
 }
 
 impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
-    /// The mixer of `project`'s loaded `main` collapsed by `alice` into the placed stream
+    /// The mixer of `project`'s loaded `main` collapsed by `alice` into the placed comp
     /// `sub`, with a `GraphInput` `volume` added beside it inside `sub`.
     pub(super) async fn the_mixer_collapsed_into_a_placed_comp(
         &self,
@@ -180,7 +180,7 @@ impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
     }
 }
 
-/// Assert `graph_document`, a stream's graph document, holds what `running`, its live graph
+/// Assert `graph_document`, a comp's graph document, holds what `running`, its live graph
 /// render, runs: the same nodes by UUID, each with its name, type and saved input values, the
 /// same links, and no input running a live value the document does not hold.
 pub(super) fn assert_the_graph_document_equals_the_running_graph(

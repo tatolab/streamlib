@@ -20,7 +20,7 @@ use crate::comp_graph_document::{
 };
 use crate::project_comp_document::COMP_DOCUMENT_ASSET_KEY;
 
-/// A node or a link as the stream's own level of a graph document holds it, at its position
+/// A node or a link as the comp's own level of a graph document holds it, at its position
 /// among that level's nodes or links.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CompGraphDocumentValueAtItsPosition {
@@ -33,7 +33,7 @@ pub struct CompGraphDocumentValueAtItsPosition {
 /// One fragment node of the comp's own level and the plain nodes it stands for: folded, the
 /// level holds `fragment` and `fragment_links`; unfolded, it holds `nodes` and `links`. Each at
 /// the position it takes, so folding and unfolding give back the exact document. A fragment node
-/// placing a stream holds only its reference; the nodes it stands for are that stream's.
+/// placing a comp holds only its reference; the nodes it stands for are that comp's.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CompGraphFragmentFold {
     /// The fragment node, its `fragment` holding what it places.
@@ -64,20 +64,20 @@ impl CompGraphFragmentFold {
     }
 }
 
-/// A selection of a stream's nodes collapsed into a subgraph: the new stream's graph document,
-/// and the fold placing that stream where the nodes were.
+/// A selection of a comp's nodes collapsed into a subgraph: the new comp's graph document,
+/// and the fold placing that comp where the nodes were.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CompGraphSelectionCollapsedIntoAPlacedComp {
-    /// The graph document of the new stream, holding its stream asset's UUID under `asset`.
+    /// The graph document of the new comp, holding its comp asset's UUID under `asset`.
     pub placed_comp_document: Value,
-    /// The fold of the selection into the fragment node placing the new stream.
+    /// The fold of the selection into the fragment node placing the new comp.
     pub fold: CompGraphFragmentFold,
 }
 
 impl CompGraphDocument {
-    /// The collapse of the nodes `nodes`, each of this level, into a new stream of the project,
-    /// the stream asset `placed_comp`, placed by a new fragment node `fragment` named
-    /// `fragment_name`: each link between two of them kept in the new stream, and each link that
+    /// The collapse of the nodes `nodes`, each of this level, into a new comp of the project,
+    /// the comp asset `placed_comp`, placed by a new fragment node `fragment` named
+    /// `fragment_name`: each link between two of them kept in the new comp, and each link that
     /// crossed the selection carried through a `GraphInput` or `GraphOutput` node of it, choosing
     /// the pin type `pin_type_of_an_output_port` reads at the link's source, else none, so its
     /// first link decides it.
@@ -367,7 +367,7 @@ impl CompGraphDocument {
                     && node_uuid_of(node_object) != Some(fragment)
             }) {
                 return Err(format!(
-                    "node {inner_uuid} `{inner_name}` of the fragment cannot join the stream's \
+                    "node {inner_uuid} `{inner_name}` of the fragment cannot join the comp's \
                      level: node {} has that name; rename one first",
                     node_uuid_of(holder).map_or_else(String::new, |uuid| uuid.to_string())
                 ));

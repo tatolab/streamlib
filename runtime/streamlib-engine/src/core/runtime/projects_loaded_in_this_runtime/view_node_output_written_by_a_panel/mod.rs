@@ -21,7 +21,7 @@ use streamlib_project_repository::{TatolabViewPortFamily, a_panel_writes};
 impl LoadedProjectInThisRuntime {
     /// The UUID of the running view node whose UUID, as the comp's graph lists it under `id`, is
     /// `node_id`, and one of whose outputs a panel writes `value` onto, as `port_name`: the node
-    /// whose input of that output's name a write sets. Refused for a stream held from its
+    /// whose input of that output's name a write sets. Refused for a project held from its
     /// document; a node that is not of a view type, that does not run, or that has no such output;
     /// and a value no panel writes there: any onto a Texture or encoded output, one its type does
     /// not take, and `null`. The stream's graph lock is held across a compile, so the read waits

@@ -41,7 +41,7 @@ mod tests {
     fn a_plain_project_id_keeps_its_spelling() {
         assert_eq!(
             tenant_profile_directory(Path::new("/cache"), "lower-third_2"),
-            Path::new("/cache/stream-profile-lower-third_2")
+            Path::new("/cache/project-profile-lower-third_2")
         );
     }
 
@@ -51,7 +51,7 @@ mod tests {
         assert_eq!(directory.parent(), Some(Path::new("/cache")));
         assert_eq!(
             directory,
-            Path::new("/cache/stream-profile-.2e.2e.2f.2e.2e.2fetc")
+            Path::new("/cache/project-profile-.2e.2e.2f.2e.2e.2fetc")
         );
     }
 

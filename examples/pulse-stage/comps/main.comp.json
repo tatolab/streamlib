@@ -721,7 +721,7 @@
           460,
           100
         ],
-        "text": "glow is made by glow_look in nodes/looks.py: change passes on its card to run the generator again. title is the stream title_card, placed here as a subgraph."
+        "text": "glow is made by glow_look in nodes/looks.py: change passes on its card to run the generator again. title is the comp title_card, placed here as a subgraph."
       }
     ]
   }

@@ -179,7 +179,7 @@ async fn a_collapsed_selection_is_saved_as_a_comp_running_where_it_is_placed_and
                     "author": an_agent_named("alice") }),
         )
         .await
-        .expect_err("a stream's name is not taken twice");
+        .expect_err("a project's name is not taken twice");
     assert!(refused.contains("comps/main.comp.json"), "{refused}");
 
     engine
@@ -220,7 +220,7 @@ async fn a_collapsed_selection_is_saved_as_a_comp_running_where_it_is_placed_and
     assert_eq!(project.the_graph_document_of("main"), before_the_collapse);
     assert!(
         !project.path().join("comps/sub.comp.json").exists(),
-        "the undo of the collapse takes the saved stream out"
+        "the undo of the collapse takes the saved comp out"
     );
     let live_once_undone = engine.the_live_graph_of(&project_id);
     assert_eq!(
@@ -251,7 +251,7 @@ async fn a_collapsed_selection_is_saved_as_a_comp_running_where_it_is_placed_and
     );
 }
 
-/// An undo of a collapse is refused while another stream of the project places the subgraph it
+/// An undo of a collapse is refused while another comp of the project places the subgraph it
 /// saved, the refusal naming that stream, and goes through once that placement is undone.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_undo_of_a_collapse_is_refused_while_another_comp_places_its_subgraph() {
@@ -301,7 +301,7 @@ async fn the_undo_of_a_collapse_is_refused_while_another_comp_places_its_subgrap
 }
 
 /// A node added, wired and renamed at the level of a comp `main` places twice is made on that
-/// stream's own document and runs in both placements; renaming one of its ports from inside
+/// comp's own document and runs in both placements; renaming one of its ports from inside
 /// carries the links onto it in both; each edit undoes to the exact earlier documents.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_edit_inside_a_comp_placed_twice_reaches_both_placements_and_undoes_exactly() {
@@ -495,7 +495,7 @@ async fn a_collapse_and_a_rename_of_its_subgraph_in_one_transaction_reach_the_ru
     running_look_places_the_sink(&engine.the_live_graph_of(&project_id));
 }
 
-/// An add inside a placed stream of a type the stream does not resolve is refused, as the same
+/// An add inside a placed comp of a type the comp does not resolve is refused, as the same
 /// add at the stream's own level is, and leaves the placed stream as it was.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_add_inside_a_placed_comp_of_a_type_nothing_resolves_is_refused() {
@@ -618,7 +618,7 @@ async fn a_port_renamed_inside_a_placed_comp_is_carried_in_a_comp_the_same_trans
     );
 }
 
-/// Unlocking the placement of an import's stream copies its nodes into the project with each
+/// Unlocking the placement of an import's comp copies its nodes into the project with each
 /// stream they place still read from the import.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_unlocked_placement_of_an_imports_project_keeps_each_project_it_places_in_the_import() {
@@ -681,7 +681,7 @@ async fn an_unlocked_placement_of_an_imports_project_keeps_each_project_it_place
     );
 }
 
-/// A collapse naming a node the stream does not hold is refused naming that node, the node the
+/// A collapse naming a node the comp does not hold is refused naming that node, the node the
 /// refusal names, and not the subgraph the collapse would make.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_collapse_naming_a_node_the_project_does_not_hold_is_refused_naming_that_node() {
@@ -698,7 +698,7 @@ async fn a_collapse_naming_a_node_the_project_does_not_hold_is_refused_naming_th
                     "author": an_agent_named("alice") }),
         )
         .await
-        .expect_err("a collapse naming a node the stream does not hold is refused");
+        .expect_err("a collapse naming a node the comp does not hold is refused");
 
     assert_eq!(
         refusal.refusal_code,

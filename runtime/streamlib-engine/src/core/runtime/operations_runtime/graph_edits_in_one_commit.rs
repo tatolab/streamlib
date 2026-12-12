@@ -31,7 +31,7 @@ use crate::core::{Error, Result};
 const WAIT_BETWEEN_LOOKS_AT_THE_ONE_WRITER: std::time::Duration =
     std::time::Duration::from_millis(5);
 
-/// A change of a stream's lifecycle that waits for the batch of graph edits open on it.
+/// A change of a comp's lifecycle that waits for the batch of graph edits open on it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::core::runtime) enum ALifecycleChange {
     Start,
@@ -171,7 +171,7 @@ impl LoadedProjectInThisRuntime {
         })
     }
 
-    /// Run `edit`, handed this stream's graph change, as graph edits held for one commit from
+    /// Run `edit`, handed this comp's graph change, as graph edits held for one commit from
     /// synchronous code, as `in_one_commit` runs an edit from asynchronous code.
     pub(in crate::core::runtime) fn in_one_commit_from_synchronous_code<T, Edit>(
         &self,
@@ -184,10 +184,10 @@ impl LoadedProjectInThisRuntime {
         if let Some(held) = GraphEditsHeldForOneCommit::the_ones_this_task_holds() {
             return self.block_on_holding(&held, edit(self.live_graph_change()));
         }
-        let stream = self.this_project_held_for_a_task()?;
+        let project = self.this_project_held_for_a_task()?;
         self.block_on_the_engines_tokio_runtime(async move {
-            stream
-                .in_one_commit(async { edit(stream.live_graph_change()).await })
+            project
+                .in_one_commit(async { edit(project.live_graph_change()).await })
                 .await
         })
     }
@@ -280,12 +280,12 @@ impl LoadedProjectInThisRuntime {
         &self,
         held: &Arc<GraphEditsHeldForOneCommit>,
     ) -> std::result::Result<(), GraphEditBatchRefused> {
-        let stream = self
+        let project = self
             .this_project_held_for_a_task()
             .map_err(|refusal| self.take_back_whole(held, refusal))?;
         let held_by_the_close = Arc::clone(held);
         self.block_on_the_engines_tokio_runtime(async move {
-            Ok(stream
+            Ok(project
                 .close_the_graph_edits_held_for_one_commit(&held_by_the_close)
                 .await)
         })
@@ -537,7 +537,7 @@ impl LoadedProjectInThisRuntime {
         *self.thread_holding_a_graph_edit_batch.lock() = Some(std::thread::current().id());
         let held = self.hold_the_graph_edits_for_one_commit();
         Ok(GraphEditBatchOfALoadedComp {
-            stream: self,
+            project: self,
             held,
             _no_other_writer: no_other_writer,
             open: true,
@@ -549,7 +549,7 @@ impl LoadedProjectInThisRuntime {
 /// off until it closes or is dropped.
 #[must_use = "a batch of graph edits is closed, or taken back when it is dropped"]
 pub(crate) struct GraphEditBatchOfALoadedComp {
-    stream: Arc<LoadedProjectInThisRuntime>,
+    project: Arc<LoadedProjectInThisRuntime>,
     held: Arc<GraphEditsHeldForOneCommit>,
     _no_other_writer: OwnedMutexGuard<()>,
     open: bool,
@@ -561,7 +561,7 @@ impl GraphEditBatch for GraphEditBatchOfALoadedComp {
         graph_operation: CompGraphOperation,
     ) -> BoxFuture<'_, Result<CompGraphOperation>> {
         self.within_the_batch(
-            self.stream
+            self.project
                 .apply_a_comp_graph_operation_to_the_live_graph(graph_operation),
         )
     }
@@ -572,7 +572,7 @@ impl GraphEditBatch for GraphEditBatchOfALoadedComp {
         comp_documents_an_edit_staged: &'batch CompDocumentsAnEditStaged,
     ) -> BoxFuture<'batch, Result<()>> {
         self.within_the_batch(
-            self.stream
+            self.project
                 .reconcile_the_live_graph_to_the_comps_an_edit_staged(
                     graph_document,
                     comp_documents_an_edit_staged,
@@ -582,7 +582,7 @@ impl GraphEditBatch for GraphEditBatchOfALoadedComp {
 
     fn close(mut self: Box<Self>) -> std::result::Result<(), GraphEditBatchRefused> {
         self.open = false;
-        self.stream
+        self.project
             .close_the_graph_edits_held_for_one_commit_from_synchronous_code(&self.held)
     }
 }
@@ -595,16 +595,16 @@ impl GraphEditBatchOfALoadedComp {
         edit: impl std::future::Future<Output = Result<Answer>> + Send + 'batch,
     ) -> BoxFuture<'batch, Result<Answer>> {
         let edit = THE_GRAPH_EDITS_THIS_TASK_HOLDS.scope(Arc::clone(&self.held), edit);
-        self.stream.in_this_projects_log_route(async move {
+        self.project.in_this_projects_log_route(async move {
             // Looked at as the edit runs, not as it is asked for: a stop that took the edits
             // back meanwhile leaves none to join.
             if !self
-                .stream
+                .project
                 .compiler
                 .the_transaction_is_held_for_one_commit()
             {
                 return Err(self
-                    .stream
+                    .project
                     .the_refusal_of_edits_a_forced_stop_took_back(&self.held)
                     .refusal);
             }
@@ -615,9 +615,9 @@ impl GraphEditBatchOfALoadedComp {
 
 impl Drop for GraphEditBatchOfALoadedComp {
     fn drop(&mut self) {
-        *self.stream.thread_holding_a_graph_edit_batch.lock() = None;
+        *self.project.thread_holding_a_graph_edit_batch.lock() = None;
         if self.open {
-            self.stream
+            self.project
                 .take_back_the_graph_edits_held_for_one_commit(&self.held);
         }
     }

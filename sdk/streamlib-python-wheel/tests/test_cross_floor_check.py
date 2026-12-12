@@ -3,7 +3,7 @@
 
 """The cross-floor check over the runtime's own Python.
 
-Each finding kind and the block's rendering are the stream suite's
+Each finding kind and the block's rendering are the project suite's
 (`sdk/tatolab-sdk/tests/test_cross_floor_check.py`).
 """
 

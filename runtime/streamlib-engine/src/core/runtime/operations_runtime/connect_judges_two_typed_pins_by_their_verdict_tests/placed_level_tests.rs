@@ -90,7 +90,7 @@ fn the_verdicts_refusal(refused: Error) -> PinLinkRefusal {
 
 /// A Float into an Integer at a placed level connects for free; a Float into a String is
 /// refused naming both nodes as the level names them, and a link into a setting as taking no
-/// wire; a link only a convert node bridges answers that convert node, as at the stream's own
+/// wire; a link only a convert node bridges answers that convert node, as at the project's own
 /// level, for the caller to refuse where `connect` places none.
 ///
 /// Mental-revert: a judgment reading the level's nodes from nowhere answers no verdict.
@@ -132,7 +132,7 @@ fn a_link_at_a_placed_level_takes_the_verdict_connect_takes() {
                     (NUMBER_SINK_NODE, "gain")
                 ),
             )
-            .expect_err("a setting takes no stream"),
+            .expect_err("a setting takes no project"),
         ),
         PinLinkRefusal::ProjectIntoAValueOnlyInput { .. }
     ));

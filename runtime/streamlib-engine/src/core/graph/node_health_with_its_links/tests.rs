@@ -115,7 +115,7 @@ fn a_reader_whose_link_its_helper_refused_reads_not_ready_with_the_refusal_at_th
     );
     assert!(
         diagnostic.words.contains("wired again by itself")
-            && !diagnostic.words.contains("stop the stream"),
+            && !diagnostic.words.contains("stop the project"),
         "{}",
         diagnostic.words
     );
@@ -168,7 +168,7 @@ fn a_failed_reader_with_a_link_not_wired_stays_failed() {
 /// A link whose two ends no longer carry types that connect is reported as its own kind, which
 /// the link is fixed to recover from, naming both pin types.
 ///
-/// Mental-revert: reporting it as a link not wired names restarting the stream as the recovery,
+/// Mental-revert: reporting it as a link not wired names restarting the project as the recovery,
 /// which wires it again into the input that does not read its type.
 #[test]
 fn a_reader_whose_link_carries_a_type_its_input_does_not_read_reads_the_pin_types_differing() {

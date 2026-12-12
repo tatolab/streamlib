@@ -10,12 +10,12 @@ use streamlib_node_schema::NodeClassImportPath;
 /// does not allow a reader where that reader reads from.
 #[derive(thiserror::Error, Debug)]
 #[error(
-    "port `{port}` of node `{node}` in stream `{stream}` is {level}, and {reader} reads only a \
+    "port `{port}` of node `{node}` in stream `{project}` is {level}, and {reader} reads only a \
      port that is {levels_the_reader_may_read}"
 )]
 pub struct OutputPortNotExposedToTheReader {
     /// The stream that holds the port.
-    pub stream: String,
+    pub project: String,
     /// The node that owns the port.
     pub node: String,
     /// The output port's name on that node.
@@ -28,13 +28,13 @@ pub struct OutputPortNotExposedToTheReader {
     pub levels_the_reader_may_read: String,
 }
 
-/// Why a node of a stream does not run, as a refusal names it.
+/// Why a node of a project does not run, as a refusal names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WhyANodeOfAProjectIsNotRunning {
-    /// Its stream holds its graph from its document with nothing running: it failed, or its
+    /// Its comp holds its graph from its document with nothing running: it failed, or its
     /// project is closed or still being prepared.
     HeldFromItsDocument,
-    /// Its stream is starting, or a compile has not reached the node yet.
+    /// Its project is starting, or a compile has not reached the node yet.
     Preparing,
     /// The node failed.
     NodeFailed,

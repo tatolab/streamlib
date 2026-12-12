@@ -43,7 +43,7 @@ use crate::node_type_groups_of_a_project::NodeTypeGroupsOfAProject;
 /// suggests once the runtime serves it.
 const CHECK_PROJECT_CODE_OPERATION: &str = "check_project_code";
 
-/// The node types a project's loaded streams described in their own interpreter, its installed
+/// The node types a project's loaded comps described in their own interpreter, its installed
 /// modules' among them, by type; a type two streams describe is the first's.
 type NodeTypesDescribedInTheProjectsInterpreter = BTreeMap<String, NodeDescriptor>;
 
@@ -242,7 +242,7 @@ impl ControlOperationDispatcher {
     }
 
     /// The conversion each node type the project's loaded comps resolve states, as each
-    /// stream's link verdict reads them, by type: the native ones when no stream is loaded, and
+    /// project's link verdict reads them, by type: the native ones when no project is loaded, and
     /// a type two streams resolve the first's.
     async fn the_conversions_the_projects_loaded_projects_resolve(
         &self,
@@ -255,11 +255,10 @@ impl ControlOperationDispatcher {
                 .iter()
                 .map(|conversion| (conversion.node_type.to_string(), conversion.clone()))
                 .collect();
-            for stream in
-                the_loaded_projects_of(operations_on_the_loaded_projects.as_ref(), project)
+            for comp in the_loaded_projects_of(operations_on_the_loaded_projects.as_ref(), project)
             {
                 for conversion in operations_on_the_loaded_projects
-                    .pin_conversions_of_the_comp_a_call_names(&stream)
+                    .pin_conversions_of_the_comp_a_call_names(&comp)
                     .unwrap_or_else(|_| Arc::from([]))
                     .iter()
                 {
@@ -276,7 +275,7 @@ impl ControlOperationDispatcher {
         ))
     }
 
-    /// Every node type the loaded streams of `project` described in their own interpreter,
+    /// Every node type the loaded comps of `project` described in their own interpreter,
     /// those its installed modules declare among them; none while no stream of it is loaded.
     async fn the_node_types_the_projects_loaded_projects_described(
         &self,
@@ -303,13 +302,13 @@ fn the_node_types_described_in_the_interpreter_of_each_project_of(
     project: Uuid,
 ) -> NodeTypesDescribedInTheProjectsInterpreter {
     let mut described = NodeTypesDescribedInTheProjectsInterpreter::new();
-    for stream in the_loaded_projects_of(operations_on_the_loaded_projects, project) {
-        let stream = stream.as_str();
+    for comp in the_loaded_projects_of(operations_on_the_loaded_projects, project) {
+        let comp = comp.as_str();
         let in_its_interpreter = operations_on_the_loaded_projects
-            .node_types_described_in_the_interpreter_of_the_project_a_call_names(stream)
+            .node_types_described_in_the_interpreter_of_the_project_a_call_names(comp)
             .unwrap_or_default();
         let from_its_installed_modules = operations_on_the_loaded_projects
-            .node_types_installed_modules_declare_in_the_comp_a_call_names(stream)
+            .node_types_installed_modules_declare_in_the_comp_a_call_names(comp)
             .unwrap_or_default()
             .into_iter()
             .map(|(descriptor, _)| descriptor);

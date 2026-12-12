@@ -130,7 +130,7 @@ pub struct NodeTypesOneProjectResolves {
         RwLock<HashMap<NodeClassImportPath, PlaceholderOfANodeTypeNotDescribed>>,
     why_every_node_type_is_held_as_a_placeholder: RwLock<Option<String>>,
     /// What casts a saved value through a function node conversion this stream's interpreter
-    /// describes: its body run once outside a project; `None` until the stream has an interpreter
+    /// describes: its body run once outside a project; `None` until the comp has an interpreter
     /// to run it in.
     saved_value_cast_of_a_function_node_conversion:
         RwLock<Option<Arc<SavedValueCastOfAFunctionNodeConversion>>>,
@@ -141,8 +141,8 @@ pub struct NodeTypesOneProjectResolves {
 pub(crate) type SavedValueCastOfAFunctionNodeConversion =
     dyn Fn(&PinConversion) -> PinConversionSavedValueCast + Send + Sync;
 
-/// A node type a stream's graph document names and its node code did not describe, held as a
-/// placeholder so the stream's graph stays readable and editable: ports drawn from the
+/// A node type a comp's graph document names and its node code did not describe, held as a
+/// placeholder so the comp's graph stays readable and editable: ports drawn from the
 /// document, and nothing a node of it runs.
 #[derive(Debug, Clone)]
 pub struct PlaceholderOfANodeTypeNotDescribed {
@@ -187,7 +187,7 @@ impl NodeTypesOneProjectResolves {
     }
 
     /// Resolve each view in `views`, as its project and their imports bring them, as a node type
-    /// of this stream named by its view type, in place of the views it resolved before; a view
+    /// of this comp named by its view type, in place of the views it resolved before; a view
     /// that does not open, or that no node takes, is no type, and why is kept for a refusal.
     pub(crate) fn replace_the_view_types_this_comps_project_brings(
         &self,
@@ -263,7 +263,7 @@ impl NodeTypesOneProjectResolves {
             .contains_key(node_type)
     }
 
-    /// Why no node takes `node_type` when it names a view this stream's project brings that is
+    /// Why no node takes `node_type` when it names a view this comp's project brings that is
     /// no node type: it does not open, or no node takes it.
     pub fn why_no_node_takes_the_view(&self, node_type: &NodeClassImportPath) -> Option<String> {
         self.why_no_node_takes_each_view_this_comps_project_brings_that_is_no_type
@@ -272,7 +272,7 @@ impl NodeTypesOneProjectResolves {
             .cloned()
     }
 
-    /// The descriptor of each view type this stream's project brings, in view-type order.
+    /// The descriptor of each view type this comp's project brings, in view-type order.
     pub fn descriptors_of_the_view_types_this_comps_project_brings(&self) -> Vec<NodeDescriptor> {
         let mut descriptors: Vec<NodeDescriptor> = self
             .view_types_this_comps_project_brings
@@ -287,7 +287,7 @@ impl NodeTypesOneProjectResolves {
         descriptors
     }
 
-    /// Register `descriptor` as a type this stream's interpreter described, for a test in
+    /// Register `descriptor` as a type this project's interpreter described, for a test in
     /// another crate: a function node runs inside the read of each node it feeds, and any other
     /// node, driven as `execution` says, is built by nothing. Neither runs a node.
     #[cfg(any(test, feature = "test-support"))]
@@ -321,9 +321,9 @@ impl NodeTypesOneProjectResolves {
         Ok(())
     }
 
-    /// Cast a saved value through each conversion a function node type this stream describes
+    /// Cast a saved value through each conversion a function node type this project describes
     /// from now on states with the cast `cast_of` gives for it, standing in for its body's run
-    /// outside a project in place of the one the stream's interpreter gives, for a test in another
+    /// outside a project in place of the one the comp's interpreter gives, for a test in another
     /// crate.
     #[cfg(any(test, feature = "test-support"))]
     pub fn cast_a_saved_value_through_each_function_node_conversion_for_a_test(
@@ -333,7 +333,7 @@ impl NodeTypesOneProjectResolves {
         *self.saved_value_cast_of_a_function_node_conversion.write() = Some(Arc::new(cast_of));
     }
 
-    /// Register `descriptor`, which `installed_module` declares and this stream's interpreter
+    /// Register `descriptor`, which `installed_module` declares and this project's interpreter
     /// described, its nodes run as `how_its_nodes_run`, with the conversion it states, and
     /// record the module declaring it.
     pub(crate) fn register_a_type_an_installed_module_declares(
@@ -351,7 +351,7 @@ impl NodeTypesOneProjectResolves {
         Ok(())
     }
 
-    /// Cast a saved value through each conversion a function node type this stream describes
+    /// Cast a saved value through each conversion a function node type this project describes
     /// from now on states with the cast the factory `cast_of` builds gives for it, built and
     /// installed only the first time: a later call leaves the one installed and builds nothing.
     pub(crate) fn install_once_the_saved_value_cast_of_each_function_node_conversion<CastOf>(
@@ -384,11 +384,11 @@ impl NodeTypesOneProjectResolves {
         ) {
             (FunctionNodeLanguage::Rust, _) => PinConversionSavedValueCast::that_does_not_run(
                 "its body is Rust, which runs only through its evaluate entry inside a started \
-                 stream",
+                 project",
             ),
             (FunctionNodeLanguage::Python, Some(cast_of)) => cast_of(conversion),
             (FunctionNodeLanguage::Python, None) => PinConversionSavedValueCast::that_does_not_run(
-                "this stream has no interpreter to run its body in outside a project",
+                "this comp has no interpreter to run its body in outside a project",
             ),
         }
     }
@@ -711,7 +711,7 @@ impl NodeTypesOneProjectResolves {
             .map(|resolved| project(&resolved))
     }
 
-    /// `node_type` as this stream resolves it beyond the native types: a view its project
+    /// `node_type` as this comp resolves it beyond the native types: a view its project
     /// brings, else a type its interpreter described.
     fn the_type_this_project_resolves_beyond_the_native_ones(
         &self,

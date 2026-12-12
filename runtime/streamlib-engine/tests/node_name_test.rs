@@ -69,9 +69,9 @@ fn register_test_type_named(path_tail: &str, short_name: &str) -> NodeClassImpor
 
 /// Every node's name, in node-iteration order, as the graph JSON renders it.
 fn node_names_in_the_graph_json(
-    stream: &streamlib::sdk::runtime::LoadedProjectInThisRuntime,
+    project: &streamlib::sdk::runtime::LoadedProjectInThisRuntime,
 ) -> Vec<String> {
-    stream.to_json().expect("graph json")["nodes"]
+    project.to_json().expect("graph json")["nodes"]
         .as_array()
         .expect("nodes array")
         .iter()
@@ -93,16 +93,16 @@ fn the_graph_json_carries_distinct_names_for_two_defaulted_nodes_of_one_type() {
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
 
-    let stream = an_empty_project_loaded_into(&runner, project_directory.path());
-    stream
+    let project = an_empty_project_loaded_into(&runner, project_directory.path());
+    project
         .add_node(NodeSpec::new(camera.clone(), serde_json::json!({})))
         .unwrap();
-    stream
+    project
         .add_node(NodeSpec::new(camera, serde_json::json!({})))
         .unwrap();
 
     assert_eq!(
-        node_names_in_the_graph_json(&stream),
+        node_names_in_the_graph_json(&project),
         vec!["suffixedcamera", "suffixedcamera-2"],
         "`tatolab graph` must name the two instances apart"
     );
@@ -117,8 +117,8 @@ fn the_read_back_name_is_the_cast_of_the_typed_one() {
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
 
-    let stream = an_empty_project_loaded_into(&runner, project_directory.path());
-    let name = stream
+    let project = an_empty_project_loaded_into(&runner, project_directory.path());
+    let name = project
         .add_node_reporting_its_name(
             NodeSpec::new(camera, serde_json::json!({})).with_display_name("Front Camera"),
         )
@@ -126,7 +126,7 @@ fn the_read_back_name_is_the_cast_of_the_typed_one() {
         .name;
 
     assert_eq!(name, "front-camera");
-    assert_eq!(node_names_in_the_graph_json(&stream), vec!["front-camera"]);
+    assert_eq!(node_names_in_the_graph_json(&project), vec!["front-camera"]);
 }
 
 #[test]
@@ -138,14 +138,14 @@ fn a_typed_duplicate_is_refused_by_name_and_adds_nothing() {
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
 
-    let stream = an_empty_project_loaded_into(&runner, project_directory.path());
-    stream
+    let project = an_empty_project_loaded_into(&runner, project_directory.path());
+    project
         .add_node(
             NodeSpec::new(camera.clone(), serde_json::json!({})).with_display_name("FrontCam"),
         )
         .unwrap();
-    let refusal =
-        stream.add_node(NodeSpec::new(camera, serde_json::json!({})).with_display_name("frontcam"));
+    let refusal = project
+        .add_node(NodeSpec::new(camera, serde_json::json!({})).with_display_name("frontcam"));
 
     match refusal {
         Err(Error::NodeNameTaken { name, cast }) => {
@@ -154,7 +154,7 @@ fn a_typed_duplicate_is_refused_by_name_and_adds_nothing() {
         }
         other => panic!("expected NodeNameTaken, got {other:?}"),
     }
-    assert_eq!(node_names_in_the_graph_json(&stream), vec!["frontcam"]);
+    assert_eq!(node_names_in_the_graph_json(&project), vec!["frontcam"]);
 }
 
 /// The suffix reaches the name and nothing else: identity is never derived
@@ -168,15 +168,15 @@ fn the_suffix_never_reaches_the_node_type() {
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
 
-    let stream = an_empty_project_loaded_into(&runner, project_directory.path());
-    stream
+    let project = an_empty_project_loaded_into(&runner, project_directory.path());
+    project
         .add_node(NodeSpec::new(camera.clone(), serde_json::json!({})))
         .unwrap();
-    stream
+    project
         .add_node(NodeSpec::new(camera.clone(), serde_json::json!({})))
         .unwrap();
 
-    let graph = stream.to_json().expect("graph json");
+    let graph = project.to_json().expect("graph json");
     for node in graph["nodes"].as_array().expect("nodes array") {
         assert_eq!(node["type"], serde_json::json!(camera.as_str()));
     }
@@ -199,13 +199,13 @@ fn the_default_name_comes_from_the_descriptor_not_the_import_path() {
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
 
-    let stream = an_empty_project_loaded_into(&runner, project_directory.path());
-    stream
+    let project = an_empty_project_loaded_into(&runner, project_directory.path());
+    project
         .add_node(NodeSpec::new(widgetron.clone(), serde_json::json!({})))
         .expect("the fixture type is registered");
 
     assert_eq!(
-        node_names_in_the_graph_json(&stream),
+        node_names_in_the_graph_json(&project),
         vec!["widgetron".to_string()],
         "the name must be the descriptor's short name cast, not the path's tail"
     );

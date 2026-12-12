@@ -1,9 +1,9 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A link onto a port of a node placing a stream, as the project's files and history hold it:
-//! by the UUID of the placed stream's interface node declaring the port. Each graph document,
-//! and each operation of a recorded transaction, is read naming the port as the placed stream
+//! A link onto a port of a node placing a comp, as the project's files and history hold it:
+//! by the UUID of the placed comp's interface node declaring the port. Each graph document,
+//! and each operation of a recorded transaction, is read naming the port as the placed comp
 //! declares it now, and written naming it by that UUID.
 
 use super::*;
@@ -17,20 +17,20 @@ use crate::comp_graph_placed_comp_ports::{
 impl ProjectRepository {
     /// The ports the stream `held_project`, the input value `stream` of a node placing one, places
     /// declare: a stream of the project as `staged_documents` holds it, or as it is on disk, or
-    /// a stream of an import as the import's folder holds it; `None` when it does not read.
+    /// a project of an import as the import's folder holds it; `None` when it does not read.
     fn the_ports_a_placed_comp_declares(
         &self,
         assets: &BTreeMap<Uuid, ProjectAsset>,
         staged_documents: Option<&BTreeMap<Uuid, CompGraphDocument>>,
         held_project: &Value,
     ) -> Option<PortsAPlacedCompDeclares> {
-        let stream = Uuid::parse_str(held_project.get("asset")?.as_str()?).ok()?;
+        let the_comp = Uuid::parse_str(held_project.get("asset")?.as_str()?).ok()?;
         if let Some(from) = held_project.get("from") {
             let from = Uuid::parse_str(from.as_str()?).ok()?;
             let (document, _) = the_comp_document_of_an_import_as_its_file_holds_it(
                 &self.project_directory,
                 from,
-                stream,
+                the_comp,
             )
             .ok()?;
             let nodes = document.get("nodes")?.as_array()?;
@@ -38,11 +38,11 @@ impl ProjectRepository {
                 nodes.iter().filter_map(Value::as_object),
             ));
         }
-        if let Some(staged) = staged_documents.and_then(|staged| staged.get(&stream)) {
+        if let Some(staged) = staged_documents.and_then(|staged| staged.get(&the_comp)) {
             return Some(PortsAPlacedCompDeclares::of(staged.node_objects()));
         }
         Some(PortsAPlacedCompDeclares::of(
-            self.the_document_on_disk(assets, stream)?.node_objects(),
+            self.the_document_on_disk(assets, the_comp)?.node_objects(),
         ))
     }
 
@@ -50,17 +50,17 @@ impl ProjectRepository {
     fn the_document_on_disk(
         &self,
         assets: &BTreeMap<Uuid, ProjectAsset>,
-        stream: Uuid,
+        the_comp: Uuid,
     ) -> Option<CompGraphDocument> {
         let comp_asset = assets
-            .get(&stream)
+            .get(&the_comp)
             .filter(|asset| asset.kind == ProjectAssetKind::Comp)?;
         let bytes = std::fs::read(comp_asset.path.on_disk_under(&self.project_directory)).ok()?;
         CompGraphDocument::from_bytes(&bytes).ok()
     }
 
-    /// `document`, read from its file, with each link onto a placed stream naming its port as
-    /// the placed stream, among `assets` or an import, declares it now.
+    /// `document`, read from its file, with each link onto a placed comp naming its port as
+    /// the placed comp, among `assets` or an import, declares it now.
     pub(super) fn each_placed_comp_port_named_by_its_name(
         &self,
         assets: &BTreeMap<Uuid, ProjectAsset>,
@@ -100,7 +100,7 @@ impl ProjectRepository {
         }
     }
 
-    /// Each of `staged_documents` as its file is to hold it, each link onto a placed stream
+    /// Each of `staged_documents` as its file is to hold it, each link onto a placed comp
     /// naming its port by the UUID of the interface node declaring it. Read before any file of
     /// the transaction is written.
     pub(super) fn the_staged_documents_as_written(
@@ -111,7 +111,7 @@ impl ProjectRepository {
         let assets_before = self.every_asset()?;
         Ok(staged_documents
             .iter()
-            .map(|(stream, staged_document)| {
+            .map(|(the_comp, staged_document)| {
                 let mut as_written = staged_document.clone();
                 as_written.edit_as_one_value(|value| {
                     each_link_onto_a_placed_comp_named_by_its_interface_node(
@@ -128,12 +128,12 @@ impl ProjectRepository {
                         },
                     )
                 });
-                (*stream, as_written)
+                (*the_comp, as_written)
             })
             .collect())
     }
 
-    /// `transaction` as history records it: each link onto a placed stream an operation names,
+    /// `transaction` as history records it: each link onto a placed comp an operation names,
     /// in a graph edit or a whole graph document, naming its port by the UUID of the interface
     /// node declaring it once `staged_documents` apply. Read before any file of the transaction
     /// is written.
@@ -144,32 +144,35 @@ impl ProjectRepository {
         staged_documents: &BTreeMap<Uuid, CompGraphDocument>,
     ) -> Result<ProjectTransaction, ProjectRepositoryRefusal> {
         let assets_before = self.every_asset()?;
-        let placing_nodes_of = |stream: Uuid| {
+        let placing_nodes_of = |the_comp: Uuid| {
             let mut placing_nodes = Vec::new();
             if let Some(document) = staged_documents
-                .get(&stream)
+                .get(&the_comp)
                 .cloned()
-                .or_else(|| self.the_document_on_disk(&assets_before, stream))
+                .or_else(|| self.the_document_on_disk(&assets_before, the_comp))
             {
                 each_placing_node_in(&document.to_value(), &mut placing_nodes);
             }
             placing_nodes
         };
-        each_operation_of_the_transaction_renamed(transaction, &mut |value, stream, named_as_of| {
-            each_link_onto_a_placed_comp_named_by_its_interface_node(
-                value,
-                &placing_nodes_of(stream),
-                &mut |held_project| {
-                    self.the_ports_a_placed_comp_declares_once_staged(
-                        &assets_before,
-                        staged_assets,
-                        staged_documents,
-                        held_project,
-                        named_as_of,
-                    )
-                },
-            )
-        })
+        each_operation_of_the_transaction_renamed(
+            transaction,
+            &mut |value, the_comp, named_as_of| {
+                each_link_onto_a_placed_comp_named_by_its_interface_node(
+                    value,
+                    &placing_nodes_of(the_comp),
+                    &mut |held_project| {
+                        self.the_ports_a_placed_comp_declares_once_staged(
+                            &assets_before,
+                            staged_assets,
+                            staged_documents,
+                            held_project,
+                            named_as_of,
+                        )
+                    },
+                )
+            },
+        )
     }
 
     /// `applied`, as history records it, with each link onto a placed comp an operation names
@@ -179,19 +182,19 @@ impl ProjectRepository {
         mut applied: AppliedProjectTransaction,
         assets: &BTreeMap<Uuid, ProjectAsset>,
     ) -> Result<AppliedProjectTransaction, ProjectRepositoryRefusal> {
-        let placing_nodes_of = |stream: Uuid| {
+        let placing_nodes_of = |the_comp: Uuid| {
             let mut placing_nodes = Vec::new();
-            if let Some(document) = self.the_document_on_disk(assets, stream) {
+            if let Some(document) = self.the_document_on_disk(assets, the_comp) {
                 each_placing_node_in(&document.to_value(), &mut placing_nodes);
             }
             placing_nodes
         };
         applied.transaction = each_operation_of_the_transaction_renamed(
             &applied.transaction,
-            &mut |value, stream, _| {
+            &mut |value, the_comp, _| {
                 each_link_onto_a_placed_comp_named_by_its_port(
                     value,
-                    &placing_nodes_of(stream),
+                    &placing_nodes_of(the_comp),
                     &mut |held_project| {
                         self.the_ports_a_placed_comp_declares(assets, None, held_project)
                     },
@@ -202,7 +205,7 @@ impl ProjectRepository {
     }
 }
 
-/// Which end of a transaction an operation's links name each placed stream's ports as of.
+/// Which end of a transaction an operation's links name each placed comp's ports as of.
 #[derive(Clone, Copy)]
 enum PortsNamedAsOf {
     TheTransactionsStart,
@@ -234,9 +237,9 @@ fn each_operation_of_the_transaction_renamed(
                 .map(|operation| (operation, PortsNamedAsOf::TheTransactionsEnd)),
         );
     for (operation, a_carry_names_ports_as_of) in each_operation {
-        let stream = match operation {
+        let the_comp = match operation {
             ProjectOperation::CompGraph(GraphOperationOnAComp {
-                comp: stream,
+                comp: the_comp,
                 graph_operation:
                     CompGraphOperation::CarryTheLinksOntoThePortsOfAPlacedComp {
                         port_links_taken_out,
@@ -244,19 +247,19 @@ fn each_operation_of_the_transaction_renamed(
                     },
             }) => {
                 for taken_out in port_links_taken_out {
-                    rename(&mut taken_out.value, *stream, a_carry_names_ports_as_of);
+                    rename(&mut taken_out.value, *the_comp, a_carry_names_ports_as_of);
                 }
                 continue;
             }
             ProjectOperation::CompGraph(on_a_project) => on_a_project.comp,
             ProjectOperation::CompDocument(
-                ProjectCompDocumentOperation::CreateCompDocument { comp: stream, .. }
-                | ProjectCompDocumentOperation::DeleteCompDocument { comp: stream, .. },
-            ) => *stream,
+                ProjectCompDocumentOperation::CreateCompDocument { comp: the_comp, .. }
+                | ProjectCompDocumentOperation::DeleteCompDocument { comp: the_comp, .. },
+            ) => *the_comp,
             _ => continue,
         };
         let mut value = serde_json::to_value(&*operation)?;
-        rename(&mut value, stream, PortsNamedAsOf::TheTransactionsEnd);
+        rename(&mut value, the_comp, PortsNamedAsOf::TheTransactionsEnd);
         *operation = serde_json::from_value(value)?;
     }
     Ok(renamed)

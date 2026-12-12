@@ -42,7 +42,7 @@ def the_one_port(declared: Any, stamp: str) -> dict[str, Any]:
     return port
 
 
-def test_an_input_pin_typed_by_the_parameter_projects_the_type_it_is_bound_to() -> None:
+def test_an_input_pin_typed_by_the_parameter_streams_the_type_it_is_bound_to() -> None:
     picture_in = the_one_port(HandsOnAPicture, NODE_DECLARATION_INPUT_PORTS_STAMP)
 
     assert picture_in == {

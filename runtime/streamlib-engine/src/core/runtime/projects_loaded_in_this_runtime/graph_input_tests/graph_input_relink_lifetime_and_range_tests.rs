@@ -51,8 +51,8 @@ fn a_recorder_reads(record: &Value) {
 }
 
 /// The id of the one link of `stream`.
-fn the_one_link_of(stream: &LoadedProjectInThisRuntime) -> LinkUniqueId {
-    let rendered = stream.to_json().unwrap();
+fn the_one_link_of(project: &LoadedProjectInThisRuntime) -> LinkUniqueId {
+    let rendered = project.to_json().unwrap();
     let links = rendered["links"].as_array().unwrap();
     assert_eq!(links.len(), 1, "{rendered}");
     LinkUniqueId::from(links[0]["id"].as_str().expect("a running link has an id"))
@@ -73,9 +73,9 @@ fn a_reader_linked_again_reads_the_value_a_graph_input_carries() {
     let recorder = Uuid::new_v4();
     let track = format!("intro-{}", Uuid::new_v4());
     let carried = json!({ "value": track });
-    let (_runner, stream) =
+    let (_runner, project) =
         a_runner_holding_the_project_of_the_project_at(project_directory.path());
-    stream
+    project
         .load_graph_snapshot_into_this_comp(
             &GraphSnapshot::from_graph_document(json!({
                 "nodes": [
@@ -95,22 +95,22 @@ fn a_reader_linked_again_reads_the_value_a_graph_input_carries() {
             None,
         )
         .expect("the graph loads");
-    run(&stream);
+    run(&project);
     a_recorder_reads(&carried);
 
-    stream
-        .disconnect(&the_one_link_of(&stream))
+    project
+        .disconnect(&the_one_link_of(&project))
         .expect("the link is released");
     RECORDS_READ.lock().retain(|record| record != &carried);
-    stream
+    project
         .connect(
-            OutputLinkPortRef::new(the_run_id_of(&stream, cue), VALUE),
-            InputLinkPortRef::new(the_run_id_of(&stream, recorder), "cue"),
+            OutputLinkPortRef::new(the_run_id_of(&project, cue), VALUE),
+            InputLinkPortRef::new(the_run_id_of(&project, recorder), "cue"),
         )
         .expect("the reader is linked again");
 
     a_recorder_reads(&carried);
-    stream.stop().expect("the project ends");
+    project.stop().expect("the project ends");
 }
 
 /// A `GraphInput` whose `lifetime` a reconcile of its comp's document changes from `reset` to
@@ -131,19 +131,19 @@ fn a_graph_input_whose_lifetime_a_reconcile_makes_kept_keeps_its_live_value_in_t
             json!({ "port": "fader", "pin_type": {"type": "tensor"}, "default": 0.0, "lifetime": lifetime }),
         )] })
     };
-    let (_runner, stream) =
+    let (_runner, project) =
         a_runner_holding_the_project_of_the_project_at(project_directory.path());
-    stream
+    project
         .load_graph_snapshot_into_this_comp(
             &GraphSnapshot::from_graph_document(the_fader_of_lifetime("reset")).unwrap(),
             None,
         )
         .expect("the graph loads");
-    run(&stream);
-    let project_store = the_project_store_of(&stream, project_directory.path());
-    set_live(&stream, fader, json!(0.3)).expect("the value is set live");
+    run(&project);
+    let project_store = the_project_store_of(&project, project_directory.path());
+    set_live(&project, fader, json!(0.3)).expect("the value is set live");
 
-    stream
+    project
         .reconcile_the_live_graph_to_the_graph_document_from_synchronous_code(
             the_fader_of_lifetime("kept"),
             LinksAReconcileMakes::EachAsASavedGraphsLink,
@@ -154,8 +154,8 @@ fn a_graph_input_whose_lifetime_a_reconcile_makes_kept_keeps_its_live_value_in_t
         the_value_the_project_store_keeps_live(&project_store, fader),
         Some(json!(0.3))
     );
-    assert_eq!(the_live_value_of(&stream, fader), Some(json!(0.3)));
-    stream.stop().expect("the stream ends");
+    assert_eq!(the_live_value_of(&project, fader), Some(json!(0.3)));
+    project.stop().expect("the project ends");
 }
 
 /// A `range` bounds every number of an Array value: one holding a number outside it is refused
@@ -167,20 +167,20 @@ fn a_graph_input_whose_lifetime_a_reconcile_makes_kept_keeps_its_live_value_in_t
 fn a_graph_input_refuses_an_array_value_holding_a_number_outside_its_range() {
     let project_directory = a_project_on_disk();
     let fader = Uuid::new_v4();
-    let (_runner, stream) =
+    let (_runner, project) =
         a_runner_holding_the_project_of_the_project_at(project_directory.path());
     load_the_graph_inputs(
-        &stream,
+        &project,
         vec![a_graph_input_in_a_document(
             fader,
             "fader",
             json!({ "port": "fader", "pin_type": {"type": "tensor"}, "range": [0, 1], "default": 0 }),
         )],
     );
-    run(&stream);
+    run(&project);
 
     for (value, first_outside) in [(json!([2]), "holds 2,"), (json!([0.5, 3, -1]), "holds 3,")] {
-        match set_live(&stream, fader, value.clone()) {
+        match set_live(&project, fader, value.clone()) {
             Err(LiveInputValueSetRefusal::TheInputDoesNotTakeIt { refusal, .. }) => {
                 assert!(
                     refusal.words.contains(first_outside) && refusal.words.contains("from 0 to 1"),
@@ -190,10 +190,10 @@ fn a_graph_input_refuses_an_array_value_holding_a_number_outside_its_range() {
             }
             other => panic!("{value} is refused: {other:?}"),
         }
-        assert_eq!(the_live_value_of(&stream, fader), None);
+        assert_eq!(the_live_value_of(&project, fader), None);
     }
-    set_live(&stream, fader, json!([0.25, 1])).expect("an Array value inside the range is taken");
-    stream.stop().expect("the project ends");
+    set_live(&project, fader, json!([0.25, 1])).expect("an Array value inside the range is taken");
+    project.stop().expect("the project ends");
 }
 
 /// A live value the project's store holds for a `GraphInput` wins over the value it kept under
@@ -209,9 +209,9 @@ fn a_live_value_held_already_wins_over_the_value_a_graph_input_kept_under_its_ol
     let lights = Uuid::new_v4();
     let old_key = format!("{lights}/value");
     let node_store = ProjectStoreTableName::named("node_store");
-    let (_runner, stream) =
+    let (_runner, project) =
         a_runner_holding_the_project_of_the_project_at(project_directory.path());
-    let project_store = the_project_store_of(&stream, project_directory.path());
+    let project_store = the_project_store_of(&project, project_directory.path());
     project_store
         .write(node_store, &old_key, &json!({ "level": 0.1 }))
         .unwrap();
@@ -224,7 +224,7 @@ fn a_live_value_held_already_wins_over_the_value_a_graph_input_kept_under_its_ol
         .unwrap();
 
     load_the_graph_inputs(
-        &stream,
+        &project,
         vec![a_graph_input_in_a_document(
             lights,
             "lights",
@@ -233,7 +233,7 @@ fn a_live_value_held_already_wins_over_the_value_a_graph_input_kept_under_its_ol
     );
 
     assert_eq!(
-        the_live_value_of(&stream, lights),
+        the_live_value_of(&project, lights),
         Some(json!({ "level": 0.9 }))
     );
     assert_eq!(project_store.read(node_store, &old_key).unwrap(), None);

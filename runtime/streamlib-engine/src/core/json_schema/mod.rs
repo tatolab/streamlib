@@ -129,14 +129,14 @@ pub struct MachineWideRegistryResponse {
     pub streams: Vec<NodeTypesDescribedInOneProjectOutput>,
 }
 
-/// The node types one loaded stream's own interpreter described.
+/// The node types one loaded project's own interpreter described.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NodeTypesDescribedInOneProjectOutput {
     /// The stream's id.
     pub stream: String,
     /// The types described in its interpreter that a graph or a live add
-    /// named, which only this stream adds.
+    /// named, which only this project adds.
     pub nodes: Vec<NodeDescriptorOutput>,
     /// The types installed modules declare in the project's environment, under
     /// its `tatolab.nodes` entry points, which only this project adds.

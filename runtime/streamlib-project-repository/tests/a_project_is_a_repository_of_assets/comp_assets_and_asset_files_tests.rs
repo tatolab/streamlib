@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A stream as the asset its graph document names, and the file an asset
+//! A comp as the asset its graph document names, and the file an asset
 //! resolves to.
 
 use super::*;
@@ -116,12 +116,12 @@ fn a_comp_is_an_asset_its_graph_document_names_and_it_moves_and_deletes_as_one_f
     match &deleted.transaction.inverse_operations[..] {
         [
             ProjectOperation::CompDocument(ProjectCompDocumentOperation::CreateCompDocument {
-                comp: stream,
+                comp: the_comp,
                 document,
                 ..
             }),
         ] => {
-            assert_eq!(*stream, comp_asset);
+            assert_eq!(*the_comp, comp_asset);
             assert_eq!(document["asset"], comp_asset.to_string());
         }
         other => panic!("expected the delete's inverse to write its document back, got {other:?}"),

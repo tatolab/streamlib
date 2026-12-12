@@ -15,13 +15,14 @@ fn a_live_add_or_config_update_naming_a_node_the_graph_does_not_hold_is_refused_
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
-    let stream = an_empty_project_loaded_into(&runner, project_directory.path(), "live-references");
-    stream
+    let project =
+        an_empty_project_loaded_into(&runner, project_directory.path(), "live-references");
+    project
         .add_node(
             NodeSpec::new(gateway, serde_json::json!({})).with_display_name("Cloudflare Gateway"),
         )
         .expect("the gateway adds");
-    let track = stream
+    let track = project
         .add_node(
             NodeSpec::new(
                 track_import_path.clone(),
@@ -32,12 +33,12 @@ fn a_live_add_or_config_update_naming_a_node_the_graph_does_not_hold_is_refused_
         .expect("the track adds");
 
     assert_eq!(
-        the_graph_document_of(&stream)["references"],
+        the_graph_document_of(&project)["references"],
         serde_json::json!([
             {"node": "camera-track", "referenced_node": "cloudflare-gateway"}
         ])
     );
-    let refusal = stream
+    let refusal = project
         .set_pin_value(
             &track,
             "gateway",
@@ -50,7 +51,7 @@ fn a_live_add_or_config_update_naming_a_node_the_graph_does_not_hold_is_refused_
         refusal.contains("names node `nowhere`") && refusal.contains("cloudflare-gateway"),
         "{refusal}"
     );
-    let refusal = stream
+    let refusal = project
         .add_node(
             NodeSpec::new(
                 track_import_path,
@@ -61,7 +62,7 @@ fn a_live_add_or_config_update_naming_a_node_the_graph_does_not_hold_is_refused_
         .expect_err("a live add naming a node the graph does not hold is refused")
         .to_string();
     assert!(refusal.contains("names node `nowhere`"), "{refusal}");
-    let names_in_the_graph: Vec<serde_json::Value> = the_graph_document_of(&stream)["nodes"]
+    let names_in_the_graph: Vec<serde_json::Value> = the_graph_document_of(&project)["nodes"]
         .as_array()
         .unwrap()
         .iter()
@@ -92,10 +93,10 @@ fn a_load_listing_a_referrer_before_the_node_it_names_loads() {
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
-    let stream = load(&runner, project_directory.path(), graph)
+    let project = load(&runner, project_directory.path(), graph)
         .expect("a referrer listed before the node it names loads");
     assert_eq!(
-        the_graph_document_of(&stream)["references"],
+        the_graph_document_of(&project)["references"],
         serde_json::json!([
             {"node": "camera-track", "referenced_node": "cloudflare"}
         ])
@@ -121,7 +122,7 @@ fn a_reference_edge_in_a_config_renders_beside_the_links_and_loads_back() {
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let first_runner = Runner::new().unwrap();
-    let first = load(&first_runner, project_directory.path(), graph).expect("the stream loads");
+    let first = load(&first_runner, project_directory.path(), graph).expect("the project loads");
     let rendered = the_graph_document_of(&first);
     assert_eq!(
         rendered["references"],

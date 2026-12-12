@@ -224,7 +224,7 @@ fn a_get_inside_a_fragment_reads_the_enclosing_setter_its_uuid_names() {
              "target": {"node": "set-shade", "port": "value"}},
         ]),
     ))
-    .expect("the get reads the stream's setter of its UUID");
+    .expect("the get reads the project's setter of its UUID");
     assert!(
         resolution
             .graph_the_runtime_runs

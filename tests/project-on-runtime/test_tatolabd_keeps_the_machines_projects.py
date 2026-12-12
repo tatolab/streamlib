@@ -1,13 +1,13 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""`tatolabd` keeps the machine's streams: past the `tatolab` that loaded them,
+"""`tatolabd` keeps the machine's projects: past the `tatolab` that loaded them,
 and across its own restarts; and how one an app started as its child ends with that app.
 
 Each test drives the runtime unit's own `tatolabd` and `tatolab` under the
 test's machine root, as a user at a terminal does: `tatolab open` from two
 project directories, `tatolabd` restarted with a Ctrl-C and again after a
-SIGKILL, `close`, `rm` and `streams` one call at a time, and a `tatolab dev`
+SIGKILL, `close`, `rm` and `projects` one call at a time, and a `tatolab dev`
 ended by a Ctrl-C and by a SIGKILL leaving its project running.
 
 A started stream needs a GPU context, so most tests here are `requires_gpu`;
@@ -108,7 +108,7 @@ def project_ids_in_the_machine_graph(local_api: LocalApiClient) -> "list[str]":
 
 
 def read_project_record(tatolabd: TatolabdUnderTest, project_id: str) -> "dict[str, Any]":
-    """The stream record the runtime wrote, after checking it is its owner's alone."""
+    """The project record the runtime wrote, after checking it is its owner's alone."""
     record_path = project_record_path(tatolabd.machine_directories, project_id)
     assert stat.S_IMODE(os.stat(record_path).st_mode) == PROJECT_RECORD_FILE_MODE, record_path
     return json.loads(record_path.read_text(encoding="utf-8"))
@@ -217,7 +217,7 @@ def test_a_closed_project_stays_closed_across_restarts_and_rm_forgets_it(
     assert not project_record_path(tatolabd.machine_directories, alpha_project_id).exists()
     assert assert_tatolab_succeeded(
         run_tatolab("projects", working_directory=project_directory)
-    ) == "No streams in this runtime.\n"
+    ) == "No projects in this runtime.\n"
     refused_rm = run_tatolab("rm", working_directory=project_directory)
     assert refused_rm.returncode == 1, refused_rm.stderr
     assert "does not hold the project" in refused_rm.stderr, refused_rm.stderr
@@ -328,7 +328,7 @@ def test_two_projects_projects_run_come_back_after_a_restart_and_close_open_rm_h
     opened = assert_tatolab_succeeded(run_tatolab("open", working_directory=alpha_project))
     assert opened.endswith(f" queued: open of {alpha_project}\n  follow it: tatolab logs -f\n"), opened
     open_action = follow_the_action_the_verb_queued(tatolabd, opened)
-    assert [(stream["project_id"], stream["state"]) for stream in open_action["projects"]] == [
+    assert [(loaded_project["project_id"], loaded_project["state"]) for loaded_project in open_action["projects"]] == [
         (alpha_project_id, "running")
     ], open_action
     assert_both_projects_run(tatolabd)
@@ -400,7 +400,7 @@ def test_a_project_dev_loaded_runs_on_past_a_ctrl_c_and_a_killed_cli(
     assert listed_projects_by_id(local_api) == {
         alpha_project_id: alpha_running,
         bravo_project_id: bravo_running,
-    }, "a killed `dev` leaves its stream running"
+    }, "a killed `dev` leaves its project running"
     assert project_ids_in_the_machine_graph(local_api) == [alpha_project_id, bravo_project_id]
     assert read_project_record(tatolabd, alpha_project_id)["closed"] is False
     stop_tatolabd_cleanly(tatolabd)
@@ -529,7 +529,7 @@ def test_a_project_an_apps_runtime_ran_comes_back_on_the_runtime_of_the_apps_nex
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
 ):
     """An app that quits for an update, crashes or is killed takes its runtime with it, running
-    stream and all, and the runtime the app's next copy starts brings the stream back running."""
+    project and all, and the runtime the app's next copy starts brings the project back running."""
     project = make_project_running_a_pattern_project(make_tatolab_project, ALPHA_PROJECT_FUNCTION)
     project_id = project_id_of_the_pattern_project(project, ALPHA_PROJECT_FUNCTION)
     tatolabd = start_tatolabd(ends_with_its_standard_input=True)

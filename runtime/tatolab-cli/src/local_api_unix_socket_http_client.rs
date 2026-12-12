@@ -109,7 +109,7 @@ async fn send_request_over_the_local_api_socket(
                     LocalApiTransportFailure::HttpExchangeFailed(handshake_failure),
                 )
             })?;
-    // Served until the runtime or the sender closes it, or until a `101` hands the stream to its
+    // Served until the runtime or the sender closes it, or until a `101` hands the project to its
     // upgrade.
     tokio::spawn(local_api_connection.with_upgrades());
     request_sender

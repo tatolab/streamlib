@@ -396,7 +396,7 @@ impl TexturePoolInner {
     /// checked out under.
     pub(crate) fn flag_every_slot_the_project_last_acquired(
         &self,
-        stream: LoadedProjectTag,
+        project: LoadedProjectTag,
     ) -> Vec<String> {
         let buckets = self.buckets.lock();
         let mut surface_share_ids_naming_the_flagged_slots = Vec::new();
@@ -404,7 +404,7 @@ impl TexturePoolInner {
             let mut freeing_bookkeeping = slot.freeing_bookkeeping.lock();
             if !freeing_bookkeeping
                 .freeing_record
-                .was_last_acquired_by(stream)
+                .was_last_acquired_by(project)
             {
                 continue;
             }
@@ -709,9 +709,10 @@ impl TexturePool {
     /// checked out under.
     pub(crate) fn flag_every_slot_the_project_last_acquired(
         &self,
-        stream: LoadedProjectTag,
+        project: LoadedProjectTag,
     ) -> Vec<String> {
-        self.inner.flag_every_slot_the_project_last_acquired(stream)
+        self.inner
+            .flag_every_slot_the_project_last_acquired(project)
     }
 
     /// Free every unheld slot due to be freed, waiting a bounded time for the

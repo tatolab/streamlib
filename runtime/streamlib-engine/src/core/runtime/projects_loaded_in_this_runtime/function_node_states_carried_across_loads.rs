@@ -8,7 +8,7 @@
 //! A helper writes each stateful node's state on its own spawn's board, the
 //! one writer an iceoryx2 board admits. What a stream holds here is where each
 //! node's state is written now, and what was read of it when the helper
-//! writing it went away; a new helper of the stream resumes each node from
+//! writing it went away; a new helper of the project resumes each node from
 //! that. Each state read off a board is kept in the node's own keys of its
 //! project's store, so a reload and a restart resume it; the project's close forgets it.
 
@@ -129,7 +129,7 @@ impl FunctionNodeStateCarried {
     }
 }
 
-/// The state of every stateful function node of one stream, by node UUID.
+/// The state of every stateful function node of one project, by node UUID.
 #[derive(Default)]
 pub struct FunctionNodeStatesCarriedForOneProject {
     by_function_node_uuid: Mutex<BTreeMap<Uuid, FunctionNodeStateCarried>>,
@@ -318,8 +318,8 @@ impl FunctionNodeStatesCarriedForOneProject {
     }
 }
 
-/// The function-node states of every stream this runtime loaded, by stream id,
-/// kept across each load of a stream.
+/// The function-node states of every project this runtime loaded, by project id,
+/// kept across each load of a project.
 #[derive(Default)]
 pub struct FunctionNodeStatesCarriedForEveryProject {
     by_project_id: Mutex<HashMap<String, Arc<FunctionNodeStatesCarriedForOneProject>>>,
@@ -433,25 +433,22 @@ mod tests {
 
     #[test]
     fn a_node_resumes_from_the_state_its_store_keeps_only_when_its_fields_are_the_same() {
-        let stream = the_states_of_a_comp_of_a_project_on_disk();
+        let comp = the_states_of_a_comp_of_a_project_on_disk();
         let lfo = Uuid::new_v4();
-        stream.keep_in_the_store(lfo, &the_lfo_at(0.25));
+        comp.keep_in_the_store(lfo, &the_lfo_at(0.25));
         assert_eq!(
-            stream
-                .states
+            comp.states
                 .the_state_a_function_node_resumes_from(lfo, &["phase".to_string()]),
             Some(vec![0.25])
         );
         assert_eq!(
-            stream
-                .states
+            comp.states
                 .the_state_a_function_node_resumes_from(lfo, &["angle".to_string()]),
             None,
             "a state record whose fields changed starts from its defaults"
         );
         assert_eq!(
-            stream
-                .states
+            comp.states
                 .the_state_a_function_node_resumes_from(Uuid::new_v4(), &["phase".to_string()]),
             None
         );
@@ -459,32 +456,31 @@ mod tests {
 
     #[test]
     fn stop_forgets_every_state_in_memory_and_in_the_store() {
-        let stream = the_states_of_a_comp_of_a_project_on_disk();
+        let comp = the_states_of_a_comp_of_a_project_on_disk();
         let lfo = Uuid::new_v4();
-        stream.keep_in_the_store(lfo, &the_lfo_at(0.25));
-        stream.note_a_helper_writing(lfo);
+        comp.keep_in_the_store(lfo, &the_lfo_at(0.25));
+        comp.note_a_helper_writing(lfo);
 
-        stream.states.forget_every_state();
-        assert_eq!(stream.the_state_the_store_keeps(lfo), None);
-        assert_eq!(stream.states.the_current_state_of(lfo), None);
+        comp.states.forget_every_state();
+        assert_eq!(comp.the_state_the_store_keeps(lfo), None);
+        assert_eq!(comp.states.the_current_state_of(lfo), None);
     }
 
     #[test]
     fn a_project_loaded_again_resumes_each_state_its_last_load_kept_in_the_store() {
-        let stream = the_states_of_a_comp_of_a_project_on_disk();
+        let comp = the_states_of_a_comp_of_a_project_on_disk();
         let lfo = Uuid::new_v4();
-        stream.keep_in_the_store(lfo, &the_lfo_at(0.5));
-        stream.note_a_helper_writing(lfo);
-        stream.states.keep_every_state_in_the_store();
-        stream
-            .project_stores
+        comp.keep_in_the_store(lfo, &the_lfo_at(0.5));
+        comp.note_a_helper_writing(lfo);
+        comp.states.keep_every_state_in_the_store();
+        comp.project_stores
             .commit_every_waiting_write_of_every_store_now();
         let StatesOfACompOfAProjectOnDisk {
             _project_directory: project_directory,
             project_stores,
             states,
             the_store_of_each_node,
-        } = stream;
+        } = comp;
         drop((states, the_store_of_each_node, project_stores));
 
         let project_stores_of_the_restarted_runtime =
@@ -509,17 +505,14 @@ mod tests {
 
     #[test]
     fn a_state_the_store_keeps_reads_back_bit_for_bit() {
-        let stream = the_states_of_a_comp_of_a_project_on_disk();
+        let comp = the_states_of_a_comp_of_a_project_on_disk();
         let lfo = Uuid::new_v4();
         let state = FunctionNodeState {
             state_fields: vec!["phase".into(), "held".into(), "floor".into()],
             state_values: vec![0.1 + 0.2, f64::NEG_INFINITY, -0.0],
         };
-        stream.keep_in_the_store(lfo, &state);
-        let read_back = stream
-            .states
-            .the_current_state_of(lfo)
-            .expect("a kept state");
+        comp.keep_in_the_store(lfo, &state);
+        let read_back = comp.states.the_current_state_of(lfo).expect("a kept state");
         assert_eq!(read_back.state_fields, state.state_fields);
         assert_eq!(
             read_back
@@ -553,8 +546,8 @@ mod tests {
     fn a_project_loaded_again_carries_the_same_states() {
         let every_project = FunctionNodeStatesCarriedForEveryProject::default();
         assert!(Arc::ptr_eq(
-            &every_project.of_the_project("my-stream"),
-            &every_project.of_the_project("my-stream")
+            &every_project.of_the_project("my-project"),
+            &every_project.of_the_project("my-project")
         ));
     }
 }

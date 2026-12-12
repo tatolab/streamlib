@@ -312,7 +312,7 @@ fn the_input_values_a_transaction_sets_live(
     })
 }
 
-/// A node, as a value set of a transaction names it: on the loaded stream `project_id`, at
+/// A node, as a value set of a transaction names it: on the loaded project `project_id`, at
 /// `level`, by `node`, its UUID as the runtime writes one or an `as`.
 #[derive(PartialEq, Eq, Hash)]
 struct NodeAValueSetNames {

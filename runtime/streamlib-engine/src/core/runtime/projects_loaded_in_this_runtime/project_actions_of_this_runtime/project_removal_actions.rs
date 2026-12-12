@@ -13,9 +13,9 @@ impl Runner {
     pub fn remove_project(&self, project_directory: &Path) -> Result<ProjectActionQueued> {
         let project_directory = the_absolute_project_directory_resolved(project_directory)?;
         let action_id = self.next_project_action_id();
-        let streams =
+        let loaded_projects =
             self.every_comp_of_the_project_marked_for_its_removal(&action_id, &project_directory)?;
-        if streams.is_empty() {
+        if loaded_projects.is_empty() {
             return Err(Error::NotFound(format!(
                 "this runtime does not hold the project in {}, so there is nothing to remove. \
                  Loaded: {}. Recorded: {}",
@@ -28,7 +28,7 @@ impl Runner {
             action_id,
             project_directory,
             ProjectLifecycleActionKind::Remove,
-            streams,
+            loaded_projects,
         ))
     }
 
@@ -46,13 +46,13 @@ impl Runner {
             )));
         }
         let action_id = self.next_project_action_id();
-        let streams =
+        let loaded_projects =
             self.every_comp_of_the_project_marked_for_its_removal(&action_id, &project_directory)?;
         Ok(self.queue_the_removal_of_the_project(
             action_id,
             project_directory,
             ProjectLifecycleActionKind::Delete,
-            streams,
+            loaded_projects,
         ))
     }
 
@@ -64,7 +64,7 @@ impl Runner {
         action_id: &str,
         project_directory: &Path,
     ) -> Result<Vec<CompOfAProjectAction>> {
-        let mut streams: Vec<CompOfAProjectAction> = Vec::new();
+        let mut loaded_projects: Vec<CompOfAProjectAction> = Vec::new();
         for project_id in self.ids_of_every_record_of_the_project(project_directory) {
             let marked = match self.project_records() {
                 Some(project_records) => {
@@ -76,7 +76,7 @@ impl Runner {
                     }) {
                         Ok(marked) => marked,
                         Err(not_marked) => {
-                            for project_marked_already in &streams {
+                            for project_marked_already in &loaded_projects {
                                 self.finish_the_pending_project_action_on_the_record(
                                     &project_marked_already.project_id,
                                     action_id,
@@ -88,7 +88,7 @@ impl Runner {
                 }
                 None => None,
             };
-            streams.push(CompOfAProjectAction {
+            loaded_projects.push(CompOfAProjectAction {
                 display_name: marked.as_ref().map_or_else(
                     || project_id.clone(),
                     |record| the_display_name_of_the_comp_at(&record.location, &record.project_id),
@@ -100,11 +100,11 @@ impl Runner {
         }
         for loaded in self.every_loaded_project() {
             if the_same_directory(loaded.project_directory(), project_directory)
-                && !streams
+                && !loaded_projects
                     .iter()
-                    .any(|stream| stream.project_id == loaded.project_id())
+                    .any(|loaded_project| loaded_project.project_id == loaded.project_id())
             {
-                streams.push(CompOfAProjectAction {
+                loaded_projects.push(CompOfAProjectAction {
                     project_id: loaded.project_id().to_string(),
                     display_name: loaded.display_name(),
                     project_location: Some(loaded.project_location().clone()),
@@ -112,7 +112,7 @@ impl Runner {
                 });
             }
         }
-        Ok(streams)
+        Ok(loaded_projects)
     }
 
     /// Queue the removal `action_id` of the project in `project_directory`, a
@@ -122,7 +122,7 @@ impl Runner {
         action_id: String,
         project_directory: PathBuf,
         kind: ProjectLifecycleActionKind,
-        streams: Vec<CompOfAProjectAction>,
+        loaded_projects: Vec<CompOfAProjectAction>,
     ) -> ProjectActionQueued {
         let action = ProjectLifecycleAction {
             action_id: action_id.clone(),
@@ -131,7 +131,7 @@ impl Runner {
             state: ProjectLifecycleActionState::Queued,
             step: None,
             venv_sync: None,
-            streams,
+            comps: loaded_projects,
             failed_because: None,
         };
         self.project_actions
@@ -198,7 +198,7 @@ impl Runner {
         );
     }
 
-    /// Unload every loaded stream of the project in `project_directory` and
+    /// Unload every loaded comp of the project in `project_directory` and
     /// forget every record of it, answering why each record that was not
     /// forgotten was not.
     pub(super) fn unload_and_forget_every_comp_of_the_project(
@@ -232,8 +232,8 @@ impl Runner {
         not_forgotten
     }
 
-    /// Unload and forget every record of `project` whose stream asset is not among
-    /// `comp_assets_the_project_holds`: its graph document is gone, or another stream of the
+    /// Unload and forget every record of `project` whose comp asset is not among
+    /// `comp_assets_the_project_holds`: its graph document is gone, or another comp of the
     /// project places it, so it runs only there. A record of the project that another copy of it
     /// holds is left as it is; one that cannot be removed is logged.
     pub(super) fn forget_every_record_of_the_project_whose_comp_asset_is_gone(
@@ -256,11 +256,10 @@ impl Runner {
                 .comp_assets_another_comp_places
                 .contains(&record.location.comp_asset)
             {
-                "another stream of its project places it, so it runs only inside that stream"
-                    .to_owned()
+                "another comp of its project places it, so it runs only inside that comp".to_owned()
             } else {
                 format!(
-                    "no graph document of {} holds its stream asset {} any more",
+                    "no graph document of {} holds its comp asset {} any more",
                     project.project_directory.display(),
                     record.location.comp_asset
                 )
@@ -293,7 +292,7 @@ impl Runner {
             .forget_every_state_of_the_project(project_id);
     }
 
-    /// Unload and forget the stream of `project`'s stream asset `comp_asset`, whose graph
+    /// Unload and forget the comp of `project`'s comp asset `comp_asset`, whose graph
     /// document was deleted, answering its id; `None` when the runtime records none.
     pub fn forget_the_comp_of_a_deleted_comp_asset(
         &self,
@@ -321,7 +320,7 @@ impl Runner {
             return Ok(None);
         };
         if let Some(loaded) = self.loaded_project_of_the_id_when_loaded(&record.project_id) {
-            unload_a_project_an_action_took_back(&loaded, "its stream asset was deleted");
+            unload_a_project_an_action_took_back(&loaded, "its comp asset was deleted");
         }
         project_records.remove(&record.project_id)?;
         self.forget_the_function_node_states_of_the_project(&record.project_id);
@@ -332,7 +331,7 @@ impl Runner {
 /// Why a removal finished failed: the records in `not_forgotten`, each with why.
 pub(super) fn the_records_not_forgotten(not_forgotten: &[String]) -> String {
     format!(
-        "the project's streams are unloaded, and these records were not forgotten, so \
+        "the project's comps are unloaded, and these records were not forgotten, so \
          they stay listed: {}",
         not_forgotten.join("; ")
     )
@@ -342,13 +341,13 @@ pub(super) fn the_records_not_forgotten(not_forgotten: &[String]) -> String {
 /// side by side within one teardown's budget, then unload each as
 /// [`unload_a_project_an_action_took_back`] does.
 pub(super) fn unload_every_project_an_action_took_back(
-    streams: &[Arc<LoadedProjectInThisRuntime>],
+    loaded_projects: &[Arc<LoadedProjectInThisRuntime>],
     reason: &str,
 ) {
-    for stream in streams {
-        stream.ask_for_this_projects_shutdown(reason);
+    for loaded_project in loaded_projects {
+        loaded_project.ask_for_this_projects_shutdown(reason);
     }
-    for stream in streams {
-        unload_a_project_an_action_took_back(stream, reason);
+    for loaded_project in loaded_projects {
+        unload_a_project_an_action_took_back(loaded_project, reason);
     }
 }

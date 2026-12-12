@@ -11,7 +11,7 @@ dependencies = [
 ]
 
 # The nodes live in an installable package, so `uv sync` installs it into the
-# stream's venv and every node's child interpreter imports it by name.
+# project's venv and every node's child interpreter imports it by name.
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

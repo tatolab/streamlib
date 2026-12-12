@@ -103,7 +103,7 @@ impl GraphTransactionRefusal {
     }
 }
 
-/// The type of the node `node` that `rendered_level`, a level of a stream's `graph` render,
+/// The type of the node `node` that `rendered_level`, a level of a comp's `graph` render,
 /// renders, at any level of the fragments it holds.
 fn the_type_of_the_node_rendered_in(rendered_level: &Value, node: &str) -> Option<String> {
     rendered_level["nodes"]

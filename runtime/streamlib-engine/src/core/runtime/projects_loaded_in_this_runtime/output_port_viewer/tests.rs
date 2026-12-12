@@ -27,7 +27,7 @@ const ARRIVES_WITHIN: Duration = Duration::from_secs(5);
 /// writer handed back, with no link out of either port.
 pub(super) struct ARunningCameraWithNoLinks {
     pub(super) _runner: Arc<Runner>,
-    pub(super) stream: Arc<LoadedProjectInThisRuntime>,
+    pub(super) project: Arc<LoadedProjectInThisRuntime>,
     pub(super) camera_id: crate::core::NodeRunId,
     pub(super) camera_node_uuid: String,
     pub(super) camera_output: Arc<OutputWriterInner>,
@@ -48,13 +48,13 @@ impl ARunningCameraWithNoLinks {
         ensure_test_mocks_registered();
         let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
         let runner = Runner::new().expect("the engine builds");
-        let stream = runner
+        let project = runner
             .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
                 project_directory.path(),
                 "a",
             ))
-            .expect("the stream loads");
-        let camera_id = stream
+            .expect("the project loads");
+        let camera_id = project
             .add_node(
                 NodeSpec::new(import_path, Value::Null).with_display_name("camera".to_string()),
             )
@@ -68,7 +68,7 @@ impl ARunningCameraWithNoLinks {
         let camera_output = instance
             .iceoryx2_output_writer_inner()
             .expect("an output-only mock holds an output writer");
-        let camera_node_uuid = stream.compiler.scope(|graph, _tx| {
+        let camera_node_uuid = project.compiler.scope(|graph, _tx| {
             let camera = graph
                 .traversal_mut()
                 .v(&camera_id)
@@ -79,7 +79,7 @@ impl ARunningCameraWithNoLinks {
         });
         Self {
             _runner: runner,
-            stream,
+            project,
             camera_id,
             camera_node_uuid,
             camera_output,
@@ -94,7 +94,7 @@ impl ARunningCameraWithNoLinks {
 
     pub(super) fn open_a_viewer(&self, port_name: &str) -> Result<OutputPortViewerHeldOpen> {
         self.async_runtime
-            .block_on(self.stream.open_a_viewer_of_an_output_port(
+            .block_on(self.project.open_a_viewer_of_an_output_port(
                 self.camera_node_uuid.clone(),
                 port_name.into(),
                 None,
@@ -113,8 +113,8 @@ impl ARunningCameraWithNoLinks {
     }
 }
 
-fn the_links_of(stream: &LoadedProjectInThisRuntime) -> Value {
-    stream.to_json().unwrap()["links"].clone()
+fn the_links_of(project: &LoadedProjectInThisRuntime) -> Value {
+    project.to_json().unwrap()["links"].clone()
 }
 
 pub(super) fn the_next_message_read(
@@ -137,7 +137,7 @@ pub(super) fn the_next_message_read(
 #[serial]
 fn a_viewer_reads_an_unlinked_port_without_changing_the_graph() {
     let camera = ARunningCameraWithNoLinks::load();
-    let graph_before = the_links_of(&camera.stream);
+    let graph_before = the_links_of(&camera.project);
     assert!(!camera.camera_output.has_channel_publisher("out1"));
 
     let viewer = camera
@@ -146,14 +146,14 @@ fn a_viewer_reads_an_unlinked_port_without_changing_the_graph() {
     let hand_off = viewer.hand_off().clone();
     assert_eq!(
         (
-            hand_off.stream.as_str(),
+            hand_off.project.as_str(),
             &hand_off.node_id,
             hand_off.node_name.as_str(),
             hand_off.port.as_str()
         ),
         ("a", &camera.camera_node_uuid, "camera", "out1")
     );
-    assert_eq!(the_links_of(&camera.stream), graph_before);
+    assert_eq!(the_links_of(&camera.project), graph_before);
 
     let mut reader = OutputPortViewerReader::subscribe(
         &hand_off.iceoryx2_domain_root,
@@ -180,7 +180,7 @@ fn a_viewer_reads_an_unlinked_port_without_changing_the_graph() {
         !camera.camera_output.has_channel_publisher("out1"),
         "the port's channel goes with its viewer"
     );
-    assert_eq!(the_links_of(&camera.stream), graph_before);
+    assert_eq!(the_links_of(&camera.project), graph_before);
 }
 
 /// A viewer's wake hears nothing from a port its node writes nothing to,
@@ -268,12 +268,12 @@ fn a_viewer_of_a_bundle_holding_a_texture_is_refused_naming_the_member() {
             },
         ],
     };
-    camera.stream.compiler.scope(|graph, _tx| {
+    camera.project.compiler.scope(|graph, _tx| {
         let node = graph
             .traversal_mut()
             .v(&camera.camera_id)
             .first_mut()
-            .expect("the node is in the stream");
+            .expect("the node is in the project");
         let port = node
             .ports
             .outputs
@@ -312,7 +312,7 @@ fn a_viewer_of_a_node_id_or_port_the_project_does_not_hold_is_refused() {
 
     let by_name = camera
         .async_runtime
-        .block_on(camera.stream.open_a_viewer_of_an_output_port(
+        .block_on(camera.project.open_a_viewer_of_an_output_port(
             "camera".to_string(),
             "out1".into(),
             None,
@@ -326,7 +326,7 @@ fn a_viewer_of_a_node_id_or_port_the_project_does_not_hold_is_refused() {
     );
     let by_its_run_id = camera
         .async_runtime
-        .block_on(camera.stream.open_a_viewer_of_an_output_port(
+        .block_on(camera.project.open_a_viewer_of_an_output_port(
             camera.camera_id.to_string(),
             "out1".into(),
             None,
@@ -354,24 +354,24 @@ fn a_viewer_of_a_node_id_or_port_the_project_does_not_hold_is_refused() {
 fn a_viewer_of_a_node_that_does_not_run_is_refused_naming_why() {
     let camera = ARunningCameraWithNoLinks::load();
     let microphone_id = camera
-        .stream
+        .project
         .add_node(
             NodeSpec::new(MockOutputOnlyNode::node_class_import_path(), Value::Null)
                 .with_display_name("microphone".to_string()),
         )
         .expect("the node is added");
-    let microphone_node_uuid = camera.stream.compiler.scope(|graph, _tx| {
+    let microphone_node_uuid = camera.project.compiler.scope(|graph, _tx| {
         graph
             .traversal_mut()
             .v(&microphone_id)
             .first_mut()
-            .expect("the node is in the stream")
+            .expect("the node is in the project")
             .node_uuid
             .to_string()
     });
     let why_the_viewer_is_refused = || match camera
         .async_runtime
-        .block_on(camera.stream.open_a_viewer_of_an_output_port(
+        .block_on(camera.project.open_a_viewer_of_an_output_port(
             microphone_node_uuid.clone(),
             "out1".into(),
             None,
@@ -392,17 +392,17 @@ fn a_viewer_of_a_node_that_does_not_run_is_refused_naming_why() {
         why_the_viewer_is_refused(),
         WhyANodeOfAProjectIsNotRunning::Preparing
     );
-    camera.stream.hold_from_its_document_without_a_start();
+    camera.project.hold_from_its_document_without_a_start();
     assert_eq!(
         why_the_viewer_is_refused(),
         WhyANodeOfAProjectIsNotRunning::HeldFromItsDocument
     );
-    camera.stream.compiler.scope(|graph, _tx| {
+    camera.project.compiler.scope(|graph, _tx| {
         graph
             .traversal_mut()
             .v(&microphone_id)
             .first_mut()
-            .expect("the node is in the stream")
+            .expect("the node is in the project")
             .insert(crate::core::graph::StateComponent::new(
                 crate::core::graph::NodeState::Error,
             ));
@@ -534,12 +534,12 @@ impl ARunningCameraWithNoLinks {
         port_name: &str,
         pin_type: Option<crate::core::descriptors::PinType>,
     ) {
-        self.stream.compiler.scope(|graph, _tx| {
+        self.project.compiler.scope(|graph, _tx| {
             let port = graph
                 .traversal_mut()
                 .v(&self.camera_id)
                 .first_mut()
-                .expect("the node is in the stream")
+                .expect("the node is in the project")
                 .ports
                 .outputs
                 .iter_mut()
@@ -765,7 +765,7 @@ fn a_viewer_imports_the_registration_the_engine_names_for_an_image_message() {
     }
 
     let camera = ARunningCameraWithNoLinks::load();
-    let engine_resources = Arc::clone(camera.stream.engine_resources_shared_by_every_project());
+    let engine_resources = Arc::clone(camera.project.engine_resources_shared_by_every_project());
     engine_resources.serve_viewed_frames_from(Arc::new(TheFramesOwnPoolSlot));
     let engine_surface_store = engine_resources
         .a_connected_surface_store_owned_by("engine:a-viewed-pool".to_string())
@@ -886,13 +886,13 @@ fn a_viewer_of_an_output_of_a_subgraph_reads_what_the_running_node_behind_it_wri
     ensure_test_mocks_registered();
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = Runner::new().expect("the engine builds");
-    let stream = runner
+    let project = runner
         .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
             project_directory.path(),
             "a",
         ))
         .expect("the project loads");
-    stream
+    project
         .reconcile_the_live_graph_to_the_graph_document_from_synchronous_code(
             serde_json::json!({
                 "nodes": [{
@@ -926,7 +926,7 @@ fn a_viewer_of_an_output_of_a_subgraph_reads_what_the_running_node_behind_it_wri
     let camera_output = instance
         .iceoryx2_output_writer_inner()
         .expect("an output-only mock holds an output writer");
-    stream.compiler.scope(|graph, _tx| {
+    project.compiler.scope(|graph, _tx| {
         let camera_id = graph
             .traversal()
             .v_with_node_name("look/camera")
@@ -948,7 +948,7 @@ fn a_viewer_of_an_output_of_a_subgraph_reads_what_the_running_node_behind_it_wri
         .build()
         .unwrap();
     let viewer = async_runtime
-        .block_on(stream.open_a_viewer_of_an_output_port(
+        .block_on(project.open_a_viewer_of_an_output_port(
             LOOK_UUID.to_owned(),
             "titles".into(),
             None,
@@ -973,7 +973,7 @@ fn a_viewer_of_an_output_of_a_subgraph_reads_what_the_running_node_behind_it_wri
     )
     .expect("the viewer subscribes to the running port's channel");
     let refusal = async_runtime
-        .block_on(stream.open_a_viewer_of_an_output_port(
+        .block_on(project.open_a_viewer_of_an_output_port(
             LOOK_UUID.to_owned(),
             "audio".into(),
             None,

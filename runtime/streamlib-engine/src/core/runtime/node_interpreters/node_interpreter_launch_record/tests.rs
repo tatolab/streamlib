@@ -167,10 +167,10 @@ fn a_described_type(node_type: &NodeClassImportPath, input_port: &str) -> serde_
 }
 
 fn input_port_names_the_comp_resolves_for(
-    stream: &LoadedProjectInThisRuntime,
+    loaded_project: &LoadedProjectInThisRuntime,
     node_type: &NodeClassImportPath,
 ) -> Vec<String> {
-    stream
+    loaded_project
         .node_types_this_project_resolves()
         .descriptor(node_type)
         .expect("the project resolves the type")
@@ -182,9 +182,9 @@ fn input_port_names_the_comp_resolves_for(
 
 fn the_refusal_of(load: Result<Arc<LoadedProjectInThisRuntime>>, why_it_is_refused: &str) -> Error {
     match load {
-        Ok(stream) => panic!(
+        Ok(loaded_project) => panic!(
             "the project `{}` loaded, and {why_it_is_refused}",
-            stream.project_id()
+            loaded_project.project_id()
         ),
         Err(refusal) => refusal,
     }
@@ -214,16 +214,19 @@ fn a_loaded_project_keeps_the_project_environment_it_was_given() {
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
 
-    let stream = runner
+    let loaded_project = runner
         .load_comp_from_graph_snapshot(
             &a_graph_of(&[&rust_type]),
             options_loading_a_comp_of_the_test_project_in(project_environment.clone(), "main"),
         )
         .expect("a graph of Rust types loads");
 
-    assert_eq!(stream.project_environment(), Some(&project_environment));
     assert_eq!(
-        stream.project_directory(),
+        loaded_project.project_environment(),
+        Some(&project_environment)
+    );
+    assert_eq!(
+        loaded_project.project_directory(),
         project_environment.project_directory
     );
     let project_with_no_environment = runner
@@ -231,7 +234,7 @@ fn a_loaded_project_keeps_the_project_environment_it_was_given() {
             project_directory_of_the_project_with_no_environment.path(),
             "no-environment",
         ))
-        .expect("an empty stream loads");
+        .expect("an empty project loads");
     assert_eq!(project_with_no_environment.project_environment(), None);
 }
 
@@ -272,10 +275,10 @@ fn a_load_naming_a_type_to_describe_with_no_environment_refuses_it_by_name() {
 
     let (node_types, refusal) = refused_node_types(refusal);
     assert_eq!(node_types, [python_type]);
-    assert!(refusal.contains("no stream environment"), "{refusal}");
+    assert!(refusal.contains("no project environment"), "{refusal}");
     assert!(
         runner.ids_of_the_loaded_projects().is_empty(),
-        "a refused load adds no stream"
+        "a refused load adds no project"
     );
 }
 
@@ -359,7 +362,7 @@ fn a_load_after_one_a_machine_shutdown_interrupted_describes_normally() {
     let (_later_project, later_environment) = a_project_whose_interpreter_describes(
         serde_json::json!([a_described_type(&later_type, "video")]),
     );
-    let stream = runner
+    let loaded_project = runner
         .load_comp_from_graph_snapshot(
             &a_graph_of(&[&later_type]),
             options_loading_a_comp_of_the_test_project_in(later_environment, "main"),
@@ -367,7 +370,7 @@ fn a_load_after_one_a_machine_shutdown_interrupted_describes_normally() {
         .expect("a later load describes its types");
 
     assert_eq!(
-        input_port_names_the_comp_resolves_for(&stream, &later_type),
+        input_port_names_the_comp_resolves_for(&loaded_project, &later_type),
         ["video"]
     );
 }
@@ -406,7 +409,7 @@ fn a_view_that_does_not_open_beside_a_type_not_described_refuses_both_with_each_
     );
     assert!(
         lines[0].starts_with(&format!("`{}`: ", python_type.as_str()))
-            && lines[0].contains("no stream environment")
+            && lines[0].contains("no project environment")
             && !lines[0].contains(THE_REFUSAL_OF_A_PORT_DECLARED_BY_FAMILY),
         "{refusal}"
     );
@@ -448,11 +451,11 @@ fn a_live_add_of_an_undescribed_type_into_a_project_with_no_environment_is_refus
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().unwrap();
-    let stream = runner
+    let loaded_project = runner
         .load_an_empty_project(a_project_with_no_environment(project_directory.path()))
         .expect("an empty project loads");
 
-    let refusal = stream
+    let refusal = loaded_project
         .add_node(NodeSpec::new(python_type.clone(), serde_json::json!({})))
         .expect_err("an undescribed type needs an environment");
 
@@ -493,7 +496,7 @@ fn two_projects_describe_one_class_each_in_their_own_interpreter() {
             &a_graph_of(&[&loaded_type]),
             options_loading_a_comp_of_the_test_project_in(second_environment, "second"),
         )
-        .expect("the second stream describes the type");
+        .expect("the second project describes the type");
 
     assert_eq!(
         input_port_names_the_comp_resolves_for(&first_project, &loaded_type),
@@ -509,7 +512,7 @@ fn two_projects_describe_one_class_each_in_their_own_interpreter() {
             added_live_type.clone(),
             serde_json::json!({}),
         ))
-        .expect("a live add describes the type in the second stream's environment");
+        .expect("a live add describes the type in the second project's environment");
     assert_eq!(
         input_port_names_the_comp_resolves_for(&second_project, &added_live_type),
         ["audio"]
@@ -519,7 +522,7 @@ fn two_projects_describe_one_class_each_in_their_own_interpreter() {
             .node_types_this_project_resolves()
             .descriptor(&added_live_type)
             .is_none(),
-        "a live add into one stream described its type into another"
+        "a live add into one project described its type into another"
     );
     assert!(NODE_REGISTRY.descriptor(&loaded_type).is_none());
     assert!(NODE_REGISTRY.descriptor(&added_live_type).is_none());
@@ -684,7 +687,7 @@ fn an_installed_module_declaring(
     })
 }
 
-/// An installed distribution's `tatolab.nodes` classes reach the stream's
+/// An installed distribution's `tatolab.nodes` classes reach the project's
 /// catalog at load, before a graph names one, each under the distribution
 /// declaring it; the graph's own types stay out of the installed section.
 #[test]
@@ -703,14 +706,14 @@ fn a_load_lists_the_node_types_installed_modules_declare_before_a_graph_names_on
         .set_node_interpreter_lend_directory(LEND_DIRECTORY_FOR_TEST.into())
         .expect("the runner's first lend directory");
 
-    let stream = runner
+    let loaded_project = runner
         .load_comp_from_graph_snapshot(
             &a_graph_of(&[&rust_type]),
             options_loading_a_comp_of_the_test_project_in(project_environment, "main"),
         )
         .expect("a graph of a Rust type loads beside an installed module");
 
-    let node_types = stream.node_types_this_project_resolves();
+    let node_types = loaded_project.node_types_this_project_resolves();
     let installed = node_types.node_types_installed_modules_declare();
     assert_eq!(installed.len(), 1);
     let (descriptor, installed_module) = &installed[0];
@@ -724,7 +727,7 @@ fn a_load_lists_the_node_types_installed_modules_declare_before_a_graph_names_on
         }
     );
     assert_eq!(
-        input_port_names_the_comp_resolves_for(&stream, &installed_type),
+        input_port_names_the_comp_resolves_for(&loaded_project, &installed_type),
         ["video"]
     );
     assert!(
@@ -762,14 +765,14 @@ fn a_load_lists_the_node_types_the_projects_own_code_declares_before_a_graph_nam
         .set_node_interpreter_lend_directory(LEND_DIRECTORY_FOR_TEST.into())
         .expect("the runner's first lend directory");
 
-    let stream = runner
+    let loaded_project = runner
         .load_comp_from_graph_snapshot(
             &a_graph_of(&[&rust_type]),
             options_loading_a_comp_of_the_test_project_in(project_environment, "main"),
         )
         .expect("a graph of a Rust type loads beside the project's own code");
 
-    let node_types = stream.node_types_this_project_resolves();
+    let node_types = loaded_project.node_types_this_project_resolves();
     assert!(node_types.node_types_installed_modules_declare().is_empty());
     assert_eq!(
         node_types
@@ -780,7 +783,7 @@ fn a_load_lists_the_node_types_the_projects_own_code_declares_before_a_graph_nam
         std::slice::from_ref(&project_type)
     );
     assert_eq!(
-        input_port_names_the_comp_resolves_for(&stream, &project_type),
+        input_port_names_the_comp_resolves_for(&loaded_project, &project_type),
         ["reading"]
     );
     assert!(node_types.descriptor(&refused_type).is_none());
@@ -814,20 +817,20 @@ fn an_installed_module_that_cannot_be_described_leaves_the_load_standing() {
         ("refusing", refusing_environment),
         ("silent", silent_environment),
     ] {
-        let stream = runner
+        let loaded_project = runner
             .load_comp_from_graph_snapshot(
                 &a_graph_of(&[&rust_type]),
                 options_loading_a_comp_of_the_test_project_in(project_environment, project_id),
             )
             .expect("the load stands without the installed module");
         assert!(
-            stream
+            loaded_project
                 .node_types_this_project_resolves()
                 .node_types_installed_modules_declare()
                 .is_empty()
         );
         assert!(
-            stream
+            loaded_project
                 .node_types_this_project_resolves()
                 .descriptor(&refused_type)
                 .is_none()
@@ -858,7 +861,7 @@ fn a_described_conversion(node_type: &NodeClassImportPath) -> serde_json::Value 
 }
 
 /// A conversion an installed module's describe states is registered and offered to the
-/// stream's verdict when the loaded graph names the type, which the load describes again.
+/// comp's verdict when the loaded graph names the type, which the load describes again.
 ///
 /// Mental-revert: registering the installed module's type as a project's refuses it as one
 /// stating a conversion, and so does describing the graph's types before the installed
@@ -879,7 +882,7 @@ fn a_conversion_an_installed_module_declares_is_offered_when_a_loaded_graph_name
         .set_node_interpreter_lend_directory(LEND_DIRECTORY_FOR_TEST.into())
         .expect("the runner's first lend directory");
 
-    let stream = runner
+    let loaded_project = runner
         .load_comp_from_graph_snapshot(
             &a_graph_of(&[&installed_type]),
             options_loading_a_comp_of_the_test_project_in(project_environment, "main"),
@@ -887,7 +890,7 @@ fn a_conversion_an_installed_module_declares_is_offered_when_a_loaded_graph_name
         .expect("a graph naming an installed module's conversion loads");
 
     assert!(
-        stream
+        loaded_project
             .node_types_this_project_resolves()
             .pin_conversions()
             .iter()

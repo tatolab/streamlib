@@ -4,7 +4,7 @@
 //! Tests for the escalate-IPC `{op:"log"}` variant (issue #442).
 //!
 //! These tests assert the full pipeline: wire parse → host dispatch →
-//! polyglot sink → drain worker → the JSONL file of the stream whose route
+//! polyglot sink → drain worker → the JSONL file of the project whose route
 //! the pushing thread carries. Each test runs with `#[serial]` and its own
 //! `TempDir` project so the file is one we can read back.
 
@@ -286,7 +286,7 @@ fn within_source_fifo_preserved() {
 /// Rust and Python emit interleaved records into the unified
 /// JSONL pathway. Verifies the architectural contract from #430:
 /// `host_ts` is the authoritative sort key across the merged
-/// stream (monotonically non-decreasing) and `source_seq` is
+/// project (monotonically non-decreasing) and `source_seq` is
 /// preserved within each subprocess source (monotonically
 /// increasing). Rust records carry no `source_seq` because the
 /// host-local tracing layer has no need for one — host receipt

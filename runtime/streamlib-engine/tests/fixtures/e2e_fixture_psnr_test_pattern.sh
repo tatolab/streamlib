@@ -241,14 +241,14 @@ fi
 
 remove_the_fixture_projects
 if [ "$FIXTURE_PROJECT_REMOVAL_TIMED_OUT" -eq 1 ]; then
-    echo "[test-pattern-color] FAIL: a stream was still loaded 10 s after its project's removal." \
+    echo "[test-pattern-color] FAIL: a comp was still loaded 10 s after its project's removal." \
          "A teardown that hangs is the shutdown race class, not a slow unload." >&2
     tail -30 "$LOG_FILE" >&2
     exit 1
 fi
 stop_the_fixture_runtime 15
 if ! the_fixture_runtime_stopped_cleanly; then
-    echo "[test-pattern-color] FAIL: the runtime did not stop cleanly once its streams were" \
+    echo "[test-pattern-color] FAIL: the runtime did not stop cleanly once its projects were" \
          "unloaded — the shutdown race class again, one level up." >&2
     tail -30 "$LOG_FILE" >&2
     exit 1

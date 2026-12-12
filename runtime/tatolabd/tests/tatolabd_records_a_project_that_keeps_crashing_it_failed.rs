@@ -49,7 +49,7 @@ fn a_project_crashing_the_runtime_twice_is_failed_named_with_its_reason_and_a_ru
     assert_eq!(
         std::fs::read_to_string(&run_in_progress_record).unwrap(),
         format!("{crasher_project_id}\tSIGSEGV\n"),
-        "the crash was not pinned on the id of the stream that was loading"
+        "the crash was not pinned on the id of the project that was loading"
     );
     expect_the_runtime_to_crash_on_segv(
         machine_root.tatolabd_command_with_no_vulkan_driver(&runtime_unit.tatolabd),

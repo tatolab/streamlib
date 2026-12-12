@@ -41,9 +41,9 @@ fn a_document_of_a_linked_into_b(a_name: &str, b_name: &str, b_type: NodeClassIm
 
 /// Each live node as `(UUID, name, type)`, and each live link by node UUID, sorted.
 fn the_live_graph_by_node_uuid(
-    stream: &LoadedProjectInThisRuntime,
+    project: &LoadedProjectInThisRuntime,
 ) -> (Vec<(String, String, String)>, Vec<String>) {
-    let mut nodes: Vec<_> = stream
+    let mut nodes: Vec<_> = project
         .the_live_nodes()
         .into_iter()
         .map(|node| {
@@ -55,7 +55,7 @@ fn the_live_graph_by_node_uuid(
         })
         .collect();
     nodes.sort();
-    let mut links: Vec<_> = stream
+    let mut links: Vec<_> = project
         .the_live_links_by_node_uuid()
         .into_iter()
         .map(
@@ -74,18 +74,18 @@ fn the_live_graph_by_node_uuid(
     (nodes, links)
 }
 
-fn the_graph_node_count(stream: &LoadedProjectInThisRuntime) -> usize {
-    stream
+fn the_graph_node_count(project: &LoadedProjectInThisRuntime) -> usize {
+    project
         .compiler
         .scope_reading(|graph| graph.traversal().v(()).iter().count())
 }
 
-fn reconcile(stream: &LoadedProjectInThisRuntime, graph_document: Value) -> Result<()> {
+fn reconcile(project: &LoadedProjectInThisRuntime, graph_document: Value) -> Result<()> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .expect("a current-thread runtime")
-        .block_on(stream.reconcile_the_live_graph_to_the_graph_document(
+        .block_on(project.reconcile_the_live_graph_to_the_graph_document(
             graph_document,
             LinksAReconcileMakes::ThoseTheLiveGraphKeptThoughConnectRefusesThem,
             &CompDocumentsAnEditStaged::default(),
@@ -201,7 +201,7 @@ fn a_document_of_a_picture_link(source: &str, sink: &str, linked: bool) -> Value
 }
 
 fn reconcile_making(
-    stream: &LoadedProjectInThisRuntime,
+    project: &LoadedProjectInThisRuntime,
     graph_document: Value,
     links_it_makes: LinksAReconcileMakes,
 ) -> Result<()> {
@@ -209,7 +209,7 @@ fn reconcile_making(
         .enable_all()
         .build()
         .expect("a current-thread runtime")
-        .block_on(stream.reconcile_the_live_graph_to_the_graph_document(
+        .block_on(project.reconcile_the_live_graph_to_the_graph_document(
             graph_document,
             links_it_makes,
             &CompDocumentsAnEditStaged::default(),
@@ -231,7 +231,7 @@ fn a_saved_link_its_pin_types_refuse_is_kept_and_an_edit_making_it_anew_is_refus
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
     let the_picture_link = vec![format!("{NODE_A}/picture -> {NODE_B}/picture")];
-    let stream = a_project_loaded_from(
+    let project = a_project_loaded_from(
         &runner,
         &project_directory,
         a_document_of_a_picture_link(
@@ -240,10 +240,10 @@ fn a_saved_link_its_pin_types_refuse_is_kept_and_an_edit_making_it_anew_is_refus
             true,
         ),
     );
-    assert_eq!(the_live_graph_by_node_uuid(&stream).1, the_picture_link);
+    assert_eq!(the_live_graph_by_node_uuid(&project).1, the_picture_link);
 
     reconcile_making(
-        &stream,
+        &project,
         a_document_of_a_picture_link(
             PICTURE_SOURCE_OF_TWO_FORMATS,
             ANOTHER_PICTURE_SINK_OF_ONE_FORMAT,
@@ -253,7 +253,7 @@ fn a_saved_link_its_pin_types_refuse_is_kept_and_an_edit_making_it_anew_is_refus
     )
     .expect("an edit replacing the sink remakes the link the live graph held");
     assert_eq!(
-        the_live_graph_by_node_uuid(&stream),
+        the_live_graph_by_node_uuid(&project),
         (
             vec![
                 (
@@ -282,12 +282,12 @@ fn a_saved_link_its_pin_types_refuse_is_kept_and_an_edit_making_it_anew_is_refus
         false,
     );
     reconcile_making(
-        &stream,
+        &project,
         unlinked,
         LinksAReconcileMakes::ThoseTheLiveGraphKeptThoughConnectRefusesThem,
     )
     .expect("taking the link out is an edit");
-    assert!(the_live_graph_by_node_uuid(&stream).1.is_empty());
+    assert!(the_live_graph_by_node_uuid(&project).1.is_empty());
 
     let linked = a_document_of_a_picture_link(
         PICTURE_SOURCE_OF_TWO_FORMATS,
@@ -295,7 +295,7 @@ fn a_saved_link_its_pin_types_refuse_is_kept_and_an_edit_making_it_anew_is_refus
         true,
     );
     let refusal = reconcile_making(
-        &stream,
+        &project,
         linked.clone(),
         LinksAReconcileMakes::ThoseTheLiveGraphKeptThoughConnectRefusesThem,
     )
@@ -303,12 +303,12 @@ fn a_saved_link_its_pin_types_refuse_is_kept_and_an_edit_making_it_anew_is_refus
     assert!(matches!(refusal, Error::PinLinkRefused(_)), "{refusal:?}");
 
     reconcile_making(
-        &stream,
+        &project,
         linked,
         LinksAReconcileMakes::EachAsASavedGraphsLink,
     )
     .expect("a reconcile of a saved document keeps the link");
-    assert_eq!(the_live_graph_by_node_uuid(&stream).1, the_picture_link);
+    assert_eq!(the_live_graph_by_node_uuid(&project).1, the_picture_link);
 }
 
 /// A saved link whose ends travel as two kinds of message is refused by a load.
@@ -352,7 +352,7 @@ fn an_edit_replacing_a_sink_with_one_the_pin_types_refuse_is_refused() {
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
-    let stream = a_project_loaded_from(
+    let project = a_project_loaded_from(
         &runner,
         &project_directory,
         a_document_of_a_picture_link(
@@ -361,10 +361,10 @@ fn an_edit_replacing_a_sink_with_one_the_pin_types_refuse_is_refused() {
             true,
         ),
     );
-    assert_eq!(the_live_graph_by_node_uuid(&stream).1.len(), 1);
+    assert_eq!(the_live_graph_by_node_uuid(&project).1.len(), 1);
 
     let refusal = reconcile_making(
-        &stream,
+        &project,
         a_document_of_a_picture_link(
             PICTURE_SOURCE_OF_ONE_FORMAT,
             PICTURE_SINK_OF_ANOTHER_FORMAT,
@@ -389,7 +389,7 @@ fn an_edit_remaking_a_kept_saved_link_into_a_sink_of_other_pin_types_is_refused(
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
-    let stream = a_project_loaded_from(
+    let project = a_project_loaded_from(
         &runner,
         &project_directory,
         a_document_of_a_picture_link(
@@ -398,7 +398,7 @@ fn an_edit_remaking_a_kept_saved_link_into_a_sink_of_other_pin_types_is_refused(
             true,
         ),
     );
-    assert_eq!(the_live_graph_by_node_uuid(&stream).1.len(), 1);
+    assert_eq!(the_live_graph_by_node_uuid(&project).1.len(), 1);
 
     let into_the_second_format = a_document_of_a_picture_link(
         PICTURE_SOURCE_OF_TWO_FORMATS,
@@ -406,7 +406,7 @@ fn an_edit_remaking_a_kept_saved_link_into_a_sink_of_other_pin_types_is_refused(
         true,
     );
     let refusal = reconcile_making(
-        &stream,
+        &project,
         into_the_second_format.clone(),
         LinksAReconcileMakes::ThoseTheLiveGraphKeptThoughConnectRefusesThem,
     )
@@ -414,12 +414,12 @@ fn an_edit_remaking_a_kept_saved_link_into_a_sink_of_other_pin_types_is_refused(
     assert!(matches!(refusal, Error::PinLinkRefused(_)), "{refusal:?}");
 
     reconcile_making(
-        &stream,
+        &project,
         into_the_second_format,
         LinksAReconcileMakes::EachAsASavedGraphsLink,
     )
     .expect("a reconcile of a saved document keeps the link");
-    assert_eq!(the_live_graph_by_node_uuid(&stream).1.len(), 1);
+    assert_eq!(the_live_graph_by_node_uuid(&project).1.len(), 1);
 }
 
 #[test]
@@ -475,7 +475,7 @@ fn two_kept_nodes_that_swap_names_are_renamed_and_keep_their_link() {
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
-    let stream = a_project_loaded_from(
+    let project = a_project_loaded_from(
         &runner,
         &project_directory,
         a_document_of_a_linked_into_b("left", "right", MockNode::node_class_import_path()),
@@ -483,10 +483,10 @@ fn two_kept_nodes_that_swap_names_are_renamed_and_keep_their_link() {
 
     let swapped =
         a_document_of_a_linked_into_b("right", "left", MockNode::node_class_import_path());
-    reconcile(&stream, swapped).expect("the swap applies");
+    reconcile(&project, swapped).expect("the swap applies");
 
     assert_eq!(
-        the_live_graph_by_node_uuid(&stream),
+        the_live_graph_by_node_uuid(&project),
         (
             vec![
                 (
@@ -514,12 +514,12 @@ fn a_node_whose_type_changes_on_a_comp_not_started_is_replaced_under_its_uuid() 
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
-    let stream = a_project_loaded_from(
+    let project = a_project_loaded_from(
         &runner,
         &project_directory,
         a_document_of_a_linked_into_b("a", "b", MockNode::node_class_import_path()),
     );
-    let replaced_node = stream
+    let replaced_node = project
         .the_live_nodes()
         .into_iter()
         .find(|node| node.node_uuid.to_string() == NODE_B)
@@ -527,13 +527,13 @@ fn a_node_whose_type_changes_on_a_comp_not_started_is_replaced_under_its_uuid() 
         .node_run_id;
 
     reconcile(
-        &stream,
+        &project,
         a_document_of_a_linked_into_b("a", "b", MockInputOnlyNode::node_class_import_path()),
     )
     .expect("the type change applies");
 
     assert_eq!(
-        the_live_graph_by_node_uuid(&stream),
+        the_live_graph_by_node_uuid(&project),
         (
             vec![
                 (
@@ -555,12 +555,12 @@ fn a_node_whose_type_changes_on_a_comp_not_started_is_replaced_under_its_uuid() 
         )
     );
     assert_eq!(
-        the_graph_node_count(&stream),
+        the_graph_node_count(&project),
         2,
         "the replaced node is out of the graph"
     );
     assert!(
-        !stream
+        !project
             .compiler
             .logged_pending_operations()
             .iter()
@@ -637,7 +637,7 @@ fn a_refused_document_leaves_the_node_types_the_comp_resolves_as_they_were() {
     runner
         .set_node_interpreter_lend_directory("/opt/tatolab/lib/tatolab/lend".into())
         .expect("the runner's first lend directory");
-    let stream = runner
+    let project = runner
         .load_comp_from_graph_snapshot(
             &GraphSnapshot::from_graph_document(json!({
                 "nodes": [{ "id": NODE_A, "name": "kept", "type": kept_type.as_str() }],
@@ -653,7 +653,7 @@ fn a_refused_document_leaves_the_node_types_the_comp_resolves_as_they_were() {
     )
     .expect("the later describe answer is written");
     let refusal = reconcile(
-        &stream,
+        &project,
         json!({
             "nodes": [
                 { "id": NODE_A, "name": "kept", "type": kept_type.as_str() },
@@ -671,10 +671,10 @@ fn a_refused_document_leaves_the_node_types_the_comp_resolves_as_they_were() {
     )
     .expect_err("a link into a port the type does not declare is refused");
 
-    let node_types = stream.node_types_this_project_resolves();
+    let node_types = project.node_types_this_project_resolves();
     let kept_input_names: Vec<String> = node_types
         .descriptor(&kept_type)
-        .expect("the stream still resolves the kept type")
+        .expect("the project still resolves the kept type")
         .inputs
         .into_iter()
         .map(|port| port.name)
@@ -686,7 +686,7 @@ fn a_refused_document_leaves_the_node_types_the_comp_resolves_as_they_were() {
         "the refused document's new type stayed resolved; refused with: {refusal}"
     );
     assert_eq!(
-        the_live_graph_by_node_uuid(&stream).0,
+        the_live_graph_by_node_uuid(&project).0,
         vec![(
             NODE_A.to_owned(),
             "kept".to_owned(),
@@ -697,9 +697,9 @@ fn a_refused_document_leaves_the_node_types_the_comp_resolves_as_they_were() {
 
 const NODE_C: &str = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 
-/// A function node type of this stream, `switch`, whose `result` carries Records, beside the
+/// A function node type of this project, `switch`, whose `result` carries Records, beside the
 /// natively compiled mocks, which run in the app process.
-fn a_function_node_type_of_records_registered_in(stream: &LoadedProjectInThisRuntime) -> String {
+fn a_function_node_type_of_records_registered_in(project: &LoadedProjectInThisRuntime) -> String {
     use crate::core::descriptors::{
         FunctionNodeLanguage, NodeClassShortName, NodeDescriptor, NodeKind, PortDescriptor,
     };
@@ -721,7 +721,7 @@ fn a_function_node_type_of_records_registered_in(stream: &LoadedProjectInThisRun
     switch.node_kind = NodeKind::Function {
         language: FunctionNodeLanguage::Python,
     };
-    stream
+    project
         .node_types_this_project_resolves()
         .register_a_type_described_in_this_projects_node_interpreter(
             switch,
@@ -777,7 +777,7 @@ fn a_saved_link_the_engine_cannot_wire_is_set_aside_and_the_project_plays_withou
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     crate::core::test_support::a_view_reading_records_in(project_directory.path(), "program");
     let runner = Runner::new().expect("Runner::new");
-    let stream = a_project_loaded_from(
+    let project = a_project_loaded_from(
         &runner,
         &project_directory,
         a_document_of_a_linked_into_b(
@@ -786,10 +786,10 @@ fn a_saved_link_the_engine_cannot_wire_is_set_aside_and_the_project_plays_withou
             MockInputOnlyNode::node_class_import_path(),
         ),
     );
-    let switch_type = a_function_node_type_of_records_registered_in(&stream);
+    let switch_type = a_function_node_type_of_records_registered_in(&project);
     let the_wired_link = vec![format!("{NODE_A}/out1 -> {NODE_B}/in1")];
-    let the_link_set_aside = |stream: &LoadedProjectInThisRuntime| -> Vec<Value> {
-        stream.to_json().unwrap()["links"]
+    let the_link_set_aside = |project: &LoadedProjectInThisRuntime| -> Vec<Value> {
+        project.to_json().unwrap()["links"]
             .as_array()
             .unwrap()
             .iter()
@@ -799,13 +799,13 @@ fn a_saved_link_the_engine_cannot_wire_is_set_aside_and_the_project_plays_withou
     };
 
     reconcile_making(
-        &stream,
+        &project,
         a_document_feeding_an_island_into_the_app_process(&switch_type, true),
         LinksAReconcileMakes::EachAsASavedGraphsLink,
     )
     .expect("a saved document holding a link the engine cannot wire reconciles");
-    assert_eq!(the_live_graph_by_node_uuid(&stream).1, the_wired_link);
-    let set_aside = the_link_set_aside(&stream);
+    assert_eq!(the_live_graph_by_node_uuid(&project).1, the_wired_link);
+    let set_aside = the_link_set_aside(&project);
     assert_eq!(set_aside.len(), 1, "{set_aside:?}");
     assert_eq!(set_aside[0]["source"]["node"], "switch");
     assert!(
@@ -815,31 +815,31 @@ fn a_saved_link_the_engine_cannot_wire_is_set_aside_and_the_project_plays_withou
         "{set_aside:?}"
     );
     assert_eq!(
-        stream.why_its_graph_as_held_keeps_this_comp_from_running(),
+        project.why_its_graph_as_held_keeps_this_comp_from_running(),
         None
     );
 
-    stream
+    project
         .start()
-        .expect("the stream plays without the link set aside");
-    assert_eq!(the_live_graph_by_node_uuid(&stream).1, the_wired_link);
-    assert_eq!(the_link_set_aside(&stream).len(), 1);
+        .expect("the project plays without the link set aside");
+    assert_eq!(the_live_graph_by_node_uuid(&project).1, the_wired_link);
+    assert_eq!(the_link_set_aside(&project).len(), 1);
 
     reconcile_making(
-        &stream,
+        &project,
         a_document_feeding_an_island_into_the_app_process(&switch_type, true),
         LinksAReconcileMakes::ThoseTheLiveGraphKeptThoughConnectRefusesThem,
     )
-    .expect("an edit keeps the link the stream held set aside");
-    assert_eq!(the_link_set_aside(&stream).len(), 1);
+    .expect("an edit keeps the link the project held set aside");
+    assert_eq!(the_link_set_aside(&project).len(), 1);
 
     reconcile_making(
-        &stream,
+        &project,
         a_document_feeding_an_island_into_the_app_process(&switch_type, false),
         LinksAReconcileMakes::ThoseTheLiveGraphKeptThoughConnectRefusesThem,
     )
     .expect("taking the link out is an edit");
-    assert!(the_link_set_aside(&stream).is_empty());
-    assert_eq!(the_live_graph_by_node_uuid(&stream).1, the_wired_link);
-    stream.stop().expect("the stream stops");
+    assert!(the_link_set_aside(&project).is_empty());
+    assert_eq!(the_live_graph_by_node_uuid(&project).1, the_wired_link);
+    project.stop().expect("the project stops");
 }

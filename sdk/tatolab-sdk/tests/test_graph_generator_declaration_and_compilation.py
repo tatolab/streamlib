@@ -58,7 +58,7 @@ RIG_MONITOR_TYPE = "comp_graph_builder_nodes:RigMonitor"
 
 
 class ProjectBuildingFailure(Exception):
-    """The one exception `a_project_that_raises` raises."""
+    """The one exception `a_comp_that_raises` raises."""
 
 
 THE_PROJECT_BUILDING_FAILURE = ProjectBuildingFailure("the camera rig is unplugged")
@@ -95,7 +95,7 @@ def adds_nothing(comp_builder: CompBuilder) -> None:
 
 
 @graph_generator
-def a_project_that_raises(comp_builder: CompBuilder) -> None:
+def a_comp_that_raises(comp_builder: CompBuilder) -> None:
     comp_builder.add(FrameInverter)
     raise THE_PROJECT_BUILDING_FAILURE
 
@@ -181,7 +181,7 @@ def test_each_compile_returns_a_fresh_graph() -> None:
 
 def test_a_project_function_that_raises_propagates_its_exception_unchanged() -> None:
     with pytest.raises(ProjectBuildingFailure) as raised:
-        run_graph_generator(a_project_that_raises)
+        run_graph_generator(a_comp_that_raises)
 
     assert raised.value is THE_PROJECT_BUILDING_FAILURE
 
@@ -209,7 +209,7 @@ def test_comp_stamps_identity_name_and_description() -> None:
     )
 
 
-def test_project_returns_the_function_it_declares_unchanged() -> None:
+def test_graph_generator_returns_the_function_it_declares_unchanged() -> None:
     namespace: "dict[str, Any]" = {"__name__": "rig_projects"}
     exec("def main(comp_builder):\n    pass\n", namespace)
     undeclared_function = namespace["main"]
@@ -217,20 +217,20 @@ def test_project_returns_the_function_it_declares_unchanged() -> None:
     assert graph_generator(undeclared_function) is undeclared_function
 
 
-def test_a_project_with_no_docstring_has_an_empty_description() -> None:
-    assert getattr(a_project_that_raises, "__streamlib_graph_generator_description__") == ""
+def test_a_comp_with_no_docstring_has_an_empty_description() -> None:
+    assert getattr(a_comp_that_raises, "__streamlib_graph_generator_description__") == ""
 
 
 def test_a_comp_in_the_entry_file_is_named_from_main() -> None:
     entry_file_namespace: "dict[str, Any]" = {"__name__": "__main__"}
     exec("def main(comp_builder):\n    pass\n", entry_file_namespace)
 
-    entry_file_project = graph_generator(entry_file_namespace["main"])
+    entry_file_comp = graph_generator(entry_file_namespace["main"])
 
     assert (
-        getattr(entry_file_project, "__streamlib_graph_generator_identity__") == "__main__:main"
+        getattr(entry_file_comp, "__streamlib_graph_generator_identity__") == "__main__:main"
     )
-    assert getattr(entry_file_project, "__streamlib_graph_generator_name__") == "main"
+    assert getattr(entry_file_comp, "__streamlib_graph_generator_name__") == "main"
 
 
 @pytest.mark.parametrize(
@@ -242,7 +242,7 @@ def test_a_comp_in_the_entry_file_is_named_from_main() -> None:
     ],
     ids=["no-arguments", "a-name", "a-function-and-a-name"],
 )
-def test_project_called_with_arguments_is_refused_naming_the_bare_form(
+def test_graph_generator_called_with_arguments_is_refused_naming_the_bare_form(
     misuse: Any,
 ) -> None:
     with pytest.raises(TypeError) as refusal:
@@ -369,7 +369,7 @@ def test_what_is_not_callable_is_refused_naming_the_bare_form(
     ],
     ids=["classmethod", "staticmethod", "property", "cached-property"],
 )
-def test_project_stacked_over_a_class_member_decorator_is_refused_naming_it(
+def test_graph_generator_stacked_over_a_class_member_decorator_is_refused_naming_it(
     class_member_decorator: str, descriptor_type_as_written: str
 ) -> None:
     namespace: "dict[str, Any]" = {
@@ -441,7 +441,7 @@ def test_the_builder_is_on_the_public_surface_and_the_cli_helper_is_not() -> Non
     assert "is_graph_generator" not in tatolab.sdk.__all__
 
 
-def test_the_builder_is_not_importable_as_project() -> None:
+def test_the_builder_is_not_importable_as_stream() -> None:
     assert "Stream" not in tatolab.sdk.__all__
     with pytest.raises(ImportError, match="'Stream'"):
         exec("from tatolab.sdk import Stream", {})

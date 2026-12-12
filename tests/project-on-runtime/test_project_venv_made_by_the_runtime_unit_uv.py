@@ -317,7 +317,7 @@ def test_tatolab_cancel_during_a_sync_kills_uv_and_the_load_ends_canceled_with_n
     ), ended
     assert time.monotonic() - canceled_at < A_CANCELED_SYNC_ENDS_WITHIN_SECONDS
     assert not (project_directory / ".venv").exists(), "the half-made venv was left"
-    assert local_api.list_open_projects() == [], "a canceled load recorded a stream"
+    assert local_api.list_open_projects() == [], "a canceled load recorded a project"
     again = run_tatolab_observation_verb("cancel", action)
     assert again.returncode == 1, again.stdout
     assert "is already canceled" in again.stderr, again.stderr

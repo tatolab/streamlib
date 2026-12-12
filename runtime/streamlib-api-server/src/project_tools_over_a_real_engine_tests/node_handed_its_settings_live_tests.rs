@@ -47,13 +47,13 @@ fn set_on_the_blur(comp_asset: Uuid, input: &str, value: Value) -> Value {
             "input": input, "value": value })
 }
 
-/// Mental-revert: leaving the node to rebuild for an input set while its stream runs runs its
+/// Mental-revert: leaving the node to rebuild for an input set while its project runs runs its
 /// setup again.
 #[tokio::test(flavor = "multi_thread")]
 #[serial_test::serial(nodes_reading_their_settings_at_setup)]
 #[cfg_attr(
     not(feature = "hardware-tests"),
-    ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
 )]
 async fn a_transaction_setting_three_settings_hands_them_to_their_running_node_with_no_setup() {
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();

@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""A stream's clock, as helper-placed nodes read it and their writes are stamped on it.
+"""A comp's clock, as helper-placed nodes read it and their writes are stamped on it.
 
 The writer and the reporter each run in their own helper process, so the
 project time they agree on reached both through the stream's clock board.
@@ -128,7 +128,7 @@ def assert_ticks_paced_on_project_time(
     project_interval_ns = reported["project_elapsed_ns"] / reported["ticks"]
     machine_interval_ns = reported["machine_elapsed_ns"] / reported["ticks"]
     assert abs(project_interval_ns / interval_ns - 1) < TICK_INTERVAL_TOLERANCE, (
-        f"at {scale}× a tick took {project_interval_ns / 1e6:.2f} stream ms, not "
+        f"at {scale}× a tick took {project_interval_ns / 1e6:.2f} project ms, not "
         f"{interval_ms}: {reported}"
     )
     assert abs(machine_interval_ns * scale / interval_ns - 1) < TICK_INTERVAL_TOLERANCE, (
@@ -294,8 +294,8 @@ def test_a_node_paced_by_real_time_writes_on_the_machine_clock_beside_steps_it_n
     )
     project_span_ns = seen[-1]["stamp_ns"] - seen[0]["stamp_ns"]
     assert project_span_ns > machine_span_ns, (
-        f"its writes are stamped on the unpaced stepped stream's time, which outruns the machine: "
-        f"{project_span_ns / 1e6:.0f} stream ms over {machine_span_ns / 1e6:.0f} machine ms"
+        f"its writes are stamped on the unpaced stepped project's time, which outruns the machine: "
+        f"{project_span_ns / 1e6:.0f} project ms over {machine_span_ns / 1e6:.0f} machine ms"
     )
 
     step_ns = STEPPED_PROJECT_STEP_MS * 1_000_000

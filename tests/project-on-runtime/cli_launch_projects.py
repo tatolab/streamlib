@@ -48,7 +48,7 @@ COMP_NAME_OF_EVERY_PROJECT = "main"
 
 
 def project_id_of_the_project(app_directory: Path) -> str:
-    """The stream id the runtime keys and addresses the project's one stream by."""
+    """The comp id the runtime keys and addresses the project's one comp by."""
     return project_id_of_the_project_in(app_directory, COMP_NAME_OF_EVERY_PROJECT)
 
 

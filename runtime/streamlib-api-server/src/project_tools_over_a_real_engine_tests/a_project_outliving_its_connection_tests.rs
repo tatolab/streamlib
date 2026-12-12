@@ -11,7 +11,7 @@ use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_direc
 /// answers every run with.
 const ACTION_ID_THE_EMPTY_PROJECT_RUN_ANSWERS: &str = "R-empty-1";
 
-/// A runtime whose `open_project` and `reload_project` load an empty stream under the project
+/// A runtime whose `open_project` and `reload_project` load an empty comp under the project
 /// folder's name, standing in for an id, without reading or starting it — a
 /// GPU-free stand-in for the engine's own run — answering
 /// [`ACTION_ID_THE_EMPTY_PROJECT_RUN_ANSWERS`], and hands every other call to the engine.

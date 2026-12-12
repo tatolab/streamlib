@@ -738,7 +738,7 @@ fn a_choice_among_the_bundles_its_project_declares_takes_only_a_bundle_it_lists(
     let none = offering(Vec::new());
     let refused = none
         .check_value(&as_written(&reading))
-        .expect_err("a stream declaring no bundle offers none");
+        .expect_err("a project declaring no bundle offers none");
     assert!(refused.takes.contains("declare none"), "{}", refused.takes);
 
     let any = PinType::a_choice_of_any();

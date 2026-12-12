@@ -31,15 +31,15 @@ fn a_reactive_reader_fed_by_a_source_through_a_chain_of_islands() -> Value {
 /// reader is left to an island no source feeds.
 #[test]
 fn a_batch_cutting_the_chain_from_a_reactive_readers_source_is_refused_as_it_closes() {
-    let (_runner, stream, _project) = a_stopped_project_resolving_a_reactive_reader();
+    let (_runner, project, _project) = a_stopped_project_resolving_a_reactive_reader();
     let async_runtime = an_async_runtime();
     load(
-        &stream,
+        &project,
         a_reactive_reader_fed_by_a_source_through_a_chain_of_islands(),
     );
-    assert!(the_links_set_aside(&stream).is_empty());
+    assert!(the_links_set_aside(&project).is_empty());
 
-    let batch = a_graph_edit_batch_of(&stream);
+    let batch = a_graph_edit_batch_of(&project);
     async_runtime
         .block_on(
             batch.apply_a_comp_graph_operation_live(CompGraphOperation::Disconnect {
@@ -50,21 +50,21 @@ fn a_batch_cutting_the_chain_from_a_reactive_readers_source_is_refused_as_it_clo
     let refused = batch.close().expect_err("the reader would never run");
 
     assert!(refused.to_string().contains("would never run"), "{refused}");
-    assert_eq!(the_live_links(&stream), 3);
+    assert_eq!(the_live_links(&project), 3);
 }
 
 /// A batch disconnecting the link into the reactive reader of that chain, which leaves no reader
 /// to strand, is taken.
 #[test]
 fn a_batch_taking_out_the_link_into_the_reader_of_the_chain_is_taken() {
-    let (_runner, stream, _project) = a_stopped_project_resolving_a_reactive_reader();
+    let (_runner, project, _project) = a_stopped_project_resolving_a_reactive_reader();
     let async_runtime = an_async_runtime();
     load(
-        &stream,
+        &project,
         a_reactive_reader_fed_by_a_source_through_a_chain_of_islands(),
     );
 
-    let batch = a_graph_edit_batch_of(&stream);
+    let batch = a_graph_edit_batch_of(&project);
     async_runtime
         .block_on(
             batch.apply_a_comp_graph_operation_live(CompGraphOperation::Disconnect {
@@ -74,5 +74,5 @@ fn a_batch_taking_out_the_link_into_the_reader_of_the_chain_is_taken() {
         .expect("the batch judges its end");
     batch.close().expect("no reader is left to an island alone");
 
-    assert_eq!(the_live_links(&stream), 2);
+    assert_eq!(the_live_links(&project), 2);
 }

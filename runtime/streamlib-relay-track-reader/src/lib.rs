@@ -226,7 +226,7 @@ impl RelayTrackGroupsReleasedInSequenceOrder {
 
     fn take_the_arrival_of(&mut self, mut group: moq_net::group::Consumer) {
         let sequence = group.sequence;
-        // A group whose stream opened past its first object is trimmed at its
+        // A group whose project opened past its first object is trimmed at its
         // producer; clamping the cursor to what it holds shows it in `index`.
         group.set_frames(0..);
         let next_sequence_to_release = *self.next_sequence_to_release.get_or_insert_with(|| {

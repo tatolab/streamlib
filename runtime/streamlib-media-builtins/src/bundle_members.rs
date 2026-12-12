@@ -25,7 +25,7 @@ const MEMBERS_OUTPUT_PORT: &str = "members";
     execution = reactive,
     input(
         "bundle_type",
-        description = "The bundle the node carries: one a node type of the stream declares.",
+        description = "The bundle the node carries: one a node type of the project declares.",
         value = Option<PinType>,
         default = None,
         among_the_bundles_its_project_declares = true
@@ -67,7 +67,7 @@ pub fn make_bundle(
     execution = reactive,
     input(
         "bundle_type",
-        description = "The bundle the node carries: one a node type of the stream declares.",
+        description = "The bundle the node carries: one a node type of the project declares.",
         value = Option<PinType>,
         default = None,
         among_the_bundles_its_project_declares = true

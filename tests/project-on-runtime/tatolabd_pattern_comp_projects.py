@@ -117,7 +117,7 @@ def location_of_the_pattern_project(project_directory: Path, comp_name: str) -> 
 
 
 def project_id_of_the_pattern_project(project_directory: Path, comp_name: str) -> str:
-    """The stream id the runtime keys and addresses the project's pattern stream by."""
+    """The comp id the runtime keys and addresses the project's pattern comp by."""
     return project_id_of_the_project_in(project_directory, comp_name)
 
 

@@ -130,7 +130,7 @@ def HalftoneLensEffect(
         frame = video_from_upstream.read()
         if frame is None:
             return
-        # `ctx.time` is project time in ns, on the clock the stream runs on.
+        # `ctx.time` is project time in ns, on the clock the comp runs on.
         if first_frame_at_ns is None:
             first_frame_at_ns = ctx.time
         seconds = (ctx.time - first_frame_at_ns) / NANOSECONDS_PER_SECOND

@@ -52,9 +52,9 @@ pub fn note_what_the_engine_teardown_is_waiting_on(what: impl Into<String>) {
 }
 
 /// Count `abandoned_thread_count` threads `whose` teardown abandoned for the
-/// stream `project_id` into the process-wide total, ending the runtime with
+/// project `project_id` into the process-wide total, ending the runtime with
 /// status 124 once it passes the engine's bound — a crash pinned on every
-/// stream a thread was abandoned for.
+/// project a thread was abandoned for.
 pub(crate) fn count_threads_abandoned_in_this_process(
     abandoned_thread_count: usize,
     whose: &str,
@@ -97,8 +97,8 @@ pub(crate) fn count_threads_abandoned_in_this_process(
     }
 }
 
-/// What one loaded stream's teardown is waiting on, in words, for that
-/// stream's watchdog to report if it fires.
+/// What one loaded project's teardown is waiting on, in words, for that
+/// project's watchdog to report if it fires.
 #[derive(Debug, Clone, Default)]
 pub struct TeardownProgressNoteOfOneProject {
     what_the_teardown_is_waiting_on: Arc<parking_lot::Mutex<String>>,

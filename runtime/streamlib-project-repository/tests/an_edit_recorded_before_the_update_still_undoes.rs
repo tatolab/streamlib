@@ -86,7 +86,7 @@ fn alice() -> ProjectTransactionAuthor {
     }
 }
 
-fn stream() -> Uuid {
+fn comp_asset() -> Uuid {
     Uuid::parse_str(STREAM).unwrap()
 }
 
@@ -97,7 +97,7 @@ fn mixer() -> Uuid {
 fn the_input_values_of_the_mixer(project: &ProjectRepository) -> Value {
     Value::Object(
         project
-            .comp_graph_document(stream())
+            .comp_graph_document(comp_asset())
             .unwrap()
             .node(mixer())
             .unwrap()
@@ -107,7 +107,7 @@ fn the_input_values_of_the_mixer(project: &ProjectRepository) -> Value {
 
 fn set_of_the_mixer(input: &str, from: Option<Value>, to: Option<Value>) -> ProjectOperation {
     ProjectOperation::CompGraph(GraphOperationOnAComp {
-        comp: stream(),
+        comp: comp_asset(),
         graph_operation: CompGraphOperation::SetNodeInputValue {
             member: None,
             node: mixer(),
@@ -210,7 +210,7 @@ fn each_recorded_edit_is_listed_as_the_input_value_sets_it_stands_for() {
         vec![ProjectAction::CompGraph(
             CompGraphAction::SetNodeInputValue {
                 member: None,
-                comp: stream(),
+                comp: comp_asset(),
                 level: Vec::new(),
                 node: MIXER.to_owned(),
                 input: "gain".to_owned(),
@@ -232,7 +232,7 @@ fn each_recorded_edit_is_listed_as_the_input_value_sets_it_stands_for() {
 fn a_set_of_the_mixer_sent(input: &str, value: Value) -> ProjectAction {
     ProjectAction::CompGraph(CompGraphAction::SetNodeInputValue {
         member: None,
-        comp: stream(),
+        comp: comp_asset(),
         level: Vec::new(),
         node: MIXER.to_owned(),
         input: input.to_owned(),
@@ -242,7 +242,7 @@ fn a_set_of_the_mixer_sent(input: &str, value: Value) -> ProjectAction {
 
 fn the_node_names_in_the_comp(project: &ProjectRepository) -> Vec<String> {
     project
-        .comp_graph_document(stream())
+        .comp_graph_document(comp_asset())
         .unwrap()
         .nodes()
         .into_iter()
@@ -334,11 +334,16 @@ fn a_project_recorded_in_format_3_takes_an_edit_then_undoes_and_redoes_back_thro
         the_input_values_of_the_mixer(&project),
         json!({ "gain": 0.25, "frame_width": 640 })
     );
-    let document_before_the_change_of_nothing =
-        project.comp_graph_document(stream()).unwrap().to_value();
+    let document_before_the_change_of_nothing = project
+        .comp_graph_document(comp_asset())
+        .unwrap()
+        .to_value();
     assert_eq!(undo(&mut project).len(), 1);
     assert_eq!(
-        project.comp_graph_document(stream()).unwrap().to_value(),
+        project
+            .comp_graph_document(comp_asset())
+            .unwrap()
+            .to_value(),
         document_before_the_change_of_nothing,
         "the older `set_exposed_config_fields` undoes as a change of nothing"
     );
@@ -458,7 +463,9 @@ fn a_recorded_set_node_config_naming_no_value_undoes_and_redoes() {
 fn recorded_project_of(project: &ProjectRepository) -> Uuid {
     let newest = &project.applied_transactions_newest_first(1).unwrap()[0];
     match &newest.transaction.operations[0] {
-        ProjectOperation::CompGraph(GraphOperationOnAComp { comp: stream, .. }) => *stream,
+        ProjectOperation::CompGraph(GraphOperationOnAComp {
+            comp: comp_asset, ..
+        }) => *comp_asset,
         operation => panic!("no graph edit: {operation:?}"),
     }
 }

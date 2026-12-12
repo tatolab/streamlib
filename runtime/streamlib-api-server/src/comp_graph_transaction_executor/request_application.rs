@@ -93,8 +93,8 @@ impl CompGraphTransactionExecutor<'_> {
         };
         let mut streams: BTreeMap<String, ProjectATransactionEdits> = BTreeMap::new();
         let mut former_port_names_moved: Vec<ProjectOperation> = Vec::new();
-        // A committed transaction also holds a batch open on each loaded stream an edit of the
-        // project's streams reaches through a placement, so each is brought to what it places
+        // A committed transaction also holds a batch open on each loaded project an edit of the
+        // project's comps reaches through a placement, so each is brought to what it places
         // within the transaction, and refuses it whole.
         let mut placements_not_named: BTreeMap<String, LoadedCompHoldingACompFragment> =
             match &project_repository_held {
@@ -121,7 +121,7 @@ impl CompGraphTransactionExecutor<'_> {
             };
         let mut placements: BTreeMap<String, ProjectATransactionEdits> = BTreeMap::new();
         // Every batch opens before any edit is applied, in the order of the stream ids, so two
-        // transactions editing the same streams never each wait on a batch the other holds.
+        // transactions editing the same projects never each wait on a batch the other holds.
         let mut project_ids_a_batch_opens_on = project_ids_in_order.clone();
         project_ids_a_batch_opens_on.extend(placements_not_named.keys().cloned());
         project_ids_a_batch_opens_on.sort();
@@ -538,9 +538,9 @@ impl CompGraphTransactionExecutor<'_> {
             comps_taking_their_edits_through_their_staged_graph.contains(project_id)
                 || (name_of_the_comp_running_the_level.is_some()
                     && comps_taking_their_edits_through_their_staged_document
-                        .contains(&reached.stream));
+                        .contains(&reached.comp));
         // A comp's own level runs as a top level does, so a link there is judged, and bridged
-        // by a convert node, as one on a stream's own level is.
+        // by a convert node, as one on a project's own level is.
         let judged_by_node_types_before_commit = if !reached.runs_as_a_top_level() {
             Some(WhyConnectPlacesNoConvertNode::TheLinkIsAtAPlacedLevel)
         } else if the_comp_takes_its_edits_through_its_staged_graph {
@@ -751,20 +751,20 @@ impl CompGraphTransactionExecutor<'_> {
                     // The running project holds the comp as staged while each of its edits so
                     // far was made on the running project, starting from its document on disk.
                     let held_as_staged_before = match comps_the_running_project_holds_as_staged
-                        .get(&reached.stream)
+                        .get(&reached.comp)
                     {
                         Some(held_as_staged) => held_as_staged.as_ref() == Some(&reached.document),
                         None => project_repository
                             .and_then(|repository| {
-                                repository.comp_graph_document(reached.stream).ok()
+                                repository.comp_graph_document(reached.comp).ok()
                             })
                             .is_some_and(|on_disk| on_disk == reached.document),
                     };
                     comps_the_running_project_holds_as_staged.insert(
-                        reached.stream,
+                        reached.comp,
                         held_as_staged_before.then(|| comp_document.clone()),
                     );
-                    staged_graph_of_each_comp_not_running.insert(reached.stream, comp_document);
+                    staged_graph_of_each_comp_not_running.insert(reached.comp, comp_document);
                 })
             };
             if let Err(why) = staged {
@@ -788,7 +788,7 @@ impl CompGraphTransactionExecutor<'_> {
                 what_the_answer_names_of_each_added_node,
             );
             project_operations.push(ProjectOperation::CompGraph(GraphOperationOnAComp {
-                comp: reached.stream,
+                comp: reached.comp,
                 graph_operation: applied.clone(),
             }));
             return Ok(OneGraphRequestApplied {
@@ -857,7 +857,7 @@ impl CompGraphTransactionExecutor<'_> {
             let Some(why) = why else { continue };
             links_made_unjudged.push((drawn.clone(), why.clone()));
             links_made_unjudged_as_kept.push(ProjectTransactionLinkMadeUnjudged {
-                comp: reached.stream,
+                comp: reached.comp,
                 link: kept.clone(),
                 why,
             });
@@ -877,10 +877,10 @@ impl CompGraphTransactionExecutor<'_> {
         if reached.is_the_projects_own_level() {
             comps_taking_their_edits_through_their_staged_graph.insert(project_id.to_owned());
         } else if name_of_the_comp_running_the_level.is_some() {
-            comps_taking_their_edits_through_their_staged_document.insert(reached.stream);
+            comps_taking_their_edits_through_their_staged_document.insert(reached.comp);
         }
         project_operations.push(ProjectOperation::CompGraph(GraphOperationOnAComp {
-            comp: reached.stream,
+            comp: reached.comp,
             graph_operation: edit,
         }));
         if let Some(project_repository) = project_repository {
@@ -906,12 +906,12 @@ impl CompGraphTransactionExecutor<'_> {
         }
         match streams
             .values_mut()
-            .find(|held| held.project_location.comp_asset == reached.stream)
+            .find(|held| held.project_location.comp_asset == reached.comp)
         {
             Some(held) => held.staged_graph = placed_document_after_the_edit,
             None => {
                 staged_graph_of_each_comp_not_running
-                    .insert(reached.stream, placed_document_after_the_edit);
+                    .insert(reached.comp, placed_document_after_the_edit);
             }
         }
         Ok(OneGraphRequestApplied {
@@ -925,10 +925,10 @@ impl CompGraphTransactionExecutor<'_> {
         })
     }
 
-    /// Each stream of the project placing the stream `reached` is the level of, by its stream
-    /// asset, with the operation carrying its links onto that stream's ports across the edit that
+    /// Each comp of the project placing the comp `reached` is the level of, by its comp
+    /// asset, with the operation carrying its links onto that comp's ports across the edit that
     /// leaves its document as `placed_document_after_the_edit`, each staged on the placing
-    /// stream's document; a stream the transaction saves is among them.
+    /// comp's document; a comp the transaction saves is among them.
     fn the_links_carried_in_every_project_placing(
         &self,
         reached: &CompGraphLevelOfAPlacedComp,
@@ -949,7 +949,7 @@ impl CompGraphTransactionExecutor<'_> {
         comp_assets_of_the_project.extend(staged_graph_of_each_comp_not_running.keys());
         let mut carried = Vec::new();
         for placing_project in comp_assets_of_the_project {
-            if placing_project == reached.stream {
+            if placing_project == reached.comp {
                 continue;
             }
             let mut placing_document = the_staged_graph_of_the_comp(
@@ -959,7 +959,7 @@ impl CompGraphTransactionExecutor<'_> {
                 project_repository,
             )?;
             let Some(carry) = placing_document.the_links_carried_onto_the_ports_of_a_placed_comp(
-                reached.stream,
+                reached.comp,
                 &reached.document,
                 placed_document_after_the_edit,
             )?

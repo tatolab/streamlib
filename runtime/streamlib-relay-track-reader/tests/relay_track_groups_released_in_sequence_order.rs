@@ -53,7 +53,7 @@ impl InMemoryTrackOfStampedGroups {
         group.finish().unwrap();
     }
 
-    /// Group `sequence` with its one object written and its stream left open.
+    /// Group `sequence` with its one object written and its project left open.
     fn open_the_group(&self, sequence: u64) -> moq_net::group::Producer {
         self.open_the_group_stamped(sequence, sequence * MILLISECONDS_BETWEEN_GROUPS)
     }

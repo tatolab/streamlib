@@ -239,7 +239,7 @@ async fn a_link_inside_a_placed_comp_is_judged_by_its_pin_types() {
             link_inside((&inside.mixer, "level"), (&inside.volume, "value")),
         )
         .await
-        .expect_err("a setting inside a placed stream takes no wire");
+        .expect_err("a setting inside a placed comp takes no wire");
 
     assert_eq!(
         pin_types_refused.refusal_code,

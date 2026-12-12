@@ -7,7 +7,7 @@
 use super::*;
 
 impl ProjectWithGraphDocuments {
-    /// Add a [`ProjectToolsTestSink`] named `name` to this project's stream `main` as one
+    /// Add a [`ProjectToolsTestSink`] named `name` to this project's comp `main` as one
     /// committed transaction, answering the commit that records it.
     fn commit_a_sink_named(&self, name: &str) -> String {
         register_the_project_tools_test_sink_once();
@@ -53,7 +53,7 @@ impl ProjectWithGraphDocuments {
 /// Project `cell` imports project `arm` and places `arm`'s comp as a fragment: the graph
 /// document stores the reference alone, the live graph places the comp's nodes under UUIDv5
 /// ids, an update over an edited folder waits for its confirmation, the confirmed update and
-/// its undo reach the running stream, a fresh load places the import's stream from disk, and
+/// its undo reach the running comp, a fresh load places the import's comp from disk, and
 /// the import is removed once no node references it.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_imported_comp_placed_as_a_fragment_follows_its_folder_through_an_update_and_an_undo() {

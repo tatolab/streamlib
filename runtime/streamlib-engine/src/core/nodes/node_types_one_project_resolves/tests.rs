@@ -240,7 +240,7 @@ fn two_projects_describing_one_class_each_resolve_their_own() {
         .register_a_type_described_in_this_projects_node_interpreter(
             descriptor_for(path.as_str()).with_input(port_named("video")),
             HowANodeOfADescribedTypeRuns::AsANodeItsConstructorBuilds(a_constructor_refusing_with(
-                "the first stream's interpreter",
+                "the first project's interpreter",
             )),
         )
         .expect("the first project describes the class");
@@ -248,10 +248,10 @@ fn two_projects_describing_one_class_each_resolve_their_own() {
         .register_a_type_described_in_this_projects_node_interpreter(
             descriptor_for(path.as_str()).with_input(port_named("frames")),
             HowANodeOfADescribedTypeRuns::AsANodeItsConstructorBuilds(a_constructor_refusing_with(
-                "the second stream's interpreter",
+                "the second project's interpreter",
             )),
         )
-        .expect("the second stream describes the class");
+        .expect("the second project describes the class");
 
     let input_names_of = |node_types: &NodeTypesOneProjectResolves| -> Vec<String> {
         node_types
@@ -271,15 +271,15 @@ fn two_projects_describing_one_class_each_resolve_their_own() {
             Err(refusal) => refusal.to_string(),
         }
     };
-    assert!(created_by(&first_project).contains("the first stream's interpreter"));
-    assert!(created_by(&second_project).contains("the second stream's interpreter"));
+    assert!(created_by(&first_project).contains("the first project's interpreter"));
+    assert!(created_by(&second_project).contains("the second project's interpreter"));
 
     assert!(NODE_REGISTRY.descriptor(&path).is_none());
     assert!(
         NodeTypesOneProjectResolves::new()
             .descriptor(&path)
             .is_none(),
-        "a stream that described nothing resolved another stream's class"
+        "a project that described nothing resolved another project's class"
     );
     assert!(
         first_project
@@ -414,6 +414,6 @@ fn a_python_function_node_conversion_with_no_run_out_of_project_says_the_project
 
     assert!(
         why_it_does_not_run(the_conversion_of(&node_types, python_body).saved_value_cast)
-            .contains("this stream has no interpreter to run its body in outside a project"),
+            .contains("this comp has no interpreter to run its body in outside a project"),
     );
 }

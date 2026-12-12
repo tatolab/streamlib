@@ -210,7 +210,7 @@ impl LoadedProjectInThisRuntime {
         this_projects_runtime_context: &RuntimeContext,
     ) {
         // The panic may have come from this freeing; a second one must not
-        // escape the shutdown thread before the stream is marked ended.
+        // escape the shutdown thread before the project is marked ended.
         let freeing_outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             this_projects_runtime_context
                 .gpu
@@ -226,7 +226,7 @@ impl LoadedProjectInThisRuntime {
         }
     }
 
-    /// Release every surface this stream registered with the engine's
+    /// Release every surface this project registered with the engine's
     /// surface-sharing service, which keeps a registration from this process
     /// past its connection's close.
     pub(super) fn release_every_surface_this_project_registered(&self) {

@@ -38,9 +38,9 @@ fn a_node(id: &str, name: &str) -> Value {
             "input_values": { "strength": 1 } })
 }
 
-fn a_placement_of(id: &str, name: &str, stream: &str) -> Value {
+fn a_placement_of(id: &str, name: &str, comp: &str) -> Value {
     json!({ "id": id, "name": name, "type": COMP_NODE_TYPE,
-            "input_values": { "comp": { "asset": stream } } })
+            "input_values": { "comp": { "asset": comp } } })
 }
 
 /// `source -> look -> sink` and `source -> look-again -> preview`, both placing `look`.
@@ -95,11 +95,11 @@ fn grain() -> CompGraphDocument {
     .unwrap()
 }
 
-fn the_project_comp(stream: Uuid) -> Result<CompGraphDocument, String> {
-    match stream.to_string().as_str() {
+fn the_project_comp(comp: Uuid) -> Result<CompGraphDocument, String> {
+    match comp.to_string().as_str() {
         LOOK_PROJECT => Ok(look()),
         GRAIN_PROJECT => Ok(grain()),
-        _ => Err(format!("the project holds no comp {stream}")),
+        _ => Err(format!("the project holds no comp {comp}")),
     }
 }
 
@@ -179,7 +179,7 @@ fn the_placed_comp_edited(
 fn a_level_ending_at_a_placed_comp_is_that_comps_document_drawn_under_the_placements_uuids() {
     let level = the_level(&[uuid(LOOK)]).unwrap();
 
-    assert_eq!(level.stream, uuid(LOOK_PROJECT));
+    assert_eq!(level.comp, uuid(LOOK_PROJECT));
     assert!(!level.is_the_projects_own_level());
     assert_eq!(level.document.to_value(), look().to_value());
     let drawn = level.the_document_as_drawn().unwrap();
@@ -193,7 +193,7 @@ fn a_level_ending_at_a_placed_comp_is_that_comps_document_drawn_under_the_placem
     )));
     let own_level = the_level(&[]).unwrap();
     assert!(own_level.is_the_projects_own_level());
-    assert_eq!(own_level.stream, uuid(MAIN_COMP));
+    assert_eq!(own_level.comp, uuid(MAIN_COMP));
 }
 
 #[test]
@@ -467,7 +467,7 @@ fn a_comp_placed_inside_a_placed_comp_is_reached_through_the_path_of_both() {
 
     let level = the_level(&[uuid(LOOK), grain_drawn_in_main]).unwrap();
 
-    assert_eq!(level.stream, uuid(GRAIN_PROJECT));
+    assert_eq!(level.comp, uuid(GRAIN_PROJECT));
     let noise_drawn_in_main = Uuid::new_v5(
         &uuid(LOOK),
         Uuid::new_v5(&uuid(GRAIN_PLACED_IN_LOOK), uuid(NOISE).as_bytes()).as_bytes(),

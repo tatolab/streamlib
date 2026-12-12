@@ -86,8 +86,8 @@ fn a_project_id_past_the_longest_a_thread_carries_is_cut() {
     assert!(ProjectThisThreadWorksFor::NONE.is_none());
 }
 
-/// A `SIGSEGV` on a thread carrying a stream's log route is pinned on that
-/// stream, and the process still ends on the signal.
+/// A `SIGSEGV` on a thread carrying a project's log route is pinned on that
+/// project, and the process still ends on the signal.
 #[test]
 fn a_fatal_signal_on_a_thread_working_for_a_project_is_pinned_on_it_and_ends_the_process() {
     if let Some(directory) = the_child_directory() {
@@ -138,7 +138,7 @@ fn a_fatal_signal_on_a_thread_working_for_no_project_is_pinned_on_none() {
 }
 
 /// The hook writes nothing for a panic a thread catches; a panic that
-/// escapes the main thread is pinned on the stream its thread worked for,
+/// escapes the main thread is pinned on the project its thread worked for,
 /// never on a bystander that panicked after it.
 #[test]
 fn a_caught_panic_records_nothing_and_one_escaping_the_main_thread_is_pinned_on_its_project() {

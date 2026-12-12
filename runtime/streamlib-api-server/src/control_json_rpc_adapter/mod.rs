@@ -303,7 +303,7 @@ async fn send_project_changes_until_the_connection_ends(
             Err(RecvError::Lagged(missed_announcement_count)) => {
                 tracing::debug!(
                     missed_announcement_count,
-                    "a control stream fell behind the change feed; every subscribed project is sent `missed`"
+                    "a control comp fell behind the change feed; every subscribed project is sent `missed`"
                 );
                 subscriptions
                     .every_subscribed_project()
@@ -482,14 +482,14 @@ async fn send_a_notification<Notification: ControlNotification>(
         .map_err(drop)
 }
 
-/// Send each change heard in a followed stream's graph as a `graph_changed`
+/// Send each change heard in a followed comp's graph as a `graph_changed`
 /// notification, each followed stream whose drops, raises or link states changed since the last
 /// sample as one too, each input value change of a stream whose input values the connection
 /// follows as an `input_value_changed`, at most once each
-/// [`ONE_INPUT_VALUE_CHANGE_SENT_AT_MOST_EVERY`] for one input, and one of a stream whose graph
+/// [`ONE_INPUT_VALUE_CHANGE_SENT_AT_MOST_EVERY`] for one input, and one of a comp whose graph
 /// alone it follows as `edited`, at most once each [`A_VALUE_CHANGE_TOLD_AS_EDITED_AT_MOST_EVERY`]
-/// for the stream, and each project action change as a `project_action_changed` once the connection subscribed to
-/// them, until the connection ends. Each project action change also moves each followed stream to
+/// for the comp, and each project action change as a `project_action_changed` once the connection subscribed to
+/// them, until the connection ends. Each project action change also moves each followed comp to
 /// the load it has now, sending `missed` for one whose load changed.
 async fn send_comp_graph_and_action_changes_until_the_connection_ends(
     operations_on_the_loaded_projects: Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
@@ -673,7 +673,7 @@ async fn send_comp_graph_and_action_changes_until_the_connection_ends(
 }
 
 /// One input of a project, or one member of a bundle input, which changes of its value are sent at
-/// most once each interval for: the stream, by stream id, the node, by its graph `id`, the input,
+/// most once each interval for: the comp, by comp id, the node, by its graph `id`, the input,
 /// by name, and the member, by name, when it is a bundle input's.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct OneInputOfAProject {
@@ -691,7 +691,7 @@ async fn sleep_until_due(due_at: Option<std::time::Instant>) {
     }
 }
 
-/// The drops, raises and link states of each stream graph the connection follows that is loaded
+/// The drops, raises and link states of each comp graph the connection follows that is loaded
 /// now, `None` for one whose graph did not export.
 async fn the_drops_raises_and_link_states_of_each_followed_project(
     operations_on_the_loaded_projects: &dyn OperationsOnTheProjectsLoadedInThisRuntime,

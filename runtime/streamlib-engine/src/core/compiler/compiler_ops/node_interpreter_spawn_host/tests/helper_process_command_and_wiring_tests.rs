@@ -222,7 +222,7 @@ fn a_link_held_during_a_setup_that_fails_is_refused_rather_than_left_pending() {
     }
 }
 
-/// The child is an exec of the stream's own venv interpreter running the
+/// The child is an exec of the project's own venv interpreter running the
 /// bootstrap the lend directory holds, by path — never `-m`, never `-c`,
 /// never a fork, and never some other Python found on `PATH`.
 #[test]
@@ -670,7 +670,7 @@ fn a_project_directory_holding_the_path_list_separator_is_refused_by_name() {
 }
 
 /// The child runs in the project directory, so a relative path a node
-/// opens resolves where the stream's author put it.
+/// opens resolves where the project's author put it.
 #[test]
 fn the_childs_working_directory_is_the_project() {
     let command = spawn_host_for_test()

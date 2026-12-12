@@ -356,7 +356,7 @@ function onListedProjects(reading: ListedProjectsReading): void {
     reading.streams.find((stream) => stream.location !== null && stream.location.project_directory === target.projectFolder) ??
     reading.streams.find((stream) => stream.stream.toLowerCase().startsWith("paint-pulse"));
   if (ours === undefined) {
-    panelStatus.textContent = "Paint Pulse's stream isn't listed.";
+    panelStatus.textContent = "Paint Pulse's project isn't listed.";
     return;
   }
   if (target.projectFolder === null && ours.location !== null) target.projectFolder = ours.location.project_directory;

@@ -236,7 +236,7 @@ async fn a_setting_is_set_by_its_name_with_set_node_input_value() {
     );
 }
 
-/// A live set on a loaded stream that is not started reaches its node and leaves the document
+/// A live set on a loaded comp that is not started reaches its node and leaves the document
 /// and the history as they were; a live set with no value takes the live value off.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_live_input_value_on_a_project_not_started_reaches_its_node_and_is_not_saved() {
@@ -354,7 +354,7 @@ async fn a_staged_live_transaction_setting_one_input_twice_is_refused_at_the_sec
 
 /// A `live` transaction setting the mixer's `gain` twice inside the placed comp it was
 /// collapsed into is refused `refused` at the second set, before anything is applied; neither
-/// graph document changes. A live transaction makes no edit inside a placed stream, so the
+/// graph document changes. A live transaction makes no edit inside a placed comp, so the
 /// sets there are told apart by the names they give.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_live_transaction_setting_one_input_twice_inside_a_placed_comp_is_refused() {
@@ -470,7 +470,7 @@ async fn a_value_the_input_does_not_take_is_refused_with_its_code_and_place() {
 /// Inside `transact`, every value is checked before the first operation is applied, so a
 /// value refused after an operation that is refused only as it is applied is the one named:
 /// a value of `set_node_input_value`, one set on a node an earlier `add_node` names by its `as`,
-/// and one on a node inside a placed stream. Nothing is saved or
+/// and one on a node inside a placed comp. Nothing is saved or
 /// set.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_transaction_of_input_values_is_checked_whole_before_any_is_applied() {
@@ -577,7 +577,7 @@ async fn a_transaction_of_input_values_is_checked_whole_before_any_is_applied() 
             ], "author": an_agent_named("alice") }),
         )
         .await
-        .expect_err("a value inside a placed stream is refused before any operation applies");
+        .expect_err("a value inside a placed comp is refused before any operation applies");
     assert_eq!(
         refusal.refusal_code,
         ControlOperationRefusalCode::InputValueNotValid,
@@ -689,7 +689,7 @@ async fn a_value_held_live_alone_is_kept_by_a_refused_transaction() {
             ], "author": an_agent_named("alice") }),
         )
         .await
-        .expect_err("the rename of a node the stream does not hold is refused");
+        .expect_err("the rename of a node the project does not hold is refused");
     assert_eq!(project.the_graph_document_of("main"), saved_before);
     let mixer = the_node_named(&engine.the_live_graph_of(&project_id), "mixer");
     let gain = the_input_named(&mixer, "gain");

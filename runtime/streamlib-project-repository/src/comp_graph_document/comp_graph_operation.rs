@@ -21,7 +21,7 @@ use super::{
     the_input_value_held_on,
 };
 
-/// One change to a stream's graph, recorded with everything its inverse needs.
+/// One change to a comp's graph, recorded with everything its inverse needs.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case")]
 pub enum CompGraphOperation {

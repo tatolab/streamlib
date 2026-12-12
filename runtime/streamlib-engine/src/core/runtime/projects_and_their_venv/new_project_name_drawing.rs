@@ -131,7 +131,7 @@ fn the_comps_root_new_projects_are_drawn_under() -> Result<PathBuf> {
         .map(PathBuf::from)
         .ok_or_else(|| {
             Error::Configuration(
-                "HOME is not set, so a new project has no streams root to be drawn under; name \
+                "HOME is not set, so a new project has no comps root to be drawn under; name \
                  its directory instead"
                     .to_string(),
             )

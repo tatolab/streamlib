@@ -16,7 +16,7 @@ use uuid::Uuid;
 struct ProjectHoldingOneComp {
     _root: tempfile::TempDir,
     repository: ProjectRepository,
-    stream: Uuid,
+    comp_asset: Uuid,
 }
 
 impl ProjectHoldingOneComp {
@@ -24,7 +24,7 @@ impl ProjectHoldingOneComp {
         Self::holding_the_project(Uuid::new_v4())
     }
 
-    fn holding_the_project(stream: Uuid) -> Self {
+    fn holding_the_project(comp_asset: Uuid) -> Self {
         let root = tempfile::tempdir().unwrap();
         let project_directory = root.path().join("arm");
         ProjectRepository::create(
@@ -39,19 +39,19 @@ impl ProjectHoldingOneComp {
         .unwrap();
         std::fs::write(
             project_directory.join("comps/main.comp.json"),
-            json!({ "asset": stream, "nodes": [], "links": [] }).to_string(),
+            json!({ "asset": comp_asset, "nodes": [], "links": [] }).to_string(),
         )
         .unwrap();
         Self {
             repository: ProjectRepository::open(&project_directory).unwrap(),
             _root: root,
-            stream,
+            comp_asset,
         }
     }
 
     fn add_node_operation(&self, node: &CompGraphDocumentNode) -> ProjectOperation {
         ProjectOperation::CompGraph(GraphOperationOnAComp {
-            comp: self.stream,
+            comp: self.comp_asset,
             graph_operation: CompGraphOperation::AddNode {
                 node: node.clone(),
                 links: Vec::new(),
@@ -61,7 +61,7 @@ impl ProjectHoldingOneComp {
 
     fn node_names_in_the_comp(&self) -> Vec<String> {
         self.repository
-            .comp_graph_document(self.stream)
+            .comp_graph_document(self.comp_asset)
             .unwrap()
             .to_value()["nodes"]
             .as_array()

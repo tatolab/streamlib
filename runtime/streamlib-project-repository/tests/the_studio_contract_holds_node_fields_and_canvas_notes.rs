@@ -174,7 +174,7 @@ fn a_note_carrying_a_key_a_note_does_not_take_is_refused_by_name() {
 struct ProjectHoldingOneComp {
     _root: tempfile::TempDir,
     repository: ProjectRepository,
-    stream: Uuid,
+    comp_asset: Uuid,
 }
 
 impl ProjectHoldingOneComp {
@@ -187,20 +187,20 @@ impl ProjectHoldingOneComp {
             &ProjectTransactionAuthor::the_runtime(),
         )
         .unwrap();
-        let stream = Uuid::new_v4();
+        let comp_asset = Uuid::new_v4();
         create_directory_and_its_missing_parents_at_the_process_umask(
             project_directory.join("comps"),
         )
         .unwrap();
         std::fs::write(
             project_directory.join("comps/main.comp.json"),
-            json!({ "asset": stream, "nodes": [], "links": [] }).to_string(),
+            json!({ "asset": comp_asset, "nodes": [], "links": [] }).to_string(),
         )
         .unwrap();
         Self {
             repository: ProjectRepository::open(&project_directory).unwrap(),
             _root: root,
-            stream,
+            comp_asset,
         }
     }
 
@@ -215,7 +215,7 @@ impl ProjectHoldingOneComp {
                 None,
                 Vec::new(),
                 vec![ProjectOperation::CompGraph(GraphOperationOnAComp {
-                    comp: self.stream,
+                    comp: self.comp_asset,
                     graph_operation,
                 })],
                 ProjectTransactionLineage::NewEdit,
@@ -239,7 +239,7 @@ impl ProjectHoldingOneComp {
     fn the_notes_on_disk(&self) -> Vec<CompGraphDocumentNote> {
         ProjectRepository::open(self.repository.project_directory())
             .unwrap()
-            .comp_graph_document(self.stream)
+            .comp_graph_document(self.comp_asset)
             .unwrap()
             .notes()
             .unwrap()

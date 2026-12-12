@@ -179,7 +179,7 @@ fn the_rows_a_display_imports_from(gpu: &GpuContext, pool_slot: &GpuPoolSlotOfAV
 #[serial]
 fn a_viewer_of_an_rgba16_float_output_reads_its_frames_by_cpu_and_by_display_import() {
     let camera = ARunningCameraWithNoLinks::load();
-    let engine_resources = Arc::clone(camera.stream.engine_resources_shared_by_every_project());
+    let engine_resources = Arc::clone(camera.project.engine_resources_shared_by_every_project());
     let gpu = match engine_resources.gpu_context_view_for_a_starting_project(|gpu| Ok(gpu.clone()))
     {
         Ok(gpu) => gpu,

@@ -114,7 +114,7 @@ fn a_contents_edit_of_a_node_named_by_a_label_or_inside_a_placed_comp_is_refused
     let inside_a_placed_comp = the_value_set_a_contents_edit_comes_to(
         0,
         moving_the_chair(vec![Uuid::from_u128(0xf4a)], the_scene().to_string()),
-        |_, _| panic!("no node is asked inside a placed stream"),
+        |_, _| panic!("no node is asked inside a placed comp"),
     )
     .unwrap_err();
 

@@ -43,7 +43,7 @@ const RETIRED_START_REFUSED_KIND: &str = "start_refused";
 /// The extension every project record's file name carries.
 const PROJECT_RECORD_FILE_EXTENSION: &str = "json";
 
-/// What a recorded stream's failure is, as its record keeps it.
+/// What a recorded project's failure is, as its record keeps it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProjectFailureKind {
@@ -93,8 +93,8 @@ impl ProjectFailureKind {
     }
 
     /// Whether it is a refused start of a project that stays loaded, which the runtime starts
-    /// again by itself. A stream whose shutdown was requested ends instead, so its refused start
-    /// is not one. A clock this runtime does not run is fixed in the stream's code, so its
+    /// again by itself. A project whose shutdown was requested ends instead, so its refused start
+    /// is not one. A clock this runtime does not run is fixed in the project's code, so its
     /// diagnostic says to fix the code, and the start again its edit brings picks the fix up.
     pub fn is_a_refused_start_the_runtime_makes_again(self) -> bool {
         match self {
@@ -408,7 +408,7 @@ impl ProjectRecordOfAnEarlierRuntime {
     }
 }
 
-/// One file of the state directory's `streams/`, read.
+/// One file of the state directory's `projects/`, read.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ProjectRecordAsRead {
     /// A record this runtime writes.
@@ -427,10 +427,10 @@ impl ProjectRecordAsRead {
     }
 }
 
-/// A stream record that could not be read, by the path it sits at.
+/// A project record that could not be read, by the path it sits at.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectRecordReadFailure {
-    /// The record's file, or the streams directory when no record file is reached.
+    /// The record's file, or the projects directory when no record file is reached.
     pub path: PathBuf,
     /// Why it could not be read.
     pub reason: String,
@@ -453,8 +453,8 @@ impl From<ProjectRecordReadFailure> for Error {
     }
 }
 
-/// The stream records in a state directory's `streams/`, one `<stream id>.json`
-/// per stream.
+/// The project records in a state directory's `projects/`, one `<project id>.json`
+/// per project.
 #[derive(Debug, Clone)]
 pub struct ProjectRecordsInTheStateDirectory {
     projects_directory: PathBuf,
@@ -748,7 +748,7 @@ fn read_a_project_record(
         }
         None => {
             return Err(failure(
-                "it carries no `schema_version`, so it is not a stream record".to_string(),
+                "it carries no `schema_version`, so it is not a project record".to_string(),
             ));
         }
     }

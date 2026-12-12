@@ -18,7 +18,7 @@ fn a_graph_renders_no_extensions_key_and_its_schema_declares_none() {
     let schema = crate::core::json_schema::the_control_contract_schema_named("GraphOnTheWire");
     let mut declared: Vec<&String> = schema["properties"]
         .as_object()
-        .expect("the contract's schema of a stream's graph declares its properties")
+        .expect("the contract's schema of a comp's graph declares its properties")
         .keys()
         .collect();
     declared.sort();

@@ -16,7 +16,7 @@ use super::graph_interface_node_types::setting;
 static THE_SETTINGS_OF_A_PLACED_COMP: LazyLock<Vec<PortDescriptor>> = LazyLock::new(|| {
     vec![setting(
         COMP_NODE_HELD_COMP_CONFIG_KEY,
-        "The stream it places: one of the project's streams, or a stream of a project it \
+        "The comp it places: one of the project's comps, or a comp of a project it \
          imports.",
         PinType::Asset {
             media: vec![ProjectAssetMedia::Comp],

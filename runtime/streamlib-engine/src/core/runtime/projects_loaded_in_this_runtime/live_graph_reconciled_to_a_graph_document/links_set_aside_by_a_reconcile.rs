@@ -8,7 +8,7 @@ use super::*;
 
 impl LoadedProjectInThisRuntime {
     /// Disconnect and set aside each link of `document_links` the engine cannot wire now that
-    /// the reconcile made its links, so the stream still plays: each the live graph held before
+    /// the reconcile made its links, so the comp still plays: each the live graph held before
     /// it, `live_links_before`, that it took nodes and links out around, then, swept once every
     /// link is made, each from a function node into a reader that runs reactively and that only
     /// islands feed. Refused when the sweep meets one of `links_made_now`, which are judged as

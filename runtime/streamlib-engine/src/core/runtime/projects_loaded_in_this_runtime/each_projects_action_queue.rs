@@ -27,7 +27,7 @@ pub const FINISHED_PROJECT_ACTIONS_HELD_PER_PROJECT: usize = 64;
 /// What a project action does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProjectLifecycleActionKind {
-    /// Opens a project: reads its graph documents, makes its venv, and loads each stream
+    /// Opens a project: reads its graph documents, makes its venv, and loads each comp
     /// running.
     Open,
     /// Re-loads graph documents of an open project, each comp running.
@@ -43,7 +43,7 @@ pub enum ProjectLifecycleActionKind {
     /// Re-loads, at the runtime's start, a project's comps that are not closed, holding
     /// each failed one from its document.
     ReloadAtStart,
-    /// Makes a project's venv current with what it holds now, touching no stream.
+    /// Makes a project's venv current with what it holds now, touching no comp.
     MakeTheVenvCurrent,
 }
 
@@ -61,7 +61,7 @@ impl ProjectLifecycleActionKind {
         }
     }
 
-    /// Whether the action unloads the streams it works on, so a listing shows
+    /// Whether the action unloads the projects it works on, so a listing shows
     /// them closing rather than preparing.
     pub fn unloads_its_comps(self) -> bool {
         matches!(self, Self::Close | Self::Remove | Self::Delete)
@@ -113,9 +113,9 @@ impl ProjectLifecycleActionState {
 pub enum ProjectLifecycleActionStep {
     /// Making the project's `.venv` with the runtime's uv.
     MakingTheVenv,
-    /// Reading the project's file and each stream asset's graph document.
+    /// Reading the project's file and each comp asset's graph document.
     ReadingTheGraphDocuments,
-    /// Loading and starting the streams the graph documents hold.
+    /// Loading and starting the comps the graph documents hold.
     Starting,
     /// Unloading the projects it works on.
     Unloading,
@@ -133,7 +133,7 @@ impl ProjectLifecycleActionStep {
     }
 }
 
-/// One stream a project action works on: each its project's graph documents hold, then how
+/// One comp a project action works on: each its project's graph documents hold, then how
 /// each ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompOfAProjectAction {
@@ -143,7 +143,7 @@ pub struct CompOfAProjectAction {
     pub display_name: String,
     /// Where the stream's code lives; `None` for a stream no record of this runtime locates.
     pub project_location: Option<ProjectLocation>,
-    /// `None` until the action took the stream in; then the state it left it in.
+    /// `None` until the action took the project in; then the state it left it in.
     pub state: Option<OpenProjectListingState>,
 }
 
@@ -166,7 +166,7 @@ pub struct ProjectLifecycleAction {
     /// `None` until it syncs.
     pub venv_sync: Option<ProjectVenvSyncProgress>,
     /// The comps it works on, once its project's graph documents named them.
-    pub streams: Vec<CompOfAProjectAction>,
+    pub comps: Vec<CompOfAProjectAction>,
     /// Why it failed; `None` unless it did.
     pub failed_because: Option<String>,
 }
@@ -181,7 +181,7 @@ pub struct ProjectActionQueued {
     pub project_directory: PathBuf,
 }
 
-/// The project action working on a stream a listing shows `preparing`.
+/// The project action working on a comp a listing shows `preparing`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectActionWorkingOnAComp {
     /// The action's id.
@@ -663,10 +663,10 @@ impl<'runner> ProjectActionProgress<'runner> {
     }
 
     /// The project's graph documents named `comps`, which it takes in next.
-    pub(crate) fn works_on(&self, streams: Vec<CompOfAProjectAction>) {
+    pub(crate) fn works_on(&self, comps: Vec<CompOfAProjectAction>) {
         self.queue_of_each_project
             .change_the_held_project_action(&self.action_id, |action| {
-                action.streams = streams;
+                action.comps = comps;
             });
     }
 }
@@ -714,12 +714,12 @@ fn give_each_project_the_state_it_ended_in(
     projects_once_ended: Vec<(String, OpenProjectListingState)>,
 ) {
     for (project_id, state) in projects_once_ended {
-        if let Some(stream) = action
-            .streams
+        if let Some(comp) = action
+            .comps
             .iter_mut()
-            .find(|stream| stream.project_id == project_id)
+            .find(|comp| comp.project_id == project_id)
         {
-            stream.state = Some(state);
+            comp.state = Some(state);
         }
     }
 }
@@ -736,7 +736,7 @@ mod tests {
             state: ProjectLifecycleActionState::Queued,
             step: None,
             venv_sync: None,
-            streams: Vec::new(),
+            comps: Vec::new(),
             failed_because: None,
         }
     }
@@ -847,7 +847,7 @@ mod tests {
         let queue_of_each_project = ProjectActionQueueOfEachProject::default();
         let mut running = an_action_of("/srv/desk", "R-1");
         running.state = ProjectLifecycleActionState::InProgress;
-        running.streams = ["camera", "preview"]
+        running.comps = ["camera", "preview"]
             .into_iter()
             .map(|project_id| CompOfAProjectAction {
                 project_id: project_id.to_string(),
@@ -885,9 +885,9 @@ mod tests {
         assert_eq!(finished.state, ProjectLifecycleActionState::Canceled);
         assert_eq!(
             finished
-                .streams
+                .comps
                 .iter()
-                .map(|stream| stream.state)
+                .map(|comp| comp.state)
                 .collect::<Vec<_>>(),
             [Some(OpenProjectListingState::Running), None]
         );

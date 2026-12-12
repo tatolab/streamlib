@@ -106,7 +106,7 @@ fn the_meter_manifest() -> Value {
     })
 }
 
-/// A stream `a` of the project `acme-dj`, whose `views/` holds `deck` and a `broken` view that
+/// A comp `a` of the project `acme-dj`, whose `views/` holds `deck` and a `broken` view that
 /// does not open.
 struct ACompOfAProjectBringingViews {
     _runner: Arc<Runner>,
@@ -173,7 +173,7 @@ impl ACompOfAProjectBringingViews {
                 .traversal_mut()
                 .v(node_id)
                 .first_mut()
-                .expect("the node is in the stream");
+                .expect("the node is in the project");
             let instance = node_types.create(node).expect("the node's node builds");
             NodeInstanceWithItsOutOfProcessLinkWiring::from(instance).attach_to(node);
             node.node_uuid.to_string()

@@ -404,7 +404,7 @@ async fn a_top_level_graph_input_loads_linked_to_its_readers() {
 /// `set_node_input_value` naming no node sets the `value` of the top-level `GraphInput`
 /// declaring the stream input it names: saved in the graph document, whose `default` it
 /// replaces, and rendered as the Input's `default`. One naming an input no `GraphInput` declares
-/// is refused with `port_not_found`, naming the inputs the stream has; one below the top level
+/// is refused with `port_not_found`, naming the inputs the comp has; one below the top level
 /// is refused; neither records anything.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_set_naming_no_node_saves_the_value_of_the_graph_input_declaring_the_input() {
@@ -464,7 +464,7 @@ async fn a_set_naming_no_node_saves_the_value_of_the_graph_input_declaring_the_i
     );
     assert!(
         refusal.runtime_words.contains("`fader`") && refusal.runtime_words.contains("`cue`"),
-        "the refusal names the inputs the stream has: {refusal:?}"
+        "the refusal names the inputs the project has: {refusal:?}"
     );
     let refusal = engine
         .the_answer_or_the_refusal_of(
@@ -487,7 +487,7 @@ async fn a_set_naming_no_node_saves_the_value_of_the_graph_input_declaring_the_i
     );
     assert!(
         refusal.runtime_words.contains(
-            "a `set_node_input_value` naming no node sets an input of the stream, which a \
+            "a `set_node_input_value` naming no node sets an input of the comp, which a \
              top-level `GraphInput` declares, so its `level` is the top level; the input `cue` \
              was named at a level below it. To fix: leave `level` out, or name the node whose \
              input it is"

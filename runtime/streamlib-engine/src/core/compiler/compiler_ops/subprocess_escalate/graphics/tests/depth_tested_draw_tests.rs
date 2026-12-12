@@ -413,7 +413,7 @@ fn a_rust_node_keeps_the_nearer_shape_through_the_host_rhi_and_across_a_resize()
 }
 
 /// What a Python node does: the depth target comes from the `acquire_texture`
-/// op, with the surface-share service wired in as it is in a running stream.
+/// op, with the surface-share service wired in as it is in a running project.
 /// It never crosses, so it is not exported or registered for checkout, yet a
 /// draw resolves it by the id the op answered; releasing that id hands its
 /// pool slot back.

@@ -28,7 +28,7 @@ mod runner_construction_and_description_tests;
 mod surface_share_service_tests;
 mod two_projects_sharing_one_engine_tests;
 
-/// An empty stream named `project_id` loaded into `runner`, its project in
+/// An empty comp named `project_id` loaded into `runner`, its project in
 /// `project_directory`.
 fn an_empty_project_loaded_into(
     runner: &Runner,
@@ -70,7 +70,7 @@ impl crate::core::pubsub::EventListener for EveryEventOnOneProjectsTopic {
 /// Subscribe a recorder to `stream`'s topic, returning what it records and
 /// the listener that keeps the subscription alive.
 fn record_every_event_on_the_topic_of(
-    stream: &LoadedProjectInThisRuntime,
+    project: &LoadedProjectInThisRuntime,
 ) -> (
     Arc<Mutex<Vec<crate::core::pubsub::Event>>>,
     Arc<Mutex<dyn crate::core::pubsub::EventListener>>,
@@ -83,7 +83,7 @@ fn record_every_event_on_the_topic_of(
     ));
     PUBSUB
         .subscribe(
-            &topics::loaded_project(stream.loaded_project_identity()),
+            &topics::loaded_project(project.loaded_project_identity()),
             Arc::clone(&listener),
         )
         .expect("subscribe establishes the subscriber");
@@ -95,12 +95,12 @@ fn record_every_event_on_the_topic_of(
 /// so the sentinel arriving means every event published before it that
 /// reached this topic already has.
 fn recorded_before_a_sentinel_on_the_topic_of(
-    stream: &LoadedProjectInThisRuntime,
+    project: &LoadedProjectInThisRuntime,
     recorded: &Mutex<Vec<crate::core::pubsub::Event>>,
 ) -> Vec<crate::core::pubsub::Event> {
     use crate::core::pubsub::{Event, PUBSUB, topics};
 
-    let topic = topics::loaded_project(stream.loaded_project_identity());
+    let topic = topics::loaded_project(project.loaded_project_identity());
     let sentinel = Event::custom(&topic, serde_json::json!({"sentinel": true}));
     PUBSUB.publish(&topic, &sentinel);
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
@@ -113,7 +113,7 @@ fn recorded_before_a_sentinel_on_the_topic_of(
         }
         assert!(
             std::time::Instant::now() < deadline,
-            "the sentinel published on the stream's topic never arrived"
+            "the sentinel published on the project's topic never arrived"
         );
         std::thread::sleep(Duration::from_millis(10));
     }

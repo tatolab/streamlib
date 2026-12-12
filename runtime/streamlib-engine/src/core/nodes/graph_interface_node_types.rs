@@ -64,7 +64,7 @@ pub(crate) fn the_node_type_of_a_graph_input() -> Result<NodeDescriptor> {
         "One Input of a stream: every port `value` is linked to reads what enters it.",
     )?;
     descriptor.inputs = vec![
-        port_setting("The Input's name on the stream."),
+        port_setting("The Input's name on the project."),
         pin_type_setting(
             "The type of what enters the Input; unset, the type of the first port linked to it.",
         ),
@@ -131,7 +131,7 @@ pub(crate) fn the_node_type_of_a_graph_output() -> Result<NodeDescriptor> {
         "One Output of a stream: the port linked into `value`.",
     )?;
     descriptor.inputs = vec![
-        port_setting("The Output's name on the stream."),
+        port_setting("The Output's name on the project."),
         pin_type_setting(
             "The type of what leaves the Output; unset, the type of the port linked into it.",
         ),

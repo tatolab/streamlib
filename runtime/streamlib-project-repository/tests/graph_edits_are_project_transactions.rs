@@ -16,7 +16,7 @@ use uuid::Uuid;
 struct ProjectHoldingOneComp {
     _root: tempfile::TempDir,
     repository: ProjectRepository,
-    stream: Uuid,
+    comp_asset: Uuid,
 }
 
 impl ProjectHoldingOneComp {
@@ -29,26 +29,26 @@ impl ProjectHoldingOneComp {
             &ProjectTransactionAuthor::the_runtime(),
         )
         .unwrap();
-        let stream = Uuid::new_v4();
+        let comp_asset = Uuid::new_v4();
         create_directory_and_its_missing_parents_at_the_process_umask(
             project_directory.join("comps"),
         )
         .unwrap();
         std::fs::write(
             project_directory.join("comps/main.comp.json"),
-            json!({ "asset": stream, "nodes": [], "links": [] }).to_string(),
+            json!({ "asset": comp_asset, "nodes": [], "links": [] }).to_string(),
         )
         .unwrap();
         Self {
             repository: ProjectRepository::open(&project_directory).unwrap(),
             _root: root,
-            stream,
+            comp_asset,
         }
     }
 
     fn on_the_project(&self, graph_operation: CompGraphOperation) -> ProjectOperation {
         ProjectOperation::CompGraph(GraphOperationOnAComp {
-            comp: self.stream,
+            comp: self.comp_asset,
             graph_operation,
         })
     }
@@ -56,7 +56,7 @@ impl ProjectHoldingOneComp {
     fn reopened_document_bytes(&self) -> Vec<u8> {
         ProjectRepository::open(self.repository.project_directory())
             .unwrap()
-            .comp_graph_document(self.stream)
+            .comp_graph_document(self.comp_asset)
             .unwrap()
             .canonical_bytes()
             .unwrap()
@@ -64,7 +64,7 @@ impl ProjectHoldingOneComp {
 
     fn document_bytes(&self) -> Vec<u8> {
         self.repository
-            .comp_graph_document(self.stream)
+            .comp_graph_document(self.comp_asset)
             .unwrap()
             .canonical_bytes()
             .unwrap()
@@ -204,7 +204,7 @@ fn five_edits_batched_in_one_transaction_are_kept_and_one_undo_reverses_them_all
     let edited_document = project.reopened_document_bytes();
     let reopened = ProjectRepository::open(project.repository.project_directory())
         .unwrap()
-        .comp_graph_document(project.stream)
+        .comp_graph_document(project.comp_asset)
         .unwrap();
     let effect_as_kept = reopened.node(effect.id).unwrap();
     assert_eq!(
@@ -376,7 +376,7 @@ fn a_member_set_over_a_value_holding_no_members_is_undone_to_that_value() {
 fn held_node(project: &ProjectHoldingOneComp, node: Uuid) -> CompGraphDocumentNode {
     ProjectRepository::open(project.repository.project_directory())
         .unwrap()
-        .comp_graph_document(project.stream)
+        .comp_graph_document(project.comp_asset)
         .unwrap()
         .node(node)
         .unwrap()
@@ -426,7 +426,7 @@ fn each_authors_undo_reverses_only_that_authors_own_edits() {
     project.undo(&person).unwrap();
     let document = project
         .repository
-        .comp_graph_document(project.stream)
+        .comp_graph_document(project.comp_asset)
         .unwrap();
     assert_eq!(document.node(source.id).unwrap().name, "source");
     assert_eq!(
@@ -439,7 +439,7 @@ fn each_authors_undo_reverses_only_that_authors_own_edits() {
     project.undo(&agent).unwrap();
     let document = project
         .repository
-        .comp_graph_document(project.stream)
+        .comp_graph_document(project.comp_asset)
         .unwrap();
     document.node(meter.id).unwrap_err();
     assert_eq!(
@@ -669,7 +669,7 @@ fn a_config_references_only_an_asset_the_project_holds_and_holds_it_against_dele
     project.repository.asset(image.asset).unwrap();
     project
         .repository
-        .comp_graph_document(project.stream)
+        .comp_graph_document(project.comp_asset)
         .unwrap()
         .node(overlay.id)
         .unwrap();

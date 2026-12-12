@@ -26,5 +26,5 @@ the PipeWire startup order — is this:
 
 A deployment image is a short Dockerfile written from that: a CUDA runtime base, those
 packages, the runtime unit `cargo xtask build-runtime --release` lays out in
-`target/tatolab-runtime/` (its `bin/` on `PATH`), the stream's project with its venv synced, and
+`target/tatolab-runtime/` (its `bin/` on `PATH`), the comp's project with its venv synced, and
 `tatolab run`.

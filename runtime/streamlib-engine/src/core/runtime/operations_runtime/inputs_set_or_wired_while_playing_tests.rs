@@ -30,7 +30,7 @@ use crate::core::runtime::{Runner, RuntimeStatus};
 /// The longest a test waits for a node to be handed a value.
 const A_VALUE_IS_HANDED_WITHIN: Duration = Duration::from_secs(10);
 
-/// A playing stream holding a source whose Integer output a test writes and a node reading
+/// A playing project holding a source whose Integer output a test writes and a node reading
 /// `kernel_size`, stored as 3.
 struct APlayingProject {
     _runner: Arc<Runner>,
@@ -89,7 +89,7 @@ fn a_playing_project(project_directory: &std::path::Path) -> APlayingProject {
             project_directory,
             "main",
         ))
-        .expect("an empty stream loads");
+        .expect("an empty project loads");
     let (source_uuid, reader_uuid) = (Uuid::new_v4(), Uuid::new_v4());
     let source = stream
         .add_node(NodeSpec::new(source_type, Value::Null).with_node_uuid(source_uuid))
@@ -98,7 +98,7 @@ fn a_playing_project(project_directory: &std::path::Path) -> APlayingProject {
         .add_node(NodeSpec::new(reader_type, Value::Null).with_node_uuid(reader_uuid))
         .expect("the reader is added");
     set(&stream, reader_uuid, "kernel_size", json!(3));
-    stream.start().expect("the stream starts");
+    stream.start().expect("the project starts");
     stream
         .wait_until_every_node_is_running(Duration::from_secs(30))
         .expect("every node runs");
@@ -190,7 +190,7 @@ fn a_setting_set_while_playing_is_handed_to_its_node_with_no_setup() {
 #[serial]
 #[cfg_attr(
     not(feature = "hardware-tests"),
-    ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
 )]
 fn wiring_unwiring_and_rewiring_a_setting_while_playing_hands_its_node_each_value_with_no_setup() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();

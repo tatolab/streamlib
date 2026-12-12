@@ -4,7 +4,7 @@
 //! A graph's interface: each `GraphInput` and `GraphOutput` node declares one
 //! port the graph offers, named and of one pin type.
 //!
-//! A stream's top-level `GraphInput` of a type a client writes runs as a
+//! A comp's top-level `GraphInput` of a type a client writes runs as a
 //! source node, kept with its links in the graph the runtime runs. Every other
 //! interface node runs nothing: the graph the runtime runs holds neither the
 //! node nor its links. What each declares is kept beside it, so `graph`
@@ -101,7 +101,7 @@ pub fn the_value_lifetime_a_graph_input_config_declares(
         })
 }
 
-/// Whether the graph being resolved is a stream's top level, whose `GraphInput`s a client
+/// Whether the graph being resolved is a comp's top level, whose `GraphInput`s a client
 /// writes, or a fragment's, whose `GraphInput`s the placing graph's links enter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GraphInterfaceLevel {
@@ -109,7 +109,7 @@ pub enum GraphInterfaceLevel {
     AFragment,
 }
 
-/// Whether a `GraphInput` on the stream's top level that carries `pin_type` runs as a source
+/// Whether a `GraphInput` on the comp's top level that carries `pin_type` runs as a source
 /// node: one of a type a client writes a value of, as a panel does.
 pub fn a_top_level_graph_input_runs(pin_type: &PinType) -> bool {
     streamlib_project_repository::is_a_type_a_panel_writes_a_value_of(pin_type)

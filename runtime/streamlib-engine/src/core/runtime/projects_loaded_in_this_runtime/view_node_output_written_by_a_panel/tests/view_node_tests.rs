@@ -141,11 +141,11 @@ fn a_write_onto_a_view_node_of_a_held_comp_says_it_is_held_from_its_document() {
     stream
         .stream
         .end_its_run_holding_the_graph()
-        .expect("the stream is held from its document");
+        .expect("the comp is held from its document");
 
     let refusal = stream
         .write(&deck_uuid, "fader", json!(0.5))
-        .expect_err("a held stream runs no node to publish")
+        .expect_err("a held project runs no node to publish")
         .to_string();
     assert!(refusal.contains("held from its document"), "{refusal}");
     assert!(refusal.contains("`list_open_projects`"), "{refusal}");
@@ -231,7 +231,7 @@ fn several_values_set_on_a_node_one_of_which_is_refused_set_none() {
             .v(&mixer_id)
             .first()
             .map(|mixer| mixer.input_values.clone())
-            .expect("the mixer is in the stream")
+            .expect("the mixer is in the project")
     });
     assert_eq!(held, *json!({ "gain": 1, "trim": 0 }).as_object().unwrap());
 }
@@ -244,7 +244,7 @@ fn a_second_node_of_one_view_in_a_project_is_refused_naming_the_node_holding_it(
 
     let refusal = stream
         .add_a_node(DECK_VIEW_TYPE, "deck-2")
-        .expect_err("a stream holds one node of each view")
+        .expect_err("a project holds one node of each view")
         .to_string();
     assert!(
         refusal.contains("node `deck`") && refusal.contains(DECK_VIEW_TYPE),

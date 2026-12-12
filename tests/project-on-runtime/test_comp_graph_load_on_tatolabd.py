@@ -128,7 +128,7 @@ def refused_naming(run_outcome: ProjectRunWithNoVulkanDriverOutcome) -> str:
 
 
 def loaded_with(run_outcome: ProjectRunWithNoVulkanDriverOutcome) -> int:
-    """How many of the stream's nodes a load that succeeded loaded; fails if it was refused."""
+    """How many of the project's nodes a load that succeeded loaded; fails if it was refused."""
     assert run_outcome.loaded, (
         f"the graph was refused: {run_outcome.failed_or_refused_because}\n"
         f"{run_outcome.tatolabd_stderr_text_during_the_run[-4000:]}"
@@ -219,7 +219,7 @@ def test_a_compiled_graph_that_is_a_list_rather_than_a_graph_is_refused_naming_i
 ):
     refusal = refused_naming(run_stream_on_tatolabd_with_no_vulkan_driver('[{"name": "x", "type": "y"}]'))
 
-    assert "names no stream asset" in refusal
+    assert "names no comp asset" in refusal
 
 
 def test_a_lone_surrogate_escape_in_a_compiled_graph_is_refused_naming_it(
@@ -443,7 +443,7 @@ def test_a_graph_naming_an_unknown_type_is_refused(
 def test_a_link_from_a_port_its_node_lacks_is_set_aside_by_load_naming_the_port(
     run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
 ):
-    """A saved graph's link its validation refuses is held as drawn and never wired: the stream
+    """A saved graph's link its validation refuses is held as drawn and never wired: the comp
     loads both nodes and plays without it, and its graph shows the link failed, naming the port."""
     run_outcome = run_stream_on_tatolabd_with_no_vulkan_driver(
         pattern_linked_from_a_port_it_lacks_into_an_encoder
@@ -479,8 +479,8 @@ def test_a_link_end_naming_a_project_or_a_machine_is_refused_by_load_naming_the_
     keys_naming_a_port_outside_the_project: "dict[str, str]",
     what_the_refusal_names: str,
 ):
-    """A link's ends are both in the stream that loads it, so an end naming a
-    stream or a machine is refused naming how a stream reads a port outside it."""
+    """A link's ends are both in the project that loads it, so an end naming a
+    project or a machine is refused naming how a project reads a port outside it."""
     graph = pattern_to_encoder_graph()
     graph["links"][0][end].update(keys_naming_a_port_outside_the_project)
 
@@ -504,7 +504,7 @@ def test_a_ctrl_c_during_a_loads_describe_ends_tatolabd_at_once(
 ):
     """The describe leads its own process group, so a terminal's Ctrl-C reaches
     only `tatolabd`; the load still has to give it up rather than wait the
-    describe's bound out, and a stream never started is a clean exit."""
+    describe's bound out, and a project never started is a clean exit."""
     tatolabd = start_tatolabd_running_project(
         {
             "comp": "held",

@@ -370,7 +370,7 @@ fn a_value_wire_into_a_setting_connects_and_a_project_into_it_is_refused() {
         ..
     } = &refusal
     else {
-        panic!("a stream into a setting is refused as one: {refusal:?}");
+        panic!("a project into a setting is refused as one: {refusal:?}");
     };
     assert_eq!(
         (output_flow, node_name.as_str(), input_name.as_str()),
@@ -565,7 +565,7 @@ fn a_saved_graphs_link_its_pin_types_alone_refuse_is_kept_when_both_ends_travel_
             InputLinkPortRef::new(numbers, "gain"),
             ALinkConnected::OfASavedGraph,
         )
-        .expect_err("a setting takes no stream, saved or not"),
+        .expect_err("a setting takes no project, saved or not"),
     );
     assert!(
         matches!(refusal, PinLinkRefusal::ProjectIntoAValueOnlyInput { .. }),

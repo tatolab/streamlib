@@ -395,7 +395,7 @@ pub(super) fn graph_operation_for_the_request(
             let project = Uuid::parse_str(&project)
                 .map_err(|_| format!("`{project}` is no project's UUID"))?;
             let dependency_project = Uuid::parse_str(&dependency_project)
-                .map_err(|_| format!("`{dependency_project}` is no stream asset's UUID"))?;
+                .map_err(|_| format!("`{dependency_project}` is no comp asset's UUID"))?;
             let held_comp = json!({
                 "asset": dependency_project.to_string(),
                 "from": project.to_string(),

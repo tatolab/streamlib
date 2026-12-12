@@ -158,7 +158,7 @@ class TappedAudioRecorder:
 
 def _require_32_bit_float(stream_formats, what: str) -> None:
     if not stream_formats:
-        raise coreaudio_hal_devices.CoreAudioFixtureError(f"{what} reports no streams")
+        raise coreaudio_hal_devices.CoreAudioFixtureError(f"{what} reports no projects")
     for stream_format in stream_formats:
         if not stream_format.is_32_bit_float:
             raise coreaudio_hal_devices.CoreAudioFixtureError(

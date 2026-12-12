@@ -227,7 +227,7 @@ async fn a_listen_stream_ends_gracefully_when_the_local_api_stops_serving() {
 
     let ended = tokio::time::timeout(Duration::from_secs(5), subscription.next())
         .await
-        .expect("the stream ends once the local API stops");
+        .expect("the project ends once the local API stops");
     assert!(matches!(ended, Ok(None)), "{ended:?}");
     assert!(
         matches!(subscription.end(), Some(SubscriptionEnd::Graceful(_))),

@@ -181,7 +181,7 @@ mod tests {
             departed_group,
         ]);
 
-        let project_tag = LoadedProjectTag::next_in_this_process().expect("a fresh stream tag");
+        let project_tag = LoadedProjectTag::next_in_this_process().expect("a fresh project tag");
         assert!(register_a_helper_process_group(
             registered_group,
             project_tag
@@ -211,7 +211,7 @@ mod tests {
     fn no_id_that_could_name_the_apps_own_group_is_registered() {
         // SAFETY: `getpgrp` takes no arguments and cannot fail.
         let the_apps_own_group = unsafe { libc::getpgrp() };
-        let project_tag = LoadedProjectTag::next_in_this_process().expect("a fresh stream tag");
+        let project_tag = LoadedProjectTag::next_in_this_process().expect("a fresh project tag");
         for unregistrable_id in [0, 1, -1, -4242, the_apps_own_group] {
             assert!(
                 !register_a_helper_process_group(unregistrable_id, project_tag),
@@ -230,13 +230,13 @@ mod tests {
             .collect();
         let _cleanup = EveryRegisteredHelperProcessGroupDeregisteredOnDrop(fake_ids.clone());
 
-        let project_tag = LoadedProjectTag::next_in_this_process().expect("a fresh stream tag");
+        let project_tag = LoadedProjectTag::next_in_this_process().expect("a fresh project tag");
         for fake_id in &fake_ids {
             assert!(register_a_helper_process_group(*fake_id, project_tag));
         }
         assert!(!register_a_helper_process_group(
             first_fake_id - 1,
-            LoadedProjectTag::next_in_this_process().expect("a fresh stream tag")
+            LoadedProjectTag::next_in_this_process().expect("a fresh project tag")
         ));
         assert!(
             REGISTERED_HELPER_PROCESS_GROUPS_TAGGED_WITH_THEIR_PROJECT
@@ -261,8 +261,8 @@ mod tests {
             first_projects_group,
             second_projects_group,
         ]);
-        let first_project = LoadedProjectTag::next_in_this_process().expect("a fresh stream tag");
-        let second_project = LoadedProjectTag::next_in_this_process().expect("a fresh stream tag");
+        let first_project = LoadedProjectTag::next_in_this_process().expect("a fresh project tag");
+        let second_project = LoadedProjectTag::next_in_this_process().expect("a fresh project tag");
         assert_ne!(first_project, second_project);
 
         assert!(register_a_helper_process_group(
@@ -281,11 +281,11 @@ mod tests {
 
         assert!(
             has_exited_within(&mut first_projects_helper, Duration::from_secs(5)),
-            "the killed stream's helper process group survived its stream's kill"
+            "the killed project's helper process group survived its project's kill"
         );
         assert!(
             !has_exited_within(&mut second_projects_helper, Duration::from_millis(200)),
-            "another stream's helper process group was killed with the first stream's"
+            "another project's helper process group was killed with the first project's"
         );
         let _ = second_projects_helper.kill();
         let _ = second_projects_helper.wait();

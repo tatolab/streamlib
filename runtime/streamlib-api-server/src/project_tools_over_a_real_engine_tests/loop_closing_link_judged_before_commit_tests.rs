@@ -119,7 +119,7 @@ async fn a_loop_closing_link_on_a_project_taking_its_edits_later_is_judged_befor
 /// `connect` sent again under its key names that node as inserted to close the loop.
 ///
 /// Mental-revert: keeping the inserted node under the UUID it is drawn under, while a retry reads
-/// the node by its UUID in the placed stream's document, answers the retry without
+/// the node by its UUID in the placed comp's document, answers the retry without
 /// `inserted_because`.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_loop_closing_link_inside_a_placed_comp_is_judged_and_answered_again_alike() {

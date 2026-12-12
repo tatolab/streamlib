@@ -25,17 +25,17 @@ fn a_replace_whose_node_code_does_not_describe_a_type_holds_the_comp_failed_from
         .load_the_project_off_its_queue(project.run_request())
         .expect("a type not described is a failed project, not a refused run");
 
-    let (stream, failed_because) = the_one_failed_project_of(&run);
+    let (loaded_project, failed_because) = the_one_failed_project_of(&run);
     assert!(
         failed_because.contains("AbsentNodeType")
             && failed_because.contains("its node `camera/absent`"),
         "the failure names the node by its comp and its own name there: {failed_because}"
     );
-    assert_eq!(stream.project_id, camera);
-    assert!(stream.replaced_a_recorded_comp);
+    assert_eq!(loaded_project.project_id, camera);
+    assert!(loaded_project.replaced_a_recorded_comp);
     assert!(
         previous.has_ended(),
-        "the replace unloaded the previous stream"
+        "the replace unloaded the previous comp"
     );
     let held = runner.loaded_project_of_the_id(&camera).unwrap();
     assert!(held.is_held_from_its_document() && held.runtime_context.lock().is_none());
@@ -198,9 +198,9 @@ fn a_comp_whose_graph_holds_a_link_its_validation_refuses_runs_with_that_link_sh
 
     assert_eq!(
         opened
-            .streams
+            .comps
             .iter()
-            .map(|stream| (stream.project_id.as_str(), stream.state))
+            .map(|loaded_project| (loaded_project.project_id.as_str(), loaded_project.state))
             .collect::<Vec<_>>(),
         [(camera.as_str(), Some(OpenProjectListingState::Running))],
         "{opened:?}"
@@ -380,7 +380,7 @@ fn a_reload_once_its_document_names_only_described_types_loads_the_failed_comp_a
     );
     assert!(
         !loaded_again.is_held_from_its_document(),
-        "a stream that failed in a project its open runs is loaded again running"
+        "a comp that failed in a project its open runs is loaded again running"
     );
     assert!(!the_record_of(state_directory.path(), &camera).is_failed());
 }
@@ -461,8 +461,8 @@ fn a_comp_whose_load_is_refused_is_held_from_its_document_reading_none_of_its_no
         .load_the_project_off_its_queue(project.run_request())
         .expect("a refused load is a failed project, not a refused run");
 
-    let (stream, failed_because) = the_one_failed_project_of(&run);
-    assert_eq!(stream.project_id, camera);
+    let (loaded_project, failed_because) = the_one_failed_project_of(&run);
+    assert_eq!(loaded_project.project_id, camera);
     assert!(failed_because.contains("frame_height"), "{failed_because}");
     let held = runner
         .loaded_project_of_the_id(&camera)
@@ -592,9 +592,9 @@ fn a_recorded_comp_whose_document_feeds_an_island_into_the_app_process_opens_run
     assert_eq!(listed.failed_because, None);
     assert_eq!(
         opened
-            .streams
+            .comps
             .iter()
-            .map(|stream| (stream.project_id.as_str(), stream.state))
+            .map(|loaded_project| (loaded_project.project_id.as_str(), loaded_project.state))
             .collect::<Vec<_>>(),
         [(camera.as_str(), Some(OpenProjectListingState::Running))],
         "{opened:?}"
@@ -622,7 +622,7 @@ fn shader_nodes_in_a_cycle_fail_on_their_nodes_and_the_project_runs() {
     a_project_opened_on(&runner, &project);
     let held = runner.loaded_project_of_the_id(&camera).unwrap();
     held.end_its_run_holding_the_graph()
-        .expect("the stream's run ends, its graph held to edit before its next start");
+        .expect("the comp's run ends, its graph held to edit before its next start");
     let mut blur = NodeDescriptor::new(
         NodeClassShortName::new("blur").unwrap(),
         NodeClassImportPath::new("test_shaders:blur").unwrap(),

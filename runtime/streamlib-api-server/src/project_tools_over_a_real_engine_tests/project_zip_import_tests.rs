@@ -74,7 +74,7 @@ async fn a_project_imported_from_a_zip_into(
     imported
 }
 
-/// A project unpacked by `import_project` loads its stream under the new project's UUID and
+/// A project unpacked by `import_project` loads its comp under the new project's UUID and
 /// folder, never the zipped project's, so the same zip imported twice is two streams.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_project_imported_from_a_zip_of_one_loads_its_comp_as_a_project_of_its_own() {
@@ -106,7 +106,7 @@ async fn a_project_imported_from_a_zip_of_one_loads_its_comp_as_a_project_of_its
     );
     let project_id = the_one_project_of(&finished)["project_id"]
         .as_str()
-        .expect("the stream's id")
+        .expect("the project's id")
         .to_owned();
     assert_ne!(project_id, zipped.project_id_of("main"));
     let listing = the_listing_of(operations_on_the_loaded_projects, &project_id).await;
@@ -124,7 +124,7 @@ async fn a_project_imported_from_a_zip_of_one_loads_its_comp_as_a_project_of_its
 #[tokio::test(flavor = "multi_thread")]
 #[cfg_attr(
     not(feature = "hardware-tests"),
-    ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
 )]
 async fn a_project_imported_from_a_zip_of_one_runs_its_project() {
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();

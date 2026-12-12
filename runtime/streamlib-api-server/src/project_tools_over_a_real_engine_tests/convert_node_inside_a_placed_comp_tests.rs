@@ -15,13 +15,13 @@ use super::*;
 const RGBA_WRITER_NODE_UUID: &str = "e6e6e6e6-e6e6-4e6e-8e6e-e6e6e6e6e6e6";
 const BGRA_WRITER_NODE_UUID: &str = "e7e7e7e7-e7e7-4e7e-8e7e-e7e7e7e7e7e7";
 
-/// Inside a placed stream, a `TensorToTexture` placed by hand is judged by the `format` it
+/// Inside a placed comp, a `TensorToTexture` placed by hand is judged by the `format` it
 /// holds, as at the stream's own level: one holding none writes `rgba8_unorm`, so its link into
 /// an input that takes only `bgra8_unorm` is refused by its pin types, `check_link` answering
 /// that same refusal, and the placed stream's document is left as it was; one holding
 /// `bgra8_unorm` connects there.
 ///
-/// Mental-revert: leaving a plain `connect` inside a placed stream unjudged once the level's
+/// Mental-revert: leaving a plain `connect` inside a placed comp unjudged once the level's
 /// document takes it saves the first link.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_convert_node_inside_a_placed_comp_is_judged_by_the_format_it_holds() {

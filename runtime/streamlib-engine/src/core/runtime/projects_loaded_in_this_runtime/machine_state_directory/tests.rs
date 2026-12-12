@@ -5,7 +5,7 @@ use super::*;
 use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 use std::os::unix::fs::PermissionsExt;
 
-/// A record of the stream `comp_name` in the project folder `folder`, its UUIDs derived
+/// A record of the comp `comp_name` in the project folder `folder`, its UUIDs derived
 /// from both names so one pair always gives one record.
 fn a_record_of(folder: &str, comp_name: &str) -> ProjectRecord {
     let project_directory = PathBuf::from(format!("/home/someone/{folder}"));

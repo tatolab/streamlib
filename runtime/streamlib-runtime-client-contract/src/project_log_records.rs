@@ -435,10 +435,10 @@ mod tests {
     use crate::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
     use crate::runtime_log_file_paths::project_log_directory;
 
-    fn a_record(stream: Option<&str>, action: &str, message: &str) -> String {
+    fn a_record(loaded_project: Option<&str>, action: &str, message: &str) -> String {
         let mut record = serde_json::json!({"action": action, "message": message});
-        if let Some(stream) = stream {
-            record["project_id"] = serde_json::json!(stream);
+        if let Some(loaded_project) = loaded_project {
+            record["project_id"] = serde_json::json!(loaded_project);
         }
         format!("{record}\n")
     }
@@ -470,7 +470,7 @@ mod tests {
         std::fs::write(
             &active,
             [
-                a_record(Some("mic"), "R-1", "other stream"),
+                a_record(Some("mic"), "R-1", "other project"),
                 a_record(Some("cam"), "R-2", "second"),
                 "{\"half a line".to_string(),
             ]
@@ -481,9 +481,9 @@ mod tests {
         let every = project_log_records_after(project.path(), None, None, None, 100).unwrap();
         assert_eq!(
             messages_of(&every),
-            ["queued", "first", "other stream", "second"]
+            ["queued", "first", "other project", "second"]
         );
-        let bytes_of_the_two_complete_lines = (a_record(Some("mic"), "R-1", "other stream").len()
+        let bytes_of_the_two_complete_lines = (a_record(Some("mic"), "R-1", "other project").len()
             + a_record(Some("cam"), "R-2", "second").len())
             as u64;
         assert_eq!(

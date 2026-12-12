@@ -60,11 +60,11 @@ use streamlib_project_repository::CompThatDoesNotRead;
 /// which refuse a key the runtime does not read.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct GraphSnapshot {
-    /// The stream asset whose graph document this graph is. Absent on a graph no document holds.
+    /// The comp asset whose graph document this graph is. Absent on a graph no document holds.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub asset: Option<Uuid>,
 
-    /// The name the stream asset is shown under, written in its graph document; absent shows
+    /// The name the comp asset is shown under, written in its graph document; absent shows
     /// it under its document's file name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub display_name: Option<String>,
@@ -73,7 +73,7 @@ pub struct GraphSnapshot {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project_id: Option<String>,
 
-    /// The clock the stream runs on. Absent reads as real time.
+    /// The clock the project runs on. Absent reads as real time.
     #[serde(skip_serializing_if = "ProjectClockSpec::is_real")]
     pub clock: ProjectClockSpec,
 
@@ -213,7 +213,7 @@ const GRAPH_LINK_END_KEYS: GraphDocumentObjectKeys = GraphDocumentObjectKeys {
     live_keys: &[],
 };
 
-/// The keys a link end naming another stream's or another machine's port
+/// The keys a link end naming another project's or another machine's port
 /// would carry, each refused naming [`TRACK_RECEIVE_READS_ANOTHER_PROJECTS_PORT`].
 const LINK_END_KEYS_NAMING_A_PORT_OUTSIDE_THIS_PROJECT: [&str; 2] = ["machine", "stream"];
 
@@ -378,13 +378,13 @@ impl GraphSnapshot {
         )
     }
 
-    /// This graph as its stream asset's graph document: canonical JSON, keys sorted, two-space
+    /// This graph as its comp asset's graph document: canonical JSON, keys sorted, two-space
     /// indent and one trailing newline, each link end naming its node by UUID, and no `project_id`,
     /// which the runtime computes. Refused for a graph with no `asset` or with a node without a UUID.
     pub fn graph_document_bytes(&self) -> Result<Vec<u8>> {
         if self.asset.is_none() {
             return Err(Error::GraphError(
-                "a graph document holds its stream asset's UUID as `asset`, and this graph \
+                "a graph document holds its comp asset's UUID as `asset`, and this graph \
                  holds none"
                     .to_string(),
             ));
@@ -401,7 +401,7 @@ impl GraphSnapshot {
             .map_err(|e| Error::GraphError(format!("the graph document does not serialize: {e}")))
     }
 
-    /// Every node at every level, each under its path of names from the stream, depth first:
+    /// Every node at every level, each under its path of names from the project, depth first:
     /// a fragment's nodes come just before the fragment node itself.
     pub fn nodes_at_every_level(&self) -> Vec<(String, &GraphSnapshotNode)> {
         fn push_each_node_of_one_level<'graph>(

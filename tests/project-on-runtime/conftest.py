@@ -249,7 +249,7 @@ def environment_overlaid_with(
 
 
 def environment_reaching_no_vulkan_driver(directory: Path) -> "dict[str, str]":
-    """Variables that leave the Vulkan loader no driver, so a stream's start is refused at the GPU."""
+    """Variables that leave the Vulkan loader no driver, so a project's start is refused at the GPU."""
     no_such_driver_file = str(directory / "no-vulkan-driver-here.json")
     return {variable: no_such_driver_file for variable in VULKAN_LOADER_DRIVER_FILE_VARIABLES}
 
@@ -511,8 +511,8 @@ class TatolabCommandsOfThisTest:
                 node_interpreter=node_interpreter,
             ).tatolab_run
         assert project_directory is None and node_interpreter is None, (
-            "a `@graph_generator` function of the suite runs in a one-stream project of its own; run "
-            "another project's stream with `TatolabRunOfAProject`"
+            "a `@graph_generator` function of the suite runs in a one-comp project of its own; run "
+            "another project's comp with `TatolabRunOfAProject`"
         )
         return write_a_one_comp_project_of_a_suite_comp_function(
             self.scratch_directory / f"suite-project-project-{self.written_project_count}",
@@ -574,7 +574,7 @@ class TatolabdUnderTest(RuntimeProcessUnderTest):
     def await_the_latest_project_loaded(
         self, *, timeout: float = DEFAULT_RUNTIME_WAIT_TIMEOUT_SECONDS
     ) -> str:
-        """Follow the latest `tatolab open`'s load to its end; return the id of the stream it
+        """Follow the latest `tatolab open`'s load to its end; return the id of the project it
         loaded."""
         assert self.project_runs, "no `tatolab open` was started on this tatolabd"
         return self.project_runs[-1].await_loaded(timeout=timeout)["project_id"]

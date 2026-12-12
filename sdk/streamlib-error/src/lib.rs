@@ -39,7 +39,7 @@ pub enum Error {
     #[error("Texture operation failed: {0}")]
     TextureError(String),
 
-    #[error("Stream graph error: {0}")]
+    #[error("Comp graph error: {0}")]
     GraphError(String),
 
     #[error("Port error: {0}")]

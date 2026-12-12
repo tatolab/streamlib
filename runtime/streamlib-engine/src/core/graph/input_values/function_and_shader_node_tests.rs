@@ -219,19 +219,19 @@ fn a_value_set_live_on_a_function_node_and_a_shader_node_is_the_pin_value_each_h
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
-    let stream = runner
+    let project = runner
         .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
             project_directory.path(),
             "main",
         ))
-        .expect("an empty stream loads");
-    register_a_function_and_a_shader_node_type(stream.node_types_this_project_resolves());
+        .expect("an empty project loads");
+    register_a_function_and_a_shader_node_type(project.node_types_this_project_resolves());
     let tokio_runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .expect("a current-thread runtime");
     let the_pins_of = |node: uuid::Uuid| {
-        let graph = stream.to_json().expect("the graph serializes");
+        let graph = project.to_json().expect("the graph serializes");
         graph["nodes"]
             .as_array()
             .and_then(|nodes| {
@@ -245,14 +245,14 @@ fn a_value_set_live_on_a_function_node_and_a_shader_node_is_the_pin_value_each_h
 
     for (node_type, input, value) in [(SCALE, "x", json!(0.5)), (TINT, "amount", json!(0.25))] {
         let node = uuid::Uuid::new_v4();
-        stream
+        project
             .add_node(
                 NodeSpec::new(NodeClassImportPath::new(node_type).unwrap(), Value::Null)
                     .with_node_uuid(node),
             )
             .unwrap_or_else(|refusal| panic!("a `{node_type}` node is added: {refusal}"));
         tokio_runtime
-            .block_on(stream.apply_a_comp_graph_operation_live(
+            .block_on(project.apply_a_comp_graph_operation_live(
                 CompGraphOperation::SetNodeInputValue {
                     member: None,
                     node,
@@ -264,7 +264,7 @@ fn a_value_set_live_on_a_function_node_and_a_shader_node_is_the_pin_value_each_h
             .unwrap_or_else(|refusal| panic!("`{input}` of `{node_type}` is set: {refusal}"));
         assert_eq!(the_pins_of(node)[input], value, "{node_type}");
         tokio_runtime
-            .block_on(stream.apply_a_comp_graph_operation_live(
+            .block_on(project.apply_a_comp_graph_operation_live(
                 CompGraphOperation::SetNodeInputValue {
                     member: None,
                     node,
@@ -299,16 +299,16 @@ fn a_live_set_on_a_function_node_and_on_a_shader_node_is_held_apart_from_the_gra
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
-    let stream = runner
+    let project = runner
         .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
             project_directory.path(),
             "main",
         ))
         .expect("an empty project loads");
-    register_a_function_and_a_shader_node_type(stream.node_types_this_project_resolves());
+    register_a_function_and_a_shader_node_type(project.node_types_this_project_resolves());
     let added = |node_type: &str| {
         let node = uuid::Uuid::new_v4();
-        stream
+        project
             .add_node(
                 NodeSpec::new(NodeClassImportPath::new(node_type).unwrap(), Value::Null)
                     .with_node_uuid(node),
@@ -319,7 +319,7 @@ fn a_live_set_on_a_function_node_and_on_a_shader_node_is_held_apart_from_the_gra
     let scale = added(SCALE);
     let tint = added(TINT);
     let set_live = |node, input: &str, value| {
-        stream
+        project
             .set_input_values_live(&[InputValueToSetLive {
                 member: None,
                 node,
@@ -338,7 +338,7 @@ fn a_live_set_on_a_function_node_and_on_a_shader_node_is_held_apart_from_the_gra
         InputValuesSetLive::ApartFromTheGraph(_)
     ));
 
-    let graph = stream.to_json().expect("the graph serializes");
+    let graph = project.to_json().expect("the graph serializes");
     for (node, input, value) in [(scale, "x", json!(0.5)), (tint, "amount", json!(0.25))] {
         let rendered = graph["nodes"]
             .as_array()
@@ -407,20 +407,20 @@ fn a_saved_set_on_a_shader_or_function_node_input_announces_no_graph_change() {
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
-    let stream = runner
+    let project = runner
         .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
             project_directory.path(),
             "main",
         ))
-        .expect("an empty stream loads");
-    register_a_function_and_a_shader_node_type(stream.node_types_this_project_resolves());
+        .expect("an empty project loads");
+    register_a_function_and_a_shader_node_type(project.node_types_this_project_resolves());
     let tokio_runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .expect("a current-thread runtime");
     let added = |node_type: &str| {
         let node = uuid::Uuid::new_v4();
-        stream
+        project
             .add_node(
                 NodeSpec::new(NodeClassImportPath::new(node_type).unwrap(), Value::Null)
                     .with_node_uuid(node),
@@ -433,10 +433,10 @@ fn a_saved_set_on_a_shader_or_function_node_input_announces_no_graph_change() {
     let counted = Arc::new(Mutex::new(ChangesCounted::default()));
     PUBSUB
         .subscribe(
-            &topics::loaded_project(stream.loaded_project_identity()),
+            &topics::loaded_project(project.loaded_project_identity()),
             Arc::clone(&counted) as Arc<Mutex<dyn EventListener>>,
         )
-        .expect("the stream's topic is subscribed");
+        .expect("the project's topic is subscribed");
     let changes_once_delivered = |input_value_changes: u64| {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while counted.lock().input_value_changes < input_value_changes
@@ -450,7 +450,7 @@ fn a_saved_set_on_a_shader_or_function_node_input_announces_no_graph_change() {
     };
     let save = |node, input: &str, value| {
         tokio_runtime
-            .block_on(stream.apply_a_comp_graph_operation_live(
+            .block_on(project.apply_a_comp_graph_operation_live(
                 CompGraphOperation::SetNodeInputValue {
                     member: None,
                     node,

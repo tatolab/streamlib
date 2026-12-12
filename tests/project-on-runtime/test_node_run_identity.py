@@ -60,15 +60,15 @@ MakeTatolabProject = Callable[..., Path]
 RunProjectOnTatolabdWithNoVulkanDriver = Callable[..., ProjectRunWithNoVulkanDriverOutcome]
 
 
-#: What this suite's venv lists under `tatolab.nodes`. Every stream started from the
-#: venv describes these into the stream beside its own classes.
+#: What this suite's venv lists under `tatolab.nodes`. Every project started from the
+#: venv describes these into the project beside its own classes.
 NODE_TYPES_INSTALLED_MODULES_DECLARE = frozenset(
     entry_point.value for entry_point in importlib.metadata.entry_points(group="tatolab.nodes")
 )
 
 
 def identities_the_engine_logged(stderr_text: str) -> "list[str]":
-    """Every identity the engine derived for the stream's own Python node types, off
+    """Every identity the engine derived for the project's own Python node types, off
     its own registration records, in order; installed modules' types are left out."""
     return [
         found.group(1)
@@ -158,7 +158,7 @@ def test_two_classes_in_one_graph_register_under_two_distinct_paths(
     run_outcome = run_stream_on_tatolabd_with_no_vulkan_driver(two_identity_stable_nodes)
     assert run_outcome.loaded, run_outcome.tatolabd_stderr_text_during_the_run
     identities = identities_the_engine_logged(run_outcome.tatolabd_stderr_text_during_the_run)
-    # The stream describes every class of the suite project when it loads, and the graph's
+    # The comp describes every class of the suite project when it loads, and the graph's
     # own two again as it places them, so the test looks for these two among the rest.
     for identity in (
         "identity_stable_node:IdentityStableNode",

@@ -47,7 +47,7 @@ impl Runner {
     }
 
     /// Receive the id of each project action as it is queued or changes — its state, its step,
-    /// its streams or its venv sync — from now on.
+    /// its projects or its venv sync — from now on.
     pub fn listen_for_each_project_action_change(
         &self,
     ) -> tokio::sync::broadcast::Receiver<String> {
@@ -70,7 +70,7 @@ impl Runner {
             .cancel_the_project_action(action_id, refuse_the_cancel_of_a_running_unload)?;
         let action = match canceled {
             ProjectActionCancelOutcome::DroppedFromItsQueue(action) => {
-                for stream in &action.streams {
+                for stream in &action.comps {
                     self.finish_the_pending_project_action_on_the_record(
                         &stream.project_id,
                         action_id,
@@ -97,7 +97,7 @@ impl Runner {
         Ok(action)
     }
 
-    /// Show each stream an action under way works on `preparing` — or
+    /// Show each project an action under way works on `preparing` — or
     /// `closing`, for an action that unloads it — with the action and its
     /// step, no `failed_because` and its condition as the action changes it, the earliest
     /// action on a project winning:
@@ -125,7 +125,7 @@ impl Runner {
                 OpenProjectListingState::Preparing
             };
             let projects_it_works_on: Vec<(String, String, Option<ProjectLocation>)> =
-                if action.streams.is_empty() {
+                if action.comps.is_empty() {
                     let listed_of_the_project: Vec<(String, String, Option<ProjectLocation>)> =
                         listings
                             .iter()
@@ -152,7 +152,7 @@ impl Runner {
                     listed_of_the_project
                 } else {
                     action
-                        .streams
+                        .comps
                         .iter()
                         .filter(|stream| stream.state.is_none())
                         .map(|stream| {

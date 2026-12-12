@@ -229,7 +229,7 @@ fn a_get_inside_a_fragment_with_no_setter_on_its_level_reads_the_enclosing_one()
              "target": {"node": "set-shade", "port": "value"}},
         ]),
     ))
-    .expect("the get reads the stream's `shade`");
+    .expect("the get reads the project's `shade`");
     assert!(
         resolution
             .graph_the_runtime_runs
@@ -277,7 +277,7 @@ fn a_get_outside_a_fragment_never_reads_a_variable_set_inside_it() {
              "target": {"node": "swatch", "port": "video_in"}},
         ]),
     ))
-    .expect_err("the stream sets no `shade`")
+    .expect_err("the project sets no `shade`")
     .to_string();
     assert!(
         refusal.contains(
@@ -315,7 +315,7 @@ fn a_variable_set_inside_a_fragment_leaves_it_through_a_graph_output() {
              "target": {"node": "swatch", "port": "video_in"}},
         ]),
     ))
-    .expect("the stream reads the fragment's `shade` through its Output");
+    .expect("the comp reads the fragment's `shade` through its Output");
     assert!(
         resolution
             .graph_the_runtime_runs

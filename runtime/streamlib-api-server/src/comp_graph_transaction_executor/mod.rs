@@ -103,7 +103,7 @@ use transaction_answers::{WhatAnAnswerNamesBesideItsOperations, the_links_an_ope
 
 /// What a `connect` from `source` to `target` at the own level of the running project
 /// `project_runtime_operations` runs asks of it, made as a transaction's `connect` makes it on the
-/// stream's graph as `rendered_graph` renders it and `level_as_drawn` reads that render: each
+/// comp's graph as `rendered_graph` renders it and `level_as_drawn` reads that render: each
 /// port under its current name, each node by its UUID, a loop of function nodes closed by a
 /// `PreviousValue` node added on it, a link whose pin types connect through a built-in
 /// conversion carried through its convert node added on it, and a link the graph already holds
@@ -197,7 +197,7 @@ fn the_convert_node_a_live_connect_places(
 /// Why a transaction's `connect` places no convert node on a link only one bridges.
 #[derive(Clone, Copy)]
 enum WhyConnectPlacesNoConvertNode {
-    /// The link is inside a placed stream, not at the stream's own level.
+    /// The link is inside a placed comp, not at the comp's own level.
     TheLinkIsAtAPlacedLevel,
     /// An earlier operation of the transaction has the project take its edits through its
     /// staged graph.
@@ -230,7 +230,7 @@ fn the_refusal_of_a_link_only_a_convert_node_bridges(
 
 /// Refuse `link`, drawn at `level_as_drawn`, before anything is written, as the project's own
 /// level refuses a link made live, when its two typed ends, judged by the ports the node types
-/// of that level state as the running stream `project_runtime_operations` resolves them, and not by the
+/// of that level state as the running project `project_runtime_operations` resolves them, and not by the
 /// settings any of those nodes holds, do not connect as they are: one only a convert node
 /// bridges, which `connect` does not place there `because`, and any their pin types refuse. A
 /// link either end of which is untyped, or no node of the level, is left to the stream to judge
@@ -303,7 +303,7 @@ impl OneOperationAppliedLive {
     }
 }
 
-/// The stream a collapse saves: its stream asset, its graph document, and the operation
+/// The comp a collapse saves: its comp asset, its graph document, and the operation
 /// writing that document into the project.
 struct PlacedCompACollapseSaves {
     placed_comp: Uuid,
@@ -353,7 +353,7 @@ fn the_document_a_placed_comp_holds(
     let stream = held_comp["asset"]
         .as_str()
         .and_then(|asset| Uuid::parse_str(asset).ok())
-        .ok_or("a placed stream names its stream asset under `asset`")?;
+        .ok_or("a placed comp names its comp asset under `asset`")?;
     match held_comp.get("from") {
         None => the_staged_graph_of_the_comp(
             stream,
@@ -365,7 +365,7 @@ fn the_document_a_placed_comp_holds(
             let from = from
                 .as_str()
                 .and_then(|from| Uuid::parse_str(from).ok())
-                .ok_or("a placed stream's `from` is no project's UUID")?;
+                .ok_or("a placed comp's `from` is no project's UUID")?;
             let (mut document, _) = the_comp_document_of_an_import(
                 project_repository.project_directory(),
                 from,
@@ -650,9 +650,9 @@ impl CompGraphTransactionExecutor<'_> {
         Ok(applied)
     }
 
-    /// Bring each loaded stream whose graph holds a stream fragment, of the project at
-    /// `edited_project_directory` or of a project enclosing it as an import, to the streams its
-    /// fragments reference, as their graph documents are on disk now. A stream that refuses
+    /// Bring each loaded comp whose graph holds a comp fragment, of the project at
+    /// `edited_project_directory` or of a project enclosing it as an import, to the comps its
+    /// fragments reference, as their graph documents are on disk now. A comp that refuses
     /// keeps its live graph as it was, and the refusal is logged. The comps the edited project
     /// runs as its own are then brought in line with what its comps place.
     pub(crate) fn reconcile_each_loaded_comp_holding_a_comp_fragment(
@@ -671,7 +671,7 @@ impl CompGraphTransactionExecutor<'_> {
                     stream = %loaded_project.project_id,
                     comp_asset = %loaded_project.project_location.comp_asset,
                     %refusal,
-                    "a loaded stream's fragments were not brought to the streams they reference; \
+                    "a loaded comp's fragments were not brought to the comps they reference; \
                      its live graph is kept as it was until its next load"
                 );
             }
@@ -718,7 +718,7 @@ impl CompGraphTransactionExecutor<'_> {
             .collect()
     }
 
-    /// The project of the first of `project_ids` that is a loaded stream of a project.
+    /// The project of the first of `project_ids` that is a loaded comp of a project.
     pub(crate) fn the_project_of_the_first_comp_asset_of(
         &self,
         comp_assets: &[Uuid],
@@ -740,7 +740,7 @@ impl CompGraphTransactionExecutor<'_> {
         )
     }
 
-    /// The stream id of each of the project `project`'s loaded streams, by its stream asset.
+    /// The comp id of each of the project `project`'s loaded comps, by its comp asset.
     pub(crate) fn the_project_id_of_each_loaded_comp_asset(
         &self,
         project: Uuid,
@@ -757,7 +757,7 @@ impl CompGraphTransactionExecutor<'_> {
             .collect()
     }
 
-    /// The running operations of the loaded stream `named` names, by its id or its asset, or of
+    /// The running operations of the loaded comp `named` names, by its id or its asset, or of
     /// the open project running the comp it names by its asset.
     pub(super) fn the_operations_running(&self, named: &str) -> Option<Arc<dyn RuntimeOperations>> {
         let listings = self.operations_on_the_loaded_projects.list_open_projects();
@@ -836,7 +836,7 @@ impl CompGraphTransactionExecutor<'_> {
     }
 }
 
-/// A run of one of a stream's graph generators, `(generator, fragment name, promoted settings)`,
+/// A run of one of a comp's graph generators, `(generator, fragment name, promoted settings)`,
 /// answering the fragment node it placed or the refusal.
 type GraphGeneratorRunOfTheComp<'stream> =
     dyn Fn(&str, Option<&str>, &Map<String, Value>) -> Result<Value, GraphRequestRefusal> + 'stream;
@@ -956,9 +956,9 @@ fn the_pin_type_of_an_output_port_in(
     }))
 }
 
-/// The fragment the stream fragment node `fragment_node` places for `held_comp`,
-/// `{"asset", "from"}`, in a stream of the project at `project_directory`, and the name the
-/// imported stream's file gives it.
+/// The fragment the comp fragment node `fragment_node` places for `held_comp`,
+/// `{"asset", "from"}`, in a comp of the project at `project_directory`, and the name the
+/// imported project's file gives it.
 fn the_fragment_an_imported_comp_places(
     project_directory: &std::path::Path,
     fragment_node: Uuid,
@@ -967,18 +967,18 @@ fn the_fragment_an_imported_comp_places(
     let from = held_comp["from"]
         .as_str()
         .and_then(|from| Uuid::parse_str(from).ok())
-        .ok_or("an imported stream names the project it is imported from under `from`")?;
+        .ok_or("an imported comp names the project it is imported from under `from`")?;
     let comp_asset = held_comp["asset"]
         .as_str()
         .and_then(|asset| Uuid::parse_str(asset).ok())
-        .ok_or("an imported stream names its stream asset under `asset`")?;
+        .ok_or("an imported comp names its comp asset under `asset`")?;
     let (_, comp_name) = the_comp_document_of_an_import(project_directory, from, comp_asset)?;
     let fragment =
         the_fragment_a_comp_fragment_places(project_directory, fragment_node, held_comp)?;
     Ok((fragment, comp_name))
 }
 
-/// A loaded stream whose live graph holds a stream fragment, beside that live graph.
+/// A loaded comp whose live graph holds a comp fragment, beside that live graph.
 pub(super) struct LoadedCompHoldingACompFragment {
     pub(super) project_id: String,
     pub(super) project_location: ProjectLocation,

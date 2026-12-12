@@ -374,14 +374,14 @@ impl GpuContext {
 
     pub(crate) fn free_every_unheld_shared_pool_entry_the_project_last_acquired(
         &self,
-        stream: crate::core::runtime::LoadedProjectTag,
+        project: crate::core::runtime::LoadedProjectTag,
     ) {
         let mut surface_ids_naming_the_projects_entries = self
             .texture_pool
-            .flag_every_slot_the_project_last_acquired(stream);
+            .flag_every_slot_the_project_last_acquired(project);
         surface_ids_naming_the_projects_entries.extend(
             self.pixel_buffer_pool_manager
-                .flag_every_slot_the_project_last_acquired(stream),
+                .flag_every_slot_the_project_last_acquired(project),
         );
         if let Some(check_out_leases) = SurfaceStore::check_out_lease_registry_of_the_engines_own(
             &self.engines_own_surface_store,
@@ -392,8 +392,8 @@ impl GpuContext {
             ) {
                 Ok(true) => {}
                 still_leased_or_unreadable => tracing::debug!(
-                    stream = %stream,
-                    "a checkout lease on a stopped stream's shared pool entries outlasted {:?} \
+                    project = %project,
+                    "a checkout lease on a stopped project's shared pool entries outlasted {:?} \
                      ({still_leased_or_unreadable:?}); those entries are freed once it is \
                      released",
                     LONGEST_A_STOPPING_PROJECT_WAITS_FOR_THE_CHECK_OUT_LEASES_ON_ITS_POOL_ENTRIES
@@ -405,7 +405,7 @@ impl GpuContext {
             pixel_buffer_pool_slots,
         } = self.free_every_unheld_shared_pool_entry_due_to_be_freed_waiting_for_its_gpu_work();
         tracing::debug!(
-            stream = %stream,
+            project = %project,
             destroyed_texture_pool_slot_count = texture_pool_slots,
             destroyed_pixel_buffer_pool_slot_count = pixel_buffer_pool_slots,
             "freed the shared pool entries a stopped project last acquired"

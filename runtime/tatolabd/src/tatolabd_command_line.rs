@@ -10,7 +10,7 @@
 #[command(
     name = "tatolabd",
     version,
-    about = "The machine's runtime: hosts every stream loaded into it over its local API, and \
+    about = "The machine's runtime: hosts every project loaded into it over its local API, and \
              re-loads the recorded ones at its start. Runs in the foreground until it is stopped by a \
              signal."
 )]

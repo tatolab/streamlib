@@ -42,7 +42,7 @@ async fn create_project_in(
 }
 
 /// `create_project` in a named directory writes a new project's files and loads its
-/// `comps/main.comp.json` under the folder's name, answering the stream's id before it
+/// `comps/main.comp.json` under the folder's name, answering the comp's id before it
 /// runs.
 #[tokio::test(flavor = "multi_thread")]
 async fn create_project_in_a_directory_writes_the_project_and_runs_its_project_under_the_folders_name()
@@ -62,7 +62,7 @@ async fn create_project_in_a_directory_writes_the_project_and_runs_its_project_u
 
     let project_id = queued["project_id"]
         .as_str()
-        .expect("the stream's id")
+        .expect("the project's id")
         .to_string();
     assert_eq!(
         queued,
@@ -241,7 +241,7 @@ async fn open_project_queues_an_open_followed_by_describe_project_action() {
 }
 
 /// A run canceled while the runtime's uv makes its venv answers `in_progress`, has uv
-/// killed and ends `canceled` with its stream never loaded; a second cancel is refused,
+/// killed and ends `canceled` with its project never loaded; a second cancel is refused,
 /// the action finished.
 #[tokio::test(flavor = "multi_thread")]
 async fn cancel_project_action_stops_a_running_venv_sync_and_the_action_ends_canceled() {
@@ -392,7 +392,7 @@ exit 1
         .as_array()
         .expect("the projects listed")
         .iter()
-        .map(|listed_project| listed_project["project_id"].as_str().expect("a stream id"))
+        .map(|listed_project| listed_project["project_id"].as_str().expect("a project id"))
         .collect();
     assert_eq!(
         listed_project_ids,
@@ -458,7 +458,7 @@ exit 1
         )
         .await,
     )
-    .expect("a stream preparing answers its graph from its document");
+    .expect("a comp preparing answers its graph from its document");
     assert_eq!(
         sorted_node_names_in(&read_while_preparing),
         ["source"],
@@ -479,7 +479,7 @@ exit 1
         )
         .await,
     )
-    .expect("an edit of a stream preparing applies to its document");
+    .expect("an edit of a comp preparing applies to its document");
     assert!(applied["commit"].is_string(), "{applied}");
     assert_eq!(
         sorted_node_names_in(&project.the_graph_document_of("main")),
@@ -505,11 +505,11 @@ exit 1
         .iter()
         .find(|listed_project| listed_project["project_id"] == main.as_str())
         .unwrap_or_else(|| panic!("the project is listed: {listed}"));
-    // The held uv exits failing, so the stream is loaded failed for its venv, its graph in the
-    // stream table.
+    // The held uv exits failing, so the comp is loaded failed for its venv, its graph in the
+    // project table.
     assert_eq!(
         listed_main["node_count"], 2,
-        "the stream loaded with the edit rather than being held from its document: {listed_main}"
+        "the comp loaded with the edit rather than being held from its document: {listed_main}"
     );
     let read_once_loaded = tool_answer(
         &tool_call_result(
@@ -519,7 +519,7 @@ exit 1
         )
         .await,
     )
-    .expect("the loaded stream answers its graph");
+    .expect("the loaded comp answers its graph");
     assert_eq!(
         sorted_node_names_in(&read_once_loaded),
         ["monitor", "source"],

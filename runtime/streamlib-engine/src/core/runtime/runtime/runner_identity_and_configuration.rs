@@ -36,7 +36,7 @@ impl Runner {
     }
 
     /// The name this machine is addressed by, the first part of
-    /// `<machine>/<stream id>/<node>/<port>`.
+    /// `<machine>/<project id>/<node>/<port>`.
     pub fn machine_name(&self) -> &MachineName {
         &self.engine_resources_shared_by_every_project.machine_name
     }

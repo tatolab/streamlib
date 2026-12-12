@@ -30,9 +30,9 @@ use crate::project_views::{
 /// The keys of a held comp's graph document a comp fragment places: its graph.
 const KEYS_OF_A_HELD_COMP_A_FRAGMENT_PLACES: [&str; 4] = ["nodes", "links", "groups", "studio"];
 
-/// The stream asset of each of `comp_documents` that another of them places, at any level, by
-/// a stream fragment naming no `from`: a stream of the same project, which runs only inside the
-/// streams placing it. A document that does not read places nothing.
+/// The comp asset of each of `comp_documents` that another of them places, at any level, by
+/// a comp fragment naming no `from`: a comp of the same project, which runs only inside the
+/// comps placing it. A document that does not read places nothing.
 pub fn comp_assets_another_comp_of_the_project_places(
     comp_documents: &[ProjectCompDocument],
 ) -> BTreeSet<Uuid> {
@@ -59,8 +59,8 @@ pub fn comp_assets_another_comp_of_the_project_places(
     placed_comp_assets
 }
 
-/// The stream asset of each stream of the same project `graph_document` places, at any level,
-/// by a stream fragment naming no `from`.
+/// The comp asset of each comp of the same project `graph_document` places, at any level,
+/// by a comp fragment naming no `from`.
 pub fn comp_assets_of_the_project_a_graph_document_places(
     graph_document: &Value,
 ) -> BTreeSet<Uuid> {
@@ -92,19 +92,19 @@ fn each_comp_of_the_project_the_level_places(level: &Value, placed: &mut BTreeSe
     }
 }
 
-/// `graph_document`, a stream of the project at `project_directory`, with each stream fragment
-/// it holds, `{"comp": {"asset", "from"?}}`, given the graph of the stream it names as its
+/// `graph_document`, a comp of the project at `project_directory`, with each comp fragment
+/// it holds, `{"comp": {"asset", "from"?}}`, given the graph of the comp it names as its
 /// `fragment`: read from this project, or from the import `from` names, as its document is on
 /// disk now, or as an edit staged it when `comp_documents_an_edit_staged` holds it, and
 /// resolved in turn. Each node and group the fragment places takes the UUID
 /// UUIDv5(fragment node's UUID, its own UUID), each asset reference into an import names
 /// that import with `from`, and each node type an import's own node code defines is led by the
-/// import's folder, `imports/<folder>/<module>:<qualname>`, so it is imported from there. Refused, naming each stream, when a stream holds itself, directly
-/// or through another stream, and when a held stream does not read. A node, at any level, that
+/// import's folder, `imports/<folder>/<module>:<qualname>`, so it is imported from there. Refused, naming each project, when a project holds itself, directly
+/// or through another project, and when a held project does not read. A node, at any level, that
 /// is typed `<project name>:<view folder>` or `<project uuid>:<view folder>` for a view the
-/// project or one of its imports brings takes that view's type. A link onto a stream fragment
-/// naming its port by the UUID of a `GraphInput` or `GraphOutput` node of the stream it places
-/// names the port that node declares, and is refused, naming the fragment, when that stream
+/// project or one of its imports brings takes that view's type. A link onto a comp fragment
+/// naming its port by the UUID of a `GraphInput` or `GraphOutput` node of the comp it places
+/// names the port that node declares, and is refused, naming the fragment, when that comp
 /// holds no such node.
 pub fn graph_document_as_its_project_reads_it(
     project_directory: &Path,
@@ -197,7 +197,7 @@ fn graph_document_with_each_comp_fragment_reference_resolved(
         projects_being_resolved.push(HeldCompBeingResolved {
             project,
             comp_asset,
-            named_as: format!("stream {comp_asset}"),
+            named_as: format!("comp {comp_asset}"),
         });
     }
     let context = ProjectHoldingTheReferences {
@@ -245,9 +245,9 @@ pub fn the_fragment_a_comp_fragment_places(
     )
 }
 
-/// The graph document and file name of the stream `comp_asset` of the import `from`, as the
-/// project at `project_directory` resolves it, each link onto a stream it places naming its
-/// port as that stream declares it.
+/// The graph document and file name of the comp `comp_asset` of the import `from`, as the
+/// project at `project_directory` resolves it, each link onto a comp it places naming its
+/// port as that project declares it.
 pub fn the_comp_document_of_an_import(
     project_directory: &Path,
     from: Uuid,
@@ -275,7 +275,7 @@ pub fn the_comp_document_of_an_import(
     Ok((document, comp_name))
 }
 
-/// The graph document and file name of the stream `comp_asset` of the import `from`, as its
+/// The graph document and file name of the comp `comp_asset` of the import `from`, as its
 /// file holds it.
 pub(crate) fn the_comp_document_of_an_import_as_its_file_holds_it(
     project_directory: &Path,
@@ -302,8 +302,8 @@ pub fn graph_document_holds_a_comp_fragment(level: &Value) -> bool {
         })
 }
 
-/// The graph document of each stream an edit has staged and not yet written, by the project
-/// holding it and its stream asset, beside the stream's name: a stream fragment placing one of
+/// The graph document of each comp an edit has staged and not yet written, by the project
+/// holding it and its comp asset, beside the comp's name: a comp fragment placing one of
 /// them places it as staged, not as its document is on disk.
 #[derive(Clone, Debug, Default)]
 pub struct CompDocumentsAnEditStaged {
@@ -317,7 +317,7 @@ struct CompDocumentAnEditStaged {
 }
 
 impl CompDocumentsAnEditStaged {
-    /// Hold `document`, the graph document of the stream `comp_name`, the stream asset
+    /// Hold `document`, the graph document of the comp `comp_name`, the comp asset
     /// `comp_asset` of the project `project`, as the edit staged it.
     pub fn stage(&mut self, project: Uuid, comp_asset: Uuid, comp_name: String, document: Value) {
         self.each_by_project_and_comp_asset.insert(
@@ -335,7 +335,7 @@ impl CompDocumentsAnEditStaged {
             .contains_key(&(project, comp_asset))
     }
 
-    /// The graph document and name of the stream asset `comp_asset` of the project `project`,
+    /// The graph document and name of the comp asset `comp_asset` of the project `project`,
     /// when the edit staged it.
     fn the_project_staged(&self, project: Uuid, comp_asset: Uuid) -> Option<(Value, String)> {
         self.each_by_project_and_comp_asset
@@ -344,9 +344,9 @@ impl CompDocumentsAnEditStaged {
     }
 }
 
-/// The project and stream asset of each stream `live_graph`, the live graph of a loaded stream
-/// of the project `project`, places at any depth, each fragment it places holding the streams
-/// that one places: a stream fragment naming `from` places a stream of that import.
+/// The project and comp asset of each comp `live_graph`, the live graph of a loaded comp
+/// of the project `project`, places at any depth, each fragment it places holding the comps
+/// that one places: a comp fragment naming `from` places a comp of that import.
 pub fn the_comps_a_live_graph_places(live_graph: &Value, project: Uuid) -> BTreeSet<(Uuid, Uuid)> {
     let mut placed = BTreeSet::new();
     each_project_the_live_level_places(live_graph, project, &mut placed);
@@ -400,10 +400,10 @@ struct HeldCompBeingResolved {
     named_as: String,
 }
 
-/// How the stream fragments of a level name the nodes and groups of the streams they place.
+/// How the comp fragments of a level name the nodes and groups of the comps they place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum HowTheLevelsPlacementsNameWhatTheyPlace {
-    /// Each under the UUID its placement gives it, so a stream placed twice shares no UUID.
+    /// Each under the UUID its placement gives it, so a comp placed twice shares no UUID.
     EachUnderItsPlacement,
     /// Each under its own UUID: the level is an open project's root, which places each of its
     /// comps once, and the project holds no node UUID twice.
@@ -437,7 +437,7 @@ fn resolve_each_comp_fragment_of_the_level(
                 .get("id")
                 .and_then(Value::as_str)
                 .and_then(|id| Uuid::parse_str(id).ok())
-                .ok_or("a stream fragment holds no UUID as its `id`")?;
+                .ok_or("a comp fragment holds no UUID as its `id`")?;
             let fragment = match node
                 .get(NODE_INPUT_VALUES_KEY)
                 .and_then(|input_values| input_values.get(COMP_NODE_HELD_COMP_CONFIG_KEY))
@@ -467,7 +467,7 @@ fn resolve_each_comp_fragment_of_the_level(
 
 /// Each link of `level` onto a comp fragment that names its port by the UUID of an interface
 /// node of the comp it places, named by the port that node declares in the fragment it
-/// places; refused when that stream holds no such interface node.
+/// places; refused when that comp holds no such interface node.
 fn each_link_onto_a_placed_comp_named_by_the_port_its_fragment_declares(
     level: &mut Map<String, Value>,
 ) -> Result<(), String> {
@@ -526,7 +526,7 @@ fn the_fragment_held_comp_places(
             from.as_str()
                 .and_then(|from| Uuid::parse_str(from).ok())
                 .ok_or_else(|| {
-                    format!("stream fragment {fragment_node}'s `from` is no project's UUID")
+                    format!("comp fragment {fragment_node}'s `from` is no project's UUID")
                 })?,
         ),
     };
@@ -630,7 +630,7 @@ impl ProjectHoldingTheReferences<'_> {
 /// Lead each node type of `level`, at every level of a graph generator's stored output it holds,
 /// with `import_folder` where the import at `import_directory` holds its module's top-level
 /// package or file. A comp fragment's own nodes are left alone: they were named when it was
-/// placed, from the project holding its stream.
+/// placed, from the project holding its comp.
 fn each_node_type_the_imports_own_code_defines_led_by_its_folder(
     level: &mut Map<String, Value>,
     import_directory: &Path,
@@ -695,12 +695,7 @@ fn read_the_held_comp(
         .map_err(|refusal| refusal.to_string())?
         .into_iter()
         .find(|comp_document| comp_document.comp_asset(project) == comp_asset)
-        .ok_or_else(|| {
-            format!(
-                "{} holds no stream {comp_asset}",
-                project_directory.display()
-            )
-        })?;
+        .ok_or_else(|| format!("{} holds no comp {comp_asset}", project_directory.display()))?;
     let bytes = comp_document
         .bytes
         .as_ref()

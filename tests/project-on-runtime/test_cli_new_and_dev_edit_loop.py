@@ -56,7 +56,7 @@ pytestmark = pytest.mark.requires_gpu
 # state proves less than its length suggests: a per-frame defect can need ~280
 # delivered frames, nine seconds of them, before it appears at all.
 SCAFFOLD_OBSERVATION_WINDOW_SECONDS = 12.0
-# The save has to land on a stream that is already running, not one still booting.
+# The save has to land on a project that is already running, not one still booting.
 SECONDS_OF_LIVE_VIDEO_BEFORE_THE_BAD_SAVE_LANDS = SCAFFOLD_OBSERVATION_WINDOW_SECONDS / 2
 # The source writes at 30fps, 360 frames in 12.0s. The floor keeps a third of
 # that, well above a slideshow, so it fails on a regression and not on a slow
@@ -109,7 +109,7 @@ def await_dev_printed(dev: TatolabRunOrDevOnTheRuntime, text: str, *, timeout: f
 
 
 def the_first_projects_output(tatolabd: TatolabdUnderTest, project_id: str) -> str:
-    """`tatolabd`'s standard error through the first stop of the stream `project_id`."""
+    """`tatolabd`'s standard error through the first stop of the project `project_id`."""
     the_first_projects_stop = tatolabd.await_stderr_containing(
         the_project_stopped_log_line(project_id), timeout=CLEAN_EXIT_TIMEOUT_SECONDS
     )
@@ -128,7 +128,7 @@ def frames_written_on_a_port_while_a_viewer_holds_it(
     `seconds_held`, as Tato Studio's viewer does, read off `graph` before the viewer
     lets go.
 
-    A port is written only once something reads it, so a stream that links nothing
+    A port is written only once something reads it, so a project that links nothing
     publishes nothing until a viewer opens it."""
     tatolab_mcp = StdioServerParameters(
         command=str(runtime_unit.tatolab_executable),
@@ -176,7 +176,7 @@ def test_the_scaffolded_app_reaches_a_running_graph(
 
     Run exactly as scaffolded: `new` has the runtime write the starter, one test
     pattern source, and open it, which plays it. A
-    listed stream alone proves almost nothing here: it is listed whether or not
+    listed project alone proves almost nothing here: it is listed whether or not
     the source ever writes, so the assertion that carries this test is the count
     of frames the source wrote on `video` while a viewer read it, which catches a
     source that is correct but so slow the first minute is a slideshow.
@@ -188,7 +188,7 @@ def test_the_scaffolded_app_reaches_a_running_graph(
     project_id = project_id_of_the_project(app_directory)
     live_graph = local_api.await_every_node_running(project=project_id)
     assert live_graph["project_id"] == project_id, (
-        f"the runtime must render the stream it was loaded as; graph was {live_graph}"
+        f"the runtime must render the comp it was loaded as; graph was {live_graph}"
     )
     assert [graph_node["name"] for graph_node in live_graph["nodes"]] == [
         STARTER_SOURCE_NODE_NAME
@@ -378,7 +378,7 @@ def test_the_edit_loop_survives_a_bad_save_and_runs_a_good_one(
     assert any(
         ENGINE_GRACEFUL_STOP_LOG_LINE in stderr_line
         for stderr_line in stderr_lines[: engine_started_line_indices[1]]
-    ), "the stream the bad save failed did not stop gracefully before the edited one started"
+    ), "the project the bad save failed did not stop gracefully before the edited one started"
     node_ids_after_the_good_save = node_ids_of(
         local_api.await_every_node_running(project=project_id)
     )

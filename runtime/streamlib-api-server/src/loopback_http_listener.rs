@@ -277,7 +277,7 @@ pub(crate) mod tests {
             "/mcp",
             "/health",
             "/control",
-            "/control/stream",
+            "/control/project",
         ] {
             assert_eq!(
                 http_get_naming_the_host(served.bound_address(), &host, path)

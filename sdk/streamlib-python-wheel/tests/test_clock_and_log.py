@@ -5,7 +5,7 @@
 
 `monotonic_now_ns` and `start_monotonic_timer` are pure kernel-facing calls,
 so none of this needs a GPU. What `tatolab.sdk` declares about them, and
-where `log.*` sends its records, is the stream suite's
+where `log.*` sends its records, is the project suite's
 (`sdk/tatolab-sdk/tests/test_clock_and_log.py`).
 """
 
@@ -62,7 +62,7 @@ def test_a_timer_is_started_by_a_function_that_builds_the_native_timer():
 
 
 def test_the_runtime_exports_exactly_one_name_for_the_monotonic_clock():
-    """The native module's half of the one-clock rule the stream suite holds
+    """The native module's half of the one-clock rule the project suite holds
     `tatolab.sdk` to.
     """
     assert {name for name in dir(_engine) if name.endswith("_now_ns")} == {

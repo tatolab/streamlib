@@ -26,7 +26,7 @@ const GRAPH_INPUT_KEPT_VALUE_STORE_KEY: &str = "value";
 
 /// One comp's project's store, where the live values of its `kept` inputs are mirrored. A
 /// store that does not open, read or take a write is logged and leaves the live value as set:
-/// it lives on while the stream runs and is gone after a restart.
+/// it lives on while the project runs and is gone after a restart.
 #[derive(Debug)]
 pub(crate) struct LiveInputValuesKeptInTheProjectStore {
     project_stores: Arc<ProjectStoresOpenInThisRuntime>,

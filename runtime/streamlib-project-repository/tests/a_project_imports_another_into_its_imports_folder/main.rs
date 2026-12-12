@@ -31,7 +31,7 @@ fn a_person() -> ProjectTransactionAuthor {
 /// A project of one comp, `comps/main.comp.json`.
 struct ProjectWithOneComp {
     repository: ProjectRepository,
-    stream: Uuid,
+    comp_asset: Uuid,
 }
 
 impl ProjectWithOneComp {
@@ -43,19 +43,19 @@ impl ProjectWithOneComp {
             &ProjectTransactionAuthor::the_runtime(),
         )
         .unwrap();
-        let stream = Uuid::new_v4();
+        let comp_asset = Uuid::new_v4();
         create_directory_and_its_missing_parents_at_the_process_umask(
             project_directory.join("comps"),
         )
         .unwrap();
         std::fs::write(
             project_directory.join("comps/main.comp.json"),
-            json!({ "asset": stream, "nodes": [], "links": [] }).to_string(),
+            json!({ "asset": comp_asset, "nodes": [], "links": [] }).to_string(),
         )
         .unwrap();
         Self {
             repository: ProjectRepository::open(&project_directory).unwrap(),
-            stream,
+            comp_asset,
         }
     }
 
@@ -78,7 +78,7 @@ impl ProjectWithOneComp {
                 None,
                 Vec::new(),
                 vec![ProjectOperation::CompGraph(GraphOperationOnAComp {
-                    comp: self.stream,
+                    comp: self.comp_asset,
                     graph_operation: CompGraphOperation::AddNode {
                         node: CompGraphDocumentNode {
                             id: node,
@@ -236,7 +236,7 @@ impl CellImportingArm {
         self.cell.add_a_node(
             "arm",
             COMP_NODE_TYPE,
-            json!({ "comp": { "asset": self.arm.stream, "from": self.arm.project() } }),
+            json!({ "comp": { "asset": self.arm.comp_asset, "from": self.arm.project() } }),
         )
     }
 }

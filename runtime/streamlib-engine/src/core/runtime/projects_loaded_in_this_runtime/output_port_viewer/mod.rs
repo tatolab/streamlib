@@ -4,7 +4,7 @@
 //! A viewer's read of any output port on the machine: the runtime holds the
 //! port's channel open and hands the viewer what it needs to subscribe to the
 //! channel's reserved slot from its own process, reading the latest message
-//! the port's node wrote without changing the stream's graph.
+//! the port's node wrote without changing the comp's graph.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -77,8 +77,8 @@ fn the_source_wiring_its_answer_says(
 /// What a viewer needs to read an output port's channel from its own process.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutputPortViewerChannelHandOff {
-    /// The stream the port belongs to.
-    pub stream: String,
+    /// The id of the project the port belongs to.
+    pub project: String,
     /// The UUID of the node the port belongs to, as the stream's graph lists it under `id`.
     pub node_id: String,
     /// The name of the node the port belongs to: its label, not its identity.
@@ -197,7 +197,7 @@ impl OutputPortViewerHeldOpen {
 }
 
 impl LoadedProjectInThisRuntime {
-    /// Hold output port `port_name` of the node whose UUID is `node_id`, as the stream's graph
+    /// Hold output port `port_name` of the node whose UUID is `node_id`, as the comp's graph
     /// lists it under `id`, open for a viewer and
     /// say how to subscribe to its channel's reserved slot. The graph is not
     /// changed, save that a shader node fused into another's island leaves it while the viewer
@@ -274,7 +274,7 @@ impl LoadedProjectInThisRuntime {
                     })?;
                 Ok::<_, Error>(OutputPortViewerHeldOpen {
                     hand_off: OutputPortViewerChannelHandOff {
-                        stream: project_id,
+                        project: project_id,
                         node_id,
                         node_name,
                         port: port_name,
@@ -337,7 +337,7 @@ impl LoadedProjectInThisRuntime {
             })?;
         Err(Error::Link(format!(
             "port `{}` of node `{}` ({}) of the project `{}` opens no viewer: {refusal}",
-            hand_off.port, hand_off.node_id, hand_off.node_name, hand_off.stream
+            hand_off.port, hand_off.node_id, hand_off.node_name, hand_off.project
         )))
     }
 }

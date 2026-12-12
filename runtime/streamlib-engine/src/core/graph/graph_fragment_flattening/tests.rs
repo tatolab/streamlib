@@ -707,15 +707,15 @@ fn a_placed_comp_renders_its_comp_setting_as_an_input_reading_the_asset_it_place
         .map(|input| input.name.as_str())
         .collect();
     assert_eq!(input_names, ["comp", "video"]);
-    let stream = &placed.ports.inputs[0];
+    let project = &placed.ports.inputs[0];
     assert_eq!(
-        stream.pin.as_ref().map(|pin| &pin.pin_type),
+        project.pin.as_ref().map(|pin| &pin.pin_type),
         Some(&crate::core::descriptors::PinType::Asset {
             media: vec![crate::core::descriptors::ProjectAssetMedia::Comp],
         })
     );
     assert_eq!(
-        stream
+        project
             .value_read
             .as_ref()
             .and_then(|read| read.value.clone()),
@@ -727,7 +727,7 @@ fn a_placed_comp_renders_its_comp_setting_as_an_input_reading_the_asset_it_place
     );
 }
 
-/// `look` as a placed stream whose own `GraphInput` declares its Input as `input_port`.
+/// `look` as a placed comp whose own `GraphInput` declares its Input as `input_port`.
 fn a_placed_look_whose_input_is_named(input_port: &str) -> serde_json::Value {
     let mut graph = a_camera_through_look_holding_soft_into_a_display();
     graph["nodes"][1]["type"] = serde_json::json!(COMP_NODE_TYPE);
@@ -745,7 +745,7 @@ fn a_placed_look_whose_input_is_named(input_port: &str) -> serde_json::Value {
 fn a_placed_comp_whose_input_is_named_like_its_comp_setting_is_refused_naming_both() {
     for input_port in ["comp", "Comp"] {
         let refusal = flattened(a_placed_look_whose_input_is_named(input_port))
-            .expect_err("an Input named like the placed stream's setting is refused")
+            .expect_err("an Input named like the placed comp's setting is refused")
             .to_string();
         for named in [
             "placed comp `look`".to_string(),

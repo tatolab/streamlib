@@ -6,7 +6,7 @@ use crate::comp_fragment_references::each_view_placed_by_its_folder_placed_by_it
 use crate::project_file::OcioName;
 
 impl ProjectRepository {
-    /// Every asset, ordered by UUID: each sidecar's, and each stream's, read from its graph
+    /// Every asset, ordered by UUID: each sidecar's, and each comp's, read from its graph
     /// document as it is on disk now.
     pub fn assets(&self) -> Result<Vec<ProjectAsset>, ProjectRepositoryRefusal> {
         Ok(self.every_asset()?.into_values().collect())
@@ -35,12 +35,12 @@ impl ProjectRepository {
                 | ProjectAssetOperation::ReplaceAssetContent { asset, .. },
             )) => self.asset(*asset),
             Some(ProjectOperation::CompDocument(
-                ProjectCompDocumentOperation::CreateCompDocument { comp: stream, .. }
-                | ProjectCompDocumentOperation::SetCompDisplayName { comp: stream, .. },
-            )) => self.asset(*stream),
+                ProjectCompDocumentOperation::CreateCompDocument { comp: the_comp, .. }
+                | ProjectCompDocumentOperation::SetCompDisplayName { comp: the_comp, .. },
+            )) => self.asset(*the_comp),
             Some(ProjectOperation::CompDocument(
                 ProjectCompDocumentOperation::DeleteCompDocument {
-                    comp: stream,
+                    comp: the_comp,
                     path,
                     document,
                 },
@@ -52,7 +52,7 @@ impl ProjectRepository {
                     })?
                     .canonical_bytes()?;
                 Ok(ProjectAsset {
-                    asset: *stream,
+                    asset: *the_comp,
                     kind: ProjectAssetKind::Comp,
                     content_sha256: content_sha256_of(&bytes),
                     content_byte_len: bytes.len() as u64,
@@ -248,9 +248,9 @@ impl ProjectRepository {
                     apply_operation_to_assets(&mut staged_assets, asset_operation);
                 }
                 ProjectOperation::CompDocument(
-                    ProjectCompDocumentOperation::DeleteCompDocument { comp: stream, .. },
+                    ProjectCompDocumentOperation::DeleteCompDocument { comp: the_comp, .. },
                 ) => {
-                    staged_assets.remove(stream);
+                    staged_assets.remove(the_comp);
                 }
                 _ => {}
             }
@@ -265,17 +265,17 @@ impl ProjectRepository {
 
     /// The graph document of the stream asset `stream`, as it is on disk now, each node placing a
     /// view by its project's name read as placing it by the view's type, and each link onto a
-    /// port of a placed stream naming the port as the stream declares it now.
+    /// port of a placed comp naming the port as the comp declares it now.
     pub fn comp_graph_document(
         &self,
-        stream: Uuid,
+        the_comp: Uuid,
     ) -> Result<CompGraphDocument, ProjectRepositoryRefusal> {
         let project_file = self.project_file();
-        if stream == project_file.project {
+        if the_comp == project_file.project {
             let root = crate::ProjectCompDocument::project_root(
                 project_file,
                 &self.project_directory,
-                &crate::the_top_level_comp_documents(&self.project_directory, stream)?,
+                &crate::the_top_level_comp_documents(&self.project_directory, the_comp)?,
             );
             let bytes = root
                 .bytes
@@ -287,19 +287,19 @@ impl ProjectRepository {
                 }
             });
         }
-        self.read_comp_graph_document(&self.every_asset()?, stream)
+        self.read_comp_graph_document(&self.every_asset()?, the_comp)
             .map(|(_, document)| document)
     }
 
     pub(super) fn read_comp_graph_document(
         &self,
         assets: &BTreeMap<Uuid, ProjectAsset>,
-        stream: Uuid,
+        the_comp: Uuid,
     ) -> Result<(ProjectRelativeAssetPath, CompGraphDocument), ProjectRepositoryRefusal> {
         let comp_asset = assets
-            .get(&stream)
+            .get(&the_comp)
             .filter(|asset| asset.kind == ProjectAssetKind::Comp)
-            .ok_or(ProjectRepositoryRefusal::NoSuchProject(stream))?;
+            .ok_or(ProjectRepositoryRefusal::NoSuchProject(the_comp))?;
         let bytes = std::fs::read(comp_asset.path.on_disk_under(&self.project_directory))?;
         let mut document = CompGraphDocument::from_bytes(&bytes).map_err(|why| {
             ProjectRepositoryRefusal::GraphDocumentUnreadable {
@@ -452,13 +452,13 @@ impl ProjectRepository {
                     apply_operation_to_assets(&mut staged_assets, asset_operation);
                 }
                 ProjectOperation::CompGraph(GraphOperationOnAComp {
-                    comp: stream,
+                    comp: the_comp,
                     graph_operation,
                 }) => {
-                    let staged_document = match staged_documents.entry(*stream) {
+                    let staged_document = match staged_documents.entry(*the_comp) {
                         Entry::Occupied(staged) => staged.into_mut(),
                         Entry::Vacant(unstaged) => unstaged
-                            .insert(self.read_comp_graph_document(&staged_assets, *stream)?.1),
+                            .insert(self.read_comp_graph_document(&staged_assets, *the_comp)?.1),
                     };
                     for (node, input_values) in graph_operation.input_values_it_sets() {
                         refuse_input_values_referencing_an_asset_the_project_does_not_hold(
@@ -469,9 +469,10 @@ impl ProjectRepository {
                     }
                     staged_document.apply(graph_operation).map_err(|why| {
                         ProjectRepositoryRefusal::GraphOperationRefused {
-                            path: staged_assets
-                                .get(stream)
-                                .map_or_else(|| stream.to_string(), |asset| asset.path.to_string()),
+                            path: staged_assets.get(the_comp).map_or_else(
+                                || the_comp.to_string(),
+                                |asset| asset.path.to_string(),
+                            ),
                             why,
                         }
                     })?;

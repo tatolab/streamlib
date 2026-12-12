@@ -52,8 +52,8 @@ pub(in crate::core::runtime) use live_graph_edits::{
 };
 
 /// A loaded project's process-unique tag: non-zero, never reused in one
-/// process, so it tells two streams apart where several runtimes each load a
-/// stream of the same name.
+/// process, so it tells two projects apart where several runtimes each load a
+/// project of the same name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct LoadedProjectTag(NonZeroU32);
@@ -72,7 +72,7 @@ impl LoadedProjectTag {
             .map(Self)
             .ok_or_else(|| {
                 Error::Runtime(
-                    "no stream can be loaded: every loaded-stream tag of this process has been \
+                    "no project can be loaded: every loaded-project tag of this process has been \
                      handed out"
                         .to_string(),
                 )
@@ -97,7 +97,7 @@ impl std::fmt::Display for LoadedProjectTag {
     }
 }
 
-/// One stream loaded in a [`Runner`](crate::core::runtime::Runner): its own graph and
+/// One comp loaded in a [`Runner`](crate::core::runtime::Runner): its own graph and
 /// compiler, status, graph-change listener, runtime context, node types,
 /// shutdown and log, under the engine's shared resources.
 pub struct LoadedProjectInThisRuntime {
@@ -116,7 +116,7 @@ pub struct LoadedProjectInThisRuntime {
     pub(crate) node_interpreter_launch_record: Arc<NodeInterpreterLaunchRecordOfOneProject>,
     node_types_this_project_resolves: Arc<NodeTypesOneProjectResolves>,
     /// The fragment, variable and interface nodes, and what they resolved to, of the
-    /// graph this stream runs, so `graph` renders them as drawn.
+    /// graph this comp runs, so `graph` renders them as drawn.
     pub(in crate::core::runtime) graph_only_nodes_as_drawn: Mutex<GraphOnlyNodesAsDrawn>,
     /// Held by the one writer whose graph edits are open on this stream, from the moment they
     /// open until they close, so two writers' edits never interleave in one commit.
@@ -165,13 +165,13 @@ pub struct LoadedProjectInThisRuntime {
     /// change of it and the start that applies it to the clock it starts on.
     project_time_held: Mutex<bool>,
     /// The task that hands each node what a Value wire into one of its settings carried, or
-    /// the setting's own value once its wire is taken off, while the stream is started.
+    /// the setting's own value once its wire is taken off, while the project is started.
     pub(in crate::core::runtime) hand_over_of_what_wires_into_settings_carry:
         Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
-/// What a loaded stream is keyed by and shown as: its id, its display name,
-/// and the project and stream asset it is.
+/// What a loaded project is keyed by and shown as: its id, its display name,
+/// and the project and comp asset it is.
 pub(crate) struct LoadedProjectNaming {
     pub(crate) project_id: String,
     pub(crate) display_name: String,
@@ -230,7 +230,7 @@ impl LoadedProjectOutOfTheTableUntilItsEndIsRecorded {
     }
 }
 
-/// How a loaded stream ended.
+/// How a loaded project ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum HowALoadedStreamEnded {
@@ -396,7 +396,7 @@ impl LoadedProjectInThisRuntime {
         *self.display_name.write() = display_name;
     }
 
-    /// The project and stream asset the stream is.
+    /// The project and comp asset the comp is.
     pub fn project_location(&self) -> &ProjectLocation {
         &self.project_location
     }
@@ -475,7 +475,7 @@ impl LoadedProjectInThisRuntime {
             .teardown_progress_note
     }
 
-    /// The owner every surface this stream registers with the engine's
+    /// The owner every surface this project registers with the engine's
     /// surface-sharing service is registered and released under.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn surface_owner_key(&self) -> String {

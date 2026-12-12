@@ -136,7 +136,7 @@ pub(crate) fn the_function_node_pool_descriptor(
 
 /// Whether `link_id` carries an island into a reader that cannot evaluate it:
 /// one that runs in the app process, which runs no node code, a shader node,
-/// which the stream's shader evaluator runs with no node code, or a class
+/// which the project's shader evaluator runs with no node code, or a class
 /// driven manually, whose native half reads without the Python interpreter's
 /// lock, fed an island that runs a node as Python; or into a setting its
 /// reader reads at setup, which the engine reads in the reader's place.

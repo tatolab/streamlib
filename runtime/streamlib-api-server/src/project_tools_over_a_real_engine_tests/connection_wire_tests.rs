@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A wire from a node's connection output into another node's connection input, over a real
-//! engine: the stream runs it as the reference it brings, `graph` renders the wire as drawn and
+//! engine: the comp runs it as the reference it brings, `graph` renders the wire as drawn and
 //! the reference beside it, and a live disconnect and connect of it take the reference out and
 //! put it back.
 
@@ -94,7 +94,7 @@ async fn a_connection_wire_runs_as_its_reference_and_a_live_disconnect_and_conne
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
     let project = a_project_whose_track_is_wired_to_its_relay();
     let project_id = engine.a_comp_loaded_from_its_graph_document(&project, "main");
-    let stream = json!(project.comp_asset_of("main"));
+    let comp = json!(project.comp_asset_of("main"));
     let live = engine.the_live_graph_of(&project_id);
     assert_eq!(links_by_node_name_in(&live), [THE_WIRE], "{live}");
     assert_eq!(
@@ -104,7 +104,7 @@ async fn a_connection_wire_runs_as_its_reference_and_a_live_disconnect_and_conne
     );
 
     let the_wire = json!({
-        "comp": stream,
+        "comp": comp,
         "source": { "node": RELAY_UUID, "port": "connection" },
         "target": { "node": TRACK_UUID, "port": "relay" },
         "author": an_agent_named("alice"),

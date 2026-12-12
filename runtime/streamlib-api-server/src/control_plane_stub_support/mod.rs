@@ -398,9 +398,9 @@ pub(crate) fn the_stub_machines_audio_capture_devices()
 }
 
 /// The one project a stub runtime loads: the stub itself.
-pub(crate) const STUB_PROJECT_ID: &str = "stub-stream";
+pub(crate) const STUB_PROJECT_ID: &str = "stub-project";
 
-/// The stream asset the stub's one stream runs.
+/// The comp asset the stub's one comp runs.
 pub(crate) const STUB_COMP_ASSET: ::uuid::Uuid =
     ::uuid::Uuid::from_u128(0x57ab_0000_0000_0000_0000_0000_0001);
 

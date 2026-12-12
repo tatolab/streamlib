@@ -4,7 +4,7 @@
 """`AccentAtTheMoment`, the sample's own conversion from a Boolean into a String that reads the
 stream's time.
 
-It states that it converts, but its body takes the stream's time, which no stream gives when a
+It states that it converts, but its body takes the project's time, which no project gives when a
 Graph Input is retyped with no project started: a Graph Input saving a Boolean that is retyped
 to a String gives way to the String's default, and the retype's answer says why.
 """

@@ -2,7 +2,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 #
-# Sourced by the fixture drivers: the runtime unit a fixture stream runs on,
+# Sourced by the fixture drivers: the runtime unit a fixture project runs on,
 # the venv its graph is built in, the runtime a fixture starts and stops itself, the
 # runtime unit's `tatolab` verbs that load and observe a stream, the stream runs
 # a driver starts and stops, the `moq-relay` a stream's gateway nodes send to,
@@ -25,7 +25,7 @@
 # runtime without touching it. The devices are the machine's
 # either way: an exclusive one (a camera, a microphone, a speaker) still takes
 # one run at a time. It writes each stream it runs as a project
-# of one stream, loads it with `tatolab open --dir`, addresses it by the stream
+# of one project, loads it with `tatolab open --dir`, addresses it by the project
 # id the runtime gives it, and removes the project and then stops the runtime.
 #
 # The fixture venv is `<this directory>/.venv`, which a fixture project's
@@ -61,7 +61,7 @@ the_runtime_unit_runs_under_a_test_machine_root() {
 # machine runtime's 4446. Override it when another session's runtime holds it.
 FIXTURE_TEST_LOOPBACK_HTTP_PORT="${STREAMLIB_FIXTURE_TEST_LOOPBACK_HTTP_PORT:-14446}"
 
-# Exits 77, naming what is missing, unless the runtime unit can start a stream.
+# Exits 77, naming what is missing, unless the runtime unit can start a project.
 require_the_runtime_unit() {
     local runtime_unit_member
     for runtime_unit_member in "$TATOLAB_EXECUTABLE" "$TATOLABD_EXECUTABLE"; do
@@ -254,7 +254,7 @@ TATOLAB_READ_TRACK_EXECUTABLE="$FIXTURE_REPOSITORY_ROOT/target/release/tatolab-r
 
 # Builds `tatolab-read-track` from this checkout, exiting 1 when it does not
 # build. A development tool, never in the runtime unit. Once built, it says so
-# in the environment, so a driver it calls while a stream runs builds nothing.
+# in the environment, so a driver it calls while a project runs builds nothing.
 require_tatolab_read_track() {
     [ "${TATOLAB_READ_TRACK_IS_BUILT:-}" = 1 ] && return 0
     if ! (cd "$FIXTURE_REPOSITORY_ROOT" \
@@ -314,7 +314,7 @@ FIXTURE_RUNTIME_EXIT_STATUS=""
 #
 # Its state directory sits under <state home>: XDG_STATE_HOME names it on
 # Linux, and HOME on macOS, where the state directory is `$HOME/Library/
-# Application Support/Tatolab`. So it re-loads none of this user's recorded streams
+# Application Support/Tatolab`. So it re-loads none of this user's recorded projects
 # and leaves its own log beside the fixture's evidence. From a plain unit, the
 # runtime directory and the lock read neither variable, so the local API socket
 # stays where `tatolab` looks, and it takes the machine's real runtime lock:
@@ -454,7 +454,7 @@ sys.exit(0 if nodes and all(
 '
 }
 
-# Polls until the stream <stream id> is running, for up to <seconds> (default
+# Polls until the project <project id> is running, for up to <seconds> (default
 # 60). Returns 1 when the budget runs out first.
 wait_until_the_project_is_running() {
     local project_id="$1" answer_budget_seconds="${2:-60}"
@@ -498,9 +498,9 @@ print(streams[0]["stream"])
 '
 }
 
-# Polls until the runtime a Rust rig serves holds exactly one stream and that
-# stream is running, while <rig pid> lives, for up to <seconds> (default 30),
-# and prints that stream's name. Returns 1 when the pid ends or the budget runs
+# Polls until the runtime a Rust rig serves holds exactly one project and that
+# project is running, while <rig pid> lives, for up to <seconds> (default 30),
+# and prints that project's name. Returns 1 when the pid ends or the budget runs
 # out first.
 name_of_the_project_a_rig_serves_once_it_runs() {
     local rig_pid="$1" answer_budget_seconds="${2:-30}" served_comp_name
@@ -632,7 +632,7 @@ graph_document = {
 ' "$module_directory" "$module_name" "$graph_function" "$project_directory" "$comp_name"
 }
 
-# Prints the stream asset UUID the one graph document of the project at
+# Prints the comp asset UUID the one graph document of the project at
 # <project directory> holds.
 comp_asset_of_the_fixture_project() {
     "$FIXTURE_PYTHON" -c '
@@ -644,8 +644,8 @@ print(json.loads(graph_documents[0].read_text())["asset"])
 ' "$1"
 }
 
-# Prints the stream id the runtime gave the stream asset <stream asset>, read
-# off the ID and ASSET columns of `tatolab streams`; fails when it lists none.
+# Prints the comp id the runtime gave the comp asset <comp asset>, read
+# off the ID and ASSET columns of `tatolab comps`; fails when it lists none.
 project_id_the_runtime_gave_the_comp_asset() {
     "$TATOLAB_EXECUTABLE" streams 2>/dev/null \
         | awk -v comp_asset="$1" '$NF == comp_asset { print $1; found = 1; exit } END { exit !found }'
@@ -659,7 +659,7 @@ FIXTURE_PROJECT_REMOVAL_TIMED_OUT=0
 # its output in <run log>, and returns once the runtime lists its project and
 # that project runs, the project id the runtime gave it in FIXTURE_PROJECT_ID;
 # 1 when the load is refused or the project has not run within 60 s, with the
-# runtime's stream listing and the project's log appended to <run log>.
+# runtime's comp listing and the project's log appended to <run log>.
 start_the_fixture_project() {
     local project_directory="$1" run_log_file="$2" comp_asset
     FIXTURE_PROJECT_ID=""

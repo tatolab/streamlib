@@ -118,8 +118,8 @@ impl SharedPoolEntryFreeingRecord {
     }
 
     /// Whether `stream` is the stream that last acquired the entry.
-    pub(crate) fn was_last_acquired_by(&self, stream: LoadedProjectTag) -> bool {
-        self.project_that_last_acquired_the_entry == Some(stream)
+    pub(crate) fn was_last_acquired_by(&self, project: LoadedProjectTag) -> bool {
+        self.project_that_last_acquired_the_entry == Some(project)
     }
 }
 

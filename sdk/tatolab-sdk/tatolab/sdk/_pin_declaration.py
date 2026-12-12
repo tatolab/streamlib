@@ -693,7 +693,7 @@ class _PinReading:
                     words_refusing_a_bundle_only_a_pin_carries(
                         self._pin_named, self._pin_name, self._form, written_type, bundle
                     ),
-                    "field_typed_as_a_project" if self._form == "field" else "pin_type_not_read_yet",
+                    "field_typed_as_a_stream" if self._form == "field" else "pin_type_not_read_yet",
                 )
             return bundle
         module_declared = the_pin_type_of_a_module_declared_type(written_type, pin_named=self._pin_named, read_where_a_connection_goes=not as_an_element and self._member_of is None and (self._form, self._direction) in (("field", "input"), ("pin", "output")), refusal=self._refusal)  # pyright: ignore[reportArgumentType]
@@ -759,7 +759,7 @@ class _PinReading:
                 f"{self._pin_named} is a field typed `{row.python_forms[0]}`, a {row.label}, "
                 f"which holds no stored value, so only a pin carries it. To fix: "
                 f"`{self._pin_name}: InputPin[{row.python_forms[0]}]`.",
-                "field_typed_as_a_project",
+                "field_typed_as_a_stream",
             )
         return self._refusal(
             words_refusing_a_function_pin_of(

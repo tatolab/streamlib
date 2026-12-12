@@ -30,12 +30,12 @@ fn a_started_project_of_a_node_pacing_itself(
     let node_type = the_node_type_pacing_itself();
     forget_what_the_node_pacing_itself_did();
     let played = a_project_of_one_node(project_directory, node_type, Value::Null);
-    start(&played.stream);
+    start(&played.project);
     played
 }
 
 fn set_the_gain(played: &AProjectOfOneNode, gain: i32) {
-    set_the_input(&played.stream, played.node, "gain", json!(gain));
+    set_the_input(&played.project, played.node, "gain", json!(gain));
 }
 
 /// What the node did once `settled` holds of it, or when the wait runs out.
@@ -70,11 +70,11 @@ fn a_value_set_while_the_project_plays_replaces_the_publishing_and_runs_the_body
     );
     assert_eq!(after.bodies_run, 1, "the body runs once: {after:?}");
     played
-        .stream
+        .project
         .wait_until_every_node_is_running(Duration::from_secs(1))
         .expect("the node keeps running");
 
-    played.stream.stop().expect("the stream stops");
+    played.project.stop().expect("the project stops");
     let stopped = what_the_node_did_once_it_holds(|did| did.gains_closed == [1, 5]);
     assert_eq!(stopped.gains_closed, [1, 5], "{stopped:?}");
 }
@@ -83,10 +83,10 @@ fn a_value_set_while_the_project_plays_replaces_the_publishing_and_runs_the_body
 /// the set has not returned within `A_SET_RETURNS_WITHIN`, rather than waiting on it forever.
 fn set_the_gain_or_fail_if_it_waits(played: &AProjectOfOneNode, gain: i32) {
     let (returned, set_returned) = std::sync::mpsc::channel();
-    let stream = std::sync::Arc::clone(&played.stream);
+    let project = std::sync::Arc::clone(&played.project);
     let node = played.node;
     std::thread::spawn(move || {
-        set_the_input(&stream, node, "gain", json!(gain));
+        set_the_input(&project, node, "gain", json!(gain));
         let _ = returned.send(());
     });
     assert!(
@@ -118,7 +118,7 @@ fn a_set_never_waits_on_a_build_of_a_node_pacing_itself() {
 
     set_the_gain_or_fail_if_it_waits(&played, 9);
     played
-        .stream
+        .project
         .wait_until_every_node_is_running(Duration::from_secs(1))
         .expect("the node keeps running while its build is held");
     let while_held = what_the_node_pacing_itself_did();

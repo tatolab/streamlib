@@ -102,7 +102,7 @@ pub(in crate::core::runtime) async fn connect_impl(
     let LiveGraphChangeOnOneComp {
         compiler,
         live,
-        stream,
+        project,
         held_for_one_commit,
         one_input_value_change_at_a_time,
     } = live_graph_change;
@@ -123,7 +123,7 @@ pub(in crate::core::runtime) async fn connect_impl(
         set_aside @ ALinkConnectedOrSetAside::SetAside(_) => return Ok(set_aside),
     };
     announce_or_hold(
-        &stream,
+        &project,
         held_for_one_commit.as_deref(),
         Some(&link_id),
         RuntimeEvent::RuntimeWillConnect {
@@ -135,7 +135,7 @@ pub(in crate::core::runtime) async fn connect_impl(
     commit_live_graph_change(&compiler, live).await?;
 
     announce_or_hold(
-        &stream,
+        &project,
         held_for_one_commit.as_deref(),
         Some(&link_id),
         RuntimeEvent::RuntimeDidConnect {
@@ -145,7 +145,7 @@ pub(in crate::core::runtime) async fn connect_impl(
         },
     );
     announce_or_hold(
-        &stream,
+        &project,
         held_for_one_commit.as_deref(),
         None,
         RuntimeEvent::GraphDidChange,
@@ -389,7 +389,7 @@ impl ALinkEndTheGraphHolds {
     }
 }
 
-/// Refuse `link`, which `graph` holds, when the engine cannot wire it as the stream plays: one
+/// Refuse `link`, which `graph` holds, when the engine cannot wire it as the comp plays: one
 /// feeding a function node island into a node in the app process, one an island cannot take, or
 /// one a channel cannot carry. The rule a reactive reader sets is judged apart, with the link or
 /// by a sweep once every link is made.

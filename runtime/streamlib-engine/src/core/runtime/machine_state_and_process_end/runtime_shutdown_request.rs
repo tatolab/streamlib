@@ -6,7 +6,7 @@
 //!
 //! A machine shutdown *request* never tears anything down itself: it raises the
 //! machine's escalation, and whoever owns the machine's shutdown signals walks
-//! every loaded stream to it. The machine's escalation is process-global (the
+//! every loaded project to it. The machine's escalation is process-global (the
 //! signal handler holds no `Runner`) and belongs to whichever owner observes it:
 //! that owner takes it once its run has ended, so a request issued while no
 //! owner is running is observed by the next one to start, and a run's
@@ -23,7 +23,7 @@ use std::sync::Arc;
 
 use crate::core::error::Result;
 
-/// How far a shutdown has gone — the machine's, or one loaded stream's, which
+/// How far a shutdown has gone — the machine's, or one loaded project's, which
 /// never reaches `ExitAtOnce`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(u8)]
@@ -60,7 +60,7 @@ impl RuntimeShutdownEscalation {
 /// The machine's shutdown level: raised by
 /// [`request_the_shutdown_of_every_loaded_project`] and by each delivered
 /// signal, and read by the owner of the machine's shutdown signals, which walks
-/// every loaded stream to it. Process-global like `PUBSUB`.
+/// every loaded project to it. Process-global like `PUBSUB`.
 static THE_MACHINES_SHUTDOWN_ESCALATION: AtomicU8 =
     AtomicU8::new(RuntimeShutdownEscalation::NotRequested as u8);
 
@@ -77,7 +77,7 @@ pub const RUNTIME_SHUTDOWN_REQUEST_OBSERVATION_POLL_INTERVAL: Duration = Duratio
 /// unspecified).
 #[tracing::instrument]
 pub fn request_the_shutdown_of_every_loaded_project(reason: &str) -> Result<()> {
-    tracing::info!(reason, "the shutdown of every loaded stream was requested");
+    tracing::info!(reason, "the shutdown of every loaded project was requested");
     let _ = THE_MACHINES_SHUTDOWN_ESCALATION
         .fetch_max(RuntimeShutdownEscalation::Graceful as u8, Ordering::SeqCst);
     Ok(())
@@ -88,7 +88,7 @@ pub fn request_the_shutdown_of_every_loaded_project(reason: &str) -> Result<()> 
 /// everything below it is read by the run loop and the ladder.
 ///
 /// Nothing here publishes or takes a lock: it runs on the signal-forwarding
-/// thread, and the owner of the signals walks every stream to the step reached.
+/// thread, and the owner of the signals walks every project to the step reached.
 pub(crate) fn escalate_the_machines_shutdown_for_a_delivered_signal(
     signal_name: &str,
 ) -> RuntimeShutdownEscalation {
@@ -152,8 +152,8 @@ fn swap_the_machines_shutdown_escalation_clear() -> RuntimeShutdownEscalation {
     ))
 }
 
-/// How far one loaded stream's own shutdown has gone: `NotRequested`,
-/// `Graceful` or `Forced`. Shared between the stream and its runtime context.
+/// How far one loaded project's own shutdown has gone: `NotRequested`,
+/// `Graceful` or `Forced`. Shared between the project and its runtime context.
 #[derive(Debug, Clone, Default)]
 pub struct ShutdownEscalationOfOneProject {
     stored_escalation: Arc<AtomicU8>,
@@ -178,7 +178,7 @@ impl ShutdownEscalationOfOneProject {
             < escalation as u8
     }
 
-    /// How far this stream's shutdown has gone.
+    /// How far this project's shutdown has gone.
     pub fn escalation(&self) -> RuntimeShutdownEscalation {
         RuntimeShutdownEscalation::from_stored(self.stored_escalation.load(Ordering::SeqCst))
     }

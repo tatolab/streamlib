@@ -633,7 +633,7 @@ async fn a_link_needing_a_convert_node_on_a_project_taking_its_edits_later_is_re
             ], "author": an_agent_named("alice") }),
         )
         .await
-        .expect_err("no convert node is placed on a stream taking its edits later");
+        .expect_err("no convert node is placed on a comp taking its edits later");
 
     assert_eq!(
         refusal.refusal_code,
@@ -732,7 +732,7 @@ async fn a_link_needing_a_convert_node_inside_a_placed_comp_is_refused() {
                     "author": an_agent_named("alice") }),
         )
         .await
-        .expect_err("no convert node is placed inside a placed stream");
+        .expect_err("no convert node is placed inside a placed comp");
 
     assert_eq!(
         refusal.refusal_code,

@@ -28,7 +28,7 @@ const READER_NODE_UUID: &str = "c3ec3ec3-ec3e-4c3e-8c3e-c3ec3ec3ec3e";
 /// travels as the record holding it under `value`.
 static STRINGS_READ: Mutex<Vec<Value>> = Mutex::new(Vec::new());
 
-/// How long a Constant's value may take to reach a node reading it once its stream plays.
+/// How long a Constant's value may take to reach a node reading it once its project plays.
 const ARRIVES_WITHIN: Duration = Duration::from_secs(10);
 
 /// A native reader of Strings on its input `word`, which records each one it reads.
@@ -195,11 +195,11 @@ async fn a_float_constant_choosing_an_integer_casts_its_value_and_one_undo_puts_
     let project =
         a_project_whose_main_comp_holds_a_constant(json!({ "type": "float" }), json!(0.1), false);
     let project_id = engine.a_comp_loaded_from_its_graph_document(&project, "main");
-    let stream = project.comp_asset_of("main");
+    let comp = project.comp_asset_of("main");
 
     let retyped = transact_by_alice(
         &engine,
-        json!([{ "operation": "set_node_input_value", "comp": stream,
+        json!([{ "operation": "set_node_input_value", "comp": comp,
                  "node": CONSTANT_NODE_UUID, "input": "pin_type",
                  "value": { "type": "integer" } }]),
     )
@@ -237,7 +237,7 @@ async fn a_float_constant_choosing_an_integer_casts_its_value_and_one_undo_puts_
 /// A Core Nodes `Constant` saved holding 0.25, linked from its `result` into a Float input,
 /// loads as the runtime's own Constant holding the Float 0.25, its link from `value`.
 ///
-/// Mental-revert: without the rename the type is no node type the stream offers; without
+/// Mental-revert: without the rename the type is no node type the project offers; without
 /// `result` as the former name of its output, the saved link names no port of the Constant.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_core_nodes_constant_saved_with_its_link_loads_as_the_runtimes_own() {
@@ -273,7 +273,7 @@ async fn a_core_nodes_constant_saved_with_its_link_loads_as_the_runtimes_own() {
 /// A Float Constant saving 0.1 inside a placed comp that chooses an Integer saves 0 in that
 /// comp's graph document, cast by `FloatToInteger`, and one undo puts back the Float and 0.1.
 ///
-/// Mental-revert: carrying a saved value only on a stream's own level sets the Integer as sent,
+/// Mental-revert: carrying a saved value only on a project's own level sets the Integer as sent,
 /// which is refused for the 0.1 it holds.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_constant_inside_a_placed_comp_choosing_an_integer_casts_its_value() {
@@ -281,11 +281,11 @@ async fn a_constant_inside_a_placed_comp_choosing_an_integer_casts_its_value() {
     let project =
         a_project_whose_main_comp_holds_a_constant(json!({ "type": "float" }), json!(0.1), false);
     engine.a_comp_loaded_from_its_graph_document(&project, "main");
-    let stream = project.comp_asset_of("main");
+    let comp = project.comp_asset_of("main");
     let collapsed = engine
         .the_answer_or_the_refusal_of(
             "collapse_selection_into_subgraph",
-            json!({ "comp": stream, "nodes": [CONSTANT_NODE_UUID], "name": "sub",
+            json!({ "comp": comp, "nodes": [CONSTANT_NODE_UUID], "name": "sub",
                     "author": an_agent_named("alice") }),
         )
         .await
@@ -307,11 +307,11 @@ async fn a_constant_inside_a_placed_comp_choosing_an_integer_casts_its_value() {
 
     let retyped = transact_by_alice(
         &engine,
-        json!([{ "operation": "set_node_input_value", "comp": stream, "level": [subgraph],
+        json!([{ "operation": "set_node_input_value", "comp": comp, "level": [subgraph],
                  "node": drawn, "input": "pin_type", "value": { "type": "integer" } }]),
     )
     .await
-    .expect("the retype inside the placed stream casts the saved value");
+    .expect("the retype inside the placed comp casts the saved value");
     assert_eq!(
         retyped["saved_values_retyped"][0]["cast_by"], "tatolab.sdk:FloatToInteger",
         "{retyped}"

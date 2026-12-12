@@ -178,7 +178,7 @@ fn islands_read_in_the_app_process_are_carried_through_one_pool() {
     )
     .unwrap();
 
-    let pool = the_function_node_pool_of(&graph).expect("the stream has a pool");
+    let pool = the_function_node_pool_of(&graph).expect("the project has a pool");
     assert_eq!(
         nodes_to_add.iter().filter(|id| **id == pool).count(),
         1,
@@ -356,7 +356,7 @@ fn a_running_carry_into_a_fused_shader_node_is_wired_anew_when_that_node_becomes
     )
     .unwrap();
     place_each_shader_node_island_on_its_host(&mut graph, &nodes_to_add).unwrap();
-    let pool = the_function_node_pool_of(&graph).expect("the stream has a pool");
+    let pool = the_function_node_pool_of(&graph).expect("the project has a pool");
     let out_of_the_pool = the_links_a_link_is_wired_as(&graph, &lfo_into_the_fused_tint)
         .into_iter()
         .find(|link_id| {

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The operations on a project's assets: listed, described, imported, renamed, moved, deleted and
-//! given new settings, and its streams created, deleted and named, each change one transaction
+//! given new settings, and its projects created, deleted and named, each change one transaction
 //! on the project's history.
 
 use std::path::{Path, PathBuf};
@@ -244,7 +244,7 @@ impl ControlOperationDispatcher {
         let preview = match media_facts_now {
             AssetMediaFactsNow::NotRead => {
                 return Err(format!(
-                    "read_asset_preview failed: asset {asset} is a stream, which has no preview; `graph` serves its graph"
+                    "read_asset_preview failed: asset {asset} is a comp, which has no preview; `graph` serves its graph"
                 ).into());
             }
             AssetMediaFactsNow::Reading => {
@@ -495,7 +495,7 @@ impl ControlOperationDispatcher {
 
 impl ControlOperationDispatcher {
     /// Apply `change` by `author` to the project as one transaction, answering the asset it
-    /// changed; a transaction applied now also brings the loaded streams in line with each graph
+    /// changed; a transaction applied now also brings the loaded comps in line with each graph
     /// document it wrote or took out. Sent again under `idempotency_key`, it answers the
     /// transaction that key first applied.
     async fn one_asset_change_as_a_transaction(
@@ -576,10 +576,10 @@ impl ControlOperationDispatcher {
     }
 }
 
-/// Bring the streams this runtime loads in line with each graph document `transaction` changed
+/// Bring the comps this runtime loads in line with each graph document `transaction` changed
 /// in the project `project`, at `project_directory`: a comp created or taken out queues a load
 /// of the open project, which brings it in line with the comps its root places, and a new
-/// display name shows the loaded stream under it. Answers each load queued.
+/// display name shows the loaded project under it. Answers each load queued.
 pub(crate) fn bring_the_loaded_comps_in_line_with_the_comp_documents_of(
     operations_on_the_loaded_projects: &dyn OperationsOnTheProjectsLoadedInThisRuntime,
     project: Uuid,
@@ -590,12 +590,12 @@ pub(crate) fn bring_the_loaded_comps_in_line_with_the_comp_documents_of(
     for operation in &transaction.operations {
         match operation {
             ProjectOperation::CompDocument(ProjectCompDocumentOperation::DeleteCompDocument {
-                comp: stream,
+                comp: the_comp,
                 ..
             }) => {
                 operations_on_the_loaded_projects
-                    .forget_the_comp_of_a_deleted_comp_asset(project, *stream)?;
-                comp_changed = Some(*stream);
+                    .forget_the_comp_of_a_deleted_comp_asset(project, *the_comp)?;
+                comp_changed = Some(*the_comp);
             }
             ProjectOperation::Asset(ProjectAssetOperation::DeleteAsset { asset })
                 if asset.kind == ProjectAssetKind::Comp =>
@@ -605,11 +605,11 @@ pub(crate) fn bring_the_loaded_comps_in_line_with_the_comp_documents_of(
                 comp_changed = Some(asset.asset);
             }
             ProjectOperation::CompDocument(ProjectCompDocumentOperation::CreateCompDocument {
-                comp: stream,
+                comp: the_comp,
                 ..
-            }) => comp_changed = Some(*stream),
+            }) => comp_changed = Some(*the_comp),
             ProjectOperation::CompDocument(ProjectCompDocumentOperation::SetCompDisplayName {
-                comp: stream,
+                comp: the_comp,
                 path,
                 to,
                 ..
@@ -617,7 +617,7 @@ pub(crate) fn bring_the_loaded_comps_in_line_with_the_comp_documents_of(
                 let display_name = to.as_deref().unwrap_or_else(|| path.comp_name());
                 operations_on_the_loaded_projects.show_the_comp_of_a_comp_asset_under(
                     project,
-                    *stream,
+                    *the_comp,
                     display_name,
                 );
             }

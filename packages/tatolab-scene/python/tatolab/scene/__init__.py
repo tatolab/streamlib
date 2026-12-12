@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""A 3D scene for Tatolab streams: `Scene`, one USD stage held in the runtime.
+"""A 3D scene for Tatolab projects: `Scene`, one USD stage held in the runtime.
 
 A `Scene` opens a .usd, .usda, .usdc or .usdz file from the project's assets as a USD stage, and
 a .gltf or .glb file into the same kind of stage. Every edit lives in the stage's override layer,

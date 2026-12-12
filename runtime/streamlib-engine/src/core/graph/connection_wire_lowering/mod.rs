@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Connection wires: a wire into an input of a `Connection` type brings the node it comes from,
-//! and carries nothing while the stream runs. The graph the runtime runs holds no such wire: its
+//! and carries nothing while the comp runs. The graph the runtime runs holds no such wire: its
 //! input holds `{"node": "<the node>"}`, a node reference, which every check of a reference reads
 //! and the referring node is handed. `graph` renders the wire back as drawn.
 

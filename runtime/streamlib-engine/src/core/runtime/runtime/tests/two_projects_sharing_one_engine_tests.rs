@@ -17,7 +17,7 @@ fn an_unloaded_project_frees_its_name_and_leaves_the_other_loaded() {
 
     runner
         .unload_project("unloaded")
-        .expect("the stream unloads cleanly");
+        .expect("the project unloads cleanly");
 
     assert_eq!(
         unloaded.how_this_stream_ended(),
@@ -43,7 +43,7 @@ const TOKEN_OF_THE_FIRST_PROJECTS_NODE_THREAD: &str = "token-of-the-first-stream
 /// What [`TickCountingInTheSecondProject`] logs on its first tick.
 const TOKEN_OF_THE_SECOND_PROJECTS_NODE_THREAD: &str = "token-of-the-second-streams-node-thread";
 
-/// A source that counts its own ticks, for the first stream.
+/// A source that counts its own ticks, for the first project.
 #[crate::node(execution = continuous(interval_ms = 5))]
 pub(crate) fn tick_counting_in_the_first_project()
 -> impl FnMut(&crate::core::context::RuntimeContextLimitedAccess<'_>) -> Result<()> {
@@ -105,8 +105,8 @@ fn two_started_streams_share_one_vulkan_device_and_one_shutdown_leaves_the_other
             serde_json::json!({}),
         ))
         .expect("the second project's source is added");
-    first.start().expect("the first stream starts");
-    second.start().expect("the second stream starts");
+    first.start().expect("the first project starts");
+    second.start().expect("the second project starts");
     for stream in [&first, &second] {
         stream
             .wait_until_every_node_is_running(Duration::from_secs(30))
@@ -117,7 +117,7 @@ fn two_started_streams_share_one_vulkan_device_and_one_shutdown_leaves_the_other
         Arc::clone(
             stream
                 .runtime_context_while_started()
-                .expect("a started stream has its runtime context")
+                .expect("a started project has its runtime context")
                 .gpu
                 .device(),
         )
@@ -130,7 +130,7 @@ fn two_started_streams_share_one_vulkan_device_and_one_shutdown_leaves_the_other
     first.ask_for_this_projects_shutdown("the test shuts the first project down");
     runner
         .wait_until_the_project_ends(&first)
-        .expect("the first stream stops cleanly");
+        .expect("the first project stops cleanly");
     assert_eq!(first.status(), RuntimeStatus::Stopped);
 
     let first_ticks_once_stopped = TICKS_IN_THE_FIRST_PROJECT.load(Ordering::SeqCst);
@@ -139,11 +139,11 @@ fn two_started_streams_share_one_vulkan_device_and_one_shutdown_leaves_the_other
     assert_eq!(
         TICKS_IN_THE_FIRST_PROJECT.load(Ordering::SeqCst),
         first_ticks_once_stopped,
-        "the stopped stream's node kept running"
+        "the stopped project's node kept running"
     );
     assert!(
         TICKS_IN_THE_SECOND_PROJECT.load(Ordering::SeqCst) > second_ticks_once_the_first_stopped,
-        "the other stream stopped processing when the first shut down"
+        "the other project stopped processing when the first shut down"
     );
     assert_eq!(second.status(), RuntimeStatus::Started);
     assert_eq!(runner.ids_of_the_loaded_projects(), ["second"]);
@@ -156,7 +156,7 @@ fn two_started_streams_share_one_vulkan_device_and_one_shutdown_leaves_the_other
         .expect("a live add into the running project");
     second
         .wait_until_every_node_is_running(Duration::from_secs(30))
-        .expect("the live add commits on the running stream's own compiler");
+        .expect("the live add commits on the running project's own compiler");
     assert_eq!(
         second.to_json().unwrap()["nodes"].as_array().map(Vec::len),
         Some(2)
@@ -185,7 +185,7 @@ fn two_started_streams_share_one_vulkan_device_and_one_shutdown_leaves_the_other
         for record in &records {
             assert_ne!(
                 record.message, other_token,
-                "the records of `{project_id}` hold the other stream's node record"
+                "the records of `{project_id}` hold the other project's node record"
             );
         }
         assert!(
@@ -212,7 +212,7 @@ fn stopping_a_project_frees_the_shared_pool_entries_it_last_acquired_and_leaves_
     let stopped = an_empty_project_loaded_into(&runner, project_directory.path(), "stopped");
     let still_running =
         an_empty_project_loaded_into(&runner, project_directory.path(), "still-running");
-    stopped.start().expect("the stream to stop starts");
+    stopped.start().expect("the project to stop starts");
     still_running.start().expect("the other stream starts");
     let gpu_of = |stream: &LoadedProjectInThisRuntime| {
         stream
@@ -247,7 +247,7 @@ fn stopping_a_project_frees_the_shared_pool_entries_it_last_acquired_and_leaves_
     );
     let still_running_projects_frame = let_go_frame_of(&still_running_projects_gpu, 32);
 
-    stopped.stop().expect("the stream stops");
+    stopped.stop().expect("the project stops");
 
     let texture_pool = still_running_projects_gpu.texture_pool();
     assert_eq!(
@@ -304,10 +304,10 @@ fn check_in_a_surface_under(connection: &std::os::unix::net::UnixStream, owner_k
     );
 }
 
-/// An unloaded stream's surface registrations leave the engine's
-/// surface-sharing service, which outlives the stream and keeps a
+/// An unloaded project's surface registrations leave the engine's
+/// surface-sharing service, which outlives the project and keeps a
 /// registration from this process past its connection's close; the other
-/// stream's and the engine's own stay.
+/// project's and the engine's own stay.
 ///
 /// Mental-revert: without the release in the project's stop, the unloaded
 /// project's registration stays until the engine shuts down.
@@ -344,14 +344,14 @@ fn an_unloaded_projects_surface_registrations_go_and_the_others_stay() {
         registrations
             .surface_ids_by_runtime(&unloaded_projects_owner_key)
             .is_empty(),
-        "the unloaded stream's registration outlived it"
+        "the unloaded project's registration outlived it"
     );
     assert_eq!(
         registrations
             .surface_ids_by_runtime(&staying_projects_owner_key)
             .len(),
         1,
-        "another stream's registration went with the unloaded one"
+        "another project's registration went with the unloaded one"
     );
     assert_eq!(
         registrations
@@ -541,7 +541,7 @@ fn a_projects_records_land_in_its_projects_log_stamped_with_its_id() {
             project_directory.path(),
             "main",
         ))
-        .expect("an empty stream loads");
+        .expect("an empty project loads");
     stream.log_route().run_entered(|| {
         for token_index in 0..3 {
             tracing::info!("token-of-the-stream-{token_index}");

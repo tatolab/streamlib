@@ -86,7 +86,7 @@ impl ControlOperationDispatcher {
         &self,
         LogsRequest {
             project_directory,
-            project_id: stream,
+            project_id: project,
             action,
             after,
             until,
@@ -105,7 +105,7 @@ impl ControlOperationDispatcher {
         } = tokio::task::spawn_blocking(move || {
             project_log_records_between(
                 &read_project_directory,
-                stream.as_deref(),
+                project.as_deref(),
                 action.as_deref(),
                 after.as_deref(),
                 until.as_deref(),
@@ -128,7 +128,7 @@ impl ControlOperationDispatcher {
     pub(crate) async fn open_viewer(
         &self,
         OpenViewerRequest {
-            project_id: stream,
+            project_id: project,
             node_id,
             port,
             viewer_process_id,
@@ -138,14 +138,14 @@ impl ControlOperationDispatcher {
     ) -> Result<OpenViewerToolResult, ControlOperationRefusal> {
         let viewers_held_open =
             request_origin.the_viewers_its_connection_holds_open("open_viewer")?;
-        let viewer = format!("{stream}/{node_id}/{port}");
+        let viewer = format!("{project}/{node_id}/{port}");
         if viewers_held_open.viewers_by_id.lock().contains_key(&viewer) {
             return Err(format!(
                 "open_viewer failed: this connection already holds viewer `{viewer}` open"
             )
             .into());
         }
-        let project_runtime_operations = self.the_comp_a_call_names("open_viewer", &stream)?;
+        let project_runtime_operations = self.the_comp_a_call_names("open_viewer", &project)?;
         let viewer_held_open = match display_view {
             None => {
                 project_runtime_operations
@@ -170,7 +170,10 @@ impl ControlOperationDispatcher {
             }
         };
         let hand_off = viewer_held_open.hand_off().clone();
-        let viewer = format!("{}/{}/{}", hand_off.stream, hand_off.node_id, hand_off.port);
+        let viewer = format!(
+            "{}/{}/{}",
+            hand_off.project, hand_off.node_id, hand_off.port
+        );
         let viewer_already_open = {
             let mut viewers_by_id = viewers_held_open.viewers_by_id.lock();
             match viewers_by_id.entry(viewer.clone()) {
@@ -190,7 +193,7 @@ impl ControlOperationDispatcher {
         }
         Ok(OpenViewerToolResult {
             viewer,
-            project_id: hand_off.stream,
+            project_id: hand_off.project,
             node_id: hand_off.node_id,
             node_name: hand_off.node_name,
             port: hand_off.port,
@@ -231,14 +234,14 @@ impl ControlOperationDispatcher {
     pub(crate) async fn set_project_clock_scale(
         &self,
         SetProjectClockScaleRequest {
-            project_id: stream,
+            project_id: project,
             scale,
         }: SetProjectClockScaleRequest,
     ) -> Result<SetProjectClockScaleToolResult, ControlOperationRefusal> {
-        let project_for_the_result = stream.clone();
+        let project_for_the_result = project.clone();
         let rescaled = self
             .a_project_action_off_the_async_runtime(move |operations_on_the_loaded_projects| {
-                operations_on_the_loaded_projects.set_project_clock_scale(&stream, scale)
+                operations_on_the_loaded_projects.set_project_clock_scale(&project, scale)
             })
             .await?;
         Ok(SetProjectClockScaleToolResult {
@@ -250,13 +253,13 @@ impl ControlOperationDispatcher {
     pub(crate) async fn set_project_time_held(
         &self,
         SetProjectTimeHeldRequest {
-            project_id: stream,
+            project_id: project,
             held,
         }: SetProjectTimeHeldRequest,
     ) -> Result<SetProjectTimeHeldToolResult, ControlOperationRefusal> {
-        let project_for_the_result = stream.clone();
+        let project_for_the_result = project.clone();
         self.a_project_action_off_the_async_runtime(move |operations_on_the_loaded_projects| {
-            operations_on_the_loaded_projects.set_project_time_held(&stream, held)
+            operations_on_the_loaded_projects.set_project_time_held(&project, held)
         })
         .await?;
         Ok(SetProjectTimeHeldToolResult {

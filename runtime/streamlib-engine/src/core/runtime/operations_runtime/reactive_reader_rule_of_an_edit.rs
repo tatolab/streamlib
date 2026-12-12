@@ -50,7 +50,7 @@ pub(super) fn refuse_a_removal_that_strands_a_reactive_reader(
     ))
 }
 
-/// One edit that takes something out of a stream's graph.
+/// One edit that takes something out of a comp's graph.
 #[derive(Clone, Copy, Debug)]
 pub(super) enum ARemoval<'removed> {
     OfANode(&'removed NodeRunId),

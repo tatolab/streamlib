@@ -74,7 +74,7 @@ struct RetriesByTheRuntime {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HelperProcessRestartRecord {
-    /// New helper processes started since the stream loaded.
+    /// New helper processes started since the project loaded.
     pub restart_count: u32,
     /// The last death's exit and the end of its standard error.
     pub last_exit_reason: Option<String>,

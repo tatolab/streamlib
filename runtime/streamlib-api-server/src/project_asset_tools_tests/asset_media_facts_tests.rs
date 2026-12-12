@@ -172,7 +172,7 @@ async fn a_stream_asset_carries_no_media_facts_and_has_no_preview() {
         .tool_call("read_asset_preview", json!({ "asset": main["asset"] }))
         .await;
     assert!(
-        the_error_text_of(&refused).contains("is a stream, which has no preview"),
+        the_error_text_of(&refused).contains("is a comp, which has no preview"),
         "{refused}"
     );
 }

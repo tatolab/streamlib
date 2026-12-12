@@ -16,13 +16,13 @@ use crate::comp_graph_placed_comp_ports::{PlacedCompPortDirection, PortsAPlacedC
 
 /// The level of a comp's graph a path of placed comps reaches: the graph document of the
 /// comp the last placed comp on the path references, and how each of its nodes and groups
-/// is drawn in the stream the path starts from, under the UUID each placement on the path gives
+/// is drawn in the comp the path starts from, under the UUID each placement on the path gives
 /// it.
 #[derive(Clone, Debug)]
 pub struct CompGraphLevelOfAPlacedComp {
-    /// The stream asset whose document the level is; the starting stream's for an empty path.
-    pub stream: Uuid,
-    /// That stream's graph document, each node and group under its own UUID.
+    /// The comp asset whose document the level is; the starting comp's for an empty path.
+    pub comp: Uuid,
+    /// That comp's graph document, each node and group under its own UUID.
     pub document: CompGraphDocument,
     placed_comp_node_of_each_step: Vec<Uuid>,
     /// Whether the path starts at an open project's root, whose placements keep the UUIDs of
@@ -116,17 +116,17 @@ impl CompGraphDocument {
     /// The level the path of placed stream nodes `level` reaches from this document, the graph
     /// document of the stream asset `stream`, each node on the path named by the UUID it is drawn
     /// under in this stream and `document_of_the_comp` reading the document of each stream
-    /// the path places. Refused for a node that places a stream of an import, holds a graph
+    /// the path places. Refused for a node that places a comp of an import, holds a graph
     /// generator's output, or is no subgraph.
     pub fn the_level_a_path_of_placed_comps_reaches(
         self,
-        stream: Uuid,
+        comp: Uuid,
         level: &[Uuid],
         document_of_the_comp: &mut dyn FnMut(Uuid) -> Result<CompGraphDocument, String>,
     ) -> Result<CompGraphLevelOfAPlacedComp, String> {
         let starts_at_a_projects_root = self.is_a_projects_root();
         let mut reached = CompGraphLevelOfAPlacedComp {
-            stream,
+            comp,
             document: self,
             placed_comp_node_of_each_step: Vec::new(),
             starts_at_a_projects_root,
@@ -143,14 +143,14 @@ impl CompGraphDocument {
             let own = node_uuid_of(node_object).ok_or("each node holds its UUID")?;
             let placed_comp = the_project_a_node_of_the_level_places(node_object, *drawn)?;
             reached.document = document_of_the_comp(placed_comp)?;
-            reached.stream = placed_comp;
+            reached.comp = placed_comp;
             reached.placed_comp_node_of_each_step.push(own);
         }
         Ok(reached)
     }
 
     /// The UUID of each node of this level placing the stream asset `stream` of the project.
-    pub fn each_node_placing_the_project(&self, stream: Uuid) -> Vec<Uuid> {
+    pub fn each_node_placing_the_project(&self, comp: Uuid) -> Vec<Uuid> {
         self.node_objects()
             .filter(|node_object| {
                 node_object.get("type").and_then(Value::as_str) == Some(COMP_NODE_TYPE)
@@ -160,15 +160,15 @@ impl CompGraphDocument {
                         .is_some_and(|held_project| {
                             held_project.get("from").is_none()
                                 && held_project.get("asset").and_then(Value::as_str)
-                                    == Some(stream.to_string().as_str())
+                                    == Some(comp.to_string().as_str())
                         })
             })
             .filter_map(node_uuid_of)
             .collect()
     }
 
-    /// The operation carrying each link of this level onto a port of a node placing the stream
-    /// asset `placed_comp` across an edit that turned that stream's document from
+    /// The operation carrying each link of this level onto a port of a node placing the comp
+    /// asset `placed_comp` across an edit that turned that comp's document from
     /// `placed_before` into `placed_after`: a link onto a port the edit renames carried to the
     /// new name, and one onto a port it takes away taken out, so the inverse puts it back.
     /// `None` when no link changes.

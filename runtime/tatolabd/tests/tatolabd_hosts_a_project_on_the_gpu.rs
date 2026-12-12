@@ -1,9 +1,9 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! `tatolabd` hosting a started native-only stream on the GPU: a recorded stream
+//! `tatolabd` hosting a started native-only project on the GPU: a recorded project
 //! re-loaded and started at the runtime's start, the engine's signal ladder
-//! over it, and a recorded stream that keeps crashing the runtime failed while
+//! over it, and a recorded project that keeps crashing the runtime failed while
 //! every other comes back. Rig-only:
 //! `cargo test -p tatolabd --features hardware-tests,machine-directories-under-a-test-root`.
 
@@ -60,7 +60,7 @@ fn start_tatolabd_re_loading_the_recorded_native_only_project(
 }
 
 /// `list_open_projects` once the re-loads `runtime` queued at its start have ended: a
-/// recorded stream starts inside the action that re-loads it, so its `started`
+/// recorded project starts inside the action that re-loads it, so its `started`
 /// line can come before the listing stops showing it `preparing`.
 fn the_listed_projects_once_the_reloads_ended(
     runtime: &SpawnedTatolabd,
@@ -165,8 +165,8 @@ fn a_third_interrupt_ends_the_process_with_status_130() {
     );
 }
 
-/// A recorded stream crashing the runtime as it loads, twice in a row, is failed
-/// at the next start while the other recorded stream comes back running; a run of
+/// A recorded project crashing the runtime as it loads, twice in a row, is failed
+/// at the next start while the other recorded project comes back running; a run of
 /// the project brings the whole project back, both comps placed, once it no longer crashes.
 #[test]
 fn a_project_crashing_the_runtime_twice_is_failed_every_other_comes_back_and_a_run_retries_it() {

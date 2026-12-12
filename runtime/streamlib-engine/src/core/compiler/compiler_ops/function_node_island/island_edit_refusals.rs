@@ -119,9 +119,9 @@ fn is_another_link(link: &Link, held_as: Option<&LinkUniqueId>) -> bool {
 }
 
 /// Refuse a link from `from` into `to`, before it is made, when it would feed a function node
-/// island into a node of a type that runs in the app process and the stream's function node
+/// island into a node of a type that runs in the app process and the project's function node
 /// pool does not evaluate it, in the words the wiring of such a link refuses it in; a stopped
-/// stream wires nothing, so this is what keeps the link out of the graph it saves.
+/// comp wires nothing, so this is what keeps the link out of the graph it saves.
 pub(crate) fn refuse_a_link_feeding_an_island_into_the_app_process(
     graph: &Graph,
     from: &OutputLinkPortRef,
@@ -150,7 +150,7 @@ pub(crate) fn refuse_a_link_feeding_an_island_into_the_app_process(
 }
 
 /// Whether every node of `node_type` runs in the app process: a natively compiled type, or a
-/// view the stream's project brings. A type the stream's node code describes runs in a helper
+/// view the comp's project brings. A type the comp's node code describes runs in a helper
 /// process, a shader node on whichever evaluator its island has, and a type held as a
 /// placeholder runs nowhere, so none of them is.
 fn runs_each_of_its_nodes_in_the_app_process(

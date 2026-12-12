@@ -23,7 +23,7 @@ order they are drawn in. A draw keeps the color and depth an earlier draw left
 in the targets it names in `keep`, and one pass writes two color targets.
 
 Every probe runs in its own node interpreter and reports one
-`MARKER:PROBE_RESULT` JSON line; each test starts the probe's stream on
+`MARKER:PROBE_RESULT` JSON line; each test starts the probe's project on
 `tatolabd` and asserts on that line.
 """
 

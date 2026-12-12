@@ -109,7 +109,7 @@ async fn list_projects_lists_each_project_by_id_and_every_tool_resolves_that_id_
             )
             .await,
         )
-        .expect_err("a stream is named by its exact id");
+        .expect_err("a project is named by its exact id");
         assert!(
             refusal.contains(not_the_id) && refusal.contains(&live),
             "{refusal}"
@@ -182,7 +182,7 @@ async fn open_viewer_is_refused_over_post_and_for_a_node_not_running() {
     assert!(unknown.contains("no viewer"), "{unknown}");
 }
 
-/// `set_project_clock_scale` reaches the named stream's clock, refusing a stream
+/// `set_project_clock_scale` reaches the named project's clock, refusing a project
 /// whose clock is not running, coded `refused`, and a stream the runtime has not loaded.
 #[tokio::test(flavor = "multi_thread")]
 async fn set_project_clock_scale_refuses_a_project_with_no_clock_running() {
@@ -197,7 +197,7 @@ async fn set_project_clock_scale_refuses_a_project_with_no_clock_running() {
     )
     .await;
     let not_started = tool_answer(&not_started_result)
-        .expect_err("a stream that is not started has no clock to scale");
+        .expect_err("a project that is not started has no clock to scale");
     assert!(
         not_started.contains(&format!("`{live}` is not started")),
         "{not_started}"
@@ -216,14 +216,14 @@ async fn set_project_clock_scale_refuses_a_project_with_no_clock_running() {
         )
         .await,
     )
-    .expect_err("a stream that is not loaded is refused");
+    .expect_err("a project that is not loaded is refused");
     assert!(
         not_loaded.contains("nowhere") && not_loaded.contains(&live),
         "{not_loaded}"
     );
 }
 
-/// `set_project_time_held` holds a loaded stream's time and releases it, answering whether it is
+/// `set_project_time_held` holds a loaded project's time and releases it, answering whether it is
 /// held, and `list_open_projects` says so; a stream the runtime has not loaded is refused.
 #[tokio::test(flavor = "multi_thread")]
 async fn set_project_time_held_holds_and_releases_a_loaded_projects_time_and_lists_it() {
@@ -268,7 +268,7 @@ async fn set_project_time_held_holds_and_releases_a_loaded_projects_time_and_lis
         json!({ "project_id": "nowhere", "held": true }),
     )
     .await
-    .expect_err("a stream that is not loaded is refused");
+    .expect_err("a project that is not loaded is refused");
     assert!(
         not_loaded.contains("nowhere") && not_loaded.contains(&live),
         "{not_loaded}"
@@ -323,11 +323,10 @@ async fn close_project_and_remove_project_queue_actions_on_the_projects_the_runt
     assert_eq!(closed["kind"], "close", "{closed}");
     assert_eq!(closed["state"], "done", "{closed}");
     assert!(
-        closed["projects"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|stream| stream["project_id"] == live.as_str() && stream["state"] == "closed"),
+        closed["projects"].as_array().unwrap().iter().any(
+            |loaded_project| loaded_project["project_id"] == live.as_str()
+                && loaded_project["state"] == "closed"
+        ),
         "{closed}"
     );
     assert!(engine.engine.ids_of_the_loaded_projects().is_empty());
@@ -358,7 +357,7 @@ async fn close_project_and_remove_project_queue_actions_on_the_projects_the_runt
         json!({ "project_directory": project.path() }),
     )
     .await
-    .expect_err("a project the runtime no longer holds a stream of is refused");
+    .expect_err("a project the runtime no longer holds a comp of is refused");
     assert!(
         refusal.contains("does not hold the project") && refusal.contains("Loaded: none"),
         "{refusal}"
@@ -563,7 +562,7 @@ async fn undoing_a_project_tool_brings_the_loaded_projects_back_in_line() {
 }
 
 /// A record an earlier runtime wrote is listed failed, keyed by its file
-/// name, with why and how to run its stream again, until `remove_project` of
+/// name, with why and how to run its project again, until `remove_project` of
 /// the project it names forgets it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_record_an_earlier_runtime_wrote_is_listed_failed_until_it_is_removed() {

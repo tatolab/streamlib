@@ -40,7 +40,7 @@ fn making_a_projects_venv_current_syncs_it_with_the_runtime_unit_uv_and_loads_no
     let done = the_project_action_once_finished(&runner, &queued.action_id);
     assert_eq!(done.state, ProjectLifecycleActionState::Done, "{done:?}");
     assert_eq!(done.kind, ProjectLifecycleActionKind::MakeTheVenvCurrent);
-    assert!(done.streams.is_empty(), "{:?}", done.streams);
+    assert!(done.comps.is_empty(), "{:?}", done.comps);
     assert_eq!(stub_uv.runs(), ["sync"]);
     assert!(project.interpreter().is_file());
     assert!(runner.list_open_projects().is_empty());
@@ -189,27 +189,32 @@ fn a_run_whose_venv_uv_cannot_make_holds_each_comp_from_its_document_failed_in_u
         .load_the_project_off_its_queue(project.run_request())
         .unwrap();
 
-    let (stream, failed_because) = the_one_failed_project_of(&run);
+    let (loaded_project, failed_because) = the_one_failed_project_of(&run);
     assert!(
         failed_because.contains(UV_RESOLUTION_FAILURE),
         "{failed_because}"
     );
-    assert_eq!(stream.project_location, project.location_of("camera"));
+    assert_eq!(
+        loaded_project.project_location,
+        project.location_of("camera")
+    );
     assert!(
         !project.path().join(".venv").exists(),
         "the half-made venv was left"
     );
-    let held = runner.loaded_project_of_the_id(&stream.project_id).unwrap();
+    let held = runner
+        .loaded_project_of_the_id(&loaded_project.project_id)
+        .unwrap();
     assert!(held.is_held_from_its_document() && held.runtime_context.lock().is_none());
     let listed = runner
         .list_open_projects()
         .into_iter()
-        .find(|listed| listed.project_id == stream.project_id)
+        .find(|listed| listed.project_id == loaded_project.project_id)
         .unwrap();
     assert_eq!(listed.state, OpenProjectListingState::Failed);
     assert_eq!(listed.failed_because.as_deref(), Some(failed_because));
     assert_eq!(
-        the_record_of(state_directory.path(), &stream.project_id).failed_because,
+        the_record_of(state_directory.path(), &loaded_project.project_id).failed_because,
         Some(failed_because.to_string())
     );
 }
@@ -228,7 +233,7 @@ fn a_project_naming_python_node_types_whose_venv_uv_cannot_make_is_listed_failed
         .load_the_project_off_its_queue(project.run_request())
         .unwrap();
 
-    let (stream, failed_because) = the_one_failed_project_of(&run);
+    let (loaded_project, failed_because) = the_one_failed_project_of(&run);
     assert!(
         failed_because.contains(UV_RESOLUTION_FAILURE),
         "{failed_because}"
@@ -236,7 +241,7 @@ fn a_project_naming_python_node_types_whose_venv_uv_cannot_make_is_listed_failed
     let listed = runner
         .list_open_projects()
         .into_iter()
-        .find(|listed| listed.project_id == stream.project_id)
+        .find(|listed| listed.project_id == loaded_project.project_id)
         .unwrap();
     assert_eq!(listed.state, OpenProjectListingState::Failed);
     assert_eq!(listed.failed_because.as_deref(), Some(failed_because));
@@ -309,8 +314,8 @@ fn a_run_whose_venv_uv_cannot_make_unloads_and_fails_every_record_of_the_project
         .load_the_project_off_its_queue(project.run_request())
         .unwrap();
 
-    let (stream, failed_because) = the_one_failed_project_of(&run);
-    assert_eq!(stream.project_id, camera);
+    let (loaded_project, failed_because) = the_one_failed_project_of(&run);
+    assert_eq!(loaded_project.project_id, camera);
     assert!(
         failed_because.contains(UV_RESOLUTION_FAILURE),
         "{failed_because}"
@@ -331,17 +336,20 @@ fn a_run_on_a_runtime_given_no_uv_holds_each_project_failed_saying_the_unit_carr
         .load_the_project_off_its_queue(project.run_request())
         .unwrap();
 
-    let (stream, failed_because) = the_one_failed_project_of(&run);
+    let (loaded_project, failed_because) = the_one_failed_project_of(&run);
     assert!(
         failed_because.contains(
             "the runtime unit carries no uv; rebuild it with `cargo xtask build-runtime`"
         ),
         "{failed_because}"
     );
-    assert_eq!(stream.project_location, project.location_of("camera"));
+    assert_eq!(
+        loaded_project.project_location,
+        project.location_of("camera")
+    );
     assert!(
         runner
-            .loaded_project_of_the_id(&stream.project_id)
+            .loaded_project_of_the_id(&loaded_project.project_id)
             .unwrap()
             .is_held_from_its_document()
     );
@@ -445,7 +453,7 @@ fn a_from_scratch_reload_makes_the_venv_again_and_records_the_project_updated_wi
             &project_the_open_loaded,
             &runner.loaded_project_of_the_id(&camera).unwrap()
         ),
-        "the stream is loaded again though its node code is as it was"
+        "the project is loaded again though its node code is as it was"
     );
 }
 

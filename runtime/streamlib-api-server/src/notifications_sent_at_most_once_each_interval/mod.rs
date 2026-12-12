@@ -8,11 +8,11 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-/// How often one input's value change is sent to a connection subscribed to its stream's input
+/// How often one input's value change is sent to a connection subscribed to its project's input
 /// value changes.
 pub(crate) const ONE_INPUT_VALUE_CHANGE_SENT_AT_MOST_EVERY: Duration = Duration::from_millis(33);
 
-/// How often a connection that follows a stream's graph, and has not subscribed to its input
+/// How often a connection that follows a comp's graph, and has not subscribed to its input
 /// value changes, is told `edited` for a value change.
 pub(crate) const A_VALUE_CHANGE_TOLD_AS_EDITED_AT_MOST_EVERY: Duration = Duration::from_millis(500);
 

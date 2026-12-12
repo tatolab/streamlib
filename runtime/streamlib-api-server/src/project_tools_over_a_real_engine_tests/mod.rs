@@ -3,8 +3,8 @@
 
 //! The stream tools over a real engine: a stream run over a `/mcp/stdio`
 //! connection outlives the connection and the local API, `logs` pages a
-//! stream's records by sequence number, and `list_open_projects`,
-//! `close_project`, `remove_project` and the stream asset tools act on
+//! comp's records by sequence number, and `list_open_projects`,
+//! `close_project`, `remove_project` and the comp asset tools act on
 //! an engine recording its streams in a temporary state
 //! directory, `open_viewer` opens only over `/mcp/stdio`, and graph edits are
 //! transactions kept in a stream's graph document that each author's `undo` reverses.
@@ -238,7 +238,7 @@ impl ProjectWithGraphDocuments {
             .unwrap_or_else(|| panic!("no comp of the project holds the asset {asset}"))
     }
 
-    /// Write the graph document of the stream `comp_name` holding its asset UUID and a
+    /// Write the graph document of the comp `comp_name` holding its asset UUID and a
     /// `nodes` that is no list, which does not load as a graph.
     fn write_an_unloadable_graph_document(&self, comp_name: &str) {
         self.write_the_graph_document_text(
@@ -266,7 +266,7 @@ impl ProjectWithGraphDocuments {
         self.path().join(".venv").join("bin").join("python")
     }
 
-    /// The stream asset UUID of this project's stream `comp_name`.
+    /// The comp asset UUID of this project's comp `comp_name`.
     fn comp_asset_of(&self, comp_name: &str) -> Uuid {
         Uuid::new_v5(&self.project, comp_name.as_bytes())
     }
@@ -301,7 +301,7 @@ impl ProjectWithGraphDocuments {
     }
 }
 
-/// An engine handed a lend directory, keeping its streams in a temporary
+/// An engine handed a lend directory, keeping its projects in a temporary
 /// state directory.
 struct AnEngineRecordingItsProjectsInATemporaryStateDirectory {
     engine: Arc<Runner>,
@@ -378,7 +378,7 @@ async fn tool_call_over_the_connection(
 /// The one project a finished project action took in.
 fn the_one_project_of(action: &Value) -> &Value {
     match action["projects"].as_array().map(Vec::as_slice) {
-        Some([stream]) => stream,
+        Some([loaded_project]) => loaded_project,
         _ => panic!("the action took in one stream: {action}"),
     }
 }
@@ -531,7 +531,7 @@ impl ProjectWithGraphDocuments {
                 self.the_graph_document_of(comp_name)["asset"]
                     .as_str()
                     .and_then(|asset| Uuid::parse_str(asset).ok())
-                    .expect("the graph document names its stream asset"),
+                    .expect("the graph document names its comp asset"),
             )
             .expect("the graph document reads")
             .to_value()
@@ -561,12 +561,12 @@ impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
         comp_name: &str,
     ) -> String {
         let project_id = self.a_comp_loaded_from_its_graph_document(project, comp_name);
-        let stream = self
+        let loaded_project = self
             .engine
             .loaded_project_of_the_id(&project_id)
             .expect("the project is loaded");
-        stream.start().expect("the project starts");
-        stream
+        loaded_project.start().expect("the project starts");
+        loaded_project
             .wait_until_every_node_is_running(Duration::from_secs(30))
             .expect("every node runs");
         project_id
@@ -710,7 +710,7 @@ impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
     }
 }
 
-/// Each node's name in `graph`, sorted, leaving out a node a stream not started holds
+/// Each node's name in `graph`, sorted, leaving out a node a comp not started holds
 /// pending its deletion at the start.
 fn sorted_node_names_in(graph: &Value) -> Vec<String> {
     let graph = &each_comp_of_a_project_render_lifted_into_one_level(graph.clone());

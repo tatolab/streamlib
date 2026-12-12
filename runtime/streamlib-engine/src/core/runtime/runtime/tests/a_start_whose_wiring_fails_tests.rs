@@ -28,7 +28,7 @@ pub(crate) fn source_counting_its_body_runs() {
 
 /// A start whose second link's channel is already held with room for fewer subscribers than
 /// the link needs is refused naming that channel and what the open asked for. No node of the
-/// stream sets up on links the refused start never finished wiring, and the stream
+/// project sets up on links the refused start never finished wiring, and the project
 /// unloads, unwinding the first link's channel, and ends.
 ///
 /// Mental-revert: a compile that fails at WIRE drops each parked node thread's CONTINUE sender,
@@ -43,21 +43,21 @@ fn a_start_whose_channel_cannot_open_is_refused_by_name_and_sets_up_no_node() {
     BODY_RUNS_OF_THE_SOURCE.store(0, Ordering::SeqCst);
     let project_directory = a_project_directory_this_test_owns();
     let runner = Runner::new().expect("Runner::new");
-    let stream = an_empty_project_loaded_into(&runner, project_directory.path(), "wiring");
-    let source = stream
+    let project = an_empty_project_loaded_into(&runner, project_directory.path(), "wiring");
+    let source = project
         .add_node(NodeSpec::new(
             SourceCountingItsBodyRuns::node_class_import_path(),
             serde_json::json!({}),
         ))
         .expect("the source is added");
-    let reader = stream
+    let reader = project
         .add_node(NodeSpec::new(
             MockInputOnlyNode::node_class_import_path(),
             serde_json::json!({}),
         ))
         .expect("the reader is added");
     for (output, input) in [("out1", "in1"), ("out2", "in2")] {
-        stream
+        project
             .connect(
                 OutputLinkPortRef::new(source.as_str(), output),
                 InputLinkPortRef::new(reader.as_str(), input),
@@ -73,7 +73,7 @@ fn a_start_whose_channel_cannot_open_is_refused_by_name_and_sets_up_no_node() {
         .open_or_create_service(&refused_channel, 1, held_depth)
         .expect("the channel is held before the start");
 
-    let refusal = stream
+    let refusal = project
         .start()
         .expect_err("a start whose link's channel cannot open is refused");
     assert_eq!(
@@ -97,8 +97,8 @@ fn a_start_whose_channel_cannot_open_is_refused_by_name_and_sets_up_no_node() {
     );
     runner
         .unload_project("wiring")
-        .expect("the stream a failed start leaves unloads cleanly");
-    assert!(stream.has_ended());
+        .expect("the project a failed start leaves unloads cleanly");
+    assert!(project.has_ended());
     assert_eq!(
         BODY_RUNS_OF_THE_SOURCE.load(Ordering::SeqCst),
         0,

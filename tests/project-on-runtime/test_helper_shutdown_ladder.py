@@ -375,9 +375,9 @@ def test_a_ctrl_c_while_a_slow_describe_loads_ends_tatolabd_before_anything_star
 ):
     """A stop during a load never leaves the load succeeding on a stopped runtime.
 
-    The describe of the stream's one node parks the load `tatolab open` asked
+    The describe of the project's one node parks the load `tatolab open` asked
     for. A Ctrl-C to `tatolabd` then ends it cleanly — the load given up, not
-    reported as loaded; no engine started; the stream never listed past
+    reported as loaded; no engine started; the project never listed past
     `preparing`; and no node interpreter left behind, the describing one
     included.
     """
@@ -419,7 +419,7 @@ def test_a_ctrl_c_while_a_slow_describe_loads_ends_tatolabd_before_anything_star
     assert COMP_NEVER_STARTED_LOG_LINE_FRAGMENT in stderr_text, tatolabd.recent_stderr()
     assert tatolabd.refusal() is None, tatolabd.recent_stderr()
     assert PROJECT_START_BEGAN_LOG_LINE_PATTERN.search(stderr_text) is None, (
-        f"the stream began to start after the interrupt:\n{tatolabd.recent_stderr()}"
+        f"the project began to start after the interrupt:\n{tatolabd.recent_stderr()}"
     )
     assert ENGINE_STARTED_LOG_LINE not in stderr_text, tatolabd.recent_stderr()
     assert not project_listing_watcher.is_alive()

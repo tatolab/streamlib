@@ -132,7 +132,7 @@ pub struct LinkTouchingAFragmentAsDrawn {
 /// What a graph's fragments flattened from, so `graph` renders each back as a container.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct GraphFragmentsAsDrawn {
-    /// Every fragment of the stream's own level, in the order the graph drew them.
+    /// Every fragment of the comp's own level, in the order the graph drew them.
     pub fragments: Vec<GraphFragmentAsDrawn>,
     pub links_touching_a_fragment: Vec<LinkTouchingAFragmentAsDrawn>,
 }

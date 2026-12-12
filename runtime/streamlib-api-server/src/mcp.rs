@@ -346,7 +346,7 @@ pub(crate) fn describe_project_action_tool_result_of(
         step: project_action.step.map(project_action_step_on_the_wire),
         venv_sync: project_action.venv_sync.map(project_venv_sync_on_the_wire),
         projects: project_action
-            .streams
+            .comps
             .into_iter()
             .map(|stream| DescribeProjectActionToolResultProject {
                 project_id: stream.project_id,

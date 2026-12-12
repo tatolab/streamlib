@@ -116,7 +116,7 @@ fn connect_on_this_thread(
             LiveGraphChangeOnOneComp {
                 compiler: Arc::clone(compiler),
                 live: None,
-                stream: LoadedProjectIdentity {
+                project: LoadedProjectIdentity {
                     runtime_id: "Rpintypecheck".to_string(),
                     project_id: "main".to_string(),
                     project_tag: crate::core::runtime::LoadedProjectTag::numbered_for_a_test(1),

@@ -21,7 +21,7 @@ name: Distributions
 # runtime tarball and for the credentials that publish it, so nothing uploads
 # unless everything built. This workflow builds and publishes and runs no tests:
 # distribution-checks.yml gates these same builds nightly on `main`. The Linux runtime
-# publishes after both, because a stream it scaffolds locks the `tatolab-sdk`
+# publishes after both, because a project it scaffolds locks the `tatolab-sdk`
 # PyPI holds; its core modules are wheels the tarball itself carries. A failed publish is
 # recovered by re-running the original run's failed job: PyPI and the index both
 # skip a file they hold byte for byte, and the Linux runtime overwrites a partial
@@ -83,7 +83,7 @@ jobs:
           prune-cache: true
           version: ${{ env.PINNED_UV_VERSION }}
 
-      # Pure Python, so this one wheel serves every platform a stream runs on.
+      # Pure Python, so this one wheel serves every platform a project runs on.
       # uv builds the sdist first and the wheel from it, so a file the sdist
       # drops is missing from the wheel too.
       - name: Build the tatolab-sdk wheel and sdist

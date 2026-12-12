@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The operations on the Tato Studio views a project brings: listed, and their values written
-//! into a running stream.
+//! into a running project.
 
 use std::path::Path;
 
@@ -144,7 +144,7 @@ impl ControlOperationDispatcher {
     pub(crate) async fn the_node_a_set_naming_no_node_sets(
         &self,
         action_name: &str,
-        stream: &GraphEditComp,
+        comp_asset: &GraphEditComp,
         level: &[Uuid],
         input: &str,
     ) -> Result<String, ControlOperationRefusal> {
@@ -162,7 +162,7 @@ impl ControlOperationDispatcher {
         }
         let listings = self.operations_on_the_loaded_projects.list_open_projects();
         let (_, project_id, comp) = ProjectsTheRuntimeHolds::listed_in(&listings)
-            .the_comp_or_the_comp_named(stream)
+            .the_comp_or_the_comp_named(comp_asset)
             .map_err(|runtime_words| {
                 ControlOperationRefusal::coded(
                     RefusalCodeAndPlace::coded(ControlOperationRefusalCode::CompNotFound),
@@ -235,7 +235,7 @@ impl ControlOperationDispatcher {
 /// a level below the top level.
 pub(crate) fn the_words_of_a_stream_input_named_below_the_top_level(input: &str) -> String {
     format!(
-        "a `set_node_input_value` naming no node sets an input of the stream, which a top-level \
+        "a `set_node_input_value` naming no node sets an input of the comp, which a top-level \
          `GraphInput` declares, so its `level` is the top level; the input `{input}` was named \
          at a level below it. To fix: leave `level` out, or name the node whose input it is"
     )

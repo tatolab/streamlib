@@ -418,7 +418,7 @@ fn a_project_or_a_trigger_into_an_input_handed_to_its_node_is_refused_naming_the
             ..
         } = refusal.as_ref()
         else {
-            panic!("refused as a stream into a setting: {refusal:?}");
+            panic!("refused as a project into a setting: {refusal:?}");
         };
         assert_eq!(
             (*refused_flow, node_name.as_str(), input_name.as_str()),

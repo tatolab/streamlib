@@ -88,7 +88,7 @@ fn reloading_holds_each_recorded_project_whose_venv_cannot_be_made_failed_and_ke
                         ProjectRecordAsRead::Current(record) => record.failed_because,
                         ProjectRecordAsRead::RecordedByAnEarlierRuntime(_) => None,
                     })
-                    .expect("the stream is recorded failed");
+                    .expect("the project is recorded failed");
                 assert!(
                     failed_because.contains(".venv/bin/python"),
                     "{failed_because}"
@@ -100,7 +100,7 @@ fn reloading_holds_each_recorded_project_whose_venv_cannot_be_made_failed_and_ke
                 unreadable_paths.push(unreadable.path.clone());
             }
             other => {
-                panic!("only the two recorded streams and the malformed record: {other:?}")
+                panic!("only the two recorded projects and the malformed record: {other:?}")
             }
         }
     }
@@ -526,7 +526,7 @@ fn a_recorded_project_whose_venv_is_gone_is_held_failed_at_the_start_naming_its_
     );
     let failed_because = the_record_of(state_directory.path(), &camera)
         .failed_because
-        .expect("the stream is failed");
+        .expect("the project is failed");
     assert!(
         failed_because.contains(&project.interpreter().display().to_string()),
         "{failed_because}"
@@ -571,8 +571,8 @@ fn the_reload_at_the_start_makes_a_gone_venv_once_for_a_project_of_two_comps() {
     assert_eq!(stub_uv.runs(), ["sync"]);
 }
 
-/// A record of the stream `comp_name` of `project`, whose graph document it writes,
-/// whose one node refuses an access nobody asked for unless its stream may ask the user.
+/// A record of the comp `comp_name` of `project`, whose graph document it writes,
+/// whose one node refuses an access nobody asked for unless its project may ask the user.
 fn a_record_of_a_stream_whose_node_asks_for_a_capture_device(
     project: &ProjectWithGraphDocuments,
     comp_name: &str,
@@ -663,7 +663,7 @@ fn an_open_after_the_reload_lets_the_node_ask_the_user() {
         listing
             .capture_devices_whose_access_was_never_asked_for
             .is_empty(),
-        "a started stream waits on no access: {listing:?}"
+        "a started project waits on no access: {listing:?}"
     );
 }
 
@@ -693,7 +693,7 @@ fn the_reload_at_the_start_holds_and_records_failed_in_uvs_words_a_project_whose
     );
     let failed_because = the_record_of(state_directory.path(), &camera)
         .failed_because
-        .expect("the stream is failed");
+        .expect("the project is failed");
     assert!(
         failed_because.contains(UV_RESOLUTION_FAILURE),
         "{failed_because}"

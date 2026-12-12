@@ -104,7 +104,7 @@ pub enum PinLinkRefusal {
         /// The input.
         input_name: String,
     },
-    /// A Stream or a Trigger output enters a setting, which takes a Value wire only, since the
+    /// A Project or a Trigger output enters a setting, which takes a Value wire only, since the
     /// engine reads each value its wire carries and hands it to the node.
     ProjectIntoAValueOnlyInput {
         /// The output end.

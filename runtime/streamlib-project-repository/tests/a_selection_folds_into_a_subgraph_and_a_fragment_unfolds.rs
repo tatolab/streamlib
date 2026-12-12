@@ -119,7 +119,7 @@ fn the_fold_of(collapse: &CompGraphSelectionCollapsedIntoAPlacedComp) -> CompGra
 }
 
 fn no_placed_comp_is_read(_: &Value) -> Result<CompGraphDocument, String> {
-    Err("no placed stream is read here".to_owned())
+    Err("no placed comp is read here".to_owned())
 }
 
 #[test]
@@ -190,7 +190,7 @@ fn a_collapsed_selection_is_a_new_comp_placed_where_its_nodes_were() {
     assert_eq!(
         saved.node(uuid(BLUR)).unwrap().studio,
         serde_json::from_value(json!({ "x": 10 })).unwrap(),
-        "a node leaves the placing stream's groups behind"
+        "a node leaves the placing comp's groups behind"
     );
     assert_eq!(
         links_of(&saved),
@@ -517,7 +517,7 @@ fn a_comp_interface_node_and_a_name_clash_are_refused() {
     let unreadable = document
         .the_fold_a_fragment_unfolds(uuid(placed), &no_placed_comp_is_read, &mut fresh_uuids())
         .unwrap_err();
-    assert!(unreadable.contains("no placed stream"), "{unreadable}");
+    assert!(unreadable.contains("no placed comp"), "{unreadable}");
     let clash = document
         .the_fold_a_fragment_unfolds(uuid(look), &no_placed_comp_is_read, &mut fresh_uuids())
         .unwrap_err();

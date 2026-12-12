@@ -66,7 +66,7 @@ def refused_naming(run_outcome: ProjectRunWithNoVulkanDriverOutcome) -> str:
 
 
 def loaded_with(run_outcome: ProjectRunWithNoVulkanDriverOutcome) -> int:
-    """How many of the stream's nodes a load that succeeded loaded; fails if it was refused."""
+    """How many of the project's nodes a load that succeeded loaded; fails if it was refused."""
     assert run_outcome.loaded, (
         f"the graph was refused: {run_outcome.failed_or_refused_because}\n"
         f"{run_outcome.tatolabd_stderr_text_during_the_run[-4000:]}"

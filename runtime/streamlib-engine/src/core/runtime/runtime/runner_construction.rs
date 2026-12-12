@@ -70,7 +70,7 @@ impl Runner {
         // Load a local .env if present (RUST_LOG and other dev overrides).
         let _ = dotenvy::dotenv();
 
-        // The id names every stream's log file, so a pinned one is refused
+        // The id names every project's log file, so a pinned one is refused
         // before the runtime writes anything.
         let runtime_id = Arc::new(RuntimeUniqueId::from_env_or_generate()?);
 

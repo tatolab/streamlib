@@ -28,7 +28,7 @@ use crate::core::pubsub::RuntimeEvent;
 /// The values set live on one project's inputs, by node UUID and then input, each with the
 /// lifetime its input declares. A set takes no graph write lock, so a running comp's live
 /// values change while its graph is read. Each value of a `kept` input is mirrored into the
-/// project's store when the stream names one.
+/// project's store when the comp names one.
 #[derive(Debug, Default)]
 pub struct LiveInputValuesOfAProject {
     values: RwLock<HashMap<Uuid, BTreeMap<String, LiveInputValue>>>,

@@ -26,7 +26,7 @@ fn uuid(text: &str) -> Uuid {
     Uuid::parse_str(text).unwrap()
 }
 
-/// A project holding the stream `title`, whose `GraphInput` declares `video_in_port` and whose
+/// A project holding the comp `title`, whose `GraphInput` declares `video_in_port` and whose
 /// `GraphOutput` declares `video_out`, and the stream `main`, which places it as the node
 /// `title` between a camera and a preview, linked by `main_links`.
 struct ProjectPlacingTitleInMain {
@@ -231,9 +231,9 @@ fn a_document_link(
     }
 }
 
-fn on(stream: &str, graph_operation: CompGraphOperation) -> ProjectOperation {
+fn on(comp_asset: &str, graph_operation: CompGraphOperation) -> ProjectOperation {
     ProjectOperation::CompGraph(GraphOperationOnAComp {
-        comp: uuid(stream),
+        comp: uuid(comp_asset),
         graph_operation,
     })
 }

@@ -19,11 +19,11 @@ from runtime_process_under_test import RuntimeProcessUnderTest
 
 
 def run_probe(
-    start_tatolabd_running_project: "Callable[..., RuntimeProcessUnderTest]", stream
+    start_tatolabd_running_project: "Callable[..., RuntimeProcessUnderTest]", project
 ) -> dict:
-    """One stream, one observation dict, or a failure carrying the probe's own
+    """One project, one observation dict, or a failure carrying the probe's own
     traceback."""
-    tatolabd = start_tatolabd_running_project(stream)
+    tatolabd = start_tatolabd_running_project(project)
     observation = tatolabd.await_marker("PROBE_RESULT")
     # The test's runtimes share one machine root, and a runtime opens every
     # project the root records at its start: forgotten, this probe's project

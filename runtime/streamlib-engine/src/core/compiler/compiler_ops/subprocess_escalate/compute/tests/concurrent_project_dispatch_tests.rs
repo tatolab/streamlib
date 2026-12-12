@@ -141,7 +141,7 @@ fn a_second_projects_dispatch_is_submitted_while_the_firsts_is_still_running() {
         || single_storage_image_dispatch(&write_kernel_id, "written_image", "overlap-written", 8);
     let warm_up = handle_run_compute_kernel(
         &sandbox,
-        "second-stream-warm-up".to_string(),
+        "second-project-warm-up".to_string(),
         second_projects_dispatch(),
     );
     assert!(matches!(warm_up, EscalateResponse::Ok(_)), "{warm_up:?}");
@@ -170,7 +170,7 @@ fn a_second_projects_dispatch_is_submitted_while_the_firsts_is_still_running() {
         let first_project = scope.spawn(|| {
             handle_run_compute_kernel(
                 &sandbox,
-                "first-stream".to_string(),
+                "first-project".to_string(),
                 single_storage_image_dispatch(&spin_kernel_id, "spun_image", "overlap-spun", 1),
             )
         });
@@ -178,32 +178,32 @@ fn a_second_projects_dispatch_is_submitted_while_the_firsts_is_still_running() {
         let first_projects_submission = device.snapshot_of_queue_submissions_made_so_far();
         assert!(
             !first_projects_work_has_completed(&first_projects_submission),
-            "the first stream's work finished before the second could submit behind it; \
+            "the first project's work finished before the second could submit behind it; \
              the spin shader no longer holds the queue long enough"
         );
 
         let second_project = scope.spawn(|| {
             handle_run_compute_kernel(
                 &sandbox,
-                "second-stream".to_string(),
+                "second-project".to_string(),
                 second_projects_dispatch(),
             )
         });
         wait_for_the_submission_count_to_reach(submissions_before + 2);
         assert!(
             !first_projects_work_has_completed(&first_projects_submission),
-            "the second stream's dispatch reached the queue only after the first's \
+            "the second project's dispatch reached the queue only after the first's \
              submission had completed: the two serialized on a wait"
         );
 
-        for (stream, response) in [
+        for (project, response) in [
             ("second", second_project.join()),
             ("first", first_project.join()),
         ] {
-            let response = response.expect("a stream's thread");
+            let response = response.expect("a project's thread");
             assert!(
                 matches!(response, EscalateResponse::Ok(_)),
-                "the {stream} stream's dispatch: {response:?}"
+                "the {project} comp's dispatch: {response:?}"
             );
         }
     });
@@ -221,7 +221,7 @@ fn two_projects_dispatching_one_kernel_each_write_their_own_target() {
     let write_kernel_id = register_slang_kernel(&sandbox, WRITE_AT_ONCE_SLANG);
     let held = seeded_chain_textures(&sandbox, ["shared-kernel-a", "shared-kernel-b"]);
     std::thread::scope(|scope| {
-        let streams: Vec<_> = ["shared-kernel-a", "shared-kernel-b"]
+        let projects: Vec<_> = ["shared-kernel-a", "shared-kernel-b"]
             .into_iter()
             .map(|texture_id| {
                 let sandbox = &sandbox;
@@ -244,8 +244,8 @@ fn two_projects_dispatching_one_kernel_each_write_their_own_target() {
                 })
             })
             .collect();
-        for stream in streams {
-            for response in stream.join().expect("a stream's thread") {
+        for project in projects {
+            for response in project.join().expect("a project's thread") {
                 assert!(matches!(response, EscalateResponse::Ok(_)), "{response:?}");
             }
         }
@@ -312,7 +312,7 @@ fn a_second_projects_dispatch_of_the_same_kernel_is_submitted_while_the_firsts_i
         };
         assert!(
             !first_projects_work_has_completed(),
-            "the first stream's work finished before the second could submit behind it; \
+            "the first project's work finished before the second could submit behind it; \
              the spin shader no longer holds the queue long enough"
         );
 
@@ -330,14 +330,14 @@ fn a_second_projects_dispatch_of_the_same_kernel_is_submitted_while_the_firsts_i
              the first's submission had completed: they serialized on the kernel"
         );
 
-        for (stream, response) in [
+        for (project, response) in [
             ("second", second_project.join()),
             ("first", first_project.join()),
         ] {
-            let response = response.expect("a stream's thread");
+            let response = response.expect("a project's thread");
             assert!(
                 matches!(response, EscalateResponse::Ok(_)),
-                "the {stream} stream's dispatch: {response:?}"
+                "the {project} comp's dispatch: {response:?}"
             );
         }
     });
@@ -351,7 +351,7 @@ fn a_second_projects_dispatch_of_the_same_kernel_is_submitted_while_the_firsts_i
 
 /// Three streams dispatching one kernel, which holds two batch descriptor
 /// sets: the third waits for a set to come free, so its submission reaches
-/// the queue only after one of the first two has completed, and each stream
+/// the queue only after one of the first two has completed, and each project
 /// still writes its own shade. A third dispatch taking a set still in use
 /// would rewrite a running dispatch's bindings.
 #[test]
@@ -362,15 +362,15 @@ fn a_third_projects_dispatch_of_a_kernel_with_both_sets_in_flight_waits_for_one(
     };
     assert_eq!(crate::vulkan::rhi::COMPUTE_BATCH_DESCRIPTOR_SETS, 2);
     let kernel_id = register_the_shaded_kernel(&sandbox);
-    let streams = [
+    let projects = [
         ("busy-first", 200),
         ("busy-second", 120),
         ("busy-third", 40),
     ];
-    let held = seeded_chain_textures(&sandbox, streams.map(|(texture_id, _)| texture_id));
+    let held = seeded_chain_textures(&sandbox, projects.map(|(texture_id, _)| texture_id));
     // Every project's texture is bound once first; see the warm-up in
     // `a_second_projects_dispatch_is_submitted_while_the_firsts_is_still_running`.
-    for (texture_id, _) in streams {
+    for (texture_id, _) in projects {
         let warm_up = handle_run_compute_kernel(
             &sandbox,
             format!("{texture_id}-warm-up"),
@@ -395,7 +395,7 @@ fn a_third_projects_dispatch_of_a_kernel_with_both_sets_in_flight_waits_for_one(
     std::thread::scope(|scope| {
         let mut running_projects = Vec::new();
         let mut first_projects_submission = None;
-        for (index, (texture_id, shade)) in streams.into_iter().enumerate() {
+        for (index, (texture_id, shade)) in projects.into_iter().enumerate() {
             let sandbox = &sandbox;
             let kernel_id = &kernel_id;
             running_projects.push(scope.spawn(move || {
@@ -421,7 +421,7 @@ fn a_third_projects_dispatch_of_a_kernel_with_both_sets_in_flight_waits_for_one(
         }
         wait_for_the_submission_count_to_reach(submissions_before + 3);
         let first_projects_submission =
-            first_projects_submission.expect("the first stream submitted");
+            first_projects_submission.expect("the first project submitted");
         assert!(
             device
                 .every_queue_submission_in_snapshot_has_completed(&first_projects_submission)
@@ -429,11 +429,11 @@ fn a_third_projects_dispatch_of_a_kernel_with_both_sets_in_flight_waits_for_one(
             "the third stream's dispatch reached the queue while both of the kernel's batch \
              descriptor sets were still in use"
         );
-        for stream in running_projects {
-            let response = stream.join().expect("a stream's thread");
+        for project in running_projects {
+            let response = project.join().expect("a project's thread");
             assert!(matches!(response, EscalateResponse::Ok(_)), "{response:?}");
         }
     });
-    assert_each_holds_its_own_shade(&sandbox, &streams, &held);
+    assert_each_holds_its_own_shade(&sandbox, &projects, &held);
     drop(held);
 }

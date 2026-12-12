@@ -24,7 +24,7 @@ pub struct PinConversion {
     pub output_picked_for_the_input: Option<PinConversionOutputPick>,
     /// The function that casts one saved value its input takes into the value its output gives,
     /// with no project started: a host function, or one run of a module's function node out of
-    /// stream; `None` when it converts only inside a started stream, as a module's node class or
+    /// project; `None` when it converts only inside a started project, as a module's node class or
     /// shader does.
     pub saved_value_cast: Option<PinConversionSavedValueCast>,
 }
@@ -93,7 +93,7 @@ type SavedValueCastFunction = dyn Fn(&serde_json::Value, &PinType) -> Result<ser
 /// Why a conversion's cast gives no value for a saved value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SavedValueNotCast {
-    /// What casts it did not run with no project started, in words: the stream cannot run the
+    /// What casts it did not run with no project started, in words: the comp cannot run the
     /// conversion's body outside a project, or its run failed.
     DidNotRun(String),
     /// It ran and refused the value, in words.
@@ -123,7 +123,7 @@ impl PinConversionSavedValueCast {
     }
 
     /// The cast `cast` makes, as [`Self::new`] does, by starting a process: a module's body run
-    /// in the stream's interpreter, which a caller holding a lock is not to wait on.
+    /// in the project's interpreter, which a caller holding a lock is not to wait on.
     pub fn that_starts_a_process(
         cast: impl Fn(&serde_json::Value, &PinType) -> Result<serde_json::Value, SavedValueNotCast>
         + Send
@@ -136,7 +136,7 @@ impl PinConversionSavedValueCast {
         }
     }
 
-    /// A cast that never runs, for a conversion the stream cannot run outside a project: why, in
+    /// A cast that never runs, for a conversion the comp cannot run outside a project: why, in
     /// words.
     pub fn that_does_not_run(why: impl Into<String>) -> Self {
         let why = why.into();

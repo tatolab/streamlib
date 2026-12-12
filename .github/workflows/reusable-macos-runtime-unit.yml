@@ -159,7 +159,7 @@ jobs:
         working-directory: packages/streamlib-h264
         run: uvx maturin@1.9.6 build --release --out "$RUNNER_TEMP/tatolab-h264-dist"
 
-      - name: The scaffolded stream runs on the driver the lend carries
+      - name: The scaffolded project runs on the driver the lend carries
         run: >-
           bash scripts/check_scaffolded_project_runs_on_the_driver_the_macos_lend_carries.sh
           "$GITHUB_WORKSPACE/target/tatolab-runtime" sdk/tatolab-sdk/dist

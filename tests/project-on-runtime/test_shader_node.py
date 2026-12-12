@@ -35,7 +35,7 @@ ONE_STEP_OF_AN_8_BIT_CHANNEL = 1
 #: Reports the sink may make before the function node pool's first value reaches the shader.
 REPORTS_AWAITED_FOR_THE_LINKED_AMOUNT = 600
 
-#: The source and the sink: the only nodes of the stream with a process of their own.
+#: The source and the sink: the only nodes of the project with a process of their own.
 HELPER_PROCESSES_OF_THE_PYTHON_SOURCE_AND_SINK = 2
 
 
@@ -84,9 +84,9 @@ def test_a_shader_node_tints_each_frame_on_the_gpu_with_no_process_of_its_own(
 def test_a_shader_node_reads_one_channel_as_gray_and_two_as_red_and_green(
     start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
     texture_format: str,
-    stream: "Callable[..., None]",
+    project: "Callable[..., None]",
 ):
-    tatolabd = start_tatolabd_running_project(stream)
+    tatolabd = start_tatolabd_running_project(project)
     report = tatolabd.await_marker("PROBE_RESULT")
     stderr_text = tatolabd.stderr_text
     tatolabd.interrupt()

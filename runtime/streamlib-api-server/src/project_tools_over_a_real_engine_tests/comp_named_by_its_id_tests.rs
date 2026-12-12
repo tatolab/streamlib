@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Every graph edit names its comp by the comp asset's UUID: an edit records one action, under
-//! that UUID, whose undo works once the project is loaded again; and a stream id the runtime
+//! that UUID, whose undo works once the project is loaded again; and a comp id the runtime
 //! holds nothing under is refused with `comp_not_found`, naming what it holds.
 
 use super::*;
@@ -207,8 +207,7 @@ async fn an_edit_sent_twice_records_the_same_action_and_undoes_after_a_reload() 
     let project = a_project_whose_main_comp_holds_one_source();
     let comp_asset = project.comp_asset_of("main");
     let sink_type = ProjectToolsTestSink::node_class_import_path();
-    let add_the_monitor =
-        |stream: Value| json!({ "comp": stream, "type": sink_type.as_str(), "name": "monitor" });
+    let add_the_monitor = |loaded_project: Value| json!({ "comp": loaded_project, "type": sink_type.as_str(), "name": "monitor" });
     {
         let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
         let _ = engine.a_comp_loaded_from_its_graph_document(&project, "main");
@@ -248,7 +247,7 @@ async fn an_edit_sent_twice_records_the_same_action_and_undoes_after_a_reload() 
     );
 }
 
-/// A stream id the runtime holds no stream under is refused with `comp_not_found`, at the
+/// A project id the runtime holds no project under is refused with `comp_not_found`, at the
 /// operation that names it, in words naming the streams the runtime holds; nothing is saved.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_project_id_no_comp_is_held_under_is_refused_naming_the_comps_held() {
@@ -268,7 +267,7 @@ async fn a_project_id_no_comp_is_held_under_is_refused_naming_the_comps_held() {
             ] }),
         )
         .await
-        .expect_err("a stream id no stream is held under is refused");
+        .expect_err("a project id no project is held under is refused");
     assert_eq!(
         refusal.refusal_code,
         streamlib_runtime_client_contract::local_api_wire_contract::ControlOperationRefusalCode::CompNotFound,
@@ -283,7 +282,7 @@ async fn a_project_id_no_comp_is_held_under_is_refused_naming_the_comps_held() {
     assert_eq!(project.the_graph_document_of("main"), saved_before);
 }
 
-/// A transact refused for a stream id no stream is held under, beside one naming a comp by its
+/// A transact refused for a comp id no comp is held under, beside one naming a comp by its
 /// asset, and an edit naming the comp refused for a blank idempotency key, are each kept on the
 /// project's change feed with the operations as they were sent.
 #[tokio::test(flavor = "multi_thread")]

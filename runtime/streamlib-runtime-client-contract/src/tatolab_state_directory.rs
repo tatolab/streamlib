@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The one directory the machine's runtime keeps what must outlive it: the
-//! record of each stream it runs and its own log.
+//! record of each project it runs and its own log.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -118,7 +118,7 @@ impl TatolabStateDirectory {
     }
 
     /// `<state>/runtime-run-in-progress`, present while the runtime runs and
-    /// left behind by a crash, naming each stream the crash was pinned on.
+    /// left behind by a crash, naming each project the crash was pinned on.
     pub fn runtime_run_in_progress_record_path(&self) -> PathBuf {
         self.path.join("runtime-run-in-progress")
     }

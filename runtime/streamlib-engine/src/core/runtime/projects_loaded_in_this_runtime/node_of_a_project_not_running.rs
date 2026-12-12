@@ -54,7 +54,7 @@ fn what_a_node_not_running_waits_on(
              being prepared, and `list_open_projects` says which and what runs it again"
         }
         WhyANodeOfAProjectIsNotRunning::Preparing => {
-            "its stream is starting, or has not compiled the node yet"
+            "its project is starting, or has not compiled the node yet"
         }
         WhyANodeOfAProjectIsNotRunning::NodeFailed => {
             "it failed, and `graph` carries why in its `components.failed_because`"

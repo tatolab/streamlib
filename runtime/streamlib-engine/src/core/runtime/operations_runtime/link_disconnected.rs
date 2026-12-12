@@ -22,14 +22,14 @@ pub(in crate::core::runtime) async fn disconnect_impl(
     let LiveGraphChangeOnOneComp {
         compiler,
         live,
-        stream,
+        project,
         held_for_one_commit,
         ..
     } = live_graph_change;
     let (from_port, to_port) = take_the_link_out_with_the_next_commit(&compiler, &link_id)?;
     commit_live_graph_change(&compiler, live).await?;
     announce_or_hold_a_disconnect(
-        &stream,
+        &project,
         held_for_one_commit.as_deref(),
         &link_id,
         &from_port,
@@ -62,7 +62,7 @@ fn take_the_link_out_with_the_next_commit(
 /// Announce, or hold with the graph edits held for one commit, the disconnect of `link_id`
 /// from `from_port` to `to_port`.
 fn announce_or_hold_a_disconnect(
-    stream: &LoadedProjectIdentity,
+    project: &LoadedProjectIdentity,
     held_for_one_commit: Option<&GraphEditsHeldForOneCommit>,
     link_id: &LinkUniqueId,
     from_port: &OutputLinkPortRef,
@@ -80,10 +80,10 @@ fn announce_or_hold_a_disconnect(
             to_port: to_port.to_string(),
         },
     ] {
-        announce_or_hold(stream, held_for_one_commit, Some(link_id), event);
+        announce_or_hold(project, held_for_one_commit, Some(link_id), event);
     }
     announce_or_hold(
-        stream,
+        project,
         held_for_one_commit,
         None,
         RuntimeEvent::GraphDidChange,

@@ -30,13 +30,13 @@ fn a_project_holding_one_node(
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
-    let stream = runner
+    let project = runner
         .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
             project_directory.path(),
             "main",
         ))
         .expect("an empty project loads");
-    stream
+    project
         .add_node(
             NodeSpec::new(
                 RefusedLiveAddTestNode::node_class_import_path(),
@@ -46,16 +46,16 @@ fn a_project_holding_one_node(
         )
         .expect("the node is added");
     if started {
-        stream.start().expect("the project starts");
-        stream
+        project.start().expect("the project starts");
+        project
             .wait_until_every_node_is_running(Duration::from_secs(30))
             .expect("the node runs");
     }
-    (project_directory, runner, stream)
+    (project_directory, runner, project)
 }
 
 fn add_a_node_live(
-    stream: &LoadedProjectInThisRuntime,
+    project: &LoadedProjectInThisRuntime,
     node: serde_json::Value,
 ) -> Result<CompGraphOperation> {
     let node: CompGraphDocumentNode = serde_json::from_value(node).expect("a graph document node");
@@ -64,15 +64,15 @@ fn add_a_node_live(
         .build()
         .expect("a current-thread runtime")
         .block_on(
-            stream.apply_a_comp_graph_operation_live(CompGraphOperation::AddNode {
+            project.apply_a_comp_graph_operation_live(CompGraphOperation::AddNode {
                 node,
                 links: Vec::new(),
             }),
         )
 }
 
-fn the_node_names_the_graph_answers(stream: &LoadedProjectInThisRuntime) -> Vec<String> {
-    let graph = stream.to_json().expect("the graph serializes");
+fn the_node_names_the_graph_answers(project: &LoadedProjectInThisRuntime) -> Vec<String> {
+    let graph = project.to_json().expect("the graph serializes");
     graph["nodes"]
         .as_array()
         .expect("the graph lists its nodes")
@@ -84,11 +84,11 @@ fn the_node_names_the_graph_answers(stream: &LoadedProjectInThisRuntime) -> Vec<
 #[test]
 #[serial]
 fn an_add_whose_node_the_running_project_cannot_build_leaves_no_node() {
-    let (_project_directory, _runner, stream) = a_project_holding_one_node(true);
-    let before = the_node_names_the_graph_answers(&stream);
+    let (_project_directory, _runner, project) = a_project_holding_one_node(true);
+    let before = the_node_names_the_graph_answers(&project);
 
     let refusal = add_a_node_live(
-        &stream,
+        &project,
         serde_json::json!({
             "id": Uuid::new_v4(),
             "name": "leak_probe",
@@ -103,18 +103,18 @@ fn an_add_whose_node_the_running_project_cannot_build_leaves_no_node() {
         refusal.contains("`GraphInput` node `leak_probe`") && refusal.contains("`pin_type`"),
         "{refusal}"
     );
-    assert_eq!(the_node_names_the_graph_answers(&stream), before);
-    stream.stop().expect("the stream stops");
+    assert_eq!(the_node_names_the_graph_answers(&project), before);
+    project.stop().expect("the project stops");
 }
 
 #[test]
 #[serial]
 fn an_add_of_a_type_nothing_resolves_leaves_no_node() {
-    let (_project_directory, _runner, stream) = a_project_holding_one_node(false);
-    let before = the_node_names_the_graph_answers(&stream);
+    let (_project_directory, _runner, project) = a_project_holding_one_node(false);
+    let before = the_node_names_the_graph_answers(&project);
 
     add_a_node_live(
-        &stream,
+        &project,
         serde_json::json!({
             "id": Uuid::new_v4(),
             "name": "ghost",
@@ -123,19 +123,19 @@ fn an_add_of_a_type_nothing_resolves_leaves_no_node() {
     )
     .expect_err("a type nothing resolves is refused");
 
-    assert_eq!(the_node_names_the_graph_answers(&stream), before);
+    assert_eq!(the_node_names_the_graph_answers(&project), before);
 }
 
 #[test]
 #[serial]
 fn an_add_refused_for_a_uuid_another_node_holds_leaves_that_node() {
-    let (_project_directory, _runner, stream) = a_project_holding_one_node(false);
-    let graph = stream.to_json().expect("the graph serializes");
+    let (_project_directory, _runner, project) = a_project_holding_one_node(false);
+    let graph = project.to_json().expect("the graph serializes");
     let held_node_uuid = graph["nodes"][0]["id"].clone();
-    let before = the_node_names_the_graph_answers(&stream);
+    let before = the_node_names_the_graph_answers(&project);
 
     add_a_node_live(
-        &stream,
+        &project,
         serde_json::json!({
             "id": held_node_uuid,
             "name": "another",
@@ -144,5 +144,5 @@ fn an_add_refused_for_a_uuid_another_node_holds_leaves_that_node() {
     )
     .expect_err("a UUID the graph's node holds is refused");
 
-    assert_eq!(the_node_names_the_graph_answers(&stream), before);
+    assert_eq!(the_node_names_the_graph_answers(&project), before);
 }

@@ -123,7 +123,7 @@ impl CompGraphTransactionExecutor<'_> {
             ),
             &reversal.operations,
         )?;
-        // Every batch opens before any edit is applied, in the order of the stream ids, so two
+        // Every batch opens before any edit is applied, in the order of the project ids, so two
         // transactions editing the same streams never each wait on a batch the other holds.
         let comp_assets_a_batch_opens_on: BTreeMap<&String, Uuid> = reversal
             .operations
@@ -141,7 +141,7 @@ impl CompGraphTransactionExecutor<'_> {
             .keys()
             .map(|project_id| (*project_id).clone())
             .collect();
-        // Each loaded stream the reversal edits, whether its edits reach it one by one or through
+        // Each loaded project the reversal edits, whether its edits reach it one by one or through
         // its staged graph.
         let project_ids_named: Vec<String> = staged_graph_of_each_comp_asset
             .keys()
@@ -157,7 +157,7 @@ impl CompGraphTransactionExecutor<'_> {
                 ProjectOperation::Import(_) | ProjectOperation::CompDocument(_)
             )
         });
-        // A reversal also holds a batch open on each loaded stream it reaches through a
+        // A reversal also holds a batch open on each loaded project it reaches through a
         // placement, so each is brought to what it places within it, and refuses it whole.
         let mut placements_not_named: BTreeMap<String, LoadedCompHoldingACompFragment> = self
             .the_placements_an_edit_can_reach(
@@ -425,7 +425,7 @@ impl CompGraphTransactionExecutor<'_> {
     /// refused transaction leaves the comps as they were. A comp that took back the graph
     /// edits of its batch has only the values they set left to reverse.
     ///
-    /// The inverses of one stream are applied in one batch: the transaction's own while it is
+    /// The inverses of one project are applied in one batch: the transaction's own while it is
     /// open, or else one opened to reverse them, so none is judged by a graph the others leave
     /// half reversed and a stream's one writer is never waited for while its batch is open.
     pub(super) fn reverse_what_was_applied_live(
@@ -548,7 +548,7 @@ fn sets_a_value_a_take_back_leaves(operation: &CompGraphOperation) -> bool {
     )
 }
 
-/// Take back the batch of graph edits open on each of `streams`, which compiles none of them.
+/// Take back the batch of graph edits open on each of `comps`, which compiles none of them.
 pub(super) fn take_back_the_graph_edits_of_each_comp(
     streams: &mut BTreeMap<String, ProjectATransactionEdits>,
 ) {
@@ -562,7 +562,7 @@ pub(super) fn take_back_the_graph_edits_of_each_comp(
 
 /// Close the batch of graph edits open on each of `comps`, every one of them closed: each
 /// running comp judges the graph its batch leaves and compiles it in one commit, or takes the
-/// batch back, and the transaction is refused as the first running stream refuses.
+/// batch back, and the transaction is refused as the first running project refuses.
 pub(super) fn close_the_graph_edits_of_each_comp(
     streams: &mut BTreeMap<String, ProjectATransactionEdits>,
 ) -> Result<(), GraphRequestRefusal> {
@@ -584,7 +584,7 @@ pub(super) fn close_the_graph_edits_of_each_comp(
     }
 }
 
-/// The graph document of each stream asset `reversal` edits or makes: one it makes as the
+/// The graph document of each comp asset `reversal` edits or makes: one it makes as the
 /// reversal writes it, and any other as the project `project_repository` holds it, each with
 /// each of the reversal's graph edits of it applied.
 fn the_comp_documents_with_the_reversal_applied(

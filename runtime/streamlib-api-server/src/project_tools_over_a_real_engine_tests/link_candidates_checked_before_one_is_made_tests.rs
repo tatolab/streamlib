@@ -21,14 +21,14 @@ use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener
 /// `check_link_candidates`' params: the placed end `from`, `{ direction: (node, port) }`, among
 /// `among`, in `stream`.
 fn the_candidates(
-    stream: Value,
+    comp: Value,
     direction: &str,
     from: (&str, &str),
     among: Value,
     include_refused: bool,
 ) -> Value {
     json!({
-        "comp": stream,
+        "comp": comp,
         "from": { direction: { "node": from.0, "port": from.1 } },
         "among": among,
         "include_refused": include_refused,
@@ -47,7 +47,7 @@ impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
     /// `(node, port)`, `held` an output when `from_an_output`.
     async fn the_check_link_answer(
         &self,
-        stream: &Value,
+        comp: &Value,
         held: (&str, &str),
         candidate: (&str, &str),
         from_an_output: bool,
@@ -57,7 +57,7 @@ impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
         } else {
             (candidate, held)
         };
-        let link = the_link(stream.clone(), source, target);
+        let link = the_link(comp.clone(), source, target);
         self.the_answer_or_the_refusal_of("check_link", link.clone())
             .await
             .unwrap_or_else(|refusal| panic!("check_link answers {link}: {refusal:?}"))
@@ -113,7 +113,7 @@ async fn each_placed_candidate_answers_what_check_link_answers_from_either_direc
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_comp_holds_a_mixer();
     let project_id = engine.a_comp_loaded_from_its_graph_document(&project, "main");
-    let stream = json!(project.comp_asset_of("main"));
+    let comp = json!(project.comp_asset_of("main"));
     let saved_before = project.the_graph_document_of("main");
     let live_graph = engine.the_live_graph_of(&project_id);
 
@@ -123,7 +123,7 @@ async fn each_placed_candidate_answers_what_check_link_answers_from_either_direc
     ] {
         let answer = engine
             .the_candidates_checked(the_candidates(
-                stream.clone(),
+                comp.clone(),
                 direction,
                 held,
                 json!("placed_ports"),
@@ -139,7 +139,7 @@ async fn each_placed_candidate_answers_what_check_link_answers_from_either_direc
         for candidate in answer["candidates"].as_array().expect("candidates") {
             let checked = engine
                 .the_check_link_answer(
-                    &stream,
+                    &comp,
                     held,
                     (
                         candidate["end"]["node"].as_str().expect("node"),
@@ -204,7 +204,7 @@ async fn a_node_types_port_answers_what_check_link_answers_for_a_placed_node_of_
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_comp_holds_function_nodes();
     let project_id = engine.a_comp_loaded_from_its_graph_document(&project, "main");
-    let stream = json!(project.comp_asset_of("main"));
+    let comp = json!(project.comp_asset_of("main"));
     let saved_before = project.the_graph_document_of("main");
     let nodes_before = engine.the_live_graph_of(&project_id)["nodes"]
         .as_array()
@@ -212,7 +212,7 @@ async fn a_node_types_port_answers_what_check_link_answers_for_a_placed_node_of_
 
     let answer = engine
         .the_candidates_checked(the_candidates(
-            stream.clone(),
+            comp.clone(),
             "output",
             (SECONDS_UUID, "elapsed"),
             json!("node_type_ports"),
@@ -232,7 +232,7 @@ async fn a_node_types_port_answers_what_check_link_answers_for_a_placed_node_of_
     );
     let placed_frames = engine
         .the_check_link_answer(
-            &stream,
+            &comp,
             (SECONDS_UUID, "elapsed"),
             (FRAMES_UUID, "count"),
             true,
@@ -307,11 +307,11 @@ async fn a_node_types_output_is_judged_into_a_placed_input_among_a_list_of_ends(
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_comp_holds_function_nodes();
     engine.a_comp_loaded_from_its_graph_document(&project, "main");
-    let stream = json!(project.comp_asset_of("main"));
+    let comp = json!(project.comp_asset_of("main"));
 
     let answer = engine
         .the_candidates_checked(the_candidates(
-            stream.clone(),
+            comp.clone(),
             "input",
             (FRAMES_UUID, "count"),
             json!({ "ends": [
@@ -324,7 +324,7 @@ async fn a_node_types_output_is_judged_into_a_placed_input_among_a_list_of_ends(
 
     let placed = engine
         .the_check_link_answer(
-            &stream,
+            &comp,
             (FRAMES_UUID, "count"),
             (SECONDS_UUID, "elapsed"),
             false,
@@ -566,7 +566,7 @@ async fn a_from_naming_no_node_or_a_port_of_the_other_direction_refuses_the_call
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_comp_holds_function_nodes();
     engine.a_comp_loaded_from_its_graph_document(&project, "main");
-    let stream = json!(project.comp_asset_of("main"));
+    let comp = json!(project.comp_asset_of("main"));
 
     for (from, code) in [
         (
@@ -578,13 +578,7 @@ async fn a_from_naming_no_node_or_a_port_of_the_other_direction_refuses_the_call
         let refused = engine
             .the_answer_or_the_refusal_of(
                 "check_link_candidates",
-                the_candidates(
-                    stream.clone(),
-                    "output",
-                    from,
-                    json!("node_type_ports"),
-                    true,
-                ),
+                the_candidates(comp.clone(), "output", from, json!("node_type_ports"), true),
             )
             .await
             .expect_err("the call is refused");
@@ -662,12 +656,12 @@ async fn node_types_candidates_on_a_playing_project_begin_no_commit_and_leave_it
     let listed = served.control_call("list_open_projects", json!({})).await;
     let main = listed["result"]["projects"]
         .as_array()
-        .and_then(|streams| {
-            streams
+        .and_then(|comps| {
+            comps
                 .iter()
                 .find(|listed| listed["project_id"] == project_id)
         })
-        .unwrap_or_else(|| panic!("the stream is listed: {listed}"));
+        .unwrap_or_else(|| panic!("the project is listed: {listed}"));
     assert_eq!(main["state"], "running", "{listed}");
 }
 
@@ -713,7 +707,7 @@ async fn a_candidate_not_checked_yet_is_listed_with_why_beside_those_checked() {
     );
 }
 
-/// A non-empty `level` and a stream the runtime does not hold refuse the call itself: the first
+/// A non-empty `level` and a project the runtime does not hold refuse the call itself: the first
 /// unchecked, the second with `comp_not_found`.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_level_inside_a_placed_comp_or_a_comp_not_held_refuses_the_call() {
@@ -745,7 +739,7 @@ async fn a_level_inside_a_placed_comp_or_a_comp_not_held_refuses_the_call() {
             ),
         )
         .await
-        .expect_err("a stream the runtime does not hold");
+        .expect_err("a project the runtime does not hold");
 
     assert_eq!(unchecked.action, "check_link_candidates", "{unchecked:?}");
     assert!(

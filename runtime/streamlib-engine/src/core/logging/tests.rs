@@ -58,7 +58,7 @@ fn a_projects_jsonl_file_is_created_as_its_route_opens() {
             && e.pipeline_id.as_deref() == Some("p1")
             && e.node_run_id.as_deref() == Some("pr1")
             && e.schema_version == SCHEMA_VERSION),
-        "expected record with runtime_id + stream + pipeline_id + node_run_id; got {:#?}",
+        "expected record with runtime_id + project + pipeline_id + node_run_id; got {:#?}",
         events
     );
 }

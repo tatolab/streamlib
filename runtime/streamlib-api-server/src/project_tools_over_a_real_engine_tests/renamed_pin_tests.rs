@@ -187,9 +187,9 @@ async fn a_comp_saved_under_old_pin_names_loads_onto_the_renamed_pins_and_saves_
 }
 
 /// A link saved under the old port names is taken out by a request naming those names, which
-/// is answered under the current ones, and the saved stream no longer holds it.
+/// is answered under the current ones, and the saved project no longer holds it.
 ///
-/// Mental-revert: leaving the request's names as sent refuses it, the running stream holding no
+/// Mental-revert: leaving the request's names as sent refuses it, the running project holding no
 /// link from `out` into `level`.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_request_naming_ports_by_their_old_names_is_answered_under_their_names() {
@@ -373,7 +373,7 @@ async fn an_input_that_may_be_unset_starts_its_node_with_no_value_and_no_wire() 
         .await;
 }
 
-/// The stream `comp_name` saved before the renames, holding its [`RenamedPinTestNode`]
+/// The project `comp_name` saved before the renames, holding its [`RenamedPinTestNode`]
 /// `dimmer` with `level` at 0.3 and `volume` at 0.9, and the link from the dimmer into its
 /// `fader` twice: once from `out` into `level`, once from `signal` into `gain`.
 fn a_comp_holding_one_link_and_one_input_under_several_names(comp_name: &str) -> Value {
@@ -394,14 +394,14 @@ fn a_comp_holding_one_link_and_one_input_under_several_names(comp_name: &str) ->
     })
 }
 
-/// A stream holding one link under both its old and its current port names, and one input
+/// A project holding one link under both its old and its current port names, and one input
 /// under two old names, loads them once: one live link, the input reading the value under the
 /// old name it declares first. A commit saves each once under its current names; its undo puts
-/// the document back as it was and its redo moves it again, and through both the running stream
+/// the document back as it was and its redo moves it again, and through both the running comp
 /// holds the one link and the value it read.
 ///
 /// Mental-revert: a disconnect under the old names with no connect after it drops the live link
-/// on redo; connecting a link the running stream holds adds a second on undo; reading whichever
+/// on redo; connecting a link the running project holds adds a second on undo; reading whichever
 /// old name comes last reads `volume`'s 0.9.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_link_and_a_value_under_several_names_move_once_and_undo_and_redo_keep_one_link() {
@@ -479,11 +479,11 @@ async fn a_link_and_a_value_under_several_names_move_once_and_undo_and_redo_keep
 
 const PLACEMENT_NODE_UUID: &str = "7c7c7c7c-7c7c-4c7c-8c7c-7c7c7c7c7c7c";
 
-/// A link saved under old port names inside a placed stream is taken out by a request made at
-/// the placed stream's level naming the current names: the transaction moves the placed
-/// stream's document to the current names first, so the request finds the link there.
+/// A link saved under old port names inside a placed comp is taken out by a request made at
+/// the placed comp's level naming the current names: the transaction moves the placed
+/// comp's document to the current names first, so the request finds the link there.
 ///
-/// Mental-revert: moving only the documents of the loaded streams leaves `sub` holding the link
+/// Mental-revert: moving only the documents of the loaded comps leaves `sub` holding the link
 /// under `out` and `level`, and the disconnect is refused.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_request_inside_a_placed_comp_reaches_a_link_saved_there_under_old_port_names() {
@@ -513,7 +513,7 @@ async fn a_request_inside_a_placed_comp_reaches_a_link_saved_there_under_old_por
                     "author": an_agent_named("alice") }),
         )
         .await
-        .expect("the link inside the placed stream is taken out by its current port names");
+        .expect("the link inside the placed comp is taken out by its current port names");
     let saved_sub = project.the_graph_document_of("sub");
     assert!(the_links_saved_in(&saved_sub).is_empty(), "{saved_sub}");
     assert_eq!(
@@ -522,10 +522,10 @@ async fn a_request_inside_a_placed_comp_reaches_a_link_saved_there_under_old_por
     );
 }
 
-/// A request to connect a link the stream already holds is refused, whether it names the ports
-/// by their current names or by names they had, and the running stream keeps its one link.
+/// A request to connect a link the project already holds is refused, whether it names the ports
+/// by their current names or by names they had, and the running project keeps its one link.
 ///
-/// Mental-revert: letting the connect reach the running stream, which connects nothing for a
+/// Mental-revert: letting the connect reach the running project, which connects nothing for a
 /// link it holds, has the document refuse it after, and putting the edit back then disconnects
 /// the one live link.
 #[tokio::test(flavor = "multi_thread")]
@@ -544,7 +544,7 @@ async fn connecting_a_link_the_project_holds_is_refused_and_keeps_its_one_link()
                         "author": an_agent_named("alice") }),
             )
             .await
-            .expect_err("a link the stream holds is not connected again");
+            .expect_err("a link the project holds is not connected again");
         assert!(
             format!("{refusal:?}").contains("already links"),
             "{refusal:?}"

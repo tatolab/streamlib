@@ -49,7 +49,7 @@ fn refused_by_the_far_side() -> Option<OutOfProcessLinkWireOutcome> {
 /// still awaiting its answer passes it over.
 ///
 /// Mental-revert: reading a refused link as one awaiting its helper's answer passes it over, so
-/// it carries nothing until the stream starts again.
+/// it carries nothing until the project starts again.
 #[test]
 fn an_add_of_a_link_an_end_refused_wires_it_again_and_one_still_awaited_is_passed_over() {
     let mut graph = Graph::new();
@@ -253,7 +253,7 @@ impl ALinkItsReaderRefused {
 
 /// A link between two helpers that the reader's helper refused is closed on both ends, kept,
 /// and handed to both helpers again with answers of its own by the wiring of the compile an add
-/// of it makes, and it reads wired once both open it, with no stop of the stream.
+/// of it makes, and it reads wired once both open it, with no stop of the project.
 ///
 /// Mental-revert: wiring it again without closing it first hands both helpers the link again
 /// while each still holds the port it opened or refused for it, and tells neither to drop it.

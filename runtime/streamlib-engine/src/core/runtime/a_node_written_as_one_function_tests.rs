@@ -5,7 +5,7 @@
 //! plays builds the computed value that reads it once more and runs its body no second time; a
 //! value it holds before the stream starts is the one its first build reads; no frame runs
 //! before its computed value is first built; removing it drops every value it built, with no
-//! build after; stopping its stream drops every value it built; and a computed value still
+//! build after; stopping its project drops every value it built; and a computed value still
 //! building its first value, or whose build failed, shows in the project's diagnostics.
 
 use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
@@ -38,8 +38,8 @@ fn a_project_of_a_node_function(
     a_project_of_one_node(project_directory, node_type, input_values)
 }
 
-fn set_the_gain(stream: &LoadedProjectInThisRuntime, node: Uuid, gain: i32) {
-    set_the_input(stream, node, "gain", json!(gain));
+fn set_the_gain(comp: &LoadedProjectInThisRuntime, node: Uuid, gain: i32) {
+    set_the_input(comp, node, "gain", json!(gain));
 }
 
 /// What the node ran once `settled` holds of it, or when the wait runs out.
@@ -61,11 +61,11 @@ fn what_the_node_ran_once_it_holds(
 fn a_value_set_while_the_project_plays_builds_what_read_it_once_and_runs_the_body_once() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let played = a_project_of_a_node_function(project_directory.path(), Value::Null);
-    start(&played.stream);
+    start(&played.project);
     let before = what_the_node_ran_once_it_holds(|ran| ran.gain_the_latest_frame_read == Some(1));
     assert_eq!(before.gain_the_latest_frame_read, Some(1), "{before:?}");
 
-    set_the_gain(&played.stream, played.node, 5);
+    set_the_gain(&played.project, played.node, 5);
 
     let after = what_the_node_ran_once_it_holds(|ran| {
         ran.gain_the_latest_frame_read == Some(5) && ran.gains_dropped == [1]
@@ -79,7 +79,7 @@ fn a_value_set_while_the_project_plays_builds_what_read_it_once_and_runs_the_bod
         "the replaced value is dropped, and nothing else is: {after:?}"
     );
     played
-        .stream
+        .project
         .wait_until_every_node_is_running(Duration::from_secs(1))
         .expect("the node keeps running");
 }
@@ -95,7 +95,7 @@ fn a_value_set_while_the_project_plays_builds_what_read_it_once_and_runs_the_bod
 fn a_value_held_before_the_project_starts_is_the_one_the_first_build_reads() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let played = a_project_of_a_node_function(project_directory.path(), json!({ "gain": 3 }));
-    start(&played.stream);
+    start(&played.project);
 
     let ran = what_the_node_ran_once_it_holds(|ran| ran.gain_the_latest_frame_read.is_some());
     assert_eq!(ran.gains_built_from, [3], "{ran:?}");
@@ -109,13 +109,13 @@ fn a_value_held_before_the_project_starts_is_the_one_the_first_build_reads() {
 #[serial]
 #[cfg_attr(
     not(feature = "hardware-tests"),
-    ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
 )]
 fn no_frame_runs_before_the_computed_value_is_first_built() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let played = a_project_of_a_node_function(project_directory.path(), Value::Null);
     let builds_held = hold_the_builds();
-    start(&played.stream);
+    start(&played.project);
 
     // The node is continuous at 5 ms, so an ungated node runs frames many times over in this.
     std::thread::sleep(Duration::from_millis(200));
@@ -147,10 +147,10 @@ fn no_frame_runs_before_the_computed_value_is_first_built() {
 fn removing_the_node_drops_every_value_it_built_and_builds_nothing_after() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let played = a_project_of_a_node_function(project_directory.path(), Value::Null);
-    start(&played.stream);
+    start(&played.project);
     what_the_node_ran_once_it_holds(|ran| ran.gain_the_latest_frame_read.is_some());
     let builds_held = hold_the_builds();
-    set_the_gain(&played.stream, played.node, 7);
+    set_the_gain(&played.project, played.node, 7);
     let building_7 = what_the_node_ran_once_it_holds(|ran| ran.builds_started == 2);
     assert_eq!(
         building_7.builds_started, 2,
@@ -163,9 +163,9 @@ fn removing_the_node_drops_every_value_it_built_and_builds_nothing_after() {
     });
 
     played
-        .stream
+        .project
         .remove_node(&played.node_run_id)
-        .expect("the node is removed while the stream plays");
+        .expect("the node is removed while the project plays");
     let removed = what_the_node_ran_once_it_holds(every_value_built_is_dropped);
     assert!(
         every_value_built_is_dropped(&removed),
@@ -201,15 +201,15 @@ fn every_value_built_is_dropped(ran: &WhatTheNodeFunctionRan) -> bool {
 fn stopping_the_project_drops_every_value_the_node_built() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let played = a_project_of_a_node_function(project_directory.path(), Value::Null);
-    start(&played.stream);
+    start(&played.project);
     what_the_node_ran_once_it_holds(|ran| ran.gain_the_latest_frame_read.is_some());
 
-    played.stream.stop().expect("the stream stops");
+    played.project.stop().expect("the project stops");
 
     let stopped = what_the_node_ran_once_it_holds(every_value_built_is_dropped);
     assert!(
         every_value_built_is_dropped(&stopped),
-        "every value the node built is dropped once its stream stops: {stopped:?}"
+        "every value the node built is dropped once its project stops: {stopped:?}"
     );
     assert_eq!(stopped.bodies_run, 1, "{stopped:?}");
 }
@@ -217,11 +217,11 @@ fn stopping_the_project_drops_every_value_the_node_built() {
 /// The diagnostics the project's nodes carry once `settled` holds of them, or when the wait runs
 /// out.
 fn the_diagnostics_once_they_hold(
-    stream: &LoadedProjectInThisRuntime,
+    comp: &LoadedProjectInThisRuntime,
     settled: impl Fn(&[DiagnosticOnTheWire]) -> bool,
 ) -> Vec<DiagnosticOnTheWire> {
     once_it_holds(
-        || stream.diagnostics_of_its_nodes(),
+        || comp.diagnostics_of_its_nodes(),
         |diagnostics| settled(diagnostics),
     )
 }
@@ -258,10 +258,10 @@ fn a_computed_value_whose_first_build_is_pending_shows_the_node_not_ready_until_
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let played = a_project_of_a_node_function(project_directory.path(), Value::Null);
     let builds_held = hold_the_builds();
-    start(&played.stream);
+    start(&played.project);
 
     let pending =
-        the_diagnostics_once_they_hold(&played.stream, |diagnostics| !diagnostics.is_empty());
+        the_diagnostics_once_they_hold(&played.project, |diagnostics| !diagnostics.is_empty());
     let pending =
         the_one_diagnostic_of(&pending, DiagnosticKindOnTheWire::ComputedValueNotYetBuilt);
     assert_eq!(
@@ -271,7 +271,7 @@ fn a_computed_value_whose_first_build_is_pending_shows_the_node_not_ready_until_
     assert_eq!(what_the_node_function_ran().frames_run, 0);
 
     drop(builds_held);
-    let landed = the_diagnostics_once_they_hold(&played.stream, <[_]>::is_empty);
+    let landed = the_diagnostics_once_they_hold(&played.project, <[_]>::is_empty);
     assert!(landed.is_empty(), "the first value landed: {landed:?}");
 }
 
@@ -287,9 +287,9 @@ fn a_computed_value_whose_first_build_fails_shows_its_error_and_a_recovery_until
 {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let played = a_project_of_a_node_function(project_directory.path(), json!({ "gain": -1 }));
-    start(&played.stream);
+    start(&played.project);
 
-    let failed = the_diagnostics_once_they_hold(&played.stream, |diagnostics| {
+    let failed = the_diagnostics_once_they_hold(&played.project, |diagnostics| {
         diagnostics
             .iter()
             .any(|diagnostic| diagnostic.kind == DiagnosticKindOnTheWire::ComputedValueBuildFailed)
@@ -307,8 +307,8 @@ fn a_computed_value_whose_first_build_fails_shows_its_error_and_a_recovery_until
     );
     assert_eq!(what_the_node_function_ran().frames_run, 0);
 
-    set_the_gain(&played.stream, played.node, 2);
-    let recovered = the_diagnostics_once_they_hold(&played.stream, <[_]>::is_empty);
+    set_the_gain(&played.project, played.node, 2);
+    let recovered = the_diagnostics_once_they_hold(&played.project, <[_]>::is_empty);
     assert!(recovered.is_empty(), "{recovered:?}");
     let ran = what_the_node_ran_once_it_holds(|ran| ran.gain_the_latest_frame_read == Some(2));
     assert_eq!(ran.gain_the_latest_frame_read, Some(2), "{ran:?}");
@@ -325,13 +325,13 @@ fn a_computed_value_whose_first_build_fails_shows_its_error_and_a_recovery_until
 fn a_failed_rebuild_shows_its_error_while_the_node_runs_on_the_previous_value() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let played = a_project_of_a_node_function(project_directory.path(), Value::Null);
-    start(&played.stream);
+    start(&played.project);
     what_the_node_ran_once_it_holds(|ran| ran.gain_the_latest_frame_read == Some(1));
 
-    set_the_gain(&played.stream, played.node, -3);
+    set_the_gain(&played.project, played.node, -3);
 
     let failed =
-        the_diagnostics_once_they_hold(&played.stream, |diagnostics| !diagnostics.is_empty());
+        the_diagnostics_once_they_hold(&played.project, |diagnostics| !diagnostics.is_empty());
     let failed = the_one_diagnostic_of(&failed, DiagnosticKindOnTheWire::ComputedValueBuildFailed);
     assert!(
         failed.words.contains(

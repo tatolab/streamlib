@@ -73,7 +73,7 @@ def Oscillator(
     block_size: Input[Annotated[int, NumberRange(minimum=1)]] = Input(512),
     audio: OutputPin[Annotated[Audio, Description("The tone, the same on every channel")]],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
-    """A phase-continuous tone, paced by the stream's clock.
+    """A phase-continuous tone, paced by the project's clock.
 
     The tick is shorter than any block: each frame emits however many whole blocks elapsed
     time owes, so the tone stays locked to real time. Its pitch, waveform and loudness follow

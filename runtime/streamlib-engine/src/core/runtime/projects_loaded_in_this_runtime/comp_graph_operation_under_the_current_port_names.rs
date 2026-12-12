@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A graph operation as a stream applies it: each input value and link end it names under the
+//! A graph operation as a comp applies it: each input value and link end it names under the
 //! current name of the port its node type declares, so an older edit, or a caller, naming a port
 //! by a name it had reaches the port, and what is applied, answered and recorded holds the name
 //! it has now; each value it sets is in the form its input's type takes now.
@@ -18,7 +18,7 @@ use crate::core::runtime::LoadedProjectInThisRuntime;
 
 impl LoadedProjectInThisRuntime {
     /// `graph_operation` with each input value and link end it names under the current name of
-    /// its port, as this stream's graph holds each node and resolves the type of a node it adds.
+    /// its port, as this comp's graph holds each node and resolves the type of a node it adds.
     pub(super) fn the_operation_under_the_current_port_names(
         &self,
         graph_operation: CompGraphOperation,
@@ -42,8 +42,8 @@ impl LoadedProjectInThisRuntime {
     }
 
     /// The node an add places, and the links it brings, each under the current port names, its
-    /// own type read as this stream resolves it now: once an add has described a type the
-    /// stream did not resolve before, its values and links are renamed by what it declares.
+    /// own type read as this project resolves it now: once an add has described a type the
+    /// project did not resolve before, its values and links are renamed by what it declares.
     pub(super) fn the_added_node_under_the_current_port_names(
         &self,
         node: CompGraphDocumentNode,

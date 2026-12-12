@@ -26,8 +26,8 @@ const WATCHED_FOR: Duration = Duration::from_millis(300);
 const SOURCE_NODE_UUID: &str = "7e7e7e7e-7e7e-4e7e-8e7e-7e7e7e7e7e7e";
 const READER_NODE_UUID: &str = "7a7a7a7a-7a7a-4a7a-8a7a-7a7a7a7a7a7a";
 
-/// How many times the body of each stream's [`a_source_whose_format_chooses_its_type`] ran, and
-/// how many messages its [`ProjectToolsTestWordCounter`] read, by stream id.
+/// How many times the body of each project's [`a_source_whose_format_chooses_its_type`] ran, and
+/// how many messages its [`ProjectToolsTestWordCounter`] read, by project id.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 struct CountedInOneProject {
     bodies_run: usize,
@@ -203,7 +203,7 @@ impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
         let listing = the_listing_of(&self.operations_on_the_loaded_projects(), project_id).await;
         assert_eq!(
             listing["state"], "running",
-            "the stream still plays: {listing}"
+            "the project still plays: {listing}"
         );
         listing["condition"]["diagnostics"]
             .as_array()
@@ -315,7 +315,7 @@ async fn a_link_whose_pin_types_differ_is_removed_clearing_the_report() {
 }
 
 /// Mental-revert: a saved link whose ends a type choice left differing refuses the graph it was
-/// saved in, so the stream does not load, or is kept and wired, carrying words into an input that
+/// saved in, so the project does not load, or is kept and wired, carrying words into an input that
 /// does not read their type.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_project_saved_with_a_link_its_type_choice_no_longer_fits_plays_holding_it_unwired() {

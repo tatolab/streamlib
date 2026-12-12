@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The input values of each node at every level of a stream document, and the asset references
+//! The input values of each node at every level of a comp document, and the asset references
 //! they hold.
 
 use serde_json::{Map, Value};

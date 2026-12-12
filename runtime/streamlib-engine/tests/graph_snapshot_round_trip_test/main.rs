@@ -54,8 +54,8 @@ fn register_test_type(short: &str, input: &str, output: &str) -> NodeClassImport
     import_path
 }
 
-fn the_graph_document_of(stream: &LoadedProjectInThisRuntime) -> serde_json::Value {
-    stream.to_json().expect("the graph renders")
+fn the_graph_document_of(project: &LoadedProjectInThisRuntime) -> serde_json::Value {
+    project.to_json().expect("the graph renders")
 }
 
 fn the_spec_in(graph_document: serde_json::Value) -> GraphSnapshot {
@@ -154,7 +154,7 @@ fn the_refusal_of(
     why: &str,
 ) -> Error {
     match load {
-        Ok(stream) => panic!("the project `{}` loaded, and {why}", stream.project_id()),
+        Ok(project) => panic!("the project `{}` loaded, and {why}", project.project_id()),
         Err(refusal) => refusal,
     }
 }

@@ -1,8 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What one open control connection subscribed to: projects' change feeds, loaded streams' live
-//! graphs and input values, read from `PUBSUB` on each stream's topic, and the project actions.
+//! What one open control connection subscribed to: projects' change feeds, loaded comps' live
+//! graphs and input values, read from `PUBSUB` on each comp's topic, and the project actions.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -84,7 +84,7 @@ pub(crate) struct ProjectLogNextPush {
     pub(crate) cursor_the_next_push_follows: String,
 }
 
-/// What a connection follows of a loaded stream.
+/// What a connection follows of a loaded project.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WhatAConnectionFollowsOfAProject {
     /// Its live graph's changes, sent as `graph_changed`.
@@ -93,17 +93,17 @@ pub(crate) enum WhatAConnectionFollowsOfAProject {
     InputValues,
 }
 
-/// What a connection heard on the topic of a stream it follows.
+/// What a connection heard on the topic of a project it follows.
 #[derive(Debug)]
 pub(crate) enum HeardOfAFollowedProject {
-    /// A change of the stream's live graph.
+    /// A change of the comp's live graph.
     GraphChanged(GraphChangedNotificationParams),
     /// A change of the value one of its inputs reads.
     InputValueChanged(InputValueChangedNotificationParams),
 }
 
-/// One stream the connection follows: whether it follows its graph and its input values, and
-/// the stream as it is loaded now, `None` while it is not loaded.
+/// One comp the connection follows: whether it follows its graph and its input values, and
+/// the project as it is loaded now, `None` while it is not loaded.
 #[derive(Default)]
 struct ProjectFollowed {
     follows_its_graph: bool,
@@ -127,7 +127,7 @@ impl ProjectFollowed {
         }
     }
 
-    /// Whether a change of kind `change` of the stream's live graph is sent: every kind to a
+    /// Whether a change of kind `change` of the comp's live graph is sent: every kind to a
     /// connection following its graph, and `missed` to one following its input values alone too,
     /// so it reads again the values it may have missed.
     fn is_sent_the_graph_change(&self, change: GraphChangeKindOnTheWire) -> bool {
@@ -136,7 +136,7 @@ impl ProjectFollowed {
     }
 }
 
-/// One followed stream as it is loaded now, and the listener that keeps its topic subscribed.
+/// One followed project as it is loaded now, and the listener that keeps its topic subscribed.
 struct ProjectFollowedOnOneLoad {
     loaded_project: LoadedProjectIdentity,
     _listener_kept_subscribed: Arc<Mutex<dyn EventListener>>,
@@ -275,7 +275,7 @@ impl ControlSubscriptionsOfOneConnection {
             .collect()
     }
 
-    /// Follow `what` of each stream, as it is loaded now, answering every stream whose `what`
+    /// Follow `what` of each project, as it is loaded now, answering every project whose `what`
     /// the connection follows.
     pub(crate) fn follow_the_projects(
         &self,
@@ -352,7 +352,7 @@ impl ControlSubscriptionsOfOneConnection {
                     tracing::warn!(
                         %not_subscribed,
                         project_id,
-                        "a control connection could not follow a stream to its new load"
+                        "a control connection could not follow a project to its new load"
                     );
                     None
                 }
@@ -396,7 +396,7 @@ impl ControlSubscriptionsOfOneConnection {
     }
 }
 
-/// Forwards each change of one loaded stream's graph and input values heard on its topic to one
+/// Forwards each change of one loaded comp's graph and input values heard on its topic to one
 /// connection, waiting while the connection's queue is full, so a connection that falls behind
 /// loses events at `PUBSUB` and is told `missed`.
 struct ProjectChangesForwardedToOneConnection {

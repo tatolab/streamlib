@@ -418,7 +418,7 @@ class ModuleProjectListingDetails(unittest.TestCase):
         # The same value `an_imports_version_is_the_sha256_of_its_files_hashes_as_canonical_json`
         # pins in streamlib-project-repository: change both or neither.
         self.assertEqual(
-            tatolab_module_projects.copy_version_of({"tatolab-project.json": b"{}\n", "wheels/a.whl": b"wheel", ".tatolab/left-out": b"", "streams/.DS_Store": b"", "views/node_modules/x.js": b"", "views/program/venv/pyvenv.cfg": b"", "views/program/venv/lib/x.py": b""}),
+            tatolab_module_projects.copy_version_of({"tatolab-project.json": b"{}\n", "wheels/a.whl": b"wheel", ".tatolab/left-out": b"", "projects/.DS_Store": b"", "views/node_modules/x.js": b"", "views/program/venv/pyvenv.cfg": b"", "views/program/venv/lib/x.py": b""}),
             "e26dca00880b66fe5d7f2f49e2a238ec7c9d881b48793ba29f09dd77d1c397a9",
         )
 

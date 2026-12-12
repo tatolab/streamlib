@@ -32,7 +32,7 @@ impl ControlOperationDispatcher {
     pub(crate) async fn check_link_candidates(
         &self,
         CheckLinkCandidatesRequest {
-            comp: stream,
+            comp: comp_asset,
             level,
             from,
             among,
@@ -47,7 +47,7 @@ impl ControlOperationDispatcher {
             ))
         };
         let running_graph = self
-            .the_running_graph_links_are_checked_on(method_name, &stream, level.as_deref())
+            .the_running_graph_links_are_checked_on(method_name, &comp_asset, level.as_deref())
             .await
             .map_err(|no_running_graph| match no_running_graph {
                 NoRunningGraphToCheckLinksOn::CompNotFound(refusal) => refusing_the_call(refusal),

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! `logs`: a project's log subscriber is sent each new record in order, and `logs` pages a
-//! project's records by stream and cursor.
+//! project's records by comp and cursor.
 
 use super::*;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
@@ -24,7 +24,7 @@ async fn a_project_log_subscriber_is_sent_each_new_record_in_order_and_logs_read
     let another_project_directory =
         a_temporary_directory_at_owner_only_mode().expect("another project directory");
     let engine = Runner::new().expect("the engine builds");
-    let stream = engine
+    let loaded_project = engine
         .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
             project_directory.path(),
             "logged",
@@ -68,12 +68,14 @@ async fn a_project_log_subscriber_is_sent_each_new_record_in_order_and_logs_read
         .log_route()
         .write_every_record_it_emitted_and_sync();
     let records_written_in_one_burst = PROJECT_LOG_RECORDS_PER_NOTIFICATION + 20;
-    stream.log_route().run_entered(|| {
+    loaded_project.log_route().run_entered(|| {
         for token_index in 0..records_written_in_one_burst {
             tracing::info!("project-log-push-token-{token_index}");
         }
     });
-    stream.log_route().write_every_record_it_emitted_and_sync();
+    loaded_project
+        .log_route()
+        .write_every_record_it_emitted_and_sync();
 
     let mut project_log_records_pushed = Vec::new();
     while let Ok(written) = tokio::time::timeout(
@@ -159,18 +161,20 @@ async fn logs_reads_a_projects_records_by_project_paged_by_its_cursor() {
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let engine = Runner::new().expect("the engine builds");
     for project_id in ["paged", "other"] {
-        let stream = engine
+        let loaded_project = engine
             .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
                 project_directory.path(),
                 project_id,
             ))
-            .expect("the stream loads");
-        stream.log_route().run_entered(|| {
+            .expect("the project loads");
+        loaded_project.log_route().run_entered(|| {
             for token_index in 0..3 {
                 tracing::info!("logs-paging-token-{project_id}-{token_index}");
             }
         });
-        stream.log_route().write_every_record_it_emitted_and_sync();
+        loaded_project
+            .log_route()
+            .write_every_record_it_emitted_and_sync();
     }
     let operations_on_the_loaded_projects =
         Arc::clone(&engine) as Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>;
@@ -227,7 +231,7 @@ async fn logs_reads_a_projects_records_by_project_paged_by_its_cursor() {
     }
     assert_eq!(read_one_by_one, tokens(&of_paged));
 
-    engine.unload_project("paged").expect("the stream unloads");
+    engine.unload_project("paged").expect("the project unloads");
     engine.unload_project("other").expect("the project unloads");
     let after_the_unload =
         read(json!({ "project_directory": project, "project_id": "paged" })).await;

@@ -99,14 +99,14 @@ enum SetupHooksOfTheEngine {
 /// The engine: a table of loaded streams under one GPU context, iceoryx2
 /// node, tokio runtime and surface service.
 ///
-/// Every graph operation is a stream's: load a stream, then use the
+/// Every graph operation is a comp's: load a comp, then use the
 /// [`LoadedProjectInThisRuntime`] it hands back.
 pub struct Runner {
     // Declared first so it drops before the engine resources: a task spawned on this runtime may
     // hold them, and their last drop must never land on one of this runtime's workers.
     _tokio_runtime_the_runner_owns: Option<TokioRuntimeShutDownWithinItsBudget>,
     pub(super) engine_resources_shared_by_every_project: Arc<EngineResourcesSharedByEveryProject>,
-    /// Where this runtime keeps its streams, and the lock its project actions
+    /// Where this runtime keeps its comps, and the lock its project actions
     /// take one at a time.
     pub(super) project_actions: ProjectActionsOfTheEngine,
 }
@@ -118,12 +118,12 @@ pub struct RunnerConstructionOptions {
     /// is the first in its process to install the process's logging pathway.
     pub pretty_log_mirror_stream: crate::core::logging::PrettyLogMirrorStandardStream,
     /// Where the records no stream emits are also written as JSONL, to
-    /// `tatolabd-<started_at_millis>.jsonl`, rotated as a stream's log is.
+    /// `tatolabd-<started_at_millis>.jsonl`, rotated as a project's log is.
     pub runtime_own_log_directory: Option<PathBuf>,
 }
 
-/// Where a loaded stream's id comes from.
-/// What a host chooses as it loads one stream of a project into a [`Runner`].
+/// Where a loaded project's id comes from.
+/// What a host chooses as it loads one comp of a project into a [`Runner`].
 #[derive(Debug, Clone)]
 pub struct OptionsForLoadingOneProject {
     /// The id the runtime records the stream under, cast.
@@ -136,7 +136,7 @@ pub struct OptionsForLoadingOneProject {
     /// Whether the stream's capture devices may ask the user for access nobody
     /// has answered yet.
     pub capture_device_access_prompting: CaptureDeviceAccessPrompting,
-    /// Why none of the stream's node code is read: every node is held as a placeholder of its
+    /// Why none of the comp's node code is read: every node is held as a placeholder of its
     /// type, drawn from the graph as written; `None` reads its node code as a load does.
     pub why_none_of_its_node_code_is_read: Option<String>,
     /// Whether the stream's time is held from its first start.
@@ -233,10 +233,10 @@ pub enum ProjectLoadObservingInterrupts {
     AbandonedForAnInterrupt,
 }
 
-/// What [`Runner::wait_until_every_project_has_ended`] saw once every stream had
+/// What [`Runner::wait_until_every_project_has_ended`] saw once every project had
 /// ended.
 pub struct EveryStreamEndedDuringTheWait {
-    /// Every stream loaded, or out of the table with its end not yet recorded,
+    /// Every project loaded, or out of the table with its end not yet recorded,
     /// at any point of the wait, in the order it was first seen.
     pub projects_seen_during_the_wait: Vec<Arc<LoadedProjectInThisRuntime>>,
     /// How the first of them to end with a failure ended, or `Ok` when none did.
@@ -251,7 +251,7 @@ impl Drop for Runner {
     }
 }
 
-/// The URL-safe cast of the stream id a load names, refused when it casts to
+/// The URL-safe cast of the project id a load names, refused when it casts to
 /// nothing and when there is none.
 pub(super) fn the_cast_project_id_a_load_names(requested_project_id: &str) -> Result<String> {
     cast_exposed_name_to_url_safe(requested_project_id)

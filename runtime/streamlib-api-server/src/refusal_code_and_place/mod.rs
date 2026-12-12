@@ -98,7 +98,7 @@ impl RefusalCodeAndPlace {
             }
             ProjectRepositoryRefusal::NoSuchProject(_) => Self::coded(CompNotFound),
             ProjectRepositoryRefusal::HoldsRetiredStreams { .. } => {
-                Self::of_the_file(Refused, "streams")
+                Self::of_the_file(Refused, "projects")
             }
             ProjectRepositoryRefusal::ConfigReferencesNoAsset { node, .. } => Self {
                 refused_node: Some(node.to_string()),

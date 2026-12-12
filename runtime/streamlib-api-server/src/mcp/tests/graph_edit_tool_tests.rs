@@ -145,7 +145,7 @@ async fn a_transact_whose_live_add_the_engine_refuses_answers_the_engine_refusal
     }
 }
 
-/// A committed edit is kept in the stream's graph document, so a stream whose directory
+/// A committed edit is kept in the comp's graph document, so a comp whose directory
 /// holds no project is refused before anything is applied.
 #[tokio::test]
 async fn a_committed_edit_to_a_comp_whose_directory_holds_no_project_is_refused() {
@@ -269,7 +269,7 @@ async fn tools_call_connect_and_disconnect_name_each_end_by_its_nodes_uuid() {
             "source": { "node": STUB_CAMERA_NODE_UUID, "port": "video" },
             "target": { "node": STUB_EFFECT_NODE_UUID, "port": "mask" },
         }]),
-        "the new link's state is read from the stream's own `graph`"
+        "the new link's state is read from the comp's own `graph`"
     );
     assert_eq!(disconnected["connected_links"], json!([]));
 }
@@ -403,7 +403,7 @@ async fn each_node_edit_carries_what_the_node_held_before_it() {
 }
 
 /// `transact` applies its operations in order, a later one naming a node an
-/// earlier `add_node` adds by its `as`; one refused takes back the stream's batch, and the
+/// earlier `add_node` adds by its `as`; one refused takes back the project's batch, and the
 /// take-back undoes the rename before it, which the executor then leaves alone.
 #[tokio::test]
 async fn transact_names_an_added_node_by_its_as_and_reverses_itself_when_refused() {

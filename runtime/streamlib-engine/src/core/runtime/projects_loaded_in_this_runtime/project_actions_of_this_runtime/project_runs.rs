@@ -4,16 +4,16 @@
 use super::*;
 
 impl Runner {
-    /// Read the request's project — its project file and each stream asset's graph document
-    /// — make its `.venv` unless its interpreter runs, then record, load and start each stream
-    /// asset under the id its project and stream asset give it.
+    /// Read the request's project — its project file and each comp asset's graph document
+    /// — make its `.venv` unless its interpreter runs, then record, load and start each project
+    /// asset under the id its project and comp asset give it.
     ///
     /// A load runs no project code beyond describing its node types, and is never refused for
     /// what a document or the project's environment holds: a document that does not read, or
     /// whose load is refused, records its project failed with the reason. A project whose start
     /// is refused, whose project's `.venv` cannot be made, or whose node code does not describe
     /// a type its graph names is recorded failed and held from its document. A record
-    /// of the project whose stream asset no
+    /// of the project whose comp asset no
     /// document holds any more is unloaded and forgotten.
     ///
     /// A load of a comp already recorded replaces it under the same id, keeping its display
@@ -72,22 +72,22 @@ impl Runner {
         run_outcome: &ProjectRunOutcome,
         action_id: Option<&str>,
     ) {
-        for stream in &run_outcome.streams {
-            let ProjectStateAfterItsRun::Failed { failed_because } = &stream.state else {
+        for loaded_project in &run_outcome.projects {
+            let ProjectStateAfterItsRun::Failed { failed_because } = &loaded_project.state else {
                 continue;
             };
             ProjectLogRouteEntry::for_a_comp_of_the_project_in(
-                &stream.project_location.project_directory,
+                &loaded_project.project_location.project_directory,
                 self.engine_resources_shared_by_every_project
                     .runtime_id
                     .as_str(),
-                &stream.project_id,
+                &loaded_project.project_id,
                 action_id,
             )
             .run_entered(|| {
                 tracing::error!(
                     "the project `{}` failed: {failed_because}",
-                    stream.project_id
+                    loaded_project.project_id
                 )
             });
         }
@@ -113,7 +113,7 @@ impl Runner {
         } = request;
         let Some(project_records) = self.project_records() else {
             return Err(Error::Configuration(format!(
-                "the stream in {} was not run: this runtime records no stream, because its \
+                "the project in {} was not run: this runtime records no project, because its \
                  host gave it no state directory to record them in; run it in `tatolabd`",
                 project_directory.display()
             )));
@@ -226,7 +226,7 @@ impl Runner {
             if progress.is_some_and(ProjectActionProgress::is_cancelled) {
                 return Ok(ProjectRunOutcome {
                     project_directory,
-                    streams: projects_loaded_or_failed,
+                    projects: projects_loaded_or_failed,
                 });
             }
             let project_id =
@@ -265,13 +265,13 @@ impl Runner {
         );
         Ok(ProjectRunOutcome {
             project_directory,
-            streams: projects_loaded_or_failed,
+            projects: projects_loaded_or_failed,
         })
     }
 
-    /// Keep the loaded stream `project_id`, its live graph reconciled to the graph document
+    /// Keep the loaded comp `project_id`, its live graph reconciled to the graph document
     /// `comp_asset` was read from, when the project's node code is `node_code_of_the_project`,
-    /// as it was when the stream was loaded, and its record is neither failed nor of another
+    /// as it was when the project was loaded, and its record is neither failed nor of another
     /// location; `None` when it must be loaded afresh, a document its live graph does not
     /// reconcile to among them.
     pub(super) fn keep_the_loaded_comp_reconciled_to_its_graph_document(
@@ -353,9 +353,9 @@ impl Runner {
         }
     }
 
-    /// Show the loaded stream of `project`'s stream asset `comp_asset` under
-    /// `display_name`, which its graph document now writes; a stream not loaded reads it from
-    /// its document at its next load or listing. Answers the stream's id, `None` when none is
+    /// Show the loaded comp of `project`'s comp asset `comp_asset` under
+    /// `display_name`, which its graph document now writes; a comp not loaded reads it from
+    /// its document at its next load or listing. Answers the comp's id, `None` when none is
     /// loaded.
     pub fn show_the_comp_of_a_comp_asset_under(
         &self,
@@ -466,7 +466,7 @@ impl Runner {
             )
     }
 
-    /// Refuse a run of `comp_asset` of `project` whose id another stream holds, loaded or
+    /// Refuse a run of `comp_asset` of `project` whose id another comp holds, loaded or
     /// recorded, or that another copy of its project holds.
     pub(super) fn refuse_a_run_of_a_project_whose_id_another_holds(
         &self,
@@ -482,9 +482,9 @@ impl Runner {
         .map(|_| ())
     }
 
-    /// Record the stream asset a run read — failed with the reason when its document gave no
+    /// Record the comp asset a run read — failed with the reason when its document gave no
     /// graph — keeping the display name of the record it replaces, and load its graph, started,
-    /// or held from its document when the project's `.venv` was not made. A replace is recorded first, then the running stream unloaded; a new stream is
+    /// or held from its document when the project's `.venv` was not made. A replace is recorded first, then the running comp unloaded; a new comp is
     /// recorded once loaded, before its start, so a load a machine shutdown abandons leaves
     /// nothing recorded. A load or start that is refused records the project failed with the
     /// reason. A record that cannot be written leaves the running project as it was.
@@ -634,7 +634,7 @@ impl Runner {
     }
 }
 
-/// Each stream asset `project` holds, read; refused when two of their graph documents share a
+/// Each comp asset `project` holds, read; refused when two of their graph documents share a
 /// node UUID.
 fn every_comp_asset_read_refusing_shared_node_uuids(
     project: &ProjectAsALoadReadsIt,
@@ -718,7 +718,7 @@ pub(super) fn refuse_an_id_another_location_holds(
 ) -> Result<()> {
     let refuse = |held_by: String| {
         Err(Error::GraphError(format!(
-            "the stream id `{project_id}` of {project_location} is held by {held_by}; two \
+            "the project id `{project_id}` of {project_location} is held by {held_by}; two \
              projects cannot share one id, so `rm` the project that holds it, or give a second \
              copy of a project its own project UUID"
         )))
@@ -736,7 +736,7 @@ pub(super) fn refuse_an_id_another_location_holds(
     match record {
         Some(ProjectRecordAsRead::Current(record)) if held_by_another(&record.location) => {
             refuse(format!(
-                "a{} recorded stream from {}",
+                "a{} recorded project from {}",
                 the_state_a_refusal_names_a_record_by(record),
                 record.location
             ))
@@ -763,12 +763,12 @@ pub(super) fn refuse_an_id_another_location_holds(
     }
 }
 
-/// One stream asset a run read, the id it records it under, and what interrupts its load.
+/// One comp asset a run read, the id it records it under, and what interrupts its load.
 pub(super) struct ProjectARunRead<'run> {
     project_id: String,
     comp_asset: CompAssetRead,
     project_environment: &'run ProjectEnvironment,
-    /// Why the project's `.venv` was not made, which holds the stream from its document,
+    /// Why the project's `.venv` was not made, which holds the comp from its document,
     /// failed.
     why_the_projects_venv_was_not_made: Option<&'run str>,
     is_interrupted: &'run dyn Fn() -> bool,

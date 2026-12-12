@@ -3,7 +3,7 @@
 
 """The scaffold templates `tatolab new` embeds and writes, checked as files.
 
-The tree is the project `new` writes: one stream asset, the graph document
+The tree is the project `new` writes: one comp asset, the graph document
 `comps/main.comp.json`, holding the one source a new project starts with, and
 no node code of its own. Rendering it — the project file, the UUIDs the runtime
 mints into the document, the project name, the overwrite refusal — is the
@@ -82,7 +82,7 @@ def links_in_the_main_graph_document() -> "list[tuple[str, str, str, str]]":
 
 
 def test_the_graph_document_holds_only_nodes_and_links_for_the_runtime_to_mint_uuids_into():
-    """`new` gives the stream asset and each node a fresh UUID, so the template holds none."""
+    """`new` gives the comp asset and each node a fresh UUID, so the template holds none."""
     document = the_main_graph_document()
 
     assert set(document) == {"nodes", "links"}, document

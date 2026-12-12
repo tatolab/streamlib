@@ -151,7 +151,7 @@ class BreakBundle(BuiltInNode):
     bundle_type: Annotated[
         PinTypeChoice | None,
         HandedToItsNode(),
-        Description("The bundle the node carries: one a node type of the stream declares."),
+        Description("The bundle the node carries: one a node type of the project declares."),
     ] = None
 
     members: OutputPin[
@@ -308,7 +308,7 @@ class MakeBundle(BuiltInNode):
     bundle_type: Annotated[
         PinTypeChoice | None,
         HandedToItsNode(),
-        Description("The bundle the node carries: one a node type of the stream declares."),
+        Description("The bundle the node carries: one a node type of the project declares."),
     ] = None
 
     bundle: OutputPin[

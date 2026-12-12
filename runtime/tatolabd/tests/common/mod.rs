@@ -328,7 +328,7 @@ impl TatolabTestMachineRoot {
         tatolabd_command
     }
 
-    /// A `tatolabd` command whose Vulkan loader finds no driver, so a stream
+    /// A `tatolabd` command whose Vulkan loader finds no driver, so a project
     /// it loads is refused at its start, wherever the test runs.
     pub(crate) fn tatolabd_command_with_no_vulkan_driver(&self, tatolabd: &Path) -> Command {
         let no_vulkan_driver_file = self.path().join("no-vulkan-driver-here.json");
@@ -405,8 +405,8 @@ pub(crate) fn the_project_at(project_directory: &Path) -> uuid::Uuid {
     project
 }
 
-/// The location of the stream `comp_name` of the project at `project_directory`: its
-/// project UUID, and the stream asset UUID drawn from it and the stream's name.
+/// The location of the comp `comp_name` of the project at `project_directory`: its
+/// project UUID, and the comp asset UUID drawn from it and the comp's name.
 pub(crate) fn the_location_of_the_project(
     project_directory: &Path,
     comp_name: &str,
@@ -428,7 +428,7 @@ pub(crate) fn the_listed_location_of_the_project(project_directory: &Path) -> se
     })
 }
 
-/// The stream id a first run records the stream `comp_name` of the project at
+/// The comp id a first run records the comp `comp_name` of the project at
 /// `project_directory` under.
 pub(crate) fn the_project_id_of_the_project(project_directory: &Path, comp_name: &str) -> String {
     the_location_of_the_project(project_directory, comp_name)
@@ -484,7 +484,7 @@ pub(crate) fn an_executable_standing_in_for_the_interpreter() -> PathBuf {
     PathBuf::from("/bin/sh")
 }
 
-/// Run `tatolabd_command` to its exit within `budget`, collecting both streams.
+/// Run `tatolabd_command` to its exit within `budget`, collecting both projects.
 pub(crate) fn run_to_exit_within(mut tatolabd_command: Command, budget: Duration) -> Output {
     let child = tatolabd_command
         .stdout(Stdio::piped())

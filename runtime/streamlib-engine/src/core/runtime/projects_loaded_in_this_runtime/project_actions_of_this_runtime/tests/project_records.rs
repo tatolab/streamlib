@@ -483,7 +483,7 @@ fn a_run_starts_the_project_under_its_locations_id_and_records_it() {
         .expect("the camera stream runs");
     let preview_outcome = runner
         .load_the_project_off_its_queue(preview_project.run_request())
-        .expect("the preview stream runs");
+        .expect("the preview project runs");
     let (camera_run, _, camera_node_count) = the_one_running_project_of(&camera_outcome);
     let (preview_run, _, _) = the_one_running_project_of(&preview_outcome);
 
@@ -628,7 +628,7 @@ fn a_run_records_its_project_before_the_start_and_a_refused_start_holds_it_recor
     assert_eq!(
         *records_seen_by_the_start.lock(),
         Some(1),
-        "the stream is recorded before its start, so a crash in the start is counted"
+        "the project is recorded before its start, so a crash in the start is counted"
     );
     assert!(
         runner

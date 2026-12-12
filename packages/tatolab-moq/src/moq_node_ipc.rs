@@ -6,7 +6,7 @@
 //! receive nodes reach it over iceoryx2 shared memory in a domain of this
 //! module's own, beside the engine's.
 //!
-//! Every service is named under `tatolab-moq/<runtime id>/<stream id>/`:
+//! Every service is named under `tatolab-moq/<runtime id>/<project id>/`:
 //! `gateway/<node>/control` carries the track declarations and receive requests
 //! a gateway is sent, and `gateway/<node>/wake` wakes it; `track/<node>/description`
 //! names a track's gateway to its send node, and `track/<node>/content` carries

@@ -282,7 +282,7 @@ impl LoadedProjectInThisRuntime {
         .await
     }
 
-    /// Apply `graph_operation` to this stream's graph as drawn and reconcile the live graph to
+    /// Apply `graph_operation` to this comp's graph as drawn and reconcile the live graph to
     /// the result, the live graph reconciled back to what it was drawn as when that is refused.
     async fn apply_a_comp_graph_operation_by_reconciling_the_live_graph(
         &self,
@@ -331,7 +331,7 @@ impl LoadedProjectInThisRuntime {
                 .await
             {
                 tracing::error!(
-                    stream = %self.project_id(),
+                    project = %self.project_id(),
                     %not_restored,
                     "could not bring the live graph back to what it was drawn as after a \
                      refused change"
@@ -654,7 +654,7 @@ impl LoadedProjectInThisRuntime {
     /// and of `held_direction`, and one of `node_types_ports` would make of it, in their order,
     /// were a node of the type placed: judged as [`Self::what_a_connect_makes_of_the_link`]
     /// judges a link, and made nowhere, the graph's lock taken once for them all. Nothing is
-    /// described or registered: a type the stream has not described yet is judged only once a
+    /// described or registered: a type the project has not described yet is judged only once a
     /// node of it is placed, as is a port of a type whose nodes run as no node of their own, a
     /// fragment or a graph interface choosing no pin type, and each link with an end at a node the
     /// graph as drawn holds and no node runs as.

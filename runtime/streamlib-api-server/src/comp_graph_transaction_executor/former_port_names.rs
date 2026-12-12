@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A port a node type renamed, met under a name it had: in a request, which is then made and
-//! answered under the current name, and in a stream document a transaction edits, whose values
+//! answered under the current name, and in a comp document a transaction edits, whose values
 //! and links under a former name move to the current one in the same commit, so the next save
 //! holds only current names.
 
@@ -167,9 +167,9 @@ pub(super) fn the_request_under_the_current_port_names(
 /// name a port had is taken out, with every other link that names the same ports, and the link
 /// between the current names put back once.
 ///
-/// A running stream holds each value and link once, under the current names, and an undo or a
+/// A running project holds each value and link once, under the current names, and an undo or a
 /// redo applies these to it too, last first for an undo; in both orders the input ends reading
-/// what it read before, and the ports end joined by one link, as a link the running stream
+/// what it read before, and the ports end joined by one link, as a link the running project
 /// already holds is not connected again and a disconnect under a name a port had of a link it
 /// does not hold leaves it as it is.
 fn the_operations_moving_each_former_port_name(
@@ -256,7 +256,7 @@ fn the_operations_moving_each_former_port_name(
     moves
 }
 
-/// Move each value and link end `document`, the graph document of the stream `comp_asset`,
+/// Move each value and link end `document`, the graph document of the comp `comp_asset`,
 /// holds under a name a port had to the port's current name, as `project_runtime_operations` resolves
 /// each node's type, recording each move in `moved`; answers whether anything moved.
 pub(super) fn move_each_former_port_name(
@@ -279,10 +279,10 @@ pub(super) fn move_each_former_port_name(
     Ok(anything_moved)
 }
 
-/// The graph document of each stream of the project that a stream of `streams` places, at any
-/// depth, and that `streams` does not hold itself, with each former port name moved, by stream
-/// asset: those a request can reach at a placed stream's level. Each is resolved by the loaded
-/// stream that places it, the one whose node types its nodes run as, and only a document
+/// The graph document of each comp of the project that a comp of `comps` places, at any
+/// depth, and that `projects` does not hold itself, with each former port name moved, by project
+/// asset: those a request can reach at a placed comp's level. Each is resolved by the loaded
+/// comp that places it, the one whose node types its nodes run as, and only a document
 /// something moved in is staged; each move is recorded in `moved`.
 pub(super) fn the_placed_comps_with_each_former_port_name_moved(
     streams: &BTreeMap<String, ProjectATransactionEdits>,

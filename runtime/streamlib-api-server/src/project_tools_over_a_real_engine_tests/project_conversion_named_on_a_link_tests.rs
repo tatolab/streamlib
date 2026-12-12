@@ -62,16 +62,16 @@ async fn a_project_holding_a_sweep_and_a_warmth(
             .register_a_described_type_that_runs_no_node_for_a_test(descriptor, None)
             .expect("the stream resolves the sample's node type");
     }
-    let stream = project.comp_asset_of("main");
+    let comp = project.comp_asset_of("main");
     let added = engine
         .the_answer_or_the_refusal_of(
             "transact",
             json!({
                 "author": an_agent_named("alice"),
                 "operations": [
-                    { "operation": "add_node", "comp": stream, "type": SWEEP_AT_TYPE,
+                    { "operation": "add_node", "comp": comp, "type": SWEEP_AT_TYPE,
                       "name": "sweep" },
-                    { "operation": "add_node", "comp": stream, "type": WARMTH_TYPE,
+                    { "operation": "add_node", "comp": comp, "type": WARMTH_TYPE,
                       "name": "warmth" },
                 ],
             }),

@@ -52,8 +52,8 @@ impl NodeInterpreterLaunchRecordOfOneProject {
         launch_record
     }
 
-    /// Resolve each view the stream's project and its imports bring, as their `views/` are on
-    /// disk now, as a node type of this stream. A stream whose directory holds no project brings
+    /// Resolve each view the comp's project and its imports bring, as their `views/` are on
+    /// disk now, as a node type of this comp. A comp whose directory holds no project brings
     /// none; one whose views cannot be listed is warned about and brings none.
     pub(crate) fn resolve_the_views_the_comps_project_brings_as_they_are_on_disk(&self) {
         let views = match streamlib_project_repository::every_view_a_project_and_its_imports_bring(
@@ -279,8 +279,8 @@ impl NodeInterpreterLaunchRecordOfOneProject {
             return Err(Error::NodeTypesNotDescribed {
                 node_types: node_types.to_vec(),
                 refusal: "a type that is not a built-in is described in the project's own \
-                          interpreter, and this stream was loaded with no stream environment — \
-                          load the stream with its project directory and interpreter"
+                          interpreter, and this project was loaded with no project environment — \
+                          load the comp with its project directory and interpreter"
                     .to_string(),
             });
         };

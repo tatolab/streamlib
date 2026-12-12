@@ -13,7 +13,7 @@ use crate::canonical_project_json::canonical_project_json_bytes;
 use crate::project_file::PROJECT_FILE_NAME;
 use crate::project_repository_refusal::ProjectRepositoryRefusal;
 
-/// What ends a stream asset's graph document: `comps/main.comp.json`.
+/// What ends a comp asset's graph document: `comps/main.comp.json`.
 pub const GRAPH_DOCUMENT_FILE_SUFFIX: &str = ".comp.json";
 
 /// Folders a project's scan for sidecars and graph documents never enters, so no asset sits in one.
@@ -338,7 +338,7 @@ pub(crate) fn project_files_the_history_records(
 }
 
 /// Every asset the project at `project_directory` holds, by UUID: each sidecar's, and each
-/// stream's its graph document names.
+/// comp's its graph document names.
 pub fn every_asset_uuid_the_project_holds(
     project_directory: &Path,
     project: Uuid,

@@ -14,7 +14,7 @@ pub enum ProjectRepositoryRefusal {
         project_file_name: &'static str,
     },
     #[error(
-        "{project_directory} holds a `streams` folder: streams are no longer supported. A \
+        "{project_directory} holds a `projects` folder: projects are no longer supported. A \
          project holds its comps as `comps/<name>.comp.json`; move each graph document there"
     )]
     HoldsRetiredStreams { project_directory: PathBuf },
@@ -95,7 +95,7 @@ pub enum ProjectRepositoryRefusal {
         "the stream asset {0} is a graph document, which graph edits change; its bytes are never replaced"
     )]
     CompAssetsAreNotReplaced(Uuid),
-    #[error("the stream asset {0} has no import settings: its settings are in its graph document")]
+    #[error("the comp asset {0} has no import settings: its settings are in its graph document")]
     CompAssetHasNoImportSettings(Uuid),
     #[error("the asset {asset} cannot be deleted while {referencing_documents:?} reference it")]
     AssetStillReferenced {
@@ -132,7 +132,7 @@ pub enum ProjectRepositoryRefusal {
     DuplicateIntoAnExistingPath { into: PathBuf },
     #[error("a project cannot be duplicated into {into}, which is inside the project itself")]
     DuplicateIntoTheProjectItself { into: PathBuf },
-    #[error("the project holds no stream asset {0}")]
+    #[error("the project holds no comp asset {0}")]
     NoSuchProject(Uuid),
     #[error("{0:?} cannot be a comp's display name: it shows nothing")]
     DisplayNameShowsNothing(String),

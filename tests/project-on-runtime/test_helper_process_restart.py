@@ -6,7 +6,7 @@
 The engine starts a new helper — a new instance of the class in a new process —
 in place of one that died, after a backoff, as the same node. A helper that
 keeps dying soon after each start is given up on: its node is left `Error` with
-the last death's reason, and the rest of the stream keeps running. Asserted
+the last death's reason, and the rest of the project keeps running. Asserted
 from outside, through the `graph` a control-plane client reads.
 """
 
@@ -69,7 +69,7 @@ def KeepsRunning(
     *,
     nothing_to_downstream: OutputPin[Trigger],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
-    """Does nothing, for as long as the stream runs."""
+    """Does nothing, for as long as the project runs."""
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
         pass
@@ -176,7 +176,7 @@ LINK_CONNECTED_IN_THE_SECOND_SETUP = Path(__file__).with_name("link_connected")
 
 @node(execution="continuous", interval_ms=10)
 def KeepsRunning(*, ticks: OutputPin[Trigger]) -> Callable[[RuntimeContextLimitedAccess], None]:
-    """Does nothing, for as long as the stream runs."""
+    """Does nothing, for as long as the project runs."""
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
         pass
@@ -233,7 +233,7 @@ def test_a_link_its_reader_refused_by_dying_in_setup_is_wired_again_once_its_nex
 ):
     """A link connected live while its reader's helper is still setting up is refused when that
     helper dies before answering, and is wired by itself once the next helper is running, with
-    no stop of the stream.
+    no stop of the project.
 
     Fail-without-fix: the link reads `error` for good, and its diagnostic asks for the project to
     be stopped and started again.

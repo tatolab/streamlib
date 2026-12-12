@@ -4,7 +4,7 @@
 //! The two lifecycle fixtures, run in a stream, prove what replaces the lifecycle hooks: a panic
 //! in a build is reported on the node while its frames run on the value built before it; a
 //! value set live builds once more and drops the value it replaces; and removing the node, or
-//! stopping its stream, drops every value it built.
+//! stopping its project, drops every value it built.
 
 use std::path::Path;
 use std::time::Duration;
@@ -58,7 +58,7 @@ fn a_panicked_build(diagnostics: &[DiagnosticOnTheWire]) -> Option<&DiagnosticOn
 #[serial]
 #[cfg_attr(
     not(feature = "hardware-tests"),
-    ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
 )]
 fn a_panic_in_a_build_is_reported_and_the_frames_run_on_the_previous_value() {
     the_fixtures_registered();
@@ -72,15 +72,15 @@ fn a_panic_in_a_build_is_reported_and_the_frames_run_on_the_previous_value() {
     once_it_holds(the_last_level_read, |level| *level == Some(1));
 
     set_the_input(
-        &played.stream,
+        &played.project,
         played.node,
         "panic_in_its_build",
         json!(true),
     );
-    set_the_input(&played.stream, played.node, "level", json!(2));
+    set_the_input(&played.project, played.node, "level", json!(2));
 
     let diagnostics = once_it_holds(
-        || played.stream.diagnostics_of_its_nodes(),
+        || played.project.diagnostics_of_its_nodes(),
         |diagnostics| a_panicked_build(diagnostics).is_some(),
     );
     let panicked = a_panicked_build(&diagnostics)
@@ -101,7 +101,7 @@ fn a_panic_in_a_build_is_reported_and_the_frames_run_on_the_previous_value() {
     );
 
     set_the_input(
-        &played.stream,
+        &played.project,
         played.node,
         "panic_in_its_build",
         json!(false),
@@ -113,7 +113,7 @@ fn a_panic_in_a_build_is_reported_and_the_frames_run_on_the_previous_value() {
         "the next build that does not panic lands"
     );
     let diagnostics = once_it_holds(
-        || played.stream.diagnostics_of_its_nodes(),
+        || played.project.diagnostics_of_its_nodes(),
         |diagnostics| diagnostics.is_empty(),
     );
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
@@ -164,14 +164,14 @@ fn a_playing_lifecycle_probe(project_directory: &Path, probe_file: &Path) -> APr
 #[serial]
 #[cfg_attr(
     not(feature = "hardware-tests"),
-    ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
 )]
 fn removing_the_probe_drops_every_value_it_built() {
     let project_directory = tempfile::tempdir().unwrap();
     let probe_file = project_directory.path().join("lifecycle_probe.txt");
     let played = a_playing_lifecycle_probe(project_directory.path(), &probe_file);
 
-    set_the_input(&played.stream, played.node, "max_iterations", json!(5));
+    set_the_input(&played.project, played.node, "max_iterations", json!(5));
     let lines = once_it_holds(
         || the_lines_appended_to(&probe_file),
         |lines| lines.iter().any(|line| line == "DROPPED:3"),
@@ -183,9 +183,9 @@ fn removing_the_probe_drops_every_value_it_built() {
     );
 
     played
-        .stream
+        .project
         .remove_node(&played.node_run_id)
-        .expect("the node is removed while the stream plays");
+        .expect("the node is removed while the project plays");
     once_it_holds(
         || the_lines_appended_to(&probe_file),
         |lines| lines.iter().any(|line| line == "DROPPED:5"),
@@ -205,14 +205,14 @@ fn removing_the_probe_drops_every_value_it_built() {
 #[serial]
 #[cfg_attr(
     not(feature = "hardware-tests"),
-    ignore = "hardware integration — a stream's start creates the engine's GPU context; run with --features hardware-tests"
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
 )]
 fn stopping_the_project_drops_every_value_the_probe_built() {
     let project_directory = tempfile::tempdir().unwrap();
     let probe_file = project_directory.path().join("lifecycle_probe.txt");
     let played = a_playing_lifecycle_probe(project_directory.path(), &probe_file);
 
-    played.stream.stop().expect("the stream stops");
+    played.project.stop().expect("the project stops");
 
     let lines = once_it_holds(
         || the_lines_appended_to(&probe_file),
@@ -221,6 +221,6 @@ fn stopping_the_project_drops_every_value_the_probe_built() {
     assert_eq!(
         the_builds_and_drops(&lines),
         ["BUILT:3", "DROPPED:3"],
-        "stopping the stream drops the value the node built: {lines:?}"
+        "stopping the project drops the value the node built: {lines:?}"
     );
 }

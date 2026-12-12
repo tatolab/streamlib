@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A stream listing's engine values as the wire names them.
+//! A project listing's engine values as the wire names them.
 
 use streamlib::sdk::error::PrivacyGatedCaptureDevice;
 use streamlib::sdk::runtime::{

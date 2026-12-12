@@ -263,7 +263,7 @@ impl BrowserHostTabRequest {
             return Err("a browser source needs a url".to_string());
         }
         if self.tenant_project_id.is_empty() {
-            return Err("a tab names the stream it belongs to".to_string());
+            return Err("a tab names the project it belongs to".to_string());
         }
         if self.width == 0 || self.height == 0 || self.width > 8192 || self.height > 8192 {
             return Err(format!(

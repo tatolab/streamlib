@@ -3,7 +3,7 @@
 
 """The node interpreter bootstrap's launch describe: the node classes installed
 distributions declare in `tatolab.nodes`, and those of the project's own code,
-run by path the way the engine runs it at a stream's load."""
+run by path the way the engine runs it at a project's load."""
 
 from __future__ import annotations
 

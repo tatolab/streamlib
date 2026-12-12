@@ -18,7 +18,7 @@ use crate::core::graph::{
 use crate::core::runtime::LoadedProjectInThisRuntime;
 use crate::core::runtime::projects_loaded_in_this_runtime::node_of_a_project_not_running::the_refusal_of_a_reach_for_a_node_not_running;
 
-/// The top-level `GraphInput` declaring one of a stream's inputs.
+/// The top-level `GraphInput` declaring one of a comp's inputs.
 #[derive(Debug)]
 pub struct TopLevelGraphInputDeclaringAStreamInput {
     /// The `GraphInput` node, by UUID.
@@ -26,13 +26,13 @@ pub struct TopLevelGraphInputDeclaringAStreamInput {
     /// The pin type its `value` carries; `None` while neither its `pin_type` setting nor a link
     /// settles one.
     pub pin_type: Option<PinType>,
-    /// Why its node does not run while its stream is not held from its document, naming the
-    /// input; `None` when it runs, or the stream is held, keeping the value for its next start.
+    /// Why its node does not run while its comp is not held from its document, naming the
+    /// input; `None` when it runs, or the project is held, keeping the value for its next start.
     pub refusal_while_its_node_does_not_run: Option<Error>,
 }
 
 impl LoadedProjectInThisRuntime {
-    /// The top-level `GraphInput` of this stream declaring the input `input_name`, compared as
+    /// The top-level `GraphInput` of this comp declaring the input `input_name`, compared as
     /// every exposed name is cast: in an open project, one of the comp `comp` names by the name
     /// its root places it under. Refused for a name none declares, naming the stream's inputs.
     /// The stream's graph lock is held across a compile, so the read waits off the async workers.
@@ -86,7 +86,7 @@ impl LoadedProjectInThisRuntime {
     }
 }
 
-/// The top-level `GraphInput` of the stream `project_id` declaring the input `input_name`: in an
+/// The top-level `GraphInput` of the comp `project_id` declaring the input `input_name`: in an
 /// open project, one of the comp named `comp`, among the ones running at its own level.
 fn the_graph_input_declaring_the_input<'graph>(
     graph: &'graph Graph,

@@ -642,7 +642,7 @@ mod tests {
             state,
             step: None,
             venv_sync: None,
-            streams: Vec::new(),
+            comps: Vec::new(),
             failed_because: None,
         }
     }

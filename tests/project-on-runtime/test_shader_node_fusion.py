@@ -72,10 +72,10 @@ def blurred_chain_pixel_at_column(column: int) -> "list[int]":
 
 
 def run_the_project_until_the_sink_reports(
-    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]", stream
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]", loaded_project
 ) -> "tuple[dict[str, Any], dict[str, Any], str]":
     """Run `stream`, take the sink's first report and the live graph, then stop."""
-    tatolabd = start_tatolabd_running_project(stream)
+    tatolabd = start_tatolabd_running_project(loaded_project)
     project_id = tatolabd.await_the_latest_project_loaded()
     report = tatolabd.await_marker("PROBE_RESULT")
     graph = tatolabd.local_api_client().graph(project=project_id)

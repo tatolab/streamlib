@@ -1,9 +1,9 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! `connect` refuses, on a stream no commit builds, each link the engine cannot wire, in the
+//! `connect` refuses, on a project no commit builds, each link the engine cannot wire, in the
 //! words its wiring would refuse it in at play, so the link is never in the graph a stopped
-//! stream saves: among them a link from a function node into a node that runs in the app process
+//! project saves: among them a link from a function node into a node that runs in the app process
 //! and that the project's function node pool does not evaluate. A saved graph holding such a link
 //! sets it aside, made nowhere, so the graph opens and plays without it. One test here covers
 //! each refusal a commit returns on a fresh start for a link the graph holds; the refusals a
@@ -192,10 +192,10 @@ fn a_function_node_into_a_natively_compiled_node_connects_for_the_pool_to_evalua
     assert_eq!(the_links_in(&compiler), 1);
 }
 
-/// A view of the stream's project runs in the app process and the pool does not evaluate an
+/// A view of the comp's project runs in the app process and the pool does not evaluate an
 /// island it reads, so `connect` refuses the link in the words its wiring would at play.
 ///
-/// Mental-revert: without the refusal, a stopped stream saves the link and fails at play.
+/// Mental-revert: without the refusal, a stopped project saves the link and fails at play.
 #[test]
 fn a_function_node_into_a_view_is_refused_and_never_made() {
     let compiler = a_stopped_project_resolving_a_function_node_type();

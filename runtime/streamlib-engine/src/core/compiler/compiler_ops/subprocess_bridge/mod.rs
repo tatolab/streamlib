@@ -683,7 +683,7 @@ impl Drop for SubprocessBridge {
 /// Captures the caller's current [`tracing::Dispatch`] and installs it
 /// as the reader thread's default, so events route through whatever
 /// subscriber the owning runtime installed (global for production,
-/// thread-local for `init_for_tests`), and carries the caller's stream log
+/// thread-local for `init_for_tests`), and carries the caller's project log
 /// route, so each line lands in the log of the stream whose helper wrote it —
 /// the stream's log stays open until the reader reaches the pipe's end.
 pub(crate) fn spawn_fd_line_reader<R>(

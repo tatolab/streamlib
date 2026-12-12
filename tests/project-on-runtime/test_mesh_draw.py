@@ -23,10 +23,10 @@ pytestmark = pytest.mark.requires_gpu
 
 
 def run_probe(
-    start_tatolabd_running_project: "Callable[..., RuntimeProcessUnderTest]", stream
+    start_tatolabd_running_project: "Callable[..., RuntimeProcessUnderTest]", project
 ) -> dict:
     """The probe's one report, or a failure carrying its own traceback."""
-    tatolabd = start_tatolabd_running_project(stream)
+    tatolabd = start_tatolabd_running_project(project)
     observation = tatolabd.await_marker("PROBE_RESULT")
     tatolabd.interrupt()
     tatolabd.await_clean_exit()

@@ -22,7 +22,7 @@ use crate::core::output_port_stream_facts::{
 
 #[derive(Serialize, Deserialize)]
 pub struct GraphNode {
-    /// This node's id for one run of its stream, which names its channels.
+    /// This node's id for one run of its project, which names its channels.
     pub id: NodeRunId,
     /// The node's UUID: its spec key in the graph document, kept across every run.
     #[serde(default = "uuid::Uuid::new_v4")]

@@ -1,9 +1,9 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A stream's location — its project and its stream asset, by UUID, and the directory the
-//! project sits in — and the stream id the runtime computes for it, which keys and addresses
-//! the stream.
+//! A comp's location — its project and its comp asset, by UUID, and the directory the
+//! project sits in — and the comp id the runtime computes for it, which keys and addresses
+//! the project.
 
 use std::path::PathBuf;
 
@@ -22,7 +22,7 @@ const PROJECT_ID_HASH_HEX_DIGITS: usize = 6;
 /// What joins the project's name, the comp's name and the hash in a comp id.
 const PROJECT_ID_PART_SEPARATOR: char = '-';
 
-/// Where a stream lives: its project's UUID and its stream asset's UUID, which identify it,
+/// Where a comp lives: its project's UUID and its comp asset's UUID, which identify it,
 /// and the directory the project sat in at its last load.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -31,7 +31,7 @@ pub struct ProjectLocation {
     pub project_directory: PathBuf,
     /// The project's UUID, from its `tatolab-project.json`.
     pub project: Uuid,
-    /// The stream asset's UUID, from its graph document.
+    /// The comp asset's UUID, from its graph document.
     pub comp_asset: Uuid,
 }
 
@@ -42,9 +42,9 @@ impl ProjectLocation {
         self.project == other.project && self.comp_asset == other.comp_asset
     }
 
-    /// The stream id this location is first recorded under, `<project>-<stream>-<hash>`: the
-    /// project's name and the stream's name, each cast, and the first six hex digits of
-    /// SHA-256 over `<project uuid>\n<stream asset uuid>`. A part that casts to nothing is left
+    /// The comp id this location is first recorded under, `<project>-<comp>-<hash>`: the
+    /// project's name and the comp's name, each cast, and the first six hex digits of
+    /// SHA-256 over `<project uuid>\n<comp asset uuid>`. A part that casts to nothing is left
     /// out; the names are cut so the id fits the cast's 63 characters, the hash always whole.
     pub fn project_id_named(&self, project_name: &str, comp_name: &str) -> String {
         let hash = self.location_hash_hex_prefix();
@@ -88,7 +88,7 @@ impl std::fmt::Display for ProjectLocation {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             formatter,
-            "the stream asset {} of the project {} in {}",
+            "the comp asset {} of the project {} in {}",
             self.comp_asset,
             self.project,
             self.project_directory.display()

@@ -22,7 +22,7 @@ use super::{
 };
 
 /// What the graph holds that runs nothing, as drawn: fragments, variables, interface nodes and
-/// the stream level's labeled groups and canvas notes, so `graph` renders them back.
+/// the comp level's labeled groups and canvas notes, so `graph` renders them back.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct GraphOnlyNodesAsDrawn {
     pub fragments_as_drawn: GraphFragmentsAsDrawn,
@@ -35,8 +35,8 @@ pub struct GraphOnlyNodesAsDrawn {
 }
 
 /// A link of a graph document held as drawn and never wired, because the graph's validation
-/// refuses it or the engine cannot wire it, so the stream's graph still reads and edits and the
-/// stream plays without it.
+/// refuses it or the engine cannot wire it, so the comp's graph still reads and edits and the
+/// project plays without it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LinkSetAside {
     /// The link as the document draws it.

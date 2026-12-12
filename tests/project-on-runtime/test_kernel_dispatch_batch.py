@@ -17,7 +17,7 @@ stall counts themselves are asserted engine-side, where they are observable —
 a_batch_costs_one_submission_and_one_stall_where_separate_dispatches_cost_n`.
 
 Every probe runs in its own node interpreter and reports one
-`MARKER:PROBE_RESULT` JSON line; each test starts the probe's stream on
+`MARKER:PROBE_RESULT` JSON line; each test starts the probe's project on
 `tatolabd` and asserts on that line.
 """
 

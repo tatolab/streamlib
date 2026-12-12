@@ -319,7 +319,7 @@ fn a_value_set_live_on_a_graph_input_reaches_each_reader_and_leaves_the_saved_va
         the_saved_value_of(&stream, cue),
         Some(json!({ "track": "intro" }))
     );
-    stream.stop().expect("the stream ends");
+    stream.stop().expect("the project ends");
 }
 
 /// A document's `default`, a `GraphInput`'s `value` before it was an input, opens as the saved
@@ -472,7 +472,7 @@ fn a_value_a_graph_input_does_not_carry_is_refused_naming_why() {
         }
         assert_eq!(the_live_value_of(&stream, node), None);
     }
-    stream.stop().expect("the stream ends");
+    stream.stop().expect("the project ends");
 }
 
 /// A comp's input is found by the port its top-level `GraphInput` declares, compared as an
@@ -527,7 +527,7 @@ fn a_stream_input_is_found_by_the_port_its_graph_input_declares() {
             assert_eq!(input, "fader");
             assert_eq!(inputs_the_project_has, ["Cue"]);
         }
-        other => panic!("the refusal names the stream's inputs: {other}"),
+        other => panic!("the refusal names the project's inputs: {other}"),
     }
     stream.stop().expect("the project ends");
 }
@@ -557,7 +557,7 @@ fn a_kept_graph_input_reaches_a_new_reader_with_its_value_after_a_restart() {
         load_the_graph_inputs(&stream, vec![the_lights_input()]);
         run(&stream);
         set_live(&stream, lights, written.clone()).expect("the value is set live");
-        stream.stop().expect("the stream ends");
+        stream.stop().expect("the project ends");
         the_project_store_of(&stream, project_directory.path())
             .commit_every_waiting_write_now()
             .expect("the store commits");
@@ -708,7 +708,7 @@ fn a_running_graph_input_takes_a_new_lifetime_from_a_change_of_its_config() {
         None
     );
     assert_eq!(the_live_value_of(&stream, fader), Some(json!(0.6)));
-    stream.stop().expect("the stream ends");
+    stream.stop().expect("the project ends");
 }
 
 #[test]

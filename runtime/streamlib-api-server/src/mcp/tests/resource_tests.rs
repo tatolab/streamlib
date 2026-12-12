@@ -72,7 +72,7 @@ async fn resources_list_names_the_live_graph_and_the_actions_under_way() {
     );
 }
 
-/// The graph resource is every loaded stream's graph under the runtime's
+/// The graph resource is every loaded comp's graph under the runtime's
 /// name, rendered at each read.
 #[tokio::test]
 async fn the_graph_resource_renders_every_loaded_comps_graph_as_it_stands_at_each_read() {

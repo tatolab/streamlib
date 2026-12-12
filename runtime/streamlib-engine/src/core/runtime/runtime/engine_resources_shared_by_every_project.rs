@@ -27,7 +27,7 @@ use super::{CreatedProjectFirstCommit, SetupHooksOfTheEngine, TokioRuntimeVarian
 
 /// What every stream loaded in one [`Runner`](super::Runner) shares: the engine's tokio
 /// runtime, iceoryx2 node, surface-sharing service, GPU context, lend
-/// directory and the table of loaded streams.
+/// directory and the table of loaded projects.
 ///
 /// Fields drop in declaration order, so the hold on the process's logging
 /// pathway, declared last, lets go after everything else is gone.
@@ -38,7 +38,7 @@ pub(crate) struct EngineResourcesSharedByEveryProject {
     pub(crate) machine_name: Arc<MachineName>,
     /// When this engine's construction began, the origin of its uptime.
     pub(super) instant_this_engine_started: Instant,
-    /// The streams loaded in this runtime, keyed by their stream id.
+    /// The projects loaded in this runtime, keyed by their project id.
     pub(crate) projects_loaded_in_this_runtime:
         Mutex<BTreeMap<String, Arc<LoadedProjectInThisRuntime>>>,
     /// Every stream taken out of the table whose end may not be recorded yet,
@@ -77,7 +77,7 @@ pub(crate) struct EngineResourcesSharedByEveryProject {
     /// Whether [`Runner::shut_down`](super::Runner::shut_down) has run.
     pub(super) shut_down: AtomicBool,
     /// Whether this engine holds the machine's shutdown signals now, and so
-    /// walks every loaded stream to the machine's shutdown level as it waits.
+    /// walks every loaded project to the machine's shutdown level as it waits.
     pub(super) owns_the_machine_shutdown_signals: AtomicBool,
     /// The runtime-internal surface-sharing service, alive for the engine's
     /// life; helper processes connect to it via `STREAMLIB_SURFACE_SOCKET`.
@@ -98,7 +98,7 @@ pub(crate) struct EngineResourcesSharedByEveryProject {
     pub(crate) surface_share_mach_service_rendezvous:
         crate::apple::surface_share::MachSurfaceShareServiceRendezvous,
     /// The surfaces cross-process consumers currently hold checked out, owned
-    /// by the service above and read through each stream's surface store.
+    /// by the service above and read through each project's surface store.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) surface_check_out_leases: Arc<crate::core::context::SurfaceCheckOutLeaseRegistry>,
     /// The service's registrations by owner, from which a stopping project's
@@ -230,7 +230,7 @@ impl EngineResourcesSharedByEveryProject {
     }
 
     /// Release every surface registered under `owner_key` — a stopping
-    /// stream's — from the engine's surface-sharing service.
+    /// project's — from the engine's surface-sharing service.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn release_every_surface_registered_by(&self, owner_key: &str) {
         crate::core::context::surfaces_and_their_stores::surface_share_wire_verbs::release_every_surface_registered_by(
@@ -239,7 +239,7 @@ impl EngineResourcesSharedByEveryProject {
         );
     }
 
-    /// The address a stream's surface store connects to.
+    /// The address a project's surface store connects to.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn surface_share_address(&self) -> String {
         #[cfg(target_os = "linux")]
@@ -257,19 +257,19 @@ impl EngineResourcesSharedByEveryProject {
     /// Take `stream` out of the table, unless another stream has taken its
     /// name since, into the streams whose end is not yet recorded — under the
     /// table's lock, so a wait always finds it in one or the other.
-    pub(crate) fn remove_from_the_project_table(&self, stream: &Arc<LoadedProjectInThisRuntime>) {
-        let mut streams = self.projects_loaded_in_this_runtime.lock();
-        let it_is_this_project = streams
-            .get(stream.project_id())
-            .is_some_and(|loaded| Arc::ptr_eq(loaded, stream));
+    pub(crate) fn remove_from_the_project_table(&self, project: &Arc<LoadedProjectInThisRuntime>) {
+        let mut projects = self.projects_loaded_in_this_runtime.lock();
+        let it_is_this_project = projects
+            .get(project.project_id())
+            .is_some_and(|loaded| Arc::ptr_eq(loaded, project));
         if it_is_this_project {
-            streams.remove(stream.project_id());
+            projects.remove(project.project_id());
             let mut projects_out_of_the_table = self
                 .projects_out_of_the_table_until_their_end_is_recorded
                 .lock();
             projects_out_of_the_table.retain(|left| !left.has_its_end_recorded());
             projects_out_of_the_table
-                .push(LoadedProjectOutOfTheTableUntilItsEndIsRecorded::leaving_the_table(stream));
+                .push(LoadedProjectOutOfTheTableUntilItsEndIsRecorded::leaving_the_table(project));
         }
     }
 
@@ -297,11 +297,11 @@ impl EngineResourcesSharedByEveryProject {
     pub(super) fn every_project_still_held_whose_end_is_not_yet_recorded(
         &self,
     ) -> Vec<Arc<LoadedProjectInThisRuntime>> {
-        let streams = self.projects_loaded_in_this_runtime.lock();
+        let projects = self.projects_loaded_in_this_runtime.lock();
         let projects_out_of_the_table = self
             .projects_out_of_the_table_until_their_end_is_recorded
             .lock();
-        streams
+        projects
             .values()
             .cloned()
             .chain(

@@ -140,7 +140,7 @@ fn an_import_naming_first_party_modules(
 #[test]
 fn each_first_party_module_an_import_names_is_linked_in_the_import_and_its_files_are_untouched() {
     let project = ProjectAndAStubUv::whose_uv_runs(MAKES_A_VENV_WHOSE_INTERPRETER_RUNS);
-    let stream = a_first_party_module_beside(&project, "tatolab-sdk");
+    let loaded_project = a_first_party_module_beside(&project, "tatolab-sdk");
     let (import_folder, import_pyproject) = an_import_naming_first_party_modules(
         &project,
         "imports/lib",
@@ -163,7 +163,7 @@ fn each_first_party_module_an_import_names_is_linked_in_the_import_and_its_files
     std::os::unix::fs::symlink("/an/older/runtime/tatolab_gone.whl", &stale_link).unwrap();
 
     project
-        .make_the_venv_with_the_first_party_modules(std::slice::from_ref(&stream))
+        .make_the_venv_with_the_first_party_modules(std::slice::from_ref(&loaded_project))
         .expect("the venv is made");
 
     assert_eq!(
@@ -171,7 +171,7 @@ fn each_first_party_module_an_import_names_is_linked_in_the_import_and_its_files
             import_folder.join(".tatolab/first-party-imports/tatolab_sdk-0.68.50-py3-none-any.whl")
         )
         .unwrap(),
-        stream,
+        loaded_project,
         "uv finds the wheel at the path the import names, relative to the import"
     );
     assert_eq!(
@@ -180,7 +180,7 @@ fn each_first_party_module_an_import_names_is_linked_in_the_import_and_its_files
                 .join(".tatolab/first-party-imports/tatolab_sdk-0.68.51-py3-none-any.whl")
         )
         .unwrap(),
-        stream
+        loaded_project
     );
     assert!(
         std::fs::symlink_metadata(
@@ -199,7 +199,7 @@ fn each_first_party_module_an_import_names_is_linked_in_the_import_and_its_files
 #[test]
 fn a_lock_links_each_first_party_module_an_import_names_before_uv_locks() {
     let project = ProjectAndAStubUv::whose_uv_runs("exit 0");
-    let stream = a_first_party_module_beside(&project, "tatolab-sdk");
+    let loaded_project = a_first_party_module_beside(&project, "tatolab-sdk");
     let (import_folder, _) = an_import_naming_first_party_modules(
         &project,
         "imports/lib",
@@ -209,7 +209,7 @@ fn a_lock_links_each_first_party_module_an_import_names_before_uv_locks() {
     lock_the_projects_python_requirements_with_the_runtime_unit_uv(
         &project.project_directory,
         &project.stub_uv,
-        &first_party_modules_only(std::slice::from_ref(&stream)),
+        &first_party_modules_only(std::slice::from_ref(&loaded_project)),
     )
     .unwrap();
 
@@ -218,7 +218,7 @@ fn a_lock_links_each_first_party_module_an_import_names_before_uv_locks() {
             import_folder.join(".tatolab/first-party-imports/tatolab_sdk-0.68.51-py3-none-any.whl")
         )
         .unwrap(),
-        stream
+        loaded_project
     );
 }
 

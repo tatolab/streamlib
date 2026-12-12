@@ -102,18 +102,18 @@ pub struct RuntimeLogEvent {
     pub host_ts: u64,
 
     /// The `RuntimeUniqueId` of the runtime that emitted the record, verbatim: one of its
-    /// streams or project actions, into the project's log, or the runtime itself, into its own
+    /// comps or project actions, into the project's log, or the runtime itself, into its own
     /// log. Empty for a record no runtime emitted, which reaches only the pretty mirror.
     pub runtime_id: String,
 
-    /// The id of the loaded stream that emitted the record. `None` for a
-    /// record no stream emitted.
+    /// The id of the loaded project that emitted the record. `None` for a
+    /// record no project emitted.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub project_id: Option<String>,
 
-    /// The id of the project action the record belongs to — a running stream's records carry
+    /// The id of the project action the record belongs to — a running comp's records carry
     /// the action that loaded it. `None` where no project action is entered: the runtime's own
-    /// log, a stream its host loaded, and a schema-1 record.
+    /// log, a project its host loaded, and a schema-1 record.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub action: Option<String>,
 
@@ -283,7 +283,7 @@ mod tests {
     fn a_record_carrying_no_project_parses_as_one_no_project_emitted() {
         let line = r#"{"schema_version":1,"host_ts":1,"runtime_id":"Rabc","source":"rust","level":"info","message":"m","target":"t","intercepted":false}"#;
         let ev: RuntimeLogEvent =
-            serde_json::from_str(line).expect("a record without a stream parses");
+            serde_json::from_str(line).expect("a record without a project parses");
         assert_eq!(ev.project_id, None);
         assert_eq!(ev.action, None, "a schema-1 record carries no action");
         assert!(

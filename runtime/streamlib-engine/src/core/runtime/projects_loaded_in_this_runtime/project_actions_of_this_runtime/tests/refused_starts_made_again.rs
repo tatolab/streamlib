@@ -37,24 +37,26 @@ fn the_listing_of(runner: &Runner, project_id: &str) -> OpenProjectListing {
 }
 
 /// Whether `stream` runs: started, not held from its document.
-fn runs(stream: &LoadedProjectInThisRuntime) -> bool {
-    !stream.is_held_from_its_document() && stream.runtime_context.lock().is_some()
+fn runs(loaded_project: &LoadedProjectInThisRuntime) -> bool {
+    !loaded_project.is_held_from_its_document() && loaded_project.runtime_context.lock().is_some()
 }
 
 /// Wait until `stream` runs and its record, in `projects_directory`, has forgotten its refused
 /// start, which the start again writes once the stream runs, and answer how long that took; fail
 /// the test past `deadline`.
 fn the_time_until_it_runs(
-    stream: &LoadedProjectInThisRuntime,
+    loaded_project: &LoadedProjectInThisRuntime,
     projects_directory: &Path,
     deadline: Duration,
 ) -> Duration {
     let waited_from = Instant::now();
-    while !runs(stream) || the_record_of(projects_directory, stream.project_id()).is_failed() {
+    while !runs(loaded_project)
+        || the_record_of(projects_directory, loaded_project.project_id()).is_failed()
+    {
         assert!(
             waited_from.elapsed() < deadline,
             "the project `{}` was never started again",
-            stream.project_id()
+            loaded_project.project_id()
         );
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -82,16 +84,16 @@ fn an_open_the_gpu_refused_is_running_once_the_gpu_is_with_nothing_sent() {
 
     assert_eq!(
         played
-            .streams
+            .comps
             .iter()
-            .map(|stream| (stream.project_id.as_str(), stream.state))
+            .map(|loaded_project| (loaded_project.project_id.as_str(), loaded_project.state))
             .collect::<Vec<_>>(),
         [(camera.as_str(), Some(OpenProjectListingState::Failed))],
         "{played:?}"
     );
     assert!(
         held.is_held_from_its_document(),
-        "the refused stream stays loaded"
+        "the refused project stays loaded"
     );
     assert_eq!(held.node_count(), 1);
     let record = the_record_of(state_directory.path(), &camera);
@@ -209,7 +211,7 @@ fn a_project_refused_its_start_is_reloaded_running_at_the_runtimes_next_start() 
 /// stays, through the runtime's timed starts; the edit that removes the node starts it at once,
 /// before the next timed start is due.
 ///
-/// Mental-revert: starting a refused stream again only after its waits leaves it refused until
+/// Mental-revert: starting a refused project again only after its waits leaves it refused until
 /// the next wait has passed, seconds after the edit that cured it.
 #[test]
 #[serial]
@@ -271,7 +273,7 @@ fn an_edit_that_removes_the_cause_of_a_refused_start_starts_the_project() {
     std::thread::sleep(Duration::from_millis(3_500).saturating_sub(refused_at.elapsed()));
     assert!(
         held.is_held_from_its_document(),
-        "the cause stays, so the stream does"
+        "the cause stays, so the project does"
     );
     assert!(
         the_record_of(state_directory.path(), &camera).starts_again_by_itself(),
@@ -297,7 +299,7 @@ fn an_edit_that_removes_the_cause_of_a_refused_start_starts_the_project() {
     let started_at = refused_at.elapsed();
     assert!(
         started_at < Duration::from_millis(6_500),
-        "the edit at {edited_at:?} started the stream at {started_at:?}, after the timed start \
+        "the edit at {edited_at:?} started the project at {started_at:?}, after the timed start \
          due at seven seconds would have"
     );
     assert!(!the_record_of(state_directory.path(), &camera).is_failed());
@@ -341,7 +343,7 @@ fn a_project_that_keeps_crashing_the_runtime_is_held_and_never_started_by_itself
     std::thread::sleep(Duration::from_millis(3_500));
     assert!(
         held.is_held_from_its_document() && held.runtime_context.lock().is_none(),
-        "the runtime never starts a stream crashing it by itself"
+        "the runtime never starts a project crashing it by itself"
     );
     let listed = the_listing_of(&runner, &crasher);
     assert_eq!(listed.state, OpenProjectListingState::Failed);
@@ -381,6 +383,6 @@ fn a_close_ends_the_starts_again_of_a_project_whose_start_was_refused() {
     assert!(held.has_ended() && held.runtime_context.lock().is_none());
     assert!(
         runner.ids_of_the_loaded_projects().is_empty(),
-        "a closed stream is not started again"
+        "a closed project is not started again"
     );
 }

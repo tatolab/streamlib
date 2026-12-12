@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::core::graph::{Graph, LinkUniqueId};
 
-/// The values the Value wires into one stream's settings carry.
+/// The values the Value wires into one project's settings carry.
 #[derive(Debug, Default)]
 pub(crate) struct ValuesWiresCarryIntoSettings {
     held: Mutex<ValuesHeld>,

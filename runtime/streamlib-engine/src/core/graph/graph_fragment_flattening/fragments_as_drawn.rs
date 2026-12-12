@@ -87,7 +87,7 @@ impl GraphFragmentsAsDrawn {
         find_in(&self.fragments, node_name_cast)
     }
 
-    /// The path of names of every fragment at every level, cast: names no node of the stream
+    /// The path of names of every fragment at every level, cast: names no node of the comp
     /// may take while the fragment stands.
     pub fn fragment_names_flattened_and_cast(&self) -> HashSet<String> {
         let mut names = HashSet::new();

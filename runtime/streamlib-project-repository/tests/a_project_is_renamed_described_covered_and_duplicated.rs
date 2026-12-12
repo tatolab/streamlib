@@ -356,7 +356,7 @@ fn a_rename_keeps_each_view_type_and_a_duplicate_places_its_own_views_by_its_own
     assert_eq!(
         the_type_the_show_project_places_its_stage_by(&project.project_directory),
         stage,
-        "the original's stream is left as it was"
+        "the original's project is left as it was"
     );
 }
 
@@ -409,12 +409,12 @@ fn an_edit_of_a_comp_placing_its_stage_saves_it_placed_by_the_views_uuid(
         &std::fs::read(project.project_directory.join("comps/show.comp.json")).unwrap(),
     )
     .unwrap();
-    let stream: Uuid = show["asset"].as_str().unwrap().parse().unwrap();
+    let comp_asset: Uuid = show["asset"].as_str().unwrap().parse().unwrap();
     let node: Uuid = show["nodes"][0]["id"].as_str().unwrap().parse().unwrap();
 
     assert_eq!(
         repository
-            .comp_graph_document(stream)
+            .comp_graph_document(comp_asset)
             .unwrap()
             .node(node)
             .unwrap()
@@ -427,7 +427,7 @@ fn an_edit_of_a_comp_placing_its_stage_saves_it_placed_by_the_views_uuid(
             None,
             Vec::new(),
             vec![ProjectOperation::CompGraph(GraphOperationOnAComp {
-                comp: stream,
+                comp: comp_asset,
                 graph_operation: CompGraphOperation::RenameNode {
                     node,
                     from: "stage".to_owned(),

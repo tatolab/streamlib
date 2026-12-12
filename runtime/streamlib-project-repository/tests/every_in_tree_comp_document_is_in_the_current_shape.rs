@@ -41,12 +41,12 @@ fn the_upgrade_finds_nothing_to_change_in_any_in_tree_comp_document() {
     let tree = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut documents = Vec::new();
     every_comp_document_under(&tree, &mut documents);
-    assert!(!documents.is_empty(), "no stream document under {tree:?}");
+    assert!(!documents.is_empty(), "no comp document under {tree:?}");
     let in_an_old_shape: Vec<_> = documents
         .iter()
         .filter(|path| {
             let mut document: serde_json::Value = serde_json::from_str(
-                &std::fs::read_to_string(path).expect("a stream document reads"),
+                &std::fs::read_to_string(path).expect("a comp document reads"),
             )
             .unwrap_or_else(|refusal| panic!("{path:?} is not JSON: {refusal}"));
             streamlib_project_repository::upgrade_comp_document_in_place(&mut document)
@@ -54,7 +54,7 @@ fn the_upgrade_finds_nothing_to_change_in_any_in_tree_comp_document() {
         .collect();
     assert!(
         in_an_old_shape.is_empty(),
-        "these stream documents are in an older shape; open each in the runtime and save it, \
+        "these comp documents are in an older shape; open each in the runtime and save it, \
          so the upgrade rewrites it: {in_an_old_shape:#?}"
     );
 }
@@ -67,7 +67,7 @@ fn every_in_tree_link_onto_a_placed_comp_names_its_port_by_the_interface_nodes_u
     let mut linked_by_a_port_name = Vec::new();
     for path in &documents {
         let document: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(path).expect("a stream document reads"))
+            serde_json::from_str(&std::fs::read_to_string(path).expect("a comp document reads"))
                 .unwrap_or_else(|refusal| panic!("{path:?} is not JSON: {refusal}"));
         let placing_nodes: Vec<&str> = document["nodes"]
             .as_array()
@@ -90,7 +90,7 @@ fn every_in_tree_link_onto_a_placed_comp_names_its_port_by_the_interface_nodes_u
     }
     assert!(
         linked_by_a_port_name.is_empty(),
-        "these links onto a placed stream name its port by name rather than by the UUID of its \
+        "these links onto a placed comp name its port by name rather than by the UUID of its \
          `GraphInput` or `GraphOutput` node: {linked_by_a_port_name:#?}"
     );
 }

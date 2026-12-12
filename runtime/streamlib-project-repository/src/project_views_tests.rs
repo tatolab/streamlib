@@ -313,7 +313,7 @@ fn a_copy_of_acme_dj_places_its_deck_in_each_of_its_comps_as(
     create_directory_and_its_missing_parents_at_the_process_umask(sample_directory.join("comps"))
         .unwrap();
     let deck_in_the_sample = the_view_type_of(sample.project, "deck");
-    for (stream, node_types) in [
+    for (loaded_project, node_types) in [
         (
             "main",
             vec![
@@ -325,7 +325,7 @@ fn a_copy_of_acme_dj_places_its_deck_in_each_of_its_comps_as(
         ("plain", vec!["tatolab.testpattern:TestPatternSource"]),
     ] {
         std::fs::write(
-            sample_directory.join(format!("comps/{stream}.comp.json")),
+            sample_directory.join(format!("comps/{loaded_project}.comp.json")),
             serde_json::to_vec_pretty(&a_project_placing(&node_types)).unwrap(),
         )
         .unwrap();
@@ -347,10 +347,11 @@ fn a_copy_of_acme_dj_places_its_deck_in_each_of_its_comps_as(
         .copy_into(&copy_directory, copy, "my-set")
         .unwrap();
 
-    let node_types_of_the_copys = |stream: &str| {
+    let node_types_of_the_copys = |loaded_project: &str| {
         the_node_types_of(
             &serde_json::from_slice(
-                &std::fs::read(copy_directory.join(format!("comps/{stream}.comp.json"))).unwrap(),
+                &std::fs::read(copy_directory.join(format!("comps/{loaded_project}.comp.json")))
+                    .unwrap(),
             )
             .unwrap(),
         )
@@ -374,7 +375,7 @@ fn a_copy_of_acme_dj_places_its_deck_in_each_of_its_comps_as(
     assert_eq!(
         std::fs::read(copy_directory.join("comps/plain.comp.json")).unwrap(),
         plain_before,
-        "a stream placing none of the views is copied as it was"
+        "a comp placing none of the views is copied as it was"
     );
     assert_eq!(
         std::fs::read(copy_directory.join("comps/already-there.comp.json")).unwrap(),

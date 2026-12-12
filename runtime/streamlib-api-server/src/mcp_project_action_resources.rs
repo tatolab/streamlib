@@ -5,7 +5,7 @@
 //! every action queued or under way, and `streamlib://project-action/<action>` one action as
 //! `describe_project_action` answers it; a `subscriptions/listen` naming either is sent
 //! `notifications/resources/updated` each time an action it covers is queued or changes —
-//! its state, its step, its streams or its venv sync.
+//! its state, its step, its projects or its venv sync.
 
 use std::sync::Arc;
 

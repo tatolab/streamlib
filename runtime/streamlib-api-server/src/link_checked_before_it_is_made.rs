@@ -39,7 +39,7 @@ use crate::refusal_code_and_place::RefusalCodeAndPlace;
 /// Why a link is not checked yet, in the runtime's words.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum LinkNotCheckedYet {
-    /// It is inside a placed stream, under a non-empty `level`, which only `check_link` judges.
+    /// It is inside a placed comp, under a non-empty `level`, which only `check_link` judges.
     InsideAPlacedComp,
     /// It closes a loop of function nodes, which `connect` closes through a `PreviousValue`
     /// node it adds.
@@ -72,12 +72,12 @@ impl LinkNotCheckedYet {
     }
 }
 
-/// The running graph of one loaded stream, as each link checked on it reads it.
+/// The running graph of one loaded comp, as each link checked on it reads it.
 pub(crate) struct TheRunningGraphLinksAreCheckedOn {
     comp_asset: Uuid,
     project_id: String,
     project_runtime_operations: Arc<dyn RuntimeOperations>,
-    /// The directory of the stream's project, where the runtime lists one: a refusal of a port
+    /// The directory of the comp's project, where the runtime lists one: a refusal of a port
     /// a node does not have suggests the ports its type has, as the project describes them.
     project_directory: Option<PathBuf>,
     /// The comp named, of the open project running it, whose own level links are checked on.
@@ -107,7 +107,7 @@ impl ControlOperationDispatcher {
     pub(crate) async fn the_running_graph_links_are_checked_on(
         &self,
         method_name: &str,
-        stream: &GraphEditComp,
+        the_comp: &GraphEditComp,
         level: Option<&[Uuid]>,
     ) -> Result<TheRunningGraphLinksAreCheckedOn, NoRunningGraphToCheckLinksOn> {
         let of_an_engine_error = |refusal: streamlib::sdk::error::Error| {
@@ -124,7 +124,7 @@ impl ControlOperationDispatcher {
         let listings = self.operations_on_the_loaded_projects.list_open_projects();
         let projects_the_runtime_holds = ProjectsTheRuntimeHolds::listed_in(&listings);
         let (comp_asset, project_id, comp) = projects_the_runtime_holds
-            .the_comp_or_the_comp_named(stream)
+            .the_comp_or_the_comp_named(the_comp)
             .map_err(|runtime_words| {
                 NoRunningGraphToCheckLinksOn::CompNotFound(GraphRequestRefusal::coded(
                     RefusalCodeAndPlace::coded(ControlOperationRefusalCode::CompNotFound),
@@ -189,14 +189,14 @@ impl ControlOperationDispatcher {
     pub(crate) async fn check_link(
         &self,
         CheckLinkRequest {
-            comp: stream,
+            comp: the_comp,
             level,
             source,
             target,
         }: CheckLinkRequest,
     ) -> Result<LinkCheckResult, ControlOperationRefusal> {
         let running_graph = match self
-            .the_running_graph_links_are_checked_on(CheckLink::METHOD_NAME, &stream, None)
+            .the_running_graph_links_are_checked_on(CheckLink::METHOD_NAME, &the_comp, None)
             .await
         {
             Ok(running_graph) => running_graph,
@@ -306,7 +306,7 @@ impl TheRunningGraphLinksAreCheckedOn {
     /// transaction's `connect` reads it, then judged by the engine's own judgment of a live
     /// connect, a link `connect` carries through the convert node it places answering that node.
     /// A refusal of a port a node does not have suggests the ports of the node's type, where the
-    /// stream's project is listed.
+    /// comp's project is listed.
     pub(crate) fn check(
         &self,
         source: &CompGraphActionLinkEnd,
@@ -480,7 +480,7 @@ impl TheRunningGraphLinksAreCheckedOn {
     /// `held_direction`, and one of `node_types_ports`, in their order, once an `add_node` with
     /// no input values had placed a node of the type: judged by the engine's own judgment of a
     /// live connect, the port by what it declares, and nothing described or registered, so a
-    /// type the stream has not described yet is not checked yet. A refusal names no link,
+    /// type the project has not described yet is not checked yet. A refusal names no link,
     /// since no node holds the port yet.
     pub(crate) async fn check_with_node_types_ports(
         &self,

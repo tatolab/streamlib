@@ -20,10 +20,10 @@ use crate::core::runtime::ProjectLocation;
 use crate::core::{Error, Result};
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
-/// Where a new project's one stream asset's graph document sits in it.
+/// Where a new project's one comp asset's graph document sits in it.
 const NEW_PROJECT_SCAFFOLD_COMP_DOCUMENT_PATH: &str = "comps/main.comp.json";
 
-/// The graph a new project's stream asset starts as, its nodes and links named by node name.
+/// The graph a new project's comp asset starts as, its nodes and links named by node name.
 const MAIN_GRAPH_DOCUMENT_TEMPLATE: &str =
     include_str!("../../../../../../sdk/tatolab-sdk/scaffold_template/comps/main.comp.json");
 const PYPROJECT_TOML_TEMPLATE: &str =
@@ -51,7 +51,7 @@ pub(crate) struct ScaffoldedProjectFile {
 }
 
 /// A new project as the scaffold starts it: its name, its project's UUID and the UUID of its
-/// stream asset `main`, the project's drawn fresh.
+/// comp asset `main`, the project's drawn fresh.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct NewProjectScaffold {
     /// The project's name: the folder it is created in.
@@ -129,7 +129,7 @@ impl NewProjectScaffold {
         })
     }
 
-    /// Its stream asset's graph document: the template's graph, holding the stream asset's
+    /// Its comp asset's graph document: the template's graph, holding the comp asset's
     /// UUID, the project's name to show it under, and a fresh UUID on each node.
     fn main_graph_document_contents(&self) -> Result<String> {
         let mut graph = GraphSnapshot::from_json_str(MAIN_GRAPH_DOCUMENT_TEMPLATE)?

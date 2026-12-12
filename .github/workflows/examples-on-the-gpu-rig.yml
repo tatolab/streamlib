@@ -19,7 +19,7 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# The rig runs one stream suite at a time; a newer push to a pull request replaces its run.
+# The rig runs one comp suite at a time; a newer push to a pull request replaces its run.
 concurrency:
   group: examples-on-the-gpu-rig-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}

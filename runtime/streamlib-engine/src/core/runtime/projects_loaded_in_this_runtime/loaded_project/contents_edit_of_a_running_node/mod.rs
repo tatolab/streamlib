@@ -28,7 +28,7 @@ impl LoadedProjectInThisRuntime {
     /// Ask `node`, running in its helper process, to edit what it holds inside it as `edit`
     /// says, answering the new value of each of its inputs it keeps the edit in, by input. The
     /// graph is read only to find the node; the node is asked with the lock released. Refused
-    /// for a node the stream does not hold, one that does not run, one in the runtime's own
+    /// for a node the project does not hold, one that does not run, one in the runtime's own
     /// process, one that edits no contents, and with the node's own words for an edit it
     /// refuses.
     pub(crate) fn edit_the_contents_of_a_running_node(
