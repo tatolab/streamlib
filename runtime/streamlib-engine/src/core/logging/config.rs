@@ -21,7 +21,8 @@ pub(super) mod env {
     /// Force `fdatasync` on every batch flush (default off).
     pub(crate) const FSYNC_ON_EVERY_BATCH: &str = "STREAMLIB_LOG_FSYNC_ON_EVERY_BATCH";
     /// Bytes after which the active JSONL segment rotates; `0` never rotates.
-    pub(crate) const ROTATE_BYTES: &str = "STREAMLIB_LOG_ROTATE_BYTES";
+    pub(crate) const ROTATE_BYTES: &str =
+        streamlib_runtime_client_contract::runtime_log_file_paths::LOG_ROTATE_BYTES_ENVIRONMENT_VARIABLE;
     /// JSONL segments kept per stream log, the active one included; `0` keeps every one.
     pub(crate) const RETAIN_SEGMENTS: &str = "STREAMLIB_LOG_RETAIN_SEGMENTS";
 }

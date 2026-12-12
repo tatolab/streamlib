@@ -152,6 +152,10 @@ pub fn pyproject_for(repository_root: &Path, stream: &str, node_types: &[&str]) 
             );
         }
     }
+    // uv rebuilds a directory source only when its `pyproject.toml` changes, so a package's
+    // Python changed since the last stage would run as it was built then: each is reinstalled
+    // at every sync.
+    let reinstalled = dependencies.clone();
     let pyproject = toml::toml! {
         [project]
         name = (format!("stress-{stream}"))
@@ -161,6 +165,7 @@ pub fn pyproject_for(repository_root: &Path, stream: &str, node_types: &[&str]) 
 
         [tool.uv]
         sources = (sources)
+        reinstall-package = (reinstalled)
     };
     Ok(toml::to_string(&pyproject)?)
 }

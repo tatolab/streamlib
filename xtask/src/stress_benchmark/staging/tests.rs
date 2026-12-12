@@ -45,6 +45,16 @@ fn a_stream_s_pyproject_takes_each_distribution_its_nodes_name_from_the_checkout
         sources["tatolab-ai"]["path"].as_str(),
         Some("/checkout/packages/tatolab-ai")
     );
+    let reinstalled: Vec<&str> = pyproject["tool"]["uv"]["reinstall-package"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(toml::Value::as_str)
+        .collect();
+    assert_eq!(
+        reinstalled, dependencies,
+        "every package taken from the checkout is rebuilt at each sync"
+    );
 }
 
 #[test]

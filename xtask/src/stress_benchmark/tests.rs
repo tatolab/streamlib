@@ -14,3 +14,122 @@ fn the_selected_device_is_read_from_the_runtime_s_log() {
     );
     assert_eq!(selected_device_in("nothing selected\n"), None);
 }
+
+fn graph_of_one_node(components: serde_json::Value) -> serde_json::Value {
+    serde_json::json!({ "nodes": [{ "name": "depth", "components": components }] })
+}
+
+#[test]
+fn a_node_is_ready_only_while_the_runtime_reports_it_healthy() {
+    let healthy = graph_of_one_node(serde_json::json!({
+        "state": "Running", "failed_because": null, "process_raising_because": null,
+        "not_ready_because": null, "health": "healthy",
+    }));
+    assert_eq!(first_node_not_ready(&healthy).unwrap(), None);
+
+    // Running with no reason of its own, yet not ready, as a node with an unwired input is.
+    let unwired = graph_of_one_node(serde_json::json!({
+        "state": "Running", "failed_because": null, "process_raising_because": null,
+        "not_ready_because": null, "health": "not_ready",
+        "diagnostics": [{
+            "kind": "link_not_wired",
+            "place": { "on": "node", "node_id": "N1", "node_name": "depth" },
+            "words": "its input frame is not wired", "recovery": "fix_the_link",
+        }],
+    }));
+    let Some(NodeNotReady::StillStarting(why)) = first_node_not_ready(&unwired).unwrap() else {
+        panic!("a node the runtime reports not ready is waited on");
+    };
+    assert!(why.contains("its input frame is not wired"), "{why}");
+    // The runtime reports a node healthy before it runs and after it stops; only a running one
+    // is measured.
+    for state in ["Pending", "Idle", "Restarting"] {
+        let starting = graph_of_one_node(serde_json::json!({
+            "state": state, "failed_because": null, "process_raising_because": null,
+            "not_ready_because": null, "health": "healthy",
+        }));
+        assert!(
+            matches!(
+                first_node_not_ready(&starting).unwrap(),
+                Some(NodeNotReady::StillStarting(_))
+            ),
+            "{state}"
+        );
+    }
+    for state in ["Stopping", "Stopped"] {
+        let stopped = graph_of_one_node(serde_json::json!({
+            "state": state, "failed_because": null, "process_raising_because": null,
+            "not_ready_because": null, "health": "healthy",
+        }));
+        assert!(
+            matches!(
+                first_node_not_ready(&stopped).unwrap(),
+                Some(NodeNotReady::Unhealthy(_))
+            ),
+            "{state}"
+        );
+    }
+
+    for health in ["raising", "failed", "a health this build does not know"] {
+        let unhealthy = graph_of_one_node(serde_json::json!({
+            "state": "Running", "failed_because": null, "process_raising_because": null,
+            "not_ready_because": null, "health": health,
+        }));
+        assert!(
+            matches!(
+                first_node_not_ready(&unhealthy).unwrap(),
+                Some(NodeNotReady::Unhealthy(_))
+            ),
+            "{health}"
+        );
+    }
+
+    let stateless = graph_of_one_node(serde_json::json!({
+        "failed_because": null, "process_raising_because": null, "not_ready_because": null,
+    }));
+    assert_eq!(first_node_not_ready(&stateless).unwrap(), None);
+}
+
+#[test]
+fn the_runtime_runs_with_its_logs_never_rolling_over() {
+    let environment = runtime_environment(Path::new("/root-of-a-test"), 4321);
+    assert!(
+        environment
+            .iter()
+            .any(|(name, value)| *name == LOG_ROTATE_BYTES_ENVIRONMENT_VARIABLE && value == "0"),
+        "{environment:?}"
+    );
+    assert!(
+        environment.iter().any(
+            |(name, value)| *name == TEST_MACHINE_ROOT_ENVIRONMENT_VARIABLE
+                && value == "/root-of-a-test"
+        ),
+        "{environment:?}"
+    );
+}
+
+#[test]
+fn a_runtime_unit_without_the_test_root_marker_is_refused() {
+    let unit = tempfile::tempdir().unwrap();
+    let refusal = refuse_a_unit_that_would_take_the_machine_s_runtime(unit.path())
+        .unwrap_err()
+        .to_string();
+    assert!(refusal.contains("marker"), "{refusal}");
+    std::fs::write(
+        crate::build_runtime::machine_directories_under_a_test_root_marker_in(unit.path()),
+        "",
+    )
+    .unwrap();
+    refuse_a_unit_that_would_take_the_machine_s_runtime(unit.path()).unwrap();
+}
+
+#[test]
+fn a_project_log_that_rolled_over_is_refused() {
+    let logs = tempfile::tempdir().unwrap();
+    let log = logs.path().join("project.jsonl");
+    std::fs::write(&log, "").unwrap();
+    refuse_a_log_that_rolled_over(&log).unwrap();
+    std::fs::write(logs.path().join("project.1.jsonl"), "").unwrap();
+    let refusal = refuse_a_log_that_rolled_over(&log).unwrap_err().to_string();
+    assert!(refusal.contains("project.1.jsonl"), "{refusal}");
+}
