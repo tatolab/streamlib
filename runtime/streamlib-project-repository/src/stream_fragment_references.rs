@@ -28,7 +28,7 @@ use crate::stream_graph_placed_stream_ports::{
 };
 
 /// The keys of a held stream's graph document a stream fragment places: its graph.
-const KEYS_OF_A_HELD_STREAM_A_FRAGMENT_PLACES: [&str; 3] = ["nodes", "links", "groups"];
+const KEYS_OF_A_HELD_STREAM_A_FRAGMENT_PLACES: [&str; 4] = ["nodes", "links", "groups", "studio"];
 
 /// The stream asset of each of `stream_documents` that another of them places, at any level, by
 /// a stream fragment naming no `from`: a stream of the same project, which runs only inside the

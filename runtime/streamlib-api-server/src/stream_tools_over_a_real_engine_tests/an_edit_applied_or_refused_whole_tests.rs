@@ -32,7 +32,7 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
         stream_id: &str,
         edit: &str,
     ) {
-        let running = self.the_live_graph_of(stream_id);
+        let running = self.the_live_graph_of_the_comp(stream_id, stream_name);
         let document = project.the_graph_document_as_its_project_reads_it(stream_name);
         assert_eq!(
             the_nodes_and_links_held_in(&document),
@@ -280,10 +280,10 @@ async fn an_unlock_the_running_graph_refuses_is_refused_whole() {
     );
 }
 
-/// `main` and `zeta`, both playing, each place `sub` and link a source onto its port; a
-/// transaction naming only `main` renames that port from inside `main`'s placement, which carries
-/// `zeta`'s link onto the renamed port too: `zeta`'s running graph takes it in the same
-/// transaction, and its document equals its running graph.
+/// `main` and `zeta`, both comps of the playing project, each place `sub` and link a source onto
+/// its port; a transaction naming only `main` renames that port from inside `main`'s placement,
+/// which carries `zeta`'s link onto the renamed port too: `zeta`'s running graph takes it in the
+/// same transaction, and its document equals its running graph.
 ///
 /// Mental-revert: bringing a stream the transaction does not name to its live graph as drawn,
 /// not to its graph as the carry staged it, leaves `zeta` running its link onto the old port
@@ -331,7 +331,11 @@ async fn a_link_carried_onto_a_renamed_port_reaches_a_stream_the_transaction_doe
               "target": { "node": zeta_placement, "port": graph_input } },
         ],
     }));
-    let zeta_id = engine.a_stream_started_from_its_graph_document(&project, "zeta");
+    // The playing project places the comp `zeta` once it is brought in line with its comps.
+    engine
+        .operations_on_the_loaded_streams()
+        .bring_the_streams_the_project_runs_as_its_own_in_line_with_what_it_places(project.path());
+    let zeta_id = main_id.clone();
     engine.assert_the_document_equals_the_running_graph_after(
         &project,
         "zeta",
@@ -348,7 +352,7 @@ async fn a_link_carried_onto_a_renamed_port_reaches_a_stream_the_transaction_doe
         .await;
 
     assert_eq!(
-        links_by_node_name_in(&engine.the_live_graph_of(&zeta_id)),
+        links_by_node_name_in(&engine.the_live_graph_of_the_comp(&zeta_id, "zeta")),
         ["source/video -> sub/video_in"],
         "zeta runs its link onto the renamed port"
     );

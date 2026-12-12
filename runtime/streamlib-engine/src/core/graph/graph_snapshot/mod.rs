@@ -177,7 +177,7 @@ const GRAPH_NODE_KEYS: GraphDocumentObjectKeys = GraphDocumentObjectKeys {
 
 const GRAPH_FRAGMENT_KEYS: GraphDocumentObjectKeys = GraphDocumentObjectKeys {
     object_kind: "a fragment",
-    spec_keys: &["nodes", "links", "groups", "settings"],
+    spec_keys: &["nodes", "links", "groups", "settings", "studio"],
     live_keys: &[],
 };
 
@@ -285,6 +285,11 @@ pub struct GraphFragment {
     /// node, in the form a node type's described input takes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub settings: Vec<serde_json::Value>,
+
+    /// What Tato Studio draws beside the fragment's nodes, its canvas notes: the canvas of the
+    /// stream it places; nothing that runs reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub studio: Option<serde_json::Value>,
 }
 
 /// A node's `id` as a UUID; a string that is no UUID reads as none.

@@ -228,6 +228,10 @@ pub struct GraphFragmentOnTheWire {
     /// Every labeled group of the fragment's nodes, made by its graph generator.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<LabeledNodeGroup>,
+    /// What Tato Studio draws beside the fragment's nodes, its canvas notes, under the studio
+    /// contract: a comp's own canvas, when the fragment places one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub studio: Option<Value>,
 }
 
 /// A node's input ports and output ports.

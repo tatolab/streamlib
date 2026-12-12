@@ -18,6 +18,8 @@ async fn main_placing_sub(
 ) -> (ProjectWithGraphDocuments, String, String) {
     input_value_test_node::register_the_input_value_test_node_once();
     let project = a_project_whose_main_stream_holds_one_source();
+    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    // Written once the project runs, so `sub` runs only where `main` places it.
     project.write_the_graph_document(json!({
         "stream": "sub",
         "nodes": [
@@ -27,7 +29,6 @@ async fn main_placing_sub(
         ],
         "links": [],
     }));
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let main = project.stream_asset_of("main");
     let placed = engine
         .the_answer_or_the_refusal_of(
@@ -137,97 +138,6 @@ async fn an_edit_a_placement_refuses_is_refused_whole_and_leaves_every_stream_as
     assert_mains_documents_equal_its_running_graph(&project, &running, &placing_node);
 }
 
-/// A node type only `main` resolves, so a placement of it in another stream is refused.
-const A_TYPE_ONLY_MAIN_RESOLVES: &str = "placement_refusal::OnlyMainResolvesIt";
-
-/// Have the loaded stream `stream_id` resolve [`A_TYPE_ONLY_MAIN_RESOLVES`].
-fn register_the_type_only_main_resolves_on(
-    engine: &AnEngineRecordingItsStreamsInATemporaryStateDirectory,
-    stream_id: &str,
-) {
-    use streamlib::sdk::descriptors::{NodeClassImportPath, NodeClassShortName, NodeDescriptor};
-    let node_type = NodeClassImportPath::new(A_TYPE_ONLY_MAIN_RESOLVES).expect("a node type");
-    engine
-        .engine
-        .loaded_stream_of_the_id(stream_id)
-        .expect("the stream is loaded")
-        .node_types_this_stream_resolves()
-        .register_a_described_type_that_runs_no_node_for_a_test(
-            NodeDescriptor::new(
-                NodeClassShortName::new("OnlyMainResolvesIt").expect("a short name"),
-                node_type,
-                "a node type only one stream resolves",
-            ),
-            None,
-        )
-        .expect("the stream resolves the type");
-}
-
-/// `main` and `zeta` both place `sub`; a transaction setting `gain` to 2.0 inside `sub` and
-/// adding beside it a node of a type only `main` resolves is taken by `main`, whose batch comes
-/// first, then refused by `zeta`: the transaction is refused in `zeta`'s words, and `main`,
-/// which had taken it, runs `sub` as it was again, `gain` at 1.0, its documents equal to its
-/// running graph.
-///
-/// Mental-revert: leaving a placement that took the edit as taking its batch back leaves it,
-/// leaves `main` running `gain` at 2.0, which no document holds.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_placement_that_took_an_edit_another_refuses_runs_as_it_was_again() {
-    let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
-    let (project, main_id, placing_node) = main_placing_sub(&engine).await;
-    register_the_type_only_main_resolves_on(&engine, &main_id);
-    project.write_the_graph_document(json!({
-        "stream": "zeta",
-        "nodes": [
-            { "id": Uuid::new_v4(), "name": "sub", "type": STREAM_FRAGMENT_NODE_TYPE,
-              "input_values": { "stream": { "asset": project.stream_asset_of("sub") } } },
-        ],
-        "links": [],
-    }));
-    let zeta_id = engine.a_stream_loaded_from_its_graph_document(&project, "zeta");
-    assert!(
-        main_id < zeta_id,
-        "main's batch opens first: {main_id} {zeta_id}"
-    );
-    let sub_before = project.the_graph_document_of("sub");
-    let main_running_before = the_nodes_and_links_with_those_placed_by(
-        &engine.the_live_graph_of(&main_id),
-        &placing_node,
-    );
-
-    let refused = engine
-        .the_answer_or_the_refusal_of(
-            "transact",
-            json!({ "author": an_agent_named("alice"), "operations": [
-                { "operation": "set_node_input_value", "stream": project.stream_asset_of("main"),
-                  "level": [placing_node],
-                  "node": the_uuid_a_held_node_takes_under(&placing_node, GAIN_NODE_UUID),
-                  "input": "gain", "value": 2.0 },
-                { "operation": "add_node", "stream": project.stream_asset_of("main"),
-                  "level": [placing_node], "type": A_TYPE_ONLY_MAIN_RESOLVES, "name": "only" },
-            ] }),
-        )
-        .await
-        .expect_err("zeta refuses a type it does not resolve");
-
-    assert!(
-        refused.runtime_words.contains("OnlyMainResolvesIt"),
-        "zeta's own refusal reaches the caller: {refused:?}"
-    );
-    assert_eq!(
-        refused.refusal_code,
-        ControlOperationRefusalCode::NodeTypeNotFound,
-        "zeta's refusal keeps its own kind: {refused:?}"
-    );
-    assert_eq!(project.the_graph_document_of("sub"), sub_before);
-    let main_running = engine.the_live_graph_of(&main_id);
-    assert_eq!(
-        the_nodes_and_links_with_those_placed_by(&main_running, &placing_node),
-        main_running_before
-    );
-    assert_mains_documents_equal_its_running_graph(&project, &main_running, &placing_node);
-}
-
 /// `main` places `sub`, whose document was since written, outside any transaction, to hold a node
 /// of a type no stream resolves; an edit of the stream `other`, which places nothing, commits, as
 /// no stream the edit changes is placed by `main`.
@@ -248,7 +158,10 @@ async fn an_edit_no_placement_reaches_commits_while_a_placement_is_out_of_step()
         ],
         "links": [],
     }));
-    engine.a_stream_loaded_from_its_graph_document(&project, "other");
+    // The running project places the comp `other` once it is brought in line with its comps.
+    engine
+        .operations_on_the_loaded_streams()
+        .bring_the_streams_the_project_runs_as_its_own_in_line_with_what_it_places(project.path());
     project.write_the_graph_document(json!({
         "stream": "sub",
         "nodes": [
@@ -273,70 +186,4 @@ async fn an_edit_no_placement_reaches_commits_while_a_placement_is_out_of_step()
         project.the_graph_document_of("other")["nodes"][0]["input_values"]["gain"],
         json!(2.0)
     );
-}
-
-/// A redo of an edit inside `sub` that `main` took, adding a node of a type only `main`
-/// resolves, is refused whole by `zeta`, which places `sub` since: `sub`'s document stays as the
-/// undo left it, `main` runs `sub` as it did, and `main`'s documents equal its running graph.
-///
-/// Mental-revert: bringing the placements of a reversal in line only once it is recorded
-/// redoes the edit into `sub`'s document, answers the redo as applied, and logs `zeta`'s
-/// refusal.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_redo_a_placement_refuses_is_refused_whole_and_leaves_every_stream_as_it_was() {
-    let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
-    let (project, main_id, placing_node) = main_placing_sub(&engine).await;
-    register_the_type_only_main_resolves_on(&engine, &main_id);
-    let alice =
-        || json!({ "project_directory": project.path(), "author": an_agent_named("alice") });
-    engine
-        .the_answer_or_the_refusal_of(
-            "transact",
-            json!({ "author": an_agent_named("alice"), "operations": [
-                { "operation": "add_node", "stream": project.stream_asset_of("main"),
-                  "level": [placing_node], "type": A_TYPE_ONLY_MAIN_RESOLVES, "name": "only" },
-            ] }),
-        )
-        .await
-        .expect("main resolves the type it alone resolves");
-    engine
-        .the_answer_or_the_refusal_of("undo", alice())
-        .await
-        .expect("the undo takes the node out of sub");
-    project.write_the_graph_document(json!({
-        "stream": "zeta",
-        "nodes": [
-            { "id": Uuid::new_v4(), "name": "sub", "type": STREAM_FRAGMENT_NODE_TYPE,
-              "input_values": { "stream": { "asset": project.stream_asset_of("sub") } } },
-        ],
-        "links": [],
-    }));
-    engine.a_stream_loaded_from_its_graph_document(&project, "zeta");
-    let sub_before = project.the_graph_document_of("sub");
-    let main_running_before = the_nodes_and_links_with_those_placed_by(
-        &engine.the_live_graph_of(&main_id),
-        &placing_node,
-    );
-
-    let refused = engine
-        .the_answer_or_the_refusal_of("redo", alice())
-        .await
-        .expect_err("zeta refuses a type it does not resolve");
-
-    assert!(
-        refused.runtime_words.contains("OnlyMainResolvesIt"),
-        "zeta's own refusal reaches the caller: {refused:?}"
-    );
-    assert_eq!(
-        refused.refusal_code,
-        ControlOperationRefusalCode::NodeTypeNotFound,
-        "{refused:?}"
-    );
-    assert_eq!(project.the_graph_document_of("sub"), sub_before);
-    let main_running = engine.the_live_graph_of(&main_id);
-    assert_eq!(
-        the_nodes_and_links_with_those_placed_by(&main_running, &placing_node),
-        main_running_before
-    );
-    assert_mains_documents_equal_its_running_graph(&project, &main_running, &placing_node);
 }

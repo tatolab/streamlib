@@ -716,6 +716,7 @@ impl GraphFragmentAsDrawn {
                 nodes,
                 links,
                 groups: stored.groups.clone(),
+                studio: stored.studio.clone(),
             }),
         }
     }

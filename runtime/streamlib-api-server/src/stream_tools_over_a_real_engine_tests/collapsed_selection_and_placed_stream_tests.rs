@@ -203,7 +203,7 @@ async fn a_collapsed_selection_is_saved_as_a_stream_running_where_it_is_placed_a
         ["source/video -> pass-sink/video"]
     );
     assert_eq!(
-        links_by_node_name_in(&engine.the_live_graph_of(&stream_id)),
+        links_by_node_name_in(&engine.the_live_graph_of_the_comp(&stream_id, "main")),
         ["source/video -> pass-sink/video"]
     );
     assert_eq!(

@@ -635,6 +635,21 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
         names
     }
 
+    /// The running graph of the comp `comp_name` the project `stream_id` places at its root,
+    /// lifted into one level as [`Self::the_live_graph_of`] lifts each comp.
+    fn the_live_graph_of_the_comp(&self, stream_id: &str, comp_name: &str) -> Value {
+        let mut render = self
+            .engine
+            .runtime_operations_of_the_stream_a_call_names(stream_id)
+            .expect("the project is loaded")
+            .to_json()
+            .expect("the graph renders");
+        if let Some(placements) = render["nodes"].as_array_mut() {
+            placements.retain(|placing| placing["name"] == comp_name);
+        }
+        each_comp_of_a_project_render_lifted_into_one_level(render)
+    }
+
     fn the_live_graph_of(&self, stream_id: &str) -> Value {
         each_comp_of_a_project_render_lifted_into_one_level(
             self.engine
@@ -860,8 +875,18 @@ fn each_comp_of_a_project_render_lifted_into_one_level(mut render: Value) -> Val
     if render["project_root"] != true {
         return render;
     }
-    let (mut nodes, mut links) = (Vec::new(), Vec::new());
+    let (mut nodes, mut links, mut groups) = (Vec::new(), Vec::new(), Vec::new());
+    let mut studio = Value::Null;
     for placing in render["nodes"].as_array().into_iter().flatten() {
+        groups.extend(
+            placing["fragment"]["groups"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default(),
+        );
+        if studio.is_null() {
+            studio = placing["fragment"]["studio"].clone();
+        }
         nodes.extend(
             placing["fragment"]["nodes"]
                 .as_array()
@@ -879,6 +904,12 @@ fn each_comp_of_a_project_render_lifted_into_one_level(mut render: Value) -> Val
     render["links"] = Value::Array(links);
     if let Some(render) = render.as_object_mut() {
         render.remove("project_root");
+        if !groups.is_empty() {
+            render.insert("groups".to_owned(), Value::Array(groups));
+        }
+        if !studio.is_null() {
+            render.insert("studio".to_owned(), studio);
+        }
     }
     render
 }

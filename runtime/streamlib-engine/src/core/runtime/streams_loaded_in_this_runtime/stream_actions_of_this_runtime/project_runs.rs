@@ -383,60 +383,60 @@ impl Runner {
         ))
     }
 
-    /// Bring the streams the open project in `project_directory` runs as its own in line with
-    /// what its streams place, as its graph documents are on disk now: each stream another
-    /// stream of the project places is unloaded and forgotten, and the load of each stream asset
-    /// placed nowhere that the runtime records no stream of is queued. `None` when no load is
-    /// queued.
+    /// Bring the open project in `project_directory`, loaded as one unit, in line with the comps
+    /// it places at its root, as its graph documents are on disk now: when a comp came to be
+    /// placed by another, or placed by none, its loaded root is reconciled to the root its
+    /// documents make, at once. Queues nothing, so answers `None`.
     pub fn bring_the_streams_the_project_runs_as_its_own_in_line_with_what_it_places(
         &self,
         project_directory: &Path,
     ) -> Option<StreamActionQueued> {
         let project_directory = std::fs::canonicalize(project_directory)
             .unwrap_or_else(|_| project_directory.to_path_buf());
-        if !self.the_project_is_open_once_its_queued_actions_run(&project_directory) {
-            return None;
-        }
-        let stream_records = self.stream_records()?;
-        let project = match ProjectAsALoadReadsIt::read(&project_directory) {
-            Ok(project) => project,
+        let loaded = self.every_loaded_stream().into_iter().find(|loaded| {
+            let location = loaded.stream_location();
+            location.stream_asset == location.project
+                && std::fs::canonicalize(&location.project_directory)
+                    .unwrap_or_else(|_| location.project_directory.clone())
+                    == project_directory
+        })?;
+        let root_on_disk = match the_graph_document_json_of_the_stream_at(loaded.stream_location())
+        {
+            Ok(root_on_disk) => root_on_disk,
             Err(not_read) => {
                 tracing::warn!(
                     project_directory = %project_directory.display(),
                     %not_read,
-                    "the streams the project runs as its own were not brought in line with what \
-                     its streams place"
+                    "the open project was not brought in line with the comps it places"
                 );
                 return None;
             }
         };
-        let stream_assets_the_project_runs_as_its_own = project.stream_assets();
-        let stream_assets_the_runtime_records = {
-            let _one_stream_action_at_a_time =
-                self.stream_actions.one_stream_action_at_a_time.lock();
-            self.forget_every_record_of_the_project_whose_stream_asset_is_gone(
-                stream_records,
-                &project,
-                &stream_assets_the_project_runs_as_its_own,
-            );
-            self.current_records_of_the_project(&project_directory)
+        let the_comps_placed_by = |root: &serde_json::Value| -> BTreeSet<String> {
+            root["nodes"]
+                .as_array()
                 .into_iter()
-                .map(|record| record.location.stream_asset)
-                .collect::<BTreeSet<Uuid>>()
+                .flatten()
+                .filter_map(|node| node["id"].as_str().map(str::to_owned))
+                .collect()
         };
-        let stream_assets_to_load: BTreeSet<Uuid> = stream_assets_the_project_runs_as_its_own
-            .into_iter()
-            .filter(|stream_asset| !stream_assets_the_runtime_records.contains(stream_asset))
-            .collect();
-        if stream_assets_to_load.is_empty() {
+        let placed_now = the_comps_placed_by(&loaded.to_json().ok()?);
+        if placed_now == the_comps_placed_by(&root_on_disk) {
             return None;
         }
-        Some(self.queue_the_load_of_the_stream_assets_of_the_project(
-            project_directory,
-            Some(stream_assets_to_load),
-            StreamActionKind::Load,
-            None,
-        ))
+        if let Err(refusal) = loaded
+            .reconcile_the_live_graph_to_the_graph_document_from_synchronous_code(
+                root_on_disk,
+                LinksAReconcileMakes::EachAsASavedGraphsLink,
+            )
+        {
+            tracing::warn!(
+                project_directory = %project_directory.display(),
+                %refusal,
+                "the open project was not brought in line with the comps it places"
+            );
+        }
+        None
     }
 
     /// The id a run records `stream_asset` of `project` under: its record's, else the one its

@@ -20,9 +20,6 @@ use crate::core::runtime::StreamLocation;
 use crate::core::{Error, Result};
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
-/// The name of the one stream asset a new project starts with.
-pub(crate) const NEW_PROJECT_SCAFFOLD_STREAM_NAME: &str = "main";
-
 /// Where a new project's one stream asset's graph document sits in it.
 const NEW_PROJECT_SCAFFOLD_STREAM_DOCUMENT_PATH: &str = "streams/main.graph.json";
 
