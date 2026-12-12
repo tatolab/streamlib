@@ -650,8 +650,8 @@ fn the_refusal_of_a_node_type_source_does_not_describe(
             ControlOperationRefusalCode::Refused,
             format!(
                 "{} failed: `{}` states its ports only in the code that registers it, which its \
-                 source does not show and no loaded stream of the project has described; add it \
-                 to a stream of the project, which describes it in that stream's interpreter",
+                 source does not show and the loaded project has not described; add it to a \
+                 comp of the project, which describes it in the project's interpreter",
                 DescribeNodeTypes::METHOD_NAME,
                 read.node_type
             ),

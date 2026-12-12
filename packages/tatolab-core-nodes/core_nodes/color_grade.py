@@ -242,7 +242,7 @@ class _Look:
 @node.meta(
     category="Color",
     description="Give a picture its look: exposure, white balance, contrast, saturation, lift, "
-    "gamma and gain, a tone curve, and a look-up table file. Every setting starts neutral, leaving "
+    "gamma and gain, a tone curve, and a look-up table file. Every input starts neutral, leaving "
     "the picture as it was.",
 )
 @node(execution="reactive")
