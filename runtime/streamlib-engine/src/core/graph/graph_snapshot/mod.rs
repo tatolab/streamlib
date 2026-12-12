@@ -217,10 +217,10 @@ const GRAPH_LINK_END_KEYS: GraphDocumentObjectKeys = GraphDocumentObjectKeys {
 /// would carry, each refused naming [`TRACK_RECEIVE_READS_ANOTHER_STREAMS_PORT`].
 const LINK_END_KEYS_NAMING_A_PORT_OUTSIDE_THIS_STREAM: [&str; 2] = ["machine", "stream"];
 
-/// How a stream reads a port outside it, as a refusal of a link end naming
+/// How a comp reads a port outside it, as a refusal of a link end naming
 /// one says.
 const TRACK_RECEIVE_READS_ANOTHER_STREAMS_PORT: &str = "a link's ends are both in this \
-     stream; read another stream's track at a relay, on this machine or another, through a \
+     comp; read another project's track at a relay, on this machine or another, through a \
      `MoqTrackReceive` node";
 
 /// One node of a [`GraphSnapshot`].

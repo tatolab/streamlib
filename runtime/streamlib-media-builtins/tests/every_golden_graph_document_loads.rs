@@ -40,6 +40,14 @@ const GOLDEN_GRAPH_DOCUMENT_SHA256_BY_FILE_NAME: &[(&str, &str)] = &[
         "0004-an-exposed-config-field-and-a-fragment-holding-input-values.comp.json",
         "41ba25ac58f53aa28dade98a5ea048f6577a366159d0f9cf3e5b21215f42589f",
     ),
+    (
+        "0005-every-media-module-under-the-sdk-type-names.comp.json",
+        "30b15187ec8c15cdd173e716f35dfd638a53a596b8284f9d911929ab1e9dcfc5",
+    ),
+    (
+        "0006-a-fragment-of-graph-inputs-and-outputs-under-the-sdk-type-names.comp.json",
+        "ac65dd214b28a24f2f40401697779aaabd2db3362b78e5d7070d7f6f735a1672",
+    ),
 ];
 
 fn golden_graph_document_paths() -> Vec<PathBuf> {

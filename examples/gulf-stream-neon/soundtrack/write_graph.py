@@ -254,7 +254,7 @@ def main(arguments: list[str]) -> None:
         steps = int(arguments[5]) if len(arguments) > 5 else 24 * FPS
         tap = arguments[6] if len(arguments) > 6 else None
         document = graph(width, height, fov, output, steps, tap)
-    path = PROJECT / "streams" / "main.comp.json"
+    path = PROJECT / "comps" / "main.comp.json"
     path.write_text(json.dumps(document, indent=2) + "\n")
     print(f"wrote {path}: {len(document['nodes'])} nodes, {len(document['links'])} links")
 

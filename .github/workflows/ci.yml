@@ -714,10 +714,15 @@ jobs:
             "$RUNNER_TEMP/lend-check-venv/bin/python" -m pytest -v \
             tests_against_the_runtime_unit_lend/
 
-      # A runtime at least as new as a stream's `tatolab-sdk` runs it: the lent
-      # bootstrap describes a project's nodes with the newest release on PyPI.
+      # A runtime at least as new as a project's `tatolab-sdk` runs it: the lent
+      # bootstrap describes a project's nodes with the newest release on PyPI. Until the
+      # first `tatolab-sdk` release is published there is none to describe with.
       - name: The lend describes nodes with the released tatolab-sdk
         run: |
+          if [ "$(curl -s -o /dev/null -w '%{http_code}' https://pypi.org/pypi/tatolab-sdk/json)" = 404 ]; then
+            echo "::notice::tatolab-sdk has no release on PyPI yet; nothing to describe with"
+            exit 0
+          fi
           uv venv --python 3.12 "$RUNNER_TEMP/released-sdk-venv"
           VIRTUAL_ENV="$RUNNER_TEMP/released-sdk-venv" uv pip install --refresh-package tatolab-sdk \
             tatolab-sdk pytest

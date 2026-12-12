@@ -160,11 +160,12 @@ tatolab_mcp.stdin.flush()
 
 load_deadline = time.monotonic() + SECONDS_THE_LOAD_HAS_TO_RUN_THE_SOURCE
 while True:
-    streams = tool_answer("graph", {}).get("streams", [])
+    projects = tool_answer("graph", {}).get("projects", [])
     sources = [
-        (stream_graph["stream"], node["id"])
-        for stream_graph in (streams.values() if isinstance(streams, dict) else streams)
-        for node in stream_graph.get("nodes", [])
+        (project_graph["project_id"], node["id"])
+        for project_graph in (projects.values() if isinstance(projects, dict) else projects)
+        for placing in project_graph.get("nodes", [])
+        for node in (placing.get("fragment") or {}).get("nodes", [])
         if node.get("name") == STARTER_SOURCE_NODE_NAME
         and node.get("components", {}).get("state") == "Running"
     ]
@@ -173,10 +174,10 @@ while True:
     if time.monotonic() >= load_deadline:
         raise SystemExit(f"no running {STARTER_SOURCE_NODE_NAME} within {SECONDS_THE_LOAD_HAS_TO_RUN_THE_SOURCE}s")
     time.sleep(1)
-[(stream_id, source_node_id)] = sources
+[(project_id, source_node_id)] = sources
 tool_answer(
     "open_viewer",
-    {"stream": stream_id, "node_id": source_node_id, "port": STARTER_SOURCE_OUTPUT_PORT},
+    {"project_id": project_id, "node_id": source_node_id, "port": STARTER_SOURCE_OUTPUT_PORT},
 )
 time.sleep(SECONDS_THE_VIEWER_HOLDS_THE_PORT)
 print(json.dumps(tool_answer("graph", {})))
@@ -217,12 +218,13 @@ try:
     graph = json.load(open("/tmp/scaffold-graph.json"))
 except ValueError:
     raise SystemExit(0)
-streams = graph.get("streams", [])
-for stream_graph in streams.values() if isinstance(streams, dict) else streams:
-    for node in stream_graph.get("nodes", []):
-        if node.get("name") == node_name:
-            metrics = node.get("components", {}).get("metrics", {})
-            print(metrics.get("written_bags_by_output_port", {}).get(port_name, ""))
+projects = graph.get("projects", [])
+for project_graph in projects.values() if isinstance(projects, dict) else projects:
+    for placing in project_graph.get("nodes", []):
+        for node in (placing.get("fragment") or {}).get("nodes", []):
+            if node.get("name") == node_name:
+                metrics = node.get("components", {}).get("metrics", {})
+                print(metrics.get("written_bags_by_output_port", {}).get(port_name, ""))
 EOF_FRAMES_WRITTEN
 }
 for node_and_port in testpatternsource/video; do

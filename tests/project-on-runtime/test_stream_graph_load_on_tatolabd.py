@@ -489,7 +489,7 @@ def test_a_link_end_naming_a_stream_or_a_machine_is_refused_by_load_naming_the_t
     assert f"the {end} end of the link" in refusal, refusal
     assert what_the_refusal_names in refusal, refusal
     assert (
-        "a link's ends are both in this stream; read another stream's track at a relay, on "
+        "a link's ends are both in this comp; read another project's track at a relay, on "
         "this machine or another, through a `MoqTrackReceive` node"
     ) in refusal, refusal
 

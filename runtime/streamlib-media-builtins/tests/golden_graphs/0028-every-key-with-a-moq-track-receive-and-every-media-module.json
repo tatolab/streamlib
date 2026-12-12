@@ -236,7 +236,7 @@
     {
       "id": "golden13",
       "name": "arraytochannels",
-      "type": "tatolab.sdk:ArrayToChannels",
+      "type": "tatolab.stream:ArrayToChannels",
       "config": {
         "channel_names": [
           "left",
@@ -257,7 +257,7 @@
     {
       "id": "golden14",
       "name": "arraytoimage",
-      "type": "tatolab.sdk:ArrayToImage",
+      "type": "tatolab.stream:ArrayToImage",
       "config": {
         "attribute": "image",
         "format": "rgba8_unorm"
@@ -274,7 +274,7 @@
     {
       "id": "golden15",
       "name": "channelstoarray",
-      "type": "tatolab.sdk:ChannelsToArray",
+      "type": "tatolab.stream:ChannelsToArray",
       "config": {},
       "config_checksum": 0,
       "ports": {
@@ -288,7 +288,7 @@
     {
       "id": "golden16",
       "name": "channelstorecords",
-      "type": "tatolab.sdk:ChannelsToRecords",
+      "type": "tatolab.stream:ChannelsToRecords",
       "config": {
         "channel_names": [
           "level"
@@ -306,7 +306,7 @@
     {
       "id": "golden17",
       "name": "imagetoarray",
-      "type": "tatolab.sdk:ImageToArray",
+      "type": "tatolab.stream:ImageToArray",
       "config": {},
       "config_checksum": 0,
       "ports": {
@@ -320,7 +320,7 @@
     {
       "id": "golden18",
       "name": "recordstochannels",
-      "type": "tatolab.sdk:RecordsToChannels",
+      "type": "tatolab.stream:RecordsToChannels",
       "config": {
         "channel_names": [
           "level"

@@ -343,7 +343,6 @@ impl TatolabTestMachineRoot {
 /// A stream of one native numbered message writer.
 pub(crate) fn a_native_only_stream_graph(stream_id: &str) -> serde_json::Value {
     serde_json::json!({
-        "comp": stream_id,
         "nodes": [{
             "name": "numbers",
             "type": "tatolabd::numbered_message_writer_test_node::NumberedMessageWriterTestNode",
@@ -359,7 +358,6 @@ pub(crate) const CRASH_ON_DEMAND_TEST_NODE_TYPE: &str =
 /// `SIGSEGV` at the stream's load while `trigger` exists.
 pub(crate) fn a_stream_graph_crashing_while(stream_id: &str, trigger: &Path) -> serde_json::Value {
     serde_json::json!({
-        "comp": stream_id,
         "nodes": [{
             "name": "crasher",
             "type": CRASH_ON_DEMAND_TEST_NODE_TYPE,
@@ -419,6 +417,15 @@ pub(crate) fn the_location_of_the_stream(
         project,
         stream_asset: uuid::Uuid::new_v5(&project, stream_name.as_bytes()),
     }
+}
+
+/// The location `list_open_projects` answers for the project at `project_directory`: its
+/// directory and its project UUID.
+pub(crate) fn the_listed_location_of_the_project(project_directory: &Path) -> serde_json::Value {
+    serde_json::json!({
+        "project_directory": project_directory,
+        "project": the_project_at(project_directory),
+    })
 }
 
 /// The stream id a first run records the stream `stream_name` of the project at

@@ -231,7 +231,7 @@
       },
       "id": "dc9af492-6853-5152-82ed-dcf3eb0ab3e5",
       "name": "arraytochannels",
-      "type": "tatolab.sdk:ArrayToChannels"
+      "type": "tatolab.stream:ArrayToChannels"
     },
     {
       "config": {
@@ -240,13 +240,13 @@
       },
       "id": "3c08a4b0-5f82-5799-8a30-491d7c60cb23",
       "name": "arraytoimage",
-      "type": "tatolab.sdk:ArrayToImage"
+      "type": "tatolab.stream:ArrayToImage"
     },
     {
       "config": {},
       "id": "71f120d4-560b-5cd0-81fa-4e5562f1597b",
       "name": "channelstoarray",
-      "type": "tatolab.sdk:ChannelsToArray"
+      "type": "tatolab.stream:ChannelsToArray"
     },
     {
       "config": {
@@ -256,13 +256,13 @@
       },
       "id": "f3b84df9-59a8-5892-a40e-b8881c02d0e0",
       "name": "channelstorecords",
-      "type": "tatolab.sdk:ChannelsToRecords"
+      "type": "tatolab.stream:ChannelsToRecords"
     },
     {
       "config": {},
       "id": "206c9800-a200-5c5f-be38-0f2d31fa4797",
       "name": "imagetoarray",
-      "type": "tatolab.sdk:ImageToArray"
+      "type": "tatolab.stream:ImageToArray"
     },
     {
       "config": {
@@ -273,7 +273,7 @@
       },
       "id": "ca520183-cef0-5b51-b4c7-1d54e5f985bb",
       "name": "recordstochannels",
-      "type": "tatolab.sdk:RecordsToChannels"
+      "type": "tatolab.stream:RecordsToChannels"
     }
   ]
 }

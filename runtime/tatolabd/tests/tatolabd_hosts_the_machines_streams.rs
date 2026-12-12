@@ -16,7 +16,7 @@ mod common;
 use common::{
     A_RUNTIME_STARTS_SERVING_WITHIN, SpawnedTatolabd, TatolabTestMachineRoot, TemporaryRuntimeUnit,
     a_native_only_stream_graph, a_stream_record, an_executable_standing_in_for_the_interpreter,
-    call_a_tool_over_the_local_api, the_local_apis_answer_to, the_location_of_the_stream,
+    call_a_tool_over_the_local_api, the_listed_location_of_the_project, the_local_apis_answer_to,
     the_mode_of, the_project_action_once_ended, the_reloads_queued_at_the_start,
 };
 
@@ -285,12 +285,6 @@ fn every_recorded_stream_not_closed_is_re_loaded_at_the_start_and_one_that_canno
             .unwrap_or_else(|| panic!("`{stream_id}` is listed: {listed}"))
             .clone()
     };
-    let location_of = |stream_name: &str| {
-        serde_json::json!(the_location_of_the_stream(
-            &machine_root.project_directory(),
-            stream_name
-        ))
-    };
     assert_eq!(listed_streams.len(), 4, "{listed}");
     let front_listing = listing_of(&front.stream_id);
     assert_eq!(
@@ -314,7 +308,7 @@ fn every_recorded_stream_not_closed_is_re_loaded_at_the_start_and_one_that_canno
     );
     assert_eq!(
         listing_of(&parked.stream_id),
-        serde_json::json!({"comp": parked.stream_id, "display_name": "parked", "location": location_of("parked"), "state": "closed", "condition": {"load": "not_loaded", "health": "healthy", "diagnostics": []}, "node_count": null, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null, "action": null, "step": null, "time_held": false})
+        serde_json::json!({"project_id": parked.stream_id, "display_name": "parked", "location": the_listed_location_of_the_project(&machine_root.project_directory()), "state": "closed", "condition": {"load": "not_loaded", "health": "healthy", "diagnostics": []}, "node_count": null, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null, "action": null, "step": null, "time_held": false})
     );
     let orphan_listing = listing_of(&orphan.stream_id);
     assert_eq!(orphan_listing["state"], "failed", "{listed}");

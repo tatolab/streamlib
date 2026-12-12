@@ -87,7 +87,7 @@
               "port": "video"
             },
             "name": "source",
-            "type": "tatolab.sdk:GraphInput"
+            "type": "tatolab.stream:GraphInput"
           },
           {
             "id": "1a25f782-7645-5dcd-bc93-02e0bb1821a2",
@@ -105,7 +105,7 @@
               "port": "video"
             },
             "name": "out",
-            "type": "tatolab.sdk:GraphOutput"
+            "type": "tatolab.stream:GraphOutput"
           }
         ]
       },

@@ -68,7 +68,7 @@ FAILED_EXIT_CODE = 1
 NOT_FULLY_CHECKED_EXIT_CODE = 2
 
 RUNTIME_ANSWER_WAIT_SECONDS = 60.0
-"""How long the started `tatolabd` has to answer `tatolab streams`."""
+"""How long the started `tatolabd` has to answer `tatolab projects`."""
 
 VENV_SYNC_TIMEOUT_SECONDS = 1800.0
 """The longest one project's `uv sync` may take, native builds and large wheels included."""
@@ -236,7 +236,7 @@ class RuntimeUnit:
         )
         try:
             deadline = time.monotonic() + RUNTIME_ANSWER_WAIT_SECONDS
-            while self.tatolab_run("streams", timeout=RUNTIME_ANSWER_WAIT_SECONDS).returncode != 0:
+            while self.tatolab_run("projects", timeout=RUNTIME_ANSWER_WAIT_SECONDS).returncode != 0:
                 if process.poll() is not None:
                     raise SystemExit(f"tatolabd exited with {process.returncode} before it answered")
                 if time.monotonic() > deadline:

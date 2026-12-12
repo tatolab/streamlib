@@ -490,8 +490,8 @@ fn a_run_starts_the_stream_under_its_locations_id_and_records_it() {
 
     assert_eq!(camera_run.stream_id, camera);
     assert_eq!(
-        camera_run.display_name, "camera",
-        "its graph document's name by default"
+        camera_run.display_name, TEST_PROJECT_NAME,
+        "an open project is shown under its project's name"
     );
     assert_eq!(
         camera_run.stream_location,
@@ -501,7 +501,7 @@ fn a_run_starts_the_stream_under_its_locations_id_and_records_it() {
     assert!(!camera_run.replaced_a_recorded_stream);
     assert_eq!(camera_outcome.project_directory, camera_project.path());
     assert_eq!(preview_run.stream_id, preview);
-    assert_eq!(preview_run.display_name, "preview");
+    assert_eq!(preview_run.display_name, TEST_PROJECT_NAME);
     assert_eq!(
         the_current_record_in(state_directory.path(), &camera),
         Some(a_record_of(&camera_project, "camera"))
@@ -513,7 +513,7 @@ fn a_run_starts_the_stream_under_its_locations_id_and_records_it() {
     let mut expected_listing = [
         OpenProjectListing {
             stream_id: camera.clone(),
-            display_name: "camera".to_string(),
+            display_name: TEST_PROJECT_NAME.to_string(),
             stream_location: Some(camera_project.location_of("camera")),
             state: OpenProjectListingState::Running,
             node_count: Some(1),
@@ -525,7 +525,7 @@ fn a_run_starts_the_stream_under_its_locations_id_and_records_it() {
         },
         OpenProjectListing {
             stream_id: preview.clone(),
-            display_name: "preview".to_string(),
+            display_name: TEST_PROJECT_NAME.to_string(),
             stream_location: Some(preview_project.location_of("preview")),
             state: OpenProjectListingState::Running,
             node_count: Some(1),
@@ -557,7 +557,7 @@ fn a_run_starts_the_stream_under_its_locations_id_and_records_it() {
 )]
 #[test]
 #[serial]
-fn a_run_of_the_records_location_replaces_it_under_its_id_shown_as_its_document_says_now() {
+fn a_run_of_the_records_location_replaces_it_under_its_id_shown_under_its_projects_name() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
@@ -576,19 +576,19 @@ fn a_run_of_the_records_location_replaces_it_under_its_id_shown_as_its_document_
     let (replaced, replaced_stream_tag, _) = the_one_running_stream_of(&replaced_run);
 
     assert_eq!(
-        first.display_name, "camera",
-        "a new stream is shown under its graph document's name"
+        first.display_name, TEST_PROJECT_NAME,
+        "an open project is shown under its project's name"
     );
     assert!(replaced.replaced_a_recorded_stream);
     assert_eq!(replaced.stream_id, camera);
     assert_eq!(
-        replaced.display_name, "Front camera",
-        "a load shows the display name its document writes"
+        replaced.display_name, TEST_PROJECT_NAME,
+        "a comp's display name is not its project's"
     );
     assert_ne!(replaced_stream_tag, first_stream_tag);
     let running = runner.loaded_stream_of_the_id(&camera).unwrap();
     assert_eq!(running.stream_tag(), replaced_stream_tag);
-    assert_eq!(running.display_name(), "Front camera");
+    assert_eq!(running.display_name(), TEST_PROJECT_NAME);
 
     assert_eq!(records_in(state_directory.path()).read_every().len(), 1);
 }

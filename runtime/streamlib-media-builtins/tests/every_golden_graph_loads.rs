@@ -44,6 +44,10 @@ const GOLDEN_GRAPH_SHA256_BY_FILE_NAME: &[(&str, &str)] = &[
         "0031-every-key-with-a-moq-track-receive-every-media-module-a-texture-format-convert-the-number-conversions-and-a-bundle-made-and-broken.json",
         "e01ae4279c28d4f48efef2580e831cef7099a8470de11cd8264e0678e89355fd",
     ),
+    (
+        "0032-every-key-with-a-moq-track-receive-every-media-module-a-texture-format-convert-the-number-conversions-and-a-bundle-made-and-broken-under-the-sdk-type-names.json",
+        "a6fcce07988e4da539384aef630e4e3249dc7c0a02475caeff86c84f81a90984",
+    ),
 ];
 
 fn golden_graph_paths() -> Vec<PathBuf> {

@@ -236,7 +236,7 @@
     {
       "id": "golden13",
       "name": "arraytochannels",
-      "type": "tatolab.sdk:ArrayToChannels",
+      "type": "tatolab.stream:ArrayToChannels",
       "config": {
         "channel_names": [
           "left",
@@ -257,7 +257,7 @@
     {
       "id": "golden14",
       "name": "arraytoimage",
-      "type": "tatolab.sdk:ArrayToImage",
+      "type": "tatolab.stream:ArrayToImage",
       "config": {
         "attribute": "image",
         "format": "rgba8_unorm"
@@ -274,7 +274,7 @@
     {
       "id": "golden15",
       "name": "channelstoarray",
-      "type": "tatolab.sdk:ChannelsToArray",
+      "type": "tatolab.stream:ChannelsToArray",
       "config": {},
       "config_checksum": 0,
       "ports": {
@@ -288,7 +288,7 @@
     {
       "id": "golden16",
       "name": "channelstorecords",
-      "type": "tatolab.sdk:ChannelsToRecords",
+      "type": "tatolab.stream:ChannelsToRecords",
       "config": {
         "channel_names": [
           "level"
@@ -306,7 +306,7 @@
     {
       "id": "golden17",
       "name": "imagetoarray",
-      "type": "tatolab.sdk:ImageToArray",
+      "type": "tatolab.stream:ImageToArray",
       "config": {},
       "config_checksum": 0,
       "ports": {
@@ -320,7 +320,7 @@
     {
       "id": "golden18",
       "name": "recordstochannels",
-      "type": "tatolab.sdk:RecordsToChannels",
+      "type": "tatolab.stream:RecordsToChannels",
       "config": {
         "channel_names": [
           "level"
@@ -339,7 +339,7 @@
     {
       "id": "golden20",
       "name": "textureformatconvert",
-      "type": "tatolab.sdk:TextureFormatConvert",
+      "type": "tatolab.stream:TextureFormatConvert",
       "config": {},
       "config_checksum": 0,
       "ports": {
@@ -353,7 +353,7 @@
     {
       "id": "golden21",
       "name": "floattointeger",
-      "type": "tatolab.sdk:FloatToInteger",
+      "type": "tatolab.stream:FloatToInteger",
       "config": {},
       "config_checksum": 0,
       "ports": {
@@ -367,7 +367,7 @@
     {
       "id": "golden22",
       "name": "integertofloat",
-      "type": "tatolab.sdk:IntegerToFloat",
+      "type": "tatolab.stream:IntegerToFloat",
       "config": {},
       "config_checksum": 0,
       "ports": {
@@ -381,7 +381,7 @@
     {
       "id": "golden23",
       "name": "booleantointeger",
-      "type": "tatolab.sdk:BooleanToInteger",
+      "type": "tatolab.stream:BooleanToInteger",
       "config": {},
       "config_checksum": 0,
       "ports": {
@@ -395,7 +395,7 @@
     {
       "id": "golden24",
       "name": "integertoboolean",
-      "type": "tatolab.sdk:IntegerToBoolean",
+      "type": "tatolab.stream:IntegerToBoolean",
       "config": {},
       "config_checksum": 0,
       "ports": {
@@ -409,7 +409,7 @@
     {
       "id": "golden25",
       "name": "booleantofloat",
-      "type": "tatolab.sdk:BooleanToFloat",
+      "type": "tatolab.stream:BooleanToFloat",
       "config": {},
       "config_checksum": 0,
       "ports": {
@@ -423,7 +423,7 @@
     {
       "id": "golden26",
       "name": "floattoboolean",
-      "type": "tatolab.sdk:FloatToBoolean",
+      "type": "tatolab.stream:FloatToBoolean",
       "config": {},
       "config_checksum": 0,
       "ports": {

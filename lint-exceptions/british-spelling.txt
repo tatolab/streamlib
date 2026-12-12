@@ -8,6 +8,7 @@ runtime/streamlib-media-builtins/tests/golden_graph_documents/0001-every-media-m
 runtime/streamlib-media-builtins/tests/golden_graph_documents/0002-a-labelled-group-of-nodes.comp.json colour
 runtime/streamlib-media-builtins/tests/golden_graph_documents/0002-a-labelled-group-of-nodes.comp.json labelled
 runtime/streamlib-media-builtins/tests/golden_graph_documents/0003-every-value-of-a-node-in-its-input-values.comp.json colour
+runtime/streamlib-media-builtins/tests/golden_graph_documents/0005-every-media-module-under-the-sdk-type-names.comp.json colour
 runtime/streamlib-media-builtins/tests/every_golden_graph_document_loads.rs labelled
 
 # The upgrade that opens those documents' `colour` keys and node types under their American names.

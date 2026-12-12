@@ -358,7 +358,7 @@ def test_every_observation_verb_reaches_a_loaded_stream_through_the_local_api_so
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
     run_tatolab_observation_verb: "Callable[..., subprocess.CompletedProcess[str]]",
 ):
-    """`tatolab streams`, `graph` and `logs`, driven the way a user drives them:
+    """`tatolab projects`, `graph` and `logs`, driven the way a user drives them:
     a separate process, naming the stream. `graph` counts the bags the source
     writes once a connect has wired its output."""
     app_directory = make_tatolab_project(project_files_with_helper_placed_nodes(1))

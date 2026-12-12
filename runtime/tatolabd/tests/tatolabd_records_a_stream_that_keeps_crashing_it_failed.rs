@@ -124,9 +124,12 @@ fn a_stream_crashing_the_runtime_twice_is_failed_named_with_its_reason_and_a_run
         (&"done".into(), &"failed".into()),
         "{retry_once_ended}"
     );
+    let retried_project_id = retry_once_ended["projects"][0]["project_id"]
+        .as_str()
+        .expect("the retry names the project it ran");
     let standard_error = runtime.standard_error();
     assert!(
-        standard_error.contains(&format!("the stream `{crasher_stream_id}` failed: "))
+        standard_error.contains(&format!("the stream `{retried_project_id}` failed: "))
             && standard_error.contains("the engine could not give the stream its GPU context"),
         "the retry did not load the stream past its crash to the GPU this runtime was left \
          without:\n{standard_error}"
@@ -135,7 +138,9 @@ fn a_stream_crashing_the_runtime_twice_is_failed_named_with_its_reason_and_a_run
         !run_in_progress_record.exists(),
         "a clean stop left the run-in-progress record behind"
     );
-    let after_the_retry = the_crashers_record();
+    let after_the_retry = machine_root
+        .current_stream_record_of(retried_project_id)
+        .expect("the retry records the project");
     assert_eq!(
         after_the_retry.runtime_crashes_in_a_row_implicating_it, 0,
         "a run replaces the record, so the crashes it was failed for count no longer"

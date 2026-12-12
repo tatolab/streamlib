@@ -22,8 +22,8 @@ use common::{
     AN_INTERRUPTED_RUNTIME_EXITS_WITHIN, SpawnedTatolabd, TatolabTestMachineRoot,
     TemporaryRuntimeUnit, a_native_only_stream_graph, a_stream_graph_crashing_while,
     a_stream_record, an_executable_standing_in_for_the_interpreter, call_a_tool_over_the_local_api,
-    expect_the_runtime_to_crash_on_segv, the_local_apis_answer_to, the_location_of_the_stream,
-    the_project_action_once_ended, the_reloads_queued_at_the_start,
+    expect_the_runtime_to_crash_on_segv, the_listed_location_of_the_project,
+    the_local_apis_answer_to, the_project_action_once_ended, the_reloads_queued_at_the_start,
 };
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
@@ -104,9 +104,9 @@ fn a_recorded_stream_is_re_loaded_and_started_at_the_start_and_stopped_cleanly_b
     assert_eq!(
         listed["projects"],
         serde_json::json!([{
-            "comp": main_stream_id,
+            "project_id": main_stream_id,
             "display_name": "main",
-            "location": the_location_of_the_stream(&machine_root.project_directory(), "main"),
+            "location": the_listed_location_of_the_project(&machine_root.project_directory()),
             "state": "running",
             "condition": {"load": "loaded", "health": "healthy", "diagnostics": []},
             "node_count": 1,
@@ -167,7 +167,7 @@ fn a_third_interrupt_ends_the_process_with_status_130() {
 
 /// A recorded stream crashing the runtime as it loads, twice in a row, is failed
 /// at the next start while the other recorded stream comes back running; a run of
-/// the project brings it back once it no longer crashes.
+/// the project brings the whole project back, both comps placed, once it no longer crashes.
 #[test]
 fn a_stream_crashing_the_runtime_twice_is_failed_every_other_comes_back_and_a_run_retries_it() {
     let _one_at_a_time = ONE_STREAM_ON_THE_GPU_AT_A_TIME
@@ -275,12 +275,16 @@ fn a_stream_crashing_the_runtime_twice_is_failed_every_other_comes_back_and_a_ru
             &retried_crasher["node_count"],
             &retried_crasher["failed_because"]
         ),
-        (&"running".into(), &1.into(), &serde_json::Value::Null),
-        "{listed_after_the_retry}"
+        (&"running".into(), &2.into(), &serde_json::Value::Null),
+        "a run of the project runs it whole, each of its two comps placed: {listed_after_the_retry}"
     );
     let retried = machine_root
-        .current_stream_record_of(&crasher.stream_id)
-        .expect("the crasher's record stays");
+        .current_stream_record_of(
+            retried_crasher["project_id"]
+                .as_str()
+                .expect("the project is listed by its id"),
+        )
+        .expect("the run records the project");
     assert_eq!(retried.runtime_crashes_in_a_row_implicating_it, 0);
     assert!(!retried.is_failed());
 }

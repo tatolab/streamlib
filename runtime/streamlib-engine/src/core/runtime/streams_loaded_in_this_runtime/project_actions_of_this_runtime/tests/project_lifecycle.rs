@@ -727,8 +727,8 @@ fn a_reload_retyping_a_running_graph_input_hands_it_the_new_type_and_value() {
     let level = reloaded
         .the_live_nodes()
         .into_iter()
-        .find(|node| node.display_name == "level")
-        .expect("the stream holds its Input");
+        .find(|node| node.display_name == "levels-level")
+        .expect("the project runs the comp's Input under the comp's name");
     assert_eq!(
         (
             level.input_values.get("pin_type"),
