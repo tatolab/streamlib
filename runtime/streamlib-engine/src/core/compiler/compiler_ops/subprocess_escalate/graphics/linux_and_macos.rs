@@ -344,7 +344,7 @@ pub(in super::super) fn handle_run_graphics_draw_batch(
             gpu_time_of_each_draw_ms: times
                 .gpu_time_of_each_draw
                 .map(|draw_times| draw_times.into_iter().map(milliseconds_of).collect()),
-            cpu_ms_through_the_submit: Some(milliseconds_of(times.cpu_time_through_the_submit)),
+            cpu_ms_through_the_submit: Some(milliseconds_of(times.cpu_time_until_the_submit)),
             gpu_wait_ms: Some(milliseconds_of(times.gpu_wait)),
             gpu_execution_ms: times.gpu_execution.map(milliseconds_of),
             binding_resolution_ms: Some(milliseconds_of(binding_resolution)),

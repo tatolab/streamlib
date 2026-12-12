@@ -347,6 +347,17 @@ pub(crate) struct GraphicsBatchTimesTheParentReplied {
     pub(crate) parent_handled_ms: Option<f64>,
     pub(crate) round_trip_ms: Option<f64>,
     pub(crate) sent_at: Option<std::time::Instant>,
+    /// When the request left for the parent and its reply came back, on the
+    /// engine's monotonic clock.
+    pub(crate) exchanged_ns: Option<ExchangedNs>,
+}
+
+/// When a batch's request left for the parent and its reply came back, in
+/// nanoseconds on the engine's monotonic clock.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ExchangedNs {
+    pub(crate) sent: u64,
+    pub(crate) returned: u64,
 }
 
 impl GraphicsBatchTimesTheParentReplied {
@@ -362,6 +373,7 @@ impl GraphicsBatchTimesTheParentReplied {
             parent_handled_ms: Some(0.0),
             round_trip_ms: Some(0.0),
             sent_at: None,
+            exchanged_ns: None,
         }
     }
 
@@ -525,17 +537,17 @@ impl PythonGraphicsDrawBatch {
         self.recording.lock().times.gpu_time_of_each_draw_ms.clone()
     }
 
-    /// How long the engine's CPU spent on this batch up to its submission,
-    /// recording included, in milliseconds. `None` until the batch has run, or
+    /// How long the engine's CPU spent on this batch until it handed the
+    /// recording to the queue, recording included, in milliseconds. `None` until the batch has run, or
     /// after a raise discarded it.
     #[getter]
     fn cpu_ms_through_the_submit(&self) -> Option<f64> {
         self.recording.lock().times.cpu_ms_through_the_submit
     }
 
-    /// How long the engine waited on the GPU after submitting this batch, in
-    /// milliseconds: the GPU's own execution and whatever its queue held ahead
-    /// of the batch. `None` until the batch has run, or after a raise
+    /// How long the engine took from handing this batch to the queue until the
+    /// GPU finished it, in milliseconds: the submit, the GPU's own execution
+    /// and whatever its queue held ahead of the batch. `None` until the batch has run, or after a raise
     /// discarded it.
     #[getter]
     fn gpu_wait_ms(&self) -> Option<f64> {
@@ -584,6 +596,22 @@ impl PythonGraphicsDrawBatch {
     #[getter]
     fn wire_ms(&self) -> Option<f64> {
         self.recording.lock().times.wire_ms()
+    }
+
+    /// When this batch's request left for the engine, in nanoseconds on the
+    /// engine's monotonic clock, as `monotonic_now_ns()` reads it. `None` until
+    /// the batch has run, for a batch with nothing to run, or after a raise
+    /// discarded it.
+    #[getter]
+    fn sent_ns(&self) -> Option<u64> {
+        Some(self.recording.lock().times.exchanged_ns?.sent)
+    }
+
+    /// When this batch's reply came back from the engine, on the clock
+    /// `sent_ns` reads. `None` as `sent_ns` is.
+    #[getter]
+    fn returned_ns(&self) -> Option<u64> {
+        Some(self.recording.lock().times.exchanged_ns?.returned)
     }
 
     /// How long the engine spent on this batch outside its decode,

@@ -158,4 +158,5 @@ def test_asked_to_record_each_frame_a_still_camera_records_its_period_wait_gpu_t
         assert record["parent_other_ms"] == GraphicsDrawBatchStandIn.PARENT_OTHER_MS
         assert record["queue_wait_ms"] == GraphicsDrawBatchStandIn.GPU_WAIT_MS - GraphicsDrawBatchStandIn.GPU_EXECUTION_MS
         assert record["pass_building_ms"] >= GraphicsDrawBatchStandIn.BUILDING_MS, "the list's time and the batch's"
-        assert record["submission_ended_ns"] > record["submission_began_ns"]
+        assert record["submission_began_ns"] == GraphicsDrawBatchStandIn.SENT_NS
+        assert record["submission_ended_ns"] == GraphicsDrawBatchStandIn.RETURNED_NS

@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 use clap::Args;
 
-use self::inference_overlap::chrome_trace;
+use self::inference_overlap::{chrome_trace, inferences_of_the_window};
 use self::measurement::{StressStreamMeasurement, each_frame_table};
 use self::records::{FrameRecord, InferenceRecord, MeasuredWindow, records_in};
 use self::staging::stage_the_stress_stream_project;
@@ -524,8 +524,13 @@ fn run_one_stress_stream(
     refuse_a_log_that_rolled_over(&log)?;
     let records = records_in::<FrameRecord>(&log)?;
     let inferences = records_in::<InferenceRecord>(&log)?;
-    write_the_frame_table(out, &window.select(&records), print_each_frame)?;
-    write_the_inference_trace(out, &window.select(&records), &window.select(&inferences))?;
+    let frames_in_the_window = window.select(&records);
+    write_the_frame_table(out, &frames_in_the_window, print_each_frame)?;
+    write_the_inference_trace(
+        out,
+        &frames_in_the_window,
+        &inferences_of_the_window(&window, &frames_in_the_window, &inferences),
+    )?;
     StressStreamMeasurement::of(
         stream,
         selected_device_in(&std::fs::read_to_string(out.join("tatolabd.log"))?),

@@ -37,12 +37,14 @@ class GraphicsDrawBatch(Protocol):
 
     @property
     def cpu_ms_through_the_submit(self) -> float | None:
-        """The engine's CPU milliseconds on the batch through its submission."""
+        """The engine's CPU milliseconds on the batch until it handed the recording to the
+        queue."""
         ...
 
     @property
     def gpu_wait_ms(self) -> float | None:
-        """The engine's milliseconds waiting on the GPU after the submission."""
+        """The engine's milliseconds from handing the batch to the queue until the GPU finished
+        it: the submit, the GPU's own execution and what the queue held ahead of it."""
         ...
 
     @property
@@ -74,6 +76,17 @@ class GraphicsDrawBatch(Protocol):
         """The milliseconds the batch spent on the wire and in hand-offs: its round trip less
         the engine's handling, so both sides' encoding, the socket each way, the engine's parse
         of the bytes, and the hand-offs between threads and waits on the GIL on each side."""
+        ...
+
+    @property
+    def sent_ns(self) -> int | None:
+        """When the batch's request left for the engine, in nanoseconds on the clock
+        `monotonic_now_ns()` reads; `None` also for a batch with nothing to run."""
+        ...
+
+    @property
+    def returned_ns(self) -> int | None:
+        """When the batch's reply came back from the engine, on the clock `sent_ns` reads."""
         ...
 
     @property

@@ -9,7 +9,9 @@ use super::{
     HelperProcessGpuExchangeClient, escalate_round_trip_to_parent,
     hand_a_release_handle_to_the_release_worker, response_field,
 };
-use crate::python_node_context::{GraphicsBatchTimesTheParentReplied, ReflectedKernelBinding};
+use crate::python_node_context::{
+    ExchangedNs, GraphicsBatchTimesTheParentReplied, ReflectedKernelBinding,
+};
 
 /// The binding shape a `register_*_kernel` response carries, in slot order.
 ///
@@ -361,8 +363,10 @@ impl HelperProcessGpuExchangeClient {
             op.set_item("copies_after_the_draws", copies_after_the_draws)?;
         }
         let sent = std::time::Instant::now();
+        let sent_ns = crate::python_logging::monotonic_clock_now_ns();
         let run_response =
             escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, &op)?;
+        let returned_ns = crate::python_logging::monotonic_clock_now_ns();
         let round_trip_ms = sent.elapsed().as_secs_f64() * 1000.0;
         self.note_the_texture_layouts_a_run_left(&run_response);
         let field = |name: &str| run_response.get_item(name).ok();
@@ -378,6 +382,10 @@ impl HelperProcessGpuExchangeClient {
             parent_handled_ms: milliseconds("parent_handled_ms"),
             round_trip_ms: Some(round_trip_ms),
             sent_at: Some(sent),
+            exchanged_ns: Some(ExchangedNs {
+                sent: sent_ns,
+                returned: returned_ns,
+            }),
         })
     }
 

@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use anyhow::{Context, Result};
 use serde::Serialize;
 
-use super::inference_overlap::{InferenceOverlap, inference_overlaps};
+use super::inference_overlap::{InferenceOverlap, inference_overlaps, inferences_of_the_window};
 use super::records::{FrameRecord, InferenceRecord, MeasuredWindow, SubmissionSplit};
 use crate::render_score::moving_clip::{FrameTimeSpread, SCENE_RENDER_INTERVAL_MS};
 
@@ -139,7 +139,10 @@ impl StressStreamMeasurement {
             scene_renders,
             scene_render_gpu_busy_share: gpu_ms / window.duration_ms(),
             frames_in_flight: FRAMES_IN_FLIGHT_OF_A_WAITED_BATCH,
-            inference_overlap: inference_overlaps(&in_window, &window.select(inferences))?,
+            inference_overlap: inference_overlaps(
+                &in_window,
+                &inferences_of_the_window(window, &in_window, inferences),
+            )?,
         })
     }
 
@@ -183,9 +186,10 @@ impl StressStreamMeasurement {
         }
         for overlap in &self.inference_overlap {
             lines.push(format!(
-                "  {} beside Scene Render {} ({} inferences, {} ms): during {} of its {} \
+                "  {} ({}) beside Scene Render {} ({} inferences, {} ms): during {} of its {} \
                  submissions{}, {:.0}% of its inference time",
                 overlap.model,
+                overlap.model_node,
                 overlap.scene_render,
                 overlap.inferences,
                 overlap.inference_time,
