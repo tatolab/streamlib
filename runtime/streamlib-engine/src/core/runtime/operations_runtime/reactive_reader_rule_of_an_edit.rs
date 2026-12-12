@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The rule a reader that runs reactively sets for an edit of its stream: that something other
+//! The rule a reader that runs reactively sets for an edit of its project: that something other
 //! than a function node island feeds it, judged at each removal and connect made on its own, and
 //! once as graph edits held for one commit close.
 

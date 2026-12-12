@@ -12,7 +12,7 @@ fn a_contract_at_version_one() -> Value {
             {
                 "name": "list_open_projects",
                 "params": [{ "name": "params", "schema": { "$ref": "#/components/schemas/ListOpenProjectsRequest" } }],
-                "result": { "name": "list_streams_result", "schema": { "$ref": "#/components/schemas/ListStreamsResult" } },
+                "result": { "name": "list_open_projects_result", "schema": { "$ref": "#/components/schemas/ListOpenProjectsResult" } },
                 "errors": [
                     { "code": 1, "message": "refused", "data": { "$ref": "#/components/schemas/Refusal" } },
                     { "code": 3, "message": "contract mismatch", "data": { "type": "object" } },
@@ -68,7 +68,7 @@ fn a_contract_at_version_one() -> Value {
                     "required": ["by", "project"],
                 },
             ] },
-            "ListStreamsResult": {
+            "ListOpenProjectsResult": {
                 "type": "object",
                 "properties": { "projects": { "type": "array", "items": { "$ref": "#/components/schemas/ListedProject" } } },
                 "required": ["projects"],
@@ -358,7 +358,7 @@ fn a_keyword_beside_a_ref_is_compared_at_each_use_of_the_component() {
             .iter()
             .map(|state| json!({ "type": "string", "const": state }))
             .collect();
-        the_schemas_of(&mut contract)["ListStreamsResult"]["properties"]["first"] = json!({
+        the_schemas_of(&mut contract)["ListOpenProjectsResult"]["properties"]["first"] = json!({
             "$ref": "#/components/schemas/ListedProject",
             "properties": { "state": { "oneOf": states } },
         });

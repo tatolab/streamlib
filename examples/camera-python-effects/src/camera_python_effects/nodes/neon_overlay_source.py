@@ -4,7 +4,7 @@
 """Publishes the skia overlay as a frame the compositor can sample.
 
 A source, not an effect: it has no input port and runs on its own interval.
-skia is an ordinary PyPI dependency of this stream, drawing into host memory,
+skia is an ordinary PyPI dependency of this project, drawing into host memory,
 and the CPU door is how those pixels reach an engine surface. That door is the
 slow one; an overlay redrawn at 30 Hz is what it is for.
 """

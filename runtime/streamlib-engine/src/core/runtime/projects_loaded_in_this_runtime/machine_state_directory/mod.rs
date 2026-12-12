@@ -389,7 +389,7 @@ pub struct ProjectRecordOfAnEarlierRuntime {
 }
 
 impl ProjectRecordOfAnEarlierRuntime {
-    /// Why the record is listed failed, and how to run its stream again.
+    /// Why the record is listed failed, and how to run its project again.
     pub fn failed_because(&self) -> String {
         let run_it_again = match &self.project_directory {
             Some(project_directory) => {

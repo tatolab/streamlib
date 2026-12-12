@@ -1,8 +1,8 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Gateway nodes carry a port off its stream and back, through a relay the test starts, and a
-track renamed, a relay moved to or a receive's content type chosen while the stream plays
+"""Gateway nodes carry a port off its project and back, through a relay the test starts, and a
+track renamed, a relay moved to or a receive's content type chosen while the project plays
 carries it on with no node rebuilt."""
 
 from __future__ import annotations
@@ -72,7 +72,7 @@ RECORDS_IN_FLIGHT_DRAIN_SECONDS = 3.0
 #: 20 ms, so a track still carried shows dozens in it.
 QUIET_WATCH_SECONDS = 3.0
 
-#: Records read back after an edit before the test trusts that the stream carries on.
+#: Records read back after an edit before the test trusts that the project carries on.
 RECORDS_READ_AFTER_AN_EDIT = 5
 
 #: A new relay session's dial, announce and subscribe come first after an edit.
@@ -100,7 +100,7 @@ def await_more_records(tatolabd: TatolabdUnderTest, read_before: int) -> "list[i
 def set_input_values_while_playing(
     local_api: LocalApiClient, project_id: str, sets: "list[tuple[str, str, Any]]"
 ) -> None:
-    """Set each `(node name, input, value)` of `sets` in one `transact` on the playing stream."""
+    """Set each `(node name, input, value)` of `sets` in one `transact` on the playing project."""
     node_ids = {node["name"]: node["id"] for node in local_api.graph(project=project_id)["nodes"]}
     local_api.call_tool(
         "transact",
@@ -119,8 +119,8 @@ def set_input_values_while_playing(
     )
 
 
-#: How long a stream may show a node's computed value building its first value, which a
-#: gateway dialing its relay or a receive opening its track does for a moment after the stream
+#: How long a project may show a node's computed value building its first value, which a
+#: gateway dialing its relay or a receive opening its track does for a moment after the project
 #: loads, before it runs healthy.
 FIRST_BUILDS_SETTLE_BUDGET_SECONDS = 10.0
 
@@ -128,7 +128,7 @@ FIRST_BUILDS_SETTLE_BUDGET_SECONDS = 10.0
 def assert_the_project_still_runs_on_its_first_helpers(
     tatolabd: TatolabdUnderTest, local_api: LocalApiClient, project_id: str, helpers: "list[int]"
 ) -> None:
-    """Fail when a helper started since `helpers`, which a node rebuilt starts, or the stream no
+    """Fail when a helper started since `helpers`, which a node rebuilt starts, or the project no
     longer runs, or does not run healthy once the first builds of its nodes' computed values
     have settled."""
     assert helper_process_ids_started_in(tatolabd.stderr_text) == helpers, (
@@ -215,7 +215,7 @@ def test_gateways_moved_to_another_relay_while_playing_carry_the_records_through
         tatolabd.await_clean_exit()
 
 
-#: The type a test chooses for the unlinked receive's `content` while the stream plays.
+#: The type a test chooses for the unlinked receive's `content` while the project plays.
 H264_VIDEO = {"type": "encoded_video", "codecs": ["h264"]}
 
 #: How long the retyped pin may take to show in the running graph.

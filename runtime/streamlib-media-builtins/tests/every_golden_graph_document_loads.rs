@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The compatibility record of graph documents: every golden document in
-//! `golden_graph_documents/` reads on this build, holds a UUID for its stream
+//! `golden_graph_documents/` reads on this build, holds a UUID for its comp
 //! asset and each node, is written in the canonical form this build writes of it
 //! once upgraded to the current shape, and loads once its module nodes and its nodes of a
 //! built-in type this runtime does not register are taken out by UUID. A golden is never
@@ -129,7 +129,7 @@ fn every_golden_graph_document_reads_canonically_and_loads_on_this_floor() {
             std::str::from_utf8(&document_bytes).expect("a golden document is UTF-8"),
         )
         .unwrap_or_else(|refusal| panic!("{path:?} no longer reads: {refusal}"));
-        assert!(graph.asset.is_some(), "{path:?} holds no stream asset");
+        assert!(graph.asset.is_some(), "{path:?} holds no comp asset");
         assert!(
             graph.nodes.iter().all(|node| node.id.is_some()),
             "{path:?} holds a node with no UUID"
@@ -173,7 +173,9 @@ fn every_golden_graph_document_reads_canonically_and_loads_on_this_floor() {
                 ),
             )
             .unwrap_or_else(|refusal| panic!("{path:?} no longer loads: {refusal}"));
-        let graph_render = loaded_project.to_json().expect("the loaded stream renders");
+        let graph_render = loaded_project
+            .to_json()
+            .expect("the loaded project renders");
         assert_eq!(
             graph_render.get("groups"),
             recorded_graph_document.get("groups"),

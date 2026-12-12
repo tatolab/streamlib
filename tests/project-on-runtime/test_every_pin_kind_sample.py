@@ -88,7 +88,7 @@ ANNOTATIONS_OF_THE_GRAPH_INPUT_NAMING_A_CONTROL = {
 }
 
 #: The control each input of `Caption` names, which the Studio draws in place of its type's
-#: default. The stream places one `Caption` that nothing reads, so its interpreter describes the
+#: default. The project places one `Caption` that nothing reads, so its interpreter describes the
 #: node type with its annotations: a node type read from source alone states no pin types.
 CONTROL_NAMED_BY_EACH_CAPTION_INPUT = {
     "shown": "checkbox",

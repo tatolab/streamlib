@@ -435,7 +435,7 @@ pub(crate) fn the_project_id_of_the_project(project_directory: &Path, comp_name:
         .project_id_named(TEST_PROJECT_NAME, comp_name)
 }
 
-/// The record of a recorded stream: the stream `comp_name` of the project at
+/// The record of a recorded project: the comp `comp_name` of the project at
 /// `project_directory`, whose graph document holding `graph` it writes, a UUID given to each
 /// node holding none as the runtime gives one, under
 /// `interpreter`, keyed by the project id its location computes to.

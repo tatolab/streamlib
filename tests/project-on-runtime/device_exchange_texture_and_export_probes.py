@@ -332,7 +332,7 @@ def OpaqueFdExportHandoffProbe(
 ) -> None:
     """Hands a kernel-written texture's OPAQUE_FD export to a foreign process.
 
-    The receiver — the Rust rig test driving this stream — gets the fd over
+    The receiver — the Rust rig test driving this project — gets the fd over
     SCM_RIGHTS plus the export's metadata as JSON, imports on its own
     device with only that bundle, and byte-compares the kernel's pixels.
     This is the export contract consumed end-to-end: if the fd or any
@@ -409,7 +409,7 @@ def OpaqueFdPixelBufferExportHandoffProbe(
 
     On a device without DMA-BUF export a pooled frame is an OPAQUE_FD
     allocation, and `export_opaque_fd` hands its memory out with no image
-    recipe; the receiver — the Rust rig test driving this stream — imports
+    recipe; the receiver — the Rust rig test driving this project — imports
     the fd at the stated memory type index on its own device and compares
     the bytes this probe wrote. On a DMA-BUF device the export refuses, and
     the refusal travels instead. The socket path arrives in

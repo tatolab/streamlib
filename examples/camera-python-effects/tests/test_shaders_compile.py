@@ -1,10 +1,10 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Every shader in this stream compiles to SPIR-V.
+"""Every shader in this project compiles to SPIR-V.
 
 Authoring a kernel needs no shader toolchain — the runtime compiles Slang —
-so this is not how the stream builds its kernels. It is how a typo in a shader
+so this is not how the project builds its kernels. It is how a typo in a shader
 fails here, in a second, instead of at `setup()` on a rig with a camera plugged
 into it. Skipped where no compiler is installed, which is most machines.
 """

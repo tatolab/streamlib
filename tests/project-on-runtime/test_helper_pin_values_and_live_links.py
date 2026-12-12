@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """What a Python node reads from an unlinked input's pin value, and from an
-input a link made live drives, while its stream runs.
+input a link made live drives, while its project runs.
 """
 
 from __future__ import annotations

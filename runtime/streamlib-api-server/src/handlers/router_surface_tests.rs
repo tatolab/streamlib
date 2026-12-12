@@ -170,9 +170,9 @@ async fn health_and_the_description_answer_ok() {
 async fn a_get_of_a_route_no_operation_names_is_not_served() {
     for uri in [
         "/api/graph",
-        "/api/graph?stream=stub-stream",
+        "/api/graph?project=stub-project",
         "/api/registry",
-        "/api/registry?stream=stub-stream",
+        "/api/registry?project=stub-project",
     ] {
         let request = Request::builder()
             .method("GET")

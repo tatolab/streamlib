@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The input values of a function node and a shader node, each of a type its stream's node
+//! The input values of a function node and a shader node, each of a type its project's node
 //! interpreter describes, are checked as a process node's are: a typed input takes what its pin
 //! type takes within its declared range, an input that takes only a link refuses a value, and a
 //! name that is none of its inputs is not found; a value set live reaches each node.

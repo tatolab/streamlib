@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The name a virtual camera carries in every picker, stable across runs of its stream."""
+"""The name a virtual camera carries in every picker, stable across runs of its project."""
 
 from __future__ import annotations
 

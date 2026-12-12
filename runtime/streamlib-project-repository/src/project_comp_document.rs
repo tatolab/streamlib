@@ -19,7 +19,7 @@ pub const COMP_DOCUMENT_ASSET_KEY: &str = "asset";
 /// The key a graph document writes the name its comp asset is shown under at.
 pub const COMP_DOCUMENT_DISPLAY_NAME_KEY: &str = "display_name";
 
-/// One stream asset's graph document as it sits in its project: its path and its bytes, or why
+/// One comp asset's graph document as it sits in its project: its path and its bytes, or why
 /// they do not read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProjectCompDocument {
@@ -51,7 +51,7 @@ impl ProjectCompDocument {
             .unwrap_or_else(|| self.comp_name().to_owned())
     }
 
-    /// The stream asset's UUID the document holds under `asset`, or why it holds none.
+    /// The comp asset's UUID the document holds under `asset`, or why it holds none.
     pub fn asset_written_in_it(&self) -> Result<Uuid, String> {
         let bytes = self
             .bytes

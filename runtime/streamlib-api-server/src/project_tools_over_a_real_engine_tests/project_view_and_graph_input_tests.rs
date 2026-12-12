@@ -402,7 +402,7 @@ async fn a_top_level_graph_input_loads_linked_to_its_readers() {
 }
 
 /// `set_node_input_value` naming no node sets the `value` of the top-level `GraphInput`
-/// declaring the stream input it names: saved in the graph document, whose `default` it
+/// declaring the comp input it names: saved in the graph document, whose `default` it
 /// replaces, and rendered as the Input's `default`. One naming an input no `GraphInput` declares
 /// is refused with `port_not_found`, naming the inputs the comp has; one below the top level
 /// is refused; neither records anything.
@@ -422,7 +422,7 @@ async fn a_set_naming_no_node_saves_the_value_of_the_graph_input_declaring_the_i
                     "author": an_agent_named("alice") }),
         )
         .await
-        .expect("the stream input is saved");
+        .expect("the comp input is saved");
 
     let document = project.the_graph_document_of("main");
     let saved_cue = document["nodes"]

@@ -31,7 +31,7 @@ fn an_input_holding_a_node_reference(
     )
 }
 
-/// A stream that described a gateway type, a track type whose input `gateway` takes a reference
+/// A comp that described a gateway type, a track type whose input `gateway` takes a reference
 /// to a gateway, and a send type whose input `track` takes a reference to a track no other send
 /// names.
 fn node_types_with_a_track_naming_its_gateway_by_reference() -> NodeTypesOneProjectResolves {

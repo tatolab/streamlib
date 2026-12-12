@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A stream input set on a running stream, over a real engine: a live `set_node_input_value`
+//! A comp input set on a running project, over a real engine: a live `set_node_input_value`
 //! naming no node reaches a node reading the `GraphInput` declaring it.
 
 use std::time::Instant;
@@ -45,7 +45,7 @@ const CUE_NODE_UUID: &str = "c1ec1ec1-ec1e-4c1e-8c1e-c1ec1ec1ec1e";
 /// The UUID the graph document gives its `recorder`.
 const RECORDER_NODE_UUID: &str = "c2ec2ec2-ec2e-4c2e-8c2e-c2ec2ec2ec2e";
 
-/// A project whose stream `main` holds a top-level String `GraphInput` declaring `cue`, of
+/// A project whose comp `main` holds a top-level String `GraphInput` declaring `cue`, of
 /// `lifetime`, read by a [`ProjectToolsTestRecordsRecorder`] `recorder`.
 fn a_project_whose_cue_input_a_recorder_reads(lifetime: &str) -> ProjectWithGraphDocuments {
     static REGISTERED: std::sync::Once = std::sync::Once::new();
@@ -116,7 +116,7 @@ impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
     }
 
     /// The answer of a live `set_node_input_value` naming no node, setting `value` on the input
-    /// `cue` of `project`'s stream `main`, or its refusal.
+    /// `cue` of `project`'s comp `main`, or its refusal.
     async fn set_the_cue_live(
         &self,
         project: &ProjectWithGraphDocuments,
@@ -137,7 +137,7 @@ impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
 /// Mental-revert: a set naming no node that is refused without its node, or that sets anything
 /// but the `value` of the `GraphInput` declaring the input, leaves the recorder without the value.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_stream_input_set_on_a_playing_project_reaches_the_node_reading_it() {
+async fn a_comp_input_set_on_a_playing_project_reaches_the_node_reading_it() {
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
     let project = a_project_whose_cue_input_a_recorder_reads("kept");
     engine.playing(&project).await;

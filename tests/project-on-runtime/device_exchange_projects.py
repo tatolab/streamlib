@@ -1,11 +1,11 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The streams `test_device_exchange.py` and the CUDA adapter's foreign-consumer test start on `tatolabd`.
+"""The projects `test_device_exchange.py` and the CUDA adapter's foreign-consumer test start on `tatolabd`.
 
-A frame probe reports on its first frame, so its stream is a native test
+A frame probe reports on its first frame, so its project is a native test
 pattern into the probe. A standalone probe acquires what it needs and reports
-from `setup`, so its stream is the probe alone. The lagged consumer reads a
+from `setup`, so its project is the probe alone. The lagged consumer reads a
 real camera, whose capture ring and pool are what it holds a frame against.
 """
 

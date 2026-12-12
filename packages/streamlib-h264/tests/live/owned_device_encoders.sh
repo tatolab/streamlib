@@ -4,18 +4,18 @@
 #
 # The owned-device H.264 encoder on a real runtime, in two modes.
 #
-#   isolation   Two streams, each TestPatternSource → this wheel's
-#               H264Encoder, on one runtime. Once both write, the first
-#               stream's encoder helper is sent SIGKILL. The gate: the runtime
-#               logs that helper's death, the second stream's encoder keeps
+#   isolation   Two comps of one project, each TestPatternSource → this
+#               wheel's H264Encoder, on one runtime. Once both write, the first
+#               comp's encoder helper is sent SIGKILL. The gate: the runtime
+#               logs that helper's death, the second comp's encoder keeps
 #               writing, the runtime keeps answering, no DEVICE_LOST reaches its
-#               log — and the second stream's track, which it sends through the
+#               log — and the second comp's track, which it sends through the
 #               `tatolab-moq` gateway nodes to a `moq-relay` this script
 #               starts, read there and decoded by ffmpeg, holds the engine's H.264 test-pattern drift
 #               lock (`cargo xtask psnr bar-colors` against the codec rig's
 #               baseline), which proves the module's bitstream is the engine's.
 #
-#   cost N      N streams (1, 2 or 4), each with its own encoder helper and
+#   cost N      N comps (1, 2 or 4), each with its own encoder helper and
 #               owned device. Reports, per helper: GPU memory the driver
 #               attributes to it (nvidia-smi), the owned device's creation time
 #               and the first session's mint time (its own log lines), and the
@@ -23,23 +23,23 @@
 #               timeslice cost shows as the rate each holds as N grows, beside
 #               the encoder engine's utilization.
 #
-# The streams load as a user's do: this script writes a project — a
-# `pyproject.toml` and a `stream.py` defining one `@stream` per encoder over
-# `owned_device_encoder_streams.py` — whose `.venv` is this package's own
-# (`tatolab-sdk` and a current `maturin develop` of this wheel), and queues
-# its load with `tatolab start --dir` on a `tatolabd` this script starts and stops
-# itself through the engine fixtures' `fixture_runtime_unit.sh`, so it refuses
-# to run while another runtime holds the machine. The relay each stream's
-# gateway dials is the fixture relay, which this script starts and stops too;
-# its URL reaches the streams as `STREAMLIB_FIXTURE_RELAY_URL` in the runtime's
-# environment.
+# The project loads as a user's does: this script writes one project holding a
+# comp per encoder, `comps/owned_device_encoder_<n>.comp.json`, the graph the
+# `@graph_generator` `owned_device_encoder_<n>` of `owned_device_encoder_comps.py`
+# builds, whose `.venv` is this package's own (`tatolab-sdk` and a current
+# `maturin develop` of this wheel), and queues its load with `tatolab open --dir`
+# on a `tatolabd` this script starts and stops itself through the engine
+# fixtures' `fixture_runtime_unit.sh`, so it refuses to run while another
+# runtime holds the machine. The relay each comp's gateway dials is the fixture
+# relay, which this script starts and stops too; its URL reaches the graph
+# generators as `STREAMLIB_FIXTURE_RELAY_URL` as this script writes the comps.
 #
 # Usage:
 #   packages/streamlib-h264/tests/live/owned_device_encoders.sh isolation [output_dir]
 #   packages/streamlib-h264/tests/live/owned_device_encoders.sh cost <1|2|4> [output_dir]
 #
 # Environment:
-#   RUN_SECONDS        budget of each stream run (default 120)
+#   RUN_SECONDS        budget of the project's run (default 120)
 #   MEASURE_SECONDS    the cost mode's measured window (default 10)
 #   OBJECT_COUNT       frames of the surviving track read and measured (default 20)
 #   TOLERANCE          abs per-bar channel drift bound (default 0.05)
@@ -57,17 +57,17 @@ ENGINE_H264_BASELINE_TSV="$ENGINE_FIXTURES/psnr_test_pattern_bar_colors_baseline
 MODE="${1:-}"
 case "$MODE" in
     isolation)
-        STREAM_COUNT=2
+        COMP_COUNT=2
         OUTPUT_DIR="${2:-/tmp/streamlib-h264-isolation-$(date +%s)}"
         ;;
     cost)
-        STREAM_COUNT="${2:-}"
-        case "$STREAM_COUNT" in 1 | 2 | 4) ;; *)
-            echo "[h264-owned-device] FAIL: cost takes 1, 2 or 4 streams" >&2
+        COMP_COUNT="${2:-}"
+        case "$COMP_COUNT" in 1 | 2 | 4) ;; *)
+            echo "[h264-owned-device] FAIL: cost takes 1, 2 or 4 comps" >&2
             exit 1
             ;;
         esac
-        OUTPUT_DIR="${3:-/tmp/streamlib-h264-cost-$STREAM_COUNT-$(date +%s)}"
+        OUTPUT_DIR="${3:-/tmp/streamlib-h264-cost-$COMP_COUNT-$(date +%s)}"
         ;;
     *)
         echo "usage: $0 isolation [output_dir] | cost <1|2|4> [output_dir]" >&2
@@ -100,7 +100,7 @@ VENV_PYTHON="$PACKAGE_DIR/.venv/bin/python"
 [ -x "$VENV_PYTHON" ] || cannot_run \
     "no venv at $PACKAGE_DIR/.venv — create it with tatolab-sdk and tatolab-testpattern, and \`maturin develop\` this wheel into it"
 
-# Each stream sends its encoder's port through the MoQ gateway module, built
+# Each comp sends its encoder's port through the MoQ gateway module, built
 # from this checkout into that venv when it cannot import it.
 if ! "$VENV_PYTHON" -c 'import tatolab.moq' >/dev/null 2>&1; then
     say "building tatolab-moq into $PACKAGE_DIR/.venv"
@@ -129,92 +129,42 @@ trap stop_everything EXIT
 
 require_the_fixture_relay
 start_the_fixture_relay "$OUTPUT_DIR/relay.log" "$RUNTIME_STATE_HOME/relay" \
-    || fail "could not start the relay the streams send their encoders' tracks to"
+    || fail "could not start the relay the comps send their encoders' tracks to"
 say "Relay:             $FIXTURE_RELAY_URL"
 
 if ! STREAMLIB_FIXTURE_RELAY_URL="$FIXTURE_RELAY_URL" \
     RUST_LOG="${RUST_LOG:-warn,streamlib=info,streamlib_media_builtins=info,_native=info,tatolab_module=info}" \
         start_the_fixture_runtime "$LOG_FILE" "$RUNTIME_STATE_HOME"; then
-    fail "could not start the runtime the streams run on"
+    fail "could not start the runtime the project runs on"
 fi
 
 PROJECT_DIR="$OUTPUT_DIR/owned-device-encoders"
-mkdir -p "$PROJECT_DIR"
-ln -sfn "$PACKAGE_DIR/.venv" "$PROJECT_DIR/.venv"
-ln -sfn "$SCRIPT_DIR/owned_device_encoder_streams.py" "$PROJECT_DIR/owned_device_encoder_streams.py"
-cat > "$PROJECT_DIR/pyproject.toml" <<'TOML'
-[project]
-name = "owned-device-encoders"
-version = "0.0.0"
-requires-python = ">=3.12"
-TOML
-{
-    echo "from tatolab.sdk import CompBuilder, stream"
-    echo "from owned_device_encoder_streams import test_pattern_through_an_owned_device_encoder"
-    for stream_number in $(seq 1 "$STREAM_COUNT"); do
-        echo ""
-        echo ""
-        echo "@stream"
-        echo "def owned_device_encoder_$stream_number(comp_builder: CompBuilder) -> None:"
-        echo "    test_pattern_through_an_owned_device_encoder(comp_builder, $stream_number)"
-    done
-} > "$PROJECT_DIR/stream.py"
-
-"$TATOLAB_EXECUTABLE" start --dir "$PROJECT_DIR" > "$OUTPUT_DIR/run.log" 2>&1 \
-    || { cat "$OUTPUT_DIR/run.log" >&2; fail "tatolab start refused the project"; }
-
-# The stream id `owned_device_encoder_<n>` of the project loads under,
-# `<folder>-<function>-<hash>`: the folder and function names cast as the
-# runtime casts them, and six hex digits of SHA-256 over
-# `<resolved project directory>\n<module:qualname>`.
-project_id_of_encoder_stream() {
-    "$VENV_PYTHON" -c '
-import hashlib, pathlib, sys
-from tatolab.sdk._exposed_name_cast import cast_exposed_name_to_url_safe
-project_directory = pathlib.Path(sys.argv[1]).resolve()
-function_name = "owned_device_encoder_" + sys.argv[2]
-location_hash = hashlib.sha256(
-    f"{project_directory}\nstream:{function_name}".encode()
-).hexdigest()[:6]
-print("-".join([
-    cast_exposed_name_to_url_safe(project_directory.name),
-    cast_exposed_name_to_url_safe(function_name),
-    location_hash,
-]))
-' "$PROJECT_DIR" "$1"
-}
-
-declare -A PROJECT_ID_OF_ENCODER
-for stream_number in $(seq 1 "$STREAM_COUNT"); do
-    for _ in $(seq 1 360); do
-        project_id="$(project_id_of_encoder_stream "$stream_number")" \
-            || fail "could not compute the stream id of owned_device_encoder_$stream_number"
-        if the_stream_is_running "$project_id"; then
-            PROJECT_ID_OF_ENCODER[$stream_number]="$project_id"
-            break
-        fi
-        sleep 0.5
-    done
-    [ -n "${PROJECT_ID_OF_ENCODER[$stream_number]:-}" ] || {
-        "$TATOLAB_EXECUTABLE" graph > "$OUTPUT_DIR/graph_at_failure.json" 2>&1
-        tail -60 "$LOG_FILE" >&2
-        "$TATOLAB_EXECUTABLE" streams >> "$OUTPUT_DIR/graph_at_failure.json" 2>&1
-        fail "the stream $project_id never ran (graph and streams in $OUTPUT_DIR/graph_at_failure.json)"
-    }
-    say "Running:           ${PROJECT_ID_OF_ENCODER[$stream_number]}"
+for comp_number in $(seq 1 "$COMP_COUNT"); do
+    STREAMLIB_FIXTURE_RELAY_URL="$FIXTURE_RELAY_URL" \
+        write_a_one_comp_fixture_project "$PROJECT_DIR" \
+            "$SCRIPT_DIR/owned_device_encoder_comps.py" "owned_device_encoder_$comp_number" \
+            "owned_device_encoder_$comp_number" "$PACKAGE_DIR/.venv" \
+        || fail "the graph of owned_device_encoder_$comp_number could not be built"
 done
-stream_name_of() { echo "${PROJECT_ID_OF_ENCODER[$1]}"; }
+
+start_the_fixture_project "$PROJECT_DIR" "$OUTPUT_DIR/run.log" || {
+    tail -60 "$OUTPUT_DIR/run.log" >&2
+    tail -60 "$LOG_FILE" >&2
+    fail "the project of $COMP_COUNT encoder comps never ran — it never answered over the local API socket with every node Running"
+}
+PROJECT_ID="$FIXTURE_PROJECT_ID"
+say "Running:           $PROJECT_ID"
 
 frames_written_by() {
-    written_messages_of_the_output_port "$(stream_name_of "$1")" "encoder_$1" encoded_video
+    written_messages_of_the_output_port "$PROJECT_ID" "encoder_$1" encoded_video
 }
 
 wait_until_every_encoder_writes() {
-    local stream_number written
+    local comp_number written
     for _ in $(seq 1 60); do
         local every_one_writes=1
-        for stream_number in $(seq 1 "$STREAM_COUNT"); do
-            written="$(frames_written_by "$stream_number")" || written=0
+        for comp_number in $(seq 1 "$COMP_COUNT"); do
+            written="$(frames_written_by "$comp_number")" || written=0
             [ "$written" -gt 0 ] 2>/dev/null || every_one_writes=0
         done
         [ "$every_one_writes" -eq 1 ] && return 0
@@ -252,16 +202,16 @@ if [ "$MODE" = "isolation" ]; then
     grep -qF "its helper process (pid=$KILLED_PID) died" "$LOG_FILE" \
         || { tail -40 "$LOG_FILE" >&2; fail "the runtime never noticed encoder_1's helper died"; }
 
-    SURVIVING_BEFORE="$(frames_written_by 2)" || fail "the second stream's graph did not answer"
+    SURVIVING_BEFORE="$(frames_written_by 2)" || fail "the project's graph did not answer"
     KILLED_BEFORE="$(frames_written_by 1)" || KILLED_BEFORE="gone"
     sleep 5
-    SURVIVING_AFTER="$(frames_written_by 2)" || fail "the second stream's graph did not answer after the kill"
+    SURVIVING_AFTER="$(frames_written_by 2)" || fail "the project's graph did not answer after the kill"
     KILLED_AFTER="$(frames_written_by 1)" || KILLED_AFTER="gone"
     say "encoder_2 wrote:   $SURVIVING_BEFORE → $SURVIVING_AFTER over 5 s after the kill"
     say "encoder_1 wrote:   $KILLED_BEFORE → $KILLED_AFTER over the same 5 s"
     [ "$SURVIVING_AFTER" -gt "$SURVIVING_BEFORE" ] \
-        || fail "the second stream's encoder stopped writing when the first's helper was killed"
-    kill -0 "$SURVIVING_PID" 2>/dev/null || fail "the second stream's encoder helper died with the first"
+        || fail "the second comp's encoder stopped writing when the first's helper was killed"
+    kill -0 "$SURVIVING_PID" 2>/dev/null || fail "the second comp's encoder helper died with the first"
     a_runtime_answers_at_the_local_api_socket || fail "the runtime stopped answering"
     [ "$(count_device_lost_lines)" -eq 0 ] || fail "DEVICE_LOST reached the runtime's log"
 
@@ -283,7 +233,7 @@ if [ "$MODE" = "isolation" ]; then
         --images "$OUTPUT_DIR/measured" --baseline "$ENGINE_H264_BASELINE_TSV" \
         --tolerance "$TOLERANCE" --report "$OUTPUT_DIR/bar_colors.tsv" \
         || fail "the module's H.264 does not hold the engine's test-pattern drift lock"
-    say "PASS: killing one encoder's helper ended only its stream; the other's bitstream holds the lock"
+    say "PASS: killing one encoder's helper ended only its comp; the other's bitstream holds the lock"
     exit 0
 fi
 
@@ -291,8 +241,8 @@ fi
 command -v nvidia-smi >/dev/null || say "nvidia-smi absent: GPU memory per helper is not reported"
 sleep 3
 declare -A WRITTEN_AT_START
-for stream_number in $(seq 1 "$STREAM_COUNT"); do
-    WRITTEN_AT_START[$stream_number]="$(frames_written_by "$stream_number")"
+for comp_number in $(seq 1 "$COMP_COUNT"); do
+    WRITTEN_AT_START[$comp_number]="$(frames_written_by "$comp_number")"
 done
 ENCODER_UTILIZATION_SAMPLES="$OUTPUT_DIR/encoder_utilization.csv"
 if command -v nvidia-smi >/dev/null; then
@@ -307,14 +257,14 @@ nvidia-smi --query-compute-apps=pid,used_memory --format=csv,noheader,nounits \
 
 echo ""
 printf '%-10s %-8s %-14s %-16s %-14s %-10s\n' encoder pid gpu_memory_mib device_created_ms session_minted_ms fps
-for stream_number in $(seq 1 "$STREAM_COUNT"); do
-    helper_pid="$(helper_pid_of_encoder "$stream_number")"
-    written_at_end="$(frames_written_by "$stream_number")"
-    fps="$(python3 -c "print(f'{($written_at_end - ${WRITTEN_AT_START[$stream_number]}) / $MEASURE_SECONDS:.1f}')")"
+for comp_number in $(seq 1 "$COMP_COUNT"); do
+    helper_pid="$(helper_pid_of_encoder "$comp_number")"
+    written_at_end="$(frames_written_by "$comp_number")"
+    fps="$(python3 -c "print(f'{($written_at_end - ${WRITTEN_AT_START[$comp_number]}) / $MEASURE_SECONDS:.1f}')")"
     gpu_memory="$(awk -F', ' -v pid="$helper_pid" '$1 == pid {print $2}' "$OUTPUT_DIR/compute_apps.csv" 2>/dev/null)"
-    device_created_ms="$(grep -F "encoder_$stream_number" "$LOG_FILE" | grep -oE 'owned_device_created_ms=[0-9.]+' | tail -1 | cut -d= -f2)"
-    session_minted_ms="$(grep -F "encoder_$stream_number" "$LOG_FILE" | grep -oE 'session_minted_ms=[0-9.]+' | tail -1 | cut -d= -f2)"
-    printf '%-10s %-8s %-14s %-16s %-14s %-10s\n' "encoder_$stream_number" "$helper_pid" \
+    device_created_ms="$(grep -F "encoder_$comp_number" "$LOG_FILE" | grep -oE 'owned_device_created_ms=[0-9.]+' | tail -1 | cut -d= -f2)"
+    session_minted_ms="$(grep -F "encoder_$comp_number" "$LOG_FILE" | grep -oE 'session_minted_ms=[0-9.]+' | tail -1 | cut -d= -f2)"
+    printf '%-10s %-8s %-14s %-16s %-14s %-10s\n' "encoder_$comp_number" "$helper_pid" \
         "${gpu_memory:-?}" "${device_created_ms:-?}" "${session_minted_ms:-?}" "$fps"
 done
 if [ -s "$ENCODER_UTILIZATION_SAMPLES" ]; then

@@ -3,7 +3,7 @@
 
 //! A `Constant` over a real engine: listed once among the runtime's own node types, its
 //! `pin_type` a choice among the small types; placed holding a String, its value reaches a node
-//! reading it while the stream plays; and a Float Constant saving 0.1 that chooses an Integer
+//! reading it while the project plays; and a Float Constant saving 0.1 that chooses an Integer
 //! saves 0, cast in the same edit, one undo putting back both; and a Core Nodes `Constant` saved
 //! with its link loads as the runtime's own, holding the Float it held.
 
@@ -49,7 +49,7 @@ pub(super) fn project_tools_test_constant_reader(
     }
 }
 
-/// A project whose stream `main` holds the `Constant` `greeting` of `pin_type` saving `value`,
+/// A project whose comp `main` holds the `Constant` `greeting` of `pin_type` saving `value`,
 /// linked into the `word` of a [`ProjectToolsTestConstantReader`] `reader` when `read`.
 fn a_project_whose_main_comp_holds_a_constant(
     pin_type: Value,
@@ -159,7 +159,7 @@ async fn the_constant_is_listed_once_its_pin_type_choosing_among_the_small_types
 }
 
 /// A Constant holding a String, linked into a node reading Strings, hands it the String once
-/// its stream plays.
+/// its project plays.
 ///
 /// Mental-revert: a Constant run by no node, or typed a Float whatever its `pin_type`, leaves the
 /// reader without the String, the second refusing the link into `reader.word`.

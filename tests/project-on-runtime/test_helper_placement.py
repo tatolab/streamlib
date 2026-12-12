@@ -465,7 +465,7 @@ def test_a_crash_moves_a_gate_reading_a_python_class_out_of_its_reader_and_the_r
     promotion = gate["components"]["metrics"]["promoted_out_of_its_readers_islands"]
     assert promotion["promotions"] == 1, promotion
     assert promotion["after_crashing_the_helper_of"] == "sink", promotion
-    assert "function node `gate` crashed its helper process during its call" in promotion["reason"], (
+    assert "gate` crashed its helper process during its call" in promotion["reason"], (
         promotion
     )
     assert gate["components"]["ran_compiled"] is False, gate

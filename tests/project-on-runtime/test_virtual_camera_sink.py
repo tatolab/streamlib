@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""`VirtualCameraSink`, the `tatolab-virtualcamera` module: a stream's frames to a camera other programs see.
+"""`VirtualCameraSink`, the `tatolab-virtualcamera` module: a project's frames to a camera other programs see.
 
 The load test needs no device: `tatolabd` loads the graph and its start is
 then refused at the GPU. The camera tests start a graph on `tatolabd`, so they
@@ -81,7 +81,7 @@ FRAMES_TO_READ = 5
 READ_TIMEOUT_SECONDS = 10.0
 READINESS_TIMEOUT_SECONDS = 20.0
 
-# The camera names carry this test's pid, so each stream is compiled in this
+# The camera names carry this test's pid, so each project is compiled in this
 # process rather than run from a `*_projects.py` module, whose compile has its own.
 REFUSED_CAMERA_NAME = "Refused cam"
 PIPEWIRE_BACKEND_CAMERA_NAME = f"StreamLib pipewire {os.getpid()}"

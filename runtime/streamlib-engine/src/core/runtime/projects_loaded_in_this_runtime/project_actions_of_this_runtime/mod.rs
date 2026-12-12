@@ -27,7 +27,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 };
 use uuid::Uuid;
 
-use crate::core::runtime::projects_and_their_venv::new_project_name_drawing::draw_new_project_directory_under_the_comps_root;
+use crate::core::runtime::projects_and_their_venv::new_project_name_drawing::draw_new_project_directory_under_the_projects_root;
 use crate::core::runtime::projects_and_their_venv::new_project_scaffold::{NewProjectScaffold, write_the_new_project_scaffold_into};
 use crate::core::runtime::projects_and_their_venv::project_first_party_packages_moved_to_the_runtime_version::{FirstPartyPackageMove, move_the_projects_first_party_packages_to_the_runtime_version};
 use crate::core::runtime::projects_and_their_venv::project_folder_moved_to_the_trash::{move_a_folder_to_the_trash, move_the_project_folder_to_the_trash};

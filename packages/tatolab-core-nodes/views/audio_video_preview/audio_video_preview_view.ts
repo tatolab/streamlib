@@ -6,7 +6,7 @@
 // drawn as meters. Its header row holds only Studio's name tab; the toolbar row under it holds how the picture fits and
 // the safe areas, which its node keeps as settings, and a monitor level that only changes what this view plays; the bar
 // under the picture says what the frames and blocks say.
-// Streams always run, so the view has no transport of its own.
+// Projects always run, so the view has no transport of its own.
 
 import { connectToTatoApp, type TatoAppViewConnection, type ViewHeaderRow, type ViewSettings } from "@tatolab/tato-app-view-sdk";
 import { RefusalLine } from "@tatolab/tato-app-view-sdk/design_system/refusal_line";

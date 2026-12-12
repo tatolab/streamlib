@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 #
 # The WebRTC live proof: the test pattern and the microphone published to a
-# WHIP endpoint by one stream, the same live input played back over WHEP by
+# WHIP endpoint by one project, the same live input played back over WHEP by
 # another, both on one runtime, and the video that came back scored bar by bar
 # against this wheel's own baseline.
 #
@@ -39,15 +39,15 @@
 # rig's header gives: saturated bars sit at the ends of the coded range and a
 # range swap clips straight back to them.
 #
-# The streams (`whip_whep_roundtrip_project.py`) are loaded each as a project of
-# its own with `tatolab start --dir`, each graph built in this package's own
+# The two graphs (`whip_whep_roundtrip_project.py`) are loaded each as the one comp
+# of a project of its own with `tatolab open --dir`, each graph built in this package's own
 # `.venv`, which each project's `.venv` links to — `tatolab-sdk` and a current
 # `maturin develop` of this wheel, and no engine — on a `tatolabd` this script
 # starts and stops itself. The runtime unit, its `tatolab` verbs and the
 # runtime's start and stop are the engine fixtures' `fixture_runtime_unit.sh`,
 # so the same rules hold: the runtime takes the machine's lock and serves this
 # user's local API socket, so the run is refused while another runtime holds
-# the machine; and the streams' settings go in the environment each graph is
+# the machine; and the graphs' settings go in the environment each graph is
 # built in, never argv.
 #
 # CREDENTIALS. Cloudflare Stream carries the stream key as a path segment, so
@@ -76,7 +76,7 @@
 #   DECODED_FRAMES_FLOOR      frames the receiver's decoder must have written
 #                             (default 10)
 #   MEDIA_DEADLINE_SECONDS    how long to wait for the first decoded frame
-#                             after both streams are up (default 60) — an
+#                             after both projects are up (default 60) — an
 #                             ingest has to be live before playback can
 #                             subscribe
 #   TOLERANCE                 abs per-bar channel drift bound on [0,1] scale
@@ -136,7 +136,7 @@ VENV_PYTHON="$PACKAGE_DIR/.venv/bin/python"
 [ -x "$VENV_PYTHON" ] || cannot_run \
     "no venv at $PACKAGE_DIR/.venv — create it with tatolab-sdk and tatolab-opus, and \`maturin develop\` this wheel into it"
 
-# The streams draw, capture, play, code and send video through the test
+# The projects draw, capture, play, code and send video through the test
 # pattern, microphone, speaker, H.264 and MoQ gateway modules, built from this
 # checkout into that venv when it cannot import them.
 if ! "$VENV_PYTHON" -c 'import tatolab.microphone, tatolab.speaker, tatolab.h264, tatolab.testpattern, tatolab.moq' >/dev/null 2>&1; then
@@ -183,20 +183,20 @@ export STREAMLIB_WHIP_URL STREAMLIB_WHEP_URL
 mkdir -p "$OUTPUT_DIR"
 ENCODED_TRACK_DIR="$OUTPUT_DIR/encoded_track"
 MEASURED_DIR="$OUTPUT_DIR/measured"
-# The runtime's output — the engine's log mirror, every stream's records among
-# it — with each `tatolab start`'s beside it.
+# The runtime's output — the engine's log mirror, every project's records among
+# it — with each `tatolab open`'s beside it.
 LOG_FILE="$OUTPUT_DIR/runtime.log"
 SENDER_RUN_LOG_FILE="$OUTPUT_DIR/sender_run.log"
 RECEIVER_RUN_LOG_FILE="$OUTPUT_DIR/receiver_run.log"
 # Outside the output directory and removed on exit: the runtime keeps what it
-# loaded there, and the streams' config holds both endpoint URLs.
+# loaded there, and the projects' config holds both endpoint URLs.
 RUNTIME_STATE_HOME="$(mktemp -d "${TMPDIR:-/tmp}/streamlib-webrtc-live-runtime-state-XXXXXX")"
 
 # Redefined once the fixture sink is up; declared here so the EXIT trap,
 # which is installed before that, can always call it.
 stop_the_signal() { :; }
 # The runtime holds every credential in its environment and the URLs in the
-# streams' config, and its log sits in the output directory — so it is scanned
+# projects' config, and its log sits in the output directory — so it is scanned
 # however the run ends, a failed run's above all.
 refuse_a_credential_written_into_the_output_directory() {
     local credential
@@ -237,7 +237,7 @@ cargo build --release --locked -p xtask > "$OUTPUT_DIR/build.log" 2>&1 \
 # machine's default input happens to be — on a rig with no live source that is
 # nothing, and an empty decoder then reads as this wheel losing audio it was
 # never handed. The signal is 3.78 s and plays once, which is shorter than a
-# connect, so it is replayed for as long as the streams run.
+# connect, so it is replayed for as long as the projects run.
 AUDIO_CAPTURE_DEVICE=""
 SIGNAL_PLAYER_PID=""
 FIXTURE_SINK=""
@@ -279,7 +279,7 @@ start_the_fixture_relay "$OUTPUT_DIR/relay.log" "$RUNTIME_STATE_HOME/relay" \
 say "Relay:             $FIXTURE_RELAY_URL"
 if ! RUST_LOG="${RUST_LOG:-warn,streamlib=info,streamlib_media_builtins=info}" \
         start_the_fixture_runtime "$LOG_FILE" "$RUNTIME_STATE_HOME"; then
-    fail "could not start the runtime the streams run on"
+    fail "could not start the runtime the projects run on"
 fi
 
 # Beside the state directory and removed with it, so the credential scan of
@@ -305,7 +305,7 @@ run_the_fixture_project() {
     start_the_fixture_project "$project_directory" "$run_log_file" || {
         tail -40 "$run_log_file" >&2
         tail -40 "$LOG_FILE" >&2
-        fail "the stream of $(basename "$project_directory") never ran — it never answered over the local API socket with every node Running"
+        fail "the project $(basename "$project_directory") never ran — it never answered over the local API socket with every node Running"
     }
     say "Running:           $FIXTURE_PROJECT_ID"
 }
@@ -329,7 +329,7 @@ wait_until_the_decoder_has_written() {
 }
 
 # The WHIP offer/answer, the endpoint making the live input available, the WHEP
-# subscribe and the first IDR all sit between the streams coming up and the
+# subscribe and the first IDR all sit between the projects coming up and the
 # first decoded frame. The player states its port's stream facts from the
 # stream it receives, so its track is read only once a frame has come back.
 say "Waiting for the first decoded frame (deadline ${MEDIA_DEADLINE_SECONDS}s)..."
@@ -385,10 +385,10 @@ say "Audio decoded:     $AUDIO_VERDICT (${RECEIVED_AUDIO_BLOCKS:-0} blocks off $
 
 remove_the_fixture_projects
 [ "$FIXTURE_PROJECT_REMOVAL_TIMED_OUT" -eq 0 ] \
-    || fail "a stream was still loaded 10 s after its project's removal; a teardown that hangs is a finding, not a slow unload"
+    || fail "a project was still loaded 10 s after its removal; a teardown that hangs is a finding, not a slow unload"
 stop_the_fixture_runtime 15
 the_fixture_runtime_stopped_cleanly \
-    || fail "the runtime did not stop cleanly once its streams were unloaded; a teardown that hangs is a finding, not a slow exit"
+    || fail "the runtime did not stop cleanly once its projects were unloaded; a teardown that hangs is a finding, not a slow exit"
 
 echo ""
 say "Log gates:"

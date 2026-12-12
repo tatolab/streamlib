@@ -137,8 +137,8 @@ fn what_a_link_action_names(
 }
 
 /// The node, link and field `action` names, as its caller named them.
-pub(super) fn what_a_graph_action_names<Stream>(
-    action: &CompGraphAction<Stream>,
+pub(super) fn what_a_graph_action_names<Comp>(
+    action: &CompGraphAction<Comp>,
 ) -> WhatAGraphOperationNames {
     let names_a_node = |node: &str| WhatAGraphOperationNames {
         node: Some(node.to_owned()),

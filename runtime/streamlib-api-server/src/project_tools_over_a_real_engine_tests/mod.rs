@@ -5,7 +5,7 @@
 //! connection outlives the connection and the local API, `logs` pages a
 //! comp's records by sequence number, and `list_open_projects`,
 //! `close_project`, `remove_project` and the comp asset tools act on
-//! an engine recording its streams in a temporary state
+//! an engine recording its projects in a temporary state
 //! directory, `open_viewer` opens only over `/mcp/stdio`, and graph edits are
 //! transactions kept in a comp's graph document that each author's `undo` reverses.
 //!
@@ -71,6 +71,7 @@ mod graph_input_retype_worked_out_before_the_edit_tests;
 mod graph_input_retyped_through_transact_tests;
 mod graph_reads_of_a_render;
 use graph_reads_of_a_render::*;
+mod comp_input_of_a_playing_project_tests;
 mod comp_named_by_its_id_tests;
 mod imported_and_nested_comp_fragment_tests;
 mod input_value_lifetime_tests;
@@ -100,7 +101,6 @@ mod project_view_and_graph_input_tests;
 mod project_zip_import_tests;
 mod reactive_reader_rule_of_a_transaction_tests;
 mod renamed_pin_tests;
-mod stream_input_of_a_playing_project_tests;
 mod stub_exclusive_device;
 mod tensor_to_texture_input_set_while_playing_tests;
 mod texture_format_convert_inserted_on_a_link_tests;
@@ -686,7 +686,7 @@ impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
         )
     }
 
-    /// `project` opened, which starts its stream `main`, served over a fresh socket; answers the
+    /// `project` opened, which starts its comp `main`, served over a fresh socket; answers the
     /// project id and the control plane serving it.
     async fn the_comp_main_of_the_project_started_and_served(
         &self,

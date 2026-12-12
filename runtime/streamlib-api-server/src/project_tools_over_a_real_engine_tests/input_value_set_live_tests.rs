@@ -52,7 +52,7 @@ impl EventListener for EventsOfOneProjectCounted {
     }
 }
 
-/// The project holding a mixer, opened and its stream `main` started, served over a fresh
+/// The project holding a mixer, opened and its comp `main` started, served over a fresh
 /// socket; answers the project, the project id and the control plane serving it.
 async fn a_started_project_holding_a_mixer(
     engine: &AnEngineRecordingItsProjectsInATemporaryStateDirectory,

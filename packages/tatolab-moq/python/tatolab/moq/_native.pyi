@@ -29,7 +29,7 @@ class MoqGatewaySettingsInput:
 
 @final
 class MoqGatewayThread:
-    """A gateway's native half: the one relay session of its stream's MoQ nodes."""
+    """A gateway's native half: the one relay session of its project's MoQ nodes."""
 
     def __new__(
         cls,

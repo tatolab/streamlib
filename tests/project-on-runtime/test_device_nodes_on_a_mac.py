@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """On a Mac, a running Camera Source, Microphone Source and Speaker Sink each switch to another
-real device through `transact`, and no other node of their stream restarts; a camera node that
+real device through `transact`, and no other node of their project restarts; a camera node that
 failed because its camera was unplugged runs once it is plugged in again; and a camera,
 microphone or speaker whose device is pulled out while it runs shows its device missing while the
 runtime retries, and runs again once the device is plugged back in.
@@ -121,7 +121,7 @@ def the_helper_processes_each_node_started(stderr_text: str) -> "dict[str, list[
 
 
 class DeviceStreamOnAMac:
-    """One running stream of device nodes, and what switching one of them does."""
+    """One running project of device nodes, and what switching one of them does."""
 
     def __init__(self, tatolabd: TatolabdUnderTest) -> None:
         self.tatolabd = tatolabd
@@ -180,7 +180,7 @@ class DeviceStreamOnAMac:
         assert_missing_while_the_runtime_retries(self.local_api, self.project_id, node_name)
 
     def await_healthy(self) -> "dict[str, Any]":
-        """The stream's condition once it is healthy, or as it last stood past the timeout: a node
+        """The project's condition once it is healthy, or as it last stood past the timeout: a node
         reopened logs that it opened a moment before its diagnostic clears."""
         deadline = time.monotonic() + HEALTHY_AGAIN_TIMEOUT_SECONDS
         while True:
@@ -195,7 +195,7 @@ class DeviceStreamOnAMac:
 
     def assert_healthy_with_no_node_restarted_but(self, switched_node_name: str) -> None:
         """Every node runs in the one helper process it started in, has opened its device only
-        at the start but the switched node, and the stream is healthy."""
+        at the start but the switched node, and the project is healthy."""
         condition = self.await_healthy()
         assert condition["health"] == "healthy", condition
         assert condition["diagnostics"] == [], condition
@@ -226,8 +226,8 @@ def start_a_device_stream_on_a_mac(
     started: "list[DeviceStreamOnAMac]" = []
 
     def start(project_function: Any) -> DeviceStreamOnAMac:
-        # Every such stream holds a microphone left unnamed, which opens the default input as the
-        # stream starts: skip before, never after, an iPhone's microphone is opened.
+        # Every such project holds a microphone left unnamed, which opens the default input as the
+        # project starts: skip before, never after, an iPhone's microphone is opened.
         the_default_input_unless_an_iphone_carries_it()
         started.append(DeviceStreamOnAMac(start_tatolabd_running_project(project_function)))
         return started[-1]
@@ -308,7 +308,7 @@ def test_a_running_camera_switched_to_another_camera_restarts_no_other_node(
     """The camera starts on the Mac's own camera and switches to one Tato Studio Camera adds for
     the suite.
 
-    Mental-revert: a switch that rebuilds the node or its stream starts a helper process again
+    Mental-revert: a switch that rebuilds the node or its project starts a helper process again
     and reopens the microphone and the speaker; one that leaves the old capture open publishes
     from two cameras, which the capture's own takeover refuses."""
     device_stream = start_a_device_stream_on_a_mac(
@@ -335,7 +335,7 @@ def test_a_running_camera_switched_to_another_camera_restarts_no_other_node(
 def test_a_running_microphone_switched_to_another_microphone_restarts_no_other_node(
     start_a_device_stream_on_a_mac: "Callable[[Any], DeviceStreamOnAMac]",
 ):
-    """Mental-revert: a switch that rebuilds the node or its stream starts a helper process again
+    """Mental-revert: a switch that rebuilds the node or its project starts a helper process again
     and reopens the speaker; one that never closes the old capture leaves the node on it."""
     device_stream = start_a_device_stream_on_a_mac(a_microphone_and_a_speaker)
     device_stream.assert_frames_reach_the_next_node(MICROPHONE_NODE_NAME)
@@ -357,7 +357,7 @@ def test_a_running_microphone_switched_to_another_microphone_restarts_no_other_n
 def test_a_running_speaker_switched_to_another_output_restarts_no_other_node(
     start_a_device_stream_on_a_mac: "Callable[[Any], DeviceStreamOnAMac]",
 ):
-    """Mental-revert: a switch that rebuilds the node or its stream starts a helper process again
+    """Mental-revert: a switch that rebuilds the node or its project starts a helper process again
     and reopens the microphone."""
     device_stream = start_a_device_stream_on_a_mac(a_microphone_and_a_speaker)
     default = coreaudio_hal_devices.default_output_device()
@@ -415,7 +415,7 @@ def test_the_default_input_moving_across_a_microphone_switch_fails_no_node(
 
 def plug_the_replugged_camera_in(local_api: Any, project_id: str) -> None:
     """Add a test pattern feeding a `VirtualCameraSink` named for the replugged camera to the
-    running stream, so Tato Studio Camera adds that camera, as a USB camera plugged in."""
+    running project, so Tato Studio Camera adds that camera, as a USB camera plugged in."""
     local_api.call_tool(
         "transact",
         {
@@ -469,7 +469,7 @@ def test_a_camera_node_that_failed_with_its_camera_unplugged_runs_once_it_is_plu
     start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
     """The camera is a Tato Studio Camera one that exists only while a `VirtualCameraSink` named
-    for it runs, so plugging it in is adding that sink to the stream.
+    for it runs, so plugging it in is adding that sink to the project.
 
     Mental-revert: a camera node whose helper never serves its main run loop never sees a camera
     that appears after its first look, and stays missing; one the runtime never opens again stays
@@ -520,7 +520,7 @@ def test_a_camera_node_that_failed_with_its_camera_unplugged_runs_once_it_is_plu
 
 def pull_the_replugged_camera_out(local_api: Any, project_id: str) -> None:
     """Remove the `VirtualCameraSink` named for the replugged camera and its test pattern from the
-    running stream, so Tato Studio Camera removes that camera, as a USB camera pulled out."""
+    running project, so Tato Studio Camera removes that camera, as a USB camera pulled out."""
     node_id_by_name = {
         node["name"]: node["id"] for node in local_api.graph(project=project_id)["nodes"]
     }
@@ -536,7 +536,7 @@ def pull_the_replugged_camera_out(local_api: Any, project_id: str) -> None:
 def test_a_running_camera_pulled_out_shows_it_missing_and_runs_again_once_plugged_back_in(
     start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
-    """The camera is plugged in once the stream runs, pulled out while the node captures from it,
+    """The camera is plugged in once the project runs, pulled out while the node captures from it,
     and plugged back in.
 
     Mental-revert: a capture that only logs its camera going stays on a session that delivers

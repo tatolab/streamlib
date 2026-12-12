@@ -692,7 +692,7 @@ jobs:
           "$GITHUB_WORKSPACE/sdk/streamlib-python-wheel/.venv/bin/python" -m pytest tests -v
 
       # The Scene node's USD stage in Rust, opening each scene format from fixtures
-      # the tests write, and its node on the stream package with stand-in pins.
+      # the tests write, and its node on the project package with stand-in pins.
       - name: tatolab-scene crate tests, stubs and suite
         working-directory: packages/tatolab-scene
         run: |
@@ -1128,7 +1128,7 @@ jobs:
   # on it: the wheel's stub and Python suite on this binary, a scaffolded
   # project on the Vulkan driver the lend carries, the integration suite's
   # GPU-free half, the extension, whose clock is read per platform, and the
-  # stream suite on this floor. A stock Mac has no Vulkan driver and neither
+  # project suite on this floor. A stock Mac has no Vulkan driver and neither
   # does the runner image, so a project that runs here ran on the MoltenVK
   # inside the lend. Nightly on `main` and on a manual dispatch only.
   integration-test-macos:

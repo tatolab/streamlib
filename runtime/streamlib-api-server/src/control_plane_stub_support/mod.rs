@@ -57,7 +57,7 @@ macro_rules! every_reserved_slot_reader_is_unreachable {
         ) -> ::streamlib::sdk::runtime::BoxFuture<
             '_,
             ::streamlib::sdk::error::Result<
-                ::streamlib::sdk::runtime::TopLevelGraphInputDeclaringAStreamInput,
+                ::streamlib::sdk::runtime::TopLevelGraphInputDeclaringACompInput,
             >,
         > {
             Box::pin(async move {

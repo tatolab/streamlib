@@ -3,7 +3,7 @@
 
 """Every node's push-constant payload against its shader's own block.
 
-The one contract in this stream that nothing else checks. What these lock is the
+The one contract in this project that nothing else checks. What these lock is the
 byte size: a wrong size is refused at the draw, and a drifted member list
 shows up here as a size mismatch. What no test here can lock is member ORDER
 at equal size — the engine sees bytes and the Python side packs positionally,

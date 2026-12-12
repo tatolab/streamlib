@@ -421,7 +421,7 @@ def test_an_agent_does_all_of_it_over_tatolab_mcp(
     ):
         assert open_the_project(agent, project_directory) == {
             "project_id": project_id,
-            "display_name": comp_function_name,
+            "display_name": project_directory.name,
             "state": "running",
         }
         local_api.await_every_node_running(project=project_id, timeout=PROJECT_RUNNING_TIMEOUT_SECONDS)
@@ -475,7 +475,7 @@ def test_an_agent_does_all_of_it_over_tatolab_mcp(
     # Run again by the agent, then the agent quits: the project runs on, recorded.
     assert open_the_project(agent, bravo_project) == {
         "project_id": bravo_project_id,
-        "display_name": BRAVO_PROJECT_FUNCTION,
+        "display_name": bravo_project.name,
         "state": "running",
     }
     local_api.await_every_node_running(project=bravo_project_id, timeout=PROJECT_RUNNING_TIMEOUT_SECONDS)
@@ -494,7 +494,7 @@ def test_an_agent_does_all_of_it_over_tatolab_mcp(
         crashing_agent, bravo_project, "reload_project"
     ) == {
         "project_id": bravo_project_id,
-        "display_name": BRAVO_PROJECT_FUNCTION,
+        "display_name": bravo_project.name,
         "state": "running",
     }, "the run replaces the recorded comp under its id"
     local_api.await_every_node_running(project=bravo_project_id, timeout=PROJECT_RUNNING_TIMEOUT_SECONDS)

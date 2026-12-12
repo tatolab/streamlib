@@ -107,13 +107,13 @@ done
 # The venv is made first, from this checkout's `tatolab-sdk`, so the load
 # `tatolab new` queues finds an interpreter that runs. uv brings the CPython
 # 3.12 `requires-python` floors it at: Ubuntu 22.04's own python3 is 3.10.
-mkdir -p /tmp/stream-on-the-software-device
-python3 -m uv venv --quiet --seed --python 3.12 /tmp/stream-on-the-software-device/.venv
-/tmp/stream-on-the-software-device/.venv/bin/pip install --quiet /tmp/tatolab-sdk-source
-/tmp/stream-on-the-software-device/.venv/bin/pip install --quiet --no-deps \
+mkdir -p /tmp/project-on-the-software-device
+python3 -m uv venv --quiet --seed --python 3.12 /tmp/project-on-the-software-device/.venv
+/tmp/project-on-the-software-device/.venv/bin/pip install --quiet /tmp/tatolab-sdk-source
+/tmp/project-on-the-software-device/.venv/bin/pip install --quiet --no-deps \
 	"$runtime_unit_root"/lib/tatolab/imports/tatolab_testpattern-*.whl
 
-if ! "$tatolab_executable" new /tmp/stream-on-the-software-device >/tmp/tatolab-new.log 2>&1; then
+if ! "$tatolab_executable" new /tmp/project-on-the-software-device >/tmp/tatolab-new.log 2>&1; then
 	cat /tmp/tatolab-new.log /tmp/tatolabd.log
 	echo "error: tatolab new did not queue the create" >&2
 	exit 1

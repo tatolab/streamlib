@@ -788,7 +788,7 @@ impl RuntimeOperations for LoadedProjectInThisRuntime {
         &self,
         input_name: String,
         comp: Option<String>,
-    ) -> BoxFuture<'_, Result<crate::core::runtime::TopLevelGraphInputDeclaringAStreamInput>> {
+    ) -> BoxFuture<'_, Result<crate::core::runtime::TopLevelGraphInputDeclaringACompInput>> {
         self.in_this_projects_log_route(
             self.read_the_top_level_graph_input_declaring(input_name, comp),
         )

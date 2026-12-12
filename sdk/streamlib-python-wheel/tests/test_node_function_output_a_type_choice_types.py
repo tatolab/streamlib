@@ -83,7 +83,7 @@ def GivesItselfOut(*, connection: OutputPin[_HubConnection]) -> None: ...
 
 def test_a_connection_output_binds_and_refuses_a_write_since_each_wire_brings_the_node():
     """Mental-revert: binding a connection output as a value it writes refuses the node at setup,
-    as the MoQ gateway and track were refused on a running stream."""
+    as the MoQ gateway and track were refused on a running project."""
     pins = bind_the_pins_of_a_class_node(
         GivesItselfOut.members,
         link_data_access=cast(Any, None),

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A node written as one function that paces itself, as a camera does: its one computed value
-//! is its stream's [`StubExclusiveDevice`] opened at its `width`, opened again by each new width
+//! is its project's [`StubExclusiveDevice`] opened at its `width`, opened again by each new width
 //! once the lease the value it replaces holds is closed, as each shipped device node closes the
 //! device it has before opening the next. It counts each run of its body, one count and one
 //! device for each project it runs in.

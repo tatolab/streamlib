@@ -13,8 +13,12 @@ pub const EXPOSED_NAME_MAXIMUM_LENGTH: usize = 63;
 /// The character a cast puts in place of each run of characters it does not keep.
 pub const EXPOSED_NAME_REPLACEMENT_CHARACTER: char = '-';
 
-/// How many hex digits of SHA-256 over a cast too long to keep whole end what is kept of it.
+/// How many hex digits of SHA-256 over a cast too long to keep whole stand between what is
+/// kept of its start and of its end.
 pub const EXPOSED_NAME_CUT_HASH_HEX_DIGITS: usize = 6;
+
+/// How many characters of its start a cast too long to keep whole keeps before its hash.
+pub const EXPOSED_NAME_CUT_KEEPS_OF_ITS_START: usize = 24;
 
 /// A name whose cast is empty, `.` or `..`, so it can name nothing.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -34,9 +38,9 @@ pub struct ExposedNameCastsToNothingError {
 ///
 /// Accents are dropped, every other character becomes `-`, runs of `-` collapse,
 /// `-` is trimmed from both ends. A cast longer than [`EXPOSED_NAME_MAXIMUM_LENGTH`]
-/// keeps its start and ends in `-` and the first [`EXPOSED_NAME_CUT_HASH_HEX_DIGITS`]
-/// hex digits of SHA-256 over the whole cast, so two long names sharing a start, a comp's
-/// node names among them, never cut to one. A name casting to empty, `.` or `..` is
+/// keeps its start and its end around the first [`EXPOSED_NAME_CUT_HASH_HEX_DIGITS`] hex digits
+/// of SHA-256 over the whole cast, so two long names sharing a start, a comp's node names among
+/// them, never cut to one, and a comp's node keeps its own name. A name casting to empty, `.` or `..` is
 /// refused. A name already in cast form comes back borrowed, so a lookup on the
 /// per-bag path allocates nothing.
 pub fn cast_exposed_name_to_url_safe(
@@ -62,7 +66,7 @@ pub fn cast_exposed_name_to_url_safe(
         cast.pop();
     }
     if cast.len() > EXPOSED_NAME_MAXIMUM_LENGTH {
-        cast = cut_to_the_bound_ending_in_its_hash(cast);
+        cast = cut_around_its_hash(cast);
     }
 
     if cast_names_nothing(&cast) {
@@ -74,21 +78,25 @@ pub fn cast_exposed_name_to_url_safe(
     Ok(Cow::Owned(cast))
 }
 
-/// The start of `cast` that fits the bound beside `-` and the hash of the whole of it.
-fn cut_to_the_bound_ending_in_its_hash(mut cast: String) -> String {
+/// `cast` cut to the bound around the hash of the whole of it: its first
+/// [`EXPOSED_NAME_CUT_KEEPS_OF_ITS_START`] characters, `-`, the hash, `-`, and as much of its end
+/// as fits, so a comp's node keeps its own name at the end.
+fn cut_around_its_hash(cast: String) -> String {
     let hash: String = Sha256::digest(cast.as_bytes())
         .iter()
         .flat_map(|byte| [byte >> 4, byte & 0x0f])
         .take(EXPOSED_NAME_CUT_HASH_HEX_DIGITS)
         .filter_map(|nibble| char::from_digit(u32::from(nibble), 16))
         .collect();
-    cast.truncate(EXPOSED_NAME_MAXIMUM_LENGTH - EXPOSED_NAME_CUT_HASH_HEX_DIGITS - 1);
-    while cast.ends_with(EXPOSED_NAME_REPLACEMENT_CHARACTER) {
-        cast.pop();
-    }
-    cast.push(EXPOSED_NAME_REPLACEMENT_CHARACTER);
-    cast.push_str(&hash);
-    cast
+    let replacement = EXPOSED_NAME_REPLACEMENT_CHARACTER;
+    // Every character of a cast is ASCII, so a byte index cuts on a character.
+    let start = cast[..EXPOSED_NAME_CUT_KEEPS_OF_ITS_START].trim_end_matches(replacement);
+    let room_for_the_end = EXPOSED_NAME_MAXIMUM_LENGTH
+        - EXPOSED_NAME_CUT_KEEPS_OF_ITS_START
+        - EXPOSED_NAME_CUT_HASH_HEX_DIGITS
+        - 2;
+    let end = cast[cast.len() - room_for_the_end..].trim_start_matches(replacement);
+    format!("{start}{replacement}{hash}{replacement}{end}")
 }
 
 /// Whether `name` is already what the cast makes of it.

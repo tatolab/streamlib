@@ -12,7 +12,7 @@
 //! graph-document type that names the same class through a parent module of that
 //! path is the re-export, and fails here instead of on a rig.
 //!
-//! It also fails a graph document the stream-document upgrade still finds work in, so a sample
+//! It also fails a graph document the comp-document upgrade still finds work in, so a sample
 //! or the scaffold never ships in a shape an older runtime wrote.
 
 use anyhow::{Context, Result};

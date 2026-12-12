@@ -5,10 +5,9 @@
 
 The runtime writes the scaffold `tatolab new` writes, loads its graph document
 `comps/main.comp.json` under the folder's name, and records it, so a later
-connection finds it in `list_open_projects`. A second graph document whose node module
-raises is listed failed beside the running one, with its traceback in the
-project's log, and a start of a comp
-whose `.venv` was deleted has the runtime unit's uv make it again. With no
+connection finds it in `list_open_projects`. A second comp whose node module raises
+is left out with its traceback in a diagnostic placed at it, while the first runs on,
+and an open of a project whose `.venv` was deleted has the runtime unit's uv make it again. With no
 directory, the project is created in a folder `<adjective>-<noun>` drawn under
 the machine's projects root. With no network and empty uv caches, a project is
 created, runs, and has its `.venv` made again from what the runtime unit carries.
@@ -49,11 +48,11 @@ pytestmark = pytest.mark.requires_gpu
 MCP_SESSION_TIMEOUT_SECONDS = 60.0
 SCAFFOLD_WRITTEN_TIMEOUT_SECONDS = 60.0
 
-RAISED_ON_PURPOSE = "the second project's node module raised on purpose"
+RAISED_ON_PURPOSE = "the second comp's node module raised on purpose"
 
 NODE_MODULE_THAT_RAISES_AS_IT_IMPORTS = f'raise ValueError("{RAISED_ON_PURPOSE}")\n'
 
-SECOND_PROJECT_WHOSE_NODE_MODULE_RAISES = {
+SECOND_COMP_WHOSE_NODE_MODULE_RAISES = {
     "nodes": [{"name": "raiser", "type": "nodes.raising_node:RaisingNode", "config": {}}],
     "links": [],
 }
@@ -190,21 +189,26 @@ def test_create_project_through_tatolab_mcp_runs_the_scaffold_under_its_folder_a
     (project_directory / "nodes" / "raising_node.py").write_text(
         NODE_MODULE_THAT_RAISES_AS_IT_IMPORTS, encoding="utf-8"
     )
-    write_a_graph_document(project_directory, "broken", SECOND_PROJECT_WHOSE_NODE_MODULE_RAISES)
+    write_a_graph_document(project_directory, "broken", SECOND_COMP_WHOSE_NODE_MODULE_RAISES)
     queued_run = local_api.call_tool("reload_project", {"project_directory": str(project_directory)})
     run_once_ended = local_api.project_action_once_ended(queued_run["action"])
 
     assert run_once_ended["state"] == "done", run_once_ended
-    states_by_project = {project["project_id"]: project["state"] for project in run_once_ended["projects"]}
-    assert states_by_project.pop(created["project_id"]) == "running", run_once_ended
-    [(broken_project, broken_state)] = states_by_project.items()
-    assert broken_state == "failed", run_once_ended
-    project_log = local_api.call_tool(
-        "logs", {"project_directory": str(project_directory), "project_id": broken_project}
+    assert [(project["project_id"], project["state"]) for project in run_once_ended["projects"]] == [
+        (created["project_id"], "running")
+    ], run_once_ended
+    [listed_with_the_broken_comp] = local_api.list_open_projects()
+    assert listed_with_the_broken_comp["failed_because"] is None, listed_with_the_broken_comp
+    diagnostics = listed_with_the_broken_comp["condition"]["diagnostics"]
+    [left_out] = [
+        diagnostic
+        for diagnostic in diagnostics
+        if diagnostic["place"] == {"on": "comp", "comp": "broken"}
+    ]
+    assert "the comp `broken` is left out while the rest of the project runs" in left_out["words"], (
+        left_out
     )
-    assert any(RAISED_ON_PURPOSE in json.dumps(record) for record in project_log["records"]), (
-        project_log
-    )
+    assert RAISED_ON_PURPOSE in left_out["words"], left_out
 
     queued_close = local_api.call_tool("close_project", {"project_directory": str(project_directory)})
     assert local_api.project_action_once_ended(queued_close["action"])["state"] == "done"
@@ -286,7 +290,7 @@ def test_create_project_with_no_network_and_empty_uv_caches_runs_the_starter_and
     assert_uv_made_a_venv_whose_interpreter_runs(project_directory)
 
 
-def test_create_project_with_no_directory_draws_an_adjective_noun_folder_under_the_comps_root(
+def test_create_project_with_no_directory_draws_an_adjective_noun_folder_under_the_projects_root(
     runtime_unit: RuntimeUnitUnderTest,
     private_machine_directories: PrivateMachineDirectories,
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
@@ -296,7 +300,7 @@ def test_create_project_with_no_directory_draws_an_adjective_noun_folder_under_t
     created = create_project_through_tatolab_mcp(runtime_unit, private_machine_directories, {})
 
     project_directory = Path(created["project_directory"])
-    projects_root = (private_machine_directories.machine_directories.root / "projects").resolve()
+    projects_root = (private_machine_directories.machine_directories.root / "tatolab-projects").resolve()
     assert project_directory.parent == projects_root, created
     assert DRAWN_PROJECT_FOLDER_NAME.fullmatch(project_directory.name), created
     deadline = time.monotonic() + SCAFFOLD_WRITTEN_TIMEOUT_SECONDS

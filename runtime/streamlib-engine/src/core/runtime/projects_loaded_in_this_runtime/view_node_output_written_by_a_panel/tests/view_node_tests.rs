@@ -238,18 +238,37 @@ fn several_values_set_on_a_node_one_of_which_is_refused_set_none() {
 
 #[test]
 #[serial]
-fn a_second_node_of_one_view_in_a_project_is_refused_naming_the_node_holding_it() {
+fn a_second_node_of_one_view_in_a_comp_is_refused_naming_the_node_holding_it() {
     let project = ACompOfAProjectBringingViews::load();
     project.add_a_node(DECK_VIEW_TYPE, "deck").unwrap();
 
     let refusal = project
         .add_a_node(DECK_VIEW_TYPE, "deck-2")
-        .expect_err("a project holds one node of each view")
+        .expect_err("a comp holds one node of each view")
         .to_string();
     assert!(
         refusal.contains("node `deck`") && refusal.contains(DECK_VIEW_TYPE),
         "{refusal}"
     );
+}
+
+/// Each comp of a project holds its own node of a view, as each comp shows what it draws.
+///
+/// Mental-revert: counting the nodes of every comp refuses the second comp's node of the view.
+#[test]
+#[serial]
+fn each_comp_holds_its_own_node_of_one_view() {
+    let project = ACompOfAProjectBringingViews::load();
+    project.add_a_node(DECK_VIEW_TYPE, "main/deck").unwrap();
+
+    project
+        .add_a_node(DECK_VIEW_TYPE, "spotlight/deck")
+        .expect("another comp holds its own node of the view");
+    let refusal = project
+        .add_a_node(DECK_VIEW_TYPE, "spotlight/deck-2")
+        .expect_err("a comp holds one node of each view")
+        .to_string();
+    assert!(refusal.contains("node `spotlight-deck`"), "{refusal}");
 }
 
 /// A node of a view taken out and another of the same view added in one commit is taken: the

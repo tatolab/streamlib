@@ -210,7 +210,8 @@ mod tests {
         let each = location();
         let hash = each.location_hash_hex_prefix();
 
-        let both_long_id = each.project_id_named(&"f".repeat(80), &"g".repeat(80));
+        // Each part fits the cast's bound whole, so only the sharing cuts it.
+        let both_long_id = each.project_id_named(&"f".repeat(60), &"g".repeat(60));
         assert_eq!(
             both_long_id.len(),
             PROJECT_ID_MAXIMUM_LENGTH,
@@ -221,7 +222,7 @@ mod tests {
             format!("{}-{}-{hash}", "f".repeat(27), "g".repeat(28))
         );
         assert_eq!(
-            each.project_id_named(&"f".repeat(80), "main"),
+            each.project_id_named(&"f".repeat(60), "main"),
             format!("{}-main-{hash}", "f".repeat(51))
         );
     }
@@ -229,8 +230,8 @@ mod tests {
     #[test]
     fn a_part_cut_at_a_separator_never_leaves_two_in_a_row() {
         let project_id = location().project_id_named(
-            &format!("{}-{}", "a".repeat(26), "b".repeat(40)),
-            &"g".repeat(80),
+            &format!("{}-{}", "a".repeat(26), "b".repeat(30)),
+            &"g".repeat(60),
         );
 
         assert!(!project_id.contains("--"), "{project_id}");

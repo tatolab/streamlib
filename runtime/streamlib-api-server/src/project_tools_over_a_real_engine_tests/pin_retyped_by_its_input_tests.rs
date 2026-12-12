@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! An input choosing a pin's type, set through `transact` while its stream plays, re-types the
+//! An input choosing a pin's type, set through `transact` while its project plays, re-types the
 //! pin live: the node is never rebuilt and the project keeps playing; a link the new type no
 //! longer fits carries nothing and is reported as `LinkPinTypesDiffer`, recovered by fixing the
 //! link; setting the input back, or undoing the change, makes the link flow again without

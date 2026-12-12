@@ -50,7 +50,7 @@ pub(crate) fn the_inputs_a_function_node_has_no_value_for(
         .collect()
 }
 
-/// Refuse a pin value set on an input of `node`, a node of a stream resolving `node_types`, that
+/// Refuse a pin value set on an input of `node`, a node of a project resolving `node_types`, that
 /// the input does not take, as [`refuse_a_value_the_input_port_does_not_take`] decides.
 pub(crate) fn refuse_a_pin_value_a_process_node_cannot_read(
     node_types: &NodeTypesOneProjectResolves,
@@ -257,7 +257,7 @@ pub(crate) mod tests {
     }
 
     /// A function node input with no link, pin or default is named as one its node waits on,
-    /// which the graph shows on the node; a stream holding it plays, the node holding until the
+    /// which the graph shows on the node; a project holding it plays, the node holding until the
     /// input has a value.
     #[test]
     fn a_function_node_input_with_no_link_pin_or_default_is_named_as_one_its_node_waits_on() {

@@ -111,9 +111,9 @@ fn the_links_saved_in(graph_document: &Value) -> Vec<String> {
         .collect()
 }
 
-/// A stream saved under the names its pins had loads with the value and the link on the renamed
+/// A comp saved under the names its pins had loads with the value and the link on the renamed
 /// pins. A commit naming the old input is made and answered under its name, and saves the
-/// stream with only current names, the link moved too; undoing it puts the saved document back
+/// comp with only current names, the link moved too; undoing it puts the saved document back
 /// as it was, and the old names still land.
 ///
 /// Mental-revert: finding a port by exact name alone leaves the link set aside and `gain` saved

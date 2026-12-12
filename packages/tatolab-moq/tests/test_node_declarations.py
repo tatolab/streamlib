@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The four nodes as a stream names them: their types, ports, connections and
+"""The four nodes as a project names them: their types, ports, connections and
 the inputs each refuses. Nothing here needs a runtime or a relay; the native
 half's round trip through a relay is the crate's own test."""
 

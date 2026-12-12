@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! An input set through `transact` while its stream plays restarts nothing: the node holding a
+//! An input set through `transact` while its project plays restarts nothing: the node holding a
 //! stub exclusive device ran its setup once and no teardown, opened the device once, the project
 //! still runs, and its graph document equals its running graph.
 

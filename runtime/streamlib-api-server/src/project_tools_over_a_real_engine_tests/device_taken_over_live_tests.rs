@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A device held as a computed value is opened again by an input set while its stream plays,
+//! A device held as a computed value is opened again by an input set while its project plays,
 //! with no stop and no node rebuilt: the device the value it replaces holds closes before the new
 //! one opens, so two holders never have it, and the replaced value is dropped.
 

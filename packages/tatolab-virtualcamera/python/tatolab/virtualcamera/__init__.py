@@ -621,8 +621,8 @@ def VirtualCameraSink(
             str | None,
             Description(
                 "The camera's name in every picker. Unset: on Linux `StreamLib Camera` plus a "
-                "short id that is unique per node and stream and stable across runs of the "
-                "stream; on macOS Tato Studio Camera."
+                "short id that is unique per node and project and stable across runs of the "
+                "project; on macOS Tato Studio Camera."
             ),
         ]
     ] = Input(None),
@@ -651,7 +651,7 @@ def VirtualCameraSink(
     """Each frame's picture, converted to YUYV, as the camera's next picture.
 
     The open camera is a computed value: a change to the name or the backend removes the camera
-    and creates it again while the stream plays. A camera that fails to open shows on the
+    and creates it again while the project plays. A camera that fails to open shows on the
     node, and frames are dropped until the next change.
 
     The camera's format follows the extent and color of the first frame of

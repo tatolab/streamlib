@@ -437,17 +437,25 @@ the_fixture_runtime_stopped_cleanly() {
     return 1
 }
 
-# Whether `graph --project <project id>` answers with every node `Running`: a
-# project answers from its load, while its nodes are still `Pending`, and runs
-# only once it has started.
+# Whether `graph --project <project id>` answers with every node of each of its
+# comps `Running`: a project answers from its load, while its nodes are still
+# `Pending`, and runs only once it has started.
 the_project_is_running() {
     "$TATOLAB_EXECUTABLE" graph --project "$1" 2>/dev/null | "$FIXTURE_PYTHON" -c '
 import json, sys
 try:
-    comp_graph = json.load(sys.stdin)
+    project_graph = json.load(sys.stdin)
 except ValueError:
     sys.exit(1)
-nodes = comp_graph.get("nodes", [])
+
+def each_running_node(level):
+    for node in level.get("nodes", []):
+        if isinstance(node.get("fragment"), dict):
+            yield from each_running_node(node["fragment"])
+        else:
+            yield node
+
+nodes = list(each_running_node(project_graph))
 sys.exit(0 if nodes and all(
     node.get("components", {}).get("state") == "Running" for node in nodes
 ) else 1)
@@ -572,7 +580,8 @@ lines = [
 
 # Writes at <project directory> a project of one comp, the way a user's
 # project is laid out: a `tatolab-project.json` naming the project after its
-# folder; `comps/<comp name>.comp.json`, the graph the `@graph_generator`
+# folder, unless one is there already, so a second call for the same directory
+# adds a second comp beside the first; `comps/<comp name>.comp.json`, the graph the `@graph_generator`
 # <graph function> of <module file> builds, run in <venv directory>'s Python
 # and in the caller's environment, so a setting the generator reads from the
 # environment must be in it at this call; every module beside <module file>
@@ -618,8 +627,10 @@ def nodes_holding_a_uuid_each(level, asset_namespace, path_of_names):
     return {**level, "nodes": nodes_with_a_uuid}
 
 comp_asset = uuid.uuid4()
-project_file = {"project": str(uuid.uuid4()), "name": project_directory.name, "dependencies": []}
-(project_directory / "tatolab-project.json").write_text(json.dumps(project_file, indent=2))
+project_file_path = project_directory / "tatolab-project.json"
+if not project_file_path.exists():
+    project_file = {"project": str(uuid.uuid4()), "name": project_directory.name, "dependencies": []}
+    project_file_path.write_text(json.dumps(project_file, indent=2))
 graph_documents_directory = project_directory / "comps"
 graph_documents_directory.mkdir(exist_ok=True)
 graph_document = {
@@ -696,15 +707,24 @@ remove_the_fixture_projects() {
 }
 
 # Prints how many messages <node>'s output <port> in <project> has written, off
-# `graph`, which counts a port's writes once something reads it. Fails when the
+# `graph`, which counts a port's writes once something reads it; <node> is a
+# node's own name in whichever comp of the project holds it. Fails when the
 # graph does not answer or names no such node, so a broken read is never a 0.
 # The graph renders every node's config, so it is read in a pipe and never kept.
 written_messages_of_the_output_port() {
     "$TATOLAB_EXECUTABLE" graph --project "$1" 2>/dev/null | "$FIXTURE_PYTHON" -c '
 import json, sys
-comp_graph = json.load(sys.stdin)
+project_graph = json.load(sys.stdin)
 node_name, port_name = sys.argv[1], sys.argv[2]
-node = next((node for node in comp_graph["nodes"] if node["name"] == node_name), None)
+
+def each_running_node(level):
+    for node in level.get("nodes", []):
+        if isinstance(node.get("fragment"), dict):
+            yield from each_running_node(node["fragment"])
+        else:
+            yield node
+
+node = next((node for node in each_running_node(project_graph) if node["name"] == node_name), None)
 if node is None:
     sys.exit(f"the graph names no node `{node_name}`")
 print(node["components"]["metrics"]["written_bags_by_output_port"].get(port_name, 0))

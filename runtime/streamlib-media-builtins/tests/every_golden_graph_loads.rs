@@ -3,7 +3,7 @@
 
 //! The compatibility record: every golden graph in `golden_graphs/` loads on
 //! this build. A golden is never edited — a change to the graph's shape, a
-//! built-in or a setting adds one beside it — so a graph an older stream
+//! built-in or a setting adds one beside it — so a graph an older comp
 //! recorded stays provably loadable by every later runtime. A golden is
 //! deleted only by the breaking change that retires a shape it holds, which
 //! adds the golden replacing it beside the others.
@@ -113,7 +113,7 @@ fn without_the_nodes(
     remaining
 }
 
-/// Load `graph` as the one stream of a fresh engine, in a project directory of
+/// Load `graph` as the one comp of a fresh engine, in a project directory of
 /// its own.
 fn load_on_a_fresh_engine(graph: &GraphSnapshot) -> streamlib::sdk::error::Result<()> {
     let project_directory =

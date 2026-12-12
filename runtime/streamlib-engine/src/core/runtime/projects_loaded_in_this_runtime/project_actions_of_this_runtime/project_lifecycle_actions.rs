@@ -355,7 +355,7 @@ impl Runner {
                 })?;
                 project_directory
             }
-            None => draw_new_project_directory_under_the_comps_root()?,
+            None => draw_new_project_directory_under_the_projects_root()?,
         };
         let project_directory =
             std::fs::canonicalize(&project_directory).unwrap_or(project_directory);

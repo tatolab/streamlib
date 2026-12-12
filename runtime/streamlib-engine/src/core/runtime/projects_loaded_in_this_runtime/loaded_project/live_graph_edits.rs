@@ -301,30 +301,46 @@ impl LoadedProjectInThisRuntime {
 
     /// Describe the types its installed modules and its project's own code declare, then every
     /// type `graph` names, in this comp's interpreter, so a type an installed module declares
-    /// keeps the conversion it states when the graph names it; why its node code did not
-    /// describe one, for a comp the runtime recorded, which holds it as a placeholder.
+    /// keeps the conversion it states when the graph names it. The graph the load goes on with:
+    /// `graph`, or, for a project whose comps name a type its node code did not describe, the
+    /// project with each of those comps left out, so the rest of it runs; and why its node code
+    /// did not describe a type no comp left out holds, for a comp the runtime recorded, which
+    /// holds it as a placeholder.
     fn describe_every_type_a_load_names(
         &self,
-        graph: &GraphSnapshot,
+        graph: GraphSnapshot,
         lend_directory: Option<&Path>,
-    ) -> Result<Option<String>> {
+    ) -> Result<(GraphSnapshot, Option<String>)> {
         self.node_interpreter_launch_record
             .describe_and_register_the_node_types_of_the_projects_launch(lend_directory);
-        let why_its_node_code_did_not_describe = match self
+        match self
             .node_interpreter_launch_record
             .describe_and_register_every_type_a_load_names(
                 &graph.node_types_its_running_nodes_name_at_every_level(),
                 lend_directory,
             ) {
-            Ok(()) => None,
-            Err(not_described @ Error::NodeTypesNotDescribed { .. })
-                if self.holding == LoadedProjectHolding::RecordedByTheRuntime =>
-            {
-                Some(not_described.to_string())
+            Ok(()) => Ok((graph, None)),
+            Err(Error::NodeTypesNotDescribed {
+                node_types,
+                refusal,
+            }) => {
+                if let Some(the_rest_of_the_project) =
+                    graph.with_each_comp_naming_a_type_not_described_left_out(&node_types, &refusal)
+                {
+                    return Ok((the_rest_of_the_project, None));
+                }
+                let not_described = Error::NodeTypesNotDescribed {
+                    node_types,
+                    refusal,
+                };
+                if self.holding == LoadedProjectHolding::RecordedByTheRuntime {
+                    Ok((graph, Some(not_described.to_string())))
+                } else {
+                    Err(not_described)
+                }
             }
-            Err(refusal) => return Err(refusal),
-        };
-        Ok(why_its_node_code_did_not_describe)
+            Err(refusal) => Err(refusal),
+        }
     }
 
     /// Why this comp cannot run: a node of its graph is of a type its node code did not
@@ -420,13 +436,16 @@ impl LoadedProjectInThisRuntime {
         )?;
         let graph_whose_every_node_holds_a_uuid =
             graph.with_a_uuid_minted_for_each_node_holding_none();
-        let why_its_node_code_did_not_describe = match self
+        let (graph_whose_every_node_holds_a_uuid, why_its_node_code_did_not_describe) = match self
             .node_types_this_project_resolves
             .why_every_node_type_is_held_as_a_placeholder()
         {
-            Some(why_none_of_it_is_read) => Some(why_none_of_it_is_read),
+            Some(why_none_of_it_is_read) => (
+                graph_whose_every_node_holds_a_uuid,
+                Some(why_none_of_it_is_read),
+            ),
             None => self.describe_every_type_a_load_names(
-                &graph_whose_every_node_holds_a_uuid,
+                graph_whose_every_node_holds_a_uuid,
                 lend_directory,
             )?,
         };

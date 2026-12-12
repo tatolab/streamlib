@@ -4,7 +4,7 @@
 """One project per graphics-kernel probe.
 
 A kernel probe needs no upstream: it acquires its own input texture and color
-target and reports from `setup`, so its stream is one node. The rendered-frame
+target and reports from `setup`, so its project is one node. The rendered-frame
 readers are the exception — each reads, downstream, the frame a producer
 rendered.
 """

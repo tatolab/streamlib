@@ -590,6 +590,12 @@ impl Graph {
         }
     }
 
+    /// `node`'s own name: in an open project, its name in the comp it runs in.
+    pub fn the_own_name_of(&self, node: &GraphNode) -> String {
+        self.the_comp_a_node_runs_in(node)
+            .map_or_else(|| node.display_name.clone(), |running| running.own_name)
+    }
+
     /// How a message names `node`: in an open project, as `<comp>/<its own name>`.
     pub fn the_name_a_message_gives(&self, node: &GraphNode) -> String {
         match self.the_comp_a_node_runs_in(node) {

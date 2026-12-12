@@ -41,7 +41,7 @@ impl VulkanGraphicsKernelInner {
         Self::new_caching_its_pipeline_in(vulkan_device, descriptor, None)
     }
 
-    /// [`Self::new`], keeping the pipeline's on-disk cache in the stream's
+    /// [`Self::new`], keeping the pipeline's on-disk cache in the project's
     /// `pipeline_cache_directory_of_its_project` when one is given.
     pub(crate) fn new_caching_its_pipeline_in(
         vulkan_device: &Arc<HostVulkanDevice>,

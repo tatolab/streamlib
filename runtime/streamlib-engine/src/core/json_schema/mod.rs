@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What the engine renders for a reader: a stream's graph, built as the control contract's
+//! What the engine renders for a reader: a project's graph, built as the control contract's
 //! `graph` answer, and the node catalog the REST description and the MCP node catalog serve.
 //!
 //! The catalog structs mirror the serialization output of the runtime types and are used for
@@ -118,8 +118,8 @@ pub struct RegistryResponse {
     pub nodes: Vec<NodeDescriptorOutput>,
 }
 
-/// The MCP node catalog: the native types every stream can add, then each loaded stream's
-/// Python types under that stream.
+/// The MCP node catalog: the native types every project can add, then each loaded project's
+/// Python types under that project.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MachineWideRegistryResponse {
@@ -133,7 +133,7 @@ pub struct MachineWideRegistryResponse {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NodeTypesDescribedInOneProjectOutput {
-    /// The stream's id.
+    /// The project's id.
     pub project: String,
     /// The types described in its interpreter that a graph or a live add
     /// named, which only this project adds.

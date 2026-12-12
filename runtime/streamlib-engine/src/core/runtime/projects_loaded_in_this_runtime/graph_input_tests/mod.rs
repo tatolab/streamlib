@@ -483,7 +483,7 @@ fn a_value_a_graph_input_does_not_carry_is_refused_naming_why() {
 /// exposed name is cast; one none declares is refused naming the inputs the project has.
 #[test]
 #[serial]
-fn a_stream_input_is_found_by_the_port_its_graph_input_declares() {
+fn a_comp_input_is_found_by_the_port_its_graph_input_declares() {
     let project_directory = a_project_on_disk();
     let async_runtime = an_async_runtime();
     let cue = Uuid::new_v4();

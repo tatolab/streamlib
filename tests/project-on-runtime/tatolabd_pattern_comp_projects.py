@@ -133,12 +133,13 @@ def listing_of(
     project_directory: Path,
     node_count: "int | None",
 ) -> "dict[str, Any]":
-    """One `list_open_projects` entry of a pattern comp that is not failed, shown under its
-    function's name: `running`, its graph loaded of `node_count` nodes, or `closed`, unloaded."""
+    """One `list_open_projects` entry of a pattern comp's project that is not failed, shown
+    under the project's name, its directory's: `running`, its graph loaded of `node_count`
+    nodes, or `closed`, unloaded."""
     running = state == "running"
     return {
         "project_id": project_id,
-        "display_name": comp_function_name,
+        "display_name": project_directory.name,
         "location": location_of_the_pattern_project(project_directory, comp_function_name),
         "state": state,
         "condition": {

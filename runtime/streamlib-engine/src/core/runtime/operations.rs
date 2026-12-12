@@ -395,7 +395,7 @@ pub trait RuntimeOperations: Send + Sync {
         &self,
         input_name: String,
         comp: Option<String>,
-    ) -> BoxFuture<'_, Result<crate::core::runtime::TopLevelGraphInputDeclaringAStreamInput>>;
+    ) -> BoxFuture<'_, Result<crate::core::runtime::TopLevelGraphInputDeclaringACompInput>>;
 
     // =========================================================================
     // Sync Methods (convenience wrappers - NOT safe from tokio tasks)

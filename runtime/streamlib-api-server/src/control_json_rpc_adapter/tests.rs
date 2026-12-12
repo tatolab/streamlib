@@ -270,7 +270,7 @@ async fn each_operation_answers_over_control_what_its_mcp_tool_answers() {
         ("logs", json!({ "project_directory": "relative/rig" })),
         (
             "open_viewer",
-            json!({ "project_id": "no such stream", "node_id": "nobody", "port": "video" }),
+            json!({ "project_id": "no such project", "node_id": "nobody", "port": "video" }),
         ),
         (
             "close_viewer",

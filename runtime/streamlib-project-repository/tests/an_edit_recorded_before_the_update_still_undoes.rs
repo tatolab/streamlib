@@ -38,7 +38,7 @@ const HISTORY_RECORDED_IN_FORMAT_3: &str = include_str!(
     "fixtures/history/add_node_with_config_set_exposed_config_fields_and_set_node_config_recorded_in_format_3.json"
 );
 
-const STREAM: &str = "860fdbd6-8fe2-592b-8ebc-faae672abefa";
+const COMP: &str = "860fdbd6-8fe2-592b-8ebc-faae672abefa";
 const MIXER: &str = "6b6b6b6b-6b6b-4b6b-8b6b-6b6b6b6b6b6b";
 
 /// A project directory under `root` whose history holds the commits `recording` records, in
@@ -87,7 +87,7 @@ fn alice() -> ProjectTransactionAuthor {
 }
 
 fn comp_asset() -> Uuid {
-    Uuid::parse_str(STREAM).unwrap()
+    Uuid::parse_str(COMP).unwrap()
 }
 
 fn mixer() -> Uuid {

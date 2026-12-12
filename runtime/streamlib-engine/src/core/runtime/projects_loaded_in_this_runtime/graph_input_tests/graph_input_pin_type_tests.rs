@@ -44,7 +44,7 @@ fn the_typed_value_read(reader: &mut OutputPortViewerReader, pin_type: &Value) -
 }
 
 /// A `GraphInput` choosing Float publishes its value as a Float, renders the type on its
-/// `value` output and on the stream's interface, and renders its `pin_type` setting reading the
+/// `value` output and on the comp's interface, and renders its `pin_type` setting reading the
 /// saved choice; one linked into a Float input refuses a change to String.
 ///
 /// Mental-revert: without the chosen type typing the port, the value travels as a record and
@@ -148,7 +148,7 @@ fn a_change_of_the_type_a_running_graph_input_chooses_is_taken_live() {
 
     let (_viewer, mut reader) = a_reader_of_the_value_of(&project, &async_runtime, level);
     assert_eq!(the_typed_value_read(&mut reader, &integer), json!(3));
-    project.stop().expect("the stream ends");
+    project.stop().expect("the project ends");
 }
 
 /// A `GraphInput` choosing a Float, saved with a `control` and a `range`, renders them as the
@@ -281,5 +281,5 @@ fn a_running_graph_input_linked_into_a_function_node_takes_a_change_of_its_annot
     let integer = json!({ "type": "integer" });
     let (_viewer, mut reader) = a_reader_of_the_value_of(&project, &async_runtime, lines);
     assert_eq!(the_typed_value_read(&mut reader, &integer), json!(2));
-    project.stop().expect("the stream ends");
+    project.stop().expect("the project ends");
 }

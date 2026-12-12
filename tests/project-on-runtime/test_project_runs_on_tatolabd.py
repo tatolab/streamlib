@@ -25,6 +25,7 @@ from runtime_unit_under_test import (
     SUITE_VENV_PREFIX,
 )
 from project_runs_on_tatolabd import (
+    OPEN_PROJECT_ROOT_NAME,
     PROJECT_FILE_NAME,
     SUITE_FILES_THE_SUITE_VENV_IS_SYNCED_FROM,
     CompFunctionNotRunnableFromTheSuiteProject,
@@ -63,7 +64,7 @@ def test_a_suite_comp_function_runs_as_a_one_comp_project_holding_its_graph_docu
     )
     assert not (project_directory / "comps.py").exists()
     project_file = json.loads((project_directory / PROJECT_FILE_NAME).read_text())
-    assert project_file["name"] == "project"
+    assert project_file["name"] == "named_pattern_into_a_named_sink"
     graph_document = json.loads(
         graph_document_path_of(project_directory, "named_pattern_into_a_named_sink").read_text()
     )
@@ -74,7 +75,10 @@ def test_a_suite_comp_function_runs_as_a_one_comp_project_holding_its_graph_docu
     assert project_id_of_a_one_comp_project(
         project_directory, named_pattern_into_a_named_sink
     ) == project_id_named(
-        "project", "named_pattern_into_a_named_sink", project_file["project"], comp_asset
+        "named_pattern_into_a_named_sink",
+        OPEN_PROJECT_ROOT_NAME,
+        project_file["project"],
+        project_file["project"],
     )
 
 

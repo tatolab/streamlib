@@ -685,7 +685,7 @@ impl Drop for SubprocessBridge {
 /// subscriber the owning runtime installed (global for production,
 /// thread-local for `init_for_tests`), and carries the caller's project log
 /// route, so each line lands in the log of the project whose helper wrote it —
-/// the stream's log stays open until the reader reaches the pipe's end.
+/// the project's log stays open until the reader reaches the pipe's end.
 pub(crate) fn spawn_fd_line_reader<R>(
     reader: R,
     thread_prefix: &str,

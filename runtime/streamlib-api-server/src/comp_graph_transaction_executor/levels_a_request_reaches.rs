@@ -80,13 +80,19 @@ impl CompGraphTransactionExecutor<'_> {
                     if let Some(staged) = staged_graph_of_each_comp_not_running.get(&placed_comp) {
                         return Ok(staged.clone());
                     }
-                    return the_document_of_a_comp_of_the_open_project(the_comp, placed_comp)
-                        .ok_or_else(|| {
-                            format!(
-                                "an edit inside a placed comp is refused live: {DOCUMENTS_FIRST}"
-                            )
+                    let live_graph = self
+                        .async_runtime
+                        .block_on(the_comp.project_runtime_operations.to_json_async())
+                        .ok();
+                    return the_document_of_a_comp_of_the_open_project(
+                        the_comp,
+                        live_graph.as_ref(),
+                        placed_comp,
+                    )
+                    .ok_or_else(|| {
+                        format!("an edit inside a placed comp is refused live: {DOCUMENTS_FIRST}")
                             .into()
-                        });
+                    });
                 };
                 the_staged_graph_of_the_comp(
                     placed_comp,
@@ -105,16 +111,23 @@ impl CompGraphTransactionExecutor<'_> {
 /// or a comp it does not place.
 pub(super) fn the_document_of_a_comp_of_the_open_project(
     the_comp: &ProjectATransactionEdits,
+    live_graph: Option<&Value>,
     comp: Uuid,
 ) -> Option<CompGraphDocument> {
     let location = &the_comp.project_location;
-    if location.comp_asset != location.project {
+    if location.comp_asset != location.project || the_comp.staged_graph.node(comp).is_err() {
         return None;
     }
-    let placing = the_comp.staged_graph.node(comp).ok()?;
-    if let Some(as_it_runs) = placing
-        .fragment
-        .and_then(|fragment| CompGraphDocument::from_value(*fragment).ok())
+    let comp_id = comp.to_string();
+    if let Some(as_it_runs) = live_graph
+        .and_then(|live_graph| live_graph["nodes"].as_array())
+        .and_then(|nodes| {
+            nodes
+                .iter()
+                .find(|node| node["id"].as_str() == Some(comp_id.as_str()))
+        })
+        .and_then(|placing| placing.get("fragment"))
+        .and_then(|fragment| CompGraphDocument::from_value(fragment.clone()).ok())
     {
         return Some(as_it_runs);
     }

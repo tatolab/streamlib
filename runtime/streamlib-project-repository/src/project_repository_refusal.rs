@@ -48,7 +48,7 @@ pub enum ProjectRepositoryRefusal {
     AssetPathHeldByAnotherAsset { path: String, holder: Uuid },
     #[error("`{path}` already holds a file that is not the import's source")]
     AssetPathHoldsAnotherFile { path: String },
-    #[error("a stream asset is a graph document the stream verbs create; it is never imported")]
+    #[error("a comp asset is a graph document the comp verbs create; it is never imported")]
     CompAssetsAreNotImported,
     #[error(
         "an upload imported with no `asset_path` needs a `file_name`: its bytes carry no name of their own"
@@ -92,7 +92,7 @@ pub enum ProjectRepositoryRefusal {
     #[error("`{0}` already holds this content, so the write has nothing to change")]
     ProjectFileAlreadyHoldsThisContent(String),
     #[error(
-        "the stream asset {0} is a graph document, which graph edits change; its bytes are never replaced"
+        "the comp asset {0} is a graph document, which graph edits change; its bytes are never replaced"
     )]
     CompAssetsAreNotReplaced(Uuid),
     #[error("the comp asset {0} has no import settings: its settings are in its graph document")]
@@ -259,7 +259,7 @@ pub enum ProjectRepositoryRefusal {
     },
     #[error("the runtime unit carries no sample `{sample}`; it carries {carried}")]
     NoSuchSampleProject { sample: String, carried: String },
-    #[error("the sample's {path} holds no stream asset UUID under `asset`")]
+    #[error("the sample's {path} holds no comp asset UUID under `asset`")]
     SampleProjectMainCompHoldsNoAsset { path: PathBuf },
     #[error(
         "`{project_directory}` already has {already_present}, and the sample's files would overwrite it; create the project in an empty directory"

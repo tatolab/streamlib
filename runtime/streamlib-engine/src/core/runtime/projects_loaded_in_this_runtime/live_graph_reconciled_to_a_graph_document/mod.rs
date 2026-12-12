@@ -596,7 +596,7 @@ impl LoadedProjectInThisRuntime {
     /// resolve its graph-only nodes and validate it, as a load does, touching no live node.
     async fn the_graph_document_described_resolved_and_validated(
         &self,
-        graph_whose_every_node_holds_a_uuid: GraphSnapshot,
+        mut graph_whose_every_node_holds_a_uuid: GraphSnapshot,
         mut node_types_the_document_names: Vec<NodeClassImportPath>,
         what_drew_the_document: WhatDrewTheDocumentAReconcileTakes,
     ) -> Result<GraphDocumentAcceptedForAReconcile> {
@@ -619,18 +619,37 @@ impl LoadedProjectInThisRuntime {
         } else {
             let launch_record = Arc::clone(&self.node_interpreter_launch_record);
             let lend_directory = self.lend_directory();
-            tokio::task::spawn_blocking(carrying_this_threads_project_log_route_entry(move || {
-                launch_record.describe_and_register_every_type_a_load_names(
-                    node_types_the_document_names.iter(),
-                    lend_directory.as_deref(),
-                )
-            }))
+            let described = tokio::task::spawn_blocking(
+                carrying_this_threads_project_log_route_entry(move || {
+                    launch_record.describe_and_register_every_type_a_load_names(
+                        node_types_the_document_names.iter(),
+                        lend_directory.as_deref(),
+                    )
+                }),
+            )
             .await
             .map_err(|join_failure| {
                 Error::Runtime(format!(
                     "the describe of the graph's node types did not finish: {join_failure}"
                 ))
-            })??;
+            })?;
+            match described {
+                Ok(()) => {}
+                // A graph edit naming a type its node code does not describe is refused; a
+                // document read again leaves out each comp naming one, so the rest runs.
+                Err(Error::NodeTypesNotDescribed {
+                    node_types,
+                    refusal,
+                }) if what_drew_the_document != WhatDrewTheDocumentAReconcileTakes::AGraphEdit => {
+                    graph_whose_every_node_holds_a_uuid = graph_whose_every_node_holds_a_uuid
+                        .with_each_comp_naming_a_type_not_described_left_out(&node_types, &refusal)
+                        .ok_or(Error::NodeTypesNotDescribed {
+                            node_types,
+                            refusal,
+                        })?;
+                }
+                Err(refusal) => return Err(refusal),
+            }
         }
         let resolution = graph_whose_every_node_holds_a_uuid
             .with_graph_only_nodes_resolved(self.node_types_this_project_resolves())?

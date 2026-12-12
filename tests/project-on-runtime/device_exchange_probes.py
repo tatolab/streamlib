@@ -17,7 +17,7 @@ What is worth breaking a build over on both is that the tensor really is
 device-resident, that its pixels are the frame's pixels, and that an edit
 published from the child is visible to a second, independent resolve.
 
-The probes live in a module per kind; this one names each for the streams and
+The probes live in a module per kind; this one names each for the projects and
 tests that add them.
 """
 

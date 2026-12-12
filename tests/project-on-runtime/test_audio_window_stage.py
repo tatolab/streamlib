@@ -328,7 +328,7 @@ def await_metrics_satisfying(
     awaited: str,
     tatolabd: RuntimeProcessUnderTest,
 ) -> dict:
-    """Poll the stream's `graph` until `name`'s metrics satisfy `satisfied`."""
+    """Poll the project's `graph` until `name`'s metrics satisfy `satisfied`."""
     deadline = time.monotonic() + DISCARDED_SAMPLES_TIMEOUT_SECONDS
     metrics: dict = {}
     while time.monotonic() < deadline:

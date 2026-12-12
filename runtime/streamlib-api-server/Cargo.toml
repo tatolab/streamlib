@@ -81,7 +81,7 @@ streamlib = { path = "../../sdk/streamlib-sdk", features = ["test-support"] }
 rmcp = { version = "3.5.1", features = ["client", "transport-streamable-http-client-unix-socket"] }
 tempfile = "3"
 serial_test = "3.2"
-# The stream input tests decode the Records a node reads, as a reader of a port does.
+# The comp input tests decode the Records a node reads, as a reader of a port does.
 rmp-serde.workspace = true
 # The view output tests read a view node's output through a viewer, as a panel does.
 streamlib-ipc-types = { path = "../streamlib-ipc-types" }

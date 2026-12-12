@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""`TestPatternSource`: SMPTE bars, a bouncing potato and the sample stream's captions, on the GPU.
+"""`TestPatternSource`: SMPTE bars, a bouncing potato and the sample project's captions, on the GPU.
 
 A frame's picture is a function of its index alone: the potato leaves the
 top-left corner at frame zero and moves four pixels a frame along each axis,
@@ -204,7 +204,7 @@ def _upload_overlay_into_a_texture(
 
 @node.meta(
     description=(
-        "Synthetic SMPTE-style color bars with a bouncing potato and the sample stream's "
+        "Synthetic SMPTE-style color bars with a bouncing potato and the sample project's "
         "captions, rendered on the GPU — demos a pipeline with no camera attached"
     ),
 )
@@ -234,7 +234,7 @@ def TestPatternSource(
     ],
     ctx: RuntimeContextFullAccess,
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
-    """The sample stream's animation at about 30 frames a second, as RGBA pictures.
+    """The sample project's animation at about 30 frames a second, as RGBA pictures.
 
     The frame size is read each frame, so a change takes effect from the next frame on.
     """

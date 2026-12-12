@@ -595,7 +595,7 @@ fn a_frame_held_across_its_producers_teardown_resolves_until_its_reader_lets_go(
     release_everything_a_torn_down_helper_held(&sandbox, &rebuilt_helper);
 }
 
-/// A frame still held as its stream stops is released with the stream, held
+/// A frame still held as its project stops is released with the stream, held
 /// or not: every reader is gone with its node.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[cfg_attr(

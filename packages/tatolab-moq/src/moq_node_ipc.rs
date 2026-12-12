@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! How a stream's MoQ nodes reach one another: each runs in its own helper
+//! How a project's MoQ nodes reach one another: each runs in its own helper
 //! process, and the gateway holds the one relay session, so the track, send and
 //! receive nodes reach it over iceoryx2 shared memory in a domain of this
 //! module's own, beside the engine's.
@@ -52,15 +52,15 @@ const CONTROL_SUBSCRIBER_BUFFER_SAMPLES: usize = 256;
 /// crash left behind.
 const NODES_A_GATEWAY_ADMITS: usize = 256;
 
-/// The services of one stream's MoQ nodes, under one runtime run.
+/// The services of one project's MoQ nodes, under one runtime run.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MoqStreamServiceNames {
+pub struct MoqProjectServiceNames {
     runtime_id: String,
     project_id: String,
 }
 
-impl MoqStreamServiceNames {
-    /// The services of the stream `project_id` while the runtime `runtime_id` runs it.
+impl MoqProjectServiceNames {
+    /// The services of the project `project_id` while the runtime `runtime_id` runs it.
     pub fn of_the_project(runtime_id: &str, project_id: &str) -> Self {
         Self {
             runtime_id: runtime_id.to_string(),
@@ -204,7 +204,7 @@ pub type MoqNodeSliceSubscriber<H> = Subscriber<ipc_threadsafe::Service, [u8], H
 #[derive(Clone)]
 pub struct MoqNodeIpc {
     node: Arc<Node<ipc_threadsafe::Service>>,
-    pub service_names: MoqStreamServiceNames,
+    pub service_names: MoqProjectServiceNames,
 }
 
 impl std::fmt::Debug for MoqNodeIpc {
@@ -218,9 +218,9 @@ impl std::fmt::Debug for MoqNodeIpc {
 
 impl MoqNodeIpc {
     /// Open this process's node in the domain under the root the runtime
-    /// handed its helper, for the stream `service_names` names.
+    /// handed its helper, for the project `service_names` names.
     pub fn open_under_the_runtimes_domain_root(
-        service_names: MoqStreamServiceNames,
+        service_names: MoqProjectServiceNames,
     ) -> Result<Self> {
         let domain_root =
             std::env::var_os(ICEORYX2_DOMAIN_ROOT_ENVIRONMENT_VARIABLE).ok_or_else(|| {
@@ -237,7 +237,7 @@ impl MoqNodeIpc {
     /// Open this process's node in the domain under `domain_root`.
     pub fn open_under_the_domain_root(
         domain_root: &Path,
-        service_names: MoqStreamServiceNames,
+        service_names: MoqProjectServiceNames,
     ) -> Result<Self> {
         set_log_level(LogLevel::Error);
         let config = moq_module_iceoryx2_config(domain_root)?;
@@ -572,7 +572,7 @@ mod layout_regression_tests {
 
     #[test]
     fn every_service_of_a_project_is_named_under_its_run_and_project() {
-        let names = MoqStreamServiceNames::of_the_project("run-1", "desk-1a2b");
+        let names = MoqProjectServiceNames::of_the_project("run-1", "desk-1a2b");
         assert_eq!(
             names.gateway_control("cloudflare"),
             "tatolab-moq/run-1/desk-1a2b/gateway/cloudflare/control"

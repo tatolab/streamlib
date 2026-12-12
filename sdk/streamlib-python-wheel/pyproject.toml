@@ -55,12 +55,12 @@ dev = [
 # own tests run only where a lend is named on `PYTHONPATH`.
 testpaths = ["tests"]
 markers = [
-    # A runtime's first stream start builds its GPU context on a Vulkan device.
+    # A runtime's first project start builds its GPU context on a Vulkan device.
     "requires_gpu: needs a Vulkan device",
     # The closed list of what macOS does not have, each with its reason:
     # ray-tracing kernels, VirtualCameraSink, the CUDA Array Interface, the
     # fd-shaped raw handles, and a test whose body is a Linux mechanism.
-    # The stream suite's `test_platform_markers.py` pins it. Skipped off Linux.
+    # The project suite's `test_platform_markers.py` pins it. Skipped off Linux.
     "linux_only_capability(reason): a capability the closed list names as absent off Linux",
     # A capability a named open parity ticket brings to macOS. Strict xfail
     # there, so the ticket's own fix turns it red until the mark comes off.

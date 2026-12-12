@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A node added while its stream plays, holding a value on a Float input, takes a link made
+//! A node added while its project plays, holding a value on a Float input, takes a link made
 //! into that input in a later edit: the link is wired and the reader reads what it carries, as
 //! for a node present when the project was opened.
 

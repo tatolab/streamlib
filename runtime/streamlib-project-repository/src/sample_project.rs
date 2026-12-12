@@ -138,7 +138,7 @@ fn read_a_sample_project_folder(
 
 impl SampleProjectTheRuntimeUnitCarries {
     /// Copy every file of the sample into `project_directory`, made when missing, as the project
-    /// `project` named `project_name`, created with this runtime, each of its streams placing the
+    /// `project` named `project_name`, created with this runtime, each of its comps placing the
     /// sample's own views by the copy's UUID. Refused, with nothing written, when
     /// `project_directory` already holds any file the copy would write.
     pub fn copy_into(

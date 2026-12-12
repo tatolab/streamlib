@@ -687,7 +687,7 @@ fn a_drawn_link_into_a_fragment_says_what_any_running_link_it_stands_for_convert
     );
 }
 
-/// Mental-revert: rendering a placed stream with only the Inputs its stream declares, as before,
+/// Mental-revert: rendering a placed comp with only the Inputs its comp declares, as before,
 /// lists no `project` input, so the project it places reads no value on it.
 #[test]
 fn a_placed_comp_renders_its_comp_setting_as_an_input_reading_the_asset_it_places() {

@@ -490,7 +490,7 @@ fn a_node_whose_stub_device_was_busy_runs_again_once_the_device_is_free() {
 /// its node run id.
 ///
 /// Mental-revert: without the make-anew of a changed link's ends the reader stays failed, as
-/// `device_stream_format_never_settled`, until the stream is stopped and played again.
+/// `device_stream_format_never_settled`, until the project is stopped and played again.
 #[test]
 #[serial]
 fn a_node_failed_on_a_link_runs_again_once_the_link_is_removed() {

@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The WebRTC live proof's two streams: WHIP out of one, WHEP back into the other.
+"""The WebRTC live proof's two projects: WHIP out of one, WHEP back into the other.
 
 The sender encodes the test pattern and the microphone and publishes both to a
 WHIP endpoint. The receiver plays the same live input back over WHEP and
@@ -20,7 +20,7 @@ carries the stream key as a path segment, and argv is world-readable through
 `/proc`. Neither is logged, printed, or written to the output directory.
 
 `whip_whep_roundtrip.sh` builds each graph into a project of its own and loads
-it with `tatolab start --dir`; a generator takes no argv, so its settings arrive
+it with `tatolab open --dir`; a generator takes no argv, so its settings arrive
 in the environment the graph is built in: `STREAMLIB_AUDIO_CAPTURE_DEVICE_ID` names the device to
 capture from — the driver passes the fixture sink's monitor, so the known
 signal played into that sink is what crosses the network (else the backend's

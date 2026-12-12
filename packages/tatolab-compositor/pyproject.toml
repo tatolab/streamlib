@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "tatolab-compositor"
 version = "0.68.82"
-description = "Video compositing nodes for Tatolab streams: layer frames with alpha on the GPU."
+description = "Video compositing nodes for Tatolab projects: layer frames with alpha on the GPU."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "GPL-3.0-only"

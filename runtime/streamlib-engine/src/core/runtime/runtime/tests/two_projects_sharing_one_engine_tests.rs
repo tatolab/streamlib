@@ -73,7 +73,7 @@ pub(crate) fn tick_counting_in_the_second_project()
 )]
 #[test]
 #[serial]
-fn two_started_streams_share_one_vulkan_device_and_one_shutdown_leaves_the_other_processing() {
+fn two_started_projects_share_one_vulkan_device_and_one_shutdown_leaves_the_other_processing() {
     use crate::core::nodes::{NODE_REGISTRY, NodeSpec};
 
     NODE_REGISTRY.register::<TickCountingInTheFirstProject::Node>();

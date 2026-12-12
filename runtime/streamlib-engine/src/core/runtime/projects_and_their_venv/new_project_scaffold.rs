@@ -210,7 +210,7 @@ pub(crate) fn python_distribution_name_for(directory_name: &str) -> String {
 }
 
 /// Write the files `scaffold` starts from into `project_directory`, created when absent: its
-/// sample's, its stream asset `main` shown under the project's name, or else the starter's, its
+/// sample's, its comp `main` shown under the project's name, or else the starter's, its
 /// distribution named after the folder. Refused, with nothing written, when any of those files
 /// is already there.
 pub(crate) fn write_the_new_project_scaffold_into(

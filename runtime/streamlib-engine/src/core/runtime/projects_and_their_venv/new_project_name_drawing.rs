@@ -63,11 +63,11 @@ const NEW_PROJECT_NAME_NOUNS: &[&str] = &[
     "walnut", "warbler", "wave", "willow", "wolf", "wren", "yarrow", "zenith", "zephyr",
 ];
 
-/// Draw a new project's folder under the comps root, created owner-
+/// Draw a new project's folder under the projects root, created owner-
 /// writable: `$HOME/tatolab-projects`, or `<root>/tatolab-projects` under a test build's machine
 /// root, created when missing.
-pub(crate) fn draw_new_project_directory_under_the_comps_root() -> Result<PathBuf> {
-    let projects_root = the_comps_root_new_projects_are_drawn_under()?;
+pub(crate) fn draw_new_project_directory_under_the_projects_root() -> Result<PathBuf> {
+    let projects_root = the_projects_root_new_projects_are_drawn_under()?;
     let made = create_directory_and_its_missing_parents_at_the_process_umask(&projects_root);
     made.map_err(|not_created| {
         Error::Configuration(format!(
@@ -125,13 +125,13 @@ fn a_new_project_name_drawn_at_random() -> String {
 }
 
 #[cfg(not(feature = "machine-directories-under-a-test-root"))]
-fn the_comps_root_new_projects_are_drawn_under() -> Result<PathBuf> {
+fn the_projects_root_new_projects_are_drawn_under() -> Result<PathBuf> {
     let home = std::env::var_os("HOME")
         .filter(|home| !home.is_empty())
         .map(PathBuf::from)
         .ok_or_else(|| {
             Error::Configuration(
-                "HOME is not set, so a new project has no comps root to be drawn under; name \
+                "HOME is not set, so a new project has no projects root to be drawn under; name \
                  its directory instead"
                     .to_string(),
             )
@@ -147,7 +147,7 @@ fn the_comps_root_new_projects_are_drawn_under() -> Result<PathBuf> {
 }
 
 #[cfg(feature = "machine-directories-under-a-test-root")]
-fn the_comps_root_new_projects_are_drawn_under() -> Result<PathBuf> {
+fn the_projects_root_new_projects_are_drawn_under() -> Result<PathBuf> {
     streamlib_runtime_client_contract::machine_directories_test_root::TestMachineRoot::from_the_environment()
         .map(|test_machine_root| test_machine_root.path().join("tatolab-projects"))
         .map_err(|refused| Error::Configuration(refused.to_string()))

@@ -202,12 +202,12 @@ async fn a_link_into_a_setting_of_a_node_type_of_the_graph_itself_is_refused_as_
     assert_eq!(project.the_graph_document_of("main"), saved_before);
 }
 
-/// A link inside a placed stream is judged by its pin types as the same link at the stream's
+/// A link inside a placed comp is judged by its pin types as the same link at the comp's
 /// own level is: a Float into a Texture is refused with `link_pin_types_do_not_connect`, and a
-/// link into a setting with `input_takes_no_wire`, each leaving the placed stream's document as
+/// link into a setting with `input_takes_no_wire`, each leaving the placed comp's document as
 /// it was; a link the verdict connects is saved in it.
 ///
-/// Mental-revert: saving a link inside a placed stream unjudged saves the two refused links.
+/// Mental-revert: saving a link inside a placed comp unjudged saves the two refused links.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_link_inside_a_placed_comp_is_judged_by_its_pin_types() {
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
@@ -265,14 +265,14 @@ async fn a_link_inside_a_placed_comp_is_judged_by_its_pin_types() {
             link_inside((&inside.mixer, "level"), (&inside.mixer, "gain")),
         )
         .await
-        .expect("a Float into a Float connects inside a placed stream");
+        .expect("a Float into a Float connects inside a placed comp");
     assert_eq!(
         links_by_node_name_in(&project.the_graph_document_of("sub")),
         ["mixer/level -> mixer/gain"]
     );
 }
 
-/// A link inside a placed stream reaching a `GraphOutput` that chooses no pin type, which runs as
+/// A link inside a placed comp reaching a `GraphOutput` that chooses no pin type, which runs as
 /// no node of its own, is saved without being judged, and its entry under `connected_links`
 /// says why; the same `connect` sent again under its key says why again.
 ///

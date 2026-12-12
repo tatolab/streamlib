@@ -5,7 +5,7 @@
 
 When a Graph Input is retyped, the runtime casts its saved value through the one conversion
 between the two types. A module's `@node` conversion computes its output
-from its one input alone, so its body is run once here, in the stream's own interpreter, its
+from its one input alone, so its body is run once here, in the project's own interpreter, its
 input holding the saved value, and its one output, in the stored JSON form a pin of its type
 holds, is the cast.
 

@@ -599,8 +599,8 @@ impl GraphFragmentAsDrawn {
                 fragment.links.push(running);
             }
         }
-        // A fused group names its members by the cast they run under; inside the comp, by
-        // their own names.
+        // A fused group, a promotion and a function node's host name nodes by the cast they run
+        // under; inside the comp, by their own names.
         let own_name_of_each_running_cast: HashMap<String, &String> = own_name_of_each_running_node
             .iter()
             .flat_map(|(running_name, own_name)| {
@@ -617,6 +617,19 @@ impl GraphFragmentAsDrawn {
             }
         };
         for node in &mut fragment.nodes {
+            if let Some(promotion) = node
+                .components
+                .metrics
+                .as_mut()
+                .and_then(|metrics| metrics.promoted_out_of_its_readers_islands.as_mut())
+            {
+                own_name_or_as_it_runs(&mut promotion.after_crashing_the_helper_of);
+            }
+            if let Some(streamlib_runtime_client_contract::local_api_wire_contract::FunctionNodeHostOnTheWire::InsideTheReadOf(readers)) =
+                node.components.host.as_mut()
+            {
+                readers.iter_mut().for_each(own_name_or_as_it_runs);
+            }
             if let Some(fused_group) = node.components.fused_group.as_mut() {
                 own_name_or_as_it_runs(&mut fused_group.evaluated_by);
                 fused_group

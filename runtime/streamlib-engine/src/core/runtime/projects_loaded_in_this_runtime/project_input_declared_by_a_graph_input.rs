@@ -20,7 +20,7 @@ use crate::core::runtime::projects_loaded_in_this_runtime::node_of_a_project_not
 
 /// The top-level `GraphInput` declaring one of a comp's inputs.
 #[derive(Debug)]
-pub struct TopLevelGraphInputDeclaringAStreamInput {
+pub struct TopLevelGraphInputDeclaringACompInput {
     /// The `GraphInput` node, by UUID.
     pub node: Uuid,
     /// The pin type its `value` carries; `None` while neither its `pin_type` setting nor a link
@@ -40,7 +40,7 @@ impl LoadedProjectInThisRuntime {
         &self,
         input_name: String,
         comp: Option<String>,
-    ) -> Result<TopLevelGraphInputDeclaringAStreamInput> {
+    ) -> Result<TopLevelGraphInputDeclaringACompInput> {
         let project_id = self.project_id().to_string();
         let why_a_node_that_has_not_failed_does_not_run =
             self.why_a_node_of_this_project_that_has_not_failed_does_not_run();
@@ -69,7 +69,7 @@ impl LoadedProjectInThisRuntime {
                                 ),
                             )
                         });
-                    Ok(TopLevelGraphInputDeclaringAStreamInput {
+                    Ok(TopLevelGraphInputDeclaringACompInput {
                         node: node.node_uuid,
                         pin_type: the_pin_type_a_graph_input_carries(node)?,
                         refusal_while_its_node_does_not_run,

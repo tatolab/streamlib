@@ -251,10 +251,12 @@ fn set_the_input_values_live(
             .get(&(set.node, set.input.as_str()))
             .cloned()
             .flatten();
+        // The set names the node in its comp, so the refusal names it there too.
+        let own_name = graph.the_own_name_of(set_on);
         refuse_an_input_value_its_input_does_not_take(
             graph.node_types_this_project_resolves(),
             &NodeAnInputValueIsSetOn {
-                name: &set_on.display_name,
+                name: &own_name,
                 node_type: &set_on.node_type,
                 input_values_after_the_set: &the_input_values_a_live_set_is_checked_against(
                     set_on,

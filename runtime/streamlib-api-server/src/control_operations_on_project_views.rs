@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use streamlib::sdk::runtime::TopLevelGraphInputDeclaringAStreamInput;
+use streamlib::sdk::runtime::TopLevelGraphInputDeclaringACompInput;
 use streamlib_project_repository::{
     GraphEditComp, ProjectNodeUiElementsListed, ProjectViewFolderRead, TatolabViewDeclaredPort,
     every_node_ui_element_a_project_and_its_imports_bring,
@@ -137,8 +137,8 @@ impl ControlOperationDispatcher {
     }
 
     /// The node a `set_node_input_value` naming no node sets the `value` input of, in the project
-    /// `stream` names at `level`: the top-level `GraphInput` declaring the stream input `input`.
-    /// Refused below the top level, where no stream input is declared, for a stream the runtime
+    /// `project_id` names at `level`: the top-level `GraphInput` declaring the comp input `input`.
+    /// Refused below the top level, where no comp input is declared, for a project the runtime
     /// does not hold, and for an input no top-level `GraphInput` declares, naming the project's
     /// inputs.
     pub(crate) async fn the_node_a_set_naming_no_node_sets(
@@ -155,7 +155,7 @@ impl ControlOperationDispatcher {
                     ..RefusalCodeAndPlace::coded(ControlOperationRefusalCode::Refused)
                         .on_the_refusal_of(
                             action_name,
-                            the_words_of_a_stream_input_named_below_the_top_level(input),
+                            the_words_of_a_comp_input_named_below_the_top_level(input),
                         )
                 },
             )));
@@ -181,7 +181,7 @@ impl ControlOperationDispatcher {
             None => None,
         };
         let graph_input = self
-            .the_graph_input_declaring_the_stream_input(action_name, &project_id, input, comp_name)
+            .the_graph_input_declaring_the_comp_input(action_name, &project_id, input, comp_name)
             .await?;
         Ok(graph_input.node.to_string())
     }
@@ -215,15 +215,15 @@ impl ControlOperationDispatcher {
             })
     }
 
-    /// The top-level `GraphInput` of the loaded stream `project_id` declaring the stream input
+    /// The top-level `GraphInput` of the loaded project `project_id` declaring the comp input
     /// `input`, of the comp named `comp_name` in an open project, refused as the engine codes it.
-    async fn the_graph_input_declaring_the_stream_input(
+    async fn the_graph_input_declaring_the_comp_input(
         &self,
         action_name: &str,
         project_id: &str,
         input: &str,
         comp_name: Option<String>,
-    ) -> Result<TopLevelGraphInputDeclaringAStreamInput, ControlOperationRefusal> {
+    ) -> Result<TopLevelGraphInputDeclaringACompInput, ControlOperationRefusal> {
         self.the_comp_a_call_names(action_name, project_id)?
             .the_top_level_graph_input_declaring(input.to_owned(), comp_name)
             .await
@@ -231,9 +231,9 @@ impl ControlOperationDispatcher {
     }
 }
 
-/// The words of a `set_node_input_value` naming no node and naming the stream input `input` at
+/// The words of a `set_node_input_value` naming no node and naming the comp input `input` at
 /// a level below the top level.
-pub(crate) fn the_words_of_a_stream_input_named_below_the_top_level(input: &str) -> String {
+pub(crate) fn the_words_of_a_comp_input_named_below_the_top_level(input: &str) -> String {
     format!(
         "a `set_node_input_value` naming no node sets an input of the comp, which a top-level \
          `GraphInput` declares, so its `level` is the top level; the input `{input}` was named \

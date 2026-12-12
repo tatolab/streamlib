@@ -9,7 +9,7 @@ itself out on its `connection`; a track, wired that connection, declares one
 outgoing track of the gateway's broadcast and gives itself out on its own
 `connection`; a send, wired a track's connection, writes a port's messages to
 that track; a receive, wired a gateway's connection, reads a track of any
-broadcast at the relay its gateway dials. The nodes of one stream reach each
+broadcast at the relay its gateway dials. The nodes of one project reach each
 other over iceoryx2 shared memory, and only the gateway touches the network.
 
 Each node is written as one function, its native thread a computed value of the
@@ -225,7 +225,7 @@ def _track_name_declared(track: str) -> str:
         "dials from its settings, and a `MoqRelaySettings` on `settings` replaces them — the "
         "way a node reading a secret store hands over a credential, `None` unsetting one. A "
         "relay that drops the connection is dialed again, and a moq.pro credential is "
-        "renewed before it expires. A setting changed while the stream plays closes the "
+        "renewed before it expires. A setting changed while the project plays closes the "
         "session and dials one with the new settings; its tracks and receives carry on over "
         "it."
     ),
@@ -323,10 +323,10 @@ def MoqGateway(
         "Declares one outgoing track of the broadcast of the `MoqGateway` wired into "
         "`gateway`.\n\n"
         "It gives itself out on `connection`, which one `MoqTrackSend` takes to write to the "
-        "track; a second send wired the same track is refused at load. A stream may hold "
+        "track; a second send wired the same track is refused at load. A project may hold "
         "the connection in a graph variable. Its catalog entry is `catalog` when set and "
         "otherwise the one built from the stream facts of the port feeding its send. A "
-        "`track` or `catalog` changed while the stream plays declares the new one in its "
+        "`track` or `catalog` changed while the project plays declares the new one in its "
         "place, and its send writes there with no restart."
     ),
 )
@@ -489,8 +489,8 @@ def _what_a_receive_carries(content_type: PinTypeChoice) -> "tuple[str, str | No
         "the track's own, re-based onto this machine's clock: an object running more "
         "than 100 ms ahead of its arrival lowers the offset, and a track stepping back or "
         "falling a second behind takes it again. A broadcast not yet published, or "
-        "withdrawn, is asked for again and never ends the stream. A `broadcast`, `track`, "
-        "`content_type` or `max_age` changed while the stream plays reads the track it "
+        "withdrawn, is asked for again and never ends the project. A `broadcast`, `track`, "
+        "`content_type` or `max_age` changed while the project plays reads the track it "
         "names from then on, with no restart."
     ),
 )

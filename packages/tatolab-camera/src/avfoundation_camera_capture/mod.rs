@@ -281,9 +281,9 @@ impl NegotiatedAvFoundationCaptureFormat {
 /// How the host lets this node treat a camera nobody has answered for yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CameraAccessPrompting {
-    /// Someone loaded or started the stream, so macOS may ask the user.
+    /// Someone loaded or started the project, so macOS may ask the user.
     MayAskTheUser,
-    /// The runtime re-loaded the stream on its own, so nobody is asked out of
+    /// The runtime re-loaded the project on its own, so nobody is asked out of
     /// nowhere.
     RefuseWhatWasNeverAskedFor,
 }

@@ -153,14 +153,20 @@ def a_copy_of_the_core_nodes_project(directory: Path) -> Path:
     return project_directory
 
 
-def names_of_the_nodes_feeding_the_audio_video_preview(
+#: What a comp of the project hands on what it draws through: the project's one Audio/Video
+#: Preview, or a comp's own output.
+TYPES_A_COMP_SHOWS_WHAT_IT_DRAWS_THROUGH = (AUDIO_VIDEO_PREVIEW_VIEW_TYPE, "tatolab.sdk:GraphOutput")
+
+
+def names_of_the_nodes_feeding_what_the_comp_shows(
     comp_document: "dict[str, Any]",
 ) -> "set[str]":
     node_by_id = {node["id"]: node for node in comp_document["nodes"]}
     return {
         node_by_id[link["source"]["node"]]["name"]
         for link in comp_document["links"]
-        if node_by_id[link["target"]["node"]]["type"] == AUDIO_VIDEO_PREVIEW_VIEW_TYPE
+        if node_by_id[link["target"]["node"]]["type"]
+        in TYPES_A_COMP_SHOWS_WHAT_IT_DRAWS_THROUGH
     }
 
 
@@ -183,13 +189,26 @@ def evaluations_of_each_node(graph: "dict[str, Any]") -> "dict[str, int]":
 
 
 def await_evaluations_of(
-    tatolabd: TatolabdUnderTest, project_id: str, node_names: "set[str]", at_least: int
+    tatolabd: TatolabdUnderTest,
+    project_id: str,
+    node_names: "set[str]",
+    at_least: int,
+    comp_asset: "str | None" = None,
 ) -> None:
-    """Poll the live graph until each of `node_names` has evaluated `at_least` times."""
+    """Poll the live graph until each of `node_names`, in the comp `comp_asset` the project
+    places or in every comp, has evaluated `at_least` times."""
     local_api = tatolabd.local_api_client()
     deadline = time.monotonic() + FRAMES_WRITTEN_TIMEOUT_SECONDS
     while True:
-        evaluations = evaluations_of_each_node(local_api.graph(project=project_id))
+        if comp_asset is None:
+            evaluations = evaluations_of_each_node(local_api.graph(project=project_id))
+        else:
+            [placing] = [
+                placing
+                for placing in local_api.graph_as_rendered(project_id)["nodes"]
+                if placing["id"] == comp_asset
+            ]
+            evaluations = evaluations_of_each_node(placing.get("fragment") or {"nodes": []})
         short_of_it = {
             node_name: evaluations.get(node_name)
             for node_name in sorted(node_names)
@@ -205,7 +224,7 @@ def await_evaluations_of(
         time.sleep(GRAPH_POLL_INTERVAL_SECONDS)
 
 
-def test_each_project_of_the_core_nodes_project_and_each_shader_node_keeps_running(
+def test_each_comp_of_the_core_nodes_project_and_each_shader_node_keeps_running(
     start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
     tmp_path: Path,
 ):
@@ -224,38 +243,30 @@ def test_each_project_of_the_core_nodes_project_and_each_shader_node_keeps_runni
     )
     assert ended_load["state"] == "done", ended_load
 
-    listed_by_display_name = {
-        listed["display_name"]: listed
-        for listed in tatolabd.local_api_client().list_open_projects()
-    }
-    assert listed_by_display_name.keys() == {
-        comp_document["display_name"] for comp_document in comp_documents.values()
-    }
-    why_each_failed_project_failed = {
-        display_name: listed["failed_because"]
-        for display_name, listed in listed_by_display_name.items()
-        if listed["failed_because"] is not None
-    }
-    assert why_each_failed_project_failed == {}
+    [listed] = tatolabd.local_api_client().list_open_projects()
+    assert listed["failed_because"] is None, listed
+    assert listed["condition"]["diagnostics"] == [], listed
 
     for comp_name, comp_document in comp_documents.items():
         node_names_awaited = (
             {node["name"] for node in comp_document["nodes"]}
             if comp_name == EVERY_SHADER_NODE_COMP_NAME
-            else names_of_the_nodes_feeding_the_audio_video_preview(comp_document)
+            else names_of_the_nodes_feeding_what_the_comp_shows(comp_document)
         )
         assert node_names_awaited, comp_name
         await_evaluations_of(
             tatolabd,
-            listed_by_display_name[comp_document["display_name"]]["project_id"],
+            listed["project_id"],
             node_names_awaited,
             at_least=EVALUATIONS_SHOWING_A_PROJECT_KEEPS_RUNNING,
+            comp_asset=comp_document["asset"],
         )
 
     stderr_text = tatolabd.stderr_text
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
     assert "shader node wrote no frame" not in stderr_text, stderr_text
+
 
 
 #: The folder under `imports/` the runtime links the Core Nodes project it carries at.

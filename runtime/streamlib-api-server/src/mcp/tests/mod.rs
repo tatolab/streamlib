@@ -314,7 +314,7 @@ fn as_a_graph_call_answers_it(mut graph: Value) -> Value {
     graph
 }
 
-/// The condition the stub's listing gives its stream: loaded and healthy.
+/// The condition the stub's listing gives its project: loaded and healthy.
 fn the_stub_projects_condition() -> Value {
     json!({ "load": "loaded", "health": "healthy", "diagnostics": [] })
 }

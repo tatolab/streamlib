@@ -93,7 +93,7 @@ fn the_slot_of(holding: &str) -> HoldersSlot {
     )
 }
 
-/// Drop each slot no thread holds and no takeover is using, so a stream's nodes leave none behind.
+/// Drop each slot no thread holds and no takeover is using, so a project's nodes leave none behind.
 fn forget_the_slots_no_thread_holds() {
     THE_SLOT_OF_EACH_NODES_SERVICES
         .lock()
@@ -303,7 +303,7 @@ mod tests {
         .unwrap();
         assert!(is_remembered());
         assert!(holder.stop_and_join(Duration::from_secs(5)));
-        assert!(!is_remembered(), "a stream's nodes leave no slot behind");
+        assert!(!is_remembered(), "a project's nodes leave no slot behind");
     }
 
     #[test]

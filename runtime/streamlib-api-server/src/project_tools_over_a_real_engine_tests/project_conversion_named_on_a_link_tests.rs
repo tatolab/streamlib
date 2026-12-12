@@ -23,7 +23,7 @@ fn a_float() -> PinType {
 }
 
 /// A loaded comp `main` of a project, holding a `sweep` of `SweepAt` and a `warmth` of
-/// `Warmth`, its stream resolving the sample's three node types as its interpreter described
+/// `Warmth`, its project resolving the sample's three node types as its interpreter described
 /// them, none declared by an installed module; its id, the project and the two nodes' UUIDs.
 async fn a_project_holding_a_sweep_and_a_warmth(
     engine: &AnEngineRecordingItsProjectsInATemporaryStateDirectory,

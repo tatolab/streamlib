@@ -102,7 +102,7 @@ if sys.platform == "darwin":
 
             Asks the user without waiting when macOS has never asked. A camera
             macOS refuses, or one nobody was asked for when the runtime
-            re-loaded the stream on its own, raises `OSError` naming what to
+            re-loaded the project on its own, raises `OSError` naming what to
             change.
             """
         @property

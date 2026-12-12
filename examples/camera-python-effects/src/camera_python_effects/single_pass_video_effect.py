@@ -3,7 +3,7 @@
 
 """One fullscreen graphics pass over one incoming frame.
 
-The shape both full-frame effects in this stream share: build the kernel once
+The shape both full-frame effects in this project share: build the kernel once
 in the node's body where the capability is Full, then per frame take a color
 target from the output ring, draw the incoming frame into it, and publish the
 target's texture. An effect supplies its fragment shader and packs its own push

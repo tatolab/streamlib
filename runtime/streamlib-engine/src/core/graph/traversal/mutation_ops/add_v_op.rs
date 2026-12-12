@@ -33,15 +33,21 @@ impl<'a> TraversalSourceMut<'a> {
             &spec.name,
         )?;
         node_types.refuse_a_node_this_project_cannot_add(&name, &spec.name, &spec.input_values)?;
+        let its_comp = the_top_level_comp_a_name_as_given_runs_in(
+            spec.display_name.as_deref().unwrap_or(&name),
+        );
         if node_types.is_a_view_type_of_this_comps_project(&spec.name)
-            && let Some(holder) = self
-                .graph
-                .node_weights()
-                .find(|node| node.node_type == spec.name && node.stands())
+            && let Some(holder) = self.graph.node_weights().find(|node| {
+                node.node_type == spec.name
+                    && node.stands()
+                    && the_top_level_comp_a_name_as_given_runs_in(
+                        node.name_as_given.as_deref().unwrap_or(&node.display_name),
+                    ) == its_comp
+            })
         {
             return Err(Error::GraphError(format!(
-                "node `{name}` cannot be of the view type `{}`: node `{}` ({}) of the project \
-                 already holds it, and a project holds one node of each view",
+                "node `{name}` cannot be of the view type `{}`: node `{}` ({}) of its comp \
+                 already holds it, and a comp holds one node of each view",
                 spec.name, holder.display_name, holder.node_uuid
             )));
         }
@@ -421,4 +427,15 @@ mod tests {
             "{diagnostics:?}"
         );
     }
+}
+
+/// The comp of an open project's root a node named `name_as_given` runs in: the part of its
+/// name before the first `/`, as a comp's node runs under `<comp>/<its own name>`. `None` for a
+/// node of no comp.
+fn the_top_level_comp_a_name_as_given_runs_in(name_as_given: &str) -> Option<&str> {
+    name_as_given
+        .split_once(
+            crate::core::graph::graph_fragment_flattening::GRAPH_FRAGMENT_NODE_PATH_SEPARATOR,
+        )
+        .map(|(comp, _)| comp)
 }

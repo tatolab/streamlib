@@ -5,7 +5,7 @@
 
 Importable as `nodes.shader_effect:ShaderEffect`, which is the name the runtime
 spawns this node's child interpreter with — and the `type` an agent passes to
-`add_node` to put a look into the running stream.
+`add_node` to put a look into the running project.
 
 The host is written once. A look is the `float4 effect(float4 source, int2 at)`
 function its `effect_slang` input carries: the host wraps it in a compute kernel

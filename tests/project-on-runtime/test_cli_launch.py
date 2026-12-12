@@ -5,7 +5,7 @@
 
 The runtime reads each graph document of the project, runs its Python nodes in
 the project's own venv — here a symlink to the suite venv, holding
-`tatolab-sdk` and nothing of the runtime — loads each stream and records it: the local API names it by its stream id, every
+`tatolab-sdk` and nothing of the runtime — loads each comp and records the project: the local API names it by its project id, every
 observation verb reaches it through the one socket, and it runs on once the
 `tatolab` that loaded it has returned or been stopped, until `tatolab close`.
 Starting a project initializes a GPU context, so the module needs a device.
@@ -40,6 +40,7 @@ from conftest import (
     TatolabdUnderTest,
     a_tcp_port_free_on_loopback,
 )
+from local_api_client import each_comp_lifted_into_one_level
 from runtime_process_under_test import ENGINE_STARTED_LOG_LINE
 from project_runs_on_tatolabd import (
     GRAPH_DOCUMENTS_DIRECTORY_NAME,
@@ -374,17 +375,16 @@ def test_every_observation_verb_reaches_a_loaded_project_through_the_local_api_s
         "STATE",
         "NODES",
         "PROJECT",
-        "ASSET",
     ], listed
     assert re.search(
-        rf"^{re.escape(project_id)}\s+main\s+running\s+2\s+", listed, re.MULTILINE
+        rf"^{re.escape(project_id)}\s+app\s+running\s+2\s+", listed, re.MULTILINE
     ), listed
 
     bags_the_source_wrote = 0
     deadline = time.monotonic() + FIRST_BAG_WRITTEN_TIMEOUT_SECONDS
     while bags_the_source_wrote == 0 and time.monotonic() < deadline:
-        graph = json.loads(
-            succeeded(run_tatolab_observation_verb("graph", "--project", project_id))
+        graph = each_comp_lifted_into_one_level(
+            json.loads(succeeded(run_tatolab_observation_verb("graph", "--project", project_id)))
         )
         [source_node] = [
             graph_node
@@ -546,8 +546,8 @@ def test_a_projects_log_holds_every_comp_and_its_failed_syncs_uv_lines_read_by_p
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
 ):
     """`logs` reads a project's one log by its directory: a sync uv refuses lands
-    there with no `project`, and two comps of one project write one
-    `project.jsonl`, each record its stream's, read by stream after `rm` too."""
+    there with no `project`, and the open project its two comps run in writes one
+    `project.jsonl`, each record the project's, read by project after `rm` too."""
     tatolabd = start_tatolabd()
     client = tatolabd.local_api_client()
 
@@ -580,15 +580,16 @@ def test_a_projects_log_holds_every_comp_and_its_failed_syncs_uv_lines_read_by_p
     opened_once_ended = client.project_action_once_ended(opened["action"])
     assert opened_once_ended["state"] == "done", opened_once_ended
     loaded_projects = opened_once_ended["projects"]
-    assert [loaded["state"] for loaded in loaded_projects] == ["running", "running"], loaded_projects
+    assert [loaded["state"] for loaded in loaded_projects] == ["running"], loaded_projects
     running_ids = {loaded["project_id"] for loaded in loaded_projects}
+    assert running_ids == {project_id_of_the_project_in(app_directory)}, loaded_projects
     assert (app_directory / ".tatolab" / "logs" / "project.jsonl").is_file()
     assert not (app_directory / ".streamlib").exists()
 
     every_record = client.call_tool("logs", {"project_directory": project_directory})["records"]
     assert {record.get("project_id") for record in every_record} >= running_ids, every_record
 
-    camera_id = project_id_of_the_project_in(app_directory, "camera")
+    camera_id = project_id_of_the_project_in(app_directory)
     camera_records_while_loaded = client.call_tool(
         "logs", {"project_directory": project_directory, "project_id": camera_id}
     )["records"]
@@ -610,44 +611,41 @@ def test_a_run_takes_in_every_graph_document_and_forgets_a_comp_whose_document_i
     make_tatolab_project: "Callable[..., Path]",
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
 ):
-    """`open` loads every graph document of the project, each its own comp: two
-    run, and one that does not load is failed saying why; a reload once a document
-    is gone unloads and forgets its project."""
+    """`open` runs the project with every graph document it holds as a comp: a comp
+    whose document does not load is left out saying why while the other two run, and
+    a reload once a document is gone runs the project without that comp."""
     app_directory = make_tatolab_project({"comps.py": PROJECT_PY_WITH_TWO_PROJECTS})
     write_a_graph_document(app_directory, "broken", '{"nodes": "not a list"}')
     tatolabd = start_tatolabd()
-
-    def project_id_of(comp_name: str) -> str:
-        return project_id_of_the_project_in(app_directory, comp_name)
+    project_id = project_id_of_the_project_in(app_directory)
 
     project_run = load_the_projects_comp(tatolabd, app_directory)
 
     ended_open = project_run.action_once_ended(timeout=NODE_READY_TIMEOUT_SECONDS)
     assert ended_open["state"] == "done", ended_open
     assert {project["project_id"]: project["state"] for project in ended_open["projects"]} == {
-        project_id_of("camera"): "running",
-        project_id_of("preview"): "running",
-        project_id_of("broken"): "failed",
+        project_id: "running",
     }, ended_open
     assert project_run.stdout_text == (
         f"{ended_open['action']} queued: open of {app_directory.resolve()}\n"
         "  follow it: tatolab logs -f\n"
     ), project_run.stdout_text
-    failed_project = project_run.failed_project()
-    assert failed_project is not None, ended_open
-    assert failed_project[0] == project_id_of("broken"), failed_project
-    assert "`comps/broken.comp.json` does not load" in failed_project[1], failed_project[1]
+    assert project_run.failed_project() is None, ended_open
+    client = tatolabd.local_api_client()
+    [listed] = client.list_open_projects()
+    words_of_the_comps_left_out = " ".join(
+        diagnostic["words"] for diagnostic in listed["condition"]["diagnostics"]
+    )
+    assert "`comps/broken.comp.json` does not load" in words_of_the_comps_left_out, listed
+    comps_it_runs = {placing["name"] for placing in client.graph_as_rendered(project_id)["nodes"]}
+    assert {"camera", "preview"} <= comps_it_runs, comps_it_runs
 
     graph_document_path_of(app_directory, "preview").unlink()
     reload = load_the_projects_comp(tatolabd, app_directory, verb="reload")
     assert reload.action_once_ended(timeout=NODE_READY_TIMEOUT_SECONDS)["state"] == "done"
 
-    states = {
-        listed["project_id"]: listed["state"]
-        for listed in tatolabd.local_api_client().list_open_projects()
-    }
-    assert states == {
-        project_id_of("camera"): "running",
-        project_id_of("broken"): "failed",
-    }, states
+    states = {listed["project_id"]: listed["state"] for listed in client.list_open_projects()}
+    assert states == {project_id: "running"}, states
+    comps_it_runs = {placing["name"] for placing in client.graph_as_rendered(project_id)["nodes"]}
+    assert "camera" in comps_it_runs and "preview" not in comps_it_runs, comps_it_runs
     assert (app_directory / GRAPH_DOCUMENTS_DIRECTORY_NAME / "camera.comp.json").is_file()

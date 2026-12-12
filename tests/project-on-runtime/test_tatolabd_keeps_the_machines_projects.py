@@ -39,6 +39,7 @@ from local_api_client import LocalApiClient
 from project_runs_on_tatolabd import (
     TatolabRunOfAProject,
     project_id_of_the_project_in,
+    write_the_project_file_unless_there,
 )
 from tatolabd_pattern_comp_projects import (
     ALPHA_PROJECT_FUNCTION,
@@ -144,7 +145,11 @@ def write_the_record_run_leaves(
     record = {
         "schema_version": PROJECT_RECORD_SCHEMA_VERSION,
         "project_id": project_id_of_the_project_in(project_directory, comp_name),
-        "location": location_of_the_pattern_project(project_directory.resolve(), comp_name),
+        # An open project is recorded at its project's root, whose asset is the project's own.
+        "location": {
+            **location_of_the_pattern_project(project_directory.resolve(), comp_name),
+            "comp_asset": write_the_project_file_unless_there(project_directory)["project"],
+        },
         "interpreter": str(project_directory / ".venv" / "bin" / "python"),
         "closed": closed,
         "failed_because": None,
@@ -191,11 +196,10 @@ def test_a_closed_project_stays_closed_across_restarts_and_rm_forgets_it(
         "STATE",
         "NODES",
         "PROJECT",
-        "ASSET",
     ]
     assert listed_table.splitlines()[1].split() == [
         alpha_project_id,
-        ALPHA_PROJECT_FUNCTION,
+        project_directory.name,
         "closed",
         "-",
         recorded_project_directory,
@@ -254,7 +258,7 @@ def test_two_projects_comps_run_come_back_after_a_restart_and_close_open_rm_hold
         )
         assert opened["kind"] == "open"
         assert opened["projects"] == [
-            {"project_id": project_id, "display_name": comp_function_name, "state": "running"}
+            {"project_id": project_id, "display_name": project_directory.name, "state": "running"}
         ], opened
     alpha_running = listing_of(alpha_project_id, ALPHA_PROJECT_FUNCTION, "running", alpha_project, PROJECT_COMP_NODE_COUNT)
     bravo_running = listing_of(bravo_project_id, BRAVO_PROJECT_FUNCTION, "running", bravo_project, PROJECT_COMP_NODE_COUNT)
@@ -283,14 +287,14 @@ def test_two_projects_comps_run_come_back_after_a_restart_and_close_open_rm_hold
     assert sorted(table_rows) == [
         [
             alpha_project_id,
-            ALPHA_PROJECT_FUNCTION,
+            alpha_project.name,
             "running",
             str(PROJECT_COMP_NODE_COUNT),
             str(alpha_project),
         ],
         [
             bravo_project_id,
-            BRAVO_PROJECT_FUNCTION,
+            bravo_project.name,
             "running",
             str(PROJECT_COMP_NODE_COUNT),
             str(bravo_project),
@@ -374,7 +378,7 @@ def test_a_project_dev_loaded_runs_on_past_a_ctrl_c_and_a_killed_cli(
     def dev_alpha() -> TatolabRunOrDevOnTheRuntime:
         dev = tatolabd.run_project(TatolabRunOfAProject(working_directory=alpha_project), verb="dev")
         loaded = dev.await_loaded(timeout=PROJECT_RUNNING_TIMEOUT_SECONDS)
-        assert (loaded["project_id"], loaded["display_name"]) == (alpha_project_id, ALPHA_PROJECT_FUNCTION)
+        assert (loaded["project_id"], loaded["display_name"]) == (alpha_project_id, alpha_project.name)
         local_api.await_every_node_running(project=alpha_project_id, timeout=PROJECT_RUNNING_TIMEOUT_SECONDS)
         assert listed_projects_by_id(local_api) == {
             alpha_project_id: alpha_running,

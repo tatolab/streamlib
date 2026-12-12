@@ -105,7 +105,7 @@ def test_a_pooled_function_node_that_overruns_the_pools_frame_interval_three_tim
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
 
-    assert "function node `sleeper` overran its island's 10 ms frame interval" in overrun_line, (
+    assert "sleeper` overran its island's 10 ms frame interval" in overrun_line, (
         overrun_line
     )
     sleeper = next(node for node in graph["nodes"] if node["name"] == "sleeper")
@@ -140,7 +140,7 @@ def test_a_hung_call_in_the_pool_respawns_it_and_the_stateful_node_beside_it_cou
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
 
-    assert "function node `hanger` stalled" in stall_line, stall_line
+    assert "hanger` stalled" in stall_line, stall_line
     counts = [
         count
         for report in tatolabd.marker_payloads("COUNTS_READ")
@@ -155,7 +155,7 @@ def test_a_hung_call_in_the_pool_respawns_it_and_the_stateful_node_beside_it_cou
     hanger = next(node for node in graph["nodes"] if node["name"] == "hanger")
     promotion = hanger["components"]["metrics"]["promoted_out_of_its_readers_islands"]
     assert promotion["promotions"] == 1, promotion
-    assert "function node `hanger` stalled" in promotion["reason"], promotion
+    assert "hanger` stalled" in promotion["reason"], promotion
 
 
 def test_a_function_node_call_that_never_returns_moves_the_node_out_of_its_reader(
@@ -181,7 +181,7 @@ def test_a_function_node_call_that_never_returns_moves_the_node_out_of_its_reade
     tatolabd.await_stderr_containing("promoted out of its islands into a helper process of its own")
     restarted_helper_pid = tatolabd.await_marker("FUNCTION_NODE_SINK_STARTED", occurrence=2)["pid"]
     stall_line_of_the_nodes_own_helper = tatolabd.await_stderr_containing(
-        "[spinner] its helper process (pid="
+        "-spinner] its helper process (pid="
     )
     graph = tatolabd.local_api_client().graph(project_id)
     sink_starts = len(tatolabd.marker_payloads("FUNCTION_NODE_SINK_STARTED"))
@@ -191,7 +191,7 @@ def test_a_function_node_call_that_never_returns_moves_the_node_out_of_its_reade
     assert restarted_helper_pid != first_helper_pid, (
         f"the stalled helper is replaced by a new process:\n{tatolabd.recent_stderr()}"
     )
-    assert "function node `spinner` stalled" in stall_line, (
+    assert "spinner` stalled" in stall_line, (
         f"the stall must name the node whose call never returned: {stall_line}"
     )
     assert "stalled in a function node" in stall_line_of_the_nodes_own_helper, (
@@ -208,7 +208,7 @@ def test_a_function_node_call_that_never_returns_moves_the_node_out_of_its_reade
     promotion = spinner["components"]["metrics"]["promoted_out_of_its_readers_islands"]
     assert promotion["promotions"] == 1, promotion
     assert promotion["after_crashing_the_helper_of"] == "sink", promotion
-    assert "function node `spinner` stalled" in promotion["reason"], promotion
+    assert "spinner` stalled" in promotion["reason"], promotion
     assert not tatolabd.marker_payloads("FUNCTION_NODE_VALUES_READ"), (
         f"no value reaches the reader while the node spins:\n{tatolabd.recent_stderr()}"
     )
@@ -233,7 +233,7 @@ def test_a_function_node_run_as_python_that_crashes_its_reader_moves_out_of_it(
     first_helper_pid = tatolabd.await_marker("FUNCTION_NODE_SINK_STARTED")["pid"]
     tatolabd.await_stderr_containing("promoted out of its islands into a helper process of its own")
     restarted_helper_pid = tatolabd.await_marker("FUNCTION_NODE_SINK_STARTED", occurrence=2)["pid"]
-    tatolabd.await_stderr_containing("[crasher] its helper process (pid=")
+    tatolabd.await_stderr_containing("-crasher] its helper process (pid=")
     graph = tatolabd.local_api_client().graph(project_id)
     sink_starts = len(tatolabd.marker_payloads("FUNCTION_NODE_SINK_STARTED"))
     tatolabd.interrupt()
@@ -250,7 +250,7 @@ def test_a_function_node_run_as_python_that_crashes_its_reader_moves_out_of_it(
     promotion = crasher["components"]["metrics"]["promoted_out_of_its_readers_islands"]
     assert promotion["promotions"] == 1, promotion
     assert promotion["after_crashing_the_helper_of"] == "sink", promotion
-    assert "function node `crasher` crashed its helper process during its call" in promotion["reason"], (
+    assert "crasher` crashed its helper process during its call" in promotion["reason"], (
         promotion
     )
     assert crasher["components"]["ran_compiled"] is False, crasher
@@ -486,7 +486,7 @@ def test_a_helper_that_imported_another_engine_build_is_refused_naming_both_buil
     tatolabd_engine_build_id = handed_engine_build_id_record.read_text()
     assert tatolabd_engine_build_id, "tatolabd handed its helper no engine build id"
     refusal = (
-        "[reportsitsownprocesssource] its helper process died before it finished setting "
+        "reportsitsownprocesssource] its helper process died before it finished setting "
         "up. Its standard error ended with:\n"
         f"[streamlib] this helper imported engine build {tatolabd_engine_build_id}"
     )

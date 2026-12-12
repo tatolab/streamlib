@@ -66,7 +66,7 @@ fn an_empty_project(
             project_directory,
             "main",
         ))
-        .expect("an empty stream loads")
+        .expect("an empty project loads")
 }
 
 fn the_refusal_of(refused: Result<impl std::fmt::Debug, impl std::fmt::Display>) -> String {
@@ -82,18 +82,18 @@ fn connect_refuses_a_float_into_audio_to_tensor() {
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("a runtime constructs");
-    let stream = an_empty_project(&runner, project_directory.path());
-    let source = stream
+    let project = an_empty_project(&runner, project_directory.path());
+    let source = project
         .add_node(NodeSpec::new(float_source, serde_json::json!({})))
         .unwrap();
-    let to_tensor = stream
+    let to_tensor = project
         .add_node(NodeSpec::new(
             AudioToTensor::node_class_import_path(),
             serde_json::json!({}),
         ))
         .unwrap();
 
-    let refusal = the_refusal_of(stream.connect(
+    let refusal = the_refusal_of(project.connect(
         OutputLinkPortRef::new(&source, "value"),
         InputLinkPortRef::new(&to_tensor, "channels"),
     ));
@@ -110,18 +110,18 @@ fn connect_refuses_tensor_to_audio_into_a_float() {
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("a runtime constructs");
-    let stream = an_empty_project(&runner, project_directory.path());
-    let to_audio = stream
+    let project = an_empty_project(&runner, project_directory.path());
+    let to_audio = project
         .add_node(NodeSpec::new(
             TensorToAudio::node_class_import_path(),
             serde_json::json!({}),
         ))
         .unwrap();
-    let sink = stream
+    let sink = project
         .add_node(NodeSpec::new(float_sink, serde_json::json!({})))
         .unwrap();
 
-    let refusal = the_refusal_of(stream.connect(
+    let refusal = the_refusal_of(project.connect(
         OutputLinkPortRef::new(&to_audio, "channels"),
         InputLinkPortRef::new(&sink, "value"),
     ));
@@ -153,14 +153,14 @@ fn the_links_a_saved_graph_loads_with(
     .expect("the saved graph reads");
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
-    let stream = Runner::new()
+    let project = Runner::new()
         .expect("a runtime constructs")
         .load_comp_from_graph_snapshot(
             &saved_graph,
             options_loading_a_comp_of_the_test_project_at(project_directory.path(), "main"),
         )
         .unwrap_or_else(|refusal| panic!("the saved graph does not load: {refusal}"));
-    stream.to_json().expect("the stream renders")["links"]
+    project.to_json().expect("the project renders")["links"]
         .as_array()
         .expect("a render holds links")
         .clone()

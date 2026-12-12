@@ -19,7 +19,7 @@ use tatolab_module_sdk::{
 use crate::error::MoqModuleError;
 use crate::moq_gateway::MoqGatewayThread as MoqGatewayRunningThread;
 use crate::moq_gateway_relay_settings::MoqGatewayRelaySettings;
-use crate::moq_node_ipc::{MoqNodeIpc, MoqStreamServiceNames};
+use crate::moq_node_ipc::{MoqNodeIpc, MoqProjectServiceNames};
 use crate::moq_track_receive::{
     MoqReceivedTrackContent, MoqReceivedTrackOutput, MoqTrackReceiveAsked,
     MoqTrackReceiveThread as MoqTrackReceiveRunningThread,
@@ -37,7 +37,7 @@ const RECEIVE_CONTENT_OUTPUT_PORT: &str = "content";
 
 fn the_ipc_of_the_project(runtime_id: &str, project_id: &str) -> PyResult<MoqNodeIpc> {
     Ok(MoqNodeIpc::open_under_the_runtimes_domain_root(
-        MoqStreamServiceNames::of_the_project(runtime_id, project_id),
+        MoqProjectServiceNames::of_the_project(runtime_id, project_id),
     )?)
 }
 
@@ -101,7 +101,7 @@ impl MoqGatewaySettingsInput {
     }
 }
 
-/// A gateway's native half: the one relay session of its stream's MoQ nodes.
+/// A gateway's native half: the one relay session of its project's MoQ nodes.
 #[pyclass]
 struct MoqGatewayThread {
     gateway: MoqGatewayRunningThread,
@@ -569,7 +569,7 @@ mod tests {
             .unwrap();
         let ipc = MoqNodeIpc::open_under_the_domain_root(
             domain_root.path(),
-            MoqStreamServiceNames::of_the_project("run", "send-rewired-back"),
+            MoqProjectServiceNames::of_the_project("run", "send-rewired-back"),
         )
         .expect("the iceoryx2 node opens");
         let first = the_publisher_taking_over(ipc.clone(), "telemetry").expect("the first opens");

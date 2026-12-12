@@ -23,7 +23,12 @@ def test_a_hub_wired_into_a_spoke_reaches_it_straight_and_through_a_variable(
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
 
+    # The hub runs in the comp its function writes, so a spoke reads it by its path there.
+    hub_as_it_runs = (
+        f"{connection_wire_projects.a_hub_wired_into_one_spoke_and_through_a_variable_into_another.__name__}"
+        f"/{connection_wire_projects.HUB_NAME}"
+    )
     assert reads == {
-        "CONNECTION_REACHED_WIRED": {"hub": connection_wire_projects.HUB_NAME},
-        "CONNECTION_REACHED_VARIABLE": {"hub": connection_wire_projects.HUB_NAME},
+        "CONNECTION_REACHED_WIRED": {"hub": hub_as_it_runs},
+        "CONNECTION_REACHED_VARIABLE": {"hub": hub_as_it_runs},
     }, reads

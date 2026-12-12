@@ -11,6 +11,7 @@
 //! [`Runner::load_comp_from_graph_snapshot`](crate::core::runtime::Runner::load_comp_from_graph_snapshot);
 //! there is no saver, because the render is the export.
 
+mod comps_left_out_for_a_type_not_described;
 mod graph_document_refusals_and_link_end_naming;
 mod graph_only_nodes_as_drawn;
 

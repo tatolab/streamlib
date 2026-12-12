@@ -29,6 +29,6 @@
   <key>LSMinimumSystemVersion</key>
   <string>26.0</string>
   <key>NSSystemExtensionUsageDescription</key>
-  <string>Shows a Tato Studio stream as a camera in any app.</string>
+  <string>Shows a Tato Studio project as a camera in any app.</string>
 </dict>
 </plist>

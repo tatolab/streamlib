@@ -150,7 +150,7 @@ jobs:
         run: |
           /tmp/wheel-check/bin/python -m pytest -v tests/test_third_party_notices.py
 
-      # The MVP sentence on a clean machine: `tatolab new`'s sample stream run on
+      # The MVP sentence on a clean machine: `tatolab new`'s sample project run on
       # the machine's `tatolabd` on the Vulkan driver the lend carries. The
       # runtime takes the machine lock with nothing made by root first.
       # The scaffold depends on the H.264 module, which a user's `uv sync`

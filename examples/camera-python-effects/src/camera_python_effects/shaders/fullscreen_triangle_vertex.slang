@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-// The vertex stage every pass in this stream shares. No vertex buffer is
+// The vertex stage every pass in this project shares. No vertex buffer is
 // reachable from a Python node, so three vertices are fabricated from
 // `SV_VulkanVertexID` and cover the whole viewport:
 //   vertex 0: pos(-1,-1), uv(0,0)   vertex 1: pos(3,-1), uv(2,0)
