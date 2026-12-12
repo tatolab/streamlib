@@ -130,7 +130,7 @@ fn a_project_crashing_the_runtime_twice_is_failed_named_with_its_reason_and_a_ru
     let standard_error = runtime.standard_error();
     assert!(
         standard_error.contains(&format!("the project `{retried_project_id}` failed: "))
-            && standard_error.contains("the engine could not give the stream its GPU context"),
+            && standard_error.contains("the engine could not give the project its GPU context"),
         "the retry did not load the project past its crash to the GPU this runtime was left \
          without:\n{standard_error}"
     );

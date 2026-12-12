@@ -387,7 +387,7 @@ fn a_runtime_started_closing_every_project_loads_none_an_earlier_run_left_open()
         "{standard_error}"
     );
     assert!(
-        standard_error.contains("2 streams an earlier run left open are recorded closed"),
+        standard_error.contains("2 projects an earlier run left open are recorded closed"),
         "{standard_error}"
     );
     assert!(

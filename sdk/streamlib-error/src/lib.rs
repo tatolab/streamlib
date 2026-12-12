@@ -28,9 +28,9 @@ pub enum Error {
     #[error("GPU operation failed: {0}")]
     GpuError(String),
 
-    /// The engine could not give a starting stream what every stream's start
-    /// needs — the GPU context — a refusal no stream owns.
-    #[error("the engine could not give the stream its GPU context: {0}")]
+    /// The engine could not give a starting project what every project's start
+    /// needs — the GPU context — a refusal no project owns.
+    #[error("the engine could not give the project its GPU context: {0}")]
     EngineResourceRefusedAtAProjectsStart(String),
 
     #[error("Shader compilation failed: {0}")]
@@ -165,14 +165,14 @@ pub enum Error {
     #[error(transparent)]
     StreamFactsOfAnotherPinType(#[from] streamlib_node_schema::StreamFactsOfAnotherPinType),
 
-    /// A node named in a stream has no output port of the name given.
+    /// A node named in a project has no output port of the name given.
     #[error(
-        "node `{node}` in project `{stream}` has no output port `{port}`. Its output ports are: \
+        "node `{node}` in project `{project}` has no output port `{port}`. Its output ports are: \
          {output_ports_the_node_has}"
     )]
     NodeInACompHasNoOutputPortNamed {
-        /// The stream that holds the node.
-        stream: String,
+        /// The id of the project that holds the node.
+        project: String,
         /// The node's name.
         node: String,
         /// The output port name as it was given.
@@ -197,17 +197,17 @@ pub enum Error {
 
     /// A comp has no input of the name given: none of its top-level `GraphInput`s declares it.
     #[error(
-        "the stream `{stream}` has no input `{input}`; its inputs are {}, each the port a \
+        "the project `{project}` has no input `{input}`; its inputs are {}, each the port a \
          top-level `GraphInput` of a type that holds a value, a Tensor or Audio declares. To fix: \
          name one of them. To set an input of a node, name the node",
         names_in_backticks_or_none(.inputs_the_project_has)
     )]
     CompHasNoInputNamed {
-        /// The stream.
-        stream: String,
+        /// The project's id.
+        project: String,
         /// The input's name as it was given.
         input: String,
-        /// The stream's inputs, sorted.
+        /// The project's inputs, sorted.
         inputs_the_project_has: Vec<String>,
     },
 

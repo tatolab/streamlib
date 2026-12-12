@@ -151,5 +151,5 @@ pub use projects_loaded_in_this_runtime::project_actions_of_this_runtime::{
     OpenProjectListingState, ProjectReloadAtTheStart, ProjectsToReadOrEdit,
 };
 pub use projects_loaded_in_this_runtime::project_environment::ProjectEnvironment;
-pub use projects_loaded_in_this_runtime::stream_input_declared_by_a_graph_input::TopLevelGraphInputDeclaringAStreamInput;
+pub use projects_loaded_in_this_runtime::project_input_declared_by_a_graph_input::TopLevelGraphInputDeclaringAStreamInput;
 pub use projects_loaded_in_this_runtime::project_location_and_id::ProjectLocation;

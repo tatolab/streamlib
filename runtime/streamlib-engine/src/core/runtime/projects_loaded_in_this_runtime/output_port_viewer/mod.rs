@@ -367,7 +367,7 @@ impl LoadedProjectInThisRuntime {
                 fragment_path_of_names,
                 outputs_it_declares,
             }) => Err(Error::NodeInACompHasNoOutputPortNamed {
-                stream: self.project_id().to_string(),
+                project: self.project_id().to_string(),
                 node: fragment_path_of_names,
                 port: port_name.to_string(),
                 output_ports_the_node_has: port_names_listed_for_a_refusal(
@@ -465,7 +465,7 @@ fn refuse_a_viewer_of_a_port_the_node_does_not_run_or_have(
 ) -> Result<()> {
     if !node.has_output(port_name) {
         return Err(Error::NodeInACompHasNoOutputPortNamed {
-            stream: project_id.to_string(),
+            project: project_id.to_string(),
             node: node.display_name.clone(),
             port: port_name.to_string(),
             output_ports_the_node_has: port_names_listed_for_a_refusal(

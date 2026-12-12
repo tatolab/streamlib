@@ -112,7 +112,7 @@ class InTreeProjectsTest(unittest.TestCase):
 
             self.assertEqual(checked, scratch_projects / "tatolab-compositor")
             self.assertTrue((checked / "python/tatolab/compositor/node.py").is_file())
-            self.assertTrue((checked / "streams/s/main.comp.json").is_file())
+            self.assertTrue((checked / "comps/s/main.comp.json").is_file())
             self.assertFalse((checked / "tests").exists())
             self.assertEqual(json.loads((checked / "tatolab-project.json").read_text())["name"], "tatolab-compositor")
             self.assertFalse((package / "tatolab-project.json").exists())

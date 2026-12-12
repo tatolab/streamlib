@@ -129,7 +129,7 @@ fn the_graph_input_declaring_the_input<'graph>(
         .collect();
     inputs_the_project_has.sort();
     Err(Error::CompHasNoInputNamed {
-        stream: project_id.to_string(),
+        project: project_id.to_string(),
         input: input_name.to_string(),
         inputs_the_project_has,
     })

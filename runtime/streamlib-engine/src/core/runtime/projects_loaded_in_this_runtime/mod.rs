@@ -19,10 +19,10 @@ pub(super) mod output_port_viewer;
 pub(super) mod project_actions_of_this_runtime;
 pub(super) mod project_condition;
 pub(super) mod project_environment;
+pub(super) mod project_input_declared_by_a_graph_input;
 pub(super) mod project_location_and_id;
 pub(super) mod project_step_coordinator;
 pub(super) mod status;
-pub(super) mod stream_input_declared_by_a_graph_input;
 pub(super) mod view_node_output_written_by_a_panel;
 
 #[cfg(test)]

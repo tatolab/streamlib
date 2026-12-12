@@ -275,7 +275,7 @@ def test_a_method_is_refused_as_not_module_level() -> None:
 
     message = str(refusal.value)
     assert "a graph generator is a module-level function" in message
-    assert "`rig_projects:Streams.main`" in message
+    assert "`rig_projects:Projects.main`" in message
 
 
 @pytest.mark.parametrize(

@@ -18,7 +18,7 @@ macro_rules! every_reserved_slot_reader_is_unreachable {
         > {
             Box::pin(async move {
                 Err(::streamlib::sdk::error::Error::Link(format!(
-                    "the stub stream runs no node `{node_id}`, so port `{port_name}` has \
+                    "the stub project runs no node `{node_id}`, so port `{port_name}` has \
                      nothing to view"
                 )))
             })
@@ -44,7 +44,7 @@ macro_rules! every_reserved_slot_reader_is_unreachable {
         {
             Box::pin(async move {
                 Err(::streamlib::sdk::error::Error::Link(format!(
-                    "the stub stream runs no view node `{node_id}`, so its output `{port_name}` \
+                    "the stub project runs no view node `{node_id}`, so its output `{port_name}` \
                      takes no value"
                 )))
             })
@@ -62,7 +62,7 @@ macro_rules! every_reserved_slot_reader_is_unreachable {
         > {
             Box::pin(async move {
                 Err(::streamlib::sdk::error::Error::NodeNotFound(format!(
-                    "the stub stream has no input `{input_name}`; its inputs are none"
+                    "the stub project has no input `{input_name}`; its inputs are none"
                 )))
             })
         }
@@ -456,7 +456,7 @@ pub(crate) fn the_stub_runtime_takes_no_project_action(
 /// [`the_stub_runtimes_description`] that loads one project, the stub:
 /// every call naming it reaches a clone of the stub (whose state is shared
 /// behind `Arc`s); the node catalog is the native registry's,
-/// and its interpreter described nothing; the stub stream's log holds no
+/// and its interpreter described nothing; the stub project's log holds no
 /// record; it lists as running and carries no sample, every project action is refused, and, handed no uv, it locks
 /// no project's requirements.
 ///

@@ -219,7 +219,7 @@ fn a_projects_directory_path_that_is_not_a_directory_is_refused_naming_it() {
     let refusal = run_tatolabd_to_its_refusal(&runtime_unit, &machine_root, &[]);
 
     assert!(
-        refusal.contains("the runtime cannot record streams"),
+        refusal.contains("the runtime cannot record projects"),
         "{refusal}"
     );
     assert!(
