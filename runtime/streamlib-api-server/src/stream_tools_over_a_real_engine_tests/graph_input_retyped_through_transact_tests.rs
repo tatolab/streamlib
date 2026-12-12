@@ -154,7 +154,7 @@ async fn a_linked_graph_input_retyped_with_its_value_cleared_is_refused_naming_t
     )
     .expect_err("a String linked into a Float is refused");
     assert!(refusal.contains("`warmth_base`"), "{refusal}");
-    assert!(refusal.contains("`warmth.gain` (Float)"), "{refusal}");
+    assert!(refusal.contains("`main/warmth.gain` (Float)"), "{refusal}");
     assert!(!refusal.contains("0.1"), "{refusal}");
     let kept = the_node_named(&engine.the_live_graph_of(&stream_id), "warmth_base");
     assert_eq!(

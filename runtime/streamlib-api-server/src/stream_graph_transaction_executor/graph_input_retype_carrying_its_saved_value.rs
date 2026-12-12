@@ -224,38 +224,52 @@ impl StreamGraphTransactionExecutor<'_> {
             &streamlib_project_repository::ProjectRepositoryOneWriterAtATime,
         >,
     ) -> SavedValueRetypesWorkedOutBeforeTheEdit {
-        let retypes: Vec<(&str, Uuid, &str, &Value)> = requests_and_the_stream_id_each_names
-            .iter()
-            .filter_map(|(request, stream_id)| {
-                let (stream, level, node, chosen) = what_a_retype_names(request)?;
-                level
-                    .is_empty()
-                    .then_some((stream_id.as_str(), stream, node, chosen))
-            })
-            .collect();
+        // A retype on a stream's own level, or on a comp's own level, whose document is the
+        // comp's, as the project's root places it.
+        let retypes: Vec<(&str, Uuid, Option<Uuid>, &str, &Value)> =
+            requests_and_the_stream_id_each_names
+                .iter()
+                .filter_map(|(request, stream_id)| {
+                    let (stream, level, node, chosen) = what_a_retype_names(request)?;
+                    match level {
+                        [] => Some((stream_id.as_str(), stream, None, node, chosen)),
+                        [comp] => Some((stream_id.as_str(), stream, Some(*comp), node, chosen)),
+                        _ => None,
+                    }
+                })
+                .collect();
         if retypes.is_empty() {
             return SavedValueRetypesWorkedOutBeforeTheEdit::default();
         }
-        let mut documents: HashMap<&str, Option<StreamGraphDocument>> = HashMap::new();
+        let mut documents: HashMap<(&str, Option<Uuid>), Option<StreamGraphDocument>> =
+            HashMap::new();
         {
             let project_repository_held = project_repository.map(|held| held.lock());
-            for (stream_id, ..) in &retypes {
-                documents.entry(stream_id).or_insert_with(|| {
-                    let stream_operations = self
-                        .operations_on_the_loaded_streams
-                        .runtime_operations_of_the_stream_a_call_names(stream_id)
-                        .ok()?;
-                    self.the_stream_graph_document_as_it_stands(
-                        project_repository_held.as_deref(),
-                        stream_locations.get(*stream_id)?.stream_asset,
-                        stream_operations.as_ref(),
-                    )
-                    .ok()
-                });
+            for (stream_id, _, comp, ..) in &retypes {
+                documents
+                    .entry((stream_id, *comp))
+                    .or_insert_with(|| match comp {
+                        Some(comp) => project_repository_held
+                            .as_deref()?
+                            .stream_graph_document(*comp)
+                            .ok(),
+                        None => {
+                            let stream_operations = self
+                                .operations_on_the_loaded_streams
+                                .runtime_operations_of_the_stream_a_call_names(stream_id)
+                                .ok()?;
+                            self.the_stream_graph_document_as_it_stands(
+                                project_repository_held.as_deref(),
+                                stream_locations.get(*stream_id)?.stream_asset,
+                                stream_operations.as_ref(),
+                            )
+                            .ok()
+                        }
+                    });
             }
         }
         let mut worked_out = SavedValueRetypesWorkedOutBeforeTheEdit::default();
-        for (stream_id, stream, node, chosen) in retypes {
+        for (stream_id, stream, comp, node, chosen) in retypes {
             let Ok(node) = Uuid::parse_str(node) else {
                 continue;
             };
@@ -264,7 +278,7 @@ impl StreamGraphTransactionExecutor<'_> {
                 continue;
             }
             let Some(retype) = documents
-                .get(stream_id)
+                .get(&(stream_id, comp))
                 .and_then(Option::as_ref)
                 .and_then(|document| document.node(node).ok())
                 .and_then(|retyped| the_retype_of_what_a_node_saves(&retyped, true, chosen))
@@ -371,7 +385,7 @@ impl StreamGraphTransactionExecutor<'_> {
             .get(node)
             .copied()
             .or_else(|| Uuid::parse_str(node).ok())?;
-        let retyped = self
+        let reached = self
             .the_level_a_request_reaches(
                 stream_id,
                 level,
@@ -379,12 +393,10 @@ impl StreamGraphTransactionExecutor<'_> {
                 &staged.staged_graph_of_each_stream_not_running,
                 staged.project_repository,
             )
-            .ok()?
-            .the_document_as_drawn()
-            .ok()?
-            .node(node_uuid)
             .ok()?;
-        let retype = the_retype_of_what_a_node_saves(&retyped, level.is_empty(), chosen)?;
+        let retyped = reached.the_document_as_drawn().ok()?.node(node_uuid).ok()?;
+        let retype =
+            the_retype_of_what_a_node_saves(&retyped, reached.runs_as_a_top_level(), chosen)?;
         let what_became_of_it = match staged.saved_value_retypes_worked_out_before_the_edit.of(
             stream,
             node_uuid,

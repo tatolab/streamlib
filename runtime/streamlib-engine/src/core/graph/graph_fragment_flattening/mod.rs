@@ -79,6 +79,9 @@ pub struct GraphFragmentAsDrawn {
     pub fragments_it_holds: Vec<GraphFragmentAsDrawn>,
     /// Each of its own links with an end on a fragment it holds.
     pub links_touching_a_fragment_it_holds: Vec<LinkTouchingAFragmentAsDrawn>,
+    /// Whether an open project's root places it, a comp whose `GraphInput` and `GraphOutput`
+    /// nodes run as a top level's.
+    pub placed_by_a_projects_root: bool,
 }
 
 /// One link of a level with an end on a fragment the level holds, as drawn.
@@ -232,6 +235,7 @@ fn flatten_one_level(
                 interface_as_drawn: GraphInterfaceAsDrawn::default(),
                 fragments_it_holds: inner.fragments,
                 links_touching_a_fragment_it_holds: inner.links_touching_a_fragment,
+                placed_by_a_projects_root: true,
             });
             continue;
         }
@@ -280,6 +284,7 @@ fn flatten_one_level(
             interface_as_drawn: interface.interface_as_drawn,
             fragments_it_holds: inner.fragments,
             links_touching_a_fragment_it_holds: inner.links_touching_a_fragment,
+            placed_by_a_projects_root: false,
         });
     }
 
@@ -445,7 +450,10 @@ impl GraphFragmentAsDrawn {
             return;
         };
         for node in &fragment.nodes {
-            if node.fragment.is_some() || is_a_graph_interface_node_type(node.node_type.as_str()) {
+            if node.fragment.is_some()
+                || (!self.placed_by_a_projects_root
+                    && is_a_graph_interface_node_type(node.node_type.as_str()))
+            {
                 continue;
             }
             names.insert(cast_or_as_written(

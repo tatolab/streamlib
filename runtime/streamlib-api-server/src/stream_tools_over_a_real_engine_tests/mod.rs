@@ -847,6 +847,9 @@ fn each_comp_of_a_project_render_lifted_into_one_level(mut render: Value) -> Val
     }
     render["nodes"] = Value::Array(nodes);
     render["links"] = Value::Array(links);
+    if let Some(render) = render.as_object_mut() {
+        render.remove("project_root");
+    }
     render
 }
 

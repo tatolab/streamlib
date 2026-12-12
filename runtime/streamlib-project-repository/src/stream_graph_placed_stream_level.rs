@@ -38,6 +38,14 @@ impl StreamGraphLevelOfAPlacedStream {
         self.placed_stream_node_of_each_step.is_empty()
     }
 
+    /// Whether the level runs as a top level does, its `GraphInput` and `GraphOutput` nodes
+    /// running rather than resolved away: a stream's own level, or a comp's own level, placed
+    /// by an open project's root.
+    pub fn runs_as_a_top_level(&self) -> bool {
+        self.placed_stream_node_of_each_step.is_empty()
+            || (self.starts_at_a_projects_root && self.placed_stream_node_of_each_step.len() == 1)
+    }
+
     /// The UUID the node or group `own` of the level's document is drawn under in the stream
     /// the path starts from.
     pub fn the_drawn_uuid_of(&self, own: Uuid) -> Uuid {
