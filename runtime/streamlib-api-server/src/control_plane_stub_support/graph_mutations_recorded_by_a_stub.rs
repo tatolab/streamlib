@@ -97,6 +97,12 @@ macro_rules! graph_mutation_ops_record_the_call {
         ) -> ::std::vec::Vec<::streamlib::sdk::error::Result<::streamlib::sdk::runtime::WhatALiveConnectMakesOfALink>> {
             links.iter().map(|_| Ok(::streamlib::sdk::runtime::WhatALiveConnectMakesOfALink::Makes(None))).collect()
         }
+        fn the_live_graph_takes_the_operation_only_as_drawn(
+            &self,
+            _graph_operation: &::streamlib_project_repository::StreamGraphOperation,
+        ) -> bool {
+            false
+        }
         fn the_name_a_node_added_with_none_takes(
             &self,
             node_type: &str,

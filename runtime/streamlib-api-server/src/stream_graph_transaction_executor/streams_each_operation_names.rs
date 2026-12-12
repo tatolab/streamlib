@@ -56,22 +56,15 @@ pub(super) fn the_stream_each_operation_names(
     operations
         .into_iter()
         .enumerate()
-        .map(
-            |(operation_index, operation)| match streams.the_stream_named(operation.stream()) {
-                Ok((stream_asset, stream_id)) => {
+        .map(|(operation_index, operation)| {
+            match streams.the_stream_or_the_comp_named(operation.stream()) {
+                Ok((stream_asset, stream_id, None)) => {
                     Ok((operation.map_stream(|_| stream_asset), stream_id))
                 }
-                Err(_)
-                    if let GraphEditStream::StreamAsset(comp) = operation.stream()
-                        && let Some((project, stream_id)) =
-                            streams.the_open_project_placing_the_comp(*comp) =>
-                {
-                    let comp = *comp;
-                    Ok((
-                        operation.map_stream(|_| project).under_the_placement(comp),
-                        stream_id,
-                    ))
-                }
+                Ok((project, stream_id, Some(comp))) => Ok((
+                    operation.map_stream(|_| project).under_the_placement(comp),
+                    stream_id,
+                )),
                 Err(runtime_words) => Err(GraphTransactionRefusal::of_the_operation(
                     operation_index,
                     what_a_graph_action_names(&operation),
@@ -80,8 +73,8 @@ pub(super) fn the_stream_each_operation_names(
                         runtime_words,
                     ),
                 )),
-            },
-        )
+            }
+        })
         .collect()
 }
 
@@ -129,6 +122,24 @@ impl<'listed> StreamsTheRuntimeHolds<'listed> {
             .any(|comp_document| comp_document.stream_asset(location.project) == comp)
             .then(|| (location.project, listing.stream_id.clone()))
         })
+    }
+
+    /// The stream `stream` names, as [`Self::the_stream_named`] finds it, with no comp; or else,
+    /// for the asset of a comp an open project places at its top level, the project's asset and
+    /// the id it runs under, with the comp.
+    pub(crate) fn the_stream_or_the_comp_named(
+        &self,
+        stream: &GraphEditStream,
+    ) -> Result<(Uuid, String, Option<Uuid>), String> {
+        self.the_stream_named(stream)
+            .map(|(stream_asset, stream_id)| (stream_asset, stream_id, None))
+            .or_else(|runtime_words| match stream {
+                GraphEditStream::StreamAsset(comp) => self
+                    .the_open_project_placing_the_comp(*comp)
+                    .map(|(project, stream_id)| (project, stream_id, Some(*comp)))
+                    .ok_or(runtime_words),
+                GraphEditStream::StreamId(_) => Err(runtime_words),
+            })
     }
 
     /// Where the stream listed under the stream id `stream_id` lives, when it is listed with a

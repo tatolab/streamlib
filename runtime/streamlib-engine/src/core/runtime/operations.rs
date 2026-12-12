@@ -257,6 +257,13 @@ pub trait RuntimeOperations: Send + Sync {
         links: &[streamlib_project_repository::StreamGraphDocumentLink],
     ) -> Vec<Result<WhatALiveConnectMakesOfALink>>;
 
+    /// Whether this stream's live graph takes `graph_operation` only by drawing it first, its
+    /// live graph then reconciled to the graph as drawn, rather than straight from the operation.
+    fn the_live_graph_takes_the_operation_only_as_drawn(
+        &self,
+        graph_operation: &streamlib_project_repository::StreamGraphOperation,
+    ) -> bool;
+
     /// The name a node of type `node_type` added with none takes at a level whose nodes are
     /// named `names_at_the_level`, as this stream resolves the type.
     fn the_name_a_node_added_with_none_takes(

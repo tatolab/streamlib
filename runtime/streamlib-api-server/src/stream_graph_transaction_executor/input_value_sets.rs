@@ -21,6 +21,9 @@ pub(super) struct WhatTheTransactionHasStaged<'transaction> {
     pub(super) streams: BTreeMap<String, StreamATransactionEdits>,
     pub(super) staged_graph_of_each_stream_not_running: BTreeMap<Uuid, StreamGraphDocument>,
     pub(super) streams_taking_their_edits_through_their_staged_graph: BTreeSet<String>,
+    /// The comps, of an open project running them, whose own level takes each later edit of the
+    /// transaction through its staged document, by the comp's asset.
+    pub(super) comps_taking_their_edits_through_their_staged_document: BTreeSet<Uuid>,
     pub(super) project_repository: Option<&'transaction ProjectRepository>,
     pub(super) node_by_label: HashMap<String, Uuid>,
     pub(super) what_the_answer_names_of_each_added_node:
@@ -215,12 +218,7 @@ pub(super) fn the_value_a_running_node_holds_on_the_input(
     node: Uuid,
     input: &str,
 ) -> ValueARunningInputHolds {
-    let Some(rendered_node) = rendered_graph["nodes"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|rendered| rendered["id"] == node.to_string())
-    else {
+    let Some(rendered_node) = the_rendered_node_at_any_level(rendered_graph, node) else {
         return ValueARunningInputHolds {
             saved: None,
             live: None,
@@ -236,6 +234,17 @@ pub(super) fn the_value_a_running_node_holds_on_the_input(
             .find(|port| port["name"] == input && port["value_comes_from"] == "live")
             .and_then(|port| not_null(&port["value"])),
     }
+}
+
+/// The node `node` of the rendered level `level`, or of a fragment it renders at any depth, as
+/// rendered.
+pub(super) fn the_rendered_node_at_any_level(level: &Value, node: Uuid) -> Option<&Value> {
+    level["nodes"].as_array()?.iter().find_map(|rendered| {
+        if rendered["id"].as_str() == Some(node.to_string().as_str()) {
+            return Some(rendered);
+        }
+        the_rendered_node_at_any_level(&rendered["fragment"], node)
+    })
 }
 
 /// The set of `value` on input `input` of `set_on`, or on its member `member` when one is named,

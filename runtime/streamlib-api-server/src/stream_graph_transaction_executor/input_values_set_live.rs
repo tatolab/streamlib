@@ -252,12 +252,7 @@ impl StreamGraphTransactionExecutor<'_> {
 /// any fragment a node of it holds: a render names each node a placement holds under the UUID
 /// it runs under.
 fn the_node_at_any_level_of(level: &Value, node: Uuid) -> Option<StreamGraphDocumentNode> {
-    level["nodes"].as_array()?.iter().find_map(|rendered| {
-        if rendered["id"].as_str() == Some(node.to_string().as_str()) {
-            return serde_json::from_value(rendered.clone()).ok();
-        }
-        the_node_at_any_level_of(&rendered["fragment"], node)
-    })
+    serde_json::from_value(the_rendered_node_at_any_level(level, node)?.clone()).ok()
 }
 
 /// The value a live set on an input, or on its member `member` when one is named, replaced: the

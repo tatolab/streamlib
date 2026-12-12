@@ -97,11 +97,11 @@ async fn a_stream_holding_a_sweep_and_a_warmth(
 #[tokio::test(flavor = "multi_thread")]
 async fn a_link_only_a_projects_conversion_bridges_is_refused_naming_it_with_the_call_placing_it() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
-    let (stream_id, project, sweep, warmth) = a_stream_holding_a_sweep_and_a_warmth(&engine).await;
+    let (_, project, sweep, warmth) = a_stream_holding_a_sweep_and_a_warmth(&engine).await;
 
     engine
         .the_call_placing_the_conversion_a_refused_link_names(
-            &stream_id,
+            &project.stream_asset_of("main").to_string(),
             &json!({
                 "stream": project.stream_asset_of("main"),
                 "source": { "node": sweep, "port": "result" },

@@ -31,17 +31,22 @@ pub(super) fn the_links_an_operation_makes(
 }
 
 impl StreamGraphTransactionExecutor<'_> {
-    /// The answer of `applied_before`, the transaction of the project `project` an action sent
+    /// The answer of `applied_before`, the transaction of the project `project_repository` holds an action sent
     /// again under its key first applied: each edit of a loaded stream under its stream id, each
     /// input value set that a link overrode, each node a `connect` inserted on its link, and why
     /// each link made without being judged was, as its first answer named them.
     pub(super) fn the_answer_of_a_graph_transaction_applied_before(
         &self,
-        project: Uuid,
+        project_repository: &ProjectRepository,
         applied_before: AppliedProjectTransaction,
     ) -> GraphTransactionToolResult {
-        let stream_id_of_each_stream_asset =
-            self.the_stream_id_of_each_loaded_stream_asset(project);
+        let project = project_repository.project_file().project;
+        let stream_id_of_each_stream_asset = self
+            .the_stream_id_running_each_comp_and_each_loaded_stream_asset(
+                project,
+                &self.the_stream_id_of_each_loaded_stream_asset(project),
+                project_repository,
+            );
         let stream_id_of = |stream: Uuid| {
             stream_id_of_each_stream_asset
                 .get(&stream)
@@ -242,11 +247,15 @@ struct HowTheGraphReadsALink {
     marks: PinLinkMarksOnTheWire,
 }
 
-/// What the `graph` render `graph_render` says of `link`, whose ends it names by node name.
+/// What the `graph` render `graph_render` says of `link`, read at the level of it holding both
+/// its ends, which names them by node name.
 fn how_the_graph_reads_the_link(
     graph_render: &Value,
     link: &StreamGraphDocumentLink,
 ) -> HowTheGraphReadsALink {
+    let Some(graph_render) = the_rendered_level_holding_both_ends(graph_render, link) else {
+        return HowTheGraphReadsALink::default();
+    };
     let node_name_of = |node: Uuid| {
         graph_render["nodes"]
             .as_array()
@@ -290,4 +299,24 @@ fn how_the_graph_reads_the_link(
         error_reason: text_at("error_reason"),
         marks,
     }
+}
+
+/// The level of `level`, a render, that holds both ends of `link`: `level` itself, or a
+/// fragment it renders at any depth, a comp's among them.
+fn the_rendered_level_holding_both_ends<'rendered>(
+    level: &'rendered Value,
+    link: &StreamGraphDocumentLink,
+) -> Option<&'rendered Value> {
+    let nodes = level["nodes"].as_array()?;
+    let holds = |node: Uuid| {
+        nodes
+            .iter()
+            .any(|rendered| rendered["id"].as_str() == Some(node.to_string().as_str()))
+    };
+    if holds(link.source.node) && holds(link.target.node) {
+        return Some(level);
+    }
+    nodes
+        .iter()
+        .find_map(|rendered| the_rendered_level_holding_both_ends(&rendered["fragment"], link))
 }

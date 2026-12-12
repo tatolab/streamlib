@@ -219,7 +219,7 @@ impl LoadedStreamInThisRuntime {
     /// places, takes out or changes a `GraphInput` or `GraphOutput`, whose interface the graph as
     /// drawn declares and `graph` renders from. A link to a running interface node is the live
     /// graph's own, and `graph` renders it from there.
-    fn the_operation_is_drawn_before_the_live_graph_takes_it(
+    pub(crate) fn the_operation_is_drawn_before_the_live_graph_takes_it(
         &self,
         graph_operation: &StreamGraphOperation,
     ) -> bool {

@@ -499,11 +499,6 @@ impl Graph {
         self.project_root
     }
 
-    /// Every node of this graph.
-    pub fn nodes(&self) -> impl Iterator<Item = &GraphNode> {
-        self.digraph.node_weights()
-    }
-
     /// Record whether this graph is an open project's, whose root places each of its comps.
     pub fn set_project_root(&mut self, project_root: bool) {
         self.project_root = project_root;

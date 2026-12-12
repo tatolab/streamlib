@@ -73,17 +73,27 @@ pub struct RunningNodeOfAComp {
 }
 
 impl RunningNodeOfAComp {
-    /// The comp and own name a running node's name, `<comp>/<name>`, gives it; `None` for a
-    /// name holding no comp, and for one of a node inside a fragment the comp holds.
-    pub fn of_the_running_name(running_name: &str) -> Option<Self> {
-        let (comp, own_name) = running_name.split_once(GRAPH_FRAGMENT_NODE_PATH_SEPARATOR)?;
-        if own_name.contains(GRAPH_FRAGMENT_NODE_PATH_SEPARATOR) {
-            return None;
-        }
-        Some(Self {
-            comp: comp.to_owned(),
-            own_name: own_name.to_owned(),
-        })
+    /// The comp of `comps`, by the names the root places them under, that the running node
+    /// named `running_name_cast` runs in, and its own name there: a comp's node runs under the
+    /// cast of `<comp>/<name>`, the longest comp it starts with taken. `None` for a node of no
+    /// comp.
+    pub fn of_the_running_name_cast(
+        running_name_cast: &str,
+        comps: &HashSet<&str>,
+    ) -> Option<Self> {
+        comps
+            .iter()
+            .filter_map(|comp| {
+                let comp_cast = cast_exposed_name_to_url_safe(comp).ok()?;
+                let own_name = running_name_cast
+                    .strip_prefix(comp_cast.as_ref())?
+                    .strip_prefix(super::EXPOSED_NAME_REPLACEMENT_CHARACTER)?;
+                (!own_name.is_empty()).then(|| Self {
+                    comp: (*comp).to_owned(),
+                    own_name: own_name.to_owned(),
+                })
+            })
+            .max_by_key(|running| running.comp.len())
     }
 }
 
@@ -828,7 +838,8 @@ impl GraphFragmentsAsDrawn {
     }
 
     /// The path of names of the fragment holding the running node whose cast name is
-    /// `node_name_cast`, if a fragment holds it.
+    /// `node_name_cast`, if a fragment holds it: a comp an open project's root places holds none
+    /// of its own nodes read-only, and its nodes are edited one by one.
     pub fn fragment_holding_the_running_node(&self, node_name_cast: &str) -> Option<&str> {
         fn find_in<'drawn>(
             fragments: &'drawn [GraphFragmentAsDrawn],
@@ -837,6 +848,9 @@ impl GraphFragmentsAsDrawn {
             for fragment in fragments {
                 if let Some(holder) = find_in(&fragment.fragments_it_holds, node_name_cast) {
                     return Some(holder);
+                }
+                if fragment.placed_by_a_projects_root {
+                    continue;
                 }
                 let mut names = HashSet::new();
                 fragment.running_node_names_cast(&mut names);
@@ -874,19 +888,10 @@ impl GraphFragmentsAsDrawn {
 
     /// Render each fragment into `graph_response`, a render of the graph the runtime runs: its
     /// nodes and every link with an end on one taken out, and the fragment put back where it
-    /// was drawn as one container holding them, with each drawn link to it.
+    /// was drawn as one container holding them, with each drawn link to it. A comp an open
+    /// project's root places holds every node running in it: the ones an edit added live among
+    /// them, and none an edit took out.
     pub fn render_into(&self, graph_response: &mut GraphResponse) {
-        self.render_into_with_each_comps_running_nodes(graph_response, &HashMap::new());
-    }
-
-    /// [`Self::render_into`], each comp an open project's root places holding every running
-    /// node `comp_of_each_running_node` places in it, by its cast name, beside the name it
-    /// has in the comp: the ones an edit added live among them, and none an edit took out.
-    pub fn render_into_with_each_comps_running_nodes(
-        &self,
-        graph_response: &mut GraphResponse,
-        comp_of_each_running_node: &HashMap<String, RunningNodeOfAComp>,
-    ) {
         if self.fragments.is_empty() {
             return;
         }
@@ -900,12 +905,15 @@ impl GraphFragmentsAsDrawn {
             .filter(|fragment| fragment.placed_by_a_projects_root)
             .map(|fragment| fragment.path_of_names.as_str())
             .collect();
-        running_node_names_cast.extend(
-            comp_of_each_running_node
-                .iter()
-                .filter(|(_, running)| comps_placed.contains(running.comp.as_str()))
-                .map(|(cast_name, _)| cast_name.clone()),
-        );
+        let comp_of_each_running_node: HashMap<String, RunningNodeOfAComp> = graph_response
+            .nodes
+            .iter()
+            .filter_map(|node| {
+                RunningNodeOfAComp::of_the_running_name_cast(&node.name, &comps_placed)
+                    .map(|running| (node.name.clone(), running))
+            })
+            .collect();
+        running_node_names_cast.extend(comp_of_each_running_node.keys().cloned());
         let mut running_nodes_by_cast_name = HashMap::new();
         graph_response.nodes.retain(|node| {
             if running_node_names_cast.contains(&node.name) {
@@ -932,7 +940,7 @@ impl GraphFragmentsAsDrawn {
                     &mut container,
                     &mut running_nodes_by_cast_name,
                     &running_links,
-                    comp_of_each_running_node,
+                    &comp_of_each_running_node,
                 );
             }
             let position = fragment

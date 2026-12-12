@@ -555,7 +555,7 @@ impl StreamGraphTransactionExecutor<'_> {
             .the_transaction_applied_under_a_key_the_caller_sent(idempotency_key)?
             .map(|applied_before| {
                 self.the_answer_of_a_graph_transaction_applied_before(
-                    project_repository_held.project_file().project,
+                    &project_repository_held,
                     applied_before,
                 )
             }))
@@ -615,7 +615,7 @@ impl StreamGraphTransactionExecutor<'_> {
                 .the_transaction_applied_under_a_key_the_caller_sent(idempotency_key)?
         {
             return Ok(self.the_answer_of_a_graph_transaction_applied_before(
-                project_repository_held.project_file().project,
+                project_repository_held,
                 applied_before,
             ));
         }

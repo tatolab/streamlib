@@ -167,6 +167,12 @@ macro_rules! graph_mutation_ops_are_unreachable {
         ) -> ::std::vec::Vec<::streamlib::sdk::error::Result<::streamlib::sdk::runtime::WhatALiveConnectMakesOfALink>> {
             unreachable!(concat!("the control plane serves no graph edit ", $surface))
         }
+        fn the_live_graph_takes_the_operation_only_as_drawn(
+            &self,
+            _graph_operation: &::streamlib_project_repository::StreamGraphOperation,
+        ) -> bool {
+            unreachable!(concat!("the control plane serves no graph edit ", $surface))
+        }
         fn the_name_a_node_added_with_none_takes(
             &self,
             _node_type: &str,

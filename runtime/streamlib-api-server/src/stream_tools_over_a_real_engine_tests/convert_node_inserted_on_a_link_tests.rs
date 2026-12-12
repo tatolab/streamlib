@@ -255,10 +255,10 @@ async fn a_convert_node_a_refused_transaction_inserted_is_taken_back_with_its_li
         .the_answer_or_the_refusal_of(
             "transact",
             json!({ "operations": [
-                { "operation": "connect", "stream": stream_id,
+                { "operation": "connect", "stream": project.stream_asset_of("main"),
                   "source": { "node": CAMERA_NODE_UUID, "port": "video" },
                   "target": { "node": MODEL_NODE_UUID, "port": "tensor" } },
-                { "operation": "connect", "stream": stream_id,
+                { "operation": "connect", "stream": project.stream_asset_of("main"),
                   "source": { "node": CAMERA_NODE_UUID, "port": "video" },
                   "target": { "node": MODEL_NODE_UUID, "port": "nv12_video" } },
             ], "author": an_agent_named("alice") }),
@@ -542,12 +542,12 @@ async fn a_connected_link_says_when_it_converts_for_free() {
 async fn a_link_only_a_module_conversion_bridges_is_refused_with_the_call_that_places_it() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_a_camera_and_a_model();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let module_conversion = ConvertNodeTestModuleGateToAudio::node_class_import_path();
 
     let params = engine
         .the_call_placing_the_conversion_a_refused_link_names(
-            &stream_id,
+            &project.stream_asset_of("main").to_string(),
             &camera_into_model(project.stream_asset_of("main"), "gate", "audio"),
             ConversionToPlace {
                 node_type: module_conversion.as_str(),
@@ -576,16 +576,16 @@ async fn a_link_only_a_module_conversion_bridges_is_refused_with_the_call_that_p
 async fn a_link_from_a_node_the_same_transact_adds_is_refused_suggesting_no_call() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_a_camera_and_a_model();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    engine.a_stream_loaded_from_its_graph_document(&project, "main");
 
     let refusal = engine
         .the_answer_or_the_refusal_of(
             "transact",
             json!({ "operations": [
-                { "operation": "add_node", "stream": stream_id,
+                { "operation": "add_node", "stream": project.stream_asset_of("main"),
                   "type": ConvertNodeTestEnd::node_class_import_path().as_str(),
                   "as": "conversion" },
-                { "operation": "connect", "stream": stream_id,
+                { "operation": "connect", "stream": project.stream_asset_of("main"),
                   "source": { "node": "conversion", "port": "gate" },
                   "target": { "node": MODEL_NODE_UUID, "port": "audio" } },
             ], "author": an_agent_named("alice") }),
@@ -705,7 +705,7 @@ async fn a_link_needing_a_convert_node_on_a_stream_taking_its_edits_later_is_ref
 async fn a_link_needing_a_convert_node_inside_a_placed_stream_is_refused() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_a_camera_and_a_model();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream_asset = project.stream_asset_of("main");
     let collapsed = engine
         .the_answer_or_the_refusal_of(
@@ -774,12 +774,12 @@ async fn a_link_needing_a_convert_node_inside_a_placed_stream_is_refused() {
     assert_eq!(
         Value::Object(params),
         json!({ "operations": [
-            { "operation": "add_node", "stream": stream_id, "level": [subgraph],
+            { "operation": "add_node", "stream": stream_asset, "level": [subgraph],
               "type": module_conversion.as_str(), "as": "conversion" },
-            { "operation": "connect", "stream": stream_id, "level": [subgraph],
+            { "operation": "connect", "stream": stream_asset, "level": [subgraph],
               "source": { "node": camera_drawn, "port": "gate" },
               "target": { "node": "conversion", "port": "gate" } },
-            { "operation": "connect", "stream": stream_id, "level": [subgraph],
+            { "operation": "connect", "stream": stream_asset, "level": [subgraph],
               "source": { "node": "conversion", "port": "audio" },
               "target": { "node": model_drawn, "port": "audio" } },
         ]})

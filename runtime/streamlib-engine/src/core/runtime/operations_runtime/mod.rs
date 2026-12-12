@@ -610,6 +610,13 @@ impl RuntimeOperations for LoadedStreamInThisRuntime {
         )
     }
 
+    fn the_live_graph_takes_the_operation_only_as_drawn(
+        &self,
+        graph_operation: &streamlib_project_repository::StreamGraphOperation,
+    ) -> bool {
+        self.the_operation_is_drawn_before_the_live_graph_takes_it(graph_operation)
+    }
+
     fn the_name_a_node_added_with_none_takes(
         &self,
         node_type: &str,

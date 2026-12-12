@@ -256,6 +256,27 @@ impl StreamGraphOperation {
         }
     }
 
+    /// The operation with each node name it holds, an added or taken out node's and both of a
+    /// rename's, as `name_as` gives it.
+    pub fn with_each_node_name_as(self, name_as: impl Fn(&str) -> String) -> Self {
+        match self {
+            Self::AddNode { mut node, links } => {
+                node.name = name_as(&node.name);
+                Self::AddNode { node, links }
+            }
+            Self::RemoveNode { mut node, links } => {
+                node.name = name_as(&node.name);
+                Self::RemoveNode { node, links }
+            }
+            Self::RenameNode { node, from, to } => Self::RenameNode {
+                node,
+                from: name_as(&from),
+                to: name_as(&to),
+            },
+            other => other,
+        }
+    }
+
     /// The node the operation acts on; none for an operation on a labeled group.
     pub fn node(&self) -> Option<Uuid> {
         match self {

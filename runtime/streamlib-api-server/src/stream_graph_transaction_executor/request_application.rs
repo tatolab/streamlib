@@ -6,6 +6,9 @@ use super::live_application_and_reversal::{
 };
 use super::placements_reconciled_in_the_batch::PlacementsReconciledInTheirBatches;
 use super::*;
+use streamlib::sdk::graph::graph_fragment_flattening::{
+    GRAPH_FRAGMENT_NODE_PATH_SEPARATOR, RunningNodeOfAComp,
+};
 use streamlib::sdk::graph::input_values::InputValueToSetLive;
 
 /// The requests of one transaction, each with the stream id it names, and what becomes of each
@@ -179,6 +182,7 @@ impl StreamGraphTransactionExecutor<'_> {
             streams,
             staged_graph_of_each_stream_not_running,
             streams_taking_their_edits_through_their_staged_graph: BTreeSet::new(),
+            comps_taking_their_edits_through_their_staged_document: BTreeSet::new(),
             project_repository: project_repository_held.as_deref(),
             node_by_label: HashMap::new(),
             what_the_answer_names_of_each_added_node: HashMap::new(),
@@ -200,10 +204,21 @@ impl StreamGraphTransactionExecutor<'_> {
             .into_iter()
             .enumerate()
         {
+            // An edit inside a comp of the open project running it is named, to its caller, by
+            // the comp's asset and the level inside the comp.
+            let runs_an_open_project = staged.streams.get(&stream_id).is_some_and(|held| {
+                held.stream_location.stream_asset == held.stream_location.project
+            });
+            let (stream_as_named, level_as_named) = match request.level().split_first() {
+                Some((comp, level_inside_the_comp)) if runs_an_open_project => {
+                    (comp.to_string(), level_inside_the_comp)
+                }
+                _ => (stream_id.clone(), request.level()),
+            };
             let what_the_request_names =
                 what_a_graph_action_names(&request).made_in(WhereAnOperationEdits {
-                    stream_id: &stream_id,
-                    level: request.level(),
+                    stream_id: &stream_as_named,
+                    level: level_as_named,
                     level_holds_both_link_ends: self
                         .the_level_holds_both_ends_of_the_link_the_request_names(
                             &request, &stream_id, &staged,
@@ -438,6 +453,7 @@ impl StreamGraphTransactionExecutor<'_> {
             streams,
             staged_graph_of_each_stream_not_running,
             streams_taking_their_edits_through_their_staged_graph,
+            comps_taking_their_edits_through_their_staged_document,
             project_repository,
             node_by_label,
             what_the_answer_names_of_each_added_node,
@@ -456,7 +472,6 @@ impl StreamGraphTransactionExecutor<'_> {
             .get(stream_id)
             .ok_or_else(|| format!("stream `{stream_id}` is not loaded"))?;
         let stream_operations = Arc::clone(&stream.stream_operations);
-        let stream_asset = stream.stream_location.stream_asset;
         let reached = self.the_level_a_request_reaches(
             stream_id,
             &level,
@@ -465,6 +480,17 @@ impl StreamGraphTransactionExecutor<'_> {
             project_repository,
         )?;
         let level_as_drawn = reached.the_document_as_drawn()?;
+        // A comp's own level, placed by the open project's root, runs in the project's live
+        // graph, each of its nodes named there under the comp's placement.
+        let name_of_the_comp_running_the_level =
+            if reached.runs_as_a_top_level() && !reached.is_the_streams_own_level() {
+                let placement = *level
+                    .first()
+                    .ok_or("a comp's own level is reached through its placement")?;
+                Some(stream.staged_graph.node(placement)?.name)
+            } else {
+                None
+            };
         let request = the_request_under_the_current_port_names(
             request,
             &level_as_drawn,
@@ -528,7 +554,10 @@ impl StreamGraphTransactionExecutor<'_> {
             Ok(the_function_nodes_of_the_render(&rendered_graph))
         };
         let the_stream_takes_its_edits_through_its_staged_graph =
-            streams_taking_their_edits_through_their_staged_graph.contains(stream_id);
+            streams_taking_their_edits_through_their_staged_graph.contains(stream_id)
+                || (name_of_the_comp_running_the_level.is_some()
+                    && comps_taking_their_edits_through_their_staged_document
+                        .contains(&reached.stream));
         // A comp's own level runs as a top level does, so a link there is judged, and bridged
         // by a convert node, as one on a stream's own level is.
         let judged_by_node_types_before_commit = if !reached.runs_as_a_top_level() {
@@ -612,12 +641,15 @@ impl StreamGraphTransactionExecutor<'_> {
             }
             _ => None,
         };
-        let made_on_the_running_stream_now = reached.is_the_streams_own_level()
+        let made_on_the_running_stream_now = (reached.is_the_streams_own_level()
+            || (name_of_the_comp_running_the_level.is_some()
+                && !stream_operations
+                    .the_live_graph_takes_the_operation_only_as_drawn(&edit_as_drawn)))
             && !edit_as_drawn.reaches_a_running_stream_only_through_its_staged_graph()
-            && !streams_taking_their_edits_through_their_staged_graph.contains(stream_id);
+            && !the_stream_takes_its_edits_through_its_staged_graph;
         if let StreamGraphOperation::AddNode { node, .. } = &mut edit_as_drawn
             && node.name.is_empty()
-            && !made_on_the_running_stream_now
+            && !(made_on_the_running_stream_now && reached.is_the_streams_own_level())
         {
             let names_at_the_level: std::collections::HashSet<String> = level_as_drawn
                 .nodes()
@@ -647,10 +679,17 @@ impl StreamGraphTransactionExecutor<'_> {
                 }
                 _ => None,
             };
+            let path_of_the_comp = name_of_the_comp_running_the_level
+                .as_deref()
+                .map(|comp| format!("{comp}{GRAPH_FRAGMENT_NODE_PATH_SEPARATOR}"));
+            let edit_as_run = match &path_of_the_comp {
+                Some(path) => edit_as_drawn.with_each_node_name_as(|name| format!("{path}{name}")),
+                None => edit_as_drawn,
+            };
             let graph_edit_batch = the_open_batch_of(streams, stream_id)?;
             let applied = self
                 .async_runtime
-                .block_on(graph_edit_batch.apply_a_stream_graph_operation_live(edit_as_drawn))?;
+                .block_on(graph_edit_batch.apply_a_stream_graph_operation_live(edit_as_run))?;
             let applied_on_the_running_stream = match (&applied, value_the_running_input_held) {
                 (
                     StreamGraphOperation::SetNodeInputValue {
@@ -682,11 +721,37 @@ impl StreamGraphTransactionExecutor<'_> {
                 },
                 _ => OneOperationAppliedLive::replacing_no_live_value(applied.clone()),
             };
-            let staged = streams
-                .get_mut(stream_id)
-                .ok_or_else(|| format!("stream `{stream_id}` is not loaded"))?
-                .staged_graph
-                .apply(&applied);
+            // The engine answers a node's name as it was given, or cast as it runs.
+            let applied = match (
+                &path_of_the_comp,
+                name_of_the_comp_running_the_level.as_deref(),
+            ) {
+                (Some(path), Some(comp)) => applied.with_each_node_name_as(|name| {
+                    name.strip_prefix(path.as_str())
+                        .map(str::to_owned)
+                        .or_else(|| {
+                            RunningNodeOfAComp::of_the_running_name_cast(
+                                name,
+                                &std::collections::HashSet::from([comp]),
+                            )
+                            .map(|running| running.own_name)
+                        })
+                        .unwrap_or_else(|| name.to_owned())
+                }),
+                _ => applied,
+            };
+            let staged = if reached.is_the_streams_own_level() {
+                streams
+                    .get_mut(stream_id)
+                    .ok_or_else(|| format!("stream `{stream_id}` is not loaded"))?
+                    .staged_graph
+                    .apply(&applied)
+            } else {
+                let mut comp_document = reached.document.clone();
+                comp_document.apply(&applied).map(|()| {
+                    staged_graph_of_each_stream_not_running.insert(reached.stream, comp_document);
+                })
+            };
             if let Err(why) = staged {
                 self.reverse_one_operation_applied_live(
                     stream_id,
@@ -709,7 +774,7 @@ impl StreamGraphTransactionExecutor<'_> {
             );
             project_operations.push(ProjectOperation::StreamGraph(
                 StreamGraphOperationOnAStream {
-                    stream: stream_asset,
+                    stream: reached.stream,
                     graph_operation: applied.clone(),
                 },
             ));
@@ -785,6 +850,8 @@ impl StreamGraphTransactionExecutor<'_> {
         }
         if reached.is_the_streams_own_level() {
             streams_taking_their_edits_through_their_staged_graph.insert(stream_id.to_owned());
+        } else if name_of_the_comp_running_the_level.is_some() {
+            comps_taking_their_edits_through_their_staged_document.insert(reached.stream);
         }
         project_operations.push(ProjectOperation::StreamGraph(
             StreamGraphOperationOnAStream {

@@ -9,7 +9,8 @@ use unicode_normalization::char::is_combining_mark;
 /// Longest name the cast keeps, in characters — a DNS label's bound.
 pub const EXPOSED_NAME_MAXIMUM_LENGTH: usize = 63;
 
-const EXPOSED_NAME_REPLACEMENT_CHARACTER: char = '-';
+/// The character a cast puts in place of each run of characters it does not keep.
+pub const EXPOSED_NAME_REPLACEMENT_CHARACTER: char = '-';
 
 /// A name whose cast is empty, `.` or `..`, so it can name nothing.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
