@@ -1,0 +1,94 @@
+{
+  "asset": "51fe89cd-25ac-5d2a-9438-ac7b2e024d50",
+  "links": [
+    {
+      "source": {
+        "node": "8cf7b6d5-b81c-5fa1-a63b-2cf9fd5cba78",
+        "port": "stage"
+      },
+      "target": {
+        "node": "5433a06f-686b-5ae7-8e3a-f37535304009",
+        "port": "scene"
+      }
+    },
+    {
+      "source": {
+        "node": "f470f313-fdc7-5dff-9019-cb480d0381a9",
+        "port": "video"
+      },
+      "target": {
+        "node": "5ec8cfe5-21f0-5d20-bc69-4be8b24c85c6",
+        "port": "video"
+      }
+    }
+  ],
+  "nodes": [
+    {
+      "id": "8cf7b6d5-b81c-5fa1-a63b-2cf9fd5cba78",
+      "input_values": {
+        "scene": {
+          "asset": "17a9acc7-80bd-4da7-ad14-61cfa9e5f153"
+        }
+      },
+      "name": "scene",
+      "studio": {
+        "contract": 1,
+        "position": [
+          0,
+          0
+        ]
+      },
+      "type": "tatolab.scene:Scene"
+    },
+    {
+      "id": "5433a06f-686b-5ae7-8e3a-f37535304009",
+      "input_values": {
+        "width": 1920,
+        "height": 1080,
+        "record_each_frame": true
+      },
+      "name": "scene_render",
+      "studio": {
+        "contract": 1,
+        "position": [
+          500,
+          0
+        ]
+      },
+      "type": "tatolab.scene.scene_render:SceneRender"
+    },
+    {
+      "id": "f470f313-fdc7-5dff-9019-cb480d0381a9",
+      "input_values": {
+        "width": 1280,
+        "height": 720
+      },
+      "name": "pattern",
+      "studio": {
+        "contract": 1,
+        "position": [
+          0,
+          300
+        ]
+      },
+      "type": "tatolab.testpattern:TestPatternSource"
+    },
+    {
+      "id": "5ec8cfe5-21f0-5d20-bc69-4be8b24c85c6",
+      "input_values": {
+        "model_input_size": 518,
+        "size": "small"
+      },
+      "name": "estimate_depth",
+      "studio": {
+        "contract": 1,
+        "position": [
+          250,
+          300
+        ]
+      },
+      "type": "tatolab.ai.estimate_depth:EstimateDepth"
+    }
+  ],
+  "stream": "virtual-set-with-a-depth-model"
+}

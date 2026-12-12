@@ -1,0 +1,80 @@
+{
+  "asset": "99ab4666-d354-5d68-b2d6-0a1db382a63a",
+  "links": [
+    {
+      "source": {
+        "node": "6055f343-fd69-5a33-b0c1-9a2393999f26",
+        "port": "stage"
+      },
+      "target": {
+        "node": "31f72edc-f998-5fa2-9814-704c751432e9",
+        "port": "scene"
+      }
+    },
+    {
+      "source": {
+        "node": "31f72edc-f998-5fa2-9814-704c751432e9",
+        "port": "stage"
+      },
+      "target": {
+        "node": "053c342d-703f-52a7-9c34-26c5a3064cfb",
+        "port": "scene"
+      }
+    }
+  ],
+  "nodes": [
+    {
+      "id": "6055f343-fd69-5a33-b0c1-9a2393999f26",
+      "input_values": {
+        "scene": {
+          "asset": "17a9acc7-80bd-4da7-ad14-61cfa9e5f153"
+        }
+      },
+      "name": "scene",
+      "studio": {
+        "contract": 1,
+        "position": [
+          0,
+          0
+        ]
+      },
+      "type": "tatolab.scene:Scene"
+    },
+    {
+      "id": "31f72edc-f998-5fa2-9814-704c751432e9",
+      "input_values": {
+        "shape": {
+          "asset": "9b3e6c21-4f7a-4d58-8e2b-1c6d0a9f3e74"
+        },
+        "count": 5000
+      },
+      "name": "instances",
+      "studio": {
+        "contract": 1,
+        "position": [
+          250,
+          0
+        ]
+      },
+      "type": "tatolab.scene.instances:Instances"
+    },
+    {
+      "id": "053c342d-703f-52a7-9c34-26c5a3064cfb",
+      "input_values": {
+        "width": 1920,
+        "height": 1080,
+        "record_each_frame": true
+      },
+      "name": "scene_render",
+      "studio": {
+        "contract": 1,
+        "position": [
+          500,
+          0
+        ]
+      },
+      "type": "tatolab.scene.scene_render:SceneRender"
+    }
+  ],
+  "stream": "virtual-set-instanced"
+}

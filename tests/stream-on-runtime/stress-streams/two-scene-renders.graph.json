@@ -1,0 +1,79 @@
+{
+  "asset": "ff57c708-e761-5932-afed-bb07015b5720",
+  "links": [
+    {
+      "source": {
+        "node": "01524773-c236-58c5-a01f-21df68cec23f",
+        "port": "stage"
+      },
+      "target": {
+        "node": "4ddc9b42-a46e-5045-bb42-fad9bb73d7d7",
+        "port": "scene"
+      }
+    },
+    {
+      "source": {
+        "node": "01524773-c236-58c5-a01f-21df68cec23f",
+        "port": "stage"
+      },
+      "target": {
+        "node": "be5820ce-ad05-5380-97d7-e0f1b0f3b48f",
+        "port": "scene"
+      }
+    }
+  ],
+  "nodes": [
+    {
+      "id": "01524773-c236-58c5-a01f-21df68cec23f",
+      "input_values": {
+        "scene": {
+          "asset": "17a9acc7-80bd-4da7-ad14-61cfa9e5f153"
+        }
+      },
+      "name": "scene",
+      "studio": {
+        "contract": 1,
+        "position": [
+          0,
+          0
+        ]
+      },
+      "type": "tatolab.scene:Scene"
+    },
+    {
+      "id": "4ddc9b42-a46e-5045-bb42-fad9bb73d7d7",
+      "input_values": {
+        "width": 1920,
+        "height": 1080,
+        "record_each_frame": true
+      },
+      "name": "scene_render",
+      "studio": {
+        "contract": 1,
+        "position": [
+          500,
+          -150
+        ]
+      },
+      "type": "tatolab.scene.scene_render:SceneRender"
+    },
+    {
+      "id": "be5820ce-ad05-5380-97d7-e0f1b0f3b48f",
+      "input_values": {
+        "width": 1920,
+        "height": 1080,
+        "record_each_frame": true
+      },
+      "name": "second_scene_render",
+      "studio": {
+        "contract": 1,
+        "position": [
+          500,
+          150
+        ]
+      },
+      "type": "tatolab.scene.scene_render:SceneRender"
+    }
+  ],
+  "stream": "two-scene-renders"
+}
