@@ -161,30 +161,67 @@ impl ControlOperationDispatcher {
             )));
         }
         let listings = self.operations_on_the_loaded_streams.list_streams();
-        let (_, stream_id) = StreamsTheRuntimeHolds::listed_in(&listings)
-            .the_stream_named(stream)
+        let (_, stream_id, comp) = StreamsTheRuntimeHolds::listed_in(&listings)
+            .the_stream_or_the_comp_named(stream)
             .map_err(|runtime_words| {
                 ControlOperationRefusal::coded(
                     RefusalCodeAndPlace::coded(ControlOperationRefusalCode::StreamNotFound),
                     format!("{action_name} failed: {runtime_words}"),
                 )
             })?;
+        let comp_name = match comp {
+            Some(comp) => Some(
+                self.the_name_the_open_project_places_the_comp_under(action_name, &stream_id, comp)
+                    .await?,
+            ),
+            None => None,
+        };
         let graph_input = self
-            .the_graph_input_declaring_the_stream_input(action_name, &stream_id, input)
+            .the_graph_input_declaring_the_stream_input(action_name, &stream_id, input, comp_name)
             .await?;
         Ok(graph_input.node.to_string())
     }
 
+    /// The name the root of the open project running under `stream_id` places the comp `comp`
+    /// under, as its graph renders it.
+    async fn the_name_the_open_project_places_the_comp_under(
+        &self,
+        action_name: &str,
+        stream_id: &str,
+        comp: Uuid,
+    ) -> Result<String, ControlOperationRefusal> {
+        let rendered = self
+            .the_stream_a_call_names(action_name, stream_id)?
+            .to_json_async()
+            .await
+            .map_err(|refusal| {
+                ControlOperationRefusal::of_an_engine_error(action_name, &refusal)
+            })?;
+        rendered["nodes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|placing| placing["id"].as_str() == Some(comp.to_string().as_str()))
+            .and_then(|placing| placing["name"].as_str())
+            .map(str::to_owned)
+            .ok_or_else(|| {
+                ControlOperationRefusal::failed(format!(
+                    "{action_name} failed: the open project `{stream_id}` places no comp {comp}"
+                ))
+            })
+    }
+
     /// The top-level `GraphInput` of the loaded stream `stream_id` declaring the stream input
-    /// `input`, refused as the engine codes it.
+    /// `input`, of the comp named `comp_name` in an open project, refused as the engine codes it.
     async fn the_graph_input_declaring_the_stream_input(
         &self,
         action_name: &str,
         stream_id: &str,
         input: &str,
+        comp_name: Option<String>,
     ) -> Result<TopLevelGraphInputDeclaringAStreamInput, ControlOperationRefusal> {
         self.the_stream_a_call_names(action_name, stream_id)?
-            .the_top_level_graph_input_declaring(input.to_owned())
+            .the_top_level_graph_input_declaring(input.to_owned(), comp_name)
             .await
             .map_err(|refusal| the_refusal_of_a_reach_for_a_node(action_name, refusal))
     }

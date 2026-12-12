@@ -259,10 +259,10 @@ impl StreamGraphTransactionExecutor<'_> {
                     applied
                         .links_made_unjudged
                         .into_iter()
-                        .map(|(link, why)| ((stream_id.clone(), link), why)),
+                        .map(|(link, why)| ((stream_as_named.clone(), link), why)),
                 );
                 links_made_unjudged_as_kept.extend(applied.links_made_unjudged_as_kept);
-                operations_answered.push((stream_id.clone(), applied.operation_answered));
+                operations_answered.push((stream_as_named.clone(), applied.operation_answered));
                 project_operations.extend(applied.project_operations);
                 overridden_by_links.extend(applied.overridden_by_a_link);
                 saved_values_retyped.extend(applied.saved_value_retyped);
@@ -354,11 +354,7 @@ impl StreamGraphTransactionExecutor<'_> {
                 streams
                     .get(stream_id)
                     .map(|stream| Arc::clone(&stream.stream_operations))
-                    .or_else(|| {
-                        self.operations_on_the_loaded_streams
-                            .runtime_operations_of_the_stream_a_call_names(stream_id)
-                            .ok()
-                    })
+                    .or_else(|| self.the_operations_running(stream_id))
             },
             operations_answered,
             WhatAnAnswerNamesBesideItsOperations {
@@ -437,9 +433,17 @@ impl StreamGraphTransactionExecutor<'_> {
             stream.stream_location.stream_asset,
             level,
             &|placed_stream| {
-                let project_repository = project_repository.ok_or_else(|| {
-                    format!("an edit inside a placed stream is refused live: {DOCUMENTS_FIRST}")
-                })?;
+                let Some(project_repository) = project_repository else {
+                    // A comp the open project's root places runs at a top level of its own, so a
+                    // live edit there reads the comp's document as it sits in the project.
+                    return the_document_of_a_comp_of_the_open_project(stream, placed_stream)
+                        .ok_or_else(|| {
+                            format!(
+                                "an edit inside a placed stream is refused live: {DOCUMENTS_FIRST}"
+                            )
+                            .into()
+                        });
+                };
                 the_staged_graph_of_the_stream(
                     placed_stream,
                     streams,
@@ -1006,6 +1010,29 @@ impl StreamGraphTransactionExecutor<'_> {
         }
         Ok(carried)
     }
+}
+
+/// The document of the comp `comp` the open project `stream` runs places at its root, as it sits
+/// in the project; `None` for a stream that is no open project, or a comp it does not place.
+fn the_document_of_a_comp_of_the_open_project(
+    stream: &StreamATransactionEdits,
+    comp: Uuid,
+) -> Option<StreamGraphDocument> {
+    let location = &stream.stream_location;
+    if location.stream_asset != location.project || stream.staged_graph.node(comp).is_err() {
+        return None;
+    }
+    streamlib_project_repository::the_top_level_stream_documents(
+        &location.project_directory,
+        location.project,
+    )
+    .ok()?
+    .into_iter()
+    .find(|comp_document| comp_document.stream_asset(location.project) == comp)
+    .and_then(|comp_document| {
+        let bytes = comp_document.bytes.ok()?;
+        StreamGraphDocument::from_value(serde_json::from_slice(&bytes).ok()?).ok()
+    })
 }
 
 /// The level `level` of placed streams reaches from `document`, the graph document of the

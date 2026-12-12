@@ -196,7 +196,7 @@ impl GraphRequestRefusal {
     /// This refusal of an edit inside the comp the open project's root places under
     /// `comp_name`, each node it names by the name it runs under in the project, `<comp>/<name>`
     /// or its cast, named by its own name in the comp instead.
-    pub(super) fn naming_each_node_of_the_comp_by_its_own_name(mut self, comp_name: &str) -> Self {
+    pub(crate) fn naming_each_node_of_the_comp_by_its_own_name(mut self, comp_name: &str) -> Self {
         let separator =
             streamlib::sdk::graph::graph_fragment_flattening::GRAPH_FRAGMENT_NODE_PATH_SEPARATOR;
         let mut running_name_prefixes = vec![format!("{comp_name}{separator}")];

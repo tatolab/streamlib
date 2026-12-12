@@ -53,6 +53,7 @@ macro_rules! every_reserved_slot_reader_is_unreachable {
         fn the_top_level_graph_input_declaring(
             &self,
             input_name: String,
+            _comp: Option<String>,
         ) -> ::streamlib::sdk::runtime::BoxFuture<
             '_,
             ::streamlib::sdk::error::Result<

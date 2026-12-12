@@ -4,6 +4,7 @@
 //! A stream's input, named by the port its top-level `GraphInput` declares: the node whose
 //! `value` input a set naming no node sets.
 
+use crate::core::graph::graph_fragment_flattening::RunningNodeOfAComp;
 use uuid::Uuid;
 
 use crate::core::descriptors::PinType;
@@ -32,11 +33,13 @@ pub struct TopLevelGraphInputDeclaringAStreamInput {
 
 impl LoadedStreamInThisRuntime {
     /// The top-level `GraphInput` of this stream declaring the input `input_name`, compared as
-    /// every exposed name is cast. Refused for a name none declares, naming the stream's inputs.
+    /// every exposed name is cast: in an open project, one of the comp `comp` names by the name
+    /// its root places it under. Refused for a name none declares, naming the stream's inputs.
     /// The stream's graph lock is held across a compile, so the read waits off the async workers.
     pub(crate) async fn read_the_top_level_graph_input_declaring(
         &self,
         input_name: String,
+        comp: Option<String>,
     ) -> Result<TopLevelGraphInputDeclaringAStreamInput> {
         let stream_id = self.stream_id().to_string();
         let why_a_node_that_has_not_failed_does_not_run =
@@ -45,7 +48,12 @@ impl LoadedStreamInThisRuntime {
         tokio::task::spawn_blocking(
             crate::core::logging::carrying_this_threads_project_log_route_entry(move || {
                 compiler.scope_reading(|graph| {
-                    let node = the_graph_input_declaring_the_input(graph, &stream_id, &input_name)?;
+                    let node = the_graph_input_declaring_the_input(
+                        graph,
+                        &stream_id,
+                        &input_name,
+                        comp.as_deref(),
+                    )?;
                     let refusal_while_its_node_does_not_run =
                         (why_a_node_that_has_not_failed_does_not_run
                             != WhyANodeOfAStreamIsNotRunning::HeldFromItsDocument
@@ -78,14 +86,30 @@ impl LoadedStreamInThisRuntime {
     }
 }
 
-/// The top-level `GraphInput` of the stream `stream_id` declaring the input `input_name`.
+/// The top-level `GraphInput` of the stream `stream_id` declaring the input `input_name`: in an
+/// open project, one of the comp named `comp`, among the ones running at its own level.
 fn the_graph_input_declaring_the_input<'graph>(
     graph: &'graph Graph,
     stream_id: &str,
     input_name: &str,
+    comp: Option<&str>,
 ) -> Result<&'graph GraphNode> {
     let input_cast = cast_exposed_name_to_url_safe(input_name)?;
-    let graph_inputs: Vec<&GraphNode> = graph.every_graph_input().collect();
+    let of_the_comp = |node: &GraphNode| {
+        comp.is_none_or(|comp| {
+            cast_exposed_name_to_url_safe(&node.display_name).is_ok_and(|name_cast| {
+                RunningNodeOfAComp::of_the_running_name_cast(
+                    &name_cast,
+                    &std::collections::HashSet::from([comp]),
+                )
+                .is_some()
+            })
+        })
+    };
+    let graph_inputs: Vec<&GraphNode> = graph
+        .every_graph_input()
+        .filter(|node| of_the_comp(node))
+        .collect();
     let declared_port_of = |node: &GraphNode| -> Option<String> {
         node.input_values
             .get(GRAPH_INTERFACE_PORT_CONFIG_KEY)?

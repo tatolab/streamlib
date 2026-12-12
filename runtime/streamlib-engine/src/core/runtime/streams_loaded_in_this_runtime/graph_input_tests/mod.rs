@@ -490,7 +490,7 @@ fn a_stream_input_is_found_by_the_port_its_graph_input_declares() {
         )],
     );
     let found_before_the_start = async_runtime
-        .block_on(stream.read_the_top_level_graph_input_declaring("cue".to_string()))
+        .block_on(stream.read_the_top_level_graph_input_declaring("cue".to_string(), None))
         .expect("the input is found");
     assert_eq!(found_before_the_start.node, cue);
     assert_eq!(
@@ -505,14 +505,14 @@ fn a_stream_input_is_found_by_the_port_its_graph_input_declares() {
     run(&stream);
     assert!(
         async_runtime
-            .block_on(stream.read_the_top_level_graph_input_declaring("cue".to_string()))
+            .block_on(stream.read_the_top_level_graph_input_declaring("cue".to_string(), None))
             .expect("the input is found")
             .refusal_while_its_node_does_not_run
             .is_none()
     );
 
     match async_runtime
-        .block_on(stream.read_the_top_level_graph_input_declaring("fader".to_string()))
+        .block_on(stream.read_the_top_level_graph_input_declaring("fader".to_string(), None))
         .expect_err("an input no GraphInput declares is refused")
     {
         Error::StreamHasNoInputNamed {

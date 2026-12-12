@@ -82,6 +82,8 @@ pub(crate) struct TheRunningGraphLinksAreCheckedOn {
     project_directory: Option<PathBuf>,
     /// The comp named, of the open project running it, whose own level links are checked on.
     comp: Option<Uuid>,
+    /// The name the open project's root places that comp under.
+    comp_name: Option<String>,
     /// The level links are checked on, rendered: the stream's graph, or the comp's own level.
     rendered_graph: Value,
     /// The stream's whole graph, rendered.
@@ -145,6 +147,15 @@ impl ControlOperationDispatcher {
             Some(comp) => the_own_level_of_the_comp_rendered(&rendered_graph_of_the_stream, comp),
             None => rendered_graph_of_the_stream.clone(),
         };
+        let comp_name = comp.and_then(|comp| {
+            rendered_graph_of_the_stream["nodes"]
+                .as_array()?
+                .iter()
+                .find(|rendered| rendered["id"].as_str() == Some(comp.to_string().as_str()))?
+                ["name"]
+                .as_str()
+                .map(str::to_owned)
+        });
         let rendered = StreamGraphOnTheWire::deserialize(&rendered_graph).map_err(|refusal| {
             NoRunningGraphToCheckLinksOn::Refused(ControlOperationRefusal::runtime_failed(format!(
                 "{method_name} failed: the stream's graph did not read as `graph` renders \
@@ -157,6 +168,7 @@ impl ControlOperationDispatcher {
             stream_operations,
             project_directory,
             comp,
+            comp_name,
             rendered_graph,
             rendered_graph_of_the_stream,
             rendered,
@@ -302,6 +314,12 @@ impl TheRunningGraphLinksAreCheckedOn {
     ) -> Result<LinkCheckResult, LinkNotCheckedYet> {
         let refused_on_the_running_stream =
             |edits: Option<WhereAnOperationEdits<'_>>, refusal: GraphRequestRefusal| {
+                let refusal = match &self.comp_name {
+                    Some(comp_name) => {
+                        refusal.naming_each_node_of_the_comp_by_its_own_name(comp_name)
+                    }
+                    None => refusal,
+                };
                 let refusal = GraphTransactionRefusal::of_a_connect(edits, source, target, refusal);
                 LinkCheckResult::of_a_link_connect_refuses(
                     match &self.project_directory {

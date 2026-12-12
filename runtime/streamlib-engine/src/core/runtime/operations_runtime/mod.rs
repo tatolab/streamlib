@@ -787,8 +787,11 @@ impl RuntimeOperations for LoadedStreamInThisRuntime {
     fn the_top_level_graph_input_declaring(
         &self,
         input_name: String,
+        comp: Option<String>,
     ) -> BoxFuture<'_, Result<crate::core::runtime::TopLevelGraphInputDeclaringAStreamInput>> {
-        self.in_this_streams_log_route(self.read_the_top_level_graph_input_declaring(input_name))
+        self.in_this_streams_log_route(
+            self.read_the_top_level_graph_input_declaring(input_name, comp),
+        )
     }
 
     fn add_node(&self, spec: NodeSpec) -> Result<NodeRunId> {

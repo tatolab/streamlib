@@ -389,10 +389,12 @@ pub trait RuntimeOperations: Send + Sync {
     /// The top-level `GraphInput` declaring the stream's input `input_name`, whose `value` input
     /// a set naming no node sets, and why its node does not run while the stream is not held
     /// from its document. Refused for a name no top-level `GraphInput` declares, naming the stream's
-    /// inputs.
+    /// inputs. In an open project, `comp` names the comp, by the name its root places it under,
+    /// whose own `GraphInput`s declare the inputs.
     fn the_top_level_graph_input_declaring(
         &self,
         input_name: String,
+        comp: Option<String>,
     ) -> BoxFuture<'_, Result<crate::core::runtime::TopLevelGraphInputDeclaringAStreamInput>>;
 
     // =========================================================================

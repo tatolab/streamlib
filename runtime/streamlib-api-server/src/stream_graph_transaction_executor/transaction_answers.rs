@@ -41,12 +41,9 @@ impl StreamGraphTransactionExecutor<'_> {
         applied_before: AppliedProjectTransaction,
     ) -> GraphTransactionToolResult {
         let project = project_repository.project_file().project;
-        let stream_id_of_each_stream_asset = self
-            .the_stream_id_running_each_comp_and_each_loaded_stream_asset(
-                project,
-                &self.the_stream_id_of_each_loaded_stream_asset(project),
-                project_repository,
-            );
+        // A comp is answered by its asset, as an edit inside it is.
+        let stream_id_of_each_stream_asset =
+            self.the_stream_id_of_each_loaded_stream_asset(project);
         let stream_id_of = |stream: Uuid| {
             stream_id_of_each_stream_asset
                 .get(&stream)
@@ -83,11 +80,7 @@ impl StreamGraphTransactionExecutor<'_> {
             GraphEditMode::Commit,
             Some(applied_before.transaction.transaction.to_string()),
             Some(applied_before.commit),
-            &|stream_id| {
-                self.operations_on_the_loaded_streams
-                    .runtime_operations_of_the_stream_a_call_names(stream_id)
-                    .ok()
-            },
+            &|stream_or_comp| self.the_operations_running(stream_or_comp),
             applied_live,
             WhatAnAnswerNamesBesideItsOperations {
                 what_the_answer_names_of_each_added_node: &what_the_answer_names_of_each_added_node,

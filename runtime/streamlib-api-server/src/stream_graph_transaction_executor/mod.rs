@@ -750,6 +750,18 @@ impl StreamGraphTransactionExecutor<'_> {
             .collect()
     }
 
+    /// The running operations of the loaded stream `named` names, by its id or its asset, or of
+    /// the open project running the comp it names by its asset.
+    pub(super) fn the_operations_running(&self, named: &str) -> Option<Arc<dyn RuntimeOperations>> {
+        let listings = self.operations_on_the_loaded_streams.list_streams();
+        let (_, stream_id, _) = StreamsTheRuntimeHolds::listed_in(&listings)
+            .the_stream_or_the_comp_named(&GraphEditStream::parse(named.to_owned()))
+            .ok()?;
+        self.operations_on_the_loaded_streams
+            .runtime_operations_of_the_stream_a_call_names(&stream_id)
+            .ok()
+    }
+
     /// `stream_id_of_each_loaded_stream_asset`, the project `project`'s, with each top-level
     /// comp of the project `project_repository` holds under the id of the open project running
     /// it.
