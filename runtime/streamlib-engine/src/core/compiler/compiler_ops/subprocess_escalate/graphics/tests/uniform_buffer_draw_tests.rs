@@ -6,6 +6,7 @@
 //! it leaves one out, names one the shaders do not declare, or fills one with
 //! fewer bytes than it holds.
 
+use crate::core::compiler::compiler_ops::subprocess_escalate::registered_texture_readback_test_fixture::A_TEST_READBACK_WAITS_AT_MOST_NS;
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestRunGraphicsDrawUniformBuffer;
 
@@ -91,7 +92,9 @@ fn a_draw_fills_the_uniform_buffer_its_shader_reads_from_its_own_bytes() {
                 target.texture(),
                 crate::core::rhi::TextureSourceLayout::ColorAttachment,
             )?;
-            Ok(readback.wait_and_read(ticket, 2_000_000_000)?.to_vec())
+            Ok(readback
+                .wait_and_read(ticket, A_TEST_READBACK_WAITS_AT_MOST_NS)?
+                .to_vec())
         })
         .expect("the color target reads back");
     // 0.8 × 0.5, 0.25 + 0.5, 0.25 and 128 / 255, each in eight bits.
@@ -188,7 +191,7 @@ fn first_pixel_of(
                 target.texture(),
                 crate::core::rhi::TextureSourceLayout::ColorAttachment,
             )?;
-            let pixels = readback.wait_and_read(ticket, 2_000_000_000)?;
+            let pixels = readback.wait_and_read(ticket, A_TEST_READBACK_WAITS_AT_MOST_NS)?;
             Ok([pixels[0], pixels[1], pixels[2], pixels[3]])
         })
         .expect("the color target reads back")

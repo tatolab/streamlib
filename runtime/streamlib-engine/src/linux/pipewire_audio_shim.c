@@ -678,7 +678,7 @@ struct StreamLibPipeWireAudioStream *streamlib_pipewire_audio_stream_open(
     resolved->pw_thread_loop_lock(audio_stream->thread_loop);
     thread_loop_is_locked = true;
 
-    if (resolved->pw_thread_loop_start(audio_stream->thread_loop) < 0) {
+    if (streamlib_pipewire_start_the_thread_loop(resolved, audio_stream->thread_loop) != 0) {
         snprintf(open_failure_reason, sizeof(open_failure_reason),
                  "PipeWire's %s thread loop would not start", direction_word);
         failure_reason = open_failure_reason;

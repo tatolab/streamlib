@@ -9,6 +9,13 @@ use crate::core::rhi::VulkanLayout;
 use crate::host_rhi::{VulkanAccess, VulkanStage};
 use crate::vulkan::rhi::ImageCopyRegion;
 
+/// Longest an escalate op's test waits for a texture readback, in nanoseconds. It bounds a readback
+/// that never completes, not how long one takes: a readback here completes within a few
+/// milliseconds, but under synchronization validation the sweep shares the GPU between every test
+/// process and whatever else the machine runs on it, and a bound near the readback's own time
+/// fails a test the GPU only reached late.
+pub(super) const A_TEST_READBACK_WAITS_AT_MOST_NS: u64 = 30_000_000_000;
+
 /// Every byte of the texture registered as `surface_id`, `bytes_per_texel` a
 /// texel, tightly packed. The texture goes back to the layout its registration
 /// names, which must be a layout an image can be moved into (not `UNDEFINED`),

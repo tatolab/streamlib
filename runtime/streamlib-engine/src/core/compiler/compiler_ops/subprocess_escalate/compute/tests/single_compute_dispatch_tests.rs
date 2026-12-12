@@ -116,7 +116,9 @@ fn a_dispatch_reads_one_surface_and_writes_another() {
                 held.1.texture(),
                 crate::core::rhi::TextureSourceLayout::General,
             )?;
-            Ok(readback.wait_and_read(ticket, 2_000_000_000)?.to_vec())
+            Ok(readback
+                .wait_and_read(ticket, A_TEST_READBACK_WAITS_AT_MOST_NS)?
+                .to_vec())
         })
         .expect("the output texture reads back");
 
