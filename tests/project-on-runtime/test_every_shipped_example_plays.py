@@ -343,7 +343,7 @@ def test_the_example_opens_plays_shows_in_each_view_and_stops(
         f"{example} did not open: {json.dumps(opened)}\n{tatolabd.recent_stderr()}"
     )
 
-    states = {loaded_project["project_id"]: loaded_project["state"] for loaded_project in opened["projects"]}
+    states = {project["project_id"]: project["state"] for project in opened["projects"]}
     assert set(states.values()) == {"running"}, (
         f"{example} did not play: {json.dumps(opened)}\n{tatolabd.recent_stderr()}"
     )
