@@ -50,6 +50,7 @@ fn a_graph_serializes_exactly_the_spec_keys() {
         display_name: None,
         stream: None,
         clock: StreamClockSpec::Real,
+        project_root: false,
         nodes: vec![GraphSnapshotNode {
             id: None,
             name: "camera".into(),

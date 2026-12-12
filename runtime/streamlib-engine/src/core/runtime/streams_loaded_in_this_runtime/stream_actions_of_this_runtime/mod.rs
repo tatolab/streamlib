@@ -183,8 +183,8 @@ struct ProjectAsALoadReadsIt {
     project_directory: PathBuf,
     /// What its `tatolab-project.json` holds.
     project_file: TatolabProjectFile,
-    /// The graph document of each stream asset that runs as its own stream, sorted by path:
-    /// every one no other stream of the project places.
+    /// The project's root graph document, which places each of its top-level comps and runs as
+    /// the project's one graph; alone, since the project runs as one.
     stream_documents: Vec<ProjectStreamDocument>,
     /// Each stream asset another stream of the project places, which runs only inside it.
     stream_assets_another_stream_places: BTreeSet<Uuid>,
@@ -213,6 +213,11 @@ impl ProjectAsALoadReadsIt {
             !stream_assets_another_stream_places
                 .contains(&stream_document.stream_asset(project_file.project))
         });
+        let stream_documents = vec![ProjectStreamDocument::project_root(
+            project_file.project,
+            &project_file.name,
+            &stream_documents,
+        )];
         let asset_uuids_the_project_holds =
             every_asset_uuid_the_project_holds(&project_directory, project_file.project)
                 .map_err(refused)?;
@@ -383,8 +388,26 @@ fn the_graph_document_of_the_stream_at(
             location.project
         ));
     }
-    let stream_document = project_stream_documents(project_directory)
-        .map_err(|refusal| format!("its project's graph documents do not read: {refusal}"))?
+    let stream_documents = project_stream_documents(project_directory)
+        .map_err(|refusal| format!("its project's graph documents do not read: {refusal}"))?;
+    if location.stream_asset == project_file.project {
+        let stream_assets_another_stream_places =
+            stream_assets_another_stream_of_the_project_places(&stream_documents);
+        let top_level: Vec<ProjectStreamDocument> = stream_documents
+            .into_iter()
+            .filter(|stream_document| {
+                !stream_assets_another_stream_places
+                    .contains(&stream_document.stream_asset(project_file.project))
+            })
+            .collect();
+        let root = ProjectStreamDocument::project_root(
+            project_file.project,
+            &project_file.name,
+            &top_level,
+        );
+        return Ok((project_file, root));
+    }
+    let stream_document = stream_documents
         .into_iter()
         .find(|stream_document| {
             stream_document.stream_asset(project_file.project) == location.stream_asset

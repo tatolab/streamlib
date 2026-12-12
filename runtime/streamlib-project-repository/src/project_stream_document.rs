@@ -3,13 +3,17 @@
 
 use std::path::Path;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::NODE_INPUT_VALUES_KEY;
 use crate::project_asset::{
     GRAPH_DOCUMENT_FILE_SUFFIX, ProjectRelativeAssetPath, project_files_ending_with,
 };
 use crate::project_repository_refusal::ProjectRepositoryRefusal;
+use crate::stream_graph_document::{
+    STREAM_FRAGMENT_HELD_STREAM_CONFIG_KEY, STREAM_FRAGMENT_NODE_TYPE,
+};
 
 /// The top-level key of a graph document that holds its stream asset's UUID.
 pub const STREAM_DOCUMENT_ASSET_KEY: &str = "asset";
@@ -76,6 +80,66 @@ impl ProjectStreamDocument {
     pub fn stream_asset(&self, project: Uuid) -> Uuid {
         self.asset_written_in_it()
             .unwrap_or_else(|_| Uuid::new_v5(&project, self.path.as_str().as_bytes()))
+    }
+}
+
+/// The key a project's root graph document is marked with.
+pub const PROJECT_ROOT_GRAPH_DOCUMENT_KEY: &str = "project_root";
+
+/// Where an open project's root graph document would sit, were it written: no file holds it.
+pub const PROJECT_ROOT_GRAPH_DOCUMENT_PATH: &str = "project.graph.json";
+
+/// The graph document an open project runs, which no file holds: the project's UUID as its
+/// asset, `project_name` as the name it is shown under, and one node placing each comp of `top_level_stream_documents`, in their order, under
+/// the comp's name and its asset's UUID, with no link between them.
+pub fn the_project_root_graph_document(
+    project: Uuid,
+    project_name: &str,
+    top_level_stream_documents: &[ProjectStreamDocument],
+) -> Value {
+    let placing_nodes: Vec<Value> = top_level_stream_documents
+        .iter()
+        .map(|stream_document| {
+            let stream_asset = stream_document.stream_asset(project).to_string();
+            json!({
+                "id": stream_asset,
+                "name": stream_document.stream_name(),
+                "type": STREAM_FRAGMENT_NODE_TYPE,
+                (NODE_INPUT_VALUES_KEY): {
+                    (STREAM_FRAGMENT_HELD_STREAM_CONFIG_KEY): { (STREAM_DOCUMENT_ASSET_KEY): stream_asset },
+                },
+            })
+        })
+        .collect();
+    json!({
+        (STREAM_DOCUMENT_ASSET_KEY): project.to_string(),
+        (STREAM_DOCUMENT_DISPLAY_NAME_KEY): project_name,
+        (PROJECT_ROOT_GRAPH_DOCUMENT_KEY): true,
+        "nodes": placing_nodes,
+        "links": [],
+    })
+}
+
+impl ProjectStreamDocument {
+    /// The root graph document of `project`, as [`the_project_root_graph_document`] makes it,
+    /// at [`PROJECT_ROOT_GRAPH_DOCUMENT_PATH`].
+    pub fn project_root(
+        project: Uuid,
+        project_name: &str,
+        top_level_stream_documents: &[ProjectStreamDocument],
+    ) -> Self {
+        let document =
+            the_project_root_graph_document(project, project_name, top_level_stream_documents);
+        Self {
+            path: ProjectRelativeAssetPath::parse(PROJECT_ROOT_GRAPH_DOCUMENT_PATH)
+                .expect("the project root's path is a project-relative asset path"),
+            bytes: Ok(serde_json::to_vec(&document).expect("a JSON value writes")),
+        }
+    }
+
+    /// Whether this is an open project's root graph document, which no file holds.
+    pub fn is_the_project_root(&self) -> bool {
+        self.path.as_str() == PROJECT_ROOT_GRAPH_DOCUMENT_PATH
     }
 }
 

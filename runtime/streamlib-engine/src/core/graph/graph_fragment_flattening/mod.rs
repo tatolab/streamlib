@@ -122,13 +122,20 @@ impl GraphSnapshot {
                 fragments_as_drawn: GraphFragmentsAsDrawn::default(),
             });
         }
-        let level = flatten_one_level(None, &self.nodes, &self.links, node_types)?;
+        let level = flatten_one_level(
+            None,
+            &self.nodes,
+            &self.links,
+            node_types,
+            self.project_root,
+        )?;
         Ok(GraphSnapshotWithFragmentsFlattened {
             graph_the_runtime_runs: GraphSnapshot {
                 asset: self.asset,
                 display_name: self.display_name.clone(),
                 stream: self.stream.clone(),
                 clock: self.clock,
+                project_root: self.project_root,
                 nodes: level.nodes,
                 links: level.links,
                 groups: self.groups.clone(),
@@ -154,11 +161,14 @@ struct OneLevelFlattened {
     links_touching_a_fragment: Vec<LinkTouchingAFragmentAsDrawn>,
 }
 
+/// `is_a_projects_root` keeps the interface nodes of each comp the level places running, as a
+/// top level's run, rather than resolving them as a fragment's.
 fn flatten_one_level(
     path_of_names: Option<&str>,
     nodes: &[GraphSnapshotNode],
     links: &[GraphSnapshotLink],
     node_types: &NodeTypesOneStreamResolves,
+    is_a_projects_root: bool,
 ) -> Result<OneLevelFlattened> {
     let name_on_this_level = |name: &str| match path_of_names {
         Some(path_of_names) => format!("{path_of_names}{GRAPH_FRAGMENT_NODE_PATH_SEPARATOR}{name}"),
@@ -209,12 +219,28 @@ fn flatten_one_level(
             &fragment.nodes,
             &fragment.links,
             node_types,
+            false,
         )?;
+        if is_a_projects_root && node.node_type.as_str() == STREAM_FRAGMENT_NODE_TYPE {
+            nodes_of_the_fragments_held.extend(inner.nodes);
+            links_of_the_fragments_held.extend(inner.links);
+            fragment_by_cast_name.insert(cast_of(&node.name)?, fragments.len());
+            fragments.push(GraphFragmentAsDrawn {
+                node: node.clone(),
+                path_of_names: fragment_path_of_names,
+                position_among_its_levels_nodes: node_position,
+                interface_as_drawn: GraphInterfaceAsDrawn::default(),
+                fragments_it_holds: inner.fragments,
+                links_touching_a_fragment_it_holds: inner.links_touching_a_fragment,
+            });
+            continue;
+        }
         let fragment_level = GraphSnapshot {
             asset: None,
             display_name: None,
             stream: None,
             clock: Default::default(),
+            project_root: false,
             nodes: inner.nodes,
             links: inner.links,
             groups: Vec::new(),

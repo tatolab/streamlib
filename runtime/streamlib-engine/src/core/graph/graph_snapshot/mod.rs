@@ -76,6 +76,11 @@ pub struct GraphSnapshot {
     #[serde(skip_serializing_if = "StreamClockSpec::is_real")]
     pub clock: StreamClockSpec,
 
+    /// Whether this graph is an open project's root: one node placing each of its top-level
+    /// comps, whose `GraphInput` and `GraphOutput` nodes run as a top level's do.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub project_root: bool,
+
     /// Every node, each under the name links name it by.
     pub nodes: Vec<GraphSnapshotNode>,
 
@@ -103,6 +108,8 @@ struct GraphSnapshotAsWritten {
     stream: Option<String>,
     #[serde(default)]
     clock: StreamClockSpec,
+    #[serde(default)]
+    project_root: bool,
     nodes: Vec<GraphSnapshotNode>,
     #[serde(default)]
     links: Vec<GraphSnapshotLink>,
@@ -134,6 +141,7 @@ const GRAPH_DOCUMENT_KEYS: GraphDocumentObjectKeys = GraphDocumentObjectKeys {
         "display_name",
         "stream",
         "clock",
+        "project_root",
         "nodes",
         "links",
         "groups",
@@ -319,6 +327,7 @@ impl GraphSnapshot {
             display_name,
             stream,
             clock,
+            project_root,
             nodes,
             links,
             groups,
@@ -330,6 +339,7 @@ impl GraphSnapshot {
             display_name,
             stream,
             clock,
+            project_root,
             nodes,
             links,
             groups,

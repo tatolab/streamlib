@@ -65,6 +65,7 @@ impl GraphSnapshot {
             display_name: self.display_name.clone(),
             stream: self.stream.clone(),
             clock: self.clock,
+            project_root: self.project_root,
             nodes: self.nodes.clone(),
             links: Vec::with_capacity(self.links.len()),
             groups: self.groups.clone(),
