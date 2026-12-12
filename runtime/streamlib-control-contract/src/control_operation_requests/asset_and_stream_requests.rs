@@ -52,6 +52,15 @@ pub struct ListAssetsRequest {
     pub kind: Option<ProjectAssetKindArgument>,
 }
 
+/// `list_comps`'s params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListCompsRequest {
+    /// The project, by absolute path.
+    #[schemars(description = ASSET_PROJECT_DIRECTORY_ARGUMENT_DESCRIPTION)]
+    pub project_directory: PathBuf,
+}
+
 /// `describe_asset`'s params.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

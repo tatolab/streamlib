@@ -289,6 +289,37 @@ pub struct ListAssetsToolResult {
     pub transactions_resource_uri: String,
 }
 
+/// The `list_comps` tool's result: the project's comps, ordered by path.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct ListCompsToolResult {
+    /// The project directory, symlinks resolved.
+    pub project_directory: PathBuf,
+    /// The project's UUID, from its `tatolab-project.json`.
+    pub project: String,
+    /// Every comp of the project, ordered by path.
+    pub comps: Vec<ProjectCompOnTheWire>,
+}
+
+/// One comp of a project, as `list_comps` answers it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct ProjectCompOnTheWire {
+    /// The comp asset's UUID, which a graph edit names as its `comp`.
+    pub asset: String,
+    /// The comp's name: its document's file name without `.comp.json`.
+    pub name: String,
+    /// The name the comp is shown under.
+    pub display_name: String,
+    /// Where the comp's graph document sits in the project, such as `comps/main.comp.json`.
+    pub path: String,
+    /// Whether the project places the comp itself, rather than another comp placing it.
+    pub top_level: bool,
+    /// Why the comp's document does not read, so the open project leaves the comp out while
+    /// its other comps run; `null` when it reads.
+    pub does_not_read_because: Option<String>,
+}
+
 /// One transaction a project's change feed holds.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]

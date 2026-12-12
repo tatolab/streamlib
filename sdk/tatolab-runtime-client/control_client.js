@@ -182,6 +182,10 @@ export class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverATranspor
     return this.call("list_assets", params, callOptions);
   }
 
+  list_comps(params, callOptions) {
+    return this.call("list_comps", params, callOptions);
+  }
+
   read_project_changes(params, callOptions) {
     return this.call("read_project_changes", params, callOptions);
   }

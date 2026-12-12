@@ -3924,6 +3924,65 @@ export interface AssetPreviewOnTheWire {
 }
 
 /**
+ * `list_comps`'s params.
+ */
+export interface ListCompsRequest {
+  /**
+   * The project, by absolute path: a folder holding `tatolab-project.json`.
+   */
+  project_directory: string;
+}
+
+/**
+ * The `list_comps` tool's result: the project's comps, ordered by path.
+ */
+export interface ListCompsToolResult {
+  /**
+   * The project directory, symlinks resolved.
+   */
+  project_directory: string;
+  /**
+   * The project's UUID, from its `tatolab-project.json`.
+   */
+  project: string;
+  /**
+   * Every comp of the project, ordered by path.
+   */
+  comps: Array<ProjectCompOnTheWire>;
+}
+
+/**
+ * One comp of a project, as `list_comps` answers it.
+ */
+export interface ProjectCompOnTheWire {
+  /**
+   * The comp asset's UUID, which a graph edit names as its `comp`.
+   */
+  asset: string;
+  /**
+   * The comp's name: its document's file name without `.comp.json`.
+   */
+  name: string;
+  /**
+   * The name the comp is shown under.
+   */
+  display_name: string;
+  /**
+   * Where the comp's graph document sits in the project, such as `comps/main.comp.json`.
+   */
+  path: string;
+  /**
+   * Whether the project places the comp itself, rather than another comp placing it.
+   */
+  top_level: boolean;
+  /**
+   * Why the comp's document does not read, so the open project leaves the comp out while
+   * its other comps run; `null` when it reads.
+   */
+  does_not_read_because?: string | null;
+}
+
+/**
  * What a project's transactions resource holds: its newest transactions and the actions refused
  * since the runtime started, newest first.
  */
@@ -7016,6 +7075,9 @@ export interface ControlContractComponents {
   AssetLutFactsOnTheWire: AssetLutFactsOnTheWire;
   AssetSceneFactsOnTheWire: AssetSceneFactsOnTheWire;
   AssetPreviewOnTheWire: AssetPreviewOnTheWire;
+  ListCompsRequest: ListCompsRequest;
+  ListCompsToolResult: ListCompsToolResult;
+  ProjectCompOnTheWire: ProjectCompOnTheWire;
   ProjectTransactionsResourceContents: ProjectTransactionsResourceContents;
   ProjectChangeFeedEntryOnTheWire: ProjectChangeFeedEntryOnTheWire;
   ProjectTransactionOnTheWire: ProjectTransactionOnTheWire;
@@ -7656,6 +7718,17 @@ export interface ControlOperations {
   list_assets: {
     params: ListAssetsRequest;
     result: ListAssetsToolResult;
+  };
+  /**
+   * List a project's comps, ordered by path.
+   *
+   * List a project's comps, ordered by path: each by its `asset` UUID, which a graph edit names as its `comp`, its `name`, the file name of its graph document without `.comp.json`, its `display_name`, its `path` in the project, `top_level`, whether the project places it itself rather than another comp placing it, and `does_not_read_because`, why its document does not read, so the open project leaves it out while its other comps run, `null` when it reads. Every comp runs inside its project, on the project's clock. Refused for a folder with no `tatolab-project.json`.
+   *
+   * Since contract version 7, stable.
+   */
+  list_comps: {
+    params: ListCompsRequest;
+    result: ListCompsToolResult;
   };
   /**
    * Read a project's change feed as it stands: its newest transactions, refused actions and media facts reads.

@@ -21,8 +21,8 @@ pub use asset_and_stream_requests::{
     ASSET_ARGUMENT_DESCRIPTION, COMP_ASSET_ARGUMENT_DESCRIPTION,
     COMP_DISPLAY_NAME_ARGUMENT_DESCRIPTION, CreateCompRequest, DeleteAssetRequest,
     DeleteCompRequest, DescribeAssetRequest, ImportAssetRequest, ListAssetsRequest,
-    ProjectAssetKindArgument, ReadAssetPreviewRequest, RelocateAssetRequest, ReplaceAssetRequest,
-    SetAssetSettingsRequest, SetCompDisplayNameRequest,
+    ListCompsRequest, ProjectAssetKindArgument, ReadAssetPreviewRequest, RelocateAssetRequest,
+    ReplaceAssetRequest, SetAssetSettingsRequest, SetCompDisplayNameRequest,
 };
 pub use dependency_requests::{
     AddDependencyRequest, IMPORT_SOURCE_ARGUMENT_DESCRIPTION,

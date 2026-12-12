@@ -3,7 +3,7 @@
 
 use serde_json::json;
 
-use super::{ASSET, PROJECT_DIRECTORY, STREAM_ASSET};
+use super::{ASSET, PROJECT, PROJECT_DIRECTORY, STREAM_ASSET};
 use crate::control_operation::ControlOperationExample;
 
 pub(in crate::control_operations) const LIST_ASSETS: ControlOperationExample =
@@ -11,6 +11,42 @@ pub(in crate::control_operations) const LIST_ASSETS: ControlOperationExample =
         params: || json!({ "project_directory": PROJECT_DIRECTORY, "kind": "media" }),
         answer: None,
         refusal: None,
+    };
+
+pub(in crate::control_operations) const LIST_COMPS: ControlOperationExample =
+    ControlOperationExample {
+        params: || json!({ "project_directory": PROJECT_DIRECTORY }),
+        answer: Some(|| {
+            json!({
+                "project_directory": PROJECT_DIRECTORY,
+                "project": PROJECT,
+                "comps": [
+                    {
+                        "asset": STREAM_ASSET,
+                        "name": "main",
+                        "display_name": "Main",
+                        "path": "comps/main.comp.json",
+                        "top_level": true,
+                        "does_not_read_because": null,
+                    },
+                    {
+                        "asset": "5b0e7d2a-8c41-4f6e-9a3d-2e7c1f04b8d9",
+                        "name": "titles",
+                        "display_name": "titles",
+                        "path": "comps/titles.comp.json",
+                        "top_level": true,
+                        "does_not_read_because": "its graph document `comps/titles.comp.json` does not parse: EOF while parsing an object at line 1 column 1",
+                    },
+                ],
+            })
+        }),
+        refusal: Some(|| {
+            json!({
+                "refusal_code": "refused",
+                "action": "list_comps",
+                "runtime_words": "list_comps failed: `/home/ada/Tatolab/night-shw` holds no `tatolab-project.json`, so it is no project",
+            })
+        }),
     };
 
 pub(in crate::control_operations) const DESCRIBE_ASSET: ControlOperationExample =

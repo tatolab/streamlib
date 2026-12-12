@@ -17,7 +17,7 @@ use crate::control_operation_requests::{
     CreateNodeUiElementRequest, CreateProjectRequest, DeleteAssetRequest, DeleteCompRequest,
     DescribeAssetRequest, DescribeNodeTypesRequest, DescribeRuntimeRequest, DiscoverRequest,
     DuplicateProjectRequest, GraphRequest, ImportAssetRequest, ImportGraphGeneratorRequest,
-    ImportProjectRequest, ListAssetsRequest, ListAudioCaptureDevicesRequest,
+    ImportProjectRequest, ListAssetsRequest, ListAudioCaptureDevicesRequest, ListCompsRequest,
     ListDependenciesRequest, ListNodeTypesRequest, ListOpenProjectsRequest, ListPinTypesRequest,
     ListProjectFilesRequest, ListProjectNodeUiElementsRequest, ListProjectViewsRequest,
     ListSamplesRequest, ListVideoCaptureDevicesRequest, LogsRequest, OneLinkGraphEditRequest,
@@ -46,8 +46,8 @@ mod stream_actions;
 mod worked_examples;
 
 pub use assets_and_streams::{
-    CreateComp, DeleteAsset, DeleteComp, DescribeAsset, ImportAsset, ListAssets, ReadAssetPreview,
-    RelocateAsset, ReplaceAsset, SetAssetSettings, SetCompDisplayName,
+    CreateComp, DeleteAsset, DeleteComp, DescribeAsset, ImportAsset, ListAssets, ListComps,
+    ReadAssetPreview, RelocateAsset, ReplaceAsset, SetAssetSettings, SetCompDisplayName,
 };
 pub use dependencies::{
     AddDependency, ListDependencies, RefreshFragments, RemoveDependency, UpdateDependency,
@@ -143,6 +143,7 @@ pub const CONTROL_OPERATIONS: &[ControlOperationDeclaration] = &[
     ControlOperationDeclaration::of::<DuplicateProject>(),
     ControlOperationDeclaration::of::<DeleteProject>(),
     ControlOperationDeclaration::of::<ListAssets>(),
+    ControlOperationDeclaration::of::<ListComps>(),
     ControlOperationDeclaration::of::<ReadProjectChanges>(),
     ControlOperationDeclaration::of::<DescribeAsset>(),
     ControlOperationDeclaration::of::<ReadAssetPreview>(),
@@ -276,6 +277,7 @@ pub enum ControlOperationCall {
     DeleteProject(OneProjectByItsDirectoryRequest),
     /// A `list_assets` call.
     ListAssets(ListAssetsRequest),
+    ListComps(ListCompsRequest),
     /// A `read_project_changes` call.
     ReadProjectChanges(OneProjectByItsDirectoryRequest),
     /// A `describe_asset` call.
@@ -515,6 +517,7 @@ impl ControlOperationCall {
                 the_request_of::<DeleteProject>(params).map(Self::DeleteProject)
             }
             ListAssets::METHOD_NAME => the_request_of::<ListAssets>(params).map(Self::ListAssets),
+            ListComps::METHOD_NAME => the_request_of::<ListComps>(params).map(Self::ListComps),
             ReadProjectChanges::METHOD_NAME => {
                 the_request_of::<ReadProjectChanges>(params).map(Self::ReadProjectChanges)
             }
@@ -674,6 +677,7 @@ impl ControlOperationCall {
             Self::DuplicateProject(_) => DuplicateProject::METHOD_NAME,
             Self::DeleteProject(_) => DeleteProject::METHOD_NAME,
             Self::ListAssets(_) => ListAssets::METHOD_NAME,
+            Self::ListComps(_) => ListComps::METHOD_NAME,
             Self::ReadProjectChanges(_) => ReadProjectChanges::METHOD_NAME,
             Self::DescribeAsset(_) => DescribeAsset::METHOD_NAME,
             Self::ReadAssetPreview(_) => ReadAssetPreview::METHOD_NAME,

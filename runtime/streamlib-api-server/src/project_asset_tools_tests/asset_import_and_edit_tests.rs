@@ -400,3 +400,39 @@ async fn a_replaced_asset_keeps_its_uuid_and_its_undo_restores_the_earlier_take(
     }
     assert_eq!(std::fs::read(&file).unwrap(), b"take one");
 }
+
+#[tokio::test]
+async fn list_comps_names_each_comp_by_its_asset_and_says_why_a_broken_one_is_left_out() {
+    let served = AssetToolsServedOverAProject::over_a_new_project().await;
+    let created = served
+        .answered(
+            "create_comp",
+            json!({ "path": "comps/main.comp.json", "display_name": "Main" }),
+        )
+        .await;
+    std::fs::write(
+        served.project_directory().join("comps/broken.comp.json"),
+        "{",
+    )
+    .unwrap();
+
+    let listed = served.answered("list_comps", json!({})).await;
+
+    let comps = listed["comps"].as_array().unwrap();
+    assert_eq!(comps.len(), 2, "{listed}");
+    assert_eq!(comps[0]["name"], "broken");
+    assert_eq!(comps[0]["top_level"], true);
+    assert!(
+        comps[0]["does_not_read_because"]
+            .as_str()
+            .unwrap()
+            .contains("does not parse"),
+        "{listed}"
+    );
+    assert_eq!(comps[1]["asset"], created["asset"]["asset"], "{listed}");
+    assert_eq!(comps[1]["name"], "main");
+    assert_eq!(comps[1]["display_name"], "Main");
+    assert_eq!(comps[1]["path"], "comps/main.comp.json");
+    assert_eq!(comps[1]["top_level"], true);
+    assert_eq!(comps[1]["does_not_read_because"], Value::Null);
+}

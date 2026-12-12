@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    AssetTransactionToolResult, DescribeAssetToolResult, ListAssetsToolResult,
+    AssetTransactionToolResult, DescribeAssetToolResult, ListAssetsToolResult, ListCompsToolResult,
     ReadAssetPreviewToolResult,
 };
 
@@ -15,8 +15,8 @@ use crate::control_operation::{
 };
 use crate::control_operation_requests::{
     CreateCompRequest, DeleteAssetRequest, DeleteCompRequest, DescribeAssetRequest,
-    ImportAssetRequest, ListAssetsRequest, ReadAssetPreviewRequest, RelocateAssetRequest,
-    ReplaceAssetRequest, SetAssetSettingsRequest, SetCompDisplayNameRequest,
+    ImportAssetRequest, ListAssetsRequest, ListCompsRequest, ReadAssetPreviewRequest,
+    RelocateAssetRequest, ReplaceAssetRequest, SetAssetSettingsRequest, SetCompDisplayNameRequest,
 };
 
 /// `list_assets`: list a project's assets, ordered by path.
@@ -36,6 +36,25 @@ impl ControlOperation for ListAssets {
     const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
         ControlOperationAgentToolListing::ReachedThroughCallOperation;
     const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::LIST_ASSETS);
+}
+
+/// `list_comps`: list a project's comps, ordered by path.
+pub struct ListComps;
+
+impl ControlOperation for ListComps {
+    type Request = ListCompsRequest;
+    type Result = ListCompsToolResult;
+    const METHOD_NAME: &'static str = "list_comps";
+    const ONE_LINE_DOC: &'static str = "List a project's comps, ordered by path.";
+    const AGENT_USAGE_NOTE: &'static str = "List a project's comps, ordered by path: each by its `asset` UUID, which a graph edit names as its `comp`, its `name`, the file name of its graph document without `.comp.json`, its `display_name`, its `path` in the project, `top_level`, whether the project places it itself rather than another comp placing it, and `does_not_read_because`, why its document does not read, so the open project leaves it out while its other comps run, `null` when it reads. Every comp runs inside its project, on the project's clock. Refused for a folder with no `tatolab-project.json`.";
+    const SINCE_CONTRACT_VERSION: u32 = 7;
+    const STABILITY: ControlOperationStability = ControlOperationStability::Stable;
+    const GROUP: ControlOperationGroup = ControlOperationGroup::Asset;
+    const EXPOSURES: &'static [ControlOperationExposure] = EVERY_SURFACE;
+    const EFFECT: ControlOperationEffect = ControlOperationEffect::ReadsOnly;
+    const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
+        ControlOperationAgentToolListing::ListedAsATool;
+    const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::LIST_COMPS);
 }
 
 /// `describe_asset`: describe one asset of a project.

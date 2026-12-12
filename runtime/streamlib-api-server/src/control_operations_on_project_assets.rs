@@ -19,12 +19,13 @@ use streamlib_project_repository::{
     AppliedProjectTransaction, ProjectActionIdempotencyKey, ProjectAsset, ProjectAssetAction,
     ProjectAssetImportSource, ProjectAssetKind, ProjectAssetOperation,
     ProjectCompDocumentOperation, ProjectOperation, ProjectRepositoryRefusal, ProjectTransaction,
-    ProjectTransactionAuthor, every_unrecorded_import_folder_in,
-    the_runtime_version_the_project_was_last_updated_with,
+    ProjectTransactionAuthor, every_unrecorded_import_folder_in, project_stream_documents,
+    the_runtime_version_the_project_was_last_updated_with, the_top_level_comps_that_read,
+    the_top_level_ones_of,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    AssetTransactionToolResult, DescribeAssetToolResult, ListAssetsToolResult,
-    ProjectAssetOnTheWire, ProjectAssetWithItsMediaFactsOnTheWire,
+    AssetTransactionToolResult, DescribeAssetToolResult, ListAssetsToolResult, ListCompsToolResult,
+    ProjectAssetOnTheWire, ProjectAssetWithItsMediaFactsOnTheWire, ProjectCompOnTheWire,
     ProjectTransactionsResourceContents, ReadAssetPreviewToolResult,
 };
 use uuid::Uuid;
@@ -39,8 +40,8 @@ use crate::mcp_project_change_feed::{
 };
 use streamlib_control_contract::{
     CreateCompRequest, DeleteAssetRequest, DeleteCompRequest, DescribeAssetRequest,
-    ImportAssetRequest, ListAssetsRequest, ReadAssetPreviewRequest, RelocateAssetRequest,
-    ReplaceAssetRequest, SetAssetSettingsRequest, SetCompDisplayNameRequest,
+    ImportAssetRequest, ListAssetsRequest, ListCompsRequest, ReadAssetPreviewRequest,
+    RelocateAssetRequest, ReplaceAssetRequest, SetAssetSettingsRequest, SetCompDisplayNameRequest,
 };
 
 /// The key a caller sent, refused when blank.
@@ -68,6 +69,51 @@ impl ControlOperationDispatcher {
                     &project_actions_refused,
                     &asset_media_facts_reads,
                 )
+            },
+        )
+        .await
+    }
+
+    pub(crate) async fn list_comps(
+        &self,
+        ListCompsRequest { project_directory }: ListCompsRequest,
+    ) -> Result<ListCompsToolResult, ControlOperationRefusal> {
+        self.a_project_repository_call_off_the_async_runtime(
+            "list_comps",
+            project_directory,
+            move |project_repository| {
+                let project = project_repository.project_file().project;
+                let project_directory = project_repository.project_directory();
+                let every_comp = project_stream_documents(project_directory)?;
+                let top_level = the_top_level_ones_of(every_comp.clone(), project);
+                let (_, comps_that_do_not_read) =
+                    the_top_level_comps_that_read(project_directory, &top_level);
+                let comps = every_comp
+                    .iter()
+                    .map(|comp| {
+                        let is_top_level = top_level
+                            .iter()
+                            .any(|top_level_comp| top_level_comp.path == comp.path);
+                        ProjectCompOnTheWire {
+                            asset: comp.stream_asset(project).to_string(),
+                            name: comp.stream_name().to_owned(),
+                            display_name: comp.display_name(),
+                            path: comp.path.as_str().to_owned(),
+                            top_level: is_top_level,
+                            does_not_read_because: comps_that_do_not_read
+                                .iter()
+                                .find(|left_out| {
+                                    is_top_level && left_out.comp == comp.stream_name()
+                                })
+                                .map(|left_out| left_out.why.clone()),
+                        }
+                    })
+                    .collect();
+                Ok(ListCompsToolResult {
+                    project_directory: project_directory.to_path_buf(),
+                    project: project.to_string(),
+                    comps,
+                })
             },
         )
         .await

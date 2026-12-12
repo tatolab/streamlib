@@ -34,14 +34,14 @@ pub const CALL_OPERATION_TOOL_NAME: &str = "call_operation";
 /// in backticks is an operation the agent surface serves, or one of its discovery tools.
 pub const LOCAL_API_MCP_SERVER_INSTRUCTIONS: &str = concat!(
     "This is the control plane of this machine's one StreamLib runtime.\n",
-    "A project is a folder on this machine, named by its absolute path as the project directory; it holds streams, its node code and its assets.\n",
-    "A stream is a graph of nodes and the links between their ports, named by the stream id `list_open_projects` answers; a node is named by the UUID `graph` lists.\n",
-    "An open project runs, every stream of it, and its graphs read and edit while it runs; a failed node is made anew in place, and a failed stream says in `list_open_projects` what recovers it.\n",
+    "A project is a folder on this machine, named by its absolute path as the project directory; it holds comps, its node code and its assets. An open project is the one unit that runs, named by the project id `list_open_projects` answers.\n",
+    "A comp is one graph of a project, nodes and the links between their ports, named by the asset UUID `list_comps` answers; a node is named by the UUID `graph` lists. Comps organize a project and never run apart from it: every comp of an open project runs on the project's one clock.\n",
+    "An open project's graphs read and edit while it runs; a failed node is made anew in place, and a failed project says in `list_open_projects` what recovers it.\n",
     "Every change is one transaction by its author on the project's history, applied whole or refused whole in the runtime's own words, and `undo` takes the author's latest back.\n",
     "\n",
-    "Reading: `list_open_projects` lists every stream with its project; `graph` answers a stream's nodes, ports, links and each node's state; `list_node_types` lists the node types a project offers and `describe_node_types` answers their typed inputs and outputs; `logs` reads what the project's streams wrote.\n",
-    "Building a graph: `check_link_candidates` finds the inputs an output fits, `check_link` answers what a link would do without making it, `transact` adds nodes, sets values and makes links as one edit, and `graph` confirms each link: pending until a node in a helper process opens its port, then wired, or reading error with the reason in error_reason. Both ends of a link are ports in the one stream it names; a stream reads another stream's port at a MoQ relay through a MoqTrackReceive node.\n",
-    "Writing a Python node: `create_node_file` starts one from the template, `read_project_file` and `write_project_file` read and write it, `check_project_code` checks it without running a stream and says what to fix and where, and `transact` places it.\n",
+    "Reading: `list_open_projects` lists every open project; `list_comps` lists a project's comps; `graph` answers a comp's nodes, ports, links and each node's state, or, given the project id, the comps it places; `list_node_types` lists the node types a project offers and `describe_node_types` answers their typed inputs and outputs; `logs` reads what an open project wrote.\n",
+    "Building a graph: `check_link_candidates` finds the inputs an output fits, `check_link` answers what a link would do without making it, `transact` adds nodes, sets values and makes links as one edit, and `graph` confirms each link: pending until a node in a helper process opens its port, then wired, or reading error with the reason in error_reason. Both ends of a link are ports in the one comp it names.\n",
+    "Writing a Python node: `create_node_file` starts one from the template, `read_project_file` and `write_project_file` read and write it, `check_project_code` checks it without running it and says what to fix and where, and `transact` places it.\n",
     "Writing a control or a node body: `create_node_ui_element` starts one from the extension SDK kit's template and registers it, then the same file tools and `check_project_code`.\n",
     "Running and stopping: `open_project` runs a project, and `close_project` ends it. Told to stop a project, close it; told to start it again from scratch, close it and open it.\n",
     "\n",
@@ -536,6 +536,7 @@ mod tests {
                 "check_link_candidates",
                 "open_project",
                 "close_project",
+                "list_comps",
                 "read_project_file",
                 "create_node_file",
                 "create_node_ui_element",
@@ -606,9 +607,9 @@ mod tests {
     }
 
     #[test]
-    fn the_tool_list_holds_nineteen_tools_and_no_replaced_operation() {
+    fn the_tool_list_holds_twenty_tools_and_no_replaced_operation() {
         let listed = the_agent_tools_listed();
-        assert_eq!(listed.len(), 19);
+        assert_eq!(listed.len(), 20);
         for tool in &listed {
             assert!(
                 the_operation_served_to_agents_as(tool.tool_name)

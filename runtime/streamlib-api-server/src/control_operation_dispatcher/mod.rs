@@ -34,10 +34,10 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     DescribeProjectActionToolResult, DescribeRuntimeToolResult, DuplicateProjectToolResult,
     GraphTransactionToolResult, ImportProjectToolResult, LinkCandidatesCheckResult,
     LinkCheckResult, ListAssetsToolResult, ListAudioCaptureDevicesToolResult,
-    ListColorSpacesToolResult, ListDependenciesToolResult, ListNodeTypesToolResult,
-    ListOpenProjectsToolResult, ListPinTypesToolResult, ListProjectFilesToolResult,
-    ListProjectNodeUiElementsToolResult, ListProjectViewsToolResult, ListSamplesToolResult,
-    ListVideoCaptureDevicesToolResult, LogsToolResult, OpenViewerToolResult,
+    ListColorSpacesToolResult, ListCompsToolResult, ListDependenciesToolResult,
+    ListNodeTypesToolResult, ListOpenProjectsToolResult, ListPinTypesToolResult,
+    ListProjectFilesToolResult, ListProjectNodeUiElementsToolResult, ListProjectViewsToolResult,
+    ListSamplesToolResult, ListVideoCaptureDevicesToolResult, LogsToolResult, OpenViewerToolResult,
     ProjectActionQueuedToolResult, ProjectCodeCheckResult, ProjectFileTransactionToolResult,
     ProjectSettingsTransactionToolResult, ProjectTransactionOnTheWire,
     ProjectTransactionsResourceContents, ReadAssetPreviewToolResult, ReadProjectFileToolResult,
@@ -138,6 +138,8 @@ pub(crate) enum ControlOperationAnswer {
     DeleteProject(DeleteProjectToolResult),
     /// `list_assets`'s.
     ListAssets(ListAssetsToolResult),
+    /// `list_comps`'.
+    ListComps(ListCompsToolResult),
     /// `read_project_changes`'.
     ReadProjectChanges(ProjectTransactionsResourceContents),
     /// `describe_asset`'s.
@@ -567,6 +569,10 @@ impl ControlOperationDispatcher {
                 .list_assets(request)
                 .await
                 .map(ControlOperationAnswer::ListAssets),
+            ControlOperationCall::ListComps(request) => self
+                .list_comps(request)
+                .await
+                .map(ControlOperationAnswer::ListComps),
             ControlOperationCall::ReadProjectChanges(OneProjectByItsDirectoryRequest {
                 project_directory,
             }) => self

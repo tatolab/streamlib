@@ -3624,6 +3624,110 @@
       ]
     },
     {
+      "name": "list_comps",
+      "summary": "List a project's comps, ordered by path.",
+      "description": "List a project's comps, ordered by path: each by its `asset` UUID, which a graph edit names as its `comp`, its `name`, the file name of its graph document without `.comp.json`, its `display_name`, its `path` in the project, `top_level`, whether the project places it itself rather than another comp placing it, and `does_not_read_because`, why its document does not read, so the open project leaves it out while its other comps run, `null` when it reads. Every comp runs inside its project, on the project's clock. Refused for a folder with no `tatolab-project.json`.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ListCompsRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "list_comps_result",
+        "schema": {
+          "$ref": "#/components/schemas/ListCompsToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "stable",
+      "x-group": "asset",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "reads_only",
+      "x-agent-tool-listing": "listed_as_a_tool",
+      "examples": [
+        {
+          "name": "list_comps_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {
+                "project_directory": "/home/ada/Tatolab/night-show"
+              }
+            }
+          ],
+          "result": {
+            "name": "list_comps_result",
+            "value": {
+              "project_directory": "/home/ada/Tatolab/night-show",
+              "project": "5b0f3c1e-8d2a-4e6f-9a7b-1c2d3e4f5a6b",
+              "comps": [
+                {
+                  "asset": "9e4d2b7a-3c1f-4a8e-b5d6-7f8091a2b3c4",
+                  "name": "main",
+                  "display_name": "Main",
+                  "path": "comps/main.comp.json",
+                  "top_level": true,
+                  "does_not_read_because": null
+                },
+                {
+                  "asset": "5b0e7d2a-8c41-4f6e-9a3d-2e7c1f04b8d9",
+                  "name": "titles",
+                  "display_name": "titles",
+                  "path": "comps/titles.comp.json",
+                  "top_level": true,
+                  "does_not_read_because": "its graph document `comps/titles.comp.json` does not parse: EOF while parsing an object at line 1 column 1"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "x-refusal-example": {
+        "refusal_code": "refused",
+        "action": "list_comps",
+        "runtime_words": "list_comps failed: `/home/ada/Tatolab/night-shw` holds no `tatolab-project.json`, so it is no project"
+      }
+    },
+    {
       "name": "read_project_changes",
       "summary": "Read a project's change feed as it stands: its newest transactions, refused actions and media facts reads.",
       "description": "Read the change feed of the project in `project_directory`, opening it as `list_assets` does, as the resource `list_assets` names as `transactions_resource_uri` renders it: the project's UUID as `project`, its `project_directory`, and under `transactions` its newest 64 transactions, the actions refused and the assets whose media facts were read since the runtime started, newest first, each tagged by `status`. `subscribe_project_changes` sends a `project_changed` notification for each change after it, and `missed` when changes went unsent, after which the feed is read again and the project's files listed again. Refused for a folder with no `tatolab-project.json`.",
@@ -16274,6 +16378,86 @@
           "media_type"
         ],
         "description": "An asset's preview picture, which `read_asset_preview` answers."
+      },
+      "ListCompsRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project_directory": {
+            "type": "string",
+            "description": "The project, by absolute path: a folder holding `tatolab-project.json`."
+          }
+        },
+        "required": [
+          "project_directory"
+        ],
+        "description": "`list_comps`'s params."
+      },
+      "ListCompsToolResult": {
+        "type": "object",
+        "properties": {
+          "project_directory": {
+            "type": "string",
+            "description": "The project directory, symlinks resolved."
+          },
+          "project": {
+            "type": "string",
+            "description": "The project's UUID, from its `tatolab-project.json`."
+          },
+          "comps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectCompOnTheWire"
+            },
+            "description": "Every comp of the project, ordered by path."
+          }
+        },
+        "required": [
+          "project_directory",
+          "project",
+          "comps"
+        ],
+        "description": "The `list_comps` tool's result: the project's comps, ordered by path."
+      },
+      "ProjectCompOnTheWire": {
+        "type": "object",
+        "properties": {
+          "asset": {
+            "type": "string",
+            "description": "The comp asset's UUID, which a graph edit names as its `comp`."
+          },
+          "name": {
+            "type": "string",
+            "description": "The comp's name: its document's file name without `.comp.json`."
+          },
+          "display_name": {
+            "type": "string",
+            "description": "The name the comp is shown under."
+          },
+          "path": {
+            "type": "string",
+            "description": "Where the comp's graph document sits in the project, such as `comps/main.comp.json`."
+          },
+          "top_level": {
+            "type": "boolean",
+            "description": "Whether the project places the comp itself, rather than another comp placing it."
+          },
+          "does_not_read_because": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the comp's document does not read, so the open project leaves the comp out while\nits other comps run; `null` when it reads."
+          }
+        },
+        "required": [
+          "asset",
+          "name",
+          "display_name",
+          "path",
+          "top_level"
+        ],
+        "description": "One comp of a project, as `list_comps` answers it."
       },
       "ProjectTransactionsResourceContents": {
         "type": "object",

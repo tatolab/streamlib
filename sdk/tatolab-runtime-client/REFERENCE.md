@@ -24,6 +24,62 @@ Example params:
 }
 ```
 
+### `list_comps`
+
+List a project's comps, ordered by path.
+
+List a project's comps, ordered by path: each by its `asset` UUID, which a graph edit names as its `comp`, its `name`, the file name of its graph document without `.comp.json`, its `display_name`, its `path` in the project, `top_level`, whether the project places it itself rather than another comp placing it, and `does_not_read_because`, why its document does not read, so the open project leaves it out while its other comps run, `null` when it reads. Every comp runs inside its project, on the project's clock. Refused for a folder with no `tatolab-project.json`.
+
+- Since contract version 7, stable.
+- Params: `ListCompsRequest`
+- Result: `ListCompsToolResult`
+- Errors: `1` refused, `2` failed, `-32602` params do not match, `3` contract mismatch
+
+Example params:
+
+```json
+{
+  "project_directory": "/home/ada/Tatolab/night-show"
+}
+```
+
+Example answer:
+
+```json
+{
+  "project_directory": "/home/ada/Tatolab/night-show",
+  "project": "5b0f3c1e-8d2a-4e6f-9a7b-1c2d3e4f5a6b",
+  "comps": [
+    {
+      "asset": "9e4d2b7a-3c1f-4a8e-b5d6-7f8091a2b3c4",
+      "name": "main",
+      "display_name": "Main",
+      "path": "comps/main.comp.json",
+      "top_level": true,
+      "does_not_read_because": null
+    },
+    {
+      "asset": "5b0e7d2a-8c41-4f6e-9a3d-2e7c1f04b8d9",
+      "name": "titles",
+      "display_name": "titles",
+      "path": "comps/titles.comp.json",
+      "top_level": true,
+      "does_not_read_because": "its graph document `comps/titles.comp.json` does not parse: EOF while parsing an object at line 1 column 1"
+    }
+  ]
+}
+```
+
+Example refusal:
+
+```json
+{
+  "refusal_code": "refused",
+  "action": "list_comps",
+  "runtime_words": "list_comps failed: `/home/ada/Tatolab/night-shw` holds no `tatolab-project.json`, so it is no project"
+}
+```
+
 ### `describe_asset`
 
 Describe one asset of a project.
