@@ -159,8 +159,9 @@ class HostTexture:
 class RecordingBatch:
     """A frame's draws recorded together, timed at 0.25 ms each."""
 
-    def __init__(self, draws: "list[tuple[str, dict[str, Any]]]") -> None:
+    def __init__(self, draws: "list[tuple[str, dict[str, Any]]]", copies: "list[tuple[Any, Any]]") -> None:
         self._draws = draws
+        self._copies = copies
         self._count = 0
         self.gpu_time_of_each_draw_ms: "list[float] | None" = None
 
@@ -171,6 +172,10 @@ class RecordingBatch:
         self.gpu_time_of_each_draw_ms = [0.25] * self._count
         return False
 
+    def copy_before_the_draws(self, source: Any, destination: Any) -> None:
+        assert self._count == 0, "a copy before the draws is added ahead of them"
+        self._copies.append((source, destination))
+
     def draw(self, kernel: RecordingKernel, **arguments: Any) -> None:
         self._count += 1
         self._draws.append((kernel.label, arguments))
@@ -179,12 +184,13 @@ class RecordingBatch:
 class RecordingGpu:
     def __init__(self) -> None:
         self.draws: "list[tuple[str, dict[str, Any]]]" = []
+        self.copies_before_the_draws: "list[tuple[Any, Any]]" = []
         self.acquired: "list[HostTexture]" = []
         self.batches = 0
 
     def graphics_draw_batch(self) -> RecordingBatch:
         self.batches += 1
-        return RecordingBatch(self.draws)
+        return RecordingBatch(self.draws, self.copies_before_the_draws)
 
     def create_graphics_kernel(self, **arguments: Any) -> RecordingKernel:
         return RecordingKernel(arguments["label"], self.draws)
@@ -221,13 +227,16 @@ class RecordingOutputPin:
 
 
 class NamingTextureRing:
+    """A ring whose textures are named by what they are for: drawn into, or only sampled."""
+
     def __init__(self, texture_format: str, usage: list[str], depth: int = 2) -> None:
-        del usage, depth
+        del depth
         self.texture_format = texture_format
+        self._purpose = "output" if "render_attachment" in usage else "landed"
 
     def next_texture_for_this_frame(self, gpu: Any, width: int, height: int) -> str:
         del gpu
-        return f"output-{width}x{height}"
+        return f"{self._purpose}-{width}x{height}"
 
 
 class BuiltAtFirstRead:
@@ -305,9 +314,20 @@ def test_a_neutral_grade_hands_the_picture_on_with_no_grading_pass(running_node)
     running_node.one_frame()
 
     assert [(label, str(picture), target) for label, picture, target in drawn(running_node)] == [
-        ("color-grade-hand-on", "camera-1", "output-64x36")
+        ("color-grade-hand-on", "landed-64x36", "output-64x36")
     ]
     assert running_node.graded.writes == [(("output-64x36", "srgb"), 7)]
+
+
+def test_the_picture_is_copied_into_a_texture_ahead_of_the_draws_that_sample_it(running_node):
+    """A shader node writes its picture as a pixel buffer, which a draw cannot sample."""
+    running_node.controls["exposure"].value = 1.0
+    running_node.one_frame()
+
+    assert running_node.gpu.copies_before_the_draws == [("camera-1", "landed-64x36")]
+    assert running_node.gpu.batches == 1
+    (_, first_picture, _), _ = drawn(running_node)
+    assert first_picture == "landed-64x36"
 
 
 def test_a_moved_primary_control_draws_only_the_primary_pass(running_node):
@@ -317,7 +337,7 @@ def test_a_moved_primary_control_draws_only_the_primary_pass(running_node):
     labels = [label for label, _, _ in drawn(running_node)]
     assert labels == ["color-grade-primary", "color-grade-hand-on"]
     (_, primary_picture, between), (_, handed_on, _) = drawn(running_node)
-    assert primary_picture == "camera-1" and handed_on is between
+    assert primary_picture == "landed-64x36" and handed_on is between
 
 
 def test_every_pass_draws_in_turn_through_the_textures_between_passes(running_node):
