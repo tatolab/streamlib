@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A `TensorToTexture` on a playing stream writes each Image frame in the `format` and from the
+//! A `TensorToTexture` on a playing project writes each Image frame in the `format` and from the
 //! `attribute` it holds, and one set through `transact` while it plays reaches its next frame
 //! with no rebuild.
 
@@ -25,7 +25,7 @@ const SOURCE_NODE_UUID: &str = "8a8a8a8a-8a8a-4a8a-8a8a-8a8a8a8a8a8a";
 const TO_TEXTURE_NODE_UUID: &str = "8b8b8b8b-8b8b-4b8b-8b8b-8b8b8b8b8b8b";
 const READER_NODE_UUID: &str = "8c8c8c8c-8c8c-4c8c-8c8c-8c8c8c8c8c8c";
 
-/// The format and width of the Image frame each stream's reader read last, by stream id.
+/// The format and width of the Image frame each project's reader read last, by project id.
 static READ_BY_PROJECT: Mutex<BTreeMap<String, (TextureFormat, u32)>> = Mutex::new(BTreeMap::new());
 
 /// A source writing one Array frame each tick of two CPU `uint8` `[h, w, 4]` attributes: `image`
@@ -94,7 +94,7 @@ fn read_in(project_id: &str) -> Option<(TextureFormat, u32)> {
     READ_BY_PROJECT.lock().get(project_id).copied()
 }
 
-/// A project whose stream `main` links the source into a `TensorToTexture` holding its defaults,
+/// A project whose comp `main` links the source into a `TensorToTexture` holding its defaults,
 /// linked into the reader.
 fn a_project_whose_tensor_to_texture_feeds_a_reader() -> ProjectWithGraphDocuments {
     static REGISTERED: std::sync::Once = std::sync::Once::new();

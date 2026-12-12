@@ -6,7 +6,7 @@
 #
 # Guards the encode color path against the matrix mis-interpretation
 # regressions that produce the green/magenta tint symptom class, the codec
-# round trip built as a deployment builds it: two streams on one runtime and a
+# round trip built as a deployment builds it: two projects on one runtime and a
 # relay the rig starts. The sender (TestPatternSource → encoder → MoqTrackSend)
 # sends the encoder's port to the relay; the receiver reads that track there
 # with MoqTrackReceive and decodes it.
@@ -86,7 +86,7 @@ TOLERANCE="${TOLERANCE:-0.05}"
 BASELINE_CAPTURE="${BASELINE_CAPTURE:-}"
 INJECT_BUG="${INJECT_BUG:-}"
 
-# The broadcast and track `codec_roundtrip_stream.py` sends to.
+# The broadcast and track `codec_roundtrip_comp.py` sends to.
 SENDER_BROADCAST="codec-roundtrip-sender.hang"
 SENDER_ENCODED_TRACK="encoded_video"
 
@@ -160,7 +160,7 @@ if ! start_the_fixture_relay "$RELAY_LOG_FILE" "$OUTPUT_DIR/relay"; then
 fi
 echo "[test-pattern-color] Relay:             $FIXTURE_RELAY_URL"
 
-# Each stream is a project of its own, so the sender runs before the receiver
+# Each is a project of its own, so the sender runs before the receiver
 # subscribes to its broadcast.
 SENDER_PROJECT_DIR="$OUTPUT_DIR/codec-roundtrip-sender"
 RECEIVER_PROJECT_DIR="$OUTPUT_DIR/codec-roundtrip-receiver"
@@ -171,7 +171,7 @@ write_the_codec_roundtrip_project() {
     if ! STREAMLIB_FIXTURE_VIDEO_CODEC="$CODEC" \
             STREAMLIB_FIXTURE_RELAY_URL="$FIXTURE_RELAY_URL" \
             write_a_one_comp_fixture_project "$project_directory" \
-                "$SCRIPT_DIR/codec_roundtrip_stream.py" "$graph_function" "$comp_name" \
+                "$SCRIPT_DIR/codec_roundtrip_comp.py" "$graph_function" "$comp_name" \
                 "$FIXTURE_VENV_DIRECTORY"; then
         echo "[test-pattern-color] FAIL: the graph of $comp_name could not be built" >&2
         exit 1
@@ -191,7 +191,7 @@ fi
 run_the_fixture_project() {
     local project_directory="$1" run_log_file="$2"
     if ! start_the_fixture_project "$project_directory" "$run_log_file"; then
-        echo "[test-pattern-color] FAIL: the stream of $project_directory never ran — it never" \
+        echo "[test-pattern-color] FAIL: the project at $project_directory never ran — it never" \
             "answered over the local API socket with every node Running" >&2
         tail -30 "$run_log_file" >&2
         tail -30 "$LOG_FILE" >&2

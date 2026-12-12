@@ -169,7 +169,7 @@ impl PythonNodeLinkDataAccess {
             .set(publish_listener)
             .map_err(|_| {
                 PyRuntimeError::new_err(format!(
-                    "this helper already listens for its stream clock's publishes, so it cannot \
+                    "this helper already listens for its project clock's publishes, so it cannot \
                      listen on {service_name:?} as well"
                 ))
             })

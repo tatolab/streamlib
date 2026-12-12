@@ -296,8 +296,8 @@ fn an_edit_of_a_project_holding_a_link_set_aside_keeps_it_and_refuses_a_new_link
     );
 }
 
-/// A function node added to a running stream with an input no link, pin or default gives a value
-/// leaves the stream running, and its graph names the input on the node, which holds until the
+/// A function node added to a running project with an input no link, pin or default gives a value
+/// leaves the project running, and its graph names the input on the node, which holds until the
 /// input has a value.
 ///
 /// Mental-revert: refusing the project's start over such an input fails a
@@ -466,7 +466,7 @@ fn a_comp_whose_load_is_refused_is_held_from_its_document_reading_none_of_its_no
     assert!(failed_because.contains("frame_height"), "{failed_because}");
     let held = runner
         .loaded_project_of_the_id(&camera)
-        .expect("the stream is held from its document, its graph there to read and edit");
+        .expect("the comp is held from its document, its graph there to read and edit");
     assert!(held.is_held_from_its_document() && held.runtime_context.lock().is_none());
     assert_eq!(held.node_count(), 1, "every node of its document is held");
     assert!(
@@ -688,7 +688,7 @@ fn shader_nodes_in_a_cycle_fail_on_their_nodes_and_the_project_runs() {
         .unwrap();
 
     held.start()
-        .expect("a cycle of shader nodes fails its nodes, not the stream's start");
+        .expect("a cycle of shader nodes fails its nodes, not the project's start");
     let why_each_node_failed = || -> BTreeMap<(bool, String), serde_json::Value> {
         the_comps_lifted_out_of(held.to_json().unwrap())["nodes"]
             .as_array()
@@ -790,7 +790,7 @@ fn a_saved_graph_placing_a_built_in_this_runtime_lacks_opens_holding_it_in_error
 
         let held = runner
             .loaded_project_of_the_id(&camera)
-            .expect("the stream is held from its document");
+            .expect("the comp is held from its document");
         assert!(held.is_held_from_its_document(), "{removed_node_type}");
         let render = the_comps_lifted_out_of(held.to_json().unwrap());
         let removed = render["nodes"]

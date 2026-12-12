@@ -34,7 +34,7 @@ const A_VALUE_IS_HANDED_WITHIN: Duration = Duration::from_secs(10);
 /// `kernel_size`, stored as 3.
 struct APlayingProject {
     _runner: Arc<Runner>,
-    stream: Arc<LoadedProjectInThisRuntime>,
+    project: Arc<LoadedProjectInThisRuntime>,
     source: NodeRunId,
     source_uuid: Uuid,
     reader: NodeRunId,
@@ -43,7 +43,7 @@ struct APlayingProject {
 
 impl APlayingProject {
     fn wire_the_source_into_the_kernel_size(&self) -> LinkUniqueId {
-        self.stream
+        self.project
             .connect(
                 OutputLinkPortRef::new(self.source.clone(), THE_SOURCES_OUTPUT),
                 InputLinkPortRef::new(self.reader.clone(), "kernel_size"),
@@ -75,7 +75,7 @@ impl APlayingProject {
     fn assert_set_up_once_and_started(&self) {
         let setups = the_settings_each_setup_read(self.reader_uuid);
         assert_eq!(setups.len(), 1, "one setup, at the start: {setups:?}");
-        assert_eq!(self.stream.status(), RuntimeStatus::Started);
+        assert_eq!(self.project.status(), RuntimeStatus::Started);
     }
 }
 
@@ -84,27 +84,27 @@ fn a_playing_project(project_directory: &std::path::Path) -> APlayingProject {
     let source_type = the_node_type_whose_output_a_test_writes();
     forget_every_setup_run();
     let runner = Runner::new().expect("Runner::new");
-    let stream = runner
+    let project = runner
         .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
             project_directory,
             "main",
         ))
         .expect("an empty project loads");
     let (source_uuid, reader_uuid) = (Uuid::new_v4(), Uuid::new_v4());
-    let source = stream
+    let source = project
         .add_node(NodeSpec::new(source_type, Value::Null).with_node_uuid(source_uuid))
         .expect("the source is added");
-    let reader = stream
+    let reader = project
         .add_node(NodeSpec::new(reader_type, Value::Null).with_node_uuid(reader_uuid))
         .expect("the reader is added");
-    set(&stream, reader_uuid, "kernel_size", json!(3));
-    stream.start().expect("the project starts");
-    stream
+    set(&project, reader_uuid, "kernel_size", json!(3));
+    project.start().expect("the project starts");
+    project
         .wait_until_every_node_is_running(Duration::from_secs(30))
         .expect("every node runs");
     APlayingProject {
         _runner: runner,
-        stream,
+        project,
         source,
         source_uuid,
         reader,
@@ -120,8 +120,8 @@ fn on_the_tests_own_runtime<T>(operation: impl std::future::Future<Output = T>) 
         .block_on(operation)
 }
 
-fn set(stream: &LoadedProjectInThisRuntime, node: Uuid, input: &str, to: Value) {
-    on_the_tests_own_runtime(stream.apply_a_comp_graph_operation_live(
+fn set(project: &LoadedProjectInThisRuntime, node: Uuid, input: &str, to: Value) {
+    on_the_tests_own_runtime(project.apply_a_comp_graph_operation_live(
         CompGraphOperation::SetNodeInputValue {
             node,
             input: input.to_owned(),
@@ -166,7 +166,7 @@ fn a_setting_set_while_playing_is_handed_to_its_node_with_no_setup() {
     let playing = a_playing_project(project_directory.path());
 
     set(
-        &playing.stream,
+        &playing.project,
         playing.reader_uuid,
         "kernel_size",
         json!(5),
@@ -177,7 +177,7 @@ fn a_setting_set_while_playing_is_handed_to_its_node_with_no_setup() {
         Some(json!(5))
     );
     playing.assert_set_up_once_and_started();
-    playing.stream.stop().expect("the stream stops");
+    playing.project.stop().expect("the project stops");
 }
 
 /// A wire into a setting hands its node each value it carries, a burst ending on its last; taken
@@ -207,11 +207,11 @@ fn wiring_unwiring_and_rewiring_a_setting_while_playing_hands_its_node_each_valu
         Some(json!(50)),
         "a burst ends on its last value"
     );
-    set(&playing.stream, reader, "kernel_size", json!(4));
+    set(&playing.project, reader, "kernel_size", json!(4));
     playing.assert_set_up_once_and_started();
 
     playing
-        .stream
+        .project
         .disconnect(&link)
         .expect("the wire is taken off");
     assert_eq!(
@@ -223,7 +223,7 @@ fn wiring_unwiring_and_rewiring_a_setting_while_playing_hands_its_node_each_valu
     playing.wire_the_source_into_the_kernel_size();
     assert_eq!(playing.write_until_handed(9), Some(json!(9)));
     playing.assert_set_up_once_and_started();
-    playing.stream.stop().expect("the stream stops");
+    playing.project.stop().expect("the project stops");
 }
 
 /// A value a wire carries that its node refuses leaves the node with the value it was last
@@ -257,7 +257,7 @@ fn a_value_a_wire_carries_that_its_node_refuses_leaves_it_its_last_value_and_the
         Some(json!(9)),
         "the next value is handed"
     );
-    playing.stream.stop().expect("the stream stops");
+    playing.project.stop().expect("the project stops");
 }
 
 /// Mental-revert: rebuilding a node whose pin group a link grows runs its setup again.
@@ -272,38 +272,38 @@ fn a_link_growing_a_playing_nodes_pin_group_runs_no_setup() {
     let playing = a_playing_project(project_directory.path());
     let layered_uuid = Uuid::new_v4();
     let layered = playing
-        .stream
+        .project
         .add_node(
             NodeSpec::new(the_node_type_built_for_its_layers(), Value::Null)
                 .with_node_uuid(layered_uuid),
         )
         .expect("the layered node is added");
     playing
-        .stream
+        .project
         .wait_until_every_node_is_running(Duration::from_secs(30))
         .expect("every node runs");
 
     let link = playing
-        .stream
+        .project
         .connect(
             OutputLinkPortRef::new(playing.source.clone(), THE_SOURCES_OUTPUT),
             InputLinkPortRef::new(layered, format!("{THE_LAYERED_NODES_PIN_GROUP}.0.layer")),
         )
         .expect("an Integer links into an Integer layer");
     playing
-        .stream
+        .project
         .disconnect(&link)
         .expect("the link is taken out");
 
     assert_eq!(the_settings_each_setup_read(layered_uuid).len(), 1);
-    assert_eq!(playing.stream.status(), RuntimeStatus::Started);
-    playing.stream.stop().expect("the stream stops");
+    assert_eq!(playing.project.status(), RuntimeStatus::Started);
+    playing.project.stop().expect("the project stops");
 }
 
 /// While the project's time is held, a setting set and a wire made into it are handed to the
 /// node at once, as they are while it runs: holding time holds nothing else.
 ///
-/// Mental-revert: holding a stream's time by holding its nodes hands the reader neither value.
+/// Mental-revert: holding a project's time by holding its nodes hands the reader neither value.
 #[test]
 #[serial]
 #[cfg_attr(
@@ -313,10 +313,10 @@ fn a_link_growing_a_playing_nodes_pin_group_runs_no_setup() {
 fn a_setting_set_and_a_wire_made_while_the_projects_time_is_held_are_handed_to_its_node_at_once() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let playing = a_playing_project(project_directory.path());
-    playing.stream.set_its_project_time_held(true);
+    playing.project.set_its_project_time_held(true);
 
     set(
-        &playing.stream,
+        &playing.project,
         playing.reader_uuid,
         "kernel_size",
         json!(5),
@@ -328,7 +328,7 @@ fn a_setting_set_and_a_wire_made_while_the_projects_time_is_held_are_handed_to_i
     playing.wire_the_source_into_the_kernel_size();
     assert_eq!(playing.write_until_handed(7), Some(json!(7)));
 
-    assert!(playing.stream.project_time_is_held());
+    assert!(playing.project.project_time_is_held());
     playing.assert_set_up_once_and_started();
-    playing.stream.stop().expect("the stream stops");
+    playing.project.stop().expect("the project stops");
 }

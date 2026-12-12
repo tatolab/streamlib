@@ -126,7 +126,7 @@ pub struct MoqTrackContentSentToTheGatewayHeader {
     pub sequence_number: u64,
     /// Messages the send node's input reported lost before this one.
     pub lost_since_last_read: u64,
-    /// The message's stamp on the writing stream's clock.
+    /// The message's stamp on the writing project's clock.
     pub timestamp_ns: i64,
     /// A [`MoqTrackContentSampleKind`].
     pub kind: u32,

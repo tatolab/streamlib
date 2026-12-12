@@ -23,7 +23,7 @@ const ARRIVES_WITHIN: Duration = Duration::from_secs(10);
 /// The UUID the graph document gives its `deck`.
 const DECK_NODE_UUID: &str = "d0ecd0ec-d0ec-4d0e-8d0e-d0ecd0ecd0ec";
 
-/// A project whose stream `main` holds a node of its view `deck`, with a String output `cue`
+/// A project whose comp `main` holds a node of its view `deck`, with a String output `cue`
 /// and a Tensor output `fader`.
 fn a_project_whose_comp_holds_the_deck() -> ProjectWithGraphDocuments {
     a_project_bringing_the_deck_whose_comp_holds(json!([
@@ -55,7 +55,7 @@ fn a_project_bringing_the_deck_whose_comp_holds(nodes: Value) -> ProjectWithGrap
 
 impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
     /// The answer of a live `set_node_input_value` writing `value` onto output `port` of the deck
-    /// of `project`'s stream `main`, as a panel writes it, or its refusal.
+    /// of `project`'s comp `main`, as a panel writes it, or its refusal.
     async fn write_onto_the_deck(
         &self,
         project: &ProjectWithGraphDocuments,
@@ -70,7 +70,7 @@ impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
         .await
     }
 
-    /// A viewer of output `port` of the deck of `project`'s stream `main`, held open, and its
+    /// A viewer of output `port` of the deck of `project`'s comp `main`, held open, and its
     /// reader.
     async fn a_viewer_of_the_deck(
         &self,

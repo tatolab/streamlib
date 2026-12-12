@@ -198,7 +198,7 @@ pub fn machine_time_ns_a_published_clock_reaches(
 /// The clock one loaded project runs on, built at its start.
 ///
 /// Its pace time is in the machine's monotonic epoch, derived from
-/// [`MediaClock`] readings and step counts alone; in a real-time stream it is
+/// [`MediaClock`] readings and step counts alone; in a real-time project it is
 /// [`MediaClock::now`] itself. Project time, which nodes read and stamp with, is
 /// the pace time until it is held, and stands where it was held while every node
 /// keeps running on the pace.
@@ -816,7 +816,7 @@ pub fn project_clock_reading_of_a_published_clock(
     }
 }
 
-/// The machine's monotonic time now, in nanoseconds: the epoch every stream clock's pace runs in.
+/// The machine's monotonic time now, in nanoseconds: the epoch every project clock's pace runs in.
 pub(crate) fn machine_monotonic_now_ns() -> i64 {
     MediaClock::now().as_nanos() as i64
 }

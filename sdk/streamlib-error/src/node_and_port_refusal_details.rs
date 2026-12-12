@@ -10,11 +10,11 @@ use streamlib_node_schema::NodeClassImportPath;
 /// does not allow a reader where that reader reads from.
 #[derive(thiserror::Error, Debug)]
 #[error(
-    "port `{port}` of node `{node}` in stream `{project}` is {level}, and {reader} reads only a \
+    "port `{port}` of node `{node}` in project `{project}` is {level}, and {reader} reads only a \
      port that is {levels_the_reader_may_read}"
 )]
 pub struct OutputPortNotExposedToTheReader {
-    /// The stream that holds the port.
+    /// The project that holds the port.
     pub project: String,
     /// The node that owns the port.
     pub node: String,

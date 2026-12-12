@@ -282,7 +282,7 @@ fn a_comp_asset_and_an_asset_the_project_does_not_hold_are_never_replaced() {
         other => panic!("expected a created comp document, got {other:?}"),
     };
 
-    for (asset, refused_as) in [(comp_asset, "stream"), (Uuid::new_v4(), "no such asset")] {
+    for (asset, refused_as) in [(comp_asset, "comp"), (Uuid::new_v4(), "no such asset")] {
         let refusal = project
             .repository
             .apply_asset_changes(
@@ -296,7 +296,7 @@ fn a_comp_asset_and_an_asset_the_project_does_not_hold_are_never_replaced() {
             .map(|_| ())
             .unwrap_err();
         match (refused_as, refusal) {
-            ("stream", ProjectRepositoryRefusal::CompAssetsAreNotReplaced(refused)) => {
+            ("comp", ProjectRepositoryRefusal::CompAssetsAreNotReplaced(refused)) => {
                 assert_eq!(refused, comp_asset);
             }
             ("no such asset", ProjectRepositoryRefusal::NoSuchAsset(refused)) => {

@@ -36,13 +36,13 @@ fn the_listing_of(runner: &Runner, project_id: &str) -> OpenProjectListing {
         .unwrap_or_else(|| panic!("`{project_id}` is listed"))
 }
 
-/// Whether `stream` runs: started, not held from its document.
+/// Whether `project` runs: started, not held from its document.
 fn runs(loaded_project: &LoadedProjectInThisRuntime) -> bool {
     !loaded_project.is_held_from_its_document() && loaded_project.runtime_context.lock().is_some()
 }
 
-/// Wait until `stream` runs and its record, in `projects_directory`, has forgotten its refused
-/// start, which the start again writes once the stream runs, and answer how long that took; fail
+/// Wait until `project` runs and its record, in `projects_directory`, has forgotten its refused
+/// start, which the start again writes once the project runs, and answer how long that took; fail
 /// the test past `deadline`.
 fn the_time_until_it_runs(
     loaded_project: &LoadedProjectInThisRuntime,

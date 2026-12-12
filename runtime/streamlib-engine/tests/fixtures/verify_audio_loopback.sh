@@ -38,8 +38,8 @@
 # attended, because making the tap raises the prompt. A preflight that cannot
 # be asked at all is an error, before anything starts.
 #
-# The fixture starts the runtime unit's `tatolabd` and loads the stream into it
-# as a project of its own with `tatolab open --dir` (see fixture_runtime_unit.sh),
+# The fixture starts the runtime unit's `tatolabd` and opens the project in it
+# with `tatolab open --dir` (see fixture_runtime_unit.sh),
 # so it refuses to run while another runtime holds the machine.
 #
 # Usage:
@@ -98,7 +98,7 @@ if [ "$PLATFORM" != Darwin ] && ! "$HERE/virtual_audio_device.sh" check >&2; the
 fi
 
 PROJECT_DIR="$OUTPUT_DIR/audio-loopback"
-# The runtime's output — the engine's log mirror, the stream's records among
+# The runtime's output — the engine's log mirror, the project's records among
 # it — with `tatolab open`'s beside it.
 NODE_LOG="$OUTPUT_DIR/node.log"
 PROJECT_RUN_LOG="$OUTPUT_DIR/project_run.log"
@@ -114,7 +114,7 @@ stop_and_wait_for() {
     done
     wait "$started_pid" 2>/dev/null
 }
-# The stream and its runtime first, so the microphone has let go of the shared
+# The project and its runtime first, so the microphone has let go of the shared
 # aggregate before it is destroyed.
 stop_everything_this_run_started() {
     remove_the_fixture_projects
@@ -225,7 +225,7 @@ else
 fi
 if ! STREAMLIB_AUDIO_SINK="$LOOPBACK_SINK" \
     STREAMLIB_AUDIO_CAPTURE_DEVICE_ID="$LOOPBACK_CAPTURE_DEVICE_ID" \
-        write_a_one_comp_fixture_project "$PROJECT_DIR" "$HERE/audio_loopback_stream.py" \
+        write_a_one_comp_fixture_project "$PROJECT_DIR" "$HERE/audio_loopback_comp.py" \
             known_signal_played_and_captured_back audio_loopback_fixture "$FIXTURE_VENV_DIRECTORY"; then
     echo "ERROR: the loopback graph could not be built" >&2
     exit 1
@@ -240,19 +240,19 @@ if [ "$RUNTIME_START_STATUS" -ne 0 ]; then
     echo "ERROR: the fixture could not start its runtime" >&2
     exit 1
 fi
-echo "loading the loopback stream" >&2
+echo "loading the loopback project" >&2
 # Polled rather than slept: the engine brings up a GPU context and an iceoryx2
 # node, and a fixed sleep is either flaky or slow.
 if ! start_the_fixture_project "$PROJECT_DIR" "$PROJECT_RUN_LOG"; then
-    echo "ERROR: the loopback stream never ran — it never answered over the local API socket with every node Running" >&2
+    echo "ERROR: the loopback project never ran — it never answered over the local API socket with every node Running" >&2
     tail -40 "$PROJECT_RUN_LOG" >&2
     tail -40 "$NODE_LOG" >&2
     exit 1
 fi
 PROJECT_ID="$FIXTURE_PROJECT_ID"
-echo "the loopback stream runs as $PROJECT_ID" >&2
+echo "the loopback project runs as $PROJECT_ID" >&2
 
-# The first line in node.log matching `pattern`, polled for while the stream is
+# The first line in node.log matching `pattern`, polled for while the project is
 # loaded: the audio built-ins probe and open their devices in setup, which can
 # land after the control plane is already answering.
 first_node_log_line_matching() {
@@ -270,7 +270,7 @@ first_node_log_line_matching() {
 }
 
 if [ "$PLATFORM" = Darwin ]; then
-    # The stream runs whatever engine the runtime unit's `tatolabd` carries, and
+    # The project runs whatever engine the runtime unit's `tatolabd` carries, and
     # one predating the CoreAudio arm lands on the silent-null arm — which
     # captures silence and plays nothing, so a loopback over it measures nothing
     # at all.
@@ -336,7 +336,7 @@ for _ in $(seq 120); do
         break
     fi
     if ! the_project_is_loaded "$PROJECT_ID"; then
-        echo "ERROR: the loopback stream was unloaded before writing its capture" >&2
+        echo "ERROR: the loopback project was unloaded before writing its capture" >&2
         tail -40 "$NODE_LOG" >&2
         exit 1
     fi

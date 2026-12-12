@@ -24,7 +24,7 @@ use crate::python_logging::monotonic_clock_now_ns;
 /// The board this helper reads its project's clock off; unset until `setup` adopts it.
 static PROJECT_CLOCK_BOARD_THIS_HELPER_READS: OnceLock<ProjectClockBoardReader> = OnceLock::new();
 
-/// Read this helper's stream clock off `board` from now on.
+/// Read this helper's project clock off `board` from now on.
 pub(crate) fn adopt_the_project_clock_board(board: ProjectClockBoardReader) -> Result<(), String> {
     PROJECT_CLOCK_BOARD_THIS_HELPER_READS
         .set(board)

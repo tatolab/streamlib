@@ -607,7 +607,7 @@ fn the_reload_at_the_start_never_lets_a_node_ask_the_user_and_its_node_refuses_b
 
     let reloaded = runner
         .loaded_project_of_the_id_when_loaded(&camera)
-        .expect("the rest of the stream re-loads");
+        .expect("the rest of the project re-loads");
     let refusal = reloaded
         .wait_until_every_node_is_running(PROJECT_ACTION_TEST_DEADLINE)
         .expect_err("the node may not ask, so its setup refuses")
@@ -620,11 +620,11 @@ fn the_reload_at_the_start_never_lets_a_node_ask_the_user_and_its_node_refuses_b
         .list_open_projects()
         .into_iter()
         .find(|listing| listing.project_id == camera)
-        .expect("the re-loaded stream is listed");
+        .expect("the re-loaded project is listed");
     assert_eq!(
         listing.capture_devices_whose_access_was_never_asked_for,
         vec![PrivacyGatedCaptureDevice::Camera],
-        "the listing names the device the stream waits on"
+        "the listing names the device the project waits on"
     );
 }
 
@@ -651,14 +651,14 @@ fn an_open_after_the_reload_lets_the_node_ask_the_user() {
 
     runner
         .loaded_project_of_the_id_when_loaded(&camera)
-        .expect("the started stream is loaded")
+        .expect("the started project is loaded")
         .wait_until_every_node_is_running(PROJECT_ACTION_TEST_DEADLINE)
         .expect("a start someone asked for may ask the user, so the node sets up");
     let listing = runner
         .list_open_projects()
         .into_iter()
         .find(|listing| listing.project_id == camera)
-        .expect("the started stream is listed");
+        .expect("the started project is listed");
     assert!(
         listing
             .capture_devices_whose_access_was_never_asked_for

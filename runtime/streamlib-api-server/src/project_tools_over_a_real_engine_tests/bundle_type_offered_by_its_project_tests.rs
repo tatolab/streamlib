@@ -182,7 +182,7 @@ async fn a_placed_make_or_break_bundle_offers_exactly_the_bundles_its_project_de
 /// classes no view shadows, are.
 ///
 /// Mental-revert: listing every described class's bundles offers `Tone`, which no node type the
-/// stream resolves declares.
+/// project resolves declares.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_bundle_only_a_class_a_view_shadows_declares_is_not_offered() {
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();

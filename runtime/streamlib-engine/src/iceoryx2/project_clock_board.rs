@@ -1,14 +1,14 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The blackboard a scaled or stepped stream publishes its clock on, and what
+//! The blackboard a scaled or stepped project publishes its clock on, and what
 //! each of its helper processes reads project time off.
 //!
-//! One board per stream start: the engine creates it before any helper of the
-//! stream spawns and is its one writer; every helper opens it by the service
+//! One board per project start: the engine creates it before any helper of the
+//! project spawns and is its one writer; every helper opens it by the service
 //! name its `setup` command carries and reads its one entry whole. Each publish
 //! also notifies an event service beside the board, so a helper waiting on a
-//! stepped stream's next step wakes as it opens.
+//! stepped project's next step wakes as it opens.
 
 use iceoryx2::port::listener::Listener;
 use iceoryx2::port::notifier::Notifier;
@@ -22,11 +22,11 @@ use streamlib_ipc_types::{ProjectClockBoardEntry, ProjectClockBoardKey};
 
 use crate::core::error::{Error, Result};
 
-/// The blackboard service a stream clock board is.
+/// The blackboard service a project clock board is.
 pub(crate) type ProjectClockBoardService =
     BlackboardPortFactory<ipc_threadsafe::Service, ProjectClockBoardKey>;
 
-/// The event service each publish on a stream clock board notifies.
+/// The event service each publish on a project clock board notifies.
 pub(crate) type ProjectClockBoardPublishEventService = EventPortFactory<ipc_threadsafe::Service>;
 
 /// The name of the event service each publish on the board named
@@ -39,7 +39,7 @@ pub(crate) fn project_clock_board_publish_event_service_name(board_service_name:
 // The engine's board
 // =============================================================================
 
-/// A stream's clock board as its engine holds it: the service it created, and
+/// A project's clock board as its engine holds it: the service it created, and
 /// the one write handle on its entry.
 pub struct ProjectClockBoard {
     service_name: String,
@@ -79,7 +79,7 @@ impl ProjectClockBoard {
     ) -> Result<Self> {
         let writer = service.writer_builder().create().map_err(|refusal| {
             Error::Runtime(format!(
-                "the stream clock board '{service_name}' was created but refused its engine the \
+                "the project clock board '{service_name}' was created but refused its engine the \
                  writer: {refusal:?}"
             ))
         })?;
@@ -87,7 +87,7 @@ impl ProjectClockBoard {
             .entry::<ProjectClockBoardEntry>(&ProjectClockBoardKey::PROJECT_CLOCK)
             .map_err(|refusal| {
                 Error::Runtime(format!(
-                    "the stream clock board '{service_name}' was created without its clock \
+                    "the project clock board '{service_name}' was created without its clock \
                      entry: {refusal:?}"
                 ))
             })?;
@@ -97,7 +97,7 @@ impl ProjectClockBoard {
                 .create()
                 .map_err(|refusal| {
                     Error::Runtime(format!(
-                        "the stream clock board '{service_name}' refused its engine the notifier \
+                        "the project clock board '{service_name}' refused its engine the notifier \
                      each publish wakes its helpers through: {refusal:?}"
                     ))
                 })?;
@@ -118,14 +118,14 @@ impl ProjectClockBoard {
         &self.service_name
     }
 
-    /// Publish `entry` as the stream's clock to every reader, and wake every
+    /// Publish `entry` as the project's clock to every reader, and wake every
     /// helper listening for a publish.
     pub fn publish(&self, entry: ProjectClockBoardEntry) {
         let board_write_handles = self.board_write_handles.lock();
         board_write_handles.entry.update_with_copy(entry);
         if let Err(refusal) = board_write_handles.each_publish_notifier.notify() {
             tracing::warn!(
-                "the stream clock board '{}' published without waking its helpers: {refusal:?}",
+                "the project clock board '{}' published without waking its helpers: {refusal:?}",
                 self.service_name
             );
         }
@@ -151,7 +151,7 @@ impl ProjectClockBoard {
 // A helper's reader
 // =============================================================================
 
-/// A stream's clock board as one of its helpers reads it.
+/// A project's clock board as one of its helpers reads it.
 pub struct ProjectClockBoardReader {
     service_name: String,
     board_read_handles: ProjectClockBoardReadHandles,
@@ -176,7 +176,7 @@ impl ProjectClockBoardReader {
     pub(crate) fn reading(service_name: String, service: ProjectClockBoardService) -> Result<Self> {
         let reader = service.reader_builder().create().map_err(|refusal| {
             Error::Runtime(format!(
-                "the stream clock board '{service_name}' refused this helper a reader: \
+                "the project clock board '{service_name}' refused this helper a reader: \
                  {refusal:?}"
             ))
         })?;
@@ -184,7 +184,7 @@ impl ProjectClockBoardReader {
             .entry::<ProjectClockBoardEntry>(&ProjectClockBoardKey::PROJECT_CLOCK)
             .map_err(|refusal| {
                 Error::Runtime(format!(
-                    "the stream clock board '{service_name}' carries no clock entry: {refusal:?}"
+                    "the project clock board '{service_name}' carries no clock entry: {refusal:?}"
                 ))
             })?;
         Ok(Self {
@@ -202,12 +202,12 @@ impl ProjectClockBoardReader {
         &self.service_name
     }
 
-    /// The stream's clock as its engine last published it.
+    /// The project's clock as its engine last published it.
     pub fn read(&self) -> ProjectClockBoardEntry {
         *self.board_read_handles.entry.get()
     }
 
-    /// `on_the_clock` of the stream's clock at the machine time `machine_ns` reads, read between
+    /// `on_the_clock` of the project's clock at the machine time `machine_ns` reads, read between
     /// two reads of the board that find the same entry, none of it about to be replaced.
     ///
     /// The engine marks the entry before it reads the machine time a hold, release or rescale
@@ -248,7 +248,7 @@ fn read_a_steady_entry_at_a_machine_time<T>(
 // A helper's wake on each publish
 // =============================================================================
 
-/// A helper's listener on the event each publish of its stream's clock board
+/// A helper's listener on the event each publish of its project's clock board
 /// notifies: readable on its descriptor once the engine published.
 pub struct ProjectClockBoardPublishListener {
     listener_and_service: Mutex<ProjectClockBoardPublishListenerAndService>,
@@ -294,7 +294,7 @@ impl ProjectClockBoardPublishListener {
             .listener
             .try_wait(|_publish| {})
         {
-            tracing::trace!("taking the stream clock board's publishes failed: {refusal:?}");
+            tracing::trace!("taking the project clock board's publishes failed: {refusal:?}");
         }
     }
 }
@@ -310,7 +310,7 @@ mod tests {
 
     fn a_board_service_name() -> String {
         format!(
-            "streamlib-test/stream-clock/{}",
+            "streamlib-test/project-clock/{}",
             crate::core::machine_global_unique_name::mint_machine_global_unique_name_suffix()
         )
     }
@@ -329,7 +329,7 @@ mod tests {
         let engine_node = Iceoryx2Node::for_this_test_process();
         let board = engine_node
             .create_project_clock_board(&service_name, clock.published())
-            .expect("the engine creates its stream's clock board");
+            .expect("the engine creates its project's clock board");
         let clock = clock.published_on(board);
         assert_eq!(
             clock.board_service_name_for_helpers(),
@@ -365,7 +365,7 @@ mod tests {
         .published();
         let board = engine_node
             .create_project_clock_board(&service_name, first)
-            .expect("the engine creates its stream's clock board");
+            .expect("the engine creates its project's clock board");
         let reader = Iceoryx2Node::for_this_test_process()
             .open_project_clock_board_reader(&service_name)
             .expect("a helper opens the board its engine named");
@@ -387,7 +387,7 @@ mod tests {
         let clock = ProjectClock::starting_at(ProjectClockSpec::Real, 1_000);
         let board = Iceoryx2Node::for_this_test_process()
             .create_project_clock_board(&service_name, clock.published())
-            .expect("the engine creates a real-time stream's clock board");
+            .expect("the engine creates a real-time project's clock board");
         let clock = clock.published_on(board);
         let reader = Iceoryx2Node::for_this_test_process()
             .open_project_clock_board_reader(&service_name)
@@ -418,7 +418,7 @@ mod tests {
         let clock = ProjectClock::starting_at(spec, started_at);
         let board = Iceoryx2Node::for_this_test_process()
             .create_project_clock_board(&service_name, clock.published())
-            .expect("the engine creates its stream's clock board");
+            .expect("the engine creates its project's clock board");
         let reader = Iceoryx2Node::for_this_test_process()
             .open_project_clock_board_reader(&service_name)
             .expect("a helper opens the board its engine named");
@@ -639,7 +639,7 @@ mod tests {
         .published();
         let board = engine_node
             .create_project_clock_board(&service_name, first)
-            .expect("the engine creates its stream's clock board");
+            .expect("the engine creates its project's clock board");
         let listener = Iceoryx2Node::for_this_test_process()
             .listen_for_each_project_clock_board_publish(&service_name)
             .expect("a helper listens on the board its engine named");

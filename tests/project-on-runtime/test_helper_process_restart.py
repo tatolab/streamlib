@@ -112,7 +112,7 @@ def test_a_helper_dying_soon_after_every_start_is_restarted_four_times_then_left
         {
             "nodes/__init__.py": "",
             "nodes/crashing.py": CRASHING_NODES_SOURCE,
-            "project.py": CRASHING_PROJECT_SOURCE,
+            "comps.py": CRASHING_PROJECT_SOURCE,
         }
     )
     tatolabd = start_tatolabd()
@@ -242,7 +242,7 @@ def test_a_link_its_reader_refused_by_dying_in_setup_is_wired_again_once_its_nex
         {
             "nodes/__init__.py": "",
             "nodes/dying_reader.py": DIES_IN_ITS_SECOND_SETUP_NODES_SOURCE,
-            "project.py": DIES_IN_ITS_SECOND_SETUP_PROJECT_SOURCE,
+            "comps.py": DIES_IN_ITS_SECOND_SETUP_PROJECT_SOURCE,
         }
     )
     tatolabd = start_tatolabd()

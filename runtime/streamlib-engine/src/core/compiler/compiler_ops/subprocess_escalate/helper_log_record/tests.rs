@@ -345,7 +345,7 @@ fn cross_language_source_seq_monotonic_within_source() {
     for pair in merged.windows(2) {
         assert!(
             pair[1].host_ts >= pair[0].host_ts,
-            "host_ts must be monotonic across merged stream: \
+            "host_ts must be monotonic across merged project: \
                      {} ({:?}) precedes {} ({:?})",
             pair[0].message,
             pair[0].host_ts,

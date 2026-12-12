@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""A stream that plays a known signal and captures it back off the same sink.
+"""A comp that plays a known signal and captures it back off the same sink.
 
 The engine carries the audio in both directions: a Python node publishes
 Channels blocks, the `tatolab-speaker` module's `SpeakerSink` plays them into

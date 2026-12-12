@@ -65,7 +65,7 @@ pub(crate) struct ProjectThisThreadWorksFor {
 }
 
 impl ProjectThisThreadWorksFor {
-    /// No stream: a thread a crash on implicates none.
+    /// No project: a thread a crash on implicates none.
     pub(crate) const NONE: Self = Self {
         project_id_bytes: [0; LONGEST_PROJECT_ID_A_THREAD_CARRIES_FOR_ITS_CRASH],
         project_id_length: 0,
@@ -119,8 +119,8 @@ fn the_project_this_thread_works_for_key() -> Option<libc::pthread_key_t> {
             0 => Some(key),
             error_code => {
                 tracing::warn!(
-                    "no thread key for the stream a thread works for could be made, so a crash \
-                     is pinned on no stream: {}",
+                    "no thread key for the project a thread works for could be made, so a crash \
+                     is pinned on no project: {}",
                     std::io::Error::from_raw_os_error(error_code)
                 );
                 None
@@ -129,7 +129,7 @@ fn the_project_this_thread_works_for_key() -> Option<libc::pthread_key_t> {
     })
 }
 
-/// Mark the calling thread as working for `stream` until it is marked again,
+/// Mark the calling thread as working for `project` until it is marked again,
 /// returning what it worked for before.
 pub(crate) fn mark_this_thread_as_working_for(
     project: ProjectThisThreadWorksFor,
@@ -152,7 +152,7 @@ pub(crate) fn mark_this_thread_as_working_for(
     }
 }
 
-/// The stream the calling thread works for. Async-signal-safe.
+/// The project the calling thread works for. Async-signal-safe.
 fn the_project_this_thread_works_for() -> ProjectThisThreadWorksFor {
     let Some(Some(key)) = PROJECT_THIS_THREAD_WORKS_FOR_KEY.get() else {
         return ProjectThisThreadWorksFor::NONE;
@@ -234,7 +234,7 @@ pub struct CrashOfThePreviousRuntimeRun {
     /// Each project the crash was pinned on, by its id, with the first
     /// cause pinned on it.
     pub causes_by_implicated_project: BTreeMap<String, String>,
-    /// Each cause pinned on a thread no stream owns. With none here and no
+    /// Each cause pinned on a thread no project owns. With none here and no
     /// project implicated, the run ended with no line written: a `SIGKILL`, or
     /// an out-of-memory kill.
     pub causes_on_threads_no_project_owns: Vec<String>,
@@ -424,7 +424,7 @@ pub(crate) fn pin_the_runtimes_crash_on_no_project(cause: &str) {
     append_a_crash_line(b"", &[a_cause_fit_for_one_record_line(cause).as_bytes()]);
 }
 
-/// Pin the runtime's crash on the stream whose thread raised the panic that
+/// Pin the runtime's crash on the project whose thread raised the panic that
 /// escaped the main thread with `escaped_panic_payload` — the latest panic
 /// the hook saw that said the same, on the calling thread first, then on any
 /// thread for a panic resumed from another — or on no project when the hook
@@ -511,7 +511,7 @@ fn a_cause_fit_for_one_record_line(cause: &str) -> String {
         .collect()
 }
 
-/// Append `<stream>\t<cause parts>\n` to the run-in-progress record, cut to
+/// Append `<project>\t<cause parts>\n` to the run-in-progress record, cut to
 /// fit one line. Async-signal-safe: no allocation, no lock, one `write`.
 fn append_a_crash_line(project_id: &[u8], cause_parts: &[&[u8]]) {
     let record_file_descriptor = RUN_IN_PROGRESS_RECORD_FILE_DESCRIPTOR.load(Ordering::SeqCst);
@@ -575,7 +575,7 @@ fn install_the_fatal_signal_handlers() {
         if installed != 0 {
             tracing::warn!(
                 "the runtime's crash handler for {signal_name} was not installed, so a crash on \
-                 it is pinned on no stream: {}",
+                 it is pinned on no project: {}",
                 std::io::Error::last_os_error()
             );
         }

@@ -5,10 +5,10 @@
 
 What `new` writes runs frame after frame, a graph of helpers goes live inside
 the startup budget their interpreters cost, and the edit loop — `dev` loading
-the stream again on each save — reports a bad save and loads the next good one,
+the project again on each save — reports a bad save and loads the next good one,
 on the same runtime. The starter opens no window, so live video is the count of
 frames its source wrote while a viewer held its port open, read off `graph`,
-and the tests that measure it run on the software device. Starting a stream
+and the tests that measure it run on the software device. Starting a project
 initializes a GPU context, so the module needs a device.
 """
 
@@ -214,7 +214,7 @@ def test_the_scaffolded_app_reaches_a_running_graph(
 def assert_the_stream_carried_live_video(
     tatolabd: TatolabdUnderTest, output: str, frames_written: int, what_ran: str
 ) -> None:
-    """Require one stream to have carried live video, not a slideshow: the
+    """Require one project to have carried live video, not a slideshow: the
     frames it wrote while it ran, and its records once it stopped."""
     process_failures = [line for line in output.splitlines() if "process() failed" in line]
     assert not process_failures, (
@@ -325,7 +325,7 @@ def test_the_edit_loop_survives_a_bad_save_and_runs_a_good_one(
     """
     app_directory = make_tatolab_project(
         {
-            "stream.py": PROJECT_WITH_THE_REPORTER_READING_ONE_TEST_PATTERN_SOURCE,
+            "comps.py": PROJECT_WITH_THE_REPORTER_READING_ONE_TEST_PATTERN_SOURCE,
             EDITED_NODE_MODULE_PATH: FIRST_FRAME_REPORTER_MODULE.read_text(encoding="utf-8"),
         }
     )

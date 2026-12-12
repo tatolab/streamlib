@@ -156,7 +156,7 @@ fn unanswered_request_reminder_naming(
     )
 }
 
-/// Where access stands once a stream has made sure it was asked for.
+/// Where access stands once a project has made sure it was asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CaptureDeviceAuthorizationAtOpen {
     /// The device may be opened now.
@@ -736,7 +736,7 @@ mod tests {
     }
 
     /// Mental revert: drop the guard on the never-asked arm, and a runtime
-    /// re-loading its streams at login puts the prompt up with nobody having
+    /// re-loading its projects at login puts the prompt up with nobody having
     /// done anything.
     #[test]
     fn an_access_never_asked_for_is_refused_without_asking_when_nobody_acted() {

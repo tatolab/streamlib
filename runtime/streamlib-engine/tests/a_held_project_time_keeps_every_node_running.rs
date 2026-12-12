@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Holding a stream's time stops no node: while it is held, a continuous source keeps firing
+//! Holding a project's time stops no node: while it is held, a continuous source keeps firing
 //! and a node writing from its own thread, as one fed by a live device does, keeps writing,
 //! every message stamped with the one project time it was held at; nodes added and linked
 //! meanwhile run at once; and once released, project time carries on from where it stood, never
@@ -167,13 +167,13 @@ fn a_held_projects_nodes_keep_running_and_carry_on_from_where_its_time_stood(
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
-    let stream = load(&runner, project_directory.path(), clock).expect("the project loads");
-    stream.start().expect("the project starts");
+    let project = load(&runner, project_directory.path(), clock).expect("the project loads");
+    project.start().expect("the project starts");
     wait_for("ticks", 0, 5);
     wait_for("frames", 0, 5);
 
-    stream.set_its_project_time_held(true);
-    assert!(stream.project_time_is_held());
+    project.set_its_project_time_held(true);
+    assert!(project.project_time_is_held());
     let ticks_at_the_hold = taken_by("ticks").len();
     let frames_at_the_hold = taken_by("frames").len();
     // A message written as the hold landed may still be on its way.
@@ -184,19 +184,19 @@ fn a_held_projects_nodes_keep_running_and_carry_on_from_where_its_time_stood(
     wait_for("ticks", ticks_held_from, 10);
     wait_for("frames", frames_held_from, 10);
 
-    let late_source = stream
+    let late_source = project
         .add_node(NodeSpec::new(
             HeldTimeTickSource::node_class_import_path(),
             serde_json::json!({}),
         ))
         .expect("a node added while time is held runs");
-    let late_sink = stream
+    let late_sink = project
         .add_node(NodeSpec::new(
             LateLinkedTickSink::node_class_import_path(),
             serde_json::json!({}),
         ))
         .expect("a node added while time is held runs");
-    stream
+    project
         .connect(
             OutputLinkPortRef::new(&late_source, "ticks"),
             InputLinkPortRef::new(&late_sink, "ticks"),
@@ -221,8 +221,8 @@ fn a_held_projects_nodes_keep_running_and_carry_on_from_where_its_time_stood(
     let held_for = Duration::from_secs(1);
     std::thread::sleep(held_for);
     let released_at = Instant::now();
-    stream.set_its_project_time_held(false);
-    assert!(!stream.project_time_is_held());
+    project.set_its_project_time_held(false);
+    assert!(!project.project_time_is_held());
     let ticks_at_the_release = taken_by("ticks").len();
     wait_for("ticks", ticks_at_the_release, 3);
     let ticks_released_from = taken_by("ticks").len();
@@ -230,7 +230,7 @@ fn a_held_projects_nodes_keep_running_and_carry_on_from_where_its_time_stood(
     let first_released_tick_seen_after = released_at.elapsed();
     wait_for("ticks", ticks_released_from, 10);
     THE_DEVICE_STOPS.store(true, Ordering::SeqCst);
-    stream.stop().expect("the project stops");
+    project.stop().expect("the project stops");
 
     let ticks = taken_by("ticks");
     for pair in ticks.windows(2) {

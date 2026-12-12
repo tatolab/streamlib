@@ -67,7 +67,7 @@ fn a_reader_whose_links_wire_reads_as_its_state_says() {
 }
 
 /// Mental-revert: health read from the reader's state alone answers healthy, while its input
-/// reads nothing; naming a restart of the stream as the fix asks for a stop the link recovers
+/// reads nothing; naming a restart of the project as the fix asks for a stop the link recovers
 /// from by itself.
 #[test]
 fn a_reader_whose_link_its_helper_refused_reads_not_ready_with_the_refusal_at_the_link() {

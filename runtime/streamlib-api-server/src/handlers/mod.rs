@@ -132,7 +132,7 @@ pub(crate) async fn machine_wide_graph_json(
     }))
 }
 
-/// Write into each of `comp_graphs` its stream's condition, as the stream listing answers it.
+/// Write into each of `comp_graphs` its project's condition, as the project listing answers it.
 pub(crate) async fn give_the_comp_graphs_their_condition(
     operations_on_the_loaded_projects: &Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
     comp_graphs: &mut [Value],

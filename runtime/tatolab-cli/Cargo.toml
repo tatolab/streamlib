@@ -3,7 +3,7 @@
 
 [package]
 name = "tatolab-cli"
-description = "The `tatolab` CLI: `new` writes a stream project; `open`, `close`, `reload`, `dev`, `rm`, `streams` and `clock` load and manage the streams the machine's runtime holds, `graph`, `logs` and `mcp` observe them, and `call` runs any operation by name, each through the runtime's local API socket at its fixed path — `logs` also reads a stream's JSONL log files; `enable-virtual-camera` grants this machine's users the virtual camera's loopback device, once. No verb starts a runtime."
+description = "The `tatolab` CLI: `new` writes a project; `open`, `close`, `reload`, `dev`, `rm`, `projects` and `clock` load and manage the projects the machine's runtime holds, `graph`, `logs` and `mcp` observe them, and `call` runs any operation by name, each through the runtime's local API socket at its fixed path — `logs` also reads a project's JSONL log files; `enable-virtual-camera` grants this machine's users the virtual camera's loopback device, once. No verb starts a runtime."
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -32,14 +32,14 @@ libc = { workspace = true }
 # The CLI's failure types, each carrying the failure it came from as its source.
 thiserror = { workspace = true }
 # The contract a running runtime offers its clients: the runtime directory its local API socket
-# sits in, the machine runtime lock's holder, the state directory its own log sits in, a stream's
+# sits in, the machine runtime lock's holder, the state directory its own log sits in, a project's
 # log files, and the wire names and tool result shapes its local API speaks.
 streamlib-runtime-client-contract = { path = "../streamlib-runtime-client-contract", version = "0.68.82" }
 # The MCP client of a runtime's local API: the official SDK's, over the local API socket — one
 # request per call over `POST /mcp`, or a connection of its own over the `/mcp/stdio` upgrade.
 rmcp = { version = "3.5.1", default-features = false, features = ["client", "transport-streamable-http-client-unix-socket", "transport-async-rw"] }
-# One current-thread runtime per local API connection, driving its MCP client; `mcp` copies its stdio to and from the local API socket on one, and an attached
-# stream's session hears its stop signals and saves on one.
+# One current-thread runtime per local API connection, driving its MCP client; `mcp` copies its stdio to and from the local API socket on one, and a
+# `dev` session hears its stop signals and saves on one.
 tokio = { version = "1.48.0", features = ["rt", "time", "net", "io-std", "io-util", "macros", "sync"] }
 # HTTP/1.1 over the local API socket, for the `/mcp/stdio` upgrade.
 hyper = { workspace = true, features = ["client", "http1"] }

@@ -23,7 +23,7 @@ use streamlib_node_schema::NodeClassImportPath;
 /// How long a message has to reach a viewer.
 const ARRIVES_WITHIN: Duration = Duration::from_secs(5);
 
-/// A stream `a` whose node `camera` runs, writing through the output
+/// A project `a` whose node `camera` runs, writing through the output
 /// writer handed back, with no link out of either port.
 pub(super) struct ARunningCameraWithNoLinks {
     pub(super) _runner: Arc<Runner>,
@@ -73,7 +73,7 @@ impl ARunningCameraWithNoLinks {
                 .traversal_mut()
                 .v(&camera_id)
                 .first_mut()
-                .expect("the node is in the stream");
+                .expect("the node is in the project");
             NodeInstanceWithItsOutOfProcessLinkWiring::from(instance).attach_to(camera);
             camera.node_uuid.to_string()
         });
@@ -347,7 +347,7 @@ fn a_viewer_of_a_node_id_or_port_the_project_does_not_hold_is_refused() {
     );
 }
 
-/// A viewer of a node that does not run is refused naming why: the stream
+/// A viewer of a node that does not run is refused naming why: the project
 /// preparing, its playback stopped, or the node's own failure.
 #[test]
 #[serial]
@@ -938,7 +938,7 @@ fn a_viewer_of_an_output_of_a_subgraph_reads_what_the_running_node_behind_it_wri
             .traversal_mut()
             .v(&camera_id)
             .first_mut()
-            .expect("the node is in the stream");
+            .expect("the node is in the project");
         NodeInstanceWithItsOutOfProcessLinkWiring::from(instance).attach_to(camera);
     });
 

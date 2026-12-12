@@ -136,7 +136,7 @@ pub(super) fn refuse_a_config_key_the_interface_node_does_not_take(
             )));
         }
         let where_it_would_be_taken = if a_key_a_client_writes {
-            " A `GraphInput` takes it on a stream's top level, of a type a client writes: a \
+            " A `GraphInput` takes it on a project's top level, of a type a client writes: a \
              type that holds a value, a Tensor or Audio"
         } else {
             ""

@@ -62,7 +62,7 @@ pub(crate) fn project_action_resource_template() -> ResourceTemplate {
         "project-action",
     )
     .with_title("Project action")
-    .with_description("One project action by the `action` id the call that queued it answered, as `describe_project_action` answers it, held while it is queued or running and among the last 64 finished actions of its project. Name the URI in `subscriptions/listen`'s resource subscriptions to be sent `notifications/resources/updated` for it each time it changes — its `state`, its `step`, its `streams` or its `venv_sync` — then read it.")
+    .with_description("One project action by the `action` id the call that queued it answered, as `describe_project_action` answers it, held while it is queued or running and among the last 64 finished actions of its project. Name the URI in `subscriptions/listen`'s resource subscriptions to be sent `notifications/resources/updated` for it each time it changes — its `state`, its `step`, its `projects` or its `venv_sync` — then read it.")
     .with_mime_type(JSON_RESOURCE_MIME_TYPE)
 }
 

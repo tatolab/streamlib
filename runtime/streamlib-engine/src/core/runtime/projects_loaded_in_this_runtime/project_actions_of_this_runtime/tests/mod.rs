@@ -7,9 +7,9 @@ use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener
 /// What [`Runner::remove_one_project`] did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ProjectRemoveOutcome {
-    /// The stream's id.
+    /// The project's id.
     pub project_id: String,
-    /// Whether the stream was loaded and is now unloaded.
+    /// Whether the project was loaded and is now unloaded.
     pub unloaded: bool,
     /// Whether the project was recorded and its record is now gone.
     pub forgotten: bool,
@@ -148,7 +148,7 @@ struct ProjectWithGraphDocuments {
 
 impl ProjectWithGraphDocuments {
     /// A project with a venv holding one graph document, `graph`'s, named after its
-    /// `stream`.
+    /// `project`.
     fn holding(graph: serde_json::Value) -> Self {
         let project = Self::with_no_venv().given_a_venv();
         project.write_the_graph_document(graph);

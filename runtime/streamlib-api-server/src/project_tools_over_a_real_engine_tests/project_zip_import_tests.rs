@@ -75,7 +75,7 @@ async fn a_project_imported_from_a_zip_into(
 }
 
 /// A project unpacked by `import_project` loads its comp under the new project's UUID and
-/// folder, never the zipped project's, so the same zip imported twice is two streams.
+/// folder, never the zipped project's, so the same zip imported twice is two projects.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_project_imported_from_a_zip_of_one_loads_its_comp_as_a_project_of_its_own() {
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
@@ -120,7 +120,7 @@ async fn a_project_imported_from_a_zip_of_one_loads_its_comp_as_a_project_of_its
     );
 }
 
-/// A project unpacked by `import_project` runs its stream.
+/// A project unpacked by `import_project` runs its comps.
 #[tokio::test(flavor = "multi_thread")]
 #[cfg_attr(
     not(feature = "hardware-tests"),

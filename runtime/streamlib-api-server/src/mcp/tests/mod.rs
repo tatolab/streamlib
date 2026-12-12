@@ -5,7 +5,7 @@
 //! [`crate::handlers::build_router`] wires in, served on a real local API
 //! socket, through discovery, the tool catalog, and each tool through to
 //! the runtime. The router is the real one; only the backend is a stub — a
-//! runtime loading one stream, the stub's own `RuntimeOperations` — so the
+//! runtime loading one project, the stub's own `RuntimeOperations` — so the
 //! MCP → runtime seam is what's under test.
 //!
 //! The catalog assertions are two-sided on purpose — what is advertised,

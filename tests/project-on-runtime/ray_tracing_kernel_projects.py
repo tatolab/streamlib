@@ -1,10 +1,10 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""One stream per ray-tracing-kernel probe, each the probe alone.
+"""One project per ray-tracing-kernel probe, each the probe alone.
 
 A kernel probe needs no upstream: it builds its own acceleration structures,
-acquires its own storage image and reports from `setup`, so its stream is one
+acquires its own storage image and reports from `setup`, so its project is one
 node.
 """
 

@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Two streams sharing one engine: their devices, pools, surfaces, topics and logs.
+//! Two projects sharing one engine: their devices, pools, surfaces, topics and logs.
 
 use super::*;
 
@@ -38,10 +38,10 @@ static TICKS_IN_THE_SECOND_PROJECT: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(0);
 
 /// What [`TickCountingInTheFirstProject`] logs on its first tick.
-const TOKEN_OF_THE_FIRST_PROJECTS_NODE_THREAD: &str = "token-of-the-first-streams-node-thread";
+const TOKEN_OF_THE_FIRST_PROJECTS_NODE_THREAD: &str = "token-of-the-first-projects-node-thread";
 
 /// What [`TickCountingInTheSecondProject`] logs on its first tick.
-const TOKEN_OF_THE_SECOND_PROJECTS_NODE_THREAD: &str = "token-of-the-second-streams-node-thread";
+const TOKEN_OF_THE_SECOND_PROJECTS_NODE_THREAD: &str = "token-of-the-second-projects-node-thread";
 
 /// A source that counts its own ticks, for the first project.
 #[crate::node(execution = continuous(interval_ms = 5))]
@@ -107,15 +107,15 @@ fn two_started_streams_share_one_vulkan_device_and_one_shutdown_leaves_the_other
         .expect("the second project's source is added");
     first.start().expect("the first project starts");
     second.start().expect("the second project starts");
-    for stream in [&first, &second] {
-        stream
+    for project in [&first, &second] {
+        project
             .wait_until_every_node_is_running(Duration::from_secs(30))
             .expect("the project's source runs");
     }
 
-    let device_of = |stream: &LoadedProjectInThisRuntime| {
+    let device_of = |project: &LoadedProjectInThisRuntime| {
         Arc::clone(
-            stream
+            project
                 .runtime_context_while_started()
                 .expect("a started project has its runtime context")
                 .gpu
@@ -124,7 +124,7 @@ fn two_started_streams_share_one_vulkan_device_and_one_shutdown_leaves_the_other
     };
     assert!(
         Arc::ptr_eq(&device_of(&first), &device_of(&second)),
-        "two streams in one engine must hold one Vulkan device"
+        "two projects in one engine must hold one Vulkan device"
     );
 
     first.ask_for_this_projects_shutdown("the test shuts the first project down");
@@ -195,8 +195,8 @@ fn two_started_streams_share_one_vulkan_device_and_one_shutdown_leaves_the_other
     }
 }
 
-/// Stopping a stream frees the shared pool entries it last acquired and
-/// let go of, retiring their frames; another stream's entries stay.
+/// Stopping a project frees the shared pool entries it last acquired and
+/// let go of, retiring their frames; another project's entries stay.
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -213,9 +213,9 @@ fn stopping_a_project_frees_the_shared_pool_entries_it_last_acquired_and_leaves_
     let still_running =
         an_empty_project_loaded_into(&runner, project_directory.path(), "still-running");
     stopped.start().expect("the project to stop starts");
-    still_running.start().expect("the other stream starts");
-    let gpu_of = |stream: &LoadedProjectInThisRuntime| {
-        stream
+    still_running.start().expect("the other project starts");
+    let gpu_of = |project: &LoadedProjectInThisRuntime| {
+        project
             .runtime_context_while_started()
             .expect("a started project has its runtime context")
             .gpu
@@ -237,13 +237,13 @@ fn stopping_a_project_frees_the_shared_pool_entries_it_last_acquired_and_leaves_
     drop(
         stopped_projects_gpu
             .acquire_texture(&texture_shape_of_width(16))
-            .expect("the stopped stream's texture"),
+            .expect("the stopped project's texture"),
     );
     let stopped_projects_frame = let_go_frame_of(&stopped_projects_gpu, 16);
     drop(
         still_running_projects_gpu
             .acquire_texture(&texture_shape_of_width(32))
-            .expect("the other stream's texture"),
+            .expect("the other project's texture"),
     );
     let still_running_projects_frame = let_go_frame_of(&still_running_projects_gpu, 32);
 
@@ -253,22 +253,22 @@ fn stopping_a_project_frees_the_shared_pool_entries_it_last_acquired_and_leaves_
     assert_eq!(
         texture_pool.slot_count_of_the_shape_of(&texture_shape_of_width(16)),
         0,
-        "the stopped stream's texture outlived its stop"
+        "the stopped project's texture outlived its stop"
     );
     assert_eq!(
         texture_pool.slot_count_of_the_shape_of(&texture_shape_of_width(32)),
         1,
-        "another stream's texture went with the stop"
+        "another project's texture went with the stop"
     );
     assert!(
         still_running_projects_gpu
             .resolve_pixel_buffer_by_surface_id(&stopped_projects_frame)
             .is_err(),
-        "the stopped stream's freed frame still resolves"
+        "the stopped project's freed frame still resolves"
     );
     still_running_projects_gpu
         .resolve_pixel_buffer_by_surface_id(&still_running_projects_frame)
-        .expect("another stream's frame still resolves");
+        .expect("another project's frame still resolves");
 
     runner.shut_down().expect("the engine shuts down");
 }
@@ -427,7 +427,7 @@ fn two_projects_of_one_project_log_to_its_one_file_each_record_stamped_with_its_
     first.log_route().run_entered(|| {
         std::thread::spawn(
             crate::core::logging::carrying_this_threads_project_log_route_entry(|| {
-                tracing::info!("token-from-a-thread-the-first-stream-spawned")
+                tracing::info!("token-from-a-thread-the-first-project-spawned")
             }),
         )
         .join()
@@ -435,8 +435,8 @@ fn two_projects_of_one_project_log_to_its_one_file_each_record_stamped_with_its_
     });
     second
         .log_route()
-        .run_entered(|| tracing::info!("token-of-the-second-stream"));
-    tracing::info!("token-no-stream-emitted");
+        .run_entered(|| tracing::info!("token-of-the-second-project"));
+    tracing::info!("token-no-project-emitted");
     runner.unload_project("first").expect("first unloads");
     runner.unload_project("second").expect("second unloads");
 
@@ -445,8 +445,8 @@ fn two_projects_of_one_project_log_to_its_one_file_each_record_stamped_with_its_
     assert!(
         !records
             .iter()
-            .any(|record| record.message == "token-no-stream-emitted"),
-        "a record no stream emitted reached the project's log"
+            .any(|record| record.message == "token-no-project-emitted"),
+        "a record no project emitted reached the project's log"
     );
     for record in &records {
         assert_eq!(record.runtime_id, runtime_id, "{record:?}");
@@ -454,15 +454,15 @@ fn two_projects_of_one_project_log_to_its_one_file_each_record_stamped_with_its_
     for (project_id, own_token, other_project_id, other_token) in [
         (
             "first",
-            "token-from-a-thread-the-first-stream-spawned",
+            "token-from-a-thread-the-first-project-spawned",
             "second",
-            "token-of-the-second-stream",
+            "token-of-the-second-project",
         ),
         (
             "second",
-            "token-of-the-second-stream",
+            "token-of-the-second-project",
             "first",
-            "token-from-a-thread-the-first-stream-spawned",
+            "token-from-a-thread-the-first-project-spawned",
         ),
     ] {
         let records_of_the_project: Vec<_> = records
@@ -528,27 +528,27 @@ fn a_second_runner_in_one_process_logs_into_the_projects_file_under_its_own_id()
     }
 }
 
-/// A stream's records land in its project's log, each stamped with the
-/// stream's id, and the project's reader reads them back by stream.
+/// A project's records land in its project's log, each stamped with the
+/// project's id, and the project's reader reads them back by project.
 #[test]
 #[serial]
 fn a_projects_records_land_in_its_projects_log_stamped_with_its_id() {
     let project_directory =
         crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = Runner::new().expect("Runner::new");
-    let stream = runner
+    let project = runner
         .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
             project_directory.path(),
             "main",
         ))
         .expect("an empty project loads");
-    stream.log_route().run_entered(|| {
+    project.log_route().run_entered(|| {
         for token_index in 0..3 {
-            tracing::info!("token-of-the-stream-{token_index}");
+            tracing::info!("token-of-the-project-{token_index}");
         }
     });
     assert_eq!(
-        stream.jsonl_log_path(),
+        project.jsonl_log_path(),
         Some(
             streamlib_runtime_client_contract::runtime_log_file_paths::project_log_path(
                 &std::fs::canonicalize(project_directory.path()).unwrap()
@@ -556,7 +556,7 @@ fn a_projects_records_land_in_its_projects_log_stamped_with_its_id() {
             .as_path()
         )
     );
-    stream.log_route().write_every_record_it_emitted_and_sync();
+    project.log_route().write_every_record_it_emitted_and_sync();
 
     let page = streamlib_runtime_client_contract::project_log_records::project_log_records_after(
         project_directory.path(),
@@ -570,14 +570,14 @@ fn a_projects_records_land_in_its_projects_log_stamped_with_its_id() {
         .records
         .iter()
         .filter_map(|record| record["message"].as_str())
-        .filter(|message| message.starts_with("token-of-the-stream-"))
+        .filter(|message| message.starts_with("token-of-the-project-"))
         .collect();
     assert_eq!(
         tokens,
         [
-            "token-of-the-stream-0",
-            "token-of-the-stream-1",
-            "token-of-the-stream-2"
+            "token-of-the-project-0",
+            "token-of-the-project-1",
+            "token-of-the-project-2"
         ]
     );
     runner.unload_project("main").expect("the project unloads");

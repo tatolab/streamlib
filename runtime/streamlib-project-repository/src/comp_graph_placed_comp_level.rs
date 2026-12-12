@@ -31,7 +31,7 @@ pub struct CompGraphLevelOfAPlacedComp {
 }
 
 impl CompGraphLevelOfAPlacedComp {
-    /// Whether the path reached no placed stream: the level is the starting stream's own.
+    /// Whether the path reached no placed comp: the level is the starting comp's own.
     pub fn is_the_projects_own_level(&self) -> bool {
         self.placed_comp_node_of_each_step.is_empty()
     }
@@ -113,9 +113,9 @@ impl CompGraphLevelOfAPlacedComp {
 }
 
 impl CompGraphDocument {
-    /// The level the path of placed stream nodes `level` reaches from this document, the graph
-    /// document of the stream asset `stream`, each node on the path named by the UUID it is drawn
-    /// under in this stream and `document_of_the_comp` reading the document of each stream
+    /// The level the path of placed comp nodes `level` reaches from this document, the graph
+    /// document of the comp asset `project`, each node on the path named by the UUID it is drawn
+    /// under in this comp and `document_of_the_comp` reading the document of each comp
     /// the path places. Refused for a node that places a comp of an import, holds a graph
     /// generator's output, or is no subgraph.
     pub fn the_level_a_path_of_placed_comps_reaches(
@@ -149,7 +149,7 @@ impl CompGraphDocument {
         Ok(reached)
     }
 
-    /// The UUID of each node of this level placing the stream asset `stream` of the project.
+    /// The UUID of each node of this level placing the comp asset `project` of the project.
     pub fn each_node_placing_the_project(&self, comp: Uuid) -> Vec<Uuid> {
         self.node_objects()
             .filter(|node_object| {

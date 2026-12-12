@@ -60,7 +60,7 @@ def the_project_stopped_log_line(project_id: str) -> str:
 def project_files_with_helper_placed_nodes(helper_count: int) -> "dict[str, str]":
     """A project whose `comp.py` wires `helper_count` copies of the reporter to one test pattern source."""
     return {
-        "stream.py": COMP_WITH_HELPER_PLACED_NODES_TEMPLATE % helper_count,
+        "comps.py": COMP_WITH_HELPER_PLACED_NODES_TEMPLATE % helper_count,
         FIRST_FRAME_REPORTER_MODULE.name: FIRST_FRAME_REPORTER_MODULE.read_text(encoding="utf-8"),
     }
 

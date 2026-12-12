@@ -159,14 +159,14 @@ pub struct GpuContext {
     /// through it, so a project's stop never takes their registrations.
     engines_own_surface_store: Arc<std::sync::OnceLock<SurfaceStore>>,
     /// Where kernels this view builds keep their on-disk pipeline caches: the
-    /// stream's, under its project. `None` on the engine's own context.
+    /// project's own. `None` on the engine's own context.
     pipeline_cache_directory_of_its_project: Option<Arc<std::path::Path>>,
     /// The loaded project this view serves, which every shared pool entry it
     /// acquires is attributed to. `None` on the engine's own context.
     loaded_project_this_view_serves: Option<crate::core::runtime::LoadedProjectTag>,
     /// The node output pool slots of this view's torn-down helpers that a
     /// reader still held when its helper went, each kept registered until
-    /// nothing holds it. Each stream's view keeps its own: a slot is released
+    /// nothing holds it. Each project's view keeps its own: a slot is released
     /// through its project's surface store.
     slots_outliving_their_producers: Arc<SlotsOutlivingTheirProducers>,
     /// GPU blitter for efficient buffer-to-buffer copies with texture caching.
@@ -409,7 +409,7 @@ impl GpuContext {
     }
 
     /// Release every node output pool slot this view's torn-down helpers left
-    /// to their readers, held or not: called as the stream stops, once every
+    /// to their readers, held or not: called as the project stops, once every
     /// node — each reader among them — is gone, and before its surface store
     /// closes, which each release goes through.
     pub(crate) fn release_every_slot_outliving_its_producer(&self) {
@@ -541,7 +541,7 @@ impl GpuContext {
     // Surface Store (Cross-Process GPU Surface Sharing)
     // =========================================================================
 
-    /// This context's view for one loaded stream: it shares the device and
+    /// This context's view for one loaded project: it shares the device and
     /// every pool, cache and gate, owns a surface-store slot holding
     /// `surface_store` and the project's pipeline-cache directory, and
     /// attributes the shared pool entries it acquires to `loaded_project`.
@@ -563,7 +563,7 @@ impl GpuContext {
     }
 
     /// Where kernels this context builds keep their pipeline caches, when it is
-    /// a stream's view.
+    /// a project's view.
     pub fn pipeline_cache_directory_of_its_project(&self) -> Option<&std::path::Path> {
         self.pipeline_cache_directory_of_its_project.as_deref()
     }

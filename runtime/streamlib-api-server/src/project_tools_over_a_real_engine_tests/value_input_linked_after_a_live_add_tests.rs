@@ -3,7 +3,7 @@
 
 //! A node added while its stream plays, holding a value on a Float input, takes a link made
 //! into that input in a later edit: the link is wired and the reader reads what it carries, as
-//! for a node present when the stream was opened.
+//! for a node present when the project was opened.
 
 use std::time::Instant;
 
@@ -82,7 +82,7 @@ pub(super) fn project_tools_test_level_reader(
     }
 }
 
-/// A project whose stream `main` holds one [`ProjectToolsTestLevelWriter`] `writer`.
+/// A project whose comp `main` holds one [`ProjectToolsTestLevelWriter`] `writer`.
 fn a_project_whose_main_comp_holds_a_level_writer() -> ProjectWithGraphDocuments {
     static REGISTERED: std::sync::Once = std::sync::Once::new();
     REGISTERED.call_once(|| {
@@ -97,7 +97,7 @@ fn a_project_whose_main_comp_holds_a_level_writer() -> ProjectWithGraphDocuments
     }))
 }
 
-/// A reader added to a playing stream holding 1.0 on `level`, then linked from the writer's
+/// A reader added to a playing project holding 1.0 on `level`, then linked from the writer's
 /// `level` in a second edit, has the link wired and reads 7.5.
 ///
 /// Mental-revert: wiring the link skips opening a mailbox for an input that already reads its
@@ -118,7 +118,7 @@ async fn a_value_input_of_a_node_added_while_playing_takes_a_link_made_later() {
                  "input": "level", "value": THE_LEVEL_HELD_UNLINKED }]),
     )
     .await
-    .expect("the reader is added while the stream plays");
+    .expect("the reader is added while the project plays");
     let live = engine.the_live_graph_of(&project_id);
     let (writer, reader) = (
         the_node_named(&live, "writer")["id"].clone(),

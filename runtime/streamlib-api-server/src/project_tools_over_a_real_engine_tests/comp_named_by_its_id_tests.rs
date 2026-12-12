@@ -248,7 +248,7 @@ async fn an_edit_sent_twice_records_the_same_action_and_undoes_after_a_reload() 
 }
 
 /// A project id the runtime holds no project under is refused with `comp_not_found`, at the
-/// operation that names it, in words naming the streams the runtime holds; nothing is saved.
+/// operation that names it, in words naming the projects the runtime holds; nothing is saved.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_project_id_no_comp_is_held_under_is_refused_naming_the_comps_held() {
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();

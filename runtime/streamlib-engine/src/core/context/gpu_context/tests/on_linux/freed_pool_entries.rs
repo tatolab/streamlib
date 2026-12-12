@@ -113,7 +113,7 @@ fn a_torn_down_native_nodes_unheld_slots_are_freed_and_its_held_ones_handed_back
 #[test]
 fn a_stopped_projects_pool_entries_are_freed_and_their_ids_retired() {
     let Ok(gpu) = GpuContext::init_for_platform() else {
-        tracing::warn!("no GPU device, so the stopped stream freeing test skips");
+        tracing::warn!("no GPU device, so the stopped project freeing test skips");
         return;
     };
     let live_service = crate::core::test_support::LiveSurfaceShareServiceForATest::wired_into(&gpu);
@@ -132,7 +132,7 @@ fn a_stopped_projects_pool_entries_are_freed_and_their_ids_retired() {
             LEASE_TEST_SURFACE_HEIGHT,
             PixelFormat::Rgba32,
         )
-        .expect("the stream's held frame");
+        .expect("the project's held frame");
     let held_frame = held_frame.to_string();
     let let_go_frame = stopped_projects_view
         .acquire_pixel_buffer(
@@ -140,7 +140,7 @@ fn a_stopped_projects_pool_entries_are_freed_and_their_ids_retired() {
             LEASE_TEST_SURFACE_HEIGHT,
             PixelFormat::Rgba32,
         )
-        .expect("the stream's frame it let go of")
+        .expect("the project's frame it let go of")
         .0
         .to_string();
     let projects_texture_shape = TexturePoolDescriptor::new(
@@ -174,7 +174,7 @@ fn a_stopped_projects_pool_entries_are_freed_and_their_ids_retired() {
     assert!(
         device_memory_bytes_the_allocator_holds_on_every_heap(&gpu)
             < device_memory_held_before_the_stop,
-        "the stopped stream's freed entries gave no device memory back"
+        "the stopped project's freed entries gave no device memory back"
     );
     let held_slot_key = pool_slot_key_of_surface_id(&held_frame).to_string();
     assert_eq!(
@@ -194,12 +194,12 @@ fn a_stopped_projects_pool_entries_are_freed_and_their_ids_retired() {
         "a freed slot's last frame is not refused as recycled"
     );
     gpu.resolve_pixel_buffer_by_surface_id(&held_frame)
-        .expect("the frame the stream still holds resolves");
+        .expect("the frame the project still holds resolves");
     assert_eq!(
         gpu.texture_pool()
             .slot_count_of_the_shape_of(&projects_texture_shape),
         0,
-        "the stopped stream's texture slot outlived its stop"
+        "the stopped project's texture slot outlived its stop"
     );
     assert_eq!(
         shared_ring_slots_and_generations(&gpu, engines_shape),
@@ -235,7 +235,7 @@ fn a_stopped_projects_pool_entries_are_freed_and_their_ids_retired() {
 #[test]
 fn a_stopped_projects_entry_leased_until_its_helpers_connection_closes_is_freed_by_the_stop() {
     let Ok(gpu) = GpuContext::init_for_platform() else {
-        tracing::warn!("no GPU device, so the leased stopped stream freeing test skips");
+        tracing::warn!("no GPU device, so the leased stopped project freeing test skips");
         return;
     };
     let live_service = crate::core::test_support::LiveSurfaceShareServiceForATest::wired_into(&gpu);
@@ -249,7 +249,7 @@ fn a_stopped_projects_entry_leased_until_its_helpers_connection_closes_is_freed_
             LEASE_TEST_SURFACE_HEIGHT,
             PixelFormat::Rgba32,
         )
-        .expect("the stream's frame a helper leases")
+        .expect("the project's frame a helper leases")
         .0
         .to_string();
     let helpers_connection = check_out_leases.mint_holder_id();
@@ -301,7 +301,7 @@ fn a_freed_pixel_buffer_slot_whose_canvas_a_reader_holds_is_destroyed_only_once_
             LEASE_TEST_SURFACE_HEIGHT,
             PixelFormat::Rgba32,
         )
-        .expect("the stream's frame");
+        .expect("the project's frame");
     let frame = frame.to_string();
     let canvas_reader = gpu
         .resolve_texture_registration_by_surface_id(
@@ -372,7 +372,7 @@ fn a_freed_entry_is_destroyed_only_once_the_gpu_work_submitted_before_its_releas
             LEASE_TEST_SURFACE_HEIGHT,
             PixelFormat::Rgba32,
         )
-        .expect("the stream's frame");
+        .expect("the project's frame");
     let frame = frame.to_string();
     let projects_texture_shape = TexturePoolDescriptor::new(
         LEASE_TEST_SURFACE_WIDTH,
@@ -382,7 +382,7 @@ fn a_freed_entry_is_destroyed_only_once_the_gpu_work_submitted_before_its_releas
     .with_usage(TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST);
     let texture = stopped_projects_view
         .acquire_texture(&projects_texture_shape)
-        .expect("the stream's texture");
+        .expect("the project's texture");
     let projects_slot_count =
         shared_ring_slots_and_generations(&gpu, LEASE_TEST_SURFACE_SHAPE).len();
     wait_for_every_gpu_submission_made_so_far(&gpu);
@@ -455,7 +455,7 @@ fn a_freed_entry_is_destroyed_only_once_the_gpu_work_submitted_before_its_releas
     );
     assert_eq!(
         texture_slots_while_gated, 0,
-        "the stopped stream's texture slot stayed in its bucket"
+        "the stopped project's texture slot stayed in its bucket"
     );
     assert!(frame_refused_as_recycled_while_gated);
     assert_eq!(

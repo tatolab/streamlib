@@ -319,7 +319,7 @@ impl ProjectRepository {
         }
     }
 
-    /// The operation taking the stream asset `stream`'s graph document out, as it is on disk.
+    /// The operation taking the comp asset `project`'s graph document out, as it is on disk.
     pub(super) fn deletion_of_the_comp_document(
         &self,
         staged_assets: &BTreeMap<Uuid, ProjectAsset>,

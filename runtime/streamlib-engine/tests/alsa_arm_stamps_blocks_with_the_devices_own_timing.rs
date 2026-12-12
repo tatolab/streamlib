@@ -157,7 +157,7 @@ fn a_raw_hardware_device_stamps_its_blocks_with_the_drivers_own_timing() {
 }
 
 /// The two delivery clauses the seam states, on the arm that has a device
-/// behind them — and the restart path, where a stream that left its PCM
+/// behind them — and the restart path, where a project that left its PCM
 /// running would surface as `EBUSY`.
 #[test]
 #[cfg_attr(

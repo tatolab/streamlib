@@ -205,7 +205,7 @@ async fn a_project_not_loaded_is_refused_naming_the_loaded_ones() {
 
 /// `graph` naming no comp renders both under the machine's name; a tool
 /// acting on one project that names none is refused naming the argument,
-/// however many streams are loaded.
+/// however many projects are loaded.
 #[tokio::test(flavor = "multi_thread")]
 async fn graph_without_a_comp_renders_both_and_a_one_comp_tool_naming_none_is_refused() {
     let loaded = AnEngineLoadingTwoProjects::load();
@@ -356,7 +356,7 @@ async fn the_engines_local_api_is_served_at_the_fixed_socket_path_under_the_test
     assert!(status_line.contains(" 200 "), "{status_line}");
     assert!(
         body.contains("idle-in-first") && body.contains("idle-in-second"),
-        "without `stream`, every loaded stream: {body}"
+        "without `project`, every open project: {body}"
     );
     let machine_wide: Value = serde_json::from_str(&body).expect("the graph route answers JSON");
     assert_eq!(

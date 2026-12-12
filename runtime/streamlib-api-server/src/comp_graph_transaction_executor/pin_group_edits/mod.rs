@@ -105,7 +105,7 @@ enum AnEditStep {
 }
 
 impl AnEditStep {
-    /// This step as a transaction's action on the stream `stream` at `level`.
+    /// This step as a transaction's action on the project `project` at `level`.
     fn into_an_action(self, the_comp: Uuid, level: &[Uuid]) -> CompGraphAction {
         let end = |end: CompGraphDocumentLinkEnd| CompGraphActionLinkEnd {
             node: end.node.to_string(),

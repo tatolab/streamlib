@@ -83,7 +83,7 @@ impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
     }
 }
 
-/// The stream asset the stream fragment node `placing_node` of `document` places.
+/// The comp asset the comp fragment node `placing_node` of `document` places.
 fn the_comp_asset_placed_by(document: &Value, placing_node: &str) -> String {
     document["nodes"]
         .as_array()
@@ -91,7 +91,7 @@ fn the_comp_asset_placed_by(document: &Value, placing_node: &str) -> String {
         .flatten()
         .find(|node| node["id"] == placing_node)
         .and_then(|node| node["input_values"]["comp"]["asset"].as_str())
-        .unwrap_or_else(|| panic!("node {placing_node} places no stream: {document}"))
+        .unwrap_or_else(|| panic!("node {placing_node} places no comp: {document}"))
         .to_owned()
 }
 
@@ -252,7 +252,7 @@ async fn a_collapsed_selection_is_saved_as_a_comp_running_where_it_is_placed_and
 }
 
 /// An undo of a collapse is refused while another comp of the project places the subgraph it
-/// saved, the refusal naming that stream, and goes through once that placement is undone.
+/// saved, the refusal naming that comp, and goes through once that placement is undone.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_undo_of_a_collapse_is_refused_while_another_comp_places_its_subgraph() {
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
@@ -442,7 +442,7 @@ async fn an_edit_inside_a_comp_placed_twice_reaches_both_placements_and_undoes_e
 }
 
 /// A transaction that collapses a selection and then renames the subgraph by its label reaches
-/// the running stream in that order, and so does its redo.
+/// the running project in that order, and so does its redo.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_collapse_and_a_rename_of_its_subgraph_in_one_transaction_reach_the_running_comp_in_order()
  {
@@ -496,7 +496,7 @@ async fn a_collapse_and_a_rename_of_its_subgraph_in_one_transaction_reach_the_ru
 }
 
 /// An add inside a placed comp of a type the comp does not resolve is refused, as the same
-/// add at the stream's own level is, and leaves the placed stream as it was.
+/// add at the comp's own level is, and leaves the placed comp as it was.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_add_inside_a_placed_comp_of_a_type_nothing_resolves_is_refused() {
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
@@ -546,7 +546,7 @@ async fn an_add_inside_a_placed_comp_of_a_type_nothing_resolves_is_refused() {
 
 /// A transaction that collapses one placement of `sub` into a new comp and then renames a
 /// port of `sub` from inside its other placement carries the link onto that port in the new
-/// stream too.
+/// project too.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_port_renamed_inside_a_placed_comp_is_carried_in_a_comp_the_same_transaction_saves() {
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
@@ -619,7 +619,7 @@ async fn a_port_renamed_inside_a_placed_comp_is_carried_in_a_comp_the_same_trans
 }
 
 /// Unlocking the placement of an import's comp copies its nodes into the project with each
-/// stream they place still read from the import.
+/// comps they place still read from the import.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_unlocked_placement_of_an_imports_project_keeps_each_project_it_places_in_the_import() {
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();

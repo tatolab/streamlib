@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! An input choosing a pin's type, set through `transact` while its stream plays, re-types the
-//! pin live: the node is never rebuilt and the stream keeps playing; a link the new type no
+//! pin live: the node is never rebuilt and the project keeps playing; a link the new type no
 //! longer fits carries nothing and is reported as `LinkPinTypesDiffer`, recovered by fixing the
 //! link; setting the input back, or undoing the change, makes the link flow again without
-//! wiring it again, removing the link instead clears the report, and a stream saved so plays
+//! wiring it again, removing the link instead clears the report, and a project saved so plays
 //! holding the link unwired.
 
 use std::collections::BTreeMap;
@@ -87,13 +87,13 @@ pub(super) fn project_tools_test_word_counter(
     }
 }
 
-/// A project whose stream `main` holds `source`, its `format` choosing a String, linked into the
+/// A project whose comp `main` holds `source`, its `format` choosing a String, linked into the
 /// `word` of a [`ProjectToolsTestWordCounter`] `reader`.
 fn a_project_whose_source_chooses_a_string_for_its_reader() -> ProjectWithGraphDocuments {
     a_project_whose_source_chooses_for_its_reader(PinType::String {})
 }
 
-/// A project whose stream `main` holds `source`, its `format` choosing `format`, linked into the
+/// A project whose comp `main` holds `source`, its `format` choosing `format`, linked into the
 /// `word` of a [`ProjectToolsTestWordCounter`] `reader`.
 fn a_project_whose_source_chooses_for_its_reader(format: PinType) -> ProjectWithGraphDocuments {
     static REGISTERED: std::sync::Once = std::sync::Once::new();

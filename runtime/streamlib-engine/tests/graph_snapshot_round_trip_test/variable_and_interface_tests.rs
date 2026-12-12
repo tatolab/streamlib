@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A stream's variables and interface: rendered as drawn, loaded back, and
+//! A project's variables and interface: rendered as drawn, loaded back, and
 //! refused when a pin type does not connect.
 
 use super::*;

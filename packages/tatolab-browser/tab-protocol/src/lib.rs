@@ -76,7 +76,7 @@ pub const MOST_PAGE_INPUT_ELEMENTS_PER_ARRAY: u32 = 64;
 /// What a node asks the host for a page with.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BrowserHostTabRequest {
-    /// The stream the node belongs to; its tabs share one CEF profile.
+    /// The project the node belongs to; its tabs share one CEF profile.
     pub tenant_project_id: String,
     pub url: String,
     pub width: u32,

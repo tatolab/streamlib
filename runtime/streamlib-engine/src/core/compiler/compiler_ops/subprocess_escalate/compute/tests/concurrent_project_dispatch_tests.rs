@@ -20,7 +20,7 @@ void main(uint3 invocation : SV_DispatchThreadID) {
 }
 ";
 
-/// A kernel of its own for the second stream, so the overlap this proves is
+/// A kernel of its own for the second project, so the overlap this proves is
 /// between two kernels. It writes exactly 128/255, which every driver stores as
 /// 128: 0.5 falls halfway between 127 and 128, and Vulkan lets a driver round
 /// it either way.
@@ -34,7 +34,7 @@ void main(uint3 invocation : SV_DispatchThreadID) {
 ";
 
 /// [`SPIN_THEN_WRITE_SLANG`] writing the shade its push constant names, so
-/// each stream's dispatch of the one kernel leaves its own mark.
+/// each project's dispatch of the one kernel leaves its own mark.
 const SPIN_THEN_WRITE_A_PUSHED_SHADE_SLANG: &str = "\
 struct Shade { uint shade; };
 [[vk::push_constant]] ConstantBuffer<Shade> pushed;
@@ -124,7 +124,7 @@ fn single_storage_image_dispatch(
 /// shared lock through its wait would submit the second only after the
 /// first's timeline value was reached.
 ///
-/// The second stream dispatches once before the first starts, as a stream
+/// The second project dispatches once before the first starts, as a project
 /// does every frame after its first: lavapipe creates an image view under
 /// the lock its queue holds while work runs, so a first-ever bind of a
 /// texture waits for the queue there.
@@ -210,12 +210,12 @@ fn a_second_projects_dispatch_is_submitted_while_the_firsts_is_still_running() {
     drop(held);
 }
 
-/// Two streams dispatching one cached kernel over and over each write their
+/// Two projects dispatching one cached kernel over and over each write their
 /// own target.
 #[test]
 fn two_projects_dispatching_one_kernel_each_write_their_own_target() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
-        println!("one kernel, two streams: no GPU — skipping");
+        println!("one kernel, two projects: no GPU — skipping");
         return;
     };
     let write_kernel_id = register_slang_kernel(&sandbox, WRITE_AT_ONCE_SLANG);
@@ -260,7 +260,7 @@ fn two_projects_dispatching_one_kernel_each_write_their_own_target() {
     drop(held);
 }
 
-/// Two streams dispatching one kernel: the second is submitted while the
+/// Two projects dispatching one kernel: the second is submitted while the
 /// first's work is still running, and each writes its own shade. A kernel
 /// with one descriptor set would hold the second until the first retired.
 #[test]
@@ -273,7 +273,7 @@ fn a_second_projects_dispatch_of_the_same_kernel_is_submitted_while_the_firsts_i
     let held = seeded_chain_textures(&sandbox, ["one-kernel-first", "one-kernel-second"]);
     let shaded_dispatch =
         |texture_id: &str, shade: u8| shaded_dispatch(&kernel_id, texture_id, shade);
-    // The second stream's texture is bound once first; see the warm-up in
+    // The second project's texture is bound once first; see the warm-up in
     // `a_second_projects_dispatch_is_submitted_while_the_firsts_is_still_running`.
     let warm_up = handle_run_compute_kernel(
         &sandbox,
@@ -326,7 +326,7 @@ fn a_second_projects_dispatch_of_the_same_kernel_is_submitted_while_the_firsts_i
         wait_for_the_submission_count_to_reach(submissions_before + 2);
         assert!(
             !first_projects_work_has_completed(),
-            "the second stream's dispatch of the same kernel reached the queue only after \
+            "the second project's dispatch of the same kernel reached the queue only after \
              the first's submission had completed: they serialized on the kernel"
         );
 
@@ -349,7 +349,7 @@ fn a_second_projects_dispatch_of_the_same_kernel_is_submitted_while_the_firsts_i
     drop(held);
 }
 
-/// Three streams dispatching one kernel, which holds two batch descriptor
+/// Three projects dispatching one kernel, which holds two batch descriptor
 /// sets: the third waits for a set to come free, so its submission reaches
 /// the queue only after one of the first two has completed, and each project
 /// still writes its own shade. A third dispatch taking a set still in use
@@ -426,7 +426,7 @@ fn a_third_projects_dispatch_of_a_kernel_with_both_sets_in_flight_waits_for_one(
             device
                 .every_queue_submission_in_snapshot_has_completed(&first_projects_submission)
                 .expect("reading the queue completion timelines"),
-            "the third stream's dispatch reached the queue while both of the kernel's batch \
+            "the third project's dispatch reached the queue while both of the kernel's batch \
              descriptor sets were still in use"
         );
         for project in running_projects {

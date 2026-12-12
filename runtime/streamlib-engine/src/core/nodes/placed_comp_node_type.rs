@@ -1,8 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What a placed stream declares: its one setting, `stream`, the project's stream it places, as
-//! an input. Its other inputs and its outputs are the Inputs and Outputs that stream declares.
+//! What a placed comp declares: its one setting, `comp`, the project's comp it places, as
+//! an input. Its other inputs and its outputs are the Inputs and Outputs that comp declares.
 
 use std::sync::LazyLock;
 
@@ -26,8 +26,8 @@ static THE_SETTINGS_OF_A_PLACED_COMP: LazyLock<Vec<PortDescriptor>> = LazyLock::
     )]
 });
 
-/// The settings a placed stream takes, as its type declares them: `stream`, an Asset that takes
-/// only a stream asset, read at setup.
+/// The settings a placed comp takes, as its type declares them: `comp`, an Asset that takes
+/// only a comp asset, read at setup.
 pub(crate) fn the_settings_of_a_placed_comp() -> &'static [PortDescriptor] {
     &THE_SETTINGS_OF_A_PLACED_COMP
 }

@@ -64,7 +64,7 @@ impl InputMailboxesInner {
     }
 
     /// Queue one fire of the Trigger input `port`, by its cast name, stamped with the time of
-    /// its stream's clock now, media time until the clock is reached; refused as
+    /// its project's clock now, media time until the clock is reached; refused as
     /// [`Self::queue_a_trigger_fire`] refuses.
     pub fn queue_a_trigger_fire_now(&self, port: &str) -> Result<()> {
         self.queue_a_trigger_fire(

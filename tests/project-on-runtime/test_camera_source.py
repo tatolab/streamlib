@@ -60,7 +60,7 @@ def test_a_device_that_was_named_and_cannot_be_opened_is_refused_as_missing(
 ):
     """Landing on a different device than the one named would be worse than failing, so the
     source's open device, a computed value, fails its build as the device's refusal: the node
-    runs no frame, and the stream's condition shows the device missing and names it."""
+    runs no frame, and the project's condition shows the device missing and names it."""
     tatolabd = start_tatolabd_running_project(a_camera_naming_a_device_no_backend_can_open)
     project_id = tatolabd.await_the_latest_project_loaded()
     diagnostic = tatolabd.local_api_client().await_the_diagnostic_of_a_node(

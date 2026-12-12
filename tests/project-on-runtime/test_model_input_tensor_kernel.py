@@ -7,7 +7,7 @@ dtype.
 
 Every probe runs in a node interpreter fed by the `TestPatternSource` module,
 and reports one `MARKER:PROBE_RESULT` JSON line; each test starts the
-scenario's stream on `tatolabd` and asserts on that line. A rig whose torch
+scenario's project on `tatolabd` and asserts on that line. A rig whose torch
 sees no device to read the tensor on skips.
 """
 

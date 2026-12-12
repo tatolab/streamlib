@@ -84,7 +84,7 @@ pub(crate) struct TheRunningGraphLinksAreCheckedOn {
     comp: Option<Uuid>,
     /// The name the open project's root places that comp under.
     comp_name: Option<String>,
-    /// The level links are checked on, rendered: the stream's graph, or the comp's own level.
+    /// The level links are checked on, rendered: the project's graph, or the comp's own level.
     rendered_graph: Value,
     /// The comp's whole graph, rendered.
     rendered_graph_of_the_comp: Value,
@@ -101,9 +101,9 @@ pub(crate) enum NoRunningGraphToCheckLinksOn {
 }
 
 impl ControlOperationDispatcher {
-    /// The running graph of the stream `stream` names, resolved as a graph edit resolves it, on
+    /// The running graph of the comp `the_comp` names, resolved as a graph edit resolves it, on
     /// which `method_name` checks links at `level`: a non-empty `level` refused unchecked, and
-    /// a stream the runtime does not hold answered as the refusal `connect` answers for it.
+    /// a comp the runtime does not hold answered as the refusal `connect` answers for it.
     pub(crate) async fn the_running_graph_links_are_checked_on(
         &self,
         method_name: &str,
@@ -231,7 +231,7 @@ impl TheRunningGraphLinksAreCheckedOn {
         &self.project_id
     }
 
-    /// The stream as the caller named it: the comp's asset for a comp, else the stream's id.
+    /// The project as the caller named it: the comp's asset for a comp, else the project's id.
     fn the_comp_as_its_caller_named_it(&self) -> String {
         self.comp
             .map_or_else(|| self.project_id.clone(), |comp| comp.to_string())
@@ -404,7 +404,7 @@ impl TheRunningGraphLinksAreCheckedOn {
     }
 
     /// What `connect` would answer for the link from `source` to `target` at `level`, a
-    /// non-empty level of placed streams inside this stream: read from the project's documents,
+    /// non-empty level of placed comps inside this comp: read from the project's documents,
     /// each as `project_repositories` holds it, as a transaction's `connect` reads it, and judged
     /// among that level's nodes by the engine's own judgment of a link there; refused itself
     /// when the read does not finish.

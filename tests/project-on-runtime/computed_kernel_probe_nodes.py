@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """The Python probe node whose compute kernel is a computed value sized by its `width` input,
-which the computed kernel tests set while its stream plays."""
+which the computed kernel tests set while its project plays."""
 
 import json
 import math

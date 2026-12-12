@@ -1,8 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A node that paces itself (`execution = manual`), written as one function, run in a stream: a
-//! value set on its input while the stream plays opens a publishing of it and closes the one it
+//! A node that paces itself (`execution = manual`), written as one function, run in a project: a
+//! value set on its input while the project plays opens a publishing of it and closes the one it
 //! replaces, with its body run once; and a set never waits on a build.
 
 use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;

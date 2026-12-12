@@ -643,7 +643,7 @@ impl Runner {
         })
     }
 
-    /// Hold `stream`, loaded and never started since it failed before its start, from its
+    /// Hold `project`, loaded and never started since it failed before its start, from its
     /// document: its graph there to read and edit and nothing running.
     fn hold_a_loaded_comp_from_its_document(
         &self,
@@ -671,7 +671,7 @@ impl Runner {
         Ok(self.make_the_projects_venv(&project_directory, None, is_interrupted, None)?)
     }
 
-    /// Load a recorded stream from `record` and the graph `graph` its document holds, started
+    /// Load a recorded project from `record` and the graph `graph` its document holds, started
     /// or held from its document as `start_after_the_load` says, its capture devices asking the user
     /// as `capture_device_access_prompting` says, the load abandoned once `is_interrupted`
     /// reports true. A refused start holds the project loaded for the runtime to start again by
@@ -703,7 +703,7 @@ impl Runner {
         Ok((comp, start_refusal))
     }
 
-    /// Start `stream` as `start_after_the_load` says, or hold it from its document when that says so
+    /// Start `project` as `start_after_the_load` says, or hold it from its document when that says so
     /// or its document names a node type not described; a refused start holds it loaded for the
     /// runtime to start again by itself, and is answered.
     pub(super) fn start_a_loaded_recorded_comp_unless_it_is_held_from_its_document(

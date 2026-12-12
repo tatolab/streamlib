@@ -4,7 +4,7 @@
 """A comp's clock, as helper-placed nodes read it and their writes are stamped on it.
 
 The writer and the reporter each run in their own helper process, so the
-project time they agree on reached both through the stream's clock board.
+project time they agree on reached both through the project's clock board.
 """
 
 from __future__ import annotations
@@ -46,7 +46,7 @@ REPORT_TIMEOUT_SECONDS = 30.0
 #: reads of the two clocks are a few microseconds apart over half a second.
 RATE_TOLERANCE = 0.02
 
-#: How far, in stream nanoseconds, the reader's clock may run ahead of a stamp:
+#: How far, in project nanoseconds, the reader's clock may run ahead of a stamp:
 #: one second of delivery at half speed.
 READER_AHEAD_OF_STAMP_BOUND_NS = 500_000_000
 

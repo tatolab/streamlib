@@ -100,7 +100,7 @@ pub(super) fn the_node_names_a_fragment_places(fragment_node: &Value) -> Vec<Str
         .collect()
 }
 
-/// The UUID a node of a held stream takes in the fragment `fragment_node` places it under.
+/// The UUID a node of a held comp takes in the fragment `fragment_node` places it under.
 pub(super) fn the_uuid_a_held_node_takes_under(fragment_node: &str, held_node: &str) -> String {
     Uuid::new_v5(
         &Uuid::parse_str(fragment_node).expect("the fragment node's UUID"),

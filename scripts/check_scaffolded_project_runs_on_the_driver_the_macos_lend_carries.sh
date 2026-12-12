@@ -13,7 +13,7 @@
 # `tatolab-testpattern` wheel the runtime unit carries — and no runtime. Passes when
 # `tatolabd` opened the lend's Vulkan loader and the source wrote at least sixty
 # frames on `video` while a viewer held the port open, as Tato Studio's viewer
-# does, by the stream's `graph`. Needs a Mac with no Vulkan driver of its own,
+# does, by the project's `graph`. Needs a Mac with no Vulkan driver of its own,
 # or the claim is not proven.
 
 set -eu
@@ -36,7 +36,7 @@ export UV_FIND_LINKS
 tatolabd_pid=$!
 trap 'kill -KILL "$tatolabd_pid" 2>/dev/null || true' EXIT
 local_api_deadline=$((SECONDS + 60))
-until "$tatolab_executable" streams > /dev/null 2>&1; do
+until "$tatolab_executable" projects > /dev/null 2>&1; do
   if ! kill -0 "$tatolabd_pid" 2>/dev/null; then
     cat /tmp/tatolabd.log
     echo "::error::tatolabd exited before its local API socket answered"
@@ -203,7 +203,7 @@ echo "::endgroup::"
 echo "::group::graph"
 cat /tmp/scaffold-graph.json
 echo "::endgroup::"
-# The stream loaded, and its source wrote frames to the viewer. Far enough to
+# The project loaded, and its source wrote frames to the viewer. Far enough to
 # prove the starter runs end to end, not a frame-rate bar: the runner's GPU is
 # a paravirtual device.
 frames_written_by() {
@@ -232,7 +232,7 @@ for node_and_port in testpatternsource/video; do
   port_name="${node_and_port#*/}"
   frames_written="$(frames_written_by "$node_name" "$port_name")"
   if [ -z "$frames_written" ] || [ "$frames_written" -lt 60 ]; then
-    echo "::error::$node_name.$port_name wrote ${frames_written:-no} frames in 20s, by the stream's graph"
+    echo "::error::$node_name.$port_name wrote ${frames_written:-no} frames in 20s, by the project's graph"
     exit 1
   fi
   echo "$node_name.$port_name wrote $frames_written frames"

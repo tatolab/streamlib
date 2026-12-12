@@ -34,7 +34,7 @@ from runtime_process_under_test import COMP_NEVER_STARTED_LOG_LINE_FRAGMENT
 from project_runs_on_tatolabd import (
     TatolabRunOfAProject,
     project_id_of_a_hand_written_graph,
-    project_id_of_a_one_project_project,
+    project_id_of_a_one_comp_project,
 )
 from tatolab.sdk import _built_in_nodes
 from tatolab.sdk._built_in_node import BuiltInNode
@@ -335,7 +335,7 @@ def test_an_empty_graph_loads_as_an_empty_comp(
 def test_a_graph_naming_no_comp_loads_as_the_main_comp_of_its_project(
     run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
 ):
-    """A stream is named by its graph document's file name, so the graph's own `stream`
+    """A comp is named by its graph document's file name, so a graph's own retired `project`
     names nothing the runtime keys by and a graph may carry none."""
     graph = pattern_to_encoder_graph()
     del graph["project_id"]
@@ -468,7 +468,7 @@ def test_a_link_from_a_port_its_node_lacks_is_set_aside_by_load_naming_the_port(
         ({"stream": "camera-rig"}, "names the stream `camera-rig`"),
         (
             {"machine": "studio-display", "stream": "camera-rig"},
-            "names the machine `studio-display` and the stream `camera-rig`",
+            "names the machine `studio-display` and the project `camera-rig`",
         ),
     ],
     ids=["machine", "stream", "machine-and-stream"],
@@ -597,7 +597,7 @@ def test_a_loaded_projects_nodes_and_link_are_served_by_name_over_its_local_api(
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
 
-    assert served_graph["project_id"] == project_id_of_a_one_project_project(
+    assert served_graph["project_id"] == project_id_of_a_one_comp_project(
         tatolabd.project_runs[-1].working_directory, named_pattern_into_a_named_sink
     )
     assert served_graph["machine"], served_graph

@@ -39,7 +39,7 @@ use rig_only_capability_skip::{RigOnlyCapability, skip_because_this_machine_lack
 /// shared suite's `expect`. Playback is probed here instead, and a host that
 /// has none skips: it genuinely cannot answer the question these tests ask,
 /// and an `expect` that aborts is not a more honest answer than saying so.
-/// A failure *after* the suite has a stream is left to propagate, which is
+/// A failure *after* the suite has a project is left to propagate, which is
 /// where a real defect shows up.
 fn alsa_arm() -> Option<AlsaAudioDeviceBackend> {
     let backend = AlsaAudioDeviceBackend::load_and_open().ok()?;
@@ -80,7 +80,7 @@ fn the_default_device_asks_for_whole_periods_of_the_format_it_negotiated() {
 }
 
 /// The two request clauses the seam states, on the arm that has a device behind
-/// them — and the restart path, where a stream that left its PCM running would
+/// them — and the restart path, where a project that left its PCM running would
 /// surface as `EBUSY`.
 #[test]
 #[cfg_attr(

@@ -354,7 +354,7 @@ fn the_graph_of_a_comp_whose_cue_input_two_nodes_read(default: Value) -> Value {
     })
 }
 
-/// A stream's top-level Records `GraphInput` loads as a running node linked to both its readers,
+/// A project's top-level Records `GraphInput` loads as a running node linked to both its readers,
 /// rendered as an interface node carrying its default, and the load records nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_top_level_graph_input_loads_linked_to_its_readers() {

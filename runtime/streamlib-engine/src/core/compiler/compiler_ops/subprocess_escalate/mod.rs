@@ -452,7 +452,7 @@ pub(crate) fn parse_op_for_tests(value: &serde_json::Value) -> Result<EscalateRe
 }
 
 /// Frames a gate-held test runs at one fixed extent: a second of the starter
-/// stream's 30 fps.
+/// project's 30 fps.
 #[cfg(test)]
 pub(super) const FRAMES_AT_A_FIXED_EXTENT: usize = 30;
 

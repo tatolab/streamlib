@@ -270,7 +270,7 @@ mod tests {
     fn a_listing_shows_every_file_but_hidden_folders_venvs_and_what_a_scan_skips() {
         let project_directory = tempfile::tempdir().unwrap();
         for path in [
-            "stream.py",
+            "project.py",
             ".python-version",
             "nodes/camera.py",
             "views/panel/dist/logo.png",
@@ -301,7 +301,7 @@ mod tests {
             [
                 ".python-version",
                 "nodes/camera.py",
-                "stream.py",
+                "project.py",
                 "views/panel/dist/logo.png"
             ]
         );

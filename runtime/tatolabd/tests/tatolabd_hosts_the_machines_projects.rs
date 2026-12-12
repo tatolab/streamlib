@@ -1,9 +1,9 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! `tatolabd` hosting the machine's streams, GPU-free: the local API at its
+//! `tatolabd` hosting the machine's projects, GPU-free: the local API at its
 //! fixed socket, the state directory and the runtime's own log, the recorded
-//! streams it re-loads at its start, and an interrupt's clean stop. A stream's
+//! projects it re-loads at its start, and an interrupt's clean stop. A project's
 //! start creates the GPU context, so every project here is refused at its start
 //! — the Vulkan loader is left no driver — and the started project is asserted
 //! under `hardware-tests`. Built with

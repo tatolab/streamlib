@@ -339,7 +339,7 @@ pub struct ProjectLogRouteEntry {
     runtime_id: String,
     emitting_project_id: Option<String>,
     emitting_action_id: Option<String>,
-    /// The stream a thread carrying this entry works for, so a crash on it is
+    /// The project a thread carrying this entry works for, so a crash on it is
     /// pinned on the project.
     project_a_thread_carrying_it_works_for: ProjectThisThreadWorksFor,
     /// This emitter's records a full queue dropped since the drain worker
@@ -451,7 +451,7 @@ impl ProjectLogRouteEntry {
     }
 
     /// Route every record this thread emits through this entry, and pin a
-    /// crash on it on the emitting stream, until the returned entry drops,
+    /// crash on it on the emitting project, until the returned entry drops,
     /// when the entry the thread carried before is back.
     pub fn enter_on_this_thread(self: &Arc<Self>) -> ProjectLogRouteEntryEnteredOnThisThread {
         let entry_carried_before = PROJECT_LOG_ROUTE_ENTRY_OF_THIS_THREAD

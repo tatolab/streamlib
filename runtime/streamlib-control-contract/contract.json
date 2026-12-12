@@ -8938,7 +8938,7 @@
           {
             "type": "string",
             "const": "device_stream_ended_by_the_runtime",
-            "description": "The runtime ended the device stream a computed value of a node held while its device still\nserved it, since it could not carry, convert or keep up with what the device delivered. The\nwords say what failed; the runtime opens the stream again with doubling waits."
+            "description": "The runtime ended the device stream a computed value of a node held while its device still\nserved it, since it could not carry, convert or keep up with what the device delivered. The\nwords say what failed; the runtime opens the project again with doubling waits."
           },
           {
             "type": "string",

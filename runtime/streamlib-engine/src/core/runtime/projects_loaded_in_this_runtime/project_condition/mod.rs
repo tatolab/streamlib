@@ -27,7 +27,7 @@ pub struct ProjectFailure {
 }
 
 impl ProjectFailure {
-    /// A failure of `kind` of the stream as a whole, in `words`.
+    /// A failure of `kind` of the project as a whole, in `words`.
     pub fn of_the_project(kind: ProjectFailureKind, words: String) -> Self {
         Self {
             kind,

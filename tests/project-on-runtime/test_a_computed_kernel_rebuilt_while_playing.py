@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """A Python node's compute kernel built in a computed value that reads its `width` input is built
-again for each of a hundred widths set while its stream plays, on the limited GPU capability:
+again for each of a hundred widths set while its project plays, on the limited GPU capability:
 frames dispatch each new kernel in the process the node set up in, every kernel replaced is closed
 and handed back to the engine, a kernel created in the node's body keeps dispatching, a frame
-whose dispatches overlap a build takes no longer than one with no build in flight, and the stream
+whose dispatches overlap a build takes no longer than one with no build in flight, and the project
 stays healthy.
 """
 

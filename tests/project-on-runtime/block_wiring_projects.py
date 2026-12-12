@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Streams wiring the audio and video nodes into each other with no adapter
+"""Projects wiring the audio and video nodes into each other with no adapter
 between them, each run from the suite project to prove the engine loads the
 wiring as the nodes publish their ports."""
 

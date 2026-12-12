@@ -83,7 +83,7 @@ examples/camera-display/no_window_camera.log
 
 # What the runtime keeps in each example and sample project: its history and uploads.
 examples/*/.tatolab/
-packages/*/streams/*/.tatolab/
+packages/*/comps/*/.tatolab/
 
 # Example assets (user-specific) — README is tracked, the GLB / image
 # files referenced by the macOS path are not redistributable.

@@ -276,7 +276,7 @@ async fn an_agent_builds_a_project_with_a_variable_from_the_listing_alone() {
 /// reading it.
 ///
 /// Mental-revert: saving the picked name keeps the getter naming `level` after the rename, so
-/// the stream refuses its link into the mixer's `gain`, naming a variable no setter sets.
+/// the project refuses its link into the mixer's `gain`, naming a variable no setter sets.
 #[tokio::test(flavor = "multi_thread")]
 async fn renaming_a_variable_keeps_every_getter_reading_it() {
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();

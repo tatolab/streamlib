@@ -208,7 +208,7 @@ fn a_placed_level_of_a_following_port() -> CompGraphDocument {
 
 /// An output following its input, at a placed level, carries on the type the link the level
 /// holds into that input brings: a Float reaches an Integer input, and a String input is refused,
-/// in the words connect refuses the same link with in a stream's own graph.
+/// in the words connect refuses the same link with in a project's own graph.
 ///
 /// Mental-revert: building the level without the links it holds leaves the passthrough
 /// carrying on nothing typed, and the link into the String input is made.

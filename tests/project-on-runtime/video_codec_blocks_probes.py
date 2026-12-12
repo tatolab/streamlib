@@ -38,7 +38,7 @@ ENCODED_FRAMES_COMPLETE_MARKER = "MARKER:ENCODED_FRAMES_COMPLETE"
 # opens at a keyframe" is an assertion about nothing.
 ENCODED_FRAMES_REPORTED = 40
 
-# Enough decoded stamps that the cross-check is about the stream, and enough
+# Enough decoded stamps that the cross-check is about the project, and enough
 # that the run cannot end before the decoder has produced its own evidence —
 # the encoded probe's window is not a bound on the decoded one.
 DECODED_STAMPS_REPORTED = 30

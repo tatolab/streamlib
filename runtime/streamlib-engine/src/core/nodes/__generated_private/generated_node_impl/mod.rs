@@ -284,7 +284,7 @@ struct FunctionNodeNumberedOnTheBreadcrumb {
 }
 
 /// One stateful function node a far side calls: its breadcrumb number, which
-/// keys its state entry, its UUID, which keys the state its stream carries, its
+/// keys its state entry, its UUID, which keys the state its project carries, its
 /// state record's fields.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct StatefulFunctionNodeItsFarSideCalls {
@@ -399,7 +399,7 @@ pub struct OutOfProcessLinkWiringEnvelope {
     how_its_far_side_ran_each_function_node: Arc<HowOneReadersHelperRanEachFunctionNode>,
     far_side_process_execution: ProcessExecution,
     function_node_promotion_out_of_its_islands: FunctionNodePromotionOutOfTheIslandsOfOneFarSide,
-    /// The stream's function-node states, which the current spawn's board
+    /// The project's function-node states, which the current spawn's board
     /// writes; `None` before any spawn of a far side calling a stateful node.
     function_node_states_its_far_side_writes:
         Mutex<Option<Arc<FunctionNodeStatesCarriedForOneProject>>>,

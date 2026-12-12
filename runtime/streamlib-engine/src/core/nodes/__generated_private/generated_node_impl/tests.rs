@@ -87,7 +87,7 @@ fn a_new_spawn_resumes_the_stateful_node_from_the_state_the_last_spawn_wrote() {
     assert_eq!(
         function_node_states.the_current_state_of(the_lfo_uuid()),
         Some(the_lfo_at(0.25)),
-        "the stream reads the state live off the board its helper writes"
+        "the project reads the state live off the board its helper writes"
     );
     drop(first_helpers_writer);
     envelope.keep_every_function_node_state_its_far_side_wrote();

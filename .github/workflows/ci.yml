@@ -1071,7 +1071,7 @@ jobs:
           brew install molten-vk vulkan-loader vulkan-tools
           vulkaninfo --summary
 
-      # Their project-action and real-engine tests create and load a stream,
+      # Their project-action and real-engine tests create and open a project,
       # whose start builds the engine's GPU context.
       - name: Engine and local API server tests on the Metal device
         if: github.event_name != 'pull_request'
@@ -1129,7 +1129,7 @@ jobs:
   # project on the Vulkan driver the lend carries, the integration suite's
   # GPU-free half, the extension, whose clock is read per platform, and the
   # stream suite on this floor. A stock Mac has no Vulkan driver and neither
-  # does the runner image, so a stream that runs here ran on the MoltenVK
+  # does the runner image, so a project that runs here ran on the MoltenVK
   # inside the lend. Nightly on `main` and on a manual dispatch only.
   integration-test-macos:
     name: Integration test (macOS)

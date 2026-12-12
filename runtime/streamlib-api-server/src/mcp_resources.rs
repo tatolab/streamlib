@@ -26,7 +26,7 @@ pub(crate) fn resources_list_result() -> ListResourcesResult {
     ListResourcesResult::with_all_items(vec![
         Resource::new(LIVE_GRAPH_RESOURCE_URI, "graph")
             .with_title("Live graph")
-            .with_description("Every loaded stream's running graph as the `graph` tool returns it without `stream`: `machine`, this machine's name, and under `streams` each stream's nodes by name with their types, ports, input values and state, and its links with their state.")
+            .with_description("Every loaded project's running graph as the `graph` tool returns it without `project`: `machine`, this machine's name, and under `projects` each project's nodes by name with their types, ports, input values and state, and its links with their state.")
             .with_mime_type(JSON_RESOURCE_MIME_TYPE),
         crate::mcp_project_action_resources::project_actions_under_way_resource(),
     ])

@@ -391,7 +391,7 @@ impl TexturePoolInner {
         Some(slot_taken_out)
     }
 
-    /// Flag every slot `stream` last acquired to be freed as soon as it is
+    /// Flag every slot `project` last acquired to be freed as soon as it is
     /// unheld, answering the surface-share ids a helper may hold any of them
     /// checked out under.
     pub(crate) fn flag_every_slot_the_project_last_acquired(
@@ -704,7 +704,7 @@ impl TexturePool {
         Ok(self.create_handle_from_slot(&slot))
     }
 
-    /// Flag every slot `stream` last acquired to be freed as soon as it is
+    /// Flag every slot `project` last acquired to be freed as soon as it is
     /// unheld, answering the surface-share ids a helper may hold any of them
     /// checked out under.
     pub(crate) fn flag_every_slot_the_project_last_acquired(

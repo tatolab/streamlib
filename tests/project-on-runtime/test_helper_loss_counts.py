@@ -213,7 +213,7 @@ def launch_the_loss_counting_node(
         {
             "nodes/__init__.py": "",
             "nodes/loss_counting.py": LOSS_COUNTING_NODES_SOURCE,
-            "project.py": LOSS_COUNTING_STREAM_SOURCE,
+            "comps.py": LOSS_COUNTING_STREAM_SOURCE,
         }
     )
     tatolabd = start_tatolabd(

@@ -192,7 +192,7 @@ fn register_the_mock_source_reading_an_image_asset() {
 }
 
 /// Mock source whose body refuses, as a capture device does, when its
-/// stream may not ask the user for an access nobody has answered.
+/// project may not ask the user for an access nobody has answered.
 #[crate::node(
     execution = manual,
     output("out1", pin_type = String, flow = Stream),

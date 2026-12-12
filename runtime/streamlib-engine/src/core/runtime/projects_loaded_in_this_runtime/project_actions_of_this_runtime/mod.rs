@@ -134,7 +134,7 @@ pub struct ProjectCreationQueued {
     pub action_id: String,
     /// The project's directory, symlinks resolved.
     pub project_directory: PathBuf,
-    /// The id of the stream the new project's `comps/main.comp.json` loads as.
+    /// The id of the project the new project's `comps/main.comp.json` loads as.
     pub project_id: String,
 }
 
@@ -469,11 +469,11 @@ pub(crate) struct ProjectRunOutcome {
 /// One comp a load of a project loaded, started or held from its document, or recorded failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ProjectLoadedOrFailedByARun {
-    /// The stream's id, computed from its location.
+    /// The project's id, computed from its location.
     pub project_id: String,
-    /// The label the stream is shown under.
+    /// The label the project is shown under.
     pub display_name: String,
-    /// Where the stream's code lives.
+    /// Where the project's code lives.
     pub project_location: ProjectLocation,
     /// Whether it runs, or why it is failed.
     pub state: ProjectStateAfterItsRun,
@@ -568,11 +568,11 @@ impl std::fmt::Display for OpenProjectListingState {
 /// One comp the runtime holds, as [`Runner::list_open_projects`] lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenProjectListing {
-    /// The stream's id.
+    /// The project's id.
     pub project_id: String,
-    /// The label the stream is shown under.
+    /// The label the project is shown under.
     pub display_name: String,
-    /// The project and stream asset the stream is; `None` for a record an earlier runtime
+    /// The project and comp asset the project is; `None` for a record an earlier runtime
     /// wrote.
     pub project_location: Option<ProjectLocation>,
     /// Whether it is running, failed or closed.
@@ -583,7 +583,7 @@ pub struct OpenProjectListing {
     pub failed_because: Option<String>,
     /// Its load and health apart, with each diagnostic behind its health.
     pub condition: ProjectConditionOnTheWire,
-    /// Each capture device a node of the loaded stream refused because nobody
+    /// Each capture device a node of the loaded project refused because nobody
     /// had asked the user for its access; a close and open of its project asks. Empty
     /// when it is not loaded.
     pub capture_devices_whose_access_was_never_asked_for: Vec<PrivacyGatedCaptureDevice>,
@@ -604,18 +604,18 @@ pub const RUNTIME_CRASHES_IN_A_ROW_THAT_FAIL_A_PROJECT: u32 = 2;
 pub enum ProjectReloadAtTheStart {
     /// The recorded project loaded and started.
     Reloaded {
-        /// The stream's id.
+        /// The project's id.
         project_id: String,
     },
     /// The recorded comp, failed, loaded and held from its document: by its recorded
     /// failure, or its node code not describing a type its graph names.
     HeldFromItsDocument {
-        /// The stream's id.
+        /// The project's id.
         project_id: String,
     },
     /// The recorded project is failed, so it was skipped.
     SkippedAsFailed {
-        /// The stream's id.
+        /// The project's id.
         project_id: String,
         /// Why it is failed.
         failed_because: String,
@@ -624,7 +624,7 @@ pub enum ProjectReloadAtTheStart {
     /// unless the refusal was the engine's own, or a machine shutdown
     /// abandoned the re-load, when it is re-loaded at the next start.
     NotReloaded {
-        /// The stream's id.
+        /// The project's id.
         project_id: String,
         /// Why it did not re-load.
         refusal: Error,
@@ -661,7 +661,7 @@ struct OneCompAProjectActionLoads<'load> {
     graph: &'load GraphSnapshot,
     project_environment: ProjectEnvironment,
     capture_device_access_prompting: CaptureDeviceAccessPrompting,
-    /// Why none of the stream's node code is read, every node held as written.
+    /// Why none of the project's node code is read, every node held as written.
     why_none_of_its_node_code_is_read: Option<String>,
     /// Whether its project time is held.
     project_time_held: bool,
@@ -690,7 +690,7 @@ impl<'load> OneCompAProjectActionLoads<'load> {
         }
     }
 
-    /// The same load, reading none of the stream's node code for `why_none_of_it_is_read`.
+    /// The same load, reading none of the project's node code for `why_none_of_it_is_read`.
     fn reading_none_of_its_node_code(self, why_none_of_it_is_read: Option<String>) -> Self {
         Self {
             why_none_of_its_node_code_is_read: why_none_of_it_is_read,
@@ -812,7 +812,7 @@ fn refuse_a_comp_whose_project_removal_is_queued(
     Ok(())
 }
 
-/// Hold `stream`, whose start was refused, from its document with its graph kept to read and
+/// Hold `project`, whose start was refused, from its document with its graph kept to read and
 /// edit; unloaded instead while the machine shuts down, or when its graph is not put back.
 fn hold_a_comp_whose_start_was_refused_from_its_document(
     loaded_project: &Arc<LoadedProjectInThisRuntime>,

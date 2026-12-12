@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The two lifecycle fixtures, run in a stream, prove what replaces the lifecycle hooks: a panic
+//! The two lifecycle fixtures, run in a project, prove what replaces the lifecycle hooks: a panic
 //! in a build is reported on the node while its frames run on the value built before it; a
 //! value set live builds once more and drops the value it replaces; and removing the node, or
 //! stopping its project, drops every value it built.
@@ -137,7 +137,7 @@ fn the_builds_and_drops(lines: &[String]) -> Vec<&str> {
         .collect()
 }
 
-/// A playing stream of one lifecycle probe appending to `probe_file` up to 3 frames, once it has
+/// A playing project of one lifecycle probe appending to `probe_file` up to 3 frames, once it has
 /// appended them.
 fn a_playing_lifecycle_probe(project_directory: &Path, probe_file: &Path) -> AProjectOfOneNode {
     the_fixtures_registered();

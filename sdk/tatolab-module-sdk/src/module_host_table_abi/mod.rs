@@ -18,7 +18,7 @@
 //! minor 4 adds, the host-memory write minor 5 adds, the lend by surface
 //! id minor 6 adds and the shared native service leases and node failure
 //! minor 7 adds and the host-memory read minor 9 adds. The virtual camera
-//! verbs minor 8 adds, the stream-time conversion minor 10 adds and the
+//! verbs minor 8 adds, the project-time conversion minor 10 adds and the
 //! described reads and writes minor 11 adds act in the helper itself; its lend
 //! of a message's pooled frame and its slot of a pool texture reach the
 //! surface-share service the helper already holds. The given-up groups minor
@@ -79,7 +79,7 @@ pub const MODULE_HOST_TABLE_STATUS_DEVICE_NOT_PERMITTED: ModuleHostTableStatus =
 /// as any refusal.
 pub const MODULE_HOST_TABLE_STATUS_DEVICE_LIST_NOT_READ: ModuleHostTableStatus = -5;
 
-/// The timestamp a write passes to be stamped with its stream's clock now.
+/// The timestamp a write passes to be stamped with its project's clock now.
 pub const MODULE_HOST_TABLE_TIMESTAMP_NOW: i64 = i64::MIN;
 
 /// The [`ModuleHostTable::log`] level of a failure.
@@ -199,7 +199,7 @@ pub struct ModuleHostTableSharedNativeServiceLease {
     pub lease: ModuleHostTableSharedNativeServiceLeaseHandle,
     /// The Unix socket the service accepts this node's connections on.
     pub endpoint_socket_path: ModuleHostTableUtf8,
-    /// The stream the lease was granted to, which the service keys the
+    /// The project the lease was granted to, which the service keys the
     /// node's state by.
     pub tenant_project_id: ModuleHostTableUtf8,
 }
@@ -786,10 +786,10 @@ pub struct ModuleHostTable {
         host_memory_pixels_to_fill: *const ModuleHostTableHostMemoryPixelsToFill,
         error_message: *mut ModuleHostTableErrorMessage,
     ) -> ModuleHostTableStatus,
-    /// Minor 10: the time on the node's stream clock at `machine_instant_ns`,
+    /// Minor 10: the time on the node's project clock at `machine_instant_ns`,
     /// a reading of [`ModuleHostTable::monotonic_now_ns`]'s clock; the instant
-    /// itself in a real-time stream, and the open step's time while the
-    /// stream's clock steps.
+    /// itself in a real-time project, and the open step's time while the
+    /// project's clock steps.
     pub project_time_ns_of_a_machine_instant:
         unsafe extern "C" fn(node_host: *mut c_void, machine_instant_ns: i64) -> i64,
     /// Minor 11: the descriptor of the payload a read message carries.

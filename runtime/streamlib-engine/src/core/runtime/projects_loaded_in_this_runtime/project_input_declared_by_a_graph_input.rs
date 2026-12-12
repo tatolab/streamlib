@@ -34,8 +34,8 @@ pub struct TopLevelGraphInputDeclaringAStreamInput {
 impl LoadedProjectInThisRuntime {
     /// The top-level `GraphInput` of this comp declaring the input `input_name`, compared as
     /// every exposed name is cast: in an open project, one of the comp `comp` names by the name
-    /// its root places it under. Refused for a name none declares, naming the stream's inputs.
-    /// The stream's graph lock is held across a compile, so the read waits off the async workers.
+    /// its root places it under. Refused for a name none declares, naming the project's inputs.
+    /// The project's graph lock is held across a compile, so the read waits off the async workers.
     pub(crate) async fn read_the_top_level_graph_input_declaring(
         &self,
         input_name: String,

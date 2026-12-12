@@ -403,7 +403,7 @@ pub(super) fn audio_windowing_declared_by_input_port_of(
 /// both links.
 ///
 /// Fan-in legally interleaves N producers' blocks in one mailbox today, and two
-/// sample streams interleaved into one accumulator is plausible-looking wrong
+/// sample projects interleaved into one accumulator is plausible-looking wrong
 /// audio — the worst outcome available to a contract whose whole promise is
 /// that a window is exact.
 pub(super) fn refuse_a_second_inbound_link_into_a_windowed_port(
@@ -428,7 +428,7 @@ pub(super) fn refuse_a_second_inbound_link_into_a_windowed_port(
     Err(Error::Configuration(format!(
         "input port '{dest_port}' on '{dest_proc_id}' declares an `audio_window` contract \
          and already has inbound link '{first}'; link '{link_id}' would make a second. A \
-         windowed port accepts exactly one inbound link — two sample streams interleaved \
+         windowed port accepts exactly one inbound link — two sample projects interleaved \
          into one accumulator is not a mix, it is garbage windows. Fan the producers into \
          separate windowed ports, or drop the contract from this one."
     )))

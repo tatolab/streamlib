@@ -106,7 +106,7 @@ def test_tatolabd_serves_its_local_api_at_the_fixed_socket_in_an_owner_only_runt
     assert machine_graph["machine"], machine_graph
     listed = run_tatolab_observation_verb("projects")
     assert listed.returncode == 0, listed.stdout + listed.stderr
-    assert listed.stdout.strip() == "No streams in this runtime."
+    assert listed.stdout.strip() == "No projects in this runtime."
 
     tatolabd.interrupt()
     assert tatolabd.await_exit() == 0, tatolabd.recent_stderr()

@@ -135,8 +135,8 @@ enum TatolabVerb {
                       by itself. The project stays open and running across the runtime's \
                       restarts until `tatolab close` or `tatolab rm`. A comp whose graph \
                       document fails to read is left out, with why on the project and in its \
-                      log, and the other comps run. A project still holding a comps/ folder \
-                      is refused: projects are no longer supported. Refused when the project is \
+                      log, and the other comps run. A project still holding a streams/ folder \
+                      is refused: streams are no longer supported. Refused when the project is \
                       already open (`tatolab reload` re-reads it). Prints `<action> queued: \
                       open of <project>` and how to follow it with `tatolab logs -f`; `tatolab \
                       projects` shows the project `preparing` until the open has run. An open project runs: nothing else \

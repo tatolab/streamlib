@@ -79,7 +79,7 @@ fn the_source_wiring_its_answer_says(
 pub struct OutputPortViewerChannelHandOff {
     /// The id of the project the port belongs to.
     pub project: String,
-    /// The UUID of the node the port belongs to, as the stream's graph lists it under `id`.
+    /// The UUID of the node the port belongs to, as the project's graph lists it under `id`.
     pub node_id: String,
     /// The name of the node the port belongs to: its label, not its identity.
     pub node_name: String,
@@ -390,7 +390,7 @@ struct ThePortAViewerReads {
 
 /// The running port output `port_name` of the node `node_id` names in `graph`, of the comp
 /// `project_id`: the port `running_port_a_fragments_output_reads` names where `node_id` is a
-/// fragment. Refused for a node the stream does not hold, a port it does not have or does not
+/// fragment. Refused for a node the project does not hold, a port it does not have or does not
 /// run, and a port carrying Bundle frames.
 fn the_port_a_viewer_reads(
     graph: &Graph,
@@ -487,7 +487,7 @@ fn refuse_a_viewer_of_a_port_the_node_does_not_run_or_have(
     Ok(())
 }
 
-/// Refuse a viewer of output `port_name` of `node`, in the stream `project_id`, when the port
+/// Refuse a viewer of output `port_name` of `node`, in the project `project_id`, when the port
 /// carries, or may carry as one of its alternatives, a bundle or a List holding a Texture, Audio
 /// or an encoded unit: its messages travel as
 /// Bundle frames, and a viewer reads only a message of one kind. The refusal names each member

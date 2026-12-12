@@ -87,7 +87,7 @@ pub(crate) enum LocalApiMcpConnection {
 }
 
 /// The runtime's MCP server handler: its tools and resources over the
-/// streams the runtime loads, for one connection.
+/// projects the runtime loads, for one connection.
 #[derive(Clone)]
 pub(crate) struct LocalApiMcpServerHandler {
     pub(crate) operations_on_the_loaded_projects:
@@ -348,10 +348,10 @@ pub(crate) fn describe_project_action_tool_result_of(
         projects: project_action
             .comps
             .into_iter()
-            .map(|stream| DescribeProjectActionToolResultProject {
-                project_id: stream.project_id,
-                display_name: stream.display_name,
-                state: stream.state.map(listed_project_state_on_the_wire),
+            .map(|project| DescribeProjectActionToolResultProject {
+                project_id: project.project_id,
+                display_name: project.display_name,
+                state: project.state.map(listed_project_state_on_the_wire),
             })
             .collect(),
         failed_because: project_action.failed_because,

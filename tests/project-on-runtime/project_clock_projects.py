@@ -47,13 +47,13 @@ def _writer_into_reporter(comp_builder: CompBuilder) -> None:
 @runs_on_the_project_clock(scaled_project_clock(scale=SLOW_MOTION_SCALE))
 @graph_generator
 def project_times_in_slow_motion(comp_builder: CompBuilder) -> None:
-    """A stream-time writer into a stamp reporter, at half real time."""
+    """A project-time writer into a stamp reporter, at half real time."""
     _writer_into_reporter(comp_builder)
 
 
 @graph_generator
 def project_times_in_real_time(comp_builder: CompBuilder) -> None:
-    """A stream-time writer into a stamp reporter, on the machine clock."""
+    """A project-time writer into a stamp reporter, on the machine clock."""
     _writer_into_reporter(comp_builder)
 
 

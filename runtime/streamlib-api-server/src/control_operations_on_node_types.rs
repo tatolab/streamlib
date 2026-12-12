@@ -44,7 +44,7 @@ use crate::node_type_groups_of_a_project::NodeTypeGroupsOfAProject;
 const CHECK_PROJECT_CODE_OPERATION: &str = "check_project_code";
 
 /// The node types a project's loaded comps described in their own interpreter, its installed
-/// modules' among them, by type; a type two streams describe is the first's.
+/// modules' among them, by type; a type two projects describe is the first's.
 type NodeTypesDescribedInTheProjectsInterpreter = BTreeMap<String, NodeDescriptor>;
 
 impl ControlOperationDispatcher {
@@ -243,7 +243,7 @@ impl ControlOperationDispatcher {
 
     /// The conversion each node type the project's loaded comps resolve states, as each
     /// project's link verdict reads them, by type: the native ones when no project is loaded, and
-    /// a type two streams resolve the first's.
+    /// a type two projects resolve the first's.
     async fn the_conversions_the_projects_loaded_projects_resolve(
         &self,
         project: Uuid,
@@ -276,7 +276,7 @@ impl ControlOperationDispatcher {
     }
 
     /// Every node type the loaded comps of `project` described in their own interpreter,
-    /// those its installed modules declare among them; none while no stream of it is loaded.
+    /// those its installed modules declare among them; none while no project of it is loaded.
     async fn the_node_types_the_projects_loaded_projects_described(
         &self,
         project: Uuid,

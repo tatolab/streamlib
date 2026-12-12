@@ -25,7 +25,7 @@ use crate::core::signals::ScopedShutdownSignalOwnership;
 use crate::core::{Error, Result};
 pub(crate) use engine_resources_shared_by_every_project::EngineResourcesSharedByEveryProject;
 
-/// The tokio runtime the engine runs on, as every stream reaches it.
+/// The tokio runtime the engine runs on, as every project reaches it.
 ///
 /// Enables Runner to work both standalone (owning its runtime) and
 /// integrated into existing tokio applications (using the current handle).
@@ -96,7 +96,7 @@ enum SetupHooksOfTheEngine {
     RanAsTheGpuContextWasCreated,
 }
 
-/// The engine: a table of loaded streams under one GPU context, iceoryx2
+/// The engine: a table of loaded projects under one GPU context, iceoryx2
 /// node, tokio runtime and surface service.
 ///
 /// Every graph operation is a comp's: load a comp, then use the
@@ -117,7 +117,7 @@ pub struct RunnerConstructionOptions {
     /// The standard stream the pretty log mirror writes to, when this runtime
     /// is the first in its process to install the process's logging pathway.
     pub pretty_log_mirror_stream: crate::core::logging::PrettyLogMirrorStandardStream,
-    /// Where the records no stream emits are also written as JSONL, to
+    /// Where the records no project emits are also written as JSONL, to
     /// `tatolabd-<started_at_millis>.jsonl`, rotated as a project's log is.
     pub runtime_own_log_directory: Option<PathBuf>,
 }
@@ -126,20 +126,20 @@ pub struct RunnerConstructionOptions {
 /// What a host chooses as it loads one comp of a project into a [`Runner`].
 #[derive(Debug, Clone)]
 pub struct OptionsForLoadingOneProject {
-    /// The id the runtime records the stream under, cast.
+    /// The id the runtime records the project under, cast.
     pub project_id: String,
-    /// The project and stream asset the stream is.
+    /// The project and comp asset the project is.
     pub project_location: ProjectLocation,
-    /// The label the stream is shown under; the stream id when none is given.
+    /// The label the project is shown under; the project id when none is given.
     pub display_name: Option<String>,
     pub project_environment: Option<ProjectEnvironment>,
-    /// Whether the stream's capture devices may ask the user for access nobody
+    /// Whether the project's capture devices may ask the user for access nobody
     /// has answered yet.
     pub capture_device_access_prompting: CaptureDeviceAccessPrompting,
     /// Why none of the comp's node code is read: every node is held as a placeholder of its
     /// type, drawn from the graph as written; `None` reads its node code as a load does.
     pub why_none_of_its_node_code_is_read: Option<String>,
-    /// Whether the stream's time is held from its first start.
+    /// Whether the project's time is held from its first start.
     pub project_time_held: bool,
 }
 
@@ -159,7 +159,7 @@ impl OptionsForLoadingOneProject {
         }
     }
 
-    /// These options, reading none of the stream's node code for `why_none_of_it_is_read`.
+    /// These options, reading none of the project's node code for `why_none_of_it_is_read`.
     pub fn reading_none_of_its_node_code(self, why_none_of_it_is_read: String) -> Self {
         Self {
             why_none_of_its_node_code_is_read: Some(why_none_of_it_is_read),
@@ -174,7 +174,7 @@ impl OptionsForLoadingOneProject {
         }
     }
 
-    /// These options, letting the stream's capture devices ask the user as
+    /// These options, letting the project's capture devices ask the user as
     /// `capture_device_access_prompting` says.
     pub fn with_capture_device_access_prompting(
         self,
@@ -194,7 +194,7 @@ impl OptionsForLoadingOneProject {
         }
     }
 
-    /// These options, showing the stream as `display_name`.
+    /// These options, showing the project as `display_name`.
     pub fn with_display_name(self, display_name: impl Into<String>) -> Self {
         Self {
             display_name: Some(display_name.into()),
@@ -293,7 +293,7 @@ pub(crate) fn what_interrupted_a_load() -> &'static str {
 
 /// Walk a project a load is still building — in no table the machine's walk
 /// reaches — to the machine's shutdown level, and interrupt its runs of its interpreter out of
-/// stream.
+/// project.
 fn walk_a_project_being_loaded_to_the_machines_shutdown_level(
     project: &LoadedProjectInThisRuntime,
 ) {
@@ -309,10 +309,10 @@ fn walk_a_project_being_loaded_to_the_machines_shutdown_level(
     project.interrupt_every_node_interpreter_run_out_of_project();
 }
 
-/// Ask `stream` for its shutdown and block until it has ended. Once its
-/// shutdown thread has started, the stream's watchdog bounds the wait; until
+/// Ask `project` for its shutdown and block until it has ended. Once its
+/// shutdown thread has started, the project's watchdog bounds the wait; until
 /// then each poll asks again, retrying the thread's spawn. A machine shutdown
-/// forced meanwhile forces this stream too, whichever thread is waiting on the
+/// forced meanwhile forces this project too, whichever thread is waiting on the
 /// machine.
 pub(super) fn request_a_projects_shutdown_and_wait_until_it_has_ended(
     project: &LoadedProjectInThisRuntime,

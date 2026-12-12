@@ -122,7 +122,7 @@ pub trait OperationsOnTheProjectsLoadedInThisRuntime: Send + Sync {
         promoted_settings: &serde_json::Map<String, serde_json::Value>,
     ) -> Result<serde_json::Value>;
 
-    /// The ids of the loaded streams, in order.
+    /// The ids of the loaded projects, in order.
     fn ids_of_the_loaded_projects(&self) -> Vec<String>;
 
     /// [`Runner::open_project`].

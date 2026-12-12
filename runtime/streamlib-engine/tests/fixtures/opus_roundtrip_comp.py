@@ -1,11 +1,11 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""A stream that encodes the known signal to Opus and captures what decodes back.
+"""A comp that encodes the known signal to Opus and captures what decodes back.
 
 `KnownAudioSignalSource -> OpusEncoder -> OpusDecoder ->
 CapturedAudioWaveformRecorder`. No audio device is in the path at all: where
-`audio_loopback_stream.py` measures the transport by playing into a sink and
+`audio_loopback_comp.py` measures the transport by playing into a sink and
 capturing its monitor, this measures the codec by keeping the whole loop
 inside the graph. So a failure here with the loopback arm green is the codec's,
 and a failure of both is the engine's or the rig's.

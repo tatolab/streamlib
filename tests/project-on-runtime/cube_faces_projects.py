@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""One stream per cube probe: the producer feeding the reader that reads its
+"""One project per cube probe: the producer feeding the reader that reads its
 strip, and the refusal probe alone."""
 
 from tatolab.sdk import CompBuilder, graph_generator

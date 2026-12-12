@@ -535,7 +535,7 @@ fn log_frame_does_not_leak_to_lifecycle_channel() {
     )
     .expect("bridge construction");
 
-    // Keep the child stream alive across the entire test so the reader
+    // Keep the child project alive across the entire test so the reader
     // loop stays in its read → classify → continue cycle instead of
     // hitting EOF and dropping `lifecycle_tx` (which would mask a real
     // leak as `Disconnected`).

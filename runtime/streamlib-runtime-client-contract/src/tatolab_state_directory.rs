@@ -130,7 +130,7 @@ impl TatolabStateDirectory {
     }
 
     /// `<state>/cache/pipeline-cache`, the on-disk pipeline caches of the kernels the engine
-    /// builds for no one stream.
+    /// builds for no one project.
     pub fn pipeline_cache_directory(&self) -> PathBuf {
         self.path.join("cache").join("pipeline-cache")
     }

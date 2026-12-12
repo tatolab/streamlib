@@ -6,7 +6,7 @@
 use super::two_projects_sharing_one_engine_tests::every_record_of_the_project_log_at;
 use super::*;
 
-/// A task on the engine's tokio runtime still holding a stream as the
+/// A task on the engine's tokio runtime still holding a project as the
 /// `Runner` drops never holds the engine past it: the runtime the
 /// `Runner` owns goes first, taking the task with it, so the engine's last
 /// drop is the `Runner`'s own and never lands on one of that runtime's
@@ -372,9 +372,9 @@ fn the_records_no_project_emitted_land_in_the_runtimes_own_log_and_a_projects_do
         .expect("an empty project loads");
     project
         .log_route()
-        .run_entered(|| tracing::info!("token-of-the-stream"));
-    tracing::info!("token-no-stream-emitted");
-    runner.unload_project("main").expect("the stream unloads");
+        .run_entered(|| tracing::info!("token-of-the-project"));
+    tracing::info!("token-no-project-emitted");
+    runner.unload_project("main").expect("the project unloads");
     let runtime_id = runner.runtime_id().to_string();
     drop(project);
     drop(runner);
@@ -383,14 +383,14 @@ fn the_records_no_project_emitted_land_in_the_runtimes_own_log_and_a_projects_do
     assert!(
         records
             .iter()
-            .any(|record| record.message == "token-no-stream-emitted"
+            .any(|record| record.message == "token-no-project-emitted"
                 && record.runtime_id == runtime_id
                 && record.project_id.is_none()),
         "the runtime's own log lacks the record no project emitted: {records:#?}"
     );
     for record in &records {
         assert_eq!(record.project_id, None, "{record:?}");
-        assert_ne!(record.message, "token-of-the-stream", "{record:?}");
+        assert_ne!(record.message, "token-of-the-project", "{record:?}");
     }
 }
 

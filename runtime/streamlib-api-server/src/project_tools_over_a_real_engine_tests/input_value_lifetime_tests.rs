@@ -42,7 +42,7 @@ fn a_project_whose_main_comp_holds_a_dimmer() -> ProjectWithGraphDocuments {
 }
 
 impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
-    /// Set `value` live on input `input` of the dimmer of `project`'s stream `main`.
+    /// Set `value` live on input `input` of the dimmer of `project`'s comp `main`.
     async fn set_live_on_the_dimmer(
         &self,
         project: &ProjectWithGraphDocuments,

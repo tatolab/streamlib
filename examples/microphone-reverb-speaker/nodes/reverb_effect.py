@@ -206,7 +206,7 @@ def ReverbEffect(
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Mono audio in, the same audio with its own reverb tail mixed under it out.
 
-    Every dial is read on each window, so turning one while the stream plays
+    Every dial is read on each window, so turning one while the project plays
     changes the tail from the next window on.
     """
 

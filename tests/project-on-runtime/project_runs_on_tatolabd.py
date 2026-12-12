@@ -58,11 +58,11 @@ PROJECT_PY_COMPILE_INVOCATION = (
     "sys.path.insert(0, '.')\n"
     "from tatolab.sdk import run_graph_generator\n"
     "from tatolab.sdk._comp_graph_builder import is_graph_generator\n"
-    "namespace = runpy.run_path('stream.py', run_name='stream')\n"
+    "namespace = runpy.run_path('comps.py', run_name='comps')\n"
     "print(json.dumps([\n"
     "    {'generator': name, 'graph': run_graph_generator(value)}\n"
     "    for name, value in namespace.items()\n"
-    "    if is_graph_generator(value) and value.__module__ == 'stream'\n"
+    "    if is_graph_generator(value) and value.__module__ == 'comps'\n"
     "]))\n",
 )
 
@@ -290,7 +290,7 @@ def write_a_one_comp_project_of_a_suite_comp_function(
         raise CompFunctionNotRunnableFromTheSuiteProject(
             f"the project function {target} lives in `{module_name}`, which is not a module "
             f"of the suite directory {PROJECT_ON_RUNTIME_SUITE_DIRECTORY}, whose modules a "
-            f"one-project project links"
+            f"one-comp project links"
         )
     project_directory.mkdir(parents=True)
     (project_directory / ".venv").symlink_to(SUITE_VENV_PREFIX, target_is_directory=True)
@@ -329,7 +329,7 @@ def project_id_named(project_name: str, comp_name: str, project: str, comp_asset
     """The project id the runtime records a project under at its first load,
     `<project>-<comp>-<hash>`, written out from the plan's rule as the suite's own oracle:
     the project's name and the comp's, each cast, a part casting to nothing left out, both
-    cut to fit 63 characters, and six hex digits of SHA-256 over `<project>\\n<stream asset>`."""
+    cut to fit 63 characters, and six hex digits of SHA-256 over `<project>\\n<comp asset>`."""
     location_hash = hashlib.sha256(f"{project}\n{comp_asset}".encode()).hexdigest()[
         :PROJECT_ID_HASH_HEX_DIGITS
     ]
@@ -371,10 +371,10 @@ def project_id_of_the_project_in(project_directory: Path, comp_name: str = "") -
     )
 
 
-def project_id_of_a_one_project_project(
+def project_id_of_a_one_comp_project(
     project_directory: Path, project_function: "Callable[..., Any]"
 ) -> str:
-    """The project id the one-project project of `project_function` at `project_directory` loads
+    """The project id the one-comp project of `project_function` at `project_directory` loads
     under."""
     return project_id_of_the_project_in(project_directory, project_function.__qualname__)
 
@@ -437,10 +437,10 @@ def write_a_hand_written_graph_project(
 
 
 def write_the_graph_documents_the_comp_py_compiles_to(project_directory: Path) -> "list[str]":
-    """Compile every `@graph_generator` of the `stream.py` at `project_directory` in the suite venv and
+    """Compile every `@graph_generator` of the `comps.py` at `project_directory` in the suite venv and
     write each graph as `comps/<function>.comp.json` beside the project file, keeping the
-    stream asset of a document already there and removing each document no `@graph_generator` gives
-    now; return the stream names. A `stream.py` that does not import, defines no `@graph_generator` or
+    comp asset of a document already there and removing each document no `@graph_generator` gives
+    now; return the comp names. A `comps.py` that does not import, defines no `@graph_generator` or
     holds one that raises fails the test with why."""
     finished = subprocess.run(
         [str(SUITE_VENV_INTERPRETER), *PROJECT_PY_COMPILE_INVOCATION],
@@ -452,7 +452,7 @@ def write_the_graph_documents_the_comp_py_compiles_to(project_directory: Path) -
     )
     assert finished.returncode == 0, finished.stdout + finished.stderr
     compiled_projects = json.loads(finished.stdout.splitlines()[-1])
-    assert compiled_projects, f"stream.py defines no @graph_generator: {finished.stderr}"
+    assert compiled_projects, f"comps.py defines no @graph_generator: {finished.stderr}"
     write_the_project_file_unless_there(project_directory)
     comp_names: "list[str]" = []
     for compiled_project in compiled_projects:

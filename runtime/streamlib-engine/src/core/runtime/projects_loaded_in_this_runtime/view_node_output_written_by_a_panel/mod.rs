@@ -24,7 +24,7 @@ impl LoadedProjectInThisRuntime {
     /// whose input of that output's name a write sets. Refused for a project held from its
     /// document; a node that is not of a view type, that does not run, or that has no such output;
     /// and a value no panel writes there: any onto a Texture or encoded output, one its type does
-    /// not take, and `null`. The stream's graph lock is held across a compile, so the read waits
+    /// not take, and `null`. The project's graph lock is held across a compile, so the read waits
     /// off the async workers.
     pub(crate) async fn read_the_running_view_node_a_panel_writes(
         &self,

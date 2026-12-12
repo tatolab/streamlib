@@ -3,7 +3,7 @@
 
 """Where a stateful function node runs: always in a helper of its own, so its
 state has one copy whatever reads it, and a reader wired to it while the
-stream plays is one more link out of that helper.
+project plays is one more link out of that helper.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ def test_a_stateful_function_node_two_readers_read_runs_once_in_a_process_of_its
     compiled.
 
     Fail-without-fix: the counter runs inside each reader with a copy of its
-    state each, and the stream starts only the two readers' helpers.
+    state each, and the project starts only the two readers' helpers.
     """
     tatolabd = start_tatolabd_running_project(stateful_counter_read_by_two_python_sinks)
     project_id = tatolabd.await_the_latest_project_loaded()
@@ -51,7 +51,7 @@ def test_a_stateful_function_node_two_readers_read_runs_once_in_a_process_of_its
     reader_pids = {first_reader["pid"], second_reader["pid"]}
     assert len(reader_pids) == 2, (first_reader, second_reader)
     assert len(set(helper_pids)) == 3 and reader_pids < set(helper_pids), (
-        f"the two readers and the counter each get a helper, and the stream started "
+        f"the two readers and the counter each get a helper, and the project started "
         f"{helper_pids}:\n{tatolabd.recent_stderr()}"
     )
     for reader in (first_reader, second_reader):
@@ -79,7 +79,7 @@ def test_a_second_reader_wired_to_a_playing_stateful_function_node_reads_it_and_
     skipped and none started over, in the one helper it started in.
 
     Fail-without-fix: the second link is refused, naming the running first
-    reader, until the stream is stopped.
+    reader, until the project is stopped.
     """
     tatolabd = start_tatolabd_running_project(
         stateful_counter_read_by_one_python_sink_reporting_each_batch
@@ -186,7 +186,7 @@ def test_a_stateful_function_node_replays_the_same_values_on_a_stepped_clock(
     for run in (first_run, second_run):
         steps = run["steps"]
         assert the_steps_of_project_time_an_lfo_read_at_each_step_had_advanced(steps), (
-            f"an LFO read at each step a value off the sine of the whole steps of stream "
+            f"an LFO read at each step a value off the sine of the whole steps of project "
             f"time since it started, each one step of project time on or behind the step: {steps}"
         )
 

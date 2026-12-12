@@ -139,7 +139,7 @@ def test_a_slow_motion_project_stamps_each_block_on_its_project_clock(
     start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
     """The device still captures in real time, but a block's stamp is the
-    stream's time at its first sample: at half speed, the stamps span half the
+    project's time at its first sample: at half speed, the stamps span half the
     duration of the samples between them."""
     tatolabd = start_tatolabd_running_project(microphone_into_an_audio_block_probe_in_slow_motion)
     readings = tatolabd.await_marker("BLOCKS_SEEN")

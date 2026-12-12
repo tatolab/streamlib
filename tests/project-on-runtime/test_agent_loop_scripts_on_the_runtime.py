@@ -172,7 +172,7 @@ export default class InputValueInWords extends HTMLElement implements InputContr
 AGENT_LOOP_PROJECT_FILES = {
     "nodes/__init__.py": "",
     "nodes/clamp.py": CLAMP_SOURCE,
-    "project.py": PROJECT_WITH_ONE_TEST_PATTERN_SOURCE,
+    "comps.py": PROJECT_WITH_ONE_TEST_PATTERN_SOURCE,
     **{
         f"{PROJECT_INSTALLED_EXTENSION_SDK}/{kit_file}": text
         for kit_file, text in STAND_IN_EXTENSION_SDK_KIT_FILES.items()

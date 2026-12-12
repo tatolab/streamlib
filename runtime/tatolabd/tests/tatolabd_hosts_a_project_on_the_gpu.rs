@@ -32,7 +32,7 @@ static ONE_PROJECT_ON_THE_GPU_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 const THE_RECORDED_PROJECT_STARTS_WITHIN: Duration = Duration::from_secs(60);
 
-/// The line the runtime logs once the stream `project_id` started.
+/// The line the runtime logs once the project `project_id` started.
 fn the_project_started_log_line(project_id: &str) -> String {
     format!("[start] The project `{project_id}` started")
 }

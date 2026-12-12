@@ -28,7 +28,7 @@ pub(crate) struct OneProjectLogFileWrittenOnThisTestThread {
 
 impl OneProjectLogFileWrittenOnThisTestThread {
     /// Install `config`'s pathway on this thread and route the thread's
-    /// records into the stream log of `runtime_id` under `project_directory`;
+    /// records into the project log of `runtime_id` under `project_directory`;
     /// with `intercept_stdio`, the interception's readers carry that route.
     pub(crate) fn install(
         config: StreamlibLoggingConfig,

@@ -282,10 +282,10 @@ def test_a_method_is_refused_as_not_module_level() -> None:
     "source",
     [
         "def main():\n    pass\n",
-        "def main(*streams):\n    pass\n",
-        "def main(*, stream):\n    pass\n",
-        "def main(**streams):\n    pass\n",
-        "def main(stream, radius, /):\n    pass\n",
+        "def main(*comps):\n    pass\n",
+        "def main(*, comp):\n    pass\n",
+        "def main(**comps):\n    pass\n",
+        "def main(comp, radius, /):\n    pass\n",
         "def main(project, *radii):\n    pass\n",
         "def main(project, **settings):\n    pass\n",
     ],
@@ -396,7 +396,7 @@ def test_graph_generator_stacked_over_a_class_member_decorator_is_refused_naming
 
 def test_a_lambda_is_refused_naming_def() -> None:
     namespace: "dict[str, Any]" = {"__name__": "rig_projects"}
-    exec("main = lambda stream: None\n", namespace)
+    exec("main = lambda comp: None\n", namespace)
 
     with pytest.raises(TypeError, match="`def`"):
         graph_generator(namespace["main"])

@@ -9,7 +9,7 @@ name: macOS Runtime Unit (proof)
 # which is that wheel unpacked — carries the loader and MoltenVK
 # (`scripts/stage_macos_bundled_vulkan_driver.sh`, which `cargo xtask
 # build-runtime` runs first). The runner image ships neither, which is what
-# makes it a clean machine for that claim: a scaffolded stream that runs here on
+# makes it a clean machine for that claim: a scaffolded project that runs here on
 # `tatolabd` ran on the driver inside the lend.
 on:
   workflow_call:

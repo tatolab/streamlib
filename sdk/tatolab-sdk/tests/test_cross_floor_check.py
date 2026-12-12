@@ -439,7 +439,7 @@ def test_a_parse_adds_no_warning_of_its_own(tmp_path: Path):
 
 
 def test_a_clean_app_renders_nothing(tmp_path: Path):
-    (tmp_path / "stream.py").write_text(FLOOR_CLEAN_PROJECT_SOURCE)
+    (tmp_path / "comps.py").write_text(FLOOR_CLEAN_PROJECT_SOURCE)
 
     assert render_cross_floor_warning_block(
         check_app_directory_for_floor_bindings(tmp_path), tmp_path

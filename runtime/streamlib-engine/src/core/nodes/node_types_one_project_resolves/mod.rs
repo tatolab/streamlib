@@ -129,7 +129,7 @@ pub struct NodeTypesOneProjectResolves {
     placeholder_of_each_node_type_not_described:
         RwLock<HashMap<NodeClassImportPath, PlaceholderOfANodeTypeNotDescribed>>,
     why_every_node_type_is_held_as_a_placeholder: RwLock<Option<String>>,
-    /// What casts a saved value through a function node conversion this stream's interpreter
+    /// What casts a saved value through a function node conversion this project's interpreter
     /// describes: its body run once outside a project; `None` until the comp has an interpreter
     /// to run it in.
     saved_value_cast_of_a_function_node_conversion:
@@ -256,7 +256,7 @@ impl NodeTypesOneProjectResolves {
             .write() = why_no_node_takes_each_view;
     }
 
-    /// Whether `node_type` is a view this stream's project or one of its imports brings.
+    /// Whether `node_type` is a view this project or one of its imports brings.
     pub fn is_a_view_type_of_this_comps_project(&self, node_type: &NodeClassImportPath) -> bool {
         self.view_types_this_comps_project_brings
             .read()
@@ -449,7 +449,7 @@ impl NodeTypesOneProjectResolves {
         })
     }
 
-    /// The pin groups the node type `node_type` names repeats; none for a type this stream does
+    /// The pin groups the node type `node_type` names repeats; none for a type this project does
     /// not resolve.
     pub fn the_pin_groups_of(
         &self,
@@ -679,7 +679,7 @@ impl NodeTypesOneProjectResolves {
     }
 
     /// The class's short name — what an instance's display name defaults to — of a type the
-    /// registry builds, this stream's interpreter described, or the graph resolves itself.
+    /// registry builds, this project's interpreter described, or the graph resolves itself.
     pub(crate) fn default_display_name(&self, node_type: &NodeClassImportPath) -> Option<String> {
         NODE_REGISTRY
             .default_display_name(node_type)

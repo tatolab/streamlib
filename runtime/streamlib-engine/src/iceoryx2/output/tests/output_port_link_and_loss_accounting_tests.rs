@@ -124,7 +124,7 @@ fn remove_channel_link_reclaims_per_link_then_drops_channel() {
 /// Per-channel ceiling + PowerOfTwo growth: a payload UNDER the
 /// channel ceiling but far over the primed slot grows the segment and
 /// delivers intact; a payload OVER the ceiling is refused with the named
-/// [`Error::PayloadExceedsChannelCeiling`], counted, and the stream
+/// [`Error::PayloadExceedsChannelCeiling`], counted, and the project
 /// continues (a subsequent in-bounds write still delivers).
 ///
 /// Fail-without-fix: remove the ceiling branch in `write_bytes_with_timestamp` and the
@@ -205,7 +205,7 @@ fn write_bytes_with_timestamp_refuses_over_ceiling_and_grows_within_it() {
         "the refused sample must be counted"
     );
 
-    // Stream continues: a subsequent in-bounds write still delivers.
+    // The project continues: a subsequent in-bounds write still delivers.
     inner
         .write_bytes_with_timestamp(
             "out",
@@ -213,7 +213,7 @@ fn write_bytes_with_timestamp_refuses_over_ceiling_and_grows_within_it() {
             333,
             MessageGroupBoundary::StartsGroup,
         )
-        .expect("stream must continue after a refusal");
+        .expect("the project must continue after a refusal");
     let got = subscriber
         .receive()
         .expect("receive")

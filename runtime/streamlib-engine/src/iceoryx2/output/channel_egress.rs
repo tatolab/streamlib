@@ -112,7 +112,7 @@ pub(super) struct ChannelEgress {
     /// here rather than at each refusal, so the number the decision refuses on
     /// and the number it reports cannot drift. A frame past it is refused with
     /// [`Error::PayloadExceedsChannelCeiling`], counted on
-    /// [`Self::bag_counters`], and the stream continues.
+    /// [`Self::bag_counters`], and the project continues.
     pub(super) largest_admitted_frame_bytes: usize,
     /// Best-effort tracking of the publisher's current data-segment capacity so
     /// a PowerOfTwo growth event is observable. Sample bytes, never frame bytes:

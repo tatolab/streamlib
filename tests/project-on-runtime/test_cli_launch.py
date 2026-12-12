@@ -8,7 +8,7 @@ the project's own venv — here a symlink to the suite venv, holding
 `tatolab-sdk` and nothing of the runtime — loads each stream and records it: the local API names it by its stream id, every
 observation verb reaches it through the one socket, and it runs on once the
 `tatolab` that loaded it has returned or been stopped, until `tatolab close`.
-Starting a stream initializes a GPU context, so the module needs a device.
+Starting a project initializes a GPU context, so the module needs a device.
 """
 
 from __future__ import annotations
@@ -71,7 +71,7 @@ def main(comp_builder: CompBuilder) -> None:
 '''
 
 
-# How long a loaded stream's source has to write its first bag on `video`.
+# How long a loaded project's source has to write its first bag on `video`.
 FIRST_BAG_WRITTEN_TIMEOUT_SECONDS = 30.0
 
 
@@ -98,7 +98,7 @@ def test_a_loaded_project_runs_on_past_the_verb_that_loaded_it_until_tatolab_clo
     `tatolab close` — so a divergence in load, listing or persistence between
     them is a defect in the load path itself.
     """
-    app_directory = make_tatolab_project({"project.py": PROJECT_WITH_ONE_TEST_PATTERN_SOURCE})
+    app_directory = make_tatolab_project({"comps.py": PROJECT_WITH_ONE_TEST_PATTERN_SOURCE})
     project_id = project_id_of_the_project(app_directory)
     tatolabd = start_tatolabd()
 
@@ -159,7 +159,7 @@ def test_a_loaded_project_runs_on_past_the_verb_that_loaded_it_until_tatolab_clo
     assert local_api.list_open_projects() == [listed_closed], (
         "`tatolab close` unloads the project and records it closed"
     )
-    assert tatolabd.process.poll() is None, "the runtime outlives the stream it unloaded"
+    assert tatolabd.process.poll() is None, "the runtime outlives the project it unloaded"
 
 
 def socket_inodes_held_by(pid: int) -> "set[str]":
@@ -319,7 +319,7 @@ def test_the_runtime_listens_on_tcp_at_its_loopback_http_alone(
     the runtime has to answer over it, so what the scan reports of the runtime
     is the runtime's own and not a scan that saw nothing.
     """
-    app_directory = make_tatolab_project({"stream.py": PROJECT_WITH_ONE_TEST_PATTERN_SOURCE})
+    app_directory = make_tatolab_project({"comps.py": PROJECT_WITH_ONE_TEST_PATTERN_SOURCE})
     loopback_http_port = a_tcp_port_free_on_loopback()
     tatolabd = start_tatolabd(
         extra_environment={TEST_LOOPBACK_HTTP_PORT_ENVIRONMENT_VARIABLE: str(loopback_http_port)}
@@ -410,7 +410,7 @@ def test_the_runtime_and_its_node_interpreter_share_the_runtime_directorys_iceor
     make_tatolab_project: "Callable[..., Path]",
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
 ):
-    """The stream carries two Python nodes, the test pattern and the reporter,
+    """The project carries two Python nodes, the test pattern and the reporter,
     so a frame reaching the reporter proves `tatolabd` and both node
     interpreters opened their nodes in one iceoryx2 domain: the runtime
     directory's, where the surface socket sits too."""
@@ -450,7 +450,7 @@ def test_a_native_block_added_without_config_reaches_a_running_graph(
     """
     app_directory = make_tatolab_project(
         {
-            "project.py": (
+            "comps.py": (
                 "from tatolab.sdk import CompBuilder, graph_generator\n"
     "from tatolab.testpattern import TestPatternSource\n"
                 "\n"
@@ -484,7 +484,7 @@ def test_a_bad_config_is_reported_without_a_launcher_traceback(
     check."""
     app_directory = make_tatolab_project(
         {
-            "project.py": (
+            "comps.py": (
                 "from tatolab.sdk import CompBuilder, graph_generator\n"
                 "\n"
                 "\n"
@@ -546,7 +546,7 @@ def test_a_projects_log_holds_every_comp_and_its_failed_syncs_uv_lines_read_by_p
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
 ):
     """`logs` reads a project's one log by its directory: a sync uv refuses lands
-    there with no `stream`, and two streams of one project write one
+    there with no `project`, and two comps of one project write one
     `project.jsonl`, each record its stream's, read by stream after `rm` too."""
     tatolabd = start_tatolabd()
     client = tatolabd.local_api_client()
@@ -556,7 +556,7 @@ def test_a_projects_log_holds_every_comp_and_its_failed_syncs_uv_lines_read_by_p
     (unsyncable_directory / "pyproject.toml").write_text(
         PYPROJECT_THE_RUNTIME_READS_AND_UV_REFUSES, encoding="utf-8"
     )
-    (unsyncable_directory / "stream.py").write_text(PROJECT_WITH_ONE_TEST_PATTERN_SOURCE, encoding="utf-8")
+    (unsyncable_directory / "comps.py").write_text(PROJECT_WITH_ONE_TEST_PATTERN_SOURCE, encoding="utf-8")
     write_the_graph_documents_the_comp_py_compiles_to(unsyncable_directory)
     unsynced_run = client.call_tool(
         "open_project", {"project_directory": str(unsyncable_directory.resolve())}
@@ -574,7 +574,7 @@ def test_a_projects_log_holds_every_comp_and_its_failed_syncs_uv_lines_read_by_p
     assert uvs_lines, unsyncable_page
     assert all(record["runtime_id"] for record in uvs_lines), uvs_lines
 
-    app_directory = make_tatolab_project({"stream.py": PROJECT_PY_WITH_TWO_PROJECTS})
+    app_directory = make_tatolab_project({"comps.py": PROJECT_PY_WITH_TWO_PROJECTS})
     project_directory = str(app_directory.resolve())
     opened = client.call_tool("open_project", {"project_directory": project_directory})
     opened_once_ended = client.project_action_once_ended(opened["action"])
@@ -610,10 +610,10 @@ def test_a_run_takes_in_every_graph_document_and_forgets_a_comp_whose_document_i
     make_tatolab_project: "Callable[..., Path]",
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
 ):
-    """`open` loads every graph document of the project, each its own stream: two
+    """`open` loads every graph document of the project, each its own comp: two
     run, and one that does not load is failed saying why; a reload once a document
     is gone unloads and forgets its project."""
-    app_directory = make_tatolab_project({"project.py": PROJECT_PY_WITH_TWO_PROJECTS})
+    app_directory = make_tatolab_project({"comps.py": PROJECT_PY_WITH_TWO_PROJECTS})
     write_a_graph_document(app_directory, "broken", '{"nodes": "not a list"}')
     tatolabd = start_tatolabd()
 
@@ -624,7 +624,7 @@ def test_a_run_takes_in_every_graph_document_and_forgets_a_comp_whose_document_i
 
     ended_open = project_run.action_once_ended(timeout=NODE_READY_TIMEOUT_SECONDS)
     assert ended_open["state"] == "done", ended_open
-    assert {stream["project_id"]: stream["state"] for stream in ended_open["projects"]} == {
+    assert {project["project_id"]: project["state"] for project in ended_open["projects"]} == {
         project_id_of("camera"): "running",
         project_id_of("preview"): "running",
         project_id_of("broken"): "failed",

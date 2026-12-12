@@ -3,7 +3,7 @@
 
 //! The local API of the machine's runtime: its socket at a fixed path in the
 //! runtime directory, and the router served on the engine's tokio runtime
-//! over every stream the engine loads.
+//! over every project the engine loads.
 
 use std::sync::Arc;
 

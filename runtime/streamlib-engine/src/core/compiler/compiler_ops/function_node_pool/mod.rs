@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The stream's function node pool: one helper per stream that evaluates each
+//! The project's function node pool: one helper per project that evaluates each
 //! island no reader can evaluate itself and publishes its output on a channel.
 //!
 //! A link from such an island into its reader is carried as two: the island
@@ -227,7 +227,7 @@ pub(crate) fn the_function_node_pool_of(graph: &Graph) -> Option<NodeRunId> {
 }
 
 /// Carry each link of `links_to_add` whose reader cannot evaluate its island through the
-/// stream's function node pool, adding the pool when the stream has none; the carries handed
+/// project's function node pool, adding the pool when the project has none; the carries handed
 /// to a pool already running, which its helper takes without a restart.
 pub(crate) fn carry_each_island_its_reader_cannot_evaluate_through_the_function_node_pool(
     graph: &mut Graph,

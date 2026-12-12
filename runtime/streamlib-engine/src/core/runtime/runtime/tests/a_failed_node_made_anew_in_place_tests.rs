@@ -199,7 +199,7 @@ fn register_the_node_type_on_a_stub_device_once() {
     });
 }
 
-/// A playing stream of three nodes on stub devices, the first opening `first_device`.
+/// A playing project of three nodes on stub devices, the first opening `first_device`.
 struct ThreeNodesOnStubDevices {
     runner: Arc<Runner>,
     project: Arc<LoadedProjectInThisRuntime>,
@@ -209,7 +209,7 @@ struct ThreeNodesOnStubDevices {
 }
 
 impl ThreeNodesOnStubDevices {
-    /// Load and play the stream, the first node opening `first_device`, misbehaving as
+    /// Load and play the project, the first node opening `first_device`, misbehaving as
     /// `misbehaving` says, and the others devices that answer.
     fn played(first_device: i64, misbehaving: Option<StubDevice>) -> Self {
         register_the_node_type_on_a_stub_device_once();

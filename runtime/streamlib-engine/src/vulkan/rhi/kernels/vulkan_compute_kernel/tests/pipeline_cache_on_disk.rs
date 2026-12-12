@@ -120,7 +120,7 @@ fn env_override_takes_precedence_over_xdg_default() {
 #[test]
 #[serial(streamlib_pipeline_cache_env)]
 fn a_projects_kernel_caches_under_its_project_unless_the_env_override_is_set() {
-    let project_directory = unique_cache_dir("stream-directory");
+    let project_directory = unique_cache_dir("project-directory");
     let prev = std::env::var(PIPELINE_CACHE_DIR_ENV).ok();
     // SAFETY: serialized via `#[serial(streamlib_pipeline_cache_env)]`.
     unsafe { std::env::remove_var(PIPELINE_CACHE_DIR_ENV) };
@@ -135,15 +135,15 @@ fn a_projects_kernel_caches_under_its_project_unless_the_env_override_is_set() {
     assert_eq!(resolved_for_the_project, project_directory);
     assert_ne!(
         resolved_for_no_project, project_directory,
-        "a kernel built for no stream cached under a stream's directory"
+        "a kernel built for no project cached under a project's directory"
     );
 
-    let override_directory = unique_cache_dir("override-over-stream");
+    let override_directory = unique_cache_dir("override-over-project");
     with_pipeline_cache_dir(&override_directory, || {
         assert_eq!(
             pipeline_cache_dir(Some(&project_directory)),
             override_directory,
-            "the env override must win over the stream's directory"
+            "the env override must win over the project's directory"
         );
         let in_the_project = pipeline_cache_file_path(
             blend_spv(1),
@@ -174,7 +174,7 @@ fn a_kernel_built_for_no_project_caches_under_the_state_directory_not_the_workin
     assert_eq!(resolved, state_directory.pipeline_cache_directory());
     assert!(
         !resolved.starts_with(std::env::current_dir().expect("a working directory")),
-        "a kernel built for no stream cached under the working directory, which is `/` for a runtime Tato Studio starts"
+        "a kernel built for no project cached under the working directory, which is `/` for a runtime Tato Studio starts"
     );
 }
 

@@ -228,7 +228,7 @@ mod tests {
     }
 
     /// The drain hands back what the ring holds, oldest first — the order the
-    /// helper emitted them, which is the order the parent's stream shows.
+    /// helper emitted them, which is the order the parent's project shows.
     #[test]
     fn a_drain_hands_back_every_held_record_oldest_first() {
         let (ring, _layer) = HelperProcessEngineLogRecordRing::with_capacity(4);

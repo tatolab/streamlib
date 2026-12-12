@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""One stream per graphics-kernel probe.
+"""One project per graphics-kernel probe.
 
 A kernel probe needs no upstream: it acquires its own input texture and color
 target and reports from `setup`, so its stream is one node. The rendered-frame

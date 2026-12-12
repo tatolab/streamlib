@@ -15,8 +15,8 @@ use crate::comp_graph_placed_comp_ports::{
 };
 
 impl ProjectRepository {
-    /// The ports the stream `held_project`, the input value `stream` of a node placing one, places
-    /// declare: a stream of the project as `staged_documents` holds it, or as it is on disk, or
+    /// The ports the comp `held_project`, the input value `comp` of a node placing one, places
+    /// declare: a comp of the project as `staged_documents` holds it, or as it is on disk, or
     /// a project of an import as the import's folder holds it; `None` when it does not read.
     fn the_ports_a_placed_comp_declares(
         &self,
@@ -46,7 +46,7 @@ impl ProjectRepository {
         ))
     }
 
-    /// The graph document of the stream asset `stream` among `assets` as its file holds it now.
+    /// The graph document of the comp asset `project` among `assets` as its file holds it now.
     fn the_document_on_disk(
         &self,
         assets: &BTreeMap<Uuid, ProjectAsset>,

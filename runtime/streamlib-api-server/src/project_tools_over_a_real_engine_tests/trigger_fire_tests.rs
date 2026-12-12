@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A Trigger input fired over a real engine: a live `set_node_input_value` of no value fires an
-//! unlinked Trigger of a running stream once, each fire one run of its reader, and is neither
+//! unlinked Trigger of a running project once, each fire one run of its reader, and is neither
 //! saved nor held; a fire carrying a value, one in `commit`, one of a linked Trigger and one in a
 //! transaction that is not value sets alone are each refused.
 
@@ -76,7 +76,7 @@ fn a_fire_of(comp_asset: Uuid, node: &str, mode: &str) -> Value {
     json!({ "comp": comp_asset, "node": node, "input": "go", "mode": mode })
 }
 
-/// Ten live fires of the unlinked Trigger of a playing stream run its reader ten times, one
+/// Ten live fires of the unlinked Trigger of a playing project run its reader ten times, one
 /// event each, and leave the graph document and the live graph holding no value of it; a fire
 /// carrying a value, one in `commit`, one of the linked Trigger and one beside a rename are each
 /// refused, reading no event.

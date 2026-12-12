@@ -117,8 +117,8 @@ impl LoadedProjectInThisRuntime {
     // Lifecycle
     // =========================================================================
 
-    /// Start the stream: the engine's GPU context — created now when no stream
-    /// has started — viewed through this stream's surface store and pipeline
+    /// Start the project: the engine's GPU context — created now when no project
+    /// has started — viewed through this project's surface store and pipeline
     /// cache, its own runtime context, then a commit of every queued change.
     ///
     /// A refused start answers what its failure is beside the refusal.
@@ -490,7 +490,7 @@ impl LoadedProjectInThisRuntime {
         let (teardown_outcome, nodes_of_the_graph, links_of_the_graph) =
             self.stop_holding_the_start_or_stop_lock();
 
-        // In one commit on this thread: the stop holds the stream's one writer, so an edit
+        // In one commit on this thread: the stop holds the project's one writer, so an edit
         // that waited for it would wait for itself.
         self.in_one_commit_on_this_thread(|| {
             let mut node_run_id_of_each_node_uuid: HashMap<Uuid, NodeRunId> =
@@ -578,7 +578,7 @@ impl LoadedProjectInThisRuntime {
         }))
     }
 
-    /// Each capture device a node of this stream refused at `setup()` because
+    /// Each capture device a node of this project refused at `setup()` because
     /// nobody had asked the user for its access, once each, in order.
     pub fn capture_devices_whose_access_was_never_asked_for(
         &self,

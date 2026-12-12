@@ -25,7 +25,7 @@ impl ModuleHostOutputPort {
     }
 
     /// Publish `payload` to every downstream link, stamped `timestamp_ns` or,
-    /// with `None`, its stream's clock now.
+    /// with `None`, its project's clock now.
     pub fn write(
         &self,
         payload: &[u8],

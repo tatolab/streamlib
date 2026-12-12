@@ -426,7 +426,7 @@ impl FunctionNodeEvaluatedAsAStandaloneNode {
         })
     }
 
-    /// Call the node with `input_values` at the stream's time now, answering
+    /// Call the node with `input_values` at the project's time now, answering
     /// its outputs, a `float` for a number or bool, a `dict` as given, the
     /// `UnreadMessage` it hands on, and `None` for one that hands out nothing;
     /// refused when it refuses, keeping the state it had.

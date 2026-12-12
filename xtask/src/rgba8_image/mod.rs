@@ -104,7 +104,7 @@ impl Rgba8Image {
     /// The top-left `pixel_width × pixel_height` corner.
     ///
     /// This is the conformance crop a scorer owes an H.265 decode: a CTU-padded
-    /// stream codes 1920x1088 for a 1920x1080 picture, and the padding rows
+    /// project codes 1920x1088 for a 1920x1080 picture, and the padding rows
     /// carry content nobody encoded. Scoring them would measure the padding.
     pub fn cropped_to(&self, pixel_width: u32, pixel_height: u32) -> Result<Cow<'_, Self>> {
         anyhow::ensure!(

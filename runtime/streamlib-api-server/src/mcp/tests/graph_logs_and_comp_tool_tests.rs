@@ -20,7 +20,7 @@ async fn tools_call_graph_naming_a_comp_returns_that_comps_graph() {
     assert_eq!(graph, json!({ "nodes": [], "links": [] }));
 }
 
-/// Without `stream`, `graph` is every loaded stream's graph under the
+/// Without `project`, `graph` is every open project's graph under the
 /// machine's name — what an agent reads first to learn what is loaded.
 #[tokio::test]
 async fn tools_call_graph_without_a_comp_renders_every_loaded_comp_under_the_machines_name() {

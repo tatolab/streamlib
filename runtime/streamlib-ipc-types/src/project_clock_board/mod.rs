@@ -19,17 +19,17 @@ impl ProjectClockBoardKey {
     pub const PROJECT_CLOCK: Self = Self { entry_index: 0 };
 }
 
-/// [`ProjectClockBoardEntry::mode`] for a stream on the machine's monotonic clock.
+/// [`ProjectClockBoardEntry::mode`] for a project on the machine's monotonic clock.
 pub const PROJECT_CLOCK_BOARD_MODE_REAL: u32 = 0;
 
-/// [`ProjectClockBoardEntry::mode`] for a stream whose time runs at a scale of
+/// [`ProjectClockBoardEntry::mode`] for a project whose time runs at a scale of
 /// the machine's monotonic clock.
 pub const PROJECT_CLOCK_BOARD_MODE_SCALED: u32 = 1;
 
 /// [`ProjectClockBoardEntry::mode`] for a project whose time advances in steps.
 pub const PROJECT_CLOCK_BOARD_MODE_STEPPED: u32 = 2;
 
-/// A stream's clock as its engine last wrote it, copied whole by every reader.
+/// A project's clock as its engine last wrote it, copied whole by every reader.
 ///
 /// The clock's pace time is `base_ns + scale × (machine monotonic now − anchor_ns)` when
 /// scaled, `base_ns + step_index × step_ns` when stepped, and the machine's monotonic now when

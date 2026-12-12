@@ -10,8 +10,8 @@ project directories, `tatolabd` restarted with a Ctrl-C and again after a
 SIGKILL, `close`, `rm` and `projects` one call at a time, and a `tatolab dev`
 ended by a Ctrl-C and by a SIGKILL leaving its project running.
 
-A started stream needs a GPU context, so most tests here are `requires_gpu`;
-their streams are a test pattern into a Python node that reads its frames, so
+A started project needs a GPU context, so most tests here are `requires_gpu`;
+their projects are a test pattern into a Python node that reads its frames, so
 no camera and no display is needed. A closed project through restarts and `rm`
 runs without one.
 """
@@ -94,8 +94,8 @@ def follow_the_action_the_verb_queued(
 def assert_the_pattern_is_wired_to_the_reader_inside_the_project(
     local_api: LocalApiClient, project_id: str
 ) -> None:
-    """The stream's one link, the pattern into the reader, reaches `wired`: proof it runs,
-    read from inside the stream, never by reading a port across its edge."""
+    """The project's one link, the pattern into the reader, reaches `wired`: proof it runs,
+    read from inside the project, never by reading a port across its edge."""
     project_links = local_api.graph(project_id)["links"]
     assert len(project_links) == 1, project_links
     link_state = local_api.await_link_state(project_links[0]["id"], "wired", project=project_id)
@@ -229,7 +229,7 @@ def test_a_closed_project_stays_closed_across_restarts_and_rm_forgets_it(
 
 
 @pytest.mark.requires_gpu
-def test_two_projects_projects_run_come_back_after_a_restart_and_close_open_rm_hold(
+def test_two_projects_comps_run_come_back_after_a_restart_and_close_open_rm_hold(
     make_tatolab_project: "Callable[..., Path]",
     run_tatolab: "Callable[..., subprocess.CompletedProcess[str]]",
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
@@ -425,9 +425,9 @@ def test_a_close_or_rm_made_while_tatolabd_re_loads_its_recorded_projects_holds(
     run_tatolab: "Callable[..., subprocess.CompletedProcess[str]]",
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
 ):
-    """`tatolabd` serves before it re-loads its recorded streams. An owner who
+    """`tatolabd` serves before it re-loads its recorded projects. An owner who
     closes one project and removes another the moment the socket answers — before
-    the re-load reaches them — is never overruled by it: neither stream is loaded,
+    the re-load reaches them — is never overruled by it: neither project is loaded,
     the closed one is recorded closed, and the removed one is forgotten."""
     projects_by_comp_function = {
         comp_function_name: make_project_running_a_pattern_project(

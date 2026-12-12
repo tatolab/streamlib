@@ -108,7 +108,7 @@ fn a_project_whose_main_comp_holds_a_sensor_and_a_meter(links: Value) -> Project
     )
 }
 
-/// The link from member `member` of the sensor's reading into the meter's level, in `stream`.
+/// The link from member `member` of the sensor's reading into the meter's level, in `project`.
 fn the_link_from_the_member(comp: &Value, member: &str) -> Value {
     json!({
         "comp": comp,

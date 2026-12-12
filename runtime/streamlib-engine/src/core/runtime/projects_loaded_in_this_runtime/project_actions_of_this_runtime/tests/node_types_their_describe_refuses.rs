@@ -83,7 +83,7 @@ fn a_type_its_describe_refuses_holds_only_its_own_node_and_the_rest_is_described
 
     let held = runner
         .loaded_project_of_the_id(&camera)
-        .expect("the stream is held from its document");
+        .expect("the comp is held from its document");
     let node_types = held.node_types_this_project_resolves();
     for described in [&described_type, &imported_type] {
         assert!(

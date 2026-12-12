@@ -233,7 +233,7 @@ fn the_refusal_of_a_link_only_a_convert_node_bridges(
 /// of that level state as the running project `project_runtime_operations` resolves them, and not by the
 /// settings any of those nodes holds, do not connect as they are: one only a convert node
 /// bridges, which `connect` does not place there `because`, and any their pin types refuse. A
-/// link either end of which is untyped, or no node of the level, is left to the stream to judge
+/// link either end of which is untyped, or no node of the level, is left to the project to judge
 /// as it takes the edit.
 fn refuse_a_link_judged_by_the_node_types_of_its_level(
     project_runtime_operations: &dyn RuntimeOperations,
@@ -321,8 +321,8 @@ fn the_location_of_each_listed_project(
         .collect()
 }
 
-/// The graph document of the stream asset `stream` as the transaction has staged it: a loaded
-/// stream's, one staged for a stream not running, or the project's own.
+/// The graph document of the comp asset `project` as the transaction has staged it: a loaded
+/// project's, one staged for a project not running, or the project's own.
 fn the_staged_graph_of_the_comp(
     the_comp: Uuid,
     the_comps: &BTreeMap<String, ProjectATransactionEdits>,
@@ -341,7 +341,7 @@ fn the_staged_graph_of_the_comp(
     Ok(project_repository.comp_graph_document(the_comp)?)
 }
 
-/// The graph document of the stream a stream fragment's `held_comp`, its config's `stream`,
+/// The graph document of the comp a comp fragment's `held_comp`, its config's `comp`,
 /// places: one of the project as the transaction has staged it, or one of an import as its
 /// folder holds it, each asset it references made a reference into that import.
 fn the_document_a_placed_comp_holds(
@@ -733,7 +733,7 @@ impl CompGraphTransactionExecutor<'_> {
             .find_map(|comp_asset| project_of_each_loaded_comp_asset.get(comp_asset).copied())
     }
 
-    /// The location of each listed stream by its stream id.
+    /// The location of each listed project by its project id.
     fn the_location_of_each_loaded_project(&self) -> HashMap<String, ProjectLocation> {
         the_location_of_each_listed_project(
             self.operations_on_the_loaded_projects.list_open_projects(),
@@ -794,8 +794,8 @@ impl CompGraphTransactionExecutor<'_> {
         running_each
     }
 
-    /// The project every stream of `project_ids` belongs to, its one writer, refused for
-    /// streams of two projects.
+    /// The project every project of `project_ids` belongs to, its one writer, refused for
+    /// projects of two projects.
     fn the_one_project_the_comps_belong_to(
         &self,
         project_ids: &[String],
@@ -841,16 +841,16 @@ impl CompGraphTransactionExecutor<'_> {
 type GraphGeneratorRunOfTheComp<'the_comp> = dyn Fn(&str, Option<&str>, &Map<String, Value>) -> Result<Value, GraphRequestRefusal>
     + 'the_comp;
 
-/// The placement of an imported stream under the fragment node `(fragment node, held stream)`
-/// names, `held_comp` its config's `stream`: the fragment it places and the stream's name.
+/// The placement of an imported comp under the fragment node `(fragment node, held comp)`
+/// names, `held_comp` its config's `comp`: the fragment it places and the comp's name.
 type ImportedProjectPlacement<'repository> =
     dyn Fn(Uuid, &Value) -> Result<(Value, String), GraphRequestRefusal> + 'repository;
 
-/// The graph document of the stream a stream fragment places, from its config's `stream`.
+/// The graph document of the comp a comp fragment places, from its config's `comp`.
 type DocumentOfAPlacedComp<'repository> =
     dyn Fn(&Value) -> Result<CompGraphDocument, GraphRequestRefusal> + 'repository;
 
-/// The pin type an output port of the running stream carries, read from its `graph`; `None`
+/// The pin type an output port of the running project carries, read from its `graph`; `None`
 /// for one of no one type yet.
 type PinTypeOfAnOutputPortOfTheRunningProject<'the_comp> =
     dyn Fn(&CompGraphDocumentLinkEnd) -> Result<Option<Value>, GraphRequestRefusal> + 'the_comp;
@@ -859,9 +859,9 @@ type PinTypeOfAnOutputPortOfTheRunningProject<'the_comp> =
 type FunctionNodesOfTheRunningProject<'the_comp> =
     dyn Fn() -> Result<HashSet<Uuid>, GraphRequestRefusal> + 'the_comp;
 
-/// The built-in convert node a transaction's `connect` places on a link of the running stream,
+/// The built-in convert node a transaction's `connect` places on a link of the running project,
 /// when its two ends' pin types connect only through one, or the refusal of such a link that
-/// `connect` cannot carry through it; `None` for a link the running stream does not judge so,
+/// `connect` cannot carry through it; `None` for a link the running project does not judge so,
 /// which is connected, or refused, as it is.
 type ConvertNodeALinkOfTheRunningProjectNeeds<'the_comp> = dyn Fn(&CompGraphDocumentLink) -> Result<Option<ConvertNodeToInsert>, GraphRequestRefusal>
     + 'the_comp;
@@ -905,7 +905,7 @@ fn the_function_nodes_rendered_in(rendered_level: &Value, function_nodes: &mut H
     }
 }
 
-/// The pin type the output port `end` carries in `rendered_graph`, a stream's `graph` render, its
+/// The pin type the output port `end` carries in `rendered_graph`, a project's `graph` render, its
 /// node at any level of the fragments the render holds: the type the render serves on the port,
 /// else the one type the port's node type declares, as `ports_of_a_node_type` reads the type;
 /// `None` for a port of no one type yet. Refused for a node the render does not hold.

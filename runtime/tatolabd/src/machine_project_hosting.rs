@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Hosting the machine's projects: the engine built over the state directory,
-//! the previous run's crash counted against the recorded streams, the local
+//! the previous run's crash counted against the recorded projects, the local
 //! API served at its fixed socket, every recorded
-//! stream neither closed nor failed re-loaded, the run until a machine shutdown is
+//! project neither closed nor failed re-loaded, the run until a machine shutdown is
 //! requested and every project has ended, and a teardown that drops the engine
 //! — or leaves it beneath the threads a project abandoned.
 
@@ -352,7 +352,7 @@ fn add_each_project_not_already_among(
     }
 }
 
-/// How `stream`'s teardown was abandoned by its watchdog, or `None` when it
+/// How `project`'s teardown was abandoned by its watchdog, or `None` when it
 /// was not.
 fn project_teardown_abandoned_by_its_watchdog(
     project: &LoadedProjectInThisRuntime,
@@ -415,7 +415,7 @@ enum EngineTeardownOutcome {
     /// Every engine thread joined, and the engine dropped.
     Dropped,
     LeftBeneathAbandonedNodeThreads(String),
-    /// A stream's teardown outlived its watchdog and its thread was
+    /// A project's teardown outlived its watchdog and its thread was
     /// abandoned, so the engine is left alive beneath it and the process ends
     /// with the watchdog's status.
     LeftBeneathAProjectTeardownItsWatchdogAbandoned(String),

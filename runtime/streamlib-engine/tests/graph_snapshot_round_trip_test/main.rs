@@ -119,7 +119,7 @@ fn in_the_project(project_directory: &Path, project_id: &str) -> OptionsForLoadi
     options_loading_a_comp_of_the_test_project_at(project_directory, project_id)
 }
 
-/// The stream id a test graph gives the stream it loads: its `stream`, else `main`.
+/// The project id a test graph gives the project it loads: its `project_id`, else `main`.
 fn the_project_id_a_test_graph_gives(graph: &serde_json::Value) -> String {
     graph["project_id"].as_str().unwrap_or("main").to_owned()
 }

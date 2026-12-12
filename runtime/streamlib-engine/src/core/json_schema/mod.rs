@@ -153,7 +153,7 @@ pub struct NodeTypeAnInstalledModuleDeclaresOutput {
     pub distribution_version: String,
     /// The entry point's name in `tatolab.nodes`.
     pub entry_point: String,
-    /// The node type, as the stream's interpreter described it.
+    /// The node type, as the project's interpreter described it.
     pub node: NodeDescriptorOutput,
 }
 
@@ -233,7 +233,7 @@ pub struct NodeDescriptorOutput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entrypoint: Option<String>,
     /// Whether the node paces itself on real time, as a live device does: in a
-    /// stepped stream it stands outside the step barrier.
+    /// stepped project it stands outside the step barrier.
     #[serde(default)]
     pub paced_by_real_time: bool,
     /// Every input, which `set_node_input_value` sets by its name.

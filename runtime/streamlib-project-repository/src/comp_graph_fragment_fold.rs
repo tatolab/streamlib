@@ -289,8 +289,8 @@ impl CompGraphDocument {
     /// The fold the fragment node `fragment` of the comp's own level unfolds: its nodes as
     /// plain nodes of the level, its `GraphInput` and `GraphOutput` nodes gone, and each link
     /// into or out of one of its ports carried straight to the node its interface fed or read.
-    /// A node placing a stream unfolds a copy of the document `document_of_the_placed_comp`
-    /// reads from its input value `stream`, each node and group under a UUID `new_uuid` makes.
+    /// A node placing a comp unfolds a copy of the document `document_of_the_placed_comp`
+    /// reads from its input value `comp`, each node and group under a UUID `new_uuid` makes.
     pub fn the_fold_a_fragment_unfolds(
         &self,
         fragment: Uuid,

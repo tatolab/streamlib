@@ -173,7 +173,7 @@ fn a_node_of(compiler: &Compiler, node_type: &str) -> NodeRunId {
 /// function node pool evaluates the island it reads and `connect` makes the link.
 ///
 /// Mental-revert: refusing every natively compiled reader refuses a link the pool carries at
-/// play, and a stream built with one never loads.
+/// play, and a project built with one never loads.
 #[test]
 fn a_function_node_into_a_natively_compiled_node_connects_for_the_pool_to_evaluate() {
     let compiler = a_stopped_project_resolving_a_function_node_type();
@@ -592,7 +592,7 @@ fn a_destination_past_its_inbound_cap_is_caught_at_the_edit() {
     );
 }
 
-/// The stream's function node pool, one destination for every island it carries, is caught at
+/// The project's function node pool, one destination for every island it carries, is caught at
 /// the edit past its inbound cap, though no reader it feeds is.
 ///
 /// Mental-revert: counting only each reader's own inbound links takes every island link and

@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A link from a function node into a setting read at setup is carried through the stream's
+//! A link from a function node into a setting read at setup is carried through the project's
 //! function node pool, read by the engine out of the pool, and its reader set up after the pool.
 
 use std::sync::Arc;

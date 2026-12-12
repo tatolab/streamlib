@@ -900,7 +900,7 @@ pub(crate) fn serve_the_control_plane_router_at(
         .expect("the bound local API socket is served")
 }
 
-/// The real router over a runtime's loaded streams, served on a local API
+/// The real router over a runtime's loaded projects, served on a local API
 /// socket in a fresh temp directory for as long as this lives.
 pub(crate) struct LocalApiServedOnAFreshSocket {
     pub(crate) local_api_socket_path: ::std::path::PathBuf,

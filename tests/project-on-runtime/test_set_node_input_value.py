@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""`set_node_input_value` on a running stream: one operation sets an input's
+"""`set_node_input_value` on a running project: one operation sets an input's
 value on a Python class and a setting a Python class holds, live or saved, and
 refuses a value its input does not take.
 """

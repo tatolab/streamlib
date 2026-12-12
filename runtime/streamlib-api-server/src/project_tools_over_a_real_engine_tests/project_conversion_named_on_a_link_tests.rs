@@ -22,7 +22,7 @@ fn a_float() -> PinType {
     PinType::Float { exact_size: None }
 }
 
-/// A loaded stream `main` of a project, holding a `sweep` of `SweepAt` and a `warmth` of
+/// A loaded comp `main` of a project, holding a `sweep` of `SweepAt` and a `warmth` of
 /// `Warmth`, its stream resolving the sample's three node types as its interpreter described
 /// them, none declared by an installed module; its id, the project and the two nodes' UUIDs.
 async fn a_project_holding_a_sweep_and_a_warmth(
@@ -60,7 +60,7 @@ async fn a_project_holding_a_sweep_and_a_warmth(
     ] {
         node_types
             .register_a_described_type_that_runs_no_node_for_a_test(descriptor, None)
-            .expect("the stream resolves the sample's node type");
+            .expect("the project resolves the sample's node type");
     }
     let comp = project.comp_asset_of("main");
     let added = engine
@@ -93,7 +93,7 @@ async fn a_project_holding_a_sweep_and_a_warmth(
 /// the two ends; `check_link` answers that same refusal and call, and nothing is placed.
 ///
 /// Mental-revert: refusing a conversion no installed module declares refuses `SweepPosition` as
-/// the stream registers it, and the stream has no conversion to name.
+/// the project registers it, and the project has no conversion to name.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_link_only_a_projects_conversion_bridges_is_refused_naming_it_with_the_call_placing_it() {
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();

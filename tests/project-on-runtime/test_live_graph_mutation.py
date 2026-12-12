@@ -28,7 +28,7 @@ SECONDS_FOR_A_HELD_FRAME_TO_LEAVE = 1.0
 SECONDS_A_STARVED_OUTPUT_IS_WATCHED = 0.5
 LINK_ANSWER_TIMEOUT_SECONDS = 15.0
 
-# The stream the test launches: one test pattern source and nothing else. Everything
+# The project the test launches: one test pattern source and nothing else. Everything
 # downstream of it is added live.
 PROJECT_WITH_ONE_PATTERN_SOURCE = '''\
 from tatolab.sdk import CompBuilder, graph_generator
@@ -40,7 +40,7 @@ def main(comp_builder: CompBuilder) -> None:
     comp_builder.add(TestPatternSource, name="pattern", input_values={"width": 320, "height": 180})
 '''
 
-# Written beside `project.py` only after the project is up, which is the shape an
+# Written beside `comps.py` only after the project is up, which is the shape an
 # agent produces: nothing imported it before, and the class is named to the
 # node by its import path alone.
 LIVE_ADDED_EFFECT_MODULE = "nodes.live_added_effect"
@@ -234,7 +234,7 @@ def await_link_state(
 
 
 def await_node_state(local_api: LocalApiClient, project_id: str, name: str, wanted: str) -> str:
-    """Poll the stream's `graph` until one node reaches `wanted`, and report what it reached.
+    """Poll the project's `graph` until one node reaches `wanted`, and report what it reached.
 
     A helper-placed node reads `Running` only once its helper has finished
     setting up, which is also when every link its setup command carried is
@@ -281,7 +281,7 @@ def start_the_pattern_project(
     """`tatolab open` on a project holding the one-source comp and `project_files`,
     once its engine has started and its source is running."""
     app_directory = make_tatolab_project(
-        {"project.py": PROJECT_WITH_ONE_PATTERN_SOURCE, **project_files}
+        {"comps.py": PROJECT_WITH_ONE_PATTERN_SOURCE, **project_files}
     )
     tatolabd = start_tatolabd()
     tatolab_run = tatolabd.run_project(TatolabRunOfAProject(working_directory=app_directory))

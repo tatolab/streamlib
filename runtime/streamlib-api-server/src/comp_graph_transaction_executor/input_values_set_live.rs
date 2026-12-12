@@ -14,7 +14,7 @@ use streamlib::sdk::graph::PortInfo;
 
 use super::*;
 
-/// The values a live transaction sets on one stream: the stream, and each value with the index
+/// The values a live transaction sets on one project: the project, and each value with the index
 /// of the action setting it.
 struct InputValuesALiveTransactionSets {
     project_id: String,

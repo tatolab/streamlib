@@ -18,7 +18,7 @@ const OPENED_WITHIN: Duration = Duration::from_secs(10);
 
 const DEVICE_HOLDING_NODE_UUID: &str = "7d7d7d7d-7d7d-4d7d-8d7d-7d7d7d7d7d7d";
 
-/// A project whose stream `main` holds one [`NodeHoldingTheStubDevice`] named `camera`, its
+/// A project whose comp `main` holds one [`NodeHoldingTheStubDevice`] named `camera`, its
 /// `width` 640.
 fn a_project_whose_main_stream_holds_the_stub_device_as_a_computed_value()
 -> ProjectWithGraphDocuments {

@@ -89,7 +89,7 @@ RUNTIME_UNIT_DIRECTORY = Path(
 TATOLABD_EXECUTABLE = RUNTIME_UNIT_DIRECTORY / "bin" / "tatolabd"
 TATOLAB_EXECUTABLE = RUNTIME_UNIT_DIRECTORY / "bin" / "tatolab"
 
-#: The line `tatolabd` logs as it begins starting a loaded stream.
+#: The line `tatolabd` logs as it begins starting an open project.
 PROJECT_START_BEGAN_LINE = re.compile(r"\[start\] Starting the project `(?P<project_id>[^`]+)`")
 
 PROJECT_UNLOAD_REMOVED_NODES_LINE = re.compile(
@@ -97,7 +97,7 @@ PROJECT_UNLOAD_REMOVED_NODES_LINE = re.compile(
 )
 
 #: The Vulkan loader's variables naming the driver files to load. Pointed at a
-#: path that does not exist they leave it none, so every stream's start is
+#: path that does not exist they leave it none, so every project's start is
 #: refused at the GPU, before any device opens, on a machine with a GPU too.
 VULKAN_LOADER_DRIVER_FILE_VARIABLES = ("VK_DRIVER_FILES", "VK_ICD_FILENAMES", "VK_ADD_DRIVER_FILES")
 
@@ -143,7 +143,7 @@ def _a_runtime_answers_at_the_local_api_socket(
 ) -> bool:
     try:
         projects_probe = subprocess.run(
-            [str(_runtime_unit_executable(TATOLAB_EXECUTABLE)), "streams"],
+            [str(_runtime_unit_executable(TATOLAB_EXECUTABLE)), "projects"],
             env=cli_environment,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
@@ -156,7 +156,7 @@ def _a_runtime_answers_at_the_local_api_socket(
 
 
 class TatolabdWithNoVulkanDriver:
-    """A `tatolabd` from the runtime unit whose every stream start is refused at the GPU."""
+    """A `tatolabd` from the runtime unit whose every project start is refused at the GPU."""
 
     def __init__(
         self, process: "subprocess.Popen[str]", cli_environment: "dict[str, str]"
@@ -218,7 +218,7 @@ def tatolabd_with_no_vulkan_driver(
     lock and serves this user's local API socket, so it is refused while
     another runtime holds the machine. Either way its state directory is its
     own — `XDG_STATE_HOME`, and `HOME` on macOS — so it loads none of this
-    user's kept streams.
+    user's kept projects.
     """
     tatolabd_executable = _runtime_unit_executable(TATOLABD_EXECUTABLE)
     cli_environment = {
@@ -289,8 +289,8 @@ def write_a_project_holding_the_graph(
     """A project whose one graph document, `comps/<comp_name>.comp.json`, holds `graph`,
     each node given a UUID as the runtime gives one, and whose `.venv/bin/python` execs this
     test's interpreter, which holds the extension."""
-    projects_directory = project_directory / "streams"
-    projects_directory.mkdir(parents=True)
+    comps_directory = project_directory / "comps"
+    comps_directory.mkdir(parents=True)
     (project_directory / "tatolab-project.json").write_text(
         json.dumps({"project": str(uuid.uuid4()), "name": "webrtc", "dependencies": []}),
         encoding="utf-8",
@@ -300,7 +300,7 @@ def write_a_project_holding_the_graph(
         "asset": str(uuid.uuid4()),
         "nodes": [{"id": str(uuid.uuid4()), **node} for node in graph["nodes"]],
     }
-    (projects_directory / f"{comp_name}.comp.json").write_text(
+    (comps_directory / f"{comp_name}.comp.json").write_text(
         json.dumps(graph_document), encoding="utf-8"
     )
     venv_interpreter = project_directory / ".venv" / "bin" / "python"
@@ -359,10 +359,10 @@ def node_names_loaded_by_tatolabd(
         time.sleep(0.05)
 
     if start_began is None:
-        pytest.fail("tatolabd did not load the stream:\n" + what_the_run_and_the_runtime_said())
-    assert f"-{comp_name}-" in start_began.group("project_id"), what_the_run_and_the_runtime_said()
+        pytest.fail("tatolabd did not open the project:\n" + what_the_run_and_the_runtime_said())
+    assert start_began.group("project_id").startswith("webrtc-project-"), what_the_run_and_the_runtime_said()
     assert tatolab_run.returncode == 0 and refused_at_the_gpu, (
-        "the loaded stream was to be refused at its start for the missing Vulkan driver; "
+        "the open project was to be refused at its start for the missing Vulkan driver; "
         + what_the_run_and_the_runtime_said()
     )
 

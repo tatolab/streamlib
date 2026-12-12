@@ -14,7 +14,7 @@ pub enum ProjectRepositoryRefusal {
         project_file_name: &'static str,
     },
     #[error(
-        "{project_directory} holds a `projects` folder: projects are no longer supported. A \
+        "{project_directory} holds a `streams` folder: streams are no longer supported. A \
          project holds its comps as `comps/<name>.comp.json`; move each graph document there"
     )]
     HoldsRetiredStreams { project_directory: PathBuf },

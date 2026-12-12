@@ -68,7 +68,7 @@ def a_runtime_running_one_project(
     make_tatolab_project: "Callable[..., Path]",
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
 ) -> TatolabdUnderTest:
-    app_directory = make_tatolab_project({"project.py": PROJECT_WITH_ONE_TEST_PATTERN_SOURCE})
+    app_directory = make_tatolab_project({"comps.py": PROJECT_WITH_ONE_TEST_PATTERN_SOURCE})
     tatolabd = start_tatolabd()
     tatolabd.run_project(TatolabRunOfAProject(working_directory=app_directory)).await_loaded(
         timeout=NODE_READY_TIMEOUT_SECONDS
@@ -175,7 +175,7 @@ def test_the_runtime_dying_ends_the_verb_non_zero_with_one_line_naming_its_socke
 ):
     tatolabd = a_runtime_running_one_project(make_tatolab_project, start_tatolabd)
     verb = start_the_verb(runtime_unit, private_machine_directories.environment)
-    # Wait until the verb holds an open stream, so the kill lands on a live pipe.
+    # Wait until the verb holds an open project, so the kill lands on a live pipe.
     assert verb.stdin is not None
     verb.stdin.write(b'{"jsonrpc":"2.0","id":1,"method":"ping"}\n')
     verb.stdin.flush()

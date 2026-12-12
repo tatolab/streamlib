@@ -1,11 +1,11 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""`BrowserSource`: a web page rendered offscreen by Chromium, as a stream source.
+"""`BrowserSource`: a web page rendered offscreen by Chromium, as a video source.
 
 The node's body lends the node's ports to this wheel's Rust once. The page is a
 computed value: each build opens it as a tab in the machine's browser host, one
-Chromium (CEF) the runtime runs for every stream, giving each stream a profile
+Chromium (CEF) the runtime runs for every project, giving each project a profile
 of its own. Each frame the host
 paints is written from host memory into a texture from the node's output pool
 and published as an Image frame; the page's audio is published on `audio` as
@@ -23,7 +23,7 @@ latest `data` messages that arrived meanwhile, up to 256 of them and 64 MiB.
 A page the host can no longer render, or a host the runtime gives up on, fails
 the node. Python never runs per frame.
 
-Changing any input while the stream plays opens a new tab off the frame thread,
+Changing any input while the project plays opens a new tab off the frame thread,
 while the page before keeps publishing; the new one is taken at the node's next
 tick and the tab before is closed. A size change publishes into slots of the
 new size, and the output pool releases the old ones once nothing holds them. A

@@ -232,7 +232,7 @@ pub enum DiagnosticKindOnTheWire {
     DeviceListNotRead,
     /// The runtime ended the device stream a computed value of a node held while its device still
     /// served it, since it could not carry, convert or keep up with what the device delivered. The
-    /// words say what failed; the runtime opens the stream again with doubling waits.
+    /// words say what failed; the runtime opens the project again with doubling waits.
     DeviceStreamEndedByTheRuntime,
     /// A problem of a kind this client does not know; the runtime never sends it. Its `words`
     /// say what it is, and its `recovery` what recovers from it.

@@ -35,7 +35,7 @@ pub(crate) const STATEFUL_FUNCTION_NODE_INTERVAL_MS: u32 = 10;
 
 /// Place each stateful function node in `nodes_to_add` in a helper process of
 /// its own, so its state has one copy whatever reads it, and a reader wired to
-/// it while the stream plays is one more link out of that helper.
+/// it while the project plays is one more link out of that helper.
 ///
 /// The function nodes downstream of it stay in their readers' islands, each
 /// reading its value at an input port of that reader.

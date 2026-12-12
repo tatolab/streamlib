@@ -200,9 +200,9 @@ fn wait_for_the_sink_to_take(ticks: usize, budget: Duration) {
     }
 }
 
-fn a_tick_chain_on(clock: ProjectClockSpec, stream: &str) -> serde_json::Value {
+fn a_tick_chain_on(clock: ProjectClockSpec, project: &str) -> serde_json::Value {
     serde_json::json!({
-        "project_id": stream,
+        "project_id": project,
         "clock": serde_json::to_value(clock).expect("a clock spec serializes"),
         "nodes": [
             {"name": "source", "type": SteppedTickSource::node_class_import_path().as_str()},
@@ -216,9 +216,9 @@ fn a_tick_chain_on(clock: ProjectClockSpec, stream: &str) -> serde_json::Value {
     })
 }
 
-fn wait_for_the_project_to_end(stream: &LoadedProjectInThisRuntime, budget: Duration) {
+fn wait_for_the_project_to_end(project: &LoadedProjectInThisRuntime, budget: Duration) {
     let ends_by = Instant::now() + budget;
-    while !stream.has_ended() {
+    while !project.has_ended() {
         assert!(
             Instant::now() < ends_by,
             "the project did not stop itself within {budget:?}"
@@ -237,7 +237,7 @@ fn a_stepped_project_runs_exactly_its_steps_faster_than_real_time_stamped_on_eac
     let runner = Runner::new().expect("Runner::new");
     let started = Instant::now();
 
-    let stream = load(
+    let project = load(
         &runner,
         project_directory.path(),
         serde_json::json!({
@@ -259,8 +259,8 @@ fn a_stepped_project_runs_exactly_its_steps_faster_than_real_time_stamped_on_eac
         }),
     )
     .expect("a stepped project of native nodes loads");
-    stream.start().expect("the stepped project starts");
-    wait_for_the_project_to_end(&stream, Duration::from_secs(30));
+    project.start().expect("the stepped project starts");
+    wait_for_the_project_to_end(&project, Duration::from_secs(30));
     let ran_for = started.elapsed();
 
     let ticks_the_sink_took = TICKS_THE_SINK_TOOK.lock().clone();
@@ -297,7 +297,7 @@ fn a_paced_stepped_project_takes_its_steps_share_of_real_time() {
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
 
-    let stream = load(
+    let project = load(
         &runner,
         project_directory.path(),
         serde_json::json!({
@@ -319,9 +319,9 @@ fn a_paced_stepped_project_takes_its_steps_share_of_real_time() {
         }),
     )
     .expect("a paced stepped project loads");
-    stream.start().expect("the paced project starts");
+    project.start().expect("the paced project starts");
     let started = Instant::now();
-    wait_for_the_project_to_end(&stream, Duration::from_secs(30));
+    wait_for_the_project_to_end(&project, Duration::from_secs(30));
     let ran_for = started.elapsed();
 
     let the_steps_at_twice_real_time =
@@ -345,7 +345,7 @@ fn a_node_that_paces_itself_fails_a_stepped_project_naming_it() {
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
 
-    let stream = load(
+    let project = load(
         &runner,
         project_directory.path(),
         serde_json::json!({
@@ -357,9 +357,9 @@ fn a_node_that_paces_itself_fails_a_stepped_project_naming_it() {
         }),
     )
     .expect("the project loads");
-    stream.start().expect("the project starts");
+    project.start().expect("the project starts");
 
-    let refusal = stream
+    let refusal = project
         .wait_until_every_node_is_running(Duration::from_secs(10))
         .expect_err("a self-paced node never runs in a stepped project")
         .to_string();
@@ -367,7 +367,7 @@ fn a_node_that_paces_itself_fails_a_stepped_project_naming_it() {
         refusal.contains("`camera`") && refusal.contains("clock steps"),
         "the refusal names the node and why: {refusal}"
     );
-    wait_for_the_project_to_end(&stream, Duration::from_secs(30));
+    wait_for_the_project_to_end(&project, Duration::from_secs(30));
 }
 
 #[test]
@@ -379,7 +379,7 @@ fn a_continuous_consumer_slower_than_the_steps_takes_what_waited_for_it_at_its_d
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
 
-    let stream = load(
+    let project = load(
         &runner,
         project_directory.path(),
         serde_json::json!({
@@ -399,8 +399,8 @@ fn a_continuous_consumer_slower_than_the_steps_takes_what_waited_for_it_at_its_d
         }),
     )
     .expect("a stepped project with a slow continuous consumer loads");
-    stream.start().expect("the project starts");
-    wait_for_the_project_to_end(&stream, Duration::from_secs(30));
+    project.start().expect("the project starts");
+    wait_for_the_project_to_end(&project, Duration::from_secs(30));
 
     let batches = TICK_BATCHES_THE_SLOW_SINK_TOOK.lock().clone();
     assert_eq!(
@@ -425,7 +425,7 @@ fn nodes_paced_by_real_time_load_in_a_stepped_project_and_never_hold_its_steps()
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
 
-    let stream = load(
+    let project = load(
         &runner,
         project_directory.path(),
         serde_json::json!({
@@ -452,11 +452,11 @@ fn nodes_paced_by_real_time_load_in_a_stepped_project_and_never_hold_its_steps()
     )
     .expect("a stepped project holding nodes paced by real time loads");
     let started = Instant::now();
-    stream.start().expect("the project starts");
-    stream
+    project.start().expect("the project starts");
+    project
         .wait_until_every_node_is_running(Duration::from_secs(10))
         .expect("a manual node paced by real time runs in a stepped project");
-    wait_for_the_project_to_end(&stream, Duration::from_secs(30));
+    wait_for_the_project_to_end(&project, Duration::from_secs(30));
     let ran_for = started.elapsed();
 
     let held_by_the_slow_live_node =
@@ -491,7 +491,7 @@ fn a_project_scaled_above_real_time_runs_its_steps_at_the_scale_stamped_on_each_
     let runner = Runner::new().expect("Runner::new");
     const TICKS_TAKEN: usize = 24;
 
-    let stream = load(
+    let project = load(
         &runner,
         project_directory.path(),
         a_tick_chain_on(
@@ -503,11 +503,11 @@ fn a_project_scaled_above_real_time_runs_its_steps_at_the_scale_stamped_on_each_
         ),
     )
     .expect("a project scaled above real time loads");
-    stream.start().expect("the project starts");
+    project.start().expect("the project starts");
     let started = Instant::now();
     wait_for_the_sink_to_take(TICKS_TAKEN, Duration::from_secs(30));
     let ran_for = started.elapsed();
-    stream.stop().expect("the project stops");
+    project.stop().expect("the project stops");
 
     let ticks_the_sink_took = TICKS_THE_SINK_TOOK.lock().clone();
     let first_stamp = ticks_the_sink_took[0].1;
@@ -541,7 +541,7 @@ fn a_live_rescale_across_real_time_moves_a_running_project_into_its_steps_and_ou
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
 
-    let stream = load(
+    let project = load(
         &runner,
         project_directory.path(),
         a_tick_chain_on(
@@ -553,10 +553,10 @@ fn a_live_rescale_across_real_time_moves_a_running_project_into_its_steps_and_ou
         ),
     )
     .expect("a project at half real time loads");
-    stream.start().expect("the project starts");
+    project.start().expect("the project starts");
     wait_for_the_sink_to_take(3, Duration::from_secs(30));
 
-    let stepping = stream
+    let stepping = project
         .set_project_clock_scale(4.0)
         .expect("a running scaled project rescales above real time");
     assert_eq!((stepping.mode, stepping.step_ns), ("scaled", Some(STEP_NS)));
@@ -565,13 +565,13 @@ fn a_live_rescale_across_real_time_moves_a_running_project_into_its_steps_and_ou
     wait_for_the_sink_to_take(ticks_before_the_steps + 16, Duration::from_secs(30));
     let sixteen_steps_took = stepping_from.elapsed();
 
-    let free = stream
+    let free = project
         .set_project_clock_scale(0.5)
         .expect("a project in steps rescales back under real time");
     assert_eq!((free.step_ns, free.step_index), (None, None));
     let ticks_before_running_free = TICKS_THE_SINK_TOOK.lock().len();
     wait_for_the_sink_to_take(ticks_before_running_free + 3, Duration::from_secs(30));
-    stream.stop().expect("the project stops");
+    project.stop().expect("the project stops");
 
     let ticks_the_sink_took = TICKS_THE_SINK_TOOK.lock().clone();
     for (index, (tick, _)) in ticks_the_sink_took.iter().enumerate() {
@@ -614,7 +614,7 @@ fn a_scale_above_real_time_is_refused_naming_a_node_that_paces_itself() {
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
 
-    let stream = load(
+    let project = load(
         &runner,
         project_directory.path(),
         serde_json::json!({
@@ -627,12 +627,12 @@ fn a_scale_above_real_time_is_refused_naming_a_node_that_paces_itself() {
         }),
     )
     .expect("the project loads");
-    stream.start().expect("the project starts");
-    stream
+    project.start().expect("the project starts");
+    project
         .wait_until_every_node_is_running(Duration::from_secs(10))
         .expect("manual nodes run in a project under real time");
 
-    let refusal = stream
+    let refusal = project
         .set_project_clock_scale(2.0)
         .expect_err("a node that paces itself keeps its project under real time")
         .to_string();
@@ -640,8 +640,8 @@ fn a_scale_above_real_time_is_refused_naming_a_node_that_paces_itself() {
         refusal.contains("`camera`") && !refusal.contains("live-camera"),
         "the refusal names the node that paces itself: {refusal}"
     );
-    assert_eq!(stream.set_project_clock_scale(0.75).unwrap().scale, 0.75);
-    stream.stop().expect("the project stops");
+    assert_eq!(project.set_project_clock_scale(0.75).unwrap().scale, 0.75);
+    project.stop().expect("the project stops");
 
     let beside_real_time_only = load(
         &runner,
@@ -677,7 +677,7 @@ fn a_node_that_paces_itself_fails_a_project_scaled_above_real_time_naming_it() {
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
 
-    let stream = load(
+    let project = load(
         &runner,
         project_directory.path(),
         serde_json::json!({
@@ -689,9 +689,9 @@ fn a_node_that_paces_itself_fails_a_project_scaled_above_real_time_naming_it() {
         }),
     )
     .expect("the project loads");
-    stream.start().expect("the project starts");
+    project.start().expect("the project starts");
 
-    let refusal = stream
+    let refusal = project
         .wait_until_every_node_is_running(Duration::from_secs(10))
         .expect_err("a self-paced node never runs in a project whose clock steps")
         .to_string();
@@ -699,5 +699,5 @@ fn a_node_that_paces_itself_fails_a_project_scaled_above_real_time_naming_it() {
         refusal.contains("`camera`") && refusal.contains("clock steps"),
         "the refusal names the node and why: {refusal}"
     );
-    wait_for_the_project_to_end(&stream, Duration::from_secs(30));
+    wait_for_the_project_to_end(&project, Duration::from_secs(30));
 }

@@ -67,7 +67,7 @@ impl crate::core::pubsub::EventListener for EveryEventOnOneProjectsTopic {
     }
 }
 
-/// Subscribe a recorder to `stream`'s topic, returning what it records and
+/// Subscribe a recorder to `project`'s topic, returning what it records and
 /// the listener that keeps the subscription alive.
 fn record_every_event_on_the_topic_of(
     project: &LoadedProjectInThisRuntime,
@@ -90,7 +90,7 @@ fn record_every_event_on_the_topic_of(
     (recorded, listener)
 }
 
-/// Publish a sentinel on `stream`'s topic and wait for `recorded` to hold
+/// Publish a sentinel on `project`'s topic and wait for `recorded` to hold
 /// it, returning everything recorded before it. A listener's queue is FIFO,
 /// so the sentinel arriving means every event published before it that
 /// reached this topic already has.

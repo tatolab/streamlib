@@ -36,7 +36,7 @@ const PROGRESS_NOTE_READ_BUDGET: Duration = Duration::from_millis(100);
 /// Every thread this process has abandoned, counted as each is abandoned.
 static THREADS_ABANDONED_IN_THIS_PROCESS: AtomicUsize = AtomicUsize::new(0);
 
-/// Each stream a thread was abandoned for, by its id, which the end
+/// Each project a thread was abandoned for, by its id, which the end
 /// past the bound pins the runtime's crash on.
 static PROJECTS_WHOSE_THREADS_WERE_ABANDONED: parking_lot::Mutex<Vec<String>> =
     parking_lot::Mutex::new(Vec::new());
@@ -105,7 +105,7 @@ pub struct TeardownProgressNoteOfOneProject {
 }
 
 impl TeardownProgressNoteOfOneProject {
-    /// Record what this stream's teardown is waiting on now.
+    /// Record what this project's teardown is waiting on now.
     pub fn note_what_the_teardown_is_waiting_on(&self, what: impl Into<String>) {
         *self.what_the_teardown_is_waiting_on.lock() = what.into();
     }
@@ -342,7 +342,7 @@ mod tests {
                 "\texit 124: the test's teardown outlived its watchdog, waiting on the node \
                  thread of HungProbe"
             ),
-            "the watchdog's end was not pinned on no stream: {run_in_progress_record:?}"
+            "the watchdog's end was not pinned on no project: {run_in_progress_record:?}"
         );
         assert_eq!(
             run_in_progress_record.lines().count(),
@@ -394,7 +394,7 @@ mod tests {
 
     /// Crossing the process-wide bound of abandoned threads ends the runtime
     /// with 124, takes every helper's process group with it, and pins the
-    /// crash on every stream a thread was abandoned for.
+    /// crash on every project a thread was abandoned for.
     #[test]
     fn abandoning_threads_past_the_engines_bound_ends_the_process() {
         if let Some(record_path) = std::env::var_os(WATCHDOG_CHILD_RECORD_PATH_ENVIRONMENT_VARIABLE)

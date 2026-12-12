@@ -292,7 +292,7 @@ impl Drop for ProjectStepCoordinatorOfOneProject {
 }
 
 impl ProjectStepCoordinatorOfOneProject {
-    /// Start the step barrier of `stream`, which runs `project_clock`.
+    /// Start the step barrier of `project`, which runs `project_clock`.
     pub(crate) fn start(
         project: Weak<LoadedProjectInThisRuntime>,
         project_id: &str,

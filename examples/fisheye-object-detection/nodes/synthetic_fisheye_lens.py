@@ -124,7 +124,7 @@ def SyntheticFisheyeLens(
     """Camera frame in, the same picture through a synthetic fisheye lens out.
 
     Both coefficients are read on each frame, so the barrel follows a change
-    while the stream plays.
+    while the project plays.
     """
 
     # Depth 1: `dispatch` returns with the GPU work retired, and nothing

@@ -18,7 +18,7 @@ at unlock, and that a tensor outliving its handle keeps every layer of the
 mapping alive.
 
 Every probe reports one `MARKER:PROBE_RESULT` JSON line; each test starts the
-probe's stream on `tatolabd` and asserts on that line.
+probe's project on `tatolabd` and asserts on that line.
 
 The device is the platform's own — CUDA on Linux, where these need an NVIDIA
 driver as well as a GPU, and Metal on macOS, where torch reaches it as `mps`.

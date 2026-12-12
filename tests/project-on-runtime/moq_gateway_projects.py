@@ -1,13 +1,13 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""A stream that sends a port to a relay and reads it back there, through gateway nodes.
+"""A project that sends a port to a relay and reads it back there, through gateway nodes.
 
 One gateway publishes the counting source's records as a track of its
 broadcast; the track reaches its send through a graph variable. A second
 gateway, its own connection to the same relay, reads that track with
 `MoqTrackReceive` into a sink. Nothing joins the two halves but the relay.
-`STREAMLIB_FIXTURE_RELAY_URL`, in the environment the stream compiles in, names it.
+`STREAMLIB_FIXTURE_RELAY_URL`, in the environment the project compiles in, names it.
 """
 
 import os
@@ -20,7 +20,7 @@ FIXTURE_RELAY_URL_ENVIRONMENT_VARIABLE = "STREAMLIB_FIXTURE_RELAY_URL"
 SENDING_BROADCAST = "suite-gateway-sender"
 RECEIVING_BROADCAST = "suite-gateway-receiver"
 COUNT_TRACK = "counts"
-#: The name a test renames `count_track`'s track to while the stream plays.
+#: The name a test renames `count_track`'s track to while the project plays.
 RENAMED_COUNT_TRACK = "recounts"
 
 

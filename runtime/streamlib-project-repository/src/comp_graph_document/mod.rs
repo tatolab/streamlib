@@ -45,7 +45,7 @@ pub use node_types_of_the_graph_itself::{
     is_a_node_type_of_the_graph_itself,
 };
 
-/// One node as a stream's graph document holds it: the spec keys a load reads. A node an older
+/// One node as a comp's graph document holds it: the spec keys a load reads. A node an older
 /// runtime recorded, with `config` and `pins`, reads with them folded into `input_values`, and
 /// one holding either as anything but an object is refused naming the node and the key.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -355,7 +355,7 @@ impl CompGraphDocument {
             .and_then(|node_object| serde_json::from_value(Value::Object(node_object.clone())).ok())
     }
 
-    /// Every labeled group of the stream's own level, as the document holds it.
+    /// Every labeled group of the comp's own level, as the document holds it.
     pub fn groups(&self) -> Result<Vec<CompGraphDocumentGroup>, String> {
         match self.every_other_key.get(GROUPS_KEY) {
             None => Ok(Vec::new()),

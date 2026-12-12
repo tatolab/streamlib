@@ -867,7 +867,7 @@ fn a_closed_project_log_holds_every_record_queued_before_the_close_and_none_afte
     );
 }
 
-/// A sync of a stream's records waits for the readers of its helpers' pipes
+/// A sync of a project's records waits for the readers of its helpers' pipes
 /// to reach the end of what the helper wrote, so a line still in the pipe at
 /// the sync lands in the project's log.
 #[test]

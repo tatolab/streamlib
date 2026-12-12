@@ -120,7 +120,7 @@ impl CompGraphTransactionExecutor<'_> {
                 None => BTreeMap::new(),
             };
         let mut placements: BTreeMap<String, ProjectATransactionEdits> = BTreeMap::new();
-        // Every batch opens before any edit is applied, in the order of the stream ids, so two
+        // Every batch opens before any edit is applied, in the order of the project ids, so two
         // transactions editing the same projects never each wait on a batch the other holds.
         let mut project_ids_a_batch_opens_on = project_ids_in_order.clone();
         project_ids_a_batch_opens_on.extend(placements_not_named.keys().cloned());

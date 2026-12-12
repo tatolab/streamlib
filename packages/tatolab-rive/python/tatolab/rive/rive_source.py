@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""`RiveSource`: a Rive animation drawn straight into the stream's frames.
+"""`RiveSource`: a Rive animation drawn straight into the node's output frames.
 
 The node's body lends the `video` output and the `data` input to this wheel's
 Rust once. The scene is a computed value: each build reads the `.riv` file and
@@ -11,7 +11,7 @@ draws the state machine into a texture from the node's output pool and
 publishes an Image frame in its slot. No frame is copied, and Python never runs
 at frame cadence.
 
-Changing any input while the stream plays builds a new scene off the frame
+Changing any input while the project plays builds a new scene off the frame
 thread, while the one before keeps publishing; the new one is taken at the
 node's next tick and the one before is closed, releasing its device and its
 render targets. A size change publishes into slots of the new size, and the
@@ -65,7 +65,7 @@ def the_riv_file_named_by(riv_path: "str | None") -> str:
 
 
 @node.meta(
-    description="Plays a Rive state machine, drawing each frame straight into the stream on the GPU",
+    description="Plays a Rive state machine, drawing each frame straight into the node's output on the GPU",
 )
 @node(execution="manual")
 def RiveSource(

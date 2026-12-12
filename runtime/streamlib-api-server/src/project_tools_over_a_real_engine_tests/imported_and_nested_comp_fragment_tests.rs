@@ -330,7 +330,7 @@ async fn an_edit_to_a_project_reaches_each_loaded_project_holding_it_at_any_dept
 }
 
 /// `left` holds `main`; placing `left` in `main` would make each hold the other, so the edit is
-/// refused naming both streams, and `main` is left as it was.
+/// refused naming both comps, and `main` is left as it was.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_comp_fragment_that_would_close_a_cycle_is_refused_naming_each_comp() {
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();

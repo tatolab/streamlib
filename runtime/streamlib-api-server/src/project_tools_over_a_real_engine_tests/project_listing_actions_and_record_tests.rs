@@ -183,7 +183,7 @@ async fn open_viewer_is_refused_over_post_and_for_a_node_not_running() {
 }
 
 /// `set_project_clock_scale` reaches the named project's clock, refusing a project
-/// whose clock is not running, coded `refused`, and a stream the runtime has not loaded.
+/// whose clock is not running, coded `refused`, and a project the runtime has not loaded.
 #[tokio::test(flavor = "multi_thread")]
 async fn set_project_clock_scale_refuses_a_project_with_no_clock_running() {
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
@@ -224,7 +224,7 @@ async fn set_project_clock_scale_refuses_a_project_with_no_clock_running() {
 }
 
 /// `set_project_time_held` holds a loaded project's time and releases it, answering whether it is
-/// held, and `list_open_projects` says so; a stream the runtime has not loaded is refused.
+/// held, and `list_open_projects` says so; a project the runtime has not loaded is refused.
 #[tokio::test(flavor = "multi_thread")]
 async fn set_project_time_held_holds_and_releases_a_loaded_projects_time_and_lists_it() {
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
@@ -781,7 +781,7 @@ async fn a_run_whose_comp_does_not_load_runs_the_project_naming_the_comp_left_ou
 }
 
 /// A run of a folder holding no `tatolab-project.json` fails its action saying so, and
-/// records no stream.
+/// records no project.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_of_a_folder_that_is_no_project_fails_its_action_saying_why() {
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();

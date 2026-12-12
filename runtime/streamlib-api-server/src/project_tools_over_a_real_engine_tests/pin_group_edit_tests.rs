@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! An `edit_pin_group` taking out a middle element of a pin group, over a real engine: the later
-//! element's link moves down in the same transaction, in the saved document and in the stream's
+//! element's link moves down in the same transaction, in the saved document and in the project's
 //! graph, the node holds one element fewer and no empty one, and one undo puts every link back
 //! in its element. A disconnect alone leaves its element in place, unwired.
 

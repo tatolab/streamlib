@@ -58,7 +58,7 @@ pub(super) fn register_the_convert_node_test_node_types_once() {
 pub(super) const CAMERA_NODE_UUID: &str = "c4c4c4c4-c4c4-4c4c-8c4c-c4c4c4c4c4c4";
 pub(super) const MODEL_NODE_UUID: &str = "d5d5d5d5-d5d5-4d5d-8d5d-d5d5d5d5d5d5";
 
-/// A project whose stream `main` holds two [`ConvertNodeTestEnd`]s, `camera` drawn at (0, 0) and
+/// A project whose comp `main` holds two [`ConvertNodeTestEnd`]s, `camera` drawn at (0, 0) and
 /// `model` drawn at (200, 100), and no link.
 pub(super) fn a_project_whose_main_comp_holds_a_camera_and_a_model() -> ProjectWithGraphDocuments {
     register_the_convert_node_test_node_types_once();
@@ -75,7 +75,7 @@ pub(super) fn a_project_whose_main_comp_holds_a_camera_and_a_model() -> ProjectW
     }))
 }
 
-/// The link from `camera`'s `output` to `model`'s `input` in `stream`, as `check_link` takes it.
+/// The link from `camera`'s `output` to `model`'s `input` in `project`, as `check_link` takes it.
 pub(super) fn camera_into_model(comp: Uuid, output: &str, input: &str) -> Value {
     json!({
         "comp": comp,
@@ -567,7 +567,7 @@ async fn a_link_only_a_module_conversion_bridges_is_refused_with_the_call_that_p
 /// `suggested_call`: the project holds no such node for a later call to name.
 ///
 /// Mental-revert: suggesting the call whatever the ends name offers a `transact` naming
-/// `conversion`, a node no stream holds, beside the label it gives the conversion it places.
+/// `conversion`, a node no project holds, beside the label it gives the conversion it places.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_link_from_a_node_the_same_transact_adds_is_refused_suggesting_no_call() {
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
@@ -606,7 +606,7 @@ const SPARE_NODE_UUID: &str = "e6e6e6e6-e6e6-4e6e-8e6e-e6e6e6e6e6e6";
 /// an Integer connects there.
 ///
 /// Mental-revert: connecting either refused link as it is writes it to the document, and the
-/// running stream only warns of it as it takes the edit.
+/// running project only warns of it as it takes the edit.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_link_needing_a_convert_node_on_a_project_taking_its_edits_later_is_refused() {
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
@@ -687,16 +687,16 @@ async fn a_link_needing_a_convert_node_on_a_project_taking_its_edits_later_is_re
     );
 }
 
-/// A Tensor linked into a Texture input that takes `bgra8_unorm` inside a placed stream, where
+/// A Tensor linked into a Texture input that takes `bgra8_unorm` inside a placed comp, where
 /// `connect` places no convert node, is refused before anything is written, naming the node to
 /// add there; a Boolean linked into Audio, which only a module's conversion bridges, is refused
 /// `link_needs_a_module_conversion` with the `transact` that places it at that level, as at the
-/// stream's own level; a Tensor into an input that takes only `nv12`, which no conversion
+/// comp's own level; a Tensor into an input that takes only `nv12`, which no conversion
 /// bridges, is refused by its pin types; neither graph document changes. A Float into an Integer
 /// connects there.
 ///
 /// Mental-revert: connecting any of the three refused links as it is writes it to the placed
-/// stream's document.
+/// comp's document.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_link_needing_a_convert_node_inside_a_placed_comp_is_refused() {
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();

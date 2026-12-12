@@ -641,7 +641,7 @@ fn a_graph_inputs_value_takes_its_declared_type_back_once_a_config_names_none() 
 }
 
 /// A top-level `GraphInput` whose `pin_type` chooses a Float runs as a source node and states the
-/// Float on its port and on the stream's interface; one choosing a Texture runs nothing.
+/// Float on its port and on the project's interface; one choosing a Texture runs nothing.
 #[test]
 fn a_graph_input_choosing_a_pin_type_carries_it_on_its_port_and_on_the_interface() {
     let resolution = resolved_on_the_comps_top_level(a_string_input_read_by_two_nodes(

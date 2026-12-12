@@ -223,7 +223,7 @@ impl PortInfo {
         self.annotations.0.meaning.as_deref()
     }
 
-    /// The frame rate this output's stream has, stated or read from one of its node's settings,
+    /// The frame rate this output's project has, stated or read from one of its node's settings,
     /// as its pin states it; `None` when it states none.
     pub fn stated_frame_rate(&self) -> Option<&crate::core::descriptors::ImageOutputPortFrameRate> {
         self.annotations.0.frame_rate.as_ref()

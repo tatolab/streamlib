@@ -66,7 +66,7 @@ pub enum FunctionNodeIslandOutputValue {
 pub struct FunctionNodeIslandOutputForOneRead {
     /// The island output's value.
     pub value: FunctionNodeIslandOutputValue,
-    /// The reader's stream-clock time the island was evaluated at.
+    /// The reader's project-clock time the island was evaluated at.
     pub evaluated_at_ns: i64,
 }
 

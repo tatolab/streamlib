@@ -93,7 +93,7 @@ pub struct RuntimeLogEvent {
     pub schema_version: u32,
 
     /// Host receipt wall-clock timestamp, nanoseconds since the UNIX epoch.
-    /// Authoritative sort key across the merged stream.
+    /// Authoritative sort key across the merged project.
     ///
     /// Wall clock, not monotonic: a log record's job is correlating StreamLib
     /// with the outside world and with other hosts' logs, which monotonic time
@@ -277,8 +277,8 @@ mod tests {
         );
     }
 
-    /// `stream` is additive: a record written before it existed still parses, as
-    /// one no stream emitted.
+    /// `project` is additive: a record written before it existed still parses, as
+    /// one no project emitted.
     #[test]
     fn a_record_carrying_no_project_parses_as_one_no_project_emitted() {
         let line = r#"{"schema_version":1,"host_ts":1,"runtime_id":"Rabc","source":"rust","level":"info","message":"m","target":"t","intercepted":false}"#;

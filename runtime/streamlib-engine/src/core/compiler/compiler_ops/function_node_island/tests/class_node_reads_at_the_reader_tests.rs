@@ -501,7 +501,7 @@ fn a_class_node_link_its_island_still_reads_stays_open() {
 /// no end of it, so the reader's host wires it again.
 ///
 /// Mental-revert: naming only the links into or out of the reader leaves the read refused until
-/// the stream starts again, while the reader's host asks for a retry that wires nothing.
+/// the project starts again, while the reader's host asks for a retry that wires nothing.
 #[test]
 fn a_class_node_link_whose_read_its_islands_reader_refused_is_named_a_link_of_that_reader() {
     let mut graph = a_graph_resolving_three_function_node_types();
@@ -555,7 +555,7 @@ fn a_class_node_link_whose_read_its_islands_reader_refused_is_named_a_link_of_th
 /// reader's next retry wires it again.
 ///
 /// Mental-revert: finding the reader through the reads it opened names no link whose retry
-/// failed, which then stays refused until the stream starts again.
+/// failed, which then stays refused until the project starts again.
 #[test]
 fn a_class_node_link_held_refused_with_no_read_open_is_named_a_link_of_its_islands_reader() {
     let mut graph = a_graph_resolving_three_function_node_types();

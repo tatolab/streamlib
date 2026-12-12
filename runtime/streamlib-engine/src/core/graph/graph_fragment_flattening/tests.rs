@@ -688,7 +688,7 @@ fn a_drawn_link_into_a_fragment_says_what_any_running_link_it_stands_for_convert
 }
 
 /// Mental-revert: rendering a placed stream with only the Inputs its stream declares, as before,
-/// lists no `stream` input, so the stream it places reads no value on it.
+/// lists no `project` input, so the project it places reads no value on it.
 #[test]
 fn a_placed_comp_renders_its_comp_setting_as_an_input_reading_the_asset_it_places() {
     let placed_asset = serde_json::json!({"asset": "0b8f6f2e-9a51-4d3c-8f0e-2f6b4c1d7a10"});
@@ -739,8 +739,8 @@ fn a_placed_look_whose_input_is_named(input_port: &str) -> serde_json::Value {
     graph
 }
 
-/// Mental-revert: without the refusal the placed stream flattens, and a link into its Input
-/// `stream` also marks its `stream` setting as fed by that link.
+/// Mental-revert: without the refusal the placed comp flattens, and a link into its Input
+/// `comp` also marks its `comp` setting as fed by that link.
 #[test]
 fn a_placed_comp_whose_input_is_named_like_its_comp_setting_is_refused_naming_both() {
     for input_port in ["comp", "Comp"] {
@@ -759,8 +759,8 @@ fn a_placed_comp_whose_input_is_named_like_its_comp_setting_is_refused_naming_bo
 }
 
 #[test]
-fn a_generated_fragment_may_name_its_input_stream() {
-    let mut graph = a_placed_look_whose_input_is_named("stream");
+fn a_generated_fragment_may_name_its_input_comp() {
+    let mut graph = a_placed_look_whose_input_is_named("comp");
     graph["nodes"][1]["type"] = serde_json::json!("looks.generators:look");
-    flattened(graph).expect("only a placed stream has a `stream` setting to collide with");
+    flattened(graph).expect("only a placed comp has a `comp` setting to collide with");
 }

@@ -6,7 +6,7 @@
 //! restart of the runtime.
 //!
 //! A helper writes each stateful node's state on its own spawn's board, the
-//! one writer an iceoryx2 board admits. What a stream holds here is where each
+//! one writer an iceoryx2 board admits. What a project holds here is where each
 //! node's state is written now, and what was read of it when the helper
 //! writing it went away; a new helper of the project resumes each node from
 //! that. Each state read off a board is kept in the node's own keys of its

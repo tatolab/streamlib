@@ -5,7 +5,7 @@
 //! kept running by the runtime while any `BrowserSource` holds a lease on it.
 //!
 //! It listens on the socket the runtime names, and every connection is one
-//! node's tab. CEF runs on this process's main thread; each stream's tabs share
+//! node's tab. CEF runs on this process's main thread; each project's tabs share
 //! one profile under the state directory. `SIGTERM` closes every page and ends
 //! the host.
 

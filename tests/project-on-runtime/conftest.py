@@ -72,7 +72,7 @@ SHORT_TEMPORARY_DIRECTORY = Path("/tmp")
 TEST_LOOPBACK_HTTP_PORT_ENVIRONMENT_VARIABLE = "TATOLAB_TEST_LOOPBACK_HTTP_PORT"
 
 #: The Vulkan loader's own variables naming the driver files to load. Pointed
-#: at a path that does not exist, they leave the loader no driver, so a stream
+#: at a path that does not exist, they leave the loader no driver, so a project
 #: loads and its start is then refused at the GPU, before any device opens.
 #: They also keep `tatolabd` from naming the driver its lend carries.
 VULKAN_LOADER_DRIVER_FILE_VARIABLES = ("VK_DRIVER_FILES", "VK_ICD_FILENAMES", "VK_ADD_DRIVER_FILES")
@@ -365,7 +365,7 @@ class TatolabRunOrDevOnTheRuntime(RuntimeProcessUnderTest):
             f"the load {ended_action['action']} failed: {ended_action['failed_because']}"
         )
         assert len(ended_action["projects"]) == 1, (
-            f"the load {ended_action['action']} took in other than one stream: {ended_action}"
+            f"the load {ended_action['action']} took in other than one project: {ended_action}"
         )
         [loaded_project] = ended_action["projects"]
         project_id = loaded_project["project_id"]
@@ -408,10 +408,10 @@ class TatolabRunOrDevOnTheRuntime(RuntimeProcessUnderTest):
         none failed."""
         ended_actions = self.actions_once_ended(timeout=timeout, occurrence=occurrence)
         failed_project_ids = [
-            stream["project_id"]
+            project["project_id"]
             for ended_action in ended_actions
-            for stream in ended_action["projects"]
-            if stream["state"] == "failed"
+            for project in ended_action["projects"]
+            if project["state"] == "failed"
         ]
         if not failed_project_ids:
             return None
@@ -615,12 +615,12 @@ class TatolabdUnderTest(RuntimeProcessUnderTest):
 class ProjectRunWithNoVulkanDriverOutcome:
     """How one `tatolab open` on a `tatolabd` that reaches no Vulkan driver ended."""
 
-    #: Whether the stream's graph loaded — its start then refused at the GPU.
+    #: Whether the project's graph loaded — its start then refused at the GPU.
     loaded: bool
     #: The project id the engine loaded it under, once it loaded.
     loaded_project_id: "str | None"
     loaded_node_count: "int | None"
-    #: Whether the load ended without a running stream: refused, failed, or a stream it took in
+    #: Whether the load ended without a running project: refused, failed, or a project it took in
     #: recorded failed.
     failed_or_refused: bool
     #: Why: the failed project's `failed_because` as the runtime listed it, the failed load's

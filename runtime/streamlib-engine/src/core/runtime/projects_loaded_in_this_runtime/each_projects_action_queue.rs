@@ -137,11 +137,11 @@ impl ProjectLifecycleActionStep {
 /// each ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompOfAProjectAction {
-    /// The stream's id.
+    /// The project's id.
     pub project_id: String,
-    /// The label the stream is shown under.
+    /// The label the project is shown under.
     pub display_name: String,
-    /// Where the stream's code lives; `None` for a stream no record of this runtime locates.
+    /// Where the project's code lives; `None` for a project no record of this runtime locates.
     pub project_location: Option<ProjectLocation>,
     /// `None` until the action took the project in; then the state it left it in.
     pub state: Option<OpenProjectListingState>,

@@ -62,7 +62,7 @@ impl Runner {
         run_outcome
     }
 
-    /// Block until `stream` has ended — its own shutdown request, a machine
+    /// Block until `project` has ended — its own shutdown request, a machine
     /// shutdown, an unload or its watchdog — reporting how it ended.
     pub fn wait_until_the_project_ends(
         &self,
@@ -119,7 +119,7 @@ impl Runner {
     }
 
     /// Poll until `has_ended` holds — while this engine owns the machine's
-    /// shutdown signals, walking every loaded stream to the machine's shutdown
+    /// shutdown signals, walking every loaded project to the machine's shutdown
     /// level on the way.
     ///
     /// `has_ended` is read before the walk: the machine's level only rises

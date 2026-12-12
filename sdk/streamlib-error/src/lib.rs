@@ -357,7 +357,7 @@ pub enum Error {
     ComputedValueBuildThreadNotStarted { node: String, why: std::io::Error },
 
     /// A node refused a privacy-gated capture device whose access nobody has
-    /// asked the user for, because nobody acted on its stream.
+    /// asked the user for, because nobody acted on its project.
     #[error("{refusal}")]
     CaptureDeviceAccessNeverAskedFor {
         device: PrivacyGatedCaptureDevice,
@@ -407,7 +407,7 @@ pub enum Error {
         "payload of {payload_bytes} bytes on channel '{channel}' is past the \
          {largest_admitted_frame_bytes} bytes its {chunk_ceiling_bytes}-byte \
          per-channel ceiling admits ({tier} tier) — the sample was refused and \
-         counted, the stream continues; split the payload, or raise this tier's \
+         counted, the project continues; split the payload, or raise this tier's \
          max_payload_bytes_per_channel above {chunk_ceiling_bytes}"
     )]
     PayloadExceedsChannelCeiling {

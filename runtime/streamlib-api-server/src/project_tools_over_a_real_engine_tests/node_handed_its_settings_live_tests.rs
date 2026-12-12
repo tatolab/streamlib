@@ -14,8 +14,8 @@ use streamlib::sdk::runtime::a_node_reading_its_settings_at_setup_for_a_test::{
 
 const BLUR_NODE_UUID: &str = "7c7c7c7c-7c7c-4c7c-8c7c-7c7c7c7c7c7c";
 
-/// The engine running the stream `main` of a project holding one node `blur` reading its
-/// settings at setup, its kernel size 3; the project and the stream's id.
+/// The engine running the comp `main` of a project holding one node `blur` reading its
+/// settings at setup, its kernel size 3; the project and its id.
 fn the_project_main_running_a_node_reading_its_settings_at_setup(
     engine: &AnEngineRecordingItsProjectsInATemporaryStateDirectory,
 ) -> (ProjectWithGraphDocuments, String) {

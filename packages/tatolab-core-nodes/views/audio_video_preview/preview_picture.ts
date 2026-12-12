@@ -18,7 +18,7 @@ export type PictureReading = { kind: "waiting" } | { kind: "shown"; width: numbe
 const READOUT_EVERY_MS = 250;
 /** How much each new frame interval counts toward the frame rate shown, the rest kept from the frames before. */
 const FRAME_RATE_SMOOTHING = 0.1;
-/** The span of the stream's time the dropped frames shown are counted over. */
+/** The span of the project's time the dropped frames shown are counted over. */
 const DROPPED_FRAMES_COUNTED_OVER_MICROSECONDS = 1_000_000;
 
 /** `timestampMicroseconds` as hours, minutes, seconds and frames at `framesPerSecond`, as 00:12:41:17. */
@@ -42,7 +42,7 @@ export function frameRateAfter(framesPerSecond: number | null, intervalMicroseco
   return framesPerSecond === null ? rateOfThisInterval : framesPerSecond + (rateOfThisInterval - framesPerSecond) * FRAME_RATE_SMOOTHING;
 }
 
-/** The frames dropped before they reached the preview over the last second of the stream's time, by the frames that did. */
+/** The frames dropped before they reached the preview over the last second of the project's time, by the frames that did. */
 export class FramesDroppedInTheLastSecond {
   #framesRead: { timestampMicroseconds: number; droppedBefore: number }[] = [];
 

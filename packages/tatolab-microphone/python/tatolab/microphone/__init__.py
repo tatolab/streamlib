@@ -81,7 +81,7 @@ def MicrophoneSource(
 
     On macOS the backend is CoreAudio and `device_id` is a CoreAudio device UID;
     naming one that is not attached is refused with the UIDs that are. Only a
-    stream that holds this node opens a microphone, so only such a stream can
+    project that holds this node opens a microphone, so only such a project can
     put the platform's access prompt in front of the user. A project someone
     opens asks without waiting; a project the runtime opens again on its own as
     it starts never asks, and its microphone fails to open until access has been

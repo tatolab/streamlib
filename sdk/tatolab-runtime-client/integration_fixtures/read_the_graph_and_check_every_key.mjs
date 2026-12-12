@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 // Connects to the local API socket named by argv[2], reads `graph` of the comp named by
-// argv[3] and of every loaded stream through the client, which checks each answer against the
+// argv[3] and of every open project through the client, which checks each answer against the
 // contract as it reads it, and prints one JSON line, a wide integer as written: each answer, and
 // each key either answer carries that the contract does not state.
 

@@ -1,12 +1,12 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""One stream per `ModelInputTensorKernel` scenario: a test-pattern frame fed to
+"""One project per `ModelInputTensorKernel` scenario: a test-pattern frame fed to
 one probe, which runs in a node interpreter of its own.
 
-The matrix probe runs one fit per stream — each kernel keeps one landing
+The matrix probe runs one fit per project — each kernel keeps one landing
 texture of the frame's extent, and the engine's texture pool holds 16 of one
-extent — so every fit case has a stream of its own.
+extent — so every fit case has a project of its own.
 """
 
 from typing import Any

@@ -27,7 +27,7 @@ fn uuid(text: &str) -> Uuid {
 }
 
 /// A project holding the comp `title`, whose `GraphInput` declares `video_in_port` and whose
-/// `GraphOutput` declares `video_out`, and the stream `main`, which places it as the node
+/// `GraphOutput` declares `video_out`, and the comp `main`, which places it as the node
 /// `title` between a camera and a preview, linked by `main_links`.
 struct ProjectPlacingTitleInMain {
     _root: tempfile::TempDir,

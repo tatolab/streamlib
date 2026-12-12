@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The media facts an imported asset is read for once, announced on the feed
-//! and described with, and the stream asset that carries none.
+//! and described with, and the comp asset that carries none.
 
 use super::*;
 

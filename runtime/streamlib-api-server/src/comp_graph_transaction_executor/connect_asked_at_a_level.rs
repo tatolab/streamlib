@@ -17,9 +17,9 @@ pub(crate) struct AConnectJudgedInsideAPlacedComp {
     pub(crate) made: Result<Option<WhatALiveConnectMakesOfALink>, GraphRequestRefusal>,
 }
 
-/// A `connect` from `source` to `target` at the level `level` of placed streams reaches inside
-/// the stream asset `stream`, each document as `project_repository` holds it, read as a
-/// transaction's `connect` reads it, `rendered_graph` the running stream's `graph` render and
+/// A `connect` from `source` to `target` at the level `level` of placed comps reaches inside
+/// the comp asset `project`, each document as `project_repository` holds it, read as a
+/// transaction's `connect` reads it, `rendered_graph` the running project's `graph` render and
 /// `project_runtime_operations` its operations; the link is made on a copy of the level's own document,
 /// refused as that document refuses it, and judged there as
 /// [`the_judgment_of_each_link_at_a_placed_level`] judges it.

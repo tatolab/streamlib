@@ -304,8 +304,8 @@ fn the_child_is_told_which_class_to_import_and_who_it_is() {
     );
 }
 
-/// A device the helper's node opens prompts only as the stream's load
-/// allows, so the child carries the stream's policy.
+/// A device the helper's node opens prompts only as the project's load
+/// allows, so the child carries the project's policy.
 #[test]
 fn the_child_is_handed_the_streams_capture_device_access_prompting() {
     for policy in [

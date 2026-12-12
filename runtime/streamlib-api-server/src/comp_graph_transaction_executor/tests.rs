@@ -176,7 +176,7 @@ fn a_project_file_is_imported_as_its_dotted_path_and_a_package_as_its_folder() {
         ("generators/looks.py", Some("generators.looks")),
         ("/rig/generators/looks.py", Some("generators.looks")),
         ("generators/__init__.py", Some("generators")),
-        ("stream.py", Some("stream")),
+        ("comps.py", Some("comps")),
         ("comps/main.comp.json", None),
         ("/elsewhere/looks.py", None),
     ] {

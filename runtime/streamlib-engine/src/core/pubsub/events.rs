@@ -16,10 +16,10 @@ pub mod topics {
     /// Wildcard topic - receives ALL events from any topic
     pub const ALL: &str = "*";
 
-    /// The topic one loaded stream's events publish on:
-    /// `stream:<runtime id>/<stream name>#<stream tag>`.
+    /// The topic one loaded project's events publish on:
+    /// `project:<runtime id>/<project id>#<project tag>`.
     pub fn loaded_project(project: &LoadedProjectIdentity) -> String {
-        format!("stream:{project}")
+        format!("project:{project}")
     }
 
     /// Keyboard input events
@@ -51,11 +51,11 @@ pub trait EventListener: Send {
 /// under one id — one abandoned by its watchdog and the one loaded after it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct LoadedProjectIdentity {
-    /// The id of the runtime the stream is loaded in.
+    /// The id of the runtime the project is loaded in.
     pub runtime_id: String,
-    /// The stream's id.
+    /// The project's id.
     pub project_id: String,
-    /// The stream's process-unique tag, never reused in one process.
+    /// The project's process-unique tag, never reused in one process.
     pub project_tag: LoadedProjectTag,
 }
 
@@ -601,7 +601,7 @@ mod tests {
             event: RuntimeEvent::RuntimeStarted,
         };
         assert_eq!(event.topic(), topics::loaded_project(&project));
-        assert_eq!(event.topic(), "stream:Rtest/main#7");
+        assert_eq!(event.topic(), "project:Rtest/main#7");
 
         // Keyboard input → KEYBOARD
         let kb = Event::keyboard(KeyCode::A, Modifiers::default(), KeyState::Pressed);

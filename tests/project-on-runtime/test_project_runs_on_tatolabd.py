@@ -32,7 +32,7 @@ from project_runs_on_tatolabd import (
     graph_document_path_of,
     graph_nodes_holding_a_uuid_each,
     project_id_named,
-    project_id_of_a_one_project_project,
+    project_id_of_a_one_comp_project,
     write_a_hand_written_graph_project,
     write_a_one_comp_project_of_a_suite_comp_function,
     write_the_graph_documents_the_comp_py_compiles_to,
@@ -61,7 +61,7 @@ def test_a_suite_comp_function_runs_as_a_one_comp_project_holding_its_graph_docu
     assert (project_directory / "runtime_load_projects.py").resolve() == (
         PROJECT_ON_RUNTIME_SUITE_DIRECTORY / "runtime_load_projects.py"
     )
-    assert not (project_directory / "stream.py").exists()
+    assert not (project_directory / "comps.py").exists()
     project_file = json.loads((project_directory / PROJECT_FILE_NAME).read_text())
     assert project_file["name"] == "project"
     graph_document = json.loads(
@@ -71,7 +71,7 @@ def test_a_suite_comp_function_runs_as_a_one_comp_project_holding_its_graph_docu
     assert graph_document == graph_nodes_holding_a_uuid_each(
         run_graph_generator(named_pattern_into_a_named_sink), comp_asset
     )
-    assert project_id_of_a_one_project_project(
+    assert project_id_of_a_one_comp_project(
         project_directory, named_pattern_into_a_named_sink
     ) == project_id_named(
         "project", "named_pattern_into_a_named_sink", project_file["project"], comp_asset
@@ -216,7 +216,7 @@ def test_a_hand_written_graph_projects_interpreter_execs_the_node_interpreter(
 def test_a_comp_py_compiles_to_one_graph_document_per_comp_keeping_each_asset(
     tmp_path: Path,
 ):
-    (tmp_path / "stream.py").write_text(
+    (tmp_path / "comps.py").write_text(
         "from tatolab.sdk import CompBuilder, graph_generator\n\n\n"
         "@graph_generator\ndef camera(comp_builder: CompBuilder) -> None: ...\n\n\n"
         "@graph_generator\ndef preview(comp_builder: CompBuilder) -> None: ...\n",
@@ -225,7 +225,7 @@ def test_a_comp_py_compiles_to_one_graph_document_per_comp_keeping_each_asset(
 
     assert write_the_graph_documents_the_comp_py_compiles_to(tmp_path) == ["camera", "preview"]
     camera_id = json.loads(graph_document_path_of(tmp_path, "camera").read_text())["asset"]
-    (tmp_path / "stream.py").write_text(
+    (tmp_path / "comps.py").write_text(
         "from tatolab.sdk import CompBuilder, graph_generator\n\n\n"
         "@graph_generator\ndef camera(comp_builder: CompBuilder) -> None: ...\n",
         encoding="utf-8",

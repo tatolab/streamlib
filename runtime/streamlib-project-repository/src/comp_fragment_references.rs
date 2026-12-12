@@ -219,8 +219,8 @@ fn graph_document_with_each_comp_fragment_reference_resolved(
     Ok(resolved)
 }
 
-/// The fragment the stream fragment node `fragment_node` places for `held_comp`, its config's
-/// `stream`, in a stream of the project at `project_directory`.
+/// The fragment the comp fragment node `fragment_node` places for `held_comp`, its config's
+/// `comp`, in a comp of the project at `project_directory`.
 pub fn the_fragment_a_comp_fragment_places(
     project_directory: &Path,
     fragment_node: Uuid,
@@ -329,7 +329,7 @@ impl CompDocumentsAnEditStaged {
         );
     }
 
-    /// Whether the edit staged the stream asset `comp_asset` of the project `project`.
+    /// Whether the edit staged the comp asset `comp_asset` of the project `project`.
     pub fn holds(&self, project: Uuid, comp_asset: Uuid) -> bool {
         self.each_by_project_and_comp_asset
             .contains_key(&(project, comp_asset))

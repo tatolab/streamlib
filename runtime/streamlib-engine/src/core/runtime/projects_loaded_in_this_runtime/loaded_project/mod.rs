@@ -110,18 +110,18 @@ pub struct LoadedProjectInThisRuntime {
     /// This project's runtime context, made at its start and cleared at its stop.
     pub(crate) runtime_context: Arc<Mutex<Option<Arc<RuntimeContext>>>>,
     pub(crate) status: Arc<Mutex<RuntimeStatus>>,
-    /// Subscribed to this stream's topic only; held so the subscription lives
-    /// as long as the stream.
+    /// Subscribed to this project's topic only; held so the subscription lives
+    /// as long as the project.
     _graph_change_listener: Arc<Mutex<dyn EventListener>>,
     pub(crate) node_interpreter_launch_record: Arc<NodeInterpreterLaunchRecordOfOneProject>,
     node_types_this_project_resolves: Arc<NodeTypesOneProjectResolves>,
     /// The fragment, variable and interface nodes, and what they resolved to, of the
     /// graph this comp runs, so `graph` renders them as drawn.
     pub(in crate::core::runtime) graph_only_nodes_as_drawn: Mutex<GraphOnlyNodesAsDrawn>,
-    /// Held by the one writer whose graph edits are open on this stream, from the moment they
+    /// Held by the one writer whose graph edits are open on this project, from the moment they
     /// open until they close, so two writers' edits never interleave in one commit.
     pub(in crate::core::runtime) one_writer_of_the_graph_at_a_time: Arc<tokio::sync::Mutex<()>>,
-    /// The thread that opened the batch of graph edits open on this stream, if one is, which a
+    /// The thread that opened the batch of graph edits open on this project, if one is, which a
     /// start or a stop on it would wait for itself on.
     pub(in crate::core::runtime) thread_holding_a_graph_edit_batch:
         Mutex<Option<std::thread::ThreadId>>,
@@ -157,9 +157,9 @@ pub struct LoadedProjectInThisRuntime {
     /// Whether the runtime records this project or it lives with its host
     /// process.
     holding: LoadedProjectHolding,
-    /// The label the stream is shown under, which a rename replaces.
+    /// The label the project is shown under, which a rename replaces.
     display_name: RwLock<String>,
-    /// The project and stream asset the stream is.
+    /// The project and comp asset the project is.
     project_location: ProjectLocation,
     /// Whether its project time is held, which every clock it starts on takes; held across a
     /// change of it and the start that applies it to the clock it starts on.
@@ -178,8 +178,8 @@ pub(crate) struct LoadedProjectNaming {
     pub(crate) project_location: ProjectLocation,
 }
 
-/// How a loaded stream ended, and the wait for it. Held apart from the stream
-/// so the thread that ends it signals the end after letting go of the stream:
+/// How a loaded project ended, and the wait for it. Held apart from the project
+/// so the thread that ends it signals the end after letting go of the project:
 /// a waiter that wakes then holds the last reference, and the engine's final
 /// drop never runs on a detached thread.
 #[derive(Default)]
@@ -209,7 +209,7 @@ pub(crate) struct LoadedProjectOutOfTheTableUntilItsEndIsRecorded {
 }
 
 impl LoadedProjectOutOfTheTableUntilItsEndIsRecorded {
-    /// `stream`, as it leaves the stream table.
+    /// `project`, as it leaves the project table.
     pub(crate) fn leaving_the_table(project: &Arc<LoadedProjectInThisRuntime>) -> Self {
         Self {
             project: Arc::downgrade(project),
@@ -384,12 +384,12 @@ impl LoadedProjectInThisRuntime {
         &self.this_projects_identity_and_handles.identity.project_id
     }
 
-    /// The label the stream is shown under.
+    /// The label the project is shown under.
     pub fn display_name(&self) -> String {
         self.display_name.read().clone()
     }
 
-    /// Show the stream under `display_name` from now on.
+    /// Show the project under `display_name` from now on.
     pub(crate) fn rename(&self, display_name: String) {
         self.compiler
             .scope(|graph, _tx| graph.set_comp_display_name(Some(display_name.clone())));

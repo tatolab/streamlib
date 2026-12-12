@@ -82,7 +82,7 @@ pub(super) fn the_annotations_a_graph_input_config_states(
         sample_type: None,
         residency: None,
         project_asset: None,
-        // A Graph Input is a stream's control, not part of a picture's finish.
+        // A Graph Input is a project's control, not part of a picture's finish.
         finish_off: None,
     }
 }

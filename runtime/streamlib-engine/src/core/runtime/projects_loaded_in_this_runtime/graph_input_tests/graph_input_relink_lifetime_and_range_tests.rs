@@ -50,7 +50,7 @@ fn a_recorder_reads(record: &Value) {
     }
 }
 
-/// The id of the one link of `stream`.
+/// The id of the one link of `project`.
 fn the_one_link_of(project: &LoadedProjectInThisRuntime) -> LinkUniqueId {
     let rendered = project.to_json().unwrap();
     let links = rendered["links"].as_array().unwrap();

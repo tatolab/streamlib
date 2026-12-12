@@ -3,7 +3,7 @@
 
 //! A receive node's thread: it asks its gateway for a track every second and
 //! writes what the gateway reads onto the node's `content` output, each object
-//! re-based onto the stream's clock.
+//! re-based onto the project's clock.
 
 use std::time::{Duration, Instant};
 
@@ -85,7 +85,7 @@ pub enum MoqReceivedTrackContent {
 
 /// Where a receive node writes what its gateway reads.
 pub trait MoqReceivedTrackOutput: Send {
-    /// Write one object stamped `timestamp_ns` on the stream's clock; whether
+    /// Write one object stamped `timestamp_ns` on the project's clock; whether
     /// it was written.
     fn write_object(&mut self, payload: &[u8], timestamp_ns: i64, starts_group: bool) -> bool;
     /// Count `given_up_group_count` groups lost before the next write.
@@ -96,7 +96,7 @@ pub trait MoqReceivedTrackOutput: Send {
         &mut self,
         packets_stream_facts: &serde_json::Value,
     );
-    /// The stream's clock now, in nanoseconds.
+    /// The project's clock now, in nanoseconds.
     fn project_time_now_ns(&self) -> i64;
 }
 
@@ -295,7 +295,7 @@ const A_REBASED_STAMP_RUNS_AHEAD_OF_ARRIVAL_BY_AT_MOST: Duration = Duration::fro
 /// track is taken to have restarted.
 const A_TRACKS_TIMESTAMP_STEPS_BACK_BY_AT_MOST: Duration = Duration::from_millis(250);
 
-/// A track's own timestamps restated on the stream's clock: each plus one
+/// A track's own timestamps restated on the project's clock: each plus one
 /// offset taken at the first object, lowered when an object arrives earlier
 /// than it allows, so the track's spacing survives arrival jitter.
 #[derive(Debug, Default)]

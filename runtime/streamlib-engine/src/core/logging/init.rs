@@ -151,7 +151,7 @@ pub fn hold_the_process_logging_pathway(
                 {
                     eprintln!(
                         "streamlib::logging: {}=1 — deferring all logging initialization to the \
-                         host process (stream JSONL logs, stdio interception, and panic hook are \
+                         host process (project JSONL logs, stdio interception, and panic hook are \
                          disabled)",
                         DEFER_LOGGING_TO_HOST_ENV,
                     );
@@ -246,7 +246,7 @@ impl StreamlibLoggingGuard {
     }
 
     /// Intercept the standard streams until this guard drops, the readers
-    /// carrying the stream route of the calling thread.
+    /// carrying the project route of the calling thread.
     #[cfg(unix)]
     pub(crate) fn intercept_the_standard_streams_carrying_this_threads_route(
         &mut self,
@@ -270,7 +270,7 @@ impl Drop for StreamlibLoggingGuard {
 
 /// Install a logging pathway as the calling thread's default subscriber.
 /// Used by tests that run with `#[serial]` to stay off the process pathway
-/// and by criterion benches measuring hot-path latency. A stream route opened
+/// and by criterion benches measuring hot-path latency. A project route opened
 /// on this thread while the guard lives writes through this pathway.
 pub fn init_for_tests(config: StreamlibLoggingConfig) -> Result<StreamlibLoggingGuard> {
     #[cfg_attr(not(unix), allow(unused_mut, reason = "only Unix builds mutate it"))]

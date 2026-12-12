@@ -41,7 +41,7 @@ impl GraphChangeListener {
 }
 
 impl GraphChangeListener {
-    /// Compile the stream's graph on the async runtime, once the stream is started.
+    /// Compile the project's graph on the async runtime, once the project is started.
     fn commit_the_graph_once_started(&self) {
         commit_the_graph_once_started(&self.status, &self.runtime_context, &self.compiler);
     }
@@ -121,7 +121,7 @@ fn the_state_of_the_node(
         .map(StateComponent::clone_inner)
 }
 
-/// Compile the stream's graph `compiler` holds on the async runtime, once the stream is started.
+/// Compile the project's graph `compiler` holds on the async runtime, once the project is started.
 fn commit_the_graph_once_started(
     status: &Mutex<RuntimeStatus>,
     runtime_context: &Mutex<Option<Arc<RuntimeContext>>>,

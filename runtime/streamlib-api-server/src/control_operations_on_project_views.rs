@@ -136,10 +136,10 @@ impl ControlOperationDispatcher {
         .await
     }
 
-    /// The node a `set_node_input_value` naming no node sets the `value` input of, in the stream
+    /// The node a `set_node_input_value` naming no node sets the `value` input of, in the project
     /// `stream` names at `level`: the top-level `GraphInput` declaring the stream input `input`.
     /// Refused below the top level, where no stream input is declared, for a stream the runtime
-    /// does not hold, and for an input no top-level `GraphInput` declares, naming the stream's
+    /// does not hold, and for an input no top-level `GraphInput` declares, naming the project's
     /// inputs.
     pub(crate) async fn the_node_a_set_naming_no_node_sets(
         &self,

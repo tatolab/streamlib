@@ -110,7 +110,7 @@ fn the_meter_manifest() -> Value {
 /// does not open.
 struct ACompOfAProjectBringingViews {
     _runner: Arc<Runner>,
-    stream: Arc<LoadedProjectInThisRuntime>,
+    project: Arc<LoadedProjectInThisRuntime>,
     async_runtime: tokio::runtime::Runtime,
     _project_directory: tempfile::TempDir,
 }
@@ -141,7 +141,7 @@ impl ACompOfAProjectBringingViews {
             &json!({ "contract": "1.0", "entry": "index.html", "placement": "node" }),
         );
         let runner = Runner::new().expect("the engine builds");
-        let stream = runner
+        let project = runner
             .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
                 project_directory.path(),
                 "a",
@@ -149,7 +149,7 @@ impl ACompOfAProjectBringingViews {
             .expect("the project loads");
         Self {
             _runner: runner,
-            stream,
+            project,
             async_runtime: tokio::runtime::Builder::new_multi_thread()
                 .worker_threads(2)
                 .enable_all()
@@ -160,15 +160,15 @@ impl ACompOfAProjectBringingViews {
     }
 
     fn add_a_node(&self, node_type: &str, name: &str) -> Result<NodeRunId> {
-        self.stream.add_node(
+        self.project.add_node(
             NodeSpec::new(NodeClassImportPath::new(node_type).unwrap(), json!({}))
                 .with_display_name(name.to_string()),
         )
     }
 
     fn run(&self, node_id: &NodeRunId) -> String {
-        let node_types = Arc::clone(self.stream.node_types_this_project_resolves());
-        self.stream.compiler.scope(|graph, _tx| {
+        let node_types = Arc::clone(self.project.node_types_this_project_resolves());
+        self.project.compiler.scope(|graph, _tx| {
             let node = graph
                 .traversal_mut()
                 .v(node_id)
@@ -181,7 +181,7 @@ impl ACompOfAProjectBringingViews {
     }
 
     fn the_output_writer_of(&self, node_id: &NodeRunId) -> Arc<OutputWriterInner> {
-        self.stream.compiler.scope(|graph, _tx| {
+        self.project.compiler.scope(|graph, _tx| {
             let node = graph.traversal().v(node_id).first().unwrap();
             node.get::<crate::core::graph::NodeInstanceComponent>()
                 .unwrap()
@@ -197,7 +197,7 @@ impl ACompOfAProjectBringingViews {
     fn wait_until_the_node_has_taken_a_message(&self, node_id: &NodeRunId, budget: Duration) {
         let deadline = Instant::now() + budget;
         loop {
-            let taken: u64 = self.stream.compiler.scope(|graph, _tx| {
+            let taken: u64 = self.project.compiler.scope(|graph, _tx| {
                 graph
                     .traversal()
                     .v(node_id)
@@ -228,7 +228,7 @@ impl ACompOfAProjectBringingViews {
     fn a_reader_of(&self, node_uuid: &str, port: &str) -> OutputPortViewerHeldOpenAndRead {
         let viewer = self
             .async_runtime
-            .block_on(self.stream.open_a_viewer_of_an_output_port(
+            .block_on(self.project.open_a_viewer_of_an_output_port(
                 node_uuid.to_string(),
                 port.to_string(),
                 None,
@@ -260,7 +260,7 @@ impl ACompOfAProjectBringingViews {
         for (port, value) in writes {
             let node =
                 self.async_runtime
-                    .block_on(self.stream.the_running_view_node_a_panel_writes(
+                    .block_on(self.project.the_running_view_node_a_panel_writes(
                         node_uuid.to_string(),
                         port.to_string(),
                         value.clone(),
@@ -272,7 +272,7 @@ impl ACompOfAProjectBringingViews {
                 value: Some(value.clone()),
             });
         }
-        match self.stream.set_input_values_live(&sets) {
+        match self.project.set_input_values_live(&sets) {
             Ok(InputValuesSetLive::ApartFromTheGraph(_)) => Ok(()),
             Ok(InputValuesSetLive::OnTheGraph) => {
                 panic!("a view node's input of an output's name is set live, apart from the graph")
@@ -296,11 +296,11 @@ impl ACompOfAProjectBringingViews {
     /// What the comp's graph holds of `node_id`: its input values and `studio` fields, and
     /// every link.
     fn what_the_graph_holds_of(&self, node_id: &NodeRunId) -> Value {
-        let node = self.stream.compiler.scope(|graph, _tx| {
+        let node = self.project.compiler.scope(|graph, _tx| {
             let node = graph.traversal().v(node_id).first().unwrap();
             json!({ "input_values": node.input_values, "studio": node.studio })
         });
-        json!({ "node": node, "links": self.stream.to_json().unwrap()["links"] })
+        json!({ "node": node, "links": self.project.to_json().unwrap()["links"] })
     }
 }
 

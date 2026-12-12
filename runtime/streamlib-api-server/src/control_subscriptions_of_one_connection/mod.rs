@@ -143,7 +143,7 @@ struct ProjectFollowedOnOneLoad {
 }
 
 impl ControlSubscriptionsOfOneConnection {
-    /// No subscription yet; what is heard of a followed stream goes to
+    /// No subscription yet; what is heard of a followed project goes to
     /// `heard_of_the_followed_projects`.
     pub(crate) fn new(
         heard_of_the_followed_projects: mpsc::Sender<HeardOfAFollowedProject>,
@@ -320,7 +320,7 @@ impl ControlSubscriptionsOfOneConnection {
             .is_some_and(|followed| followed.follows(what))
     }
 
-    /// Every stream whose graph the connection follows that is loaded now, by stream id.
+    /// Every project whose graph the connection follows that is loaded now, by project id.
     pub(crate) fn every_followed_comp_graph_loaded_now(&self) -> Vec<String> {
         self.followed_projects
             .lock()
@@ -330,7 +330,7 @@ impl ControlSubscriptionsOfOneConnection {
             .collect()
     }
 
-    /// Move each followed stream's subscription to the load it has now, answering each stream
+    /// Move each followed project's subscription to the load it has now, answering each project
     /// whose graph the connection follows and whose load changed: loaded again, unloaded, or
     /// loaded once more after it was unloaded.
     pub(crate) fn follow_each_comp_graph_to_its_current_load(

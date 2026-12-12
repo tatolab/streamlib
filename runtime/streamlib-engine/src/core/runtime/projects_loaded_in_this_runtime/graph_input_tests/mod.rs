@@ -72,13 +72,13 @@ fn a_runner_holding_the_project_of_the_project_at(
 ) -> (Arc<Runner>, Arc<LoadedProjectInThisRuntime>) {
     ensure_test_mocks_registered();
     let runner = Runner::new().expect("the engine builds");
-    let stream = runner
+    let project = runner
         .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
             project_directory,
             "a",
         ))
-        .expect("the stream loads");
-    (runner, stream)
+        .expect("the project loads");
+    (runner, project)
 }
 
 /// A top-level `GraphInput` named `name` with the UUID `node`, as a comp document holds it.
@@ -86,8 +86,8 @@ fn a_graph_input_in_a_document(node: Uuid, name: &str, input_values: Value) -> V
     json!({ "id": node, "name": name, "type": GRAPH_INPUT_NODE_TYPE, "input_values": input_values })
 }
 
-fn load_the_graph_inputs(stream: &LoadedProjectInThisRuntime, graph_inputs: Vec<Value>) {
-    stream
+fn load_the_graph_inputs(project: &LoadedProjectInThisRuntime, graph_inputs: Vec<Value>) {
+    project
         .load_graph_snapshot_into_this_comp(
             &GraphSnapshot::from_graph_document(json!({ "nodes": graph_inputs })).unwrap(),
             None,
@@ -95,20 +95,24 @@ fn load_the_graph_inputs(stream: &LoadedProjectInThisRuntime, graph_inputs: Vec<
         .expect("the graph loads");
 }
 
-fn run(stream: &Arc<LoadedProjectInThisRuntime>) {
-    stream.start().expect("the stream starts");
-    stream
+fn run(project: &Arc<LoadedProjectInThisRuntime>) {
+    project.start().expect("the project starts");
+    project
         .wait_until_every_node_is_running(Duration::from_secs(30))
         .expect("the GraphInput runs");
 }
 
 fn a_reader_of_the_value_of(
-    stream: &LoadedProjectInThisRuntime,
+    project: &LoadedProjectInThisRuntime,
     async_runtime: &tokio::runtime::Runtime,
     node: Uuid,
 ) -> (OutputPortViewerHeldOpen, OutputPortViewerReader) {
     let viewer = async_runtime
-        .block_on(stream.open_a_viewer_of_an_output_port(node.to_string(), VALUE.to_string(), None))
+        .block_on(project.open_a_viewer_of_an_output_port(
+            node.to_string(),
+            VALUE.to_string(),
+            None,
+        ))
         .expect("a running GraphInput's value opens a viewer");
     let hand_off = viewer.hand_off().clone();
     let reader = OutputPortViewerReader::subscribe(
@@ -178,20 +182,20 @@ fn read_until_it_reads(reader: &mut OutputPortViewerReader, expected: &Value) {
 }
 
 fn the_value_a_new_reader_is_handed(
-    stream: &LoadedProjectInThisRuntime,
+    project: &LoadedProjectInThisRuntime,
     async_runtime: &tokio::runtime::Runtime,
     node: Uuid,
 ) -> Value {
-    let (_viewer, mut reader) = a_reader_of_the_value_of(stream, async_runtime, node);
+    let (_viewer, mut reader) = a_reader_of_the_value_of(project, async_runtime, node);
     the_value_read(&mut reader)
 }
 
 fn set_live(
-    stream: &LoadedProjectInThisRuntime,
+    project: &LoadedProjectInThisRuntime,
     node: Uuid,
     value: Value,
 ) -> std::result::Result<InputValuesSetLive, LiveInputValueSetRefusal> {
-    stream.set_input_values_live(&[InputValueToSetLive {
+    project.set_input_values_live(&[InputValueToSetLive {
         member: None,
         node,
         input: VALUE.to_owned(),
@@ -200,27 +204,27 @@ fn set_live(
 }
 
 fn set_the_saved_input(
-    stream: &LoadedProjectInThisRuntime,
+    project: &LoadedProjectInThisRuntime,
     async_runtime: &tokio::runtime::Runtime,
     node: Uuid,
     input: &str,
     value: Value,
 ) {
     async_runtime
-        .block_on(
-            stream.apply_a_comp_graph_operation_live(CompGraphOperation::SetNodeInputValue {
+        .block_on(project.apply_a_comp_graph_operation_live(
+            CompGraphOperation::SetNodeInputValue {
                 member: None,
                 node,
                 input: input.to_owned(),
                 from: None,
                 to: Some(value),
-            }),
-        )
+            },
+        ))
         .unwrap_or_else(|refusal| panic!("`{input}` is saved: {refusal}"));
 }
 
-fn the_rendered_node(stream: &LoadedProjectInThisRuntime, node: Uuid) -> Value {
-    let rendered = stream.to_json().unwrap();
+fn the_rendered_node(project: &LoadedProjectInThisRuntime, node: Uuid) -> Value {
+    let rendered = project.to_json().unwrap();
     rendered["nodes"]
         .as_array()
         .unwrap()
@@ -231,8 +235,8 @@ fn the_rendered_node(stream: &LoadedProjectInThisRuntime, node: Uuid) -> Value {
 }
 
 /// The value the `GraphInput` `node` saves on its `value` input, beside its settings.
-fn the_saved_value_of(stream: &LoadedProjectInThisRuntime, node: Uuid) -> Option<Value> {
-    stream.compiler.scope_reading(|graph| {
+fn the_saved_value_of(project: &LoadedProjectInThisRuntime, node: Uuid) -> Option<Value> {
+    project.compiler.scope_reading(|graph| {
         graph
             .node_by_uuid(node)
             .expect("the graph holds it")
@@ -242,17 +246,17 @@ fn the_saved_value_of(stream: &LoadedProjectInThisRuntime, node: Uuid) -> Option
     })
 }
 
-fn the_live_value_of(stream: &LoadedProjectInThisRuntime, node: Uuid) -> Option<Value> {
-    stream
+fn the_live_value_of(project: &LoadedProjectInThisRuntime, node: Uuid) -> Option<Value> {
+    project
         .compiler
         .scope_reading(|graph| graph.live_input_values().value_of(node, VALUE))
 }
 
 fn the_project_store_of(
-    stream: &LoadedProjectInThisRuntime,
+    project: &LoadedProjectInThisRuntime,
     project_directory: &Path,
 ) -> Arc<ProjectStore> {
-    stream
+    project
         .engine_resources_shared_by_every_project()
         .project_stores_open_in_this_runtime
         .the_store_of_the_project_at(project_directory)
@@ -280,23 +284,23 @@ fn a_value_set_live_on_a_graph_input_reaches_each_reader_and_leaves_the_saved_va
     let project_directory = a_project_on_disk();
     let async_runtime = an_async_runtime();
     let cue = Uuid::new_v4();
-    let (_runner, stream) =
+    let (_runner, project) =
         a_runner_holding_the_project_of_the_project_at(project_directory.path());
     load_the_graph_inputs(
-        &stream,
+        &project,
         vec![a_graph_input_in_a_document(
             cue,
             "cue",
             json!({ "port": "cue", "pin_type": { "type": "bundle", "members": [{ "name": "track", "member_type": { "type": "string" } }] }, "default": { "track": "intro" } }),
         )],
     );
-    run(&stream);
-    let (_left_viewer, mut left_reader) = a_reader_of_the_value_of(&stream, &async_runtime, cue);
-    let (_right_viewer, mut right_reader) = a_reader_of_the_value_of(&stream, &async_runtime, cue);
+    run(&project);
+    let (_left_viewer, mut left_reader) = a_reader_of_the_value_of(&project, &async_runtime, cue);
+    let (_right_viewer, mut right_reader) = a_reader_of_the_value_of(&project, &async_runtime, cue);
 
     for record in [json!({ "track": "drop" }), json!({ "track": "outro" })] {
         assert!(matches!(
-            set_live(&stream, cue, record.clone()).expect("the value is set live"),
+            set_live(&project, cue, record.clone()).expect("the value is set live"),
             InputValuesSetLive::ApartFromTheGraph(_)
         ));
         for reader in [&mut left_reader, &mut right_reader] {
@@ -304,7 +308,7 @@ fn a_value_set_live_on_a_graph_input_reaches_each_reader_and_leaves_the_saved_va
         }
     }
 
-    let rendered = the_rendered_node(&stream, cue);
+    let rendered = the_rendered_node(&project, cue);
     assert_eq!(
         rendered["components"]["graph_interface"]["current_value"],
         json!({ "track": "outro" }),
@@ -316,10 +320,10 @@ fn a_value_set_live_on_a_graph_input_reaches_each_reader_and_leaves_the_saved_va
         "{rendered}"
     );
     assert_eq!(
-        the_saved_value_of(&stream, cue),
+        the_saved_value_of(&project, cue),
         Some(json!({ "track": "intro" }))
     );
-    stream.stop().expect("the project ends");
+    project.stop().expect("the project ends");
 }
 
 /// A document's `default`, a `GraphInput`'s `value` before it was an input, opens as the saved
@@ -335,10 +339,10 @@ fn a_graph_inputs_saved_value_reaches_a_reader_opened_after_it_was_published() {
     let project_directory = a_project_on_disk();
     let async_runtime = an_async_runtime();
     let fader = Uuid::new_v4();
-    let (_runner, stream) =
+    let (_runner, project) =
         a_runner_holding_the_project_of_the_project_at(project_directory.path());
     load_the_graph_inputs(
-        &stream,
+        &project,
         vec![a_graph_input_in_a_document(
             fader,
             "fader",
@@ -346,17 +350,17 @@ fn a_graph_inputs_saved_value_reaches_a_reader_opened_after_it_was_published() {
         )],
     );
     assert_eq!(
-        the_saved_value_of(&stream, fader),
+        the_saved_value_of(&project, fader),
         Some(json!({ "level": 0.5 }))
     );
-    run(&stream);
+    run(&project);
     assert_eq!(
-        the_value_a_new_reader_is_handed(&stream, &async_runtime, fader),
+        the_value_a_new_reader_is_handed(&project, &async_runtime, fader),
         json!({ "level": 0.5 })
     );
 
     set_the_saved_input(
-        &stream,
+        &project,
         &async_runtime,
         fader,
         VALUE,
@@ -364,10 +368,10 @@ fn a_graph_inputs_saved_value_reaches_a_reader_opened_after_it_was_published() {
     );
 
     assert_eq!(
-        the_value_a_new_reader_is_handed(&stream, &async_runtime, fader),
+        the_value_a_new_reader_is_handed(&project, &async_runtime, fader),
         json!({ "level": 0.75 })
     );
-    let rendered = the_rendered_node(&stream, fader);
+    let rendered = the_rendered_node(&project, fader);
     assert_eq!(
         rendered["input_values"][VALUE],
         json!({ "level": 0.75 }),
@@ -387,7 +391,7 @@ fn a_graph_inputs_saved_value_reaches_a_reader_opened_after_it_was_published() {
         json!({ "level": 0.75 }),
         "{rendered}"
     );
-    stream.stop().expect("the project ends");
+    project.stop().expect("the project ends");
 }
 
 /// An array set on a `GraphInput` reaches its reader as an array frame.
@@ -397,20 +401,20 @@ fn an_array_set_on_a_graph_input_reaches_its_reader_as_an_array_frame() {
     let project_directory = a_project_on_disk();
     let async_runtime = an_async_runtime();
     let fader = Uuid::new_v4();
-    let (_runner, stream) =
+    let (_runner, project) =
         a_runner_holding_the_project_of_the_project_at(project_directory.path());
     load_the_graph_inputs(
-        &stream,
+        &project,
         vec![a_graph_input_in_a_document(
             fader,
             "fader",
             json!({ "port": "Fader", "pin_type": {"type": "tensor"}, "range": [0, 1], "default": 0 }),
         )],
     );
-    run(&stream);
-    let (_viewer, mut reader) = a_reader_of_the_value_of(&stream, &async_runtime, fader);
+    run(&project);
+    let (_viewer, mut reader) = a_reader_of_the_value_of(&project, &async_runtime, fader);
 
-    set_live(&stream, fader, json!(0.25)).expect("the value is set live");
+    set_live(&project, fader, json!(0.25)).expect("the value is set live");
 
     let gave_up_at = Instant::now() + ARRIVES_WITHIN;
     loop {
@@ -426,7 +430,7 @@ fn an_array_set_on_a_graph_input_reaches_its_reader_as_an_array_frame() {
         assert!(Instant::now() < gave_up_at, "0.25 never reached the reader");
         std::thread::sleep(Duration::from_millis(5));
     }
-    stream.stop().expect("the project ends");
+    project.stop().expect("the project ends");
 }
 
 /// A value the pin type of a `GraphInput` does not take, or a number outside its `range`, is
@@ -437,10 +441,10 @@ fn a_value_a_graph_input_does_not_carry_is_refused_naming_why() {
     let project_directory = a_project_on_disk();
     let cue = Uuid::new_v4();
     let fader = Uuid::new_v4();
-    let (_runner, stream) =
+    let (_runner, project) =
         a_runner_holding_the_project_of_the_project_at(project_directory.path());
     load_the_graph_inputs(
-        &stream,
+        &project,
         vec![
             a_graph_input_in_a_document(
                 cue,
@@ -454,13 +458,13 @@ fn a_value_a_graph_input_does_not_carry_is_refused_naming_why() {
             ),
         ],
     );
-    run(&stream);
+    run(&project);
 
     for (node, value, words) in [
         (cue, json!(3), ["`cue`", "takes text"]),
         (fader, json!(2), ["`fader`", "from 0 to 1"]),
     ] {
-        match set_live(&stream, node, value) {
+        match set_live(&project, node, value) {
             Err(LiveInputValueSetRefusal::TheInputDoesNotTakeIt { refusal, .. }) => {
                 assert!(
                     words.iter().all(|word| refusal.words.contains(word)),
@@ -470,9 +474,9 @@ fn a_value_a_graph_input_does_not_carry_is_refused_naming_why() {
             }
             other => panic!("the value is refused: {other:?}"),
         }
-        assert_eq!(the_live_value_of(&stream, node), None);
+        assert_eq!(the_live_value_of(&project, node), None);
     }
-    stream.stop().expect("the project ends");
+    project.stop().expect("the project ends");
 }
 
 /// A comp's input is found by the port its top-level `GraphInput` declares, compared as an
@@ -483,10 +487,10 @@ fn a_stream_input_is_found_by_the_port_its_graph_input_declares() {
     let project_directory = a_project_on_disk();
     let async_runtime = an_async_runtime();
     let cue = Uuid::new_v4();
-    let (_runner, stream) =
+    let (_runner, project) =
         a_runner_holding_the_project_of_the_project_at(project_directory.path());
     load_the_graph_inputs(
-        &stream,
+        &project,
         vec![a_graph_input_in_a_document(
             cue,
             "cue",
@@ -494,7 +498,7 @@ fn a_stream_input_is_found_by_the_port_its_graph_input_declares() {
         )],
     );
     let found_before_the_start = async_runtime
-        .block_on(stream.read_the_top_level_graph_input_declaring("cue".to_string(), None))
+        .block_on(project.read_the_top_level_graph_input_declaring("cue".to_string(), None))
         .expect("the input is found");
     assert_eq!(found_before_the_start.node, cue);
     assert_eq!(
@@ -506,17 +510,17 @@ fn a_stream_input_is_found_by_the_port_its_graph_input_declares() {
             .refusal_while_its_node_does_not_run
             .is_some()
     );
-    run(&stream);
+    run(&project);
     assert!(
         async_runtime
-            .block_on(stream.read_the_top_level_graph_input_declaring("cue".to_string(), None))
+            .block_on(project.read_the_top_level_graph_input_declaring("cue".to_string(), None))
             .expect("the input is found")
             .refusal_while_its_node_does_not_run
             .is_none()
     );
 
     match async_runtime
-        .block_on(stream.read_the_top_level_graph_input_declaring("fader".to_string(), None))
+        .block_on(project.read_the_top_level_graph_input_declaring("fader".to_string(), None))
         .expect_err("an input no GraphInput declares is refused")
     {
         Error::CompHasNoInputNamed {
@@ -529,7 +533,7 @@ fn a_stream_input_is_found_by_the_port_its_graph_input_declares() {
         }
         other => panic!("the refusal names the project's inputs: {other}"),
     }
-    stream.stop().expect("the project ends");
+    project.stop().expect("the project ends");
 }
 
 /// A `kept` `GraphInput`'s live value is handed to a new reader after a restart of the runtime,
@@ -552,25 +556,25 @@ fn a_kept_graph_input_reaches_a_new_reader_with_its_value_after_a_restart() {
     };
     let written = json!({ "level": 0.8 });
     {
-        let (_runner, stream) =
+        let (_runner, project) =
             a_runner_holding_the_project_of_the_project_at(project_directory.path());
-        load_the_graph_inputs(&stream, vec![the_lights_input()]);
-        run(&stream);
-        set_live(&stream, lights, written.clone()).expect("the value is set live");
-        stream.stop().expect("the project ends");
-        the_project_store_of(&stream, project_directory.path())
+        load_the_graph_inputs(&project, vec![the_lights_input()]);
+        run(&project);
+        set_live(&project, lights, written.clone()).expect("the value is set live");
+        project.stop().expect("the project ends");
+        the_project_store_of(&project, project_directory.path())
             .commit_every_waiting_write_now()
             .expect("the store commits");
     }
-    let (_runner, stream) =
+    let (_runner, project) =
         a_runner_holding_the_project_of_the_project_at(project_directory.path());
-    load_the_graph_inputs(&stream, vec![the_lights_input()]);
-    run(&stream);
+    load_the_graph_inputs(&project, vec![the_lights_input()]);
+    run(&project);
     assert_eq!(
-        the_value_a_new_reader_is_handed(&stream, &async_runtime, lights),
+        the_value_a_new_reader_is_handed(&project, &async_runtime, lights),
         written
     );
-    stream.stop().expect("the project ends");
+    project.stop().expect("the project ends");
 }
 
 /// A `reset` `GraphInput` starts from its saved value at the next open of its project, though
@@ -593,33 +597,33 @@ fn a_reset_graph_input_starts_from_its_saved_value_at_the_next_open() {
         )
     };
     {
-        let (_runner, stream) =
+        let (_runner, project) =
             a_runner_holding_the_project_of_the_project_at(project_directory.path());
-        load_the_graph_inputs(&stream, vec![the_trigger_input()]);
-        run(&stream);
-        set_live(&stream, trigger, json!({ "on": true })).expect("the value is set live");
+        load_the_graph_inputs(&project, vec![the_trigger_input()]);
+        run(&project);
+        set_live(&project, trigger, json!({ "on": true })).expect("the value is set live");
         assert_eq!(
-            the_value_a_new_reader_is_handed(&stream, &async_runtime, trigger),
+            the_value_a_new_reader_is_handed(&project, &async_runtime, trigger),
             json!({ "on": true })
         );
-        stream.stop().expect("the project ends");
-        the_project_store_of(&stream, project_directory.path())
+        project.stop().expect("the project ends");
+        the_project_store_of(&project, project_directory.path())
             .commit_every_waiting_write_now()
             .expect("the store commits");
     }
-    let (_runner, stream) =
+    let (_runner, project) =
         a_runner_holding_the_project_of_the_project_at(project_directory.path());
-    load_the_graph_inputs(&stream, vec![the_trigger_input()]);
-    run(&stream);
+    load_the_graph_inputs(&project, vec![the_trigger_input()]);
+    run(&project);
     assert_eq!(
-        the_value_a_new_reader_is_handed(&stream, &async_runtime, trigger),
+        the_value_a_new_reader_is_handed(&project, &async_runtime, trigger),
         json!({ "on": false })
     );
-    stream.stop().expect("the project ends");
+    project.stop().expect("the project ends");
 }
 
 /// The value a top-level `GraphInput` kept in its own store before its value was an input is
-/// carried, once, into the live values of the project's store as the stream loads: the input
+/// carried, once, into the live values of the project's store as the project loads: the input
 /// reads it, a reader is handed it, and the old key is gone.
 ///
 /// Mental-revert: no carry leaves the input at its `default` and the old key in place.
@@ -632,15 +636,15 @@ fn the_value_a_graph_input_kept_under_its_old_key_is_carried_into_its_live_value
     let kept_before = json!({ "level": 0.4 });
     let old_key = format!("{lights}/value");
     let node_store = ProjectStoreTableName::named("node_store");
-    let (_runner, stream) =
+    let (_runner, project) =
         a_runner_holding_the_project_of_the_project_at(project_directory.path());
-    let project_store = the_project_store_of(&stream, project_directory.path());
+    let project_store = the_project_store_of(&project, project_directory.path());
     project_store
         .write(node_store, &old_key, &kept_before)
         .unwrap();
 
     load_the_graph_inputs(
-        &stream,
+        &project,
         vec![a_graph_input_in_a_document(
             lights,
             "lights",
@@ -649,7 +653,7 @@ fn the_value_a_graph_input_kept_under_its_old_key_is_carried_into_its_live_value
     );
 
     assert_eq!(
-        the_live_value_of(&stream, lights),
+        the_live_value_of(&project, lights),
         Some(kept_before.clone())
     );
     assert_eq!(
@@ -657,12 +661,12 @@ fn the_value_a_graph_input_kept_under_its_old_key_is_carried_into_its_live_value
         Some(kept_before.clone())
     );
     assert_eq!(project_store.read(node_store, &old_key).unwrap(), None);
-    run(&stream);
+    run(&project);
     assert_eq!(
-        the_value_a_new_reader_is_handed(&stream, &async_runtime, lights),
+        the_value_a_new_reader_is_handed(&project, &async_runtime, lights),
         kept_before
     );
-    stream.stop().expect("the project ends");
+    project.stop().expect("the project ends");
 }
 
 /// A running `GraphInput` whose `lifetime` changes holds its live value under the new one: kept
@@ -673,42 +677,42 @@ fn a_running_graph_input_takes_a_new_lifetime_from_a_change_of_its_config() {
     let project_directory = a_project_on_disk();
     let async_runtime = an_async_runtime();
     let fader = Uuid::new_v4();
-    let (_runner, stream) =
+    let (_runner, project) =
         a_runner_holding_the_project_of_the_project_at(project_directory.path());
     load_the_graph_inputs(
-        &stream,
+        &project,
         vec![a_graph_input_in_a_document(
             fader,
             "fader",
             json!({ "port": "fader", "pin_type": {"type": "tensor"}, "default": 0.0, "lifetime": "reset" }),
         )],
     );
-    run(&stream);
-    let project_store = the_project_store_of(&stream, project_directory.path());
-    set_live(&stream, fader, json!(0.3)).expect("the value is set live");
+    run(&project);
+    let project_store = the_project_store_of(&project, project_directory.path());
+    set_live(&project, fader, json!(0.3)).expect("the value is set live");
     assert_eq!(
         the_value_the_project_store_keeps_live(&project_store, fader),
         None
     );
 
-    set_the_saved_input(&stream, &async_runtime, fader, "lifetime", json!("kept"));
+    set_the_saved_input(&project, &async_runtime, fader, "lifetime", json!("kept"));
     assert_eq!(
         the_value_the_project_store_keeps_live(&project_store, fader),
         Some(json!(0.3))
     );
-    set_live(&stream, fader, json!(0.6)).expect("the value is set live");
+    set_live(&project, fader, json!(0.6)).expect("the value is set live");
     assert_eq!(
         the_value_the_project_store_keeps_live(&project_store, fader),
         Some(json!(0.6))
     );
 
-    set_the_saved_input(&stream, &async_runtime, fader, "lifetime", json!("reset"));
+    set_the_saved_input(&project, &async_runtime, fader, "lifetime", json!("reset"));
     assert_eq!(
         the_value_the_project_store_keeps_live(&project_store, fader),
         None
     );
-    assert_eq!(the_live_value_of(&stream, fader), Some(json!(0.6)));
-    stream.stop().expect("the project ends");
+    assert_eq!(the_live_value_of(&project, fader), Some(json!(0.6)));
+    project.stop().expect("the project ends");
 }
 
 #[test]
@@ -725,7 +729,7 @@ fn a_graph_input_declaring_a_lifetime_that_is_neither_kept_nor_reset_is_refused(
     );
 }
 
-/// A stream saved in one map of input values renders that map as `input_values` and none of
+/// A project saved in one map of input values renders that map as `input_values` and none of
 /// the keys `graph` rendered before contract 4 derived from it: a node's `config`, `pins` and
 /// `exposed_config_fields`, and a port's `family`; a `GraphInput` still renders its
 /// `graph_interface.current_value`.
@@ -740,7 +744,7 @@ fn a_project_saved_with_one_map_of_input_values_renders_that_map_and_no_older_ke
             .unwrap(),
     )
     .unwrap();
-    let (_runner, stream) =
+    let (_runner, project) =
         a_runner_holding_the_project_of_the_project_at(project_directory.path());
     let source_type =
         crate::core::test_support::MockSourceTakingOneSetting::node_class_import_path();
@@ -756,11 +760,11 @@ fn a_project_saved_with_one_map_of_input_values_renders_that_map_and_no_older_ke
         ]
     }))
     .unwrap();
-    stream
+    project
         .load_graph_snapshot_into_this_comp(&graph, None)
         .expect("the graph loads");
 
-    let rendered = stream.to_json().unwrap();
+    let rendered = project.to_json().unwrap();
     let node_named = |name: &str| {
         rendered["nodes"]
             .as_array()
@@ -793,11 +797,11 @@ fn a_project_saved_with_one_map_of_input_values_renders_that_map_and_no_older_ke
             );
         }
     }
-    stream.stop().expect("the project ends");
+    project.stop().expect("the project ends");
 }
 
 /// A value the project's store keeps live for a `GraphInput` whose pin type no longer takes it is
-/// dropped as the stream loads: the input reads its saved value, a reader is handed that, and
+/// dropped as the project loads: the input reads its saved value, a reader is handed that, and
 /// the store keeps nothing for it.
 ///
 /// Mental-revert: holding every kept value without asking the input whether it takes it leaves
@@ -808,9 +812,9 @@ fn a_kept_value_a_graph_inputs_pin_type_no_longer_takes_is_dropped_at_load() {
     let project_directory = a_project_on_disk();
     let async_runtime = an_async_runtime();
     let fader = Uuid::new_v4();
-    let (_runner, stream) =
+    let (_runner, project) =
         a_runner_holding_the_project_of_the_project_at(project_directory.path());
-    let project_store = the_project_store_of(&stream, project_directory.path());
+    let project_store = the_project_store_of(&project, project_directory.path());
     project_store
         .write(
             LIVE_INPUT_VALUES_TABLE,
@@ -820,7 +824,7 @@ fn a_kept_value_a_graph_inputs_pin_type_no_longer_takes_is_dropped_at_load() {
         .unwrap();
 
     load_the_graph_inputs(
-        &stream,
+        &project,
         vec![a_graph_input_in_a_document(
             fader,
             "fader",
@@ -828,24 +832,24 @@ fn a_kept_value_a_graph_inputs_pin_type_no_longer_takes_is_dropped_at_load() {
         )],
     );
 
-    assert_eq!(the_live_value_of(&stream, fader), None);
+    assert_eq!(the_live_value_of(&project, fader), None);
     assert_eq!(
         the_value_the_project_store_keeps_live(&project_store, fader),
         None
     );
-    run(&stream);
-    let (_viewer, mut reader) = a_reader_of_the_value_of(&stream, &async_runtime, fader);
+    run(&project);
+    let (_viewer, mut reader) = a_reader_of_the_value_of(&project, &async_runtime, fader);
     let message = the_next_message_read(&mut reader);
     assert_eq!(
         message.payload_descriptor.known_kind().ok(),
         Some(DataChannelPayloadDescriptorKind::ChannelsBlock)
     );
-    stream.stop().expect("the project ends");
+    project.stop().expect("the project ends");
 }
 
-/// The run id of the node `node` of `stream`.
-fn the_run_id_of(stream: &LoadedProjectInThisRuntime, node: Uuid) -> NodeRunId {
-    stream.compiler.scope_reading(|graph| {
+/// The run id of the node `node` of `project`.
+fn the_run_id_of(project: &LoadedProjectInThisRuntime, node: Uuid) -> NodeRunId {
+    project.compiler.scope_reading(|graph| {
         graph
             .node_by_uuid(node)
             .expect("the graph holds it")
@@ -864,10 +868,10 @@ fn a_link_into_the_value_of_a_graph_input_is_refused() {
     let project_directory = a_project_on_disk();
     let cue = Uuid::new_v4();
     let echo = Uuid::new_v4();
-    let (_runner, stream) =
+    let (_runner, project) =
         a_runner_holding_the_project_of_the_project_at(project_directory.path());
     load_the_graph_inputs(
-        &stream,
+        &project,
         vec![
             a_graph_input_in_a_document(
                 cue,
@@ -882,10 +886,10 @@ fn a_link_into_the_value_of_a_graph_input_is_refused() {
         ],
     );
 
-    let refusal = stream
+    let refusal = project
         .connect(
-            OutputLinkPortRef::new(the_run_id_of(&stream, cue), VALUE),
-            InputLinkPortRef::new(the_run_id_of(&stream, echo), VALUE),
+            OutputLinkPortRef::new(the_run_id_of(&project, cue), VALUE),
+            InputLinkPortRef::new(the_run_id_of(&project, echo), VALUE),
         )
         .expect_err("a link into a setting is refused")
         .to_string();
@@ -894,7 +898,7 @@ fn a_link_into_the_value_of_a_graph_input_is_refused() {
         refusal.contains("input `value` of `echo`, which takes no wire"),
         "{refusal}"
     );
-    assert_eq!(stream.to_json().unwrap()["links"], json!([]));
+    assert_eq!(project.to_json().unwrap()["links"], json!([]));
 }
 
 /// A comp document holding a link into the `value` of a top-level `GraphInput` is refused as
@@ -906,7 +910,7 @@ fn a_link_into_the_value_of_a_graph_input_is_refused() {
 #[serial]
 fn a_document_linking_into_the_value_of_a_graph_input_is_refused_at_load() {
     let project_directory = a_project_on_disk();
-    let (_runner, stream) =
+    let (_runner, project) =
         a_runner_holding_the_project_of_the_project_at(project_directory.path());
     let document = json!({
         "nodes": [
@@ -921,7 +925,7 @@ fn a_document_linking_into_the_value_of_a_graph_input_is_refused_at_load() {
         }],
     });
 
-    let refusal = stream
+    let refusal = project
         .load_graph_snapshot_into_this_comp(
             &GraphSnapshot::from_graph_document(document).unwrap(),
             None,
@@ -933,5 +937,5 @@ fn a_document_linking_into_the_value_of_a_graph_input_is_refused_at_load() {
         refusal.contains("input `value` of `echo`, which takes no wire"),
         "{refusal}"
     );
-    assert_eq!(stream.node_count(), 0, "the refused load added no node");
+    assert_eq!(project.node_count(), 0, "the refused load added no node");
 }

@@ -1,13 +1,13 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The stream tools over a real engine: a stream run over a `/mcp/stdio`
+//! The project tools over a real engine: a project run over a `/mcp/stdio`
 //! connection outlives the connection and the local API, `logs` pages a
 //! comp's records by sequence number, and `list_open_projects`,
 //! `close_project`, `remove_project` and the comp asset tools act on
 //! an engine recording its streams in a temporary state
 //! directory, `open_viewer` opens only over `/mcp/stdio`, and graph edits are
-//! transactions kept in a stream's graph document that each author's `undo` reverses.
+//! transactions kept in a comp's graph document that each author's `undo` reverses.
 //!
 //! A project's start creates the engine's GPU context, so the GPU-free tests
 //! load without starting — through the engine's own loads, or a runtime whose
@@ -169,7 +169,7 @@ struct ProjectWithGraphDocuments {
 }
 
 impl ProjectWithGraphDocuments {
-    /// A project with a venv holding one graph document, `graph`'s, named after its `stream`.
+    /// A project with a venv holding one graph document, `graph`'s, named after its comp.
     fn holding(graph: Value) -> Self {
         let project = Self::with_no_venv();
         create_directory_and_its_missing_parents_at_the_process_umask(
@@ -379,7 +379,7 @@ async fn tool_call_over_the_connection(
 fn the_one_project_of(action: &Value) -> &Value {
     match action["projects"].as_array().map(Vec::as_slice) {
         Some([loaded_project]) => loaded_project,
-        _ => panic!("the action took in one stream: {action}"),
+        _ => panic!("the action took in one project: {action}"),
     }
 }
 
@@ -420,7 +420,7 @@ async fn the_action_a_tool_queued_once_finished(
     .await
 }
 
-/// The listing `list_open_projects` gives of the stream `project_id`.
+/// The listing `list_open_projects` gives of the project `project_id`.
 async fn the_listing_of(
     operations_on_the_loaded_projects: &Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
     project_id: &str,
@@ -687,7 +687,7 @@ impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
     }
 
     /// `project` opened, which starts its stream `main`, served over a fresh socket; answers the
-    /// stream id and the control plane serving it.
+    /// project id and the control plane serving it.
     async fn the_comp_main_of_the_project_started_and_served(
         &self,
         project: &ProjectWithGraphDocuments,

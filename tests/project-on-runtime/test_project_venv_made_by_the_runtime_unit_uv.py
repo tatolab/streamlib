@@ -139,7 +139,7 @@ def test_a_project_with_no_venv_gets_one_from_the_runtime_unit_uv_on_an_open_and
     start_once_ended = local_api.project_action_once_ended(queued_start["action"])
 
     assert start_once_ended["state"] == "done", start_once_ended
-    assert [stream["state"] for stream in start_once_ended["projects"]] == ["failed"], (
+    assert [project["state"] for project in start_once_ended["projects"]] == ["failed"], (
         start_once_ended
     )
     [listed] = local_api.list_open_projects()

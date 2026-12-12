@@ -4,14 +4,14 @@
 // The Paint Pulse stage, on the view SDK: the painted ball wired into `video`, and the music wired
 // into `audio`, played here. Dragging orbits, scrolling zooms, and a click or space bursts; each
 // is sent on the `camera` output, which the graph's OrbitCamera folds into the ball's camera. The
-// sliders set node inputs live, by the node's name in the stream's graph.
+// sliders set node inputs live, by the node's name in the comp's graph.
 
 import {
   connectToTatoApp,
   drawThePortViewerFrame,
   drawThePortViewerPixels,
   type JsonValue,
-  type ListedProjectsReading,
+  type ListedCompsReading,
   type OpenProjectReading,
   type StopWatching,
   type CompGraphAction,
@@ -88,8 +88,8 @@ type StageCamera = { yaw: number; pitch: number; zoom: number; burst: number };
 const camera: StageCamera = { yaw: 0, pitch: 0, zoom: 1, burst: 0 };
 const sound = new StageSound();
 
-/** Where a live edit goes: the project's folder, the stream by its id, and each node's id by its name. */
-const target: { projectFolder: string | null; stream: string | null; nodeIds: ReadonlyMap<string, string> } = { projectFolder: null, stream: null, nodeIds: new Map() };
+/** Where a live edit goes: the project's folder, the comp by its id, and each node's id by its name. */
+const target: { projectFolder: string | null; comp: string | null; nodeIds: ReadonlyMap<string, string> } = { projectFolder: null, comp: null, nodeIds: new Map() };
 let connection: TatoAppViewConnection | null = null;
 let stopWatchingTheGraph: StopWatching | null = null;
 
@@ -120,12 +120,12 @@ function sendTheCamera(): void {
 
 /** Set each input `control` sets to `value`, live, in one transaction. */
 function sendTheControl(control: SliderControl | OptionsControl | ToggleControl, value: number | boolean): void {
-  const { projectFolder, stream } = target;
-  if (connection === null || projectFolder === null || stream === null) return;
+  const { projectFolder, comp } = target;
+  if (connection === null || projectFolder === null || comp === null) return;
   const operations: CompGraphAction[] = control.sets.flatMap(([nodeName, input, shape]): CompGraphAction[] => {
     const node = target.nodeIds.get(nodeName);
     if (node === undefined) return [];
-    return [{ operation: "set_node_input_value", stream, node, input, value: shape !== undefined && typeof value === "number" ? shape(value) : value }];
+    return [{ operation: "set_node_input_value", comp, node, input, value: shape !== undefined && typeof value === "number" ? shape(value) : value }];
   });
   if (operations.length === 0) return;
   void connection.transactInTheProject(projectFolder, operations, { mode: "live", idempotencyKey: null }).then((answer) => {
@@ -347,23 +347,23 @@ function onCompGraph(reading: CompGraphReading): void {
 }
 
 /** Find Paint Pulse's comp among those listed, the open project's first, and watch its graph for the node ids the sliders set. */
-function onListedProjects(reading: ListedProjectsReading): void {
+function onListedComps(reading: ListedCompsReading): void {
   if (reading.kind !== "listed") {
     panelStatus.textContent = reading.because;
     return;
   }
   const ours =
-    reading.streams.find((stream) => stream.location !== null && stream.location.project_directory === target.projectFolder) ??
-    reading.streams.find((stream) => stream.stream.toLowerCase().startsWith("paint-pulse"));
+    reading.comps.find((listed) => listed.location !== null && listed.location.project_directory === target.projectFolder) ??
+    reading.comps.find((listed) => listed.project_id.toLowerCase().startsWith("paint-pulse"));
   if (ours === undefined) {
     panelStatus.textContent = "Paint Pulse's project isn't listed.";
     return;
   }
   if (target.projectFolder === null && ours.location !== null) target.projectFolder = ours.location.project_directory;
-  if (connection === null || ours.stream === target.stream) return;
-  target.stream = ours.stream;
+  if (connection === null || ours.comp === target.comp) return;
+  target.comp = ours.comp;
   stopWatchingTheGraph?.();
-  stopWatchingTheGraph = connection.watchCompGraph(ours.stream, onCompGraph, (because) => {
+  stopWatchingTheGraph = connection.watchCompGraph(ours.comp, onCompGraph, (because) => {
     panelStatus.textContent = because;
   });
 }
@@ -377,6 +377,6 @@ void connectToTatoApp().then((connected) => {
   connected.watchInput("video", onVideo, refused);
   connected.watchInput("audio", onAudio);
   connected.watchOpenProject(onOpenProject, refused);
-  connected.watchListedProjects(onListedProjects, refused);
+  connected.watchListedComps(onListedComps, refused);
   sendTheCamera();
 });

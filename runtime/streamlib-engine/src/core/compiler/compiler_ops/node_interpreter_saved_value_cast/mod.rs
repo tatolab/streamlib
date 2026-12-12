@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A saved value cast by a module's function node conversion outside a project: one start of the
-//! stream's node interpreter runs the conversion's body once, as a reader runs it, with the
+//! project's node interpreter runs the conversion's body once, as a reader runs it, with the
 //! saved value on its one wired input, and prints the value its output gives.
 
 use std::path::{Path, PathBuf};

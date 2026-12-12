@@ -86,7 +86,7 @@ async fn transact_through(
 }
 
 /// A Float `GraphInput` saving 0.1 that chooses a String through a project's function node
-/// conversion, on a stream `started` or not, saves the value the conversion's stand-in gives,
+/// conversion, on a project `started` or not, saves the value the conversion's stand-in gives,
 /// which ran once, with the project's lock free and no edit batch open.
 async fn a_retype_casting_through_a_function_node_conversion_with_the_project_unlocked(
     started: bool,

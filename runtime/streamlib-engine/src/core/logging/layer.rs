@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! `tracing` layer that captures events, stamps each with the stream route of
+//! `tracing` layer that captures events, stamps each with the project route of
 //! the thread it was emitted on, and pushes [`LogRecord`]s onto the drain
 //! worker's bounded queue. Hot path: no fd writes, no
 //! formatting beyond `Debug` on the message field, and at most one

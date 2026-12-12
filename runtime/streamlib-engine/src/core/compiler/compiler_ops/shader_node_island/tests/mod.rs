@@ -61,7 +61,7 @@ fn a_constructor_that_builds_nothing() -> crate::core::nodes::DynamicNodeConstru
 
 /// A graph resolving `source` and `sink`, two process types carrying
 /// Images, `tint`, `blur` and `blend`, three shader types, `programless`, a
-/// shader type the stream holds no program for, and `lfo`, a function node
+/// shader type the project holds no program for, and `lfo`, a function node
 /// type.
 fn a_graph_resolving_shader_and_process_types() -> Graph {
     let node_types = NodeTypesOneProjectResolves::new();

@@ -1,9 +1,9 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A node written as one function, run in a stream: a value set on its input while the stream
+//! A node written as one function, run in a project: a value set on its input while the project
 //! plays builds the computed value that reads it once more and runs its body no second time; a
-//! value it holds before the stream starts is the one its first build reads; no frame runs
+//! value it holds before the project starts is the one its first build reads; no frame runs
 //! before its computed value is first built; removing it drops every value it built, with no
 //! build after; stopping its project drops every value it built; and a computed value still
 //! building its first value, or whose build failed, shows in the project's diagnostics.

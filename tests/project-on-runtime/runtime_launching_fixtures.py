@@ -177,13 +177,13 @@ def run_project_on_tatolabd_with_no_vulkan_driver(
     `run_project_on_tatolabd_with_no_vulkan_driver(comp_or_graph, *,
     project_directory=None, node_interpreter=None, extra_environment=None) -> ProjectRunWithNoVulkanDriverOutcome`, its load
     followed to its end. Needs no device: a graph the compile or the load
-    refuses ends the load with its stream failed and the reason; one it loads
+    refuses ends the load with its project failed and the reason; one it loads
     fails at its start, at the GPU, before any device opens. The runtime
     outlives either: `tatolabd` still serves, holding at most the run's own
     comps, recorded failed, whose projects are removed so the next run starts
     from nothing — anything else fails the test, as does a loaded project whose
     load ended any other way, so a driver override that did not take cannot
-    start a stream's devices unseen.
+    start a project's devices unseen.
 
     One `tatolabd` serves every call in a test; a call with a different
     `extra_environment` (`tatolabd`'s) interrupts it and starts another.
@@ -245,7 +245,7 @@ def run_project_on_tatolabd_with_no_vulkan_driver(
             elif failed_action is not None:
                 failed_or_refused_because = failed_action["failed_because"]
             elif not ids_of_the_projects_the_run_took_in:
-                failed_or_refused_because = f"the load took in no stream: {ended_actions}"
+                failed_or_refused_because = f"the load took in no project: {ended_actions}"
         listed_projects = local_api.list_open_projects()
         assert all(
             listed["state"] == "failed" and listed["project_id"] in ids_of_the_projects_the_run_took_in

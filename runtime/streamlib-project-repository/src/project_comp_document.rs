@@ -260,7 +260,7 @@ pub fn the_top_level_ones_of(
 
 /// The folder an earlier runtime kept a project's graph documents in, as comps; a project
 /// that still holds it is refused.
-pub(crate) const RETIRED_STREAMS_DIRECTORY: &str = "projects";
+pub(crate) const RETIRED_STREAMS_DIRECTORY: &str = "streams";
 
 /// Every comp's graph document in the project at `project_directory`, sorted by path; a
 /// document that does not read is kept with why, so the others still load. Refused for a
@@ -370,16 +370,16 @@ mod tests {
     #[test]
     fn a_project_holding_a_streams_folder_is_refused_saying_streams_are_no_longer_supported() {
         let project_directory = tempfile::tempdir().unwrap();
-        let retired = project_directory.path().join("projects");
+        let retired = project_directory.path().join("streams");
         create_directory_and_its_missing_parents_at_the_process_umask(&retired).unwrap();
         std::fs::write(retired.join("main.graph.json"), "{}").unwrap();
 
         let refusal = project_comp_documents(project_directory.path())
-            .expect_err("a project holding comps is refused")
+            .expect_err("a project holding streams is refused")
             .to_string();
 
         assert!(
-            refusal.contains("projects are no longer supported")
+            refusal.contains("streams are no longer supported")
                 && refusal.contains("comps/<name>.comp.json"),
             "{refusal}"
         );

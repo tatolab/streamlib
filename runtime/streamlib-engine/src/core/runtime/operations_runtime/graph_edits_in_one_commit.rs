@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Graph edits held for one commit: the edits of one writer on one stream — a transaction's
+//! Graph edits held for one commit: the edits of one writer on one project — a transaction's
 //! batch, an added node with its links, a reconcile, a load — logged into the compiler's
 //! transaction while it is held, judged by the graph they leave, compiled in one commit, and
 //! announced once they stand; or taken back whole.
@@ -26,8 +26,8 @@ use crate::core::runtime::operations::{
 };
 use crate::core::{Error, Result};
 
-/// How long a lifecycle change waiting for the stream's one writer waits between looks at it,
-/// and at the stream's shutdown escalation.
+/// How long a lifecycle change waiting for the project's one writer waits between looks at it,
+/// and at the project's shutdown escalation.
 const WAIT_BETWEEN_LOOKS_AT_THE_ONE_WRITER: std::time::Duration =
     std::time::Duration::from_millis(5);
 
@@ -116,7 +116,7 @@ impl LoadedProjectInThisRuntime {
 
     /// Run `edit` as graph edits held for one commit, so the order its edits are made in never
     /// matters: joined to those the task already holds, or else, once no other writer's are
-    /// open on this stream, held, closed when `edit` stands and taken back when it is refused.
+    /// open on this project, held, closed when `edit` stands and taken back when it is refused.
     pub(in crate::core::runtime) async fn in_one_commit<T>(
         &self,
         edit: impl Future<Output = Result<T>>,
@@ -194,7 +194,7 @@ impl LoadedProjectInThisRuntime {
 
     /// Run `edit` on this thread as graph edits held for one commit, held, closed when `edit`
     /// stands and taken back when it is refused, with no other writer to wait for: the caller
-    /// holds the stream's one writer, or no other writer reaches the stream yet.
+    /// holds the project's one writer, or no other writer reaches the project yet.
     pub(in crate::core::runtime) fn in_one_commit_on_this_thread<T>(
         &self,
         edit: impl FnOnce() -> Result<T>,
@@ -444,7 +444,7 @@ impl LoadedProjectInThisRuntime {
         held.events_held.lock().clear();
     }
 
-    /// Hold this stream's one writer of the graph from synchronous code: at once when no
+    /// Hold this project's one writer of the graph from synchronous code: at once when no
     /// writer holds it, or else once the writer that does lets go, waited for on the engine's
     /// runtime.
     ///
@@ -460,11 +460,11 @@ impl LoadedProjectInThisRuntime {
         self.block_on_the_engines_tokio_runtime(async move { Ok(one_writer.lock_owned().await) })
     }
 
-    /// Hold this stream's one writer of the graph for `change`, so it waits for a batch of
+    /// Hold this project's one writer of the graph for `change`, so it waits for a batch of
     /// graph edits open on another thread to close or be taken back; refused on the thread
     /// that holds the batch, or inside graph edits held for one commit, which would wait for
     /// themselves. A stop notes it waits on an open graph edit, and stops waiting once the
-    /// stream's shutdown is forced: it takes the open edits back, so its teardown compiles,
+    /// project's shutdown is forced: it takes the open edits back, so its teardown compiles,
     /// and answers no writer held.
     pub(in crate::core::runtime) fn hold_the_one_writer_for_a_lifecycle_change(
         &self,
@@ -512,7 +512,7 @@ impl LoadedProjectInThisRuntime {
         }
     }
 
-    /// Open a batch of graph edits on this stream for one writer, once no other writer's are
+    /// Open a batch of graph edits on this project for one writer, once no other writer's are
     /// open on it: held for one commit until it closes, and taken back when it is dropped open.
     ///
     /// # Panics
@@ -545,7 +545,7 @@ impl LoadedProjectInThisRuntime {
     }
 }
 
-/// One writer's batch of graph edits on one loaded stream, holding the stream's other writers
+/// One writer's batch of graph edits on one loaded project, holding the project's other writers
 /// off until it closes or is dropped.
 #[must_use = "a batch of graph edits is closed, or taken back when it is dropped"]
 pub(crate) struct GraphEditBatchOfALoadedComp {

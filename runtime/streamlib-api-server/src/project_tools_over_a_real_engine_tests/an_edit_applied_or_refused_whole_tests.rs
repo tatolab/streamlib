@@ -219,7 +219,7 @@ async fn every_kind_of_edit_leaves_a_playing_comps_document_equal_to_its_running
 ///
 /// Mental-revert: making the unlock live only once the documents are written commits the
 /// unlocked nodes to `main`'s document, answers the transaction as applied, and holds it not live
-/// on the running stream.
+/// on the running project.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_unlock_the_running_graph_refuses_is_refused_whole() {
     input_value_test_node::register_the_input_value_test_node_once();

@@ -159,7 +159,7 @@ pub(crate) fn node_interpreter_describe_installed_modules_command(
     )
 }
 
-/// The command that runs the stream's node interpreter outside a project with `bootstrap_arguments`,
+/// The command that runs a project's node interpreter outside the project with `bootstrap_arguments`,
 /// as a describe or a cast runs it: holding a pipe on its standard input, its standard output
 /// and error read, and no per-node variable or descriptor beyond its standard streams.
 pub(crate) fn node_interpreter_out_of_project_command_with_arguments<'a>(
@@ -328,7 +328,7 @@ fn register_the_described_node_type(
 }
 
 /// Register the project's function node pool, whose helper evaluates each
-/// island no reader of it can evaluate, once the stream describes a function
+/// island no reader of it can evaluate, once the project describes a function
 /// node type; its ports are the ones each carried island adds to its node.
 fn register_the_function_node_pool_once(
     node_types_of_the_project: &NodeTypesOneProjectResolves,
@@ -578,8 +578,8 @@ pub(crate) fn run_the_node_interpreter_out_of_comp_reading_its_document<
         is_interrupted_by_the_host,
     );
     // Killed whether or not the leader already exited: nothing a run out of
-    // stream starts outlives it, and a descendant left holding its standard
-    // streams would hold the readers open.
+    // project starts outlives it, and a descendant left holding its standard
+    // projects would hold the readers open.
     let exit_status =
         kill_the_process_group_and_reap_its_leader(&mut child, format!("the {run_name}"));
     let quoted_standard_error = standard_error_tail_as_a_refusal_quotes_it(

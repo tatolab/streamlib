@@ -278,7 +278,7 @@ def RealTimePacedReporterSink(
     *,
     real_time_writes_from_upstream: InputPin[JsonMessagesInOrder],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
-    """Reports a run of the real-time writer's messages: stamps, writer stream and machine times."""
+    """Reports a run of the real-time writer's messages: stamps, writer project and machine times."""
 
     seen: "list[dict[str, object]]" = []
 

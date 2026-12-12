@@ -82,8 +82,8 @@ pub(super) fn each_operation_apart_from_where_it_applies(
     (requests, where_each_applies)
 }
 
-/// Each of `operations` to the stream asset its `stream` names, with the stream id of the
-/// stream it applies to, read from `listings`, one listing of the streams the runtime holds, as
+/// Each of `operations` to the comp asset its `stream` names, with the stream id of the
+/// project it applies to, read from `listings`, one listing of the projects the runtime holds, as
 /// [`ProjectsTheRuntimeHolds::the_comp_named`] reads it. A name that matches no project is
 /// refused with `comp_not_found` at its operation, naming the projects the runtime holds.
 pub(super) fn the_comp_each_operation_names(
@@ -280,7 +280,7 @@ impl<'listed> ProjectsTheRuntimeHolds<'listed> {
         })
     }
 
-    /// The stream `stream` names, as [`Self::the_comp_named`] finds it, with no comp; or else,
+    /// The project `project` names, as [`Self::the_comp_named`] finds it, with no comp; or else,
     /// for the asset of a comp an open project places at its top level, the project's asset and
     /// the id it runs under, with the comp.
     pub(crate) fn the_comp_or_the_comp_named(
@@ -304,9 +304,9 @@ impl<'listed> ProjectsTheRuntimeHolds<'listed> {
         the_location_of_the_project_listed_as(self.listings, project_id)
     }
 
-    /// The stream asset `stream` names and the stream id of the stream it applies to: a stream
-    /// id keeps the stream it names, and a stream asset's UUID takes the stream running it. The
-    /// words of why, naming the streams the runtime holds, when it matches none.
+    /// The comp asset `stream` names and the stream id of the stream it applies to: a stream
+    /// id keeps the project it names, and a comp asset's UUID takes the project running it. The
+    /// words of why, naming the projects the runtime holds, when it matches none.
     pub(crate) fn the_comp_named(
         &self,
         the_comp: &GraphEditComp,

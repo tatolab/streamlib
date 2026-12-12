@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Drain worker. Pops [`LogRecord`]s from a bounded MPMC queue, stamps each
-//! with the `runtime_id`, `stream` and `action` its route entry names and its
+//! with the `runtime_id`, `project` and `action` its route entry names and its
 //! `source`, and fans it out to an optional line-buffered pretty mirror on a
 //! standard stream and to the JSONL log of the project whose stream or stream
 //! action emitted it — for a record no project emitted, the runtime's own log

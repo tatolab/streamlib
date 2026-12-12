@@ -1,8 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A stream run over a `/mcp/stdio` connection outlives the connection and the local API, against
-//! an engine whose run loads an empty stream without starting it.
+//! A project run over a `/mcp/stdio` connection outlives the connection and the local API, against
+//! an engine whose run loads an empty project without starting it.
 
 use super::*;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
@@ -335,9 +335,9 @@ fn a_run_request_of_the_project_in(project_folder_name: &str) -> Value {
     json!({ "project_directory": format!("/home/someone/projects/{project_folder_name}") })
 }
 
-/// A stream run over a `/mcp/stdio` connection outlives it: dropping the
+/// A project run over a `/mcp/stdio` connection outlives it: dropping the
 /// connection — a killed CLI, a closed terminal, an MCP host quitting —
-/// unloads nothing, and a new connection lists the stream running.
+/// unloads nothing, and a new connection lists the project running.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stream_run_over_an_mcp_stdio_connection_outlives_it_and_lists_running() {
     let runtime = Arc::new(AnEngineWhoseRunLoadsAnEmptyProjectWithoutStartingIt::new());
@@ -376,7 +376,7 @@ async fn a_stream_run_over_an_mcp_stdio_connection_outlives_it_and_lists_running
 }
 
 /// Stopping the local API ends every upgraded connection and unloads no
-/// stream run over one.
+/// project run over one.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stream_run_over_an_mcp_stdio_connection_outlives_the_local_api_stopping() {
     let runtime = Arc::new(AnEngineWhoseRunLoadsAnEmptyProjectWithoutStartingIt::new());

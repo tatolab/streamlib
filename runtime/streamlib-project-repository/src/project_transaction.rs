@@ -208,7 +208,7 @@ pub enum ProjectAssetAction {
     /// Write a new comp asset's graph document at `path`, holding no node, shown as
     /// `display_name`.
     CreateComp { path: String, display_name: String },
-    /// Take a stream asset's graph document out of the project.
+    /// Take a comp asset's graph document out of the project.
     DeleteComp { comp_asset: Uuid },
     /// Show a comp asset under `display_name`, written in its graph document.
     SetCompDisplayName {

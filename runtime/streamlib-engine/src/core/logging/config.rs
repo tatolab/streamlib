@@ -149,8 +149,8 @@ impl StreamlibLoggingConfig {
 
     /// Full config for a long-lived runtime: the pretty mirror on stdout,
     /// with fd-level stdio interception on so raw `println!` / `printf`
-    /// output is mirrored flagged as intercepted. Each loaded stream's JSONL
-    /// file is opened as the stream loads.
+    /// output is mirrored flagged as intercepted. Each loaded project's JSONL
+    /// file is opened as the project loads.
     pub fn for_runtime(service_name: impl Into<String>) -> Self {
         Self {
             service_name: service_name.into(),

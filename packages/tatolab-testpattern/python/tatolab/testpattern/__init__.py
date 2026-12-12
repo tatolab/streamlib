@@ -45,7 +45,7 @@ _THIS_PACKAGE = "tatolab.testpattern"
 TEST_PATTERN_FRAME_COLOR = ColorInfo(primaries="bt709", transfer="srgb", range="full")
 
 LARGEST_TEST_PATTERN_FRAME_SIDE_PIXELS = 16_384
-"""The largest frame side the source renders: 16K, far past any frame a stream asks for."""
+"""The largest frame side the source renders: 16K, far past any frame a project asks for."""
 
 POTATO_SPRITE_PIXELS_PER_FRAME = 4
 """How far the potato travels along each axis per frame."""

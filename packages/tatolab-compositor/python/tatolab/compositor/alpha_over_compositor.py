@@ -4,7 +4,7 @@
 """`AlphaOverCompositor`: video layers stacked back to front, in premultiplied alpha, on the GPU.
 
 Its layers are a pin group that grows as it is wired and shrinks as its last layer is
-unwired, while the stream plays, each layer a picture with its place on the canvas and its
+unwired, while the project plays, each layer a picture with its place on the canvas and its
 opacity. Its kernels are a computed value of how many layers it holds, so a layer added or
 taken out builds them again off the frame thread, and a place or an opacity set builds
 nothing. Each arriving frame is copied by the engine into a texture this node owns, so a held
@@ -379,7 +379,7 @@ def AlphaOverCompositor(
     contributes its newest frame, held until a newer one arrives; a layer that has never sent a
     frame is left out. Frames are read as premultiplied RGBA. The canvas size and each layer's
     place and opacity are read at each composite, so a change shows from the next one on. A
-    layer added or taken out while the stream plays builds the kernels for the new count off the
+    layer added or taken out while the project plays builds the kernels for the new count off the
     frame thread, and composites keep the layers the last kernels were built for until then.
     """
     gpu = ctx.gpu_limited_access

@@ -26,7 +26,7 @@ pub enum DeliveryProfile {
     /// where a stale bag has no value once a fresher one exists.
     Newest,
     /// The consumer receives bags in publication order, evicting the oldest
-    /// under sustained overrun. Deeper ring. Sample streams — audio blocks,
+    /// under sustained overrun. Deeper ring. Sample projects — audio blocks,
     /// encoded frames — where order carries meaning.
     Ordered,
 }

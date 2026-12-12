@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use serde_json::{Map, Value};
 
-/// How often a control connection samples the drops, raises and link states of each stream graph
-/// it follows, and so the most often it is told one stream's changed.
+/// How often a control connection samples the drops, raises and link states of each project graph
+/// it follows, and so the most often it is told one project's changed.
 pub(crate) const COMP_GRAPH_DROPS_RAISES_AND_LINK_STATES_SAMPLED_EVERY: Duration =
     Duration::from_millis(500);
 
@@ -56,10 +56,10 @@ pub(crate) struct CompGraphDropsRaisesAndLinkStatesLastSampled {
 }
 
 impl CompGraphDropsRaisesAndLinkStatesLastSampled {
-    /// Keep `sampled_by_project` as the last sample, answering each stream whose sample differs
+    /// Keep `sampled_by_project` as the last sample, answering each project whose sample differs
     /// from the one before it or that is sampled for the first time, so a change made before a
-    /// stream's first sample still reaches the client. A stream whose graph did not export, `None`,
-    /// keeps its last sample; a stream left out is forgotten.
+    /// project's first sample still reaches the client. A project whose graph did not export, `None`,
+    /// keeps its last sample; a project left out is forgotten.
     pub(crate) fn projects_whose_sample_changed(
         &mut self,
         sampled_by_project: BTreeMap<String, Option<Value>>,
@@ -132,7 +132,7 @@ mod tests {
     /// every bag, does not.
     ///
     /// Mental-revert: sampling `written_bags_by_output_port` sends a change on every sample of a
-    /// running stream; leaving out any of the others leaves that value stale on a pushed client.
+    /// running project; leaving out any of the others leaves that value stale on a pushed client.
     #[test]
     fn a_drop_a_raise_contents_or_a_link_state_changes_the_sample_and_a_written_count_does_not() {
         let running = comp_graph(0, Value::Null, "wired");
@@ -172,8 +172,8 @@ mod tests {
         }
     }
 
-    /// A stream's first sample answers it, an unchanged one does not, a changed one does, a
-    /// graph that did not export keeps the sample before it, and a stream no longer sampled is
+    /// A project's first sample answers it, an unchanged one does not, a changed one does, a
+    /// graph that did not export keeps the sample before it, and a project no longer sampled is
     /// answered afresh when it comes back.
     ///
     /// Mental-revert: a first sample kept silently hides a raise that began between a client's

@@ -37,7 +37,7 @@ pub(super) struct WhatTheTransactionHasStaged<'transaction> {
         &'transaction SavedValueRetypesWorkedOutBeforeTheEdit,
 }
 
-/// A node, by the stream id, level and node name a transaction's action gives it.
+/// A node, by the project id, level and node name a transaction's action gives it.
 type NodeAnActionNames = (String, Vec<Uuid>, String);
 
 impl CompGraphTransactionExecutor<'_> {

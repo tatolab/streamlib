@@ -91,7 +91,7 @@ fn a_comp_is_an_asset_its_graph_document_names_and_it_moves_and_deletes_as_one_f
             referencing_documents,
             ..
         }) => assert_eq!(referencing_documents, ["comps/reader.comp.json"]),
-        other => panic!("expected the referenced stream to be kept, got {other:?}"),
+        other => panic!("expected the referenced project to be kept, got {other:?}"),
     }
     std::fs::remove_file(fixture.project_directory.join("comps/reader.comp.json")).unwrap();
 

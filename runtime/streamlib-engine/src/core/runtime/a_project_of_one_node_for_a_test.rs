@@ -65,7 +65,7 @@ pub fn a_playing_project_of_one_node(
     played
 }
 
-/// Start `stream` and wait until every node runs.
+/// Start `project` and wait until every node runs.
 pub fn start(project: &Arc<LoadedProjectInThisRuntime>) {
     project.start().expect("the project starts");
     project
@@ -82,7 +82,7 @@ pub fn on_the_tests_own_runtime<T>(operation: impl std::future::Future<Output = 
         .block_on(operation)
 }
 
-/// Set input `input` of `node` to `value` while `stream` plays.
+/// Set input `input` of `node` to `value` while `project` plays.
 pub fn set_the_input(project: &LoadedProjectInThisRuntime, node: Uuid, input: &str, value: Value) {
     on_the_tests_own_runtime(project.apply_a_comp_graph_operation_live(
         CompGraphOperation::SetNodeInputValue {

@@ -10,7 +10,7 @@ test's machine root, as a user at a terminal does: every verb with no runtime,
 `tatolab mcp` with a JSON-RPC client speaking over the verb's stdin and stdout.
 
 A started project needs a GPU context, so the tests that start one are
-`requires_gpu`; their streams are a test pattern into a Python node that reads
+`requires_gpu`; their projects are a test pattern into a Python node that reads
 its frames, so no camera and no display is needed.
 """
 
@@ -484,11 +484,11 @@ def test_an_agent_does_all_of_it_over_tatolab_mcp(
     assert listed_projects_by_id(local_api) == {
         alpha_project_id: alpha_running,
         bravo_project_id: bravo_running,
-    }, "an MCP host that ran a stream and exited leaves it running"
+    }, "an MCP host that ran a project and exited leaves it running"
     assert project_record_path(tatolabd.machine_directories, bravo_project_id).exists()
 
     # Run again over a connection whose host then crashes: the run replaces the
-    # recorded stream, and the killed verb leaves it running.
+    # recorded project, and the killed verb leaves it running.
     crashing_agent = start_mcp_session_over_the_verb()
     assert the_one_comp_of_the_project_action_once_done(
         crashing_agent, bravo_project, "reload_project"
@@ -503,7 +503,7 @@ def test_an_agent_does_all_of_it_over_tatolab_mcp(
     assert listed_projects_by_id(local_api) == {
         alpha_project_id: alpha_running,
         bravo_project_id: bravo_running,
-    }, "a killed MCP host leaves the stream it ran running"
+    }, "a killed MCP host leaves the project it ran running"
     assert project_record_path(tatolabd.machine_directories, bravo_project_id).exists()
 
     local_api.await_every_node_running(project=alpha_project_id, timeout=PROJECT_RUNNING_TIMEOUT_SECONDS)

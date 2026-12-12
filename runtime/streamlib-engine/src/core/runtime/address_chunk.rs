@@ -3,7 +3,7 @@
 
 //! The grammar every chunk of an address obeys.
 //!
-//! An address is `<machine>/<stream id>/<node>/<port>`, and a chunk is a name the
+//! An address is `<machine>/<project id>/<node>/<port>`, and a chunk is a name the
 //! exposed-name cast leaves as it is and does not refuse. Every other grammar
 //! that holds a chunk — a channel name's — defers here.
 

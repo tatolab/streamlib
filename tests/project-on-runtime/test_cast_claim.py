@@ -11,7 +11,7 @@ and the second is what keeps a dropped frame from pinning a slot.
 
 Proving it needs all the real parts at once — a producer whose pool actually
 cycles, a consumer one process away, and the surface-share service between
-them — so these start a `cast_claim_projects` stream on `tatolabd` against the
+them — so these start a `cast_claim_projects` project on `tatolabd` against the
 rig's camera (`camera_under_test`) and assert on the probe's own report. The
 A/B is the whole design: the two probes differ in one line, holding the
 `Texture` versus dropping it, and must reach opposite outcomes. Either one passing alone

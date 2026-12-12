@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""A connection on a running stream: a hub's connection output wired into a spoke's connection
+"""A connection on a running project: a hub's connection output wired into a spoke's connection
 field reaches the spoke as the hub, straight and through Set Variable and Get Variable."""
 
 import pytest

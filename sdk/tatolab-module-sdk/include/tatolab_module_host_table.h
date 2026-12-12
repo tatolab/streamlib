@@ -23,7 +23,7 @@
  * minor 4 adds, the host-memory write minor 5 adds, the lend by surface
  * id minor 6 adds and the shared native service leases and node failure
  * minor 7 adds and the host-memory read minor 9 adds. The virtual camera
- * verbs minor 8 adds, the stream-time conversion minor 10 adds and the
+ * verbs minor 8 adds, the project-time conversion minor 10 adds and the
  * described reads and writes minor 11 adds act in the helper itself; its lend
  * of a message's pooled frame and its slot of a pool texture reach the
  * surface-share service the helper already holds. The given-up groups minor
@@ -123,7 +123,7 @@ typedef ModuleHostTableStatus (*ModuleHostTableFunctionNodeEvaluateEntry)(const 
 #define MODULE_HOST_TABLE_STATUS_DEVICE_LIST_NOT_READ ((ModuleHostTableStatus)INT32_C(-5))
 
 /**
- * The timestamp a write passes to be stamped with its stream's clock now.
+ * The timestamp a write passes to be stamped with its project's clock now.
  */
 #define MODULE_HOST_TABLE_TIMESTAMP_NOW INT64_MIN
 
@@ -322,7 +322,7 @@ typedef struct ModuleHostTableSharedNativeServiceLease {
      */
     ModuleHostTableUtf8 endpoint_socket_path;
     /**
-     * The stream the lease was granted to, which the service keys the
+     * The project the lease was granted to, which the service keys the
      * node's state by.
      */
     ModuleHostTableUtf8 tenant_project_id;
@@ -895,10 +895,10 @@ typedef struct ModuleHostTable {
      */
     ModuleHostTableStatus (*surface_read_into_host_memory)(void *node_host, ModuleHostTableSurfaceHandle source, const ModuleHostTableHostMemoryPixelsToFill *host_memory_pixels_to_fill, ModuleHostTableErrorMessage *error_message);
     /**
-     * Minor 10: the time on the node's stream clock at `machine_instant_ns`,
+     * Minor 10: the time on the node's project clock at `machine_instant_ns`,
      * a reading of `ModuleHostTable.monotonic_now_ns`'s clock; the instant
-     * itself in a real-time stream, and the open step's time while the
-     * stream's clock steps.
+     * itself in a real-time project, and the open step's time while the
+     * project's clock steps.
      */
     int64_t (*project_time_ns_of_a_machine_instant)(void *node_host, int64_t machine_instant_ns);
     /**

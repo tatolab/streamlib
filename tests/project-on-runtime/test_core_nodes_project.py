@@ -6,9 +6,9 @@ and a project that holds no node of its own places Core Nodes' nodes and its Pro
 the copy the runtime unit carries.
 
 The project is loaded from a copy, since the runtime writes a project's
-`pyproject.toml` and `.venv`. Beside the streams it brings, the copy is given
+`pyproject.toml` and `.venv`. Beside the comps it brings, the copy is given
 one more: canvases into every image input of one of each shader node, so every
-shader compiles, binds and dispatches with no stream kept in the project for it.
+shader compiles, binds and dispatches with no comp kept in the project for it.
 """
 
 import importlib.util

@@ -13,7 +13,7 @@ requires-python = ">=3.12"
 dependencies = [
     "tatolab-sdk",
     # The audio nodes are modules: a fixture stream that captures or plays
-    # imports them from these distributions, as any stream would.
+    # imports them from these distributions, as any project would.
     "tatolab-microphone",
     "tatolab-speaker",
     # The compositor module's pixel tests run here, on this suite's runtime.
@@ -25,9 +25,9 @@ dependencies = [
     "tatolab-h265",
     # The Opus nodes the codec and wiring fixtures add.
     "tatolab-opus",
-    # The gateway nodes the relay fixture's streams send and read through.
+    # The gateway nodes the relay fixture's projects send and read through.
     "tatolab-moq",
-    # The test pattern most fixture streams start from.
+    # The test pattern most fixture projects start from.
     "tatolab-testpattern",
     # Numba compiles the function nodes the helper placement fixtures wire into a class's read.
     "numba>=0.61",
@@ -87,7 +87,7 @@ markers = [
     # A runtime's first stream start builds its GPU context on a Vulkan device.
     # On Linux CI that is the runtime unit's own software device.
     "requires_gpu: needs a Vulkan device",
-    # What a CI runner cannot give, from the closed list the stream suite's
+    # What a CI runner cannot give, from the closed list the project suite's
     # `test_platform_markers.py` pins. Deselected on the Linux lane with
     # `-m "not rig_only_capability"`; a test carrying it also carries `requires_gpu`.
     "rig_only_capability(reason): needs a capability only the rig has — Vulkan Video, DMA-BUF modifiers, CUDA, a camera or an audio device",

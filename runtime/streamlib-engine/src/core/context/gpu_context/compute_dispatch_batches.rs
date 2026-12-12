@@ -177,7 +177,7 @@ impl GpuContext {
     ///
     /// Each dispatch records through a batch descriptor set of its kernel that
     /// no running submission uses, waiting with nothing shared held when every
-    /// set is in flight, so two streams dispatching one kernel both have work
+    /// set is in flight, so two projects dispatching one kernel both have work
     /// on the GPU at once.
     ///
     /// One kernel may appear only once. A recording binds a kernel through one

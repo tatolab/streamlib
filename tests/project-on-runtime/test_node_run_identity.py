@@ -100,7 +100,7 @@ def test_the_same_class_in_an_importable_module_is_accepted(
         make_tatolab_project,
         run_project_on_tatolabd_with_no_vulkan_driver,
         {
-            "stream.py": IMPORTABLE_NODE_PROJECT_SOURCE,
+            "comps.py": IMPORTABLE_NODE_PROJECT_SOURCE,
             "zero_argument_process_node.py": ZERO_ARGUMENT_PROCESS_NODE_SOURCE,
         },
     )
@@ -115,11 +115,11 @@ def identity_under(
     make_tatolab_project: MakeTatolabProject,
     run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
 ) -> str:
-    """The identity the engine derived for the one class of a project whose `stream.py` adds
+    """The identity the engine derived for the one class of a project whose `comps.py` adds
     it."""
     project_directory = make_tatolab_project(
         {
-            "project.py": IDENTITY_STABILITY_PROJECT_SOURCE,
+            "comps.py": IDENTITY_STABILITY_PROJECT_SOURCE,
             "identity_stable_node.py": IDENTITY_STABLE_NODE_FILE.read_text(),
         },
     )

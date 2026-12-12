@@ -132,7 +132,7 @@ fn a_collapsed_selection_is_a_new_comp_placed_where_its_nodes_were() {
     assert_eq!(
         collapsed.groups().unwrap(),
         document.groups().unwrap(),
-        "the frame stays in the stream that collapsed its node"
+        "the frame stays in the project that collapsed its node"
     );
     let names: Vec<String> = collapsed
         .nodes()

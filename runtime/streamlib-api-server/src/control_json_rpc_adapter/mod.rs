@@ -62,7 +62,7 @@ const JSON_RPC_VERSION: &str = "2.0";
 /// How many answers and notifications one WebSocket may have waiting to be written.
 const CONTROL_WEBSOCKET_OUTGOING_MESSAGE_CAPACITY: usize = 256;
 
-/// How many stream graph and input value changes heard for one WebSocket may wait to become
+/// How many project graph and input value changes heard for one WebSocket may wait to become
 /// notifications; past it, its `PUBSUB` listeners wait, and their queues lose events.
 const CONTROL_WEBSOCKET_PROJECT_CHANGES_HEARD_CAPACITY: usize = 64;
 
@@ -158,7 +158,7 @@ async fn answer_the_control_json_rpc_websocket_upgrade(
 }
 
 /// Serve one WebSocket: answer each request as it completes, send each change of a subscribed
-/// project, stream graph and project action, and end once the client closes and every answer is
+/// project, project graph and project action, and end once the client closes and every answer is
 /// written, or the local API stops.
 async fn serve_control_json_rpc_over_a_websocket(
     dispatcher: ControlOperationDispatcher,
@@ -483,8 +483,8 @@ async fn send_a_notification<Notification: ControlNotification>(
 }
 
 /// Send each change heard in a followed comp's graph as a `graph_changed`
-/// notification, each followed stream whose drops, raises or link states changed since the last
-/// sample as one too, each input value change of a stream whose input values the connection
+/// notification, each followed project whose drops, raises or link states changed since the last
+/// sample as one too, each input value change of a project whose input values the connection
 /// follows as an `input_value_changed`, at most once each
 /// [`ONE_INPUT_VALUE_CHANGE_SENT_AT_MOST_EVERY`] for one input, and one of a comp whose graph
 /// alone it follows as `edited`, at most once each [`A_VALUE_CHANGE_TOLD_AS_EDITED_AT_MOST_EVERY`]
@@ -548,11 +548,11 @@ async fn send_comp_graph_and_action_changes_until_the_connection_ends(
                     &subscriptions,
                 )
                 .await;
-                for stream in drops_raises_and_link_states_last_sampled
+                for project in drops_raises_and_link_states_last_sampled
                     .projects_whose_sample_changed(sampled_by_project)
                 {
                     let changed = GraphChangedNotificationParams {
-                        project_id: stream,
+                        project_id: project,
                         change: GraphChangeKindOnTheWire::DropsRaisesOrLinkStatesChanged,
                         node: None,
                         node_state: None,
@@ -580,10 +580,10 @@ async fn send_comp_graph_and_action_changes_until_the_connection_ends(
                     }
                     Some(HeardOfAFollowedProject::InputValueChanged(input_value_change)) => {
                         let now = std::time::Instant::now();
-                        let stream = input_value_change.project_id.clone();
-                        if subscriptions.follows(&stream, WhatAConnectionFollowsOfAProject::InputValues) {
+                        let project = input_value_change.project_id.clone();
+                        if subscriptions.follows(&project, WhatAConnectionFollowsOfAProject::InputValues) {
                             let key = OneInputOfAProject {
-                                stream,
+                                project,
                                 node: input_value_change.node.clone(),
                                 input: input_value_change.input.clone(),
                                 member: input_value_change.member.clone(),
@@ -593,16 +593,16 @@ async fn send_comp_graph_and_action_changes_until_the_connection_ends(
                                 input_value_changes.heard(key, input_value_change, now),
                             )
                             .await
-                        } else if subscriptions.follows(&stream, WhatAConnectionFollowsOfAProject::Graph) {
+                        } else if subscriptions.follows(&project, WhatAConnectionFollowsOfAProject::Graph) {
                             let edited = GraphChangedNotificationParams {
-                                project_id: stream.clone(),
+                                project_id: project.clone(),
                                 change: GraphChangeKindOnTheWire::Edited,
                                 node: None,
                                 node_state: None,
                             };
                             send_each_notification::<GraphChanged>(
                                 &outgoing_message_sender,
-                                value_changes_told_as_edited.heard(stream, edited, now),
+                                value_changes_told_as_edited.heard(project, edited, now),
                             )
                             .await
                         } else {
@@ -653,9 +653,9 @@ async fn send_comp_graph_and_action_changes_until_the_connection_ends(
                 else {
                     return;
                 };
-                for stream in projects_whose_load_changed {
+                for project in projects_whose_load_changed {
                     let missed = GraphChangedNotificationParams {
-                        project_id: stream,
+                        project_id: project,
                         change: GraphChangeKindOnTheWire::Missed,
                         node: None,
                         node_state: None,
@@ -677,7 +677,7 @@ async fn send_comp_graph_and_action_changes_until_the_connection_ends(
 /// by name, and the member, by name, when it is a bundle input's.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct OneInputOfAProject {
-    stream: String,
+    project: String,
     node: String,
     input: String,
     member: Option<String>,
@@ -698,9 +698,9 @@ async fn the_drops_raises_and_link_states_of_each_followed_project(
     subscriptions: &ControlSubscriptionsOfOneConnection,
 ) -> BTreeMap<String, Option<Value>> {
     let mut sampled_by_project = BTreeMap::new();
-    for stream in subscriptions.every_followed_comp_graph_loaded_now() {
+    for project in subscriptions.every_followed_comp_graph_loaded_now() {
         let Ok(runtime_operations) = operations_on_the_loaded_projects
-            .runtime_operations_of_the_project_a_call_names(&stream)
+            .runtime_operations_of_the_project_a_call_names(&project)
         else {
             continue;
         };
@@ -711,13 +711,13 @@ async fn the_drops_raises_and_link_states_of_each_followed_project(
             Err(not_exported) => {
                 tracing::debug!(
                     %not_exported,
-                    stream,
-                    "a followed stream's graph did not export for its drops, raises and link states"
+                    project,
+                    "a followed project's graph did not export for its drops, raises and link states"
                 );
                 None
             }
         };
-        sampled_by_project.insert(stream, sampled);
+        sampled_by_project.insert(project, sampled);
     }
     sampled_by_project
 }

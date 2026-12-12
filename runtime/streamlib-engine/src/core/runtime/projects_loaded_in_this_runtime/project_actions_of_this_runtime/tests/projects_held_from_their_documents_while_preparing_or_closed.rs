@@ -30,7 +30,7 @@ fn a_comp_whose_project_is_preparing_is_held_from_its_document_alone_and_loads_t
 
     let loaded_projects = runner
         .the_projects_to_read_or_edit(std::slice::from_ref(&camera))
-        .expect("a stream preparing is held from its document alone");
+        .expect("a project preparing is held from its document alone");
     let graph = loaded_projects
         .runtime_operations_of(&camera)
         .and_then(|held_alone| held_alone.to_json())
@@ -85,7 +85,7 @@ fn a_load_waits_for_an_edit_made_through_a_comp_held_from_its_document() {
 
     let projects_being_edited = runner
         .the_projects_to_read_or_edit(std::slice::from_ref(&camera))
-        .expect("a stream preparing is held from its document alone");
+        .expect("a project preparing is held from its document alone");
     std::fs::write(&gate, "").unwrap();
     the_project_action_once(&runner, &queued.action_id, |action| {
         action.step == Some(ProjectLifecycleActionStep::Starting)
@@ -165,7 +165,7 @@ fn a_comp_of_a_closed_project_is_held_from_its_document_alone() {
 
     let loaded_projects = runner
         .the_projects_to_read_or_edit(std::slice::from_ref(&camera))
-        .expect("a stream of a closed project is held from its document alone");
+        .expect("a project of a closed project is held from its document alone");
     let graph = loaded_projects
         .runtime_operations_of(&camera)
         .and_then(|held_alone| held_alone.to_json())
@@ -204,7 +204,7 @@ fn the_node_catalog_of_a_comp_of_a_closed_project_lists_the_native_types_reading
     a_project_opened_on(&runner, &project);
     let catalog_while_loaded = runner
         .node_catalog_of_the_comp_a_call_names(&camera)
-        .expect("a loaded stream's catalog answers");
+        .expect("a loaded project's catalog answers");
     let queued = runner
         .close_project(project.path())
         .expect("a close of an open project is queued");
@@ -212,7 +212,7 @@ fn the_node_catalog_of_a_comp_of_a_closed_project_lists_the_native_types_reading
 
     let catalog_while_closed = runner
         .node_catalog_of_the_comp_a_call_names(&camera)
-        .expect("a stream of a closed project still answers its node catalog");
+        .expect("a project of a closed project still answers its node catalog");
 
     let types_of = |catalog: &[NodeDescriptor]| -> BTreeSet<String> {
         catalog

@@ -64,7 +64,7 @@ fn a_held_project_time_is_listed_and_kept_across_the_runtimes_restart_until_rele
 
     runner
         .set_project_time_held(&camera, true)
-        .expect("a loaded stream's time is held");
+        .expect("an open project's time is held");
 
     assert!(the_clock_of(&runner).is_held());
     let listed = runner.list_open_projects();
@@ -82,7 +82,7 @@ fn a_held_project_time_is_listed_and_kept_across_the_runtimes_restart_until_rele
 
     restarted
         .set_project_time_held(&camera, false)
-        .expect("a held stream's time is released");
+        .expect("a held project's time is released");
     assert!(!the_clock_of(&restarted).is_held());
     assert!(!restarted.list_open_projects()[0].project_time_held);
     assert!(!the_record_of(state_directory.path(), &camera).project_time_held);
@@ -113,7 +113,7 @@ fn holds_and_releases_made_at_once_leave_the_record_and_the_clock_agreeing() {
                 for change in 0..25 {
                     runner
                         .set_project_time_held(&camera, (changer + change) % 2 == 0)
-                        .expect("a loaded stream's time is held or released");
+                        .expect("an open project's time is held or released");
                 }
             })
         })

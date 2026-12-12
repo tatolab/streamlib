@@ -32,7 +32,7 @@ enum AStartAgain {
 }
 
 impl Runner {
-    /// Hold `stream`, whose start was refused as `refused_as`, loaded with its graph kept to read
+    /// Hold `project`, whose start was refused as `refused_as`, loaded with its graph kept to read
     /// and edit, and, when the runtime makes such a start again, start it again by itself: after
     /// waits that double, and at once on each edit of it, from the graph it holds then. Unloaded
     /// instead while the machine shuts down, or when its graph is not put back.
@@ -64,8 +64,8 @@ impl Runner {
         ));
     }
 
-    /// Start `stream` again, its start refused, unless nothing is left to start: it is the
-    /// stream of its id this runtime holds, held from its document, and its record says the runtime starts
+    /// Start `project` again, its start refused, unless nothing is left to start: it is the
+    /// project of its id this runtime holds, held from its document, and its record says the runtime starts
     /// it again by itself. A start that lands forgets the refused start on its record; one
     /// refused again holds the project as its first refusal did and records the new refusal.
     fn start_again_a_project_whose_start_was_refused(
@@ -153,7 +153,7 @@ impl Runner {
     }
 }
 
-/// Start the stream `stream` again, its start refused, on `runner`, until a start lands or
+/// Start the project `project` again, its start refused, on `runner`, until a start lands or
 /// nothing is left to start: once each wait — one second at first, doubling to thirty — has
 /// passed since the last timed start, and at once on each edit `edits` hears. Each start runs off
 /// the async workers, and the runner is held only while one runs, so it is never let go on them.
@@ -221,7 +221,7 @@ struct EditsOfOneProjectFromNowOn {
 }
 
 impl EditsOfOneProjectFromNowOn {
-    /// The edits of the stream `stream` announced from now on.
+    /// The edits of the project `project` announced from now on.
     fn of(project: &LoadedProjectIdentity) -> Result<Self> {
         let an_edit_landed = Arc::new(Notify::new());
         let subscription: Arc<parking_lot::Mutex<dyn EventListener>> =
@@ -235,8 +235,8 @@ impl EditsOfOneProjectFromNowOn {
         })
     }
 
-    /// The edits of `stream` announced from now on, or none ever when they cannot be heard, the
-    /// stream then started again only after its waits.
+    /// The edits of `project` announced from now on, or none ever when they cannot be heard, the
+    /// project then started again only after its waits.
     fn of_or_never(project: &LoadedProjectInThisRuntime) -> Self {
         Self::of(project.loaded_project_identity()).unwrap_or_else(|not_heard| {
             project.log_route().run_entered(|| {

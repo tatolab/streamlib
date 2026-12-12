@@ -18,7 +18,7 @@
 #
 # Exit status is the verdict, stdout is the report JSON and nothing else, so a
 # caller can pipe it. Progress goes to stderr. The fixture starts the runtime
-# unit's `tatolabd` and loads the stream into it as a project of its own with
+# unit's `tatolabd` and opens the project in it with
 # `tatolab open --dir` (see fixture_runtime_unit.sh), so it refuses to run while
 # another runtime holds the machine.
 set -uo pipefail
@@ -65,12 +65,12 @@ PROJECT_DIR="$OUTPUT_DIR/opus-roundtrip"
 # capture settings are in its environment as well as the runtime's.
 if ! STREAMLIB_CAPTURED_WAVEFORM="$CAPTURED_WAVEFORM" \
     STREAMLIB_CAPTURED_WAVEFORM_SECONDS="$RECORD_SECONDS" \
-        write_a_one_comp_fixture_project "$PROJECT_DIR" "$HERE/opus_roundtrip_stream.py" \
+        write_a_one_comp_fixture_project "$PROJECT_DIR" "$HERE/opus_roundtrip_comp.py" \
             known_signal_through_opus_and_back opus_roundtrip_fixture "$FIXTURE_VENV_DIRECTORY"; then
     echo "ERROR: the Opus round-trip graph could not be built" >&2
     exit 1
 fi
-# The runtime's output — the engine's log mirror, the stream's records among
+# The runtime's output — the engine's log mirror, the project's records among
 # it — with `tatolab open`'s beside it.
 NODE_LOG="$OUTPUT_DIR/node.log"
 PROJECT_RUN_LOG="$OUTPUT_DIR/project_run.log"
@@ -78,7 +78,7 @@ PROJECT_RUN_LOG="$OUTPUT_DIR/project_run.log"
 # Installed before the runtime starts and idempotent — a removal with nothing
 # loaded does nothing. A strand here costs a live engine holding a GPU context
 # and an iceoryx2 node, which contaminates every later run on the same rig; the
-# project's removal unloads its stream, the runtime then takes SIGINT, and each
+# project's removal unloads it, the runtime then takes SIGINT, and each
 # wait is bounded so a stop that hangs cannot hold the script open.
 stop_and_wait_for_the_project_and_the_runtime() {
     remove_the_fixture_projects
@@ -90,7 +90,7 @@ trap stop_and_wait_for_the_project_and_the_runtime EXIT
 trap 'exit 130' INT TERM
 
 echo "starting the runtime" >&2
-# The recorder runs in its own helper process, and a stream takes no argv, so
+# The recorder runs in its own helper process, and a graph generator takes no argv, so
 # where it writes and how much it records travel in the runtime's environment,
 # which every node interpreter inherits.
 if ! STREAMLIB_CAPTURED_WAVEFORM="$CAPTURED_WAVEFORM" \
@@ -99,19 +99,19 @@ if ! STREAMLIB_CAPTURED_WAVEFORM="$CAPTURED_WAVEFORM" \
     echo "ERROR: the fixture could not start its runtime" >&2
     exit 1
 fi
-echo "loading the Opus round-trip stream" >&2
-# Addressed by the stream id the runtime gives it, so another stream declaring
+echo "loading the Opus round-trip project" >&2
+# Addressed by the project id the runtime gives it, so another project declaring
 # an OpusDecoder of its own is never the one measured. Polled rather than
 # slept: the engine brings up a GPU context and an iceoryx2 node, and a fixed
 # sleep is either flaky or slow.
 if ! start_the_fixture_project "$PROJECT_DIR" "$PROJECT_RUN_LOG"; then
-    echo "ERROR: the round-trip stream never ran — it never answered over the local API socket with every node Running" >&2
+    echo "ERROR: the round-trip project never ran — it never answered over the local API socket with every node Running" >&2
     tail -40 "$PROJECT_RUN_LOG" >&2
     tail -40 "$NODE_LOG" >&2
     exit 1
 fi
 PROJECT_ID="$FIXTURE_PROJECT_ID"
-echo "the Opus round-trip stream runs as $PROJECT_ID" >&2
+echo "the Opus round-trip project runs as $PROJECT_ID" >&2
 
 # A bag either block refused, by name rather than left to show up as silence —
 # silence is also what a stalled graph looks like and the two need different
@@ -141,7 +141,7 @@ for _ in $(seq 120); do
         break
     fi
     if ! the_project_is_loaded "$PROJECT_ID"; then
-        echo "ERROR: the round-trip stream was unloaded before writing its capture" >&2
+        echo "ERROR: the round-trip project was unloaded before writing its capture" >&2
         tail -40 "$NODE_LOG" >&2
         exit 1
     fi

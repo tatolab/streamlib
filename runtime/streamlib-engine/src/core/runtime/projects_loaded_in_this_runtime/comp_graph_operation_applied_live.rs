@@ -264,7 +264,7 @@ impl LoadedProjectInThisRuntime {
     /// Reconcile the live graph to `graph_document`, its graph document as an edit staged it,
     /// or, with none, to itself as drawn, so each comp fragment places the comp it
     /// references as `comp_documents_an_edit_staged` holds it when an edit staged it, and
-    /// otherwise as that stream's document, or its import's, is on disk now.
+    /// otherwise as that comp's document, or its import's, is on disk now.
     pub(crate) async fn reconcile_the_live_graph_to_the_comps_an_edit_staged(
         &self,
         graph_document: Option<serde_json::Value>,
@@ -507,7 +507,7 @@ impl LoadedProjectInThisRuntime {
         })
     }
 
-    /// The name the node `node` was given, or its UUID when the stream holds no such node.
+    /// The name the node `node` was given, or its UUID when the comp holds no such node.
     fn the_name_of_the_node(&self, node: Uuid) -> String {
         self.compiler.scope_reading(|graph| {
             graph
@@ -797,7 +797,7 @@ impl LoadedProjectInThisRuntime {
     }
 }
 
-/// Whether `node`, a node of a graph document, runs as no node of its own: a fragment, a stream
+/// Whether `node`, a node of a graph document, runs as no node of its own: a fragment, a comp
 /// fragment, or a `GraphInput` or `GraphOutput` choosing no pin type.
 pub(in crate::core::runtime) fn runs_as_no_node_of_its_own(node: &CompGraphDocumentNode) -> bool {
     node.fragment.is_some()

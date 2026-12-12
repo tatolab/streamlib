@@ -3,7 +3,7 @@
 
 //! A node written as one function that counts each setup and teardown it runs, records each
 //! `level` it reads, and holds a [`StubExclusiveDevice`] from its setup to its teardown, one
-//! device and one count for each stream it runs in.
+//! device and one count for each project it runs in.
 
 use std::collections::BTreeMap;
 
@@ -19,8 +19,8 @@ use super::*;
 /// The Float input of [`NodeCountingItsBuilds`] a test sets while the project plays.
 pub(super) const THE_COUNTING_NODES_LEVEL: &str = "level";
 
-/// The setups and teardowns [`NodeCountingItsBuilds`] ran in one stream, the last `level` it
-/// read, and that stream's device.
+/// The setups and teardowns [`NodeCountingItsBuilds`] ran in one project, the last `level` it
+/// read, and that project's device.
 #[derive(Debug, Default)]
 pub(super) struct BuildsCountedInOneProject {
     setups: usize,
@@ -47,7 +47,7 @@ impl BuildsCountedInOneProject {
     }
 }
 
-/// What each stream's [`NodeCountingItsBuilds`] ran, by stream id.
+/// What each project's [`NodeCountingItsBuilds`] ran, by project id.
 static BUILDS_COUNTED_BY_PROJECT: Mutex<BTreeMap<String, BuildsCountedInOneProject>> =
     Mutex::new(BTreeMap::new());
 
@@ -76,7 +76,7 @@ pub(super) fn the_builds_counted_in<T>(
     )
 }
 
-/// What a [`NodeCountingItsBuilds`] holds from its setup to its teardown: its stream's stub
+/// What a [`NodeCountingItsBuilds`] holds from its setup to its teardown: its project's stub
 /// exclusive device, counting the teardown as it drops.
 struct HeldFromSetupToTeardown {
     project_id: String,
@@ -91,7 +91,7 @@ impl Drop for HeldFromSetupToTeardown {
 
 /// A native node written as one function reading its Float `level` input, that counts each run
 /// of its body as a setup and each drop of what its body made as a teardown, and holds its
-/// stream's stub exclusive device open from one to the other.
+/// project's stub exclusive device open from one to the other.
 #[streamlib::sdk::node(
     execution = continuous(interval_ms = 5),
     input("level", delivery_profile = "newest", pin_type = Float),

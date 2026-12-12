@@ -119,9 +119,9 @@ impl ProjectFailureKind {
 pub struct ProjectRecord {
     /// [`PROJECT_RECORD_SCHEMA_VERSION`] for a record this runtime wrote.
     pub schema_version: u32,
-    /// The stream id it was first recorded under, which its file is named after.
+    /// The project id it was first recorded under, which its file is named after.
     pub project_id: String,
-    /// Its project and stream asset, and where the project sat at its last load.
+    /// Its project and comp asset, and where the project sat at its last load.
     pub location: ProjectLocation,
     /// The project's venv interpreter, as it was spelled at the load.
     pub interpreter: PathBuf,
@@ -191,7 +191,7 @@ impl ProjectRecord {
         }
     }
 
-    /// Record the stream failed as `kind`, in the runtime's `words`.
+    /// Record the project failed as `kind`, in the runtime's `words`.
     pub fn fail_as(&mut self, kind: ProjectFailureKind, words: String) {
         self.failed_because = Some(words);
         self.failed_as = Some(kind);
@@ -677,7 +677,7 @@ fn is_a_project_record_file_name(path: &Path) -> bool {
         .is_some_and(|extension| extension == PROJECT_RECORD_FILE_EXTENSION)
 }
 
-/// Take off `record_fields` what an earlier runtime recorded of a stream paused, stopped or
+/// Take off `record_fields` what an earlier runtime recorded of a project paused, stopped or
 /// refused a start of no kind of its own, so the record reads back running: the retired playback
 /// fields, each pending stop, and a failure of the retired kind with its words.
 fn forget_what_an_earlier_runtime_recorded_that_this_one_does_not(

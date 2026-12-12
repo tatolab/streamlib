@@ -258,7 +258,7 @@ mod against_an_isolated_machine {
         );
         assert_eq!(
             piped.stdout, answer_owed_once_stdin_ended,
-            "the stream was half-closed, so the runtime answered what it owed"
+            "the project was half-closed, so the runtime answered what it owed"
         );
     }
 

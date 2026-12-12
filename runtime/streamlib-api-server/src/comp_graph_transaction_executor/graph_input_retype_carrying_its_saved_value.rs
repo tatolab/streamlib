@@ -80,7 +80,7 @@ pub(super) struct SavedValueRetypesWorkedOutBeforeTheEdit {
 }
 
 impl SavedValueRetypesWorkedOutBeforeTheEdit {
-    /// What became of the retype of `node` in the stream asset `stream` carrying `carried`, if
+    /// What became of the retype of `node` in the comp asset `project` carrying `carried`, if
     /// one carrying the same was worked out.
     fn of(
         &self,

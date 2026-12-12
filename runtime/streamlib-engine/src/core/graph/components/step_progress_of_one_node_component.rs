@@ -89,7 +89,7 @@ impl StepProgressOfOneNode {
     }
 
     /// Whether this node runs its own callbacks inside the step barrier, so
-    /// its stream's clock never steps.
+    /// its project's clock never steps.
     pub fn paces_its_own_callbacks(&self) -> bool {
         self.paces_its_own_callbacks.load(Ordering::Acquire)
     }

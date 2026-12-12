@@ -481,10 +481,10 @@ def ReportsEachBatchOfCountsItReadInOrderAsTheSecondReader(
     return each_frame
 
 
-#: The stream milliseconds between the steps of the stepped LFO stream.
+#: The project milliseconds between the steps of the stepped LFO project.
 STEPPED_LFO_STEP_MS = 100
 
-#: Steps of the stepped LFO stream a sink reads before it reports them.
+#: Steps of the stepped LFO project a sink reads before it reports them.
 STEPPED_LFO_STEPS_REPORTED = 12
 
 

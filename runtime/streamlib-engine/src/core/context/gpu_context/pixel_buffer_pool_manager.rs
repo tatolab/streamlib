@@ -437,7 +437,7 @@ impl PixelBufferPoolManager {
         slot_due_to_be_freed
     }
 
-    /// Flag every slot of the shared rings `stream` last acquired to be freed
+    /// Flag every slot of the shared rings `project` last acquired to be freed
     /// as soon as it is unheld, answering their pool slot keys — what a
     /// helper's checkout lease on any of them names.
     pub(in crate::core::context) fn flag_every_slot_the_project_last_acquired(

@@ -302,7 +302,7 @@ fn a_replace_whose_record_is_not_written_leaves_the_running_project_as_it_was() 
     assert!(refusal.contains("was not written"), "{refusal}");
     let running = runner
         .loaded_project_of_the_id(&camera)
-        .expect("the running stream stays loaded");
+        .expect("the running project stays loaded");
     assert_eq!(
         running.project_tag(),
         first_project_tag,

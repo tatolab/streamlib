@@ -3,7 +3,7 @@
 
 """An input of a Python node set through `transact` while its project plays restarts nothing:
 the probe reads the new value in the process it set up in, ran its setup once and no teardown,
-took its stub exclusive device, a file lock, once and was never refused it, the stream still
+took its stub exclusive device, a file lock, once and was never refused it, the project still
 runs healthy, and its graph document equals its running graph. A node written as one function
 rebuilds, in the same process, only the computed value that read the input, closes the value it
 replaced, and closes the last one when its comp stops.

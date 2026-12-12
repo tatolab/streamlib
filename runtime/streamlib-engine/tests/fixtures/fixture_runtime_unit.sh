@@ -4,8 +4,8 @@
 #
 # Sourced by the fixture drivers: the runtime unit a fixture project runs on,
 # the venv its graph is built in, the runtime a fixture starts and stops itself, the
-# runtime unit's `tatolab` verbs that load and observe a stream, the stream runs
-# a driver starts and stops, the `moq-relay` a stream's gateway nodes send to,
+# runtime unit's `tatolab` verbs that open and observe a project, the project runs
+# a driver starts and stops, the `moq-relay` a project's gateway nodes send to,
 # and `tatolab-read-track`, which reads a track there as any user reads it, with
 # the decode of what it wrote.
 #
@@ -24,8 +24,8 @@
 # loopback HTTP takes the test port below, so it runs beside the machine's
 # runtime without touching it. The devices are the machine's
 # either way: an exclusive one (a camera, a microphone, a speaker) still takes
-# one run at a time. It writes each stream it runs as a project
-# of one project, loads it with `tatolab open --dir`, addresses it by the project
+# one run at a time. It writes each graph it runs as a project
+# of one comp, loads it with `tatolab open --dir`, addresses it by the project
 # id the runtime gives it, and removes the project and then stops the runtime.
 #
 # The fixture venv is `<this directory>/.venv`, which a fixture project's
@@ -124,7 +124,7 @@ sys.exit(0 if importlib.util.find_spec("tatolab.runtime") is not None else 1)
 
 # Builds the microphone and speaker modules from this checkout into the fixture
 # venv when it cannot import them, exiting 1 when they do not build. A fixture
-# stream that captures or plays imports them, as any stream would.
+# project that captures or plays imports them, as any project would.
 require_the_audio_modules_in_the_fixture_venv() {
     if "$FIXTURE_PYTHON" -c 'import tatolab.microphone, tatolab.speaker' >/dev/null 2>&1; then
         return 0
@@ -140,8 +140,8 @@ require_the_audio_modules_in_the_fixture_venv() {
 
 # Builds the H.264, H.265, test-pattern and MoQ gateway modules from this
 # checkout into the fixture venv when it cannot import them, exiting 1 when they
-# do not build. A fixture stream that encodes, decodes or sends video imports
-# them, as any stream would.
+# do not build. A fixture project that encodes, decodes or sends video imports
+# them, as any project would.
 require_the_codec_modules_in_the_fixture_venv() {
     if "$FIXTURE_PYTHON" -c 'import tatolab.h264, tatolab.h265, tatolab.testpattern, tatolab.moq' >/dev/null 2>&1; then
         return 0
@@ -162,7 +162,7 @@ tatolab_observation_verb() {
     "$TATOLAB_EXECUTABLE" "$@"
 }
 
-# The relay a fixture stream's `MoqGateway` dials and `tatolab-read-track`
+# The relay a fixture project's `MoqGateway` dials and `tatolab-read-track`
 # reads at: a `moq-relay` of the version `packages/tatolab-moq` tests against,
 # built into the workspace's `target/`, which the fixture starts on loopback,
 # open to anonymous publish and subscribe, its QUIC and its certificate's
@@ -276,7 +276,7 @@ read_the_track_at_the_fixture_relay() {
 # Whether a runtime answers at the local API socket the fixture's `tatolab`
 # reaches now: this user's, or the current test machine root's.
 a_runtime_answers_at_the_local_api_socket() {
-    "$TATOLAB_EXECUTABLE" streams >/dev/null 2>&1
+    "$TATOLAB_EXECUTABLE" projects >/dev/null 2>&1
 }
 
 # Returns 1, saying so, when a runtime already answers at this user's local
@@ -289,7 +289,7 @@ refuse_while_a_runtime_answers_at_the_local_api_socket() {
     if a_runtime_answers_at_the_local_api_socket; then
         echo "REFUSED: a runtime already answers at this user's local API socket; stop it" \
             "(Ctrl-C in its terminal) and run the fixture again — a fixture starts its own:" >&2
-        "$TATOLAB_EXECUTABLE" streams >&2 || true
+        "$TATOLAB_EXECUTABLE" projects >&2 || true
         return 1
     fi
 }
@@ -437,11 +437,11 @@ the_fixture_runtime_stopped_cleanly() {
     return 1
 }
 
-# Whether `graph --comp <comp id>` answers with every node `Running`: a
+# Whether `graph --project <project id>` answers with every node `Running`: a
 # project answers from its load, while its nodes are still `Pending`, and runs
 # only once it has started.
 the_project_is_running() {
-    "$TATOLAB_EXECUTABLE" graph --stream "$1" 2>/dev/null | "$FIXTURE_PYTHON" -c '
+    "$TATOLAB_EXECUTABLE" graph --project "$1" 2>/dev/null | "$FIXTURE_PYTHON" -c '
 import json, sys
 try:
     comp_graph = json.load(sys.stdin)
@@ -467,7 +467,7 @@ wait_until_the_project_is_running() {
     return 1
 }
 
-# Whether the runtime holds <comp id> loaded: its machine-wide graph names it.
+# Whether the runtime holds <project id> loaded: its machine-wide graph names it.
 the_project_is_loaded() {
     "$TATOLAB_EXECUTABLE" graph 2>/dev/null | "$FIXTURE_PYTHON" -c '
 import json, sys
@@ -476,39 +476,39 @@ try:
 except ValueError:
     sys.exit(1)
 sys.exit(0 if any(
-    loaded_project.get("stream") == sys.argv[1]
-    for loaded_project in machine_wide_graph.get("streams", [])
+    loaded_project.get("project_id") == sys.argv[1]
+    for loaded_project in machine_wide_graph.get("projects", [])
 ) else 1)
 ' "$1"
 }
 
-# Prints the name of the one stream the runtime at the local API socket holds,
+# Prints the id of the one project the runtime at the local API socket holds,
 # read off its machine-wide graph; fails unless it holds exactly one.
-name_of_the_sole_project_the_runtime_holds() {
+id_of_the_sole_project_the_runtime_holds() {
     "$TATOLAB_EXECUTABLE" graph 2>/dev/null | "$FIXTURE_PYTHON" -c '
 import json, sys
 try:
     machine_wide_graph = json.load(sys.stdin)
 except ValueError:
     sys.exit(1)
-streams = machine_wide_graph.get("streams", [])
-if len(streams) != 1 or not streams[0].get("stream"):
+projects = machine_wide_graph.get("projects", [])
+if len(projects) != 1 or not projects[0].get("project_id"):
     sys.exit(1)
-print(streams[0]["stream"])
+print(projects[0]["project_id"])
 '
 }
 
 # Polls until the runtime a Rust rig serves holds exactly one project and that
 # project is running, while <rig pid> lives, for up to <seconds> (default 30),
-# and prints that project's name. Returns 1 when the pid ends or the budget runs
+# and prints that project's id. Returns 1 when the pid ends or the budget runs
 # out first.
-name_of_the_project_a_rig_serves_once_it_runs() {
-    local rig_pid="$1" answer_budget_seconds="${2:-30}" served_comp_name
+id_of_the_project_a_rig_serves_once_it_runs() {
+    local rig_pid="$1" answer_budget_seconds="${2:-30}" served_project_id
     for _ in $(seq 1 $(( answer_budget_seconds * 2 ))); do
         kill -0 "$rig_pid" 2>/dev/null || return 1
-        if served_comp_name="$(name_of_the_sole_project_the_runtime_holds)" \
-            && the_project_is_running "$served_comp_name"; then
-            printf '%s\n' "$served_comp_name"
+        if served_project_id="$(id_of_the_sole_project_the_runtime_holds)" \
+            && the_project_is_running "$served_project_id"; then
+            printf '%s\n' "$served_project_id"
             return 0
         fi
         sleep 0.5
@@ -570,7 +570,7 @@ lines = [
 ' "$project_directory" "${carried_wheels[@]}"
 }
 
-# Writes at <project directory> a project of one project, the way a user's
+# Writes at <project directory> a project of one comp, the way a user's
 # project is laid out: a `tatolab-project.json` naming the project after its
 # folder; `comps/<comp name>.comp.json`, the graph the `@graph_generator`
 # <graph function> of <module file> builds, run in <venv directory>'s Python
@@ -620,35 +620,26 @@ def nodes_holding_a_uuid_each(level, asset_namespace, path_of_names):
 comp_asset = uuid.uuid4()
 project_file = {"project": str(uuid.uuid4()), "name": project_directory.name, "dependencies": []}
 (project_directory / "tatolab-project.json").write_text(json.dumps(project_file, indent=2))
-graph_documents_directory = project_directory / "projects"
+graph_documents_directory = project_directory / "comps"
 graph_documents_directory.mkdir(exist_ok=True)
 graph_document = {
     "asset": str(comp_asset),
     **nodes_holding_a_uuid_each(graph, comp_asset, ""),
-    "stream": comp_name,
 }
 (graph_documents_directory / (comp_name + ".comp.json")).write_text(
     json.dumps(graph_document, indent=2, allow_nan=False))
 ' "$module_directory" "$module_name" "$graph_function" "$project_directory" "$comp_name"
 }
 
-# Prints the comp asset UUID the one graph document of the project at
-# <project directory> holds.
-comp_asset_of_the_fixture_project() {
-    "$FIXTURE_PYTHON" -c '
-import json, pathlib, sys
-graph_documents = list((pathlib.Path(sys.argv[1]) / "projects").glob("*.comp.json"))
-if len(graph_documents) != 1:
-    sys.exit(f"{sys.argv[1]} holds {len(graph_documents)} graph documents, not one")
-print(json.loads(graph_documents[0].read_text())["asset"])
-' "$1"
-}
-
-# Prints the comp id the runtime gave the comp asset <comp asset>, read
-# off the ID and ASSET columns of `tatolab comps`; fails when it lists none.
-project_id_the_runtime_gave_the_comp_asset() {
-    "$TATOLAB_EXECUTABLE" streams 2>/dev/null \
-        | awk -v comp_asset="$1" '$NF == comp_asset { print $1; found = 1; exit } END { exit !found }'
+# Prints the project id the runtime gave the project at <project directory>,
+# read off the ID and PROJECT columns of `tatolab projects`; fails when it lists
+# none.
+project_id_the_runtime_gave_the_project_at() {
+    local project_directory
+    project_directory="$(cd "$1" && pwd -P)" || return 1
+    "$TATOLAB_EXECUTABLE" projects 2>/dev/null \
+        | awk -v project_directory="$project_directory" -v given="$1" \
+            'NR > 1 && ($NF == project_directory || $NF == given) { print $1; found = 1; exit } END { exit !found }'
 }
 
 FIXTURE_PROJECT_DIRECTORIES=()
@@ -659,15 +650,14 @@ FIXTURE_PROJECT_REMOVAL_TIMED_OUT=0
 # its output in <run log>, and returns once the runtime lists its project and
 # that project runs, the project id the runtime gave it in FIXTURE_PROJECT_ID;
 # 1 when the load is refused or the project has not run within 60 s, with the
-# runtime's comp listing and the project's log appended to <run log>.
+# runtime's project listing and the project's log appended to <run log>.
 start_the_fixture_project() {
-    local project_directory="$1" run_log_file="$2" comp_asset
+    local project_directory="$1" run_log_file="$2"
     FIXTURE_PROJECT_ID=""
     FIXTURE_PROJECT_DIRECTORIES+=("$project_directory")
-    if comp_asset="$(comp_asset_of_the_fixture_project "$project_directory")" \
-        && "$TATOLAB_EXECUTABLE" open --dir "$project_directory" >"$run_log_file" 2>&1; then
+    if "$TATOLAB_EXECUTABLE" open --dir "$project_directory" >"$run_log_file" 2>&1; then
         for _ in $(seq 1 120); do
-            FIXTURE_PROJECT_ID="$(project_id_the_runtime_gave_the_comp_asset "$comp_asset")" \
+            FIXTURE_PROJECT_ID="$(project_id_the_runtime_gave_the_project_at "$project_directory")" \
                 && break
             sleep 0.5
         done
@@ -677,7 +667,7 @@ start_the_fixture_project() {
         fi
     fi
     {
-        "$TATOLAB_EXECUTABLE" streams
+        "$TATOLAB_EXECUTABLE" projects
         "$TATOLAB_EXECUTABLE" logs --dir "$project_directory"
     } >>"$run_log_file" 2>&1
     return 1
@@ -710,7 +700,7 @@ remove_the_fixture_projects() {
 # graph does not answer or names no such node, so a broken read is never a 0.
 # The graph renders every node's config, so it is read in a pipe and never kept.
 written_messages_of_the_output_port() {
-    "$TATOLAB_EXECUTABLE" graph --stream "$1" 2>/dev/null | "$FIXTURE_PYTHON" -c '
+    "$TATOLAB_EXECUTABLE" graph --project "$1" 2>/dev/null | "$FIXTURE_PYTHON" -c '
 import json, sys
 comp_graph = json.load(sys.stdin)
 node_name, port_name = sys.argv[1], sys.argv[2]

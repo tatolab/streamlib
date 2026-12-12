@@ -75,7 +75,7 @@ pub(in crate::core::runtime) fn the_reader_rule_is_left_to_the_close() -> bool {
 impl LoadedProjectInThisRuntime {
     /// Refuse `removal` when it leaves a reader it does not take out that runs reactively, fed
     /// only by function node islands, which have no source to wake it. Asked by a removal made
-    /// as graph edits of its own, holding the stream's one writer; one joined to graph edits
+    /// as graph edits of its own, holding the project's one writer; one joined to graph edits
     /// held for one commit leaves the rule to their close.
     pub(super) fn refuse_a_removal_this_project_cannot_take(
         &self,
@@ -97,7 +97,7 @@ impl LoadedProjectInThisRuntime {
         }
     }
 
-    /// Refuse this stream's graph when it holds a link from a function node into a reader that
+    /// Refuse this project's graph when it holds a link from a function node into a reader that
     /// runs reactively and that only islands feed, which no source would ever wake.
     pub(in crate::core::runtime) fn refuse_a_reactive_reader_only_islands_feed(
         &self,

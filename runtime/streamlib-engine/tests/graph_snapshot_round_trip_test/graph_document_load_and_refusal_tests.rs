@@ -218,7 +218,7 @@ fn a_project_id_already_loaded_is_refused_naming_where_the_first_came_from() {
             .map(|node| node["name"].as_str().unwrap())
             .collect::<Vec<_>>(),
         ["camera"],
-        "the refused load added a node to the stream already loaded under its name"
+        "the refused load added a node to the project already loaded under its name"
     );
 
     let renamed = runner

@@ -5,7 +5,7 @@
 //! is its stream's [`StubExclusiveDevice`] opened at its `width`, opened again by each new width
 //! once the lease the value it replaces holds is closed, as each shipped device node closes the
 //! device it has before opening the next. It counts each run of its body, one count and one
-//! device for each stream it runs in.
+//! device for each project it runs in.
 
 use std::collections::BTreeMap;
 
@@ -18,7 +18,7 @@ use super::*;
 /// The Int input of [`NodeHoldingTheStubDevice`] its device is opened at.
 pub(super) const THE_DEVICE_HOLDING_NODES_WIDTH: &str = "width";
 
-/// The bodies [`NodeHoldingTheStubDevice`] ran in one stream, and that stream's device.
+/// The bodies [`NodeHoldingTheStubDevice`] ran in one project, and that project's device.
 #[derive(Debug, Default)]
 pub(super) struct DeviceHeldInOneStream {
     bodies_run: usize,
@@ -47,7 +47,7 @@ fn held_in<T>(project_id: &str, read: impl FnOnce(&mut DeviceHeldInOneStream) ->
     )
 }
 
-/// Read what the [`NodeHoldingTheStubDevice`] of the stream `project_id` ran and opened.
+/// Read what the [`NodeHoldingTheStubDevice`] of the project `project_id` ran and opened.
 pub(super) fn the_device_held_in<T>(
     project_id: &str,
     read: impl FnOnce(&DeviceHeldInOneStream) -> T,

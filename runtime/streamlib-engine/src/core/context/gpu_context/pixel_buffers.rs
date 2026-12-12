@@ -21,7 +21,7 @@ impl GpuContext {
     /// If SurfaceStore is initialized, pre-allocated buffers are registered with the surface-share service.
     ///
     /// Never waits on another holder; past the device's memory budget the
-    /// allocation is refused by name. The slot is attributed to the stream
+    /// allocation is refused by name. The slot is attributed to the project
     /// this view serves, and at most one slot due to be freed is freed.
     pub fn acquire_pixel_buffer(
         &self,

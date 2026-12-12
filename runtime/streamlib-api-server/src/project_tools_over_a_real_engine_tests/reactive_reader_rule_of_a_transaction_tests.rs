@@ -1,10 +1,10 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A transaction's edits of a running stream are one batch of graph edits, judged by the graph
+//! A transaction's edits of a running project are one batch of graph edits, judged by the graph
 //! they leave for the rule a reader that runs reactively sets, so the order they are listed in
 //! never refuses a transaction whose end leaves no reader stranded; and a transaction whose end
-//! strands one leaves the stream and the project's documents as they were.
+//! strands one leaves the project and the project's documents as they were.
 
 use streamlib::sdk::descriptors::{
     FunctionNodeLanguage, NodeClassImportPath, NodeClassShortName, NodeDescriptor, NodeKind,
@@ -47,7 +47,7 @@ fn a_node_type(
     descriptor
 }
 
-/// A loaded stream `main`, its graph empty, resolving a source, a function node `Switch` and a
+/// A loaded comp `main`, its graph empty, resolving a source, a function node `Switch` and a
 /// reader running reactively, its id and the project holding it.
 fn a_project_resolving_a_reactive_reader(
     engine: &AnEngineRecordingItsProjectsInATemporaryStateDirectory,
@@ -164,7 +164,7 @@ async fn a_transaction_taking_out_a_source_its_island_and_their_reader_is_taken(
     );
 }
 
-/// A transaction whose end strands a reader is refused, and leaves the running stream and the
+/// A transaction whose end strands a reader is refused, and leaves the running project and the
 /// project's documents as they were.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_transaction_stranding_a_reader_is_refused_and_leaves_everything_as_it_was() {

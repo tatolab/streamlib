@@ -214,7 +214,7 @@ fn register_the_failing_node_types_once() {
     });
 }
 
-/// The state of `stream`'s first node, held from before the start: a stream whose clock steps
+/// The state of `project`'s first node, held from before the start: a project whose clock steps
 /// stops itself as its node fails, removing the node, and its failure is read from it then.
 fn the_state_of_the_first_node_of(
     project: &LoadedProjectInThisRuntime,
@@ -229,7 +229,7 @@ fn the_state_of_the_first_node_of(
     })
 }
 
-/// The diagnostic `stream`'s one node answers once it failed, or `None` when it did not fail
+/// The diagnostic `project`'s one node answers once it failed, or `None` when it did not fail
 /// within the wait; once the node is gone, the failure `state_of_the_node` holds.
 fn the_failure_of_the_one_node_of(
     project: &LoadedProjectInThisRuntime,
@@ -379,7 +379,7 @@ fn each_cause_that_fails_a_node_of_a_playing_project_reads_as_its_own_kind() {
     }
 }
 
-/// A node whose input port takes its format from its device's stream, which nothing settled
+/// A node whose input port takes its format from its device's project, which nothing settled
 /// by its body or its first builds, fails as `device_stream_format_never_settled`.
 ///
 /// Mental-revert: a node failure that kept one kind for every cause answers it as
@@ -417,7 +417,7 @@ fn a_node_whose_device_stream_format_never_settled_reads_as_its_own_kind() {
         .expect("a project starts whatever its nodes do");
     let failure = the_failure_of_the_one_node_of(&project, None);
     runner.shut_down().expect("the engine shuts down");
-    let failure = failure.expect("a node left awaiting its device's stream format fails");
+    let failure = failure.expect("a node left awaiting its device's project format fails");
 
     assert_eq!(
         failure.kind,

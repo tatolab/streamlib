@@ -115,7 +115,7 @@ async fn a_real_runtimes_graph_reads_as_the_contract_types_it_and_names_where_ea
     assert!(
         read["every_project"]["projects"]
             .as_array()
-            .is_some_and(|streams| streams
+            .is_some_and(|projects| projects
                 .iter()
                 .any(|graph| graph["project_id"] == project_id)),
         "{read}"

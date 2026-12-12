@@ -94,8 +94,8 @@ pub enum CompGraphOperation {
     FoldIntoFragment { fold: CompGraphFragmentFold },
     /// The fold's fragment node was replaced with the plain nodes and links it stands for.
     UnfoldFragment { fold: CompGraphFragmentFold },
-    /// The links of this level onto the ports of each node placing the stream asset
-    /// `placed_comp` followed an edit inside that stream: each in `port_links_taken_out` taken
+    /// The links of this level onto the ports of each node placing the comp asset
+    /// `placed_comp` followed an edit inside that comp: each in `port_links_taken_out` taken
     /// out and each in `port_links_put_back` put back, at its position.
     CarryTheLinksOntoThePortsOfAPlacedComp {
         placed_comp: Uuid,

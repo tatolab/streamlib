@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! An input set through `transact` while its stream plays restarts nothing: the node holding a
-//! stub exclusive device ran its setup once and no teardown, opened the device once, the stream
+//! stub exclusive device ran its setup once and no teardown, opened the device once, the project
 //! still runs, and its graph document equals its running graph.
 
 use super::node_counting_its_builds::{
@@ -32,7 +32,7 @@ fn a_project_whose_main_comp_holds_a_node_counting_its_builds() -> ProjectWithGr
 }
 
 /// Mental-revert: an input set that rebuilds its node runs a second setup and a teardown, and
-/// opens the device twice; one held as "not live" never reaches the node and leaves the stream
+/// opens the device twice; one held as "not live" never reaches the node and leaves the project
 /// degraded.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_input_set_through_transact_while_playing_restarts_nothing() {
@@ -60,7 +60,7 @@ async fn an_input_set_through_transact_while_playing_restarts_nothing() {
 
 impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
     /// Once the [`NodeCountingItsBuilds`] of `project_id` reads `level`, assert it set up once
-    /// and never tore down, opening its device once, that the stream runs healthy, and that
+    /// and never tore down, opening its device once, that the project runs healthy, and that
     /// `project`'s graph document of `main` equals its running graph.
     async fn assert_the_project_restarted_nothing_once_its_node_reads(
         &self,

@@ -54,7 +54,7 @@ fn register_the_audio_nodes_once() {
     });
 }
 
-/// A project whose stream `main` holds `nodes`, each `(name, type)`, and `links`, each
+/// A project whose comp `main` holds `nodes`, each `(name, type)`, and `links`, each
 /// `(source, target)` from one node's `audio` to another's.
 fn a_project_of_audio_nodes(
     nodes: &[(&str, &String)],

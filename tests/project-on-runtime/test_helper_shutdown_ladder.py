@@ -4,7 +4,7 @@
 """The helper shutdown ladder, proven against a `tatolabd` from outside it.
 
 A terminal's Ctrl-C reaches `tatolabd` alone — every helper leads a process
-group of its own — and is a machine shutdown: `tatolabd` unloads every stream,
+group of its own — and is a machine shutdown: `tatolabd` unloads every project,
 walking each helper down the shutdown ladder: interrupt the callback, `stop()`, `teardown()`, then the group.
 A second interrupt forces the ladder, a third exits at once. Every assertion is
 made from outside, because the failures being ruled out — a surviving helper, a

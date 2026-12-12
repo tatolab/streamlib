@@ -3,8 +3,8 @@
 
 """`CaptureToDownstreamLatencyProbe`: how late and how often camera frames reach a downstream node.
 
-A frame's `timestamp_ns` is its capture instant on the stream's clock, which in
-a real-time stream is the machine's monotonic clock, so in a real-time stream
+A frame's `timestamp_ns` is its capture instant on the project's clock, which in
+a real-time project is the machine's monotonic clock, so in a real-time project
 the probe measures the clock when the frame is read, less the clock when it was
 captured.
 """

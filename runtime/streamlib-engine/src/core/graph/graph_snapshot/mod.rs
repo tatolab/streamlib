@@ -3,7 +3,7 @@
 
 //! The graph as data: the spec a runtime loads.
 //!
-//! A [`GraphSnapshot`] is the spec keys of a `graph` document — `stream`, `clock`,
+//! A [`GraphSnapshot`] is the spec keys of a `graph` document — `clock`,
 //! `nodes[].name` / `type` / `input_values` and `links[].source` / `target` — and
 //! nothing else. A document is upgraded to the current shape before it is read, so
 //! `graph`'s own output, which still renders a node's `config` and `pins`, reads into
@@ -157,7 +157,7 @@ const GRAPH_DOCUMENT_KEYS: GraphDocumentObjectKeys = GraphDocumentObjectKeys {
         "studio",
     ],
     // `runtime_name` stays so the graphs recorded while `graph` rendered it still load, and
-    // `stream`, the id an earlier runtime rendered a graph's running unit under.
+    // `project`, the id an earlier runtime rendered a graph's running unit under.
     live_keys: &[
         "condition",
         "extensions",

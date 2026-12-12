@@ -3,8 +3,8 @@
 
 //! A node whose audio input port takes its window from the device its computed value opens: the
 //! port windows by the device opened first, though the node's body opened none, and by the device
-//! switched to, of another rate and channel count, while its stream runs, as it would had the
-//! stream opened on it. A node whose computed value lands without settling the port fails.
+//! switched to, of another rate and channel count, while its project runs, as it would had the
+//! project opened on it. A node whose computed value lands without settling the port fails.
 
 use std::sync::Once;
 
@@ -89,10 +89,10 @@ fn the_node_following_its_stub_device() -> crate::core::descriptors::NodeClassIm
 
 /// The `audio_window` the graph renders on `node`'s `audio` port.
 fn the_window_rendered_on_the_audio_port_of(
-    stream: &LoadedProjectInThisRuntime,
+    project: &LoadedProjectInThisRuntime,
     node: &NodeRunId,
 ) -> Value {
-    stream.compiler.scope(|graph, _tx| {
+    project.compiler.scope(|graph, _tx| {
         let rendered = serde_json::to_value(crate::core::json_schema::GraphNodeOutput::from(
             graph
                 .traversal()
@@ -120,15 +120,15 @@ fn a_device_window(sample_rate: u32, channels: u32) -> Value {
     })
 }
 
-/// What `stream` renders on `node`'s `audio` port once it is `expected`, or when the wait ends.
+/// What `project` renders on `node`'s `audio` port once it is `expected`, or when the wait ends.
 fn the_window_once_it_is(
-    stream: &LoadedProjectInThisRuntime,
+    project: &LoadedProjectInThisRuntime,
     node: &NodeRunId,
     expected: &Value,
 ) -> Value {
     let deadline = Instant::now() + A_PROJECT_ENDS_WITHIN;
     loop {
-        let rendered = the_window_rendered_on_the_audio_port_of(stream, node);
+        let rendered = the_window_rendered_on_the_audio_port_of(project, node);
         if rendered == *expected || Instant::now() >= deadline {
             return rendered;
         }
@@ -148,34 +148,34 @@ fn a_device_switched_live_to_another_format_settles_the_ports_window_again() {
     crate::core::test_support::ensure_test_mocks_registered();
     let project_directory = a_project_directory_this_test_owns();
     let runner = Runner::new().expect("Runner::new");
-    let stream =
+    let project =
         an_empty_project_loaded_into(&runner, project_directory.path(), "device-switched-live");
-    let source = stream
+    let source = project
         .add_node(NodeSpec::new(
             MockChannelsSourceNode::node_class_import_path(),
             Value::Null,
         ))
         .expect("the source is added");
-    let follower = stream
+    let follower = project
         .add_node(NodeSpec::new(
             the_node_following_its_stub_device(),
             Value::Null,
         ))
         .expect("the node following its device is added");
-    stream
+    project
         .connect(
             OutputLinkPortRef::new(source.as_str(), "audio"),
             InputLinkPortRef::new(follower.as_str(), "audio"),
         )
         .expect("the link is queued");
-    stream.start().expect("the stream starts");
-    stream
+    project.start().expect("the project starts");
+    project
         .wait_until_every_node_is_running(Duration::from_secs(30))
         .expect("every node runs");
     let on_the_default_device =
-        the_window_once_it_is(&stream, &follower, &a_device_window(48_000, 2));
+        the_window_once_it_is(&project, &follower, &a_device_window(48_000, 2));
 
-    stream
+    project
         .set_the_input_values_of_a_node(
             &follower,
             vec![
@@ -191,11 +191,11 @@ fn a_device_switched_live_to_another_format_settles_the_ports_window_again() {
                 },
             ],
         )
-        .expect("the device is switched while the stream runs");
+        .expect("the device is switched while the project runs");
     let on_the_device_switched_to =
-        the_window_once_it_is(&stream, &follower, &a_device_window(44_100, 1));
-    let still_running = stream.wait_until_every_node_is_running(Duration::from_secs(1));
-    let diagnostics = stream.diagnostics_of_its_nodes();
+        the_window_once_it_is(&project, &follower, &a_device_window(44_100, 1));
+    let still_running = project.wait_until_every_node_is_running(Duration::from_secs(1));
+    let diagnostics = project.diagnostics_of_its_nodes();
     runner.shut_down().expect("the engine shuts down");
 
     assert_eq!(on_the_default_device, a_device_window(48_000, 2));
@@ -248,31 +248,31 @@ fn a_node_whose_first_build_lands_without_settling_its_port_fails_as_never_settl
     crate::core::test_support::ensure_test_mocks_registered();
     let project_directory = a_project_directory_this_test_owns();
     let runner = Runner::new().expect("Runner::new");
-    let stream =
+    let project =
         an_empty_project_loaded_into(&runner, project_directory.path(), "first-build-unsettled");
-    let source = stream
+    let source = project
         .add_node(NodeSpec::new(
             MockChannelsSourceNode::node_class_import_path(),
             Value::Null,
         ))
         .expect("the source is added");
-    let reader = stream
+    let reader = project
         .add_node(NodeSpec::new(
             the_node_opening_its_stub_device_without_settling_its_port(),
             Value::Null,
         ))
         .expect("the node opening its device is added");
-    stream
+    project
         .connect(
             OutputLinkPortRef::new(source.as_str(), "audio"),
             InputLinkPortRef::new(reader.as_str(), "audio"),
         )
         .expect("the link is queued");
-    stream.start().expect("the stream starts");
+    project.start().expect("the project starts");
     let deadline = Instant::now() + A_PROJECT_ENDS_WITHIN;
     // The node shows its computed value building its first value until that build lands.
     let failure = loop {
-        let diagnostics = stream.diagnostics_of_its_nodes();
+        let diagnostics = project.diagnostics_of_its_nodes();
         let still_building = diagnostics
             .iter()
             .all(|diagnostic| diagnostic.kind == DiagnosticKindOnTheWire::ComputedValueNotYetBuilt);
@@ -365,7 +365,7 @@ fn the_node_whose_device_fails_to_open() -> crate::core::descriptors::NodeClassI
     ANodeWhoseDeviceFailsToOpen::Node::node_class_import_path()
 }
 
-/// A stream of a source linked to a node of `node_type` reading its `audio`, started, and the
+/// A project of a source linked to a node of `node_type` reading its `audio`, started, and the
 /// node's run id.
 fn a_started_project_feeding_a_node_of(
     runner: &Runner,
@@ -375,30 +375,33 @@ fn a_started_project_feeding_a_node_of(
     use crate::core::test_support::MockChannelsSourceNode;
 
     crate::core::test_support::ensure_test_mocks_registered();
-    let stream = an_empty_project_loaded_into(runner, project_directory, "device-node");
-    let source = stream
+    let project = an_empty_project_loaded_into(runner, project_directory, "device-node");
+    let source = project
         .add_node(NodeSpec::new(
             MockChannelsSourceNode::node_class_import_path(),
             Value::Null,
         ))
         .expect("the source is added");
-    let reader = stream
+    let reader = project
         .add_node(NodeSpec::new(node_type, Value::Null))
         .expect("the device node is added");
-    stream
+    project
         .connect(
             OutputLinkPortRef::new(source.as_str(), "audio"),
             InputLinkPortRef::new(reader.as_str(), "audio"),
         )
         .expect("the link is queued");
-    stream.start().expect("the stream starts");
-    (stream, reader)
+    project.start().expect("the project starts");
+    (project, reader)
 }
 
-fn the_state_of(stream: &LoadedProjectInThisRuntime, node: &NodeRunId) -> Arc<ObservableNodeState> {
+fn the_state_of(
+    project: &LoadedProjectInThisRuntime,
+    node: &NodeRunId,
+) -> Arc<ObservableNodeState> {
     use crate::core::graph::GraphNodeWithComponents;
 
-    stream.compiler.scope_reading(|graph| {
+    project.compiler.scope_reading(|graph| {
         graph
             .traversal()
             .v(node)
@@ -411,7 +414,7 @@ fn the_state_of(stream: &LoadedProjectInThisRuntime, node: &NodeRunId) -> Arc<Ob
 
 /// Mental-revert: a wait for the first builds that never looks at the shutdown keeps waiting for
 /// the slow device after the engine shut down, then refuses the port as
-/// `device_stream_format_never_settled` on a node no longer in any stream.
+/// `device_stream_format_never_settled` on a node no longer in any project.
 #[test]
 #[serial]
 fn a_node_shut_down_while_its_first_build_opens_its_device_stops_unrefused() {
@@ -422,12 +425,12 @@ fn a_node_shut_down_while_its_first_build_opens_its_device_stops_unrefused() {
     THE_SLOW_DEVICE_OPENED.store(false, Ordering::SeqCst);
     let project_directory = a_project_directory_this_test_owns();
     let runner = Runner::new().expect("Runner::new");
-    let (stream, reader) = a_started_project_feeding_a_node_of(
+    let (project, reader) = a_started_project_feeding_a_node_of(
         &runner,
         project_directory.path(),
         the_node_whose_device_opens_slowly(),
     );
-    let state = the_state_of(&stream, &reader);
+    let state = the_state_of(&project, &reader);
     let wait_until = |done: &dyn Fn() -> bool| {
         let deadline = Instant::now() + A_PROJECT_ENDS_WITHIN;
         while !done() && Instant::now() < deadline {
@@ -477,14 +480,14 @@ fn a_node_whose_first_build_fails_to_open_its_device_shows_that_failure() {
 
     let project_directory = a_project_directory_this_test_owns();
     let runner = Runner::new().expect("Runner::new");
-    let (stream, _reader) = a_started_project_feeding_a_node_of(
+    let (project, _reader) = a_started_project_feeding_a_node_of(
         &runner,
         project_directory.path(),
         the_node_whose_device_fails_to_open(),
     );
     let deadline = Instant::now() + A_PROJECT_ENDS_WITHIN;
     let diagnostics = loop {
-        let diagnostics = stream.diagnostics_of_its_nodes();
+        let diagnostics = project.diagnostics_of_its_nodes();
         let shown = diagnostics
             .iter()
             .any(|diagnostic| diagnostic.kind != DiagnosticKindOnTheWire::ComputedValueNotYetBuilt);
@@ -493,7 +496,7 @@ fn a_node_whose_first_build_fails_to_open_its_device_shows_that_failure() {
         }
         std::thread::sleep(Duration::from_millis(5));
     };
-    let running = stream.wait_until_every_node_is_running(Duration::from_secs(5));
+    let running = project.wait_until_every_node_is_running(Duration::from_secs(5));
     runner.shut_down().expect("the engine shuts down");
 
     let [diagnostic] = diagnostics
@@ -590,14 +593,14 @@ fn the_node_opening_its_device_once_asked_settling_its_port()
     ANodeOpeningItsDeviceOnceAskedSettlingItsPort::Node::node_class_import_path()
 }
 
-/// The diagnostics of `stream`'s nodes once one of them is none of `shown_until`, or when the
+/// The diagnostics of `project`'s nodes once one of them is none of `shown_until`, or when the
 /// wait ends.
 fn the_diagnostics_once_one_is_not(
-    stream: &LoadedProjectInThisRuntime,
+    project: &LoadedProjectInThisRuntime,
     shown_until: &[streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticKindOnTheWire],
 ) -> Vec<streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticOnTheWire> {
     crate::core::runtime::a_project_of_one_node_for_a_test::once_it_holds(
-        || stream.diagnostics_of_its_nodes(),
+        || project.diagnostics_of_its_nodes(),
         |diagnostics| {
             diagnostics
                 .iter()
@@ -606,16 +609,16 @@ fn the_diagnostics_once_one_is_not(
     )
 }
 
-/// `stream`'s node `node`, whose first build failed and which runs showing that failure, with its
+/// `project`'s node `node`, whose first build failed and which runs showing that failure, with its
 /// device asked to open at 48 kHz.
 fn the_device_asked_to_open_after_its_first_build_failed(
-    stream: &LoadedProjectInThisRuntime,
+    project: &LoadedProjectInThisRuntime,
     node: &NodeRunId,
 ) {
     use streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticKindOnTheWire;
 
     let first_build = the_diagnostics_once_one_is_not(
-        stream,
+        project,
         &[DiagnosticKindOnTheWire::ComputedValueNotYetBuilt],
     );
     let [failed] = first_build
@@ -626,10 +629,10 @@ fn the_device_asked_to_open_after_its_first_build_failed(
         DiagnosticKindOnTheWire::ComputedValueBuildFailed,
         "{failed:?}"
     );
-    stream
+    project
         .wait_until_every_node_is_running(Duration::from_secs(5))
         .expect("a node whose first build failed runs");
-    stream
+    project
         .set_the_input_values_of_a_node(
             node,
             vec![InputValueSetOnANode {
@@ -638,7 +641,7 @@ fn the_device_asked_to_open_after_its_first_build_failed(
                 value: Some(json!(48_000)),
             }],
         )
-        .expect("the device is asked to open while the stream runs");
+        .expect("the device is asked to open while the project runs");
 }
 
 /// Mental-revert: a port checked only while the node sets up is never refused once its first
@@ -651,22 +654,22 @@ fn a_node_whose_failed_first_build_lands_without_settling_its_port_fails_as_neve
 
     let project_directory = a_project_directory_this_test_owns();
     let runner = Runner::new().expect("Runner::new");
-    let (stream, node) = a_started_project_feeding_a_node_of(
+    let (project, node) = a_started_project_feeding_a_node_of(
         &runner,
         project_directory.path(),
         the_node_opening_its_device_once_asked_without_settling_its_port(),
     );
 
-    the_device_asked_to_open_after_its_first_build_failed(&stream, &node);
+    the_device_asked_to_open_after_its_first_build_failed(&project, &node);
     // The build failed before shows until the new one runs, which shows building until it lands.
     let after_it_landed = the_diagnostics_once_one_is_not(
-        &stream,
+        &project,
         &[
             DiagnosticKindOnTheWire::ComputedValueBuildFailed,
             DiagnosticKindOnTheWire::ComputedValueNotYetBuilt,
         ],
     );
-    let state = the_state_of(&stream, &node);
+    let state = the_state_of(&project, &node);
     runner.shut_down().expect("the engine shuts down");
 
     let [failure] = after_it_landed
@@ -694,19 +697,19 @@ fn a_node_whose_failed_first_build_lands_without_settling_its_port_fails_as_neve
 fn a_node_whose_failed_first_build_lands_settling_its_port_runs_on() {
     let project_directory = a_project_directory_this_test_owns();
     let runner = Runner::new().expect("Runner::new");
-    let (stream, node) = a_started_project_feeding_a_node_of(
+    let (project, node) = a_started_project_feeding_a_node_of(
         &runner,
         project_directory.path(),
         the_node_opening_its_device_once_asked_settling_its_port(),
     );
 
-    the_device_asked_to_open_after_its_first_build_failed(&stream, &node);
-    let window = the_window_once_it_is(&stream, &node, &a_device_window(48_000, 2));
+    the_device_asked_to_open_after_its_first_build_failed(&project, &node);
+    let window = the_window_once_it_is(&project, &node, &a_device_window(48_000, 2));
     // Longer than the build takes to land once it settled the port, and than the watch takes to
     // look again, so a refusal it made would show.
     std::thread::sleep(Duration::from_millis(200));
-    let still_running = stream.wait_until_every_node_is_running(Duration::from_secs(1));
-    let diagnostics = stream.diagnostics_of_its_nodes();
+    let still_running = project.wait_until_every_node_is_running(Duration::from_secs(1));
+    let diagnostics = project.diagnostics_of_its_nodes();
     runner.shut_down().expect("the engine shuts down");
 
     assert_eq!(window, a_device_window(48_000, 2));

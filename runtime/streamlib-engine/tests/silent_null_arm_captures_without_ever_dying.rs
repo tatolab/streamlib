@@ -5,7 +5,7 @@
 //!
 //! Carries no `hardware-tests` gate, which is the point: the capture suite's
 //! two device siblings can only run on a rig, so without this the claim that a
-//! healthy stream reports no failure — the assertion keeping the signal from
+//! healthy project reports no failure — the assertion keeping the signal from
 //! being wired to fire always — would be checked nowhere CI can see. Its
 //! playback counterpart is `silent_null_arm_plays_what_it_is_given.rs`.
 //!
@@ -27,7 +27,7 @@ use streamlib_engine::core::context::SilentNullAudioDeviceBackend;
 mod audio_arm_timestamp_contract;
 use audio_arm_timestamp_contract::assert_a_live_capture_stream_reports_no_failure_and_neither_does_a_stopped_one;
 
-/// The arm whose streams cannot die, asked whether they have: a graph running
+/// The arm whose projects cannot die, asked whether they have: a graph running
 /// in a container has to be able to ask the same question a graph on a
 /// workstation asks, and get the answer that arm's design promises.
 #[test]

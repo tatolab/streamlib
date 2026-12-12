@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A project whose history an older runtime recorded, with `set_pin_value` and
-//! `set_node_config` edits on a running stream: undo reaches back through them, each read as
+//! `set_node_config` edits on a running project: undo reaches back through them, each read as
 //! the input value sets it stands for, and stops, in the runtime's words, at an edit whose input
 //! the node no longer has.
 

@@ -33,7 +33,7 @@ fn a_project_whose_main_comp_holds_a_mixer_and_a_graph_input() -> ProjectWithGra
     project
 }
 
-/// The link from `source` to `target`, each `(node, port)`, in `stream`, as `check_link` takes it.
+/// The link from `source` to `target`, each `(node, port)`, in `project`, as `check_link` takes it.
 pub(super) fn the_link(comp: Value, source: (&str, &str), target: (&str, &str)) -> Value {
     json!({
         "comp": comp,
@@ -61,7 +61,7 @@ impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
 /// Each link `connect` refuses, `check_link` answers `refused` with the very refusal `connect`
 /// answers for it, and the graph document is left as it was by the check.
 ///
-/// Mental-revert: a check that judged pin types but read a node or a stream its own way would
+/// Mental-revert: a check that judged pin types but read a node or a project its own way would
 /// answer another code, place or words than `connect` for one of these links.
 #[tokio::test(flavor = "multi_thread")]
 async fn check_link_answers_the_refusal_connect_answers_for_each_link_it_refuses() {
@@ -440,7 +440,7 @@ pub(super) fn register_the_link_check_node_types_once() {
     });
 }
 
-/// A project whose stream `main` holds two Lfos, a Wave giving Channels, a Mix the first feeds on `a`, a Remap the Mix
+/// A project whose comp `main` holds two Lfos, a Wave giving Channels, a Mix the first feeds on `a`, a Remap the Mix
 /// feeds, a function node whose `audio` input declares an audio window, a node giving Float
 /// `seconds` and one taking Integer `frames`.
 pub(super) fn a_project_whose_main_comp_holds_function_nodes() -> ProjectWithGraphDocuments {

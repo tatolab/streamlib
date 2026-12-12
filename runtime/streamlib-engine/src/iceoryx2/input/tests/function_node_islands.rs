@@ -285,11 +285,11 @@ fn an_unlinked_input_port_reads_its_pin_value_until_a_link_feeds_it() {
 }
 
 /// A node in this process handed its unlinked input values reads a number as itself and a bool
-/// as 1 or 0, stamped with its stream's time, at its port's cast name; a value of another kind
+/// as 1 or 0, stamped with its project's time, at its port's cast name; a value of another kind
 /// reaches no port.
 ///
 /// Mental-revert: reading a bool as no number leaves `armed` reading nothing; stamping with media
-/// time ignores the stream clock reached; holding `Wet Mix` under its raw name leaves the read of
+/// time ignores the project clock reached; holding `Wet Mix` under its raw name leaves the read of
 /// `wet-mix` with nothing.
 #[test]
 fn an_unlinked_input_reads_its_number_or_bool_value_at_project_time() {
@@ -340,7 +340,7 @@ fn an_unlinked_input_reads_its_number_or_bool_value_at_project_time() {
         half_speed_since_a_second_ago.project_time_ns_at(machine_before_ns) <= gain.timestamp_ns
             && gain.timestamp_ns
                 <= half_speed_since_a_second_ago.project_time_ns_at(machine_after_ns),
-        "{} is not the stream's time across the read",
+        "{} is not the project's time across the read",
         gain.timestamp_ns
     );
 }

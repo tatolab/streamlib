@@ -47,7 +47,7 @@ const HOW_OFTEN_AN_OPEN_ASKS_WHETHER_ITS_DISPLAY_VIEW_RUNS: Duration = Duration:
 const DISPLAY_VIEW_NAME_PREFIX: &str = "viewer-display-view-";
 
 /// The display view a viewer reads, in the project while the viewer stays open; dropped, it and
-/// its link are taken out of the stream as a removal of any node is, off the thread that drops
+/// its link are taken out of the project as a removal of any node is, off the thread that drops
 /// it, which may be one of the engine's async workers.
 pub(super) struct DisplayViewDrawnForAViewer {
     project: Weak<LoadedProjectInThisRuntime>,
@@ -134,10 +134,10 @@ impl LoadedProjectInThisRuntime {
     /// reads each of its frames through the view onto the display `asked` names, of the
     /// project's OCIO config, as an Output transform node on the port hands it on, or as written
     /// where the frame names no color space or is already display color. The runtime runs a
-    /// display view linked from the port for the viewer, which neither `graph` nor the stream's
+    /// display view linked from the port for the viewer, which neither `graph` nor the project's
     /// document holds, and the answer says how to subscribe to its output. Refused as a viewer
     /// of the port is, for a port carrying no Texture, a display or view the config does not
-    /// hold, and a display view that does not run, leaving no display view in the stream.
+    /// hold, and a display view that does not run, leaving no display view in the project.
     pub(crate) async fn open_a_viewer_through_a_display_view_holding_its_channel(
         &self,
         node_id: &str,
@@ -249,7 +249,7 @@ impl LoadedProjectInThisRuntime {
     }
 
     /// Run a display view of `asked` linked from `viewed`'s port; refused, leaving no display
-    /// view in the stream, when its add or its link is refused.
+    /// view in the project, when its add or its link is refused.
     async fn run_a_display_view_from(
         &self,
         viewed: &ThePortAViewerReads,
@@ -311,7 +311,7 @@ impl LoadedProjectInThisRuntime {
     }
 
     /// The UUID of the display view `node_run_id` once it runs; refused with why when it fails,
-    /// leaves the stream, or does not run within [`A_DISPLAY_VIEW_RUNS_WITHIN`].
+    /// leaves the project, or does not run within [`A_DISPLAY_VIEW_RUNS_WITHIN`].
     async fn once_the_display_view_runs(&self, node_run_id: &NodeRunId) -> Result<Uuid> {
         let gave_up_at = tokio::time::Instant::now() + A_DISPLAY_VIEW_RUNS_WITHIN;
         loop {

@@ -324,7 +324,7 @@ pub struct InputMailboxesInner {
     /// carried reads.
     bundle_values_set_on_its_inputs:
         parking_lot::RwLock<HashMap<String, serde_json::Map<String, serde_json::Value>>>,
-    /// The clock of its stream, which stamps each read of an unlinked input's value; media time
+    /// The clock of its project, which stamps each read of an unlinked input's value; media time
     /// until it is reached.
     project_clock: Arc<std::sync::OnceLock<Arc<crate::core::context::ProjectClock>>>,
     /// Claims, in the process reading these mailboxes, the frame each Texture member of a bundle
@@ -798,7 +798,7 @@ impl InputMailboxes {
     ///
     /// What a destination taking many links on one port reads with: each
     /// inbound link is one producer, named by the source channel name it
-    /// subscribed to, so a sink can tell N streams apart without the producers
+    /// subscribed to, so a sink can tell N projects apart without the producers
     /// having to identify themselves in their messages.
     ///
     /// Messages from one link keep that link's order; no interleaving is

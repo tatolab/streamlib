@@ -769,7 +769,7 @@ def test_an_editor_view_depth_target_the_gpu_refuses_skips_that_view_alone(
     each_frame(ctx)
 
     assert len(render.writes) == 2 and len(editor.editor_view.writes) == 1
-    assert ctx.not_ready == [], "the stream's own pictures are still drawn"
+    assert ctx.not_ready == [], "the project's own pictures are still drawn"
     assert warned == ["Scene Render cannot draw its editor view at 50x36: the GPU refused a depth32_float texture"]
     each_frame(ctx)
     assert len(editor.editor_view.writes) == 2, "the next frame tries again"

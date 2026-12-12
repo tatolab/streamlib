@@ -48,7 +48,7 @@ fn making_a_projects_venv_current_syncs_it_with_the_runtime_unit_uv_and_loads_no
 
 #[test]
 #[serial]
-fn a_projects_projects_keep_their_listed_state_while_its_venv_is_made_current() {
+fn a_projects_comps_keep_their_listed_state_while_its_venv_is_made_current() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_projects_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_comp_named("camera"));
@@ -285,10 +285,6 @@ fn a_run_whose_venv_uv_cannot_make_writes_uvs_lines_to_the_projects_log_under_no
                 .is_some_and(|message| message.contains(UV_RESOLUTION_FAILURE))
         })
         .unwrap_or_else(|| panic!("the project's log lacks uv's line: {:#?}", page.records));
-    assert!(
-        uv_line.get("stream").is_none_or(serde_json::Value::is_null),
-        "{uv_line}"
-    );
     assert_eq!(
         uv_line["runtime_id"].as_str(),
         Some(runner.runtime_id().to_string().as_str())

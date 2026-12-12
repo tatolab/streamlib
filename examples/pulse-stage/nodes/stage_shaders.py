@@ -6,8 +6,8 @@
 `OrbitLights` draws seven colored lights circling on black, swelling on the beat.
 `Kaleidoscope` folds whatever it is given into mirrored wedges around the center, so the
 lights, which never repeat on their own, come out symmetrical: a frame shows at a glance
-whether the shader ran. `ClockDigits` burns the stream's clock into the corner as seven-segment
-digits, so a still frame also shows that the stream is moving.
+whether the shader ran. `ClockDigits` burns the project's clock into the corner as seven-segment
+digits, so a still frame also shows that the project is moving.
 
 Each helper is named for its node, since the runtime fuses neighboring shaders into one
 kernel. Every picture is 16:9, so a point is measured in frame heights from the center.
@@ -216,7 +216,7 @@ def Kaleidoscope(
 
 @node.meta(
     category="Pulse Stage",
-    description="Burn a clock reading mm:ss.t into the top-left corner, so even a still frame shows the stream is moving.",
+    description="Burn a clock reading mm:ss.t into the top-left corner, so even a still frame shows the project is moving.",
 )
 @node.shader(CLOCK_DIGITS_SLANG)
 def ClockDigits(

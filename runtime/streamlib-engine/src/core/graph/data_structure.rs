@@ -52,12 +52,12 @@ pub enum GraphState {
 pub struct Graph {
     digraph: DiGraph<GraphNode, Link>,
 
-    /// The id of the stream this graph was loaded as, until then `None`.
+    /// The id of the project this graph was loaded as, until then `None`.
     loaded_project_id: Option<String>,
 
     /// The UUID of the comp asset whose graph document this graph was loaded from.
     comp_asset: Option<uuid::Uuid>,
-    /// The display name the graph document of the stream this graph was loaded as writes.
+    /// The display name the graph document of the project this graph was loaded as writes.
     comp_display_name: Option<String>,
 
     /// The clock the comp this graph was loaded as runs on.
@@ -480,7 +480,7 @@ impl Graph {
         self.loaded_project_id.as_deref()
     }
 
-    /// Record the id of the stream this graph was loaded as.
+    /// Record the id of the project this graph was loaded as.
     pub fn set_loaded_project_id(&mut self, project_id: String) {
         self.loaded_project_id = Some(project_id);
     }
@@ -495,7 +495,7 @@ impl Graph {
         self.comp_asset = comp_asset;
     }
 
-    /// Record the display name the graph document of the stream this graph was loaded as writes.
+    /// Record the display name the graph document of the project this graph was loaded as writes.
     pub fn set_comp_display_name(&mut self, display_name: Option<String>) {
         self.comp_display_name = display_name;
     }
@@ -651,7 +651,7 @@ impl Graph {
     /// `machine`: the graph as it was given, so the comp's function node pool
     /// renders under `function_node_pool` rather than as a node, and each link
     /// it carries renders once, as the link it was given. A viewer's display view and its
-    /// links, the viewer's rather than the stream's, render not at all.
+    /// links, the viewer's rather than the project's, render not at all.
     pub(crate) fn to_graph_response(&self, machine: String) -> GraphResponse {
         let node_names = NodeNamesByNodeRunId::of(self.digraph.node_weights());
         let fed_by_input = super::WhatTheLinksIntoAnInputFeed::of_each_input_of(self);

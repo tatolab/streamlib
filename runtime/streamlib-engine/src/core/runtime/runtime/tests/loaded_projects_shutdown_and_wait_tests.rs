@@ -306,7 +306,7 @@ fn a_call_naming_a_project_not_loaded_is_refused_naming_the_loaded_projects() {
             refusal.contains(&format!("no project with the id `{project_id_not_loaded}`"))
                 && refusal.contains("camera")
                 && refusal.contains("microphone"),
-            "the refusal must name the id and the loaded streams: {refusal}"
+            "the refusal must name the id and the loaded projects: {refusal}"
         );
     }
     assert!(
@@ -322,7 +322,7 @@ fn a_call_naming_a_project_not_loaded_is_refused_naming_the_loaded_projects() {
     assert!(Arc::ptr_eq(
         &runner
             .loaded_project_of_the_id("camera")
-            .expect("a call names a stream by its exact id"),
+            .expect("a call names a project by its exact id"),
         &camera
     ));
 }
@@ -549,8 +549,8 @@ fn the_wait_for_a_machine_shutdown_returns_once_one_is_requested_and_ends_every_
     assert!(project.wait_for_this_projects_end_within(A_PROJECT_ENDS_WITHIN));
 }
 
-/// A machine shutdown requested after a wait's walk of the streams but before
-/// its check is still walked to every stream: the wait sees the request and
+/// A machine shutdown requested after a wait's walk of the projects but before
+/// its check is still walked to every project: the wait sees the request and
 /// returns, and the owner clears the escalation once its run ends, so the walk
 /// must cover every level the check saw.
 ///

@@ -60,9 +60,9 @@ impl Runner {
     }
 
     /// Queue the opening of the project in `request`'s directory on its project action queue,
-    /// answering the action's id at once: it reads every stream asset's graph document, makes
-    /// the project's `.venv`, and loads each stream running, asking the user for a capture
-    /// device it claims; a stream whose document gives no graph or whose load is refused is
+    /// answering the action's id at once: it reads every comp asset's graph document, makes
+    /// the project's `.venv`, and loads each project running, asking the user for a capture
+    /// device it claims; a project whose document gives no graph or whose load is refused is
     /// recorded failed, and one whose start is refused starts again by itself as any refused
     /// start does. A `request` from scratch brings the project to this runtime from nothing
     /// first, as [`ProjectLoadedFromScratch`] says. The project stays open and running across
@@ -314,11 +314,11 @@ impl Runner {
     }
 
     /// Create a project from the starter `tatolab new` writes, or from the sample project
-    /// `request` names, and queue its open, answering the action's id and the id its stream
+    /// `request` names, and queue its open, answering the action's id and the id its project
     /// asset `main` loads as at once. The directory is `request`'s, created when missing, or one
     /// drawn under `$HOME/tatolab-projects`. The action writes the starter's files or copies the
     /// sample's under a new project UUID, has the host commit them as the first commit of the
-    /// project's history, then opens it as [`Runner::open_project`] does, the stream asset
+    /// project's history, then opens it as [`Runner::open_project`] does, the comp asset
     /// `main` shown under the folder's name and running; a directory already holding a file
     /// the create writes fails the action with nothing written. Refused for a sample the runtime
     /// unit does not carry, naming the ones it does, a relative directory, one that cannot be

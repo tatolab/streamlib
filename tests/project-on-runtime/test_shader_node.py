@@ -73,7 +73,7 @@ def test_a_shader_node_tints_each_frame_on_the_gpu_with_no_process_of_its_own(
 
 
 @pytest.mark.parametrize(
-    ("texture_format", "stream"),
+    ("texture_format", "project"),
     [
         ("r8_unorm", shader_node_projects.r8_source_into_tint_into_sink),
         ("r16_float", shader_node_projects.r16_float_source_into_tint_into_sink),

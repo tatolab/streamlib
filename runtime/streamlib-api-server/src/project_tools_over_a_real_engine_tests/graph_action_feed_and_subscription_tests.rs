@@ -267,8 +267,8 @@ async fn read_project_changes_over_control_answers_the_change_feed_its_resource_
 }
 
 /// The params of the next `graph_changed` that is neither a sample of drops, raises and
-/// link states, which a subscriber is sent on each stream's first sample, nor a node of the
-/// running stream changing its state.
+/// link states, which a subscriber is sent on each project's first sample, nor a node of the
+/// running project changing its state.
 async fn the_next_comp_graph_edit(
     subscriber: &mut crate::control_json_rpc_adapter::tests::ControlWebSocketMessages,
 ) -> Value {
@@ -439,7 +439,7 @@ pub(super) fn project_tools_test_source_whose_contents_change()
 
 /// Whether the test has read a graph in which [`ProjectToolsTestSourceWhoseContentsChange`]
 /// holds the chair, which is when the source renames it, so the rename always comes after a
-/// sample of the chair however slowly the stream starts.
+/// sample of the chair however slowly the project starts.
 static THE_TEST_READ_THE_CHAIR: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
@@ -478,7 +478,7 @@ async fn a_graph_read_after_a_sampled_change_carries(
                       "params": { "projects": [project_id] } }),
         )
         .await;
-    // The stream's first sample can be sent before the subscription's answer, so a notification
+    // The project's first sample can be sent before the subscription's answer, so a notification
     // that comes first is kept for the wait below rather than passed over.
     let mut sent_before_the_answer = std::collections::VecDeque::new();
     let answer = loop {
@@ -558,11 +558,11 @@ async fn a_comp_graph_subscriber_is_sent_a_raise_no_graph_event_reports() {
     );
 }
 
-/// A subscriber to a running stream's graph is sent `drops_raises_or_link_states_changed` once a
-/// node that held a chair when the stream's first sample was taken reports an armchair in its
+/// A subscriber to a running project's graph is sent `drops_raises_or_link_states_changed` once a
+/// node that held a chair when the project's first sample was taken reports an armchair in its
 /// place, which no graph event reports, and the graph it reads then holds the armchair.
 ///
-/// Mental-revert: without `contents` in the sample, only the stream's first sample is sent, while
+/// Mental-revert: without `contents` in the sample, only the project's first sample is sent, while
 /// the node still holds the chair, so the renamed prim reaches a pushed client only on its next
 /// unrelated change, and the wait below times out.
 #[tokio::test(flavor = "multi_thread")]
@@ -599,7 +599,7 @@ async fn a_comp_graph_subscriber_is_sent_contents_a_node_comes_to_hold() {
 }
 
 /// `subscribe_graph_changes` is refused on a one-shot `POST /control`, for no comp, and
-/// for a stream not loaded, and `subscribe_project_action_changes` on a one-shot `POST /control`.
+/// for a project not loaded, and `subscribe_project_action_changes` on a one-shot `POST /control`.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stream_subscription_is_refused_off_the_websocket_and_for_a_stream_not_loaded() {
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();

@@ -29,7 +29,7 @@ enum GraphEditBatchState {
 }
 
 impl ProjectATransactionEdits {
-    /// The stream `project_runtime_operations` serves, at `project_location`, its graph staged as
+    /// The project `project_runtime_operations` serves, at `project_location`, its graph staged as
     /// `staged_graph`, with a batch of graph edits opened on it, once no other writer's is open.
     pub(super) fn new(
         project_runtime_operations: Arc<dyn RuntimeOperations>,
@@ -124,7 +124,7 @@ impl CompGraphTransactionExecutor<'_> {
             &reversal.operations,
         )?;
         // Every batch opens before any edit is applied, in the order of the project ids, so two
-        // transactions editing the same streams never each wait on a batch the other holds.
+        // transactions editing the same projects never each wait on a batch the other holds.
         let comp_assets_a_batch_opens_on: BTreeMap<&String, Uuid> = reversal
             .operations
             .iter()
@@ -428,7 +428,7 @@ impl CompGraphTransactionExecutor<'_> {
     ///
     /// The inverses of one project are applied in one batch: the transaction's own while it is
     /// open, or else one opened to reverse them, so none is judged by a graph the others leave
-    /// half reversed and a stream's one writer is never waited for while its batch is open.
+    /// half reversed and a project's one writer is never waited for while its batch is open.
     pub(super) fn reverse_what_was_applied_live(
         &self,
         loaded_projects: &BTreeMap<String, ProjectATransactionEdits>,

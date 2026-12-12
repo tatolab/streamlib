@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The rule a reader that runs reactively sets, that something other than a function node
-//! island feeds it, judged on a stream by the graph its load, its reconcile, a removal or a
+//! island feeds it, judged on a project by the graph its load, its reconcile, a removal or a
 //! batch of edits leaves, never by the order the links are made in.
 
 use crate::core::descriptors::{PinDeclaration, PinType};
@@ -154,7 +154,7 @@ fn load(loaded_project: &LoadedProjectInThisRuntime, document: Value) {
         .expect("the graph loads");
 }
 
-/// Each link the stream holds set aside, as `(source node, why)`.
+/// Each link the project holds set aside, as `(source node, why)`.
 fn the_links_set_aside(loaded_project: &LoadedProjectInThisRuntime) -> Vec<(String, String)> {
     loaded_project
         .graph_only_nodes_as_drawn
@@ -260,10 +260,10 @@ fn a_load_whose_reactive_reader_only_an_island_feeds_sets_the_island_link_aside(
     assert_eq!(the_live_nodes(&loaded_project), 2);
 }
 
-/// Disconnecting a reactive reader's only source, or removing that source, through the stream
+/// Disconnecting a reactive reader's only source, or removing that source, through the project
 /// is refused, naming what is removed, and leaves the graph as it was.
 ///
-/// Mental-revert: dropping the stream's removal check takes the source out and leaves the
+/// Mental-revert: dropping the project's removal check takes the source out and leaves the
 /// reader to an island that never wakes it.
 #[test]
 fn a_disconnect_or_a_removal_stranding_a_reactive_reader_is_refused_by_the_project() {
@@ -302,8 +302,8 @@ fn a_disconnect_or_a_removal_stranding_a_reactive_reader_is_refused_by_the_proje
     assert_eq!(the_live_nodes(&loaded_project), 3);
 }
 
-/// A stopped stream's reconcile to a document that takes out a reactive reader's only source
-/// sets the island link it keeps aside, naming why, so the stream still plays.
+/// A stopped project's reconcile to a document that takes out a reactive reader's only source
+/// sets the island link it keeps aside, naming why, so the project still plays.
 ///
 /// Mental-revert: leaving the kept island link connected fails the project at its start.
 #[test]
@@ -437,10 +437,10 @@ fn a_batch_leaving_a_reactive_reader_fed_only_by_an_island_is_refused_as_it_clos
     assert!(loaded_project.the_node_named("source").is_ok());
 }
 
-/// Two writers' batches on one stream never interleave: the second opens only once the first
+/// Two writers' batches on one project never interleave: the second opens only once the first
 /// closes, so the writer whose batch strands a reader is refused, and the other's is taken.
 ///
-/// Mental-revert: without the stream's one writer at a time, the second writer's disconnect is
+/// Mental-revert: without the project's one writer at a time, the second writer's disconnect is
 /// logged into the first writer's held commit, the first is refused and takes it back too.
 #[test]
 fn two_overlapping_writers_on_one_project_are_judged_apart() {
@@ -498,7 +498,7 @@ fn two_overlapping_writers_on_one_project_are_judged_apart() {
     assert_eq!(the_live_links(&loaded_project), 1);
 }
 
-/// A batch dropped open takes back what it made and holds nothing: the stream's next writer
+/// A batch dropped open takes back what it made and holds nothing: the project's next writer
 /// opens at once.
 #[test]
 fn an_abandoned_batch_leaves_nothing_held() {
@@ -532,7 +532,7 @@ fn an_abandoned_batch_leaves_nothing_held() {
     assert_eq!(the_live_links(&loaded_project), 2);
     loaded_project
         .remove_node(&loaded_project.the_node_named("switch").unwrap().node_run_id)
-        .expect("the stream's next writer opens at once");
+        .expect("the project's next writer opens at once");
 }
 
 /// A batch mixing a disconnect of a link held set aside with connects drops the link's drawn
@@ -672,7 +672,7 @@ impl EventListener for ConnectsAnnounced {
     }
 }
 
-/// Listen on `stream`'s topic for the connects it announces.
+/// Listen on `project`'s topic for the connects it announces.
 fn listen_for_the_connects_of(
     loaded_project: &LoadedProjectInThisRuntime,
 ) -> (

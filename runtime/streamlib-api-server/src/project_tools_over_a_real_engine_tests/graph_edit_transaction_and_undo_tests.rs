@@ -9,7 +9,7 @@ use super::*;
 
 /// Five edits sent as one `transact` are one commit: the graph document keeps them, so a
 /// fresh runtime loading it finds them, and one `undo` reverses all five, on the document and
-/// on the running stream.
+/// on the running project.
 #[tokio::test(flavor = "multi_thread")]
 async fn five_edits_in_one_transaction_are_kept_across_a_restart_and_one_undo_reverses_them() {
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();

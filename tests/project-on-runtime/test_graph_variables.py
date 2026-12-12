@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""A graph variable on a running stream: an Image set once and read twice with no wire drawn."""
+"""A graph variable on a running project: an Image set once and read twice with no wire drawn."""
 
 import pytest
 

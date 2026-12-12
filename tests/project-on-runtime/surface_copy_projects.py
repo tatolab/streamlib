@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""One stream per surface-copy scenario: a test-pattern frame fed to one probe,
+"""One project per surface-copy scenario: a test-pattern frame fed to one probe,
 which runs in a node interpreter of its own."""
 
 from typing import Any

@@ -36,7 +36,7 @@ pub struct ProjectLocation {
 }
 
 impl ProjectLocation {
-    /// Whether `other` locates the same stream: the same project and stream asset, wherever
+    /// Whether `other` locates the same project: the same project and comp asset, wherever
     /// the project sits.
     pub fn is_the_same_project_as(&self, other: &ProjectLocation) -> bool {
         self.project == other.project && self.comp_asset == other.comp_asset
@@ -68,7 +68,7 @@ impl ProjectLocation {
     }
 
     /// The first [`PROJECT_ID_HASH_HEX_DIGITS`] hex digits of SHA-256 over
-    /// `<project uuid>\n<stream asset uuid>`.
+    /// `<project uuid>\n<comp asset uuid>`.
     fn location_hash_hex_prefix(&self) -> String {
         let mut location_hash = Sha256::new();
         location_hash.update(self.project.to_string().as_bytes());

@@ -36,7 +36,7 @@ pub(crate) struct LoadedProjectARuntimeContextBelongsTo {
     pub(crate) teardown_progress_note: TeardownProgressNoteOfOneProject,
     /// Where the records the project's threads emit go.
     pub(crate) log_route: Arc<ProjectLogRouteEntry>,
-    /// Whether the stream's capture devices may ask the user for access
+    /// Whether the project's capture devices may ask the user for access
     /// nobody has answered yet.
     pub(crate) capture_device_access_prompting: super::CaptureDeviceAccessPrompting,
     /// The state of each of the project's stateful function nodes, carried
@@ -216,7 +216,7 @@ impl RuntimeContext {
         &self.loaded_project.project_directory
     }
 
-    /// Where the bytes of the asset `asset` sit — the stream's project's own, or with
+    /// Where the bytes of the asset `asset` sit — the project's own, or with
     /// `from_project` the file of that import's asset inside its folder, as a config's
     /// `{"asset", "from"}` names it: a file to open and read, never to write. Refused when no
     /// such asset is held there or its file is missing.
@@ -264,7 +264,7 @@ impl RuntimeContext {
         &self.loaded_project.log_route
     }
 
-    /// Whether the capture devices of the stream this context serves may ask
+    /// Whether the capture devices of the project this context serves may ask
     /// the user for access nobody has answered yet.
     pub fn this_streams_capture_device_access_prompting(
         &self,
@@ -788,7 +788,7 @@ mod one_off_acquisition_counting_tests {
     use crate::core::rhi::TensorStorageBufferLayout;
     use crate::core::runtime::Runner;
 
-    /// Run `body` against a started empty stream's shared context, skipping
+    /// Run `body` against a started empty project's shared context, skipping
     /// only where there is no GPU device.
     fn with_a_started_projects_shared_context(body: impl FnOnce(&Arc<RuntimeContext>)) {
         if crate::core::context::GpuContext::init_for_platform().is_err() {

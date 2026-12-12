@@ -95,8 +95,8 @@ impl CompGraphTransactionExecutor<'_> {
     }
 }
 
-/// The document of the comp `comp` the open project `stream` runs places at its root, as it sits
-/// in the project; `None` for a stream that is no open project, or a comp it does not place.
+/// The document of the comp `comp` the open project `project` runs places at its root, as it sits
+/// in the project; `None` for a project that is not open, or a comp it does not place.
 pub(super) fn the_document_of_a_comp_of_the_open_project(
     the_comp: &ProjectATransactionEdits,
     comp: Uuid,
@@ -118,8 +118,8 @@ pub(super) fn the_document_of_a_comp_of_the_open_project(
     })
 }
 
-/// The level `level` of placed streams reaches from `document`, the graph document of the
-/// stream asset `stream`, each placed stream's document as `document_of_the_comp` reads it;
+/// The level `level` of placed comps reaches from `document`, the graph document of the
+/// comp asset `project`, each placed comp's document as `document_of_the_comp` reads it;
 /// refused as that read refuses, or as the path refuses.
 pub(super) fn the_level_reached(
     document: CompGraphDocument,

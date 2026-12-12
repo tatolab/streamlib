@@ -23,8 +23,8 @@ use super::{
 };
 
 impl Runner {
-    /// Load `graph` as a stream: built in a scope of its own and published to
-    /// the stream table only once every node and link is in.
+    /// Load `graph` as a project: built in a scope of its own and published to
+    /// the project table only once every node and link is in.
     ///
     /// The comp's id — `load_options`' key, else the graph's name, cast
     /// URL-safe — is refused when it casts to nothing, when there is none, and
@@ -212,7 +212,7 @@ impl Runner {
             .every_loaded_project()
     }
 
-    /// The ids of the loaded streams, in order.
+    /// The ids of the loaded projects, in order.
     pub fn ids_of_the_loaded_projects(&self) -> Vec<String> {
         self.engine_resources_shared_by_every_project
             .projects_loaded_in_this_runtime
@@ -275,8 +275,8 @@ impl Runner {
         Ok(project)
     }
 
-    /// Load `graph` into `stream`, which is not in the table; a refused load
-    /// tears the stream down through its own stop.
+    /// Load `graph` into `project`, which is not in the table; a refused load
+    /// tears the project down through its own stop.
     pub(in crate::core::runtime) fn load_the_graph_into_the_comp(
         &self,
         project: &Arc<LoadedProjectInThisRuntime>,

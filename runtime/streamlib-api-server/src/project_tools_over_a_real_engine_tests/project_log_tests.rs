@@ -35,7 +35,7 @@ async fn a_project_log_subscriber_is_sent_each_new_record_in_order_and_logs_read
             another_project_directory.path(),
             "elsewhere",
         ))
-        .expect("the other stream loads");
+        .expect("the other project loads");
     let served = crate::control_json_rpc_adapter::tests::ControlServedWithAnMcpClient::over(
         Arc::clone(&engine) as Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
     )
@@ -152,9 +152,9 @@ async fn a_project_log_subscriber_is_sent_each_new_record_in_order_and_logs_read
     );
 }
 
-/// `logs` reads a project's log from disk: `stream` narrows it to one of the
-/// project's streams, `count` bounds a page, `next_after` reads on, and the
-/// records stay readable once the stream is unloaded.
+/// `logs` reads a project's log from disk: `project` narrows it to one of the
+/// project's runs, `count` bounds a page, `next_after` reads on, and the
+/// records stay readable once the project is unloaded.
 #[tokio::test(flavor = "multi_thread")]
 async fn logs_reads_a_projects_records_by_project_paged_by_its_cursor() {
     let project_directory =

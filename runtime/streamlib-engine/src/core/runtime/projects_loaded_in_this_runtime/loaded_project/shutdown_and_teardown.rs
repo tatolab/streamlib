@@ -41,8 +41,8 @@ impl LoadedProjectInThisRuntime {
         self.start_this_projects_shutdown_thread_once();
     }
 
-    /// Start the thread that arms this stream's watchdog, stops the stream,
-    /// takes it out of the stream table and marks it ended — once.
+    /// Start the thread that arms this project's watchdog, stops the project,
+    /// takes it out of the project table and marks it ended — once.
     fn start_this_projects_shutdown_thread_once(&self) {
         if self.shutdown_thread_started.swap(true, Ordering::SeqCst) {
             return;

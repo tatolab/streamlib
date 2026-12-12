@@ -27,7 +27,7 @@ pub(crate) enum DeviceReportedCaptureStamp {
 
 /// Resolves each frame's capture instant for one opened device.
 ///
-/// Shared between an arm's stream and whichever thread its frames are
+/// Shared between an arm's project and whichever thread its frames are
 /// dequeued on, so it is read and written through `&self`.
 #[derive(Debug)]
 pub(crate) struct VideoCaptureInstantResolver {

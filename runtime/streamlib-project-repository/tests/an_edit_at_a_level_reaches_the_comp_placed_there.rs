@@ -218,7 +218,7 @@ fn a_node_added_wired_and_configured_at_a_placed_level_lands_in_the_placed_comp_
         added
             .links()
             .contains(&a_document_link(uuid(TINT), "video", speck, "video")),
-        "the link names `tint` by its own UUID in the placed stream"
+        "the link names `tint` by its own UUID in the placed comp"
     );
     assert_eq!(
         level.the_operation_as_drawn(&add, &added).unwrap(),

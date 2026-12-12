@@ -52,7 +52,7 @@ def make_tatolab_project(tmp_path: Path) -> "Callable[..., Path]":
             project_file = project_directory / relative_path
             project_file.parent.mkdir(parents=True, exist_ok=True)
             project_file.write_text(text, encoding="utf-8")
-        if "stream.py" in (files or {}):
+        if "comps.py" in (files or {}):
             write_the_graph_documents_the_comp_py_compiles_to(project_directory)
         return project_directory
 

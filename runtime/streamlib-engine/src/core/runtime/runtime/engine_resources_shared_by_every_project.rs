@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What every stream in the engine shares: the GPU context, the iceoryx2 node, the tokio runtime and the surface service.
+//! What every project in the engine shares: the GPU context, the iceoryx2 node, the tokio runtime and the surface service.
 
 use std::collections::BTreeMap;
 #[cfg(target_os = "linux")]
@@ -25,7 +25,7 @@ use crate::iceoryx2::Iceoryx2Node;
 
 use super::{CreatedProjectFirstCommit, SetupHooksOfTheEngine, TokioRuntimeVariant};
 
-/// What every stream loaded in one [`Runner`](super::Runner) shares: the engine's tokio
+/// What every project loaded in one [`Runner`](super::Runner) shares: the engine's tokio
 /// runtime, iceoryx2 node, surface-sharing service, GPU context, lend
 /// directory and the table of loaded projects.
 ///
@@ -41,7 +41,7 @@ pub(crate) struct EngineResourcesSharedByEveryProject {
     /// The projects loaded in this runtime, keyed by their project id.
     pub(crate) projects_loaded_in_this_runtime:
         Mutex<BTreeMap<String, Arc<LoadedProjectInThisRuntime>>>,
-    /// Every stream taken out of the table whose end may not be recorded yet,
+    /// Every project taken out of the table whose end may not be recorded yet,
     /// locked only inside the table's lock.
     pub(super) projects_out_of_the_table_until_their_end_is_recorded:
         Mutex<Vec<LoadedProjectOutOfTheTableUntilItsEndIsRecorded>>,
@@ -254,8 +254,8 @@ impl EngineResourcesSharedByEveryProject {
         }
     }
 
-    /// Take `stream` out of the table, unless another stream has taken its
-    /// name since, into the streams whose end is not yet recorded — under the
+    /// Take `project` out of the table, unless another project has taken its
+    /// name since, into the projects whose end is not yet recorded — under the
     /// table's lock, so a wait always finds it in one or the other.
     pub(crate) fn remove_from_the_project_table(&self, project: &Arc<LoadedProjectInThisRuntime>) {
         let mut projects = self.projects_loaded_in_this_runtime.lock();

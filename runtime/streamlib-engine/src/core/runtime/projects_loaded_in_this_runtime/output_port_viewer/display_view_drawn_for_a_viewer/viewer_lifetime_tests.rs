@@ -51,7 +51,7 @@ fn a_texture() -> PinType {
     }
 }
 
-/// A running stream whose `camera` writes Textures on `out1`, resolving the display view's type
+/// A running project whose `camera` writes Textures on `out1`, resolving the display view's type
 /// as one that runs no node of its own, so the test runs its stand-in in its place.
 fn a_texture_camera() -> ARunningCameraWithNoLinks {
     register_the_stand_ins();
@@ -118,7 +118,7 @@ fn the_aces_view() -> DisplayViewAViewerAsksFor {
     asked("sRGB - Display", "ACES 2.0 - SDR 100 nits (Rec.709)")
 }
 
-/// The display view's node of `camera`'s stream, as the compiler's graph holds it: its id and
+/// The display view's node of `camera`'s project, as the compiler's graph holds it: its id and
 /// whether it stands, the first one any stands.
 fn the_display_view_in(camera: &ARunningCameraWithNoLinks) -> Option<(NodeRunId, bool)> {
     camera.project.compiler.scope_reading(|graph| {
@@ -147,7 +147,7 @@ fn a_standing_link_runs_into(camera: &ARunningCameraWithNoLinks, display_view: &
     })
 }
 
-/// Run the stand-in in place of the display view an open adds to `camera`'s stream, once it is
+/// Run the stand-in in place of the display view an open adds to `camera`'s project, once it is
 /// there, as its helper process would; its output writer, to write as the display view does.
 fn run_the_stand_in_once_the_open_adds_it(
     camera: &ARunningCameraWithNoLinks,
@@ -214,7 +214,7 @@ fn open_through(
     )
 }
 
-/// What `graph` and a reconcile read of `camera`'s stream: the graph's nodes and links as it
+/// What `graph` and a reconcile read of `camera`'s project: the graph's nodes and links as it
 /// renders them, and the live nodes and links a reconcile compares to the document.
 fn what_graph_and_a_reconcile_read(
     camera: &ARunningCameraWithNoLinks,
@@ -235,8 +235,8 @@ fn what_graph_and_a_reconcile_read(
     )
 }
 
-/// While a viewer through a display view stays open, its display view stands in the stream,
-/// linked from the viewed port, and `graph` and a reconcile read the stream as before; once the
+/// While a viewer through a display view stays open, its display view stands in the project,
+/// linked from the viewed port, and `graph` and a reconcile read the project as before; once the
 /// viewer drops, the display view and its link leave the project.
 ///
 /// Mental-revert: with the guard's Drop doing nothing the display view outlives its viewer; with
@@ -271,7 +271,7 @@ fn a_display_view_stands_while_its_viewer_is_open_and_leaves_once_it_drops() {
 
     std::thread::sleep(WATCHED_WHILE_OPEN);
     let (display_view, stands) =
-        the_display_view_in(&camera).expect("the display view is in the stream");
+        the_display_view_in(&camera).expect("the display view is in the project");
     assert!(stands, "the display view stands while its viewer is open");
     let name = camera.project.compiler.scope_reading(|graph| {
         graph
@@ -307,7 +307,7 @@ fn a_display_view_stands_while_its_viewer_is_open_and_leaves_once_it_drops() {
     }
     assert!(
         !a_standing_link_runs_into(&camera, &display_view),
-        "the display view's link left the stream with it"
+        "the display view's link left the project with it"
     );
     assert_eq!(what_graph_and_a_reconcile_read(&camera), read_before);
 }
@@ -454,7 +454,7 @@ fn a_frame_the_display_view_hands_on_unchanged_reaches_its_viewer_holding_its_po
     drop(viewer);
 }
 
-/// Whether `camera`'s stream holds a display view, standing or not.
+/// Whether `camera`'s project holds a display view, standing or not.
 fn holds_a_display_view(camera: &ARunningCameraWithNoLinks) -> bool {
     the_display_view_in(camera).is_some()
 }

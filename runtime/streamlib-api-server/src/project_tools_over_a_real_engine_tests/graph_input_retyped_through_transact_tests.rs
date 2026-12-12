@@ -41,7 +41,7 @@ fn a_project_whose_main_comp_holds_a_float_input(linked: bool) -> ProjectWithGra
     }))
 }
 
-/// The `set_node_input_value` operation setting `input` of `warmth_base` in `stream` to `value`.
+/// The `set_node_input_value` operation setting `input` of `warmth_base` in `project` to `value`.
 pub(super) fn set_on_warmth_base(comp: Uuid, input: &str, value: Value) -> Value {
     json!({ "operation": "set_node_input_value", "comp": comp,
             "node": WARMTH_BASE_NODE_UUID, "input": input, "value": value })
@@ -376,7 +376,7 @@ async fn a_retype_no_conversion_reaches_gives_way_to_the_default_saying_why() {
     );
 }
 
-/// The Python node type `node_type`, a conversion from a Float into a String, which the stream
+/// The Python node type `node_type`, a conversion from a Float into a String, which the project
 /// `project_id` resolves as its interpreter would describe it.
 pub(super) fn a_projects_float_to_string_conversion(
     engine: &AnEngineRecordingItsProjectsInATemporaryStateDirectory,
@@ -477,7 +477,7 @@ pub(super) fn as_a_percentage(value: &Value) -> std::result::Result<Value, Saved
     )))
 }
 
-/// On a running stream, a `transact` choosing a String for a Float `GraphInput` and saving `"x"`
+/// On a running project, a `transact` choosing a String for a Float `GraphInput` and saving `"x"`
 /// saves both, the running node taking its new type live, and the next value set takes.
 ///
 /// Mental-revert: handing `"x"` to the running node before it takes its new type refuses it for

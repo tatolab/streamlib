@@ -865,7 +865,7 @@ fn a_node_that_wrote_a_kept_message_before_any_link() -> (
     (Arc::new(Mutex::new(instance)), output_writer)
 }
 
-/// Run `scheduling_loop` on its own thread over an engine thread's host for `node` on a stream
+/// Run `scheduling_loop` on its own thread over an engine thread's host for `node` on a project
 /// clock of `project_clock_spec`, link the node's `out1` and connect a reader while the loop
 /// idles, and answer what the reader read within `deadline`.
 fn what_a_reader_connected_while_the_loop_idles_reads(

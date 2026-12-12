@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The operation checking a project's code on disk without running a stream: its Python node
+//! The operation checking a project's code on disk without running a project: its Python node
 //! declarations, its views' manifests and node UI manifest, and its views' and controls' code
 //! against the extension SDK kit.
 

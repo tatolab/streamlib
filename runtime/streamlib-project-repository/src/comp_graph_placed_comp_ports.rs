@@ -50,7 +50,7 @@ pub(crate) struct PortsAPlacedCompDeclares {
 }
 
 impl PortsAPlacedCompDeclares {
-    /// The ports `nodes`, the nodes of a placed stream's own level, declare.
+    /// The ports `nodes`, the nodes of a placed comp's own level, declare.
     pub(crate) fn of<'node>(nodes: impl IntoIterator<Item = &'node Map<String, Value>>) -> Self {
         let port_of_each_interface_node = nodes
             .into_iter()
@@ -110,7 +110,7 @@ impl PortsAPlacedCompDeclares {
     }
 }
 
-/// The stream a node placing one holds, its input value `stream`: `{"asset", "from"?}`.
+/// The comp a node placing one holds, its input value `comp`: `{"asset", "from"?}`.
 pub(crate) fn the_project_a_placing_node_holds(node_object: &Map<String, Value>) -> Option<&Value> {
     (node_object.get("type").and_then(Value::as_str) == Some(COMP_NODE_TYPE))
         .then(|| {

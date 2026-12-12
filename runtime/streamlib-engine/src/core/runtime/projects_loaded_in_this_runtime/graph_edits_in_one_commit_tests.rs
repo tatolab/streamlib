@@ -142,7 +142,7 @@ fn a_project_whose_windowed_port_one_source_feeds() -> (
 }
 
 fn play(project: &Arc<LoadedProjectInThisRuntime>) {
-    project.start().expect("the stream plays");
+    project.start().expect("the project plays");
     project
         .wait_until_every_node_is_running(Duration::from_secs(30))
         .expect("every node runs");
@@ -195,7 +195,7 @@ fn apply_each(
     Ok(())
 }
 
-/// Each link the stream's graph holds that stands, as `source -> target`, by node name.
+/// Each link the project's graph holds that stands, as `source -> target`, by node name.
 fn the_links_standing(project: &LoadedProjectInThisRuntime) -> Vec<String> {
     let mut links: Vec<String> = project.compiler.scope_reading(|graph| {
         let name_of = |node_run_id| {
@@ -355,7 +355,7 @@ fn a_refused_batch_on_a_playing_project_leaves_it_as_it_was() {
 /// A stop of a playing project while a batch is open on another thread waits for the batch to
 /// close, or to be dropped, then tears every node down.
 ///
-/// Mental-revert: a stop that does not wait for the stream's one writer commits nothing under
+/// Mental-revert: a stop that does not wait for the project's one writer commits nothing under
 /// the batch's hold, so the nodes it queues for removal keep running.
 #[test]
 #[serial]
@@ -490,9 +490,9 @@ fn a_batch_whose_commit_fails_after_a_removal_says_it_was_not_taken_back_whole()
     project.stop().expect("the project stops");
 }
 
-/// A forced shutdown of a playing stream ends it even while a batch stays open: the stop gives
+/// A forced shutdown of a playing project ends it even while a batch stays open: the stop gives
 /// up waiting for the batch, takes it back on its writer's behalf and tears every node down,
-/// and the batch's later close or drop leaves the stopped stream as it is.
+/// and the batch's later close or drop leaves the stopped project as it is.
 ///
 /// Mental-revert: a stop that gives up while the batch still holds the compiler's transaction
 /// commits nothing under that hold, so every node keeps running, and the batch's later close
@@ -563,8 +563,8 @@ fn a_forced_shutdown_ends_a_project_whose_batch_stays_open() {
     }
 }
 
-/// A second batch asked for on the thread holding the stream's open batch is refused at once,
-/// not left waiting for the stream's one writer that thread holds itself.
+/// A second batch asked for on the thread holding the project's open batch is refused at once,
+/// not left waiting for the project's one writer that thread holds itself.
 ///
 /// Mental-revert: opening it waits for the first batch to close, which only its own thread
 /// can do, and the test never returns.

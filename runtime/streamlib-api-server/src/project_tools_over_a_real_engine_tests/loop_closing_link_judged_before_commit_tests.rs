@@ -77,7 +77,7 @@ fn a_project_whose_main_comp_holds_two_typed_function_nodes() -> ProjectWithGrap
     }))
 }
 
-/// On a stream an earlier operation of the transaction has take its edits once the documents
+/// On a project an earlier operation of the transaction has take its edits once the documents
 /// hold them, a link closing the loop whose pin types refuse it, a Float into a String, is
 /// refused before anything is written, and no `PreviousValue` node is added.
 ///
@@ -114,7 +114,7 @@ async fn a_loop_closing_link_on_a_project_taking_its_edits_later_is_judged_befor
     assert_eq!(project.the_graph_document_of("main"), saved_before);
 }
 
-/// Inside a placed stream, a link closing the loop that its pin types refuse is refused before
+/// Inside a placed comp, a link closing the loop that its pin types refuse is refused before
 /// anything is written; one they take is closed through a `PreviousValue` node, and the same
 /// `connect` sent again under its key names that node as inserted to close the loop.
 ///

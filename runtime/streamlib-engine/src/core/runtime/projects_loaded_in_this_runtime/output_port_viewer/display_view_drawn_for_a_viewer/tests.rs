@@ -25,7 +25,7 @@ fn a_texture() -> PinType {
     }
 }
 
-/// A graph whose `camera` feeds a reader the stream draws and a viewer's display view: the
+/// A graph whose `camera` feeds a reader the project draws and a viewer's display view: the
 /// graph, the camera, the reader and the display view.
 fn a_camera_read_by_a_node_and_a_viewers_display_view() -> (Graph, NodeRunId, NodeRunId, NodeRunId)
 {

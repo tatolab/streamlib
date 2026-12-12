@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""One stream per mip-chain probe: each floor producer feeding the reader
+"""One project per mip-chain probe: each floor producer feeding the reader
 that reads its far rows, and the refusal probe alone."""
 
 from tatolab.sdk import CompBuilder, graph_generator

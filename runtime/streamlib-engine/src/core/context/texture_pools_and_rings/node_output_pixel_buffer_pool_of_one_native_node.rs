@@ -37,7 +37,7 @@ pub struct NativeNodeOutputPixelBufferFrame {
 /// drops.
 pub struct NodeOutputPixelBufferPoolOfOneNativeNode {
     node_run_id_of_the_owning_node: String,
-    /// The stream the node runs in, which every slot it borrows is attributed
+    /// The project the node runs in, which every slot it borrows is attributed
     /// to; `None` for a node the engine's own context serves.
     loaded_project_the_owning_node_runs_in: Option<LoadedProjectTag>,
     output_pool_of_the_current_shape: Option<(

@@ -77,7 +77,7 @@ fn a_create_project_writes_the_scaffold_commits_it_and_loads_its_comp_under_the_
             "{scaffolded_file}"
         );
     }
-    assert!(!project_directory.join("stream.py").exists());
+    assert!(!project_directory.join("project.py").exists());
     let project_file = TatolabProjectFile::read_from_project_directory(&project_directory)
         .expect("the project file reads");
     assert_eq!(project_file.name, folder_name);
@@ -153,7 +153,7 @@ fn a_create_in_a_relative_directory_is_refused_with_nothing_created() {
     assert!(!Path::new("a-relative-project").exists());
 }
 
-/// The stream asset UUID of the sample `lens` a test runtime unit carries.
+/// The comp asset UUID of the sample `lens` a test runtime unit carries.
 const SAMPLE_MAIN_COMP_ASSET_FOR_TEST: &str = "0eaf9ee2-0f73-4154-a3f6-a99c261b850d";
 
 /// A runner whose runtime unit, in the returned folder, carries the samples `lens` and

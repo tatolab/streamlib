@@ -97,7 +97,7 @@ impl Runner {
         }
     }
 
-    /// Why the record of `stream`, a stream the runtime records, holds it failed; `None` when
+    /// Why the record of `project`, a project the runtime records, holds it failed; `None` when
     /// it records it not failed, or records none.
     pub(super) fn why_the_record_of_a_loaded_project_holds_it_failed(
         &self,
@@ -112,7 +112,7 @@ impl Runner {
         }
     }
 
-    /// Why `stream`, a loaded stream, cannot run: its project's `.venv` not made, which its
+    /// Why `project`, a loaded project, cannot run: its project's `.venv` not made, which its
     /// record holds and which leaves every node of its graph undescribed, before what its graph as
     /// held says, then any other failure its record holds; `None` when it can run.
     fn why_a_loaded_project_cannot_run(

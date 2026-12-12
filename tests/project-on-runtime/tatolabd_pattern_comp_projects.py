@@ -29,7 +29,7 @@ TATOLABD_EXIT_TIMEOUT_SECONDS = 60.0
 ALPHA_PROJECT_FUNCTION = "alpha_pattern"
 BRAVO_PROJECT_FUNCTION = "bravo_pattern"
 
-#: Every project stream here: a test pattern into a node that reads its frames.
+#: Every comp here: a test pattern into a node that reads its frames.
 PROJECT_COMP_SOURCE_TEMPLATE = '''\
 from frame_reader import PatternFrameReader
 from tatolab.sdk import CompBuilder, graph_generator
@@ -95,11 +95,11 @@ def await_the_reloads_queued_at_the_start(
 def make_project_running_a_pattern_project(
     make_tatolab_project: "Callable[..., Path]", comp_function_name: str
 ) -> Path:
-    """A project directory of its own whose one graph document holds the pattern stream,
+    """A project directory of its own whose one graph document holds the pattern comp,
     resolved."""
     return make_tatolab_project(
         {
-            "project.py": PROJECT_COMP_SOURCE_TEMPLATE.format(
+            "comps.py": PROJECT_COMP_SOURCE_TEMPLATE.format(
                 comp_function_name=comp_function_name
             ),
             "frame_reader.py": PROJECT_FRAME_READER_SOURCE

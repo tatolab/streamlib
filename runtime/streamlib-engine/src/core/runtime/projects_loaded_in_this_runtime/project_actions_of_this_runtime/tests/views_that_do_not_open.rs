@@ -62,7 +62,7 @@ fn a_view_that_does_not_open_holds_only_its_own_node_and_the_rest_is_described()
 
     let held = runner
         .loaded_project_of_the_id(&camera)
-        .expect("the stream is held from its document");
+        .expect("the comp is held from its document");
     let node_types = held.node_types_this_project_resolves();
     assert!(
         node_types.descriptor(&described_type).is_some(),

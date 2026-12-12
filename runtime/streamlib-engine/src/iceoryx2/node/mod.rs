@@ -62,11 +62,11 @@ const LOSS_COUNT_BOARD_MAX_READERS: usize = 1;
 /// behind.
 const LOSS_COUNT_BOARD_MAX_NODES: usize = 2 * ICEORYX2_NODES_ADMITTED_PER_PORT_SLOT;
 
-/// Readers a stream clock board admits: one per helper process the stream
+/// Readers a project clock board admits: one per helper process the project
 /// may hold at once.
 const PROJECT_CLOCK_BOARD_MAX_READERS: usize = 256;
 
-/// Nodes a stream clock board admits: its engine's and every reader's, with
+/// Nodes a project clock board admits: its engine's and every reader's, with
 /// the same headroom a channel gives each port slot for a node a crash left
 /// behind.
 const PROJECT_CLOCK_BOARD_MAX_NODES: usize =
@@ -456,7 +456,7 @@ impl Iceoryx2Node {
         )
     }
 
-    /// Create the clock board a scaled or stepped stream publishes `initial`
+    /// Create the clock board a scaled or stepped project publishes `initial`
     /// on, as its one writer.
     pub fn create_project_clock_board(
         &self,
@@ -474,7 +474,7 @@ impl Iceoryx2Node {
                 .create()
                 .map_err(|refusal| {
                     Error::Runtime(format!(
-                        "could not create the stream clock board '{service_name}': {refusal:?}"
+                        "could not create the project clock board '{service_name}': {refusal:?}"
                     ))
                 })?
         };
@@ -482,7 +482,7 @@ impl Iceoryx2Node {
             self.with_project_clock_board_publish_event_service(service_name, |builder| {
                 builder.create().map_err(|refusal| {
                     Error::Runtime(format!(
-                        "could not create the event each publish on the stream clock board \
+                        "could not create the event each publish on the project clock board \
                          '{service_name}' notifies: {refusal:?}"
                     ))
                 })
@@ -490,7 +490,7 @@ impl Iceoryx2Node {
         ProjectClockBoard::writing(service_name.to_string(), service, publish_event_service)
     }
 
-    /// Listen for each publish on the clock board a helper's stream published.
+    /// Listen for each publish on the clock board a helper's project published.
     pub fn listen_for_each_project_clock_board_publish(
         &self,
         board_service_name: &str,
@@ -499,7 +499,7 @@ impl Iceoryx2Node {
             self.with_project_clock_board_publish_event_service(board_service_name, |builder| {
                 builder.open().map_err(|refusal| {
                     Error::Runtime(format!(
-                        "could not open the event each publish on the stream clock board \
+                        "could not open the event each publish on the project clock board \
                          '{board_service_name}' notifies: {refusal:?}"
                     ))
                 })
@@ -510,7 +510,7 @@ impl Iceoryx2Node {
             )
             .map_err(|refusal| {
                 Error::Runtime(format!(
-                    "the event each publish on the stream clock board '{board_service_name}' \
+                    "the event each publish on the project clock board '{board_service_name}' \
                  notifies refused this helper a listener: {refusal:?}"
                 ))
             })?;
@@ -543,7 +543,7 @@ impl Iceoryx2Node {
         ))
     }
 
-    /// Open the clock board a helper's stream published, as one of its readers.
+    /// Open the clock board a helper's project published, as one of its readers.
     pub fn open_project_clock_board_reader(
         &self,
         service_name: &str,
@@ -556,7 +556,7 @@ impl Iceoryx2Node {
                 .open()
                 .map_err(|refusal| {
                     Error::Runtime(format!(
-                        "could not open the stream clock board '{service_name}' its engine \
+                        "could not open the project clock board '{service_name}' its engine \
                          named: {refusal:?}"
                     ))
                 })?

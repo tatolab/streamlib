@@ -380,7 +380,7 @@ fn a_refusal_carries_its_code_and_leaves_out_every_place_it_does_not_name() {
     let refusal = ControlOperationRefusalOnTheWire::of_the_action(
         "transact",
         ControlOperationRefusalCode::ParamsDoNotMatchSchema,
-        "missing field `stream`",
+        "missing field `comp`",
     );
 
     assert_eq!(
@@ -388,7 +388,7 @@ fn a_refusal_carries_its_code_and_leaves_out_every_place_it_does_not_name() {
         serde_json::json!({
             "refusal_code": "params_do_not_match_schema",
             "action": "transact",
-            "runtime_words": "missing field `stream`",
+            "runtime_words": "missing field `comp`",
         })
     );
 }
@@ -519,7 +519,7 @@ fn a_graph_answer_reads_as_one_comp_or_every_comp_and_writes_back_as_it_was_read
 
     let read_one: GraphToolResult = serde_json::from_value(one_project.clone()).unwrap();
     let GraphToolResult::OneComp(graph) = &read_one else {
-        panic!("one stream's graph reads as one stream: {read_one:?}");
+        panic!("one project's graph reads as one project: {read_one:?}");
     };
     let inputs = &graph.nodes[0].ports.inputs;
     let comes_from: Vec<Option<InputValueComesFromOnTheWire>> = inputs
@@ -618,7 +618,7 @@ fn a_graph_answer_reads_as_one_comp_or_every_comp_and_writes_back_as_it_was_read
     let read_every: GraphToolResult = serde_json::from_value(every_project.clone()).unwrap();
     assert!(
         matches!(read_every, GraphToolResult::EveryProject(_)),
-        "every stream's graph reads as every stream: {read_every:?}"
+        "every project's graph reads as every project: {read_every:?}"
     );
     assert_eq!(serde_json::to_value(&read_every).unwrap(), every_project);
 }

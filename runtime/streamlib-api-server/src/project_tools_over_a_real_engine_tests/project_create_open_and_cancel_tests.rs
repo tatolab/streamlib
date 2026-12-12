@@ -74,7 +74,7 @@ async fn create_project_in_a_directory_writes_the_project_and_runs_its_project_u
     );
     assert_eq!(finished["state"], "done", "{finished}");
     let [created_project] = finished["projects"].as_array().unwrap().as_slice() else {
-        panic!("the create took in one stream: {finished}");
+        panic!("the create took in one project: {finished}");
     };
     assert_eq!(
         (
@@ -194,7 +194,7 @@ async fn create_project_with_a_relative_directory_is_refused() {
 }
 
 /// `open_project` answers its action at once, and the action is followed to `done` with the
-/// stream of the graph document that does not load failed.
+/// project of the graph document that does not load failed.
 #[tokio::test(flavor = "multi_thread")]
 async fn open_project_queues_an_open_followed_by_describe_project_action() {
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();

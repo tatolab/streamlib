@@ -146,7 +146,7 @@ fn the_verdict_into_a_node_types_input(
 }
 
 /// A node type's exactly typed port is judged as a placed node of the type is: a Float into
-/// its Integer input connects for free, into its String input, and a stream of Floats into its
+/// its Integer input connects for free, into its String input, and a project of Floats into its
 /// setting, it is refused in connect's very words, and the graph holds no more nodes and links after each check than
 /// before.
 ///
@@ -357,7 +357,7 @@ fn several_node_types_ports_are_each_answered_in_their_order() {
 
 /// An output of any type is typed by nothing its graph holds, so a link from it into a typed
 /// input is made as it is: what it writes is judged by the reader, message by message, when the
-/// stream runs.
+/// project runs.
 ///
 /// Mental-revert: judging the output by the Texture input's type refuses a link that carries a
 /// picture once the project runs.

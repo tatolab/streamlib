@@ -298,8 +298,8 @@ fn a_copy_of_a_project_places_its_own_views_naming_a_uuid_by_that_uuid_which_it_
     );
 }
 
-/// Copy the sample `Acme DJ`, its view `deck` of `deck_manifest` and streams placing it by its
-/// folder in the sample's UUID and in its name, and check each of the copy's streams places it
+/// Copy the sample `Acme DJ`, its view `deck` of `deck_manifest` and projects placing it by its
+/// folder in the sample's UUID and in its name, and check each of the copy's projects places it
 /// as `deck_in_the_copy` answers for the copy's UUID, its manifest kept as it was.
 fn a_copy_of_acme_dj_places_its_deck_in_each_of_its_comps_as(
     deck_manifest: &str,

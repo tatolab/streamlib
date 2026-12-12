@@ -17,12 +17,12 @@ pub(crate) trait SlotsAwaitingTheirReaders: Send {
     /// whether any is still held.
     fn release_each_one_nobody_holds(&mut self, sandbox: &GpuContextLimitedAccess) -> bool;
 
-    /// Release every one of the slots, held or not, as the stream they served stops and its
+    /// Release every one of the slots, held or not, as the project they served stops and its
     /// readers with it.
     fn release_every_one(self: Box<Self>, sandbox: &GpuContextLimitedAccess);
 }
 
-/// Every producer's slots awaiting their readers, across the nodes of one loaded stream.
+/// Every producer's slots awaiting their readers, across the nodes of one open project.
 #[derive(Default)]
 pub(crate) struct SlotsOutlivingTheirProducers {
     awaiting_their_readers: Mutex<Vec<Box<dyn SlotsAwaitingTheirReaders>>>,

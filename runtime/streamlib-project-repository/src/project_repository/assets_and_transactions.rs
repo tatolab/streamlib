@@ -263,7 +263,7 @@ impl ProjectRepository {
         Ok(operations)
     }
 
-    /// The graph document of the stream asset `stream`, as it is on disk now, each node placing a
+    /// The graph document of the comp asset `project`, as it is on disk now, each node placing a
     /// view by its project's name read as placing it by the view's type, and each link onto a
     /// port of a placed comp naming the port as the comp declares it now.
     pub fn comp_graph_document(

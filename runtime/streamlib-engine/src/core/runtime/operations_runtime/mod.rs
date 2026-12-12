@@ -76,7 +76,7 @@ pub(super) struct LiveGraphChangeOnOneComp {
     one_input_value_change_at_a_time: InputValueChangesAConnectWaitsFor,
 }
 
-/// Announce `event`, which names `of_the_link` when it is about one, on `stream`'s topic, or
+/// Announce `event`, which names `of_the_link` when it is about one, on `project`'s topic, or
 /// keep it with `held_for_one_commit` until those edits close.
 fn announce_or_hold(
     project: &LoadedProjectIdentity,
@@ -125,7 +125,7 @@ fn a_load_holds_the_type_as_a_placeholder(
             .is_some()
 }
 
-/// Describe `node_type` in the stream's own interpreter when the stream does not resolve it
+/// Describe `node_type` in the project's own interpreter when the project does not resolve it
 /// yet, off the async worker, since a describe runs for as long as the module's import does;
 /// a type a load holds as a placeholder is not described. Once the type is described a later
 /// call does nothing, so an add that splits a node's input values by its type describes it
@@ -436,7 +436,7 @@ impl LoadedProjectInThisRuntime {
     }
 
     /// Run `operation` to completion from synchronous code, whichever tokio
-    /// runtime the engine runs on, with this stream's log route entered.
+    /// runtime the engine runs on, with this project's log route entered.
     pub(super) fn block_on_the_engines_tokio_runtime<T: Send + 'static>(
         &self,
         operation: impl std::future::Future<Output = Result<T>> + Send + 'static,
@@ -508,7 +508,7 @@ impl RuntimeOperations for LoadedProjectInThisRuntime {
     }
 
     fn remove_node_async(&self, node_run_id: NodeRunId) -> BoxFuture<'_, Result<()>> {
-        // Judged holding the stream's one writer, so the graph and the links drawn it judges
+        // Judged holding the project's one writer, so the graph and the links drawn it judges
         // are the ones the removal is made on.
         let joined = the_reader_rule_is_left_to_the_close();
         self.in_this_projects_log_route(self.in_one_commit(async move {
@@ -803,7 +803,7 @@ impl RuntimeOperations for LoadedProjectInThisRuntime {
         let project = self.this_project_held_for_a_task()?;
         let node_run_id = node_run_id.clone();
         let joined = the_reader_rule_is_left_to_the_close();
-        // Judged holding the stream's one writer, as `remove_node_async` judges it.
+        // Judged holding the project's one writer, as `remove_node_async` judges it.
         self.in_one_commit_from_synchronous_code(move |change| async move {
             project.refuse_a_node_change_a_drawn_link_names(
                 &node_run_id,

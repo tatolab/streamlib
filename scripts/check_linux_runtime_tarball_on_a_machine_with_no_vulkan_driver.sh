@@ -10,9 +10,9 @@
 # one with no Vulkan loader either, and an Ubuntu 22.04 whose system loader
 # (1.3.204) predates the `VK_ADD_DRIVER_FILES` that names the bundled driver.
 # Passes when on both `tatolabd` opened the Vulkan loader the lend carries and
-# the first stream start built its device on the lavapipe beside it. The
-# scaffolded stream imports `tatolab.testpattern`, a wheel the tarball itself
-# carries. What the stream does after the device is built is not checked here.
+# the first project start built its device on the lavapipe beside it. The
+# scaffolded project imports `tatolab.testpattern`, a wheel the tarball itself
+# carries. What the project does after the device is built is not checked here.
 # Needs docker.
 
 set -euo pipefail
@@ -90,7 +90,7 @@ export UV_FIND_LINKS=/tmp/tatolab-sdk-wheel
 "$tatolabd_executable" >/tmp/tatolabd.log 2>&1 &
 tatolabd_pid=$!
 local_api_deadline=$((SECONDS + 60))
-until "$tatolab_executable" streams >/dev/null 2>&1; do
+until "$tatolab_executable" projects >/dev/null 2>&1; do
 	if ! kill -0 "$tatolabd_pid" 2>/dev/null; then
 		cat /tmp/tatolabd.log
 		echo "error: tatolabd exited before its local API answered" >&2
@@ -146,7 +146,7 @@ if ! grep -q 'Vulkan loader library opened.*_vulkan_driver/libvulkan\.so\.1' /tm
 	exit 1
 fi
 if ! grep -q 'Selected Vulkan device: llvmpipe' /tmp/tatolabd.log; then
-	echo "error: the first stream start built no device on the lavapipe the lend carries" >&2
+	echo "error: the first project start built no device on the lavapipe the lend carries" >&2
 	exit 1
 fi
 echo "tatolabd opened the lend's Vulkan loader and built its device on llvmpipe"

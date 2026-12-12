@@ -95,11 +95,11 @@ def test_adding_a_node_loads_nothing_into_the_app(
         f"{tatolabd.recent_stderr()}"
     )
     assert tatolabd.pid not in imported_by_the_load, (
-        f"`tatolabd` imported the node's module while loading the stream: "
+        f"`tatolabd` imported the node's module while loading the project: "
         f"{imported_by_the_load}"
     )
     assert tatolabd.pid not in imported_while_running, (
-        f"`tatolabd` imported the node's module while running the stream — a host "
+        f"`tatolabd` imported the node's module while running the project — a host "
         f"constructing the class on its first frame would show here: {imported_while_running}"
     )
     assert set(imported_while_running.values()) == {tatolabd.pid}, (

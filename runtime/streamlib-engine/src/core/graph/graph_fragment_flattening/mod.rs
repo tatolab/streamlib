@@ -102,7 +102,7 @@ pub struct GraphFragmentAsDrawn {
     /// The fragment node as the document holds it, its stored output included.
     pub node: GraphSnapshotNode,
     /// The name the fragment's nodes run under, each followed by its own: its path of names
-    /// from the stream.
+    /// from the project.
     pub path_of_names: String,
     /// Where the fragment sat among its level's nodes.
     pub position_among_its_levels_nodes: usize,

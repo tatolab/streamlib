@@ -40,7 +40,7 @@ impl NodeTypesOneProjectResolves {
         }
     }
 
-    /// Every bundle a pin of a node type this stream resolves declares, a view its project
+    /// Every bundle a pin of a node type this project resolves declares, a view its project
     /// brings or a type its interpreter described that no such view shadows, a List's element
     /// among them, each once by [`PinType::is_the_same_bundle_as`], in the order of their names.
     fn the_bundles_its_node_types_declare(&self) -> Vec<PinType> {

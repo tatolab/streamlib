@@ -72,7 +72,7 @@ fn a_record_of_schema_8_or_earlier_is_read_as_an_earlier_runtimes() {
                 "project_id": "hello-main-0a1b2c",
                 "location": {
                     "project_directory": "/home/someone/hello",
-                    "project_function": "stream:main",
+                    "project_function": "project:main",
                 },
                 "display_name": "main",
                 "interpreter": "/home/someone/hello/.venv/bin/python",

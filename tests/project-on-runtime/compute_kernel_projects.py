@@ -1,10 +1,10 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""One stream per compute-kernel probe, each the probe alone.
+"""One project per compute-kernel probe, each the probe alone.
 
 A kernel probe needs no upstream: it acquires both surfaces itself and reports
-from `setup`, so its stream is one node.
+from `setup`, so its project is one node.
 """
 
 from tatolab.sdk import CompBuilder, graph_generator

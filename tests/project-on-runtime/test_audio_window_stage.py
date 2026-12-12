@@ -359,7 +359,7 @@ def test_a_helper_placed_windowed_consumers_flush_renders_its_discarded_samples_
         {
             "nodes/__init__.py": "",
             "nodes/gapped_audio.py": GAPPED_AUDIO_NODES_SOURCE,
-            "stream.py": GAPPED_AUDIO_STREAM_SOURCE,
+            "comps.py": GAPPED_AUDIO_STREAM_SOURCE,
         }
     )
     tatolabd = start_tatolabd()

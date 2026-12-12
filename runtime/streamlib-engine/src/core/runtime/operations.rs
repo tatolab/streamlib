@@ -108,7 +108,7 @@ pub struct ANodeTypesPort<'a> {
     pub member: Option<&'a str>,
 }
 
-/// One writer's batch of graph edits on one stream, from
+/// One writer's batch of graph edits on one project, from
 /// [`RuntimeOperations::open_a_graph_edit_batch`]. It is used on the thread that opened it: a
 /// start or a stop of the project on that thread is refused while it is open, since
 /// each waits for it to close.
@@ -290,7 +290,7 @@ pub trait RuntimeOperations: Send + Sync {
         node_type: &str,
     ) -> Option<crate::core::GraphNodePorts>;
 
-    /// The pin groups a node of type `node_type` repeats, as this stream resolves the type; none
+    /// The pin groups a node of type `node_type` repeats, as this project resolves the type; none
     /// for a type it does not resolve.
     fn the_pin_groups_a_node_type_declares(
         &self,
@@ -362,7 +362,7 @@ pub trait RuntimeOperations: Send + Sync {
     /// `display_view` names, of the project's OCIO config: as an Output
     /// transform node on the port hands it on, or as written where the frame names no color
     /// space or is already display color. The runtime runs a display view for the viewer that
-    /// neither `graph` nor the stream's document holds, until what this answers drops. Refused as
+    /// neither `graph` nor the comp's document holds, until what this answers drops. Refused as
     /// [`Self::open_a_viewer_of_an_output_port`] is, for a port carrying no Texture, and for a
     /// display or view the config does not hold.
     fn open_a_viewer_of_an_output_port_through_a_display_view(
@@ -376,7 +376,7 @@ pub trait RuntimeOperations: Send + Sync {
     /// The UUID of the running view node whose UUID, as `graph` lists it under `id`, is
     /// `node_id`, and one of whose outputs a panel writes `value` onto, as `port_name`: the node
     /// whose input of that output's name the write sets, live, which it publishes on the output.
-    /// Refused while the stream is stopped; for a node not of a view type, not running, or with
+    /// Refused while the project is stopped; for a node not of a view type, not running, or with
     /// no such output; and for a value no panel writes there: any onto an Image or Packets
     /// output, and `null`.
     fn the_running_view_node_a_panel_writes(
@@ -421,7 +421,7 @@ pub trait RuntimeOperations: Send + Sync {
     /// from within a tokio task - use the async variant instead.
     fn disconnect(&self, link_id: &LinkUniqueId) -> Result<()>;
 
-    /// Open a batch of graph edits on this stream for one writer, once no other writer's are
+    /// Open a batch of graph edits on this project for one writer, once no other writer's are
     /// open on it: each operation applied through it is logged into one compiler transaction,
     /// and closing it judges the graph the batch leaves and compiles it in one commit. Dropped
     /// open, the batch is taken back as far as nothing built or wired holds it. A start or a stop

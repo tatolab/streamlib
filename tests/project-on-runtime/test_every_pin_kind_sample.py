@@ -12,7 +12,7 @@ different formats, which `connect` links through a `TextureFormatConvert`. Its `
 states that it converts the sample's own `Sweep` to a Float, so a link from a `Sweep` into a
 Float input is refused naming it. Its `LevelAsPercent` converts a Float to a String, so its
 unlinked `level_saved`, saving 0.1, retyped to a String saves the `10%` that body gives, run
-once by the stream's interpreter; its `AccentAtTheMoment` takes the stream's time, so
+once by the project's interpreter; its `AccentAtTheMoment` takes the project's time, so
 `accent_saved` retyped to a String gives way to the default, saying why. The pin types `graph`
 names here are what the Studio's recordings are made from, so each later type, mode and flow
 joins the sample and this check.
@@ -382,8 +382,8 @@ def assert_a_retype_casts_through_the_samples_own_conversion_or_says_why_not(
     local_api: LocalApiClient, project_directory: str, project_id: str, graph: dict[str, Any]
 ) -> None:
     """`level_saved`, saving 0.1, retyped to a String saves `10%`, the cast of the sample's
-    `LevelAsPercent`, whose body the stream's interpreter runs once; `accent_saved` retyped to
-    a String saves no value, since the body of `AccentAtTheMoment` takes the stream's time.
+    `LevelAsPercent`, whose body the project's interpreter runs once; `accent_saved` retyped to
+    a String saves no value, since the body of `AccentAtTheMoment` takes the project's time.
     One `undo` after each puts the Graph Input back.
 
     Mental-revert: with no cast provided for a module's function node conversion, the Float's

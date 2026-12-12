@@ -19,7 +19,7 @@ use super::*;
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 /// `check_link_candidates`' params: the placed end `from`, `{ direction: (node, port) }`, among
-/// `among`, in `stream`.
+/// `among`, in `project`.
 fn the_candidates(
     comp: Value,
     direction: &str,
@@ -80,7 +80,7 @@ fn the_placed_ends_of(answer: &Value) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Every port of `direction` of every node the stream's live graph holds, `(node, port)`.
+/// Every port of `direction` of every node the project's live graph holds, `(node, port)`.
 fn the_ports_of_the_live_graph(live_graph: &Value, direction: &str) -> Vec<(String, String)> {
     live_graph["nodes"]
         .as_array()

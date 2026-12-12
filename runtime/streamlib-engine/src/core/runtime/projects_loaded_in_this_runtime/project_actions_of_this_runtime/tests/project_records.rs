@@ -480,7 +480,7 @@ fn a_run_starts_the_project_under_its_locations_id_and_records_it() {
 
     let camera_outcome = runner
         .load_the_project_off_its_queue(camera_project.run_request())
-        .expect("the camera stream runs");
+        .expect("the camera project runs");
     let preview_outcome = runner
         .load_the_project_off_its_queue(preview_project.run_request())
         .expect("the preview project runs");
@@ -549,7 +549,7 @@ fn a_run_starts_the_project_under_its_locations_id_and_records_it() {
     assert_eq!(
         running.to_json().unwrap()["project_id"],
         serde_json::json!(camera),
-        "the loaded graph's stream is the id"
+        "the loaded graph's project is the id"
     );
 }
 

@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The files a new stream project starts from — the starter, rendered from the templates the
+//! The files a new project project starts from — the starter, rendered from the templates the
 //! SDK carries, or a sample project the runtime unit carries — and their write into the
 //! project's directory.
 
@@ -58,7 +58,7 @@ pub(crate) struct NewProjectScaffold {
     pub(crate) project_name: String,
     /// The project's UUID.
     pub(crate) project: Uuid,
-    /// Its stream asset `main`'s UUID: drawn fresh for the starter, the sample's own for a sample.
+    /// Its comp asset `main`'s UUID: drawn fresh for the starter, the sample's own for a sample.
     pub(crate) comp_asset: Uuid,
     /// The sample it is copied from; `None` renders the starter.
     pub(crate) sample: Option<SampleProjectTheRuntimeUnitCarries>,

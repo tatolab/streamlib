@@ -338,8 +338,8 @@ impl ControlOperationDispatcher {
         })
     }
 
-    /// Follow `what` of each of `streams`, by stream id, on the connection `request_origin`
-    /// arrived on, for the subscription `method_name`, answering every stream it follows that of.
+    /// Follow `what` of each of `projects`, by project id, on the connection `request_origin`
+    /// arrived on, for the subscription `method_name`, answering every project it follows that of.
     async fn follow_the_projects(
         &self,
         method_name: &'static str,

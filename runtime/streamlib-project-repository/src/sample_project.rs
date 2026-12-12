@@ -15,7 +15,7 @@ use crate::project_repository_refusal::ProjectRepositoryRefusal;
 use crate::project_views::place_each_own_view_of_a_copy_by_its_type_in_the_copy;
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
-/// Where a sample's one stream asset that a new project runs first sits in it.
+/// Where a sample's one comp asset that a new project runs first sits in it.
 pub const SAMPLE_PROJECT_MAIN_COMP_DOCUMENT_PATH: &str = "comps/main.comp.json";
 
 /// Folders a sample's copy never carries, beside every hidden folder.
