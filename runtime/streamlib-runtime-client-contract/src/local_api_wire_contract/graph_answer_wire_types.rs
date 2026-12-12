@@ -58,6 +58,10 @@ pub struct StreamGraphOnTheWire {
     /// real time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clock: Option<StreamClockSpec>,
+    /// Whether this is an open project's graph, whose root places each of its comps: a spec
+    /// key. Absent for any other graph.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub project_root: bool,
     /// Every node of the stream's own level.
     pub nodes: Vec<GraphNodeOnTheWire>,
     /// Every link between those nodes' ports.

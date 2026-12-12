@@ -252,6 +252,15 @@ pub struct StreamGraphDocument {
 }
 
 impl StreamGraphDocument {
+    /// Whether this is an open project's root, which places each of its comps and no file
+    /// holds.
+    pub fn is_a_projects_root(&self) -> bool {
+        self.every_other_key
+            .get(crate::PROJECT_ROOT_GRAPH_DOCUMENT_KEY)
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    }
+
     /// The name its stream asset is shown under, `None` when it writes none.
     pub fn display_name(&self) -> Option<&str> {
         self.every_other_key

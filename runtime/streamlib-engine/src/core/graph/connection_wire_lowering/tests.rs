@@ -84,6 +84,7 @@ fn rendered(resolution: &GraphSnapshotWithGraphOnlyNodesResolved) -> GraphRespon
         display_name: None,
         stream: None,
         clock: Default::default(),
+        project_root: false,
         condition: None,
         nodes: resolution
             .graph_the_runtime_runs

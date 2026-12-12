@@ -61,6 +61,9 @@ pub struct Graph {
     /// The clock the stream this graph was loaded as runs on.
     stream_clock_spec: StreamClockSpec,
 
+    /// Whether this graph is an open project's, whose root places each of its comps.
+    project_root: bool,
+
     /// The node types this graph's stream resolves.
     node_types_this_stream_resolves: Arc<NodeTypesOneStreamResolves>,
 
@@ -218,6 +221,7 @@ impl Graph {
             stream_asset: None,
             stream_display_name: None,
             stream_clock_spec: StreamClockSpec::Real,
+            project_root: false,
             node_types_this_stream_resolves,
             node_names_the_graph_only_nodes_hold: HashSet::new(),
             compiled_at: None,
@@ -490,6 +494,11 @@ impl Graph {
         self.stream_clock_spec
     }
 
+    /// Record whether this graph is an open project's, whose root places each of its comps.
+    pub fn set_project_root(&mut self, project_root: bool) {
+        self.project_root = project_root;
+    }
+
     /// Record the clock the stream this graph was loaded as runs on.
     pub fn set_stream_clock_spec(&mut self, stream_clock_spec: StreamClockSpec) {
         self.stream_clock_spec = stream_clock_spec;
@@ -594,6 +603,7 @@ impl Graph {
             display_name: self.stream_display_name.clone(),
             stream: self.loaded_stream_id.clone(),
             clock: (!self.stream_clock_spec.is_real()).then_some(self.stream_clock_spec),
+            project_root: self.project_root,
             nodes: self
                 .digraph
                 .node_weights()

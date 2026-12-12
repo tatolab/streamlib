@@ -115,7 +115,11 @@ impl StreamGraphTransactionExecutor<'_> {
             BTreeSet::new();
         self.refuse_an_input_value_set_its_input_no_longer_takes(
             &project_repository,
-            &stream_id_of_each_stream_asset,
+            &self.the_stream_id_running_each_comp_and_each_loaded_stream_asset(
+                project,
+                &stream_id_of_each_stream_asset,
+                &project_repository,
+            ),
             &reversal.operations,
         )?;
         // Every batch opens before any edit is applied, in the order of the stream ids, so two

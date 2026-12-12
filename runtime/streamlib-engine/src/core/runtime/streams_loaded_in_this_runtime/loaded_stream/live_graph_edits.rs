@@ -451,6 +451,7 @@ impl LoadedStreamInThisRuntime {
             resolution.graph_only_nodes_as_drawn.node_names_cast();
         self.compiler.scope(|this_streams_graph, _tx| {
             this_streams_graph.set_stream_clock_spec(graph.clock);
+            this_streams_graph.set_project_root(graph.project_root);
             this_streams_graph.set_stream_asset(graph.asset);
             this_streams_graph.set_stream_display_name(graph.display_name.clone());
             this_streams_graph

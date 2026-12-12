@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use crate::project_file::TatolabProjectFile;
 use crate::project_import_folders::the_folder_of_an_import;
+use crate::project_stream_document::PROJECT_ROOT_GRAPH_DOCUMENT_KEY;
 use crate::project_stream_document::{ProjectStreamDocument, project_stream_documents};
 use crate::project_views::{
     retype_each_node_at_every_level, the_type_of_each_view_placed_by_its_folder,
@@ -206,8 +207,14 @@ fn graph_document_with_each_stream_fragment_reference_resolved(
         root_project_directory: project_directory.to_path_buf(),
         staged,
     };
+    let placements = HowTheLevelsPlacementsNameWhatTheyPlace::of_the_document(&resolved);
     if let Value::Object(level) = &mut resolved {
-        resolve_each_stream_fragment_of_the_level(&context, level, &mut streams_being_resolved)?;
+        resolve_each_stream_fragment_of_the_level(
+            &context,
+            level,
+            placements,
+            &mut streams_being_resolved,
+        )?;
     }
     Ok(resolved)
 }
@@ -229,7 +236,13 @@ pub fn the_fragment_a_stream_fragment_places(
         root_project_directory: project_directory.to_path_buf(),
         staged: &StreamDocumentsAnEditStaged::default(),
     };
-    the_fragment_held_stream_places(&context, fragment_node, held_stream, &mut Vec::new())
+    the_fragment_held_stream_places(
+        &context,
+        fragment_node,
+        held_stream,
+        HowTheLevelsPlacementsNameWhatTheyPlace::EachUnderItsPlacement,
+        &mut Vec::new(),
+    )
 }
 
 /// The graph document and file name of the stream `stream_asset` of the import `from`, as the
@@ -396,9 +409,32 @@ struct HeldStreamBeingResolved {
     named_as: String,
 }
 
+/// How the stream fragments of a level name the nodes and groups of the streams they place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HowTheLevelsPlacementsNameWhatTheyPlace {
+    /// Each under the UUID its placement gives it, so a stream placed twice shares no UUID.
+    EachUnderItsPlacement,
+    /// Each under its own UUID: the level is an open project's root, which places each of its
+    /// comps once, and the project holds no node UUID twice.
+    EachUnderItsOwnUuid,
+}
+
+impl HowTheLevelsPlacementsNameWhatTheyPlace {
+    /// How the own level of `document` names what it places: under its own UUIDs for an open
+    /// project's root.
+    fn of_the_document(document: &Value) -> Self {
+        if document.get(PROJECT_ROOT_GRAPH_DOCUMENT_KEY) == Some(&Value::Bool(true)) {
+            Self::EachUnderItsOwnUuid
+        } else {
+            Self::EachUnderItsPlacement
+        }
+    }
+}
+
 fn resolve_each_stream_fragment_of_the_level(
     context: &ProjectHoldingTheReferences<'_>,
     level: &mut Map<String, Value>,
+    placements: HowTheLevelsPlacementsNameWhatTheyPlace,
     streams_being_resolved: &mut Vec<HeldStreamBeingResolved>,
 ) -> Result<(), String> {
     let Some(Value::Array(nodes)) = level.get_mut("nodes") else {
@@ -421,12 +457,18 @@ fn resolve_each_stream_fragment_of_the_level(
                     context,
                     fragment_node,
                     held_stream,
+                    placements,
                     streams_being_resolved,
                 )?,
             };
             node.insert("fragment".to_owned(), fragment);
         } else if let Some(Value::Object(fragment)) = node.get_mut("fragment") {
-            resolve_each_stream_fragment_of_the_level(context, fragment, streams_being_resolved)?;
+            resolve_each_stream_fragment_of_the_level(
+                context,
+                fragment,
+                HowTheLevelsPlacementsNameWhatTheyPlace::EachUnderItsPlacement,
+                streams_being_resolved,
+            )?;
         }
     }
     each_link_onto_a_placed_stream_named_by_the_port_its_fragment_declares(level)
@@ -474,6 +516,7 @@ fn the_fragment_held_stream_places(
     context: &ProjectHoldingTheReferences<'_>,
     fragment_node: Uuid,
     held_stream: &Value,
+    placements: HowTheLevelsPlacementsNameWhatTheyPlace,
     streams_being_resolved: &mut Vec<HeldStreamBeingResolved>,
 ) -> Result<Value, String> {
     let stream_asset = held_stream
@@ -555,6 +598,7 @@ fn the_fragment_held_stream_places(
     resolve_each_stream_fragment_of_the_level(
         &held_context,
         &mut fragment,
+        HowTheLevelsPlacementsNameWhatTheyPlace::EachUnderItsPlacement,
         streams_being_resolved,
     )?;
     streams_being_resolved.pop();
@@ -565,7 +609,9 @@ fn the_fragment_held_stream_places(
             &import_folder,
         )?;
     }
-    each_node_and_group_given_its_uuid_under(&mut fragment, fragment_node);
+    if placements == HowTheLevelsPlacementsNameWhatTheyPlace::EachUnderItsPlacement {
+        each_node_and_group_given_its_uuid_under(&mut fragment, fragment_node);
+    }
     let mut fragment = Value::Object(fragment);
     if held_context.project != held_context.root_project {
         asset_references_made_references_into_the_import(&mut fragment, held_context.project);

@@ -45,8 +45,7 @@ impl StreamGraphTransactionExecutor<'_> {
         for set in &sets {
             *sets_on_each_node.entry(&set.node).or_default() += 1;
         }
-        let mut document_of_each_stream: HashMap<String, Option<StreamGraphDocument>> =
-            HashMap::new();
+        let mut render_of_each_stream: HashMap<String, Option<Value>> = HashMap::new();
         let mut members_set_of_each_input: HashMap<
             (&NodeAValueSetNames, String),
             Vec<Option<&str>>,
@@ -59,7 +58,7 @@ impl StreamGraphTransactionExecutor<'_> {
                 continue;
             }
             let node_type = self
-                .the_node_a_stream_runs(&set.node, &mut document_of_each_stream)
+                .the_node_a_stream_runs(&set.node, &mut render_of_each_stream)
                 .map(|node| node.node_type)
                 .or_else(|| {
                     the_type_an_earlier_add_gives(
@@ -88,7 +87,7 @@ impl StreamGraphTransactionExecutor<'_> {
             members_set.push(set.member);
             if set_twice {
                 let node_name = self
-                    .the_node_a_stream_runs(&set.node, &mut document_of_each_stream)
+                    .the_node_a_stream_runs(&set.node, &mut render_of_each_stream)
                     .map_or_else(|| set.node.node.clone(), |node| node.name);
                 return Err(GraphTransactionRefusal::of_the_operation(
                     set.index,
@@ -103,39 +102,32 @@ impl StreamGraphTransactionExecutor<'_> {
         Ok(())
     }
 
-    /// The node `node` names by UUID on its stream's own level, as the stream runs it, its
-    /// stream's document read once into `document_of_each_stream`; `None` on any other level,
-    /// for a node named by `as`, and for one the stream does not run.
+    /// The node `node` names by UUID, at any level, as the stream runs it, its stream's graph
+    /// rendered once into `render_of_each_stream`; `None` for a node named by `as`, and for one
+    /// the stream does not run.
     fn the_node_a_stream_runs(
         &self,
         node: &NodeAValueSetNames,
-        document_of_each_stream: &mut HashMap<String, Option<StreamGraphDocument>>,
+        render_of_each_stream: &mut HashMap<String, Option<Value>>,
     ) -> Option<StreamGraphDocumentNode> {
-        if !node.level.is_empty() {
-            return None;
-        }
         let node_uuid = Uuid::parse_str(&node.node).ok()?;
-        document_of_each_stream
+        let render = render_of_each_stream
             .entry(node.stream_id.clone())
-            .or_insert_with(|| self.the_document_a_stream_runs(&node.stream_id))
-            .as_ref()?
-            .node(node_uuid)
-            .ok()
+            .or_insert_with(|| self.the_graph_a_stream_runs(&node.stream_id))
+            .as_ref()?;
+        the_node_at_any_level_of(render, node_uuid)
     }
 
-    /// The graph the loaded stream `stream_id` runs, as a document; `None` when it cannot be
-    /// read.
-    fn the_document_a_stream_runs(&self, stream_id: &str) -> Option<StreamGraphDocument> {
+    /// The graph the loaded stream `stream_id` runs, as `graph` renders it; `None` when it
+    /// cannot be rendered.
+    fn the_graph_a_stream_runs(&self, stream_id: &str) -> Option<Value> {
         let stream_operations = self
             .operations_on_the_loaded_streams
             .runtime_operations_of_the_stream_a_call_names(stream_id)
             .ok()?;
-        StreamGraphDocument::from_value(
-            self.async_runtime
-                .block_on(stream_operations.to_json_async())
-                .ok()?,
-        )
-        .ok()
+        self.async_runtime
+            .block_on(stream_operations.to_json_async())
+            .ok()
     }
 
     /// Apply `requests`, a `live` transaction whose actions name the loaded streams
@@ -256,6 +248,18 @@ impl StreamGraphTransactionExecutor<'_> {
     }
 }
 
+/// The node whose UUID is `node` in `level`, a level of a graph as `graph` renders it, or inside
+/// any fragment a node of it holds: a render names each node a placement holds under the UUID
+/// it runs under.
+fn the_node_at_any_level_of(level: &Value, node: Uuid) -> Option<StreamGraphDocumentNode> {
+    level["nodes"].as_array()?.iter().find_map(|rendered| {
+        if rendered["id"].as_str() == Some(node.to_string().as_str()) {
+            return serde_json::from_value(rendered.clone()).ok();
+        }
+        the_node_at_any_level_of(&rendered["fragment"], node)
+    })
+}
+
 /// The value a live set on an input, or on its member `member` when one is named, replaced: the
 /// input's live value before the set, else its saved one, `live_value_before` and `saved_value`,
 /// or that member of the first that holds it.
@@ -270,8 +274,9 @@ fn the_value_a_live_set_replaced(
         .cloned()
 }
 
-/// Each value `requests` sets live, in order, when every one is a `set_node_input_value` at its
-/// stream's own level naming its node by UUID, and all name one stream; `None` otherwise.
+/// Each value `requests` sets live, in order, when every one is a `set_node_input_value` naming
+/// its node by the UUID it is drawn under, at any level, and all name one stream; `None`
+/// otherwise.
 fn the_input_values_a_transaction_sets_live(
     requests: &[StreamGraphAction],
     stream_id_of_each_request: &[String],
@@ -282,18 +287,19 @@ fn the_input_values_a_transaction_sets_live(
     for (request_index, (request, request_stream_id)) in
         requests.iter().zip(stream_id_of_each_request).enumerate()
     {
-        let (level, node, input, member, value) = match request {
+        // A node inside a placement runs under the UUID it is drawn under, the one it is named
+        // by, so a set at any level is made on it alike.
+        let (node, input, member, value) = match request {
             StreamGraphAction::SetNodeInputValue {
-                level,
                 node,
                 input,
                 member,
                 value,
                 ..
-            } => (level, node, input, member.clone(), value),
+            } => (node, input, member.clone(), value),
             _ => return None,
         };
-        if !level.is_empty() || request_stream_id != stream_id {
+        if request_stream_id != stream_id {
             return None;
         }
         sets.push(InputValueToSetLive {

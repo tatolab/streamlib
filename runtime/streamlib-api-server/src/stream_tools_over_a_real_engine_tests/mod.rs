@@ -261,10 +261,17 @@ impl ProjectWithGraphDocuments {
         }
     }
 
-    /// The stream id a first run records this project's stream `stream_name` under.
-    fn stream_id_of(&self, stream_name: &str) -> String {
-        self.location_of(stream_name)
-            .stream_id_named(TEST_PROJECT_NAME, stream_name)
+    /// The id the open project runs under, its comp `stream_name` among those it places.
+    fn stream_id_of(&self, _stream_name: &str) -> String {
+        StreamLocation {
+            stream_asset: self.project,
+            ..self.location_of(TEST_PROJECT_NAME)
+        }
+        .stream_id_named(
+            TEST_PROJECT_NAME,
+            streamlib_project_repository::PROJECT_ROOT_GRAPH_DOCUMENT_PATH
+                .trim_end_matches(".graph.json"),
+        )
     }
 
     fn stream_environment(&self) -> StreamEnvironment {
@@ -544,45 +551,68 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
         stream_id
     }
 
-    /// Load `project`'s stream `stream_name`, whose graph document holds the stream asset
-    /// `stream_asset`, as its library host would, not started; returns its id.
+    /// Load `project` as an open project loads, its comp `stream_name` among those its root
+    /// places, not started, unless it is loaded already; returns the id the project runs under.
     fn a_stream_loaded_from_the_graph_document_of_the_stream_asset(
         &self,
         project: &ProjectWithGraphDocuments,
         stream_name: &str,
         stream_asset: Uuid,
     ) -> String {
-        let stream_location = StreamLocation {
-            stream_asset,
+        let project_location = StreamLocation {
+            stream_asset: project.project,
             ..project.location_of(stream_name)
         };
-        let stream_id = stream_location.stream_id_named(TEST_PROJECT_NAME, stream_name);
+        let stream_id = project.stream_id_of(stream_name);
+        if self.engine.loaded_stream_of_the_id(&stream_id).is_ok() {
+            return stream_id;
+        }
+        let top_level = streamlib_project_repository::the_top_level_stream_documents(
+            project.path(),
+            project.project,
+        )
+        .expect("the project's graph documents read");
+        assert!(
+            top_level
+                .iter()
+                .any(|comp| comp.stream_asset(project.project) == stream_asset),
+            "the comp `{stream_name}` is one the project places at its top level"
+        );
+        let root = streamlib_project_repository::the_project_root_graph_document(
+            project.project,
+            TEST_PROJECT_NAME,
+            &top_level,
+        );
         self.engine
             .load_stream_from_graph_snapshot(
                 &GraphSnapshot::from_graph_document(
                     streamlib_project_repository::graph_document_as_its_project_reads_it(
                         project.path(),
-                        &project.the_graph_document_of(stream_name),
+                        &root,
                         &streamlib_project_repository::StreamDocumentsAnEditStaged::default(),
                     )
-                    .expect("each stream fragment of the graph document resolves"),
+                    .expect("each comp the project places resolves"),
                 )
-                .expect("the graph document parses"),
-                OptionsForLoadingOneStream::at_stream_location(stream_id.clone(), stream_location)
+                .expect("the project's graph parses"),
+                OptionsForLoadingOneStream::at_stream_location(stream_id.clone(), project_location)
                     .in_stream_environment(project.stream_environment())
-                    .with_display_name(stream_name),
+                    .with_display_name(TEST_PROJECT_NAME),
             )
-            .expect("the stream loads");
+            .expect("the project loads");
         stream_id
     }
 
-    /// The live graph of the loaded stream `stream_id`.
+    /// The live graph of the open project `stream_id` names, each comp its root places lifted
+    /// to one level: the nodes and links of every comp it runs, as each comp's own level
+    /// renders them.
     fn the_live_graph_of(&self, stream_id: &str) -> Value {
-        self.engine
-            .runtime_operations_of_the_stream_a_call_names(stream_id)
-            .expect("the stream is loaded")
-            .to_json()
-            .expect("the graph renders")
+        each_comp_of_a_project_render_lifted_into_one_level(
+            self.engine
+                .runtime_operations_of_the_stream_a_call_names(stream_id)
+                .expect("the stream is loaded")
+                .to_json()
+                .expect("the graph renders"),
+        )
     }
 
     /// `project` opened, which starts its stream `main`, served over a fresh socket; answers the
@@ -789,6 +819,33 @@ fn a_python_function_node_type(
     descriptor.inputs = inputs;
     descriptor.outputs = outputs;
     descriptor
+}
+
+/// `render`, an open project's graph as `graph` renders it, with the nodes and links of each
+/// comp its root places lifted to its own level in place of the nodes placing them; any other
+/// render as it is.
+fn each_comp_of_a_project_render_lifted_into_one_level(mut render: Value) -> Value {
+    if render["project_root"] != true {
+        return render;
+    }
+    let (mut nodes, mut links) = (Vec::new(), Vec::new());
+    for placing in render["nodes"].as_array().into_iter().flatten() {
+        nodes.extend(
+            placing["fragment"]["nodes"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default(),
+        );
+        links.extend(
+            placing["fragment"]["links"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default(),
+        );
+    }
+    render["nodes"] = Value::Array(nodes);
+    render["links"] = Value::Array(links);
+    render
 }
 
 /// The node named `name` of the graph document or render `graph`.

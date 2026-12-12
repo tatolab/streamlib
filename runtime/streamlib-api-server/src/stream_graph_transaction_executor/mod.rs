@@ -750,6 +750,31 @@ impl StreamGraphTransactionExecutor<'_> {
             .collect()
     }
 
+    /// `stream_id_of_each_loaded_stream_asset`, the project `project`'s, with each top-level
+    /// comp of the project `project_repository` holds under the id of the open project running
+    /// it.
+    pub(super) fn the_stream_id_running_each_comp_and_each_loaded_stream_asset(
+        &self,
+        project: Uuid,
+        stream_id_of_each_loaded_stream_asset: &HashMap<Uuid, String>,
+        project_repository: &ProjectRepository,
+    ) -> HashMap<Uuid, String> {
+        let mut running_each = stream_id_of_each_loaded_stream_asset.clone();
+        if let Some(project_running) = stream_id_of_each_loaded_stream_asset.get(&project)
+            && let Ok(comps) = streamlib_project_repository::the_top_level_stream_documents(
+                project_repository.project_directory(),
+                project,
+            )
+        {
+            for comp in comps {
+                running_each
+                    .entry(comp.stream_asset(project))
+                    .or_insert_with(|| project_running.clone());
+            }
+        }
+        running_each
+    }
+
     /// The project every stream of `stream_ids` belongs to, its one writer, refused for
     /// streams of two projects.
     fn the_one_project_the_streams_belong_to(

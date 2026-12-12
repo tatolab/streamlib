@@ -27,6 +27,9 @@ pub struct StreamGraphLevelOfAPlacedStream {
     /// That stream's graph document, each node and group under its own UUID.
     pub document: StreamGraphDocument,
     placed_stream_node_of_each_step: Vec<Uuid>,
+    /// Whether the path starts at an open project's root, whose placements keep the UUIDs of
+    /// the nodes and groups of the comps they place.
+    starts_at_a_projects_root: bool,
 }
 
 impl StreamGraphLevelOfAPlacedStream {
@@ -38,7 +41,14 @@ impl StreamGraphLevelOfAPlacedStream {
     /// The UUID the node or group `own` of the level's document is drawn under in the stream
     /// the path starts from.
     pub fn the_drawn_uuid_of(&self, own: Uuid) -> Uuid {
-        self.placed_stream_node_of_each_step
+        let steps_renaming = if self.starts_at_a_projects_root {
+            self.placed_stream_node_of_each_step
+                .get(1..)
+                .unwrap_or_default()
+        } else {
+            &self.placed_stream_node_of_each_step
+        };
+        steps_renaming
             .iter()
             .rev()
             .fold(own, |placed, placing_node| {
@@ -108,10 +118,12 @@ impl StreamGraphDocument {
         level: &[Uuid],
         document_of_the_stream: &mut dyn FnMut(Uuid) -> Result<StreamGraphDocument, String>,
     ) -> Result<StreamGraphLevelOfAPlacedStream, String> {
+        let starts_at_a_projects_root = self.is_a_projects_root();
         let mut reached = StreamGraphLevelOfAPlacedStream {
             stream,
             document: self,
             placed_stream_node_of_each_step: Vec::new(),
+            starts_at_a_projects_root,
         };
         for drawn in level {
             let node_object = reached
