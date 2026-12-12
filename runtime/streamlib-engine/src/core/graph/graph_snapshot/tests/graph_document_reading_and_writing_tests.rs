@@ -388,7 +388,7 @@ fn a_key_this_runtime_does_not_read_is_refused_naming_it_and_where_it_sits() {
             serde_json::json!({"nodes": [], "linkz": []}),
             [
                 "the graph carries the key `linkz`",
-                "`asset`, `display_name`, `stream`, `clock`, `nodes`, `links`, `groups` and `studio`",
+                "`asset`, `display_name`, `stream`, `clock`, `project_root`, `nodes`, `links`, `groups` and `studio`",
             ],
         ),
         (

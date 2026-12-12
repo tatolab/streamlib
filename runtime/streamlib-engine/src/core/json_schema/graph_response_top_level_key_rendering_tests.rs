@@ -35,6 +35,7 @@ fn a_graph_renders_no_extensions_key_and_its_schema_declares_none() {
             "links",
             "machine",
             "nodes",
+            "project_root",
             "references",
             "stream",
             "studio"
