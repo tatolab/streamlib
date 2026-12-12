@@ -640,6 +640,7 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
 /// Each node's name in `graph`, sorted, leaving out a node a stream not started holds
 /// pending its deletion at the start.
 fn sorted_node_names_in(graph: &Value) -> Vec<String> {
+    let graph = &each_comp_of_a_project_render_lifted_into_one_level(graph.clone());
     let mut names: Vec<String> = the_entries_held_in(graph, "nodes")
         .filter_map(|node| node["name"].as_str().map(str::to_owned))
         .collect();
@@ -662,6 +663,7 @@ fn the_entries_held_in<'graph>(
 /// Each link in `graph` as `source/port -> target/port`, by node name, leaving out a link
 /// pending its deletion.
 fn links_by_node_name_in(graph: &Value) -> Vec<String> {
+    let graph = &each_comp_of_a_project_render_lifted_into_one_level(graph.clone());
     let name_of = |end: &Value| {
         let node = end["node"].as_str().unwrap_or_default();
         graph["nodes"]
@@ -850,6 +852,7 @@ fn each_comp_of_a_project_render_lifted_into_one_level(mut render: Value) -> Val
 
 /// The node named `name` of the graph document or render `graph`.
 fn the_node_named(graph: &Value, name: &str) -> Value {
+    let graph = &each_comp_of_a_project_render_lifted_into_one_level(graph.clone());
     graph["nodes"]
         .as_array()
         .into_iter()
