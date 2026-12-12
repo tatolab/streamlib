@@ -352,8 +352,13 @@ pub enum DiagnosticPlaceOnTheWire {
     Node {
         /// The node's id, as `graph` lists it.
         node_id: String,
-        /// The node's name: its label, not its identity.
+        /// The node's name: its label, not its identity; in an open project, its own name in
+        /// the comp it runs in.
         node_name: String,
+        /// The comp the node runs in, by the name its project places it under; absent for a
+        /// node of no comp.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        comp: Option<String>,
     },
     /// One link of the stream's graph, by the node names and ports its document draws it
     /// between.
@@ -366,5 +371,9 @@ pub enum DiagnosticPlaceOnTheWire {
         to_node: String,
         /// The input port the link enters.
         to_port: String,
+        /// The comp the link runs in, by the name its project places it under, both its nodes
+        /// named in it; absent for a link of no comp.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        comp: Option<String>,
     },
 }

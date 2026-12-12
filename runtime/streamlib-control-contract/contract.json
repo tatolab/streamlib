@@ -8876,7 +8876,14 @@
               },
               "node_name": {
                 "type": "string",
-                "description": "The node's name: its label, not its identity."
+                "description": "The node's name: its label, not its identity; in an open project, its own name in\nthe comp it runs in."
+              },
+              "comp": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The comp the node runs in, by the name its project places it under; absent for a\nnode of no comp."
               },
               "on": {
                 "type": "string",
@@ -8908,6 +8915,13 @@
               "to_port": {
                 "type": "string",
                 "description": "The input port the link enters."
+              },
+              "comp": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The comp the link runs in, by the name its project places it under, both its nodes\nnamed in it; absent for a link of no comp."
               },
               "on": {
                 "type": "string",

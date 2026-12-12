@@ -116,6 +116,7 @@ fn every_stream_action_result_serializes_its_keys_in_wire_order() {
                             DiagnosticPlaceOnTheWire::Node {
                                 node_id: "n-1".to_owned(),
                                 node_name: "camera".to_owned(),
+                                comp: None,
                             },
                             "waiting for its first frame".to_owned(),
                         )],
@@ -641,6 +642,7 @@ fn a_link_not_wired_is_spelled_as_the_wire_carries_it_and_recovered_on_the_link(
             from_port: "video".to_owned(),
             to_node: "Blur".to_owned(),
             to_port: "video".to_owned(),
+            comp: None,
         },
         "its input `video` reads nothing: the link into it is not wired".to_owned(),
     );
@@ -691,6 +693,7 @@ fn each_computed_value_kind_is_spelled_as_the_wire_carries_it_with_its_own_recov
             DiagnosticPlaceOnTheWire::Node {
                 node_id: "n-1".to_owned(),
                 node_name: "blur".to_owned(),
+                comp: None,
             },
             "its words".to_owned(),
         );

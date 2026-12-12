@@ -11,6 +11,7 @@ fn a_node_place(node_name: &str) -> DiagnosticPlaceOnTheWire {
     DiagnosticPlaceOnTheWire::Node {
         node_id: format!("{node_name}-id"),
         node_name: node_name.to_owned(),
+        comp: None,
     }
 }
 

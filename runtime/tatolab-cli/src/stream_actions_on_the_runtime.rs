@@ -463,21 +463,29 @@ fn stream_state_cell(listed_stream: &ListStreamsToolResultStream) -> String {
     }
 }
 
+/// The `<comp>/` a node of the comp `comp` is named after; nothing for a node of no comp.
+fn in_comp(comp: &Option<String>) -> String {
+    comp.as_ref()
+        .map_or_else(String::new, |comp| format!("{comp}/"))
+}
+
 /// The line under the streams table saying where in `stream_id` `diagnostic` applies and the
 /// runtime's words for it.
 fn rendered_degraded_stream_line(stream_id: &str, diagnostic: &DiagnosticOnTheWire) -> String {
     let place: Cow<'_, str> = match &diagnostic.place {
         DiagnosticPlaceOnTheWire::Stream => Cow::Borrowed(""),
-        DiagnosticPlaceOnTheWire::Node { node_name, .. } => {
-            Cow::Owned(format!("node {node_name}: "))
-        }
+        DiagnosticPlaceOnTheWire::Node {
+            node_name, comp, ..
+        } => Cow::Owned(format!("node {}{node_name}: ", in_comp(comp))),
         DiagnosticPlaceOnTheWire::Link {
             from_node,
             from_port,
             to_node,
             to_port,
+            comp,
         } => Cow::Owned(format!(
-            "link {from_node}.{from_port} -> {to_node}.{to_port}: "
+            "link {comp}{from_node}.{from_port} -> {comp}{to_node}.{to_port}: ",
+            comp = in_comp(comp)
         )),
     };
     format!("{stream_id} is degraded: {place}{}.\n", diagnostic.words)

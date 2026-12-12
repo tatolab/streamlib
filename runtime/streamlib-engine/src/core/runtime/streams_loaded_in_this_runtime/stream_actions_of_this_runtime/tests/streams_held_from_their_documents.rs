@@ -27,8 +27,9 @@ fn a_replace_whose_node_code_does_not_describe_a_type_holds_the_stream_failed_fr
 
     let (stream, failed_because) = the_one_failed_stream_of(&run);
     assert!(
-        failed_because.contains("AbsentNodeType"),
-        "{failed_because}"
+        failed_because.contains("AbsentNodeType")
+            && failed_because.contains("its node `camera/absent`"),
+        "the failure names the node by its comp and its own name there: {failed_because}"
     );
     assert_eq!(stream.stream_id, camera);
     assert!(stream.replaced_a_recorded_stream);

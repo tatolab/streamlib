@@ -138,6 +138,18 @@ pub struct GraphFragmentsAsDrawn {
     pub links_touching_a_fragment: Vec<LinkTouchingAFragmentAsDrawn>,
 }
 
+impl GraphFragmentsAsDrawn {
+    /// The name an open project's root places each of its comps under; none for any other
+    /// graph's fragments.
+    pub fn the_comps_a_projects_root_places(&self) -> HashSet<String> {
+        self.fragments
+            .iter()
+            .filter(|fragment| fragment.placed_by_a_projects_root)
+            .map(|fragment| fragment.node.name.clone())
+            .collect()
+    }
+}
+
 /// A graph with its fragments flattened into it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GraphSnapshotWithFragmentsFlattened {

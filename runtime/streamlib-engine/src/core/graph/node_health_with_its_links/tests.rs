@@ -200,3 +200,64 @@ fn a_reader_whose_link_carries_a_type_its_input_does_not_read_reads_the_pin_type
         diagnostic.words
     );
 }
+
+/// In an open project, a link inside a comp is placed in that comp, each end named by its own
+/// name there, and its reader by its own name in the comp.
+#[test]
+fn a_link_not_wired_inside_a_comp_is_placed_in_the_comp_by_its_ends_own_names() {
+    let (mut graph, reader, link) = a_source_linked_into_a_running_reader();
+    let source = graph
+        .traversal()
+        .e(&link)
+        .first()
+        .expect("the link is held")
+        .source()
+        .node_run_id()
+        .clone();
+    for (node, running_name) in [(&source, "camera-source"), (&reader, "camera-reader")] {
+        graph
+            .traversal_mut()
+            .v(node)
+            .first_mut()
+            .expect("the node is held")
+            .display_name = running_name.to_owned();
+    }
+    graph.set_comps_the_project_places(std::collections::HashSet::from(["camera".to_owned()]));
+    let reply = OutOfProcessLinkWireReply::awaiting_the_far_sides_answer();
+    reply.note_the_far_sides_answer(OutOfProcessLinkWireOutcome::RefusedByTheFarSide {
+        reason: "refused".to_owned(),
+    });
+    graph
+        .traversal_mut()
+        .e(&link)
+        .first_mut()
+        .expect("the link is held")
+        .insert_component_without_rendering_it(OutOfProcessLinkWireRepliesComponent(vec![reply]));
+
+    let (_, diagnostics) = the_health_and_diagnostics_of_the_reader(&graph, &reader);
+
+    assert_eq!(
+        diagnostics
+            .iter()
+            .map(|diagnostic| diagnostic.place.clone())
+            .collect::<Vec<_>>(),
+        [DiagnosticPlaceOnTheWire::Link {
+            from_node: "source".to_owned(),
+            from_port: "out1".to_owned(),
+            to_node: "reader".to_owned(),
+            to_port: "in1".to_owned(),
+            comp: Some("camera".to_owned()),
+        }]
+    );
+    let reader_node = graph
+        .traversal()
+        .v(&reader)
+        .first()
+        .expect("the reader is held");
+    assert_eq!(graph.the_name_a_message_gives(reader_node), "camera/reader");
+    assert!(matches!(
+        graph.the_diagnostic_place_of(reader_node),
+        DiagnosticPlaceOnTheWire::Node { node_name, comp: Some(comp), .. }
+            if node_name == "reader" && comp == "camera"
+    ));
+}

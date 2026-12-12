@@ -370,11 +370,11 @@ impl LoadedStreamInThisRuntime {
                     .placeholder_of_the_node_type_not_described(&node.node_type)
                     .map(|placeholder| StreamFailure {
                         kind: StreamFailureKind::NodeTypeNotDescribed,
-                        place: node.diagnostic_place(),
+                        place: graph.the_diagnostic_place_of(node),
                         words: format!(
                             "its node `{}` is of the type `{}`, which its node code did not \
                              describe: {}",
-                            node.display_name,
+                            graph.the_name_a_message_gives(node),
                             node.node_type,
                             placeholder.why_its_node_code_did_not_describe_it
                         ),
@@ -452,6 +452,12 @@ impl LoadedStreamInThisRuntime {
         self.compiler.scope(|this_streams_graph, _tx| {
             this_streams_graph.set_stream_clock_spec(graph.clock);
             this_streams_graph.set_project_root(graph.project_root);
+            this_streams_graph.set_comps_the_project_places(
+                resolution
+                    .graph_only_nodes_as_drawn
+                    .fragments_as_drawn
+                    .the_comps_a_projects_root_places(),
+            );
             this_streams_graph.set_stream_asset(graph.asset);
             this_streams_graph.set_stream_display_name(graph.display_name.clone());
             this_streams_graph

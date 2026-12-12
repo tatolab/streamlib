@@ -97,6 +97,7 @@ impl GraphNode {
         DiagnosticPlaceOnTheWire::Node {
             node_id: self.node_uuid.to_string(),
             node_name: self.display_name.clone(),
+            comp: None,
         }
     }
 
@@ -105,8 +106,16 @@ impl GraphNode {
     pub fn health_and_diagnostics(
         &self,
     ) -> Option<(NodeHealthOnTheWire, Vec<DiagnosticOnTheWire>)> {
+        self.health_and_diagnostics_placed_at(&self.diagnostic_place())
+    }
+
+    /// As [`Self::health_and_diagnostics`], each diagnostic of the node's own placed at `place`.
+    pub fn health_and_diagnostics_placed_at(
+        &self,
+        place: &DiagnosticPlaceOnTheWire,
+    ) -> Option<(NodeHealthOnTheWire, Vec<DiagnosticOnTheWire>)> {
         self.get::<StateComponent>()
-            .map(|state| state.the_health_of_the_node(&self.diagnostic_place()))
+            .map(|state| state.the_health_of_the_node(place))
     }
 
     pub fn new(

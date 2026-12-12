@@ -31,7 +31,9 @@ use crate::core::json_schema::{
     GraphNodeOutput, GraphResponse, LinkOutput, NodeNamesByNodeRunId, rendered_link,
     rendered_link_carried_through_the_function_node_pool,
 };
-use streamlib_runtime_client_contract::local_api_wire_contract::PortStreamFactsOnTheWire;
+use streamlib_runtime_client_contract::local_api_wire_contract::{
+    DiagnosticPlaceOnTheWire, PortStreamFactsOnTheWire,
+};
 
 /// Graph state.
 #[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
@@ -63,6 +65,10 @@ pub struct Graph {
 
     /// Whether this graph is an open project's, whose root places each of its comps.
     project_root: bool,
+
+    /// The name an open project's root places each of its comps under; none for any other
+    /// graph.
+    comps_the_project_places: HashSet<String>,
 
     /// The node types this graph's stream resolves.
     node_types_this_stream_resolves: Arc<NodeTypesOneStreamResolves>,
@@ -222,6 +228,7 @@ impl Graph {
             stream_display_name: None,
             stream_clock_spec: StreamClockSpec::Real,
             project_root: false,
+            comps_the_project_places: HashSet::new(),
             node_types_this_stream_resolves,
             node_names_the_graph_only_nodes_hold: HashSet::new(),
             compiled_at: None,
@@ -502,6 +509,58 @@ impl Graph {
     /// Record whether this graph is an open project's, whose root places each of its comps.
     pub fn set_project_root(&mut self, project_root: bool) {
         self.project_root = project_root;
+    }
+
+    /// The name an open project's root places each of its comps under.
+    pub fn comps_the_project_places(&self) -> &HashSet<String> {
+        &self.comps_the_project_places
+    }
+
+    /// Record the name an open project's root places each of its comps under.
+    pub fn set_comps_the_project_places(&mut self, comps: HashSet<String>) {
+        self.comps_the_project_places = comps;
+    }
+
+    /// The comp of the open project `node` runs in, and its own name there; `None` for a node
+    /// of no comp.
+    pub fn the_comp_a_node_runs_in(
+        &self,
+        node: &GraphNode,
+    ) -> Option<super::graph_fragment_flattening::RunningNodeOfAComp> {
+        if self.comps_the_project_places.is_empty() {
+            return None;
+        }
+        let name_cast = super::cast_exposed_name_to_url_safe(&node.display_name).ok()?;
+        let comps: HashSet<&str> = self
+            .comps_the_project_places
+            .iter()
+            .map(String::as_str)
+            .collect();
+        super::graph_fragment_flattening::RunningNodeOfAComp::of_the_running_name_cast(
+            &name_cast, &comps,
+        )
+    }
+
+    /// Where a problem of `node` applies: in an open project, the node by its own name in the
+    /// comp it runs in.
+    pub fn the_diagnostic_place_of(&self, node: &GraphNode) -> DiagnosticPlaceOnTheWire {
+        let (node_name, comp) = match self.the_comp_a_node_runs_in(node) {
+            Some(running) => (running.own_name, Some(running.comp)),
+            None => (node.display_name.clone(), None),
+        };
+        DiagnosticPlaceOnTheWire::Node {
+            node_id: node.node_uuid.to_string(),
+            node_name,
+            comp,
+        }
+    }
+
+    /// How a message names `node`: in an open project, as `<comp>/<its own name>`.
+    pub fn the_name_a_message_gives(&self, node: &GraphNode) -> String {
+        match self.the_comp_a_node_runs_in(node) {
+            Some(running) => format!("{}/{}", running.comp, running.own_name),
+            None => node.display_name.clone(),
+        }
     }
 
     /// Record the clock the stream this graph was loaded as runs on.

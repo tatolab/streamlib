@@ -426,7 +426,8 @@ impl LoadedStreamInThisRuntime {
             }
             *self.graph_only_nodes_as_drawn.lock() = GraphOnlyNodesAsDrawn::default();
             self.compiler.scope(|this_streams_graph, _tx| {
-                this_streams_graph.set_node_names_the_graph_only_nodes_hold(HashSet::new())
+                this_streams_graph.set_node_names_the_graph_only_nodes_hold(HashSet::new());
+                this_streams_graph.set_comps_the_project_places(HashSet::new());
             });
 
             self.teardown_progress_note()
@@ -526,9 +527,13 @@ impl LoadedStreamInThisRuntime {
             Ok(())
         })?;
         let node_names_the_graph_only_nodes_hold = graph_only_nodes_as_drawn.node_names_cast();
+        let comps_the_project_places = graph_only_nodes_as_drawn
+            .fragments_as_drawn
+            .the_comps_a_projects_root_places();
         self.compiler.scope(|this_streams_graph, _tx| {
             this_streams_graph
-                .set_node_names_the_graph_only_nodes_hold(node_names_the_graph_only_nodes_hold)
+                .set_node_names_the_graph_only_nodes_hold(node_names_the_graph_only_nodes_hold);
+            this_streams_graph.set_comps_the_project_places(comps_the_project_places);
         });
         *self.graph_only_nodes_as_drawn.lock() = graph_only_nodes_as_drawn;
         *self.status.lock() = RuntimeStatus::Initial;

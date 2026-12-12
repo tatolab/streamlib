@@ -694,17 +694,23 @@ export type DiagnosticKindOnTheWire = "project_venv_not_made" | "load_refused" |
  */
 export type DiagnosticPlaceOnTheWire = {
   on: "stream";
-} | {
+} | ({
   /**
    * The node's id, as `graph` lists it.
    */
   node_id: string;
   /**
-   * The node's name: its label, not its identity.
+   * The node's name: its label, not its identity; in an open project, its own name in
+   * the comp it runs in.
    */
   node_name: string;
+  /**
+   * The comp the node runs in, by the name its project places it under; absent for a
+   * node of no comp.
+   */
+  comp?: string | null;
   on: "node";
-} | {
+}) | ({
   /**
    * The name of the node the link leaves.
    */
@@ -721,8 +727,13 @@ export type DiagnosticPlaceOnTheWire = {
    * The input port the link enters.
    */
   to_port: string;
+  /**
+   * The comp the link runs in, by the name its project places it under, both its nodes
+   * named in it; absent for a link of no comp.
+   */
+  comp?: string | null;
   on: "link";
-};
+});
 
 /**
  * What recovers from a problem. The set grows: a recovery a client does not know reads as

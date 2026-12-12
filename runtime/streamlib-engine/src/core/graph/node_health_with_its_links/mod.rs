@@ -20,7 +20,8 @@ impl Graph {
         &self,
         node: &GraphNode,
     ) -> Option<(NodeHealthOnTheWire, Vec<DiagnosticOnTheWire>)> {
-        let (health, mut diagnostics) = node.health_and_diagnostics()?;
+        let (health, mut diagnostics) =
+            node.health_and_diagnostics_placed_at(&self.the_diagnostic_place_of(node))?;
         let links_not_wired = self.the_diagnostic_of_each_link_into_the_node_not_wired(node);
         if links_not_wired.is_empty() {
             return Some((health, diagnostics));
@@ -40,11 +41,17 @@ impl Graph {
         &self,
         node: &GraphNode,
     ) -> Vec<DiagnosticOnTheWire> {
-        let name_of = |node_run_id: &super::NodeRunId| {
+        let to_comp = self.the_comp_a_node_runs_in(node);
+        // Both ends of a link run in one comp, so each end is named by its own name in it.
+        let name_of = |held: &GraphNode| match (&to_comp, self.the_comp_a_node_runs_in(held)) {
+            (Some(to_comp), Some(from)) if from.comp == to_comp.comp => from.own_name,
+            _ => held.display_name.clone(),
+        };
+        let name_of_the_source = |node_run_id: &super::NodeRunId| {
             self.traversal()
                 .v(node_run_id)
                 .first()
-                .map_or_else(|| node_run_id.to_string(), |held| held.display_name.clone())
+                .map_or_else(|| node_run_id.to_string(), name_of)
         };
         self.traversal()
             .v(&node.id)
@@ -55,10 +62,14 @@ impl Graph {
                 Some(DiagnosticOnTheWire::of(
                     why.kind(),
                     DiagnosticPlaceOnTheWire::Link {
-                        from_node: name_of(link.source().node_run_id()),
+                        from_node: name_of_the_source(link.source().node_run_id()),
                         from_port: link.source().port_name().to_owned(),
-                        to_node: node.display_name.clone(),
+                        to_node: to_comp.as_ref().map_or_else(
+                            || node.display_name.clone(),
+                            |running| running.own_name.clone(),
+                        ),
                         to_port: link.to_port().port_name().to_owned(),
+                        comp: to_comp.as_ref().map(|running| running.comp.clone()),
                     },
                     format!(
                         "its input `{}` reads nothing: the link into it is not wired: {why}. To \

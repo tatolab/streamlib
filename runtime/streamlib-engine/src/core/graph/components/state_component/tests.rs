@@ -53,6 +53,7 @@ fn a_nodes_health_answers_its_failure_raise_or_readiness_as_one_diagnostic_at_it
     let place = DiagnosticPlaceOnTheWire::Node {
         node_id: "n-1".to_owned(),
         node_name: "blur".to_owned(),
+        comp: None,
     };
     let diagnostic =
         |kind, words: &str| DiagnosticOnTheWire::of(kind, place.clone(), words.to_owned());
@@ -310,6 +311,7 @@ fn each_cause_that_fails_a_node_reads_as_a_kind_of_its_own() {
     let place = DiagnosticPlaceOnTheWire::Node {
         node_id: "n-1".to_owned(),
         node_name: "camera".to_owned(),
+        comp: None,
     };
     let mut kinds_read = std::collections::HashSet::new();
     for cause in NodeFailureCause::EVERY {
