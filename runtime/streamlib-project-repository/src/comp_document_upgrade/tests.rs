@@ -5,7 +5,7 @@ use super::*;
 use serde_json::json;
 
 /// `document` upgraded, `None` when it is already in the current shape.
-fn upgraded_stream_document(document: &Value) -> Option<Value> {
+fn upgraded_comp_document(document: &Value) -> Option<Value> {
     let mut upgraded = document.clone();
     upgrade_comp_document_in_place(&mut upgraded).then_some(upgraded)
 }
@@ -22,8 +22,8 @@ fn a_document_already_in_the_current_shape_needs_no_upgrade() {
         }],
         "links": []
     });
-    assert_eq!(upgraded_stream_document(&document), None);
-    assert_eq!(upgraded_stream_document(&json!({"links": []})), None);
+    assert_eq!(upgraded_comp_document(&document), None);
+    assert_eq!(upgraded_comp_document(&json!({"links": []})), None);
 }
 
 #[test]
@@ -40,7 +40,7 @@ fn config_and_pins_fold_into_input_values_with_a_pin_over_a_config_field() {
         }]
     });
     assert_eq!(
-        upgraded_stream_document(&document),
+        upgraded_comp_document(&document),
         Some(json!({
             "nodes": [{
                 "id": "00000000-0000-0000-0000-000000000001",
@@ -73,7 +73,7 @@ fn a_rendered_graph_inputs_default_is_not_folded_and_a_legacy_one_is() {
             .extend(fields.as_object().unwrap().clone());
         json!({ "nodes": [node], "links": [] })
     };
-    let rendered = upgraded_stream_document(&node(json!({
+    let rendered = upgraded_comp_document(&node(json!({
         "input_values": { "port": "warmth_base" },
         "config": { "port": "warmth_base", "default": 0.1 },
     })))
@@ -82,7 +82,7 @@ fn a_rendered_graph_inputs_default_is_not_folded_and_a_legacy_one_is() {
         rendered["nodes"][0]["input_values"],
         json!({ "port": "warmth_base" })
     );
-    let legacy = upgraded_stream_document(&node(json!({
+    let legacy = upgraded_comp_document(&node(json!({
         "config": { "port": "warmth_base", "default": 0.1 },
     })))
     .expect("the legacy config folds");
@@ -104,7 +104,7 @@ fn a_name_input_values_already_holds_wins_over_both_old_fields() {
         }]
     });
     assert_eq!(
-        upgraded_stream_document(&document).expect("an upgrade")["nodes"][0],
+        upgraded_comp_document(&document).expect("an upgrade")["nodes"][0],
         json!({
             "name": "tone",
             "type": "nodes.tone:Tone",
@@ -117,7 +117,7 @@ fn a_name_input_values_already_holds_wins_over_both_old_fields() {
 fn an_empty_config_folds_to_no_input_values_key() {
     let document = json!({"nodes": [{"name": "a", "type": "nodes.a:A", "config": {}}]});
     assert_eq!(
-        upgraded_stream_document(&document),
+        upgraded_comp_document(&document),
         Some(json!({"nodes": [{"name": "a", "type": "nodes.a:A"}]}))
     );
 }
@@ -148,7 +148,7 @@ fn the_fold_reaches_every_level_of_a_fragment() {
         }]
     });
     assert_eq!(
-        upgraded_stream_document(&document),
+        upgraded_comp_document(&document),
         Some(json!({
             "nodes": [{
                 "name": "outer",
@@ -197,11 +197,7 @@ fn each_renamed_node_type_takes_its_new_type_and_keeps_everything_else() {
         });
         let mut expected = document.clone();
         expected["nodes"][0]["type"] = json!(to);
-        assert_eq!(
-            upgraded_stream_document(&document),
-            Some(expected),
-            "{from}"
-        );
+        assert_eq!(upgraded_comp_document(&document), Some(expected), "{from}");
     }
 }
 
@@ -238,11 +234,11 @@ fn a_constant_that_held_one_float_becomes_the_runtimes_own_holding_that_float() 
         expected["nodes"][0]["input_values"] =
             json!({"pin_type": {"type": "float"}, "value": held});
 
-        let upgraded = upgraded_stream_document(&document).expect("an upgrade");
+        let upgraded = upgraded_comp_document(&document).expect("an upgrade");
 
         assert_eq!(upgraded, expected, "{from} saving {saved}");
         assert_eq!(
-            upgraded_stream_document(&upgraded),
+            upgraded_comp_document(&upgraded),
             None,
             "{from} saving {saved}"
         );
@@ -260,7 +256,7 @@ fn a_constant_of_the_runtimes_own_type_is_left_as_it_is() {
         }],
         "links": []
     });
-    assert_eq!(upgraded_stream_document(&document), None);
+    assert_eq!(upgraded_comp_document(&document), None);
 }
 
 #[test]
@@ -325,10 +321,10 @@ fn each_built_in_conversion_takes_the_name_of_the_pin_types_it_converts_between(
             expected["nodes"][0]["input_values"] = config;
         }
 
-        let upgraded = upgraded_stream_document(&document).expect("an upgrade");
+        let upgraded = upgraded_comp_document(&document).expect("an upgrade");
 
         assert_eq!(upgraded, expected, "{old_type}");
-        assert_eq!(upgraded_stream_document(&upgraded), None, "{old_type}");
+        assert_eq!(upgraded_comp_document(&upgraded), None, "{old_type}");
     }
 }
 
@@ -356,7 +352,7 @@ fn a_type_never_renamed_is_left_alone() {
 #[test]
 fn a_node_holding_an_old_field_that_is_no_object_is_left_as_written() {
     let document = json!({"nodes": [{"name": "a", "type": "nodes.a:A", "config": [1]}]});
-    assert_eq!(upgraded_stream_document(&document), None);
+    assert_eq!(upgraded_comp_document(&document), None);
 }
 
 #[test]
@@ -364,7 +360,7 @@ fn the_upgrade_is_deterministic_and_an_upgraded_document_needs_no_second() {
     let document = json!({
         "nodes": [{"name": "a", "type": "tatolab.ops:Add", "config": {"b": 1}, "pins": {"a": 2}}]
     });
-    let once = upgraded_stream_document(&document).expect("an upgrade");
-    assert_eq!(upgraded_stream_document(&document), Some(once.clone()));
-    assert_eq!(upgraded_stream_document(&once), None);
+    let once = upgraded_comp_document(&document).expect("an upgrade");
+    assert_eq!(upgraded_comp_document(&document), Some(once.clone()));
+    assert_eq!(upgraded_comp_document(&once), None);
 }

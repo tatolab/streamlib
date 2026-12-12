@@ -121,7 +121,7 @@ pub use projects_and_their_venv::project_venv_sync_progress::{
 };
 pub(crate) use runtime::what_interrupted_a_load;
 pub use runtime::{
-    CreatedProjectFirstCommit, EveryStreamEndedDuringTheWait, OptionsForLoadingOneProject, Runner,
+    CreatedProjectFirstCommit, EveryProjectEndedDuringTheWait, OptionsForLoadingOneProject, Runner,
     RunnerConstructionOptions, ProjectLoadObservingInterrupts,
 };
 pub use projects_loaded_in_this_runtime::function_node_states_carried_across_loads::{
@@ -129,7 +129,7 @@ pub use projects_loaded_in_this_runtime::function_node_states_carried_across_loa
     FunctionNodeStatesCarriedForOneProject, TheStoreOfEachNodeOfAProject,
 };
 pub use projects_loaded_in_this_runtime::loaded_project::{
-    HowALoadedStreamEnded, LoadedProjectInThisRuntime, LoadedProjectTag,
+    HowALoadedProjectEnded, LoadedProjectInThisRuntime, LoadedProjectTag,
 };
 pub use projects_loaded_in_this_runtime::machine_state_directory::{
     PendingProjectActionKind, PendingProjectActionOnTheRecord, PROJECT_RECORD_SCHEMA_VERSION,

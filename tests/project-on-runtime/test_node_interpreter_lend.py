@@ -107,7 +107,7 @@ def assert_no_python_is_mapped_into(process_id: int) -> None:
 
 
 def test_a_type_whose_module_raises_at_import_is_refused_quoting_the_interpreters_stderr(
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver, tmp_path: Path
+    run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver, tmp_path: Path
 ):
     write_project_module(
         tmp_path,
@@ -118,7 +118,7 @@ def test_a_type_whose_module_raises_at_import_is_refused_quoting_the_interpreter
     )
 
     refusal = refused_naming(
-        run_stream_on_tatolabd_with_no_vulkan_driver(
+        run_project_on_tatolabd_with_no_vulkan_driver(
             graph_naming_one_node_of_type("lend_raising_nodes:NeverDeclared"),
             project_directory=tmp_path,
         )
@@ -130,7 +130,7 @@ def test_a_type_whose_module_raises_at_import_is_refused_quoting_the_interpreter
 
 
 def test_a_class_is_refused_by_name_showing_the_node_written_as_one_function(
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver, tmp_path: Path
+    run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver, tmp_path: Path
 ):
     write_project_module(
         tmp_path,
@@ -142,7 +142,7 @@ def test_a_class_is_refused_by_name_showing_the_node_written_as_one_function(
     )
 
     refusal = refused_naming(
-        run_stream_on_tatolabd_with_no_vulkan_driver(
+        run_project_on_tatolabd_with_no_vulkan_driver(
             graph_naming_one_node_of_type("lend_unstamped_nodes:NotANode"),
             project_directory=tmp_path,
         )
@@ -156,7 +156,7 @@ def test_a_class_is_refused_by_name_showing_the_node_written_as_one_function(
 
 
 def test_an_interpreter_that_cannot_load_the_lent_runtime_is_refused_naming_what_it_is(
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver, tmp_path: Path
+    run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver, tmp_path: Path
 ):
     """The project's interpreter execs a wrapper that drops the lend from
     `PYTHONPATH`, so the suite venv's interpreter — which has no runtime of its
@@ -184,7 +184,7 @@ def test_an_interpreter_that_cannot_load_the_lent_runtime_is_refused_naming_what
     )
     interpreter_without_the_lend.chmod(0o755)
 
-    run_outcome = run_stream_on_tatolabd_with_no_vulkan_driver(
+    run_outcome = run_project_on_tatolabd_with_no_vulkan_driver(
         graph_naming_one_node_of_type("lend_declared_nodes_for_a_refused_interpreter:DeclaredNode"),
         project_directory=project_directory,
         node_interpreter=interpreter_without_the_lend,
@@ -202,7 +202,7 @@ def test_an_interpreter_that_cannot_load_the_lent_runtime_is_refused_naming_what
 
 
 def test_a_type_that_describes_registers_without_its_module_entering_this_process(
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver, tmp_path: Path
+    run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver, tmp_path: Path
 ):
     write_project_module(
         tmp_path,
@@ -221,7 +221,7 @@ def test_a_type_that_describes_registers_without_its_module_entering_this_proces
         """,
     )
 
-    load_outcome = run_stream_on_tatolabd_with_no_vulkan_driver(
+    load_outcome = run_project_on_tatolabd_with_no_vulkan_driver(
         graph_naming_one_node_of_type("lend_described_nodes:DescribedSource"),
         project_directory=tmp_path,
     )
@@ -231,7 +231,7 @@ def test_a_type_that_describes_registers_without_its_module_entering_this_proces
 
 
 def test_a_type_described_against_the_lend_imports_the_runtime_the_runtime_unit_lends(
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
+    run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
     runtime_unit: RuntimeUnitUnderTest,
     tmp_path: Path,
 ):
@@ -260,7 +260,7 @@ def test_a_type_described_against_the_lend_imports_the_runtime_the_runtime_unit_
         """,
     )
 
-    load_outcome = run_stream_on_tatolabd_with_no_vulkan_driver(
+    load_outcome = run_project_on_tatolabd_with_no_vulkan_driver(
         graph_naming_one_node_of_type(
             "runtime_unit_lend_described_nodes:DescribedAgainstTheLendSource"
         ),
@@ -275,7 +275,7 @@ def test_a_type_described_against_the_lend_imports_the_runtime_the_runtime_unit_
 
 
 def test_a_relative_dir_names_the_project_from_the_callers_directory(
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver, tmp_path: Path
+    run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver, tmp_path: Path
 ):
     """The runtime reads the project's graph documents, and not the caller's directory,
     so `tatolab open --dir project` names the project from where it was typed."""
@@ -306,7 +306,7 @@ def test_a_relative_dir_names_the_project_from_the_callers_directory(
         graph_naming_one_node_of_type("relatively_loaded_nodes:RelativelyLoadedSource"),
     )
 
-    load_outcome = run_stream_on_tatolabd_with_no_vulkan_driver(
+    load_outcome = run_project_on_tatolabd_with_no_vulkan_driver(
         TatolabRunOfAProject(working_directory=callers_directory, dir_as_typed="project")
     )
 

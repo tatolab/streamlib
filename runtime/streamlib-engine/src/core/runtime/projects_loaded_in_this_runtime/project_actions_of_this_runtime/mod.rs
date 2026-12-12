@@ -833,7 +833,7 @@ fn hold_a_comp_whose_start_was_refused_from_its_document(stream: &Arc<LoadedProj
 
 fn unload_a_project_an_action_took_back(stream: &Arc<LoadedProjectInThisRuntime>, reason: &str) {
     request_a_projects_shutdown_and_wait_until_it_has_ended(stream, reason);
-    if let Err(failing_end) = stream.how_this_stream_ended_as_a_waiter_reports_it() {
+    if let Err(failing_end) = stream.how_this_project_ended_as_a_waiter_reports_it() {
         stream.log_route().run_entered(|| {
             tracing::warn!(
                 "the project `{}` was unloaded because {reason}, and its end reported: \

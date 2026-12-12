@@ -14,7 +14,7 @@ use crate::core::graph::graph_snapshot::GraphSnapshot;
 use crate::core::runtime::RuntimeShutdownEscalation;
 use crate::core::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
 use crate::core::runtime::projects_loaded_in_this_runtime::loaded_project::LoadedProjectInThisRuntime;
-use crate::core::runtime::{HowALoadedStreamEnded, RuntimeStatus};
+use crate::core::runtime::{HowALoadedProjectEnded, RuntimeStatus};
 use crate::core::{Error, Result};
 use serial_test::serial;
 

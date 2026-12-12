@@ -235,12 +235,12 @@ pub enum ProjectLoadObservingInterrupts {
 
 /// What [`Runner::wait_until_every_project_has_ended`] saw once every project had
 /// ended.
-pub struct EveryStreamEndedDuringTheWait {
+pub struct EveryProjectEndedDuringTheWait {
     /// Every project loaded, or out of the table with its end not yet recorded,
     /// at any point of the wait, in the order it was first seen.
     pub projects_seen_during_the_wait: Vec<Arc<LoadedProjectInThisRuntime>>,
     /// How the first of them to end with a failure ended, or `Ok` when none did.
-    pub how_the_first_failed_stream_ended: Result<()>,
+    pub how_the_first_failed_project_ended: Result<()>,
 }
 
 impl Drop for Runner {

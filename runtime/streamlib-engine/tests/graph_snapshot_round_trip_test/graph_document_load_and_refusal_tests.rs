@@ -117,7 +117,7 @@ fn a_graph_carrying_exposed_is_refused_naming_the_keys_a_graph_has() {
 #[serial]
 fn a_loaded_project_is_keyed_by_the_cast_of_the_name_its_load_gives_and_one_casting_to_nothing_is_refused()
  {
-    let camera = register_test_type("StreamNameCastCamera", "_unused_in", "video");
+    let camera = register_test_type("ProjectNameCastCamera", "_unused_in", "video");
 
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
@@ -126,7 +126,7 @@ fn a_loaded_project_is_keyed_by_the_cast_of_the_name_its_load_gives_and_one_cast
         &runner,
         project_directory.path(),
         serde_json::json!({
-            "project_id": "My Stream",
+            "project_id": "My Project",
             "nodes": [{"name": "camera", "type": camera.as_str()}]
         }),
     )
@@ -412,7 +412,7 @@ fn a_projects_clock_loads_renders_and_loads_back() {
 
 #[test]
 #[serial]
-fn a_stream_on_real_time_renders_no_clock_key() {
+fn a_project_on_real_time_renders_no_clock_key() {
     let source = register_test_type("UnclockedSource", "_unused_in", "video");
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");

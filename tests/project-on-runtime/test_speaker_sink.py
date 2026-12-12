@@ -68,23 +68,23 @@ def the_speakers_settled_window_contract(graph: dict, speaker_node_name: str) ->
 
 
 def test_node_name_defaults_to_the_type_name(
-    run_stream_on_tatolabd_with_no_vulkan_driver: "Callable[..., ProjectRunWithNoVulkanDriverOutcome]",
+    run_project_on_tatolabd_with_no_vulkan_driver: "Callable[..., ProjectRunWithNoVulkanDriverOutcome]",
 ):
     graph = run_graph_generator(one_speaker_sink_left_unnamed)
     assert [node["name"] for node in graph["nodes"]] == [SPEAKER_NODE_NAME]
 
-    outcome = run_stream_on_tatolabd_with_no_vulkan_driver(graph)
+    outcome = run_project_on_tatolabd_with_no_vulkan_driver(graph)
     assert outcome.loaded and outcome.loaded_node_count == 1, outcome.tatolab_run_stderr_text
 
 
 def test_the_speaker_declares_the_input_a_microphone_can_be_wired_to(
-    run_stream_on_tatolabd_with_no_vulkan_driver: "Callable[..., ProjectRunWithNoVulkanDriverOutcome]",
+    run_project_on_tatolabd_with_no_vulkan_driver: "Callable[..., ProjectRunWithNoVulkanDriverOutcome]",
 ):
     """The two audio nodes have to compose without an adapter between them,
     which is what makes one `comp_builder.connect(microphone.output("audio"),
     speaker.input("audio"))` the whole of wiring audio through. The builder
     checks no port names, so the engine accepting the load is the proof."""
-    outcome = run_stream_on_tatolabd_with_no_vulkan_driver(microphone_wired_straight_into_a_speaker)
+    outcome = run_project_on_tatolabd_with_no_vulkan_driver(microphone_wired_straight_into_a_speaker)
     assert outcome.loaded and outcome.loaded_node_count == 2, outcome.tatolab_run_stderr_text
 
 

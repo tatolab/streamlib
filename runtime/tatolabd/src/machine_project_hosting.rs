@@ -16,7 +16,7 @@ use std::time::Duration;
 use streamlib::sdk::logging::PrettyLogMirrorStandardStream;
 use streamlib::sdk::runtime::{
     ArmedEngineTeardownWatchdog, DescriptionOfTheAbandonedNodeThreads,
-    EXIT_STATUS_OF_A_TEARDOWN_THE_WATCHDOG_ENDED, HowALoadedStreamEnded,
+    EXIT_STATUS_OF_A_TEARDOWN_THE_WATCHDOG_ENDED, HowALoadedProjectEnded,
     HowThePreviousRuntimeRunEnded, LoadedProjectInThisRuntime, OpenDescriptorSoftLimitRaise,
     ProjectActionQueued, Runner, RunnerConstructionOptions, RuntimeRunInProgressRecord,
     note_what_the_engine_teardown_is_waiting_on,
@@ -281,12 +281,12 @@ pub(crate) fn host_the_machines_projects_until_a_machine_shutdown(
             }
             // Inside the run, so a second interrupt still forces every
             // project's teardown and a third still ends the process.
-            let every_stream_ended_during_the_wait = engine.wait_until_every_project_has_ended();
+            let every_project_ended_during_the_wait = engine.wait_until_every_project_has_ended();
             // A load in flight at the request may have inserted its project
             // after the snapshot above; the wait saw it.
             add_each_project_not_already_among(
                 &mut projects_loaded_at_or_after_the_machine_shutdown_request,
-                every_stream_ended_during_the_wait.projects_seen_during_the_wait,
+                every_project_ended_during_the_wait.projects_seen_during_the_wait,
             );
             if projects_loaded_at_or_after_the_machine_shutdown_request
                 .iter()
@@ -295,7 +295,7 @@ pub(crate) fn host_the_machines_projects_until_a_machine_shutdown(
                 // The teardown names the abandonment, so it is written once.
                 return Ok(());
             }
-            every_stream_ended_during_the_wait.how_the_first_failed_stream_ended
+            every_project_ended_during_the_wait.how_the_first_failed_project_ended
         })
         .map_err(|run_refusal| format!("the runtime stopped on a refusal: {run_refusal}"));
     if let Err(run_refusal) = &run_outcome {
@@ -357,8 +357,8 @@ fn add_each_project_not_already_among(
 fn project_teardown_abandoned_by_its_watchdog(
     project: &LoadedProjectInThisRuntime,
 ) -> Option<String> {
-    match project.how_this_stream_ended() {
-        Some(HowALoadedStreamEnded::AbandonedByItsTeardownWatchdog {
+    match project.how_this_project_ended() {
+        Some(HowALoadedProjectEnded::AbandonedByItsTeardownWatchdog {
             what_its_teardown_was_waiting_on,
         }) => Some(format!(
             "the teardown of the project `{}` outlived its watchdog while waiting on \

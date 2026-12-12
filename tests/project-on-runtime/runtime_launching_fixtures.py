@@ -167,14 +167,14 @@ def start_tatolabd_running_project(
 
 
 @pytest.fixture
-def run_stream_on_tatolabd_with_no_vulkan_driver(
+def run_project_on_tatolabd_with_no_vulkan_driver(
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
     tatolab_commands_of_this_test: TatolabCommandsOfThisTest,
     tmp_path: Path,
 ) -> "Callable[..., ProjectRunWithNoVulkanDriverOutcome]":
     """Run a project on a `tatolabd` that reaches no Vulkan driver, to the end of the run.
 
-    `run_stream_on_tatolabd_with_no_vulkan_driver(comp_or_graph, *,
+    `run_project_on_tatolabd_with_no_vulkan_driver(comp_or_graph, *,
     project_directory=None, node_interpreter=None, extra_environment=None) -> ProjectRunWithNoVulkanDriverOutcome`, its load
     followed to its end. Needs no device: a graph the compile or the load
     refuses ends the load with its stream failed and the reason; one it loads

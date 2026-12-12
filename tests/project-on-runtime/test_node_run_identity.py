@@ -81,24 +81,24 @@ def identities_the_engine_logged(stderr_text: str) -> "list[str]":
 
 def run_the_project_entry(
     make_tatolab_project: MakeTatolabProject,
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
+    run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
     files: "dict[str, str]",
 ) -> ProjectRunWithNoVulkanDriverOutcome:
     """`tatolab open` a project holding `files`, on a `tatolabd` that reaches no Vulkan driver."""
     project_directory = make_tatolab_project(files)
-    return run_stream_on_tatolabd_with_no_vulkan_driver(
+    return run_project_on_tatolabd_with_no_vulkan_driver(
         TatolabRunOfAProject(working_directory=project_directory)
     )
 
 
 def test_the_same_class_in_an_importable_module_is_accepted(
     make_tatolab_project: MakeTatolabProject,
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
+    run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
 ):
     """A class the child imports from a module of the project loads."""
     run_outcome = run_the_project_entry(
         make_tatolab_project,
-        run_stream_on_tatolabd_with_no_vulkan_driver,
+        run_project_on_tatolabd_with_no_vulkan_driver,
         {
             "stream.py": IMPORTABLE_NODE_PROJECT_SOURCE,
             "zero_argument_process_node.py": ZERO_ARGUMENT_PROCESS_NODE_SOURCE,
@@ -113,7 +113,7 @@ def test_the_same_class_in_an_importable_module_is_accepted(
 
 def identity_under(
     make_tatolab_project: MakeTatolabProject,
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
+    run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
 ) -> str:
     """The identity the engine derived for the one class of a project whose `stream.py` adds
     it."""
@@ -123,7 +123,7 @@ def identity_under(
             "identity_stable_node.py": IDENTITY_STABLE_NODE_FILE.read_text(),
         },
     )
-    run_outcome = run_stream_on_tatolabd_with_no_vulkan_driver(
+    run_outcome = run_project_on_tatolabd_with_no_vulkan_driver(
         TatolabRunOfAProject(working_directory=project_directory)
     )
     assert run_outcome.loaded, run_outcome.tatolabd_stderr_text_during_the_run
@@ -136,16 +136,16 @@ def identity_under(
 
 def test_a_class_imported_by_the_project_entry_identifies_by_its_module(
     make_tatolab_project: MakeTatolabProject,
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
+    run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
 ):
     assert (
-        identity_under(make_tatolab_project, run_stream_on_tatolabd_with_no_vulkan_driver)
+        identity_under(make_tatolab_project, run_project_on_tatolabd_with_no_vulkan_driver)
         == "identity_stable_node:IdentityStableNode"
     )
 
 
 def test_two_classes_in_one_graph_register_under_two_distinct_paths(
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
+    run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
 ):
     """A graph is keyed per class, not per app.
 
@@ -155,7 +155,7 @@ def test_two_classes_in_one_graph_register_under_two_distinct_paths(
     on any pair of distinct strings, including two the engine derived the same
     wrong way.
     """
-    run_outcome = run_stream_on_tatolabd_with_no_vulkan_driver(two_identity_stable_nodes)
+    run_outcome = run_project_on_tatolabd_with_no_vulkan_driver(two_identity_stable_nodes)
     assert run_outcome.loaded, run_outcome.tatolabd_stderr_text_during_the_run
     identities = identities_the_engine_logged(run_outcome.tatolabd_stderr_text_during_the_run)
     # The comp describes every class of the suite project when it loads, and the graph's

@@ -364,12 +364,12 @@ def a_test_pattern_into_a_loopback_camera_read_back_as_yuyv(
 
 @pytest.mark.linux_only_capability(reason="VirtualCameraSink is v4l2loopback")
 def test_node_name_defaults_to_the_type_name(
-    run_stream_on_tatolabd_with_no_vulkan_driver: "Callable[..., ProjectRunWithNoVulkanDriverOutcome]",
+    run_project_on_tatolabd_with_no_vulkan_driver: "Callable[..., ProjectRunWithNoVulkanDriverOutcome]",
 ):
     graph = run_graph_generator(a_virtual_camera_sink_alone)
     assert [node["name"] for node in graph["nodes"]] == ["virtualcamerasink"]
 
-    outcome = run_stream_on_tatolabd_with_no_vulkan_driver(graph)
+    outcome = run_project_on_tatolabd_with_no_vulkan_driver(graph)
     assert outcome.loaded and outcome.loaded_node_count == 1, outcome.tatolab_run_stderr_text
 
 

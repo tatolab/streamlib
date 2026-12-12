@@ -193,7 +193,7 @@ impl MoqTrackReceiveThread {
 pub struct MoqReceivedContentWriting {
     next_sequence_number: u64,
     timestamps_ride_the_hang_legacy_container: bool,
-    track_timestamp_rebasing: TrackTimestampRebasedOntoTheStreamClock,
+    track_timestamp_rebasing: TrackTimestampRebasedOntoTheProjectClock,
     waiting_for_a_group_start: bool,
 }
 
@@ -202,7 +202,7 @@ impl Default for MoqReceivedContentWriting {
         Self {
             next_sequence_number: 0,
             timestamps_ride_the_hang_legacy_container: false,
-            track_timestamp_rebasing: TrackTimestampRebasedOntoTheStreamClock::default(),
+            track_timestamp_rebasing: TrackTimestampRebasedOntoTheProjectClock::default(),
             waiting_for_a_group_start: true,
         }
     }
@@ -299,12 +299,12 @@ const A_TRACKS_TIMESTAMP_STEPS_BACK_BY_AT_MOST: Duration = Duration::from_millis
 /// offset taken at the first object, lowered when an object arrives earlier
 /// than it allows, so the track's spacing survives arrival jitter.
 #[derive(Debug, Default)]
-pub struct TrackTimestampRebasedOntoTheStreamClock {
+pub struct TrackTimestampRebasedOntoTheProjectClock {
     offset_ns: Option<i128>,
     latest_track_timestamp_ns: Option<i128>,
 }
 
-impl TrackTimestampRebasedOntoTheStreamClock {
+impl TrackTimestampRebasedOntoTheProjectClock {
     /// The stamp of an object stamped `track_timestamp_ns` by its writer and
     /// arriving at `arrival_ns`; an object carrying no timestamp is stamped at
     /// arrival.
@@ -441,7 +441,7 @@ mod tests {
 
     #[test]
     fn the_track_keeps_its_spacing_and_a_restart_re_anchors_it() {
-        let mut rebasing = TrackTimestampRebasedOntoTheStreamClock::default();
+        let mut rebasing = TrackTimestampRebasedOntoTheProjectClock::default();
         assert_eq!(
             rebasing.stamp_on_the_project_clock(Some(1_000_000_000), 5_000_000_000),
             5_000_000_000

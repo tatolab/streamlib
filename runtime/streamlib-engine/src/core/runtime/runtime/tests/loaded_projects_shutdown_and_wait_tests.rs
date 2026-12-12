@@ -106,8 +106,8 @@ fn one_projects_shutdown_ends_it_and_leaves_the_other_loaded() {
     );
 
     assert_eq!(
-        shut_down.how_this_stream_ended(),
-        Some(HowALoadedStreamEnded::Stopped)
+        shut_down.how_this_project_ended(),
+        Some(HowALoadedProjectEnded::Stopped)
     );
     assert_eq!(shut_down.status(), RuntimeStatus::Stopped);
     assert_eq!(runner.ids_of_the_loaded_projects(), ["left-running"]);
@@ -229,7 +229,7 @@ fn the_watchdog_on_one_projects_teardown_unloads_it_and_leaves_the_other_alive()
     let the_hung_teardown_waits_on = hung.runtime_context.lock();
     hung.ask_for_this_projects_shutdown("the test hangs this project's teardown");
     let ended = hung.wait_for_this_projects_end_within(A_PROJECT_ENDS_WITHIN);
-    let how_it_ended = hung.how_this_stream_ended();
+    let how_it_ended = hung.how_this_project_ended();
     let names_once_it_ended = runner.ids_of_the_loaded_projects();
     let hung_helper_exited = (0..500).any(|_| {
         if hung_projects_helper.try_wait().ok().flatten().is_some() {
@@ -250,7 +250,7 @@ fn the_watchdog_on_one_projects_teardown_unloads_it_and_leaves_the_other_alive()
     assert!(
         matches!(
             how_it_ended,
-            Some(HowALoadedStreamEnded::AbandonedByItsTeardownWatchdog { .. })
+            Some(HowALoadedProjectEnded::AbandonedByItsTeardownWatchdog { .. })
         ),
         "the hung project ended as {how_it_ended:?}"
     );
@@ -277,8 +277,8 @@ fn the_watchdog_on_one_projects_teardown_unloads_it_and_leaves_the_other_alive()
     }
     assert!(
         matches!(
-            hung.how_this_stream_ended(),
-            Some(HowALoadedStreamEnded::AbandonedByItsTeardownWatchdog { .. })
+            hung.how_this_project_ended(),
+            Some(HowALoadedProjectEnded::AbandonedByItsTeardownWatchdog { .. })
         ),
         "a teardown that finished after its watchdog fired rewrote how the project ended"
     );
@@ -339,7 +339,7 @@ fn the_machines_shutdown_walks_every_loaded_project_to_its_end() {
     let first = an_empty_project_loaded_into(&runner, project_directory.path(), "first");
     let second = an_empty_project_loaded_into(&runner, project_directory.path(), "second");
 
-    let (every_stream_ended, every_project_has_ended) = std::sync::mpsc::channel();
+    let (every_project_ended, every_project_has_ended) = std::sync::mpsc::channel();
     let waiting_runner = Arc::clone(&runner);
     std::thread::spawn(move || {
         let outcome = waiting_runner.run_owning_the_machine_shutdown_signals(|| {
@@ -347,9 +347,9 @@ fn the_machines_shutdown_walks_every_loaded_project_to_its_end() {
                 .request_the_shutdown_of_every_loaded_project("the test shuts the machine down")?;
             waiting_runner
                 .wait_until_every_project_has_ended()
-                .how_the_first_failed_stream_ended
+                .how_the_first_failed_project_ended
         });
-        let _ = every_stream_ended.send(outcome);
+        let _ = every_project_ended.send(outcome);
     });
     every_project_has_ended
         .recv_timeout(A_PROJECT_ENDS_WITHIN)
@@ -358,8 +358,8 @@ fn the_machines_shutdown_walks_every_loaded_project_to_its_end() {
 
     for project in [&first, &second] {
         assert_eq!(
-            project.how_this_stream_ended(),
-            Some(HowALoadedStreamEnded::Stopped)
+            project.how_this_project_ended(),
+            Some(HowALoadedProjectEnded::Stopped)
         );
     }
     assert!(runner.ids_of_the_loaded_projects().is_empty());
@@ -381,14 +381,14 @@ fn a_project_loaded_while_every_project_is_awaited_is_among_the_projects_the_wai
     let first = an_empty_project_loaded_into(&runner, project_directory.path(), "first");
 
     let (the_wait_began, the_wait_has_begun) = std::sync::mpsc::channel();
-    let (every_stream_ended, every_project_has_ended) = std::sync::mpsc::channel();
+    let (every_project_ended, every_project_has_ended) = std::sync::mpsc::channel();
     let waiting_runner = Arc::clone(&runner);
     std::thread::spawn(move || {
         let outcome = waiting_runner.run_owning_the_machine_shutdown_signals(|| {
             let _ = the_wait_began.send(());
             Ok(waiting_runner.wait_until_every_project_has_ended())
         });
-        let _ = every_stream_ended.send(outcome);
+        let _ = every_project_ended.send(outcome);
     });
     the_wait_has_begun
         .recv_timeout(A_PROJECT_ENDS_WITHIN)
@@ -400,16 +400,16 @@ fn a_project_loaded_while_every_project_is_awaited_is_among_the_projects_the_wai
         .request_the_shutdown_of_every_loaded_project("the test shuts the machine down")
         .expect("the machine's shutdown is requested");
 
-    let every_stream_ended_during_the_wait = every_project_has_ended
+    let every_project_ended_during_the_wait = every_project_has_ended
         .recv_timeout(A_PROJECT_ENDS_WITHIN)
         .expect("the wait never returned once every project had ended")
         .expect("the waiting thread owned the machine's shutdown signals");
-    every_stream_ended_during_the_wait
-        .how_the_first_failed_stream_ended
+    every_project_ended_during_the_wait
+        .how_the_first_failed_project_ended
         .expect("every project ended cleanly");
     for project in [&first, &loaded_during_the_wait] {
         assert!(
-            every_stream_ended_during_the_wait
+            every_project_ended_during_the_wait
                 .projects_seen_during_the_wait
                 .iter()
                 .any(|seen| Arc::ptr_eq(seen, project)),
@@ -418,8 +418,8 @@ fn a_project_loaded_while_every_project_is_awaited_is_among_the_projects_the_wai
         );
     }
     assert_eq!(
-        loaded_during_the_wait.how_this_stream_ended(),
-        Some(HowALoadedStreamEnded::Stopped)
+        loaded_during_the_wait.how_this_project_ended(),
+        Some(HowALoadedProjectEnded::Stopped)
     );
 }
 
@@ -440,18 +440,18 @@ fn the_wait_for_every_project_returns_a_project_out_of_the_table_once_its_end_is
         .engine_resources_shared_by_every_project
         .remove_from_the_project_table(&leaving);
     assert!(runner.ids_of_the_loaded_projects().is_empty());
-    assert_eq!(leaving.how_this_stream_ended(), None);
+    assert_eq!(leaving.how_this_project_ended(), None);
 
     let (the_wait_returned, the_wait_has_returned) = std::sync::mpsc::channel();
     let waiting_runner = Arc::clone(&runner);
     let leaving_as_the_waiter_reads_it = Arc::clone(&leaving);
     let references_before_the_wait_looked = Arc::strong_count(&leaving);
     std::thread::spawn(move || {
-        let every_stream_ended_during_the_wait =
+        let every_project_ended_during_the_wait =
             waiting_runner.wait_until_every_project_has_ended();
         let _ = the_wait_returned.send((
-            leaving_as_the_waiter_reads_it.how_this_stream_ended(),
-            every_stream_ended_during_the_wait
+            leaving_as_the_waiter_reads_it.how_this_project_ended(),
+            every_project_ended_during_the_wait
                 .projects_seen_during_the_wait
                 .iter()
                 .any(|seen| Arc::ptr_eq(seen, &leaving_as_the_waiter_reads_it)),
@@ -478,7 +478,7 @@ fn the_wait_for_every_project_returns_a_project_out_of_the_table_once_its_end_is
         .expect("the wait never returned once the project had ended");
     assert_eq!(
         how_it_ended_as_the_wait_returned,
-        Some(HowALoadedStreamEnded::Stopped)
+        Some(HowALoadedProjectEnded::Stopped)
     );
     assert!(the_wait_saw_it, "the wait returned no `leaving`");
 }
@@ -495,14 +495,14 @@ fn the_engines_shutdown_returns_only_once_a_project_out_of_the_table_has_its_end
     runner
         .engine_resources_shared_by_every_project
         .remove_from_the_project_table(&leaving);
-    assert_eq!(leaving.how_this_stream_ended(), None);
+    assert_eq!(leaving.how_this_project_ended(), None);
 
     runner.shut_down().expect("the engine shuts down cleanly");
 
     for project in [&leaving, &loaded] {
         assert_eq!(
-            project.how_this_stream_ended(),
-            Some(HowALoadedStreamEnded::Stopped),
+            project.how_this_project_ended(),
+            Some(HowALoadedProjectEnded::Stopped),
             "`{}`",
             project.project_id()
         );
@@ -636,13 +636,13 @@ fn the_wait_for_the_last_other_reference_walks_every_loaded_project_to_the_machi
         let _ = wait_returned.send(outcome);
     });
 
-    let (alone, stream_ended_during_the_wait) = the_wait_has_returned
+    let (alone, project_ended_during_the_wait) = the_wait_has_returned
         .recv_timeout(A_PROJECT_ENDS_WITHIN)
         .expect("the wait never returned")
         .expect("the wait owned the machine's shutdown signals");
     assert!(!alone, "the test's own reference still holds the engine");
     assert!(
-        stream_ended_during_the_wait,
+        project_ended_during_the_wait,
         "the wait never walked the loaded project to the machine's shutdown"
     );
 }
@@ -720,8 +720,8 @@ fn a_forced_machine_shutdown_forces_a_project_an_unload_is_waiting_on() {
         .expect("the unload never returned once its teardown was let go")
         .expect("the project unloads cleanly");
     assert_eq!(
-        unloading.how_this_stream_ended(),
-        Some(HowALoadedStreamEnded::Stopped)
+        unloading.how_this_project_ended(),
+        Some(HowALoadedProjectEnded::Stopped)
     );
     assert!(runner.ids_of_the_loaded_projects().is_empty());
 }

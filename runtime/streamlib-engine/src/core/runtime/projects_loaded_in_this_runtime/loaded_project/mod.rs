@@ -184,12 +184,12 @@ pub(crate) struct LoadedProjectNaming {
 /// drop never runs on a detached thread.
 #[derive(Default)]
 struct TheEndOfOneLoadedProject {
-    how_it_ended: Mutex<Option<HowALoadedStreamEnded>>,
+    how_it_ended: Mutex<Option<HowALoadedProjectEnded>>,
     has_ended: parking_lot::Condvar,
 }
 
 impl TheEndOfOneLoadedProject {
-    fn mark(&self, how_it_ended: HowALoadedStreamEnded) {
+    fn mark(&self, how_it_ended: HowALoadedProjectEnded) {
         *self.how_it_ended.lock() = Some(how_it_ended);
         self.has_ended.notify_all();
     }
@@ -233,7 +233,7 @@ impl LoadedProjectOutOfTheTableUntilItsEndIsRecorded {
 /// How a loaded project ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum HowALoadedStreamEnded {
+pub enum HowALoadedProjectEnded {
     Stopped,
     /// Its teardown finished, reporting the failure it met.
     StoppedReportingAFailure(String),

@@ -201,7 +201,7 @@ fn a_run_of_a_directory_holding_no_project_file_is_refused_naming_it() {
 
 #[test]
 #[serial]
-fn a_run_of_every_stream_one_of_whose_ids_the_host_holds_is_refused_loading_none() {
+fn a_run_of_every_project_one_of_whose_ids_the_host_holds_is_refused_loading_none() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_projects_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_comp_named("camera"));

@@ -645,7 +645,7 @@ impl CompGraphTransactionExecutor<'_> {
                 && !edits_a_node_of_the_graph_itself
                 && !project_runtime_operations
                     .the_live_graph_takes_the_operation_only_as_drawn(&edit_as_drawn)))
-            && !edit_as_drawn.reaches_a_running_stream_only_through_its_staged_graph()
+            && !edit_as_drawn.reaches_a_running_project_only_through_its_staged_graph()
             && !the_comp_takes_its_edits_through_its_staged_graph;
         if let CompGraphOperation::AddNode { node, .. } = &mut edit_as_drawn
             && node.name.is_empty()

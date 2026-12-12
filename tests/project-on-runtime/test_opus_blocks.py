@@ -77,7 +77,7 @@ ONE_OPUS_MARKER_ALONE_BY_MARKER_CLASS = {
 
 @pytest.mark.parametrize("marker_class", TWO_OPUS_MARKERS)
 def test_node_name_defaults_to_the_type_name(
-    run_stream_on_tatolabd_with_no_vulkan_driver: "Callable[..., ProjectRunWithNoVulkanDriverOutcome]", marker_class
+    run_project_on_tatolabd_with_no_vulkan_driver: "Callable[..., ProjectRunWithNoVulkanDriverOutcome]", marker_class
 ):
     graph = run_graph_generator(ONE_OPUS_MARKER_ALONE_BY_MARKER_CLASS[marker_class])
     [marker_node] = [
@@ -87,12 +87,12 @@ def test_node_name_defaults_to_the_type_name(
     ]
     assert marker_node["name"] == marker_class.__name__.lower()
 
-    outcome = run_stream_on_tatolabd_with_no_vulkan_driver(graph)
+    outcome = run_project_on_tatolabd_with_no_vulkan_driver(graph)
     assert outcome.loaded and outcome.loaded_node_count == 1, outcome.tatolab_run_stderr_text
 
 
 def test_the_round_trip_wires_without_an_adapter(
-    run_stream_on_tatolabd_with_no_vulkan_driver: "Callable[..., ProjectRunWithNoVulkanDriverOutcome]",
+    run_project_on_tatolabd_with_no_vulkan_driver: "Callable[..., ProjectRunWithNoVulkanDriverOutcome]",
 ):
     """Source into encoder, encoder into decoder — the port names compose as
     published, which is what makes three `comp_builder.add` calls and two
@@ -100,7 +100,7 @@ def test_the_round_trip_wires_without_an_adapter(
     between the source and the encoder: the encoder's own window contract
     frames. The builder checks no port names, so the engine accepting the load
     is the proof."""
-    outcome = run_stream_on_tatolabd_with_no_vulkan_driver(microphone_through_the_opus_round_trip_into_a_speaker)
+    outcome = run_project_on_tatolabd_with_no_vulkan_driver(microphone_through_the_opus_round_trip_into_a_speaker)
     assert outcome.loaded and outcome.loaded_node_count == 4, outcome.tatolab_run_stderr_text
 
 

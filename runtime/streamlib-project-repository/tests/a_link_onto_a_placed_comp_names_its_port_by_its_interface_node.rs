@@ -545,7 +545,7 @@ fn a_link_onto_a_comp_placed_from_an_import_names_its_port_by_the_imports_interf
 }
 
 #[test]
-fn a_link_inside_a_placed_stream_onto_a_stream_it_places_runs_by_its_port_name() {
+fn a_link_inside_a_placed_comp_onto_a_comp_it_places_runs_by_its_port_name() {
     let project = ProjectPlacingTitleInMain::new("video_in", json!([]));
     let outer = "3f7b1e9a-4c2d-4e85-b6a0-d9c3f8e1b247";
     let outer_in = "8c2e6a4f-1d9b-4f37-a5e0-c7b3d1f9e862";

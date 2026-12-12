@@ -92,7 +92,7 @@ def crash_tatolabd(tatolabd: TatolabdUnderTest) -> None:
     assert tatolabd.local_api_socket_path.exists(), "a crash leaves the socket file behind"
 
 
-def first_rendering_of_the_stream_once_tatolabd_serves(
+def first_rendering_of_the_project_once_tatolabd_serves(
     start_tatolabd: "Callable[..., TatolabdUnderTest]", project_id: str
 ) -> "tuple[TatolabdUnderTest, dict[str, Any], int]":
     """Start `tatolabd`, read the machine-wide graph from the moment its socket
@@ -447,7 +447,7 @@ def test_an_agent_does_all_of_it_over_tatolab_mcp(
     # Across a crash's restart: the running project comes back, and the closed
     # one stays closed.
     crash_tatolabd(tatolabd)
-    tatolabd, _, _ = first_rendering_of_the_stream_once_tatolabd_serves(
+    tatolabd, _, _ = first_rendering_of_the_project_once_tatolabd_serves(
         start_tatolabd, alpha_project_id
     )
     await_the_reloads_queued_at_the_start(tatolabd, 1)

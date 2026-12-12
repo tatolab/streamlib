@@ -230,7 +230,7 @@ impl CompGraphTransactionExecutor<'_> {
             let Some(project_id) = project_id_of_each_comp_asset.get(stream) else {
                 continue;
             };
-            if graph_operation.reaches_a_running_stream_only_through_its_staged_graph()
+            if graph_operation.reaches_a_running_project_only_through_its_staged_graph()
                 || comps_taking_their_edits_through_their_staged_graph.contains(project_id)
             {
                 comps_taking_their_edits_through_their_staged_graph.insert(project_id.clone());

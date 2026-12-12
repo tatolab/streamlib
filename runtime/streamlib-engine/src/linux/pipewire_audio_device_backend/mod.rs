@@ -598,11 +598,13 @@ unsafe extern "C" fn record_a_stream_failure_in_the_liveness_report(
     let words = format!("the PipeWire stream stopped serving its device: {reason}");
     // The shim says whether its device stopped; a stream following the session default that the
     // shim cannot carry on a new default's format is the arm's own failure, not a device missing.
-    failure_recorder.record_the_failure_that_ended_the_stream(if its_device_stopped_serving != 0 {
-        DeviceStreamFailureReason::of_its_device(WhyTheDeviceRefused::Missing, words)
-    } else {
-        DeviceStreamFailureReason::of_a_failure_of_the_arm(words)
-    });
+    failure_recorder.record_the_failure_that_ended_the_stream(
+        if its_device_stopped_serving != 0 {
+            DeviceStreamFailureReason::of_its_device(WhyTheDeviceRefused::Missing, words)
+        } else {
+            DeviceStreamFailureReason::of_a_failure_of_the_arm(words)
+        },
+    );
 }
 
 /// Install the shim's failure hand-off, pointing it at a stream's own recorder.

@@ -203,9 +203,9 @@ impl ProjectRecord {
         &mut self,
         kind: ProjectFailureKind,
         words: String,
-        stream_ended: bool,
+        project_ended: bool,
     ) {
-        if !(stream_ended && self.is_failed()) {
+        if !(project_ended && self.is_failed()) {
             self.fail_as(kind, words);
         }
     }

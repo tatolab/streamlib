@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use super::{HowALoadedStreamEnded, LoadedProjectInThisRuntime, what_a_panic_said};
+use super::{HowALoadedProjectEnded, LoadedProjectInThisRuntime, what_a_panic_said};
 use crate::core::context::RuntimeContext;
 use crate::core::pubsub::RuntimeEvent;
 use crate::core::runtime::ArmedTeardownWatchdogOfOneProject;
@@ -105,13 +105,13 @@ impl LoadedProjectInThisRuntime {
         self.engine_resources_shared_by_every_project
             .remove_from_the_project_table(&self);
         let how_it_ended = match stop_outcome {
-            Ok(()) => HowALoadedStreamEnded::Stopped,
+            Ok(()) => HowALoadedProjectEnded::Stopped,
             Err(stop_failure) => {
                 tracing::error!(
                     "the project `{}` failed to stop: {stop_failure}",
                     self.project_id()
                 );
-                HowALoadedStreamEnded::StoppedReportingAFailure(stop_failure.to_string())
+                HowALoadedProjectEnded::StoppedReportingAFailure(stop_failure.to_string())
             }
         };
         self.let_go_of_this_project_then_mark_it_ended(how_it_ended);
@@ -148,7 +148,7 @@ impl LoadedProjectInThisRuntime {
             self.project_id(),
         );
         self.let_go_of_this_project_then_mark_it_ended(
-            HowALoadedStreamEnded::AbandonedByItsTeardownWatchdog {
+            HowALoadedProjectEnded::AbandonedByItsTeardownWatchdog {
                 what_its_teardown_was_waiting_on,
             },
         );
@@ -161,7 +161,7 @@ impl LoadedProjectInThisRuntime {
     /// nothing loads it again.
     fn let_go_of_this_project_then_mark_it_ended(
         self: Arc<Self>,
-        how_it_ended: HowALoadedStreamEnded,
+        how_it_ended: HowALoadedProjectEnded,
     ) {
         self.log_route().write_every_record_it_emitted_and_sync();
         let function_node_states_carried_for_every_project = &self
@@ -183,7 +183,7 @@ impl LoadedProjectInThisRuntime {
     }
 
     /// How this project ended, `None` while it has not.
-    pub fn how_this_stream_ended(&self) -> Option<HowALoadedStreamEnded> {
+    pub fn how_this_project_ended(&self) -> Option<HowALoadedProjectEnded> {
         self.the_end_of_this_project.how_it_ended.lock().clone()
     }
 
@@ -237,16 +237,16 @@ impl LoadedProjectInThisRuntime {
 
     /// How this project ended as its waiters report it: `Ok` for a clean stop,
     /// else the failure, and `Ok` while it has not ended.
-    pub(crate) fn how_this_stream_ended_as_a_waiter_reports_it(&self) -> Result<()> {
-        match self.how_this_stream_ended() {
-            None | Some(HowALoadedStreamEnded::Stopped) => Ok(()),
-            Some(HowALoadedStreamEnded::StoppedReportingAFailure(stop_failure)) => {
+    pub(crate) fn how_this_project_ended_as_a_waiter_reports_it(&self) -> Result<()> {
+        match self.how_this_project_ended() {
+            None | Some(HowALoadedProjectEnded::Stopped) => Ok(()),
+            Some(HowALoadedProjectEnded::StoppedReportingAFailure(stop_failure)) => {
                 Err(Error::Runtime(format!(
                     "the project `{}` failed to stop: {stop_failure}",
                     self.project_id()
                 )))
             }
-            Some(HowALoadedStreamEnded::AbandonedByItsTeardownWatchdog {
+            Some(HowALoadedProjectEnded::AbandonedByItsTeardownWatchdog {
                 what_its_teardown_was_waiting_on,
             }) => Err(Error::Runtime(format!(
                 "the teardown of the project `{}` outlived its watchdog while waiting on \

@@ -107,7 +107,7 @@ CODEC_ROUND_TRIPS = {
 
 @pytest.mark.parametrize("marker_class", FOUR_CODEC_MARKERS)
 def test_node_name_defaults_to_the_type_name(
-    run_stream_on_tatolabd_with_no_vulkan_driver: "Callable[..., ProjectRunWithNoVulkanDriverOutcome]", marker_class
+    run_project_on_tatolabd_with_no_vulkan_driver: "Callable[..., ProjectRunWithNoVulkanDriverOutcome]", marker_class
 ):
     graph = run_graph_generator(ONE_CODEC_BLOCK_ALONE_BY_MARKER_CLASS[marker_class])
     (codec_node,) = [
@@ -115,19 +115,19 @@ def test_node_name_defaults_to_the_type_name(
     ]
     assert codec_node["name"] == marker_class.__name__.lower()
 
-    outcome = run_stream_on_tatolabd_with_no_vulkan_driver(graph)
+    outcome = run_project_on_tatolabd_with_no_vulkan_driver(graph)
     assert outcome.loaded and outcome.loaded_node_count == 1, outcome.tatolab_run_stderr_text
 
 
 @pytest.mark.parametrize("codec", sorted(CODEC_ROUND_TRIPS))
 def test_the_round_trip_wires_without_an_adapter(
-    run_stream_on_tatolabd_with_no_vulkan_driver: "Callable[..., ProjectRunWithNoVulkanDriverOutcome]", codec
+    run_project_on_tatolabd_with_no_vulkan_driver: "Callable[..., ProjectRunWithNoVulkanDriverOutcome]", codec
 ):
     """Pattern into encoder, encoder into decoder — the port names compose as
     published, which is what makes three `comp_builder.add` calls and two
     `comp_builder.connect` calls the whole of a codec round trip. The builder checks no port name, so the proof is
     the engine's load."""
-    outcome = run_stream_on_tatolabd_with_no_vulkan_driver(CODEC_ROUND_TRIPS[codec]["comp"])
+    outcome = run_project_on_tatolabd_with_no_vulkan_driver(CODEC_ROUND_TRIPS[codec]["comp"])
     assert outcome.loaded and outcome.loaded_node_count == 3, outcome.tatolab_run_stderr_text
 
 

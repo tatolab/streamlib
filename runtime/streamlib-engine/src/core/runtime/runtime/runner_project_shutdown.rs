@@ -19,7 +19,7 @@ use super::runner_linux_surface_share::stop_the_surface_share_service;
 #[cfg(target_os = "macos")]
 use super::runner_macos_surface_share::stop_the_surface_share_service;
 use super::{
-    EveryStreamEndedDuringTheWait, Runner, TheMachineShutdownSignalsOwnedByOneEngine,
+    EveryProjectEndedDuringTheWait, Runner, TheMachineShutdownSignalsOwnedByOneEngine,
     request_a_projects_shutdown_and_wait_until_it_has_ended, take_shutdown_signal_ownership,
 };
 
@@ -33,7 +33,7 @@ impl Runner {
             &project,
             "the project is being unloaded",
         );
-        project.how_this_stream_ended_as_a_waiter_reports_it()
+        project.how_this_project_ended_as_a_waiter_reports_it()
     }
 
     /// Raise the machine's shutdown level to graceful, exactly as a first
@@ -69,14 +69,14 @@ impl Runner {
         project: &Arc<LoadedProjectInThisRuntime>,
     ) -> Result<()> {
         self.block_until(&|| project.has_ended());
-        project.how_this_stream_ended_as_a_waiter_reports_it()
+        project.how_this_project_ended_as_a_waiter_reports_it()
     }
 
     /// Block until every loaded project has ended, including each loaded while
     /// the wait runs and each already out of the table whose end is not yet
     /// recorded, returning every project it saw and the first that ended with a
     /// failure.
-    pub fn wait_until_every_project_has_ended(&self) -> EveryStreamEndedDuringTheWait {
+    pub fn wait_until_every_project_has_ended(&self) -> EveryProjectEndedDuringTheWait {
         let engine = &self.engine_resources_shared_by_every_project;
         let projects_seen_during_the_wait: Mutex<Vec<Arc<LoadedProjectInThisRuntime>>> =
             Mutex::new(Vec::new());
@@ -90,14 +90,14 @@ impl Runner {
             projects_seen.iter().all(|project| project.has_ended())
         });
         let projects_seen_during_the_wait = projects_seen_during_the_wait.into_inner();
-        let how_the_first_failed_stream_ended = projects_seen_during_the_wait
+        let how_the_first_failed_project_ended = projects_seen_during_the_wait
             .iter()
-            .map(|project| project.how_this_stream_ended_as_a_waiter_reports_it())
+            .map(|project| project.how_this_project_ended_as_a_waiter_reports_it())
             .find(Result::is_err)
             .unwrap_or(Ok(()));
-        EveryStreamEndedDuringTheWait {
+        EveryProjectEndedDuringTheWait {
             projects_seen_during_the_wait,
-            how_the_first_failed_stream_ended,
+            how_the_first_failed_project_ended,
         }
     }
 
@@ -191,7 +191,7 @@ impl Runner {
         let mut first_failed_end = Ok(());
         for project in &every_project {
             request_a_projects_shutdown_and_wait_until_it_has_ended(project, reason);
-            if let Err(end_failure) = project.how_this_stream_ended_as_a_waiter_reports_it()
+            if let Err(end_failure) = project.how_this_project_ended_as_a_waiter_reports_it()
                 && first_failed_end.is_ok()
             {
                 first_failed_end = Err(end_failure);

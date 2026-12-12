@@ -20,8 +20,8 @@ fn an_unloaded_project_frees_its_name_and_leaves_the_other_loaded() {
         .expect("the project unloads cleanly");
 
     assert_eq!(
-        unloaded.how_this_stream_ended(),
-        Some(HowALoadedStreamEnded::Stopped)
+        unloaded.how_this_project_ended(),
+        Some(HowALoadedProjectEnded::Stopped)
     );
     assert_eq!(runner.ids_of_the_loaded_projects(), ["kept"]);
     assert!(!kept.has_ended());

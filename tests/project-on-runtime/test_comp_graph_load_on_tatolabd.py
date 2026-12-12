@@ -141,9 +141,9 @@ def loaded_with(run_outcome: ProjectRunWithNoVulkanDriverOutcome) -> int:
 
 
 def test_a_graph_naming_every_compiled_built_in_by_its_type_with_no_config_loads(
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
+    run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
 ):
-    run_outcome = run_stream_on_tatolabd_with_no_vulkan_driver(
+    run_outcome = run_project_on_tatolabd_with_no_vulkan_driver(
         {
             "comp": "every-built-in",
             "nodes": [
@@ -164,10 +164,10 @@ def test_a_graph_naming_every_compiled_built_in_by_its_type_with_no_config_loads
 
 
 def test_a_loaded_graphs_nodes_are_in_the_runtimes_graph(
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
+    run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
 ):
     graph = pattern_to_encoder_graph()
-    run_outcome = run_stream_on_tatolabd_with_no_vulkan_driver(graph)
+    run_outcome = run_project_on_tatolabd_with_no_vulkan_driver(graph)
 
     assert loaded_with(run_outcome) == 2
     assert run_outcome.loaded_project_id == project_id_of_a_hand_written_graph(
@@ -176,9 +176,9 @@ def test_a_loaded_graphs_nodes_are_in_the_runtimes_graph(
 
 
 def test_the_deepest_map_a_graph_document_reads_on_a_node_loads(
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
+    run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
 ):
-    run_outcome = run_stream_on_tatolabd_with_no_vulkan_driver(
+    run_outcome = run_project_on_tatolabd_with_no_vulkan_driver(
         a_value_sink_whose_studio_map_nests(CONTAINERS_A_NODES_MAP_NESTS_AT_MOST_COUNTING_ITSELF)
     )
 
@@ -186,9 +186,9 @@ def test_the_deepest_map_a_graph_document_reads_on_a_node_loads(
 
 
 def test_a_map_one_container_deeper_than_a_graph_document_reads_is_refused_by_load(
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
+    run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
 ):
-    run_outcome = run_stream_on_tatolabd_with_no_vulkan_driver(
+    run_outcome = run_project_on_tatolabd_with_no_vulkan_driver(
         a_value_sink_whose_studio_map_nests(CONTAINERS_A_NODES_MAP_NESTS_AT_MOST_COUNTING_ITSELF + 1)
     )
 
@@ -199,12 +199,12 @@ def test_a_map_one_container_deeper_than_a_graph_document_reads_is_refused_by_lo
 
 @pytest.mark.parametrize("not_a_number", ["NaN", "Infinity"], ids=["nan", "infinity"])
 def test_nan_and_infinity_in_a_compiled_graph_are_refused_as_not_json(
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
+    run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
     not_a_number: str,
 ):
     """JSON carries neither, so a graph document holding one is not one; the
     builder refuses both before a document is written."""
-    run_outcome = run_stream_on_tatolabd_with_no_vulkan_driver(
+    run_outcome = run_project_on_tatolabd_with_no_vulkan_driver(
         '{"nodes": [{"name": "valuesink", "type": "%s", "input_values": {"value": %s}}]}'
         % (VALUE_SINK_TYPE, not_a_number)
     )
@@ -215,17 +215,17 @@ def test_nan_and_infinity_in_a_compiled_graph_are_refused_as_not_json(
 
 
 def test_a_compiled_graph_that_is_a_list_rather_than_a_graph_is_refused_naming_it(
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
+    run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
 ):
-    refusal = refused_naming(run_stream_on_tatolabd_with_no_vulkan_driver('[{"name": "x", "type": "y"}]'))
+    refusal = refused_naming(run_project_on_tatolabd_with_no_vulkan_driver('[{"name": "x", "type": "y"}]'))
 
     assert "names no comp asset" in refusal
 
 
 def test_a_lone_surrogate_escape_in_a_compiled_graph_is_refused_naming_it(
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
+    run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
 ):
-    run_outcome = run_stream_on_tatolabd_with_no_vulkan_driver(
+    run_outcome = run_project_on_tatolabd_with_no_vulkan_driver(
         '{"nodes": [{"name": "valuesink", "type": "%s", '
         '"input_values": {"title": "\\udc80"}}]}' % VALUE_SINK_TYPE
     )
@@ -236,11 +236,11 @@ def test_a_lone_surrogate_escape_in_a_compiled_graph_is_refused_naming_it(
 
 
 def test_an_integer_wider_than_64_bits_in_a_compiled_graph_is_refused_naming_it(
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
+    run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
 ):
     """The builder refuses one before a document is written; a graph document
     written any other way must not reach a node carrying a different number."""
-    run_outcome = run_stream_on_tatolabd_with_no_vulkan_driver(
+    run_outcome = run_project_on_tatolabd_with_no_vulkan_driver(
         '{"nodes": [{"name": "valuesink", "type": "%s", "input_values": {"value": %d}}]}'
         % (VALUE_SINK_TYPE, 2**64)
     )
@@ -250,11 +250,11 @@ def test_an_integer_wider_than_64_bits_in_a_compiled_graph_is_refused_naming_it(
 
 
 def test_a_python_node_type_the_process_never_imported_loads_by_describing_it(
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
+    run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
 ):
     assert DESCRIBED_NODE_MODULE not in sys.modules, "nothing in this process may import it"
 
-    run_outcome = run_stream_on_tatolabd_with_no_vulkan_driver(
+    run_outcome = run_project_on_tatolabd_with_no_vulkan_driver(
         {
             "comp": "relayed",
             "nodes": [
@@ -280,10 +280,10 @@ def test_a_python_node_type_the_process_never_imported_loads_by_describing_it(
 
 
 def test_the_project_id_casts_the_comp_name_of_its_graph_document(
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
+    run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
 ):
     graph = pattern_to_encoder_graph(comp_name="Front Camera")
-    run_outcome = run_stream_on_tatolabd_with_no_vulkan_driver(graph)
+    run_outcome = run_project_on_tatolabd_with_no_vulkan_driver(graph)
 
     assert loaded_with(run_outcome) == 2
     assert run_outcome.loaded_project_id == project_id_of_a_hand_written_graph(
@@ -295,7 +295,7 @@ def test_the_project_id_casts_the_comp_name_of_its_graph_document(
 
 @pytest.mark.skipif(sys.platform == "win32", reason="surrogate-escaped paths are POSIX's")
 def test_a_project_directory_whose_name_is_not_utf8_is_refused_naming_it(
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
+    run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
     tmp_path: Path,
 ):
     """`open_project` names its project directory in JSON, which carries UTF-8
@@ -311,7 +311,7 @@ def test_a_project_directory_whose_name_is_not_utf8_is_refused_naming_it(
         pytest.skip("this filesystem refuses a file name that is not UTF-8")
 
     refusal = refused_naming(
-        run_stream_on_tatolabd_with_no_vulkan_driver(
+        run_project_on_tatolabd_with_no_vulkan_driver(
             TatolabRunOfAProject(working_directory=Path(os.fsdecode(project_directory_not_utf8)))
         )
     )
@@ -325,22 +325,22 @@ def test_a_project_directory_whose_name_is_not_utf8_is_refused_naming_it(
 
 
 def test_an_empty_graph_loads_as_an_empty_comp(
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
+    run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
 ):
-    run_outcome = run_stream_on_tatolabd_with_no_vulkan_driver(empty_graph())
+    run_outcome = run_project_on_tatolabd_with_no_vulkan_driver(empty_graph())
 
     assert loaded_with(run_outcome) == 0
 
 
 def test_a_graph_naming_no_comp_loads_as_the_main_comp_of_its_project(
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
+    run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
 ):
     """A stream is named by its graph document's file name, so the graph's own `stream`
     names nothing the runtime keys by and a graph may carry none."""
     graph = pattern_to_encoder_graph()
     del graph["project_id"]
 
-    run_outcome = run_stream_on_tatolabd_with_no_vulkan_driver(graph)
+    run_outcome = run_project_on_tatolabd_with_no_vulkan_driver(graph)
 
     assert loaded_with(run_outcome) == 2
     assert run_outcome.loaded_project_id == project_id_of_a_hand_written_graph(
@@ -349,11 +349,11 @@ def test_a_graph_naming_no_comp_loads_as_the_main_comp_of_its_project(
 
 
 def test_a_comp_name_casting_to_nothing_is_left_out_of_the_project_id(
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
+    run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
 ):
     graph = pattern_to_encoder_graph(comp_name="--")
 
-    run_outcome = run_stream_on_tatolabd_with_no_vulkan_driver(graph)
+    run_outcome = run_project_on_tatolabd_with_no_vulkan_driver(graph)
 
     assert loaded_with(run_outcome) == 2
     assert run_outcome.loaded_project_id == project_id_of_a_hand_written_graph(
@@ -362,10 +362,10 @@ def test_a_comp_name_casting_to_nothing_is_left_out_of_the_project_id(
 
 
 def test_a_graph_document_nested_far_past_the_maximum_is_refused_rather_than_crashing(
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
+    run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
 ):
     nested_far_past_the_maximum = "[" * 100_000 + "]" * 100_000
-    run_outcome = run_stream_on_tatolabd_with_no_vulkan_driver(
+    run_outcome = run_project_on_tatolabd_with_no_vulkan_driver(
         '{"nodes": [{"name": "valuesink", "type": "%s", '
         '"studio": {"nested": %s}}]}' % (VALUE_SINK_TYPE, nested_far_past_the_maximum)
     )
@@ -376,10 +376,10 @@ def test_a_graph_document_nested_far_past_the_maximum_is_refused_rather_than_cra
 
 
 def test_a_setting_a_built_in_does_not_take_is_refused_at_load_naming_the_node_and_the_setting(
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
+    run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
 ):
     refusal = refused_naming(
-        run_stream_on_tatolabd_with_no_vulkan_driver(
+        run_project_on_tatolabd_with_no_vulkan_driver(
             {
                 "comp": "pattern",
                 "nodes": [
@@ -399,10 +399,10 @@ def test_a_setting_a_built_in_does_not_take_is_refused_at_load_naming_the_node_a
 
 
 def test_a_graph_that_does_not_parse_is_refused_with_the_engines_text(
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
+    run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
 ):
     refusal = refused_naming(
-        run_stream_on_tatolabd_with_no_vulkan_driver(
+        run_project_on_tatolabd_with_no_vulkan_driver(
             {"comp": "unparsed", "nodes": [{"name": "nameless-type"}]}
         )
     )
@@ -423,12 +423,12 @@ def test_a_graph_that_does_not_parse_is_refused_with_the_engines_text(
     ids=["native-path", "python-path", "python-module-without-the-class"],
 )
 def test_a_graph_naming_an_unknown_type_is_refused(
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
+    run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
     unknown_type: str,
     engine_refusal: str,
 ):
     refusal = refused_naming(
-        run_stream_on_tatolabd_with_no_vulkan_driver(
+        run_project_on_tatolabd_with_no_vulkan_driver(
             {"comp": "unknown", "nodes": [{"name": "unknown", "type": unknown_type, "config": {}}]}
         )
     )
@@ -441,11 +441,11 @@ def test_a_graph_naming_an_unknown_type_is_refused(
 
 
 def test_a_link_from_a_port_its_node_lacks_is_set_aside_by_load_naming_the_port(
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
+    run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
 ):
     """A saved graph's link its validation refuses is held as drawn and never wired: the comp
     loads both nodes and plays without it, and its graph shows the link failed, naming the port."""
-    run_outcome = run_stream_on_tatolabd_with_no_vulkan_driver(
+    run_outcome = run_project_on_tatolabd_with_no_vulkan_driver(
         pattern_linked_from_a_port_it_lacks_into_an_encoder
     )
 
@@ -474,7 +474,7 @@ def test_a_link_from_a_port_its_node_lacks_is_set_aside_by_load_naming_the_port(
     ids=["machine", "stream", "machine-and-stream"],
 )
 def test_a_link_end_naming_a_project_or_a_machine_is_refused_by_load_naming_the_track_receive(
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
+    run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
     end: str,
     keys_naming_a_port_outside_the_project: "dict[str, str]",
     what_the_refusal_names: str,
@@ -484,7 +484,7 @@ def test_a_link_end_naming_a_project_or_a_machine_is_refused_by_load_naming_the_
     graph = pattern_to_encoder_graph()
     graph["links"][0][end].update(keys_naming_a_port_outside_the_project)
 
-    refusal = refused_naming(run_stream_on_tatolabd_with_no_vulkan_driver(graph))
+    refusal = refused_naming(run_project_on_tatolabd_with_no_vulkan_driver(graph))
 
     assert f"the {end} end of the link" in refusal, refusal
     assert what_the_refusal_names in refusal, refusal
@@ -532,9 +532,9 @@ def test_a_ctrl_c_during_a_loads_describe_ends_tatolabd_at_once(
 
 
 def test_a_fragment_inside_a_fragment_loads_as_the_nodes_it_holds(
-    run_stream_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
+    run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
 ):
-    run_outcome = run_stream_on_tatolabd_with_no_vulkan_driver(
+    run_outcome = run_project_on_tatolabd_with_no_vulkan_driver(
         pattern_into_a_look_holding_a_fragment
     )
 

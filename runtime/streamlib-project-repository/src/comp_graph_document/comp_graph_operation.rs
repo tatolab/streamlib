@@ -243,7 +243,7 @@ impl CompGraphOperation {
     /// Whether a running comp can take the operation only through its graph as a transaction
     /// stages it, brought to that graph whole: it places a comp, or follows an edit inside one,
     /// and a running comp places a comp as that comp's document is staged or on disk.
-    pub fn reaches_a_running_stream_only_through_its_staged_graph(&self) -> bool {
+    pub fn reaches_a_running_project_only_through_its_staged_graph(&self) -> bool {
         match self {
             Self::FoldIntoFragment { fold } | Self::UnfoldFragment { fold } => {
                 fold.fragment.value.get("type").and_then(Value::as_str) == Some(COMP_NODE_TYPE)
