@@ -26,7 +26,13 @@ impl StreamGraphTransactionExecutor<'_> {
                 GraphEditStream::StreamAsset(stream_asset) => Some(
                     streams
                         .the_open_project_placing_the_comp(*stream_asset)
-                        .map_or(*stream_asset, |(project, _)| project),
+                        .map(|(project, _)| project)
+                        .or_else(|| {
+                            streams
+                                .the_open_project_placing_the_comp_inside_another(*stream_asset)
+                                .map(|(project, _, _)| project)
+                        })
+                        .unwrap_or(*stream_asset),
                 ),
                 GraphEditStream::StreamId(stream_id) => {
                     the_location_of_the_stream_listed_as(&listings, stream_id)
@@ -56,31 +62,72 @@ fn the_location_of_the_stream_listed_as<'listed>(
 pub(super) fn the_stream_each_operation_names(
     operations: Vec<StreamGraphAction<GraphEditStream>>,
     listings: &[StreamListing],
-) -> Result<Vec<(StreamGraphAction, String)>, GraphTransactionRefusal> {
+) -> Result<Vec<(StreamGraphAction, String, Option<CompAnOperationNames>)>, GraphTransactionRefusal>
+{
     let streams = StreamsTheRuntimeHolds::listed_in(listings);
     operations
         .into_iter()
         .enumerate()
         .map(|(operation_index, operation)| {
+            let nested_comp = match operation.stream() {
+                GraphEditStream::StreamAsset(comp) => Some(*comp),
+                GraphEditStream::StreamId(_) => None,
+            };
             match streams.the_stream_or_the_comp_named(operation.stream()) {
                 Ok((stream_asset, stream_id, None)) => {
-                    Ok((operation.map_stream(|_| stream_asset), stream_id))
+                    Ok((operation.map_stream(|_| stream_asset), stream_id, None))
                 }
                 Ok((project, stream_id, Some(comp))) => Ok((
                     operation.map_stream(|_| project).under_the_placement(comp),
                     stream_id,
+                    Some(CompAnOperationNames {
+                        comp,
+                        levels_reaching_it: 1,
+                    }),
                 )),
-                Err(runtime_words) => Err(GraphTransactionRefusal::of_the_operation(
-                    operation_index,
-                    what_a_graph_action_names(&operation),
-                    GraphRequestRefusal::coded(
-                        RefusalCodeAndPlace::coded(ControlOperationRefusalCode::StreamNotFound),
-                        runtime_words,
-                    ),
-                )),
+                Err(runtime_words) => match nested_comp.and_then(|comp| {
+                    streams
+                        .the_open_project_placing_the_comp_inside_another(comp)
+                        .map(|found| (comp, found))
+                }) {
+                    Some((comp, (project, stream_id, placements))) => {
+                        let levels_reaching_it = placements.len();
+                        let operation = placements
+                            .into_iter()
+                            .rev()
+                            .fold(operation.map_stream(|_| project), |operation, placing| {
+                                operation.under_the_placement(placing)
+                            });
+                        Ok((
+                            operation,
+                            stream_id,
+                            Some(CompAnOperationNames {
+                                comp,
+                                levels_reaching_it,
+                            }),
+                        ))
+                    }
+                    None => Err(GraphTransactionRefusal::of_the_operation(
+                        operation_index,
+                        what_a_graph_action_names(&operation),
+                        GraphRequestRefusal::coded(
+                            RefusalCodeAndPlace::coded(ControlOperationRefusalCode::StreamNotFound),
+                            runtime_words,
+                        ),
+                    )),
+                },
             }
         })
         .collect()
+}
+
+/// The comp of an open project an operation names by its asset, and how many entries of the
+/// operation's level reach it from the project's root: one for a comp the root places, more
+/// for one placed inside another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct CompAnOperationNames {
+    pub(super) comp: Uuid,
+    pub(super) levels_reaching_it: usize,
 }
 
 /// The streams one listing of the runtime's streams holds, by stream id and by stream asset.
@@ -126,6 +173,84 @@ impl<'listed> StreamsTheRuntimeHolds<'listed> {
             .iter()
             .any(|comp_document| comp_document.stream_asset(location.project) == comp)
             .then(|| (location.project, listing.stream_id.clone()))
+        })
+    }
+
+    /// The open project placing the comp `comp` inside another of its comps, at any depth, the
+    /// id it is held under, and the level its root reaches the comp through: the asset of the
+    /// top-level comp, then each node placing the next comp, nearest first, under the UUID it is
+    /// drawn under in that top-level comp.
+    pub(crate) fn the_open_project_placing_the_comp_inside_another(
+        &self,
+        comp: Uuid,
+    ) -> Option<(Uuid, String, Vec<Uuid>)> {
+        self.listings.iter().find_map(|listing| {
+            let location = listing.stream_location.as_ref()?;
+            if location.stream_asset != location.project {
+                return None;
+            }
+            let document_of_each_comp: HashMap<Uuid, Value> =
+                streamlib_project_repository::project_stream_documents(&location.project_directory)
+                    .ok()?
+                    .iter()
+                    .filter_map(|document| {
+                        let bytes = document.bytes.as_ref().ok()?;
+                        Some((
+                            document.stream_asset(location.project),
+                            serde_json::from_slice(bytes).ok()?,
+                        ))
+                    })
+                    .collect();
+            // Each comp to look in, the level reaching it as drawn, and the own UUID of each
+            // node placing a comp on the way, below the top-level comp.
+            let mut to_visit: std::collections::VecDeque<(Uuid, Vec<Uuid>, Vec<Uuid>)> =
+                streamlib_project_repository::the_top_level_stream_documents(
+                    &location.project_directory,
+                    location.project,
+                )
+                .ok()?
+                .iter()
+                .map(|top_level| {
+                    let asset = top_level.stream_asset(location.project);
+                    (asset, vec![asset], Vec::new())
+                })
+                .collect();
+            let mut visited = HashSet::new();
+            while let Some((placing_comp, placements, own_placing_nodes)) = to_visit.pop_front() {
+                if !visited.insert(placing_comp) {
+                    continue;
+                }
+                let Some(document) = document_of_each_comp.get(&placing_comp) else {
+                    continue;
+                };
+                for node in document["nodes"].as_array().into_iter().flatten() {
+                    let held = &node[NODE_INPUT_VALUES_KEY][STREAM_FRAGMENT_HELD_STREAM_CONFIG_KEY];
+                    if node["type"] != STREAM_FRAGMENT_NODE_TYPE || held.get("from").is_some() {
+                        continue;
+                    }
+                    let (Some(placed), Some(placing_node)): (Option<Uuid>, Option<Uuid>) = (
+                        held["asset"].as_str().and_then(|asset| asset.parse().ok()),
+                        node["id"].as_str().and_then(|id| id.parse().ok()),
+                    ) else {
+                        continue;
+                    };
+                    let drawn = own_placing_nodes
+                        .iter()
+                        .rev()
+                        .fold(placing_node, |own: Uuid, step| {
+                            Uuid::new_v5(step, own.as_bytes())
+                        });
+                    let mut reaching_it = placements.clone();
+                    reaching_it.push(drawn);
+                    if placed == comp {
+                        return Some((location.project, listing.stream_id.clone(), reaching_it));
+                    }
+                    let mut own_placing_nodes = own_placing_nodes.clone();
+                    own_placing_nodes.push(placing_node);
+                    to_visit.push_back((placed, reaching_it, own_placing_nodes));
+                }
+            }
+            None
         })
     }
 

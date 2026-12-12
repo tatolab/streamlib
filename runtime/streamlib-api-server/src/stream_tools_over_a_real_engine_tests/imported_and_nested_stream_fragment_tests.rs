@@ -271,9 +271,9 @@ fn the_graph_of_a_stream_holding_fragments_of(
     json!({ "stream": stream_name, "nodes": fragment_nodes, "links": [] })
 }
 
-/// `left` holds `main` and `top` holds `left`, all three loaded. An edit to `main` reaches the
-/// fragment of it in `left` and, through `left`, in `top`, while their graph documents keep the
-/// references alone; its undo reaches both again.
+/// `left` holds `main` and `top` holds `left`, so the open project places `top` alone at its top
+/// level. An edit to `main` reaches the fragment of it in `left` and, through `left`, in `top`,
+/// while their graph documents keep the references alone; its undo reaches both again.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_edit_to_a_stream_reaches_each_loaded_stream_holding_it_at_any_depth() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
@@ -288,12 +288,13 @@ async fn an_edit_to_a_stream_reaches_each_loaded_stream_holding_it_at_any_depth(
         "top",
         &["left"],
     ));
-    engine.a_stream_loaded_from_its_graph_document(&cell, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&cell, "top");
     let main_asset = cell.stream_asset_of("main");
-    let left_id = engine.a_stream_loaded_from_its_graph_document(&cell, "left");
-    let top_id = engine.a_stream_loaded_from_its_graph_document(&cell, "top");
     let main_in_top = |engine: &AnEngineRecordingItsStreamsInATemporaryStateDirectory| {
-        let left_in_top = the_node_named(&engine.the_live_graph_of(&top_id), "left");
+        let left_in_top = the_node_named(
+            &engine.the_live_graph_of_the_comp(&project_id, "top"),
+            "left",
+        );
         the_node_names_a_fragment_places(&the_node_named(&left_in_top["fragment"], "main"))
     };
     assert_eq!(main_in_top(&engine), ["source"]);
@@ -310,13 +311,6 @@ async fn an_edit_to_a_stream_reaches_each_loaded_stream_holding_it_at_any_depth(
     )
     .expect("main is edited");
 
-    assert_eq!(
-        the_node_names_a_fragment_places(&the_node_named(
-            &engine.the_live_graph_of(&left_id),
-            "main"
-        )),
-        ["source", "wrist"]
-    );
     assert_eq!(main_in_top(&engine), ["source", "wrist"]);
     assert!(
         the_node_named(&cell.the_graph_document_of("left"), "main")
@@ -347,7 +341,7 @@ async fn a_stream_fragment_that_would_close_a_cycle_is_refused_naming_each_strea
         "left",
         &["main"],
     ));
-    let main_id = engine.a_stream_loaded_from_its_graph_document(&cell, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&cell, "left");
     let main_asset = cell.stream_asset_of("main");
 
     let refusal = tool_answer(
@@ -370,13 +364,16 @@ async fn a_stream_fragment_that_would_close_a_cycle_is_refused_naming_each_strea
         "{refusal}"
     );
     assert_eq!(
-        sorted_node_names_in(&engine.the_live_graph_of(&main_id)),
+        the_node_names_a_fragment_places(&the_node_named(
+            &engine.the_live_graph_of_the_comp(&project_id, "left"),
+            "main"
+        )),
         ["source"]
     );
 }
 
-/// An open project runs `look` as its own stream until an edit places it in `main`, when it runs
-/// only there; undoing the placement runs `look` as its own stream again.
+/// An open project places `look` at its top level until an edit places it in `main`, when it
+/// runs only there; undoing the placement places `look` at the project's top level again.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stream_an_edit_places_runs_only_where_it_is_placed_until_the_edit_is_undone() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
@@ -385,16 +382,11 @@ async fn a_stream_an_edit_places_runs_only_where_it_is_placed_until_the_edit_is_
     let mut look = the_graph_of_a_stream_named("look");
     look["nodes"][0]["id"] = json!(Uuid::new_v4());
     project.write_the_graph_document(look);
-    let look_id = project.stream_id_of("look");
-    let main_id = project.stream_id_of("main");
-    let opened =
-        the_run_of_the_project_once_finished(operations_on_the_loaded_streams, project.path())
-            .await;
-    assert!(
-        operations_on_the_loaded_streams
-            .ids_of_the_loaded_streams()
-            .contains(&look_id),
-        "look runs as its own stream while nothing places it: {opened}"
+    let project_id = engine.a_project_opened_by_its_run(&project).await;
+    assert_eq!(
+        engine.the_comps_the_running_project_places(&project_id),
+        ["look", "main"],
+        "look runs at the project's top level while nothing places it"
     );
 
     tool_answer(
@@ -412,19 +404,14 @@ async fn a_stream_an_edit_places_runs_only_where_it_is_placed_until_the_edit_is_
         .await,
     )
     .expect("main places look");
-    let loaded_once_placed = operations_on_the_loaded_streams.ids_of_the_loaded_streams();
-    assert!(
-        !loaded_once_placed.contains(&look_id) && loaded_once_placed.contains(&main_id),
-        "{loaded_once_placed:?}"
+    assert_eq!(
+        engine.the_comps_the_running_project_places(&project_id),
+        ["main"],
+        "look runs only where main places it"
     );
-    assert!(
-        !engine
-            .stream_records()
-            .read_every()
-            .into_iter()
-            .flatten()
-            .any(|record| record.stream_id() == look_id),
-        "look is no stream of its own once main places it"
+    assert_eq!(
+        operations_on_the_loaded_streams.ids_of_the_loaded_streams(),
+        [project_id.as_str()]
     );
 
     tool_answer(
@@ -436,17 +423,9 @@ async fn a_stream_an_edit_places_runs_only_where_it_is_placed_until_the_edit_is_
         .await,
     )
     .expect("the undo applies");
-    for action_under_way in operations_on_the_loaded_streams.stream_actions_under_way() {
-        the_stream_action_once_finished(
-            operations_on_the_loaded_streams,
-            &action_under_way.action_id,
-        )
-        .await;
-    }
-    assert!(
-        operations_on_the_loaded_streams
-            .ids_of_the_loaded_streams()
-            .contains(&look_id),
-        "look runs as its own stream again once nothing places it"
+    assert_eq!(
+        engine.the_comps_the_running_project_places(&project_id),
+        ["look", "main"],
+        "look runs at the project's top level again once nothing places it"
     );
 }

@@ -15,6 +15,8 @@ use streamlib::sdk::graph::input_values::InputValueToSetLive;
 /// saved value they retype, worked out before the transaction took any lock.
 pub(super) struct TheRequestsOfATransaction<'worked_out> {
     pub(super) requests_and_the_stream_id_each_names: Vec<(StreamGraphAction, String)>,
+    /// The comp of an open project each request names by its asset, in the same order.
+    pub(super) comp_each_request_names: &'worked_out [Option<CompAnOperationNames>],
     pub(super) saved_value_retypes_worked_out_before_the_edit:
         &'worked_out SavedValueRetypesWorkedOutBeforeTheEdit,
 }
@@ -53,21 +55,43 @@ impl StreamGraphTransactionExecutor<'_> {
     ) -> Result<GraphTransactionToolResult, GraphTransactionRefusal> {
         let TheRequestsOfATransaction {
             requests_and_the_stream_id_each_names,
+            comp_each_request_names,
             saved_value_retypes_worked_out_before_the_edit,
         } = requests;
+        // An edit naming a comp of an open project is named back, to its caller, by the comp's
+        // asset and the level inside the comp.
+        let the_comp_and_its_level = |request_index: usize, request: &StreamGraphAction| {
+            comp_each_request_names
+                .get(request_index)
+                .copied()
+                .flatten()
+                .map(|named| {
+                    (
+                        named.comp,
+                        request.level()[named.levels_reaching_it.min(request.level().len())..]
+                            .to_vec(),
+                    )
+                })
+        };
         // An edit inside a comp of an open project is kept as its caller sent it: to the comp's
         // asset, at the level inside the comp.
         let actions_as_sent: Vec<ProjectAction> = requests_and_the_stream_id_each_names
             .iter()
-            .map(|(request, stream_id)| {
-                let runs_an_open_project = stream_locations
-                    .get(stream_id)
-                    .is_some_and(|location| location.stream_asset == location.project);
-                let as_sent = match request.clone().inside_its_outermost_placement() {
-                    Some((comp, inside_the_comp)) if runs_an_open_project => {
-                        inside_the_comp.map_stream(|_| comp)
+            .enumerate()
+            .map(|(request_index, (request, _))| {
+                let as_sent = match the_comp_and_its_level(request_index, request) {
+                    Some((comp, level_inside_the_comp)) => {
+                        let levels_reaching_it =
+                            request.level().len() - level_inside_the_comp.len();
+                        (0..levels_reaching_it)
+                            .try_fold(request.clone(), |request, _| {
+                                request
+                                    .inside_its_outermost_placement()
+                                    .map(|(_, inside)| inside)
+                            })
+                            .map_or_else(|| request.clone(), |inside| inside.map_stream(|_| comp))
                     }
-                    _ => request.clone(),
+                    None => request.clone(),
                 };
                 ProjectAction::StreamGraph(as_sent)
             })
@@ -222,16 +246,22 @@ impl StreamGraphTransactionExecutor<'_> {
             let runs_an_open_project = staged.streams.get(&stream_id).is_some_and(|held| {
                 held.stream_location.stream_asset == held.stream_location.project
             });
-            let (stream_as_named, level_as_named) = match request.level().split_first() {
-                Some((comp, level_inside_the_comp)) if runs_an_open_project => {
+            let (stream_as_named, level_as_named) = match (
+                the_comp_and_its_level(request_index, &request),
+                request.level().split_first(),
+            ) {
+                (Some((comp, level_inside_the_comp)), _) => {
                     (comp.to_string(), level_inside_the_comp)
                 }
-                _ => (stream_id.clone(), request.level()),
+                (None, Some((comp, level_inside_the_comp))) if runs_an_open_project => {
+                    (comp.to_string(), level_inside_the_comp.to_vec())
+                }
+                _ => (stream_id.clone(), request.level().to_vec()),
             };
             let what_the_request_names =
                 what_a_graph_action_names(&request).made_in(WhereAnOperationEdits {
                     stream_id: &stream_as_named,
-                    level: level_as_named,
+                    level: &level_as_named,
                     level_holds_both_link_ends: self
                         .the_level_holds_both_ends_of_the_link_the_request_names(
                             &request, &stream_id, &staged,

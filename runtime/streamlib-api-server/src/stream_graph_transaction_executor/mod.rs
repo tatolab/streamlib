@@ -19,14 +19,14 @@ use streamlib_control_contract::GraphEditMode;
 use streamlib_project_repository::{
     AppliedProjectTransaction, GET_VARIABLE_NODE_TYPE, GET_VARIABLE_SET_VARIABLE_CONFIG_KEY,
     GRAPH_DOCUMENT_FILE_SUFFIX, GRAPH_VARIABLE_NAME_CONFIG_KEY, GraphEditStream,
-    PREVIOUS_VALUE_NODE_INPUT_PORT, PREVIOUS_VALUE_NODE_OUTPUT_PORT, PREVIOUS_VALUE_NODE_TYPE,
-    ProjectAction, ProjectActionIdempotencyKey, ProjectAssetKind, ProjectOperation,
-    ProjectRelativeAssetPath, ProjectRepositoriesOpenInThisRuntime, ProjectRepository,
-    ProjectRepositoryRefusal, ProjectStreamDocumentOperation, ProjectTransactionAsSentAndAnswered,
-    ProjectTransactionAuthor, ProjectTransactionLineage, ProjectTransactionLinkMadeUnjudged,
-    ProjectTransactionNodeInsertedOnALink, ProjectTransactionReversal,
-    STREAM_FRAGMENT_HELD_STREAM_CONFIG_KEY, STREAM_FRAGMENT_NODE_TYPE, StreamGraphAction,
-    StreamGraphActionLinkEnd, StreamGraphDocument, StreamGraphDocumentGroup,
+    NODE_INPUT_VALUES_KEY, PREVIOUS_VALUE_NODE_INPUT_PORT, PREVIOUS_VALUE_NODE_OUTPUT_PORT,
+    PREVIOUS_VALUE_NODE_TYPE, ProjectAction, ProjectActionIdempotencyKey, ProjectAssetKind,
+    ProjectOperation, ProjectRelativeAssetPath, ProjectRepositoriesOpenInThisRuntime,
+    ProjectRepository, ProjectRepositoryRefusal, ProjectStreamDocumentOperation,
+    ProjectTransactionAsSentAndAnswered, ProjectTransactionAuthor, ProjectTransactionLineage,
+    ProjectTransactionLinkMadeUnjudged, ProjectTransactionNodeInsertedOnALink,
+    ProjectTransactionReversal, STREAM_FRAGMENT_HELD_STREAM_CONFIG_KEY, STREAM_FRAGMENT_NODE_TYPE,
+    StreamGraphAction, StreamGraphActionLinkEnd, StreamGraphDocument, StreamGraphDocumentGroup,
     StreamGraphDocumentLink, StreamGraphDocumentLinkEnd, StreamGraphDocumentNode,
     StreamGraphDocumentNote, StreamGraphFragmentPlacement, StreamGraphGroupFields,
     StreamGraphLevelOfAPlacedStream, StreamGraphNodeStudioFields, StreamGraphNoteFields,
@@ -96,7 +96,7 @@ use request_to_graph_operation::{
     graph_operation_for_the_request, refuse_a_link_the_graph_already_holds,
     the_operation_a_connect_asks,
 };
-use streams_each_operation_names::the_stream_each_operation_names;
+use streams_each_operation_names::{CompAnOperationNames, the_stream_each_operation_names};
 use transaction_answers::{WhatAnAnswerNamesBesideItsOperations, the_links_an_operation_makes};
 
 /// What a `connect` from `source` to `target` at the own level of the running stream
@@ -492,9 +492,14 @@ impl StreamGraphTransactionExecutor<'_> {
             ));
         }
         let listings = self.operations_on_the_loaded_streams.list_streams();
+        let mut comp_each_request_names: Vec<Option<CompAnOperationNames>> = Vec::new();
         let (requests, stream_id_of_each_request): (Vec<StreamGraphAction>, Vec<String>) =
             the_stream_each_operation_names(requests, &listings)?
                 .into_iter()
+                .map(|(request, stream_id, comp)| {
+                    comp_each_request_names.push(comp);
+                    (request, stream_id)
+                })
                 .unzip();
         let stream_locations = the_location_of_each_listed_stream(listings);
         let makes_a_contents_edit = requests
@@ -519,6 +524,7 @@ impl StreamGraphTransactionExecutor<'_> {
         self.apply_to_the_streams_each_names(
             requests,
             &stream_id_of_each_request,
+            &comp_each_request_names,
             &stream_locations,
             mode,
             author,
@@ -567,6 +573,7 @@ impl StreamGraphTransactionExecutor<'_> {
         &self,
         requests: Vec<StreamGraphAction>,
         stream_id_of_each_request: &[String],
+        comp_each_request_names: &[Option<CompAnOperationNames>],
         stream_locations: &HashMap<String, StreamLocation>,
         mode: GraphEditMode,
         author: &ProjectTransactionAuthor,
@@ -622,6 +629,7 @@ impl StreamGraphTransactionExecutor<'_> {
         let applied = self.apply_the_requests(
             request_application::TheRequestsOfATransaction {
                 requests_and_the_stream_id_each_names,
+                comp_each_request_names,
                 saved_value_retypes_worked_out_before_the_edit:
                     &saved_value_retypes_worked_out_before_the_edit,
             },
