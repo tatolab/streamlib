@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 use streamlib::sdk::error::PortDirection;
 use streamlib::sdk::graph::cast_exposed_name_to_url_safe;
 use streamlib::sdk::runtime::{ANodeTypesPort, RuntimeOperations, WhatALiveConnectMakesOfALink};
@@ -568,6 +568,32 @@ pub(crate) fn the_own_level_of_a_comp_rendered_through(
         own_level.insert("asset".to_owned(), Value::String(comp.to_string()));
         if let Some(name) = placement.and_then(|placement| placement["name"].as_str()) {
             own_level.insert("display_name".to_owned(), Value::String(name.to_owned()));
+        }
+        // Each reference between two of the comp's own nodes, named as the comp names them.
+        let running_under = format!(
+            "{}{}",
+            placement
+                .and_then(|placement| placement["name"].as_str())
+                .and_then(|name| cast_exposed_name_to_url_safe(name).ok())
+                .unwrap_or_default(),
+            streamlib::sdk::graph::EXPOSED_NAME_REPLACEMENT_CHARACTER
+        );
+        let references: Vec<Value> = own_level
+            .get("references")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|reference| {
+                let node = reference["node"].as_str()?.strip_prefix(&running_under)?;
+                let referenced = reference["referenced_node"]
+                    .as_str()?
+                    .strip_prefix(&running_under)?;
+                Some(json!({ "node": node, "referenced_node": referenced }))
+            })
+            .collect();
+        own_level.remove("references");
+        if level.len() == 1 && !references.is_empty() {
+            own_level.insert("references".to_owned(), Value::Array(references));
         }
         for entities in ["nodes", "links"] {
             own_level.insert(

@@ -99,9 +99,11 @@ async fn a_real_runtimes_graph_reads_as_the_contract_types_it_and_names_where_ea
         .await;
     assert_eq!(set_live["result"]["mode"], "live", "{set_live}");
 
-    let read =
-        the_graph_the_typescript_client_reads(&served.served.local_api_socket_path, &stream_id)
-            .await;
+    let read = the_graph_the_typescript_client_reads(
+        &served.served.local_api_socket_path,
+        &project.stream_asset_of("main").to_string(),
+    )
+    .await;
 
     assert_eq!(
         read["keys_the_contract_does_not_state"],

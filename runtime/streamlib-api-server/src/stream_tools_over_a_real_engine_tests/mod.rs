@@ -877,7 +877,21 @@ fn each_comp_of_a_project_render_lifted_into_one_level(mut render: Value) -> Val
     }
     let (mut nodes, mut links, mut groups) = (Vec::new(), Vec::new(), Vec::new());
     let mut studio = Value::Null;
+    let mut references = Vec::new();
     for placing in render["nodes"].as_array().into_iter().flatten() {
+        let running_under = format!("{}-", placing["name"].as_str().unwrap_or_default());
+        for reference in render["references"].as_array().into_iter().flatten() {
+            if let (Some(node), Some(referenced)) = (
+                reference["node"]
+                    .as_str()
+                    .and_then(|node| node.strip_prefix(&running_under)),
+                reference["referenced_node"]
+                    .as_str()
+                    .and_then(|node| node.strip_prefix(&running_under)),
+            ) {
+                references.push(json!({ "node": node, "referenced_node": referenced }));
+            }
+        }
         groups.extend(
             placing["fragment"]["groups"]
                 .as_array()
@@ -904,6 +918,10 @@ fn each_comp_of_a_project_render_lifted_into_one_level(mut render: Value) -> Val
     render["links"] = Value::Array(links);
     if let Some(render) = render.as_object_mut() {
         render.remove("project_root");
+        render.remove("references");
+        if !references.is_empty() {
+            render.insert("references".to_owned(), Value::Array(references));
+        }
         if !groups.is_empty() {
             render.insert("groups".to_owned(), Value::Array(groups));
         }

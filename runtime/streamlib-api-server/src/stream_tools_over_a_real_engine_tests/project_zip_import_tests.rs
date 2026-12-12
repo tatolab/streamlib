@@ -115,7 +115,7 @@ async fn a_project_imported_from_a_zip_of_one_loads_its_stream_as_a_project_of_i
         json!({
             "project_directory": project_directory,
             "project": imported["project"],
-            "stream_asset": zipped.stream_asset_of("main"),
+            "stream_asset": imported["project"],
         }),
         "{listing}"
     );

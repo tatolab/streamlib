@@ -79,7 +79,10 @@ async fn a_node_whose_frame_panics_is_served_as_node_panicked_by_graph_and_list_
         "the stream plays on: {listing}"
     );
     let graph = served
-        .control_call("graph", json!({ "stream": stream_id }))
+        .control_call(
+            "graph",
+            json!({ "stream": project.stream_asset_of("main") }),
+        )
         .await;
     let node = &graph["result"]["nodes"][0];
     assert_eq!(node["id"], PANICKING_NODE_UUID, "{graph}");

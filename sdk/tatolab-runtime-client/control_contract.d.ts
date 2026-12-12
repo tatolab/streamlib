@@ -779,6 +779,11 @@ export interface StreamGraphOnTheWire {
    */
   clock?: StreamClockSpec | null;
   /**
+   * Whether this is an open project's graph, whose root places each of its comps: a spec
+   * key. Absent for any other graph.
+   */
+  project_root?: boolean;
+  /**
    * Every node of the stream's own level.
    */
   nodes: Array<GraphNodeOnTheWire>;
@@ -1459,6 +1464,11 @@ export interface GraphFragmentOnTheWire {
    * Every labeled group of the fragment's nodes, made by its graph generator.
    */
   groups?: Array<LabeledNodeGroup>;
+  /**
+   * What Tato Studio draws beside the fragment's nodes, its canvas notes, under the studio
+   * contract: a comp's own canvas, when the fragment places one.
+   */
+  studio?: unknown;
 }
 
 /**
@@ -1849,6 +1859,10 @@ export type StreamGraphAction = ({
    */
   stream: string;
   /**
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   */
+  level?: Array<string>;
+  /**
    * The graph generator by its import path, `<module>:<function>`, a `@graph_generator` function the stream's own interpreter imports from its project, e.g. `generators.looks:soft_look`.
    */
   generator: string;
@@ -1919,6 +1933,10 @@ export type StreamGraphAction = ({
    */
   stream: string;
   /**
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   */
+  level?: Array<string>;
+  /**
    * The imported project, by the UUID `add_dependency` answers and `tatolab-project.json` lists under `dependencies`.
    */
   project: string;
@@ -1977,6 +1995,10 @@ export type StreamGraphAction = ({
    */
   stream: string;
   /**
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   */
+  level?: Array<string>;
+  /**
    * What the note says, for the next person who reads the graph.
    */
   text: string;
@@ -1994,6 +2016,10 @@ export type StreamGraphAction = ({
    * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
    */
   stream: string;
+  /**
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   */
+  level?: Array<string>;
   /**
    * The canvas note, by the UUID `graph` lists under `notes` and `add_note` answers.
    */
@@ -2016,6 +2042,10 @@ export type StreamGraphAction = ({
    * The stream the edit is to: the stream id `list_streams` answers as `stream`, or its stream asset's UUID, the `asset` its graph document holds, which `list_streams` reports as its `location`'s `stream_asset`. A string in UUID form names a stream asset, and any other a stream id. A name that matches no stream the runtime holds is refused with `stream_not_found`, naming the ones it holds.
    */
   stream: string;
+  /**
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the stream's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the stream's own level. Each node on the path places a stream of the project, and the edit is made on the document of the stream the last one places, which every stream placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a stream placed from an import is edited in the import's own project.
+   */
+  level?: Array<string>;
   /**
    * The canvas note, by the UUID `graph` lists under `notes` and `add_note` answers.
    */
