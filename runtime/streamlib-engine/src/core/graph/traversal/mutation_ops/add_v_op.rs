@@ -288,6 +288,17 @@ pub(crate) fn the_default_name_a_new_node_takes(
     }
 }
 
+/// The comp of an open project's root a node named `name_as_given` runs in: the part of its
+/// name before the first `/`, as a comp's node runs under `<comp>/<its own name>`. `None` for a
+/// node of no comp.
+fn the_top_level_comp_a_name_as_given_runs_in(name_as_given: &str) -> Option<&str> {
+    name_as_given
+        .split_once(
+            crate::core::graph::graph_fragment_flattening::GRAPH_FRAGMENT_NODE_PATH_SEPARATOR,
+        )
+        .map(|(comp, _)| comp)
+}
+
 #[cfg(test)]
 mod tests {
     use crate::core::descriptors::NodeClassImportPath;
@@ -427,15 +438,4 @@ mod tests {
             "{diagnostics:?}"
         );
     }
-}
-
-/// The comp of an open project's root a node named `name_as_given` runs in: the part of its
-/// name before the first `/`, as a comp's node runs under `<comp>/<its own name>`. `None` for a
-/// node of no comp.
-fn the_top_level_comp_a_name_as_given_runs_in(name_as_given: &str) -> Option<&str> {
-    name_as_given
-        .split_once(
-            crate::core::graph::graph_fragment_flattening::GRAPH_FRAGMENT_NODE_PATH_SEPARATOR,
-        )
-        .map(|(comp, _)| comp)
 }
