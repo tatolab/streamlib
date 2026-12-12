@@ -247,7 +247,8 @@ fn is_built(project: &LoadedProjectInThisRuntime, name: &str) -> bool {
 #[serial]
 fn a_batch_swapping_the_source_of_a_windowed_port_is_taken_stopped_and_playing() {
     for playing in [false, true] {
-        let (_runner, project, _project) = a_project_whose_windowed_port_one_source_feeds();
+        let (_runner, project, _project_directory) =
+            a_project_whose_windowed_port_one_source_feeds();
         if playing {
             play(&project);
         }
@@ -281,7 +282,7 @@ fn a_batch_swapping_the_source_of_a_windowed_port_is_taken_stopped_and_playing()
 #[test]
 #[serial]
 fn a_reconcile_swapping_the_source_of_a_windowed_port_sets_nothing_aside() {
-    let (_runner, project, _project) = a_project_whose_windowed_port_one_source_feeds();
+    let (_runner, project, _project_directory) = a_project_whose_windowed_port_one_source_feeds();
     let (source, windowed, idle) = (a_channels_source(), a_windowed_consumer(), an_idle_node());
 
     project
@@ -314,7 +315,7 @@ fn a_reconcile_swapping_the_source_of_a_windowed_port_sets_nothing_aside() {
 #[test]
 #[serial]
 fn a_refused_batch_on_a_playing_project_leaves_it_as_it_was() {
-    let (_runner, project, _project) = a_project_whose_windowed_port_one_source_feeds();
+    let (_runner, project, _project_directory) = a_project_whose_windowed_port_one_source_feeds();
     play(&project);
     let async_runtime = an_async_runtime();
     let idle = CompGraphDocument::from_value(project.to_json().unwrap())
@@ -361,7 +362,8 @@ fn a_refused_batch_on_a_playing_project_leaves_it_as_it_was() {
 #[serial]
 fn a_stop_waits_for_an_open_batch_then_tears_every_node_down() {
     for closed in [true, false] {
-        let (_runner, project, _project) = a_project_whose_windowed_port_one_source_feeds();
+        let (_runner, project, _project_directory) =
+            a_project_whose_windowed_port_one_source_feeds();
         play(&project);
         let async_runtime = an_async_runtime();
 
@@ -409,7 +411,7 @@ fn a_stop_waits_for_an_open_batch_then_tears_every_node_down() {
 #[test]
 #[serial]
 fn a_stop_on_the_thread_holding_a_batch_is_refused() {
-    let (_runner, project, _project) = a_project_whose_windowed_port_one_source_feeds();
+    let (_runner, project, _project_directory) = a_project_whose_windowed_port_one_source_feeds();
     play(&project);
 
     let batch = a_graph_edit_batch_of(&project);
@@ -441,7 +443,7 @@ fn a_batch_whose_commit_fails_after_a_removal_says_it_was_not_taken_back_whole()
         a_windowed_consumer(),
         an_idle_node(),
     );
-    let (_runner, project, _project) = a_project_holding(
+    let (_runner, project, _project_directory) = a_project_holding(
         &[
             ("source", &source),
             ("plain", &plain),
@@ -501,7 +503,8 @@ fn a_batch_whose_commit_fails_after_a_removal_says_it_was_not_taken_back_whole()
 #[serial]
 fn a_forced_shutdown_ends_a_project_whose_batch_stays_open() {
     for closed in [true, false] {
-        let (_runner, project, _project) = a_project_whose_windowed_port_one_source_feeds();
+        let (_runner, project, _project_directory) =
+            a_project_whose_windowed_port_one_source_feeds();
         play(&project);
         let async_runtime = an_async_runtime();
 
@@ -571,7 +574,7 @@ fn a_forced_shutdown_ends_a_project_whose_batch_stays_open() {
 #[test]
 #[serial]
 fn a_second_batch_on_the_thread_holding_one_is_refused() {
-    let (_runner, project, _project) = a_project_whose_windowed_port_one_source_feeds();
+    let (_runner, project, _project_directory) = a_project_whose_windowed_port_one_source_feeds();
 
     let batch = a_graph_edit_batch_of(&project);
     let second = <LoadedProjectInThisRuntime as RuntimeOperations>::open_a_graph_edit_batch(
@@ -600,7 +603,7 @@ fn a_second_batch_on_the_thread_holding_one_is_refused() {
 #[test]
 #[serial]
 fn a_dropped_batch_takes_back_its_rename() {
-    let (_runner, project, _project) = a_project_whose_windowed_port_one_source_feeds();
+    let (_runner, project, _project_directory) = a_project_whose_windowed_port_one_source_feeds();
     let async_runtime = an_async_runtime();
 
     let batch = a_graph_edit_batch_of(&project);

@@ -6,6 +6,7 @@ projects on them; `conftest.py` registers them and says how a test uses them."""
 
 from __future__ import annotations
 
+import json
 import subprocess
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -256,6 +257,20 @@ def run_project_on_tatolabd_with_no_vulkan_driver(
             for listed in listed_projects
             if (graph := local_api.graph_of_a_project_holding_one(listed["project_id"])) is not None
         }
+        for listed in listed_projects:
+            if not listed["location"]:
+                continue
+            comps_directory = Path(listed["location"]["project_directory"]) / "comps"
+            for graph_document_path in sorted(comps_directory.glob("*.comp.json")):
+                try:
+                    graph_document = json.loads(graph_document_path.read_text(encoding="utf-8"))
+                except (ValueError, RecursionError):
+                    continue
+                comp_asset = graph_document.get("asset") if isinstance(graph_document, dict) else None
+                if isinstance(comp_asset, str) and (
+                    comp_graph := local_api.graph_of_a_project_holding_one(comp_asset)
+                ) is not None:
+                    graphs_of_the_comps_it_took_in[comp_asset] = comp_graph
         for project_directory_of_a_failed_comp in sorted(
             {listed["location"]["project_directory"] for listed in listed_projects if listed["location"]}
         ):

@@ -31,7 +31,7 @@ fn a_reactive_reader_fed_by_a_source_through_a_chain_of_islands() -> Value {
 /// reader is left to an island no source feeds.
 #[test]
 fn a_batch_cutting_the_chain_from_a_reactive_readers_source_is_refused_as_it_closes() {
-    let (_runner, project, _project) = a_stopped_project_resolving_a_reactive_reader();
+    let (_runner, project, _project_directory) = a_stopped_project_resolving_a_reactive_reader();
     let async_runtime = an_async_runtime();
     load(
         &project,
@@ -57,7 +57,7 @@ fn a_batch_cutting_the_chain_from_a_reactive_readers_source_is_refused_as_it_clo
 /// to strand, is taken.
 #[test]
 fn a_batch_taking_out_the_link_into_the_reader_of_the_chain_is_taken() {
-    let (_runner, project, _project) = a_stopped_project_resolving_a_reactive_reader();
+    let (_runner, project, _project_directory) = a_stopped_project_resolving_a_reactive_reader();
     let async_runtime = an_async_runtime();
     load(
         &project,

@@ -634,7 +634,7 @@ class ProjectRunWithNoVulkanDriverOutcome:
     #: The `tatolab open` that loaded it: for a hand-written graph, its project's
     #: `working_directory/.venv/bin/python` is the wrapper the runtime started.
     tatolab_run: TatolabRunOfAProject
-    #: The graph of each comp the run took in, by comp id, as the runtime served it once
-    #: the run ended, before the fixture removed its project; a comp holding no graph, as one
-    #: recorded failed before its graph loaded, is left out.
+    #: The graph of each project the run took in, by project id, and of each of its comps, by
+    #: comp asset, as the runtime served it once the run ended, before the fixture removed its
+    #: project; one holding no graph, as one recorded failed before its graph loaded, is left out.
     graphs_of_the_comps_it_took_in: "dict[str, dict[str, Any]]"

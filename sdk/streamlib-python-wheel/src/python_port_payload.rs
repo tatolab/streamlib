@@ -130,16 +130,16 @@ impl PythonPortPayloadBorrow {
     }
 
     /// The payload as a 1-D `uint8` CPU tensor over the sample, read-only.
-    #[pyo3(signature = (*, project = None, max_version = None, dl_device = None, copy = None))]
+    #[pyo3(signature = (*, stream = None, max_version = None, dl_device = None, copy = None))]
     fn __dlpack__<'py>(
         &self,
         python: Python<'py>,
-        project: Option<&Bound<'py, PyAny>>,
+        stream: Option<&Bound<'py, PyAny>>,
         max_version: Option<(u32, u32)>,
         dl_device: Option<(i32, i32)>,
         copy: Option<bool>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        refuse_a_dlpack_request_a_cpu_payload_cannot_meet(project, dl_device, copy)?;
+        refuse_a_dlpack_request_a_cpu_payload_cannot_meet(stream, dl_device, copy)?;
         let payload_bytes = self.payload_bytes();
         dlpack_capsule_over(
             python,
@@ -432,16 +432,16 @@ impl PythonPortPayloadLoan {
 
     /// The loaned payload as a writable 1-D `uint8` CPU tensor over the
     /// sample, counted as a live export until its consumer lets it go.
-    #[pyo3(signature = (*, project = None, max_version = None, dl_device = None, copy = None))]
+    #[pyo3(signature = (*, stream = None, max_version = None, dl_device = None, copy = None))]
     fn __dlpack__<'py>(
         &self,
         python: Python<'py>,
-        project: Option<&Bound<'py, PyAny>>,
+        stream: Option<&Bound<'py, PyAny>>,
         max_version: Option<(u32, u32)>,
         dl_device: Option<(i32, i32)>,
         copy: Option<bool>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        refuse_a_dlpack_request_a_cpu_payload_cannot_meet(project, dl_device, copy)?;
+        refuse_a_dlpack_request_a_cpu_payload_cannot_meet(stream, dl_device, copy)?;
         self.refuse_once_the_loan_closed()?;
         dlpack_capsule_over(
             python,
@@ -507,7 +507,7 @@ unsafe fn fill_buffer_view_over(
 /// Refuse what a CPU payload cannot honor: a copy, a device other than the
 /// CPU, or a stream to order against.
 pub(crate) fn refuse_a_dlpack_request_a_cpu_payload_cannot_meet(
-    project: Option<&Bound<'_, PyAny>>,
+    stream: Option<&Bound<'_, PyAny>>,
     dl_device: Option<(i32, i32)>,
     copy: Option<bool>,
 ) -> PyResult<()> {
@@ -523,9 +523,9 @@ pub(crate) fn refuse_a_dlpack_request_a_cpu_payload_cannot_meet(
             "a message payload is host memory and exports to the CPU only, not device {dl_device:?}"
         )));
     }
-    if project.is_some_and(|project| !project.is_none()) {
+    if stream.is_some_and(|stream| !stream.is_none()) {
         return Err(PyBufferError::new_err(
-            "a message payload is host memory; there is no project to order it against",
+            "a message payload is host memory; there is no stream to order it against",
         ));
     }
     Ok(())

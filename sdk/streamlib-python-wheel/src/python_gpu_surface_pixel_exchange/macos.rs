@@ -230,7 +230,7 @@ fn metal_dlpack_capsule_over_the_iosurface_base<'py>(
 
 /// Order every Metal write to a tensor storage buffer ahead of any other
 /// holder's read: torch-MPS's queue drain, since the capsule protocol carries
-/// no project to order against. An MLX write is retired by the `mx.eval` the
+/// no stream to order against. An MLX write is retired by the `mx.eval` the
 /// write contract names.
 pub(crate) fn publish_tensor_storage_buffer_device_writes(
     python: Python<'_>,

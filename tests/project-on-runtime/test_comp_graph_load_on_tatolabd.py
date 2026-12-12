@@ -33,6 +33,7 @@ from runtime_load_projects import (
 from runtime_process_under_test import COMP_NEVER_STARTED_LOG_LINE_FRAGMENT
 from project_runs_on_tatolabd import (
     TatolabRunOfAProject,
+    comp_asset_held_at,
     project_id_of_a_hand_written_graph,
     project_id_of_a_one_comp_project,
 )
@@ -117,14 +118,24 @@ def empty_graph() -> "dict[str, Any]":
 
 
 def refused_naming(run_outcome: ProjectRunWithNoVulkanDriverOutcome) -> str:
-    """Why the run refused the graph or failed its load; fails if the graph loaded."""
-    assert not run_outcome.loaded, (
+    """Why the run refused the comp's graph: the refusal of a load the project itself failed,
+    or, since a broken comp leaves the rest of its project running, the words of each diagnostic
+    the open project holds for the comp, which then loads none of its nodes. Fails when the
+    graph loaded."""
+    if not run_outcome.loaded:
+        assert run_outcome.failed_or_refused, run_outcome.tatolabd_stderr_text_during_the_run
+        assert run_outcome.failed_or_refused_because is not None
+        return run_outcome.failed_or_refused_because
+    diagnostics = [
+        diagnostic
+        for graph in run_outcome.graphs_of_the_comps_it_took_in.values()
+        for diagnostic in (graph.get("condition") or {}).get("diagnostics", [])
+    ]
+    assert diagnostics and run_outcome.loaded_node_count == 0, (
         f"the graph loaded; it should have been refused:\n"
         f"{run_outcome.tatolabd_stderr_text_during_the_run[-4000:]}"
     )
-    assert run_outcome.failed_or_refused, run_outcome.tatolabd_stderr_text_during_the_run
-    assert run_outcome.failed_or_refused_because is not None
-    return run_outcome.failed_or_refused_because
+    return "\n".join(diagnostic["words"] for diagnostic in diagnostics)
 
 
 def loaded_with(run_outcome: ProjectRunWithNoVulkanDriverOutcome) -> int:
@@ -279,9 +290,11 @@ def test_a_python_node_type_the_process_never_imported_loads_by_describing_it(
     assert DESCRIBED_NODE_MODULE not in sys.modules
 
 
-def test_the_project_id_casts_the_comp_name_of_its_graph_document(
+def test_the_project_id_is_cast_from_its_project_and_never_from_a_comp_name(
     run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
 ):
+    """The project is what runs, so its id is its own: a comp's name, here `Front Camera`, names
+    the comp's graph document and never the id the project runs under."""
     graph = pattern_to_encoder_graph(comp_name="Front Camera")
     run_outcome = run_project_on_tatolabd_with_no_vulkan_driver(graph)
 
@@ -290,7 +303,8 @@ def test_the_project_id_casts_the_comp_name_of_its_graph_document(
         graph, project_directory=run_outcome.tatolab_run.working_directory
     )
     assert run_outcome.loaded_project_id is not None
-    assert "-front-camera-" in run_outcome.loaded_project_id
+    assert "-project-" in run_outcome.loaded_project_id
+    assert "front-camera" not in run_outcome.loaded_project_id
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="surrogate-escaped paths are POSIX's")
@@ -335,10 +349,10 @@ def test_an_empty_graph_loads_as_an_empty_comp(
 def test_a_graph_naming_no_comp_loads_as_the_main_comp_of_its_project(
     run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
 ):
-    """A comp is named by its graph document's file name, so a graph's own retired `project`
-    names nothing the runtime keys by and a graph may carry none."""
+    """A comp is named by its graph document's file name, so a graph may carry no `comp` of its
+    own and loads as the project's `main` comp."""
     graph = pattern_to_encoder_graph()
-    del graph["project_id"]
+    del graph["comp"]
 
     run_outcome = run_project_on_tatolabd_with_no_vulkan_driver(graph)
 
@@ -348,17 +362,16 @@ def test_a_graph_naming_no_comp_loads_as_the_main_comp_of_its_project(
     )
 
 
-def test_a_comp_name_casting_to_nothing_is_left_out_of_the_project_id(
+def test_a_comp_name_casting_to_nothing_is_refused_naming_the_name(
     run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver,
 ):
-    graph = pattern_to_encoder_graph(comp_name="--")
-
-    run_outcome = run_project_on_tatolabd_with_no_vulkan_driver(graph)
-
-    assert loaded_with(run_outcome) == 2
-    assert run_outcome.loaded_project_id == project_id_of_a_hand_written_graph(
-        graph, project_directory=run_outcome.tatolab_run.working_directory
+    """A comp's name names its graph document and its place in the project, so one that casts
+    to nothing, here `--`, is refused naming it."""
+    refusal = refused_naming(
+        run_project_on_tatolabd_with_no_vulkan_driver(pattern_to_encoder_graph(comp_name="--"))
     )
+
+    assert "the name `--` casts to ``, which cannot name anything" in refusal
 
 
 def test_a_graph_document_nested_far_past_the_maximum_is_refused_rather_than_crashing(
@@ -393,7 +406,7 @@ def test_a_setting_a_built_in_does_not_take_is_refused_at_load_naming_the_node_a
         )
     )
 
-    assert "node `pattern`" in refusal
+    assert "node `pattern/pattern`" in refusal
     assert "`tatolab.sdk:TensorToAudio`" in refusal
     assert "`widht`" in refusal
 
@@ -450,8 +463,12 @@ def test_a_link_from_a_port_its_node_lacks_is_set_aside_by_load_naming_the_port(
     )
 
     assert loaded_with(run_outcome) == 2
-    assert run_outcome.loaded_project_id is not None
-    served_graph = run_outcome.graphs_of_the_comps_it_took_in[run_outcome.loaded_project_id]
+    (comp_graph_document,) = (run_outcome.tatolab_run.working_directory / "comps").glob(
+        "*.comp.json"
+    )
+    comp_asset = comp_asset_held_at(comp_graph_document)
+    assert comp_asset is not None
+    served_graph = run_outcome.graphs_of_the_comps_it_took_in[comp_asset]
     links_from_the_port = [
         link for link in served_graph["links"] if link["source"]["port"] == "no_such_port"
     ]
@@ -468,7 +485,7 @@ def test_a_link_from_a_port_its_node_lacks_is_set_aside_by_load_naming_the_port(
         ({"stream": "camera-rig"}, "names the stream `camera-rig`"),
         (
             {"machine": "studio-display", "stream": "camera-rig"},
-            "names the machine `studio-display` and the project `camera-rig`",
+            "names the machine `studio-display` and the stream `camera-rig`",
         ),
     ],
     ids=["machine", "stream", "machine-and-stream"],
