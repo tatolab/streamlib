@@ -110,8 +110,8 @@ if ! start_the_fixture_project "$PROJECT_DIR" "$STREAM_RUN_LOG"; then
     tail -40 "$NODE_LOG" >&2
     exit 1
 fi
-STREAM_ID="$FIXTURE_PROJECT_STREAM_ID"
-echo "the Opus round-trip stream runs as $STREAM_ID" >&2
+PROJECT_ID="$FIXTURE_PROJECT_ID"
+echo "the Opus round-trip stream runs as $PROJECT_ID" >&2
 
 # A bag either block refused, by name rather than left to show up as silence —
 # silence is also what a stalled graph looks like and the two need different
@@ -140,7 +140,7 @@ for _ in $(seq 120); do
     if grep -q "MARKER:WAVEFORM_WRITTEN" "$NODE_LOG"; then
         break
     fi
-    if ! the_stream_is_loaded "$STREAM_ID"; then
+    if ! the_stream_is_loaded "$PROJECT_ID"; then
         echo "ERROR: the round-trip stream was unloaded before writing its capture" >&2
         tail -40 "$NODE_LOG" >&2
         exit 1

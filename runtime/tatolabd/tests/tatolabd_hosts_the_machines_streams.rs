@@ -15,7 +15,7 @@ mod common;
 
 use common::{
     A_RUNTIME_STARTS_SERVING_WITHIN, SpawnedTatolabd, TatolabTestMachineRoot, TemporaryRuntimeUnit,
-    a_native_only_stream_graph, a_stream_record, an_executable_standing_in_for_the_interpreter,
+    a_native_comp_graph, a_stream_record, an_executable_standing_in_for_the_interpreter,
     call_a_tool_over_the_local_api, the_listed_location_of_the_project, the_local_apis_answer_to,
     the_mode_of, the_project_action_once_ended, the_reloads_queued_at_the_start,
 };
@@ -126,21 +126,21 @@ fn every_recorded_stream_not_closed_is_re_loaded_at_the_start_and_one_that_canno
     let [front, parked, orphan] = [
         a_stream_record(
             "front",
-            a_native_only_stream_graph("front"),
+            a_native_comp_graph(),
             &machine_root.project_directory(),
             &an_executable_standing_in_for_the_interpreter(),
             false,
         ),
         a_stream_record(
             "parked",
-            a_native_only_stream_graph("parked"),
+            a_native_comp_graph(),
             &machine_root.project_directory(),
             &an_executable_standing_in_for_the_interpreter(),
             true,
         ),
         a_stream_record(
             "orphan",
-            a_native_only_stream_graph("orphan"),
+            a_native_comp_graph(),
             &machine_root.project_directory(),
             &machine_root.project_directory().join(".venv/bin/python"),
             false,
@@ -151,10 +151,10 @@ fn every_recorded_stream_not_closed_is_re_loaded_at_the_start_and_one_that_canno
         assert!(
             machine_root
                 .streams_directory()
-                .join(format!("{}.json", record.stream_id))
+                .join(format!("{}.json", record.project_id))
                 .is_file(),
             "the record of `{}` is `streams/<stream id>.json`",
-            record.stream_id
+            record.project_id
         );
     }
     std::fs::write(
@@ -165,7 +165,7 @@ fn every_recorded_stream_not_closed_is_re_loaded_at_the_start_and_one_that_canno
             "project_directory": machine_root.project_directory(),
             "interpreter": an_executable_standing_in_for_the_interpreter(),
             "stream_function": null,
-            "graph": a_native_only_stream_graph("main"),
+            "graph": a_native_comp_graph(),
             "stopped": false,
             "failed_because": null,
             "runtime_crashes_in_a_row_implicating_it": 0,
@@ -189,12 +189,12 @@ fn every_recorded_stream_not_closed_is_re_loaded_at_the_start_and_one_that_canno
     );
     for each_streams_last_reload_line in [
         format!(
-            "the stream `{}` is failed: its start at the runtime's start was refused, holding it loaded and starting it again by itself",
-            front.stream_id
+            "the project `{}` is failed: its start at the runtime's start was refused, holding it loaded and starting it again by itself",
+            front.project_id
         ),
         format!(
-            "the stream `{}` re-loaded held from its document, and is failed",
-            orphan.stream_id
+            "the project `{}` re-loaded held from its document, and is failed",
+            orphan.project_id
         ),
     ] {
         runtime.wait_until_standard_error_carries(
@@ -206,34 +206,34 @@ fn every_recorded_stream_not_closed_is_re_loaded_at_the_start_and_one_that_canno
     let standard_error = runtime.standard_error();
     assert!(
         standard_error.contains(&format!(
-            "[start] Starting the stream `{}`",
-            front.stream_id
+            "[start] Starting the project `{}`",
+            front.project_id
         )),
-        "the recorded stream `{}` was loaded and its start begun:\n{standard_error}",
-        front.stream_id
+        "the recorded project `{}` was loaded and its start begun:\n{standard_error}",
+        front.project_id
     );
     assert!(
         standard_error.contains(&format!(
-            "the stream `{}` is failed: its start at the runtime's start was refused, holding it loaded and starting it again by itself",
-            front.stream_id
-        )),
-        "{standard_error}"
-    );
-    assert!(
-        standard_error.contains(&format!(
-            "the stream `{}` is closed with its project, so it is not re-loaded",
-            parked.stream_id
+            "the project `{}` is failed: its start at the runtime's start was refused, holding it loaded and starting it again by itself",
+            front.project_id
         )),
         "{standard_error}"
     );
     assert!(
-        !standard_error.contains(&format!("Starting the stream `{}`", parked.stream_id)),
+        standard_error.contains(&format!(
+            "the project `{}` is closed with its project, so it is not re-loaded",
+            parked.project_id
+        )),
+        "{standard_error}"
+    );
+    assert!(
+        !standard_error.contains(&format!("Starting the project `{}`", parked.project_id)),
         "{standard_error}"
     );
     assert!(
         standard_error.contains(&format!(
-            "the stream `{}` re-loaded held from its document, and is failed",
-            orphan.stream_id
+            "the project `{}` re-loaded held from its document, and is failed",
+            orphan.project_id
         )),
         "{standard_error}"
     );
@@ -248,7 +248,7 @@ fn every_recorded_stream_not_closed_is_re_loaded_at_the_start_and_one_that_canno
         "{standard_error}"
     );
     assert!(
-        standard_error.contains("the stream `main` is failed, so it is not re-loaded"),
+        standard_error.contains("the project `main` is failed, so it is not re-loaded"),
         "{standard_error}"
     );
     assert!(
@@ -268,7 +268,7 @@ fn every_recorded_stream_not_closed_is_re_loaded_at_the_start_and_one_that_canno
         .map(|each_stream| each_stream["project_id"].as_str().unwrap())
         .collect();
     streams_in_the_graph.sort_unstable();
-    let mut streams_held = vec![front.stream_id.as_str(), orphan.stream_id.as_str()];
+    let mut streams_held = vec![front.project_id.as_str(), orphan.project_id.as_str()];
     streams_held.sort_unstable();
     assert_eq!(streams_in_the_graph, streams_held, "{graph}");
     let listed = call_a_tool_over_the_local_api(
@@ -278,15 +278,15 @@ fn every_recorded_stream_not_closed_is_re_loaded_at_the_start_and_one_that_canno
     )
     .json();
     let listed_streams = listed["projects"].as_array().unwrap().clone();
-    let listing_of = |stream_id: &str| {
+    let listing_of = |project_id: &str| {
         listed_streams
             .iter()
-            .find(|listing| listing["project_id"] == stream_id)
-            .unwrap_or_else(|| panic!("`{stream_id}` is listed: {listed}"))
+            .find(|listing| listing["project_id"] == project_id)
+            .unwrap_or_else(|| panic!("`{project_id}` is listed: {listed}"))
             .clone()
     };
     assert_eq!(listed_streams.len(), 4, "{listed}");
-    let front_listing = listing_of(&front.stream_id);
+    let front_listing = listing_of(&front.project_id);
     assert_eq!(
         (
             &front_listing["state"],
@@ -307,10 +307,10 @@ fn every_recorded_stream_not_closed_is_re_loaded_at_the_start_and_one_that_canno
         "{listed}"
     );
     assert_eq!(
-        listing_of(&parked.stream_id),
-        serde_json::json!({"project_id": parked.stream_id, "display_name": "parked", "location": the_listed_location_of_the_project(&machine_root.project_directory()), "state": "closed", "condition": {"load": "not_loaded", "health": "healthy", "diagnostics": []}, "node_count": null, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null, "action": null, "step": null, "time_held": false})
+        listing_of(&parked.project_id),
+        serde_json::json!({"project_id": parked.project_id, "display_name": "parked", "location": the_listed_location_of_the_project(&machine_root.project_directory()), "state": "closed", "condition": {"load": "not_loaded", "health": "healthy", "diagnostics": []}, "node_count": null, "capture_devices_whose_access_was_never_asked_for": [], "failed_because": null, "action": null, "step": null, "time_held": false})
     );
-    let orphan_listing = listing_of(&orphan.stream_id);
+    let orphan_listing = listing_of(&orphan.project_id);
     assert_eq!(orphan_listing["state"], "failed", "{listed}");
     assert!(
         orphan_listing["failed_because"]
@@ -341,10 +341,10 @@ fn every_recorded_stream_not_closed_is_re_loaded_at_the_start_and_one_that_canno
     for record in [&front, &parked, &orphan] {
         assert!(
             machine_root
-                .current_stream_record_of(&record.stream_id)
+                .current_stream_record_of(&record.project_id)
                 .is_some(),
             "the record of `{}` stayed",
-            record.stream_id
+            record.project_id
         );
     }
     runtime.interrupt_and_expect_a_clean_exit();
@@ -360,14 +360,14 @@ fn a_runtime_started_closing_every_project_loads_none_an_earlier_run_left_open()
     let stream_records = machine_root.stream_records();
     let front = a_stream_record(
         "front",
-        a_native_only_stream_graph("front"),
+        a_native_comp_graph(),
         &machine_root.project_directory(),
         &an_executable_standing_in_for_the_interpreter(),
         false,
     );
     let back = a_stream_record(
         "back",
-        a_native_only_stream_graph("back"),
+        a_native_comp_graph(),
         &machine_root.project_directory(),
         &an_executable_standing_in_for_the_interpreter(),
         false,
@@ -391,7 +391,7 @@ fn a_runtime_started_closing_every_project_loads_none_an_earlier_run_left_open()
         "{standard_error}"
     );
     assert!(
-        !standard_error.contains("Starting the stream"),
+        !standard_error.contains("Starting the project"),
         "{standard_error}"
     );
     let listed = call_a_tool_over_the_local_api(
@@ -409,10 +409,10 @@ fn a_runtime_started_closing_every_project_loads_none_an_earlier_run_left_open()
     for record in [&front, &back] {
         assert!(
             machine_root
-                .current_stream_record_of(&record.stream_id)
+                .current_stream_record_of(&record.project_id)
                 .is_some_and(|record| record.closed),
             "the record of `{}` is closed",
-            record.stream_id
+            record.project_id
         );
     }
     runtime.interrupt_and_expect_a_clean_exit();
@@ -423,8 +423,8 @@ fn a_runtime_started_closing_every_project_loads_none_an_earlier_run_left_open()
     let standard_error = second_runtime.standard_error();
     assert!(
         standard_error.contains(&format!(
-            "the stream `{}` is closed with its project, so it is not re-loaded",
-            front.stream_id
+            "the project `{}` is closed with its project, so it is not re-loaded",
+            front.project_id
         )),
         "{standard_error}"
     );
@@ -439,7 +439,7 @@ fn a_projects_run_log_is_kept_under_its_tatolab_folder_and_no_streamlib_folder_i
     let machine_root = TatolabTestMachineRoot::new();
     let front = a_stream_record(
         "front",
-        a_native_only_stream_graph("front"),
+        a_native_comp_graph(),
         &machine_root.project_directory(),
         &an_executable_standing_in_for_the_interpreter(),
         false,
@@ -476,7 +476,7 @@ fn a_projects_run_log_is_kept_under_its_tatolab_folder_and_no_streamlib_folder_i
     assert!(
         logged_records
             .iter()
-            .any(|record| record["project_id"] == front.stream_id.as_str()),
+            .any(|record| record["project_id"] == front.project_id.as_str()),
         "{logged}"
     );
     assert!(
@@ -499,19 +499,19 @@ fn a_streams_record_round_trips_through_a_restart_until_it_is_removed() {
     let stream_records = machine_root.stream_records();
     let parked = a_stream_record(
         "parked",
-        a_native_only_stream_graph("parked"),
+        a_native_comp_graph(),
         &machine_root.project_directory(),
         &an_executable_standing_in_for_the_interpreter(),
         true,
     );
     stream_records.write(&parked).unwrap();
-    let parked_stream_id = parked.stream_id;
-    let record_path = stream_records.record_path_of(&parked_stream_id).unwrap();
+    let parked_project_id = parked.project_id;
+    let record_path = stream_records.record_path_of(&parked_project_id).unwrap();
     assert_eq!(
         record_path,
         machine_root
             .streams_directory()
-            .join(format!("{parked_stream_id}.json"))
+            .join(format!("{parked_project_id}.json"))
     );
 
     let mut first_runtime = SpawnedTatolabd::spawn_and_wait_until_serving(
@@ -526,7 +526,7 @@ fn a_streams_record_round_trips_through_a_restart_until_it_is_removed() {
 
     assert_eq!(the_mode_of(&record_path), 0o600);
     let recorded = machine_root
-        .current_stream_record_of(&parked_stream_id)
+        .current_stream_record_of(&parked_project_id)
         .expect("the record stays");
     assert!(recorded.closed);
 
@@ -560,7 +560,7 @@ fn a_streams_record_round_trips_through_a_restart_until_it_is_removed() {
 
     assert_eq!(
         listed["projects"][0]["project_id"],
-        parked_stream_id.as_str(),
+        parked_project_id.as_str(),
         "{listed}"
     );
     assert_eq!(listed["projects"][0]["state"], "closed", "{listed}");

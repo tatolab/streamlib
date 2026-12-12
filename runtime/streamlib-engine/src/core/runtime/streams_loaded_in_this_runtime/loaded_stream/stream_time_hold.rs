@@ -48,8 +48,8 @@ impl LoadedStreamInThisRuntime {
         }
         if was_held != held {
             tracing::info!(
-                "the stream `{}`'s time is {}",
-                self.stream_id(),
+                "the project `{}`'s time is {}",
+                self.project_id(),
                 if held {
                     "held while its nodes keep running"
                 } else {

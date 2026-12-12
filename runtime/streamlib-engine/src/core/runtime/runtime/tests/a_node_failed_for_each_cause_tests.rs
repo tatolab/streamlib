@@ -469,7 +469,7 @@ fn a_node_refused_at_setup_or_failed_once_it_runs_lists_its_stream_running_and_d
         let listed = runner
             .list_open_projects()
             .into_iter()
-            .find(|listed| listed.stream_id == stream.stream_id())
+            .find(|listed| listed.project_id == stream.project_id())
             .expect("the stream is listed");
         runner.shut_down().expect("the engine shuts down");
 

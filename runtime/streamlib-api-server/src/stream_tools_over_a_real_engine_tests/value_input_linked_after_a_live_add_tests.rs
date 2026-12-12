@@ -108,7 +108,7 @@ async fn a_value_input_of_a_node_added_while_playing_takes_a_link_made_later() {
     let project = a_project_whose_main_stream_holds_a_level_writer();
     engine.playing(&project).await;
     let stream = project.stream_asset_of("main");
-    let stream_id = project.stream_id_of("main");
+    let project_id = project.project_id_of("main");
 
     transact_by_alice(
         &engine,
@@ -119,7 +119,7 @@ async fn a_value_input_of_a_node_added_while_playing_takes_a_link_made_later() {
     )
     .await
     .expect("the reader is added while the stream plays");
-    let live = engine.the_live_graph_of(&stream_id);
+    let live = engine.the_live_graph_of(&project_id);
     let (writer, reader) = (
         the_node_named(&live, "writer")["id"].clone(),
         the_node_named(&live, "reader")["id"].clone(),
@@ -136,14 +136,14 @@ async fn a_value_input_of_a_node_added_while_playing_takes_a_link_made_later() {
 
     let gave_up_at = Instant::now() + ARRIVES_WITHIN;
     while !LEVELS_READ.lock().contains(&THE_LEVEL_WRITTEN) {
-        let links = engine.the_live_graph_of(&stream_id)["links"].clone();
+        let links = engine.the_live_graph_of(&project_id)["links"].clone();
         assert!(
             Instant::now() < gave_up_at,
             "the reader read no {THE_LEVEL_WRITTEN}; the links are {links}"
         );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    let links = engine.the_live_graph_of(&stream_id)["links"].clone();
+    let links = engine.the_live_graph_of(&project_id)["links"].clone();
     let states: Vec<&Value> = links
         .as_array()
         .expect("the graph lists its links")

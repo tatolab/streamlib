@@ -66,7 +66,7 @@ async fn an_imported_stream_placed_as_a_fragment_follows_its_folder_through_an_u
         .expect("the arm's shoulder holds a UUID")
         .to_owned();
     let cell = a_project_whose_main_stream_holds_one_source();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&cell, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&cell, "main");
     let stream_asset = cell.stream_asset_of("main");
     let arm_stream = arm.stream_asset_of("main").to_string();
     let call = |tool_name: &'static str, arguments: Value| {
@@ -110,7 +110,7 @@ async fn an_imported_stream_placed_as_a_fragment_follows_its_folder_through_an_u
         "{stored}"
     );
     assert!(stored.get("fragment").is_none(), "{stored}");
-    let live = the_node_named(&engine.the_live_graph_of(&stream_id), "arm");
+    let live = the_node_named(&engine.the_live_graph_of(&project_id), "arm");
     assert_eq!(
         the_node_names_a_fragment_places(&live),
         ["source", "shoulder"]
@@ -175,7 +175,7 @@ async fn an_imported_stream_placed_as_a_fragment_follows_its_folder_through_an_u
     assert!(waiting.get("commit").is_none(), "{waiting}");
     assert_eq!(
         the_node_names_a_fragment_places(&the_node_named(
-            &engine.the_live_graph_of(&stream_id),
+            &engine.the_live_graph_of(&project_id),
             "arm"
         )),
         ["source", "shoulder"]
@@ -192,7 +192,7 @@ async fn an_imported_stream_placed_as_a_fragment_follows_its_folder_through_an_u
     assert!(!import_folder.join("notes.txt").exists());
     assert_eq!(
         the_node_names_a_fragment_places(&the_node_named(
-            &engine.the_live_graph_of(&stream_id),
+            &engine.the_live_graph_of(&project_id),
             "arm"
         )),
         ["source", "shoulder", "elbow"]
@@ -211,14 +211,14 @@ async fn an_imported_stream_placed_as_a_fragment_follows_its_folder_through_an_u
     .expect("the update is undone");
     assert_eq!(
         the_node_names_a_fragment_places(&the_node_named(
-            &engine.the_live_graph_of(&stream_id),
+            &engine.the_live_graph_of(&project_id),
             "arm"
         )),
         ["source", "shoulder"]
     );
     let restarted = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
-    let reloaded_stream_id = restarted.a_stream_loaded_from_its_graph_document(&cell, "main");
-    let reloaded = the_node_named(&restarted.the_live_graph_of(&reloaded_stream_id), "arm");
+    let reloaded_project_id = restarted.a_stream_loaded_from_its_graph_document(&cell, "main");
+    let reloaded = the_node_named(&restarted.the_live_graph_of(&reloaded_project_id), "arm");
     assert_eq!(
         the_node_names_a_fragment_places(&reloaded),
         ["source", "shoulder"]

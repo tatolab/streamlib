@@ -337,7 +337,7 @@ impl Drop for ProjectLogRoute {
 pub struct ProjectLogRouteEntry {
     route: Arc<ProjectLogRoute>,
     runtime_id: String,
-    emitting_stream_id: Option<String>,
+    emitting_project_id: Option<String>,
     emitting_action_id: Option<String>,
     /// The stream a thread carrying this entry works for, so a crash on it is
     /// pinned on the stream.
@@ -354,26 +354,26 @@ impl std::fmt::Debug for ProjectLogRouteEntry {
         f.debug_struct("ProjectLogRouteEntry")
             .field("route", &self.route)
             .field("runtime_id", &self.runtime_id)
-            .field("emitting_stream_id", &self.emitting_stream_id)
+            .field("emitting_project_id", &self.emitting_project_id)
             .field("emitting_action_id", &self.emitting_action_id)
             .finish()
     }
 }
 
 impl ProjectLogRouteEntry {
-    /// The entry the stream `stream_id` of the runtime `runtime_id` emits
+    /// The entry the stream `project_id` of the runtime `runtime_id` emits
     /// through into its project's log, for the project action `action_id`
     /// that loaded it, when one did.
     pub fn for_a_stream_of_the_project_in(
         project_directory: &Path,
         runtime_id: &str,
-        stream_id: &str,
+        project_id: &str,
         action_id: Option<&str>,
     ) -> Arc<Self> {
         Self::through(
             ProjectLogRoute::of_the_project_in(project_directory),
             runtime_id,
-            Some(stream_id),
+            Some(project_id),
             action_id,
         )
     }
@@ -405,17 +405,17 @@ impl ProjectLogRouteEntry {
     fn through(
         route: Arc<ProjectLogRoute>,
         runtime_id: &str,
-        emitting_stream_id: Option<&str>,
+        emitting_project_id: Option<&str>,
         emitting_action_id: Option<&str>,
     ) -> Arc<Self> {
         Arc::new(Self {
             route,
             runtime_id: runtime_id.to_string(),
-            stream_a_thread_carrying_it_works_for: match emitting_stream_id {
-                Some(stream_id) => StreamThisThreadWorksFor::of_the_stream_id(stream_id),
+            stream_a_thread_carrying_it_works_for: match emitting_project_id {
+                Some(project_id) => StreamThisThreadWorksFor::of_the_project_id(project_id),
                 None => StreamThisThreadWorksFor::NONE,
             },
-            emitting_stream_id: emitting_stream_id.map(str::to_string),
+            emitting_project_id: emitting_project_id.map(str::to_string),
             emitting_action_id: emitting_action_id.map(str::to_string),
             records_dropped_from_a_full_queue: AtomicU64::new(0),
             helper_pipe_readers_still_reading: Mutex::new(0),
@@ -435,8 +435,8 @@ impl ProjectLogRouteEntry {
 
     /// The emitting stream's id; `None` for a load's own records and the
     /// runtime's own log.
-    pub fn stream_id(&self) -> Option<&str> {
-        self.emitting_stream_id.as_deref()
+    pub fn project_id(&self) -> Option<&str> {
+        self.emitting_project_id.as_deref()
     }
 
     /// The id of the project action the emitter's records belong to; `None`
@@ -506,9 +506,9 @@ impl ProjectLogRouteEntry {
 
     /// What this entry writes, as a warning names it.
     fn what_this_entry_writes(&self) -> String {
-        match &self.emitting_stream_id {
-            Some(stream_id) => format!(
-                "the stream `{stream_id}`'s part of the log of {}",
+        match &self.emitting_project_id {
+            Some(project_id) => format!(
+                "the project `{project_id}`'s part of the log of {}",
                 self.route.what_this_log_holds()
             ),
             None => format!("the log of {}", self.route.what_this_log_holds()),
@@ -747,9 +747,9 @@ mod tests {
 
         // A project is keyed by its resolved directory; macOS's temporary directory is under a symlink.
         let first_project_directory = std::fs::canonicalize(first_project.path()).unwrap();
-        assert_eq!(camera.stream_id(), Some("camera"));
+        assert_eq!(camera.project_id(), Some("camera"));
         assert_eq!(camera.action_id(), Some("R-test-1"));
-        assert_eq!(the_load.stream_id(), None);
+        assert_eq!(the_load.project_id(), None);
         assert_eq!(
             spelled_otherwise.route().project_directory(),
             Some(first_project_directory.as_path()),

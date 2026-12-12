@@ -65,7 +65,7 @@ fn a_projects_streams_keep_their_listed_state_while_its_venv_is_made_current() {
             .into_iter()
             .map(|listing| {
                 (
-                    listing.stream_id,
+                    listing.project_id,
                     listing.state,
                     listing.failed_because,
                     listing.project_action_under_way,
@@ -199,17 +199,17 @@ fn a_run_whose_venv_uv_cannot_make_holds_each_stream_from_its_document_failed_in
         !project.path().join(".venv").exists(),
         "the half-made venv was left"
     );
-    let held = runner.loaded_stream_of_the_id(&stream.stream_id).unwrap();
+    let held = runner.loaded_stream_of_the_id(&stream.project_id).unwrap();
     assert!(held.is_held_from_its_document() && held.runtime_context.lock().is_none());
     let listed = runner
         .list_open_projects()
         .into_iter()
-        .find(|listed| listed.stream_id == stream.stream_id)
+        .find(|listed| listed.project_id == stream.project_id)
         .unwrap();
     assert_eq!(listed.state, OpenProjectListingState::Failed);
     assert_eq!(listed.failed_because.as_deref(), Some(failed_because));
     assert_eq!(
-        the_record_of(state_directory.path(), &stream.stream_id).failed_because,
+        the_record_of(state_directory.path(), &stream.project_id).failed_because,
         Some(failed_because.to_string())
     );
 }
@@ -236,7 +236,7 @@ fn a_stream_naming_python_node_types_whose_venv_uv_cannot_make_is_listed_failed_
     let listed = runner
         .list_open_projects()
         .into_iter()
-        .find(|listed| listed.stream_id == stream.stream_id)
+        .find(|listed| listed.project_id == stream.project_id)
         .unwrap();
     assert_eq!(listed.state, OpenProjectListingState::Failed);
     assert_eq!(listed.failed_because.as_deref(), Some(failed_because));
@@ -296,7 +296,7 @@ fn a_run_whose_venv_uv_cannot_make_unloads_and_fails_every_record_of_the_project
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     runner
         .load_the_project_off_its_queue(project.run_request())
         .unwrap();
@@ -310,7 +310,7 @@ fn a_run_whose_venv_uv_cannot_make_unloads_and_fails_every_record_of_the_project
         .unwrap();
 
     let (stream, failed_because) = the_one_failed_stream_of(&run);
-    assert_eq!(stream.stream_id, camera);
+    assert_eq!(stream.project_id, camera);
     assert!(
         failed_because.contains(UV_RESOLUTION_FAILURE),
         "{failed_because}"
@@ -341,7 +341,7 @@ fn a_run_on_a_runtime_given_no_uv_holds_each_stream_failed_saying_the_unit_carri
     assert_eq!(stream.stream_location, project.location_of("camera"));
     assert!(
         runner
-            .loaded_stream_of_the_id(&stream.stream_id)
+            .loaded_stream_of_the_id(&stream.project_id)
             .unwrap()
             .is_held_from_its_document()
     );
@@ -400,7 +400,7 @@ fn a_from_scratch_reload_makes_the_venv_again_and_records_the_project_updated_wi
         .expect("an open of a project is queued");
     the_project_action_once_finished(&runner, &opened.action_id);
     assert_eq!(stub_uv.runs(), ["sync"]);
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     let stream_the_open_loaded = runner.loaded_stream_of_the_id(&camera).unwrap();
     let updated_with_before = the_runtime_version_last_updated_with(&project);
     let marker_in_the_venv_the_open_made = project.path().join(".venv").join("made-by-the-open");

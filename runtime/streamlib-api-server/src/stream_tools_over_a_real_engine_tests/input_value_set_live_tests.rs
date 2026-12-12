@@ -62,10 +62,10 @@ async fn a_started_stream_holding_a_mixer(
     crate::control_json_rpc_adapter::tests::ControlServedWithAnMcpClient,
 ) {
     let project = a_project_whose_main_stream_holds_a_mixer();
-    let (stream_id, served) = engine
+    let (project_id, served) = engine
         .the_stream_main_of_the_project_started_and_served(&project)
         .await;
-    (project, stream_id, served)
+    (project, project_id, served)
 }
 
 /// Send [`LIVE_SETS_SENT`] live values of `gain` to the mixer of `stream_asset`, one each
@@ -103,12 +103,12 @@ async fn send_live_gains_at_sixty_a_second(
 #[tokio::test(flavor = "multi_thread")]
 async fn six_hundred_live_sets_render_no_graph_start_no_compile_and_change_no_graph() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
-    let (project, stream_id, served) = a_started_stream_holding_a_mixer(&engine).await;
+    let (project, project_id, served) = a_started_stream_holding_a_mixer(&engine).await;
     let stream_asset = project.stream_asset_of("main");
     let saved_before = project.the_graph_document_of("main");
     let loaded_stream = engine
         .operations_on_the_loaded_streams()
-        .loaded_stream_identity_of_the_stream_a_call_names(&stream_id)
+        .loaded_project_identity_of_the_stream_a_call_names(&project_id)
         .expect("the stream is loaded");
     let counted = Arc::new(Mutex::new(EventsOfOneStreamCounted::default()));
     PUBSUB
@@ -118,7 +118,7 @@ async fn six_hundred_live_sets_render_no_graph_start_no_compile_and_change_no_gr
         )
         .expect("the stream's topic is subscribed");
     let pins_before =
-        the_node_named(&engine.the_live_graph_of(&stream_id), "mixer")["pins"].clone();
+        the_node_named(&engine.the_live_graph_of(&project_id), "mixer")["pins"].clone();
     let graph_renders_before = graph_renders_of(&loaded_stream);
     let commits_begun_before = commits_begun_of(&loaded_stream);
 
@@ -143,7 +143,7 @@ async fn six_hundred_live_sets_render_no_graph_start_no_compile_and_change_no_gr
         assert_eq!(counted.input_value_changes, u64::from(LIVE_SETS_SENT));
     }
     assert_eq!(project.the_graph_document_of("main"), saved_before);
-    let mixer = the_node_named(&engine.the_live_graph_of(&stream_id), "mixer");
+    let mixer = the_node_named(&engine.the_live_graph_of(&project_id), "mixer");
     let gain = the_input_named(&mixer, "gain");
     assert_eq!(gain["value"], json!(last_gain), "{gain}");
     assert_eq!(gain["value_comes_from"], "live", "{gain}");
@@ -169,7 +169,7 @@ async fn six_hundred_live_sets_render_no_graph_start_no_compile_and_change_no_gr
         "{committed}"
     );
     let gain = the_input_named(
-        &the_node_named(&engine.the_live_graph_of(&stream_id), "mixer"),
+        &the_node_named(&engine.the_live_graph_of(&project_id), "mixer"),
         "gain",
     );
     assert_eq!(gain["value"], json!(0.125), "{gain}");
@@ -210,7 +210,7 @@ async fn every_message_until(
 #[tokio::test(flavor = "multi_thread")]
 async fn a_subscribed_follower_is_sent_each_input_at_most_once_in_33_ms_and_another_edited() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
-    let (project, stream_id, served) = a_started_stream_holding_a_mixer(&engine).await;
+    let (project, project_id, served) = a_started_stream_holding_a_mixer(&engine).await;
     let stream_asset = project.stream_asset_of("main");
 
     let mut follower = served.control_websocket().await;
@@ -220,11 +220,11 @@ async fn a_subscribed_follower_is_sent_each_input_at_most_once_in_33_ms_and_anot
     ] {
         follower
             .send(json!({ "jsonrpc": "2.0", "id": id, "method": method,
-                          "params": { "projects": [stream_id] } }))
+                          "params": { "projects": [project_id] } }))
             .await;
         assert_eq!(
             the_next_answer_but_its_notifications(&mut follower).await["result"]["projects"],
-            json!([stream_id]),
+            json!([project_id]),
             "{method}"
         );
     }
@@ -232,12 +232,12 @@ async fn a_subscribed_follower_is_sent_each_input_at_most_once_in_33_ms_and_anot
     graph_follower
         .send(
             json!({ "jsonrpc": "2.0", "id": 1, "method": "subscribe_graph_changes",
-                      "params": { "projects": [stream_id] } }),
+                      "params": { "projects": [project_id] } }),
         )
         .await;
     assert_eq!(
         the_next_answer_but_its_notifications(&mut graph_follower).await["result"]["projects"],
-        json!([stream_id])
+        json!([project_id])
     );
 
     let sent_from = Instant::now();
@@ -280,7 +280,7 @@ async fn a_subscribed_follower_is_sent_each_input_at_most_once_in_33_ms_and_anot
     let (_, last_change) = input_value_changes.last().expect("one change was sent");
     assert_eq!(
         last_change,
-        &json!({ "project_id": stream_id, "node": MIXER_NODE_UUID, "input": "gain",
+        &json!({ "project_id": project_id, "node": MIXER_NODE_UUID, "input": "gain",
                  "value": last_gain, "value_comes_from": "live" })
     );
 
@@ -305,18 +305,18 @@ async fn a_subscribed_follower_is_sent_each_input_at_most_once_in_33_ms_and_anot
 #[tokio::test(flavor = "multi_thread")]
 async fn live_sets_sent_at_once_end_on_the_last_one_made() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
-    let (project, stream_id, served) = a_started_stream_holding_a_mixer(&engine).await;
+    let (project, project_id, served) = a_started_stream_holding_a_mixer(&engine).await;
     let stream_asset = project.stream_asset_of("main");
     let mut connection = served.control_websocket().await;
     connection
         .send(
             json!({ "jsonrpc": "2.0", "id": 0, "method": "subscribe_input_value_changes",
-                      "params": { "projects": [stream_id] } }),
+                      "params": { "projects": [project_id] } }),
         )
         .await;
     assert_eq!(
         the_next_answer_but_its_notifications(&mut connection).await["result"]["projects"],
-        json!([stream_id])
+        json!([project_id])
     );
 
     const SETS_SENT_AT_ONCE: u32 = 200;
@@ -355,7 +355,7 @@ async fn live_sets_sent_at_once_end_on_the_last_one_made() {
         .find(|message| message["method"] == "input_value_changed")
         .expect("a change was sent");
     let gain = the_input_named(
-        &the_node_named(&engine.the_live_graph_of(&stream_id), "mixer"),
+        &the_node_named(&engine.the_live_graph_of(&project_id), "mixer"),
         "gain",
     );
     assert_eq!(gain["value_comes_from"], "live", "{gain}");
@@ -371,14 +371,14 @@ async fn live_sets_sent_at_once_end_on_the_last_one_made() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refused_live_set_sets_nothing_and_a_mixed_live_transaction_is_staged() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
-    let (project, stream_id, _served) = a_started_stream_holding_a_mixer(&engine).await;
+    let (project, project_id, _served) = a_started_stream_holding_a_mixer(&engine).await;
     let stream_asset = project.stream_asset_of("main");
     let loaded_stream = engine
         .operations_on_the_loaded_streams()
-        .loaded_stream_identity_of_the_stream_a_call_names(&stream_id)
+        .loaded_project_identity_of_the_stream_a_call_names(&project_id)
         .expect("the stream is loaded");
     let gain_before = the_input_named(
-        &the_node_named(&engine.the_live_graph_of(&stream_id), "mixer"),
+        &the_node_named(&engine.the_live_graph_of(&project_id), "mixer"),
         "gain",
     );
 
@@ -402,7 +402,7 @@ async fn a_refused_live_set_sets_nothing_and_a_mixed_live_transaction_is_staged(
     );
     assert_eq!(
         the_input_named(
-            &the_node_named(&engine.the_live_graph_of(&stream_id), "mixer"),
+            &the_node_named(&engine.the_live_graph_of(&project_id), "mixer"),
             "gain"
         ),
         gain_before
@@ -427,7 +427,7 @@ async fn a_refused_live_set_sets_nothing_and_a_mixed_live_transaction_is_staged(
         "a mixed live transaction takes the staged path, which renders the graph"
     );
     let gain = the_input_named(
-        &the_node_named(&engine.the_live_graph_of(&stream_id), "mixer-renamed"),
+        &the_node_named(&engine.the_live_graph_of(&project_id), "mixer-renamed"),
         "gain",
     );
     assert_eq!(gain["value"], json!(0.4), "{gain}");

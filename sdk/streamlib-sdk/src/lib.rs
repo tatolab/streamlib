@@ -52,7 +52,7 @@ pub mod sdk {
 
     pub mod app;
 
-    pub use app::{AddedNode, App, AppPortEndpoint, THE_STREAM_ID_AN_APP_LOADS};
+    pub use app::{AddedNode, App, AppPortEndpoint, THE_PROJECT_ID_AN_APP_LOADS};
 
     pub use streamlib_engine::sdk::nodes;
 

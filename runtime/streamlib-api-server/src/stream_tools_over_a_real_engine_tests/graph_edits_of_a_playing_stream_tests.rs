@@ -153,7 +153,7 @@ async fn a_transaction_swapping_the_source_of_a_windowed_port_on_a_playing_strea
         .expect("the swap leaves one link into the port");
 
     assert_eq!(
-        links_by_node_name_in(&engine.the_live_graph_of(&project.stream_id_of("main"))),
+        links_by_node_name_in(&engine.the_live_graph_of(&project.project_id_of("main"))),
         ["two/audio -> windowed/audio"]
     );
 }
@@ -176,7 +176,7 @@ async fn a_transaction_whose_commit_fails_after_a_removal_puts_the_node_back() {
         &[("source", "plain")],
     );
     engine.playing(&project).await;
-    let stream_id = project.stream_id_of("main");
+    let project_id = project.project_id_of("main");
     let document_before = project.the_graph_document_of("main");
 
     let refused = engine
@@ -196,11 +196,11 @@ async fn a_transaction_whose_commit_fails_after_a_removal_puts_the_node_back() {
 
     assert!(format!("{refused:?}").contains("bags deep"), "{refused:?}");
     assert_eq!(
-        sorted_node_names_in(&engine.the_live_graph_of(&stream_id)),
+        sorted_node_names_in(&engine.the_live_graph_of(&project_id)),
         ["idle", "plain", "source", "windowed"]
     );
     assert_eq!(
-        links_by_node_name_in(&engine.the_live_graph_of(&stream_id)),
+        links_by_node_name_in(&engine.the_live_graph_of(&project_id)),
         ["source/audio -> plain/audio"]
     );
     assert_eq!(project.the_graph_document_of("main"), document_before);

@@ -125,10 +125,10 @@ class DeviceStreamOnAMac:
 
     def __init__(self, tatolabd: TatolabdUnderTest) -> None:
         self.tatolabd = tatolabd
-        self.stream_id = tatolabd.await_the_latest_stream_loaded()
+        self.project_id = tatolabd.await_the_latest_stream_loaded()
         self.local_api = tatolabd.local_api_client()
         graph = self.local_api.await_every_node_running(
-            project=self.stream_id, timeout=EVERY_NODE_RUNNING_TIMEOUT_SECONDS
+            project=self.project_id, timeout=EVERY_NODE_RUNNING_TIMEOUT_SECONDS
         )
         self.node_id_by_name = {node["name"]: node["id"] for node in graph["nodes"]}
         self.device_node_names = [
@@ -158,7 +158,7 @@ class DeviceStreamOnAMac:
                 "operations": [
                     {
                         "operation": "set_node_input_value",
-                        "comp": self.local_api.the_comp_placed_alone(self.stream_id),
+                        "comp": self.local_api.the_comp_placed_alone(self.project_id),
                         "node": self.node_id_by_name[node_name],
                         "input": "device_id",
                         "value": device_id,
@@ -177,7 +177,7 @@ class DeviceStreamOnAMac:
         )
 
     def assert_missing_while_the_runtime_retries(self, node_name: str) -> None:
-        assert_missing_while_the_runtime_retries(self.local_api, self.stream_id, node_name)
+        assert_missing_while_the_runtime_retries(self.local_api, self.project_id, node_name)
 
     def await_healthy(self) -> "dict[str, Any]":
         """The stream's condition once it is healthy, or as it last stood past the timeout: a node
@@ -187,7 +187,7 @@ class DeviceStreamOnAMac:
             (listed,) = [
                 listed
                 for listed in self.local_api.list_open_projects()
-                if listed["project_id"] == self.stream_id
+                if listed["project_id"] == self.project_id
             ]
             if listed["condition"]["health"] == "healthy" or time.monotonic() >= deadline:
                 return listed["condition"]
@@ -199,7 +199,7 @@ class DeviceStreamOnAMac:
         condition = self.await_healthy()
         assert condition["health"] == "healthy", condition
         assert condition["diagnostics"] == [], condition
-        for node in self.local_api.graph(project=self.stream_id)["nodes"]:
+        for node in self.local_api.graph(project=self.project_id)["nodes"]:
             components = node["components"]
             assert components["state"] == "Running", (node["name"], components)
             assert components["helper_process_restarts"]["restart_count"] == 0, (
@@ -240,13 +240,13 @@ def start_a_device_stream_on_a_mac(
 
 def assert_missing_while_the_runtime_retries(
     local_api: Any,
-    stream_id: str,
+    project_id: str,
     node_name: str,
     timeout: float = EVERY_NODE_RUNNING_TIMEOUT_SECONDS,
 ) -> "dict[str, Any]":
     """The node shows its device missing, and that the runtime opens it again on its own."""
     missing = local_api.await_the_diagnostic_of_a_node(
-        project=stream_id, node_name=node_name, kind="device_missing", timeout=timeout
+        project=project_id, node_name=node_name, kind="device_missing", timeout=timeout
     )
     assert missing["recovery"] == "wait_while_the_runtime_retries", missing
     return missing
@@ -413,7 +413,7 @@ def test_the_default_input_moving_across_a_microphone_switch_fails_no_node(
     device_stream.assert_healthy_with_no_node_restarted_but(MICROPHONE_NODE_NAME)
 
 
-def plug_the_replugged_camera_in(local_api: Any, stream_id: str) -> None:
+def plug_the_replugged_camera_in(local_api: Any, project_id: str) -> None:
     """Add a test pattern feeding a `VirtualCameraSink` named for the replugged camera to the
     running stream, so Tato Studio Camera adds that camera, as a USB camera plugged in."""
     local_api.call_tool(
@@ -423,7 +423,7 @@ def plug_the_replugged_camera_in(local_api: Any, stream_id: str) -> None:
             "operations": [
                 {
                     "operation": "add_node",
-                    "comp": local_api.the_comp_placed_alone(stream_id),
+                    "comp": local_api.the_comp_placed_alone(project_id),
                     "type": "tatolab.testpattern:TestPatternSource",
                     "name": "pattern",
                     "as": "pattern",
@@ -431,7 +431,7 @@ def plug_the_replugged_camera_in(local_api: Any, stream_id: str) -> None:
                 *(
                     {
                         "operation": "set_node_input_value",
-                        "comp": local_api.the_comp_placed_alone(stream_id),
+                        "comp": local_api.the_comp_placed_alone(project_id),
                         "node": "pattern",
                         "input": input_name,
                         "value": value,
@@ -440,21 +440,21 @@ def plug_the_replugged_camera_in(local_api: Any, stream_id: str) -> None:
                 ),
                 {
                     "operation": "add_node",
-                    "comp": local_api.the_comp_placed_alone(stream_id),
+                    "comp": local_api.the_comp_placed_alone(project_id),
                     "type": "tatolab.virtualcamera:VirtualCameraSink",
                     "name": "replugged_camera",
                     "as": "replugged_camera",
                 },
                 {
                     "operation": "set_node_input_value",
-                    "comp": local_api.the_comp_placed_alone(stream_id),
+                    "comp": local_api.the_comp_placed_alone(project_id),
                     "node": "replugged_camera",
                     "input": "name",
                     "value": REPLUGGED_CAMERA_NAME,
                 },
                 {
                     "operation": "connect",
-                    "comp": local_api.the_comp_placed_alone(stream_id),
+                    "comp": local_api.the_comp_placed_alone(project_id),
                     "source": {"node": "pattern", "port": "video"},
                     "target": {"node": "replugged_camera", "port": "video"},
                 },
@@ -475,14 +475,14 @@ def test_a_camera_node_that_failed_with_its_camera_unplugged_runs_once_it_is_plu
     that appears after its first look, and stays missing; one the runtime never opens again stays
     failed."""
     tatolabd = start_tatolabd_running_stream(a_camera_naming_the_replugged_camera)
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     local_api = tatolabd.local_api_client()
     listed = local_api.call_tool("list_video_capture_devices", {})
     assert REPLUGGED_CAMERA_DEVICE_ID not in [device["id"] for device in listed["devices"]], (
         f"{REPLUGGED_CAMERA_NAME} is already plugged in: {listed}"
     )
     missing = local_api.await_the_diagnostic_of_a_node(
-        project=stream_id,
+        project=project_id,
         node_name=CAMERA_NODE_NAME,
         kind="device_missing",
         timeout=EVERY_NODE_RUNNING_TIMEOUT_SECONDS,
@@ -490,7 +490,7 @@ def test_a_camera_node_that_failed_with_its_camera_unplugged_runs_once_it_is_plu
     assert REPLUGGED_CAMERA_DEVICE_ID in missing["words"], missing
     assert missing["recovery"] == "wait_while_the_runtime_retries", missing
 
-    plug_the_replugged_camera_in(local_api, stream_id)
+    plug_the_replugged_camera_in(local_api, project_id)
     tatolabd.await_stderr_containing("VirtualCameraSink: camera created")
     opened = tatolabd.await_stderr_containing(
         DEVICE_OPENED_LINE_BY_NODE_NAME[CAMERA_NODE_NAME],
@@ -506,10 +506,10 @@ def test_a_camera_node_that_failed_with_its_camera_unplugged_runs_once_it_is_plu
         VIDEO_FRAMES_READ_MARKER, timeout=FRAMES_ARRIVING_TIMEOUT_SECONDS
     )
     graph = local_api.await_every_node_running(
-        project=stream_id, timeout=EVERY_NODE_RUNNING_TIMEOUT_SECONDS
+        project=project_id, timeout=EVERY_NODE_RUNNING_TIMEOUT_SECONDS
     )
     (listed_stream,) = [
-        listed for listed in local_api.list_open_projects() if listed["project_id"] == stream_id
+        listed for listed in local_api.list_open_projects() if listed["project_id"] == project_id
     ]
     assert listed_stream["condition"]["diagnostics"] == [], listed_stream["condition"]
     (camera,) = [node for node in graph["nodes"] if node["name"] == CAMERA_NODE_NAME]
@@ -518,16 +518,16 @@ def test_a_camera_node_that_failed_with_its_camera_unplugged_runs_once_it_is_plu
     tatolabd.await_clean_exit()
 
 
-def pull_the_replugged_camera_out(local_api: Any, stream_id: str) -> None:
+def pull_the_replugged_camera_out(local_api: Any, project_id: str) -> None:
     """Remove the `VirtualCameraSink` named for the replugged camera and its test pattern from the
     running stream, so Tato Studio Camera removes that camera, as a USB camera pulled out."""
     node_id_by_name = {
-        node["name"]: node["id"] for node in local_api.graph(project=stream_id)["nodes"]
+        node["name"]: node["id"] for node in local_api.graph(project=project_id)["nodes"]
     }
     for node_name in ("replugged_camera", "pattern"):
         local_api.call_tool(
             "remove_node",
-            {"comp": local_api.the_comp_placed_alone(stream_id), "node": node_id_by_name[node_name], "mode": "live"},
+            {"comp": local_api.the_comp_placed_alone(project_id), "node": node_id_by_name[node_name], "mode": "live"},
         )
 
 
@@ -542,9 +542,9 @@ def test_a_running_camera_pulled_out_shows_it_missing_and_runs_again_once_plugge
     Mental-revert: a capture that only logs its camera going stays on a session that delivers
     nothing, and the node stays running with no diagnostic and is never opened again."""
     tatolabd = start_tatolabd_running_stream(a_camera_naming_the_replugged_camera)
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     local_api = tatolabd.local_api_client()
-    plug_the_replugged_camera_in(local_api, stream_id)
+    plug_the_replugged_camera_in(local_api, project_id)
     tatolabd.await_stderr_containing(
         f"({REPLUGGED_CAMERA_DEVICE_ID}) opened in ",
         timeout=REPLUGGED_DEVICE_OPENED_TIMEOUT_SECONDS,
@@ -553,11 +553,11 @@ def test_a_running_camera_pulled_out_shows_it_missing_and_runs_again_once_plugge
         VIDEO_FRAMES_READ_MARKER, timeout=FRAMES_ARRIVING_TIMEOUT_SECONDS
     )
 
-    pull_the_replugged_camera_out(local_api, stream_id)
+    pull_the_replugged_camera_out(local_api, project_id)
     assert_missing_while_the_runtime_retries(
-        local_api, stream_id, CAMERA_NODE_NAME, timeout=CAMERA_PULLED_OUT_NOTICED_TIMEOUT_SECONDS
+        local_api, project_id, CAMERA_NODE_NAME, timeout=CAMERA_PULLED_OUT_NOTICED_TIMEOUT_SECONDS
     )
-    plug_the_replugged_camera_in(local_api, stream_id)
+    plug_the_replugged_camera_in(local_api, project_id)
     tatolabd.await_stderr_containing(
         f"({REPLUGGED_CAMERA_DEVICE_ID}) opened in ",
         occurrence=2,
@@ -569,10 +569,10 @@ def test_a_running_camera_pulled_out_shows_it_missing_and_runs_again_once_plugge
         VIDEO_FRAMES_READ_MARKER, occurrence=reported + 2, timeout=FRAMES_ARRIVING_TIMEOUT_SECONDS
     )
     graph = local_api.await_every_node_running(
-        project=stream_id, timeout=EVERY_NODE_RUNNING_TIMEOUT_SECONDS
+        project=project_id, timeout=EVERY_NODE_RUNNING_TIMEOUT_SECONDS
     )
     (listed_stream,) = [
-        listed for listed in local_api.list_open_projects() if listed["project_id"] == stream_id
+        listed for listed in local_api.list_open_projects() if listed["project_id"] == project_id
     ]
     assert listed_stream["condition"]["diagnostics"] == [], listed_stream["condition"]
     (camera,) = [node for node in graph["nodes"] if node["name"] == CAMERA_NODE_NAME]

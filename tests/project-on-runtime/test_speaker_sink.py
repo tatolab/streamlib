@@ -110,14 +110,14 @@ def test_a_microphone_wired_to_a_speaker_runs_and_plays_what_it_captured(
     disagreement is the case this asserts.
     """
     tatolabd = start_tatolabd_running_stream(microphone_into_a_speaker_and_a_block_counting_probe)
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     local_api = tatolabd.local_api_client()
     local_api.await_every_node_running(
-        project=stream_id, timeout=PLAYBACK_READINESS_TIMEOUT_SECONDS
+        project=project_id, timeout=PLAYBACK_READINESS_TIMEOUT_SECONDS
     )
     # The window the port declared, read back off the live graph.
     rendered = the_speakers_settled_window_contract(
-        local_api.graph(stream_id), SPEAKER_NODE_NAME
+        local_api.graph(project_id), SPEAKER_NODE_NAME
     )
 
     # Blocks really moving on the port the speaker reads, rather than a sleep
@@ -187,9 +187,9 @@ def test_a_device_that_was_named_and_cannot_be_opened_is_refused_as_missing(
     sink's open device, a computed value, fails its build as the device's refusal: the node
     runs no frame, and the stream's condition shows the device missing and names it."""
     tatolabd = start_tatolabd_running_stream(speaker_sink_naming_an_unopenable_device)
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     diagnostic = tatolabd.local_api_client().await_the_diagnostic_of_a_node(
-        project=stream_id,
+        project=project_id,
         node_name=SPEAKER_NODE_NAME,
         kind="device_missing",
         timeout=READINESS_TIMEOUT_SECONDS,

@@ -15,10 +15,30 @@ use streamlib_project_repository::{StreamDocumentsAnEditStaged, the_streams_a_li
 /// drawn, each to the streams it placed before.
 #[derive(Default)]
 pub(super) struct PlacementsReconciledInTheirBatches {
-    graph_put_back_to_of_each_stream_id: BTreeMap<String, Option<Value>>,
+    graph_put_back_to_of_each_project_id: BTreeMap<String, Option<Value>>,
 }
 
 impl StreamGraphTransactionExecutor<'_> {
+    /// The graph document of the stream asset `stream_asset`, whose loaded stream
+    /// `stream_operations` runs, as it stands: the one `project_repository` holds, or, with no
+    /// repository, the one the stream's live graph renders.
+    pub(super) fn the_stream_graph_document_as_it_stands(
+        &self,
+        project_repository: Option<&ProjectRepository>,
+        stream_asset: Uuid,
+        stream_operations: &dyn RuntimeOperations,
+    ) -> Result<StreamGraphDocument, GraphTransactionRefusal> {
+        match project_repository {
+            Some(project_repository) => Ok(project_repository.stream_graph_document(stream_asset)?),
+            None => StreamGraphDocument::from_value(
+                self.async_runtime
+                    .block_on(stream_operations.to_json_async())
+                    .map_err(GraphTransactionRefusal::of_the_whole_transaction)?,
+            )
+            .map_err(GraphTransactionRefusal::of_the_whole_transaction),
+        }
+    }
+
     /// The graph document of the stream at `stream_location`, whose loaded stream
     /// `stream_operations` runs, as it stands: the one `project_repository` holds when the
     /// stream is of its project, or else the one the stream's live graph renders.
@@ -61,7 +81,7 @@ impl StreamGraphTransactionExecutor<'_> {
         }
         loaded
             .into_iter()
-            .filter(|placement| !named.contains(&placement.stream_id))
+            .filter(|placement| !named.contains(&placement.project_id))
             .filter(|placement| {
                 places_one_of_the_streams(
                     &placement.stream_location,
@@ -88,19 +108,22 @@ impl StreamGraphTransactionExecutor<'_> {
         streams: &BTreeMap<String, StreamATransactionEdits>,
         named: &[String],
         taking_their_edits_through_their_staged_graph: &BTreeSet<String>,
-        staged_graph_of_each_stream_not_running: &BTreeMap<Uuid, StreamGraphDocument>,
-        comps_the_running_project_holds_as_staged: &BTreeMap<Uuid, Option<StreamGraphDocument>>,
+        staged: StagedGraphsAPlacementReads<'_>,
         project_repository: &ProjectRepository,
         reconciled: &mut PlacementsReconciledInTheirBatches,
     ) -> Result<(), GraphTransactionRefusal> {
+        let StagedGraphsAPlacementReads {
+            staged_graph_of_each_stream_not_running,
+            comps_the_running_project_holds_as_staged,
+        } = staged;
         let stream_documents_the_edit_changed = the_stream_documents_the_transaction_changes(
             streams,
             staged_graph_of_each_stream_not_running,
             project_repository,
         )?;
-        for (stream_id, stream) in streams {
+        for (project_id, stream) in streams {
             let takes_its_edits_through_its_staged_graph =
-                taking_their_edits_through_their_staged_graph.contains(stream_id);
+                taking_their_edits_through_their_staged_graph.contains(project_id);
             let places_a_changed_stream = || {
                 self.async_runtime
                     .block_on(stream.stream_operations.to_json_async())
@@ -130,7 +153,7 @@ impl StreamGraphTransactionExecutor<'_> {
             // stream or follows one; any other to its live graph as drawn, which holds what only
             // it runs.
             let (graph_document, graph_put_back_to) =
-                if named.contains(stream_id) || takes_its_edits_through_its_staged_graph {
+                if named.contains(project_id) || takes_its_edits_through_its_staged_graph {
                     (
                         Some(stream.staged_graph.to_value()),
                         Some(
@@ -145,11 +168,11 @@ impl StreamGraphTransactionExecutor<'_> {
                 } else {
                     (None, None)
                 };
-            let graph_edit_batch = the_open_batch_of(streams, stream_id)
+            let graph_edit_batch = the_open_batch_of(streams, project_id)
                 .map_err(GraphTransactionRefusal::of_the_whole_transaction)?;
             reconciled
-                .graph_put_back_to_of_each_stream_id
-                .insert(stream_id.clone(), graph_put_back_to);
+                .graph_put_back_to_of_each_project_id
+                .insert(project_id.clone(), graph_put_back_to);
             self.async_runtime
                 .block_on(
                     graph_edit_batch.reconcile_the_live_graph_to_the_streams_an_edit_staged(
@@ -172,8 +195,8 @@ impl StreamGraphTransactionExecutor<'_> {
         reconciled: PlacementsReconciledInTheirBatches,
     ) {
         self.reverse_what_was_applied_live(streams, applied_live);
-        for (stream_id, graph_put_back_to) in reconciled.graph_put_back_to_of_each_stream_id {
-            let Some(stream) = streams.get(&stream_id) else {
+        for (project_id, graph_put_back_to) in reconciled.graph_put_back_to_of_each_project_id {
+            let Some(stream) = streams.get(&project_id) else {
                 continue;
             };
             let put_back = Arc::clone(&stream.stream_operations)
@@ -189,7 +212,7 @@ impl StreamGraphTransactionExecutor<'_> {
                 });
             if let Err(not_put_back) = put_back {
                 tracing::error!(
-                    stream = %stream_id,
+                    stream = %project_id,
                     %not_put_back,
                     "a stream a refused transaction brought to the streams it places was not put \
                      back to the streams it placed before"
@@ -245,6 +268,27 @@ fn places_one_of_the_streams(
         }
     }
     false
+}
+
+/// The graphs a transaction has staged that a reconcile of its placements reads: the graph of
+/// each stream it edits that is not running, and each comp the running project holds as staged.
+#[derive(Clone, Copy)]
+pub(super) struct StagedGraphsAPlacementReads<'staged> {
+    pub(super) staged_graph_of_each_stream_not_running:
+        &'staged BTreeMap<Uuid, StreamGraphDocument>,
+    pub(super) comps_the_running_project_holds_as_staged:
+        &'staged BTreeMap<Uuid, Option<StreamGraphDocument>>,
+}
+
+impl WhatTheTransactionHasStaged<'_> {
+    /// What this transaction has staged that a reconcile of its placements reads.
+    pub(super) fn the_graphs_a_placement_reads(&self) -> StagedGraphsAPlacementReads<'_> {
+        StagedGraphsAPlacementReads {
+            staged_graph_of_each_stream_not_running: &self.staged_graph_of_each_stream_not_running,
+            comps_the_running_project_holds_as_staged: &self
+                .comps_the_running_project_holds_as_staged,
+        }
+    }
 }
 
 /// Whether `comp` is a comp the open project whose root is `root` places at its top level, which

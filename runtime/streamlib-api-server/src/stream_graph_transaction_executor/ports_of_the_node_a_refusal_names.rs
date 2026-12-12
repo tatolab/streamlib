@@ -16,26 +16,26 @@ use super::{GraphTransactionRefusal, StreamGraphTransactionExecutor};
 
 impl StreamGraphTransactionExecutor<'_> {
     /// `refusal`, suggesting the ports of the node type it names when it refuses a port; the
-    /// stream of the refused operation is the one at its place in `stream_id_of_each_request`.
+    /// stream of the refused operation is the one at its place in `project_id_of_each_request`.
     pub(super) fn suggesting_the_ports_of_the_node_type_a_port_not_found_names(
         &self,
         refusal: GraphTransactionRefusal,
-        stream_id_of_each_request: &[String],
+        project_id_of_each_request: &[String],
         stream_locations: &HashMap<String, ProjectLocation>,
     ) -> GraphTransactionRefusal {
         if refusal.the_node_whose_port_was_not_found().is_none() {
             return refusal;
         }
-        let Some((stream_id, stream_location)) = refusal
+        let Some((project_id, stream_location)) = refusal
             .refused_operation_index
-            .and_then(|index| stream_id_of_each_request.get(index))
-            .and_then(|stream_id| Some((stream_id, stream_locations.get(stream_id)?)))
+            .and_then(|index| project_id_of_each_request.get(index))
+            .and_then(|project_id| Some((project_id, stream_locations.get(project_id)?)))
         else {
             return refusal;
         };
         let rendered_graph = self
             .operations_on_the_loaded_streams
-            .runtime_operations_of_the_stream_a_call_names(stream_id)
+            .runtime_operations_of_the_stream_a_call_names(project_id)
             .ok()
             .and_then(|stream_operations| {
                 self.async_runtime

@@ -260,10 +260,10 @@ impl EngineResourcesSharedByEveryStream {
     pub(crate) fn remove_from_the_stream_table(&self, stream: &Arc<LoadedStreamInThisRuntime>) {
         let mut streams = self.streams_loaded_in_this_runtime.lock();
         let it_is_this_stream = streams
-            .get(stream.stream_id())
+            .get(stream.project_id())
             .is_some_and(|loaded| Arc::ptr_eq(loaded, stream));
         if it_is_this_stream {
-            streams.remove(stream.stream_id());
+            streams.remove(stream.project_id());
             let mut streams_out_of_the_table = self
                 .streams_out_of_the_table_until_their_end_is_recorded
                 .lock();
@@ -273,14 +273,14 @@ impl EngineResourcesSharedByEveryStream {
         }
     }
 
-    /// The loaded stream whose id is exactly `stream_id`, if one is loaded.
+    /// The loaded stream whose id is exactly `project_id`, if one is loaded.
     pub(crate) fn loaded_stream_of_the_id_when_loaded(
         &self,
-        stream_id: &str,
+        project_id: &str,
     ) -> Option<Arc<LoadedStreamInThisRuntime>> {
         self.streams_loaded_in_this_runtime
             .lock()
-            .get(stream_id)
+            .get(project_id)
             .cloned()
     }
 

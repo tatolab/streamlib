@@ -57,7 +57,7 @@ pub(super) fn set_on_warmth_base(stream: Uuid, input: &str, value: Value) -> Val
 async fn a_cleared_graph_input_value_stays_cleared_and_a_transact_clearing_it_retypes_it() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_a_float_input(false);
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream = project.stream_asset_of("main");
     let transact = |operations: Value| {
         tool_call_result(
@@ -67,12 +67,12 @@ async fn a_cleared_graph_input_value_stays_cleared_and_a_transact_clearing_it_re
         )
     };
 
-    let set = the_node_named(&engine.the_live_graph_of(&stream_id), "warmth_base");
+    let set = the_node_named(&engine.the_live_graph_of(&project_id), "warmth_base");
     assert_eq!(set["input_values"]["value"], json!(0.1), "{set}");
 
     tool_answer(&transact(json!([set_on_warmth_base(stream, "value", Value::Null)])).await)
         .expect("the value is cleared");
-    let cleared = the_node_named(&engine.the_live_graph_of(&stream_id), "warmth_base");
+    let cleared = the_node_named(&engine.the_live_graph_of(&project_id), "warmth_base");
     assert!(cleared["input_values"].get("value").is_none(), "{cleared}");
 
     let string = json!({ "type": "string" });
@@ -85,7 +85,7 @@ async fn a_cleared_graph_input_value_stays_cleared_and_a_transact_clearing_it_re
         .await,
     )
     .expect("a String with no value and no range is taken");
-    let retyped = the_node_named(&engine.the_live_graph_of(&stream_id), "warmth_base");
+    let retyped = the_node_named(&engine.the_live_graph_of(&project_id), "warmth_base");
     assert_eq!(
         retyped["components"]["graph_interface"]["pin_type"], string,
         "{retyped}"
@@ -137,7 +137,7 @@ async fn a_graph_input_choosing_a_type_a_client_does_not_write_is_refused_for_th
 async fn a_linked_graph_input_retyped_with_its_value_cleared_is_refused_naming_the_link() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_a_float_input(true);
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream = project.stream_asset_of("main");
 
     let refusal = tool_answer(
@@ -156,7 +156,7 @@ async fn a_linked_graph_input_retyped_with_its_value_cleared_is_refused_naming_t
     assert!(refusal.contains("`warmth_base`"), "{refusal}");
     assert!(refusal.contains("`main/warmth.gain` (Float)"), "{refusal}");
     assert!(!refusal.contains("0.1"), "{refusal}");
-    let kept = the_node_named(&engine.the_live_graph_of(&stream_id), "warmth_base");
+    let kept = the_node_named(&engine.the_live_graph_of(&project_id), "warmth_base");
     assert_eq!(
         kept["components"]["graph_interface"]["pin_type"],
         json!({ "type": "float" }),
@@ -185,14 +185,14 @@ pub(super) fn a_project_whose_main_stream_holds_an_input_saving(
     }))
 }
 
-/// The value `warmth_base` saves and the pin type it chooses, as `stream_id`'s live graph and
+/// The value `warmth_base` saves and the pin type it chooses, as `project_id`'s live graph and
 /// `project`'s graph document of `main` hold them.
 pub(super) fn what_warmth_base_holds(
     engine: &AnEngineRecordingItsStreamsInATemporaryStateDirectory,
     project: &ProjectWithGraphDocuments,
-    stream_id: &str,
+    project_id: &str,
 ) -> (Value, Value, Value) {
-    let live = the_node_named(&engine.the_live_graph_of(stream_id), "warmth_base");
+    let live = the_node_named(&engine.the_live_graph_of(project_id), "warmth_base");
     let saved = super::input_value_set_tests::the_input_values_of(
         &project.the_graph_document_of("main"),
         WARMTH_BASE_NODE_UUID,
@@ -232,7 +232,7 @@ async fn a_float_input_choosing_an_integer_casts_its_saved_value_and_one_undo_pu
         json!(0.1),
         json!({ "range": [0, 1] }),
     );
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream = project.stream_asset_of("main");
 
     let retyped = transact_by_alice(
@@ -247,7 +247,7 @@ async fn a_float_input_choosing_an_integer_casts_its_saved_value_and_one_undo_pu
     .expect("the retype casts the saved value");
     assert_eq!(
         retyped["saved_values_retyped"],
-        json!([{ "project_id": stream_id, "node": WARMTH_BASE_NODE_UUID, "value_before": 0.1,
+        json!([{ "project_id": project_id, "node": WARMTH_BASE_NODE_UUID, "value_before": 0.1,
                  "value": 0, "cast_by": "tatolab.sdk:FloatToInteger" }]),
         "{retyped}"
     );
@@ -260,7 +260,7 @@ async fn a_float_input_choosing_an_integer_casts_its_saved_value_and_one_undo_pu
         "the answer shows the value cast: {retyped}"
     );
     assert_eq!(
-        what_warmth_base_holds(&engine, &project, &stream_id),
+        what_warmth_base_holds(&engine, &project, &project_id),
         (json!(0), json!(0), json!({ "type": "integer" }))
     );
 
@@ -272,7 +272,7 @@ async fn a_float_input_choosing_an_integer_casts_its_saved_value_and_one_undo_pu
         .await
         .expect("the retype undoes");
     assert_eq!(
-        what_warmth_base_holds(&engine, &project, &stream_id),
+        what_warmth_base_holds(&engine, &project, &project_id),
         (json!(0.1), json!(0.1), json!({ "type": "float" })),
         "one undo puts back both the type and the value"
     );
@@ -287,7 +287,7 @@ async fn an_integer_input_choosing_a_float_saves_the_same_value_as_a_float() {
         json!(2),
         json!({}),
     );
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream = project.stream_asset_of("main");
 
     let retyped = transact_by_alice(
@@ -304,7 +304,7 @@ async fn an_integer_input_choosing_a_float_saves_the_same_value_as_a_float() {
         retyped["saved_values_retyped"][0]["cast_by"], "tatolab.sdk:IntegerToFloat",
         "{retyped}"
     );
-    let (live, saved, pin_type) = what_warmth_base_holds(&engine, &project, &stream_id);
+    let (live, saved, pin_type) = what_warmth_base_holds(&engine, &project, &project_id);
     assert_eq!(pin_type, json!({ "type": "float" }));
     for value in [live, saved] {
         assert!(value.is_f64() && value == json!(2.0), "{value}");
@@ -321,7 +321,7 @@ async fn a_value_cast_by_a_retype_is_held_within_the_inputs_range() {
         json!(0.9),
         json!({ "range": [0.5, 1] }),
     );
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream = project.stream_asset_of("main");
 
     let retyped = transact_by_alice(
@@ -335,7 +335,7 @@ async fn a_value_cast_by_a_retype_is_held_within_the_inputs_range() {
     .await
     .expect("the retype casts the saved value");
     assert_eq!(retyped["saved_values_retyped"][0]["value"], 1, "{retyped}");
-    assert_eq!(what_warmth_base_holds(&engine, &project, &stream_id).1, 1);
+    assert_eq!(what_warmth_base_holds(&engine, &project, &project_id).1, 1);
 }
 
 /// A Float `GraphInput` saving 0.1 that chooses a String, which no conversion reaches, saves no
@@ -348,7 +348,7 @@ async fn a_retype_no_conversion_reaches_gives_way_to_the_default_saying_why() {
         json!(0.1),
         json!({}),
     );
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream = project.stream_asset_of("main");
 
     let retyped = transact_by_alice(
@@ -369,7 +369,7 @@ async fn a_retype_no_conversion_reaches_gives_way_to_the_default_saying_why() {
             .is_some_and(|why| why.contains("no conversion the stream registers")),
         "{retyped}"
     );
-    let (live, saved, pin_type) = what_warmth_base_holds(&engine, &project, &stream_id);
+    let (live, saved, pin_type) = what_warmth_base_holds(&engine, &project, &project_id);
     assert_eq!(
         (live, saved, pin_type),
         (Value::Null, Value::Null, json!({ "type": "string" }))
@@ -377,15 +377,15 @@ async fn a_retype_no_conversion_reaches_gives_way_to_the_default_saying_why() {
 }
 
 /// The Python node type `node_type`, a conversion from a Float into a String, which the stream
-/// `stream_id` resolves as its interpreter would describe it.
+/// `project_id` resolves as its interpreter would describe it.
 pub(super) fn a_projects_float_to_string_conversion(
     engine: &AnEngineRecordingItsStreamsInATemporaryStateDirectory,
-    stream_id: &str,
+    project_id: &str,
     node_type: &str,
 ) {
     engine
         .engine
-        .loaded_stream_of_the_id(stream_id)
+        .loaded_stream_of_the_id(project_id)
         .expect("the stream is loaded")
         .node_types_this_stream_resolves()
         .register_a_described_type_that_runs_no_node_for_a_test(
@@ -414,8 +414,8 @@ async fn a_retype_only_a_modules_conversion_reaches_gives_way_to_the_default_nam
         json!(0.1),
         json!({}),
     );
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
-    a_projects_float_to_string_conversion(&engine, &stream_id, "nodes.format:LevelAsText");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    a_projects_float_to_string_conversion(&engine, &project_id, "nodes.format:LevelAsText");
     let stream = project.stream_asset_of("main");
 
     let retyped = transact_by_alice(
@@ -444,23 +444,23 @@ async fn a_retype_only_a_modules_conversion_reaches_gives_way_to_the_default_nam
         "{retyped}"
     );
     assert_eq!(
-        what_warmth_base_holds(&engine, &project, &stream_id).1,
+        what_warmth_base_holds(&engine, &project, &project_id).1,
         Value::Null
     );
 }
 
-/// The stream `stream_id` casting a saved value through each function node conversion it
+/// The stream `project_id` casting a saved value through each function node conversion it
 /// describes from now on with `cast`, standing in for its body's one run out of stream: a cast
 /// that starts a process, as the body's does.
 pub(super) fn a_function_node_conversions_body_standing_in_as(
     engine: &AnEngineRecordingItsStreamsInATemporaryStateDirectory,
-    stream_id: &str,
+    project_id: &str,
     cast: impl Fn(&Value) -> std::result::Result<Value, SavedValueNotCast> + Send + Sync + 'static,
 ) {
     let cast = Arc::new(cast);
     engine
         .engine
-        .loaded_stream_of_the_id(stream_id)
+        .loaded_stream_of_the_id(project_id)
         .expect("the stream is loaded")
         .node_types_this_stream_resolves()
         .cast_a_saved_value_through_each_function_node_conversion_for_a_test(move |_conversion| {
@@ -494,7 +494,7 @@ async fn a_transact_retyping_a_running_graph_input_saves_its_new_value_and_the_n
         json!(0.1),
         json!({}),
     );
-    let stream_id = engine.a_stream_started_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_started_from_its_graph_document(&project, "main");
     let stream = project.stream_asset_of("main");
     let answered_within_a_minute = |operations: Value| {
         tokio::time::timeout(
@@ -511,7 +511,7 @@ async fn a_transact_retyping_a_running_graph_input_saves_its_new_value_and_the_n
     .expect("the transaction answers");
     retyped.expect("the running Input takes its new type and value");
     assert_eq!(
-        what_warmth_base_holds(&engine, &project, &stream_id),
+        what_warmth_base_holds(&engine, &project, &project_id),
         (json!("x"), json!("x"), json!({ "type": "string" }))
     );
 
@@ -534,9 +534,9 @@ async fn a_retype_only_a_function_node_conversion_reaches_saves_what_its_body_gi
         json!(0.1),
         json!({}),
     );
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
-    a_function_node_conversions_body_standing_in_as(&engine, &stream_id, as_a_percentage);
-    a_projects_float_to_string_conversion(&engine, &stream_id, "nodes.format:LevelAsPercent");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    a_function_node_conversions_body_standing_in_as(&engine, &project_id, as_a_percentage);
+    a_projects_float_to_string_conversion(&engine, &project_id, "nodes.format:LevelAsPercent");
     let stream = project.stream_asset_of("main");
 
     let retyped = transact_by_alice(
@@ -551,12 +551,12 @@ async fn a_retype_only_a_function_node_conversion_reaches_saves_what_its_body_gi
     .expect("the retype casts the saved value");
     assert_eq!(
         retyped["saved_values_retyped"],
-        json!([{ "project_id": stream_id, "node": WARMTH_BASE_NODE_UUID, "value_before": 0.1,
+        json!([{ "project_id": project_id, "node": WARMTH_BASE_NODE_UUID, "value_before": 0.1,
                  "value": "10%", "cast_by": "nodes.format:LevelAsPercent" }]),
         "{retyped}"
     );
     assert_eq!(
-        what_warmth_base_holds(&engine, &project, &stream_id),
+        what_warmth_base_holds(&engine, &project, &project_id),
         (json!("10%"), json!("10%"), json!({ "type": "string" }))
     );
 
@@ -568,7 +568,7 @@ async fn a_retype_only_a_function_node_conversion_reaches_saves_what_its_body_gi
         .await
         .expect("the retype undoes");
     assert_eq!(
-        what_warmth_base_holds(&engine, &project, &stream_id),
+        what_warmth_base_holds(&engine, &project, &project_id),
         (json!(0.1), json!(0.1), json!({ "type": "float" })),
         "one undo puts back both the type and the value"
     );
@@ -585,15 +585,15 @@ async fn a_function_node_conversion_that_cannot_run_out_of_stream_gives_way_to_t
         json!(0.1),
         json!({}),
     );
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
-    a_function_node_conversions_body_standing_in_as(&engine, &stream_id, |_value| {
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    a_function_node_conversions_body_standing_in_as(&engine, &project_id, |_value| {
         Err(SavedValueNotCast::DidNotRun(
             "`nodes.format:LevelAsPercent` takes the stream's time as `now`, which no stream \
              gives out of stream"
                 .to_owned(),
         ))
     });
-    a_projects_float_to_string_conversion(&engine, &stream_id, "nodes.format:LevelAsPercent");
+    a_projects_float_to_string_conversion(&engine, &project_id, "nodes.format:LevelAsPercent");
     let stream = project.stream_asset_of("main");
 
     let retyped = transact_by_alice(
@@ -619,7 +619,7 @@ async fn a_function_node_conversion_that_cannot_run_out_of_stream_gives_way_to_t
         "{retyped}"
     );
     assert_eq!(
-        what_warmth_base_holds(&engine, &project, &stream_id).1,
+        what_warmth_base_holds(&engine, &project, &project_id).1,
         Value::Null
     );
 }
@@ -634,9 +634,9 @@ async fn a_retype_two_conversions_reach_gives_way_to_the_default_naming_both() {
         json!(0.1),
         json!({}),
     );
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     for node_type in ["nodes.format:LevelAsText", "nodes.format:LevelAsPercent"] {
-        a_projects_float_to_string_conversion(&engine, &stream_id, node_type);
+        a_projects_float_to_string_conversion(&engine, &project_id, node_type);
     }
     let stream = project.stream_asset_of("main");
 
@@ -673,7 +673,7 @@ async fn a_retype_refused_partway_leaves_the_type_the_value_and_the_history_as_t
         json!(0.1),
         json!({ "range": [0, 1] }),
     );
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream = project.stream_asset_of("main");
     let document_before = project.the_graph_document_of("main");
 
@@ -689,7 +689,7 @@ async fn a_retype_refused_partway_leaves_the_type_the_value_and_the_history_as_t
     .expect_err("a String holding a range is refused");
     assert!(refusal.contains("`range`"), "{refusal}");
 
-    let live = the_node_named(&engine.the_live_graph_of(&stream_id), "warmth_base");
+    let live = the_node_named(&engine.the_live_graph_of(&project_id), "warmth_base");
     assert_eq!(live["input_values"]["value"], json!(0.1));
     assert_eq!(
         live["components"]["graph_interface"]["pin_type"],

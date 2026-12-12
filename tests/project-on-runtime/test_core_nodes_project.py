@@ -183,13 +183,13 @@ def evaluations_of_each_node(graph: "dict[str, Any]") -> "dict[str, int]":
 
 
 def await_evaluations_of(
-    tatolabd: TatolabdUnderTest, stream_id: str, node_names: "set[str]", at_least: int
+    tatolabd: TatolabdUnderTest, project_id: str, node_names: "set[str]", at_least: int
 ) -> None:
     """Poll the live graph until each of `node_names` has evaluated `at_least` times."""
     local_api = tatolabd.local_api_client()
     deadline = time.monotonic() + FRAMES_WRITTEN_TIMEOUT_SECONDS
     while True:
-        evaluations = evaluations_of_each_node(local_api.graph(project=stream_id))
+        evaluations = evaluations_of_each_node(local_api.graph(project=project_id))
         short_of_it = {
             node_name: evaluations.get(node_name)
             for node_name in sorted(node_names)

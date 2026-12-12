@@ -75,14 +75,14 @@ fn a_project_whose_main_stream_holds_a_constant(
     ProjectWithGraphDocuments::holding(json!({ "comp": "main", "nodes": nodes, "links": links }))
 }
 
-/// The value `greeting` saves and the pin type it chooses, as `stream_id`'s live graph and
+/// The value `greeting` saves and the pin type it chooses, as `project_id`'s live graph and
 /// `project`'s graph document of `main` hold them, with the pin type its `value` output carries.
 fn what_the_constant_holds(
     engine: &AnEngineRecordingItsStreamsInATemporaryStateDirectory,
     project: &ProjectWithGraphDocuments,
-    stream_id: &str,
+    project_id: &str,
 ) -> (Value, Value, Value, Value) {
-    let live = the_node_named(&engine.the_live_graph_of(stream_id), "greeting");
+    let live = the_node_named(&engine.the_live_graph_of(project_id), "greeting");
     let saved = super::input_value_set_tests::the_input_values_of(
         &project.the_graph_document_of("main"),
         CONSTANT_NODE_UUID,
@@ -197,7 +197,7 @@ async fn a_float_constant_choosing_an_integer_casts_its_value_and_one_undo_puts_
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project =
         a_project_whose_main_stream_holds_a_constant(json!({ "type": "float" }), json!(0.1), false);
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream = project.stream_asset_of("main");
 
     let retyped = transact_by_alice(
@@ -210,11 +210,11 @@ async fn a_float_constant_choosing_an_integer_casts_its_value_and_one_undo_puts_
     .expect("the retype casts the saved value");
     assert_eq!(
         retyped["saved_values_retyped"],
-        json!([{ "project_id": stream_id, "node": CONSTANT_NODE_UUID, "value_before": 0.1,
+        json!([{ "project_id": project_id, "node": CONSTANT_NODE_UUID, "value_before": 0.1,
                  "value": 0, "cast_by": "tatolab.sdk:FloatToInteger" }]),
         "{retyped}"
     );
-    let (live, saved, chosen, output) = what_the_constant_holds(&engine, &project, &stream_id);
+    let (live, saved, chosen, output) = what_the_constant_holds(&engine, &project, &project_id);
     assert_eq!(
         (live, saved, chosen),
         (json!(0), json!(0), json!({ "type": "integer" }))
@@ -228,7 +228,7 @@ async fn a_float_constant_choosing_an_integer_casts_its_value_and_one_undo_puts_
         )
         .await
         .expect("the retype undoes");
-    let (live, saved, chosen, output) = what_the_constant_holds(&engine, &project, &stream_id);
+    let (live, saved, chosen, output) = what_the_constant_holds(&engine, &project, &project_id);
     assert_eq!(
         (live, saved, chosen),
         (json!(0.1), json!(0.1), json!({ "type": "float" })),
@@ -258,9 +258,9 @@ async fn a_core_nodes_constant_saved_with_its_link_loads_as_the_runtimes_own() {
         "links": [{ "source": { "node": "greeting", "port": "result" },
                     "target": { "node": "warmth", "port": "gain" } }],
     }));
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
 
-    let live_graph = engine.the_live_graph_of(&stream_id);
+    let live_graph = engine.the_live_graph_of(&project_id);
     let constant = the_node_named(&live_graph, "greeting");
     assert_eq!(constant["type"], CONSTANT_NODE_TYPE, "{constant}");
     assert_eq!(

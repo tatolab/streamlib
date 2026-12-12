@@ -116,14 +116,14 @@ def test_a_helper_dying_soon_after_every_start_is_restarted_four_times_then_left
         }
     )
     tatolabd = start_tatolabd()
-    stream_id = tatolabd.run_stream(
+    project_id = tatolabd.run_stream(
         TatolabRunOfAProject(working_directory=project_directory)
-    ).await_loaded()["stream_id"]
+    ).await_loaded()["project_id"]
     tatolabd.await_stderr_containing(ENGINE_STARTED_LOG_LINE)
     local_api = tatolabd.local_api_client()
 
     def graph() -> "dict[str, Any]":
-        return local_api.graph(stream_id)
+        return local_api.graph(project_id)
 
     helper_process_ids = {
         tatolabd.await_marker(
@@ -246,14 +246,14 @@ def test_a_link_its_reader_refused_by_dying_in_setup_is_wired_again_once_its_nex
         }
     )
     tatolabd = start_tatolabd()
-    stream_id = tatolabd.run_stream(
+    project_id = tatolabd.run_stream(
         TatolabRunOfAProject(working_directory=project_directory)
-    ).await_loaded()["stream_id"]
+    ).await_loaded()["project_id"]
     tatolabd.await_stderr_containing(ENGINE_STARTED_LOG_LINE)
     local_api = tatolabd.local_api_client()
 
     def graph() -> "dict[str, Any]":
-        return local_api.graph(stream_id)
+        return local_api.graph(project_id)
 
     tatolabd.await_marker(
         "READER_SETTING_UP", occurrence=2, timeout=REFUSED_LINK_WIRED_AGAIN_TIMEOUT_SECONDS
@@ -263,7 +263,7 @@ def test_a_link_its_reader_refused_by_dying_in_setup_is_wired_again_once_its_nex
     local_api.call_tool(
         "connect",
         {
-            "comp": local_api.the_comp_placed_alone(stream_id),
+            "comp": local_api.the_comp_placed_alone(project_id),
             "source": {"node": source["id"], "port": "ticks"},
             "target": {"node": reader["id"], "port": "ticks_from_upstream"},
             "mode": "live",

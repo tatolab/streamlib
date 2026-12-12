@@ -158,16 +158,16 @@ async fn logs_reads_a_projects_records_by_stream_paged_by_its_cursor() {
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let engine = Runner::new().expect("the engine builds");
-    for stream_id in ["paged", "other"] {
+    for project_id in ["paged", "other"] {
         let stream = engine
             .load_an_empty_stream(options_loading_a_stream_of_the_test_project_at(
                 project_directory.path(),
-                stream_id,
+                project_id,
             ))
             .expect("the stream loads");
         stream.log_route().run_entered(|| {
             for token_index in 0..3 {
-                tracing::info!("logs-paging-token-{stream_id}-{token_index}");
+                tracing::info!("logs-paging-token-{project_id}-{token_index}");
             }
         });
         stream.log_route().write_every_record_it_emitted_and_sync();

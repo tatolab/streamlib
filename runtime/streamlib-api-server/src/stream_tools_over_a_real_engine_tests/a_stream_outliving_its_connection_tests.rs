@@ -57,35 +57,35 @@ impl OperationsOnTheStreamsLoadedInThisRuntime
     }
     fn runtime_operations_of_the_stream_a_call_names(
         &self,
-        stream_id: &str,
+        project_id: &str,
     ) -> Result<Arc<dyn RuntimeOperations>> {
         self.engine
-            .runtime_operations_of_the_stream_a_call_names(stream_id)
+            .runtime_operations_of_the_stream_a_call_names(project_id)
     }
-    fn loaded_stream_identity_of_the_stream_a_call_names(
+    fn loaded_project_identity_of_the_stream_a_call_names(
         &self,
-        stream_id: &str,
+        project_id: &str,
     ) -> Result<streamlib::sdk::pubsub::LoadedStreamIdentity> {
         self.engine
-            .loaded_stream_identity_of_the_stream_a_call_names(stream_id)
+            .loaded_project_identity_of_the_stream_a_call_names(project_id)
     }
     fn node_catalog_of_the_stream_a_call_names(
         &self,
-        stream_id: &str,
+        project_id: &str,
     ) -> Result<Vec<NodeDescriptor>> {
         self.engine
-            .node_catalog_of_the_stream_a_call_names(stream_id)
+            .node_catalog_of_the_stream_a_call_names(project_id)
     }
     fn node_types_described_in_the_interpreter_of_the_stream_a_call_names(
         &self,
-        stream_id: &str,
+        project_id: &str,
     ) -> Result<Vec<NodeDescriptor>> {
         self.engine
-            .node_types_described_in_the_interpreter_of_the_stream_a_call_names(stream_id)
+            .node_types_described_in_the_interpreter_of_the_stream_a_call_names(project_id)
     }
     fn node_types_installed_modules_declare_in_the_stream_a_call_names(
         &self,
-        stream_id: &str,
+        project_id: &str,
     ) -> Result<
         Vec<(
             NodeDescriptor,
@@ -93,25 +93,25 @@ impl OperationsOnTheStreamsLoadedInThisRuntime
         )>,
     > {
         self.engine
-            .node_types_installed_modules_declare_in_the_stream_a_call_names(stream_id)
+            .node_types_installed_modules_declare_in_the_stream_a_call_names(project_id)
     }
     fn pin_conversions_of_the_stream_a_call_names(
         &self,
-        stream_id: &str,
+        project_id: &str,
     ) -> Result<std::sync::Arc<[streamlib::sdk::descriptors::PinConversion]>> {
         self.engine
-            .pin_conversions_of_the_stream_a_call_names(stream_id)
+            .pin_conversions_of_the_stream_a_call_names(project_id)
     }
     fn run_a_graph_generator_in_the_interpreter_of_the_stream_a_call_names(
         &self,
-        stream_id: &str,
+        project_id: &str,
         generator: &str,
         fragment_name: Option<&str>,
         promoted_settings: &serde_json::Map<String, Value>,
     ) -> Result<Value> {
         self.engine
             .run_a_graph_generator_in_the_interpreter_of_the_stream_a_call_names(
-                stream_id,
+                project_id,
                 generator,
                 fragment_name,
                 promoted_settings,
@@ -121,7 +121,7 @@ impl OperationsOnTheStreamsLoadedInThisRuntime
         self.engine.ids_of_the_loaded_streams()
     }
     fn open_project(&self, request: ProjectOpenOrReloadRequest) -> Result<ProjectActionQueued> {
-        let stream_id = request
+        let project_id = request
             .project_directory
             .file_name()
             .expect("the test names a project folder")
@@ -130,7 +130,7 @@ impl OperationsOnTheStreamsLoadedInThisRuntime
         self.engine
             .load_an_empty_stream(options_loading_a_stream_of_the_test_project_at(
                 self.project_directory.path(),
-                &stream_id,
+                &project_id,
             ))?;
         Ok(ProjectActionQueued {
             action_id: ACTION_ID_THE_EMPTY_STREAM_RUN_ANSWERS.to_string(),
@@ -239,11 +239,11 @@ impl OperationsOnTheStreamsLoadedInThisRuntime
     }
     fn the_streams_to_read_or_edit(
         &self,
-        stream_ids: &[String],
+        project_ids: &[String],
     ) -> Result<streamlib::sdk::runtime::StreamsToReadOrEdit<'_>> {
         OperationsOnTheStreamsLoadedInThisRuntime::the_streams_to_read_or_edit(
             self.engine.as_ref(),
-            stream_ids,
+            project_ids,
         )
     }
     fn list_open_projects(&self) -> Vec<OpenProjectListing> {
@@ -260,19 +260,19 @@ impl OperationsOnTheStreamsLoadedInThisRuntime
     }
     fn set_project_clock_scale(
         &self,
-        stream_id: &str,
+        project_id: &str,
         scale: f64,
     ) -> Result<streamlib::sdk::context::ProjectClockReading> {
         OperationsOnTheStreamsLoadedInThisRuntime::set_project_clock_scale(
             self.engine.as_ref(),
-            stream_id,
+            project_id,
             scale,
         )
     }
-    fn set_project_time_held(&self, stream_id: &str, held: bool) -> Result<()> {
+    fn set_project_time_held(&self, project_id: &str, held: bool) -> Result<()> {
         OperationsOnTheStreamsLoadedInThisRuntime::set_project_time_held(
             self.engine.as_ref(),
-            stream_id,
+            project_id,
             held,
         )
     }

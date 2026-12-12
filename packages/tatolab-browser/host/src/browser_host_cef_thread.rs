@@ -500,7 +500,7 @@ fn open_a_tab(
     let tab_request = &tab.tab_request;
     let mut tenant_profile = tenant_profile_request_context(
         root_cache_directory,
-        &tab_request.tenant_stream_id,
+        &tab_request.tenant_project_id,
         tenant_profiles,
     )?;
     let window_info = WindowInfo {
@@ -559,20 +559,20 @@ fn page_input_tracks_extra_info(
     Ok(Some(extra_info))
 }
 
-/// The profile every tab of `tenant_stream_id` shares, made on its first tab.
+/// The profile every tab of `tenant_project_id` shares, made on its first tab.
 fn tenant_profile_request_context(
     root_cache_directory: &Path,
-    tenant_stream_id: &str,
+    tenant_project_id: &str,
     tenant_profiles: &mut HashMap<String, RequestContext>,
 ) -> Result<RequestContext, String> {
-    if let Some(profile) = tenant_profiles.get(tenant_stream_id) {
+    if let Some(profile) = tenant_profiles.get(tenant_project_id) {
         return Ok(profile.clone());
     }
     let profile_directory: PathBuf =
-        tenant_profile_directory(root_cache_directory, tenant_stream_id);
+        tenant_profile_directory(root_cache_directory, tenant_project_id);
     std::fs::create_dir_all(&profile_directory).map_err(|failure| {
         format!(
-            "the profile of stream {tenant_stream_id} could not be created at {}: {failure}",
+            "the profile of stream {tenant_project_id} could not be created at {}: {failure}",
             profile_directory.display()
         )
     })?;
@@ -588,7 +588,7 @@ fn tenant_profile_request_context(
         request_context_create_context(Some(&settings), Some(&mut profile_initialized_handler))
             .ok_or_else(|| {
                 format!(
-                    "CEF refused the profile of stream {tenant_stream_id} at {}",
+                    "CEF refused the profile of stream {tenant_project_id} at {}",
                     profile_directory.display()
                 )
             })?;
@@ -596,14 +596,14 @@ fn tenant_profile_request_context(
     while !profile_initialized.load(Ordering::Acquire) {
         if Instant::now() >= initialization_deadline {
             return Err(format!(
-                "the profile of stream {tenant_stream_id} at {} was not ready within \
+                "the profile of stream {tenant_project_id} at {} was not ready within \
                  {TENANT_PROFILE_INITIALIZATION_BUDGET:?}",
                 profile_directory.display()
             ));
         }
         do_message_loop_work();
     }
-    tenant_profiles.insert(tenant_stream_id.to_string(), profile.clone());
+    tenant_profiles.insert(tenant_project_id.to_string(), profile.clone());
     Ok(profile)
 }
 

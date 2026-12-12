@@ -283,7 +283,7 @@ impl ControlSubscriptionsOfOneConnection {
         let mut followed_streams = self.followed_streams.lock();
         for loaded_stream in streams_as_loaded_now {
             let followed = followed_streams
-                .entry(loaded_stream.stream_id.clone())
+                .entry(loaded_stream.project_id.clone())
                 .or_default();
             let already_followed_on_this_load = followed
                 .load
@@ -297,7 +297,7 @@ impl ControlSubscriptionsOfOneConnection {
         Ok(followed_streams
             .iter()
             .filter(|(_, followed)| followed.follows(what))
-            .map(|(stream_id, _)| stream_id.clone())
+            .map(|(project_id, _)| project_id.clone())
             .collect())
     }
 
@@ -310,11 +310,11 @@ impl ControlSubscriptionsOfOneConnection {
             .is_some_and(|followed| followed.is_sent_the_graph_change(change.change))
     }
 
-    /// Whether the connection follows `what` of the stream `stream_id`.
-    pub(crate) fn follows(&self, stream_id: &str, what: WhatAConnectionFollowsOfAStream) -> bool {
+    /// Whether the connection follows `what` of the stream `project_id`.
+    pub(crate) fn follows(&self, project_id: &str, what: WhatAConnectionFollowsOfAStream) -> bool {
         self.followed_streams
             .lock()
-            .get(stream_id)
+            .get(project_id)
             .is_some_and(|followed| followed.follows(what))
     }
 
@@ -324,7 +324,7 @@ impl ControlSubscriptionsOfOneConnection {
             .lock()
             .iter()
             .filter(|(_, followed)| followed.follows_its_graph && followed.load.is_some())
-            .map(|(stream_id, _)| stream_id.clone())
+            .map(|(project_id, _)| project_id.clone())
             .collect()
     }
 
@@ -337,9 +337,9 @@ impl ControlSubscriptionsOfOneConnection {
     ) -> Vec<String> {
         let mut followed_streams = self.followed_streams.lock();
         let mut streams_whose_load_changed = Vec::new();
-        for (stream_id, followed) in followed_streams.iter_mut() {
+        for (project_id, followed) in followed_streams.iter_mut() {
             let loaded_now = operations_on_the_loaded_streams
-                .loaded_stream_identity_of_the_stream_a_call_names(stream_id)
+                .loaded_project_identity_of_the_stream_a_call_names(project_id)
                 .ok();
             if followed.load.as_ref().map(|load| &load.loaded_stream) == loaded_now.as_ref() {
                 continue;
@@ -349,7 +349,7 @@ impl ControlSubscriptionsOfOneConnection {
                 Some(Err(not_subscribed)) => {
                     tracing::warn!(
                         %not_subscribed,
-                        stream_id,
+                        project_id,
                         "a control connection could not follow a stream to its new load"
                     );
                     None
@@ -357,7 +357,7 @@ impl ControlSubscriptionsOfOneConnection {
                 None => None,
             };
             if followed.is_sent_the_graph_change(GraphChangeKindOnTheWire::Missed) {
-                streams_whose_load_changed.push(stream_id.clone());
+                streams_whose_load_changed.push(project_id.clone());
             }
         }
         streams_whose_load_changed
@@ -380,7 +380,7 @@ impl ControlSubscriptionsOfOneConnection {
     ) -> StreamlibResult<StreamFollowedOnOneLoad> {
         let listener: Arc<Mutex<dyn EventListener>> =
             Arc::new(Mutex::new(StreamChangesForwardedToOneConnection {
-                stream_id: loaded_stream.stream_id.clone(),
+                project_id: loaded_stream.project_id.clone(),
                 heard_of_the_followed_streams: self.heard_of_the_followed_streams.clone(),
             }));
         PUBSUB.subscribe(
@@ -398,7 +398,7 @@ impl ControlSubscriptionsOfOneConnection {
 /// connection, waiting while the connection's queue is full, so a connection that falls behind
 /// loses events at `PUBSUB` and is told `missed`.
 struct StreamChangesForwardedToOneConnection {
-    stream_id: String,
+    project_id: String,
     heard_of_the_followed_streams: mpsc::Sender<HeardOfAFollowedStream>,
 }
 
@@ -411,7 +411,7 @@ impl StreamChangesForwardedToOneConnection {
         let (node, node_state) = node_state.unzip();
         self.send(HeardOfAFollowedStream::GraphChanged(
             GraphChangedNotificationParams {
-                project_id: self.stream_id.clone(),
+                project_id: self.project_id.clone(),
                 change,
                 node,
                 node_state,
@@ -426,7 +426,7 @@ impl StreamChangesForwardedToOneConnection {
             .is_err()
         {
             tracing::debug!(
-                stream_id = self.stream_id,
+                project_id = self.project_id,
                 "a stream change was heard after its control connection ended"
             );
         }
@@ -454,7 +454,7 @@ impl EventListener for StreamChangesForwardedToOneConnection {
                     .unwrap_or_default();
                 self.send(HeardOfAFollowedStream::InputValueChanged(
                     InputValueChangedNotificationParams {
-                        project_id: self.stream_id.clone(),
+                        project_id: self.project_id.clone(),
                         node: node.to_string(),
                         input: input.clone(),
                         member: member.clone(),

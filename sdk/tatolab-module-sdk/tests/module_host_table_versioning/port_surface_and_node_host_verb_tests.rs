@@ -479,7 +479,7 @@ fn a_lease_names_its_endpoint_and_tenant_reports_its_state_and_is_released_once_
         lease.endpoint_socket_path(),
         std::path::Path::new(STOOD_UP_SERVICE_ENDPOINT)
     );
-    assert_eq!(lease.tenant_stream_id(), STOOD_UP_SERVICE_TENANT);
+    assert_eq!(lease.tenant_project_id(), STOOD_UP_SERVICE_TENANT);
     assert_eq!(
         lease.state().unwrap(),
         ModuleHostSharedNativeServiceState::StartingAgain

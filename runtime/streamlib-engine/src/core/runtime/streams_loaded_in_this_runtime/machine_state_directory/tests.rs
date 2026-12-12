@@ -16,7 +16,7 @@ fn a_record_of(folder: &str, stream_name: &str) -> StreamRecord {
         stream_asset: uuid::Uuid::new_v5(&project, stream_name.as_bytes()),
     };
     StreamRecord::of_a_running_stream(
-        location.stream_id_named(folder, stream_name),
+        location.project_id_named(folder, stream_name),
         location,
         &StreamEnvironment {
             interpreter: project_directory.join(".venv/bin/python"),
@@ -39,24 +39,24 @@ fn file_names_in(directory: &Path) -> Vec<String> {
 }
 
 #[test]
-fn a_written_record_reads_back_whole_from_a_file_named_after_its_stream_id() {
+fn a_written_record_reads_back_whole_from_a_file_named_after_its_project_id() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let records =
         StreamRecordsInTheStateDirectory::open(&state_directory.path().join("projects")).unwrap();
     let mut record = a_record_of("camera-app", "preview");
     record.closed = true;
-    let stream_id = record.stream_id.clone();
+    let project_id = record.project_id.clone();
 
     records.write(&record).unwrap();
 
     assert_eq!(
-        records.read(&stream_id).unwrap(),
+        records.read(&project_id).unwrap(),
         Some(current(record.clone()))
     );
     assert_eq!(records.read_every(), vec![Ok(current(record))]);
     assert_eq!(
         file_names_in(records.streams_directory()),
-        [format!("{stream_id}.json")]
+        [format!("{project_id}.json")]
     );
 }
 
@@ -69,7 +69,7 @@ fn a_record_of_schema_8_or_earlier_is_read_as_an_earlier_runtimes() {
             records.streams_directory().join("hello-main-0a1b2c.json"),
             serde_json::to_vec(&serde_json::json!({
                 "schema_version": schema_version,
-                "stream_id": "hello-main-0a1b2c",
+                "project_id": "hello-main-0a1b2c",
                 "location": {
                     "project_directory": "/home/someone/hello",
                     "stream_function": "stream:main",
@@ -90,7 +90,7 @@ fn a_record_of_schema_8_or_earlier_is_read_as_an_earlier_runtimes() {
             records.read("hello-main-0a1b2c").unwrap(),
             Some(StreamRecordAsRead::RecordedByAnEarlierRuntime(
                 StreamRecordOfAnEarlierRuntime {
-                    stream_id: "hello-main-0a1b2c".to_string(),
+                    project_id: "hello-main-0a1b2c".to_string(),
                     schema_version,
                     project_directory: Some(PathBuf::from("/home/someone/hello")),
                 }
@@ -108,12 +108,12 @@ fn a_current_record_holding_a_graph_is_refused() {
     let mut written = serde_json::to_value(&record).unwrap();
     written["graph"] = serde_json::json!({"nodes": [], "links": []});
     std::fs::write(
-        records.record_path_of(&record.stream_id).unwrap(),
+        records.record_path_of(&record.project_id).unwrap(),
         serde_json::to_vec(&written).unwrap(),
     )
     .unwrap();
 
-    let refusal = records.read(&record.stream_id).unwrap_err().to_string();
+    let refusal = records.read(&record.project_id).unwrap_err().to_string();
 
     assert!(refusal.contains("graph"), "{refusal}");
 }
@@ -129,7 +129,7 @@ fn a_failed_record_reads_back_whole() {
 
     assert_eq!(record.listing_state(), OpenProjectListingState::Failed);
     assert_eq!(
-        records.read(&record.stream_id).unwrap(),
+        records.read(&record.project_id).unwrap(),
         Some(current(record))
     );
 }
@@ -156,7 +156,7 @@ fn a_failure_reads_back_with_its_kind_and_one_recorded_before_kinds_reads_as_a_r
         record.fail_as(kind, format!("{kind:?}"));
         records.write(&record).unwrap();
 
-        let Some(StreamRecordAsRead::Current(read)) = records.read(&record.stream_id).unwrap()
+        let Some(StreamRecordAsRead::Current(read)) = records.read(&record.project_id).unwrap()
         else {
             panic!("the record reads back current");
         };
@@ -259,9 +259,9 @@ fn a_record_whose_id_begins_with_a_dot_is_read_like_any_other() {
     let records = StreamRecordsInTheStateDirectory::open(state_directory.path()).unwrap();
     let record = a_record_of(".config-app", "preview");
     assert!(
-        record.stream_id.starts_with(".config-app-"),
+        record.project_id.starts_with(".config-app-"),
         "{}",
-        record.stream_id
+        record.project_id
     );
 
     records.write(&record).unwrap();
@@ -277,7 +277,7 @@ fn a_record_holds_its_id_and_location_under_the_current_schema_and_no_display_na
 
     assert_eq!(written["schema_version"], STREAM_RECORD_SCHEMA_VERSION);
     assert_eq!(written["pending_project_actions"], serde_json::json!([]));
-    assert_eq!(written["stream_id"], record.stream_id);
+    assert_eq!(written["project_id"], record.project_id);
     assert_eq!(
         written["location"],
         serde_json::json!({
@@ -302,7 +302,7 @@ fn the_streams_directory_is_owner_only_and_each_record_is_its_owners_alone() {
     let mode_of = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode_of(&streams_directory), 0o700);
     assert_eq!(
-        mode_of(&records.record_path_of(&record.stream_id).unwrap()),
+        mode_of(&records.record_path_of(&record.project_id).unwrap()),
         0o600
     );
 }
@@ -319,12 +319,12 @@ fn a_rewrite_replaces_the_record_whole_and_leaves_no_temporary_file() {
     records.write(&closed).unwrap();
 
     assert_eq!(
-        records.read(&first.stream_id).unwrap(),
+        records.read(&first.project_id).unwrap(),
         Some(current(closed))
     );
     assert_eq!(
         file_names_in(records.streams_directory()),
-        [format!("{}.json", first.stream_id)]
+        [format!("{}.json", first.project_id)]
     );
 }
 
@@ -375,10 +375,10 @@ fn updates_from_many_threads_each_keep_what_the_others_changed() {
     std::thread::scope(|scope| {
         for action_number in 0..16 {
             let records = records.clone();
-            let stream_id = record.stream_id.clone();
+            let project_id = record.project_id.clone();
             scope.spawn(move || {
                 records
-                    .change_the_record(&stream_id, |recorded| {
+                    .change_the_record(&project_id, |recorded| {
                         recorded.queue_the_pending_project_action(
                             &format!("R-{action_number}"),
                             PendingProjectActionKind::Close,
@@ -389,7 +389,7 @@ fn updates_from_many_threads_each_keep_what_the_others_changed() {
         }
     });
 
-    let Some(StreamRecordAsRead::Current(updated)) = records.read(&record.stream_id).unwrap()
+    let Some(StreamRecordAsRead::Current(updated)) = records.read(&record.project_id).unwrap()
     else {
         panic!("the record is gone");
     };
@@ -417,7 +417,7 @@ fn a_loads_record_keeps_the_pending_actions_queued_while_it_loaded() {
         renamed_while_it_loaded.pending_project_actions
     );
     assert_eq!(
-        records.read(&written.stream_id).unwrap(),
+        records.read(&written.project_id).unwrap(),
         Some(current(written))
     );
 }
@@ -436,7 +436,7 @@ fn a_loads_record_keeps_the_stream_time_held_as_a_close_and_open_of_its_project_
 
     assert!(written.stream_time_held);
     assert_eq!(
-        records.read(&written.stream_id).unwrap(),
+        records.read(&written.project_id).unwrap(),
         Some(current(written))
     );
 }
@@ -453,11 +453,11 @@ fn read_back_as_written_with(
         written[field] = value.clone();
     }
     std::fs::write(
-        records.record_path_of(&record.stream_id).unwrap(),
+        records.record_path_of(&record.project_id).unwrap(),
         serde_json::to_vec(&written).unwrap(),
     )
     .unwrap();
-    let Some(StreamRecordAsRead::Current(read_back)) = records.read(&record.stream_id).unwrap()
+    let Some(StreamRecordAsRead::Current(read_back)) = records.read(&record.project_id).unwrap()
     else {
         panic!("the record reads back current");
     };
@@ -554,7 +554,7 @@ fn a_schema_2_record_is_read_as_an_earlier_runtimes_keyed_by_its_file_name() {
     .unwrap();
 
     let earlier = StreamRecordOfAnEarlierRuntime {
-        stream_id: "main".to_string(),
+        project_id: "main".to_string(),
         schema_version: 2,
         project_directory: Some(PathBuf::from("/home/someone/hello")),
     };
@@ -584,14 +584,14 @@ fn a_schema_2_record_is_read_as_an_earlier_runtimes_keyed_by_its_file_name() {
 }
 
 #[test]
-fn a_record_whose_stream_id_is_not_its_file_name_is_reported_unreadable_by_its_path() {
+fn a_record_whose_project_id_is_not_its_file_name_is_reported_unreadable_by_its_path() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let records = StreamRecordsInTheStateDirectory::open(state_directory.path()).unwrap();
     let camera = a_record_of("a-camera", "main");
     records.write(&camera).unwrap();
     let renamed_copy = records.streams_directory().join("zz-copy.json");
     std::fs::copy(
-        records.record_path_of(&camera.stream_id).unwrap(),
+        records.record_path_of(&camera.project_id).unwrap(),
         &renamed_copy,
     )
     .unwrap();
@@ -605,7 +605,7 @@ fn a_record_whose_stream_id_is_not_its_file_name_is_reported_unreadable_by_its_p
     assert!(
         mismatched
             .reason
-            .contains(&format!("`{}`", camera.stream_id)),
+            .contains(&format!("`{}`", camera.project_id)),
         "{mismatched}"
     );
     let refusal = records.read("zz-copy").unwrap_err();
@@ -620,15 +620,15 @@ fn a_record_carrying_a_field_this_runtime_does_not_read_is_reported_naming_it() 
     let mut record_document = serde_json::to_value(&record).unwrap();
     record_document["stoped"] = serde_json::json!(true);
     std::fs::write(
-        records.record_path_of(&record.stream_id).unwrap(),
+        records.record_path_of(&record.project_id).unwrap(),
         serde_json::to_vec(&record_document).unwrap(),
     )
     .unwrap();
 
-    let refusal = records.read(&record.stream_id).unwrap_err().to_string();
+    let refusal = records.read(&record.project_id).unwrap_err().to_string();
 
     assert!(
-        refusal.contains(&format!("{}.json", record.stream_id)),
+        refusal.contains(&format!("{}.json", record.project_id)),
         "{refusal}"
     );
     assert!(refusal.contains("stoped"), "{refusal}");
@@ -641,14 +641,14 @@ fn a_removed_record_is_gone_and_removing_it_again_reports_there_was_none() {
     let record = a_record_of("camera-app", "preview");
     records.write(&record).unwrap();
 
-    assert!(records.remove(&record.stream_id).unwrap());
-    assert_eq!(records.read(&record.stream_id).unwrap(), None);
-    assert!(!records.remove(&record.stream_id).unwrap());
+    assert!(records.remove(&record.project_id).unwrap());
+    assert_eq!(records.read(&record.project_id).unwrap(), None);
+    assert!(!records.remove(&record.project_id).unwrap());
     assert!(records.read_every().is_empty());
 }
 
 #[test]
-fn a_name_that_is_not_a_stream_id_names_no_record() {
+fn a_name_that_is_not_a_project_id_names_no_record() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let records = StreamRecordsInTheStateDirectory::open(state_directory.path()).unwrap();
 

@@ -32,7 +32,7 @@ from conftest import TatolabdUnderTest
 from local_api_client import LocalApiClient
 from runtime_unit_under_test import REPOSITORY_ROOT, RuntimeUnitUnderTest
 from stream_runs_on_tatolabd import (
-    stream_id_of_the_stream_in,
+    project_id_of_the_stream_in,
     write_a_graph_document,
     write_the_project_file_unless_there,
 )
@@ -177,7 +177,7 @@ def test_an_open_project_answers_at_once_and_its_action_makes_the_venv_loads_and
     [listed] = local_api.call_tool("list_open_projects", {})["projects"]
     assert listed["state"] == "failed" and RAISED_ON_PURPOSE in listed["failed_because"], listed
     assert listed["action"] is None and listed["step"] is None, listed
-    assert listed["project_id"] == stream_id_of_the_stream_in(project_directory, "main"), listed
+    assert listed["project_id"] == project_id_of_the_stream_in(project_directory, "main"), listed
 
     records_of_the_action = local_api.call_tool(
         "logs", {"project_directory": str(project_directory), "action": action, "count": 4096}

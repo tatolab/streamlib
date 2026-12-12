@@ -56,7 +56,7 @@ fn stopping_an_already_stopped_stream_is_a_no_op() {
         Arc::new(Mutex::new(CountingListener(Arc::clone(&counts))));
     PUBSUB
         .subscribe(
-            &topics::loaded_stream(stream.loaded_stream_identity()),
+            &topics::loaded_stream(stream.loaded_project_identity()),
             Arc::clone(&listener),
         )
         .expect("subscribe establishes the subscriber");
@@ -179,7 +179,7 @@ fn one_streams_graph_change_reaches_only_its_own_compiler_and_topic() {
                 Event::OfALoadedStream {
                     event: RuntimeEvent::GraphDidChange,
                     stream,
-                } if stream.stream_id == "changed"
+                } if stream.project_id == "changed"
             )),
         "the changed stream's listener never heard its graph change"
     );
@@ -294,14 +294,14 @@ fn a_call_naming_a_stream_not_loaded_is_refused_naming_the_loaded_streams() {
     let camera = an_empty_stream_loaded_into(&runner, project_directory.path(), "camera");
     an_empty_stream_loaded_into(&runner, project_directory.path(), "microphone");
 
-    for stream_id_not_loaded in ["display", "", "..", "Camera"] {
+    for project_id_not_loaded in ["display", "", "..", "Camera"] {
         let refusal = runner
-            .runtime_operations_of_the_stream_a_call_names(stream_id_not_loaded)
+            .runtime_operations_of_the_stream_a_call_names(project_id_not_loaded)
             .err()
             .expect("an id no loaded stream holds is refused")
             .to_string();
         assert!(
-            refusal.contains(&format!("no stream with the id `{stream_id_not_loaded}`"))
+            refusal.contains(&format!("no stream with the id `{project_id_not_loaded}`"))
                 && refusal.contains("camera")
                 && refusal.contains("microphone"),
             "the refusal must name the id and the loaded streams: {refusal}"
@@ -412,7 +412,7 @@ fn a_stream_loaded_while_every_stream_is_awaited_is_among_the_streams_the_wait_r
                 .iter()
                 .any(|seen| Arc::ptr_eq(seen, stream)),
             "the wait returned no `{}`",
-            stream.stream_id()
+            stream.project_id()
         );
     }
     assert_eq!(
@@ -501,7 +501,7 @@ fn the_engines_shutdown_returns_only_once_a_stream_out_of_the_table_has_its_end_
             stream.how_this_stream_ended(),
             Some(HowALoadedStreamEnded::Stopped),
             "`{}`",
-            stream.stream_id()
+            stream.project_id()
         );
     }
 }

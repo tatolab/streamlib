@@ -12,7 +12,7 @@ use super::*;
 async fn a_labeled_group_survives_a_reload_and_undo_of_its_removal_restores_its_nodes() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_one_source();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream_asset = project.stream_asset_of("main");
     let call = |tool_name: &'static str, arguments: Value| {
         let operations = engine.operations_on_the_loaded_streams();
@@ -54,12 +54,12 @@ async fn a_labeled_group_survives_a_reload_and_undo_of_its_removal_restores_its_
     let kept = project.the_graph_document_of("main");
     assert_eq!(kept["groups"], the_group_as, "{kept}");
     assert_eq!(source_of(&kept)["studio"]["group"], json!(group), "{kept}");
-    let live = engine.the_live_graph_of(&stream_id);
+    let live = engine.the_live_graph_of(&project_id);
     assert_eq!(live["groups"], the_group_as, "{live}");
     assert_eq!(source_of(&live)["studio"]["group"], json!(group), "{live}");
     let restarted = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
-    let reloaded_stream_id = restarted.a_stream_loaded_from_its_graph_document(&project, "main");
-    let reloaded = restarted.the_live_graph_of(&reloaded_stream_id);
+    let reloaded_project_id = restarted.a_stream_loaded_from_its_graph_document(&project, "main");
+    let reloaded = restarted.the_live_graph_of(&reloaded_project_id);
     assert_eq!(reloaded["groups"], the_group_as, "{reloaded}");
 
     let removed = call(
@@ -77,7 +77,10 @@ async fn a_labeled_group_survives_a_reload_and_undo_of_its_removal_restores_its_
     assert!(ungrouped.get("groups").is_none(), "{ungrouped}");
     assert!(source_of(&ungrouped).get("studio").is_none(), "{ungrouped}");
     assert!(
-        engine.the_live_graph_of(&stream_id).get("groups").is_none(),
+        engine
+            .the_live_graph_of(&project_id)
+            .get("groups")
+            .is_none(),
         "the live graph still renders the group"
     );
 
@@ -94,7 +97,7 @@ async fn a_labeled_group_survives_a_reload_and_undo_of_its_removal_restores_its_
         json!(group),
         "{restored}"
     );
-    let live = engine.the_live_graph_of(&stream_id);
+    let live = engine.the_live_graph_of(&project_id);
     assert_eq!(live["groups"], the_group_as, "{live}");
     assert_eq!(source_of(&live)["studio"]["group"], json!(group), "{live}");
 }
@@ -107,7 +110,7 @@ async fn a_labeled_group_survives_a_reload_and_undo_of_its_removal_restores_its_
 async fn a_canvas_note_survives_a_reload_and_a_node_studio_key_outside_the_contract_is_refused() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_one_source();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream_asset = project.stream_asset_of("main");
     let call = |tool_name: &'static str, arguments: Value| {
         let operations = engine.operations_on_the_loaded_streams();
@@ -141,11 +144,11 @@ async fn a_canvas_note_survives_a_reload_and_a_node_studio_key_outside_the_contr
         project.the_graph_document_of("main")["studio"],
         the_studio_as
     );
-    let live = engine.the_live_graph_of(&stream_id);
+    let live = engine.the_live_graph_of(&project_id);
     assert_eq!(live["studio"], the_studio_as, "{live}");
     let restarted = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
-    let reloaded_stream_id = restarted.a_stream_loaded_from_its_graph_document(&project, "main");
-    let reloaded = restarted.the_live_graph_of(&reloaded_stream_id);
+    let reloaded_project_id = restarted.a_stream_loaded_from_its_graph_document(&project, "main");
+    let reloaded = restarted.the_live_graph_of(&reloaded_project_id);
     assert_eq!(reloaded["studio"], the_studio_as, "{reloaded}");
 
     call(
@@ -160,7 +163,12 @@ async fn a_canvas_note_survives_a_reload_and_a_node_studio_key_outside_the_contr
             .get("studio")
             .is_none()
     );
-    assert!(engine.the_live_graph_of(&stream_id).get("studio").is_none());
+    assert!(
+        engine
+            .the_live_graph_of(&project_id)
+            .get("studio")
+            .is_none()
+    );
     call(
         "undo",
         json!({ "project_directory": project.path(), "author": an_agent_named("alice") }),
@@ -172,7 +180,7 @@ async fn a_canvas_note_survives_a_reload_and_a_node_studio_key_outside_the_contr
         the_studio_as
     );
     assert_eq!(
-        engine.the_live_graph_of(&stream_id)["studio"],
+        engine.the_live_graph_of(&project_id)["studio"],
         the_studio_as
     );
 

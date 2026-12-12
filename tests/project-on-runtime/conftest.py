@@ -357,7 +357,7 @@ class TatolabRunOrDevOnTheRuntime(RuntimeProcessUnderTest):
         self, *, timeout: float = DEFAULT_RUNTIME_WAIT_TIMEOUT_SECONDS, occurrence: int = 1
     ) -> "dict[str, str]":
         """Follow the `occurrence`-th load this verb queued to its end, and answer the open
-        project it took in, running — its id as `stream_id`, `display_name`, `project_directory`
+        project it took in, running — its id as `project_id`, `display_name`, `project_directory`
         and `project`; a load that failed, or took in a failed project, fails the test with
         why."""
         ended_action = self.action_once_ended(timeout=timeout, occurrence=occurrence)
@@ -368,21 +368,21 @@ class TatolabRunOrDevOnTheRuntime(RuntimeProcessUnderTest):
             f"the load {ended_action['action']} took in other than one stream: {ended_action}"
         )
         [loaded_stream] = ended_action["projects"]
-        stream_id = loaded_stream["project_id"]
+        project_id = loaded_stream["project_id"]
         listed_streams = self._local_api().list_open_projects()
         listed_stream = next(
-            (listed for listed in listed_streams if listed["project_id"] == stream_id), None
+            (listed for listed in listed_streams if listed["project_id"] == project_id), None
         )
         assert listed_stream is not None, (
-            f"the load {ended_action['action']} took in {stream_id}, which the runtime does not "
+            f"the load {ended_action['action']} took in {project_id}, which the runtime does not "
             f"list: {listed_streams}"
         )
         assert loaded_stream["state"] == "running", (
-            f"the load {ended_action['action']} recorded {stream_id} failed: "
+            f"the load {ended_action['action']} recorded {project_id} failed: "
             f"{listed_stream['failed_because']}"
         )
         return {
-            "stream_id": stream_id,
+            "project_id": project_id,
             "display_name": listed_stream["display_name"],
             "project_directory": listed_stream["location"]["project_directory"],
             "project": listed_stream["location"]["project"],
@@ -407,18 +407,18 @@ class TatolabRunOrDevOnTheRuntime(RuntimeProcessUnderTest):
         failed and why, as the runtime lists it; `None` when it took in
         none failed."""
         ended_actions = self.actions_once_ended(timeout=timeout, occurrence=occurrence)
-        failed_stream_ids = [
+        failed_project_ids = [
             stream["project_id"]
             for ended_action in ended_actions
             for stream in ended_action["projects"]
             if stream["state"] == "failed"
         ]
-        if not failed_stream_ids:
+        if not failed_project_ids:
             return None
         listed_failed_because = {
             listed["project_id"]: listed["failed_because"] for listed in self._local_api().list_open_projects()
         }
-        return failed_stream_ids[0], listed_failed_because.get(failed_stream_ids[0]) or ""
+        return failed_project_ids[0], listed_failed_because.get(failed_project_ids[0]) or ""
 
     def failed_because(self) -> "str | None":
         """Why the stream the load recorded failed is failed; `None` when none failed."""
@@ -577,7 +577,7 @@ class TatolabdUnderTest(RuntimeProcessUnderTest):
         """Follow the latest `tatolab open`'s load to its end; return the id of the stream it
         loaded."""
         assert self.stream_runs, "no `tatolab open` was started on this tatolabd"
-        return self.stream_runs[-1].await_loaded(timeout=timeout)["stream_id"]
+        return self.stream_runs[-1].await_loaded(timeout=timeout)["project_id"]
 
     def run_stream(
         self,
@@ -618,7 +618,7 @@ class StreamRunWithNoVulkanDriverOutcome:
     #: Whether the stream's graph loaded — its start then refused at the GPU.
     loaded: bool
     #: The stream id the engine loaded it under, once it loaded.
-    loaded_stream_id: "str | None"
+    loaded_project_id: "str | None"
     loaded_node_count: "int | None"
     #: Whether the load ended without a running stream: refused, failed, or a stream it took in
     #: recorded failed.

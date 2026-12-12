@@ -81,11 +81,11 @@ fn two_started_streams_share_one_vulkan_device_and_one_shutdown_leaves_the_other
     let project_directory =
         crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = Runner::new().expect("Runner::new");
-    let load_named = |stream_id: &str| {
+    let load_named = |project_id: &str| {
         runner
             .load_an_empty_stream(options_loading_a_stream_of_the_test_project_at(
                 project_directory.path(),
-                stream_id,
+                project_id,
             ))
             .expect("an empty stream loads")
     };
@@ -166,7 +166,7 @@ fn two_started_streams_share_one_vulkan_device_and_one_shutdown_leaves_the_other
     assert!(second.has_ended());
 
     let project_records = every_record_of_the_stream_log_at(&project_log);
-    for (stream_id, own_token, other_token) in [
+    for (project_id, own_token, other_token) in [
         (
             "first",
             TOKEN_OF_THE_FIRST_STREAMS_NODE_THREAD,
@@ -180,17 +180,17 @@ fn two_started_streams_share_one_vulkan_device_and_one_shutdown_leaves_the_other
     ] {
         let records: Vec<_> = project_records
             .iter()
-            .filter(|record| record.project_id.as_deref() == Some(stream_id))
+            .filter(|record| record.project_id.as_deref() == Some(project_id))
             .collect();
         for record in &records {
             assert_ne!(
                 record.message, other_token,
-                "the records of `{stream_id}` hold the other stream's node record"
+                "the records of `{project_id}` hold the other stream's node record"
             );
         }
         assert!(
             records.iter().any(|record| record.message == own_token),
-            "the records of `{stream_id}` lack its node thread's record: {records:#?}"
+            "the records of `{project_id}` lack its node thread's record: {records:#?}"
         );
     }
 }
@@ -319,8 +319,8 @@ fn an_unloaded_streams_surface_registrations_go_and_the_others_stay() {
     let runner = Runner::new().expect("Runner::new");
     let unloaded = an_empty_stream_loaded_into(&runner, project_directory.path(), "unloaded");
     let staying = an_empty_stream_loaded_into(&runner, project_directory.path(), "staying");
-    let unloaded_streams_owner_key = unloaded.loaded_stream_identity().to_string();
-    let staying_streams_owner_key = staying.loaded_stream_identity().to_string();
+    let unloaded_streams_owner_key = unloaded.loaded_project_identity().to_string();
+    let staying_streams_owner_key = staying.loaded_project_identity().to_string();
     let the_engines_owner_key = runner.runtime_id().to_string();
     let connection =
         streamlib_surface_client::connect_to_surface_share_socket(runner.surface_socket_path())
@@ -382,12 +382,12 @@ fn a_stream_loaded_under_the_name_of_one_that_left_has_its_own_topic() {
 
     assert_ne!(first.stream_tag(), second.stream_tag());
     assert_ne!(
-        crate::core::pubsub::topics::loaded_stream(first.loaded_stream_identity()),
-        crate::core::pubsub::topics::loaded_stream(second.loaded_stream_identity())
+        crate::core::pubsub::topics::loaded_stream(first.loaded_project_identity()),
+        crate::core::pubsub::topics::loaded_stream(second.loaded_project_identity())
     );
     assert_ne!(
-        first.loaded_stream_identity().to_string(),
-        second.loaded_stream_identity().to_string()
+        first.loaded_project_identity().to_string(),
+        second.loaded_project_identity().to_string()
     );
 }
 
@@ -408,11 +408,11 @@ fn two_streams_of_one_project_log_to_its_one_file_each_record_stamped_with_its_s
     let project_directory =
         crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = Runner::new().expect("Runner::new");
-    let load_named = |stream_id: &str| {
+    let load_named = |project_id: &str| {
         runner
             .load_an_empty_stream(options_loading_a_stream_of_the_test_project_at(
                 project_directory.path(),
-                stream_id,
+                project_id,
             ))
             .expect("an empty stream loads")
     };
@@ -451,7 +451,7 @@ fn two_streams_of_one_project_log_to_its_one_file_each_record_stamped_with_its_s
     for record in &records {
         assert_eq!(record.runtime_id, runtime_id, "{record:?}");
     }
-    for (stream_id, own_token, other_stream_id, other_token) in [
+    for (project_id, own_token, other_project_id, other_token) in [
         (
             "first",
             "token-from-a-thread-the-first-stream-spawned",
@@ -467,25 +467,25 @@ fn two_streams_of_one_project_log_to_its_one_file_each_record_stamped_with_its_s
     ] {
         let records_of_the_stream: Vec<_> = records
             .iter()
-            .filter(|record| record.project_id.as_deref() == Some(stream_id))
+            .filter(|record| record.project_id.as_deref() == Some(project_id))
             .collect();
         for record in &records_of_the_stream {
             assert!(
-                !record.message.contains(&format!("`{other_stream_id}`"))
+                !record.message.contains(&format!("`{other_project_id}`"))
                     && record.message != other_token,
-                "a record of `{stream_id}` was emitted by `{other_stream_id}`: {record:?}"
+                "a record of `{project_id}` was emitted by `{other_project_id}`: {record:?}"
             );
         }
         for message_the_stream_logged in [
-            format!("Loading the stream `{stream_id}`"),
-            format!("[stop] The stream `{stream_id}` stopped"),
+            format!("Loading the project `{project_id}`"),
+            format!("[stop] The project `{project_id}` stopped"),
             own_token.to_string(),
         ] {
             assert!(
                 records_of_the_stream
                     .iter()
                     .any(|record| record.message.starts_with(&message_the_stream_logged)),
-                "the records of `{stream_id}` lack `{message_the_stream_logged}`: \
+                "the records of `{project_id}` lack `{message_the_stream_logged}`: \
                  {records_of_the_stream:#?}"
             );
         }
@@ -522,7 +522,7 @@ fn a_second_runner_in_one_process_logs_into_the_projects_file_under_its_own_id()
         assert!(
             records.iter().any(|record| record.runtime_id == runtime_id
                 && record.project_id.as_deref() == Some("main")
-                && record.message == "[stop] The stream `main` stopped"),
+                && record.message == "[stop] The project `main` stopped"),
             "the project's log lacks the stop `{runtime_id}` logged: {records:#?}"
         );
     }

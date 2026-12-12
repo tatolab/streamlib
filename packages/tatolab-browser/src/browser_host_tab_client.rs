@@ -1094,7 +1094,7 @@ impl BrowserPageRendering {
                 ))
             })?;
         let tab_request = BrowserHostTabRequest {
-            tenant_stream_id: lease.tenant_stream_id().to_string(),
+            tenant_project_id: lease.tenant_project_id().to_string(),
             url: config.url.clone(),
             width: config.width,
             height: config.height,

@@ -15,7 +15,7 @@ fn a_project_open_when_the_runtime_ended_is_loaded_running_at_its_next_start() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     a_project_opened_on(&runner, &project);
     drop(runner);
 
@@ -24,7 +24,7 @@ fn a_project_open_when_the_runtime_ended_is_loaded_running_at_its_next_start() {
         .reload_every_recorded_stream_not_closed_at_once()
         .into_iter()
         .map(|reload| match reload {
-            StreamReloadAtTheStart::Reloaded { stream_id } => ("reloaded", stream_id),
+            StreamReloadAtTheStart::Reloaded { project_id } => ("reloaded", project_id),
             other => ("not started", format!("{other:?}")),
         })
         .collect();
@@ -49,7 +49,7 @@ fn a_held_stream_time_is_listed_and_kept_across_the_runtimes_restart_until_relea
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     a_project_opened_on(&runner, &project);
     let the_clock_of = |runner: &Runner| {
         Arc::clone(
@@ -102,7 +102,7 @@ fn holds_and_releases_made_at_once_leave_the_record_and_the_clock_agreeing() {
         state_directory.path(),
     )));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     a_project_opened_on(&runner, &project);
 
     let changers: Vec<_> = (0..8)

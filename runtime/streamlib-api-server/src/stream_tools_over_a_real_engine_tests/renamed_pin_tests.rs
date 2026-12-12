@@ -65,11 +65,11 @@ fn a_project_saved_under_the_names_the_pins_had() -> ProjectWithGraphDocuments {
 }
 
 impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
-    /// What input `input` of node `node` of the stream `stream_id` renders: its value and where
+    /// What input `input` of node `node` of the stream `project_id` renders: its value and where
     /// it comes from.
-    fn what_the_input_reads(&self, stream_id: &str, node: &str, input: &str) -> (Value, Value) {
+    fn what_the_input_reads(&self, project_id: &str, node: &str, input: &str) -> (Value, Value) {
         let rendered = the_input_named(
-            &the_node_named(&self.the_live_graph_of(stream_id), node),
+            &the_node_named(&self.the_live_graph_of(project_id), node),
             input,
         );
         (
@@ -124,14 +124,14 @@ fn the_links_saved_in(graph_document: &Value) -> Vec<String> {
 async fn a_stream_saved_under_old_pin_names_loads_onto_the_renamed_pins_and_saves_their_names() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_saved_under_the_names_the_pins_had();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
 
     assert_eq!(
-        engine.what_the_input_reads(&stream_id, "dimmer", "gain"),
+        engine.what_the_input_reads(&project_id, "dimmer", "gain"),
         (json!(0.3), json!("saved"))
     );
     assert_eq!(
-        links_by_node_name_in(&engine.the_live_graph_of(&stream_id)),
+        links_by_node_name_in(&engine.the_live_graph_of(&project_id)),
         ["dimmer/signal -> fader/gain"]
     );
 
@@ -146,7 +146,7 @@ async fn a_stream_saved_under_old_pin_names_loads_onto_the_renamed_pins_and_save
     assert_eq!(applied["operations"][0]["input"], "gain", "{applied}");
     assert_eq!(applied["operations"][0]["from"], 0.3, "{applied}");
     assert_eq!(
-        engine.what_the_input_reads(&stream_id, "dimmer", "gain"),
+        engine.what_the_input_reads(&project_id, "dimmer", "gain"),
         (json!(0.6), json!("saved"))
     );
     let saved = project.the_graph_document_of("main");
@@ -178,11 +178,11 @@ async fn a_stream_saved_under_old_pin_names_loads_onto_the_renamed_pins_and_save
         [format!("{DIMMER_NODE_UUID}/out -> {FADER_NODE_UUID}/level")]
     );
     assert_eq!(
-        engine.what_the_input_reads(&stream_id, "dimmer", "gain"),
+        engine.what_the_input_reads(&project_id, "dimmer", "gain"),
         (json!(0.3), json!("saved"))
     );
     assert_eq!(
-        links_by_node_name_in(&engine.the_live_graph_of(&stream_id)),
+        links_by_node_name_in(&engine.the_live_graph_of(&project_id)),
         ["dimmer/signal -> fader/gain"]
     );
 }
@@ -196,7 +196,7 @@ async fn a_stream_saved_under_old_pin_names_loads_onto_the_renamed_pins_and_save
 async fn a_request_naming_ports_by_their_old_names_is_answered_under_their_names() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_saved_under_the_names_the_pins_had();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
 
     let disconnected = engine
         .the_answer_or_the_refusal_of(
@@ -211,7 +211,7 @@ async fn a_request_naming_ports_by_their_old_names_is_answered_under_their_names
     let answered = &disconnected["operations"][0]["link"];
     assert_eq!(answered["source"]["port"], "signal", "{disconnected}");
     assert_eq!(answered["target"]["port"], "gain", "{disconnected}");
-    assert!(links_by_node_name_in(&engine.the_live_graph_of(&stream_id)).is_empty());
+    assert!(links_by_node_name_in(&engine.the_live_graph_of(&project_id)).is_empty());
     assert!(the_links_saved_in(&project.the_graph_document_of("main")).is_empty());
 }
 
@@ -251,9 +251,9 @@ async fn an_edit_recorded_under_the_old_name_undoes_and_redoes_onto_the_renamed_
         project.path(),
     )
     .await;
-    let stream_id = project.stream_id_of("main");
+    let project_id = project.project_id_of("main");
     assert_eq!(
-        engine.what_the_input_reads(&stream_id, "dimmer", "gain"),
+        engine.what_the_input_reads(&project_id, "dimmer", "gain"),
         (json!(0.9), json!("saved"))
     );
 
@@ -266,7 +266,7 @@ async fn an_edit_recorded_under_the_old_name_undoes_and_redoes_onto_the_renamed_
             .await
             .unwrap_or_else(|refusal| panic!("the recorded edit takes {action}: {refusal:?}"));
         assert_eq!(
-            engine.what_the_input_reads(&stream_id, "dimmer", "gain"),
+            engine.what_the_input_reads(&project_id, "dimmer", "gain"),
             (json!(gain), json!("saved")),
             "after {action}"
         );
@@ -309,9 +309,9 @@ async fn a_live_value_kept_under_the_old_name_follows_the_renamed_input() {
             project.path(),
         )
         .await;
-        let stream_id = project.stream_id_of("main");
+        let project_id = project.project_id_of("main");
         assert_eq!(
-            engine.what_the_input_reads(&stream_id, "dimmer", "gain"),
+            engine.what_the_input_reads(&project_id, "dimmer", "gain"),
             (json!(0.8), json!("live"))
         );
         engine
@@ -351,10 +351,10 @@ async fn an_input_that_may_be_unset_starts_its_node_with_no_value_and_no_wire() 
         project.path(),
     )
     .await;
-    let stream_id = project.stream_id_of("main");
+    let project_id = project.project_id_of("main");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     let dimmer = loop {
-        let dimmer = the_node_named(&engine.the_live_graph_of(&stream_id), "dimmer");
+        let dimmer = the_node_named(&engine.the_live_graph_of(&project_id), "dimmer");
         if dimmer["components"]["state"] == "Running" || std::time::Instant::now() > deadline {
             break dimmer;
         }
@@ -366,7 +366,7 @@ async fn an_input_that_may_be_unset_starts_its_node_with_no_value_and_no_wire() 
         "{dimmer}"
     );
     assert_eq!(
-        engine.what_the_input_reads(&stream_id, "dimmer", "trim"),
+        engine.what_the_input_reads(&project_id, "dimmer", "trim"),
         (Value::Null, Value::Null)
     );
     engine
@@ -411,14 +411,14 @@ async fn a_link_and_a_value_under_several_names_move_once_and_undo_and_redo_keep
     let project = ProjectWithGraphDocuments::holding(
         a_stream_holding_one_link_and_one_input_under_several_names("main"),
     );
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let the_running_stream_holds_one_link_and_reads_the_first_old_name = || {
         assert_eq!(
-            links_by_node_name_in(&engine.the_live_graph_of(&stream_id)),
+            links_by_node_name_in(&engine.the_live_graph_of(&project_id)),
             ["dimmer/signal -> fader/gain"]
         );
         assert_eq!(
-            engine.what_the_input_reads(&stream_id, "dimmer", "gain"),
+            engine.what_the_input_reads(&project_id, "dimmer", "gain"),
             (json!(0.3), json!("saved"))
         );
     };
@@ -501,8 +501,8 @@ async fn a_request_inside_a_placed_stream_reaches_a_link_saved_there_under_old_p
         "links": [],
     }));
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
-    let placed = the_node_named(&engine.the_live_graph_of(&stream_id), "sub");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let placed = the_node_named(&engine.the_live_graph_of(&project_id), "sub");
     let drawn_uuid_of = |name: &str| the_node_named(&placed["fragment"], name)["id"].clone();
 
     engine
@@ -533,7 +533,7 @@ async fn a_request_inside_a_placed_stream_reaches_a_link_saved_there_under_old_p
 async fn connecting_a_link_the_stream_holds_is_refused_and_keeps_its_one_link() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_saved_under_the_names_the_pins_had();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
 
     for (source_port, target_port) in [("signal", "gain"), ("out", "level")] {
         let refusal = engine
@@ -551,7 +551,7 @@ async fn connecting_a_link_the_stream_holds_is_refused_and_keeps_its_one_link() 
             "{refusal:?}"
         );
         assert_eq!(
-            links_by_node_name_in(&engine.the_live_graph_of(&stream_id)),
+            links_by_node_name_in(&engine.the_live_graph_of(&project_id)),
             ["dimmer/signal -> fader/gain"],
             "after connecting {source_port} -> {target_port}"
         );

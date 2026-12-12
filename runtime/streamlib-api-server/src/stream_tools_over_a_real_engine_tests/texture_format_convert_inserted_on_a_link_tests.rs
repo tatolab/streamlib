@@ -24,7 +24,7 @@ use super::*;
 async fn two_textures_of_different_formats_connect_through_a_texture_format_convert() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_a_camera_and_a_model();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let saved_before = project.the_graph_document_of("main");
 
     let applied = engine
@@ -91,7 +91,7 @@ async fn two_textures_of_different_formats_connect_through_a_texture_format_conv
     );
     assert_eq!(the_links_in(&saved_after), [], "{saved_after}");
     assert_eq!(
-        links_by_node_name_in(&engine.the_live_graph_of(&stream_id)),
+        links_by_node_name_in(&engine.the_live_graph_of(&project_id)),
         Vec::<String>::new()
     );
 }
@@ -181,7 +181,7 @@ async fn an_undo_of_a_commit_carrying_the_rewrite_of_a_graph_inputs_default_take
     for (output_port, input_port) in [("video", "rgba_video"), ("bgra_video_out", "rgba_video")] {
         let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
         let project = a_project_whose_main_stream_holds_a_graph_input_saved_with_a_default();
-        let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+        let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
         let saved_before = project.the_graph_document_of("main");
 
         engine
@@ -211,7 +211,7 @@ async fn an_undo_of_a_commit_carrying_the_rewrite_of_a_graph_inputs_default_take
         );
         assert_eq!(the_links_in(&saved_after), [], "{saved_after}");
         assert_eq!(
-            links_by_node_name_in(&engine.the_live_graph_of(&stream_id)),
+            links_by_node_name_in(&engine.the_live_graph_of(&project_id)),
             Vec::<String>::new(),
             "{output_port}"
         );

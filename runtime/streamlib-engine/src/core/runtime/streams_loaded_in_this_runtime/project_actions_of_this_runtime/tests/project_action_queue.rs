@@ -139,8 +139,8 @@ fn one_projects_actions_run_in_order_while_another_projects_run_beside_them() {
     assert_eq!(
         runner.ids_of_the_loaded_streams(),
         [
-            waiting_on_its_venv.stream_id_of("camera"),
-            beside_it.stream_id_of("preview")
+            waiting_on_its_venv.project_id_of("camera"),
+            beside_it.project_id_of("preview")
         ]
         .into_iter()
         .collect::<std::collections::BTreeSet<_>>()
@@ -166,7 +166,7 @@ fn a_queued_close_canceled_takes_its_mark_off_and_a_load_canceled_in_its_venv_le
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     a_recorded_stream_loaded_without_its_start(
         &runner,
         state_directory.path(),
@@ -267,8 +267,8 @@ fn a_fresh_runtime_finishes_the_marks_a_crash_left_in_order_before_it_queues_its
     let reloads = runner.queue_the_reload_of_every_project_at_the_start();
 
     assert_eq!(reloads.len(), 1, "one re-load per project: {reloads:?}");
-    assert!(the_current_record_in(state_directory.path(), &removed.stream_id).is_none());
-    let mic = the_record_of(state_directory.path(), &closed.stream_id);
+    assert!(the_current_record_in(state_directory.path(), &removed.project_id).is_none());
+    let mic = the_record_of(state_directory.path(), &closed.project_id);
     assert!(
         mic.closed && mic.pending_project_actions.is_empty(),
         "{mic:?}"
@@ -284,17 +284,17 @@ fn a_fresh_runtime_finishes_the_marks_a_crash_left_in_order_before_it_queues_its
         reload
             .streams
             .iter()
-            .map(|stream| (stream.stream_id.clone(), stream.state))
+            .map(|stream| (stream.project_id.clone(), stream.state))
             .collect::<Vec<_>>(),
         [(
-            running.stream_id.clone(),
+            running.project_id.clone(),
             Some(OpenProjectListingState::Running)
         )]
     );
     assert!(
-        the_record_of(state_directory.path(), &running.stream_id)
+        the_record_of(state_directory.path(), &running.project_id)
             .pending_project_actions
             .is_empty()
     );
-    assert_eq!(runner.ids_of_the_loaded_streams(), [running.stream_id]);
+    assert_eq!(runner.ids_of_the_loaded_streams(), [running.project_id]);
 }

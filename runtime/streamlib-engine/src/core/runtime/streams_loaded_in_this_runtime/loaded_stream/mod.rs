@@ -173,7 +173,7 @@ pub struct LoadedStreamInThisRuntime {
 /// What a loaded stream is keyed by and shown as: its id, its display name,
 /// and the project and stream asset it is.
 pub(crate) struct LoadedStreamNaming {
-    pub(crate) stream_id: String,
+    pub(crate) project_id: String,
     pub(crate) display_name: String,
     pub(crate) stream_location: ProjectLocation,
 }
@@ -257,7 +257,7 @@ impl LoadedStreamInThisRuntime {
         stream_time_held: bool,
     ) -> Result<Arc<Self>> {
         let LoadedStreamNaming {
-            stream_id,
+            project_id,
             display_name,
             stream_location,
         } = naming;
@@ -268,23 +268,23 @@ impl LoadedStreamInThisRuntime {
             entry.route().project_directory() == Some(resolved_project_directory.as_path())
                 && entry.runtime_id() == engine_resources_shared_by_every_stream.runtime_id.as_str()
                 && entry
-                    .stream_id()
-                    .is_none_or(|entered_for| entered_for == stream_id.as_str())
+                    .project_id()
+                    .is_none_or(|entered_for| entered_for == project_id.as_str())
         });
         let log_route = ProjectLogRouteEntry::for_a_stream_of_the_project_in(
             &project_directory,
             engine_resources_shared_by_every_stream.runtime_id.as_str(),
-            &stream_id,
+            &project_id,
             action_that_loads_it
                 .as_ref()
                 .and_then(|entry| entry.action_id()),
         );
         let _entered_this_streams_log_route = log_route.enter_on_this_thread();
-        let loaded_stream_identity = LoadedStreamIdentity {
+        let loaded_project_identity = LoadedStreamIdentity {
             runtime_id: engine_resources_shared_by_every_stream
                 .runtime_id
                 .to_string(),
-            stream_id: stream_id.clone(),
+            project_id: project_id.clone(),
             stream_tag,
         };
         let node_types_this_stream_resolves = Arc::new(NodeTypesOneStreamResolves::new());
@@ -300,7 +300,7 @@ impl LoadedStreamInThisRuntime {
                 ),
             ),
         ));
-        compiler.scope(|graph, _tx| graph.set_loaded_stream_id(stream_id.clone()));
+        compiler.scope(|graph, _tx| graph.set_loaded_project_id(project_id.clone()));
         let runtime_context = Arc::new(Mutex::new(None));
         let status = Arc::new(Mutex::new(RuntimeStatus::Initial));
         let graph_change_listener: Arc<Mutex<dyn EventListener>> =
@@ -310,18 +310,18 @@ impl LoadedStreamInThisRuntime {
                 Arc::clone(&compiler),
             )));
         PUBSUB.subscribe(
-            &topics::loaded_stream(&loaded_stream_identity),
+            &topics::loaded_stream(&loaded_project_identity),
             Arc::clone(&graph_change_listener),
         )?;
         tracing::info!(
-            "Loading the stream `{stream_id}` from {}",
+            "Loading the project `{project_id}` from {}",
             project_directory.display()
         );
 
         let shutdown_escalation = ShutdownEscalationOfOneStream::default();
         Ok(Arc::new_cyclic(|this_stream| Self {
             this_streams_identity_and_handles: Arc::new(LoadedStreamARuntimeContextBelongsTo {
-                identity: loaded_stream_identity.clone(),
+                identity: loaded_project_identity.clone(),
                 project_directory: Arc::from(project_directory.as_path()),
                 shutdown_escalation: shutdown_escalation.clone(),
                 teardown_progress_note: TeardownProgressNoteOfOneStream::default(),
@@ -330,7 +330,7 @@ impl LoadedStreamInThisRuntime {
                 function_node_states:
                     Self::the_function_node_states_of_the_stream_kept_in_its_store(
                         &engine_resources_shared_by_every_stream,
-                        &stream_id,
+                        &project_id,
                         &project_directory,
                     ),
                 project_stores: Arc::clone(
@@ -338,7 +338,7 @@ impl LoadedStreamInThisRuntime {
                 ),
             }),
             node_interpreter_launch_record: Arc::new(NodeInterpreterLaunchRecordOfOneStream::new(
-                loaded_stream_identity.clone(),
+                loaded_project_identity.clone(),
                 Arc::from(project_directory.as_path()),
                 stream_environment,
                 Arc::clone(&node_types_this_stream_resolves),
@@ -379,8 +379,8 @@ impl LoadedStreamInThisRuntime {
     // =========================================================================
 
     /// The stream's id, its key in the stream table and its address.
-    pub fn stream_id(&self) -> &str {
-        &self.this_streams_identity_and_handles.identity.stream_id
+    pub fn project_id(&self) -> &str {
+        &self.this_streams_identity_and_handles.identity.project_id
     }
 
     /// The label the stream is shown under.
@@ -400,16 +400,16 @@ impl LoadedStreamInThisRuntime {
         &self.stream_location
     }
 
-    /// The function-node states the stream `stream_id` carries, each kept in its node's own
+    /// The function-node states the stream `project_id` carries, each kept in its node's own
     /// keys of the store of the project at `project_directory`.
     fn the_function_node_states_of_the_stream_kept_in_its_store(
         engine_resources_shared_by_every_stream: &EngineResourcesSharedByEveryStream,
-        stream_id: &str,
+        project_id: &str,
         project_directory: &Path,
     ) -> Arc<crate::core::runtime::FunctionNodeStatesCarriedForOneStream> {
         let function_node_states = engine_resources_shared_by_every_stream
             .function_node_states_carried_for_every_stream
-            .of_the_stream(stream_id);
+            .of_the_stream(project_id);
         let project_stores = Arc::clone(
             &engine_resources_shared_by_every_stream.project_stores_open_in_this_runtime,
         );
@@ -456,7 +456,7 @@ impl LoadedStreamInThisRuntime {
 
     /// The runtime id, stream name and tag this stream publishes its events
     /// and registers its surfaces under.
-    pub fn loaded_stream_identity(&self) -> &LoadedStreamIdentity {
+    pub fn loaded_project_identity(&self) -> &LoadedStreamIdentity {
         &self.this_streams_identity_and_handles.identity
     }
 
@@ -478,7 +478,7 @@ impl LoadedStreamInThisRuntime {
     /// surface-sharing service is registered and released under.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn surface_owner_key(&self) -> String {
-        self.loaded_stream_identity().to_string()
+        self.loaded_project_identity().to_string()
     }
 
     /// The node types this stream resolves: the native ones, then the ones
@@ -500,7 +500,7 @@ impl LoadedStreamInThisRuntime {
     }
 
     pub(in crate::core::runtime) fn publish_on_this_streams_topic(&self, event: RuntimeEvent) {
-        self.loaded_stream_identity()
+        self.loaded_project_identity()
             .publish_on_this_streams_topic(event);
     }
 
@@ -510,8 +510,8 @@ impl LoadedStreamInThisRuntime {
     ) -> crate::core::Result<Arc<Self>> {
         self.this_stream.upgrade().ok_or_else(|| {
             crate::core::Error::Runtime(format!(
-                "stream `{}` is no longer loaded",
-                self.stream_id()
+                "project `{}` is no longer loaded",
+                self.project_id()
             ))
         })
     }
@@ -544,7 +544,7 @@ impl LoadedStreamInThisRuntime {
     fn the_running_graph_rendered(&self) -> crate::core::json_schema::GraphResponse {
         #[cfg(any(test, feature = "test-support"))]
         crate::core::runtime::graph_renders_and_commits_counted_for_a_test::count_a_graph_render_of(
-            self.loaded_stream_identity(),
+            self.loaded_project_identity(),
         );
         let machine_name = self
             .engine_resources_shared_by_every_stream

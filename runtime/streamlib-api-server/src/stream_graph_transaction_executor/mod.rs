@@ -97,7 +97,10 @@ use request_to_graph_operation::{
     graph_operation_for_the_request, refuse_a_link_the_graph_already_holds,
     the_operation_a_connect_asks,
 };
-use streams_each_operation_names::{CompAnOperationNames, the_stream_each_operation_names};
+use streams_each_operation_names::{
+    CompAnOperationNames, WhereEachOperationApplies, each_operation_apart_from_where_it_applies,
+    the_stream_each_operation_names,
+};
 use transaction_answers::{WhatAnAnswerNamesBesideItsOperations, the_links_an_operation_makes};
 
 /// What a `connect` from `source` to `target` at the own level of the running stream
@@ -316,7 +319,7 @@ fn the_location_of_each_listed_stream(
 ) -> HashMap<String, ProjectLocation> {
     listings
         .into_iter()
-        .filter_map(|listing| Some((listing.stream_id, listing.stream_location?)))
+        .filter_map(|listing| Some((listing.project_id, listing.stream_location?)))
         .collect()
 }
 
@@ -493,15 +496,10 @@ impl StreamGraphTransactionExecutor<'_> {
             ));
         }
         let listings = self.operations_on_the_loaded_streams.list_open_projects();
-        let mut comp_each_request_names: Vec<Option<CompAnOperationNames>> = Vec::new();
-        let (requests, stream_id_of_each_request): (Vec<StreamGraphAction>, Vec<String>) =
-            the_stream_each_operation_names(requests, &listings)?
-                .into_iter()
-                .map(|(request, stream_id, comp)| {
-                    comp_each_request_names.push(comp);
-                    (request, stream_id)
-                })
-                .unzip();
+        let (requests, where_each_applies) = each_operation_apart_from_where_it_applies(
+            the_stream_each_operation_names(requests, &listings)?,
+        );
+        let project_id_of_each_request = &where_each_applies.project_id_of_each_request;
         let stream_locations = the_location_of_each_listed_stream(listings);
         let makes_a_contents_edit = requests
             .iter()
@@ -514,18 +512,17 @@ impl StreamGraphTransactionExecutor<'_> {
             && mode == GraphEditMode::Commit
             && let Some(applied_before) = self.the_transaction_applied_before_under(
                 idempotency_key,
-                &stream_id_of_each_request,
+                project_id_of_each_request,
                 &stream_locations,
             )?
         {
             return Ok(applied_before);
         }
         let requests =
-            self.with_each_contents_edit_made_by_its_node(requests, &stream_id_of_each_request)?;
+            self.with_each_contents_edit_made_by_its_node(requests, project_id_of_each_request)?;
         self.apply_to_the_streams_each_names(
             requests,
-            &stream_id_of_each_request,
-            &comp_each_request_names,
+            &where_each_applies,
             &stream_locations,
             mode,
             author,
@@ -534,7 +531,7 @@ impl StreamGraphTransactionExecutor<'_> {
         .map_err(|refusal| {
             self.suggesting_the_ports_of_the_node_type_a_port_not_found_names(
                 refusal,
-                &stream_id_of_each_request,
+                project_id_of_each_request,
                 &stream_locations,
             )
         })
@@ -546,16 +543,16 @@ impl StreamGraphTransactionExecutor<'_> {
     fn the_transaction_applied_before_under(
         &self,
         idempotency_key: Option<&ProjectActionIdempotencyKey>,
-        stream_id_of_each_request: &[String],
+        project_id_of_each_request: &[String],
         stream_locations: &HashMap<String, ProjectLocation>,
     ) -> Result<Option<GraphTransactionToolResult>, GraphTransactionRefusal> {
         if idempotency_key.is_none() {
             return Ok(None);
         }
-        let mut stream_ids: Vec<String> = stream_id_of_each_request.to_vec();
-        stream_ids.dedup();
+        let mut project_ids: Vec<String> = project_id_of_each_request.to_vec();
+        project_ids.dedup();
         let project_repository = self
-            .the_one_project_the_streams_belong_to(&stream_ids, stream_locations)
+            .the_one_project_the_streams_belong_to(&project_ids, stream_locations)
             .map_err(GraphTransactionRefusal::of_the_whole_transaction)?;
         let project_repository_held = project_repository.lock();
         Ok(project_repository_held
@@ -568,34 +565,37 @@ impl StreamGraphTransactionExecutor<'_> {
             }))
     }
 
-    /// Apply `requests`, each on the stream of the same place in `stream_id_of_each_request`,
+    /// Apply `requests`, each on the open project and comp `where_each_applies` names at its place,
     /// as one transaction by `author`.
     fn apply_to_the_streams_each_names(
         &self,
         requests: Vec<StreamGraphAction>,
-        stream_id_of_each_request: &[String],
-        comp_each_request_names: &[Option<CompAnOperationNames>],
+        where_each_applies: &WhereEachOperationApplies,
         stream_locations: &HashMap<String, ProjectLocation>,
         mode: GraphEditMode,
         author: &ProjectTransactionAuthor,
         idempotency_key: Option<&ProjectActionIdempotencyKey>,
     ) -> Result<GraphTransactionToolResult, GraphTransactionRefusal> {
-        let mut stream_ids_in_order: Vec<String> = Vec::new();
-        for stream_id in stream_id_of_each_request {
-            if !stream_ids_in_order.contains(stream_id) {
-                stream_ids_in_order.push(stream_id.clone());
+        let WhereEachOperationApplies {
+            project_id_of_each_request,
+            comp_each_request_names,
+        } = where_each_applies;
+        let mut project_ids_in_order: Vec<String> = Vec::new();
+        for project_id in project_id_of_each_request {
+            if !project_ids_in_order.contains(project_id) {
+                project_ids_in_order.push(project_id.clone());
             }
         }
         if mode == GraphEditMode::Live {
             self.refuse_an_input_set_twice_in_a_live_transaction(
                 &requests,
-                stream_id_of_each_request,
+                project_id_of_each_request,
             )?;
         }
         if mode == GraphEditMode::Live
             && let Some(applied) = self.apply_input_values_set_live_apart_from_the_graph(
                 &requests,
-                stream_id_of_each_request,
+                project_id_of_each_request,
             )?
         {
             return Ok(applied);
@@ -603,17 +603,17 @@ impl StreamGraphTransactionExecutor<'_> {
         let project_repository = match mode {
             GraphEditMode::Live => None,
             GraphEditMode::Commit => Some(
-                self.the_one_project_the_streams_belong_to(&stream_ids_in_order, stream_locations)
+                self.the_one_project_the_streams_belong_to(&project_ids_in_order, stream_locations)
                     .map_err(GraphTransactionRefusal::of_the_whole_transaction)?,
             ),
         };
-        let requests_and_the_stream_id_each_names: Vec<(StreamGraphAction, String)> = requests
+        let requests_and_the_project_id_each_names: Vec<(StreamGraphAction, String)> = requests
             .into_iter()
-            .zip(stream_id_of_each_request.iter().cloned())
+            .zip(project_id_of_each_request.iter().cloned())
             .collect();
         let saved_value_retypes_worked_out_before_the_edit = self
             .the_saved_value_retypes_worked_out_before_the_edit(
-                &requests_and_the_stream_id_each_names,
+                &requests_and_the_project_id_each_names,
                 stream_locations,
                 project_repository.as_ref(),
             );
@@ -629,7 +629,7 @@ impl StreamGraphTransactionExecutor<'_> {
         }
         let applied = self.apply_the_requests(
             request_application::TheRequestsOfATransaction {
-                requests_and_the_stream_id_each_names,
+                requests_and_the_project_id_each_names,
                 comp_each_request_names,
                 saved_value_retypes_worked_out_before_the_edit:
                     &saved_value_retypes_worked_out_before_the_edit,
@@ -670,7 +670,7 @@ impl StreamGraphTransactionExecutor<'_> {
                     .reconcile_each_stream_fragment_to_the_stream_it_references_live(),
             ) {
                 tracing::warn!(
-                    stream = %loaded_stream.stream_id,
+                    stream = %loaded_stream.project_id,
                     stream_asset = %loaded_stream.stream_location.stream_asset,
                     %refusal,
                     "a loaded stream's fragments were not brought to the streams they reference; \
@@ -702,7 +702,7 @@ impl StreamGraphTransactionExecutor<'_> {
                 }
                 let stream_operations = self
                     .operations_on_the_loaded_streams
-                    .runtime_operations_of_the_stream_a_call_names(&listing.stream_id)
+                    .runtime_operations_of_the_stream_a_call_names(&listing.project_id)
                     .ok()?;
                 let live_graph = self
                     .async_runtime
@@ -710,7 +710,7 @@ impl StreamGraphTransactionExecutor<'_> {
                     .ok()?;
                 graph_document_holds_a_stream_fragment(&live_graph).then_some(
                     LoadedStreamHoldingAStreamFragment {
-                        stream_id: listing.stream_id,
+                        project_id: listing.project_id,
                         stream_location,
                         stream_operations,
                         live_graph,
@@ -720,7 +720,7 @@ impl StreamGraphTransactionExecutor<'_> {
             .collect()
     }
 
-    /// The project of the first of `stream_ids` that is a loaded stream of a project.
+    /// The project of the first of `project_ids` that is a loaded stream of a project.
     pub(crate) fn the_project_of_the_first_stream_asset_of(
         &self,
         stream_assets: &[Uuid],
@@ -745,7 +745,7 @@ impl StreamGraphTransactionExecutor<'_> {
     }
 
     /// The stream id of each of the project `project`'s loaded streams, by its stream asset.
-    pub(crate) fn the_stream_id_of_each_loaded_stream_asset(
+    pub(crate) fn the_project_id_of_each_loaded_stream_asset(
         &self,
         project: Uuid,
     ) -> HashMap<Uuid, String> {
@@ -756,7 +756,7 @@ impl StreamGraphTransactionExecutor<'_> {
             .filter_map(|listing| {
                 let stream_location = listing.stream_location?;
                 (stream_location.project == project)
-                    .then_some((stream_location.stream_asset, listing.stream_id))
+                    .then_some((stream_location.stream_asset, listing.project_id))
             })
             .collect()
     }
@@ -765,25 +765,25 @@ impl StreamGraphTransactionExecutor<'_> {
     /// the open project running the comp it names by its asset.
     pub(super) fn the_operations_running(&self, named: &str) -> Option<Arc<dyn RuntimeOperations>> {
         let listings = self.operations_on_the_loaded_streams.list_open_projects();
-        let (_, stream_id, _) = StreamsTheRuntimeHolds::listed_in(&listings)
+        let (_, project_id, _) = StreamsTheRuntimeHolds::listed_in(&listings)
             .the_stream_or_the_comp_named(&GraphEditComp::parse(named.to_owned()))
             .ok()?;
         self.operations_on_the_loaded_streams
-            .runtime_operations_of_the_stream_a_call_names(&stream_id)
+            .runtime_operations_of_the_stream_a_call_names(&project_id)
             .ok()
     }
 
-    /// `stream_id_of_each_loaded_stream_asset`, the project `project`'s, with each top-level
+    /// `project_id_of_each_loaded_stream_asset`, the project `project`'s, with each top-level
     /// comp of the project `project_repository` holds under the id of the open project running
     /// it.
-    pub(super) fn the_stream_id_running_each_comp_and_each_loaded_stream_asset(
+    pub(super) fn the_project_id_running_each_comp_and_each_loaded_stream_asset(
         &self,
         project: Uuid,
-        stream_id_of_each_loaded_stream_asset: &HashMap<Uuid, String>,
+        project_id_of_each_loaded_stream_asset: &HashMap<Uuid, String>,
         project_repository: &ProjectRepository,
     ) -> HashMap<Uuid, String> {
-        let mut running_each = stream_id_of_each_loaded_stream_asset.clone();
-        if let Some(project_running) = stream_id_of_each_loaded_stream_asset.get(&project)
+        let mut running_each = project_id_of_each_loaded_stream_asset.clone();
+        if let Some(project_running) = project_id_of_each_loaded_stream_asset.get(&project)
             && let Ok(comps) = streamlib_project_repository::the_top_level_stream_documents(
                 project_repository.project_directory(),
                 project,
@@ -798,24 +798,24 @@ impl StreamGraphTransactionExecutor<'_> {
         running_each
     }
 
-    /// The project every stream of `stream_ids` belongs to, its one writer, refused for
+    /// The project every stream of `project_ids` belongs to, its one writer, refused for
     /// streams of two projects.
     fn the_one_project_the_streams_belong_to(
         &self,
-        stream_ids: &[String],
+        project_ids: &[String],
         stream_locations: &HashMap<String, ProjectLocation>,
     ) -> Result<streamlib_project_repository::ProjectRepositoryOneWriterAtATime, GraphRequestRefusal>
     {
         let mut project: Option<&ProjectLocation> = None;
-        for stream_id in stream_ids {
-            let stream_location = match stream_locations.get(stream_id) {
+        for project_id in project_ids {
+            let stream_location = match stream_locations.get(project_id) {
                 None => {
                     return Err(self
                         .operations_on_the_loaded_streams
-                        .runtime_operations_of_the_stream_a_call_names(stream_id)
+                        .runtime_operations_of_the_stream_a_call_names(project_id)
                         .err()
                         .map_or_else(
-                            || format!("stream `{stream_id}` is not loaded").into(),
+                            || format!("project `{project_id}` is not loaded").into(),
                             GraphRequestRefusal::from,
                         ));
                 }
@@ -824,9 +824,9 @@ impl StreamGraphTransactionExecutor<'_> {
             match project {
                 Some(first) if first.project != stream_location.project => {
                     return Err(format!(
-                        "a transaction edits the streams of one project, and `{stream_id}` is \
+                        "a transaction edits the streams of one project, and `{project_id}` is \
                          of the project {} while `{}` is of {}",
-                        stream_location.project, stream_ids[0], first.project
+                        stream_location.project, project_ids[0], first.project
                     )
                     .into());
                 }
@@ -984,7 +984,7 @@ fn the_fragment_an_imported_stream_places(
 
 /// A loaded stream whose live graph holds a stream fragment, beside that live graph.
 pub(super) struct LoadedStreamHoldingAStreamFragment {
-    pub(super) stream_id: String,
+    pub(super) project_id: String,
     pub(super) stream_location: ProjectLocation,
     pub(super) stream_operations: Arc<dyn RuntimeOperations>,
     pub(super) live_graph: Value,

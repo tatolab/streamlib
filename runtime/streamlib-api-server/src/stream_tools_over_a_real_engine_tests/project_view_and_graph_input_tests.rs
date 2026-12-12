@@ -17,11 +17,11 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
         stream_name: &str,
     ) -> streamlib::sdk::error::Error {
         let stream_location = project.location_of(stream_name);
-        let stream_id = stream_location.stream_id_named(TEST_PROJECT_NAME, stream_name);
+        let project_id = stream_location.project_id_named(TEST_PROJECT_NAME, stream_name);
         match self.engine.load_stream_from_graph_snapshot(
             &GraphSnapshot::from_graph_document(project.the_graph_document_of(stream_name))
                 .expect("the graph document parses"),
-            OptionsForLoadingOneStream::at_stream_location(stream_id, stream_location)
+            OptionsForLoadingOneStream::at_stream_location(project_id, stream_location)
                 .in_stream_environment(project.stream_environment())
                 .with_display_name(stream_name),
         ) {
@@ -206,10 +206,10 @@ async fn a_graph_document_holding_a_view_node_loads_it_with_the_views_ports() {
             "outputs": [{ "name": "crossfader", "pin_type": { "type": "tensor" }, "range": [-1, 1] }],
         }),
     );
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let document_before = project.the_graph_document_of("main");
 
-    let live_graph = engine.the_live_graph_of(&stream_id);
+    let live_graph = engine.the_live_graph_of(&project_id);
     let deck = the_node_named(&live_graph, "deck");
     assert_eq!(deck["id"], DECK_NODE_UUID, "{deck}");
     assert_eq!(deck["type"], format!("{}:deck", project.project), "{deck}");
@@ -261,11 +261,11 @@ async fn a_view_node_renders_its_manifest_settings_as_inputs_of_its_node() {
         }),
     );
     let document_before = project.the_graph_document_of("main");
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     assert_eq!(project.the_graph_document_of("main"), document_before);
 
     let answered = engine
-        .the_answer_or_the_refusal_of("graph", json!({ "comp": stream_id }))
+        .the_answer_or_the_refusal_of("graph", json!({ "comp": project_id }))
         .await
         .expect("the graph is answered");
     let deck = the_node_named(&answered, "deck");
@@ -362,10 +362,10 @@ async fn a_top_level_graph_input_loads_linked_to_its_readers() {
     let project = ProjectWithGraphDocuments::holding(
         the_graph_of_a_stream_whose_cue_input_two_nodes_read(json!("intro")),
     );
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let document_before = project.the_graph_document_of("main");
 
-    let live_graph = engine.the_live_graph_of(&stream_id);
+    let live_graph = engine.the_live_graph_of(&project_id);
     let cue = the_node_named(&live_graph, "cue");
     assert_eq!(cue["id"], CUE_GRAPH_INPUT_NODE_UUID, "{cue}");
     assert_eq!(cue["input_values"]["value"], json!("intro"), "{cue}");
@@ -412,7 +412,7 @@ async fn a_set_naming_no_node_saves_the_value_of_the_graph_input_declaring_the_i
     let project = ProjectWithGraphDocuments::holding(
         the_graph_of_a_stream_whose_cue_input_two_nodes_read(json!("intro")),
     );
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream_asset = project.stream_asset_of("main");
 
     engine
@@ -440,7 +440,7 @@ async fn a_set_naming_no_node_saves_the_value_of_the_graph_input_declaring_the_i
         saved_cue["input_values"].get("default").is_none(),
         "{saved_cue}"
     );
-    let cue = the_node_named(&engine.the_live_graph_of(&stream_id), "cue");
+    let cue = the_node_named(&engine.the_live_graph_of(&project_id), "cue");
     assert_eq!(cue["input_values"]["value"], json!("drop"), "{cue}");
     let document_before = project.the_graph_document_of("main");
 

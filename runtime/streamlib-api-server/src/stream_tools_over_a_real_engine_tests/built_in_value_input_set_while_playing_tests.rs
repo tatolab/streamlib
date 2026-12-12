@@ -40,10 +40,10 @@ fn a_project_holding_each_built_in_with_a_value_input() -> ProjectWithGraphDocum
 async fn each_value_input_of_a_built_in_set_while_playing_rebuilds_no_node() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_holding_each_built_in_with_a_value_input();
-    let (stream_id, _served) = engine
+    let (project_id, _served) = engine
         .the_stream_main_of_the_project_started_and_served(&project)
         .await;
-    the_stream_describing_three_node_types_of_two_bundles(&engine, &stream_id);
+    the_stream_describing_three_node_types_of_two_bundles(&engine, &project_id);
 
     for (node, input, value) in [
         (TENSOR_TO_AUDIO_UUID, "attribute", json!("audio")),
@@ -71,10 +71,10 @@ async fn each_value_input_of_a_built_in_set_while_playing_rebuilds_no_node() {
             .unwrap_or_else(|refusal| panic!("`{input}` of {node} is set: {refusal:?}"));
     }
 
-    let listing = the_listing_of(&engine.operations_on_the_loaded_streams(), &stream_id).await;
+    let listing = the_listing_of(&engine.operations_on_the_loaded_streams(), &project_id).await;
     assert_eq!(listing["state"], "running", "{listing}");
     assert_the_graph_document_equals_the_running_graph(
         &project.the_graph_document_of("main"),
-        &engine.the_live_graph_of(&stream_id),
+        &engine.the_live_graph_of(&project_id),
     );
 }

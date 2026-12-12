@@ -68,9 +68,9 @@ async fn a_count_set_with_set_node_input_value_is_saved_grows_the_group_and_one_
 {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_holding_a_taps_node();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     assert!(
-        the_taps_outputs_in(&engine.the_live_graph_of(&stream_id)).is_empty(),
+        the_taps_outputs_in(&engine.the_live_graph_of(&project_id)).is_empty(),
         "a node holding no count, link or slot value holds no slot"
     );
 
@@ -89,7 +89,7 @@ async fn a_count_set_with_set_node_input_value_is_saved_grows_the_group_and_one_
         "the count is saved"
     );
     assert_eq!(
-        the_taps_outputs_in(&engine.the_live_graph_of(&stream_id)),
+        the_taps_outputs_in(&engine.the_live_graph_of(&project_id)),
         ["taps.0.tap", "taps.1.tap", "taps.2.tap"]
     );
 
@@ -107,7 +107,7 @@ async fn a_count_set_with_set_node_input_value_is_saved_grows_the_group_and_one_
         "one undo takes the saved count off"
     );
     assert!(
-        the_taps_outputs_in(&engine.the_live_graph_of(&stream_id)).is_empty(),
+        the_taps_outputs_in(&engine.the_live_graph_of(&project_id)).is_empty(),
         "and gives the slots back"
     );
 }

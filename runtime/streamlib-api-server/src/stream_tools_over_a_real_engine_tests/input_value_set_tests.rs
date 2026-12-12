@@ -144,7 +144,7 @@ fn the_operations_answered(answer: &Value) -> Vec<Value> {
 async fn a_committed_input_value_is_saved_applied_recorded_and_undone() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_a_mixer();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream_asset = project.stream_asset_of("main");
 
     let applied = engine
@@ -181,7 +181,7 @@ async fn a_committed_input_value_is_saved_applied_recorded_and_undone() {
         the_input_values_of(&project.the_graph_document_of("main"), MIXER_NODE_UUID),
         json!({ "gain": 0.5, "frame_width": 640 })
     );
-    let mixer = the_node_named(&engine.the_live_graph_of(&stream_id), "mixer");
+    let mixer = the_node_named(&engine.the_live_graph_of(&project_id), "mixer");
     assert_eq!(
         mixer["input_values"],
         json!({ "gain": 0.5, "frame_width": 640 }),
@@ -201,7 +201,7 @@ async fn a_committed_input_value_is_saved_applied_recorded_and_undone() {
         the_input_values_of(&project.the_graph_document_of("main"), MIXER_NODE_UUID),
         json!({})
     );
-    let mixer = the_node_named(&engine.the_live_graph_of(&stream_id), "mixer");
+    let mixer = the_node_named(&engine.the_live_graph_of(&project_id), "mixer");
     assert_eq!(mixer["input_values"], json!({}), "{mixer}");
 }
 
@@ -213,7 +213,7 @@ async fn a_committed_input_value_is_saved_applied_recorded_and_undone() {
 async fn a_setting_is_set_by_its_name_with_set_node_input_value() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_a_mixer();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream_asset = project.stream_asset_of("main");
 
     engine
@@ -224,7 +224,7 @@ async fn a_setting_is_set_by_its_name_with_set_node_input_value() {
         )
         .await
         .expect("the setting is set by its name");
-    let mixer = the_node_named(&engine.the_live_graph_of(&stream_id), "mixer");
+    let mixer = the_node_named(&engine.the_live_graph_of(&project_id), "mixer");
     assert_eq!(
         mixer["input_values"],
         json!({ "frame_width": 640 }),
@@ -242,7 +242,7 @@ async fn a_setting_is_set_by_its_name_with_set_node_input_value() {
 async fn a_live_input_value_on_a_stream_not_started_reaches_its_node_and_is_not_saved() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_a_mixer();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream_asset = project.stream_asset_of("main");
     let saved_before = project.the_graph_document_of("main");
 
@@ -257,7 +257,7 @@ async fn a_live_input_value_on_a_stream_not_started_reaches_its_node_and_is_not_
     assert_eq!(applied["mode"], "live", "{applied}");
     assert!(applied.get("transaction").is_none(), "{applied}");
     assert_eq!(project.the_graph_document_of("main"), saved_before);
-    let mixer = the_node_named(&engine.the_live_graph_of(&stream_id), "mixer");
+    let mixer = the_node_named(&engine.the_live_graph_of(&project_id), "mixer");
     let gain = the_input_named(&mixer, "gain");
     assert_eq!(
         (&gain["value"], &gain["value_comes_from"]),
@@ -273,7 +273,7 @@ async fn a_live_input_value_on_a_stream_not_started_reaches_its_node_and_is_not_
         )
         .await
         .expect("the live setting is set");
-    let mixer = the_node_named(&engine.the_live_graph_of(&stream_id), "mixer");
+    let mixer = the_node_named(&engine.the_live_graph_of(&project_id), "mixer");
     let frame_width = the_input_named(&mixer, "frame_width");
     assert_eq!(
         (&frame_width["value"], &frame_width["value_comes_from"]),
@@ -289,7 +289,7 @@ async fn a_live_input_value_on_a_stream_not_started_reaches_its_node_and_is_not_
         )
         .await
         .expect("the live value is taken off");
-    let mixer = the_node_named(&engine.the_live_graph_of(&stream_id), "mixer");
+    let mixer = the_node_named(&engine.the_live_graph_of(&project_id), "mixer");
     assert_ne!(
         the_input_named(&mixer, "gain")["value_comes_from"],
         "live",
@@ -309,7 +309,7 @@ async fn a_live_input_value_on_a_stream_not_started_reaches_its_node_and_is_not_
 async fn a_staged_live_transaction_setting_one_input_twice_is_refused_at_the_second_set() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_a_mixer();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream_asset = project.stream_asset_of("main");
     let saved_before = project.the_graph_document_of("main");
     let set_gain = |gain: f64| {
@@ -343,7 +343,7 @@ async fn a_staged_live_transaction_setting_one_input_twice_is_refused_at_the_sec
         "{refusal:?}"
     );
     assert_eq!(project.the_graph_document_of("main"), saved_before);
-    let mixer = the_node_named(&engine.the_live_graph_of(&stream_id), "mixer");
+    let mixer = the_node_named(&engine.the_live_graph_of(&project_id), "mixer");
     assert_eq!(mixer["input_values"], json!({}), "{mixer}");
     assert_ne!(
         the_input_named(&mixer, "gain")["value_comes_from"],
@@ -476,7 +476,7 @@ async fn a_value_the_input_does_not_take_is_refused_with_its_code_and_place() {
 async fn a_transaction_of_input_values_is_checked_whole_before_any_is_applied() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_a_mixer();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream_asset = project.stream_asset_of("main");
     let set = |node: &str, input: &str, value: Value| {
         json!({ "operation": "set_node_input_value", "comp": stream_asset,
@@ -530,7 +530,7 @@ async fn a_transaction_of_input_values_is_checked_whole_before_any_is_applied() 
             "{operations}: {refusal:?}"
         );
         assert_eq!(project.the_graph_document_of("main"), saved_before);
-        let mixer = the_node_named(&engine.the_live_graph_of(&stream_id), "mixer");
+        let mixer = the_node_named(&engine.the_live_graph_of(&project_id), "mixer");
         assert_eq!(mixer["input_values"], json!({}), "{mixer}");
     }
 
@@ -594,7 +594,7 @@ async fn a_transaction_of_input_values_is_checked_whole_before_any_is_applied() 
 async fn a_value_set_on_a_linked_input_is_kept_and_named_overridden_by_its_link() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_a_mixer();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream_asset = project.stream_asset_of("main");
     engine
         .the_answer_or_the_refusal_of(
@@ -609,7 +609,7 @@ async fn a_value_set_on_a_linked_input_is_kept_and_named_overridden_by_its_link(
         )
         .await
         .expect("the feeder is linked to `gain`");
-    let feeder = the_node_named(&engine.the_live_graph_of(&stream_id), "feeder");
+    let feeder = the_node_named(&engine.the_live_graph_of(&project_id), "feeder");
 
     let applied = engine
         .the_answer_or_the_refusal_of(
@@ -620,7 +620,7 @@ async fn a_value_set_on_a_linked_input_is_kept_and_named_overridden_by_its_link(
         )
         .await
         .expect("a value under a link is accepted");
-    let overridden = json!([{ "project_id": stream_id, "node": MIXER_NODE_UUID, "input": "gain",
+    let overridden = json!([{ "project_id": project_id, "node": MIXER_NODE_UUID, "input": "gain",
                               "from_node": feeder["id"], "from_output": "level" }]);
     assert_eq!(applied["overridden_by_links"], overridden, "{applied}");
     engine
@@ -662,7 +662,7 @@ async fn a_value_set_on_a_linked_input_is_kept_and_named_overridden_by_its_link(
 async fn a_value_held_live_alone_is_kept_by_a_refused_transaction() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_a_mixer();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream_asset = project.stream_asset_of("main");
     for (input, value) in [("gain", json!(0.25)), ("frame_width", json!(800))] {
         engine
@@ -691,7 +691,7 @@ async fn a_value_held_live_alone_is_kept_by_a_refused_transaction() {
         .await
         .expect_err("the rename of a node the stream does not hold is refused");
     assert_eq!(project.the_graph_document_of("main"), saved_before);
-    let mixer = the_node_named(&engine.the_live_graph_of(&stream_id), "mixer");
+    let mixer = the_node_named(&engine.the_live_graph_of(&project_id), "mixer");
     let gain = the_input_named(&mixer, "gain");
     assert_eq!(
         (&gain["value"], &gain["value_comes_from"]),

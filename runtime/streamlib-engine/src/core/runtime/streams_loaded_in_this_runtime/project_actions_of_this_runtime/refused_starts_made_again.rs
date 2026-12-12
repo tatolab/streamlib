@@ -52,8 +52,8 @@ impl Runner {
         else {
             stream.log_route().run_entered(|| {
                 tracing::warn!(
-                    "the stream `{}` is held, and not started again: no runner runs its actions",
-                    stream.stream_id()
+                    "the project `{}` is held, and not started again: no runner runs its actions",
+                    stream.project_id()
                 )
             });
             return;
@@ -74,9 +74,9 @@ impl Runner {
     ) -> AStartAgain {
         let _one_project_action_at_a_time =
             self.project_actions.one_project_action_at_a_time.lock();
-        let stream_id = stream.stream_id().to_string();
+        let project_id = stream.project_id().to_string();
         let still_this_stream = self
-            .loaded_stream_of_the_id_when_loaded(&stream_id)
+            .loaded_stream_of_the_id_when_loaded(&project_id)
             .is_some_and(|loaded| Arc::ptr_eq(&loaded, stream));
         if !still_this_stream
             || is_the_machines_shutdown_requested()
@@ -85,13 +85,13 @@ impl Runner {
         {
             return AStartAgain::NothingLeftToStart;
         }
-        match self.current_stream_record_of_the_id(&stream_id) {
+        match self.current_stream_record_of_the_id(&project_id) {
             Ok(Some(record)) if record.starts_again_by_itself() => {}
             Ok(Some(record)) if record.waits_to_start_again() => return AStartAgain::NotYet,
             Ok(_) => return AStartAgain::NothingLeftToStart,
             Err(unreadable) => {
                 tracing::warn!(
-                    "the stream `{stream_id}` is started again once its record reads: {unreadable}"
+                    "the project `{project_id}` is started again once its record reads: {unreadable}"
                 );
                 return AStartAgain::NotYet;
             }
@@ -101,16 +101,16 @@ impl Runner {
             Ok(()) => {
                 stream.log_route().run_entered(|| {
                     tracing::info!(
-                        "the stream `{stream_id}`, its start refused, was started again by the \
+                        "the project `{project_id}`, its start refused, was started again by the \
                          runtime"
                     )
                 });
                 if let Err(not_recorded) = self.change_the_record_of_the_stream(
-                    &stream_id,
+                    &project_id,
                     StreamRecord::forget_its_refused_start,
                 ) {
                     tracing::error!(
-                        "the stream `{stream_id}` started again, and its refused start was not \
+                        "the project `{project_id}` started again, and its refused start was not \
                          forgotten on its record: {not_recorded}"
                     );
                 }
@@ -122,7 +122,7 @@ impl Runner {
                     .is_a_refused_start_the_runtime_makes_again();
                 stream.log_route().run_entered(|| {
                     tracing::warn!(
-                        "the stream `{stream_id}` was refused its start again{}: {start_refusal}",
+                        "the project `{project_id}` was refused its start again{}: {start_refusal}",
                         if made_again {
                             ", and is started again after its next wait or edit"
                         } else {
@@ -133,7 +133,7 @@ impl Runner {
                 hold_a_stream_whose_start_was_refused_from_its_document(stream);
                 let ended = stream.has_ended();
                 if let Err(not_recorded) =
-                    self.change_the_record_of_the_stream(&stream_id, |record| {
+                    self.change_the_record_of_the_stream(&project_id, |record| {
                         record.record_its_refused_start(
                             start_refusal.kind,
                             start_refusal.to_string(),
@@ -238,12 +238,12 @@ impl EditsOfOneStreamFromNowOn {
     /// The edits of `stream` announced from now on, or none ever when they cannot be heard, the
     /// stream then started again only after its waits.
     fn of_or_never(stream: &LoadedStreamInThisRuntime) -> Self {
-        Self::of(stream.loaded_stream_identity()).unwrap_or_else(|not_heard| {
+        Self::of(stream.loaded_project_identity()).unwrap_or_else(|not_heard| {
             stream.log_route().run_entered(|| {
                 tracing::warn!(
-                    "the stream `{}` is started again only after its waits, its edits not \
+                    "the project `{}` is started again only after its waits, its edits not \
                      heard: {not_heard}",
-                    stream.stream_id()
+                    stream.project_id()
                 )
             });
             Self::never()

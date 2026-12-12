@@ -154,7 +154,7 @@ def link_end(node_uuid: str, port: str) -> "dict[str, str]":
 
 def add_node_live(
     local_api: LocalApiClient,
-    stream_id: str,
+    project_id: str,
     node_type: str,
     name: str,
     input_values: "dict[str, Any] | None" = None,
@@ -168,7 +168,7 @@ def add_node_live(
             "operations": [
                 {
                     "operation": "add_node",
-                    "comp": local_api.the_comp_placed_alone(stream_id),
+                    "comp": local_api.the_comp_placed_alone(project_id),
                     "type": node_type,
                     "name": name,
                     "as": "added",
@@ -176,7 +176,7 @@ def add_node_live(
                 *(
                     {
                         "operation": "set_node_input_value",
-                        "comp": local_api.the_comp_placed_alone(stream_id),
+                        "comp": local_api.the_comp_placed_alone(project_id),
                         "node": "added",
                         "input": input_name,
                         "value": value,
@@ -192,7 +192,7 @@ def add_node_live(
 
 def connect_live(
     local_api: LocalApiClient,
-    stream_id: str,
+    project_id: str,
     source: "dict[str, str]",
     target: "dict[str, str]",
 ) -> str:
@@ -200,13 +200,13 @@ def connect_live(
     local_api.call_tool(
         "connect",
         {
-            "comp": local_api.the_comp_placed_alone(stream_id),
+            "comp": local_api.the_comp_placed_alone(project_id),
             "source": source,
             "target": target,
             "mode": "live",
         },
     )
-    graph = local_api.graph(stream_id)
+    graph = local_api.graph(project_id)
     name_of = {node["id"]: node["name"] for node in graph["nodes"]}
     matches = [
         link["id"]
@@ -219,12 +219,12 @@ def connect_live(
 
 
 def await_link_state(
-    local_api: LocalApiClient, stream_id: str, link_id: str, wanted: str
+    local_api: LocalApiClient, project_id: str, link_id: str, wanted: str
 ) -> str:
     deadline = time.monotonic() + LINK_ANSWER_TIMEOUT_SECONDS
     link = None
     while time.monotonic() < deadline:
-        link = link_with_id(local_api.graph(stream_id), link_id)
+        link = link_with_id(local_api.graph(project_id), link_id)
         if link is not None and link["state"] in (wanted, "error"):
             return link["state"] + (
                 f" ({link['error_reason']})" if link.get("error_reason") else ""
@@ -233,7 +233,7 @@ def await_link_state(
     return f"still {link['state'] if link else 'absent'} after {LINK_ANSWER_TIMEOUT_SECONDS}s"
 
 
-def await_node_state(local_api: LocalApiClient, stream_id: str, name: str, wanted: str) -> str:
+def await_node_state(local_api: LocalApiClient, project_id: str, name: str, wanted: str) -> str:
     """Poll the stream's `graph` until one node reaches `wanted`, and report what it reached.
 
     A helper-placed node reads `Running` only once its helper has finished
@@ -244,7 +244,7 @@ def await_node_state(local_api: LocalApiClient, stream_id: str, name: str, wante
     deadline = time.monotonic() + FIRST_FRAME_TIMEOUT_SECONDS
     state = "absent"
     while time.monotonic() < deadline:
-        graph = local_api.graph(stream_id)
+        graph = local_api.graph(project_id)
         state = node_named(graph, name)["components"]["state"]
         if state == wanted:
             return state
@@ -253,10 +253,10 @@ def await_node_state(local_api: LocalApiClient, stream_id: str, name: str, wante
 
 
 def bags_written_on(
-    local_api: LocalApiClient, stream_id: str, node_name: str, output_port: str
+    local_api: LocalApiClient, project_id: str, node_name: str, output_port: str
 ) -> int:
     """The bags `node_name` has written on `output_port` so far, read off `graph`."""
-    graph = local_api.graph(stream_id)
+    graph = local_api.graph(project_id)
     return node_named(graph, node_name)["components"]["metrics"]["written_bags_by_output_port"][
         output_port
     ]
@@ -270,7 +270,7 @@ class PatternStreamRunning:
     tatolabd: TatolabdUnderTest
     tatolab_run: TatolabRunOrDevOnTheRuntime
     local_api: LocalApiClient
-    stream_id: str
+    project_id: str
 
 
 def start_the_pattern_stream(
@@ -285,16 +285,16 @@ def start_the_pattern_stream(
     )
     tatolabd = start_tatolabd()
     tatolab_run = tatolabd.run_stream(TatolabRunOfAProject(working_directory=app_directory))
-    stream_id = tatolab_run.await_loaded(timeout=NODE_READY_TIMEOUT_SECONDS)["stream_id"]
+    project_id = tatolab_run.await_loaded(timeout=NODE_READY_TIMEOUT_SECONDS)["project_id"]
     tatolabd.await_stderr_containing(ENGINE_STARTED_LOG_LINE, timeout=NODE_READY_TIMEOUT_SECONDS)
     local_api = tatolabd.local_api_client()
-    local_api.await_every_node_running(project=stream_id)
+    local_api.await_every_node_running(project=project_id)
     return PatternStreamRunning(
         app_directory=app_directory,
         tatolabd=tatolabd,
         tatolab_run=tatolab_run,
         local_api=local_api,
-        stream_id=stream_id,
+        project_id=project_id,
     )
 
 
@@ -306,14 +306,14 @@ def test_a_node_written_after_launch_is_added_wired_and_removed_live(
     pattern_stream = start_the_pattern_stream(
         make_tatolab_project, start_tatolabd, {"nodes/__init__.py": ""}
     )
-    app_directory, tatolabd, local_api, stream_id = (
+    app_directory, tatolabd, local_api, project_id = (
         pattern_stream.app_directory,
         pattern_stream.tatolabd,
         pattern_stream.local_api,
-        pattern_stream.stream_id,
+        pattern_stream.project_id,
     )
 
-    graph_before = local_api.graph(stream_id)
+    graph_before = local_api.graph(project_id)
     pattern = node_named(graph_before, "pattern")
     assert pattern["components"]["state"] == "Running"
     assert graph_before["links"] == []
@@ -324,14 +324,14 @@ def test_a_node_written_after_launch_is_added_wired_and_removed_live(
 
     added = add_node_live(
         local_api,
-        stream_id,
+        project_id,
         f"{LIVE_ADDED_EFFECT_MODULE}:{LIVE_ADDED_EFFECT_CLASS}",
         "effect",
         {"marker": "FIRST_EFFECT_SAW_A_FRAME"},
     )
     assert added["name"] == "effect"
 
-    graph_after_add = local_api.graph(stream_id)
+    graph_after_add = local_api.graph(project_id)
     effect = node_named(graph_after_add, "effect")
     assert effect["id"] == added["node"], "the node keeps the UUID `add_node` answered"
     assert effect["type"] == f"{LIVE_ADDED_EFFECT_MODULE}:{LIVE_ADDED_EFFECT_CLASS}"
@@ -342,20 +342,20 @@ def test_a_node_written_after_launch_is_added_wired_and_removed_live(
 
     upstream_link_id = connect_live(
         local_api,
-        stream_id,
+        project_id,
         link_end(pattern["id"], "video"),
         link_end(added["node"], "video_from_upstream"),
     )
 
-    graph_after_connect = local_api.graph(stream_id)
+    graph_after_connect = local_api.graph(project_id)
     upstream_link = link_with_id(graph_after_connect, upstream_link_id)
     assert upstream_link is not None, f"the link is missing from {graph_after_connect['links']}"
     assert upstream_link["state"] in ("pending", "wired"), (
         "`connect` onto a helper returns before that helper has opened its "
         f"port, so the link reads pending or wired and nothing else: {upstream_link}"
     )
-    assert await_node_state(local_api, stream_id, "effect", "Running") == "Running"
-    assert await_link_state(local_api, stream_id, upstream_link_id, "wired") == "wired", (
+    assert await_node_state(local_api, project_id, "effect", "Running") == "Running"
+    assert await_link_state(local_api, project_id, upstream_link_id, "wired") == "wired", (
         "the helper's own answer is what makes the link wired; a link stuck "
         "pending is a helper that never opened its port, and one in error "
         "carries the helper's reason"
@@ -368,14 +368,14 @@ def test_a_node_written_after_launch_is_added_wired_and_removed_live(
     # so this is the late subscriber the fixed sizing exists for.
     second = add_node_live(
         local_api,
-        stream_id,
+        project_id,
         f"{LIVE_ADDED_EFFECT_MODULE}:{LIVE_ADDED_EFFECT_CLASS}",
         "second-effect",
         {"marker": "SECOND_EFFECT_SAW_A_FRAME"},
     )
     connect_live(
         local_api,
-        stream_id,
+        project_id,
         link_end(pattern["id"], "video"),
         link_end(second["node"], "video_from_upstream"),
     )
@@ -386,59 +386,59 @@ def test_a_node_written_after_launch_is_added_wired_and_removed_live(
     # service is created after the source was already publishing.
     downstream = add_node_live(
         local_api,
-        stream_id,
+        project_id,
         f"{LIVE_ADDED_EFFECT_MODULE}:{LIVE_ADDED_EFFECT_CLASS}",
         "downstream-effect",
         {"marker": "DOWNSTREAM_EFFECT_SAW_A_FRAME"},
     )
     connect_live(
         local_api,
-        stream_id,
+        project_id,
         link_end(added["node"], "video_to_downstream"),
         link_end(downstream["node"], "video_from_upstream"),
     )
     tatolabd.await_marker("DOWNSTREAM_EFFECT_SAW_A_FRAME", timeout=FIRST_FRAME_TIMEOUT_SECONDS)
-    assert bags_written_on(local_api, stream_id, "effect", "video_to_downstream") > 0
+    assert bags_written_on(local_api, project_id, "effect", "video_to_downstream") > 0
 
     live_added_float_to_integer = add_node_live(
         local_api,
-        stream_id,
+        project_id,
         LIVE_ADDED_NATIVE_BUILT_IN_TYPE,
         "live-added-float-to-integer",
     )
     assert (
-        await_node_state(local_api, stream_id, live_added_float_to_integer["name"], "Running")
+        await_node_state(local_api, project_id, live_added_float_to_integer["name"], "Running")
         == "Running"
     )
 
     local_api.call_tool(
         "disconnect",
         {
-            "comp": local_api.the_comp_placed_alone(stream_id),
+            "comp": local_api.the_comp_placed_alone(project_id),
             "source": link_end(pattern["id"], "video"),
             "target": link_end(added["node"], "video_from_upstream"),
             "mode": "live",
         },
     )
-    graph_after_disconnect = local_api.graph(stream_id)
+    graph_after_disconnect = local_api.graph(project_id)
     assert link_with_id(graph_after_disconnect, upstream_link_id) is None
     # Nothing feeds the effect any more, so nothing leaves it — once the frame
     # it already held when the link went has gone out. A write count that then
     # stands still across a window is the disconnect taking.
     time.sleep(SECONDS_FOR_A_HELD_FRAME_TO_LEAVE)
-    written_once_starved = bags_written_on(local_api, stream_id, "effect", "video_to_downstream")
+    written_once_starved = bags_written_on(local_api, project_id, "effect", "video_to_downstream")
     time.sleep(SECONDS_A_STARVED_OUTPUT_IS_WATCHED)
     assert (
-        bags_written_on(local_api, stream_id, "effect", "video_to_downstream")
+        bags_written_on(local_api, project_id, "effect", "video_to_downstream")
         == written_once_starved
     ), "bags still leave a disconnected effect"
 
     removed = local_api.call_tool(
         "remove_node",
-        {"comp": local_api.the_comp_placed_alone(stream_id), "node": added["node"], "mode": "live"},
+        {"comp": local_api.the_comp_placed_alone(project_id), "node": added["node"], "mode": "live"},
     )
     assert [operation["operation"] for operation in removed["operations"]] == ["remove_node"]
-    graph_after_remove = local_api.graph(stream_id)
+    graph_after_remove = local_api.graph(project_id)
     assert all(node["name"] != "effect" for node in graph_after_remove["nodes"])
     assert all(
         "effect" not in (link["source"]["node"], link["target"]["node"])
@@ -508,12 +508,12 @@ def test_graph_calls_made_while_a_helper_imports_never_wait_for_its_import(
             "nodes/slowly_importing_sink.py": SLOWLY_IMPORTING_SINK_SOURCE,
         },
     )
-    local_api, stream_id = pattern_stream.local_api, pattern_stream.stream_id
-    pattern = node_named(local_api.graph(stream_id), "pattern")
+    local_api, project_id = pattern_stream.local_api, pattern_stream.project_id
+    pattern = node_named(local_api.graph(project_id), "pattern")
 
     sink = add_node_live(
         local_api,
-        stream_id,
+        project_id,
         f"{SLOWLY_IMPORTING_SINK_MODULE}:{SLOWLY_IMPORTING_SINK_CLASS}",
         "sink",
     )
@@ -521,7 +521,7 @@ def test_graph_calls_made_while_a_helper_imports_never_wait_for_its_import(
     connect_seconds, connected_link_id = seconds_taken_by(
         lambda: connect_live(
             local_api,
-            stream_id,
+            project_id,
             link_end(pattern["id"], "video"),
             link_end(sink["node"], "video_from_upstream"),
         )
@@ -531,7 +531,7 @@ def test_graph_calls_made_while_a_helper_imports_never_wait_for_its_import(
     )
 
     graph_seconds, graph_while_importing = seconds_taken_by(
-        lambda: local_api.graph(stream_id)
+        lambda: local_api.graph(project_id)
     )
     assert graph_seconds < MOST_A_CALL_MAY_TAKE_WHILE_A_HELPER_IMPORTS, (
         f"graph took {graph_seconds:.1f}s, waiting on a helper still importing"
@@ -542,15 +542,15 @@ def test_graph_calls_made_while_a_helper_imports_never_wait_for_its_import(
 
     add_seconds, _ = seconds_taken_by(
         lambda: add_node_live(
-            local_api, stream_id, pattern["type"], "second-pattern"
+            local_api, project_id, pattern["type"], "second-pattern"
         )
     )
     assert add_seconds < MOST_A_CALL_MAY_TAKE_WHILE_A_HELPER_IMPORTS, (
         f"add_node took {add_seconds:.1f}s, waiting on a helper still importing"
     )
 
-    assert await_node_state(local_api, stream_id, "sink", "Running") == "Running"
-    assert await_link_state(local_api, stream_id, connected_link_id, "wired") == "wired", (
+    assert await_node_state(local_api, project_id, "sink", "Running") == "Running"
+    assert await_link_state(local_api, project_id, connected_link_id, "wired") == "wired", (
         "the link connected during the import is wired once the helper is up"
     )
 
@@ -570,19 +570,19 @@ def test_a_mutation_that_cannot_take_is_refused_by_the_call_itself(
     project can reach is the ordinary way an agent gets this wrong.
     """
     pattern_stream = start_the_pattern_stream(make_tatolab_project, start_tatolabd, {})
-    local_api, stream_id = pattern_stream.local_api, pattern_stream.stream_id
+    local_api, project_id = pattern_stream.local_api, pattern_stream.project_id
 
     refusal = local_api.call_tool_refusal(
         "add_node",
         {
-            "comp": local_api.the_comp_placed_alone(stream_id),
+            "comp": local_api.the_comp_placed_alone(project_id),
             "type": "nodes.no_such_module:Missing",
             "mode": "live",
         },
     )
     assert re.search(r"no_such_module|No module named", refusal), refusal
 
-    graph: "dict[str, Any]" = local_api.graph(stream_id)
+    graph: "dict[str, Any]" = local_api.graph(project_id)
     assert [n["name"] for n in graph["nodes"] if n["name"] == "pattern"], (
         "a refused add must leave the running graph as it was"
     )
@@ -591,7 +591,7 @@ def test_a_mutation_that_cannot_take_is_refused_by_the_call_itself(
     port_refusal = local_api.call_tool_refusal(
         "connect",
         {
-            "comp": local_api.the_comp_placed_alone(stream_id),
+            "comp": local_api.the_comp_placed_alone(project_id),
             "source": link_end(pattern["id"], "no_such_port"),
             "target": link_end(pattern["id"], "video"),
             "mode": "live",

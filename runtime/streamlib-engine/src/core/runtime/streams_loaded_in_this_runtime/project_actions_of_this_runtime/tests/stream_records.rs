@@ -14,8 +14,8 @@ fn an_action_naming_no_stream_the_runtime_holds_is_refused_naming_the_loaded_and
     let mut closed = a_record_of(&project, "recorded-one");
     closed.closed = true;
     records_in(state_directory.path()).write(&closed).unwrap();
-    let hosted_one = project.stream_id_of("hosted-one");
-    let recorded_one = project.stream_id_of("recorded-one");
+    let hosted_one = project.project_id_of("hosted-one");
+    let recorded_one = project.project_id_of("recorded-one");
 
     let refusal = refusal_of(runner.remove_one_stream("absent"));
 
@@ -34,11 +34,11 @@ fn a_project_action_finds_a_stream_by_its_exact_id_alone() {
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv();
     let hosted = a_stream_its_host_loaded(&runner, &project, "camera");
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     let mut closed = a_record_of(&project, "microphone");
     closed.closed = true;
     records_in(state_directory.path()).write(&closed).unwrap();
-    let microphone = project.stream_id_of("microphone");
+    let microphone = project.project_id_of("microphone");
 
     for spelled_otherwise in [
         camera.to_uppercase(),
@@ -66,8 +66,8 @@ fn removing_a_recorded_stream_unloads_it_and_forgets_its_record() {
         ProjectWithGraphDocuments::with_no_venv(),
         ProjectWithGraphDocuments::with_no_venv(),
     );
-    let camera = project.stream_id_of("camera");
-    let microphone = closed_project.stream_id_of("microphone");
+    let camera = project.project_id_of("camera");
+    let microphone = closed_project.project_id_of("microphone");
     let running = a_recorded_stream_loaded_without_its_start(
         &runner,
         state_directory.path(),
@@ -80,7 +80,7 @@ fn removing_a_recorded_stream_unloads_it_and_forgets_its_record() {
     assert_eq!(
         runner.remove_one_stream(&camera).unwrap(),
         StreamRemoveOutcome {
-            stream_id: camera.clone(),
+            project_id: camera.clone(),
             unloaded: true,
             forgotten: true,
         }
@@ -88,7 +88,7 @@ fn removing_a_recorded_stream_unloads_it_and_forgets_its_record() {
     assert_eq!(
         runner.remove_one_stream(&microphone).unwrap(),
         StreamRemoveOutcome {
-            stream_id: microphone.clone(),
+            project_id: microphone.clone(),
             unloaded: false,
             forgotten: true,
         }
@@ -117,11 +117,11 @@ fn a_project_is_shown_under_its_name_loaded_or_not_and_after_a_restart_whatever_
     }
     let mut expected = vec![
         (
-            project.stream_id_of("camera"),
+            project.project_id_of("camera"),
             TEST_PROJECT_NAME.to_string(),
         ),
         (
-            closed_project.stream_id_of("microphone"),
+            closed_project.project_id_of("microphone"),
             TEST_PROJECT_NAME.to_string(),
         ),
     ];
@@ -130,7 +130,7 @@ fn a_project_is_shown_under_its_name_loaded_or_not_and_after_a_restart_whatever_
         runner
             .list_open_projects()
             .into_iter()
-            .map(|listing| (listing.stream_id, listing.display_name))
+            .map(|listing| (listing.project_id, listing.display_name))
             .collect()
     };
     {
@@ -160,7 +160,7 @@ fn a_loaded_project_is_shown_under_the_name_it_is_given_and_keeps_its_id() {
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv();
     project.write_the_graph_document(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     let running = a_recorded_stream_loaded_without_its_start(
         &runner,
         state_directory.path(),
@@ -176,7 +176,7 @@ fn a_loaded_project_is_shown_under_the_name_it_is_given_and_keeps_its_id() {
     assert_eq!(shown, Some(camera.clone()));
     assert_eq!(running.display_name(), "Hello camera");
     assert_eq!(
-        running.stream_id(),
+        running.project_id(),
         camera,
         "a new name never changes the id"
     );
@@ -224,7 +224,7 @@ fn the_listing_names_each_stream_by_id_display_name_and_location_and_one_not_loa
         .unwrap();
 
     let listing_of = |function_name: &str, state, node_count, condition| OpenProjectListing {
-        stream_id: project_of[function_name].stream_id_of(function_name),
+        project_id: project_of[function_name].project_id_of(function_name),
         display_name: TEST_PROJECT_NAME.to_string(),
         stream_location: Some(project_of[function_name].location_of(function_name)),
         state,
@@ -237,7 +237,7 @@ fn the_listing_names_each_stream_by_id_display_name_and_location_and_one_not_loa
     };
     let mut expected = [
         OpenProjectListing {
-            display_name: project_of["a-hosted"].stream_id_of("a-hosted"),
+            display_name: project_of["a-hosted"].project_id_of("a-hosted"),
             ..listing_of(
                 "a-hosted",
                 OpenProjectListingState::Running,
@@ -264,7 +264,7 @@ fn the_listing_names_each_stream_by_id_display_name_and_location_and_one_not_loa
             ProjectConditionOnTheWire::healthy(ProjectLoadOnTheWire::NotLoaded),
         ),
     ];
-    expected.sort_by(|first, second| first.stream_id.cmp(&second.stream_id));
+    expected.sort_by(|first, second| first.project_id.cmp(&second.project_id));
     assert_eq!(runner.list_open_projects(), expected);
 }
 
@@ -284,7 +284,7 @@ fn a_failed_record_not_loaded_is_listed_not_loaded_and_failed_with_its_kind_and_
     let listed = runner
         .list_open_projects()
         .into_iter()
-        .find(|listed| listed.stream_id == failed.stream_id)
+        .find(|listed| listed.project_id == failed.project_id)
         .unwrap();
 
     assert_eq!(listed.state, OpenProjectListingState::Failed);
@@ -340,14 +340,14 @@ fn a_record_an_earlier_runtime_wrote_is_listed_failed_never_loaded_and_removed_b
     );
     let [
         StreamReloadAtTheStart::SkippedAsFailed {
-            stream_id,
+            project_id,
             failed_because,
         },
     ] = reloads.as_slice()
     else {
         panic!("the record is skipped as failed: {reloads:?}");
     };
-    assert_eq!(stream_id, "main");
+    assert_eq!(project_id, "main");
     assert!(
         failed_because.contains("an earlier runtime recorded it"),
         "{failed_because}"
@@ -355,7 +355,7 @@ fn a_record_an_earlier_runtime_wrote_is_listed_failed_never_loaded_and_removed_b
     let [listed] = listing.as_slice() else {
         panic!("the one record is listed: {listing:?}");
     };
-    assert_eq!(listed.stream_id, "main");
+    assert_eq!(listed.project_id, "main");
     assert_eq!(listed.display_name, "main");
     assert_eq!(listed.stream_location, None);
     assert_eq!(listed.state, OpenProjectListingState::Failed);
@@ -371,7 +371,7 @@ fn a_record_an_earlier_runtime_wrote_is_listed_failed_never_loaded_and_removed_b
     assert_eq!(
         runner.remove_one_stream("main").unwrap(),
         StreamRemoveOutcome {
-            stream_id: "main".to_string(),
+            project_id: "main".to_string(),
             unloaded: false,
             forgotten: true,
         }
@@ -397,7 +397,7 @@ fn a_run_leaves_a_project_its_host_loaded_and_replaces_its_own_record() {
         .unwrap();
 
     let (stream, _, _) = the_one_running_stream_of(&run);
-    assert_eq!(stream.stream_id, project.stream_id_of("studio"));
+    assert_eq!(stream.project_id, project.project_id_of("studio"));
     assert!(stream.replaced_a_recorded_stream);
     assert!(!hosted.has_ended());
     assert!(
@@ -407,8 +407,8 @@ fn a_run_leaves_a_project_its_host_loaded_and_replaces_its_own_record() {
     let mut loaded = runner.ids_of_the_loaded_streams();
     loaded.sort();
     let mut expected = vec![
-        hosting.stream_id_of("camera"),
-        project.stream_id_of("studio"),
+        hosting.project_id_of("camera"),
+        project.project_id_of("studio"),
     ];
     expected.sort();
     assert_eq!(
@@ -440,26 +440,26 @@ fn two_projects_of_one_stream_name_run_side_by_side_under_two_ids_and_neither_is
     let (first, _, _) = the_one_running_stream_of(&first_run);
     let (second, _, _) = the_one_running_stream_of(&second_run);
 
-    assert_eq!(first.stream_id, main_worktree.stream_id_of("main"));
-    assert_eq!(second.stream_id, second_worktree.stream_id_of("main"));
-    assert_ne!(first.stream_id, second.stream_id);
+    assert_eq!(first.project_id, main_worktree.project_id_of("main"));
+    assert_eq!(second.project_id, second_worktree.project_id_of("main"));
+    assert_ne!(first.project_id, second.project_id);
     assert_eq!(
         (first.display_name.as_str(), second.display_name.as_str()),
         (TEST_PROJECT_NAME, TEST_PROJECT_NAME)
     );
     let mut loaded_ids = runner.ids_of_the_loaded_streams();
     loaded_ids.sort();
-    let mut expected_ids = vec![first.stream_id.clone(), second.stream_id.clone()];
+    let mut expected_ids = vec![first.project_id.clone(), second.project_id.clone()];
     expected_ids.sort();
     assert_eq!(loaded_ids, expected_ids);
-    assert!(the_current_record_in(state_directory.path(), &first.stream_id).is_some());
-    assert!(the_current_record_in(state_directory.path(), &second.stream_id).is_some());
+    assert!(the_current_record_in(state_directory.path(), &first.project_id).is_some());
+    assert!(the_current_record_in(state_directory.path(), &second.project_id).is_some());
 
     let rerun = runner
         .load_the_project_off_its_queue(main_worktree.run_request())
         .expect("the first worktree runs again");
     let (rerun, _, _) = the_one_running_stream_of(&rerun);
-    assert_eq!(rerun.stream_id, first.stream_id, "a re-run keeps its id");
+    assert_eq!(rerun.project_id, first.project_id, "a re-run keeps its id");
     assert!(rerun.replaced_a_recorded_stream);
     assert_eq!(records_in(state_directory.path()).read_every().len(), 2);
 }
@@ -476,8 +476,8 @@ fn a_run_starts_the_stream_under_its_locations_id_and_records_it() {
     let camera_project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     let preview_project =
         ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("preview"));
-    let camera = camera_project.stream_id_of("camera");
-    let preview = preview_project.stream_id_of("preview");
+    let camera = camera_project.project_id_of("camera");
+    let preview = preview_project.project_id_of("preview");
 
     let camera_outcome = runner
         .load_the_project_off_its_queue(camera_project.run_request())
@@ -488,7 +488,7 @@ fn a_run_starts_the_stream_under_its_locations_id_and_records_it() {
     let (camera_run, _, camera_node_count) = the_one_running_stream_of(&camera_outcome);
     let (preview_run, _, _) = the_one_running_stream_of(&preview_outcome);
 
-    assert_eq!(camera_run.stream_id, camera);
+    assert_eq!(camera_run.project_id, camera);
     assert_eq!(
         camera_run.display_name, TEST_PROJECT_NAME,
         "an open project is shown under its project's name"
@@ -500,7 +500,7 @@ fn a_run_starts_the_stream_under_its_locations_id_and_records_it() {
     assert_eq!(camera_node_count, 1);
     assert!(!camera_run.replaced_a_recorded_stream);
     assert_eq!(camera_outcome.project_directory, camera_project.path());
-    assert_eq!(preview_run.stream_id, preview);
+    assert_eq!(preview_run.project_id, preview);
     assert_eq!(preview_run.display_name, TEST_PROJECT_NAME);
     assert_eq!(
         the_current_record_in(state_directory.path(), &camera),
@@ -512,7 +512,7 @@ fn a_run_starts_the_stream_under_its_locations_id_and_records_it() {
     );
     let mut expected_listing = [
         OpenProjectListing {
-            stream_id: camera.clone(),
+            project_id: camera.clone(),
             display_name: TEST_PROJECT_NAME.to_string(),
             stream_location: Some(camera_project.location_of("camera")),
             state: OpenProjectListingState::Running,
@@ -524,7 +524,7 @@ fn a_run_starts_the_stream_under_its_locations_id_and_records_it() {
             stream_time_held: false,
         },
         OpenProjectListing {
-            stream_id: preview.clone(),
+            project_id: preview.clone(),
             display_name: TEST_PROJECT_NAME.to_string(),
             stream_location: Some(preview_project.location_of("preview")),
             state: OpenProjectListingState::Running,
@@ -536,7 +536,7 @@ fn a_run_starts_the_stream_under_its_locations_id_and_records_it() {
             stream_time_held: false,
         },
     ];
-    expected_listing.sort_by(|first, second| first.stream_id.cmp(&second.stream_id));
+    expected_listing.sort_by(|first, second| first.project_id.cmp(&second.project_id));
     assert_eq!(runner.list_open_projects(), expected_listing);
     let running = runner.loaded_stream_of_the_id(&camera).unwrap();
     assert_eq!(
@@ -561,7 +561,7 @@ fn a_run_of_the_records_location_replaces_it_under_its_id_shown_under_its_projec
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     let first_run = runner
         .load_the_project_off_its_queue(project.run_request())
         .unwrap();
@@ -580,7 +580,7 @@ fn a_run_of_the_records_location_replaces_it_under_its_id_shown_under_its_projec
         "an open project is shown under its project's name"
     );
     assert!(replaced.replaced_a_recorded_stream);
-    assert_eq!(replaced.stream_id, camera);
+    assert_eq!(replaced.project_id, camera);
     assert_eq!(
         replaced.display_name, TEST_PROJECT_NAME,
         "a comp's display name is not its project's"
@@ -629,11 +629,11 @@ fn a_run_records_its_stream_before_the_start_and_a_refused_start_holds_it_record
     );
     assert!(
         runner
-            .loaded_stream_of_the_id(&stream.stream_id)
+            .loaded_stream_of_the_id(&stream.project_id)
             .unwrap()
             .is_held_from_its_document(),
         "the stream whose start was refused stays held"
     );
-    let recorded = the_record_of(state_directory.path(), &stream.stream_id);
+    let recorded = the_record_of(state_directory.path(), &stream.project_id);
     assert_eq!(recorded.failed_because.as_deref(), Some(failed_because));
 }

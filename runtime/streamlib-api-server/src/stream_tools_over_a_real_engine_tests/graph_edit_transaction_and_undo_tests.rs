@@ -14,7 +14,7 @@ use super::*;
 async fn five_edits_in_one_transaction_are_kept_across_a_restart_and_one_undo_reverses_them() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_one_source();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream_asset = project.stream_asset_of("main");
     let sink_type = StreamToolsTestSink::node_class_import_path();
 
@@ -70,8 +70,8 @@ async fn five_edits_in_one_transaction_are_kept_across_a_restart_and_one_undo_re
     );
 
     let restarted = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
-    let reloaded_stream_id = restarted.a_stream_loaded_from_its_graph_document(&project, "main");
-    let reloaded = restarted.the_live_graph_of(&reloaded_stream_id);
+    let reloaded_project_id = restarted.a_stream_loaded_from_its_graph_document(&project, "main");
+    let reloaded = restarted.the_live_graph_of(&reloaded_project_id);
     assert_eq!(
         sorted_node_names_in(&reloaded),
         ["camera", "monitor", "spare"]
@@ -98,7 +98,7 @@ async fn five_edits_in_one_transaction_are_kept_across_a_restart_and_one_undo_re
         "{after_the_undo}"
     );
     assert_eq!(links_by_node_name_in(&after_the_undo), Vec::<String>::new());
-    let live = engine.the_live_graph_of(&stream_id);
+    let live = engine.the_live_graph_of(&project_id);
     assert_eq!(sorted_node_names_in(&live), ["source"], "{live}");
     assert_eq!(links_by_node_name_in(&live), Vec::<String>::new(), "{live}");
 }
@@ -148,7 +148,7 @@ async fn a_graph_input_added_with_no_port_takes_the_next_free_input_name() {
 async fn an_interface_node_added_with_no_pin_type_takes_the_pin_type_of_its_first_link() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_one_source();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream_asset = project.stream_asset_of("main");
     let transact = |operations: Value| {
         tool_call_result(
@@ -168,7 +168,7 @@ async fn an_interface_node_added_with_no_pin_type_takes_the_pin_type_of_its_firs
         .await,
     )
     .expect("interface nodes naming no pin type are added");
-    let live = engine.the_live_graph_of(&stream_id);
+    let live = engine.the_live_graph_of(&project_id);
     let waiting_input = the_node_named(&live, "graphinput");
     assert_eq!(
         waiting_input["components"]["graph_interface"],
@@ -196,7 +196,7 @@ async fn an_interface_node_added_with_no_pin_type_takes_the_pin_type_of_its_firs
         .await,
     )
     .expect("the source is linked into the output");
-    let live = engine.the_live_graph_of(&stream_id);
+    let live = engine.the_live_graph_of(&project_id);
     let linked_output = the_graph_output_in(&live);
     assert_eq!(
         linked_output["components"]["graph_interface"],
@@ -217,7 +217,7 @@ async fn a_graph_input_a_transaction_adds_renames_and_takes_out_renders_its_inte
  {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_one_source();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream_asset = project.stream_asset_of("main");
     let transact = |operations: Value| {
         tool_call_result(
@@ -251,7 +251,7 @@ async fn a_graph_input_a_transaction_adds_renames_and_takes_out_renders_its_inte
         .await,
     )
     .expect("the Input is added");
-    let tint = the_graph_input_in(&engine.the_live_graph_of(&stream_id))
+    let tint = the_graph_input_in(&engine.the_live_graph_of(&project_id))
         .expect("the graph holds the added GraphInput");
     let interface = &tint["components"]["graph_interface"];
     assert_eq!(
@@ -266,7 +266,7 @@ async fn a_graph_input_a_transaction_adds_renames_and_takes_out_renders_its_inte
 
     let input_node = tint["id"].clone();
     let the_input_after = |what: &str| -> Value {
-        the_graph_input_in(&engine.the_live_graph_of(&stream_id))
+        the_graph_input_in(&engine.the_live_graph_of(&project_id))
             .unwrap_or_else(|| panic!("the graph still holds the GraphInput after {what}"))
     };
 
@@ -328,7 +328,7 @@ async fn a_graph_input_a_transaction_adds_renames_and_takes_out_renders_its_inte
         .await,
     )
     .expect("the Input is taken out");
-    let live = engine.the_live_graph_of(&stream_id);
+    let live = engine.the_live_graph_of(&project_id);
     assert_eq!(the_graph_input_in(&live), None, "{live}");
     tool_answer(
         &transact(json!([
@@ -339,7 +339,7 @@ async fn a_graph_input_a_transaction_adds_renames_and_takes_out_renders_its_inte
         .await,
     )
     .expect("a node takes the name the Input had");
-    let live = engine.the_live_graph_of(&stream_id);
+    let live = engine.the_live_graph_of(&project_id);
     let namesake = the_node_named(&live, "tint-control");
     assert_eq!(
         namesake["components"]["graph_interface"],
@@ -354,7 +354,7 @@ async fn a_graph_input_a_transaction_adds_renames_and_takes_out_renders_its_inte
 async fn each_authors_undo_reverses_only_their_own_edits() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_one_source();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream_asset = project.stream_asset_of("main");
     let sink_type = StreamToolsTestSink::node_class_import_path();
     let call = |tool_name: &'static str, arguments: Value| {
@@ -405,7 +405,7 @@ async fn each_authors_undo_reverses_only_their_own_edits() {
     );
     assert_eq!(alice_redo["undo_state"], "applied", "{alice_redo}");
     assert_eq!(
-        sorted_node_names_in(&engine.the_live_graph_of(&stream_id)),
+        sorted_node_names_in(&engine.the_live_graph_of(&project_id)),
         ["alice-renamed", "source"],
         "undo and redo apply to the running stream as well"
     );
@@ -550,7 +550,7 @@ async fn a_refused_graph_edit_is_read_back_from_the_project_change_feed() {
 async fn an_edit_sent_again_under_its_idempotency_key_applies_once() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_one_source();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream_asset = project.stream_asset_of("main");
     let sink_type = StreamToolsTestSink::node_class_import_path();
     let call = |tool_name: &'static str, arguments: Value| {
@@ -580,7 +580,7 @@ async fn an_edit_sent_again_under_its_idempotency_key_applies_once() {
         ["sink", "source"]
     );
     assert_eq!(
-        sorted_node_names_in(&engine.the_live_graph_of(&stream_id)),
+        sorted_node_names_in(&engine.the_live_graph_of(&project_id)),
         ["sink", "source"],
         "the retry reached the running stream not at all"
     );

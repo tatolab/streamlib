@@ -160,7 +160,7 @@ async fn check_link_answers_the_refusal_connect_answers_for_each_link_it_refuses
 async fn check_link_answers_a_link_connect_makes_and_changes_nothing() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_a_mixer();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let link = the_link(
         json!(project.stream_asset_of("main")),
         (MIXER_NODE_UUID, "level"),
@@ -173,7 +173,7 @@ async fn check_link_answers_a_link_connect_makes_and_changes_nothing() {
     assert_eq!(checked, json!({ "outcome": "connects" }));
     assert_eq!(project.the_graph_document_of("main"), saved_before);
     assert_eq!(
-        engine.the_live_graph_of(&stream_id)["links"],
+        engine.the_live_graph_of(&project_id)["links"],
         json!([]),
         "the check makes no link"
     );
@@ -534,8 +534,8 @@ async fn check_link_answers_the_refusal_connect_answers_for_each_link_an_island_
 async fn check_link_refuses_unchecked_a_link_connect_closes_through_a_previous_value_node() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_function_nodes();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
-    let links_before = engine.the_live_graph_of(&stream_id)["links"].clone();
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let links_before = engine.the_live_graph_of(&project_id)["links"].clone();
     let closing_the_loop = the_link(
         json!(project.stream_asset_of("main")),
         (REMAP_UUID, "result"),
@@ -553,7 +553,7 @@ async fn check_link_refuses_unchecked_a_link_connect_closes_through_a_previous_v
             && refusal.runtime_words.contains("not checked yet"),
         "{refusal:?}"
     );
-    assert_eq!(engine.the_live_graph_of(&stream_id)["links"], links_before);
+    assert_eq!(engine.the_live_graph_of(&project_id)["links"], links_before);
 
     let closed = engine
         .the_answer_or_the_refusal_of("connect", connected_by_alice(&closing_the_loop))
@@ -788,10 +788,10 @@ async fn a_saved_graph_an_island_cannot_take_loads_while_a_fresh_connect_of_its_
         .push(second_link_into_the_mix);
     project.write_the_graph_document(graph);
 
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
 
     assert_eq!(
-        engine.the_live_graph_of(&stream_id)["links"]
+        engine.the_live_graph_of(&project_id)["links"]
             .as_array()
             .map(Vec::len),
         Some(3),

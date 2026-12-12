@@ -91,7 +91,7 @@ async fn each_live_fire_of_an_unlinked_trigger_runs_its_reader_once_and_the_rest
     let project = a_project_whose_main_stream_holds_an_unlinked_and_a_linked_trigger();
     engine.playing(&project).await;
     let stream_asset = project.stream_asset_of("main");
-    let stream_id = project.stream_id_of("main");
+    let project_id = project.project_id_of("main");
     let saved_before = project.the_graph_document_of("main");
     let read_before = TRIGGER_EVENTS_READ.load(Ordering::SeqCst);
 
@@ -115,7 +115,7 @@ async fn each_live_fire_of_an_unlinked_trigger_runs_its_reader_once_and_the_rest
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert_eq!(project.the_graph_document_of("main"), saved_before);
-    let button_go = the_node_named(&engine.the_live_graph_of(&stream_id), "button")["pins"]
+    let button_go = the_node_named(&engine.the_live_graph_of(&project_id), "button")["pins"]
         .as_array()
         .into_iter()
         .flatten()

@@ -47,21 +47,21 @@ def test_a_python_class_reads_its_unlinked_inputs_default_then_each_pin_value_se
     tatolabd = start_tatolabd_running_stream(
         python_sink_reading_the_pin_value_of_its_unlinked_input
     )
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     local_api = tatolabd.local_api_client()
     defaulted, occurrence = the_first_value_batch_read_after(tatolabd, 0, from_occurrence=1)
     assert defaulted["lowest"] == defaulted["highest"] == pytest.approx(0.25), (
         f"an unlinked input reads the default its port declares, and the class read {defaulted}"
     )
 
-    graph = local_api.graph(stream_id)
+    graph = local_api.graph(project_id)
     (sink,) = [node for node in graph["nodes"] if node["name"] == "sink"]
 
     def set_the_pin_live(value: "float | None") -> None:
         local_api.call_tool(
             "set_node_input_value",
             {
-                "comp": local_api.the_comp_placed_alone(stream_id),
+                "comp": local_api.the_comp_placed_alone(project_id),
                 "node": sink["id"],
                 "input": "brightness",
                 "value": value,
@@ -79,7 +79,7 @@ def test_a_python_class_reads_its_unlinked_inputs_default_then_each_pin_value_se
     assert pinned["sink_pid"] == defaulted["sink_pid"], "a pin edit restarts nothing"
     (sink_after_the_edit,) = [
         node
-        for node in local_api.graph(stream_id)["nodes"]
+        for node in local_api.graph(project_id)["nodes"]
         if node["name"] == "sink"
     ]
     (brightness,) = [
@@ -112,7 +112,7 @@ def test_a_function_node_input_reads_its_pin_value_until_a_link_made_live_drives
     the `Lfo`'s -1..1 in place of 0.25, and disconnecting it reads 0.25 again.
     """
     tatolabd = start_tatolabd_running_stream(level_scaled_by_its_gain_into_python_sink)
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     local_api = tatolabd.local_api_client()
     configured, occurrence = the_first_value_batch_read_after(tatolabd, 0, from_occurrence=1)
     assert configured["lowest"] == configured["highest"] == pytest.approx(0.25), (
@@ -121,13 +121,13 @@ def test_a_function_node_input_reads_its_pin_value_until_a_link_made_live_drives
 
     def edit_live(tool: str, arguments: dict) -> dict:
         return local_api.call_tool(
-            tool, {**arguments, "comp": local_api.the_comp_placed_alone(stream_id), "mode": "live"}
+            tool, {**arguments, "comp": local_api.the_comp_placed_alone(project_id), "mode": "live"}
         )
 
     def the_scaled_node() -> dict:
         (scaled_node,) = [
             node
-            for node in local_api.graph(stream_id)["nodes"]
+            for node in local_api.graph(project_id)["nodes"]
             if node["name"] == "scaled"
         ]
         return scaled_node
@@ -177,7 +177,7 @@ def test_an_input_of_a_promoted_function_node_reads_its_pin_value_until_a_link_m
     place of 0.25, and disconnecting it reads 0.25 again.
     """
     tatolabd = start_tatolabd_running_stream(held_level_read_by_two_python_sinks)
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     local_api = tatolabd.local_api_client()
     configured, occurrence = the_first_value_batch_read_after(tatolabd, 0, from_occurrence=1)
     assert configured["lowest"] == configured["highest"] == pytest.approx(0.25), (
@@ -189,12 +189,12 @@ def test_an_input_of_a_promoted_function_node_reads_its_pin_value_until_a_link_m
 
     def edit_live(tool: str, arguments: dict) -> dict:
         return local_api.call_tool(
-            tool, {**arguments, "comp": local_api.the_comp_placed_alone(stream_id), "mode": "live"}
+            tool, {**arguments, "comp": local_api.the_comp_placed_alone(project_id), "mode": "live"}
         )
 
     (held_node,) = [
         node
-        for node in local_api.graph(stream_id)["nodes"]
+        for node in local_api.graph(project_id)["nodes"]
         if node["name"] == "held"
     ]
     (lfo,) = edit_live("add_node", {"type": "helper_placement_function_nodes:Lfo", "name": "lfo"})["added_nodes"]
@@ -239,19 +239,19 @@ def test_a_setting_a_python_class_holds_reads_its_value_again_once_its_link_is_r
     Fail-without-fix: the class keeps the last value the `Lfo` gave it.
     """
     tatolabd = start_tatolabd_running_stream(python_class_reporting_its_level)
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     local_api = tatolabd.local_api_client()
     configured, occurrence = the_first_value_batch_read_after(tatolabd, 0, from_occurrence=1)
     assert configured["lowest"] == configured["highest"] == pytest.approx(0.25), configured
 
     def edit_live(tool: str, arguments: dict) -> dict:
         return local_api.call_tool(
-            tool, {**arguments, "comp": local_api.the_comp_placed_alone(stream_id), "mode": "live"}
+            tool, {**arguments, "comp": local_api.the_comp_placed_alone(project_id), "mode": "live"}
         )
 
     (configured_node,) = [
         node
-        for node in local_api.graph(stream_id)["nodes"]
+        for node in local_api.graph(project_id)["nodes"]
         if node["name"] == "configured"
     ]
     (lfo,) = edit_live("add_node", {"type": "helper_placement_function_nodes:Lfo", "name": "lfo"})["added_nodes"]
@@ -288,7 +288,7 @@ def test_a_typed_node_built_with_input_values_starts_with_them_and_reopens_with_
     tatolabd = start_tatolabd_running_stream(
         typed_level_scaled_by_the_gain_its_input_values_hold_into_python_sink
     )
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     local_api = tatolabd.local_api_client()
     started, occurrence = the_first_value_batch_read_after(tatolabd, 0, from_occurrence=1)
     assert started["lowest"] == started["highest"] == pytest.approx(0.5), (
@@ -304,7 +304,7 @@ def test_a_typed_node_built_with_input_values_starts_with_them_and_reopens_with_
         (gain,) = [port for port in scaled["ports"]["inputs"] if port["name"] == "gain"]
         return scaled, gain
 
-    scaled, gain = the_gain_of_the_scaled_node(stream_id)
+    scaled, gain = the_gain_of_the_scaled_node(project_id)
     assert scaled["input_values"] == {"gain": 0.5}, scaled
     assert gain["value"] == pytest.approx(0.5) and gain["value_comes_from"] == "saved", gain
 
@@ -317,11 +317,11 @@ def test_a_typed_node_built_with_input_values_starts_with_them_and_reopens_with_
             dir_as_typed=first_run.project_dir_argument,
         )
     )
-    reopened_stream_id = tatolabd.await_the_latest_stream_loaded()
+    reopened_project_id = tatolabd.await_the_latest_stream_loaded()
     reopened, _ = the_first_value_batch_read_after(
         tatolabd, reopened_at, from_occurrence=occurrence + 1
     )
-    _, gain_reopened = the_gain_of_the_scaled_node(reopened_stream_id)
+    _, gain_reopened = the_gain_of_the_scaled_node(reopened_project_id)
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
 
@@ -342,11 +342,11 @@ def test_a_setting_of_a_python_class_added_while_playing_takes_a_link_made_in_a_
     opens no mailbox, and the link errors with `Unknown input port: width`.
     """
     tatolabd = start_tatolabd_running_stream(one_width_source_alone)
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     local_api = tatolabd.local_api_client()
 
     def edit_live(tool: str, arguments: dict) -> dict:
-        return local_api.call_tool(tool, {**arguments, "comp": local_api.the_comp_placed_alone(stream_id), "mode": "live"})
+        return local_api.call_tool(tool, {**arguments, "comp": local_api.the_comp_placed_alone(project_id), "mode": "live"})
 
     (reader,) = edit_live(
         "add_node",
@@ -359,7 +359,7 @@ def test_a_setting_of_a_python_class_added_while_playing_takes_a_link_made_in_a_
 
     (widths,) = [
         node
-        for node in local_api.graph(stream_id)["nodes"]
+        for node in local_api.graph(project_id)["nodes"]
         if node["name"] == "widths"
     ]
     edit_live(
@@ -381,5 +381,5 @@ def test_a_setting_of_a_python_class_added_while_playing_takes_a_link_made_in_a_
     assert batches_since[-1]["lowest"] == batches_since[-1]["highest"] == WIDTH_WRITTEN, (
         f"the link made later drives the width, and the class read {batches_since}"
     )
-    links = local_api.graph(stream_id)["links"]
+    links = local_api.graph(project_id)["links"]
     assert [link["state"] for link in links] == ["wired"], links

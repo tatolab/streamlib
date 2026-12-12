@@ -76,7 +76,7 @@ fn a_reader_of_image_frames(
     inputs: InputMailboxes,
     ctx: &RuntimeContextFullAccess<'_>,
 ) -> impl FnMut(&RuntimeContextLimitedAccess<'_>) -> Result<()> {
-    let stream_id = ctx.stream_id().to_owned();
+    let project_id = ctx.project_id().to_owned();
     move |_ctx| {
         while let Some(message) = inputs.read_raw("image")? {
             let image =
@@ -84,14 +84,14 @@ fn a_reader_of_image_frames(
             let format = TextureFormat::from_repr_value(image.format).expect("a known format");
             READ_BY_STREAM
                 .lock()
-                .insert(stream_id.clone(), (format, image.width));
+                .insert(project_id.clone(), (format, image.width));
         }
         Ok(())
     }
 }
 
-fn read_in(stream_id: &str) -> Option<(TextureFormat, u32)> {
-    READ_BY_STREAM.lock().get(stream_id).copied()
+fn read_in(project_id: &str) -> Option<(TextureFormat, u32)> {
+    READ_BY_STREAM.lock().get(project_id).copied()
 }
 
 /// A project whose stream `main` links the source into a `TensorToTexture` holding its defaults,
@@ -143,14 +143,14 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
     }
 }
 
-/// Wait until the reader of `stream_id` reads `wanted`.
-async fn the_reader_reads(stream_id: &str, wanted: (TextureFormat, u32)) {
+/// Wait until the reader of `project_id` reads `wanted`.
+async fn the_reader_reads(project_id: &str, wanted: (TextureFormat, u32)) {
     let deadline = std::time::Instant::now() + READ_WITHIN;
-    while read_in(stream_id) != Some(wanted) {
+    while read_in(project_id) != Some(wanted) {
         assert!(
             std::time::Instant::now() < deadline,
             "the reader reads {wanted:?} within {READ_WITHIN:?}; it last read {:?}",
-            read_in(stream_id)
+            read_in(project_id)
         );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
@@ -163,21 +163,21 @@ async fn the_reader_reads(stream_id: &str, wanted: (TextureFormat, u32)) {
 async fn a_format_and_an_attribute_set_while_playing_reach_the_frames_it_writes() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_tensor_to_texture_feeds_a_reader();
-    let (stream_id, _served) = engine
+    let (project_id, _served) = engine
         .the_stream_main_of_the_project_started_and_served(&project)
         .await;
-    the_reader_reads(&stream_id, (TextureFormat::Rgba8Unorm, 2)).await;
+    the_reader_reads(&project_id, (TextureFormat::Rgba8Unorm, 2)).await;
 
     engine
         .set_on_the_tensor_to_texture(&project, "format", json!("bgra8_unorm"))
         .await;
-    the_reader_reads(&stream_id, (TextureFormat::Bgra8Unorm, 2)).await;
+    the_reader_reads(&project_id, (TextureFormat::Bgra8Unorm, 2)).await;
 
     engine
         .set_on_the_tensor_to_texture(&project, "attribute", json!("picture"))
         .await;
-    the_reader_reads(&stream_id, (TextureFormat::Bgra8Unorm, 4)).await;
+    the_reader_reads(&project_id, (TextureFormat::Bgra8Unorm, 4)).await;
 
-    let listing = the_listing_of(&engine.operations_on_the_loaded_streams(), &stream_id).await;
+    let listing = the_listing_of(&engine.operations_on_the_loaded_streams(), &project_id).await;
     assert_eq!(listing["state"], "running", "{listing}");
 }

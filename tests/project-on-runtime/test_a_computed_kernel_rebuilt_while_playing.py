@@ -56,14 +56,14 @@ def test_a_computed_kernel_is_rebuilt_for_each_width_set_while_playing_and_each_
         tmp_path / "project", GRAPH_HOLDING_THE_PROBE
     )
     tatolabd = start_tatolabd_running_stream(project.tatolab_run)
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     tatolabd.await_marker("BODY_KERNEL_CREATED")
     first_dispatch = tatolabd.await_marker("FRAME_DISPATCHED_WIDTH")
     assert first_dispatch["width"] == SAVED_WIDTH, first_dispatch
     local_api = tatolabd.local_api_client()
     (probe,) = [
         node
-        for node in local_api.graph(project=stream_id)["nodes"]
+        for node in local_api.graph(project=project_id)["nodes"]
         if node["name"] == "probe"
     ]
 
@@ -74,7 +74,7 @@ def test_a_computed_kernel_is_rebuilt_for_each_width_set_while_playing_and_each_
                 "operations": [
                     {
                         "operation": "set_node_input_value",
-                        "comp": local_api.the_comp_placed_alone(stream_id),
+                        "comp": local_api.the_comp_placed_alone(project_id),
                         "node": probe["id"],
                         "input": "width",
                         "value": width,
@@ -109,7 +109,7 @@ def test_a_computed_kernel_is_rebuilt_for_each_width_set_while_playing_and_each_
         tatolabd.recent_stderr()
     )
     (listed,) = [
-        listed for listed in local_api.list_open_projects() if listed["project_id"] == stream_id
+        listed for listed in local_api.list_open_projects() if listed["project_id"] == project_id
     ]
     assert listed["state"] == "running", listed
     assert listed["condition"]["health"] == "healthy", listed

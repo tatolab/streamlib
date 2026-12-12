@@ -24,8 +24,11 @@ fn a_close_queued_behind_a_removal_of_its_project_is_refused() {
         "{refusal}"
     );
     assert_eq!(
-        the_pending_project_actions_on(state_directory.path(), &removed_with_its_project.stream_id)
-            .len(),
+        the_pending_project_actions_on(
+            state_directory.path(),
+            &removed_with_its_project.project_id
+        )
+        .len(),
         1
     );
 }
@@ -59,13 +62,13 @@ fn a_remove_project_unloads_and_forgets_every_stream_of_the_project_shown_prepar
     let removal = runner.remove_project(project.path()).unwrap();
 
     assert_eq!(
-        the_pending_project_actions_on(state_directory.path(), &mic.stream_id),
+        the_pending_project_actions_on(state_directory.path(), &mic.project_id),
         [(removal.action_id.clone(), PendingProjectActionKind::Remove)]
     );
     let mic_listed = runner
         .list_open_projects()
         .into_iter()
-        .find(|listing| listing.stream_id == mic.stream_id)
+        .find(|listing| listing.project_id == mic.project_id)
         .unwrap();
     assert_eq!(mic_listed.state, OpenProjectListingState::Preparing);
     std::fs::write(&gate, "").unwrap();
@@ -79,9 +82,9 @@ fn a_remove_project_unloads_and_forgets_every_stream_of_the_project_shown_prepar
         "{removed:?}"
     );
     assert!(camera.has_ended());
-    assert!(the_current_record_in(state_directory.path(), camera.stream_id()).is_none());
-    assert!(the_current_record_in(state_directory.path(), &mic.stream_id).is_none());
-    assert!(the_current_record_in(state_directory.path(), &preview.stream_id).is_some());
+    assert!(the_current_record_in(state_directory.path(), camera.project_id()).is_none());
+    assert!(the_current_record_in(state_directory.path(), &mic.project_id).is_none());
+    assert!(the_current_record_in(state_directory.path(), &preview.project_id).is_some());
     assert!(runner.ids_of_the_loaded_streams().is_empty());
     assert!(
         refusal_of(runner.remove_project(project.path()))
@@ -119,7 +122,7 @@ fn a_delete_project_forgets_every_stream_of_the_project_and_moves_its_folder_to_
         "{deleted:?}"
     );
     assert!(camera.has_ended());
-    assert!(the_current_record_in(state_directory.path(), camera.stream_id()).is_none());
+    assert!(the_current_record_in(state_directory.path(), camera.project_id()).is_none());
     assert!(!project.path().exists());
     let trashed = data_home.path().join("Trash/files").join(&folder_name);
     assert!(trashed.join(PROJECT_FILE_NAME).is_file());

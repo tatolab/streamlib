@@ -207,20 +207,20 @@ impl LoadedStreamInThisRuntime {
         let why_a_node_that_has_not_failed_does_not_run =
             self.why_a_node_of_this_stream_that_has_not_failed_does_not_run();
         let compiler = Arc::clone(&self.compiler);
-        let stream_id = self.stream_id().to_string();
+        let project_id = self.project_id().to_string();
         let (node_id, port_name) = (node_id.to_string(), port_name.to_string());
         tokio::task::spawn_blocking(
             crate::core::logging::carrying_this_threads_project_log_route_entry(move || {
                 compiler.scope_reading(|graph| -> Result<ThePortAViewerReads> {
                     let viewed = the_port_a_viewer_reads(
                         graph,
-                        &stream_id,
+                        &project_id,
                         (&node_id, &port_name),
                         running_port_a_fragments_output_reads.as_ref(),
                         why_a_node_that_has_not_failed_does_not_run,
                     )?;
                     refuse_a_display_view_of_a_port_carrying_no_texture(
-                        &stream_id,
+                        &project_id,
                         (&node_id, &port_name),
                         &viewed,
                     )?;
@@ -351,16 +351,16 @@ impl LoadedStreamInThisRuntime {
 }
 
 /// Refuse a display view of output `port_name` of the node `node_id`, in the stream
-/// `stream_id`, when `viewed` carries no Texture: a display view draws pictures.
+/// `project_id`, when `viewed` carries no Texture: a display view draws pictures.
 fn refuse_a_display_view_of_a_port_carrying_no_texture(
-    stream_id: &str,
+    project_id: &str,
     (node_id, port_name): (&str, &str),
     viewed: &ThePortAViewerReads,
 ) -> Result<()> {
     match &viewed.pin_type {
         Some(PinType::Texture { .. }) => Ok(()),
         carried => Err(Error::Link(format!(
-            "port `{port_name}` of node `{node_id}` ({}) of the stream `{stream_id}` is viewed \
+            "port `{port_name}` of node `{node_id}` ({}) of the project `{project_id}` is viewed \
              through no display view: it carries {}, and a display view draws a Texture. To fix: \
              open the viewer with no `display_view`",
             viewed.node_name,

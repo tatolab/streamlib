@@ -41,7 +41,7 @@ impl LoadedStreamInThisRuntime {
         input_name: String,
         comp: Option<String>,
     ) -> Result<TopLevelGraphInputDeclaringAStreamInput> {
-        let stream_id = self.stream_id().to_string();
+        let project_id = self.project_id().to_string();
         let why_a_node_that_has_not_failed_does_not_run =
             self.why_a_node_of_this_stream_that_has_not_failed_does_not_run();
         let compiler = std::sync::Arc::clone(&self.compiler);
@@ -50,7 +50,7 @@ impl LoadedStreamInThisRuntime {
                 compiler.scope_reading(|graph| {
                     let node = the_graph_input_declaring_the_input(
                         graph,
-                        &stream_id,
+                        &project_id,
                         &input_name,
                         comp.as_deref(),
                     )?;
@@ -63,7 +63,7 @@ impl LoadedStreamInThisRuntime {
                                 node,
                                 why_a_node_that_has_not_failed_does_not_run,
                                 format!(
-                                    "`GraphInput` node `{}` of the stream `{stream_id}` is not \
+                                    "`GraphInput` node `{}` of the project `{project_id}` is not \
                                  running, so the Input `{input_name}` reaches no reader yet",
                                     node.display_name
                                 ),
@@ -86,11 +86,11 @@ impl LoadedStreamInThisRuntime {
     }
 }
 
-/// The top-level `GraphInput` of the stream `stream_id` declaring the input `input_name`: in an
+/// The top-level `GraphInput` of the stream `project_id` declaring the input `input_name`: in an
 /// open project, one of the comp named `comp`, among the ones running at its own level.
 fn the_graph_input_declaring_the_input<'graph>(
     graph: &'graph Graph,
-    stream_id: &str,
+    project_id: &str,
     input_name: &str,
     comp: Option<&str>,
 ) -> Result<&'graph GraphNode> {
@@ -129,7 +129,7 @@ fn the_graph_input_declaring_the_input<'graph>(
         .collect();
     inputs_the_stream_has.sort();
     Err(Error::StreamHasNoInputNamed {
-        stream: stream_id.to_string(),
+        stream: project_id.to_string(),
         input: input_name.to_string(),
         inputs_the_stream_has,
     })

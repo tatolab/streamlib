@@ -160,7 +160,7 @@ fn a_loaded_stream_is_keyed_by_the_cast_of_the_name_its_load_gives_and_one_casti
     )
     .to_string();
     assert!(
-        refusal.contains("cannot load the stream `!!!`"),
+        refusal.contains("cannot load the project `!!!`"),
         "{refusal}"
     );
     assert_eq!(runner.ids_of_the_loaded_streams(), ["my-stream"]);
@@ -170,7 +170,7 @@ fn a_loaded_stream_is_keyed_by_the_cast_of_the_name_its_load_gives_and_one_casti
 /// from and the way out; the first stream is left as it was.
 #[test]
 #[serial]
-fn a_stream_id_already_loaded_is_refused_naming_where_the_first_came_from() {
+fn a_project_id_already_loaded_is_refused_naming_where_the_first_came_from() {
     let camera = register_test_type("LoadedTwiceCamera", "_unused_in", "video");
 
     let first_project_directory =
@@ -230,7 +230,7 @@ fn a_stream_id_already_loaded_is_refused_naming_where_the_first_came_from() {
             in_the_project(second_project_directory.path(), "second"),
         )
         .expect("the same graph loads under another name");
-    assert_eq!(renamed.stream_id(), "second");
+    assert_eq!(renamed.project_id(), "second");
     assert_eq!(runner.ids_of_the_loaded_streams(), ["main", "second"]);
 }
 
@@ -258,9 +258,9 @@ fn a_graph_holding_no_node_loads_as_an_empty_stream() {
         )
         .expect("an empty graph the load names loads");
 
-    let mut loaded_stream_ids = runner.ids_of_the_loaded_streams();
-    loaded_stream_ids.sort_unstable();
-    assert_eq!(loaded_stream_ids, ["main", "named-by-the-load"]);
+    let mut loaded_project_ids = runner.ids_of_the_loaded_streams();
+    loaded_project_ids.sort_unstable();
+    assert_eq!(loaded_project_ids, ["main", "named-by-the-load"]);
 }
 
 /// A link naming a port its node does not have, in that direction, is

@@ -104,12 +104,12 @@ async fn a_project_imported_from_a_zip_of_one_loads_its_stream_as_a_project_of_i
             .as_str()
             .is_some_and(|commit| !commit.is_empty())
     );
-    let stream_id = the_one_stream_of(&finished)["project_id"]
+    let project_id = the_one_stream_of(&finished)["project_id"]
         .as_str()
         .expect("the stream's id")
         .to_owned();
-    assert_ne!(stream_id, zipped.stream_id_of("main"));
-    let listing = the_listing_of(operations_on_the_loaded_streams, &stream_id).await;
+    assert_ne!(project_id, zipped.project_id_of("main"));
+    let listing = the_listing_of(operations_on_the_loaded_streams, &project_id).await;
     assert_eq!(
         listing["location"],
         json!({

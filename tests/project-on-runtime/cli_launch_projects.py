@@ -14,7 +14,7 @@ from conftest import (
 from runtime_unit_under_test import STREAM_ON_RUNTIME_SUITE_DIRECTORY
 from stream_runs_on_tatolabd import (
     TatolabRunOfAProject,
-    stream_id_of_the_stream_in,
+    project_id_of_the_stream_in,
 )
 
 
@@ -47,14 +47,14 @@ LIVE_HELPER_MARKER_NAME = "LIVE"
 STREAM_NAME_OF_EVERY_PROJECT = "main"
 
 
-def stream_id_of_the_project(app_directory: Path) -> str:
+def project_id_of_the_project(app_directory: Path) -> str:
     """The stream id the runtime keys and addresses the project's one stream by."""
-    return stream_id_of_the_stream_in(app_directory, STREAM_NAME_OF_EVERY_PROJECT)
+    return project_id_of_the_stream_in(app_directory, STREAM_NAME_OF_EVERY_PROJECT)
 
 
-def the_stream_stopped_log_line(stream_id: str) -> str:
+def the_stream_stopped_log_line(project_id: str) -> str:
     """The engine's line once the stream's teardown has finished."""
-    return f"[stop] The stream `{stream_id}` stopped"
+    return f"[stop] The project `{project_id}` stopped"
 
 
 def project_files_with_helper_placed_nodes(helper_count: int) -> "dict[str, str]":

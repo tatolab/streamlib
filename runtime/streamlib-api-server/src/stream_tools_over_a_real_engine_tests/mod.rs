@@ -281,12 +281,12 @@ impl ProjectWithGraphDocuments {
     }
 
     /// The id the open project runs under, its comp `stream_name` among those it places.
-    fn stream_id_of(&self, _stream_name: &str) -> String {
+    fn project_id_of(&self, _stream_name: &str) -> String {
         ProjectLocation {
             stream_asset: self.project,
             ..self.location_of(TEST_PROJECT_NAME)
         }
-        .stream_id_named(
+        .project_id_named(
             TEST_PROJECT_NAME,
             streamlib_project_repository::PROJECT_ROOT_GRAPH_DOCUMENT_PATH
                 .trim_end_matches(".comp.json"),
@@ -340,11 +340,13 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
             .expect("the streams directory opens")
     }
 
-    /// The record of `stream_id` this runtime wrote.
-    fn current_record_of(&self, stream_id: &str) -> Option<StreamRecord> {
-        match self.stream_records().read(stream_id).unwrap() {
+    /// The record of `project_id` this runtime wrote.
+    fn current_record_of(&self, project_id: &str) -> Option<StreamRecord> {
+        match self.stream_records().read(project_id).unwrap() {
             Some(StreamRecordAsRead::Current(record)) => Some(record),
-            Some(earlier) => panic!("`{stream_id}` is a record of an earlier runtime: {earlier:?}"),
+            Some(earlier) => {
+                panic!("`{project_id}` is a record of an earlier runtime: {earlier:?}")
+            }
             None => None,
         }
     }
@@ -418,10 +420,10 @@ async fn the_action_a_tool_queued_once_finished(
     .await
 }
 
-/// The listing `list_open_projects` gives of the stream `stream_id`.
+/// The listing `list_open_projects` gives of the stream `project_id`.
 async fn the_listing_of(
     operations_on_the_loaded_streams: &Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
-    stream_id: &str,
+    project_id: &str,
 ) -> Value {
     let listed = tool_answer(
         &tool_call_result(
@@ -436,8 +438,8 @@ async fn the_listing_of(
         .as_array()
         .into_iter()
         .flatten()
-        .find(|listing| listing["project_id"] == stream_id)
-        .unwrap_or_else(|| panic!("`{stream_id}` is listed: {listed}"))
+        .find(|listing| listing["project_id"] == project_id)
+        .unwrap_or_else(|| panic!("`{project_id}` is listed: {listed}"))
         .clone()
 }
 
@@ -558,16 +560,16 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
         project: &ProjectWithGraphDocuments,
         stream_name: &str,
     ) -> String {
-        let stream_id = self.a_stream_loaded_from_its_graph_document(project, stream_name);
+        let project_id = self.a_stream_loaded_from_its_graph_document(project, stream_name);
         let stream = self
             .engine
-            .loaded_stream_of_the_id(&stream_id)
+            .loaded_stream_of_the_id(&project_id)
             .expect("the stream is loaded");
         stream.start().expect("the stream starts");
         stream
             .wait_until_every_node_is_running(Duration::from_secs(30))
             .expect("every node runs");
-        stream_id
+        project_id
     }
 
     /// Load `project` as an open project loads, its comp `stream_name` among those its root
@@ -582,9 +584,9 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
             stream_asset: project.project,
             ..project.location_of(stream_name)
         };
-        let stream_id = project.stream_id_of(stream_name);
-        if self.engine.loaded_stream_of_the_id(&stream_id).is_ok() {
-            return stream_id;
+        let project_id = project.project_id_of(stream_name);
+        if self.engine.loaded_stream_of_the_id(&project_id).is_ok() {
+            return project_id;
         }
         let top_level = streamlib_project_repository::the_top_level_stream_documents(
             project.path(),
@@ -616,15 +618,18 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
                     .expect("each comp the project places resolves"),
                 )
                 .expect("the project's graph parses"),
-                OptionsForLoadingOneStream::at_stream_location(stream_id.clone(), project_location)
-                    .in_stream_environment(project.stream_environment())
-                    .with_display_name(TEST_PROJECT_NAME),
+                OptionsForLoadingOneStream::at_stream_location(
+                    project_id.clone(),
+                    project_location,
+                )
+                .in_stream_environment(project.stream_environment())
+                .with_display_name(TEST_PROJECT_NAME),
             )
             .expect("the project loads");
-        stream_id
+        project_id
     }
 
-    /// The live graph of the open project `stream_id` names, each comp its root places lifted
+    /// The live graph of the open project `project_id` names, each comp its root places lifted
     /// to one level: the nodes and links of every comp it runs, as each comp's own level
     /// renders them.
     /// Open `project` by a run, as a host opening it would; returns the id it runs under.
@@ -638,14 +643,14 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
         )
         .await;
         assert_eq!(opened["state"], "done", "{opened}");
-        project.stream_id_of(TEST_PROJECT_NAME)
+        project.project_id_of(TEST_PROJECT_NAME)
     }
 
-    /// The name of each comp the running project `stream_id` places at its root, sorted.
-    fn the_comps_the_running_project_places(&self, stream_id: &str) -> Vec<String> {
+    /// The name of each comp the running project `project_id` places at its root, sorted.
+    fn the_comps_the_running_project_places(&self, project_id: &str) -> Vec<String> {
         let root = self
             .engine
-            .runtime_operations_of_the_stream_a_call_names(stream_id)
+            .runtime_operations_of_the_stream_a_call_names(project_id)
             .expect("the project is loaded")
             .to_json()
             .expect("the graph renders");
@@ -656,12 +661,12 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
         names
     }
 
-    /// The running graph of the comp `comp_name` the project `stream_id` places at its root,
+    /// The running graph of the comp `comp_name` the project `project_id` places at its root,
     /// lifted into one level as [`Self::the_live_graph_of`] lifts each comp.
-    fn the_live_graph_of_the_comp(&self, stream_id: &str, comp_name: &str) -> Value {
+    fn the_live_graph_of_the_comp(&self, project_id: &str, comp_name: &str) -> Value {
         let mut render = self
             .engine
-            .runtime_operations_of_the_stream_a_call_names(stream_id)
+            .runtime_operations_of_the_stream_a_call_names(project_id)
             .expect("the project is loaded")
             .to_json()
             .expect("the graph renders");
@@ -671,10 +676,10 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
         each_comp_of_a_project_render_lifted_into_one_level(render)
     }
 
-    fn the_live_graph_of(&self, stream_id: &str) -> Value {
+    fn the_live_graph_of(&self, project_id: &str) -> Value {
         each_comp_of_a_project_render_lifted_into_one_level(
             self.engine
-                .runtime_operations_of_the_stream_a_call_names(stream_id)
+                .runtime_operations_of_the_stream_a_call_names(project_id)
                 .expect("the stream is loaded")
                 .to_json()
                 .expect("the graph renders"),
@@ -699,7 +704,7 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
             Arc::clone(&operations_on_the_loaded_streams),
         )
         .await;
-        (project.stream_id_of("main"), served)
+        (project.project_id_of("main"), served)
     }
 }
 
@@ -794,12 +799,12 @@ struct ConversionToPlace<'names> {
 
 impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
     /// The params of the `transact` placing `conversion` between the two ends of `link`, in the
-    /// loaded stream `stream_id`: `connect` refuses `link` with `link_needs_a_module_conversion`,
+    /// loaded stream `project_id`: `connect` refuses `link` with `link_needs_a_module_conversion`,
     /// naming `conversion`, and suggests that call, and `check_link` answers the same refusal and
     /// call. Each end of `link` is a node's UUID.
     async fn the_call_placing_the_conversion_a_refused_link_names(
         &self,
-        stream_id: &str,
+        project_id: &str,
         link: &Value,
         conversion: ConversionToPlace<'_>,
     ) -> Value {
@@ -833,12 +838,12 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
         assert_eq!(
             params,
             json!({ "operations": [
-                { "operation": "add_node", "comp": stream_id,
+                { "operation": "add_node", "comp": project_id,
                   "type": conversion.node_type, "as": "conversion" },
-                { "operation": "connect", "comp": stream_id,
+                { "operation": "connect", "comp": project_id,
                   "source": link["source"],
                   "target": { "node": "conversion", "port": conversion.input_port } },
-                { "operation": "connect", "comp": stream_id,
+                { "operation": "connect", "comp": project_id,
                   "source": { "node": "conversion", "port": conversion.output_port },
                   "target": link["target"] },
             ]})

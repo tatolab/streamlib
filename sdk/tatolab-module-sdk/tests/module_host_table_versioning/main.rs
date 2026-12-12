@@ -485,7 +485,7 @@ unsafe extern "C" fn acquire_lease_7_on_a_service_named_browser_host(
                 value: STOOD_UP_SERVICE_LEASE_HANDLE,
             },
             endpoint_socket_path: ModuleHostTableUtf8::of(STOOD_UP_SERVICE_ENDPOINT),
-            tenant_stream_id: ModuleHostTableUtf8::of(STOOD_UP_SERVICE_TENANT),
+            tenant_project_id: ModuleHostTableUtf8::of(STOOD_UP_SERVICE_TENANT),
         };
     }
     MODULE_HOST_TABLE_STATUS_OK

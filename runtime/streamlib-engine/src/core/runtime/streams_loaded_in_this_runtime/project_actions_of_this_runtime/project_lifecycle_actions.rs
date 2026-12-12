@@ -130,8 +130,8 @@ impl Runner {
                 "the project in {} is not open, so there is none to close. Loaded: {}. \
                  Recorded: {}",
                 project_directory.display(),
-                self.loaded_stream_ids_listed_for_a_refusal(),
-                self.recorded_stream_ids_listed_for_a_refusal()
+                self.loaded_project_ids_listed_for_a_refusal(),
+                self.recorded_project_ids_listed_for_a_refusal()
             )));
         }
         let action_id = self.next_project_action_id();
@@ -139,10 +139,10 @@ impl Runner {
         let ids_of_the_projects_records =
             self.ids_of_every_record_of_the_project(&project_directory);
         if let Some(stream_records) = self.stream_records() {
-            for stream_id in &ids_of_the_projects_records {
-                let marked = stream_records.update(stream_id, |record| match record {
+            for project_id in &ids_of_the_projects_records {
+                let marked = stream_records.update(project_id, |record| match record {
                     Some(record) => {
-                        refuse_a_stream_whose_project_removal_is_queued(stream_id, record)?;
+                        refuse_a_stream_whose_project_removal_is_queued(project_id, record)?;
                         record.queue_the_pending_project_action(
                             &action_id,
                             PendingProjectActionKind::Close,
@@ -155,9 +155,9 @@ impl Runner {
                     Ok(Ok(Some(record))) => streams.push(StreamOfAProjectAction {
                         display_name: the_display_name_of_the_stream_at(
                             &record.location,
-                            &record.stream_id,
+                            &record.project_id,
                         ),
-                        stream_id: record.stream_id,
+                        project_id: record.project_id,
                         stream_location: Some(record.location),
                         state: None,
                     }),
@@ -165,7 +165,7 @@ impl Runner {
                     Ok(Err(refusal)) | Err(refusal) => {
                         for stream_marked_already in &streams {
                             self.finish_the_pending_project_action_on_the_record(
-                                &stream_marked_already.stream_id,
+                                &stream_marked_already.project_id,
                                 &action_id,
                             );
                         }
@@ -177,19 +177,19 @@ impl Runner {
         for loaded in self.loaded_streams_of_the_project(&project_directory) {
             if !ids_of_the_projects_records
                 .iter()
-                .any(|recorded| recorded == loaded.stream_id())
+                .any(|recorded| recorded == loaded.project_id())
             {
                 streams.push(StreamOfAProjectAction {
-                    stream_id: loaded.stream_id().to_string(),
+                    project_id: loaded.project_id().to_string(),
                     display_name: loaded.display_name(),
                     stream_location: Some(loaded.stream_location().clone()),
                     state: None,
                 });
             }
         }
-        let stream_ids: Vec<String> = streams
+        let project_ids: Vec<String> = streams
             .iter()
-            .map(|stream| stream.stream_id.clone())
+            .map(|stream| stream.project_id.clone())
             .collect();
         let project_directory_closing = project_directory.clone();
         let action = ProjectLifecycleAction {
@@ -211,36 +211,36 @@ impl Runner {
                     runner.close_the_project_for_its_project_action(
                         &action_id,
                         &project_directory_closing,
-                        &stream_ids,
+                        &project_ids,
                     );
                 }),
                 &self.tokio_handle(),
             ))
     }
 
-    /// Run the close the project action `action_id` queued of the streams `stream_ids` of the
+    /// Run the close the project action `action_id` queued of the streams `project_ids` of the
     /// project in `project_directory`: unload each loaded one, forget its function-node states, record each closed, close the project's store, and finish the
     /// action done, or failed naming each stream whose record was not written closed.
     pub(super) fn close_the_project_for_its_project_action(
         &self,
         action_id: &str,
         project_directory: &Path,
-        stream_ids: &[String],
+        project_ids: &[String],
     ) {
         let progress = self.progress_of_the_project_action(action_id);
         progress.is_on(ProjectLifecycleActionStep::Unloading);
-        let mut states = Vec::with_capacity(stream_ids.len());
+        let mut states = Vec::with_capacity(project_ids.len());
         let mut not_closed = Vec::new();
-        for stream_id in stream_ids {
+        for project_id in project_ids {
             let _one_project_action_at_a_time =
                 self.project_actions.one_project_action_at_a_time.lock();
-            if let Some(loaded) = self.loaded_stream_of_the_id_when_loaded(stream_id) {
+            if let Some(loaded) = self.loaded_stream_of_the_id_when_loaded(project_id) {
                 unload_a_stream_an_action_took_back(&loaded, "its project closed");
             }
-            self.forget_the_function_node_states_of_the_stream(stream_id);
+            self.forget_the_function_node_states_of_the_stream(project_id);
             let recorded = match self.stream_records() {
                 Some(stream_records) => stream_records
-                    .change_the_record(stream_id, |record| {
+                    .change_the_record(project_id, |record| {
                         record.mark_closed();
                         record.finish_the_pending_project_action(action_id);
                     })
@@ -248,9 +248,9 @@ impl Runner {
                 None => Ok(()),
             };
             match recorded {
-                Ok(()) => states.push((stream_id.clone(), OpenProjectListingState::Closed)),
+                Ok(()) => states.push((project_id.clone(), OpenProjectListingState::Closed)),
                 Err(not_written) => not_closed.push(format!(
-                    "the stream `{stream_id}` is unloaded and was not recorded closed, so the \
+                    "the project `{project_id}` is unloaded and was not recorded closed, so the \
                      runtime's restart loads it again: {not_written}"
                 )),
             }
@@ -368,7 +368,7 @@ impl Runner {
             }
             None => NewProjectScaffold::of_a_new_project_in(&project_directory),
         };
-        let stream_id = scaffold.stream_id_in(&project_directory);
+        let project_id = scaffold.project_id_in(&project_directory);
         let queue_of_each_project = &self.project_actions.project_action_queue_of_each_project;
         let action_id = queue_of_each_project.next_action_id(
             self.engine_resources_shared_by_every_stream
@@ -383,7 +383,7 @@ impl Runner {
             step: None,
             venv_sync: None,
             streams: vec![StreamOfAProjectAction {
-                stream_id: stream_id.clone(),
+                project_id: project_id.clone(),
                 display_name: scaffold.project_name.clone(),
                 stream_location: Some(scaffold.stream_location_in(&project_directory)),
                 state: None,
@@ -405,7 +405,7 @@ impl Runner {
         Ok(ProjectCreationQueued {
             action_id: queued.action_id,
             project_directory: queued.project_directory,
-            stream_id,
+            project_id,
         })
     }
 
@@ -546,7 +546,7 @@ impl Runner {
                                         OpenProjectListingState::Failed
                                     }
                                 }),
-                                stream_id: stream.stream_id,
+                                project_id: stream.project_id,
                                 display_name: stream.display_name,
                                 stream_location: Some(stream.stream_location),
                             })

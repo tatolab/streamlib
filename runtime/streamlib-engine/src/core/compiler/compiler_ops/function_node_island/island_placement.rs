@@ -114,8 +114,8 @@ fn place_a_function_node_after_what_it_reads(
         .collect();
     let mut links_into: Vec<JsonValue> = Vec::with_capacity(links_into_this_node.len());
     for link_into in links_into_this_node {
-        let upstream_id = link_into.source().node_run_id();
-        if !runs_inside_the_read_of_each_node_it_feeds(graph, upstream_id) {
+        let upproject_id = link_into.source().node_run_id();
+        if !runs_inside_the_read_of_each_node_it_feeds(graph, upproject_id) {
             let port = link_into.to_port().port_name();
             let reader_input_port = the_reader_input_port_a_link_into_a_function_node_is_read_at(
                 link_into,
@@ -136,12 +136,12 @@ fn place_a_function_node_after_what_it_reads(
             continue;
         }
         if is_a_previous_value_node(graph, node_id) {
-            read_at_the_last_evaluation_by_a_previous_value_node.push(upstream_id.clone());
+            read_at_the_last_evaluation_by_a_previous_value_node.push(upproject_id.clone());
         } else {
             place_a_function_node_after_what_it_reads(
                 graph,
                 island_link_id,
-                upstream_id,
+                upproject_id,
                 placed,
                 on_the_path_from_the_output,
                 nodes_each_after_what_it_reads,
@@ -151,7 +151,7 @@ fn place_a_function_node_after_what_it_reads(
         links_into.push(serde_json::json!({
             "port": link_into.to_port().port_name(),
             "from": {
-                "node": upstream_id.to_string(),
+                "node": upproject_id.to_string(),
                 "port": link_into.source().port_name(),
             },
         }));

@@ -56,22 +56,22 @@ const NODES_A_GATEWAY_ADMITS: usize = 256;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MoqStreamServiceNames {
     runtime_id: String,
-    stream_id: String,
+    project_id: String,
 }
 
 impl MoqStreamServiceNames {
-    /// The services of the stream `stream_id` while the runtime `runtime_id` runs it.
-    pub fn of_the_stream(runtime_id: &str, stream_id: &str) -> Self {
+    /// The services of the stream `project_id` while the runtime `runtime_id` runs it.
+    pub fn of_the_stream(runtime_id: &str, project_id: &str) -> Self {
         Self {
             runtime_id: runtime_id.to_string(),
-            stream_id: stream_id.to_string(),
+            project_id: project_id.to_string(),
         }
     }
 
     fn named(&self, role: &str, node: &str, service: &str) -> String {
         format!(
             "tatolab-moq/{}/{}/{role}/{node}/{service}",
-            self.runtime_id, self.stream_id
+            self.runtime_id, self.project_id
         )
     }
 

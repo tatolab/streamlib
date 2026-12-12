@@ -235,7 +235,7 @@ impl Compiler {
         abandoned_node_threads: &Mutex<Vec<AbandonedNodeThreadStillRunning>>,
         result: &mut CompileResult,
     ) -> Result<()> {
-        let the_stream_the_compile_belongs_to = runtime_ctx.loaded_stream_identity();
+        let the_stream_the_compile_belongs_to = runtime_ctx.loaded_project_identity();
         // =====================================================================
         // 1. Validate and categorize operations
         // =====================================================================
@@ -586,7 +586,7 @@ fn stop_each_node_restarted(
     unwire_each_link_of_the_nodes_restarted(&mut graph_arc.write(), nodes_restarted)?;
     stop_node_threads_signaling_every_thread_before_joining_any(
         graph_arc,
-        runtime_ctx.loaded_stream_identity(),
+        runtime_ctx.loaded_project_identity(),
         &nodes_restarted.nodes,
         NodeThreadJoinBudgets::ENGINE_CHOSEN,
         || runtime_ctx.this_streams_shutdown_escalation().is_forced(),

@@ -286,7 +286,7 @@ def run_stream_on_tatolabd_with_no_vulkan_driver(
             )
         return StreamRunWithNoVulkanDriverOutcome(
             loaded=start_began is not None,
-            loaded_stream_id=start_began.group("stream_id") if start_began else None,
+            loaded_project_id=start_began.group("project_id") if start_began else None,
             loaded_node_count=(
                 int(unload.group("node_count")) if start_began and unload else None
             ),

@@ -181,7 +181,7 @@ async fn an_agent_builds_a_stream_with_a_variable_from_the_listing_alone() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_a_mixer();
     a_venv_listing_no_node_type_of_its_own_in(&project);
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream = project.stream_asset_of("main");
     let listing = tool_answer(
         &tool_call_result(
@@ -230,7 +230,7 @@ async fn an_agent_builds_a_stream_with_a_variable_from_the_listing_alone() {
     )
     .expect("a stream holding a variable is built from the listed names");
 
-    let graph = engine.the_live_graph_of(&stream_id);
+    let graph = engine.the_live_graph_of(&project_id);
     let get = the_node_named(&graph, "get_level");
     let variable = &get["ports"]["inputs"][0];
     assert_eq!(variable["name"], "variable", "{get}");
@@ -261,7 +261,7 @@ async fn an_agent_builds_a_stream_with_a_variable_from_the_listing_alone() {
         .await,
     )
     .expect("a second variable is set");
-    let graph = engine.the_live_graph_of(&stream_id);
+    let graph = engine.the_live_graph_of(&project_id);
     the_node_named(&graph, "setvariable");
     let get = the_node_named(&graph, "get_level");
     assert_eq!(
@@ -282,7 +282,7 @@ async fn renaming_a_variable_keeps_every_getter_reading_it() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_a_mixer();
     a_venv_listing_no_node_type_of_its_own_in(&project);
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream = project.stream_asset_of("main");
     let set_on = |node: &str, input: &str, value: Value| {
         json!({ "operation": "set_node_input_value", "comp": stream, "node": node,
@@ -313,7 +313,7 @@ async fn renaming_a_variable_keeps_every_getter_reading_it() {
         .await,
     )
     .expect("a stream holding a variable is built");
-    let graph = engine.the_live_graph_of(&stream_id);
+    let graph = engine.the_live_graph_of(&project_id);
     let setter_uuid = the_node_named(&graph, "set_level")["id"]
         .as_str()
         .expect("the setter has a UUID")
@@ -331,7 +331,7 @@ async fn renaming_a_variable_keeps_every_getter_reading_it() {
     tool_answer(&transact(json!([set_on(&setter_uuid, "variable", json!("loudness"))])).await)
         .expect("the variable is renamed");
 
-    let graph = engine.the_live_graph_of(&stream_id);
+    let graph = engine.the_live_graph_of(&project_id);
     let get = the_node_named(&graph, "get_level");
     assert_eq!(
         get["ports"]["inputs"][0]["value"], "loudness",
@@ -366,7 +366,7 @@ async fn clearing_a_getters_variable_is_refused_rather_than_kept_reading_its_set
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_a_mixer();
     a_venv_listing_no_node_type_of_its_own_in(&project);
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream = project.stream_asset_of("main");
     let set_on = |node: &str, input: &str, value: Value| {
         json!({ "operation": "set_node_input_value", "comp": stream, "node": node,
@@ -391,7 +391,7 @@ async fn clearing_a_getters_variable_is_refused_rather_than_kept_reading_its_set
         .await,
     )
     .expect("a stream holding a variable is built");
-    let getter_uuid = the_node_named(&engine.the_live_graph_of(&stream_id), "get_level")["id"]
+    let getter_uuid = the_node_named(&engine.the_live_graph_of(&project_id), "get_level")["id"]
         .as_str()
         .expect("the getter has a UUID")
         .to_string();

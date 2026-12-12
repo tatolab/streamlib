@@ -118,7 +118,7 @@ fn connect_on_this_thread(
                 live: None,
                 stream: LoadedStreamIdentity {
                     runtime_id: "Rpintypecheck".to_string(),
-                    stream_id: "main".to_string(),
+                    project_id: "main".to_string(),
                     stream_tag: crate::core::runtime::LoadedStreamTag::numbered_for_a_test(1),
                 },
                 held_for_one_commit: None,

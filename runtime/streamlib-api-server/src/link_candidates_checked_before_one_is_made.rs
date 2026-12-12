@@ -67,7 +67,7 @@ impl ControlOperationDispatcher {
             }
             LinkCandidatesAmong::NodeTypePorts => self
                 .operations_on_the_loaded_streams
-                .node_catalog_of_the_stream_a_call_names(running_graph.stream_id())
+                .node_catalog_of_the_stream_a_call_names(running_graph.project_id())
                 .map_err(|refusal| {
                     ControlOperationRefusal::of_an_engine_error(method_name, &refusal)
                 })?

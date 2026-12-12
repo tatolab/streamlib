@@ -81,11 +81,14 @@ impl Runner {
                 self.engine_resources_shared_by_every_stream
                     .runtime_id
                     .as_str(),
-                &stream.stream_id,
+                &stream.project_id,
                 action_id,
             )
             .run_entered(|| {
-                tracing::error!("the stream `{}` failed: {failed_because}", stream.stream_id)
+                tracing::error!(
+                    "the project `{}` failed: {failed_because}",
+                    stream.project_id
+                )
             });
         }
     }
@@ -147,15 +150,15 @@ impl Runner {
                             &stream_asset.stream_location,
                         );
                         StreamOfAProjectAction {
-                            stream_id: recorded.as_ref().map_or_else(
+                            project_id: recorded.as_ref().map_or_else(
                                 || {
-                                    self.the_stream_id_a_run_records(
+                                    self.the_project_id_a_run_records(
                                         stream_records,
                                         &project,
                                         stream_asset,
                                     )
                                 },
-                                |record| record.stream_id.clone(),
+                                |record| record.project_id.clone(),
                             ),
                             display_name: stream_asset.display_name.clone(),
                             stream_location: Some(stream_asset.stream_location.clone()),
@@ -226,11 +229,11 @@ impl Runner {
                     streams: streams_loaded_or_failed,
                 });
             }
-            let stream_id =
-                self.the_stream_id_a_run_records(stream_records, &project, &stream_asset);
+            let project_id =
+                self.the_project_id_a_run_records(stream_records, &project, &stream_asset);
             if keeps_each_loaded_stream_whose_node_code_is_unchanged
                 && let Some(kept) = self.keep_the_loaded_stream_reconciled_to_its_graph_document(
-                    &stream_id,
+                    &project_id,
                     &stream_asset,
                     node_code_of_the_project,
                 )
@@ -241,7 +244,7 @@ impl Runner {
             let loaded_or_failed = self.record_and_load_one_stream_a_run_read(
                 stream_records,
                 StreamARunRead {
-                    stream_id,
+                    project_id,
                     stream_asset,
                     stream_environment: &stream_environment,
                     why_the_projects_venv_was_not_made: why_the_projects_venv_was_not_made
@@ -266,14 +269,14 @@ impl Runner {
         })
     }
 
-    /// Keep the loaded stream `stream_id`, its live graph reconciled to the graph document
+    /// Keep the loaded stream `project_id`, its live graph reconciled to the graph document
     /// `stream_asset` was read from, when the project's node code is `node_code_of_the_project`,
     /// as it was when the stream was loaded, and its record is neither failed nor of another
     /// location; `None` when it must be loaded afresh, a document its live graph does not
     /// reconcile to among them.
     pub(super) fn keep_the_loaded_stream_reconciled_to_its_graph_document(
         &self,
-        stream_id: &str,
+        project_id: &str,
         stream_asset: &StreamAssetRead,
         node_code_of_the_project: ProjectNodeCodeContentHash,
     ) -> Option<StreamLoadedOrFailedByARun> {
@@ -281,15 +284,15 @@ impl Runner {
             .project_actions
             .node_code_each_loaded_stream_was_described_from
             .lock()
-            .get(stream_id)
+            .get(project_id)
             .copied();
         if described_from != Some(node_code_of_the_project)
             || stream_asset.graph_or_why_none.is_err()
         {
             return None;
         }
-        let loaded = self.loaded_stream_of_the_id_when_loaded(stream_id)?;
-        let record = self.current_stream_record_of_the_id(stream_id).ok()??;
+        let loaded = self.loaded_stream_of_the_id_when_loaded(project_id)?;
+        let record = self.current_stream_record_of_the_id(project_id).ok()??;
         if record.is_failed() || record.location != stream_asset.stream_location {
             return None;
         }
@@ -302,7 +305,7 @@ impl Runner {
             )
         {
             tracing::info!(
-                "the stream `{stream_id}` is loaded again from its graph document, which its \
+                "the project `{project_id}` is loaded again from its graph document, which its \
                  live graph does not reconcile to: {refusal}"
             );
             return None;
@@ -311,7 +314,7 @@ impl Runner {
             loaded.rename(stream_asset.display_name.clone());
         }
         tracing::info!(
-            "the stream `{stream_id}` is kept loaded and reconciled to its graph document, its \
+            "the project `{project_id}` is kept loaded and reconciled to its graph document, its \
              project's node code as it was at its load"
         );
         Some(StreamLoadedOrFailedByARun::of_the_record(
@@ -338,12 +341,15 @@ impl Runner {
             .lock();
         match loaded_or_failed.state {
             StreamStateAfterItsRun::Failed { .. } => {
-                node_code_each_loaded_stream_was_described_from.remove(&loaded_or_failed.stream_id);
+                node_code_each_loaded_stream_was_described_from
+                    .remove(&loaded_or_failed.project_id);
             }
             StreamStateAfterItsRun::Running { .. }
             | StreamStateAfterItsRun::HeldFromItsDocument { .. } => {
-                node_code_each_loaded_stream_was_described_from
-                    .insert(loaded_or_failed.stream_id.clone(), node_code_of_the_project);
+                node_code_each_loaded_stream_was_described_from.insert(
+                    loaded_or_failed.project_id.clone(),
+                    node_code_of_the_project,
+                );
             }
         }
     }
@@ -363,7 +369,7 @@ impl Runner {
             location.project == project && location.stream_asset == stream_asset
         })?;
         loaded.rename(display_name.to_string());
-        Some(loaded.stream_id().to_string())
+        Some(loaded.project_id().to_string())
     }
 
     /// Queue a load of the open project in `project_directory`, whose comps changed, on the
@@ -445,7 +451,7 @@ impl Runner {
 
     /// The id a run records `stream_asset` of `project` under: its record's, else the one its
     /// project's name, its name and its two UUIDs give it.
-    pub(super) fn the_stream_id_a_run_records(
+    pub(super) fn the_project_id_a_run_records(
         &self,
         stream_records: &StreamRecordsInTheStateDirectory,
         project: &ProjectAsALoadReadsIt,
@@ -456,9 +462,9 @@ impl Runner {
                 || {
                     stream_asset
                         .stream_location
-                        .stream_id_named(&project.project_file.name, &stream_asset.stream_name)
+                        .project_id_named(&project.project_file.name, &stream_asset.stream_name)
                 },
-                |record| record.stream_id,
+                |record| record.project_id,
             )
     }
 
@@ -470,9 +476,9 @@ impl Runner {
         project: &ProjectAsALoadReadsIt,
         stream_asset: &StreamAssetRead,
     ) -> Result<()> {
-        let stream_id = self.the_stream_id_a_run_records(stream_records, project, stream_asset);
+        let project_id = self.the_project_id_a_run_records(stream_records, project, stream_asset);
         self.the_recorded_stream_a_run_of_its_location_replaces(
-            &stream_id,
+            &project_id,
             &stream_asset.stream_location,
         )
         .map(|_| ())
@@ -490,7 +496,7 @@ impl Runner {
         read: StreamARunRead<'_>,
     ) -> Result<StreamLoadedOrFailedByARun> {
         let StreamARunRead {
-            stream_id,
+            project_id,
             stream_asset:
                 StreamAssetRead {
                     stream_location,
@@ -505,9 +511,9 @@ impl Runner {
         let start_after_the_load =
             StreamStartAfterItsLoad::held_when(why_the_projects_venv_was_not_made.is_some());
         let (previous_record, previously_loaded) =
-            self.the_recorded_stream_a_run_of_its_location_replaces(&stream_id, &stream_location)?;
+            self.the_recorded_stream_a_run_of_its_location_replaces(&project_id, &stream_location)?;
         let mut stream_record =
-            StreamRecord::of_a_running_stream(stream_id, stream_location, stream_environment);
+            StreamRecord::of_a_running_stream(project_id, stream_location, stream_environment);
         let (graph, failed_because_its_document_gave_no_graph) = match graph_or_why_none {
             Ok(graph) => (Some(graph), None),
             Err(failed_because) => {
@@ -568,13 +574,13 @@ impl Runner {
     /// holds, and for a stream loaded under the id that no record holds.
     pub(super) fn the_recorded_stream_a_run_of_its_location_replaces(
         &self,
-        stream_id: &str,
+        project_id: &str,
         stream_location: &ProjectLocation,
     ) -> Result<(Option<StreamRecord>, Option<Arc<LoadedStreamInThisRuntime>>)> {
-        let loaded = self.loaded_stream_of_the_id_when_loaded(stream_id);
-        let record = self.stream_record_of_the_id(stream_id)?;
+        let loaded = self.loaded_stream_of_the_id_when_loaded(project_id);
+        let record = self.stream_record_of_the_id(project_id)?;
         refuse_an_id_another_location_holds(
-            stream_id,
+            project_id,
             stream_location,
             loaded.as_deref(),
             record.as_ref(),
@@ -587,12 +593,12 @@ impl Runner {
             (_, Some(loaded))
                 if loaded.holding() == LoadedStreamHolding::LivesWithTheHostProcess =>
             {
-                Err(a_stream_id_already_loaded_refusal(
+                Err(a_project_id_already_loaded_refusal(
                     &loaded,
                     STOP_IT_FIRST_TO_LOAD_THIS_ONE,
                 ))
             }
-            (None, Some(loaded)) => Err(a_stream_id_already_loaded_refusal(
+            (None, Some(loaded)) => Err(a_project_id_already_loaded_refusal(
                 &loaded,
                 STOP_IT_FIRST_TO_LOAD_THIS_ONE,
             )),
@@ -699,19 +705,19 @@ pub(super) fn refuse_streams_whose_graph_documents_share_a_node_uuid<'read>(
 /// go on.
 pub(super) const STOP_IT_FIRST_TO_LOAD_THIS_ONE: &str = "stop it first to load this one";
 
-/// Refuse a load of `stream_location` under `stream_id` when the id is held by
+/// Refuse a load of `stream_location` under `project_id` when the id is held by
 /// another stream — loaded, or recorded — or by the same stream of another copy of its
 /// project, naming both. A record an earlier runtime wrote from the same project
 /// directory holds nothing: the load writes its own record over it.
 pub(super) fn refuse_an_id_another_location_holds(
-    stream_id: &str,
+    project_id: &str,
     stream_location: &ProjectLocation,
     loaded: Option<&LoadedStreamInThisRuntime>,
     record: Option<&StreamRecordAsRead>,
 ) -> Result<()> {
     let refuse = |held_by: String| {
         Err(Error::GraphError(format!(
-            "the stream id `{stream_id}` of {stream_location} is held by {held_by}; two \
+            "the stream id `{project_id}` of {stream_location} is held by {held_by}; two \
              streams cannot share one id, so `rm` the stream that holds it, or give a second \
              copy of a project its own project UUID"
         )))
@@ -758,7 +764,7 @@ pub(super) fn refuse_an_id_another_location_holds(
 
 /// One stream asset a run read, the id it records it under, and what interrupts its load.
 pub(super) struct StreamARunRead<'run> {
-    stream_id: String,
+    project_id: String,
     stream_asset: StreamAssetRead,
     stream_environment: &'run StreamEnvironment,
     /// Why the project's `.venv` was not made, which holds the stream from its document,

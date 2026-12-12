@@ -16,9 +16,9 @@ use crate::core::runtime::streams_loaded_in_this_runtime::project_actions_of_thi
 use crate::core::{Error, Result};
 
 use super::{
-    LOAD_UNDER_ANOTHER_STREAM_ID_IN_CODE, OptionsForLoadingOneStream, Runner,
-    StreamLoadObservingInterrupts, a_stream_id_already_loaded_refusal,
-    tear_down_a_stream_that_never_entered_the_table, the_cast_stream_id_a_load_names,
+    LOAD_UNDER_ANOTHER_PROJECT_ID_IN_CODE, OptionsForLoadingOneStream, Runner,
+    StreamLoadObservingInterrupts, a_project_id_already_loaded_refusal,
+    tear_down_a_stream_that_never_entered_the_table, the_cast_project_id_a_load_names,
     walk_a_stream_being_loaded_to_the_machines_shutdown_level, what_interrupted_a_load,
 };
 
@@ -125,9 +125,9 @@ impl Runner {
         match load_outcome {
             Ok(()) => {
                 tracing::info!(
-                    "{} while the stream `{}` loaded, so it was never loaded or started",
+                    "{} while the project `{}` loaded, so it was never loaded or started",
                     what_interrupted_a_load(),
-                    stream.stream_id()
+                    stream.project_id()
                 );
                 tear_down_a_stream_that_never_entered_the_table(&stream);
             }
@@ -171,10 +171,10 @@ impl Runner {
         load_options: OptionsForLoadingOneStream,
         teardown_watchdog_budget: Duration,
     ) -> Result<Arc<LoadedStreamInThisRuntime>> {
-        self.refuse_a_load_while_the_machine_shuts_down(&load_options.stream_id)?;
-        let stream_id = the_cast_stream_id_a_load_names(&load_options.stream_id)?;
+        self.refuse_a_load_while_the_machine_shuts_down(&load_options.project_id)?;
+        let project_id = the_cast_project_id_a_load_names(&load_options.project_id)?;
         let stream = self.build_a_stream(
-            stream_id,
+            project_id,
             load_options,
             teardown_watchdog_budget,
             LoadedStreamHolding::LivesWithTheHostProcess,
@@ -182,28 +182,28 @@ impl Runner {
         self.insert_a_complete_stream(stream)
     }
 
-    /// The loaded stream whose id is exactly `stream_id`, refused naming the
+    /// The loaded stream whose id is exactly `project_id`, refused naming the
     /// ids of the streams that are loaded.
     pub fn loaded_stream_of_the_id(
         &self,
-        stream_id: &str,
+        project_id: &str,
     ) -> Result<Arc<LoadedStreamInThisRuntime>> {
-        self.loaded_stream_of_the_id_when_loaded(stream_id)
+        self.loaded_stream_of_the_id_when_loaded(project_id)
             .ok_or_else(|| {
                 Error::NotFound(format!(
-                    "no stream with the id `{stream_id}` is loaded in this runtime. Loaded: {}",
-                    self.loaded_stream_ids_listed_for_a_refusal()
+                    "no stream with the id `{project_id}` is loaded in this runtime. Loaded: {}",
+                    self.loaded_project_ids_listed_for_a_refusal()
                 ))
             })
     }
 
-    /// The loaded stream whose id is exactly `stream_id`, if one is loaded.
+    /// The loaded stream whose id is exactly `project_id`, if one is loaded.
     pub(in crate::core::runtime) fn loaded_stream_of_the_id_when_loaded(
         &self,
-        stream_id: &str,
+        project_id: &str,
     ) -> Option<Arc<LoadedStreamInThisRuntime>> {
         self.engine_resources_shared_by_every_stream
-            .loaded_stream_of_the_id_when_loaded(stream_id)
+            .loaded_stream_of_the_id_when_loaded(project_id)
     }
 
     /// Every loaded stream, read under one lock of the stream table.
@@ -227,10 +227,10 @@ impl Runner {
         load_options: OptionsForLoadingOneStream,
         holding: LoadedStreamHolding,
     ) -> Result<Arc<LoadedStreamInThisRuntime>> {
-        self.refuse_a_load_while_the_machine_shuts_down(&load_options.stream_id)?;
-        let stream_id = the_cast_stream_id_a_load_names(&load_options.stream_id)?;
+        self.refuse_a_load_while_the_machine_shuts_down(&load_options.project_id)?;
+        let project_id = the_cast_project_id_a_load_names(&load_options.project_id)?;
         self.build_a_stream(
-            stream_id,
+            project_id,
             load_options,
             crate::core::runtime::ENGINE_TEARDOWN_WATCHDOG_BUDGET,
             holding,
@@ -239,14 +239,14 @@ impl Runner {
 
     pub(super) fn build_a_stream(
         &self,
-        stream_id: String,
+        project_id: String,
         load_options: OptionsForLoadingOneStream,
         teardown_watchdog_budget: Duration,
         holding: LoadedStreamHolding,
     ) -> Result<Arc<LoadedStreamInThisRuntime>> {
-        self.refuse_a_load_once_the_engine_is_shut_down(&stream_id)?;
-        self.refuse_a_stream_id_already_loaded(&stream_id)?;
-        let project_directory = load_options.resolved_project_directory(&stream_id)?;
+        self.refuse_a_load_once_the_engine_is_shut_down(&project_id)?;
+        self.refuse_a_project_id_already_loaded(&project_id)?;
+        let project_directory = load_options.resolved_project_directory(&project_id)?;
         let why_none_of_its_node_code_is_read = load_options.why_none_of_its_node_code_is_read;
         let stream_time_held = load_options.stream_time_held;
         let stream = LoadedStreamInThisRuntime::new(
@@ -254,8 +254,8 @@ impl Runner {
             LoadedStreamNaming {
                 display_name: load_options
                     .display_name
-                    .unwrap_or_else(|| stream_id.clone()),
-                stream_id,
+                    .unwrap_or_else(|| project_id.clone()),
+                project_id,
                 stream_location: load_options.stream_location,
             },
             project_directory,
@@ -303,38 +303,41 @@ impl Runner {
             .engine_resources_shared_by_every_stream
             .streams_loaded_in_this_runtime
             .lock();
-        if let Err(refusal) = self.refuse_a_load_once_the_engine_is_shut_down(stream.stream_id()) {
+        if let Err(refusal) = self.refuse_a_load_once_the_engine_is_shut_down(stream.project_id()) {
             drop(streams);
             tear_down_a_stream_that_never_entered_the_table(&stream);
             return Err(refusal);
         }
-        if let Some(first) = streams.get(stream.stream_id()) {
+        if let Some(first) = streams.get(stream.project_id()) {
             let refusal =
-                a_stream_id_already_loaded_refusal(first, LOAD_UNDER_ANOTHER_STREAM_ID_IN_CODE);
+                a_project_id_already_loaded_refusal(first, LOAD_UNDER_ANOTHER_PROJECT_ID_IN_CODE);
             drop(streams);
             tear_down_a_stream_that_never_entered_the_table(&stream);
             return Err(refusal);
         }
-        streams.insert(stream.stream_id().to_string(), Arc::clone(&stream));
+        streams.insert(stream.project_id().to_string(), Arc::clone(&stream));
         Ok(stream)
     }
 
-    pub(super) fn refuse_a_stream_id_already_loaded(&self, stream_id: &str) -> Result<()> {
+    pub(super) fn refuse_a_project_id_already_loaded(&self, project_id: &str) -> Result<()> {
         match self
             .engine_resources_shared_by_every_stream
             .streams_loaded_in_this_runtime
             .lock()
-            .get(stream_id)
+            .get(project_id)
         {
-            Some(first) => Err(a_stream_id_already_loaded_refusal(
+            Some(first) => Err(a_project_id_already_loaded_refusal(
                 first,
-                LOAD_UNDER_ANOTHER_STREAM_ID_IN_CODE,
+                LOAD_UNDER_ANOTHER_PROJECT_ID_IN_CODE,
             )),
             None => Ok(()),
         }
     }
 
-    pub(super) fn refuse_a_load_once_the_engine_is_shut_down(&self, stream_id: &str) -> Result<()> {
+    pub(super) fn refuse_a_load_once_the_engine_is_shut_down(
+        &self,
+        project_id: &str,
+    ) -> Result<()> {
         if !self
             .engine_resources_shared_by_every_stream
             .shut_down
@@ -343,25 +346,25 @@ impl Runner {
             return Ok(());
         }
         Err(Error::Runtime(format!(
-            "the stream `{stream_id}` was not loaded: this runtime's engine has shut down; \
+            "the project `{project_id}` was not loaded: this runtime's engine has shut down; \
              build a new one to load it"
         )))
     }
 
     pub(super) fn refuse_a_load_while_the_machine_shuts_down(
         &self,
-        requested_stream_id: &str,
+        requested_project_id: &str,
     ) -> Result<()> {
         if !crate::core::runtime::is_the_machines_shutdown_requested() {
             return Ok(());
         }
         Err(Error::Runtime(format!(
-            "the stream `{requested_stream_id}` was not loaded: the machine is shutting every \
+            "the project `{requested_project_id}` was not loaded: the machine is shutting every \
              stream down"
         )))
     }
 
-    pub(in crate::core::runtime) fn loaded_stream_ids_listed_for_a_refusal(&self) -> String {
+    pub(in crate::core::runtime) fn loaded_project_ids_listed_for_a_refusal(&self) -> String {
         names_listed_for_a_refusal(self.ids_of_the_loaded_streams(), "none")
     }
 }

@@ -49,7 +49,7 @@ use crate::core::runtime::projects_and_their_venv::project_venv_made_with_the_ru
     refuse_a_project_directory_no_venv_is_made_in, the_projects_venv_interpreter,
 };
 use crate::core::runtime::runtime::{
-    a_stream_id_already_loaded_refusal, request_a_streams_shutdown_and_wait_until_it_has_ended,
+    a_project_id_already_loaded_refusal, request_a_streams_shutdown_and_wait_until_it_has_ended,
     what_interrupted_a_load,
 };
 use crate::core::runtime::{
@@ -136,7 +136,7 @@ pub struct ProjectCreationQueued {
     /// The project's directory, symlinks resolved.
     pub project_directory: PathBuf,
     /// The id of the stream the new project's `comps/main.comp.json` loads as.
-    pub stream_id: String,
+    pub project_id: String,
 }
 
 /// What a project action's load of a project reads and loads.
@@ -452,10 +452,10 @@ pub(in crate::core::runtime) fn the_graph_document_json_of_the_stream_at(
 }
 
 /// The name the stream at `location` is shown under, read from its graph document; its
-/// `stream_id` while the document does not read.
-fn the_display_name_of_the_stream_at(location: &ProjectLocation, stream_id: &str) -> String {
+/// `project_id` while the document does not read.
+fn the_display_name_of_the_stream_at(location: &ProjectLocation, project_id: &str) -> String {
     the_graph_document_of_the_stream_at(location).map_or_else(
-        |_| stream_id.to_owned(),
+        |_| project_id.to_owned(),
         |(_, stream_document)| stream_document.display_name(),
     )
 }
@@ -474,7 +474,7 @@ pub(crate) struct StreamRunOutcome {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StreamLoadedOrFailedByARun {
     /// The stream's id, computed from its location.
-    pub stream_id: String,
+    pub project_id: String,
     /// The label the stream is shown under.
     pub display_name: String,
     /// Where the stream's code lives.
@@ -494,7 +494,7 @@ impl StreamLoadedOrFailedByARun {
         replaced_a_recorded_stream: bool,
     ) -> Self {
         Self {
-            stream_id: record.stream_id,
+            project_id: record.project_id,
             display_name,
             stream_location: record.location,
             state,
@@ -573,7 +573,7 @@ impl std::fmt::Display for OpenProjectListingState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenProjectListing {
     /// The stream's id.
-    pub stream_id: String,
+    pub project_id: String,
     /// The label the stream is shown under.
     pub display_name: String,
     /// The project and stream asset the stream is; `None` for a record an earlier runtime
@@ -609,18 +609,18 @@ pub enum StreamReloadAtTheStart {
     /// The recorded stream loaded and started.
     Reloaded {
         /// The stream's id.
-        stream_id: String,
+        project_id: String,
     },
     /// The recorded stream, failed, loaded and held from its document: by its recorded
     /// failure, or its node code not describing a type its graph names.
     HeldFromItsDocument {
         /// The stream's id.
-        stream_id: String,
+        project_id: String,
     },
     /// The recorded stream is failed, so it was skipped.
     SkippedAsFailed {
         /// The stream's id.
-        stream_id: String,
+        project_id: String,
         /// Why it is failed.
         failed_because: String,
     },
@@ -629,7 +629,7 @@ pub enum StreamReloadAtTheStart {
     /// abandoned the re-load, when it is re-loaded at the next start.
     NotReloaded {
         /// The stream's id.
-        stream_id: String,
+        project_id: String,
         /// Why it did not re-load.
         refusal: Error,
     },
@@ -659,7 +659,7 @@ pub(crate) struct ProjectActionsOfTheEngine {
 /// capture devices may ask the user.
 #[derive(Clone)]
 struct OneStreamAProjectActionLoads<'load> {
-    stream_id: &'load str,
+    project_id: &'load str,
     display_name: &'load str,
     stream_location: &'load ProjectLocation,
     graph: &'load GraphSnapshot,
@@ -682,7 +682,7 @@ impl<'load> OneStreamAProjectActionLoads<'load> {
         graph: &'load GraphSnapshot,
     ) -> Self {
         Self {
-            stream_id: &record.stream_id,
+            project_id: &record.project_id,
             display_name,
             stream_location: &record.location,
             graph,
@@ -790,17 +790,17 @@ fn record_a_stream_held_from_its_document_failed(
         .map(|written| *stream_record = written)
     {
         tracing::error!(
-            "the stream `{}` did not load, and was not recorded failed: {not_written}",
-            stream_record.stream_id
+            "the project `{}` did not load, and was not recorded failed: {not_written}",
+            stream_record.project_id
         );
     }
     Ok(StreamStateAfterItsRun::Failed { failed_because })
 }
 
-/// Refuse a close of `stream_id`, whose record is `record`, once a removal of
+/// Refuse a close of `project_id`, whose record is `record`, once a removal of
 /// its project is queued.
 fn refuse_a_stream_whose_project_removal_is_queued(
-    stream_id: &str,
+    project_id: &str,
     record: &StreamRecord,
 ) -> Result<()> {
     if record
@@ -809,7 +809,7 @@ fn refuse_a_stream_whose_project_removal_is_queued(
         .any(|pending| pending.kind == PendingProjectActionKind::Remove)
     {
         return Err(Error::Runtime(format!(
-            "the stream `{stream_id}` is being removed with its project, so it is not \
+            "the project `{project_id}` is being removed with its project, so it is not \
              closed"
         )));
     }
@@ -828,9 +828,9 @@ fn hold_a_stream_whose_start_was_refused_from_its_document(
     if let Err(not_held) = stream.end_its_run_holding_the_graph() {
         stream.log_route().run_entered(|| {
             tracing::warn!(
-                "the stream `{}` was not held from its document after its refused start: \
+                "the project `{}` was not held from its document after its refused start: \
                  {not_held}",
-                stream.stream_id()
+                stream.project_id()
             )
         });
         unload_a_stream_an_action_took_back(stream, "its start was refused");
@@ -842,9 +842,9 @@ fn unload_a_stream_an_action_took_back(stream: &Arc<LoadedStreamInThisRuntime>, 
     if let Err(failing_end) = stream.how_this_stream_ended_as_a_waiter_reports_it() {
         stream.log_route().run_entered(|| {
             tracing::warn!(
-                "the stream `{}` was unloaded because {reason}, and its end reported: \
+                "the project `{}` was unloaded because {reason}, and its end reported: \
                  {failing_end}",
-                stream.stream_id()
+                stream.project_id()
             )
         });
     }

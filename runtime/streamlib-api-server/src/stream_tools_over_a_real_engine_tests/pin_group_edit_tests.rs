@@ -101,7 +101,7 @@ fn the_mixers_inputs_in(graph: &Value) -> Vec<String> {
 async fn a_disconnect_of_a_middle_element_leaves_it_in_place_unwired() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_mixer_has_three_linked_slots();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream = json!(project.stream_asset_of("main"));
 
     engine
@@ -117,7 +117,7 @@ async fn a_disconnect_of_a_middle_element_leaves_it_in_place_unwired() {
         .await
         .expect("the disconnect applies");
 
-    let live = engine.the_live_graph_of(&stream_id);
+    let live = engine.the_live_graph_of(&project_id);
     assert_eq!(
         links_by_node_name_in(&live),
         [
@@ -144,7 +144,7 @@ async fn a_disconnect_of_a_middle_element_leaves_it_in_place_unwired() {
 async fn a_remove_of_a_middle_element_moves_the_later_link_down_and_one_undo_puts_it_back() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_mixer_has_three_linked_slots();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream = json!(project.stream_asset_of("main"));
     let as_loaded = [
         "s0/value -> mixer/layers.0.layer",
@@ -152,7 +152,7 @@ async fn a_remove_of_a_middle_element_moves_the_later_link_down_and_one_undo_put
         "s2/value -> mixer/layers.2.layer",
     ];
     assert_eq!(
-        links_by_node_name_in(&engine.the_live_graph_of(&stream_id)),
+        links_by_node_name_in(&engine.the_live_graph_of(&project_id)),
         as_loaded
     );
 
@@ -181,7 +181,7 @@ async fn a_remove_of_a_middle_element_moves_the_later_link_down_and_one_undo_put
         links_by_node_name_in(&project.the_graph_document_of("main")),
         removed
     );
-    let live = engine.the_live_graph_of(&stream_id);
+    let live = engine.the_live_graph_of(&project_id);
     assert_eq!(links_by_node_name_in(&live), removed, "{live}");
     assert_eq!(
         the_mixers_inputs_in(&live),
@@ -210,7 +210,7 @@ async fn a_remove_of_a_middle_element_moves_the_later_link_down_and_one_undo_put
         as_loaded,
         "each link is back in its element"
     );
-    let live = engine.the_live_graph_of(&stream_id);
+    let live = engine.the_live_graph_of(&project_id);
     assert_eq!(sorted(links_by_node_name_in(&live)), as_loaded);
     assert_eq!(
         the_mixers_inputs_in(&live),

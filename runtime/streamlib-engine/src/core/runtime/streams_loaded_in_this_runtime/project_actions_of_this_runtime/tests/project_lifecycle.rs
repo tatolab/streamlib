@@ -47,10 +47,10 @@ fn a_create_project_writes_the_scaffold_commits_it_and_loads_its_stream_under_th
     let folder_cast = crate::core::graph::cast_exposed_name_to_url_safe(&folder_name).unwrap();
     assert!(
         queued
-            .stream_id
+            .project_id
             .starts_with(&format!("{folder_cast}-project-")),
         "{}",
-        queued.stream_id
+        queued.project_id
     );
     let done = the_project_action_once_finished(&runner, &queued.action_id);
     assert_eq!(done.state, ProjectLifecycleActionState::Done, "{done:?}");
@@ -58,9 +58,9 @@ fn a_create_project_writes_the_scaffold_commits_it_and_loads_its_stream_under_th
     assert_eq!(
         done.streams
             .iter()
-            .map(|stream| (stream.stream_id.clone(), stream.display_name.clone()))
+            .map(|stream| (stream.project_id.clone(), stream.display_name.clone()))
             .collect::<Vec<_>>(),
-        [(queued.stream_id.clone(), folder_name.clone())]
+        [(queued.project_id.clone(), folder_name.clone())]
     );
     for scaffolded_file in [
         PROJECT_FILE_NAME,
@@ -78,9 +78,9 @@ fn a_create_project_writes_the_scaffold_commits_it_and_loads_its_stream_under_th
     let project_file = TatolabProjectFile::read_from_project_directory(&project_directory)
         .expect("the project file reads");
     assert_eq!(project_file.name, folder_name);
-    let record = the_record_of(state_directory.path(), &queued.stream_id);
+    let record = the_record_of(state_directory.path(), &queued.project_id);
     assert_eq!(
-        the_display_name_of_the_stream_at(&record.location, &record.stream_id),
+        the_display_name_of_the_stream_at(&record.location, &record.project_id),
         folder_name,
         "the scaffold's graph document shows its stream under the folder's name"
     );
@@ -270,9 +270,9 @@ fn a_create_from_a_sample_copies_it_under_a_new_project_and_loads_its_main_strea
     assert_eq!(
         done.streams
             .iter()
-            .map(|stream| (stream.stream_id.clone(), stream.display_name.clone()))
+            .map(|stream| (stream.project_id.clone(), stream.display_name.clone()))
             .collect::<Vec<_>>(),
-        [(queued.stream_id.clone(), folder_name.clone())]
+        [(queued.project_id.clone(), folder_name.clone())]
     );
     assert_eq!(
         std::fs::read_to_string(project_directory.join("nodes/lens.py")).unwrap(),
@@ -295,14 +295,14 @@ fn a_create_from_a_sample_copies_it_under_a_new_project_and_loads_its_main_strea
         project_file.description.as_deref(),
         Some("Halftone lens, as a sample.")
     );
-    let record = the_record_of(state_directory.path(), &queued.stream_id);
+    let record = the_record_of(state_directory.path(), &queued.project_id);
     assert_eq!(record.location.project, project_file.project);
     assert_eq!(
         record.location.stream_asset, project_file.project,
         "the project runs as one unit, placing the sample's comps"
     );
     assert_eq!(
-        the_display_name_of_the_stream_at(&record.location, &record.stream_id),
+        the_display_name_of_the_stream_at(&record.location, &record.project_id),
         folder_name
     );
     assert_eq!(*first_commits.lock(), [project_directory]);
@@ -362,12 +362,12 @@ fn an_open_project_answers_its_action_at_once_and_the_action_walks_to_done_with_
         .into_iter()
         .filter(|listing| listing.state == OpenProjectListingState::Preparing)
         .collect();
-    streams_preparing.sort_by(|first, second| first.stream_id.cmp(&second.stream_id));
-    let expected_preparing = vec![project.stream_id_of("camera")];
+    streams_preparing.sort_by(|first, second| first.project_id.cmp(&second.project_id));
+    let expected_preparing = vec![project.project_id_of("camera")];
     assert_eq!(
         streams_preparing
             .iter()
-            .map(|listing| listing.stream_id.clone())
+            .map(|listing| listing.project_id.clone())
             .collect::<Vec<_>>(),
         expected_preparing,
         "the project is listed preparing while the venv is made"
@@ -390,15 +390,15 @@ fn an_open_project_answers_its_action_at_once_and_the_action_walks_to_done_with_
     assert_eq!(
         done.streams
             .iter()
-            .map(|stream| (stream.stream_id.clone(), stream.state))
+            .map(|stream| (stream.project_id.clone(), stream.state))
             .collect::<Vec<_>>(),
         [(
-            project.stream_id_of("camera"),
+            project.project_id_of("camera"),
             Some(OpenProjectListingState::Running)
         )]
     );
     assert_eq!(
-        the_comps_the_root_places(&runner, &project.stream_id_of("camera")),
+        the_comps_the_root_places(&runner, &project.project_id_of("camera")),
         ["camera", "preview"]
     );
     assert!(
@@ -419,7 +419,7 @@ fn an_open_project_answers_its_action_at_once_and_the_action_walks_to_done_with_
             .all(|held| !held.is_held_from_its_document() && held.runtime_context.lock().is_some()),
         "an open starts every stream"
     );
-    let record = the_record_of(state_directory.path(), &project.stream_id_of("camera"));
+    let record = the_record_of(state_directory.path(), &project.project_id_of("camera"));
     assert!(!record.closed && !record.is_failed(), "{record:?}");
 }
 
@@ -430,7 +430,7 @@ fn a_closed_project_unloads_its_streams_records_them_closed_and_a_fresh_runtime_
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     a_project_opened_on(&runner, &project);
 
     let queued = runner
@@ -489,7 +489,7 @@ fn a_reload_with_the_node_code_unchanged_keeps_the_loaded_stream_and_reconciles_
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     a_project_opened_on(&runner, &project);
     let opened = runner.loaded_stream_of_the_id(&camera).unwrap();
     assert_eq!(opened.node_count(), 1);
@@ -508,7 +508,7 @@ fn a_reload_with_the_node_code_unchanged_keeps_the_loaded_stream_and_reconciles_
         reloaded
             .streams
             .iter()
-            .map(|stream| (stream.stream_id.as_str(), stream.state))
+            .map(|stream| (stream.project_id.as_str(), stream.state))
             .collect::<Vec<_>>(),
         [(camera.as_str(), Some(OpenProjectListingState::Running))],
         "{reloaded:?}"
@@ -521,7 +521,7 @@ fn a_reload_after_an_edit_of_the_projects_node_code_loads_its_streams_again() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     a_project_opened_on(&runner, &project);
     let opened = runner.loaded_stream_of_the_id(&camera).unwrap();
 
@@ -544,7 +544,7 @@ fn a_reload_whose_comp_no_longer_loads_keeps_the_project_running_without_it() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let project_id = project.stream_id_of("camera");
+    let project_id = project.project_id_of("camera");
     a_project_opened_on(&runner, &project);
 
     project.write_an_unloadable_graph_document("camera");
@@ -627,11 +627,11 @@ fn a_queued_open_of_a_project_holding_no_graph_document_runs_it_placing_no_comp(
     let done = the_project_action_once_finished(&runner, &queued.action_id);
 
     assert_eq!(done.state, ProjectLifecycleActionState::Done, "{done:?}");
-    let project_id = project.stream_id_of("main");
+    let project_id = project.project_id_of("main");
     assert_eq!(
         done.streams
             .iter()
-            .map(|stream| stream.stream_id.as_str())
+            .map(|stream| stream.project_id.as_str())
             .collect::<Vec<_>>(),
         [project_id.as_str()],
         "{done:?}"
@@ -710,7 +710,7 @@ fn a_reload_retyping_a_running_graph_input_hands_it_the_new_type_and_value() {
             serde_json::json!({ "type": "float" }),
             serde_json::json!(0.1),
         ));
-    let levels = project.stream_id_of("levels");
+    let levels = project.project_id_of("levels");
     runner
         .load_the_project_off_its_queue(project.run_request())
         .unwrap();

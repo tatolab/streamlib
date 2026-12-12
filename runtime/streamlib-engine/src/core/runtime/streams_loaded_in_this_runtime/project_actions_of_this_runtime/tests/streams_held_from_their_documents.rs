@@ -13,7 +13,7 @@ fn a_replace_whose_node_code_does_not_describe_a_type_holds_the_stream_failed_fr
     let project = ProjectWithGraphDocuments::holding(
         the_graph_of_a_stream_naming_a_type_not_described("camera"),
     );
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     let previous_record = a_record_of(&project, "camera");
     let previous = a_recorded_stream_loaded_without_its_start(
         &runner,
@@ -31,7 +31,7 @@ fn a_replace_whose_node_code_does_not_describe_a_type_holds_the_stream_failed_fr
             && failed_because.contains("its node `camera/absent`"),
         "the failure names the node by its comp and its own name there: {failed_because}"
     );
-    assert_eq!(stream.stream_id, camera);
+    assert_eq!(stream.project_id, camera);
     assert!(stream.replaced_a_recorded_stream);
     assert!(
         previous.has_ended(),
@@ -56,7 +56,7 @@ fn a_replace_whose_node_code_does_not_describe_a_type_holds_the_stream_failed_fr
     let listed = runner
         .list_open_projects()
         .into_iter()
-        .find(|listed| listed.stream_id == camera)
+        .find(|listed| listed.project_id == camera)
         .unwrap();
     assert_eq!(listed.state, OpenProjectListingState::Failed);
     assert!(
@@ -90,7 +90,7 @@ fn a_link_between_two_nodes_of_types_not_described_is_held_with_its_exposed_fiel
         },
     ]);
     let project = ProjectWithGraphDocuments::holding(graph);
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
 
     a_project_opened_on(&runner, &project);
 
@@ -119,7 +119,7 @@ fn a_node_of_a_type_not_described_renders_each_value_not_known_as_config_on_an_i
     graph["nodes"][1]["exposed_config_fields"] = serde_json::json!(["strength"]);
     graph["nodes"][1]["input_values"]["gain"] = serde_json::json!(2);
     let project = ProjectWithGraphDocuments::holding(graph);
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
 
     a_project_opened_on(&runner, &project);
 
@@ -192,7 +192,7 @@ fn a_stream_whose_graph_holds_a_link_its_validation_refuses_runs_with_that_link_
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_source_linked_into_a_sink(
         "camera", true,
     ));
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
 
     let opened = a_project_opened_on(&runner, &project);
 
@@ -200,7 +200,7 @@ fn a_stream_whose_graph_holds_a_link_its_validation_refuses_runs_with_that_link_
         opened
             .streams
             .iter()
-            .map(|stream| (stream.stream_id.as_str(), stream.state))
+            .map(|stream| (stream.project_id.as_str(), stream.state))
             .collect::<Vec<_>>(),
         [(camera.as_str(), Some(OpenProjectListingState::Running))],
         "{opened:?}"
@@ -225,7 +225,7 @@ fn a_stream_whose_graph_holds_a_link_its_validation_refuses_runs_with_that_link_
     let listed = runner
         .list_open_projects()
         .into_iter()
-        .find(|listed| listed.stream_id == camera)
+        .find(|listed| listed.project_id == camera)
         .unwrap();
     assert_eq!(listed.state, OpenProjectListingState::Running, "{listed:?}");
     assert_eq!(listed.failed_because, None);
@@ -242,7 +242,7 @@ fn an_edit_of_a_stream_holding_a_link_set_aside_keeps_it_and_refuses_a_new_link_
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_source_linked_into_a_sink(
         "camera", true,
     ));
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     a_project_opened_on(&runner, &project);
     let held = runner.loaded_stream_of_the_id(&camera).unwrap();
 
@@ -308,7 +308,7 @@ fn a_function_node_input_no_value_reaches_waits_on_its_node_and_the_stream_runs(
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     a_project_opened_on(&runner, &project);
     let held = runner.loaded_stream_of_the_id(&camera).unwrap();
     held.node_types_this_stream_resolves()
@@ -338,7 +338,7 @@ fn a_function_node_input_no_value_reaches_waits_on_its_node_and_the_stream_runs(
         runner
             .list_open_projects()
             .into_iter()
-            .map(|listed| (listed.stream_id, listed.state))
+            .map(|listed| (listed.project_id, listed.state))
             .collect::<Vec<_>>(),
         [(camera.clone(), OpenProjectListingState::Running)]
     );
@@ -365,7 +365,7 @@ fn a_reload_once_its_document_names_only_described_types_loads_the_failed_stream
     let project = ProjectWithGraphDocuments::holding(
         the_graph_of_a_stream_naming_a_type_not_described("camera"),
     );
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     a_project_opened_on(&runner, &project);
     let held = runner.loaded_stream_of_the_id(&camera).unwrap();
 
@@ -414,7 +414,7 @@ fn a_recorded_stream_linking_into_a_graph_inputs_value_runs_with_that_link_set_a
             "target": {"node": "echo", "port": "value"},
         }));
     let project = ProjectWithGraphDocuments::holding(graph);
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     a_project_opened_on(&runner, &project);
 
     let running = runner.loaded_stream_of_the_id(&camera).unwrap();
@@ -455,14 +455,14 @@ fn a_stream_whose_load_is_refused_is_held_from_its_document_reading_none_of_its_
         "input_values": {"frame_height": 480},
     }]);
     let project = ProjectWithGraphDocuments::holding(graph);
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
 
     let run = runner
         .load_the_project_off_its_queue(project.run_request())
         .expect("a refused load is a failed stream, not a refused run");
 
     let (stream, failed_because) = the_one_failed_stream_of(&run);
-    assert_eq!(stream.stream_id, camera);
+    assert_eq!(stream.project_id, camera);
     assert!(failed_because.contains("frame_height"), "{failed_because}");
     let held = runner
         .loaded_stream_of_the_id(&camera)
@@ -484,7 +484,7 @@ fn a_stream_whose_load_is_refused_is_held_from_its_document_reading_none_of_its_
     let listed = runner
         .list_open_projects()
         .into_iter()
-        .find(|listed| listed.stream_id == camera)
+        .find(|listed| listed.project_id == camera)
         .unwrap();
     assert_eq!(listed.state, OpenProjectListingState::Failed);
     assert_eq!(listed.node_count, Some(1), "{listed:?}");
@@ -563,7 +563,7 @@ fn a_recorded_stream_whose_document_feeds_an_island_into_the_app_process_opens_r
         }));
     let project = ProjectWithGraphDocuments::holding(document);
     crate::core::test_support::a_view_reading_records_in(project.path(), "program");
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     let opened = a_project_opened_on(&runner, &project);
 
     let running = runner.loaded_stream_of_the_id(&camera).unwrap();
@@ -586,7 +586,7 @@ fn a_recorded_stream_whose_document_feeds_an_island_into_the_app_process_opens_r
     let listed = runner
         .list_open_projects()
         .into_iter()
-        .find(|listed| listed.stream_id == camera)
+        .find(|listed| listed.project_id == camera)
         .unwrap();
     assert_eq!(listed.state, OpenProjectListingState::Running, "{listed:?}");
     assert_eq!(listed.failed_because, None);
@@ -594,7 +594,7 @@ fn a_recorded_stream_whose_document_feeds_an_island_into_the_app_process_opens_r
         opened
             .streams
             .iter()
-            .map(|stream| (stream.stream_id.as_str(), stream.state))
+            .map(|stream| (stream.project_id.as_str(), stream.state))
             .collect::<Vec<_>>(),
         [(camera.as_str(), Some(OpenProjectListingState::Running))],
         "{opened:?}"
@@ -618,7 +618,7 @@ fn shader_nodes_in_a_cycle_fail_on_their_nodes_and_the_stream_runs() {
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_source_linked_into_a_sink(
         "camera", false,
     ));
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     a_project_opened_on(&runner, &project);
     let held = runner.loaded_stream_of_the_id(&camera).unwrap();
     held.end_its_run_holding_the_graph()
@@ -784,7 +784,7 @@ fn a_saved_graph_placing_a_built_in_this_runtime_lacks_opens_holding_it_in_error
                 "input_values": {"channel_names": ["level"]},
             }));
         let project = ProjectWithGraphDocuments::holding(graph);
-        let camera = project.stream_id_of("camera");
+        let camera = project.project_id_of("camera");
 
         a_project_opened_on(&runner, &project);
 
@@ -809,7 +809,7 @@ fn a_saved_graph_placing_a_built_in_this_runtime_lacks_opens_holding_it_in_error
         let listed = runner
             .list_open_projects()
             .into_iter()
-            .find(|listed| listed.stream_id == camera)
+            .find(|listed| listed.project_id == camera)
             .unwrap();
         assert_eq!(listed.state, OpenProjectListingState::Failed);
         assert!(

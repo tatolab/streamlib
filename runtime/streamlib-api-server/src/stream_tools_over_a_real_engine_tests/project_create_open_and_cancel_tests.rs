@@ -60,7 +60,7 @@ async fn create_project_in_a_directory_writes_the_project_and_runs_its_stream_un
     let (queued, finished) =
         create_project_in(operations_on_the_loaded_streams, project.path()).await;
 
-    let stream_id = queued["project_id"]
+    let project_id = queued["project_id"]
         .as_str()
         .expect("the stream's id")
         .to_string();
@@ -68,7 +68,7 @@ async fn create_project_in_a_directory_writes_the_project_and_runs_its_stream_un
         queued,
         json!({
             "action": finished["action"],
-            "project_id": stream_id,
+            "project_id": project_id,
             "project_directory": project.path(),
         })
     );
@@ -81,7 +81,7 @@ async fn create_project_in_a_directory_writes_the_project_and_runs_its_stream_un
             &created_stream["project_id"],
             &created_stream["display_name"]
         ),
-        (&json!(stream_id), &json!(folder_name)),
+        (&json!(project_id), &json!(folder_name)),
         "{finished}"
     );
     for file_a_new_project_starts_with in [
@@ -99,7 +99,7 @@ async fn create_project_in_a_directory_writes_the_project_and_runs_its_stream_un
             "{file_a_new_project_starts_with}"
         );
     }
-    assert!(engine.current_record_of(&stream_id).is_some());
+    assert!(engine.current_record_of(&project_id).is_some());
     let main_graph_document: Value = serde_json::from_slice(
         &std::fs::read(project.path().join("comps/main.comp.json")).unwrap(),
     )
@@ -231,7 +231,7 @@ async fn open_project_queues_an_open_followed_by_describe_project_action() {
             "step": null,
             "venv_sync": null,
             "projects": [{
-                "project_id": project.stream_id_of("camera"),
+                "project_id": project.project_id_of("camera"),
                 "display_name": TEST_PROJECT_NAME,
                 "state": "running",
             }],
@@ -305,7 +305,7 @@ exec sleep 30
             &json!("canceled"),
             &Value::Null,
             &json!([{
-                "project_id": project.stream_id_of("camera"),
+                "project_id": project.project_id_of("camera"),
                 "display_name": TEST_PROJECT_NAME,
                 "state": null,
             }]),
@@ -388,15 +388,15 @@ exit 1
         .await,
     )
     .expect("list_open_projects answers");
-    let listed_stream_ids: Vec<&str> = listed["projects"]
+    let listed_project_ids: Vec<&str> = listed["projects"]
         .as_array()
         .expect("the streams listed")
         .iter()
         .map(|listed_stream| listed_stream["project_id"].as_str().expect("a stream id"))
         .collect();
     assert_eq!(
-        listed_stream_ids,
-        vec![project.stream_id_of("camera").as_str()],
+        listed_project_ids,
+        vec![project.project_id_of("camera").as_str()],
         "{listed}"
     );
 }
@@ -413,7 +413,7 @@ async fn a_stream_whose_project_is_preparing_is_read_and_edited_from_its_graph_d
     let mut graph = the_graph_of_a_stream_named("main");
     graph["nodes"][0]["id"] = json!(SOURCE_NODE_UUID);
     project.write_the_graph_document(graph);
-    let main = project.stream_id_of("main");
+    let main = project.project_id_of("main");
     let uv_directory =
         a_temporary_directory_at_owner_only_mode().expect("a directory for the runtime unit's uv");
     let uv_released = uv_directory.path().join("released");

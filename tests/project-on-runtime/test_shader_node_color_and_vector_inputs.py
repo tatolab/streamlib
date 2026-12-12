@@ -78,7 +78,7 @@ def test_a_color_and_a_vector_set_live_on_a_shader_node_change_the_picture_it_wr
     tatolabd = start_tatolabd_running_stream(
         shader_node_streams.source_into_a_color_tint_into_sink
     )
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     local_api = tatolabd.local_api_client()
     occurrence = _await_a_frame_shaded_as(
         tatolabd,
@@ -88,7 +88,7 @@ def test_a_color_and_a_vector_set_live_on_a_shader_node_change_the_picture_it_wr
     )
     (tint,) = [
         node
-        for node in local_api.graph(stream_id)["nodes"]
+        for node in local_api.graph(project_id)["nodes"]
         if node["name"] == "tint"
     ]
     input_pin_types = {port["name"]: port.get("pin_type") for port in tint["ports"]["inputs"]}
@@ -98,7 +98,7 @@ def test_a_color_and_a_vector_set_live_on_a_shader_node_change_the_picture_it_wr
     def set_live(input_name: str, value: "dict[str, float]") -> None:
         local_api.call_tool(
             "set_node_input_value",
-            {"comp": local_api.the_comp_placed_alone(stream_id), "node": tint["id"], "input": input_name, "value": value, "mode": "live"},
+            {"comp": local_api.the_comp_placed_alone(project_id), "node": tint["id"], "input": input_name, "value": value, "mode": "live"},
         )
 
     set_live("tint_color", COLOR_SET_LIVE)

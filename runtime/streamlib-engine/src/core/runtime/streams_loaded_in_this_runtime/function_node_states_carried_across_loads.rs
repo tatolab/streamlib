@@ -322,31 +322,31 @@ impl FunctionNodeStatesCarriedForOneStream {
 /// kept across each load of a stream.
 #[derive(Default)]
 pub struct FunctionNodeStatesCarriedForEveryStream {
-    by_stream_id: Mutex<HashMap<String, Arc<FunctionNodeStatesCarriedForOneStream>>>,
+    by_project_id: Mutex<HashMap<String, Arc<FunctionNodeStatesCarriedForOneStream>>>,
 }
 
 impl FunctionNodeStatesCarriedForEveryStream {
-    /// The states the stream `stream_id` carries, the same for every load of it.
-    pub fn of_the_stream(&self, stream_id: &str) -> Arc<FunctionNodeStatesCarriedForOneStream> {
+    /// The states the stream `project_id` carries, the same for every load of it.
+    pub fn of_the_stream(&self, project_id: &str) -> Arc<FunctionNodeStatesCarriedForOneStream> {
         Arc::clone(
-            self.by_stream_id
+            self.by_project_id
                 .lock()
-                .entry(stream_id.to_string())
+                .entry(project_id.to_string())
                 .or_default(),
         )
     }
 
-    /// Forget every state of the stream `stream_id`, as its project closes or its record
+    /// Forget every state of the stream `project_id`, as its project closes or its record
     /// is forgotten.
-    pub fn forget_every_state_of_the_stream(&self, stream_id: &str) {
-        if let Some(states) = self.by_stream_id.lock().get(stream_id).cloned() {
+    pub fn forget_every_state_of_the_stream(&self, project_id: &str) {
+        if let Some(states) = self.by_project_id.lock().get(project_id).cloned() {
             states.forget_every_state();
         }
     }
 
-    /// Keep the state of every node of the stream `stream_id`, which has ended, in its store.
-    pub fn keep_the_states_of_a_stream_that_ended(&self, stream_id: &str) {
-        if let Some(states) = self.by_stream_id.lock().get(stream_id).cloned() {
+    /// Keep the state of every node of the stream `project_id`, which has ended, in its store.
+    pub fn keep_the_states_of_a_stream_that_ended(&self, project_id: &str) {
+        if let Some(states) = self.by_project_id.lock().get(project_id).cloned() {
             states.keep_every_state_in_the_store();
         }
     }

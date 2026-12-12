@@ -565,7 +565,7 @@ async fn an_engine_error_answers_its_code_over_control() {
         .control_call(
             "set_node_input_value",
             json!({
-                "comp": crate::control_plane_stub_support::STUB_STREAM_ID,
+                "comp": crate::control_plane_stub_support::STUB_PROJECT_ID,
                 "input": "speed",
                 "value": 1.0,
                 "mode": "live",

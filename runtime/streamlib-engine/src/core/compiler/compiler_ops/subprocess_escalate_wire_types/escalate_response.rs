@@ -193,7 +193,7 @@ pub(crate) struct EscalateResponseOk {
     /// service keeps that stream's state apart by. Set on
     /// `acquire_shared_native_service_lease` responses.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) tenant_stream_id: Option<String>,
+    pub(crate) tenant_project_id: Option<String>,
 
     /// The layout each bound texture was left in. Set on `run_compute_kernel`,
     /// `run_compute_kernel_batch`, `run_graphics_draw_batch` and

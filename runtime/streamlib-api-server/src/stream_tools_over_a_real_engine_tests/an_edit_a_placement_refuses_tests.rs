@@ -18,7 +18,7 @@ async fn main_placing_sub(
 ) -> (ProjectWithGraphDocuments, String, String) {
     input_value_test_node::register_the_input_value_test_node_once();
     let project = a_project_whose_main_stream_holds_one_source();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     // Written once the project runs, so `sub` runs only where `main` places it.
     project.write_the_graph_document(json!({
         "comp": "sub",
@@ -46,7 +46,7 @@ async fn main_placing_sub(
         .as_str()
         .expect("the node placing sub")
         .to_owned();
-    (project, stream_id, placing_node)
+    (project, project_id, placing_node)
 }
 
 /// The nodes and links `graph` holds, and those the fragment of its node `placing_node`
@@ -95,12 +95,12 @@ fn assert_mains_documents_equal_its_running_graph(
 #[tokio::test(flavor = "multi_thread")]
 async fn an_edit_a_placement_refuses_is_refused_whole_and_leaves_every_stream_as_it_was() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
-    let (project, stream_id, placing_node) = main_placing_sub(&engine).await;
+    let (project, project_id, placing_node) = main_placing_sub(&engine).await;
     let main = project.stream_asset_of("main");
     let main_before = project.the_graph_document_of("main");
     let sub_before = project.the_graph_document_of("sub");
     let running_before = the_nodes_and_links_with_those_placed_by(
-        &engine.the_live_graph_of(&stream_id),
+        &engine.the_live_graph_of(&project_id),
         &placing_node,
     );
 
@@ -130,7 +130,7 @@ async fn an_edit_a_placement_refuses_is_refused_whole_and_leaves_every_stream_as
     );
     assert_eq!(project.the_graph_document_of("main"), main_before);
     assert_eq!(project.the_graph_document_of("sub"), sub_before);
-    let running = engine.the_live_graph_of(&stream_id);
+    let running = engine.the_live_graph_of(&project_id);
     assert_eq!(
         the_nodes_and_links_with_those_placed_by(&running, &placing_node),
         running_before

@@ -40,7 +40,7 @@ impl AddedNode {
 }
 
 /// The stream id of the one stream an [`App`] loads; its display name too.
-pub const THE_STREAM_ID_AN_APP_LOADS: &str = "main";
+pub const THE_PROJECT_ID_AN_APP_LOADS: &str = "main";
 
 pub struct App {
     runner: Arc<Runner>,
@@ -49,12 +49,12 @@ pub struct App {
 
 impl App {
     /// Build an `App` over a fresh [`Runner`] holding one empty stream, the stream of
-    /// `stream_location`, under the id [`THE_STREAM_ID_AN_APP_LOADS`].
+    /// `stream_location`, under the id [`THE_PROJECT_ID_AN_APP_LOADS`].
     pub fn new_at_stream_location(stream_location: ProjectLocation) -> Result<Self> {
         let runner = Runner::new()?;
         let stream =
             runner.load_an_empty_stream(OptionsForLoadingOneStream::at_stream_location(
-                THE_STREAM_ID_AN_APP_LOADS,
+                THE_PROJECT_ID_AN_APP_LOADS,
                 stream_location,
             ))?;
         Ok(Self { runner, stream })

@@ -52,13 +52,13 @@ fn the_kinds_of(diagnostics: &Value) -> Vec<&str> {
 async fn a_node_whose_frame_panics_is_served_as_node_panicked_by_graph_and_list_streams() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_one_node_panics_in_its_frame();
-    let (stream_id, served) = engine
+    let (project_id, served) = engine
         .the_stream_main_of_the_project_started_and_served(&project)
         .await;
 
     let deadline = std::time::Instant::now() + FAILED_WITHIN;
     let listing = loop {
-        let listing = the_listing_of(&engine.operations_on_the_loaded_streams(), &stream_id).await;
+        let listing = the_listing_of(&engine.operations_on_the_loaded_streams(), &project_id).await;
         if !the_kinds_of(&listing["condition"]["diagnostics"]).is_empty() {
             break listing;
         }
@@ -119,7 +119,7 @@ async fn a_start_given_no_gpu_context_is_listed_as_gpu_context_not_made() {
 
     let listing = the_listing_of(
         &operations_on_the_loaded_streams,
-        &project.stream_id_of("main"),
+        &project.project_id_of("main"),
     )
     .await;
 

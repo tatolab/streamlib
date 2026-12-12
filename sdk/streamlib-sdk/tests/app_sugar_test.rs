@@ -11,7 +11,7 @@ use streamlib::sdk::descriptors::NodeClassImportPath;
 use streamlib::sdk::error::Error;
 use streamlib::sdk::nodes::{Config, GeneratedNode, NodeSpec};
 use streamlib::sdk::runtime::{LoadedStreamInThisRuntime, Runner};
-use streamlib::sdk::{App, THE_STREAM_ID_AN_APP_LOADS};
+use streamlib::sdk::{App, THE_PROJECT_ID_AN_APP_LOADS};
 
 /// A manual node written as one function that does nothing, named after `$function_name` in
 /// UpperCamelCase.
@@ -41,7 +41,7 @@ fn an_engine_loading_one_empty_stream(
     let stream = runner
         .load_an_empty_stream(options_loading_a_stream_of_the_test_project_at(
             project_directory,
-            THE_STREAM_ID_AN_APP_LOADS,
+            THE_PROJECT_ID_AN_APP_LOADS,
         ))
         .expect("the empty stream loads");
     (runner, stream)
@@ -86,7 +86,7 @@ fn app_add_matches_the_streams_add_node_snapshot() {
     // App-built graph.
     let app = App::new_at_stream_location(the_location_of_a_stream_of_the_test_project_at(
         project_directory.path(),
-        THE_STREAM_ID_AN_APP_LOADS,
+        THE_PROJECT_ID_AN_APP_LOADS,
     ))
     .expect("App::new");
     app.add(alpha_ref.clone(), config.clone(), None)
@@ -124,7 +124,7 @@ fn app_connect_is_a_faithful_passthrough_of_the_streams_connect() {
 
     let app = App::new_at_stream_location(the_location_of_a_stream_of_the_test_project_at(
         project_directory.path(),
-        THE_STREAM_ID_AN_APP_LOADS,
+        THE_PROJECT_ID_AN_APP_LOADS,
     ))
     .expect("App::new");
     let node = app
@@ -184,7 +184,7 @@ fn app_connect_between_real_nodes_on_valid_ports_returns_ok() {
 
     let app = App::new_at_stream_location(the_location_of_a_stream_of_the_test_project_at(
         project_directory.path(),
-        THE_STREAM_ID_AN_APP_LOADS,
+        THE_PROJECT_ID_AN_APP_LOADS,
     ))
     .expect("App::new");
     let source = app
@@ -213,7 +213,7 @@ fn add_local_hello_world_materializes_a_real_node() {
     let project_directory = tempfile::tempdir().expect("a project directory");
     let app = App::new_at_stream_location(the_location_of_a_stream_of_the_test_project_at(
         project_directory.path(),
-        THE_STREAM_ID_AN_APP_LOADS,
+        THE_PROJECT_ID_AN_APP_LOADS,
     ))
     .expect("App::new");
 
@@ -252,7 +252,7 @@ fn add_rejects_a_non_serializable_config() {
 
     let app = App::new_at_stream_location(the_location_of_a_stream_of_the_test_project_at(
         project_directory.path(),
-        THE_STREAM_ID_AN_APP_LOADS,
+        THE_PROJECT_ID_AN_APP_LOADS,
     ))
     .expect("App::new");
     // A compound (tuple) map key cannot become a JSON object key — `to_value`
@@ -273,7 +273,7 @@ fn connect_to_nonexistent_port_surfaces_node_port_not_found() {
 
     let app = App::new_at_stream_location(the_location_of_a_stream_of_the_test_project_at(
         project_directory.path(),
-        THE_STREAM_ID_AN_APP_LOADS,
+        THE_PROJECT_ID_AN_APP_LOADS,
     ))
     .expect("App::new");
     let node = app
@@ -307,7 +307,7 @@ fn the_handle_reports_the_display_name_the_engine_assigned() {
 
     let app = App::new_at_stream_location(the_location_of_a_stream_of_the_test_project_at(
         project_directory.path(),
-        THE_STREAM_ID_AN_APP_LOADS,
+        THE_PROJECT_ID_AN_APP_LOADS,
     ))
     .expect("App::new");
     let first = app
@@ -330,7 +330,7 @@ fn a_requested_display_name_is_cast_and_a_duplicate_is_refused() {
 
     let app = App::new_at_stream_location(the_location_of_a_stream_of_the_test_project_at(
         project_directory.path(),
-        THE_STREAM_ID_AN_APP_LOADS,
+        THE_PROJECT_ID_AN_APP_LOADS,
     ))
     .expect("App::new");
     let first = app
@@ -357,7 +357,7 @@ fn add_local_reaches_the_display_name_surface_too() {
     let project_directory = tempfile::tempdir().expect("a project directory");
     let app = App::new_at_stream_location(the_location_of_a_stream_of_the_test_project_at(
         project_directory.path(),
-        THE_STREAM_ID_AN_APP_LOADS,
+        THE_PROJECT_ID_AN_APP_LOADS,
     ))
     .expect("App::new");
 

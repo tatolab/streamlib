@@ -12,7 +12,7 @@
 //! and what must never be again.
 
 use crate::control_plane_stub_support::{
-    LocalApiServedOnAFreshSocket, STUB_MACHINE_NAME, STUB_STREAM_ASSET, STUB_STREAM_ID,
+    LocalApiServedOnAFreshSocket, STUB_MACHINE_NAME, STUB_PROJECT_ID, STUB_STREAM_ASSET,
 };
 use parking_lot::Mutex;
 use rmcp::RoleClient;
@@ -323,7 +323,7 @@ fn the_stub_streams_condition() -> Value {
 /// graph export takes, so the tools and resources render what a real node answers.
 fn two_linked_nodes_graph() -> Value {
     json!({
-        "project_id": crate::control_plane_stub_support::STUB_STREAM_ID,
+        "project_id": crate::control_plane_stub_support::STUB_PROJECT_ID,
         "nodes": [
             {
                 "id": "PatternSourceId",

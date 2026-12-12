@@ -156,7 +156,7 @@ fn a_helper_past_its_setup(
 fn the_fixtures_stream() -> crate::core::pubsub::LoadedStreamIdentity {
     crate::core::pubsub::LoadedStreamIdentity {
         runtime_id: "refused-link-wired-again-test".to_string(),
-        stream_id: "main".to_string(),
+        project_id: "main".to_string(),
         stream_tag: crate::core::runtime::LoadedStreamTag::numbered_for_a_test(1),
     }
 }

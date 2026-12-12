@@ -114,9 +114,9 @@ pub(crate) async fn machine_wide_graph_json(
     operations_on_the_loaded_streams: &Arc<dyn OperationsOnTheStreamsLoadedInThisRuntime>,
 ) -> Result<Value> {
     let mut stream_graphs = Vec::new();
-    for stream_id in operations_on_the_loaded_streams.ids_of_the_loaded_streams() {
+    for project_id in operations_on_the_loaded_streams.ids_of_the_loaded_streams() {
         let stream_operations = match operations_on_the_loaded_streams
-            .runtime_operations_of_the_stream_a_call_names(&stream_id)
+            .runtime_operations_of_the_stream_a_call_names(&project_id)
         {
             Ok(stream_operations) => stream_operations,
             Err(Error::NotFound(_)) => continue,
@@ -162,10 +162,10 @@ pub(crate) fn give_the_stream_graph_its_listed_condition(
     let Some(listing) = stream_graph
         .get("project_id")
         .and_then(Value::as_str)
-        .and_then(|stream_id| {
+        .and_then(|project_id| {
             listings
                 .iter()
-                .find(|listing| listing.stream_id == stream_id)
+                .find(|listing| listing.project_id == project_id)
         })
     else {
         return;
@@ -175,8 +175,8 @@ pub(crate) fn give_the_stream_graph_its_listed_condition(
             stream_graph.insert("condition".to_owned(), condition);
         }
         Err(not_serialized) => tracing::warn!(
-            "the stream `{}`'s condition was left out of its graph: {not_serialized}",
-            listing.stream_id
+            "the project `{}`'s condition was left out of its graph: {not_serialized}",
+            listing.project_id
         ),
     }
 }

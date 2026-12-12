@@ -8,7 +8,7 @@ use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct StreamRemoveOutcome {
     /// The stream's id.
-    pub stream_id: String,
+    pub project_id: String,
     /// Whether the stream was loaded and is now unloaded.
     pub unloaded: bool,
     /// Whether the stream was recorded and its record is now gone.
@@ -25,25 +25,25 @@ impl Runner {
         self.run_the_project_reporting_to(request, None, &is_the_machines_shutdown_requested)
     }
 
-    /// Forget the record of the stream whose id is `stream_id` — one an earlier
+    /// Forget the record of the stream whose id is `project_id` — one an earlier
     /// runtime wrote included — then unload it if it is loaded. Refused when the
     /// runtime holds no stream of that id.
-    fn remove_one_stream(&self, stream_id: &str) -> Result<StreamRemoveOutcome> {
+    fn remove_one_stream(&self, project_id: &str) -> Result<StreamRemoveOutcome> {
         let _one_project_action_at_a_time =
             self.project_actions.one_project_action_at_a_time.lock();
-        let loaded = self.loaded_stream_of_the_id_when_loaded(stream_id);
+        let loaded = self.loaded_stream_of_the_id_when_loaded(project_id);
         let forgotten = match self.stream_records() {
-            Some(stream_records) => stream_records.remove(stream_id)?,
+            Some(stream_records) => stream_records.remove(project_id)?,
             None => false,
         };
         if loaded.is_none() && !forgotten {
-            return Err(self.a_stream_this_runtime_does_not_hold(stream_id));
+            return Err(self.a_stream_this_runtime_does_not_hold(project_id));
         }
         if let Some(loaded) = &loaded {
             unload_a_stream_an_action_took_back(loaded, "its owner removed it");
         }
         Ok(StreamRemoveOutcome {
-            stream_id: stream_id.to_string(),
+            project_id: project_id.to_string(),
             unloaded: loaded.is_some(),
             forgotten,
         })
@@ -225,22 +225,22 @@ impl ProjectWithGraphDocuments {
         let parent =
             Arc::new(a_temporary_directory_at_owner_only_mode().expect("a parent directory"));
         let resolved_parent = resolved_temporary_directory(&parent);
-        let mut project_by_stream_id = std::collections::HashMap::new();
+        let mut project_by_project_id = std::collections::HashMap::new();
         let (first, second) = std::iter::repeat_with(Uuid::new_v4)
             .find_map(|project| {
                 let _ = stream_name;
-                let stream_id = ProjectLocation {
+                let project_id = ProjectLocation {
                     project_directory: PathBuf::new(),
                     project,
                     stream_asset: project,
                 }
-                .stream_id_named(
+                .project_id_named(
                     TEST_PROJECT_NAME,
                     streamlib_project_repository::PROJECT_ROOT_GRAPH_DOCUMENT_PATH
                         .trim_end_matches(".comp.json"),
                 );
-                project_by_stream_id
-                    .insert(stream_id, project)
+                project_by_project_id
+                    .insert(project_id, project)
                     .map(|colliding| (colliding, project))
             })
             .expect("two projects whose ids collide");
@@ -315,8 +315,8 @@ impl ProjectWithGraphDocuments {
     }
 
     /// The id a first run records this project under, the comp `comp_name` running in it.
-    fn stream_id_of(&self, comp_name: &str) -> String {
-        self.location_of(comp_name).stream_id_named(
+    fn project_id_of(&self, comp_name: &str) -> String {
+        self.location_of(comp_name).project_id_named(
             TEST_PROJECT_NAME,
             streamlib_project_repository::PROJECT_ROOT_GRAPH_DOCUMENT_PATH
                 .trim_end_matches(".comp.json"),
@@ -430,7 +430,7 @@ fn the_comps_the_project_leaves_out(runner: &Runner, project_id: &str) -> Vec<(S
     runner
         .list_open_projects()
         .into_iter()
-        .filter(|listed| listed.stream_id == project_id)
+        .filter(|listed| listed.project_id == project_id)
         .flat_map(|listed| listed.condition.diagnostics)
         .filter_map(|diagnostic| match diagnostic.place {
             streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticPlaceOnTheWire::Comp {
@@ -459,29 +459,29 @@ fn records_in(streams_directory: &Path) -> StreamRecordsInTheStateDirectory {
     StreamRecordsInTheStateDirectory::open(streams_directory).expect("the records open")
 }
 
-/// The record of `stream_id` in `streams_directory`, `None` when there is
+/// The record of `project_id` in `streams_directory`, `None` when there is
 /// none; one an earlier runtime wrote fails the test.
-fn the_current_record_in(streams_directory: &Path, stream_id: &str) -> Option<StreamRecord> {
+fn the_current_record_in(streams_directory: &Path, project_id: &str) -> Option<StreamRecord> {
     match records_in(streams_directory)
-        .read(stream_id)
+        .read(project_id)
         .expect("the record reads")
     {
         Some(StreamRecordAsRead::Current(record)) => Some(record),
         Some(earlier) => {
-            panic!("`{stream_id}` is a record an earlier runtime wrote: {earlier:?}")
+            panic!("`{project_id}` is a record an earlier runtime wrote: {earlier:?}")
         }
         None => None,
     }
 }
 
-fn the_record_of(streams_directory: &Path, stream_id: &str) -> StreamRecord {
-    the_current_record_in(streams_directory, stream_id).expect("the record is there")
+fn the_record_of(streams_directory: &Path, project_id: &str) -> StreamRecord {
+    the_current_record_in(streams_directory, project_id).expect("the record is there")
 }
 
 /// A record of the stream `stream_name` of `project`.
 fn a_record_of(project: &ProjectWithGraphDocuments, stream_name: &str) -> StreamRecord {
     StreamRecord::of_a_running_stream(
-        project.stream_id_of(stream_name),
+        project.project_id_of(stream_name),
         project.location_of(stream_name),
         &project.stream_environment(),
     )
@@ -506,7 +506,7 @@ fn a_stream_loaded_from_an_unwritten_record(
     runner: &Runner,
     record: &StreamRecord,
 ) -> Arc<LoadedStreamInThisRuntime> {
-    let display_name = the_display_name_of_the_stream_at(&record.location, &record.stream_id);
+    let display_name = the_display_name_of_the_stream_at(&record.location, &record.project_id);
     let graph = GraphSnapshot::from_graph_document(the_graph_of_a_stream_named(&display_name))
         .expect("the graph reads");
     runner
@@ -531,7 +531,7 @@ fn a_stream_its_host_loaded(
         .load_stream_from_graph_snapshot(
             &graph,
             OptionsForLoadingOneStream::at_stream_location(
-                project.stream_id_of(stream_name),
+                project.project_id_of(stream_name),
                 project.location_of(stream_name),
             ),
         )
@@ -783,12 +783,12 @@ fn the_project_reloaded(
     reloaded
 }
 
-/// The pending actions on the record of `stream_id`, as `(action, kind)`.
+/// The pending actions on the record of `project_id`, as `(action, kind)`.
 fn the_pending_project_actions_on(
     streams_directory: &Path,
-    stream_id: &str,
+    project_id: &str,
 ) -> Vec<(String, PendingProjectActionKind)> {
-    the_record_of(streams_directory, stream_id)
+    the_record_of(streams_directory, project_id)
         .pending_project_actions
         .into_iter()
         .map(|pending| (pending.action_id, pending.kind))

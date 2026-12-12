@@ -42,10 +42,10 @@ impl StreamGraphTransactionExecutor<'_> {
     ) -> GraphTransactionToolResult {
         let project = project_repository.project_file().project;
         // A comp is answered by its asset, as an edit inside it is.
-        let stream_id_of_each_stream_asset =
-            self.the_stream_id_of_each_loaded_stream_asset(project);
-        let stream_id_of = |stream: Uuid| {
-            stream_id_of_each_stream_asset
+        let project_id_of_each_stream_asset =
+            self.the_project_id_of_each_loaded_stream_asset(project);
+        let project_id_of = |stream: Uuid| {
+            project_id_of_each_stream_asset
                 .get(&stream)
                 .cloned()
                 .unwrap_or_else(|| stream.to_string())
@@ -59,7 +59,7 @@ impl StreamGraphTransactionExecutor<'_> {
             else {
                 continue;
             };
-            applied_live.push((stream_id_of(stream), graph_operation));
+            applied_live.push((project_id_of(stream), graph_operation));
         }
         let what_the_answer_names_of_each_added_node = applied_before
             .transaction
@@ -89,7 +89,7 @@ impl StreamGraphTransactionExecutor<'_> {
                     .transaction
                     .links_made_unjudged
                     .into_iter()
-                    .map(|unjudged| ((stream_id_of(unjudged.comp), unjudged.link), unjudged.why))
+                    .map(|unjudged| ((project_id_of(unjudged.comp), unjudged.link), unjudged.why))
                     .collect(),
                 saved_values_retyped: Vec::new(),
             },
@@ -116,11 +116,11 @@ impl StreamGraphTransactionExecutor<'_> {
         let mut connected_links = Vec::new();
         let mut graph_render_of_each_stream: HashMap<String, Option<Value>> = HashMap::new();
         let mut operations = Vec::with_capacity(applied_live.len());
-        for (stream_id, applied) in applied_live {
+        for (project_id, applied) in applied_live {
             match &applied {
                 StreamGraphOperation::AddNode { node, .. } => {
                     added_nodes.push(GraphTransactionAddedNode {
-                        project_id: stream_id.clone(),
+                        project_id: project_id.clone(),
                         node: node.id.to_string(),
                         name: node.name.clone(),
                         label: what_the_answer_names_of_each_added_node
@@ -138,7 +138,7 @@ impl StreamGraphTransactionExecutor<'_> {
                 StreamGraphOperation::FoldIntoFragment { fold } => {
                     if let Some(fragment) = fold.fragment_node() {
                         added_nodes.push(GraphTransactionAddedNode {
-                            project_id: stream_id.clone(),
+                            project_id: project_id.clone(),
                             node: fragment.to_string(),
                             name: fold.fragment_name().to_owned(),
                             label: what_the_answer_names_of_each_added_node
@@ -150,13 +150,13 @@ impl StreamGraphTransactionExecutor<'_> {
                 }
                 StreamGraphOperation::AddNote { note } => {
                     added_notes.push(GraphTransactionAddedNote {
-                        project_id: stream_id.clone(),
+                        project_id: project_id.clone(),
                         note: note.id.to_string(),
                     });
                 }
                 StreamGraphOperation::AddGroup { group, .. } => {
                     added_groups.push(GraphTransactionAddedGroup {
-                        project_id: stream_id.clone(),
+                        project_id: project_id.clone(),
                         group: group.id.to_string(),
                         title: group.fields.title.clone(),
                     });
@@ -165,9 +165,9 @@ impl StreamGraphTransactionExecutor<'_> {
             }
             for link in the_links_an_operation_makes(&applied) {
                 let graph_render = graph_render_of_each_stream
-                    .entry(stream_id.clone())
+                    .entry(project_id.clone())
                     .or_insert_with(|| {
-                        let stream_operations = stream_operations_of(&stream_id)?;
+                        let stream_operations = stream_operations_of(&project_id)?;
                         match self
                             .async_runtime
                             .block_on(stream_operations.to_json_async())
@@ -175,7 +175,7 @@ impl StreamGraphTransactionExecutor<'_> {
                             Ok(graph_render) => Some(graph_render),
                             Err(unreadable) => {
                                 tracing::warn!(
-                                    stream = %stream_id,
+                                    stream = %project_id,
                                     "a link was connected and its stream's graph could not \
                                      be read to say what state it is in: {unreadable}"
                                 );
@@ -192,19 +192,19 @@ impl StreamGraphTransactionExecutor<'_> {
                     .map(|graph_render| how_the_graph_reads_the_link(graph_render, link))
                     .unwrap_or_default();
                 connected_links.push(GraphTransactionConnectedLink {
-                    project_id: stream_id.clone(),
+                    project_id: project_id.clone(),
                     source: link_end_on_the_wire(&link.source),
                     target: link_end_on_the_wire(&link.target),
                     state,
                     error_reason,
                     marks,
                     not_judged_because: why_each_link_was_made_unjudged
-                        .remove(&(stream_id.clone(), link.clone())),
+                        .remove(&(project_id.clone(), link.clone())),
                 });
             }
             let mut operation = serde_json::to_value(&applied).unwrap_or_default();
             if let Value::Object(operation) = &mut operation {
-                operation.insert("comp".to_owned(), Value::String(stream_id));
+                operation.insert("comp".to_owned(), Value::String(project_id));
             }
             operations.push(operation);
         }

@@ -399,7 +399,7 @@ pub(crate) fn the_stub_machines_audio_capture_devices()
 }
 
 /// The one stream a stub runtime loads: the stub itself.
-pub(crate) const STUB_STREAM_ID: &str = "stub-stream";
+pub(crate) const STUB_PROJECT_ID: &str = "stub-stream";
 
 /// The stream asset the stub's one stream runs.
 pub(crate) const STUB_STREAM_ASSET: ::uuid::Uuid =
@@ -412,15 +412,15 @@ pub(crate) const STUB_PROJECT: ::uuid::Uuid =
 /// Where the stub's one stream's project lives.
 pub(crate) const STUB_PROJECT_DIRECTORY: &str = "/stub-project";
 
-/// Refuse a call naming a stream other than [`STUB_STREAM_ID`], in the
+/// Refuse a call naming a stream other than [`STUB_PROJECT_ID`], in the
 /// engine's words.
 pub(crate) fn refuse_a_stream_the_stub_runtime_does_not_load(
-    stream_id: &str,
+    project_id: &str,
 ) -> ::streamlib::sdk::error::Result<()> {
-    match stream_id {
-        STUB_STREAM_ID => Ok(()),
+    match project_id {
+        STUB_PROJECT_ID => Ok(()),
         other => Err(::streamlib::sdk::error::Error::NotFound(format!(
-            "no stream named `{other}` is loaded in this runtime. Loaded: {STUB_STREAM_ID}"
+            "no stream named `{other}` is loaded in this runtime. Loaded: {STUB_PROJECT_ID}"
         ))),
     }
 }
@@ -433,7 +433,7 @@ pub(crate) fn the_stub_streams_loaded_identity() -> ::streamlib::sdk::pubsub::Lo
     THE_STUB_STREAMS_LOADED_IDENTITY
         .get_or_init(|| ::streamlib::sdk::pubsub::LoadedStreamIdentity {
             runtime_id: STUB_MACHINE_NAME.to_owned(),
-            stream_id: STUB_STREAM_ID.to_owned(),
+            project_id: STUB_PROJECT_ID.to_owned(),
             stream_tag: ::streamlib::sdk::runtime::LoadedStreamTag::next_in_this_process()
                 .expect("a stream tag is left for the stub stream"),
         })
@@ -446,7 +446,7 @@ pub(crate) fn the_stub_runtime_takes_no_project_action(
     action: &str,
 ) -> ::streamlib::sdk::error::Error {
     ::streamlib::sdk::error::Error::Runtime(format!(
-        "`{action}` was refused: the stub runtime loads `{STUB_STREAM_ID}` and takes no stream \
+        "`{action}` was refused: the stub runtime loads `{STUB_PROJECT_ID}` and takes no stream \
          action"
     ))
 }
@@ -489,27 +489,27 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_stream {
             }
             fn runtime_operations_of_the_stream_a_call_names(
                 &self,
-                stream_id: &str,
+                project_id: &str,
             ) -> ::streamlib::sdk::error::Result<
                 ::std::sync::Arc<dyn ::streamlib::sdk::runtime::RuntimeOperations>,
             > {
                 $crate::control_plane_stub_support::refuse_a_stream_the_stub_runtime_does_not_load(
-                    stream_id,
+                    project_id,
                 )?;
                 Ok(::std::sync::Arc::new(self.clone()))
             }
             fn the_streams_to_read_or_edit(
                 &self,
-                stream_ids: &[String],
+                project_ids: &[String],
             ) -> ::streamlib::sdk::error::Result<::streamlib::sdk::runtime::StreamsToReadOrEdit<'_>>
             {
                 let mut runtime_operations_of_each_stream = ::std::collections::HashMap::new();
-                for stream_id in stream_ids {
+                for project_id in project_ids {
                     $crate::control_plane_stub_support::refuse_a_stream_the_stub_runtime_does_not_load(
-                        stream_id,
+                        project_id,
                     )?;
                     runtime_operations_of_each_stream.insert(
-                        stream_id.clone(),
+                        project_id.clone(),
                         ::std::sync::Arc::new(self.clone())
                             as ::std::sync::Arc<dyn ::streamlib::sdk::runtime::RuntimeOperations>,
                     );
@@ -518,40 +518,40 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_stream {
                     runtime_operations_of_each_stream,
                 ))
             }
-            fn loaded_stream_identity_of_the_stream_a_call_names(
+            fn loaded_project_identity_of_the_stream_a_call_names(
                 &self,
-                stream_id: &str,
+                project_id: &str,
             ) -> ::streamlib::sdk::error::Result<::streamlib::sdk::pubsub::LoadedStreamIdentity> {
                 $crate::control_plane_stub_support::refuse_a_stream_the_stub_runtime_does_not_load(
-                    stream_id,
+                    project_id,
                 )?;
                 Ok($crate::control_plane_stub_support::the_stub_streams_loaded_identity())
             }
             fn node_catalog_of_the_stream_a_call_names(
                 &self,
-                stream_id: &str,
+                project_id: &str,
             ) -> ::streamlib::sdk::error::Result<
                 Vec<::streamlib::sdk::descriptors::NodeDescriptor>,
             > {
                 $crate::control_plane_stub_support::refuse_a_stream_the_stub_runtime_does_not_load(
-                    stream_id,
+                    project_id,
                 )?;
                 Ok(::streamlib::sdk::nodes::NODE_REGISTRY.list_registered())
             }
             fn node_types_described_in_the_interpreter_of_the_stream_a_call_names(
                 &self,
-                stream_id: &str,
+                project_id: &str,
             ) -> ::streamlib::sdk::error::Result<
                 Vec<::streamlib::sdk::descriptors::NodeDescriptor>,
             > {
                 $crate::control_plane_stub_support::refuse_a_stream_the_stub_runtime_does_not_load(
-                    stream_id,
+                    project_id,
                 )?;
                 Ok(Vec::new())
             }
             fn node_types_installed_modules_declare_in_the_stream_a_call_names(
                 &self,
-                stream_id: &str,
+                project_id: &str,
             ) -> ::streamlib::sdk::error::Result<
                 Vec<(
                     ::streamlib::sdk::descriptors::NodeDescriptor,
@@ -559,30 +559,30 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_stream {
                 )>,
             > {
                 $crate::control_plane_stub_support::refuse_a_stream_the_stub_runtime_does_not_load(
-                    stream_id,
+                    project_id,
                 )?;
                 Ok(Vec::new())
             }
             fn pin_conversions_of_the_stream_a_call_names(
                 &self,
-                stream_id: &str,
+                project_id: &str,
             ) -> ::streamlib::sdk::error::Result<
                 ::std::sync::Arc<[::streamlib::sdk::descriptors::PinConversion]>,
             > {
                 $crate::control_plane_stub_support::refuse_a_stream_the_stub_runtime_does_not_load(
-                    stream_id,
+                    project_id,
                 )?;
                 Ok(::streamlib::sdk::nodes::NODE_REGISTRY.pin_conversions())
             }
             fn run_a_graph_generator_in_the_interpreter_of_the_stream_a_call_names(
                 &self,
-                stream_id: &str,
+                project_id: &str,
                 generator: &str,
                 _fragment_name: Option<&str>,
                 _promoted_settings: &::serde_json::Map<String, ::serde_json::Value>,
             ) -> ::streamlib::sdk::error::Result<::serde_json::Value> {
                 $crate::control_plane_stub_support::refuse_a_stream_the_stub_runtime_does_not_load(
-                    stream_id,
+                    project_id,
                 )?;
                 Err(::streamlib::sdk::error::Error::Configuration(format!(
                     "graph generator `{generator}` did not run: the stub runtime's stream \
@@ -590,7 +590,7 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_stream {
                 )))
             }
             fn ids_of_the_loaded_streams(&self) -> Vec<String> {
-                vec![$crate::control_plane_stub_support::STUB_STREAM_ID.to_string()]
+                vec![$crate::control_plane_stub_support::STUB_PROJECT_ID.to_string()]
             }
             fn open_project(
                 &self,
@@ -722,8 +722,8 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_stream {
             }
             fn list_open_projects(&self) -> Vec<::streamlib::sdk::runtime::OpenProjectListing> {
                 vec![::streamlib::sdk::runtime::OpenProjectListing {
-                    stream_id: $crate::control_plane_stub_support::STUB_STREAM_ID.to_string(),
-                    display_name: $crate::control_plane_stub_support::STUB_STREAM_ID.to_string(),
+                    project_id: $crate::control_plane_stub_support::STUB_PROJECT_ID.to_string(),
+                    display_name: $crate::control_plane_stub_support::STUB_PROJECT_ID.to_string(),
                     stream_location: Some(::streamlib::sdk::runtime::ProjectLocation {
                         project_directory: ::std::path::PathBuf::from(
                             $crate::control_plane_stub_support::STUB_PROJECT_DIRECTORY,
@@ -744,7 +744,7 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_stream {
             }
             fn set_project_clock_scale(
                 &self,
-                _stream_id: &str,
+                _project_id: &str,
                 _scale: f64,
             ) -> ::streamlib::sdk::error::Result<::streamlib::sdk::context::ProjectClockReading> {
                 Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_project_action(
@@ -753,7 +753,7 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_stream {
             }
             fn set_project_time_held(
                 &self,
-                _stream_id: &str,
+                _project_id: &str,
                 _held: bool,
             ) -> ::streamlib::sdk::error::Result<()> {
                 Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_project_action(

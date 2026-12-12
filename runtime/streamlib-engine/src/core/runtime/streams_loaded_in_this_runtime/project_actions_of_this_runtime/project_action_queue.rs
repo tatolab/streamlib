@@ -72,7 +72,7 @@ impl Runner {
             ProjectActionCancelOutcome::DroppedFromItsQueue(action) => {
                 for stream in &action.streams {
                     self.finish_the_pending_project_action_on_the_record(
-                        &stream.stream_id,
+                        &stream.project_id,
                         action_id,
                     );
                 }
@@ -137,15 +137,15 @@ impl Runner {
                                 )
                                 .then(|| {
                                     (
-                                        listing.stream_id.clone(),
+                                        listing.project_id.clone(),
                                         listing.display_name.clone(),
                                         Some(location.clone()),
                                     )
                                 })
                             })
                             .collect();
-                    if listed_of_the_project.iter().any(|(stream_id, _, _)| {
-                        streams_an_earlier_action_works_on.contains(stream_id)
+                    if listed_of_the_project.iter().any(|(project_id, _, _)| {
+                        streams_an_earlier_action_works_on.contains(project_id)
                     }) {
                         continue;
                     }
@@ -157,21 +157,21 @@ impl Runner {
                         .filter(|stream| stream.state.is_none())
                         .map(|stream| {
                             (
-                                stream.stream_id.clone(),
+                                stream.project_id.clone(),
                                 stream.display_name.clone(),
                                 stream.stream_location.clone(),
                             )
                         })
                         .collect()
                 };
-            for (stream_id, display_name, stream_location) in streams_it_works_on {
-                if streams_an_earlier_action_works_on.contains(&stream_id) {
+            for (project_id, display_name, stream_location) in streams_it_works_on {
+                if streams_an_earlier_action_works_on.contains(&project_id) {
                     continue;
                 }
-                streams_an_earlier_action_works_on.push(stream_id.clone());
+                streams_an_earlier_action_works_on.push(project_id.clone());
                 match listings
                     .iter_mut()
-                    .find(|listing| listing.stream_id == stream_id)
+                    .find(|listing| listing.project_id == project_id)
                 {
                     Some(listing) => {
                         listing.state = state_it_shows;
@@ -183,7 +183,7 @@ impl Runner {
                         listing.project_action_under_way = Some(working_on_it.clone());
                     }
                     None => listings.push(OpenProjectListing {
-                        stream_id,
+                        project_id,
                         display_name,
                         stream_location,
                         state: state_it_shows,

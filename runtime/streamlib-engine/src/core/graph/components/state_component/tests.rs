@@ -520,7 +520,7 @@ impl crate::core::pubsub::EventListener for EveryStateChangeHeardOnOneTopic {
 fn each_write_that_changes_a_published_state_is_published_on_its_streams_topic() {
     let stream = LoadedStreamIdentity {
         runtime_id: "node-state-publication-test".to_string(),
-        stream_id: "main".to_string(),
+        project_id: "main".to_string(),
         stream_tag: crate::core::runtime::LoadedStreamTag::numbered_for_a_test(7),
     };
     let (heard, received) = std::sync::mpsc::channel();

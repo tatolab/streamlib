@@ -32,7 +32,7 @@ use crate::core::{Error, Result};
 fn the_fixtures_stream() -> LoadedStreamIdentity {
     LoadedStreamIdentity {
         runtime_id: "Rconnectsilence".to_string(),
-        stream_id: "main".to_string(),
+        project_id: "main".to_string(),
         stream_tag: crate::core::runtime::LoadedStreamTag::numbered_for_a_test(1),
     }
 }
@@ -271,7 +271,7 @@ fn a_node_name_this_runtime_does_not_hold_is_refused_listing_what_it_holds() {
         .to_string();
 
     assert!(
-        refusal.contains("no node in the stream `main` is named \"NoSuchNode\""),
+        refusal.contains("no node in the project `main` is named \"NoSuchNode\""),
         "{refusal}"
     );
     assert!(refusal.contains(&displayed), "{refusal}");

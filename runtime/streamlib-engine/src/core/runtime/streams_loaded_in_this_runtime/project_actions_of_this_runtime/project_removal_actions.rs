@@ -20,8 +20,8 @@ impl Runner {
                 "this runtime holds no stream of the project in {}, so there is none to remove. \
                  Loaded: {}. Recorded: {}",
                 project_directory.display(),
-                self.loaded_stream_ids_listed_for_a_refusal(),
-                self.recorded_stream_ids_listed_for_a_refusal()
+                self.loaded_project_ids_listed_for_a_refusal(),
+                self.recorded_project_ids_listed_for_a_refusal()
             )));
         }
         Ok(self.queue_the_removal_of_the_project(
@@ -65,10 +65,10 @@ impl Runner {
         project_directory: &Path,
     ) -> Result<Vec<StreamOfAProjectAction>> {
         let mut streams: Vec<StreamOfAProjectAction> = Vec::new();
-        for stream_id in self.ids_of_every_record_of_the_project(project_directory) {
+        for project_id in self.ids_of_every_record_of_the_project(project_directory) {
             let marked = match self.stream_records() {
                 Some(stream_records) => {
-                    match stream_records.change_the_record(&stream_id, |record| {
+                    match stream_records.change_the_record(&project_id, |record| {
                         record.queue_the_pending_project_action(
                             action_id,
                             PendingProjectActionKind::Remove,
@@ -78,7 +78,7 @@ impl Runner {
                         Err(not_marked) => {
                             for stream_marked_already in &streams {
                                 self.finish_the_pending_project_action_on_the_record(
-                                    &stream_marked_already.stream_id,
+                                    &stream_marked_already.project_id,
                                     action_id,
                                 );
                             }
@@ -90,11 +90,13 @@ impl Runner {
             };
             streams.push(StreamOfAProjectAction {
                 display_name: marked.as_ref().map_or_else(
-                    || stream_id.clone(),
-                    |record| the_display_name_of_the_stream_at(&record.location, &record.stream_id),
+                    || project_id.clone(),
+                    |record| {
+                        the_display_name_of_the_stream_at(&record.location, &record.project_id)
+                    },
                 ),
                 stream_location: marked.map(|record| record.location),
-                stream_id,
+                project_id,
                 state: None,
             });
         }
@@ -102,10 +104,10 @@ impl Runner {
             if the_same_directory(loaded.project_directory(), project_directory)
                 && !streams
                     .iter()
-                    .any(|stream| stream.stream_id == loaded.stream_id())
+                    .any(|stream| stream.project_id == loaded.project_id())
             {
                 streams.push(StreamOfAProjectAction {
-                    stream_id: loaded.stream_id().to_string(),
+                    project_id: loaded.project_id().to_string(),
                     display_name: loaded.display_name(),
                     stream_location: Some(loaded.stream_location().clone()),
                     state: None,
@@ -215,9 +217,9 @@ impl Runner {
         let mut not_forgotten = Vec::new();
         let mut ids_of_the_records_forgotten = Vec::new();
         if let Some(stream_records) = self.stream_records() {
-            for stream_id in self.ids_of_every_record_of_the_project(project_directory) {
-                match stream_records.remove(&stream_id) {
-                    Ok(_) => ids_of_the_records_forgotten.push(stream_id),
+            for project_id in self.ids_of_every_record_of_the_project(project_directory) {
+                match stream_records.remove(&project_id) {
+                    Ok(_) => ids_of_the_records_forgotten.push(project_id),
                     Err(not_removed) => not_forgotten.push(not_removed.to_string()),
                 }
             }
@@ -226,8 +228,8 @@ impl Runner {
             &loaded_of_the_project,
             "its owner removed its project",
         );
-        for stream_id in ids_of_the_records_forgotten {
-            self.forget_the_function_node_states_of_the_stream(&stream_id);
+        for project_id in ids_of_the_records_forgotten {
+            self.forget_the_function_node_states_of_the_stream(&project_id);
         }
         not_forgotten
     }
@@ -265,32 +267,32 @@ impl Runner {
                     record.location.stream_asset
                 )
             };
-            if let Some(loaded) = self.loaded_stream_of_the_id_when_loaded(&record.stream_id) {
+            if let Some(loaded) = self.loaded_stream_of_the_id_when_loaded(&record.project_id) {
                 unload_a_stream_an_action_took_back(&loaded, &why_it_is_forgotten);
             }
-            match stream_records.remove(&record.stream_id) {
+            match stream_records.remove(&record.project_id) {
                 Ok(_) => {
-                    self.forget_the_function_node_states_of_the_stream(&record.stream_id);
+                    self.forget_the_function_node_states_of_the_stream(&record.project_id);
                     tracing::info!(
-                        "the stream `{}` is forgotten: {why_it_is_forgotten}",
-                        record.stream_id,
+                        "the project `{}` is forgotten: {why_it_is_forgotten}",
+                        record.project_id,
                     )
                 }
                 Err(not_removed) => tracing::error!(
-                    "the stream `{}` has no graph document any more, and its record was not \
+                    "the project `{}` has no graph document any more, and its record was not \
                      removed: {not_removed}",
-                    record.stream_id
+                    record.project_id
                 ),
             }
         }
     }
 
-    /// Forget every function-node state of `stream_id`, in memory and in its project's
+    /// Forget every function-node state of `project_id`, in memory and in its project's
     /// store, as its project closes or its record is forgotten.
-    pub(super) fn forget_the_function_node_states_of_the_stream(&self, stream_id: &str) {
+    pub(super) fn forget_the_function_node_states_of_the_stream(&self, project_id: &str) {
         self.engine_resources_shared_by_every_stream
             .function_node_states_carried_for_every_stream
-            .forget_every_state_of_the_stream(stream_id);
+            .forget_every_state_of_the_stream(project_id);
     }
 
     /// Unload and forget the stream of `project`'s stream asset `stream_asset`, whose graph
@@ -320,12 +322,12 @@ impl Runner {
         else {
             return Ok(None);
         };
-        if let Some(loaded) = self.loaded_stream_of_the_id_when_loaded(&record.stream_id) {
+        if let Some(loaded) = self.loaded_stream_of_the_id_when_loaded(&record.project_id) {
             unload_a_stream_an_action_took_back(&loaded, "its stream asset was deleted");
         }
-        stream_records.remove(&record.stream_id)?;
-        self.forget_the_function_node_states_of_the_stream(&record.stream_id);
-        Ok(Some(record.stream_id))
+        stream_records.remove(&record.project_id)?;
+        self.forget_the_function_node_states_of_the_stream(&record.project_id);
+        Ok(Some(record.project_id))
     }
 }
 

@@ -38,18 +38,18 @@ MARKER_PREFIX = "MARKER:"
 
 #: The start of the engine's line once a stream's graceful stop has finished,
 #: before the stream's name.
-ENGINE_GRACEFUL_STOP_LOG_LINE = "[stop] The stream `"
+ENGINE_GRACEFUL_STOP_LOG_LINE = "[stop] The project `"
 
 #: The start of the engine's line once a stream has started, before the
 #: stream's name.
-ENGINE_STARTED_LOG_LINE = "[start] The stream `"
+ENGINE_STARTED_LOG_LINE = "[start] The project `"
 
 #: The engine's line when an interrupt ended the load before the stream started.
 STREAM_NEVER_STARTED_LOG_LINE_FRAGMENT = "a machine shutdown was requested while the stream"
 
 #: The engine's line once a stream's graph has loaded and its start begins,
 #: before the engine's GPU context is reached.
-STREAM_START_BEGAN_LOG_LINE_PATTERN = re.compile(r"\[start\] Starting the stream `(?P<stream_id>[^`]+)`")
+STREAM_START_BEGAN_LOG_LINE_PATTERN = re.compile(r"\[start\] Starting the project `(?P<project_id>[^`]+)`")
 
 #: How `tatolabd` ends every refusal: a final line on standard error.
 TATOLABD_REFUSAL_LINE_PREFIX = "tatolabd: "

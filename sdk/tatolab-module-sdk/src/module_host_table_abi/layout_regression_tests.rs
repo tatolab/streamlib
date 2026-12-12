@@ -324,7 +324,7 @@ fn a_service_lease_is_its_handle_then_its_endpoint_then_its_tenant() {
         8
     );
     assert_eq!(
-        offset_of!(ModuleHostTableSharedNativeServiceLease, tenant_stream_id),
+        offset_of!(ModuleHostTableSharedNativeServiceLease, tenant_project_id),
         8 + 2 * POINTER
     );
     assert_eq!(

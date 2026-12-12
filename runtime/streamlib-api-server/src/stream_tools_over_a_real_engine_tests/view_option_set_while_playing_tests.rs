@@ -52,19 +52,19 @@ async fn a_views_option_set_while_its_stream_plays_reaches_the_running_view_node
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_stream_holds_a_preview();
     engine.playing(&project).await;
-    let stream_id = project.stream_id_of("main");
+    let project_id = project.project_id_of("main");
     let document_before = project.the_graph_document_of("main");
 
     let live = engine
         .the_answer_or_the_refusal_of(
             "set_node_input_value",
-            json!({ "comp": stream_id, "node": PREVIEW_NODE_UUID, "input": "safe_areas",
+            json!({ "comp": project_id, "node": PREVIEW_NODE_UUID, "input": "safe_areas",
                     "value": true, "mode": "live" }),
         )
         .await
         .expect("a playing view node takes its option live");
     assert_eq!(live["mode"], "live", "{live}");
-    let preview = the_node_named(&engine.the_live_graph_of(&stream_id), "preview");
+    let preview = the_node_named(&engine.the_live_graph_of(&project_id), "preview");
     let safe_areas = the_input_named(&preview, "safe_areas");
     assert_eq!(safe_areas["value"], true, "{safe_areas}");
     assert_eq!(safe_areas["value_comes_from"], "live", "{safe_areas}");
@@ -73,12 +73,12 @@ async fn a_views_option_set_while_its_stream_plays_reaches_the_running_view_node
     engine
         .the_answer_or_the_refusal_of(
             "set_node_input_value",
-            json!({ "comp": stream_id, "node": PREVIEW_NODE_UUID, "input": "guides",
+            json!({ "comp": project_id, "node": PREVIEW_NODE_UUID, "input": "guides",
                     "value": guides, "mode": "live" }),
         )
         .await
         .expect("a playing view node takes its free-form option live");
-    let preview = the_node_named(&engine.the_live_graph_of(&stream_id), "preview");
+    let preview = the_node_named(&engine.the_live_graph_of(&project_id), "preview");
     let guides_input = the_input_named(&preview, "guides");
     assert_eq!(guides_input["value"], guides, "{guides_input}");
     assert_eq!(guides_input["value_comes_from"], "live", "{guides_input}");
@@ -101,7 +101,7 @@ async fn a_views_option_set_while_its_stream_plays_reaches_the_running_view_node
             .is_none_or(Vec::is_empty),
         "no node is rebuilt: {saved}"
     );
-    let preview = the_node_named(&engine.the_live_graph_of(&stream_id), "preview");
+    let preview = the_node_named(&engine.the_live_graph_of(&project_id), "preview");
     let fit = the_input_named(&preview, "fit");
     assert_eq!(fit["value"], "actual_size", "{fit}");
     assert_eq!(fit["value_comes_from"], "saved", "{fit}");
@@ -125,14 +125,14 @@ async fn a_views_option_set_while_its_stream_plays_reaches_the_running_view_node
     let refusal = engine
         .the_answer_or_the_refusal_of(
             "set_node_input_value",
-            json!({ "comp": stream_id, "node": PREVIEW_NODE_UUID, "input": "fit",
+            json!({ "comp": project_id, "node": PREVIEW_NODE_UUID, "input": "fit",
                     "value": "stretch", "mode": "live" }),
         )
         .await
         .expect_err("`fit` takes only an option its menu lists");
     assert!(refusal.runtime_words.contains("`fit`"), "{refusal:?}");
 
-    let listing = the_listing_of(&engine.operations_on_the_loaded_streams(), &stream_id).await;
+    let listing = the_listing_of(&engine.operations_on_the_loaded_streams(), &project_id).await;
     assert_eq!(listing["state"], "running", "{listing}");
     engine
         .the_project_action_done("close_project", &project)

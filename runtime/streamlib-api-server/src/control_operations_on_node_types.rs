@@ -338,7 +338,7 @@ fn the_loaded_streams_of(
                 .as_ref()
                 .is_some_and(|location| location.project == project)
         })
-        .map(|listing| listing.stream_id)
+        .map(|listing| listing.project_id)
         .collect()
 }
 

@@ -37,43 +37,43 @@ impl StreamsToReadOrEdit<'_> {
         }
     }
 
-    /// The runtime operations of the stream `stream_id`; refused for a stream these were not
+    /// The runtime operations of the stream `project_id`; refused for a stream these were not
     /// asked for.
-    pub fn runtime_operations_of(&self, stream_id: &str) -> Result<Arc<dyn RuntimeOperations>> {
+    pub fn runtime_operations_of(&self, project_id: &str) -> Result<Arc<dyn RuntimeOperations>> {
         self.runtime_operations_of_each_stream
-            .get(stream_id)
+            .get(project_id)
             .cloned()
             .ok_or_else(|| {
                 Error::Runtime(format!(
-                    "the stream `{stream_id}` is not among the streams asked for to read or edit"
+                    "the project `{project_id}` is not among the streams asked for to read or edit"
                 ))
             })
     }
 
-    /// The node types the stream `stream_id` resolves: a loaded stream's as it is loaded, and,
+    /// The node types the stream `project_id` resolves: a loaded stream's as it is loaded, and,
     /// for one held from its graph document alone, the native ones and the views its project
     /// brings, as none of its node code is read. Refused for a stream these were not asked for.
     pub(in crate::core::runtime) fn node_catalog_of(
         &self,
-        stream_id: &str,
+        project_id: &str,
     ) -> Result<Vec<NodeDescriptor>> {
         self.each_stream_of_this_runtime
-            .get(stream_id)
+            .get(project_id)
             .map(|stream| stream.node_types_this_stream_resolves().node_catalog())
             .ok_or_else(|| {
                 Error::Runtime(format!(
-                    "the stream `{stream_id}` is not among the streams asked for to read or edit"
+                    "the project `{project_id}` is not among the streams asked for to read or edit"
                 ))
             })
     }
 
-    fn hold(&mut self, stream_id: &str, stream: Arc<LoadedStreamInThisRuntime>) {
+    fn hold(&mut self, project_id: &str, stream: Arc<LoadedStreamInThisRuntime>) {
         self.runtime_operations_of_each_stream.insert(
-            stream_id.to_owned(),
+            project_id.to_owned(),
             Arc::clone(&stream) as Arc<dyn RuntimeOperations>,
         );
         self.each_stream_of_this_runtime
-            .insert(stream_id.to_owned(), stream);
+            .insert(project_id.to_owned(), stream);
     }
 }
 
@@ -97,22 +97,22 @@ struct StreamHeldFromItsDocumentAlone {
 }
 
 impl Runner {
-    /// The streams `stream_ids` names, to read or edit: each loaded stream as it is loaded, and
+    /// The streams `project_ids` names, to read or edit: each loaded stream as it is loaded, and
     /// each stream this runtime lists and has not loaded held from its graph document alone.
     /// Refused for a stream this runtime does not hold; for one an earlier runtime recorded,
     /// which names no document; and for one whose document holds no graph.
     pub fn the_streams_to_read_or_edit(
         &self,
-        stream_ids: &[String],
+        project_ids: &[String],
     ) -> Result<StreamsToReadOrEdit<'_>> {
-        let each_loaded: Option<Vec<Arc<LoadedStreamInThisRuntime>>> = stream_ids
+        let each_loaded: Option<Vec<Arc<LoadedStreamInThisRuntime>>> = project_ids
             .iter()
-            .map(|stream_id| self.loaded_stream_of_the_id_when_loaded(stream_id))
+            .map(|project_id| self.loaded_stream_of_the_id_when_loaded(project_id))
             .collect();
         if let Some(each_loaded) = each_loaded {
             let mut streams = StreamsToReadOrEdit::of_streams_each_loaded(HashMap::new());
-            for (stream_id, loaded) in stream_ids.iter().zip(each_loaded) {
-                streams.hold(stream_id, loaded);
+            for (project_id, loaded) in project_ids.iter().zip(each_loaded) {
+                streams.hold(project_id, loaded);
             }
             return Ok(streams);
         }
@@ -121,54 +121,54 @@ impl Runner {
         let mut streams = StreamsToReadOrEdit::of_streams_each_loaded(HashMap::new());
         streams.no_project_action_while_any_is_held =
             Some(self.project_actions.one_project_action_at_a_time.lock());
-        for stream_id in stream_ids {
+        for project_id in project_ids {
             if streams
                 .runtime_operations_of_each_stream
-                .contains_key(stream_id)
+                .contains_key(project_id)
             {
                 continue;
             }
-            let stream = match self.loaded_stream_of_the_id_when_loaded(stream_id) {
+            let stream = match self.loaded_stream_of_the_id_when_loaded(project_id) {
                 Some(loaded) => loaded,
                 None => {
-                    let held = self.the_stream_held_from_its_document_alone(stream_id)?;
+                    let held = self.the_stream_held_from_its_document_alone(project_id)?;
                     let stream = Arc::clone(&held.stream);
                     streams.held_from_their_documents_alone.push(held);
                     stream
                 }
             };
-            streams.hold(stream_id, stream);
+            streams.hold(project_id, stream);
         }
         Ok(streams)
     }
 
-    /// The stream `stream_id`, which this runtime lists and has not loaded, held from its graph
+    /// The stream `project_id`, which this runtime lists and has not loaded, held from its graph
     /// document on its own, built while no project action runs.
     fn the_stream_held_from_its_document_alone(
         &self,
-        stream_id: &str,
+        project_id: &str,
     ) -> Result<StreamHeldFromItsDocumentAlone> {
         let listing = self
             .list_open_projects()
             .into_iter()
-            .find(|listing| listing.stream_id == stream_id)
-            .ok_or_else(|| self.a_stream_this_runtime_does_not_hold(stream_id))?;
+            .find(|listing| listing.project_id == project_id)
+            .ok_or_else(|| self.a_stream_this_runtime_does_not_hold(project_id))?;
         let Some(stream_location) = listing.stream_location else {
             return Err(Error::NotFound(format!(
-                "the stream `{stream_id}` was recorded by an earlier runtime, and names no graph \
+                "the project `{project_id}` was recorded by an earlier runtime, and names no graph \
                  document to hold it from"
             )));
         };
         let graph = the_graph_the_document_of_the_stream_at_holds(&stream_location).map_err(
             |why_it_holds_none| {
                 Error::Runtime(format!(
-                    "the stream `{stream_id}` is not loaded, and is not held from its graph \
+                    "the project `{project_id}` is not loaded, and is not held from its graph \
                      document: {why_it_holds_none}"
                 ))
             },
         )?;
         let load_options =
-            OptionsForLoadingOneStream::at_stream_location(stream_id, stream_location)
+            OptionsForLoadingOneStream::at_stream_location(project_id, stream_location)
                 .with_display_name(listing.display_name)
                 .reading_none_of_its_node_code(
                     why_a_stream_not_loaded_reads_none_of_its_node_code(

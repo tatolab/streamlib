@@ -64,7 +64,7 @@ fn test_has_component_filters_correctly() {
 fn test_filter_links_by_destination() {
     let mut graph = test_graph();
 
-    let upstream_id = graph
+    let upproject_id = graph
         .traversal_mut()
         .add_v(MockOutputOnlyNode::Node::node(Default::default()))
         .expect("the node is named")
@@ -90,11 +90,11 @@ fn test_filter_links_by_destination() {
         .to_string();
 
     graph.traversal_mut().add_e(
-        OutputLinkPortRef::new(&upstream_id, "out1"),
+        OutputLinkPortRef::new(&upproject_id, "out1"),
         InputLinkPortRef::new(&downstream1_id, "in1"),
     );
     graph.traversal_mut().add_e(
-        OutputLinkPortRef::new(&upstream_id, "out2"),
+        OutputLinkPortRef::new(&upproject_id, "out2"),
         InputLinkPortRef::new(&downstream2_id, "in1"),
     );
 

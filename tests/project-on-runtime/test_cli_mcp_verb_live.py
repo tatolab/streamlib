@@ -95,7 +95,7 @@ def test_a_stdio_client_through_the_verb_reaches_the_runtimes_tools_and_resource
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
 ):
     tatolabd = a_runtime_running_one_stream(make_tatolab_project, start_tatolabd)
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     verb_command = mcp_verb_command(runtime_unit)
     verb = StdioServerParameters(
         command=verb_command[0],
@@ -142,7 +142,7 @@ def test_a_stdio_client_through_the_verb_reaches_the_runtimes_tools_and_resource
     discovered = tatolabd.local_api_client().control_call("discover")
     assert discovered["contract_version"] == contract["info"]["x-contract-version"]
     assert discovered["operations"] == [method["name"] for method in contract["methods"]]
-    assert answered["stream_graph"]["project_id"] == stream_id
+    assert answered["stream_graph"]["project_id"] == project_id
     assert answered["machine_graph"]["machine"], answered["machine_graph"]
     for uri, contents in answered["resources"].items():
         (document,) = contents

@@ -57,22 +57,22 @@ pub trait OperationsOnTheStreamsLoadedInThisRuntime: Send + Sync {
     /// order an unset `device_id` picks from.
     fn list_video_capture_devices(&self) -> Result<ListVideoCaptureDevicesToolResult>;
 
-    /// The operations on the loaded stream `stream_id` names. Refused with
+    /// The operations on the loaded stream `project_id` names. Refused with
     /// [`Error::NotFound`](crate::core::error::Error::NotFound) naming the loaded streams when it is not loaded.
     fn runtime_operations_of_the_stream_a_call_names(
         &self,
-        stream_id: &str,
+        project_id: &str,
     ) -> Result<Arc<dyn RuntimeOperations>>;
 
-    /// The identity, and so the event topic, of the stream `stream_id` names as it is loaded now,
+    /// The identity, and so the event topic, of the stream `project_id` names as it is loaded now,
     /// with the same [`Error::NotFound`](crate::core::error::Error::NotFound) refusal; a stream
     /// loaded again answers a new one.
-    fn loaded_stream_identity_of_the_stream_a_call_names(
+    fn loaded_project_identity_of_the_stream_a_call_names(
         &self,
-        stream_id: &str,
+        project_id: &str,
     ) -> Result<LoadedStreamIdentity>;
 
-    /// The node types the stream `stream_id` names resolves: a loaded stream's
+    /// The node types the stream `project_id` names resolves: a loaded stream's
     /// native ones, the views its project brings and the ones described in its
     /// own interpreter; a stream this runtime lists and has not loaded, held
     /// from its graph document alone, the native ones and the views its project
@@ -81,42 +81,42 @@ pub trait OperationsOnTheStreamsLoadedInThisRuntime: Send + Sync {
     /// loaded and the recorded streams for a stream this runtime does not hold.
     fn node_catalog_of_the_stream_a_call_names(
         &self,
-        stream_id: &str,
+        project_id: &str,
     ) -> Result<Vec<NodeDescriptor>>;
 
     /// The node types described in the own interpreter of the loaded stream
-    /// `stream_id` names that no installed module declares, with the same
+    /// `project_id` names that no installed module declares, with the same
     /// [`Error::NotFound`](crate::core::error::Error::NotFound) refusal.
     fn node_types_described_in_the_interpreter_of_the_stream_a_call_names(
         &self,
-        stream_id: &str,
+        project_id: &str,
     ) -> Result<Vec<NodeDescriptor>>;
 
     /// The node types installed modules declare in the `tatolab.nodes`
-    /// entry points of the loaded stream `stream_id` names, each with the
+    /// entry points of the loaded stream `project_id` names, each with the
     /// distribution declaring it, with the same
     /// [`Error::NotFound`](crate::core::error::Error::NotFound) refusal.
     fn node_types_installed_modules_declare_in_the_stream_a_call_names(
         &self,
-        stream_id: &str,
+        project_id: &str,
     ) -> Result<Vec<(NodeDescriptor, InstalledModuleOfANodeType)>>;
 
-    /// The conversion each node type the loaded stream `stream_id` names resolves states, as
+    /// The conversion each node type the loaded stream `project_id` names resolves states, as
     /// its link verdict reads them, with the same
     /// [`Error::NotFound`](crate::core::error::Error::NotFound) refusal.
     fn pin_conversions_of_the_stream_a_call_names(
         &self,
-        stream_id: &str,
+        project_id: &str,
     ) -> Result<Arc<[PinConversion]>>;
 
     /// Run the project's graph generator `generator` over `promoted_settings` as a fragment
     /// named `fragment_name`, or its own name, in the own interpreter of the loaded stream
-    /// `stream_id` names, answering the fragment node it is stored as, its nodes and links by
+    /// `project_id` names, answering the fragment node it is stored as, its nodes and links by
     /// name; refused with the project's own traceback, and as
     /// [`Error::NotFound`](crate::core::error::Error::NotFound) for a stream not loaded.
     fn run_a_graph_generator_in_the_interpreter_of_the_stream_a_call_names(
         &self,
-        stream_id: &str,
+        project_id: &str,
         generator: &str,
         fragment_name: Option<&str>,
         promoted_settings: &serde_json::Map<String, serde_json::Value>,
@@ -200,14 +200,16 @@ pub trait OperationsOnTheStreamsLoadedInThisRuntime: Send + Sync {
     fn the_project_is_open_once_its_queued_actions_run(&self, project_directory: &Path) -> bool;
 
     /// [`Runner::the_streams_to_read_or_edit`].
-    fn the_streams_to_read_or_edit(&self, stream_ids: &[String])
-    -> Result<StreamsToReadOrEdit<'_>>;
+    fn the_streams_to_read_or_edit(
+        &self,
+        project_ids: &[String],
+    ) -> Result<StreamsToReadOrEdit<'_>>;
 
     /// [`Runner::set_project_clock_scale`].
-    fn set_project_clock_scale(&self, stream_id: &str, scale: f64) -> Result<ProjectClockReading>;
+    fn set_project_clock_scale(&self, project_id: &str, scale: f64) -> Result<ProjectClockReading>;
 
     /// [`Runner::set_project_time_held`].
-    fn set_project_time_held(&self, stream_id: &str, held: bool) -> Result<()>;
+    fn set_project_time_held(&self, project_id: &str, held: bool) -> Result<()>;
 
     /// [`Runner::lock_the_python_requirements_of_the_project_in`].
     fn lock_the_python_requirements_of_the_project_in(
@@ -261,33 +263,33 @@ impl OperationsOnTheStreamsLoadedInThisRuntime for Runner {
 
     fn runtime_operations_of_the_stream_a_call_names(
         &self,
-        stream_id: &str,
+        project_id: &str,
     ) -> Result<Arc<dyn RuntimeOperations>> {
-        self.loaded_stream_of_the_id(stream_id)
+        self.loaded_stream_of_the_id(project_id)
             .map(|stream| stream as Arc<dyn RuntimeOperations>)
     }
 
-    fn loaded_stream_identity_of_the_stream_a_call_names(
+    fn loaded_project_identity_of_the_stream_a_call_names(
         &self,
-        stream_id: &str,
+        project_id: &str,
     ) -> Result<LoadedStreamIdentity> {
-        self.loaded_stream_of_the_id(stream_id)
-            .map(|stream| stream.loaded_stream_identity().clone())
+        self.loaded_stream_of_the_id(project_id)
+            .map(|stream| stream.loaded_project_identity().clone())
     }
 
     fn node_catalog_of_the_stream_a_call_names(
         &self,
-        stream_id: &str,
+        project_id: &str,
     ) -> Result<Vec<NodeDescriptor>> {
-        self.the_streams_to_read_or_edit(&[stream_id.to_owned()])?
-            .node_catalog_of(stream_id)
+        self.the_streams_to_read_or_edit(&[project_id.to_owned()])?
+            .node_catalog_of(project_id)
     }
 
     fn node_types_described_in_the_interpreter_of_the_stream_a_call_names(
         &self,
-        stream_id: &str,
+        project_id: &str,
     ) -> Result<Vec<NodeDescriptor>> {
-        self.loaded_stream_of_the_id(stream_id).map(|stream| {
+        self.loaded_stream_of_the_id(project_id).map(|stream| {
             stream
                 .node_types_this_stream_resolves()
                 .descriptors_described_in_this_streams_node_interpreter_no_installed_module_declares()
@@ -296,9 +298,9 @@ impl OperationsOnTheStreamsLoadedInThisRuntime for Runner {
 
     fn node_types_installed_modules_declare_in_the_stream_a_call_names(
         &self,
-        stream_id: &str,
+        project_id: &str,
     ) -> Result<Vec<(NodeDescriptor, InstalledModuleOfANodeType)>> {
-        self.loaded_stream_of_the_id(stream_id).map(|stream| {
+        self.loaded_stream_of_the_id(project_id).map(|stream| {
             stream
                 .node_types_this_stream_resolves()
                 .node_types_installed_modules_declare()
@@ -307,23 +309,23 @@ impl OperationsOnTheStreamsLoadedInThisRuntime for Runner {
 
     fn pin_conversions_of_the_stream_a_call_names(
         &self,
-        stream_id: &str,
+        project_id: &str,
     ) -> Result<Arc<[PinConversion]>> {
-        self.loaded_stream_of_the_id(stream_id)
+        self.loaded_stream_of_the_id(project_id)
             .map(|stream| stream.node_types_this_stream_resolves().pin_conversions())
     }
 
     fn run_a_graph_generator_in_the_interpreter_of_the_stream_a_call_names(
         &self,
-        stream_id: &str,
+        project_id: &str,
         generator: &str,
         fragment_name: Option<&str>,
         promoted_settings: &serde_json::Map<String, serde_json::Value>,
     ) -> Result<serde_json::Value> {
-        let stream = self.loaded_stream_of_the_id(stream_id)?;
+        let stream = self.loaded_stream_of_the_id(project_id)?;
         let stream_environment = stream.stream_environment().ok_or_else(|| {
             crate::core::error::Error::Configuration(format!(
-                "stream `{stream_id}` was loaded with no stream environment, so it has no \
+                "project `{project_id}` was loaded with no stream environment, so it has no \
                  interpreter to run graph generator `{generator}` in"
             ))
         })?;
@@ -427,9 +429,9 @@ impl OperationsOnTheStreamsLoadedInThisRuntime for Runner {
 
     fn the_streams_to_read_or_edit(
         &self,
-        stream_ids: &[String],
+        project_ids: &[String],
     ) -> Result<StreamsToReadOrEdit<'_>> {
-        Runner::the_streams_to_read_or_edit(self, stream_ids)
+        Runner::the_streams_to_read_or_edit(self, project_ids)
     }
 
     fn list_open_projects(&self) -> Vec<OpenProjectListing> {
@@ -443,12 +445,12 @@ impl OperationsOnTheStreamsLoadedInThisRuntime for Runner {
         )
     }
 
-    fn set_project_clock_scale(&self, stream_id: &str, scale: f64) -> Result<ProjectClockReading> {
-        Runner::set_project_clock_scale(self, stream_id, scale)
+    fn set_project_clock_scale(&self, project_id: &str, scale: f64) -> Result<ProjectClockReading> {
+        Runner::set_project_clock_scale(self, project_id, scale)
     }
 
-    fn set_project_time_held(&self, stream_id: &str, held: bool) -> Result<()> {
-        Runner::set_project_time_held(self, stream_id, held)
+    fn set_project_time_held(&self, project_id: &str, held: bool) -> Result<()> {
+        Runner::set_project_time_held(self, project_id, held)
     }
 
     fn lock_the_python_requirements_of_the_project_in(

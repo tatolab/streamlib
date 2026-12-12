@@ -106,7 +106,7 @@ fn with_each_minted_uuid_masked(answer: Result<Value, Value>) -> Result<Value, V
 async fn each_operation_answers_over_rest_what_it_answers_over_control() {
     let served = ControlServedWithAnMcpClient::over_the_stub().await;
     let stream_asset = crate::control_plane_stub_support::STUB_STREAM_ASSET;
-    let stream_id = crate::control_plane_stub_support::STUB_STREAM_ID;
+    let project_id = crate::control_plane_stub_support::STUB_PROJECT_ID;
     let calls = [
         ("describe_runtime", json!({})),
         ("list_audio_capture_devices", json!({})),
@@ -117,7 +117,7 @@ async fn each_operation_answers_over_rest_what_it_answers_over_control() {
         ),
         ("list_open_projects", json!({})),
         ("graph", json!({})),
-        ("graph", json!({ "comp": stream_id })),
+        ("graph", json!({ "comp": project_id })),
         ("graph", json!({ "comp": "elsewhere" })),
         ("list_open_projects", json!({ "unexpected": true })),
         (
@@ -137,7 +137,7 @@ async fn each_operation_answers_over_rest_what_it_answers_over_control() {
         ),
         (
             "set_node_input_value",
-            json!({ "comp": stream_id, "input": "speed", "value": 1.0, "mode": "live" }),
+            json!({ "comp": project_id, "input": "speed", "value": 1.0, "mode": "live" }),
         ),
         (
             "subscribe_project_changes",
@@ -223,7 +223,7 @@ async fn an_empty_body_sends_no_params_and_a_body_that_is_not_json_is_refused() 
 #[tokio::test]
 async fn an_operation_that_needs_a_connection_is_refused_over_rest_as_over_control() {
     let served = ControlServedWithAnMcpClient::over_the_stub().await;
-    let stream_id = crate::control_plane_stub_support::STUB_STREAM_ID;
+    let project_id = crate::control_plane_stub_support::STUB_PROJECT_ID;
     let calls = [
         (
             "subscribe_project_changes",
@@ -235,16 +235,16 @@ async fn an_operation_that_needs_a_connection_is_refused_over_rest_as_over_contr
         ),
         (
             "subscribe_graph_changes",
-            json!({ "projects": [stream_id] }),
+            json!({ "projects": [project_id] }),
         ),
         (
             "subscribe_input_value_changes",
-            json!({ "projects": [stream_id] }),
+            json!({ "projects": [project_id] }),
         ),
         ("subscribe_project_action_changes", json!({})),
         (
             "open_viewer",
-            json!({ "project_id": stream_id, "node_id": "nobody", "port": "video" }),
+            json!({ "project_id": project_id, "node_id": "nobody", "port": "video" }),
         ),
         (
             "close_viewer",
@@ -314,12 +314,12 @@ async fn a_client_of_another_contract_is_refused_over_rest_as_over_control() {
 #[tokio::test]
 async fn a_refusal_answers_the_status_its_refusal_code_gives() {
     let served = ControlServedWithAnMcpClient::over_the_stub().await;
-    let stream_id = crate::control_plane_stub_support::STUB_STREAM_ID;
+    let project_id = crate::control_plane_stub_support::STUB_PROJECT_ID;
     let calls = [
         ("graph", json!({ "comp": "elsewhere" }), "refused", 422),
         (
             "set_node_input_value",
-            json!({ "comp": stream_id, "input": "speed", "value": 1.0, "mode": "live" }),
+            json!({ "comp": project_id, "input": "speed", "value": 1.0, "mode": "live" }),
             "node_not_found",
             404,
         ),

@@ -358,9 +358,9 @@ fn stream_teardown_abandoned_by_its_watchdog(stream: &LoadedStreamInThisRuntime)
         Some(HowALoadedStreamEnded::AbandonedByItsTeardownWatchdog {
             what_its_teardown_was_waiting_on,
         }) => Some(format!(
-            "the teardown of the stream `{}` outlived its watchdog while waiting on \
+            "the teardown of the project `{}` outlived its watchdog while waiting on \
              {what_its_teardown_was_waiting_on}, and was abandoned",
-            stream.stream_id()
+            stream.project_id()
         )),
         _ => None,
     }

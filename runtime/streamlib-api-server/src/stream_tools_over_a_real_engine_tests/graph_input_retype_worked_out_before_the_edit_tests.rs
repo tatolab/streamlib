@@ -25,14 +25,14 @@ struct ARunOfTheCast {
 }
 
 /// Each run of the stand-in that casts as a percentage through each function node conversion
-/// the stream `stream_id` describes from now on, recording what it ran under: the lock of
+/// the stream `project_id` describes from now on, recording what it ran under: the lock of
 /// `project` that `dispatcher`'s transactions take, and an edit batch of the stream, which a
 /// batch its thread holds open refuses to open beside.
 fn the_runs_of_a_cast_checking_what_it_runs_under(
     engine: &AnEngineRecordingItsStreamsInATemporaryStateDirectory,
     dispatcher: &ControlOperationDispatcher,
     project: &ProjectWithGraphDocuments,
-    stream_id: &str,
+    project_id: &str,
 ) -> Arc<parking_lot::Mutex<Vec<ARunOfTheCast>>> {
     let project_repository = dispatcher
         .project_repositories
@@ -40,11 +40,11 @@ fn the_runs_of_a_cast_checking_what_it_runs_under(
         .expect("the project opens");
     let stream_operations = engine
         .operations_on_the_loaded_streams()
-        .runtime_operations_of_the_stream_a_call_names(stream_id)
+        .runtime_operations_of_the_stream_a_call_names(project_id)
         .expect("the stream is loaded");
     let runs = Arc::new(parking_lot::Mutex::new(Vec::new()));
     let runs_recorded = Arc::clone(&runs);
-    a_function_node_conversions_body_standing_in_as(engine, stream_id, move |value| {
+    a_function_node_conversions_body_standing_in_as(engine, project_id, move |value| {
         let the_project_lock_was_free = project_repository.try_lock().is_some();
         let no_edit_batch_was_open = match Arc::clone(&stream_operations).open_a_graph_edit_batch()
         {
@@ -97,7 +97,7 @@ async fn a_retype_casting_through_a_function_node_conversion_with_the_project_un
         json!(0.1),
         json!({}),
     );
-    let stream_id = if started {
+    let project_id = if started {
         engine.a_stream_started_from_its_graph_document(&project, "main")
     } else {
         engine.a_stream_loaded_from_its_graph_document(&project, "main")
@@ -108,8 +108,8 @@ async fn a_retype_casting_through_a_function_node_conversion_with_the_project_un
     );
     let dispatcher = handler.control_operation_dispatcher();
     let runs =
-        the_runs_of_a_cast_checking_what_it_runs_under(&engine, &dispatcher, &project, &stream_id);
-    a_projects_float_to_string_conversion(&engine, &stream_id, "nodes.format:LevelAsPercent");
+        the_runs_of_a_cast_checking_what_it_runs_under(&engine, &dispatcher, &project, &project_id);
+    a_projects_float_to_string_conversion(&engine, &project_id, "nodes.format:LevelAsPercent");
     let stream = project.stream_asset_of("main");
 
     let retyped = tokio::time::timeout(
@@ -141,7 +141,7 @@ async fn a_retype_casting_through_a_function_node_conversion_with_the_project_un
         }]
     );
     assert_eq!(
-        what_warmth_base_holds(&engine, &project, &stream_id),
+        what_warmth_base_holds(&engine, &project, &project_id),
         (json!("10%"), json!("10%"), json!({ "type": "string" }))
     );
 }
@@ -188,14 +188,14 @@ async fn a_retype_after_a_set_on_the_same_input_runs_no_modules_conversion_and_s
         json!(0.1),
         json!({}),
     );
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let values_cast = Arc::new(parking_lot::Mutex::new(Vec::<Value>::new()));
     let values_recorded = Arc::clone(&values_cast);
-    a_function_node_conversions_body_standing_in_as(&engine, &stream_id, move |value| {
+    a_function_node_conversions_body_standing_in_as(&engine, &project_id, move |value| {
         values_recorded.lock().push(value.clone());
         as_a_percentage(value)
     });
-    a_projects_float_to_string_conversion(&engine, &stream_id, "nodes.format:LevelAsPercent");
+    a_projects_float_to_string_conversion(&engine, &project_id, "nodes.format:LevelAsPercent");
     let stream = project.stream_asset_of("main");
 
     let retyped = transact_by_alice(
@@ -224,7 +224,7 @@ async fn a_retype_after_a_set_on_the_same_input_runs_no_modules_conversion_and_s
     );
     assert_eq!(*values_cast.lock(), vec![json!(0.1)]);
     assert_eq!(
-        what_warmth_base_holds(&engine, &project, &stream_id),
+        what_warmth_base_holds(&engine, &project, &project_id),
         (Value::Null, Value::Null, json!({ "type": "string" }))
     );
 }
@@ -242,14 +242,14 @@ async fn two_identical_retypes_in_one_transaction_run_a_modules_conversion_once(
         json!(0.1),
         json!({}),
     );
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let values_cast = Arc::new(parking_lot::Mutex::new(Vec::<Value>::new()));
     let values_recorded = Arc::clone(&values_cast);
-    a_function_node_conversions_body_standing_in_as(&engine, &stream_id, move |value| {
+    a_function_node_conversions_body_standing_in_as(&engine, &project_id, move |value| {
         values_recorded.lock().push(value.clone());
         as_a_percentage(value)
     });
-    a_projects_float_to_string_conversion(&engine, &stream_id, "nodes.format:LevelAsPercent");
+    a_projects_float_to_string_conversion(&engine, &project_id, "nodes.format:LevelAsPercent");
     let stream = project.stream_asset_of("main");
     let retype = set_on_warmth_base(stream, "pin_type", json!({ "type": "string" }));
 
@@ -259,13 +259,13 @@ async fn two_identical_retypes_in_one_transaction_run_a_modules_conversion_once(
 
     assert_eq!(
         retyped["saved_values_retyped"],
-        json!([{ "project_id": stream_id, "node": WARMTH_BASE_NODE_UUID, "value_before": 0.1,
+        json!([{ "project_id": project_id, "node": WARMTH_BASE_NODE_UUID, "value_before": 0.1,
                  "value": "10%", "cast_by": "nodes.format:LevelAsPercent" }]),
         "{retyped}"
     );
     assert_eq!(*values_cast.lock(), vec![json!(0.1)]);
     assert_eq!(
-        what_warmth_base_holds(&engine, &project, &stream_id),
+        what_warmth_base_holds(&engine, &project, &project_id),
         (json!("10%"), json!("10%"), json!({ "type": "string" }))
     );
 }

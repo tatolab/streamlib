@@ -43,7 +43,7 @@ pub(crate) struct WhatAGraphOperationNames {
 /// each end of the link the operation names.
 #[derive(Clone, Copy)]
 pub(crate) struct WhereAnOperationEdits<'stream> {
-    pub(crate) stream_id: &'stream str,
+    pub(crate) project_id: &'stream str,
     pub(crate) level: &'stream [Uuid],
     pub(crate) level_holds_both_link_ends: bool,
 }
@@ -66,7 +66,7 @@ impl WhatAGraphOperationNames {
     /// What the operation names, made where `edits` says.
     pub(super) fn made_in(self, edits: WhereAnOperationEdits<'_>) -> Self {
         Self {
-            stream: Some(edits.stream_id.to_owned()),
+            stream: Some(edits.project_id.to_owned()),
             level: edits.level.to_vec(),
             level_holds_both_link_ends: edits.level_holds_both_link_ends,
             ..self
@@ -376,7 +376,7 @@ impl GraphTransactionRefusal {
     /// This refusal of the whole transaction as the refusal of its one operation, the one at
     /// `refused_operation_index` naming `what_it_names`, inside the comp `comp_name` when it
     /// edits one; a refusal that already names its operation is left as it is.
-    pub(super) fn as_the_refusal_of_its_one_operation(
+    pub(super) fn the_refusal_of_its_one_operation(
         self,
         refused_operation_index: usize,
         what_it_names: WhatAGraphOperationNames,

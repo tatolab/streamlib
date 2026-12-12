@@ -35,9 +35,9 @@ const GATEWAY_SETTINGS_INPUT_PORT: &str = "settings";
 /// The port a receive node writes its track on.
 const RECEIVE_CONTENT_OUTPUT_PORT: &str = "content";
 
-fn the_ipc_of_the_stream(runtime_id: &str, stream_id: &str) -> PyResult<MoqNodeIpc> {
+fn the_ipc_of_the_stream(runtime_id: &str, project_id: &str) -> PyResult<MoqNodeIpc> {
     Ok(MoqNodeIpc::open_under_the_runtimes_domain_root(
-        MoqStreamServiceNames::of_the_stream(runtime_id, stream_id),
+        MoqStreamServiceNames::of_the_stream(runtime_id, project_id),
     )?)
 }
 
@@ -114,13 +114,13 @@ impl MoqGatewayThread {
     /// receives after. A gateway of the same node started before is closed
     /// first.
     #[new]
-    #[pyo3(signature = (module_host_table, settings_input, *, runtime_id, stream_id, gateway_node, config_settings))]
+    #[pyo3(signature = (module_host_table, settings_input, *, runtime_id, project_id, gateway_node, config_settings))]
     fn start(
         python: Python<'_>,
         module_host_table: &Bound<'_, PyAny>,
         settings_input: &MoqGatewaySettingsInput,
         runtime_id: &str,
-        stream_id: &str,
+        project_id: &str,
         gateway_node: String,
         config_settings: &Bound<'_, PyDict>,
     ) -> PyResult<Self> {
@@ -136,7 +136,7 @@ impl MoqGatewayThread {
             }
             .into());
         };
-        let ipc = the_ipc_of_the_stream(runtime_id, stream_id)?;
+        let ipc = the_ipc_of_the_stream(runtime_id, project_id)?;
         let settings_source =
             the_settings_source_of(Arc::clone(&settings_input.read), config_settings);
         let gateway =
@@ -245,11 +245,11 @@ impl MoqTrackDeclarationThread {
     /// Declare `track` on `gateway_node` for `track_node`, again every second.
     /// A declaration of the same track node started before is closed first.
     #[new]
-    #[pyo3(signature = (module_host_table, *, runtime_id, stream_id, track_node, gateway_node, track, catalog_entry=None))]
+    #[pyo3(signature = (module_host_table, *, runtime_id, project_id, track_node, gateway_node, track, catalog_entry=None))]
     fn start(
         module_host_table: &Bound<'_, PyAny>,
         runtime_id: &str,
-        stream_id: &str,
+        project_id: &str,
         track_node: String,
         gateway_node: String,
         track: String,
@@ -259,7 +259,7 @@ impl MoqTrackDeclarationThread {
             &ModuleHost::from_python_module_host_table_capsule(module_host_table)?,
         );
         let catalog_entry = catalog_entry.map(json_of).transpose()?;
-        let ipc = the_ipc_of_the_stream(runtime_id, stream_id)?;
+        let ipc = the_ipc_of_the_stream(runtime_id, project_id)?;
         let declared = MoqTrackDeclared {
             track_node,
             gateway_node,
@@ -338,11 +338,11 @@ impl MoqTrackSendPublisher {
 impl MoqTrackSendPublisher {
     /// Write to the track `track_node` declares.
     #[new]
-    #[pyo3(signature = (module_host_table, *, runtime_id, stream_id, track_node))]
+    #[pyo3(signature = (module_host_table, *, runtime_id, project_id, track_node))]
     fn open(
         module_host_table: &Bound<'_, PyAny>,
         runtime_id: &str,
-        stream_id: &str,
+        project_id: &str,
         track_node: &str,
     ) -> PyResult<Self> {
         forward_this_modules_tracing_records_to(
@@ -350,7 +350,7 @@ impl MoqTrackSendPublisher {
         );
         Ok(Self {
             publisher: the_publisher_taking_over(
-                the_ipc_of_the_stream(runtime_id, stream_id)?,
+                the_ipc_of_the_stream(runtime_id, project_id)?,
                 track_node,
             )?,
         })
@@ -485,7 +485,7 @@ impl MoqTrackReceiveThread {
     /// `content`. A receive of the same node started before is closed first.
     #[new]
     #[pyo3(signature = (
-        module_host_table, *, runtime_id, stream_id, receive_node, gateway_node, broadcast,
+        module_host_table, *, runtime_id, project_id, receive_node, gateway_node, broadcast,
         track, max_age_milliseconds, carries, codec=None,
     ))]
     #[allow(clippy::too_many_arguments)]
@@ -493,7 +493,7 @@ impl MoqTrackReceiveThread {
         python: Python<'_>,
         module_host_table: &Bound<'_, PyAny>,
         runtime_id: &str,
-        stream_id: &str,
+        project_id: &str,
         receive_node: String,
         gateway_node: String,
         broadcast: String,
@@ -519,7 +519,7 @@ impl MoqTrackReceiveThread {
         let module_host = ModuleHost::from_python_module_host_table_capsule(module_host_table)?;
         forward_this_modules_tracing_records_to(&module_host);
         let content = module_host.open_output_port(RECEIVE_CONTENT_OUTPUT_PORT)?;
-        let ipc = the_ipc_of_the_stream(runtime_id, stream_id)?;
+        let ipc = the_ipc_of_the_stream(runtime_id, project_id)?;
         let asked = MoqTrackReceiveAsked {
             receive_node,
             gateway_node,

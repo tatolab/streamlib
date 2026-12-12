@@ -8,7 +8,7 @@ use crate::core::graph::{InputLinkPortRef, OutputLinkPortRef};
 fn test_out_e_returns_outgoing_links() {
     let mut graph = test_graph();
 
-    let upstream_id = graph
+    let upproject_id = graph
         .traversal_mut()
         .add_v(MockOutputOnlyNode::Node::node(Default::default()))
         .expect("the node is named")
@@ -34,15 +34,15 @@ fn test_out_e_returns_outgoing_links() {
         .to_string();
 
     graph.traversal_mut().add_e(
-        OutputLinkPortRef::new(&upstream_id, "out1"),
+        OutputLinkPortRef::new(&upproject_id, "out1"),
         InputLinkPortRef::new(&downstream1_id, "in1"),
     );
     graph.traversal_mut().add_e(
-        OutputLinkPortRef::new(&upstream_id, "out2"),
+        OutputLinkPortRef::new(&upproject_id, "out2"),
         InputLinkPortRef::new(&downstream2_id, "in1"),
     );
 
-    let outgoing = graph.traversal().v(upstream_id.as_str()).out_e().ids();
+    let outgoing = graph.traversal().v(upproject_id.as_str()).out_e().ids();
     assert_eq!(outgoing.len(), 2);
 }
 
@@ -66,7 +66,7 @@ fn test_in_e_returns_incoming_links() {
         .expect("should create node")
         .id
         .to_string();
-    let downstream_id = graph
+    let downproject_id = graph
         .traversal_mut()
         .add_v(MockInputOnlyNode::Node::node(Default::default()))
         .expect("the node is named")
@@ -77,14 +77,14 @@ fn test_in_e_returns_incoming_links() {
 
     graph.traversal_mut().add_e(
         OutputLinkPortRef::new(&upstream1_id, "out1"),
-        InputLinkPortRef::new(&downstream_id, "in1"),
+        InputLinkPortRef::new(&downproject_id, "in1"),
     );
     graph.traversal_mut().add_e(
         OutputLinkPortRef::new(&upstream2_id, "out1"),
-        InputLinkPortRef::new(&downstream_id, "in2"),
+        InputLinkPortRef::new(&downproject_id, "in2"),
     );
 
-    let incoming = graph.traversal().v(downstream_id.as_str()).in_e().ids();
+    let incoming = graph.traversal().v(downproject_id.as_str()).in_e().ids();
     assert_eq!(incoming.len(), 2);
 }
 
@@ -92,7 +92,7 @@ fn test_in_e_returns_incoming_links() {
 fn test_out_v_returns_upstream_node() {
     let mut graph = test_graph();
 
-    let upstream_id = graph
+    let upproject_id = graph
         .traversal_mut()
         .add_v(MockOutputOnlyNode::Node::node(Default::default()))
         .expect("the node is named")
@@ -100,7 +100,7 @@ fn test_out_v_returns_upstream_node() {
         .expect("should create node")
         .id
         .to_string();
-    let downstream_id = graph
+    let downproject_id = graph
         .traversal_mut()
         .add_v(MockInputOnlyNode::Node::node(Default::default()))
         .expect("the node is named")
@@ -111,8 +111,8 @@ fn test_out_v_returns_upstream_node() {
     let link_id = graph
         .traversal_mut()
         .add_e(
-            OutputLinkPortRef::new(&upstream_id, "out1"),
-            InputLinkPortRef::new(&downstream_id, "in1"),
+            OutputLinkPortRef::new(&upproject_id, "out1"),
+            InputLinkPortRef::new(&downproject_id, "in1"),
         )
         .first()
         .expect("link should be created")
@@ -122,14 +122,14 @@ fn test_out_v_returns_upstream_node() {
     // out_v = vertex the edge comes FROM (upstream)
     let upstream_nodes = graph.traversal().e(link_id.as_str()).out_v().ids();
     assert_eq!(upstream_nodes.len(), 1);
-    assert_eq!(upstream_nodes[0].as_str(), upstream_id);
+    assert_eq!(upstream_nodes[0].as_str(), upproject_id);
 }
 
 #[test]
 fn test_in_v_returns_downstream_node() {
     let mut graph = test_graph();
 
-    let upstream_id = graph
+    let upproject_id = graph
         .traversal_mut()
         .add_v(MockOutputOnlyNode::Node::node(Default::default()))
         .expect("the node is named")
@@ -137,7 +137,7 @@ fn test_in_v_returns_downstream_node() {
         .expect("should create node")
         .id
         .to_string();
-    let downstream_id = graph
+    let downproject_id = graph
         .traversal_mut()
         .add_v(MockInputOnlyNode::Node::node(Default::default()))
         .expect("the node is named")
@@ -148,8 +148,8 @@ fn test_in_v_returns_downstream_node() {
     let link_id = graph
         .traversal_mut()
         .add_e(
-            OutputLinkPortRef::new(&upstream_id, "out1"),
-            InputLinkPortRef::new(&downstream_id, "in1"),
+            OutputLinkPortRef::new(&upproject_id, "out1"),
+            InputLinkPortRef::new(&downproject_id, "in1"),
         )
         .first()
         .expect("link should be created")
@@ -159,5 +159,5 @@ fn test_in_v_returns_downstream_node() {
     // in_v = vertex the edge goes INTO (downstream)
     let downstream_nodes = graph.traversal().e(link_id.as_str()).in_v().ids();
     assert_eq!(downstream_nodes.len(), 1);
-    assert_eq!(downstream_nodes[0].as_str(), downstream_id);
+    assert_eq!(downstream_nodes[0].as_str(), downproject_id);
 }

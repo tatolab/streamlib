@@ -33,8 +33,8 @@ from runtime_load_streams import (
 from runtime_process_under_test import STREAM_NEVER_STARTED_LOG_LINE_FRAGMENT
 from stream_runs_on_tatolabd import (
     TatolabRunOfAProject,
-    stream_id_of_a_hand_written_graph,
-    stream_id_of_a_one_stream_project,
+    project_id_of_a_hand_written_graph,
+    project_id_of_a_one_stream_project,
 )
 from tatolab.sdk import _built_in_nodes
 from tatolab.sdk._built_in_node import BuiltInNode
@@ -170,7 +170,7 @@ def test_a_loaded_graphs_nodes_are_in_the_runtimes_graph(
     run_outcome = run_stream_on_tatolabd_with_no_vulkan_driver(graph)
 
     assert loaded_with(run_outcome) == 2
-    assert run_outcome.loaded_stream_id == stream_id_of_a_hand_written_graph(
+    assert run_outcome.loaded_project_id == project_id_of_a_hand_written_graph(
         graph, project_directory=run_outcome.tatolab_run.working_directory
     )
 
@@ -279,18 +279,18 @@ def test_a_python_node_type_the_process_never_imported_loads_by_describing_it(
     assert DESCRIBED_NODE_MODULE not in sys.modules
 
 
-def test_the_stream_id_casts_the_stream_name_of_its_graph_document(
+def test_the_project_id_casts_the_stream_name_of_its_graph_document(
     run_stream_on_tatolabd_with_no_vulkan_driver: RunStreamOnTatolabdWithNoVulkanDriver,
 ):
     graph = pattern_to_encoder_graph(stream_name="Front Camera")
     run_outcome = run_stream_on_tatolabd_with_no_vulkan_driver(graph)
 
     assert loaded_with(run_outcome) == 2
-    assert run_outcome.loaded_stream_id == stream_id_of_a_hand_written_graph(
+    assert run_outcome.loaded_project_id == project_id_of_a_hand_written_graph(
         graph, project_directory=run_outcome.tatolab_run.working_directory
     )
-    assert run_outcome.loaded_stream_id is not None
-    assert "-front-camera-" in run_outcome.loaded_stream_id
+    assert run_outcome.loaded_project_id is not None
+    assert "-front-camera-" in run_outcome.loaded_project_id
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="surrogate-escaped paths are POSIX's")
@@ -343,12 +343,12 @@ def test_a_graph_naming_no_stream_loads_as_the_main_stream_of_its_project(
     run_outcome = run_stream_on_tatolabd_with_no_vulkan_driver(graph)
 
     assert loaded_with(run_outcome) == 2
-    assert run_outcome.loaded_stream_id == stream_id_of_a_hand_written_graph(
+    assert run_outcome.loaded_project_id == project_id_of_a_hand_written_graph(
         graph, project_directory=run_outcome.tatolab_run.working_directory
     )
 
 
-def test_a_stream_name_casting_to_nothing_is_left_out_of_the_stream_id(
+def test_a_stream_name_casting_to_nothing_is_left_out_of_the_project_id(
     run_stream_on_tatolabd_with_no_vulkan_driver: RunStreamOnTatolabdWithNoVulkanDriver,
 ):
     graph = pattern_to_encoder_graph(stream_name="--")
@@ -356,7 +356,7 @@ def test_a_stream_name_casting_to_nothing_is_left_out_of_the_stream_id(
     run_outcome = run_stream_on_tatolabd_with_no_vulkan_driver(graph)
 
     assert loaded_with(run_outcome) == 2
-    assert run_outcome.loaded_stream_id == stream_id_of_a_hand_written_graph(
+    assert run_outcome.loaded_project_id == project_id_of_a_hand_written_graph(
         graph, project_directory=run_outcome.tatolab_run.working_directory
     )
 
@@ -450,8 +450,8 @@ def test_a_link_from_a_port_its_node_lacks_is_set_aside_by_load_naming_the_port(
     )
 
     assert loaded_with(run_outcome) == 2
-    assert run_outcome.loaded_stream_id is not None
-    served_graph = run_outcome.graphs_of_the_streams_it_took_in[run_outcome.loaded_stream_id]
+    assert run_outcome.loaded_project_id is not None
+    served_graph = run_outcome.graphs_of_the_streams_it_took_in[run_outcome.loaded_project_id]
     links_from_the_port = [
         link for link in served_graph["links"] if link["source"]["port"] == "no_such_port"
     ]
@@ -551,10 +551,10 @@ def test_graph_renders_a_fragment_inside_a_fragment_as_a_container_inside_its_co
     start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
 ):
     tatolabd = start_tatolabd_running_stream(pattern_into_a_look_holding_a_fragment)
-    stream_id = tatolabd.stream_runs[-1].await_loaded()["stream_id"]
+    project_id = tatolabd.stream_runs[-1].await_loaded()["project_id"]
     local_api = tatolabd.local_api_client()
     served_graph = local_api.await_every_node_running(
-        project=stream_id, expected_node_names=["pattern", "look/soft/sink"]
+        project=project_id, expected_node_names=["pattern", "look/soft/sink"]
     )
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
@@ -587,17 +587,17 @@ def test_a_loaded_streams_nodes_and_link_are_served_by_name_over_its_local_api(
     start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
 ):
     tatolabd = start_tatolabd_running_stream(named_pattern_into_a_named_sink)
-    stream_id = tatolabd.stream_runs[-1].await_loaded()["stream_id"]
+    project_id = tatolabd.stream_runs[-1].await_loaded()["project_id"]
     local_api = tatolabd.local_api_client()
     local_api.await_every_node_running(
-        project=stream_id, expected_node_names=["loaded-pattern", "loaded-sink"]
+        project=project_id, expected_node_names=["loaded-pattern", "loaded-sink"]
     )
-    served_graph = local_api.graph(stream_id)
+    served_graph = local_api.graph(project_id)
     machine_wide_graph = local_api.graph()
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
 
-    assert served_graph["project_id"] == stream_id_of_a_one_stream_project(
+    assert served_graph["project_id"] == project_id_of_a_one_stream_project(
         tatolabd.stream_runs[-1].working_directory, named_pattern_into_a_named_sink
     )
     assert served_graph["machine"], served_graph

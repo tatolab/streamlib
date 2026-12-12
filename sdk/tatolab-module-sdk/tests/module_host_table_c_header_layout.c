@@ -147,7 +147,7 @@ _Static_assert(offsetof(ModuleHostTableHostMemoryPixelsToFill, row_stride_bytes)
 _Static_assert(sizeof(ModuleHostTableHostMemoryPixelsToFill) == 4 * POINTER + 16, "ModuleHostTableHostMemoryPixelsToFill size");
 _Static_assert(sizeof(ModuleHostTableSharedNativeServiceLeaseHandle) == 8, "ModuleHostTableSharedNativeServiceLeaseHandle size");
 _Static_assert(offsetof(ModuleHostTableSharedNativeServiceLease, endpoint_socket_path) == 8, "ModuleHostTableSharedNativeServiceLease.endpoint_socket_path");
-_Static_assert(offsetof(ModuleHostTableSharedNativeServiceLease, tenant_stream_id) == 8 + 2 * POINTER, "ModuleHostTableSharedNativeServiceLease.tenant_stream_id");
+_Static_assert(offsetof(ModuleHostTableSharedNativeServiceLease, tenant_project_id) == 8 + 2 * POINTER, "ModuleHostTableSharedNativeServiceLease.tenant_project_id");
 _Static_assert(sizeof(ModuleHostTableSharedNativeServiceLease) == 8 + 4 * POINTER, "ModuleHostTableSharedNativeServiceLease size");
 _Static_assert(offsetof(ModuleHostTablePayloadDescriptor, body) == 4, "ModuleHostTablePayloadDescriptor.body");
 _Static_assert(sizeof(ModuleHostTablePayloadDescriptor) == 64, "ModuleHostTablePayloadDescriptor size");

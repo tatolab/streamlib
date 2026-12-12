@@ -54,14 +54,14 @@ def test_declared_replaced_refused_and_read_downstream(
     start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
 ):
     tatolabd = start_tatolabd_running_stream(a_declaring_source_and_a_replacing_one_read_downstream)
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     local_api = tatolabd.local_api_client()
-    local_api.await_every_node_running(project=stream_id, timeout=GRAPH_READY_TIMEOUT_SECONDS)
+    local_api.await_every_node_running(project=project_id, timeout=GRAPH_READY_TIMEOUT_SECONDS)
 
     tatolabd.await_marker("FRAME_RATE_STATED", timeout=MARKER_TIMEOUT_SECONDS)
     refusal = tatolabd.await_marker("STREAM_FACTS_REFUSED", timeout=MARKER_TIMEOUT_SECONDS)
     tatolabd.await_marker("STREAM_FACTS_REPLACED", timeout=MARKER_TIMEOUT_SECONDS)
-    graph = local_api.graph(stream_id)
+    graph = local_api.graph(project_id)
 
     read_downstream: "list[Any]" = []
     occurrence = 0

@@ -184,8 +184,8 @@ fn input_port_names_the_stream_resolves_for(
 fn the_refusal_of(load: Result<Arc<LoadedStreamInThisRuntime>>, why_it_is_refused: &str) -> Error {
     match load {
         Ok(stream) => panic!(
-            "the stream `{}` loaded, and {why_it_is_refused}",
-            stream.stream_id()
+            "the project `{}` loaded, and {why_it_is_refused}",
+            stream.project_id()
         ),
         Err(refusal) => refusal,
     }
@@ -811,14 +811,14 @@ fn an_installed_module_that_cannot_be_described_leaves_the_load_standing() {
         .set_node_interpreter_lend_directory(LEND_DIRECTORY_FOR_TEST.into())
         .expect("the runner's first lend directory");
 
-    for (stream_id, stream_environment) in [
+    for (project_id, stream_environment) in [
         ("refusing", refusing_environment),
         ("silent", silent_environment),
     ] {
         let stream = runner
             .load_stream_from_graph_snapshot(
                 &a_graph_of(&[&rust_type]),
-                options_loading_a_stream_of_the_test_project_in(stream_environment, stream_id),
+                options_loading_a_stream_of_the_test_project_in(stream_environment, project_id),
             )
             .expect("the load stands without the installed module");
         assert!(

@@ -54,14 +54,14 @@ fn a_comp_whose_document_does_not_load_is_left_out_and_the_project_runs_naming_i
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
     project.write_an_unloadable_graph_document("camera");
-    let project_id = project.stream_id_of("camera");
+    let project_id = project.project_id_of("camera");
 
     let run = runner
         .load_the_project_off_its_queue(project.run_request())
         .expect("a comp that does not load leaves the run going");
 
     let (stream, _, _) = the_one_running_stream_of(&run);
-    assert_eq!(stream.stream_id, project_id);
+    assert_eq!(stream.project_id, project_id);
     assert_eq!(stream.display_name, TEST_PROJECT_NAME);
     assert!(the_comps_the_root_places(&runner, &project_id).is_empty());
     let left_out = the_comps_the_project_leaves_out(&runner, &project_id);
@@ -198,7 +198,7 @@ fn a_stream_placed_twice_in_one_stream_and_again_in_another_shares_no_node_uuid(
 
     assert_eq!(
         runner.ids_of_the_loaded_streams(),
-        vec![project.stream_id_of("main")],
+        vec![project.project_id_of("main")],
         "the project runs as one, placing `main` and `other`"
     );
 }
@@ -300,10 +300,10 @@ fn a_comp_whose_document_names_no_asset_is_left_out_naming_why_on_each_run() {
 
     let (stream, _, _) = the_one_running_stream_of(&first);
     assert_eq!(
-        the_one_running_stream_of(&second).0.stream_id,
-        stream.stream_id
+        the_one_running_stream_of(&second).0.project_id,
+        stream.project_id
     );
-    let left_out = the_comps_the_project_leaves_out(&runner, &stream.stream_id);
+    let left_out = the_comps_the_project_leaves_out(&runner, &stream.project_id);
     assert!(
         matches!(left_out.as_slice(), [(comp, words)]
             if comp == "camera" && words.contains("names no comp asset")),
@@ -318,7 +318,7 @@ fn a_running_comp_whose_document_no_longer_loads_is_left_out_of_the_running_proj
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let project_id = project.stream_id_of("camera");
+    let project_id = project.project_id_of("camera");
     a_recorded_stream_loaded_without_its_start(
         &runner,
         state_directory.path(),
@@ -352,7 +352,7 @@ fn a_project_whose_graph_documents_are_gone_runs_placing_no_comp() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     runner
         .load_the_project_off_its_queue(project.run_request())
         .unwrap();
@@ -368,7 +368,7 @@ fn a_project_whose_graph_documents_are_gone_runs_placing_no_comp() {
 
     // The open project still runs, placing no comp.
     let (stream, _, _) = the_one_running_stream_of(&emptied);
-    assert_eq!(stream.stream_id, camera);
+    assert_eq!(stream.project_id, camera);
     assert_eq!(
         runner.ids_of_the_loaded_streams(),
         std::slice::from_ref(&camera)
@@ -391,7 +391,7 @@ fn a_comp_another_comp_of_the_project_places_runs_only_inside_it() {
     runner
         .load_the_project_off_its_queue(project.run_request())
         .expect("both comps load while neither places the other");
-    let main = project.stream_id_of("main");
+    let main = project.project_id_of("main");
     assert_eq!(
         the_comps_the_root_places(&runner, &main),
         ["look", "main"],
@@ -415,7 +415,7 @@ fn a_comp_another_comp_of_the_project_places_runs_only_inside_it() {
     let streams_the_rerun_loaded: Vec<&str> = rerun
         .streams
         .iter()
-        .map(|stream| stream.stream_id.as_str())
+        .map(|stream| stream.project_id.as_str())
         .collect();
     assert_eq!(streams_the_rerun_loaded, [main.as_str()]);
     assert_eq!(
@@ -456,7 +456,7 @@ fn a_run_takes_in_every_graph_document_and_places_no_comp_whose_document_is_gone
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
     project.hold_the_streams(&["camera", "preview"], &["broken"]);
-    let project_id = project.stream_id_of("camera");
+    let project_id = project.project_id_of("camera");
 
     let run = runner
         .load_the_project_off_its_queue(project.run_request())
@@ -464,7 +464,7 @@ fn a_run_takes_in_every_graph_document_and_places_no_comp_whose_document_is_gone
 
     // One comp that does not load is left out, named, while the others run.
     let (stream, _, _) = the_one_running_stream_of(&run);
-    assert_eq!(stream.stream_id, project_id);
+    assert_eq!(stream.project_id, project_id);
     assert_eq!(
         the_comps_the_root_places(&runner, &project_id),
         ["camera", "preview"]
@@ -483,7 +483,7 @@ fn a_run_takes_in_every_graph_document_and_places_no_comp_whose_document_is_gone
         .unwrap();
 
     let (stream, _, _) = the_one_running_stream_of(&rerun);
-    assert_eq!(stream.stream_id, project_id);
+    assert_eq!(stream.project_id, project_id);
     assert_eq!(
         the_comps_the_root_places(&runner, &project_id),
         ["camera"],
@@ -501,7 +501,7 @@ fn a_project_moved_to_another_directory_keeps_each_streams_id_and_display_name()
     let mut graph_shown_as_front_camera = the_graph_of_a_stream_named("camera");
     graph_shown_as_front_camera["display_name"] = serde_json::json!("Front camera");
     let project = ProjectWithGraphDocuments::holding(graph_shown_as_front_camera);
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     runner
         .load_the_project_off_its_queue(project.run_request())
         .unwrap();
@@ -523,7 +523,7 @@ fn a_project_moved_to_another_directory_keeps_each_streams_id_and_display_name()
         .unwrap();
 
     let (stream, _, _) = the_one_running_stream_of(&run);
-    assert_eq!(stream.stream_id, camera);
+    assert_eq!(stream.project_id, camera);
     assert_eq!(
         stream.display_name, TEST_PROJECT_NAME,
         "the project runs under its own name, whatever its comps are shown under"
@@ -567,7 +567,7 @@ fn the_clock_the_project_file_names_is_the_one_clock_the_open_project_runs_on() 
 
     let (stream, _, _) = the_one_running_stream_of(&run);
     let rendered = runner
-        .loaded_stream_of_the_id(&stream.stream_id)
+        .loaded_stream_of_the_id(&stream.project_id)
         .expect("the project is loaded")
         .to_json()
         .expect("the project renders");
@@ -588,7 +588,7 @@ fn a_comp_whose_document_names_a_clock_is_left_out_saying_the_clock_is_the_proje
     let mut camera = the_graph_of_a_stream_named("camera");
     camera["clock"] = serde_json::json!({ "mode": "real" });
     project.write_the_graph_document(camera);
-    let project_id = project.stream_id_of("camera");
+    let project_id = project.project_id_of("camera");
 
     runner
         .load_the_project_off_its_queue(project.run_request())

@@ -95,14 +95,14 @@ def test_a_node_whose_process_raises_keeps_running_and_carries_what_it_raised_un
         }
     )
     tatolabd = start_tatolabd()
-    stream_id = tatolabd.run_stream(
+    project_id = tatolabd.run_stream(
         TatolabRunOfAProject(working_directory=project_directory)
-    ).await_loaded()["stream_id"]
+    ).await_loaded()["project_id"]
     tatolabd.await_stderr_containing(ENGINE_STARTED_LOG_LINE)
     local_api = tatolabd.local_api_client()
 
     def the_raising_node() -> "dict[str, Any]":
-        return node_named(local_api.graph(stream_id), "raises-for-a-while")
+        return node_named(local_api.graph(project_id), "raises-for-a-while")
 
     deadline = time.monotonic() + RAISE_SEEN_AND_CLEARED_TIMEOUT_SECONDS
     raising_node = the_raising_node()

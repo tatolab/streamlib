@@ -201,7 +201,7 @@ pub struct ModuleHostTableSharedNativeServiceLease {
     pub endpoint_socket_path: ModuleHostTableUtf8,
     /// The stream the lease was granted to, which the service keys the
     /// node's state by.
-    pub tenant_stream_id: ModuleHostTableUtf8,
+    pub tenant_project_id: ModuleHostTableUtf8,
 }
 
 /// The most planes one [`ModuleHostTableDmaBufImport`] describes.

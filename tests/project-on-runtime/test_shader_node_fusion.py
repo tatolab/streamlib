@@ -76,9 +76,9 @@ def run_the_stream_until_the_sink_reports(
 ) -> "tuple[dict[str, Any], dict[str, Any], str]":
     """Run `stream`, take the sink's first report and the live graph, then stop."""
     tatolabd = start_tatolabd_running_stream(stream)
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     report = tatolabd.await_marker("PROBE_RESULT")
-    graph = tatolabd.local_api_client().graph(project=stream_id)
+    graph = tatolabd.local_api_client().graph(project=project_id)
     stderr_text = tatolabd.stderr_text
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
@@ -255,14 +255,14 @@ def test_a_live_edit_splitting_a_running_island_hands_its_host_the_new_group_wit
     tatolabd = start_tatolabd_running_stream(
         shader_node_streams.tint_into_invert_fused_publishing_until_stopped
     )
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     first_report = tatolabd.await_marker("PROBE_RESULT")
     assert "failure" not in first_report, first_report.get("failure")
     assert does_the_sink_read(first_report, tinted_then_inverted_pixel_at_column), (
         first_report
     )
     local_api = tatolabd.local_api_client()
-    graph = local_api.graph(project=stream_id)
+    graph = local_api.graph(project=project_id)
     assert fused_group_of(graph, "invert")["members"] == ["tint", "invert"]
 
     node_id_of = node_ids_by_name(graph)
@@ -272,13 +272,13 @@ def test_a_live_edit_splitting_a_running_island_hands_its_host_the_new_group_wit
         [
             link_operation(
                 "disconnect",
-                local_api.the_comp_placed_alone(stream_id),
+                local_api.the_comp_placed_alone(project_id),
                 (node_id_of["tint"], "result"),
                 (node_id_of["invert"], "image"),
             ),
             link_operation(
                 "connect",
-                local_api.the_comp_placed_alone(stream_id),
+                local_api.the_comp_placed_alone(project_id),
                 (node_id_of["source"], "video"),
                 (node_id_of["invert"], "image"),
             ),
@@ -288,7 +288,7 @@ def test_a_live_edit_splitting_a_running_island_hands_its_host_the_new_group_wit
     invert_alone_reached_the_sink = await_a_report_after(
         tatolabd, reports_before_the_edit, inverted_pixel_at_column
     )
-    graph = local_api.graph(project=stream_id)
+    graph = local_api.graph(project=project_id)
     stderr_text = tatolabd.stderr_text
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
@@ -307,12 +307,12 @@ def test_a_live_link_fusing_two_running_islands_hands_the_host_the_new_group_wit
     tatolabd = start_tatolabd_running_stream(
         shader_node_streams.tint_and_invert_each_an_island_of_its_own_publishing_until_stopped
     )
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     first_report = tatolabd.await_marker("PROBE_RESULT")
     assert "failure" not in first_report, first_report.get("failure")
     assert does_the_sink_read(first_report, inverted_pixel_at_column), first_report
     local_api = tatolabd.local_api_client()
-    graph = local_api.graph(project=stream_id)
+    graph = local_api.graph(project=project_id)
     assert fused_group_of(graph, "tint")["members"] == ["tint"]
     assert fused_group_of(graph, "invert")["members"] == ["invert"]
 
@@ -323,19 +323,19 @@ def test_a_live_link_fusing_two_running_islands_hands_the_host_the_new_group_wit
         [
             link_operation(
                 "disconnect",
-                local_api.the_comp_placed_alone(stream_id),
+                local_api.the_comp_placed_alone(project_id),
                 (node_id_of["tint"], "result"),
                 (node_id_of["discard"], "discarded"),
             ),
             link_operation(
                 "disconnect",
-                local_api.the_comp_placed_alone(stream_id),
+                local_api.the_comp_placed_alone(project_id),
                 (node_id_of["source"], "video"),
                 (node_id_of["invert"], "image"),
             ),
             link_operation(
                 "connect",
-                local_api.the_comp_placed_alone(stream_id),
+                local_api.the_comp_placed_alone(project_id),
                 (node_id_of["tint"], "result"),
                 (node_id_of["invert"], "image"),
             ),
@@ -345,7 +345,7 @@ def test_a_live_link_fusing_two_running_islands_hands_the_host_the_new_group_wit
     tint_then_invert_reached_the_sink = await_a_report_after(
         tatolabd, reports_before_the_edit, tinted_then_inverted_pixel_at_column
     )
-    graph = local_api.graph(project=stream_id)
+    graph = local_api.graph(project=project_id)
     stderr_text = tatolabd.stderr_text
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
@@ -364,14 +364,14 @@ def test_a_shader_node_added_inside_a_playing_group_reaches_the_next_frames_keep
     tatolabd = start_tatolabd_running_stream(
         shader_node_streams.tint_into_invert_fused_publishing_until_stopped
     )
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     first_report = tatolabd.await_marker("PROBE_RESULT")
     assert "failure" not in first_report, first_report.get("failure")
     assert does_the_sink_read(first_report, tinted_then_inverted_pixel_at_column), (
         first_report
     )
     local_api = tatolabd.local_api_client()
-    graph = local_api.graph(project=stream_id)
+    graph = local_api.graph(project=project_id)
     node_id_of = node_ids_by_name(graph)
     type_of_tint = next(
         node["type"] for node in graph["nodes"] if node["name"] == "tint"
@@ -384,23 +384,23 @@ def test_a_shader_node_added_inside_a_playing_group_reaches_the_next_frames_keep
         [
             {
                 "operation": "add_node",
-                "comp": local_api.the_comp_placed_alone(stream_id),
+                "comp": local_api.the_comp_placed_alone(project_id),
                 "type": type_of_swap_red_and_blue,
                 "name": "swap_red_and_blue",
                 "as": "added",
             },
             link_operation(
                 "disconnect",
-                local_api.the_comp_placed_alone(stream_id),
+                local_api.the_comp_placed_alone(project_id),
                 (node_id_of["tint"], "result"),
                 (node_id_of["invert"], "image"),
             ),
             link_operation(
-                "connect", local_api.the_comp_placed_alone(stream_id), (node_id_of["tint"], "result"), ("added", "image")
+                "connect", local_api.the_comp_placed_alone(project_id), (node_id_of["tint"], "result"), ("added", "image")
             ),
             link_operation(
                 "connect",
-                local_api.the_comp_placed_alone(stream_id),
+                local_api.the_comp_placed_alone(project_id),
                 ("added", "result"),
                 (node_id_of["invert"], "image"),
             ),
@@ -412,7 +412,7 @@ def test_a_shader_node_added_inside_a_playing_group_reaches_the_next_frames_keep
         reports_before_the_edit,
         tinted_then_swapped_then_inverted_pixel_at_column,
     )
-    graph = local_api.graph(project=stream_id)
+    graph = local_api.graph(project=project_id)
     stderr_text = tatolabd.stderr_text
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
@@ -436,14 +436,14 @@ def test_a_shader_node_removed_from_a_playing_group_leaves_the_next_frames_keepi
     tatolabd = start_tatolabd_running_stream(
         shader_node_streams.tint_into_swap_into_invert_fused_publishing_until_stopped
     )
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     first_report = tatolabd.await_marker("PROBE_RESULT")
     assert "failure" not in first_report, first_report.get("failure")
     assert does_the_sink_read(
         first_report, tinted_then_swapped_then_inverted_pixel_at_column
     ), first_report
     local_api = tatolabd.local_api_client()
-    graph = local_api.graph(project=stream_id)
+    graph = local_api.graph(project=project_id)
     assert fused_group_of(graph, "invert")["members"] == [
         "tint",
         "swap_red_and_blue",
@@ -457,12 +457,12 @@ def test_a_shader_node_removed_from_a_playing_group_leaves_the_next_frames_keepi
         [
             {
                 "operation": "remove_node",
-                "comp": local_api.the_comp_placed_alone(stream_id),
+                "comp": local_api.the_comp_placed_alone(project_id),
                 "node": node_id_of["swap_red_and_blue"],
             },
             link_operation(
                 "connect",
-                local_api.the_comp_placed_alone(stream_id),
+                local_api.the_comp_placed_alone(project_id),
                 (node_id_of["tint"], "result"),
                 (node_id_of["invert"], "image"),
             ),
@@ -472,7 +472,7 @@ def test_a_shader_node_removed_from_a_playing_group_leaves_the_next_frames_keepi
     the_removal_reached_the_sink = await_a_report_after(
         tatolabd, reports_before_the_edit, tinted_then_inverted_pixel_at_column
     )
-    graph = local_api.graph(project=stream_id)
+    graph = local_api.graph(project=project_id)
     stderr_text = tatolabd.stderr_text
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
@@ -487,14 +487,14 @@ def test_a_shader_node_removed_from_a_playing_group_leaves_the_next_frames_keepi
 
 
 def await_the_fused_group(
-    local_api, stream_id: str, name: str, members: "list[str]"
+    local_api, project_id: str, name: str, members: "list[str]"
 ) -> "dict[str, Any]":
     """The live graph once the node named `name` is a member of a fused group of `members`, whose
     host has evaluated it since."""
     deadline = time.monotonic() + LIVE_EDIT_REACHES_THE_SINK_TIMEOUT_SECONDS
     submissions_when_it_formed = None
     while True:
-        graph = local_api.graph(project=stream_id)
+        graph = local_api.graph(project=project_id)
         fused_group = fused_group_of(graph, name)
         if fused_group["members"] != members:
             submissions_when_it_formed = None
@@ -520,11 +520,11 @@ def test_a_viewer_of_a_fused_node_takes_it_out_of_its_group_until_it_closes_whil
     tatolabd = start_tatolabd_running_stream(
         shader_node_streams.tint_into_invert_fused_publishing_until_stopped
     )
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     first_report = tatolabd.await_marker("PROBE_RESULT")
     assert "failure" not in first_report, first_report.get("failure")
     local_api = tatolabd.local_api_client()
-    graph = local_api.graph(project=stream_id)
+    graph = local_api.graph(project=project_id)
     assert fused_group_of(graph, "invert")["members"] == ["tint", "invert"]
     node_id_of = node_ids_by_name(graph)
     tatolab_mcp = StdioServerParameters(
@@ -544,15 +544,15 @@ def test_a_viewer_of_a_fused_node_takes_it_out_of_its_group_until_it_closes_whil
                 *call_operation_tool_call(
                     "open_viewer",
                     {
-                        "project_id": stream_id,
+                        "project_id": project_id,
                         "node_id": node_id_of["tint"],
                         "port": "result",
                     },
                 )
             )
             assert opened.is_error is False, opened.content
-            await_the_fused_group(local_api, stream_id, "tint", ["tint"])
-            assert fused_group_of(local_api.graph(project=stream_id), "invert")[
+            await_the_fused_group(local_api, project_id, "tint", ["tint"])
+            assert fused_group_of(local_api.graph(project=project_id), "invert")[
                 "members"
             ] == ["invert"]
             reports_while_viewed = len(tatolabd.marker_payloads("PROBE_RESULT"))
@@ -570,7 +570,7 @@ def test_a_viewer_of_a_fused_node_takes_it_out_of_its_group_until_it_closes_whil
                 *call_operation_tool_call(
                     "open_viewer",
                     {
-                        "project_id": stream_id,
+                        "project_id": project_id,
                         "node_id": node_id_of["tint"],
                         "port": "result",
                     },
@@ -583,7 +583,7 @@ def test_a_viewer_of_a_fused_node_takes_it_out_of_its_group_until_it_closes_whil
                 + 1.0
             )
             while time.monotonic() < watched_until:
-                assert fused_group_of(local_api.graph(project=stream_id), "tint")[
+                assert fused_group_of(local_api.graph(project=project_id), "tint")[
                     "members"
                 ] == ["tint"], (
                     "tint fused again while a viewer opened soon after read it"
@@ -596,7 +596,7 @@ def test_a_viewer_of_a_fused_node_takes_it_out_of_its_group_until_it_closes_whil
             )
 
     asyncio.run(a_viewer_held_then_closed())
-    graph = await_the_fused_group(local_api, stream_id, "invert", ["tint", "invert"])
+    graph = await_the_fused_group(local_api, project_id, "invert", ["tint", "invert"])
     reports_once_closed = len(tatolabd.marker_payloads("PROBE_RESULT"))
     the_fused_chain_reached_the_sink = await_a_report_after(
         tatolabd, reports_once_closed, tinted_then_inverted_pixel_at_column

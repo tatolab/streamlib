@@ -70,12 +70,12 @@ def test_each_value_the_pool_works_out_into_a_value_input_builds_its_value_again
     tatolabd = start_tatolabd_running_stream(
         typed_level_into_a_value_input_a_computed_value_reads
     )
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     local_api = tatolabd.local_api_client()
     tatolabd.await_marker("BUILT_WITH_LEVEL")
     (scaled,) = [
         node
-        for node in local_api.graph(stream_id)["nodes"]
+        for node in local_api.graph(project_id)["nodes"]
         if node["name"] == "scaled"
     ]
 
@@ -83,7 +83,7 @@ def test_each_value_the_pool_works_out_into_a_value_input_builds_its_value_again
         local_api.call_tool(
             "set_node_input_value",
             {
-                "comp": local_api.the_comp_placed_alone(stream_id),
+                "comp": local_api.the_comp_placed_alone(project_id),
                 "node": scaled["id"],
                 "input": "gain",
                 "value": gain,

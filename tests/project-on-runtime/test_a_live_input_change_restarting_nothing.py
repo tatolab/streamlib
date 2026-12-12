@@ -181,13 +181,13 @@ def test_an_input_of_a_python_node_set_through_transact_while_playing_restarts_n
             )
         },
     )
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     first_read = tatolabd.await_marker("PROBE_READ_LEVEL")
     assert first_read["level"] == pytest.approx(0.25), first_read
     local_api = tatolabd.local_api_client()
     (probe,) = [
         node
-        for node in local_api.graph(project=stream_id)["nodes"]
+        for node in local_api.graph(project=project_id)["nodes"]
         if node["name"] == "probe"
     ]
 
@@ -197,7 +197,7 @@ def test_an_input_of_a_python_node_set_through_transact_while_playing_restarts_n
             "operations": [
                 {
                     "operation": "set_node_input_value",
-                    "comp": local_api.the_comp_placed_alone(stream_id),
+                    "comp": local_api.the_comp_placed_alone(project_id),
                     "node": probe["id"],
                     "input": "level",
                     "value": 0.75,
@@ -218,7 +218,7 @@ def test_an_input_of_a_python_node_set_through_transact_while_playing_restarts_n
         "STUB_DEVICE_OPENED",
     ], f"one setup, one open, no teardown:\n{tatolabd.recent_stderr()}"
     (listed,) = [
-        listed for listed in local_api.list_open_projects() if listed["project_id"] == stream_id
+        listed for listed in local_api.list_open_projects() if listed["project_id"] == project_id
     ]
     assert listed["state"] == "running", listed
     assert listed["condition"]["health"] == "healthy", (
@@ -226,7 +226,7 @@ def test_an_input_of_a_python_node_set_through_transact_while_playing_restarts_n
     )
     assert_the_graph_document_equals_the_running_graph(
         json.loads(project.graph_document_path.read_text(encoding="utf-8")),
-        local_api.graph(project=stream_id),
+        local_api.graph(project=project_id),
     )
 
 
@@ -241,13 +241,13 @@ def test_a_node_written_as_one_function_rebuilds_only_what_read_an_input_set_whi
         tmp_path / "project", GRAPH_HOLDING_THE_NODE_FUNCTION
     )
     tatolabd = start_tatolabd_running_stream(project.tatolab_run)
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     first_read = tatolabd.await_marker("NODE_FUNCTION_READ_LEVEL")
     assert first_read["level"] == pytest.approx(0.25), first_read
     local_api = tatolabd.local_api_client()
     (reader,) = [
         node
-        for node in local_api.graph(project=stream_id)["nodes"]
+        for node in local_api.graph(project=project_id)["nodes"]
         if node["name"] == "reader"
     ]
     assert [port["name"] for port in reader["ports"]["inputs"]] == ["level"], (
@@ -260,7 +260,7 @@ def test_a_node_written_as_one_function_rebuilds_only_what_read_an_input_set_whi
             "operations": [
                 {
                     "operation": "set_node_input_value",
-                    "comp": local_api.the_comp_placed_alone(stream_id),
+                    "comp": local_api.the_comp_placed_alone(project_id),
                     "node": reader["id"],
                     "input": "level",
                     "value": 0.75,
@@ -284,13 +284,13 @@ def test_a_node_written_as_one_function_rebuilds_only_what_read_an_input_set_whi
     ], f"one body, one rebuild, the replaced value closed:\n{tatolabd.recent_stderr()}"
     assert {payload["pid"] for _, payload in reported} == {first_read["pid"]}
     (listed,) = [
-        listed for listed in local_api.list_open_projects() if listed["project_id"] == stream_id
+        listed for listed in local_api.list_open_projects() if listed["project_id"] == project_id
     ]
     assert listed["state"] == "running", listed
     assert listed["condition"]["health"] == "healthy", listed
     assert_the_graph_document_equals_the_running_graph(
         json.loads(project.graph_document_path.read_text(encoding="utf-8")),
-        local_api.graph(project=stream_id),
+        local_api.graph(project=project_id),
     )
 
     closed = local_api.call_tool(

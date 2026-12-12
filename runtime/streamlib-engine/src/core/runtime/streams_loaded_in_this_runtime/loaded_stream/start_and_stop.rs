@@ -51,7 +51,7 @@ impl LoadedStreamInThisRuntime {
         let stream_clock = ProjectClock::starting_now(stream_clock_spec);
         let board_service_name = format!(
             "streamlib/{}/stream-clock/{}",
-            self.stream_id(),
+            self.project_id(),
             crate::core::machine_global_unique_name::mint_machine_global_unique_name_suffix()
         );
         let board = engine
@@ -78,18 +78,18 @@ impl LoadedStreamInThisRuntime {
     pub fn set_project_clock_scale(&self, scale: f64) -> Result<ProjectClockReading> {
         let Some(this_streams_runtime_context) = self.runtime_context.lock().clone() else {
             return Err(Error::Runtime(format!(
-                "the stream `{}` is not started, so it has no clock running to scale",
-                self.stream_id()
+                "the project `{}` is not started, so it has no clock running to scale",
+                self.project_id()
             )));
         };
         let rescaled = this_streams_runtime_context
             .stream_clock
-            .rescale_unless_a_node_holds_it_under_real_time(self.stream_id(), scale, || {
+            .rescale_unless_a_node_holds_it_under_real_time(self.project_id(), scale, || {
                 self.a_node_that_paces_its_own_callbacks()
             })?;
         tracing::info!(
-            "the stream `{}` runs its clock at {scale}× from now on",
-            self.stream_id()
+            "the project `{}` runs its clock at {scale}× from now on",
+            self.project_id()
         );
         Ok(rescaled)
     }
@@ -122,7 +122,7 @@ impl LoadedStreamInThisRuntime {
     /// cache, its own runtime context, then a commit of every queued change.
     ///
     /// A refused start answers what its failure is beside the refusal.
-    #[tracing::instrument(name = "stream.start", skip_all, fields(stream = %self.stream_id()))]
+    #[tracing::instrument(name = "stream.start", skip_all, fields(stream = %self.project_id()))]
     pub fn start(self: &Arc<Self>) -> std::result::Result<(), StreamStartRefusal> {
         let _entered_this_streams_log_route = self.log_route().enter_on_this_thread();
         let _no_graph_edits_open = self
@@ -135,9 +135,9 @@ impl LoadedStreamInThisRuntime {
             return Err(StreamStartRefusal {
                 kind: ProjectFailureKind::ProjectShuttingDown,
                 refusal: Error::Runtime(format!(
-                    "the stream `{}` was not started: its shutdown has been requested, and a \
+                    "the project `{}` was not started: its shutdown has been requested, and a \
                      stream that shut down is loaded again rather than restarted",
-                    self.stream_id()
+                    self.project_id()
                 )),
             });
         }
@@ -146,15 +146,15 @@ impl LoadedStreamInThisRuntime {
             return Err(StreamStartRefusal {
                 kind: why_it_cannot_run.kind,
                 refusal: Error::Runtime(format!(
-                    "the stream `{}` was not started: {why_it_cannot_run}",
-                    self.stream_id()
+                    "the project `{}` was not started: {why_it_cannot_run}",
+                    self.project_id()
                 )),
             });
         }
         let stream_clock_spec = self.compiler.scope(|graph, _tx| graph.stream_clock_spec());
         crate::core::context::refuse_a_stream_clock_this_runtime_cannot_run(
             &stream_clock_spec,
-            self.stream_id(),
+            self.project_id(),
         )
         .map_err(StreamStartRefusal::as_a(
             ProjectFailureKind::ProjectClockNotRunnable,
@@ -162,7 +162,7 @@ impl LoadedStreamInThisRuntime {
         *self.status.lock() = RuntimeStatus::Starting;
         self.is_held_from_its_document
             .store(false, Ordering::Release);
-        tracing::info!("[start] Starting the stream `{}`", self.stream_id());
+        tracing::info!("[start] Starting the project `{}`", self.project_id());
         self.publish_on_this_streams_topic(RuntimeEvent::RuntimeStarting);
 
         let engine = &self.engine_resources_shared_by_every_stream;
@@ -231,7 +231,7 @@ impl LoadedStreamInThisRuntime {
             *self.step_coordinator.lock() = Some(
                 StreamStepCoordinatorOfOneStream::start(
                     Weak::clone(&self.this_stream),
-                    self.stream_id(),
+                    self.project_id(),
                     Arc::clone(&this_streams_runtime_context.stream_clock),
                 )
                 .map_err(StreamStartRefusal::as_a(
@@ -240,7 +240,7 @@ impl LoadedStreamInThisRuntime {
             );
         }
 
-        tracing::info!("[start] The stream `{}` started", self.stream_id());
+        tracing::info!("[start] The project `{}` started", self.project_id());
         self.publish_on_this_streams_topic(RuntimeEvent::RuntimeStarted);
         Ok(())
     }
@@ -353,7 +353,7 @@ impl LoadedStreamInThisRuntime {
         ))
     }
 
-    #[tracing::instrument(name = "stream.stop", skip_all, fields(stream = %self.stream_id()))]
+    #[tracing::instrument(name = "stream.stop", skip_all, fields(stream = %self.project_id()))]
     pub fn stop(&self) -> Result<()> {
         let _no_graph_edits_open =
             self.hold_the_one_writer_for_a_lifecycle_change(ALifecycleChange::Stop)?;
@@ -381,7 +381,7 @@ impl LoadedStreamInThisRuntime {
             *stream_status = RuntimeStatus::Stopping;
         }
 
-        tracing::info!("[stop] Stopping the stream `{}`", self.stream_id());
+        tracing::info!("[stop] Stopping the project `{}`", self.project_id());
         self.publish_on_this_streams_topic(RuntimeEvent::RuntimeStopping);
         if let Some(hand_over) = self
             .hand_over_of_what_wires_into_settings_carry
@@ -464,14 +464,14 @@ impl LoadedStreamInThisRuntime {
 
         *self.status.lock() = RuntimeStatus::Stopped;
         self.publish_on_this_streams_topic(RuntimeEvent::RuntimeStopped);
-        tracing::info!("[stop] The stream `{}` stopped", self.stream_id());
+        tracing::info!("[stop] The project `{}` stopped", self.project_id());
         (node_removal_outcome, nodes_torn_down, links_torn_down)
     }
 
     /// End this stream's run after its start was refused, holding it from its document until
     /// its next start: every node torn down and put back as the graph held it, each with the
     /// values set live on its inputs.
-    #[tracing::instrument(name = "stream.end_its_run_holding_the_graph", skip_all, fields(stream = %self.stream_id()))]
+    #[tracing::instrument(name = "stream.end_its_run_holding_the_graph", skip_all, fields(stream = %self.project_id()))]
     pub fn end_its_run_holding_the_graph(&self) -> Result<()> {
         let _no_graph_edits_open =
             self.hold_the_one_writer_for_a_lifecycle_change(ALifecycleChange::Stop)?;

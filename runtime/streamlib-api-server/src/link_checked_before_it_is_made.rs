@@ -75,7 +75,7 @@ impl LinkNotCheckedYet {
 /// The running graph of one loaded stream, as each link checked on it reads it.
 pub(crate) struct TheRunningGraphLinksAreCheckedOn {
     stream_asset: Uuid,
-    stream_id: String,
+    project_id: String,
     stream_operations: Arc<dyn RuntimeOperations>,
     /// The directory of the stream's project, where the runtime lists one: a refusal of a port
     /// a node does not have suggests the ports its type has, as the project describes them.
@@ -123,7 +123,7 @@ impl ControlOperationDispatcher {
         }
         let listings = self.operations_on_the_loaded_streams.list_open_projects();
         let streams_the_runtime_holds = StreamsTheRuntimeHolds::listed_in(&listings);
-        let (stream_asset, stream_id, comp) = streams_the_runtime_holds
+        let (stream_asset, project_id, comp) = streams_the_runtime_holds
             .the_stream_or_the_comp_named(stream)
             .map_err(|runtime_words| {
                 NoRunningGraphToCheckLinksOn::CompNotFound(GraphRequestRefusal::coded(
@@ -132,11 +132,11 @@ impl ControlOperationDispatcher {
                 ))
             })?;
         let project_directory = streams_the_runtime_holds
-            .the_location_of(&stream_id)
+            .the_location_of(&project_id)
             .map(|location| location.project_directory.clone());
         let stream_operations = self
             .operations_on_the_loaded_streams
-            .runtime_operations_of_the_stream_a_call_names(&stream_id)
+            .runtime_operations_of_the_stream_a_call_names(&project_id)
             .map_err(of_an_engine_error)?;
         let rendered_graph = stream_operations
             .to_json_async()
@@ -164,7 +164,7 @@ impl ControlOperationDispatcher {
         })?;
         Ok(TheRunningGraphLinksAreCheckedOn {
             stream_asset,
-            stream_id,
+            project_id,
             stream_operations,
             project_directory,
             comp,
@@ -227,14 +227,14 @@ impl ControlOperationDispatcher {
 
 impl TheRunningGraphLinksAreCheckedOn {
     /// The stream's id.
-    pub(crate) fn stream_id(&self) -> &str {
-        &self.stream_id
+    pub(crate) fn project_id(&self) -> &str {
+        &self.project_id
     }
 
     /// The stream as the caller named it: the comp's asset for a comp, else the stream's id.
     fn the_stream_as_its_caller_named_it(&self) -> String {
         self.comp
-            .map_or_else(|| self.stream_id.clone(), |comp| comp.to_string())
+            .map_or_else(|| self.project_id.clone(), |comp| comp.to_string())
     }
 
     /// The running graph, rendered as `graph` renders it, read once.
@@ -263,7 +263,7 @@ impl TheRunningGraphLinksAreCheckedOn {
                     refused_node: Some(held.node.clone()),
                     ..RefusalCodeAndPlace::coded(ControlOperationRefusalCode::NodeNotFound)
                 },
-                format!("stream `{}` holds no node {node}", self.stream_id),
+                format!("project `{}` holds no node {node}", self.project_id),
             ));
         };
         let port_not_found = || {
@@ -338,7 +338,7 @@ impl TheRunningGraphLinksAreCheckedOn {
             Err(not_read) => return Ok(refused_on_the_running_stream(None, not_read.into())),
         };
         let at_its_own_level = WhereAnOperationEdits {
-            stream_id: &self.the_stream_as_its_caller_named_it(),
+            project_id: &self.the_stream_as_its_caller_named_it(),
             level: &[],
             level_holds_both_link_ends: the_level_holds_both_ends_by_uuid(
                 &level_as_drawn,
@@ -423,7 +423,7 @@ impl TheRunningGraphLinksAreCheckedOn {
                 )
             };
         let judged = {
-            let (stream_asset, stream_id) = (self.stream_asset, self.stream_id.clone());
+            let (stream_asset, project_id) = (self.stream_asset, self.project_id.clone());
             let project_directory = self.project_directory.clone();
             let stream_operations = Arc::clone(&self.stream_operations);
             let rendered_graph = self.rendered_graph_of_the_stream.clone();
@@ -432,7 +432,7 @@ impl TheRunningGraphLinksAreCheckedOn {
             tokio::task::spawn_blocking(move || {
                 let project_directory = project_directory.ok_or_else(|| {
                     GraphRequestRefusal::from(format!(
-                        "stream `{stream_id}` is of no project, so no placed stream inside it is \
+                        "project `{project_id}` is of no project, so no placed stream inside it is \
                          read from a document"
                     ))
                 })?;
@@ -462,7 +462,7 @@ impl TheRunningGraphLinksAreCheckedOn {
             Err(refusal) => return Ok(Ok(refused_as_connect_refuses(None, refusal))),
         };
         let inside_the_placed_stream = WhereAnOperationEdits {
-            stream_id: &self.the_stream_as_its_caller_named_it(),
+            project_id: &self.the_stream_as_its_caller_named_it(),
             level,
             level_holds_both_link_ends,
         };

@@ -433,7 +433,7 @@ fn a_saved_set_on_a_shader_or_function_node_input_announces_no_graph_change() {
     let counted = Arc::new(Mutex::new(ChangesCounted::default()));
     PUBSUB
         .subscribe(
-            &topics::loaded_stream(stream.loaded_stream_identity()),
+            &topics::loaded_stream(stream.loaded_project_identity()),
             Arc::clone(&counted) as Arc<Mutex<dyn EventListener>>,
         )
         .expect("the stream's topic is subscribed");

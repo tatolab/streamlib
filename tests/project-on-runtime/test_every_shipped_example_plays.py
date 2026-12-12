@@ -248,7 +248,7 @@ def each_view_shows_frames(
     runtime_unit: RuntimeUnitUnderTest,
     private_machine_directories: PrivateMachineDirectories,
     example: str,
-    stream_id: str,
+    project_id: str,
 ) -> None:
     """As Preview does, over one connection that stays open: open a viewer on each port wired into
     a view node, once however many views it feeds, hold them all until each view's port writes
@@ -267,7 +267,7 @@ def each_view_shows_frames(
     async def viewers_held() -> None:
         async with Client(tatolab_mcp) as client:
             graph = each_comp_lifted_into_one_level(
-                answer_of(await client.call_tool("graph", {"comp": stream_id}))
+                answer_of(await client.call_tool("graph", {"comp": project_id}))
             )
             written_before_the_viewers_opened = frames_written_to_each_view(graph)
             viewers = []
@@ -280,7 +280,7 @@ def each_view_shows_frames(
                     *call_operation_tool_call(
                         "open_viewer",
                         {
-                            "project_id": stream_id,
+                            "project_id": project_id,
                             "node_id": wired["node_id"],
                             "port": wired["port"],
                         },
@@ -296,13 +296,13 @@ def each_view_shows_frames(
                 view_input
                 for view_input, written in frames_written_to_each_view(
                     each_comp_lifted_into_one_level(
-                        answer_of(await client.call_tool("graph", {"comp": stream_id}))
+                        answer_of(await client.call_tool("graph", {"comp": project_id}))
                     )
                 ).items()
                 if written <= written_before_the_viewers_opened.get(view_input, 0)
             ]:
                 assert time.monotonic() < deadline, (
-                    f"no frame reached a view of {example}/{stream_id}: {starved}"
+                    f"no frame reached a view of {example}/{project_id}: {starved}"
                 )
                 await asyncio.sleep(POLL_INTERVAL_SECONDS)
             for viewer in viewers:
@@ -348,19 +348,19 @@ def test_the_example_opens_plays_shows_in_each_view_and_stops(
         f"{example} did not play: {json.dumps(opened)}\n{tatolabd.recent_stderr()}"
     )
 
-    for stream_id in states:
+    for project_id in states:
         deadline = time.monotonic() + EVERY_NODE_RUNNING_TIMEOUT_SECONDS
-        while wrong := what_is_wrong_with(local_api.graph(project=stream_id)):
+        while wrong := what_is_wrong_with(local_api.graph(project=project_id)):
             assert time.monotonic() < deadline, (
-                f"{example}/{stream_id} does not run cleanly: {wrong}\n{tatolabd.recent_stderr()}"
+                f"{example}/{project_id} does not run cleanly: {wrong}\n{tatolabd.recent_stderr()}"
             )
             time.sleep(POLL_INTERVAL_SECONDS)
         each_view_shows_frames(
-            runtime_unit, private_machine_directories, example, stream_id
+            runtime_unit, private_machine_directories, example, project_id
         )
-        wrong = what_is_wrong_with(local_api.graph(project=stream_id))
+        wrong = what_is_wrong_with(local_api.graph(project=project_id))
         assert not wrong, (
-            f"{example}/{stream_id} stopped running cleanly while watched: {wrong}\n"
+            f"{example}/{project_id} stopped running cleanly while watched: {wrong}\n"
             f"{tatolabd.recent_stderr()}"
         )
 

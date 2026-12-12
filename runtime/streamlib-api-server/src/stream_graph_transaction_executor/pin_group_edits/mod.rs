@@ -17,7 +17,7 @@ impl StreamGraphTransactionExecutor<'_> {
     pub(super) fn apply_a_pin_group_edit(
         &self,
         request: StreamGraphAction,
-        stream_id: &str,
+        project_id: &str,
         staged: &mut WhatTheTransactionHasStaged<'_>,
     ) -> Result<Vec<OneGraphRequestApplied>, GraphRequestRefusal> {
         let StreamGraphAction::EditPinGroup {
@@ -29,20 +29,20 @@ impl StreamGraphTransactionExecutor<'_> {
         } = request
         else {
             return self
-                .apply_one_request(request, stream_id, staged)
+                .apply_one_request(request, project_id, staged)
                 .map(|applied| vec![applied]);
         };
         let stream_operations = staged
             .streams
-            .get(stream_id)
+            .get(project_id)
             .map(|edits| Arc::clone(&edits.stream_operations))
             .ok_or_else(|| {
-                GraphRequestRefusal::from(format!("stream `{stream_id}` is not loaded"))
+                GraphRequestRefusal::from(format!("project `{project_id}` is not loaded"))
             })?;
         let steps: Vec<StreamGraphAction> = {
             let drawn = self
                 .the_level_a_request_reaches(
-                    stream_id,
+                    project_id,
                     &level,
                     &staged.streams,
                     &staged.staged_graph_of_each_stream_not_running,
@@ -73,13 +73,13 @@ impl StreamGraphTransactionExecutor<'_> {
         };
         let mut applied_by_the_edit = Vec::with_capacity(steps.len());
         for step in steps {
-            match self.apply_one_request(step, stream_id, staged) {
+            match self.apply_one_request(step, project_id, staged) {
                 Ok(applied) => applied_by_the_edit.push(applied),
                 Err(refusal) => {
                     let applied_live = applied_by_the_edit
                         .into_iter()
                         .filter_map(|applied: OneGraphRequestApplied| {
-                            Some((stream_id.to_owned(), applied.applied_live?))
+                            Some((project_id.to_owned(), applied.applied_live?))
                         })
                         .collect();
                     self.reverse_what_was_applied_live(&staged.streams, applied_live);

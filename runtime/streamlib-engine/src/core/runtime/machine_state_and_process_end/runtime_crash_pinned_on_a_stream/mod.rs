@@ -22,12 +22,12 @@ use std::sync::atomic::{AtomicI32, AtomicPtr, Ordering};
 use std::sync::{Once, OnceLock};
 
 use crate::core::runtime::streams_loaded_in_this_runtime::loaded_stream::what_a_panic_said;
-use crate::core::runtime::streams_loaded_in_this_runtime::stream_location_and_id::STREAM_ID_MAXIMUM_LENGTH;
+use crate::core::runtime::streams_loaded_in_this_runtime::stream_location_and_id::PROJECT_ID_MAXIMUM_LENGTH;
 use crate::core::{Error, Result};
 
 /// The longest stream id a thread carries for its crash: every id whole, its
 /// hash included, so a crash count finds the stream by its exact id.
-const LONGEST_STREAM_ID_A_THREAD_CARRIES_FOR_ITS_CRASH: usize = STREAM_ID_MAXIMUM_LENGTH;
+const LONGEST_PROJECT_ID_A_THREAD_CARRIES_FOR_ITS_CRASH: usize = PROJECT_ID_MAXIMUM_LENGTH;
 
 /// The longest line one crash appends to the run-in-progress record.
 const LONGEST_RUN_IN_PROGRESS_RECORD_LINE: usize = 512;
@@ -60,35 +60,35 @@ const RUN_IN_PROGRESS_RECORD_BEING_BEGUN: libc::c_int = -2;
 /// handler can read it without allocating or locking.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct StreamThisThreadWorksFor {
-    stream_id_bytes: [u8; LONGEST_STREAM_ID_A_THREAD_CARRIES_FOR_ITS_CRASH],
-    stream_id_length: u8,
+    project_id_bytes: [u8; LONGEST_PROJECT_ID_A_THREAD_CARRIES_FOR_ITS_CRASH],
+    project_id_length: u8,
 }
 
 impl StreamThisThreadWorksFor {
     /// No stream: a thread a crash on implicates none.
     pub(crate) const NONE: Self = Self {
-        stream_id_bytes: [0; LONGEST_STREAM_ID_A_THREAD_CARRIES_FOR_ITS_CRASH],
-        stream_id_length: 0,
+        project_id_bytes: [0; LONGEST_PROJECT_ID_A_THREAD_CARRIES_FOR_ITS_CRASH],
+        project_id_length: 0,
     };
 
-    /// The stream `stream_id` names, cut at the longest id a thread
+    /// The stream `project_id` names, cut at the longest id a thread
     /// carries.
-    pub(crate) fn of_the_stream_id(stream_id: &str) -> Self {
+    pub(crate) fn of_the_project_id(project_id: &str) -> Self {
         let mut stream = Self::NONE;
-        let carried = stream_id
+        let carried = project_id
             .len()
-            .min(LONGEST_STREAM_ID_A_THREAD_CARRIES_FOR_ITS_CRASH);
-        stream.stream_id_bytes[..carried].copy_from_slice(&stream_id.as_bytes()[..carried]);
-        stream.stream_id_length = carried as u8;
+            .min(LONGEST_PROJECT_ID_A_THREAD_CARRIES_FOR_ITS_CRASH);
+        stream.project_id_bytes[..carried].copy_from_slice(&project_id.as_bytes()[..carried]);
+        stream.project_id_length = carried as u8;
         stream
     }
 
-    fn stream_id_bytes(&self) -> &[u8] {
-        &self.stream_id_bytes[..usize::from(self.stream_id_length)]
+    fn project_id_bytes(&self) -> &[u8] {
+        &self.project_id_bytes[..usize::from(self.project_id_length)]
     }
 
     fn is_none(&self) -> bool {
-        self.stream_id_length == 0
+        self.project_id_length == 0
     }
 }
 
@@ -384,17 +384,17 @@ impl CrashOfThePreviousRuntimeRun {
     fn read_from(record_bytes: &[u8]) -> Self {
         let mut crash = Self::default();
         for line in String::from_utf8_lossy(record_bytes).lines() {
-            let Some((stream_id, cause)) = line.split_once('\t') else {
+            let Some((project_id, cause)) = line.split_once('\t') else {
                 continue;
             };
-            if stream_id.is_empty() {
+            if project_id.is_empty() {
                 crash
                     .causes_on_threads_no_stream_owns
                     .push(cause.to_string());
             } else {
                 crash
                     .causes_by_implicated_stream
-                    .entry(stream_id.to_string())
+                    .entry(project_id.to_string())
                     .or_insert_with(|| cause.to_string());
             }
         }
@@ -408,12 +408,12 @@ impl CrashOfThePreviousRuntimeRun {
     }
 }
 
-/// Append a line pinning the runtime's crash on each of `stream_ids`.
-pub(crate) fn pin_the_runtimes_crash_on_each_stream(stream_ids: &[String], cause: &str) {
+/// Append a line pinning the runtime's crash on each of `project_ids`.
+pub(crate) fn pin_the_runtimes_crash_on_each_stream(project_ids: &[String], cause: &str) {
     let cause = a_cause_fit_for_one_record_line(cause);
-    for stream_id in stream_ids {
+    for project_id in project_ids {
         append_a_crash_line(
-            StreamThisThreadWorksFor::of_the_stream_id(stream_id).stream_id_bytes(),
+            StreamThisThreadWorksFor::of_the_project_id(project_id).project_id_bytes(),
             &[cause.as_bytes()],
         );
     }
@@ -454,7 +454,7 @@ pub fn pin_the_runtimes_crash_on_the_panic_that_escaped_the_main_thread(
     let cause = a_cause_fit_for_one_record_line(&format!(
         "a panic that escaped the main thread: {what_it_said}{location}"
     ));
-    append_a_crash_line(stream.stream_id_bytes(), &[cause.as_bytes()]);
+    append_a_crash_line(stream.project_id_bytes(), &[cause.as_bytes()]);
 }
 
 /// Remove the run-in-progress record as the owner ends the process at once —
@@ -513,14 +513,14 @@ fn a_cause_fit_for_one_record_line(cause: &str) -> String {
 
 /// Append `<stream>\t<cause parts>\n` to the run-in-progress record, cut to
 /// fit one line. Async-signal-safe: no allocation, no lock, one `write`.
-fn append_a_crash_line(stream_id: &[u8], cause_parts: &[&[u8]]) {
+fn append_a_crash_line(project_id: &[u8], cause_parts: &[&[u8]]) {
     let record_file_descriptor = RUN_IN_PROGRESS_RECORD_FILE_DESCRIPTOR.load(Ordering::SeqCst);
     if record_file_descriptor < 0 {
         return;
     }
     let mut line = [0u8; LONGEST_RUN_IN_PROGRESS_RECORD_LINE];
     let mut line_length = 0;
-    for part in [stream_id, b"\t".as_slice()].iter().chain(cause_parts) {
+    for part in [project_id, b"\t".as_slice()].iter().chain(cause_parts) {
         let room_before_the_line_break = LONGEST_RUN_IN_PROGRESS_RECORD_LINE - 1 - line_length;
         let copied = part.len().min(room_before_the_line_break);
         line[line_length..line_length + copied].copy_from_slice(&part[..copied]);
@@ -604,7 +604,7 @@ extern "C" fn pin_the_crash_on_the_threads_stream_then_hand_the_signal_on(
         b""
     };
     append_a_crash_line(
-        stream.stream_id_bytes(),
+        stream.project_id_bytes(),
         &[signal_name.as_bytes(), while_a_panic_unwound],
     );
     hand_the_signal_on(signal, signal_information, signal_context);

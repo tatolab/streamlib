@@ -31,7 +31,7 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
     ) -> String {
         project.write_the_graph_document(the_graph_of_a_stream_named(stream_name));
         let mut record = StreamRecord::of_a_running_stream(
-            project.stream_id_of(stream_name),
+            project.project_id_of(stream_name),
             project.the_location_of_the_project(),
             &project.stream_environment(),
         );
@@ -39,7 +39,7 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
         self.stream_records()
             .write(&record)
             .expect("the record is written");
-        record.stream_id
+        record.project_id
     }
 }
 
@@ -494,7 +494,7 @@ async fn undoing_a_stream_tool_brings_the_loaded_streams_back_in_line() {
             )
         }
     };
-    let listed_stream_ids_and_names = || async {
+    let listed_project_ids_and_names = || async {
         let listed = call("list_open_projects", json!({})).await.unwrap();
         listed["projects"]
             .as_array()
@@ -522,7 +522,7 @@ async fn undoing_a_stream_tool_brings_the_loaded_streams_back_in_line() {
     .unwrap();
     undo().await.expect("the display name change undoes");
     assert_eq!(
-        listed_stream_ids_and_names().await,
+        listed_project_ids_and_names().await,
         vec![(live.clone(), TEST_PROJECT_NAME.to_owned())]
     );
 
@@ -558,7 +558,7 @@ async fn undoing_a_stream_tool_brings_the_loaded_streams_back_in_line() {
     }
     assert_eq!(engine.the_comps_the_running_project_places(&live), ["live"]);
     assert_eq!(
-        listed_stream_ids_and_names().await,
+        listed_project_ids_and_names().await,
         vec![(live, TEST_PROJECT_NAME.to_owned())]
     );
 }
@@ -627,11 +627,11 @@ async fn a_record_an_earlier_runtime_wrote_is_listed_failed_until_it_is_removed(
 /// A record an earlier runtime wrote, under the id a stream of `project_directory` computes to.
 fn write_a_record_an_earlier_runtime_wrote(
     engine: &AnEngineRecordingItsStreamsInATemporaryStateDirectory,
-    stream_id: &str,
+    project_id: &str,
     project_directory: &Path,
 ) {
     std::fs::write(
-        engine.streams_directory.join(format!("{stream_id}.json")),
+        engine.streams_directory.join(format!("{project_id}.json")),
         json!({
             "schema_version": 2,
             "stream_name": "main",
@@ -652,8 +652,8 @@ fn write_a_record_an_earlier_runtime_wrote(
 async fn a_run_of_a_project_an_earlier_runtime_recorded_replaces_that_record() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = ProjectWithGraphDocuments::holding(the_graph_of_main_with_a_node_uuid());
-    let main_stream_id = project.stream_id_of("main");
-    write_a_record_an_earlier_runtime_wrote(&engine, &main_stream_id, project.path());
+    let main_project_id = project.project_id_of("main");
+    write_a_record_an_earlier_runtime_wrote(&engine, &main_project_id, project.path());
 
     let run = the_run_of_the_project_once_finished(
         &engine.operations_on_the_loaded_streams(),
@@ -663,8 +663,9 @@ async fn a_run_of_a_project_an_earlier_runtime_recorded_replaces_that_record() {
 
     assert_eq!(run["state"], "done", "{run}");
     let ran = the_one_stream_of(&run);
-    assert_eq!(ran["project_id"], main_stream_id.as_str(), "{run}");
-    let listing = the_listing_of(&engine.operations_on_the_loaded_streams(), &main_stream_id).await;
+    assert_eq!(ran["project_id"], main_project_id.as_str(), "{run}");
+    let listing =
+        the_listing_of(&engine.operations_on_the_loaded_streams(), &main_project_id).await;
     assert_ne!(ran["state"], "failed", "{run} {listing}");
     assert_eq!(listing["failed_because"], Value::Null, "{listing}");
     assert_eq!(
@@ -680,10 +681,10 @@ async fn a_run_of_a_project_an_earlier_runtime_recorded_replaces_that_record() {
 async fn a_record_an_earlier_runtime_wrote_from_another_directory_still_holds_its_id() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("main"));
-    let main_stream_id = project.stream_id_of("main");
+    let main_project_id = project.project_id_of("main");
     write_a_record_an_earlier_runtime_wrote(
         &engine,
-        &main_stream_id,
+        &main_project_id,
         Path::new("/home/someone/elsewhere"),
     );
 
@@ -743,7 +744,7 @@ async fn a_run_whose_comp_does_not_load_runs_the_project_naming_the_comp_left_ou
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
     project.write_an_unloadable_graph_document("camera");
-    let project_id = project.stream_id_of("camera");
+    let project_id = project.project_id_of("camera");
 
     let run = the_run_of_the_project_once_finished(
         &engine.operations_on_the_loaded_streams(),

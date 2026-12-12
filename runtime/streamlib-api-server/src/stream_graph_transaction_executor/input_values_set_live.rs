@@ -17,14 +17,14 @@ use super::*;
 /// The values a live transaction sets on one stream: the stream, and each value with the index
 /// of the action setting it.
 struct InputValuesALiveTransactionSets {
-    stream_id: String,
+    project_id: String,
     sets: Vec<InputValueToSetLive>,
     request_index_of_each_set: Vec<usize>,
 }
 
 impl StreamGraphTransactionExecutor<'_> {
     /// Refuse `requests`, a `live` transaction whose actions name the loaded streams
-    /// `stream_id_of_each_request`, when two of its value sets name one input of one node, at
+    /// `project_id_of_each_request`, when two of its value sets name one input of one node, at
     /// the second, whatever else it holds and whichever path applies it: the second value would
     /// replace the first before the node is handed either, so the first would never be
     /// published. Sets of two members of one bundle input replace neither, so each is taken. A
@@ -38,9 +38,9 @@ impl StreamGraphTransactionExecutor<'_> {
     pub(super) fn refuse_an_input_set_twice_in_a_live_transaction(
         &self,
         requests: &[StreamGraphAction],
-        stream_id_of_each_request: &[String],
+        project_id_of_each_request: &[String],
     ) -> Result<(), GraphTransactionRefusal> {
-        let sets = the_value_set_of_each_request(requests, stream_id_of_each_request);
+        let sets = the_value_set_of_each_request(requests, project_id_of_each_request);
         let mut sets_on_each_node: HashMap<&NodeAValueSetNames, usize> = HashMap::new();
         for set in &sets {
             *sets_on_each_node.entry(&set.node).or_default() += 1;
@@ -64,12 +64,12 @@ impl StreamGraphTransactionExecutor<'_> {
                     the_type_an_earlier_add_gives(
                         &set.node,
                         requests.get(..set.index).unwrap_or_default(),
-                        stream_id_of_each_request,
+                        project_id_of_each_request,
                     )
                 });
             let ports_of_its_type = node_type.and_then(|node_type| {
                 self.operations_on_the_loaded_streams
-                    .runtime_operations_of_the_stream_a_call_names(&set.node.stream_id)
+                    .runtime_operations_of_the_stream_a_call_names(&set.node.project_id)
                     .ok()?
                     .the_ports_a_node_type_declares(&node_type)
             });
@@ -112,18 +112,18 @@ impl StreamGraphTransactionExecutor<'_> {
     ) -> Option<StreamGraphDocumentNode> {
         let node_uuid = Uuid::parse_str(&node.node).ok()?;
         let render = render_of_each_stream
-            .entry(node.stream_id.clone())
-            .or_insert_with(|| self.the_graph_a_stream_runs(&node.stream_id))
+            .entry(node.project_id.clone())
+            .or_insert_with(|| self.the_graph_a_stream_runs(&node.project_id))
             .as_ref()?;
         the_node_at_any_level_of(render, node_uuid)
     }
 
-    /// The graph the loaded stream `stream_id` runs, as `graph` renders it; `None` when it
+    /// The graph the loaded stream `project_id` runs, as `graph` renders it; `None` when it
     /// cannot be rendered.
-    fn the_graph_a_stream_runs(&self, stream_id: &str) -> Option<Value> {
+    fn the_graph_a_stream_runs(&self, project_id: &str) -> Option<Value> {
         let stream_operations = self
             .operations_on_the_loaded_streams
-            .runtime_operations_of_the_stream_a_call_names(stream_id)
+            .runtime_operations_of_the_stream_a_call_names(project_id)
             .ok()?;
         self.async_runtime
             .block_on(stream_operations.to_json_async())
@@ -131,26 +131,26 @@ impl StreamGraphTransactionExecutor<'_> {
     }
 
     /// Apply `requests`, a `live` transaction whose actions name the loaded streams
-    /// `stream_id_of_each_request`, when each is a value set at the stream's own level on one
+    /// `project_id_of_each_request`, when each is a value set at the stream's own level on one
     /// stream, on an input its node reads each run: every value set live apart from the graph,
     /// whole or not at all. `None` when one action is anything else, so the transaction takes
     /// the staged path.
     pub(super) fn apply_input_values_set_live_apart_from_the_graph(
         &self,
         requests: &[StreamGraphAction],
-        stream_id_of_each_request: &[String],
+        project_id_of_each_request: &[String],
     ) -> Result<Option<GraphTransactionToolResult>, GraphTransactionRefusal> {
         let Some(InputValuesALiveTransactionSets {
-            stream_id,
+            project_id,
             sets,
             request_index_of_each_set,
-        }) = the_input_values_a_transaction_sets_live(requests, stream_id_of_each_request)
+        }) = the_input_values_a_transaction_sets_live(requests, project_id_of_each_request)
         else {
             return Ok(None);
         };
         let stream_operations = self
             .operations_on_the_loaded_streams
-            .runtime_operations_of_the_stream_a_call_names(&stream_id)
+            .runtime_operations_of_the_stream_a_call_names(&project_id)
             .map_err(GraphTransactionRefusal::of_the_whole_transaction)?;
         let refusal_of_the_set = |set_index: usize, refusal: GraphRequestRefusal| {
             let request_index = request_index_of_each_set
@@ -210,7 +210,7 @@ impl StreamGraphTransactionExecutor<'_> {
                 && let Some((from_node, from_output)) = linked_from
             {
                 overridden_by_links.push(GraphTransactionInputOverriddenByALink {
-                    project_id: stream_id.clone(),
+                    project_id: project_id.clone(),
                     node: set.node.to_string(),
                     input: input.clone(),
                     from_node: from_node.to_string(),
@@ -218,7 +218,7 @@ impl StreamGraphTransactionExecutor<'_> {
                 });
             }
             operations_answered.push((
-                stream_id.clone(),
+                project_id.clone(),
                 StreamGraphOperation::SetNodeInputValue {
                     node: set.node,
                     from: the_value_a_live_set_replaced(
@@ -236,7 +236,7 @@ impl StreamGraphTransactionExecutor<'_> {
             GraphEditMode::Live,
             None,
             None,
-            &|asked| (asked == stream_id).then(|| Arc::clone(&stream_operations)),
+            &|asked| (asked == project_id).then(|| Arc::clone(&stream_operations)),
             operations_answered,
             WhatAnAnswerNamesBesideItsOperations {
                 what_the_answer_names_of_each_added_node: &HashMap::new(),
@@ -274,13 +274,13 @@ fn the_value_a_live_set_replaced(
 /// otherwise.
 fn the_input_values_a_transaction_sets_live(
     requests: &[StreamGraphAction],
-    stream_id_of_each_request: &[String],
+    project_id_of_each_request: &[String],
 ) -> Option<InputValuesALiveTransactionSets> {
-    let stream_id = stream_id_of_each_request.first()?;
+    let project_id = project_id_of_each_request.first()?;
     let mut sets = Vec::with_capacity(requests.len());
     let mut request_index_of_each_set = Vec::with_capacity(requests.len());
-    for (request_index, (request, request_stream_id)) in
-        requests.iter().zip(stream_id_of_each_request).enumerate()
+    for (request_index, (request, request_project_id)) in
+        requests.iter().zip(project_id_of_each_request).enumerate()
     {
         // A node inside a placement runs under the UUID it is drawn under, the one it is named
         // by, so a set at any level is made on it alike.
@@ -294,7 +294,7 @@ fn the_input_values_a_transaction_sets_live(
             } => (node, input, member.clone(), value),
             _ => return None,
         };
-        if request_stream_id != stream_id {
+        if request_project_id != project_id {
             return None;
         }
         sets.push(InputValueToSetLive {
@@ -306,17 +306,17 @@ fn the_input_values_a_transaction_sets_live(
         request_index_of_each_set.push(request_index);
     }
     Some(InputValuesALiveTransactionSets {
-        stream_id: stream_id.clone(),
+        project_id: project_id.clone(),
         sets,
         request_index_of_each_set,
     })
 }
 
-/// A node, as a value set of a transaction names it: on the loaded stream `stream_id`, at
+/// A node, as a value set of a transaction names it: on the loaded stream `project_id`, at
 /// `level`, by `node`, its UUID as the runtime writes one or an `as`.
 #[derive(PartialEq, Eq, Hash)]
 struct NodeAValueSetNames {
-    stream_id: String,
+    project_id: String,
     level: Vec<Uuid>,
     node: String,
 }
@@ -335,13 +335,13 @@ struct ValueSetOfATransaction<'request> {
 /// Each `set_node_input_value` of `requests`, in order.
 fn the_value_set_of_each_request<'request>(
     requests: &'request [StreamGraphAction],
-    stream_id_of_each_request: &[String],
+    project_id_of_each_request: &[String],
 ) -> Vec<ValueSetOfATransaction<'request>> {
     requests
         .iter()
-        .zip(stream_id_of_each_request)
+        .zip(project_id_of_each_request)
         .enumerate()
-        .filter_map(|(index, (request, stream_id))| {
+        .filter_map(|(index, (request, project_id))| {
             let (level, node, input, member) = match request {
                 StreamGraphAction::SetNodeInputValue {
                     level,
@@ -356,7 +356,7 @@ fn the_value_set_of_each_request<'request>(
                 index,
                 request,
                 node: NodeAValueSetNames {
-                    stream_id: stream_id.clone(),
+                    project_id: project_id.clone(),
                     level: level.clone(),
                     node: Uuid::parse_str(node)
                         .map_or_else(|_| node.clone(), |node_uuid| node_uuid.to_string()),
@@ -369,23 +369,23 @@ fn the_value_set_of_each_request<'request>(
 }
 
 /// The type an `add_node` among `earlier_requests`, each on the loaded stream of
-/// `stream_id_of_each_request` at its index, gives the node `node` names by its `as`, on its
+/// `project_id_of_each_request` at its index, gives the node `node` names by its `as`, on its
 /// stream and level; `None` when none does.
 fn the_type_an_earlier_add_gives(
     node: &NodeAValueSetNames,
     earlier_requests: &[StreamGraphAction],
-    stream_id_of_each_request: &[String],
+    project_id_of_each_request: &[String],
 ) -> Option<String> {
     earlier_requests
         .iter()
-        .zip(stream_id_of_each_request)
-        .find_map(|(request, stream_id)| match request {
+        .zip(project_id_of_each_request)
+        .find_map(|(request, project_id)| match request {
             StreamGraphAction::AddNode {
                 level,
                 node_type,
                 label: Some(label),
                 ..
-            } if *stream_id == node.stream_id && *level == node.level && *label == node.node => {
+            } if *project_id == node.project_id && *level == node.level && *label == node.node => {
                 Some(node_type.clone())
             }
             _ => None,

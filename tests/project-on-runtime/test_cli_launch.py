@@ -32,7 +32,7 @@ from cli_launch_projects import (
     NODE_READY_TIMEOUT_SECONDS,
     load_the_projects_stream,
     project_files_with_helper_placed_nodes,
-    stream_id_of_the_project,
+    project_id_of_the_project,
     the_stream_stopped_log_line,
 )
 from conftest import (
@@ -44,7 +44,7 @@ from runtime_process_under_test import ENGINE_STARTED_LOG_LINE
 from stream_runs_on_tatolabd import (
     GRAPH_DOCUMENTS_DIRECTORY_NAME,
     graph_document_path_of,
-    stream_id_of_the_stream_in,
+    project_id_of_the_stream_in,
     write_a_graph_document,
     write_the_graph_documents_the_stream_py_compiles_to,
     write_the_project_file_unless_there,
@@ -99,22 +99,22 @@ def test_a_loaded_stream_runs_on_past_the_verb_that_loaded_it_until_tatolab_clos
     them is a defect in the load path itself.
     """
     app_directory = make_tatolab_project({"stream.py": STREAM_WITH_ONE_TEST_PATTERN_SOURCE})
-    stream_id = stream_id_of_the_project(app_directory)
+    project_id = project_id_of_the_project(app_directory)
     tatolabd = start_tatolabd()
 
     stream_run = load_the_projects_stream(tatolabd, app_directory, verb)
     loaded = stream_run.await_loaded(timeout=NODE_READY_TIMEOUT_SECONDS)
     local_api = tatolabd.local_api_client()
-    running_graph = local_api.await_every_node_running(project=stream_id)
+    running_graph = local_api.await_every_node_running(project=project_id)
     listed_streams = local_api.list_open_projects()
 
     project_file = write_the_project_file_unless_there(app_directory)
-    assert loaded["stream_id"] == stream_id
+    assert loaded["project_id"] == project_id
     assert loaded["display_name"] == project_file["name"]
     assert loaded["project"] == project_file["project"]
     assert Path(loaded["project_directory"]) == app_directory.resolve()
     listed_running = {
-        "project_id": stream_id,
+        "project_id": project_id,
         "display_name": project_file["name"],
         "location": {
             "project_directory": str(app_directory.resolve()),
@@ -130,7 +130,7 @@ def test_a_loaded_stream_runs_on_past_the_verb_that_loaded_it_until_tatolab_clos
         "time_held": False,
     }
     assert listed_streams == [listed_running]
-    assert running_graph["project_id"] == stream_id
+    assert running_graph["project_id"] == project_id
     assert [node["type"] for node in running_graph["nodes"]].count(TEST_PATTERN_SOURCE_NODE_TYPE) == 1, (
         running_graph["nodes"]
     )
@@ -144,11 +144,11 @@ def test_a_loaded_stream_runs_on_past_the_verb_that_loaded_it_until_tatolab_clos
     assert local_api.list_open_projects() == [listed_running], (
         f"the stream runs on once `tatolab {verb}` has ended"
     )
-    assert the_stream_stopped_log_line(stream_id) not in tatolabd.stderr_text
+    assert the_stream_stopped_log_line(project_id) not in tatolabd.stderr_text
 
     assert stream_run.close_the_project(timeout=CLEAN_EXIT_TIMEOUT_SECONDS) == 0
     tatolabd.await_stderr_containing(
-        the_stream_stopped_log_line(stream_id), timeout=CLEAN_EXIT_TIMEOUT_SECONDS
+        the_stream_stopped_log_line(project_id), timeout=CLEAN_EXIT_TIMEOUT_SECONDS
     )
     listed_closed = {
         **listed_running,
@@ -327,9 +327,9 @@ def test_the_runtime_listens_on_tcp_at_its_loopback_http_alone(
 
     stream_run = load_the_projects_stream(tatolabd, app_directory)
     stream_run.await_loaded(timeout=NODE_READY_TIMEOUT_SECONDS)
-    stream_id = stream_id_of_the_project(app_directory)
-    graph = tatolabd.local_api_client().graph(stream_id)
-    assert graph["project_id"] == stream_id
+    project_id = project_id_of_the_project(app_directory)
+    graph = tatolabd.local_api_client().graph(project_id)
+    assert graph["project_id"] == project_id
 
     assert_the_tcp_listener_scan_sees_the_listeners_this_process_holds()
     assert_the_scan_sees_the_unix_socket_listener_held_by(
@@ -366,7 +366,7 @@ def test_every_observation_verb_reaches_a_loaded_stream_through_the_local_api_so
     stream_run = load_the_projects_stream(tatolabd, app_directory)
     stream_run.await_loaded(timeout=NODE_READY_TIMEOUT_SECONDS)
 
-    stream_id = stream_id_of_the_project(app_directory)
+    project_id = project_id_of_the_project(app_directory)
     listed = succeeded(run_tatolab_observation_verb("projects"))
     assert listed.splitlines()[0].split() == [
         "ID",
@@ -377,14 +377,14 @@ def test_every_observation_verb_reaches_a_loaded_stream_through_the_local_api_so
         "ASSET",
     ], listed
     assert re.search(
-        rf"^{re.escape(stream_id)}\s+main\s+running\s+2\s+", listed, re.MULTILINE
+        rf"^{re.escape(project_id)}\s+main\s+running\s+2\s+", listed, re.MULTILINE
     ), listed
 
     bags_the_source_wrote = 0
     deadline = time.monotonic() + FIRST_BAG_WRITTEN_TIMEOUT_SECONDS
     while bags_the_source_wrote == 0 and time.monotonic() < deadline:
         graph = json.loads(
-            succeeded(run_tatolab_observation_verb("graph", "--project", stream_id))
+            succeeded(run_tatolab_observation_verb("graph", "--project", project_id))
         )
         [source_node] = [
             graph_node
@@ -397,7 +397,7 @@ def test_every_observation_verb_reaches_a_loaded_stream_through_the_local_api_so
         time.sleep(0.1)
     assert bags_the_source_wrote > 0, f"the source wrote nothing on `video`: {source_node}"
 
-    succeeded(run_tatolab_observation_verb("logs", "--project", stream_id))
+    succeeded(run_tatolab_observation_verb("logs", "--project", project_id))
 
     assert stream_run.close_the_project(timeout=CLEAN_EXIT_TIMEOUT_SECONDS) == 0
 
@@ -466,7 +466,7 @@ def test_a_native_block_added_without_config_reaches_a_running_graph(
     stream_run = load_the_projects_stream(tatolabd, app_directory)
     stream_run.await_loaded(timeout=NODE_READY_TIMEOUT_SECONDS)
     running_graph = tatolabd.local_api_client().await_every_node_running(
-        project=stream_id_of_the_project(app_directory)
+        project=project_id_of_the_project(app_directory)
     )
     assert [node["type"] for node in running_graph["nodes"]].count(TEST_PATTERN_SOURCE_NODE_TYPE) == 1
 
@@ -504,16 +504,16 @@ def test_a_bad_config_is_reported_without_a_launcher_traceback(
 
     failed_stream = stream_run.failed_stream(timeout=NODE_READY_TIMEOUT_SECONDS)
     assert failed_stream is not None, f"the load must record the stream failed: {stream_run.stdout_text}"
-    failed_stream_id, failed_because = failed_stream
+    failed_project_id, failed_because = failed_stream
     assert "Traceback (most recent call last)" not in failed_because, (
         f"an engine-side failure must not arrive as a launcher traceback; it was:\n{failed_because}"
     )
-    assert failed_stream_id == stream_id_of_the_project(app_directory)
+    assert failed_project_id == project_id_of_the_project(app_directory)
     assert "`tatolab.sdk:TensorToAudio`" in failed_because, failed_because
     assert "`widht`" in failed_because, failed_because
     assert ENGINE_STARTED_LOG_LINE not in tatolabd.stderr_text
     [listed] = tatolabd.local_api_client().list_open_projects()
-    assert (listed["project_id"], listed["state"]) == (failed_stream_id, "failed"), listed
+    assert (listed["project_id"], listed["state"]) == (failed_project_id, "failed"), listed
 
 
 STREAM_PY_WITH_TWO_STREAMS = (
@@ -588,7 +588,7 @@ def test_a_projects_log_holds_every_stream_and_its_failed_syncs_uv_lines_read_by
     every_record = client.call_tool("logs", {"project_directory": project_directory})["records"]
     assert {record.get("project_id") for record in every_record} >= running_ids, every_record
 
-    camera_id = stream_id_of_the_stream_in(app_directory, "camera")
+    camera_id = project_id_of_the_stream_in(app_directory, "camera")
     camera_records_while_loaded = client.call_tool(
         "logs", {"project_directory": project_directory, "project_id": camera_id}
     )["records"]
@@ -617,17 +617,17 @@ def test_a_run_takes_in_every_graph_document_and_forgets_a_stream_whose_document
     write_a_graph_document(app_directory, "broken", '{"nodes": "not a list"}')
     tatolabd = start_tatolabd()
 
-    def stream_id_of(stream_name: str) -> str:
-        return stream_id_of_the_stream_in(app_directory, stream_name)
+    def project_id_of(stream_name: str) -> str:
+        return project_id_of_the_stream_in(app_directory, stream_name)
 
     stream_run = load_the_projects_stream(tatolabd, app_directory)
 
     ended_open = stream_run.action_once_ended(timeout=NODE_READY_TIMEOUT_SECONDS)
     assert ended_open["state"] == "done", ended_open
     assert {stream["project_id"]: stream["state"] for stream in ended_open["projects"]} == {
-        stream_id_of("camera"): "running",
-        stream_id_of("preview"): "running",
-        stream_id_of("broken"): "failed",
+        project_id_of("camera"): "running",
+        project_id_of("preview"): "running",
+        project_id_of("broken"): "failed",
     }, ended_open
     assert stream_run.stdout_text == (
         f"{ended_open['action']} queued: open of {app_directory.resolve()}\n"
@@ -635,7 +635,7 @@ def test_a_run_takes_in_every_graph_document_and_forgets_a_stream_whose_document
     ), stream_run.stdout_text
     failed_stream = stream_run.failed_stream()
     assert failed_stream is not None, ended_open
-    assert failed_stream[0] == stream_id_of("broken"), failed_stream
+    assert failed_stream[0] == project_id_of("broken"), failed_stream
     assert "`comps/broken.comp.json` does not load" in failed_stream[1], failed_stream[1]
 
     graph_document_path_of(app_directory, "preview").unlink()
@@ -647,7 +647,7 @@ def test_a_run_takes_in_every_graph_document_and_forgets_a_stream_whose_document
         for listed in tatolabd.local_api_client().list_open_projects()
     }
     assert states == {
-        stream_id_of("camera"): "running",
-        stream_id_of("broken"): "failed",
+        project_id_of("camera"): "running",
+        project_id_of("broken"): "failed",
     }, states
     assert (app_directory / GRAPH_DOCUMENTS_DIRECTORY_NAME / "camera.comp.json").is_file()

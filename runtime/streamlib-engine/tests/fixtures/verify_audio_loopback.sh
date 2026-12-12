@@ -249,8 +249,8 @@ if ! start_the_fixture_project "$PROJECT_DIR" "$STREAM_RUN_LOG"; then
     tail -40 "$NODE_LOG" >&2
     exit 1
 fi
-STREAM_ID="$FIXTURE_PROJECT_STREAM_ID"
-echo "the loopback stream runs as $STREAM_ID" >&2
+PROJECT_ID="$FIXTURE_PROJECT_ID"
+echo "the loopback stream runs as $PROJECT_ID" >&2
 
 # The first line in node.log matching `pattern`, polled for while the stream is
 # loaded: the audio built-ins probe and open their devices in setup, which can
@@ -263,7 +263,7 @@ first_node_log_line_matching() {
             printf '%s\n' "$line"
             return 0
         fi
-        the_stream_is_loaded "$STREAM_ID" || return 1
+        the_stream_is_loaded "$PROJECT_ID" || return 1
         sleep 0.5
     done
     return 1
@@ -335,7 +335,7 @@ for _ in $(seq 120); do
     if grep -q "MARKER:WAVEFORM_WRITTEN" "$NODE_LOG"; then
         break
     fi
-    if ! the_stream_is_loaded "$STREAM_ID"; then
+    if ! the_stream_is_loaded "$PROJECT_ID"; then
         echo "ERROR: the loopback stream was unloaded before writing its capture" >&2
         tail -40 "$NODE_LOG" >&2
         exit 1

@@ -322,7 +322,7 @@ def the_link_into(graph: dict, name: str) -> str:
 
 def await_metrics_satisfying(
     local_api: LocalApiClient,
-    stream_id: str,
+    project_id: str,
     name: str,
     satisfied: "Callable[[dict], bool]",
     awaited: str,
@@ -332,7 +332,7 @@ def await_metrics_satisfying(
     deadline = time.monotonic() + DISCARDED_SAMPLES_TIMEOUT_SECONDS
     metrics: dict = {}
     while time.monotonic() < deadline:
-        metrics = node_named(local_api.graph(stream_id), name)[
+        metrics = node_named(local_api.graph(project_id), name)[
             "components"
         ].get("metrics", {})
         if satisfied(metrics):
@@ -364,14 +364,14 @@ def test_a_helper_placed_windowed_consumers_flush_renders_its_discarded_samples_
     )
     tatolabd = start_tatolabd()
     tatolab_run = tatolabd.run_stream(TatolabRunOfAProject(working_directory=app_directory))
-    stream_id = tatolab_run.await_loaded()["stream_id"]
+    project_id = tatolab_run.await_loaded()["project_id"]
     local_api = tatolabd.local_api_client()
     tatolabd.await_stderr_containing(ENGINE_STARTED_LOG_LINE)
-    link_id = the_link_into(local_api.graph(stream_id), "windowed-consumer")
+    link_id = the_link_into(local_api.graph(project_id), "windowed-consumer")
 
     metrics = await_metrics_satisfying(
         local_api,
-        stream_id,
+        project_id,
         "windowed-consumer",
         lambda metrics: metrics.get("discarded_samples_by_link", {}).get(link_id, 0) > 0,
         f"discarded samples on {link_id}",

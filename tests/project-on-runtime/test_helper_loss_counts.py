@@ -175,11 +175,11 @@ class LossCountingStreamRunning:
 
     tatolabd: TatolabdUnderTest
     local_api: LocalApiClient
-    stream_id: str
+    project_id: str
 
     def graph(self) -> "dict[str, Any]":
         """The stream's live graph."""
-        return self.local_api.graph(self.stream_id)
+        return self.local_api.graph(self.project_id)
 
     def metrics_of(self, name: str) -> "dict[str, Any]":
         """What `graph` renders under `name`'s `metrics`, or `{}` for no key."""
@@ -224,10 +224,10 @@ def launch_the_loss_counting_node(
     tatolab_run = tatolabd.run_stream(
         TatolabRunOfAProject(working_directory=project_directory)
     )
-    stream_id = tatolab_run.await_loaded()["stream_id"]
+    project_id = tatolab_run.await_loaded()["project_id"]
     tatolabd.await_stderr_containing(ENGINE_STARTED_LOG_LINE)
     return LossCountingStreamRunning(
-        tatolabd=tatolabd, local_api=tatolabd.local_api_client(), stream_id=stream_id
+        tatolabd=tatolabd, local_api=tatolabd.local_api_client(), project_id=project_id
     )
 
 
@@ -381,7 +381,7 @@ def test_a_killed_helper_is_restarted_and_its_counts_keep_counting_from_where_it
     loss_counting_stream.local_api.call_tool(
         "remove_node",
         {
-            "comp": loss_counting_stream.local_api.the_comp_placed_alone(loss_counting_stream.stream_id),
+            "comp": loss_counting_stream.local_api.the_comp_placed_alone(loss_counting_stream.project_id),
             "node": slow_sink_uuid,
             "mode": "live",
         },

@@ -68,7 +68,7 @@ async fn tools_call_add_node_applies_the_node_live_and_answers_its_new_uuid_and_
     );
     assert_eq!(
         stated["added_nodes"],
-        json!([{ "project_id": STUB_STREAM_ID, "node": node.id.to_string(), "name": "gray" }]),
+        json!([{ "project_id": STUB_PROJECT_ID, "node": node.id.to_string(), "name": "gray" }]),
         "the answer is the UUID the runtime made and the name the engine cast"
     );
 }
@@ -265,7 +265,7 @@ async fn tools_call_connect_and_disconnect_name_each_end_by_its_nodes_uuid() {
     assert_eq!(
         connected["connected_links"],
         json!([{
-            "project_id": STUB_STREAM_ID,
+            "project_id": STUB_PROJECT_ID,
             "source": { "node": STUB_CAMERA_NODE_UUID, "port": "video" },
             "target": { "node": STUB_EFFECT_NODE_UUID, "port": "mask" },
         }]),

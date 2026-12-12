@@ -222,12 +222,12 @@ fn refuse_a_link_closing_a_cycle_of_function_nodes(
             {
                 continue;
             }
-            let downstream_id = downstream_link.to_port().node_run_id();
-            if runs_inside_the_read_of_each_node_it_feeds(graph, downstream_id)
-                && !is_a_previous_value_node(graph, downstream_id)
+            let downproject_id = downstream_link.to_port().node_run_id();
+            if runs_inside_the_read_of_each_node_it_feeds(graph, downproject_id)
+                && !is_a_previous_value_node(graph, downproject_id)
             {
                 let mut longer_path = path.clone();
-                longer_path.push(downstream_id.clone());
+                longer_path.push(downproject_id.clone());
                 paths_to_follow.push(longer_path);
             }
         }

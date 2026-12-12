@@ -83,7 +83,7 @@ impl NodeInterpreterSpawnHost {
     pub(crate) fn build_helper_process_command(
         &self,
         runtime_id: &str,
-        stream_id: &str,
+        project_id: &str,
         iceoryx2_domain_root: &Path,
         surface_share_channel: Option<SurfaceShareChannelNamedToTheHelperProcess<'_>>,
         runtime_vulkan_device_uuid: Option<[u8; 16]>,
@@ -119,7 +119,7 @@ impl NodeInterpreterSpawnHost {
                 NODE_INTERPRETER_NODE_NAME_ENVIRONMENT_VARIABLE,
                 &self.node_display_name,
             )
-            .env(NODE_INTERPRETER_PROJECT_ID_ENVIRONMENT_VARIABLE, stream_id)
+            .env(NODE_INTERPRETER_PROJECT_ID_ENVIRONMENT_VARIABLE, project_id)
             .env(
                 NODE_INTERPRETER_PROJECT_DIRECTORY_ENVIRONMENT_VARIABLE,
                 &self.stream_environment.project_directory,
@@ -358,7 +358,7 @@ impl NodeInterpreterSpawnHost {
         let iceoryx2_domain_root = ctx.runtime_directory().iceoryx2_domain_root();
         let mut command = self.build_helper_process_command(
             &ctx.runtime_id(),
-            ctx.stream_id(),
+            ctx.project_id(),
             &iceoryx2_domain_root,
             surface_share_channel,
             runtime_vulkan_device_uuid,
@@ -431,7 +431,7 @@ impl NodeInterpreterSpawnHost {
                 shared_native_service_leases: Arc::new(
                     SharedNativeServiceLeasesOfOneHelper::for_a_helper_of_the_stream(
                         Arc::clone(ctx.host_base().shared_native_services()),
-                        ctx.stream_id().to_string(),
+                        ctx.project_id().to_string(),
                     ),
                 ),
                 store_of_the_node: Some(ctx.host_base().store_of_this_node_opened_on_first_use()),

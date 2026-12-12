@@ -167,7 +167,7 @@ TOML
 # `<folder>-<function>-<hash>`: the folder and function names cast as the
 # runtime casts them, and six hex digits of SHA-256 over
 # `<resolved project directory>\n<module:qualname>`.
-stream_id_of_encoder_stream() {
+project_id_of_encoder_stream() {
     "$VENV_PYTHON" -c '
 import hashlib, pathlib, sys
 from tatolab.sdk._exposed_name_cast import cast_exposed_name_to_url_safe
@@ -184,26 +184,26 @@ print("-".join([
 ' "$PROJECT_DIR" "$1"
 }
 
-declare -A STREAM_ID_OF_ENCODER
+declare -A PROJECT_ID_OF_ENCODER
 for stream_number in $(seq 1 "$STREAM_COUNT"); do
     for _ in $(seq 1 360); do
-        stream_id="$(stream_id_of_encoder_stream "$stream_number")" \
+        project_id="$(project_id_of_encoder_stream "$stream_number")" \
             || fail "could not compute the stream id of owned_device_encoder_$stream_number"
-        if the_stream_is_running "$stream_id"; then
-            STREAM_ID_OF_ENCODER[$stream_number]="$stream_id"
+        if the_stream_is_running "$project_id"; then
+            PROJECT_ID_OF_ENCODER[$stream_number]="$project_id"
             break
         fi
         sleep 0.5
     done
-    [ -n "${STREAM_ID_OF_ENCODER[$stream_number]:-}" ] || {
+    [ -n "${PROJECT_ID_OF_ENCODER[$stream_number]:-}" ] || {
         "$TATOLAB_EXECUTABLE" graph > "$OUTPUT_DIR/graph_at_failure.json" 2>&1
         tail -60 "$LOG_FILE" >&2
         "$TATOLAB_EXECUTABLE" streams >> "$OUTPUT_DIR/graph_at_failure.json" 2>&1
-        fail "the stream $stream_id never ran (graph and streams in $OUTPUT_DIR/graph_at_failure.json)"
+        fail "the stream $project_id never ran (graph and streams in $OUTPUT_DIR/graph_at_failure.json)"
     }
-    say "Running:           ${STREAM_ID_OF_ENCODER[$stream_number]}"
+    say "Running:           ${PROJECT_ID_OF_ENCODER[$stream_number]}"
 done
-stream_name_of() { echo "${STREAM_ID_OF_ENCODER[$1]}"; }
+stream_name_of() { echo "${PROJECT_ID_OF_ENCODER[$1]}"; }
 
 frames_written_by() {
     written_messages_of_the_output_port "$(stream_name_of "$1")" "encoder_$1" encoded_video

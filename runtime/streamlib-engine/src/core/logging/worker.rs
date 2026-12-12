@@ -368,7 +368,7 @@ fn write_one(record: &LogRecord, outputs: &mut DrainWorkerOutputs<'_>) {
             .map(|entry| entry.runtime_id().to_string())
             .unwrap_or_default(),
         project_id: entry
-            .and_then(|entry| entry.stream_id())
+            .and_then(|entry| entry.project_id())
             .map(str::to_string),
         action: entry
             .and_then(|entry| entry.action_id())

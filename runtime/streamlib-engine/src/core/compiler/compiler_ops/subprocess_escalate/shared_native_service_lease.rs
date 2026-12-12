@@ -41,20 +41,20 @@ const MOST_SHARED_NATIVE_SERVICE_LEASES_ONE_HELPER_MAY_HOLD: usize = 64;
 /// it belongs to.
 pub(crate) struct SharedNativeServiceLeasesOfOneHelper {
     shared_native_services: Arc<SharedNativeServicesOfTheEngine>,
-    tenant_stream_id: String,
+    tenant_project_id: String,
     leases_by_id: Mutex<BTreeMap<String, SharedNativeServiceLease>>,
     next_lease_number: AtomicU64,
 }
 
 impl SharedNativeServiceLeasesOfOneHelper {
-    /// None held yet; each lease is granted to `tenant_stream_id`.
+    /// None held yet; each lease is granted to `tenant_project_id`.
     pub(crate) fn for_a_helper_of_the_stream(
         shared_native_services: Arc<SharedNativeServicesOfTheEngine>,
-        tenant_stream_id: String,
+        tenant_project_id: String,
     ) -> Self {
         Self {
             shared_native_services,
-            tenant_stream_id,
+            tenant_project_id,
             leases_by_id: Mutex::new(BTreeMap::new()),
             next_lease_number: AtomicU64::new(1),
         }
@@ -81,7 +81,7 @@ impl std::fmt::Debug for SharedNativeServiceLeasesOfOneHelper {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("SharedNativeServiceLeasesOfOneHelper")
-            .field("tenant_stream_id", &self.tenant_stream_id)
+            .field("tenant_project_id", &self.tenant_project_id)
             .field("leases_held", &self.leases_by_id.lock().len())
             .finish()
     }
@@ -131,7 +131,7 @@ pub(super) fn handle_acquire_shared_native_service_lease(
         handle_id: lease_id,
         request_id: rid,
         endpoint_socket_path: Some(endpoint_socket_path),
-        tenant_stream_id: Some(leases.tenant_stream_id.clone()),
+        tenant_project_id: Some(leases.tenant_project_id.clone()),
         ..Default::default()
     };
     write_the_state_into(&mut answer, &state);

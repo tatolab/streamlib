@@ -51,27 +51,27 @@ impl BuildsCountedInOneStream {
 static BUILDS_COUNTED_BY_STREAM: Mutex<BTreeMap<String, BuildsCountedInOneStream>> =
     Mutex::new(BTreeMap::new());
 
-fn count_in<T>(stream_id: &str, count: impl FnOnce(&mut BuildsCountedInOneStream) -> T) -> T {
+fn count_in<T>(project_id: &str, count: impl FnOnce(&mut BuildsCountedInOneStream) -> T) -> T {
     count(
         BUILDS_COUNTED_BY_STREAM
             .lock()
-            .entry(stream_id.to_owned())
+            .entry(project_id.to_owned())
             .or_default(),
     )
 }
 
-/// Read what the [`NodeCountingItsBuilds`] of the stream `stream_id` ran; fails the test when
+/// Read what the [`NodeCountingItsBuilds`] of the stream `project_id` ran; fails the test when
 /// none ran in it.
 pub(super) fn the_builds_counted_in<T>(
-    stream_id: &str,
+    project_id: &str,
     read: impl FnOnce(&BuildsCountedInOneStream) -> T,
 ) -> T {
     read(
         BUILDS_COUNTED_BY_STREAM
             .lock()
-            .get(stream_id)
+            .get(project_id)
             .unwrap_or_else(|| {
-                panic!("no `NodeCountingItsBuilds` ran in the stream `{stream_id}`")
+                panic!("no `NodeCountingItsBuilds` ran in the project `{project_id}`")
             }),
     )
 }
@@ -79,13 +79,13 @@ pub(super) fn the_builds_counted_in<T>(
 /// What a [`NodeCountingItsBuilds`] holds from its setup to its teardown: its stream's stub
 /// exclusive device, counting the teardown as it drops.
 struct HeldFromSetupToTeardown {
-    stream_id: String,
+    project_id: String,
     _lease: StubExclusiveDeviceLease,
 }
 
 impl Drop for HeldFromSetupToTeardown {
     fn drop(&mut self) {
-        count_in(&self.stream_id, |counted| counted.teardowns += 1);
+        count_in(&self.project_id, |counted| counted.teardowns += 1);
     }
 }
 
@@ -100,12 +100,12 @@ pub(super) fn node_counting_its_builds(
     inputs: InputMailboxes,
     ctx: &RuntimeContextFullAccess<'_>,
 ) -> Result<impl FnMut(&RuntimeContextLimitedAccess<'_>) -> Result<()>> {
-    let device = count_in(ctx.stream_id(), |counted| {
+    let device = count_in(ctx.project_id(), |counted| {
         counted.setups += 1;
         Arc::clone(&counted.device)
     });
     let held = HeldFromSetupToTeardown {
-        stream_id: ctx.stream_id().to_owned(),
+        project_id: ctx.project_id().to_owned(),
         _lease: device.open(),
     };
     Ok(move |ctx: &RuntimeContextLimitedAccess<'_>| {
@@ -123,7 +123,7 @@ pub(super) fn node_counting_its_builds(
             .expect("a Float message unpacks")
             .as_f64()
             .expect("a Float unpacks to a number");
-            count_in(ctx.stream_id(), |counted| {
+            count_in(ctx.project_id(), |counted| {
                 counted.last_level_read = Some(level)
             });
         }

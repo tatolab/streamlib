@@ -211,14 +211,14 @@ fn what_becomes_of_the_saved_value(
 }
 
 impl StreamGraphTransactionExecutor<'_> {
-    /// What becomes of each saved value `requests_and_the_stream_id_each_names` retype, worked
+    /// What becomes of each saved value `requests_and_the_project_id_each_names` retype, worked
     /// out against the documents as they stand: read under `project_repository`'s lock, taken
     /// only while they are read, or from each stream's live graph when there is none. A
     /// retype whose node or document cannot be read now, or inside a placed stream, is left for
     /// the transaction.
     pub(super) fn the_saved_value_retypes_worked_out_before_the_edit(
         &self,
-        requests_and_the_stream_id_each_names: &[(StreamGraphAction, String)],
+        requests_and_the_project_id_each_names: &[(StreamGraphAction, String)],
         stream_locations: &HashMap<String, ProjectLocation>,
         project_repository: Option<
             &streamlib_project_repository::ProjectRepositoryOneWriterAtATime,
@@ -227,13 +227,13 @@ impl StreamGraphTransactionExecutor<'_> {
         // A retype on a stream's own level, or on a comp's own level, whose document is the
         // comp's, as the project's root places it.
         let retypes: Vec<(&str, Uuid, Option<Uuid>, &str, &Value)> =
-            requests_and_the_stream_id_each_names
+            requests_and_the_project_id_each_names
                 .iter()
-                .filter_map(|(request, stream_id)| {
+                .filter_map(|(request, project_id)| {
                     let (stream, level, node, chosen) = what_a_retype_names(request)?;
                     match level {
-                        [] => Some((stream_id.as_str(), stream, None, node, chosen)),
-                        [comp] => Some((stream_id.as_str(), stream, Some(*comp), node, chosen)),
+                        [] => Some((project_id.as_str(), stream, None, node, chosen)),
+                        [comp] => Some((project_id.as_str(), stream, Some(*comp), node, chosen)),
                         _ => None,
                     }
                 })
@@ -245,9 +245,9 @@ impl StreamGraphTransactionExecutor<'_> {
             HashMap::new();
         {
             let project_repository_held = project_repository.map(|held| held.lock());
-            for (stream_id, _, comp, ..) in &retypes {
+            for (project_id, _, comp, ..) in &retypes {
                 documents
-                    .entry((stream_id, *comp))
+                    .entry((project_id, *comp))
                     .or_insert_with(|| match comp {
                         Some(comp) => project_repository_held
                             .as_deref()?
@@ -256,11 +256,11 @@ impl StreamGraphTransactionExecutor<'_> {
                         None => {
                             let stream_operations = self
                                 .operations_on_the_loaded_streams
-                                .runtime_operations_of_the_stream_a_call_names(stream_id)
+                                .runtime_operations_of_the_stream_a_call_names(project_id)
                                 .ok()?;
                             self.the_stream_graph_document_as_it_stands(
                                 project_repository_held.as_deref(),
-                                stream_locations.get(*stream_id)?.stream_asset,
+                                stream_locations.get(*project_id)?.stream_asset,
                                 stream_operations.as_ref(),
                             )
                             .ok()
@@ -269,7 +269,7 @@ impl StreamGraphTransactionExecutor<'_> {
             }
         }
         let mut worked_out = SavedValueRetypesWorkedOutBeforeTheEdit::default();
-        for (stream_id, stream, comp, node, chosen) in retypes {
+        for (project_id, stream, comp, node, chosen) in retypes {
             let Ok(node) = Uuid::parse_str(node) else {
                 continue;
             };
@@ -278,7 +278,7 @@ impl StreamGraphTransactionExecutor<'_> {
                 continue;
             }
             let Some(retype) = documents
-                .get(&(stream_id, comp))
+                .get(&(project_id, comp))
                 .and_then(Option::as_ref)
                 .and_then(|document| document.node(node).ok())
                 .and_then(|retyped| the_retype_of_what_a_node_saves(&retyped, true, chosen))
@@ -287,7 +287,7 @@ impl StreamGraphTransactionExecutor<'_> {
             };
             let Ok(conversions) = self
                 .operations_on_the_loaded_streams
-                .pin_conversions_of_the_stream_a_call_names(stream_id)
+                .pin_conversions_of_the_stream_a_call_names(project_id)
             else {
                 continue;
             };
@@ -311,13 +311,13 @@ impl StreamGraphTransactionExecutor<'_> {
     pub(super) fn apply_a_set_carrying_a_retyped_saved_value(
         &self,
         request: StreamGraphAction,
-        stream_id: &str,
+        project_id: &str,
         staged: &mut WhatTheTransactionHasStaged<'_>,
     ) -> Result<Vec<OneGraphRequestApplied>, GraphRequestRefusal> {
-        let Some(carried) = self.the_saved_value_a_retype_carries(&request, stream_id, staged)
+        let Some(carried) = self.the_saved_value_a_retype_carries(&request, project_id, staged)
         else {
             return self
-                .apply_one_request(request, stream_id, staged)
+                .apply_one_request(request, project_id, staged)
                 .map(|applied| vec![applied]);
         };
         let set = |input: &str, value: Option<Value>| StreamGraphAction::SetNodeInputValue {
@@ -340,11 +340,11 @@ impl StreamGraphTransactionExecutor<'_> {
         }
         let mut applied_by_the_retype: Vec<OneGraphRequestApplied> = Vec::with_capacity(sets.len());
         for (input_set, one_set) in sets {
-            match self.apply_one_request(one_set, stream_id, staged) {
+            match self.apply_one_request(one_set, project_id, staged) {
                 Ok(applied) => applied_by_the_retype.push(applied),
                 Err(refusal) => {
                     tracing::warn!(
-                        stream = %stream_id,
+                        stream = %project_id,
                         node = %carried.node,
                         input = %input_set,
                         refusal = %refusal.runtime_words(),
@@ -353,7 +353,7 @@ impl StreamGraphTransactionExecutor<'_> {
                     );
                     let applied_live = applied_by_the_retype
                         .into_iter()
-                        .filter_map(|applied| Some((stream_id.to_owned(), applied.applied_live?)))
+                        .filter_map(|applied| Some((project_id.to_owned(), applied.applied_live?)))
                         .collect();
                     self.reverse_what_was_applied_live(&staged.streams, applied_live);
                     return Err(refusal);
@@ -376,7 +376,7 @@ impl StreamGraphTransactionExecutor<'_> {
     fn the_saved_value_a_retype_carries(
         &self,
         request: &StreamGraphAction,
-        stream_id: &str,
+        project_id: &str,
         staged: &WhatTheTransactionHasStaged<'_>,
     ) -> Option<SavedValueARetypeCarries> {
         let (stream, level, node, chosen) = what_a_retype_names(request)?;
@@ -387,7 +387,7 @@ impl StreamGraphTransactionExecutor<'_> {
             .or_else(|| Uuid::parse_str(node).ok())?;
         let reached = self
             .the_level_a_request_reaches(
-                stream_id,
+                project_id,
                 level,
                 &staged.streams,
                 &staged.staged_graph_of_each_stream_not_running,
@@ -407,14 +407,14 @@ impl StreamGraphTransactionExecutor<'_> {
                 &retype.carried,
                 &with_no_cast_that_starts_a_process(
                     self.operations_on_the_loaded_streams
-                        .pin_conversions_of_the_stream_a_call_names(stream_id)
+                        .pin_conversions_of_the_stream_a_call_names(project_id)
                         .ok()?
                         .to_vec(),
                 ),
             ),
         };
         let answered = |value: Option<Value>| GraphTransactionSavedValueRetyped {
-            project_id: stream_id.to_owned(),
+            project_id: project_id.to_owned(),
             node: node_uuid.to_string(),
             value_before: retype.carried.saved.clone(),
             value,

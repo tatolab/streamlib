@@ -21,23 +21,23 @@ pub use streamlib_runtime_client_contract::local_api_wire_contract::{
 };
 
 /// Refuse `spec` when it names a value no clock can run on, or a mode this runtime does not run
-/// yet, naming `stream_id`.
+/// yet, naming `project_id`.
 pub fn refuse_a_stream_clock_this_runtime_cannot_run(
     spec: &ProjectClockSpec,
-    stream_id: &str,
+    project_id: &str,
 ) -> Result<()> {
     match *spec {
         ProjectClockSpec::Real => Ok(()),
         ProjectClockSpec::Scaled { scale, step_ns } => {
             if !(scale.is_finite() && scale > 0.0) {
                 return Err(Error::GraphError(format!(
-                    "the stream `{stream_id}` names a scaled clock with scale {scale}; a \
+                    "the project `{project_id}` names a scaled clock with scale {scale}; a \
                      scale is a finite number greater than zero"
                 )));
             }
             if step_ns == 0 {
                 return Err(Error::GraphError(format!(
-                    "the stream `{stream_id}` names a scaled clock with a step of 0 ns; a \
+                    "the project `{project_id}` names a scaled clock with a step of 0 ns; a \
                      step is greater than zero"
                 )));
             }
@@ -50,7 +50,7 @@ pub fn refuse_a_stream_clock_this_runtime_cannot_run(
         } => {
             if step_ns == 0 {
                 return Err(Error::GraphError(format!(
-                    "the stream `{stream_id}` names a stepped clock with a step of 0 ns; a \
+                    "the project `{project_id}` names a stepped clock with a step of 0 ns; a \
                      step is greater than zero"
                 )));
             }
@@ -58,13 +58,13 @@ pub fn refuse_a_stream_clock_this_runtime_cannot_run(
                 && !(pace.is_finite() && pace > 0.0)
             {
                 return Err(Error::GraphError(format!(
-                    "the stream `{stream_id}` names a stepped clock paced at {pace}; a pace \
+                    "the project `{project_id}` names a stepped clock paced at {pace}; a pace \
                      is a finite number greater than zero, or absent to run unpaced"
                 )));
             }
             if stop_after_steps == Some(0) {
                 return Err(Error::GraphError(format!(
-                    "the stream `{stream_id}` names a stepped clock that stops after 0 steps; \
+                    "the project `{project_id}` names a stepped clock that stops after 0 steps; \
                      a stream runs at least one step"
                 )));
             }
@@ -330,19 +330,19 @@ impl ProjectClock {
     /// step waits for the stream's step coordinator to open it.
     ///
     /// Refuses a real or stepped clock and a scale this runtime does not run,
-    /// naming `stream_id`.
-    pub fn rescale(&self, stream_id: &str, scale: f64) -> Result<ProjectClockReading> {
-        self.rescale_when(stream_id, scale, machine_monotonic_now_ns, || None)
+    /// naming `project_id`.
+    pub fn rescale(&self, project_id: &str, scale: f64) -> Result<ProjectClockReading> {
+        self.rescale_when(project_id, scale, machine_monotonic_now_ns, || None)
     }
 
     /// [`Self::rescale`] at machine monotonic `machine_now_ns`.
     pub fn rescale_at(
         &self,
-        stream_id: &str,
+        project_id: &str,
         scale: f64,
         machine_now_ns: i64,
     ) -> Result<ProjectClockReading> {
-        self.rescale_when(stream_id, scale, || machine_now_ns, || None)
+        self.rescale_when(project_id, scale, || machine_now_ns, || None)
     }
 
     /// [`Self::rescale`], refused above 1× naming the node that
@@ -350,12 +350,12 @@ impl ProjectClock {
     /// admitted through [`Self::admit_unless_it_steps`].
     pub fn rescale_unless_a_node_holds_it_under_real_time(
         &self,
-        stream_id: &str,
+        project_id: &str,
         scale: f64,
         a_node_that_paces_its_own_callbacks: impl FnOnce() -> Option<String>,
     ) -> Result<ProjectClockReading> {
         self.rescale_when(
-            stream_id,
+            project_id,
             scale,
             machine_monotonic_now_ns,
             a_node_that_paces_its_own_callbacks,
@@ -367,7 +367,7 @@ impl ProjectClock {
     /// later machine time against the scale it replaces.
     pub(crate) fn rescale_when(
         &self,
-        stream_id: &str,
+        project_id: &str,
         scale: f64,
         machine_now_ns: impl FnOnce() -> i64,
         a_node_that_paces_its_own_callbacks: impl FnOnce() -> Option<String>,
@@ -375,18 +375,18 @@ impl ProjectClock {
         let mut spec = self.spec.write();
         let ProjectClockSpec::Scaled { step_ns, .. } = *spec else {
             return Err(Error::GraphError(format!(
-                "the stream `{stream_id}` runs on a {} clock; only a scaled clock's scale \
+                "the project `{project_id}` runs on a {} clock; only a scaled clock's scale \
                  changes",
                 spec.mode_name()
             )));
         };
         let rescaled_spec = ProjectClockSpec::Scaled { scale, step_ns };
-        refuse_a_stream_clock_this_runtime_cannot_run(&rescaled_spec, stream_id)?;
+        refuse_a_stream_clock_this_runtime_cannot_run(&rescaled_spec, project_id)?;
         if scale > 1.0
             && let Some(node_that_paces_its_own_callbacks) = a_node_that_paces_its_own_callbacks()
         {
             return Err(Error::GraphError(format!(
-                "the stream `{stream_id}` cannot run its clock at {scale}×: above 1× the clock \
+                "the project `{project_id}` cannot run its clock at {scale}×: above 1× the clock \
                  runs in steps every node runs on, and the node \
                  `{node_that_paces_its_own_callbacks}` paces itself (execution = manual)"
             )));

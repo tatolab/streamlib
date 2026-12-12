@@ -347,7 +347,7 @@ pub(crate) fn describe_project_action_tool_result_of(
             .streams
             .into_iter()
             .map(|stream| DescribeProjectActionToolResultProject {
-                project_id: stream.stream_id,
+                project_id: stream.project_id,
                 display_name: stream.display_name,
                 state: stream.state.map(listed_stream_state_on_the_wire),
             })

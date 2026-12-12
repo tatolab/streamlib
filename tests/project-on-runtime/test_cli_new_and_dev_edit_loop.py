@@ -34,7 +34,7 @@ from cli_launch_projects import (
     STREAM_WITH_HELPER_PLACED_NODES_TEMPLATE,
     load_the_projects_stream,
     project_files_with_helper_placed_nodes,
-    stream_id_of_the_project,
+    project_id_of_the_project,
     the_stream_stopped_log_line,
 )
 from conftest import (
@@ -108,10 +108,10 @@ def await_dev_printed(dev: TatolabRunOrDevOnTheRuntime, text: str, *, timeout: f
         time.sleep(DEV_OUTPUT_POLL_INTERVAL_SECONDS)
 
 
-def the_first_streams_output(tatolabd: TatolabdUnderTest, stream_id: str) -> str:
-    """`tatolabd`'s standard error through the first stop of the stream `stream_id`."""
+def the_first_streams_output(tatolabd: TatolabdUnderTest, project_id: str) -> str:
+    """`tatolabd`'s standard error through the first stop of the stream `project_id`."""
     the_first_streams_stop = tatolabd.await_stderr_containing(
-        the_stream_stopped_log_line(stream_id), timeout=CLEAN_EXIT_TIMEOUT_SECONDS
+        the_stream_stopped_log_line(project_id), timeout=CLEAN_EXIT_TIMEOUT_SECONDS
     )
     return tatolabd.stderr_text.split(the_first_streams_stop, 1)[0] + the_first_streams_stop
 
@@ -119,7 +119,7 @@ def the_first_streams_output(tatolabd: TatolabdUnderTest, stream_id: str) -> str
 def frames_written_on_a_port_while_a_viewer_holds_it(
     runtime_unit: RuntimeUnitUnderTest,
     private_machine_directories: PrivateMachineDirectories,
-    stream_id: str,
+    project_id: str,
     node_name: str,
     port: str,
     seconds_held: float,
@@ -145,20 +145,20 @@ def frames_written_on_a_port_while_a_viewer_holds_it(
     async def held_viewer() -> int:
         async with Client(tatolab_mcp) as client:
             graph = each_comp_lifted_into_one_level(
-                tool_answer(await client.call_tool("graph", {"comp": stream_id}))
+                tool_answer(await client.call_tool("graph", {"comp": project_id}))
             )
             [viewed_node] = [node for node in graph["nodes"] if node["name"] == node_name]
             tool_answer(
                 await client.call_tool(
                     *call_operation_tool_call(
                         "open_viewer",
-                        {"project_id": stream_id, "node_id": viewed_node["id"], "port": port},
+                        {"project_id": project_id, "node_id": viewed_node["id"], "port": port},
                     )
                 )
             )
             await asyncio.sleep(seconds_held)
             graph = each_comp_lifted_into_one_level(
-                tool_answer(await client.call_tool("graph", {"comp": stream_id}))
+                tool_answer(await client.call_tool("graph", {"comp": project_id}))
             )
             [viewed_node] = [node for node in graph["nodes"] if node["name"] == node_name]
             return viewed_node["components"]["metrics"]["written_bags_by_output_port"][port]
@@ -185,9 +185,9 @@ def test_the_scaffolded_app_reaches_a_running_graph(
     app_directory = make_scaffolded_tatolab_project(tatolabd)
     local_api = tatolabd.local_api_client()
 
-    stream_id = stream_id_of_the_project(app_directory)
-    live_graph = local_api.await_every_node_running(project=stream_id)
-    assert live_graph["project_id"] == stream_id, (
+    project_id = project_id_of_the_project(app_directory)
+    live_graph = local_api.await_every_node_running(project=project_id)
+    assert live_graph["project_id"] == project_id, (
         f"the runtime must render the stream it was loaded as; graph was {live_graph}"
     )
     assert [graph_node["name"] for graph_node in live_graph["nodes"]] == [
@@ -197,7 +197,7 @@ def test_the_scaffolded_app_reaches_a_running_graph(
     frames_written = frames_written_on_a_port_while_a_viewer_holds_it(
         runtime_unit,
         private_machine_directories,
-        stream_id,
+        project_id,
         STARTER_SOURCE_NODE_NAME,
         STARTER_SOURCE_OUTPUT_PORT,
         SCAFFOLD_OBSERVATION_WINDOW_SECONDS,
@@ -205,7 +205,7 @@ def test_the_scaffolded_app_reaches_a_running_graph(
     queued_close = local_api.call_tool("close_project", {"project_directory": str(app_directory)})
     assert local_api.project_action_once_ended(queued_close["action"])["state"] == "done"
 
-    stream_output = the_first_streams_output(tatolabd, stream_id)
+    stream_output = the_first_streams_output(tatolabd, project_id)
     assert_the_stream_carried_live_video(
         tatolabd, stream_output, frames_written, "the app `tatolab new` writes"
     )
@@ -286,7 +286,7 @@ def test_every_helper_interpreter_goes_live_inside_the_startup_budget(
         f"a graph of {HELPER_PLACED_NODE_COUNT} helpers must still unload cleanly"
     )
     tatolabd.await_stderr_containing(
-        the_stream_stopped_log_line(stream_id_of_the_project(fleet_app)),
+        the_stream_stopped_log_line(project_id_of_the_project(fleet_app)),
         timeout=CLEAN_EXIT_TIMEOUT_SECONDS,
     )
 
@@ -332,14 +332,14 @@ def test_the_edit_loop_survives_a_bad_save_and_runs_a_good_one(
     tatolabd = start_tatolabd()
     edited_node_module = app_directory / EDITED_NODE_MODULE_PATH
     last_good_node_source = edited_node_module.read_text()
-    stream_id = stream_id_of_the_project(app_directory)
+    project_id = project_id_of_the_project(app_directory)
     local_api = tatolabd.local_api_client()
 
     dev = load_the_projects_stream(tatolabd, app_directory, "dev")
     dev.await_loaded(timeout=NODE_READY_TIMEOUT_SECONDS)
     tatolabd.await_stderr_containing(ENGINE_STARTED_LOG_LINE, timeout=NODE_READY_TIMEOUT_SECONDS)
     node_ids_before_the_bad_save = node_ids_of(
-        local_api.await_every_node_running(project=stream_id)
+        local_api.await_every_node_running(project=project_id)
     )
 
     time.sleep(SECONDS_OF_LIVE_VIDEO_BEFORE_THE_BAD_SAVE_LANDS)
@@ -349,18 +349,18 @@ def test_the_edit_loop_survives_a_bad_save_and_runs_a_good_one(
     )
     bad_saves_failed_stream = dev.failed_stream(timeout=NODE_READY_TIMEOUT_SECONDS, occurrence=2)
     assert bad_saves_failed_stream is not None, dev.recent_stderr()
-    assert bad_saves_failed_stream[0] == stream_id, bad_saves_failed_stream
-    await_dev_printed(dev, f"the stream `{stream_id}` failed: ", timeout=NODE_READY_TIMEOUT_SECONDS)
+    assert bad_saves_failed_stream[0] == project_id, bad_saves_failed_stream
+    await_dev_printed(dev, f"the project `{project_id}` failed: ", timeout=NODE_READY_TIMEOUT_SECONDS)
     await_dev_printed(dev, "SyntaxError", timeout=NODE_READY_TIMEOUT_SECONDS)
     assert EDITED_NODE_MODULE_PATH in dev.stdout_text, dev.stdout_text[-4000:]
     assert dev.process.poll() is None, (
         f"a bad save must not take `dev` down; standard error ended:\n{dev.recent_stderr()}"
     )
     tatolabd.await_stderr_containing(
-        the_stream_stopped_log_line(stream_id), timeout=NODE_READY_TIMEOUT_SECONDS
+        the_stream_stopped_log_line(project_id), timeout=NODE_READY_TIMEOUT_SECONDS
     )
     [listed] = local_api.list_open_projects()
-    assert (listed["project_id"], listed["state"]) == (stream_id, "failed"), listed
+    assert (listed["project_id"], listed["state"]) == (project_id, "failed"), listed
     assert "SyntaxError" in listed["failed_because"], listed
 
     edited_node_module.write_text(the_reporter_edited(last_good_node_source))
@@ -380,7 +380,7 @@ def test_the_edit_loop_survives_a_bad_save_and_runs_a_good_one(
         for stderr_line in stderr_lines[: engine_started_line_indices[1]]
     ), "the stream the bad save failed did not stop gracefully before the edited one started"
     node_ids_after_the_good_save = node_ids_of(
-        local_api.await_every_node_running(project=stream_id)
+        local_api.await_every_node_running(project=project_id)
     )
     assert node_ids_after_the_good_save == node_ids_before_the_bad_save, (
         "a node keeps the UUID its graph document gives it on every load"

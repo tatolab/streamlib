@@ -40,10 +40,10 @@ def test_a_stateful_function_node_two_readers_read_runs_once_in_a_process_of_its
     state each, and the stream starts only the two readers' helpers.
     """
     tatolabd = start_tatolabd_running_stream(stateful_counter_read_by_two_python_sinks)
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     first_reader = tatolabd.await_marker("COUNTS_READ_IN_ORDER")
     second_reader = tatolabd.await_marker("COUNTS_READ_IN_ORDER", occurrence=2)
-    graph = tatolabd.local_api_client().graph(stream_id)
+    graph = tatolabd.local_api_client().graph(project_id)
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
     helper_pids = helper_process_ids_started_in(tatolabd.stderr_text)
@@ -84,17 +84,17 @@ def test_a_second_reader_wired_to_a_playing_stateful_function_node_reads_it_and_
     tatolabd = start_tatolabd_running_stream(
         stateful_counter_read_by_one_python_sink_reporting_each_batch
     )
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     before_the_edit = tatolabd.await_marker("COUNT_BATCH_READ_IN_ORDER")
     assert before_the_edit["reader"] == "first", before_the_edit
     local_api = tatolabd.local_api_client()
 
     def edit_live(tool: str, arguments: dict) -> dict:
-        return local_api.call_tool(tool, {**arguments, "comp": local_api.the_comp_placed_alone(stream_id), "mode": "live"})
+        return local_api.call_tool(tool, {**arguments, "comp": local_api.the_comp_placed_alone(project_id), "mode": "live"})
 
     (counter,) = [
         node
-        for node in local_api.graph(stream_id)["nodes"]
+        for node in local_api.graph(project_id)["nodes"]
         if node["name"] == "counter"
     ]
     (second_reader,) = edit_live(
@@ -124,7 +124,7 @@ def test_a_second_reader_wired_to_a_playing_stateful_function_node_reads_it_and_
         batch = tatolabd.await_marker("COUNT_BATCH_READ_IN_ORDER", occurrence=occurrence)
         if batch["reader"] == "first" and batch["counts"][-1] >= second_readers_batch["counts"][-1]:
             break
-    links = local_api.graph(stream_id)["links"]
+    links = local_api.graph(project_id)["links"]
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
     helper_pids = helper_process_ids_started_in(tatolabd.stderr_text)

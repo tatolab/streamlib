@@ -367,18 +367,18 @@ pub(super) async fn remove_node_impl(
     removal_outcome
 }
 
-/// The node `node_name` names once cast in the stream `stream_id`, whose
+/// The node `node_name` names once cast in the stream `project_id`, whose
 /// graph `compiler` holds.
 ///
 /// Refused by name when the stream holds no node by that name, listing the
 /// ones it does.
 fn the_node_this_stream_names(
     compiler: &Arc<Compiler>,
-    stream_id: &str,
+    project_id: &str,
     node_name: &str,
 ) -> Result<NodeInTheGraph> {
     compiler.scope(|graph, _tx| {
-        node_named_or_refused(graph, stream_id, node_name).map(|named| NodeInTheGraph {
+        node_named_or_refused(graph, project_id, node_name).map(|named| NodeInTheGraph {
             node_run_id: named.id.clone(),
             name: named.display_name.clone(),
         })
@@ -402,7 +402,7 @@ impl LoadedStreamInThisRuntime {
         LiveGraphChangeOnOneStream {
             compiler: Arc::clone(&self.compiler),
             live: self.live_commit_context(),
-            stream: self.loaded_stream_identity().clone(),
+            stream: self.loaded_project_identity().clone(),
             held_for_one_commit: GraphEditsHeldForOneCommit::the_ones_this_task_holds(),
             one_input_value_change_at_a_time: InputValueChangesAConnectWaitsFor::TheStreamsOne(
                 Arc::clone(&self.one_input_value_change_at_a_time),
@@ -504,7 +504,7 @@ impl RuntimeOperations for LoadedStreamInThisRuntime {
     }
 
     fn the_node_named(&self, node_name: &str) -> Result<NodeInTheGraph> {
-        the_node_this_stream_names(&self.compiler, self.stream_id(), node_name)
+        the_node_this_stream_names(&self.compiler, self.project_id(), node_name)
     }
 
     fn remove_node_async(&self, node_run_id: NodeRunId) -> BoxFuture<'_, Result<()>> {
@@ -869,7 +869,7 @@ impl RuntimeOperations for LoadedStreamInThisRuntime {
                 },
             );
         });
-        self.loaded_stream_identity()
+        self.loaded_project_identity()
             .publish_on_this_streams_topic(RuntimeEvent::GraphDidChange);
         Ok(())
     }
@@ -882,7 +882,7 @@ impl RuntimeOperations for LoadedStreamInThisRuntime {
             .compiler
             .log_each_link_of_a_node_an_end_refused_to_wire_it_again(node_run_id)
         {
-            self.loaded_stream_identity()
+            self.loaded_project_identity()
                 .publish_on_this_streams_topic(RuntimeEvent::GraphDidChange);
         }
         Ok(())

@@ -40,9 +40,9 @@ fn a_run_whose_id_a_loaded_stream_of_another_location_holds_is_refused_naming_bo
         ProjectWithGraphDocuments::two_with_no_venv_whose_ids_collide("camera");
     let project = project.given_a_venv();
     project.write_the_graph_document(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     let other_location = other_project.location_of("camera");
-    assert_eq!(other_project.stream_id_of("camera"), camera);
+    assert_eq!(other_project.project_id_of("camera"), camera);
     let holder =
         a_stream_loaded_from_an_unwritten_record(&runner, &a_record_of(&other_project, "camera"));
 
@@ -72,7 +72,7 @@ fn a_run_whose_id_a_stream_its_host_loaded_holds_is_refused_naming_both() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     let host_project = ProjectWithGraphDocuments::with_no_venv();
     let graph = GraphSnapshot::from_graph_document(the_graph_of_a_stream_named("camera")).unwrap();
     let host_loaded = runner
@@ -106,9 +106,9 @@ fn a_run_whose_id_a_record_of_another_location_holds_is_refused_naming_both_what
         ProjectWithGraphDocuments::two_with_no_venv_whose_ids_collide("camera");
     let project = project.given_a_venv();
     project.write_the_graph_document(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     let other_location = other_project.location_of("camera");
-    assert_eq!(other_project.stream_id_of("camera"), camera);
+    assert_eq!(other_project.project_id_of("camera"), camera);
 
     let holder_states: [(&str, fn(&mut StreamRecord)); 3] = [
         ("closed", |record| record.closed = true),
@@ -159,7 +159,7 @@ fn a_run_whose_project_file_does_not_read_is_refused_leaving_the_running_stream_
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     let record = a_record_of(&project, "camera");
     let running =
         a_recorded_stream_loaded_without_its_start(&runner, state_directory.path(), &record);
@@ -211,10 +211,10 @@ fn a_run_of_every_stream_one_of_whose_ids_the_host_holds_is_refused_loading_none
     let refusal = refusal_of(runner.load_the_project_off_its_queue(project.run_request()));
 
     assert!(
-        refusal.contains(&project.stream_id_of("preview")),
+        refusal.contains(&project.project_id_of("preview")),
         "{refusal}"
     );
-    assert_eq!(runner.ids_of_the_loaded_streams(), [hosted.stream_id()]);
+    assert_eq!(runner.ids_of_the_loaded_streams(), [hosted.project_id()]);
     assert!(records_in(state_directory.path()).read_every().is_empty());
 }
 
@@ -224,7 +224,7 @@ fn a_second_copy_of_a_project_is_refused_while_the_first_still_holds_it() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     runner
         .load_the_project_off_its_queue(project.run_request())
         .unwrap();
@@ -280,7 +280,7 @@ fn a_replace_whose_record_is_not_written_leaves_the_running_stream_as_it_was() {
     let streams_directory = state_directory.path().join("projects");
     let runner = a_runner_recording_its_streams_in(Some(&streams_directory));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     let first_run = runner
         .load_the_project_off_its_queue(project.run_request())
         .unwrap();

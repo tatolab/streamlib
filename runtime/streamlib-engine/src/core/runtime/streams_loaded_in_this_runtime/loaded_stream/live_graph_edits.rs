@@ -416,7 +416,7 @@ impl LoadedStreamInThisRuntime {
     ) -> Result<()> {
         crate::core::context::refuse_a_stream_clock_this_runtime_cannot_run(
             &graph.clock,
-            self.stream_id(),
+            self.project_id(),
         )?;
         let graph_whose_every_node_holds_a_uuid =
             graph.with_a_uuid_minted_for_each_node_holding_none();

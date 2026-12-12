@@ -13,26 +13,26 @@ const SETTER_INSIDE_NODE_UUID: &str = "4d4d4d4d-4d4d-4d4d-8d4d-4d4d4d4d4d4d";
 
 impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
     /// Assert the graph document of `project`'s stream `main`, read with what it places, equals
-    /// the running graph of the loaded stream `stream_id`, after the edit `edit`.
+    /// the running graph of the loaded stream `project_id`, after the edit `edit`.
     fn assert_mains_document_equals_its_running_graph_after(
         &self,
         project: &ProjectWithGraphDocuments,
-        stream_id: &str,
+        project_id: &str,
         edit: &str,
     ) {
-        self.assert_the_document_equals_the_running_graph_after(project, "main", stream_id, edit);
+        self.assert_the_document_equals_the_running_graph_after(project, "main", project_id, edit);
     }
 
     /// Assert the graph document of `project`'s stream `stream_name`, read with what it places,
-    /// equals the running graph of its loaded stream `stream_id`, after the edit `edit`.
+    /// equals the running graph of its loaded stream `project_id`, after the edit `edit`.
     fn assert_the_document_equals_the_running_graph_after(
         &self,
         project: &ProjectWithGraphDocuments,
         stream_name: &str,
-        stream_id: &str,
+        project_id: &str,
         edit: &str,
     ) {
-        let running = self.the_live_graph_of_the_comp(stream_id, stream_name);
+        let running = self.the_live_graph_of_the_comp(project_id, stream_name);
         let document = project.the_graph_document_as_its_project_reads_it(stream_name);
         assert_eq!(
             the_nodes_and_links_held_in(&document),
@@ -74,7 +74,7 @@ async fn every_kind_of_edit_leaves_a_playing_streams_document_equal_to_its_runni
     input_value_test_node::register_the_input_value_test_node_once();
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_one_source();
-    let stream_id = engine.a_stream_started_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_started_from_its_graph_document(&project, "main");
     let main = project.stream_asset_of("main");
     let gain_type = input_value_test_node::InputValueTestNode::node_class_import_path();
     let sink_type = StreamToolsTestSink::node_class_import_path();
@@ -88,7 +88,7 @@ async fn every_kind_of_edit_leaves_a_playing_streams_document_equal_to_its_runni
               "type": gain_type.as_str() },
         ]))
         .await;
-    engine.assert_mains_document_equals_its_running_graph_after(&project, &stream_id, "add_node");
+    engine.assert_mains_document_equals_its_running_graph_after(&project, &project_id, "add_node");
     let sink = added["added_nodes"][0]["node"].as_str().unwrap().to_owned();
     let gain = added["added_nodes"][1]["node"].as_str().unwrap().to_owned();
     let into_the_sink = json!({ "node": sink, "port": "video" });
@@ -136,7 +136,7 @@ async fn every_kind_of_edit_leaves_a_playing_streams_document_equal_to_its_runni
         ),
     ] {
         engine.alices_transaction(operations).await;
-        engine.assert_mains_document_equals_its_running_graph_after(&project, &stream_id, edit);
+        engine.assert_mains_document_equals_its_running_graph_after(&project, &project_id, edit);
     }
 
     let collapsed = engine
@@ -148,7 +148,7 @@ async fn every_kind_of_edit_leaves_a_playing_streams_document_equal_to_its_runni
         .await;
     engine.assert_mains_document_equals_its_running_graph_after(
         &project,
-        &stream_id,
+        &project_id,
         "collapse_selection_into_subgraph, then an edit after it",
     );
     let subgraph = collapsed["added_nodes"][0]["node"]
@@ -164,10 +164,10 @@ async fn every_kind_of_edit_leaves_a_playing_streams_document_equal_to_its_runni
         .await;
     engine.assert_mains_document_equals_its_running_graph_after(
         &project,
-        &stream_id,
+        &project_id,
         "rename_node inside the stream it places",
     );
-    let running = engine.the_live_graph_of(&stream_id);
+    let running = engine.the_live_graph_of(&project_id);
     let mut placed_as_it_runs =
         the_node_names_a_fragment_places(&the_node_named(&running, "sub-renamed"));
     placed_as_it_runs.sort();
@@ -189,7 +189,7 @@ async fn every_kind_of_edit_leaves_a_playing_streams_document_equal_to_its_runni
         .await;
     engine.assert_mains_document_equals_its_running_graph_after(
         &project,
-        &stream_id,
+        &project_id,
         "unlock_subgraph, then a remove_node after it",
     );
     let unlocked = project.the_graph_document_of("main");
@@ -208,7 +208,7 @@ async fn every_kind_of_edit_leaves_a_playing_streams_document_equal_to_its_runni
         ("redo", "the redo of an unlock"),
     ] {
         engine.alices_reversal(&project, reversal).await;
-        engine.assert_mains_document_equals_its_running_graph_after(&project, &stream_id, edit);
+        engine.assert_mains_document_equals_its_running_graph_after(&project, &project_id, edit);
     }
 }
 
@@ -247,11 +247,11 @@ async fn an_unlock_the_running_graph_refuses_is_refused_whole() {
                     "input_values": { "comp": { "asset": project.stream_asset_of("sub") } } }),
         ]);
     project.write_the_graph_document(main_placing_sub);
-    let stream_id = engine.a_stream_started_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_started_from_its_graph_document(&project, "main");
     let main = project.stream_asset_of("main");
     let main_before = project.the_graph_document_of("main");
     let sub_before = project.the_graph_document_of("sub");
-    let running_before = the_nodes_and_links_held_in(&engine.the_live_graph_of(&stream_id));
+    let running_before = the_nodes_and_links_held_in(&engine.the_live_graph_of(&project_id));
 
     let refused = engine
         .the_answer_or_the_refusal_of(
@@ -271,7 +271,7 @@ async fn an_unlock_the_running_graph_refuses_is_refused_whole() {
     );
     assert_eq!(project.the_graph_document_of("main"), main_before);
     assert_eq!(project.the_graph_document_of("sub"), sub_before);
-    let running = engine.the_live_graph_of(&stream_id);
+    let running = engine.the_live_graph_of(&project_id);
     assert_eq!(the_nodes_and_links_held_in(&running), running_before);
     assert_eq!(
         the_uuid_of_the_node_named(&running, "sub"),

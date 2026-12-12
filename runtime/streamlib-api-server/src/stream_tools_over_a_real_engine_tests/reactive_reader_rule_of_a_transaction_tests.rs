@@ -55,10 +55,10 @@ fn a_stream_resolving_a_reactive_reader(
     let project = ProjectWithGraphDocuments::holding(json!({
         "comp": "main", "nodes": [], "links": [],
     }));
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream = engine
         .engine
-        .loaded_stream_of_the_id(&stream_id)
+        .loaded_stream_of_the_id(&project_id)
         .expect("the stream is loaded");
     let node_types = stream.node_types_this_stream_resolves();
     for (descriptor, execution) in [
@@ -86,7 +86,7 @@ fn a_stream_resolving_a_reactive_reader(
             .register_a_described_type_that_runs_no_node_for_a_test(descriptor, execution)
             .expect("the stream resolves the type");
     }
-    (stream_id, project)
+    (project_id, project)
 }
 
 /// Add a source, an island and a reader both feed to `main`, listing the island's link first.
@@ -140,7 +140,7 @@ fn the_removals_of(project: &ProjectWithGraphDocuments, names: &[&str]) -> Vec<V
 #[tokio::test(flavor = "multi_thread")]
 async fn a_transaction_taking_out_a_source_its_island_and_their_reader_is_taken() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
-    let (stream_id, project) = a_stream_resolving_a_reactive_reader(&engine);
+    let (project_id, project) = a_stream_resolving_a_reactive_reader(&engine);
     add_a_reader_fed_by_a_source_and_an_island(&engine, &project).await;
 
     engine
@@ -155,7 +155,7 @@ async fn a_transaction_taking_out_a_source_its_island_and_their_reader_is_taken(
         .expect("the transaction strands no reader");
 
     assert_eq!(
-        sorted_node_names_in(&engine.the_live_graph_of(&stream_id)),
+        sorted_node_names_in(&engine.the_live_graph_of(&project_id)),
         Vec::<String>::new()
     );
     assert_eq!(
@@ -169,9 +169,9 @@ async fn a_transaction_taking_out_a_source_its_island_and_their_reader_is_taken(
 #[tokio::test(flavor = "multi_thread")]
 async fn a_transaction_stranding_a_reader_is_refused_and_leaves_everything_as_it_was() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
-    let (stream_id, project) = a_stream_resolving_a_reactive_reader(&engine);
+    let (project_id, project) = a_stream_resolving_a_reactive_reader(&engine);
     add_a_reader_fed_by_a_source_and_an_island(&engine, &project).await;
-    let live_before = engine.the_live_graph_of(&stream_id);
+    let live_before = engine.the_live_graph_of(&project_id);
     let document_before = project.the_graph_document_of("main");
 
     let refused = engine
@@ -189,7 +189,7 @@ async fn a_transaction_stranding_a_reader_is_refused_and_leaves_everything_as_it
         format!("{refused:?}").contains("would never run"),
         "{refused:?}"
     );
-    let live_after = engine.the_live_graph_of(&stream_id);
+    let live_after = engine.the_live_graph_of(&project_id);
     assert_eq!(
         sorted_node_names_in(&live_after),
         sorted_node_names_in(&live_before)
@@ -209,7 +209,7 @@ async fn a_transaction_stranding_a_reader_is_refused_and_leaves_everything_as_it
 #[tokio::test(flavor = "multi_thread")]
 async fn the_undo_and_the_redo_of_a_transaction_taking_out_a_reader_and_what_feeds_it_are_taken() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
-    let (stream_id, project) = a_stream_resolving_a_reactive_reader(&engine);
+    let (project_id, project) = a_stream_resolving_a_reactive_reader(&engine);
     add_a_reader_fed_by_a_source_and_an_island(&engine, &project).await;
     engine
         .the_answer_or_the_refusal_of(
@@ -229,7 +229,7 @@ async fn the_undo_and_the_redo_of_a_transaction_taking_out_a_reader_and_what_fee
         )
         .await
         .expect("the undo puts the reader and what feeds it back");
-    let live = engine.the_live_graph_of(&stream_id);
+    let live = engine.the_live_graph_of(&project_id);
     assert_eq!(sorted_node_names_in(&live), ["reader", "source", "switch"]);
     assert_eq!(links_by_node_name_in(&live).len(), 2, "{live}");
 
@@ -241,7 +241,7 @@ async fn the_undo_and_the_redo_of_a_transaction_taking_out_a_reader_and_what_fee
         .await
         .expect("the redo takes them out again");
     assert_eq!(
-        sorted_node_names_in(&engine.the_live_graph_of(&stream_id)),
+        sorted_node_names_in(&engine.the_live_graph_of(&project_id)),
         Vec::<String>::new()
     );
 }
@@ -254,7 +254,7 @@ async fn the_undo_and_the_redo_of_a_transaction_taking_out_a_reader_and_what_fee
 #[tokio::test(flavor = "multi_thread")]
 async fn a_transaction_swapping_the_island_feeding_a_port_is_taken() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
-    let (stream_id, project) = a_stream_resolving_a_reactive_reader(&engine);
+    let (project_id, project) = a_stream_resolving_a_reactive_reader(&engine);
     add_a_reader_fed_by_a_source_and_an_island(&engine, &project).await;
     let stream = project.stream_asset_of("main");
     engine
@@ -291,7 +291,7 @@ async fn a_transaction_swapping_the_island_feeding_a_port_is_taken() {
         .await
         .expect("the swap leaves one link into the port");
 
-    let links = links_by_node_name_in(&engine.the_live_graph_of(&stream_id));
+    let links = links_by_node_name_in(&engine.the_live_graph_of(&project_id));
     assert!(
         links.iter().any(|link| link.starts_with("other_switch/")),
         "{links:?}"

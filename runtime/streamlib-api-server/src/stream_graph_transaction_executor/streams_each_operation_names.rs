@@ -34,8 +34,8 @@ impl StreamGraphTransactionExecutor<'_> {
                         })
                         .unwrap_or(*stream_asset),
                 ),
-                GraphEditComp::ProjectId(stream_id) => {
-                    the_location_of_the_stream_listed_as(&listings, stream_id)
+                GraphEditComp::ProjectId(project_id) => {
+                    the_location_of_the_stream_listed_as(&listings, project_id)
                         .map(|stream_location| stream_location.stream_asset)
                 }
             })
@@ -43,16 +43,43 @@ impl StreamGraphTransactionExecutor<'_> {
     }
 }
 
-/// The location of the stream `listings` lists under the stream id `stream_id`, when it lists
+/// The location of the stream `listings` lists under the stream id `project_id`, when it lists
 /// one with a location.
 fn the_location_of_the_stream_listed_as<'listed>(
     listings: &'listed [OpenProjectListing],
-    stream_id: &str,
+    project_id: &str,
 ) -> Option<&'listed ProjectLocation> {
     listings
         .iter()
-        .find(|listing| listing.stream_id == stream_id)
+        .find(|listing| listing.project_id == project_id)
         .and_then(|listing| listing.stream_location.as_ref())
+}
+
+/// Where each operation of a transaction applies, at the operation's place: the id of the open
+/// project it edits, and the comp it names inside that project when it names one.
+pub(super) struct WhereEachOperationApplies {
+    pub(super) project_id_of_each_request: Vec<String>,
+    pub(super) comp_each_request_names: Vec<Option<CompAnOperationNames>>,
+}
+
+/// Each operation of `named`, as [`the_stream_each_operation_names`] answers them, apart from
+/// where it applies.
+pub(super) fn each_operation_apart_from_where_it_applies(
+    named: Vec<(StreamGraphAction, String, Option<CompAnOperationNames>)>,
+) -> (Vec<StreamGraphAction>, WhereEachOperationApplies) {
+    let mut requests = Vec::with_capacity(named.len());
+    let mut where_each_applies = WhereEachOperationApplies {
+        project_id_of_each_request: Vec::with_capacity(named.len()),
+        comp_each_request_names: Vec::with_capacity(named.len()),
+    };
+    for (request, project_id, comp) in named {
+        requests.push(request);
+        where_each_applies
+            .project_id_of_each_request
+            .push(project_id);
+        where_each_applies.comp_each_request_names.push(comp);
+    }
+    (requests, where_each_applies)
 }
 
 /// Each of `operations` to the stream asset its `stream` names, with the stream id of the
@@ -74,12 +101,12 @@ pub(super) fn the_stream_each_operation_names(
                 GraphEditComp::ProjectId(_) => None,
             };
             match streams.the_stream_or_the_comp_named(operation.comp()) {
-                Ok((stream_asset, stream_id, None)) => {
-                    Ok((operation.map_comp(|_| stream_asset), stream_id, None))
+                Ok((stream_asset, project_id, None)) => {
+                    Ok((operation.map_comp(|_| stream_asset), project_id, None))
                 }
-                Ok((project, stream_id, Some(comp))) => Ok((
+                Ok((project, project_id, Some(comp))) => Ok((
                     operation.map_comp(|_| project).under_the_placement(comp),
-                    stream_id,
+                    project_id,
                     Some(CompAnOperationNames {
                         comp,
                         levels_reaching_it: 1,
@@ -90,7 +117,7 @@ pub(super) fn the_stream_each_operation_names(
                         .the_open_project_placing_the_comp_inside_another(comp)
                         .map(|found| (comp, found))
                 }) {
-                    Some((comp, (project, stream_id, placements))) => {
+                    Some((comp, (project, project_id, placements))) => {
                         let levels_reaching_it = placements.len();
                         let operation = placements
                             .into_iter()
@@ -100,7 +127,7 @@ pub(super) fn the_stream_each_operation_names(
                             });
                         Ok((
                             operation,
-                            stream_id,
+                            project_id,
                             Some(CompAnOperationNames {
                                 comp,
                                 levels_reaching_it,
@@ -133,7 +160,7 @@ pub(super) struct CompAnOperationNames {
 /// The streams one listing of the runtime's streams holds, by stream id and by stream asset.
 pub(crate) struct StreamsTheRuntimeHolds<'listed> {
     listings: &'listed [OpenProjectListing],
-    stream_id_of_each_stream_asset: HashMap<Uuid, &'listed str>,
+    project_id_of_each_stream_asset: HashMap<Uuid, &'listed str>,
 }
 
 impl<'listed> StreamsTheRuntimeHolds<'listed> {
@@ -142,18 +169,18 @@ impl<'listed> StreamsTheRuntimeHolds<'listed> {
     pub(crate) fn listed_in(listings: &'listed [OpenProjectListing]) -> Self {
         let mut listings_loaded_last: Vec<&OpenProjectListing> = listings.iter().collect();
         listings_loaded_last.sort_by_key(|listing| listing.node_count.is_some());
-        let stream_id_of_each_stream_asset = listings_loaded_last
+        let project_id_of_each_stream_asset = listings_loaded_last
             .into_iter()
             .filter_map(|listing| {
                 Some((
                     listing.stream_location.as_ref()?.stream_asset,
-                    listing.stream_id.as_str(),
+                    listing.project_id.as_str(),
                 ))
             })
             .collect();
         Self {
             listings,
-            stream_id_of_each_stream_asset,
+            project_id_of_each_stream_asset,
         }
     }
 
@@ -172,7 +199,7 @@ impl<'listed> StreamsTheRuntimeHolds<'listed> {
             .ok()?
             .iter()
             .any(|comp_document| comp_document.stream_asset(location.project) == comp)
-            .then(|| (location.project, listing.stream_id.clone()))
+            .then(|| (location.project, listing.project_id.clone()))
         })
     }
 
@@ -243,7 +270,7 @@ impl<'listed> StreamsTheRuntimeHolds<'listed> {
                     let mut reaching_it = placements.clone();
                     reaching_it.push(drawn);
                     if placed == comp {
-                        return Some((location.project, listing.stream_id.clone(), reaching_it));
+                        return Some((location.project, listing.project_id.clone(), reaching_it));
                     }
                     let mut own_placing_nodes = own_placing_nodes.clone();
                     own_placing_nodes.push(placing_node);
@@ -262,20 +289,20 @@ impl<'listed> StreamsTheRuntimeHolds<'listed> {
         stream: &GraphEditComp,
     ) -> Result<(Uuid, String, Option<Uuid>), String> {
         self.the_stream_named(stream)
-            .map(|(stream_asset, stream_id)| (stream_asset, stream_id, None))
+            .map(|(stream_asset, project_id)| (stream_asset, project_id, None))
             .or_else(|runtime_words| match stream {
                 GraphEditComp::CompAsset(comp) => self
                     .the_open_project_placing_the_comp(*comp)
-                    .map(|(project, stream_id)| (project, stream_id, Some(*comp)))
+                    .map(|(project, project_id)| (project, project_id, Some(*comp)))
                     .ok_or(runtime_words),
                 GraphEditComp::ProjectId(_) => Err(runtime_words),
             })
     }
 
-    /// Where the stream listed under the stream id `stream_id` lives, when it is listed with a
+    /// Where the stream listed under the stream id `project_id` lives, when it is listed with a
     /// location.
-    pub(crate) fn the_location_of(&self, stream_id: &str) -> Option<&'listed ProjectLocation> {
-        the_location_of_the_stream_listed_as(self.listings, stream_id)
+    pub(crate) fn the_location_of(&self, project_id: &str) -> Option<&'listed ProjectLocation> {
+        the_location_of_the_stream_listed_as(self.listings, project_id)
     }
 
     /// The stream asset `stream` names and the stream id of the stream it applies to: a stream
@@ -286,58 +313,60 @@ impl<'listed> StreamsTheRuntimeHolds<'listed> {
         stream: &GraphEditComp,
     ) -> Result<(Uuid, String), String> {
         match stream {
-            GraphEditComp::ProjectId(stream_id) => {
-                the_location_of_the_stream_listed_as(self.listings, stream_id)
-                    .map(|stream_location| (stream_location.stream_asset, stream_id.clone()))
+            GraphEditComp::ProjectId(project_id) => {
+                the_location_of_the_stream_listed_as(self.listings, project_id)
+                    .map(|stream_location| (stream_location.stream_asset, project_id.clone()))
                     .ok_or_else(|| {
-                        the_words_of_a_stream_id_no_stream_is_held_under(stream_id, self.listings)
+                        the_words_of_a_project_id_no_stream_is_held_under(project_id, self.listings)
                     })
             }
             GraphEditComp::CompAsset(stream_asset) => self
-                .stream_id_of_each_stream_asset
+                .project_id_of_each_stream_asset
                 .get(stream_asset)
-                .map(|stream_id| (*stream_asset, (*stream_id).to_owned()))
+                .map(|project_id| (*stream_asset, (*project_id).to_owned()))
                 .ok_or_else(|| {
                     the_words_of_a_stream_asset_no_stream_runs(
                         *stream_asset,
-                        &self.stream_id_of_each_stream_asset,
+                        &self.project_id_of_each_stream_asset,
                     )
                 }),
         }
     }
 }
 
-/// Why the stream id `stream_id` names no stream, naming each stream `listings` lists with a
+/// Why the stream id `project_id` names no stream, naming each stream `listings` lists with a
 /// location, the streams the runtime holds.
-fn the_words_of_a_stream_id_no_stream_is_held_under(
-    stream_id: &str,
+fn the_words_of_a_project_id_no_stream_is_held_under(
+    project_id: &str,
     listings: &[OpenProjectListing],
 ) -> String {
     format!(
-        "the runtime holds no stream `{stream_id}`; the streams it holds are: {}",
+        "the runtime holds no project `{project_id}`; the streams it holds are: {}",
         sorted_and_joined_or_none(
             listings
                 .iter()
                 .filter(|listing| listing.stream_location.is_some())
-                .map(|listing| format!("`{}`", listing.stream_id))
+                .map(|listing| format!("`{}`", listing.project_id))
                 .collect()
         )
     )
 }
 
 /// Why no stream runs the stream asset `stream_asset`, naming each stream asset of
-/// `stream_id_of_each_stream_asset` with the stream running it.
+/// `project_id_of_each_stream_asset` with the stream running it.
 fn the_words_of_a_stream_asset_no_stream_runs(
     stream_asset: Uuid,
-    stream_id_of_each_stream_asset: &HashMap<Uuid, &str>,
+    project_id_of_each_stream_asset: &HashMap<Uuid, &str>,
 ) -> String {
     format!(
         "no stream the runtime holds runs the stream asset {stream_asset}; the stream assets it \
          holds are: {}",
         sorted_and_joined_or_none(
-            stream_id_of_each_stream_asset
+            project_id_of_each_stream_asset
                 .iter()
-                .map(|(stream_asset, stream_id)| format!("{stream_asset} (stream `{stream_id}`)"))
+                .map(|(stream_asset, project_id)| format!(
+                    "{stream_asset} (project `{project_id}`)"
+                ))
                 .collect()
         )
     )

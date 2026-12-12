@@ -49,15 +49,15 @@ impl StreamGraphTransactionExecutor<'_> {
     /// applied.
     pub(super) fn refuse_a_value_an_input_does_not_take_before_any_is_applied(
         &self,
-        requests_and_the_stream_id_each_names: &[(StreamGraphAction, String)],
+        requests_and_the_project_id_each_names: &[(StreamGraphAction, String)],
         staged: &WhatTheTransactionHasStaged<'_>,
     ) -> Result<(), GraphTransactionRefusal> {
         let mut node_as_the_transaction_leaves_it: HashMap<
             NodeAnActionNames,
             StreamGraphDocumentNode,
         > = HashMap::new();
-        for (request_index, (request, stream_id)) in
-            requests_and_the_stream_id_each_names.iter().enumerate()
+        for (request_index, (request, project_id)) in
+            requests_and_the_project_id_each_names.iter().enumerate()
         {
             let refused = |refusal: GraphRequestRefusal| {
                 GraphTransactionRefusal::of_the_operation(
@@ -75,7 +75,7 @@ impl StreamGraphTransactionExecutor<'_> {
                     ..
                 } => {
                     node_as_the_transaction_leaves_it.insert(
-                        (stream_id.clone(), level.clone(), label.clone()),
+                        (project_id.clone(), level.clone(), label.clone()),
                         StreamGraphDocumentNode {
                             id: Uuid::nil(),
                             name: name.clone().unwrap_or_else(|| label.clone()),
@@ -91,14 +91,14 @@ impl StreamGraphTransactionExecutor<'_> {
                 StreamGraphAction::SetNodeInputValue { level, node, .. } => (level, node),
                 _ => continue,
             };
-            let Some(stream) = staged.streams.get(stream_id) else {
+            let Some(stream) = staged.streams.get(project_id) else {
                 continue;
             };
-            let named = (stream_id.clone(), level.clone(), node.clone());
+            let named = (project_id.clone(), level.clone(), node.clone());
             let Some(mut set_on) = node_as_the_transaction_leaves_it
                 .get(&named)
                 .cloned()
-                .or_else(|| self.the_node_the_documents_hold(stream_id, level, node, staged))
+                .or_else(|| self.the_node_the_documents_hold(project_id, level, node, staged))
                 .filter(its_input_values_are_checked)
             else {
                 continue;
@@ -133,18 +133,18 @@ impl StreamGraphTransactionExecutor<'_> {
         Ok(())
     }
 
-    /// The node `node`, a UUID, at `level` of the loaded stream `stream_id`, as the graph
+    /// The node `node`, a UUID, at `level` of the loaded stream `project_id`, as the graph
     /// documents hold it before the transaction; `None` when they hold none.
     fn the_node_the_documents_hold(
         &self,
-        stream_id: &str,
+        project_id: &str,
         level: &[Uuid],
         node: &str,
         staged: &WhatTheTransactionHasStaged<'_>,
     ) -> Option<StreamGraphDocumentNode> {
         let node = Uuid::parse_str(node).ok()?;
         self.the_level_a_request_reaches(
-            stream_id,
+            project_id,
             level,
             &staged.streams,
             &staged.staged_graph_of_each_stream_not_running,
@@ -163,18 +163,18 @@ impl StreamGraphTransactionExecutor<'_> {
     pub(super) fn apply_one_action(
         &self,
         request: StreamGraphAction,
-        stream_id: &str,
+        project_id: &str,
         staged: &mut WhatTheTransactionHasStaged<'_>,
     ) -> Result<Vec<OneGraphRequestApplied>, GraphRequestRefusal> {
         match &request {
             StreamGraphAction::EditPinGroup { .. } => {
-                self.apply_a_pin_group_edit(request, stream_id, staged)
+                self.apply_a_pin_group_edit(request, project_id, staged)
             }
             StreamGraphAction::SetNodeInputValue { .. } => {
-                self.apply_a_set_carrying_a_retyped_saved_value(request, stream_id, staged)
+                self.apply_a_set_carrying_a_retyped_saved_value(request, project_id, staged)
             }
             _ => self
-                .apply_one_request(request, stream_id, staged)
+                .apply_one_request(request, project_id, staged)
                 .map(|applied| vec![applied]),
         }
     }
@@ -191,7 +191,7 @@ pub(super) fn its_input_values_are_checked(node: &StreamGraphDocumentNode) -> bo
 /// The link of `level` that feeds input `input` of `node`, which overrides a value set on it.
 pub(super) fn the_link_overriding_the_input(
     level: &StreamGraphDocument,
-    stream_id: &str,
+    project_id: &str,
     node: Uuid,
     input: &str,
 ) -> Option<GraphTransactionInputOverriddenByALink> {
@@ -200,7 +200,7 @@ pub(super) fn the_link_overriding_the_input(
         .into_iter()
         .find(|link| link.target.node == node && link.target.port == input)
         .map(|link| GraphTransactionInputOverriddenByALink {
-            project_id: stream_id.to_owned(),
+            project_id: project_id.to_owned(),
             node: node.to_string(),
             input: input.to_owned(),
             from_node: link.source.node.to_string(),

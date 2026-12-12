@@ -105,7 +105,7 @@ async fn a_collapsed_selection_is_saved_as_a_stream_running_where_it_is_placed_a
 {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_one_source();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream_asset = project.stream_asset_of("main");
     let sink = engine.a_sink_linked_from_the_source_of_main(&project).await;
     let before_the_collapse = project.the_graph_document_of("main");
@@ -149,7 +149,7 @@ async fn a_collapsed_selection_is_saved_as_a_stream_running_where_it_is_placed_a
         links_by_node_name_in(&saved),
         ["pass-sink-video/value -> pass-sink/video"]
     );
-    let live = engine.the_live_graph_of(&stream_id);
+    let live = engine.the_live_graph_of(&project_id);
     assert_eq!(
         links_by_node_name_in(&live),
         ["source/video -> sub/pass-sink-video"],
@@ -203,7 +203,7 @@ async fn a_collapsed_selection_is_saved_as_a_stream_running_where_it_is_placed_a
         ["source/video -> pass-sink/video"]
     );
     assert_eq!(
-        links_by_node_name_in(&engine.the_live_graph_of_the_comp(&stream_id, "main")),
+        links_by_node_name_in(&engine.the_live_graph_of_the_comp(&project_id, "main")),
         ["source/video -> pass-sink/video"]
     );
     assert_eq!(
@@ -223,7 +223,7 @@ async fn a_collapsed_selection_is_saved_as_a_stream_running_where_it_is_placed_a
         !project.path().join("comps/sub.comp.json").exists(),
         "the undo of the collapse takes the saved stream out"
     );
-    let live_once_undone = engine.the_live_graph_of(&stream_id);
+    let live_once_undone = engine.the_live_graph_of(&project_id);
     assert_eq!(
         links_by_node_name_in(&live_once_undone),
         ["source/video -> pass-sink/video"]
@@ -245,7 +245,7 @@ async fn a_collapsed_selection_is_saved_as_a_stream_running_where_it_is_placed_a
     assert_eq!(project.the_graph_document_of("main"), collapsed);
     assert_eq!(
         the_node_names_a_fragment_places(&the_node_named(
-            &engine.the_live_graph_of(&stream_id),
+            &engine.the_live_graph_of(&project_id),
             "sub"
         )),
         ["pass-sink", "pass-sink-video"]
@@ -308,7 +308,7 @@ async fn the_undo_of_a_collapse_is_refused_while_another_stream_places_its_subgr
 async fn an_edit_inside_a_stream_placed_twice_reaches_both_placements_and_undoes_exactly() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_one_source();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream_asset = project.stream_asset_of("main");
     let sink_type = StreamToolsTestSink::node_class_import_path()
         .as_str()
@@ -384,7 +384,7 @@ async fn an_edit_inside_a_stream_placed_twice_reaches_both_placements_and_undoes
         second_drawn,
         "the answer names the node as main draws it"
     );
-    let live = engine.the_live_graph_of(&stream_id);
+    let live = engine.the_live_graph_of(&project_id);
     for placement in ["sub", "sub-again"] {
         let live_placement = the_node_named(&live, placement);
         assert_eq!(
@@ -420,7 +420,7 @@ async fn an_edit_inside_a_stream_placed_twice_reaches_both_placements_and_undoes
         "the links onto the renamed port follow it in both placements"
     );
     assert_eq!(
-        links_by_node_name_in(&engine.the_live_graph_of(&stream_id)),
+        links_by_node_name_in(&engine.the_live_graph_of(&project_id)),
         links_onto_the_renamed_port,
         "the running links onto the renamed port follow it in both placements"
     );
@@ -433,7 +433,7 @@ async fn an_edit_inside_a_stream_placed_twice_reaches_both_placements_and_undoes
     }
     assert_eq!(project.the_graph_document_of("main"), main_before_the_edits);
     assert_eq!(project.the_graph_document_of("sub"), sub_before_the_edits);
-    let live_once_undone = engine.the_live_graph_of(&stream_id);
+    let live_once_undone = engine.the_live_graph_of(&project_id);
     for placement in ["sub", "sub-again"] {
         assert_eq!(
             the_node_names_a_fragment_places(&the_node_named(&live_once_undone, placement)),
@@ -449,7 +449,7 @@ async fn a_collapse_and_a_rename_of_its_subgraph_in_one_transaction_reach_the_ru
  {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_one_source();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream_asset = project.stream_asset_of("main");
     let sink = engine.a_sink_linked_from_the_source_of_main(&project).await;
     let running_look_places_the_sink = |live: &Value| {
@@ -476,14 +476,14 @@ async fn a_collapse_and_a_rename_of_its_subgraph_in_one_transaction_reach_the_ru
         sorted_node_names_in(&project.the_graph_document_of("main")),
         ["look", "source"]
     );
-    running_look_places_the_sink(&engine.the_live_graph_of(&stream_id));
+    running_look_places_the_sink(&engine.the_live_graph_of(&project_id));
 
     engine
         .the_undo_by(&project, "alice")
         .await
         .expect("the transaction undoes");
     assert_eq!(
-        sorted_node_names_in(&engine.the_live_graph_of(&stream_id)),
+        sorted_node_names_in(&engine.the_live_graph_of(&project_id)),
         ["pass-sink", "source"]
     );
     engine
@@ -493,7 +493,7 @@ async fn a_collapse_and_a_rename_of_its_subgraph_in_one_transaction_reach_the_ru
         )
         .await
         .expect("the redo applies in order");
-    running_look_places_the_sink(&engine.the_live_graph_of(&stream_id));
+    running_look_places_the_sink(&engine.the_live_graph_of(&project_id));
 }
 
 /// An add inside a placed stream of a type the stream does not resolve is refused, as the same
@@ -634,7 +634,7 @@ async fn an_unlocked_placement_of_an_imports_stream_keeps_each_stream_it_places_
     grain["nodes"][0]["id"] = json!(Uuid::new_v4());
     arm.write_the_graph_document(grain);
     let cell = a_project_whose_main_stream_holds_one_source();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&cell, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&cell, "main");
     let stream_asset = cell.stream_asset_of("main");
     engine
         .the_answer_of_the_tool(
@@ -672,7 +672,7 @@ async fn an_unlocked_placement_of_an_imports_stream_keeps_each_stream_it_places_
     );
     assert_eq!(
         the_node_names_a_fragment_places(&the_node_named(
-            &engine.the_live_graph_of(&stream_id),
+            &engine.the_live_graph_of(&project_id),
             "grain"
         )),
         ["source"]

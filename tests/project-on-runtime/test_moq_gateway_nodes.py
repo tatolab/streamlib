@@ -98,17 +98,17 @@ def await_more_records(tatolabd: TatolabdUnderTest, read_before: int) -> "list[i
 
 
 def set_input_values_while_playing(
-    local_api: LocalApiClient, stream_id: str, sets: "list[tuple[str, str, Any]]"
+    local_api: LocalApiClient, project_id: str, sets: "list[tuple[str, str, Any]]"
 ) -> None:
     """Set each `(node name, input, value)` of `sets` in one `transact` on the playing stream."""
-    node_ids = {node["name"]: node["id"] for node in local_api.graph(project=stream_id)["nodes"]}
+    node_ids = {node["name"]: node["id"] for node in local_api.graph(project=project_id)["nodes"]}
     local_api.call_tool(
         "transact",
         {
             "operations": [
                 {
                     "operation": "set_node_input_value",
-                    "comp": local_api.the_comp_placed_alone(stream_id),
+                    "comp": local_api.the_comp_placed_alone(project_id),
                     "node": node_ids[node_name],
                     "input": input_name,
                     "value": value,
@@ -126,7 +126,7 @@ FIRST_BUILDS_SETTLE_BUDGET_SECONDS = 10.0
 
 
 def assert_the_stream_still_runs_on_its_first_helpers(
-    tatolabd: TatolabdUnderTest, local_api: LocalApiClient, stream_id: str, helpers: "list[int]"
+    tatolabd: TatolabdUnderTest, local_api: LocalApiClient, project_id: str, helpers: "list[int]"
 ) -> None:
     """Fail when a helper started since `helpers`, which a node rebuilt starts, or the stream no
     longer runs, or does not run healthy once the first builds of its nodes' computed values
@@ -136,7 +136,7 @@ def assert_the_stream_still_runs_on_its_first_helpers(
     )
     deadline = time.monotonic() + FIRST_BUILDS_SETTLE_BUDGET_SECONDS
     while True:
-        (listed,) = [listed for listed in local_api.list_open_projects() if listed["project_id"] == stream_id]
+        (listed,) = [listed for listed in local_api.list_open_projects() if listed["project_id"] == project_id]
         assert listed["state"] == "running", listed
         if listed["condition"]["health"] == "healthy" or time.monotonic() >= deadline:
             break
@@ -154,12 +154,12 @@ def test_a_track_renamed_while_playing_carries_the_records_on_the_new_track_rest
     receive whose new track is not read never reads the renamed one."""
     monkeypatch.setenv(FIXTURE_RELAY_URL_ENVIRONMENT_VARIABLE, fixture_moq_relay_url)
     tatolabd = start_tatolabd_running_stream(counting_records_sent_to_the_relay_and_read_back)
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     tatolabd.await_marker(RECORD_RECEIVED_THROUGH_THE_RELAY_MARKER, timeout=FIRST_RECORD_BUDGET_SECONDS)
     local_api = tatolabd.local_api_client()
     helpers = helper_process_ids_started_in(tatolabd.stderr_text)
 
-    set_input_values_while_playing(local_api, stream_id, [("count_track", "track", RENAMED_COUNT_TRACK)])
+    set_input_values_while_playing(local_api, project_id, [("count_track", "track", RENAMED_COUNT_TRACK)])
     time.sleep(RECORDS_IN_FLIGHT_DRAIN_SECONDS)
     read_once_drained = the_records_read_back(tatolabd)
     time.sleep(QUIET_WATCH_SECONDS)
@@ -167,11 +167,11 @@ def test_a_track_renamed_while_playing_carries_the_records_on_the_new_track_rest
         f"the renamed track no longer carries records on `{COUNT_TRACK}`"
     )
 
-    set_input_values_while_playing(local_api, stream_id, [("receive", "track", RENAMED_COUNT_TRACK)])
+    set_input_values_while_playing(local_api, project_id, [("receive", "track", RENAMED_COUNT_TRACK)])
     counts_on_the_renamed_track = await_more_records(tatolabd, read_once_drained)
 
     assert counts_on_the_renamed_track == sorted(counts_on_the_renamed_track), counts_on_the_renamed_track
-    assert_the_stream_still_runs_on_its_first_helpers(tatolabd, local_api, stream_id, helpers)
+    assert_the_stream_still_runs_on_its_first_helpers(tatolabd, local_api, project_id, helpers)
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
 
@@ -189,7 +189,7 @@ def test_gateways_moved_to_another_relay_while_playing_carry_the_records_through
     ):
         monkeypatch.setenv(FIXTURE_RELAY_URL_ENVIRONMENT_VARIABLE, first_relay.url)
         tatolabd = start_tatolabd_running_stream(counting_records_sent_to_the_relay_and_read_back)
-        stream_id = tatolabd.await_the_latest_stream_loaded()
+        project_id = tatolabd.await_the_latest_stream_loaded()
         tatolabd.await_marker(
             RECORD_RECEIVED_THROUGH_THE_RELAY_MARKER, timeout=FIRST_RECORD_BUDGET_SECONDS
         )
@@ -198,7 +198,7 @@ def test_gateways_moved_to_another_relay_while_playing_carry_the_records_through
 
         set_input_values_while_playing(
             local_api,
-            stream_id,
+            project_id,
             [
                 ("sending_gateway", "relay_url", second_relay.url),
                 ("receiving_gateway", "relay_url", second_relay.url),
@@ -210,7 +210,7 @@ def test_gateways_moved_to_another_relay_while_playing_carry_the_records_through
         )
 
         assert counts_through_the_second_relay == sorted(counts_through_the_second_relay)
-        assert_the_stream_still_runs_on_its_first_helpers(tatolabd, local_api, stream_id, helpers)
+        assert_the_stream_still_runs_on_its_first_helpers(tatolabd, local_api, project_id, helpers)
         tatolabd.interrupt()
         tatolabd.await_clean_exit()
 
@@ -232,15 +232,15 @@ def test_a_receive_whose_content_type_is_chosen_while_playing_retypes_its_output
     `content` typed as it was."""
     monkeypatch.setenv(FIXTURE_RELAY_URL_ENVIRONMENT_VARIABLE, fixture_moq_relay_url)
     tatolabd = start_tatolabd_running_stream(a_receive_reading_the_count_track_alone)
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     local_api = tatolabd.local_api_client()
     helpers = helper_process_ids_started_in(tatolabd.stderr_text)
 
-    set_input_values_while_playing(local_api, stream_id, [(UNLINKED_RECEIVE, "content_type", H264_VIDEO)])
+    set_input_values_while_playing(local_api, project_id, [(UNLINKED_RECEIVE, "content_type", H264_VIDEO)])
 
     def the_content_pin_type() -> Any:
         (receive,) = [
-            node for node in local_api.graph(project=stream_id)["nodes"] if node["name"] == UNLINKED_RECEIVE
+            node for node in local_api.graph(project=project_id)["nodes"] if node["name"] == UNLINKED_RECEIVE
         ]
         (content,) = [port for port in receive["ports"]["outputs"] if port["name"] == "content"]
         return content.get("pin_type")
@@ -249,6 +249,6 @@ def test_a_receive_whose_content_type_is_chosen_while_playing_retypes_its_output
     while the_content_pin_type() != H264_VIDEO and time.monotonic() < deadline:
         time.sleep(0.2)
     assert the_content_pin_type() == H264_VIDEO, f"`content` is retyped:\n{tatolabd.recent_stderr()}"
-    assert_the_stream_still_runs_on_its_first_helpers(tatolabd, local_api, stream_id, helpers)
+    assert_the_stream_still_runs_on_its_first_helpers(tatolabd, local_api, project_id, helpers)
     tatolabd.interrupt()
     tatolabd.await_clean_exit()

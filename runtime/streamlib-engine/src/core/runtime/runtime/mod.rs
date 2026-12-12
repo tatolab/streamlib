@@ -127,7 +127,7 @@ pub struct RunnerConstructionOptions {
 #[derive(Debug, Clone)]
 pub struct OptionsForLoadingOneStream {
     /// The id the runtime records the stream under, cast.
-    pub stream_id: String,
+    pub project_id: String,
     /// The project and stream asset the stream is.
     pub stream_location: ProjectLocation,
     /// The label the stream is shown under; the stream id when none is given.
@@ -145,11 +145,11 @@ pub struct OptionsForLoadingOneStream {
 
 impl OptionsForLoadingOneStream {
     pub fn at_stream_location(
-        stream_id: impl Into<String>,
+        project_id: impl Into<String>,
         stream_location: ProjectLocation,
     ) -> Self {
         Self {
-            stream_id: stream_id.into(),
+            project_id: project_id.into(),
             stream_location,
             display_name: None,
             stream_environment: None,
@@ -204,14 +204,14 @@ impl OptionsForLoadingOneStream {
 
     /// The stream's project directory, its location's, refused when its stream environment
     /// lives in another.
-    fn resolved_project_directory(&self, stream_id: &str) -> Result<PathBuf> {
+    fn resolved_project_directory(&self, project_id: &str) -> Result<PathBuf> {
         let project_directory = &self.stream_location.project_directory;
         match &self.stream_environment {
             Some(stream_environment)
                 if stream_environment.project_directory != *project_directory =>
             {
                 Err(Error::Configuration(format!(
-                    "the stream `{stream_id}` is of the project in `{}` and was given a \
+                    "the project `{project_id}` is of the project in `{}` and was given a \
                      stream environment in `{}`; a stream's environment lives in its project \
                      directory",
                     project_directory.display(),
@@ -253,30 +253,30 @@ impl Drop for Runner {
 
 /// The URL-safe cast of the stream id a load names, refused when it casts to
 /// nothing and when there is none.
-pub(super) fn the_cast_stream_id_a_load_names(requested_stream_id: &str) -> Result<String> {
-    cast_exposed_name_to_url_safe(requested_stream_id)
+pub(super) fn the_cast_project_id_a_load_names(requested_project_id: &str) -> Result<String> {
+    cast_exposed_name_to_url_safe(requested_project_id)
         .map(|cast| cast.into_owned())
         .map_err(|casts_to_nothing| {
             Error::GraphError(format!(
-                "cannot load the stream `{requested_stream_id}`: {casts_to_nothing}"
+                "cannot load the project `{requested_project_id}`: {casts_to_nothing}"
             ))
         })
 }
 
 /// How a load refused for an id already loaded is told to go on.
-const LOAD_UNDER_ANOTHER_STREAM_ID_IN_CODE: &str =
+const LOAD_UNDER_ANOTHER_PROJECT_ID_IN_CODE: &str =
     "load this one under another id with `OptionsForLoadingOneStream::at_stream_location`";
 
 /// The refusal of a load under the id `first` is loaded as, naming where it
 /// was loaded from and ending with `how_to_load_this_one`.
-pub(super) fn a_stream_id_already_loaded_refusal(
+pub(super) fn a_project_id_already_loaded_refusal(
     first: &LoadedStreamInThisRuntime,
     how_to_load_this_one: &str,
 ) -> Error {
     Error::GraphError(format!(
         "a stream with the id `{}` is already loaded in this runtime, from `{}`; \
          {how_to_load_this_one}",
-        first.stream_id(),
+        first.project_id(),
         first.stream_location()
     ))
 }
@@ -359,9 +359,9 @@ pub(in crate::core::runtime) fn tear_down_a_stream_that_never_entered_the_table(
     if let Err(teardown_failure) = stream.stop() {
         stream.log_route().run_entered(|| {
             tracing::error!(
-                "the stream `{}`, refused before it was loaded, failed to tear down: \
+                "the project `{}`, refused before it was loaded, failed to tear down: \
                  {teardown_failure}",
-                stream.stream_id()
+                stream.project_id()
             )
         });
     }

@@ -18,7 +18,7 @@ fn a_stream_whose_project_is_preparing_is_held_from_its_document_alone_and_loads
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     let (stub_uv, gate) = a_uv_making_the_venv_once_released(&project);
     stub_uv.handed_to(&runner);
     let queued = runner
@@ -73,7 +73,7 @@ fn a_load_waits_for_an_edit_made_through_a_stream_held_from_its_document() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     let (stub_uv, gate) = a_uv_making_the_venv_once_released(&project);
     stub_uv.handed_to(&runner);
     let queued = runner
@@ -140,7 +140,7 @@ fn a_graph_document_given_another_documents_node_uuid_while_its_project_prepares
     the_project_action_once_finished(&runner, &queued.action_id);
 
     // The project fails as one, naming both comps' documents.
-    let failed_because = the_record_of(state_directory.path(), &project.stream_id_of("camera"))
+    let failed_because = the_record_of(state_directory.path(), &project.project_id_of("camera"))
         .failed_because
         .unwrap_or_default();
     assert!(
@@ -156,7 +156,7 @@ fn a_stream_of_a_closed_project_is_held_from_its_document_alone() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     a_project_opened_on(&runner, &project);
     let queued = runner
         .close_project(project.path())
@@ -200,7 +200,7 @@ fn the_node_catalog_of_a_stream_of_a_closed_project_lists_the_native_types_readi
         .unwrap(),
     )
     .unwrap();
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     a_project_opened_on(&runner, &project);
     let catalog_while_loaded = runner
         .node_catalog_of_the_stream_a_call_names(&camera)

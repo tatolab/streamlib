@@ -90,7 +90,7 @@ TATOLABD_EXECUTABLE = RUNTIME_UNIT_DIRECTORY / "bin" / "tatolabd"
 TATOLAB_EXECUTABLE = RUNTIME_UNIT_DIRECTORY / "bin" / "tatolab"
 
 #: The line `tatolabd` logs as it begins starting a loaded stream.
-STREAM_START_BEGAN_LINE = re.compile(r"\[start\] Starting the stream `(?P<stream_id>[^`]+)`")
+STREAM_START_BEGAN_LINE = re.compile(r"\[start\] Starting the project `(?P<project_id>[^`]+)`")
 
 STREAM_UNLOAD_REMOVED_NODES_LINE = re.compile(
     r"\[stop\] Queued removal of (?P<node_count>\d+) node\(s\)"
@@ -360,7 +360,7 @@ def node_names_loaded_by_tatolabd(
 
     if start_began is None:
         pytest.fail("tatolabd did not load the stream:\n" + what_the_run_and_the_runtime_said())
-    assert f"-{stream_name}-" in start_began.group("stream_id"), what_the_run_and_the_runtime_said()
+    assert f"-{stream_name}-" in start_began.group("project_id"), what_the_run_and_the_runtime_said()
     assert tatolab_run.returncode == 0 and refused_at_the_gpu, (
         "the loaded stream was to be refused at its start for the missing Vulkan driver; "
         + what_the_run_and_the_runtime_said()

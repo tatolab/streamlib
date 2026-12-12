@@ -109,7 +109,7 @@ impl ControlOperationDispatcher {
             projects: listings
                 .into_iter()
                 .map(|listing| ListOpenProjectsToolResultProject {
-                    project_id: listing.stream_id,
+                    project_id: listing.project_id,
                     display_name: listing.display_name,
                     location: listing.stream_location.map(stream_location_on_the_wire),
                     state: listed_stream_state_on_the_wire(listing.state),
@@ -152,15 +152,15 @@ impl ControlOperationDispatcher {
                     let named = streamlib_project_repository::GraphEditComp::parse(stream.clone());
                     let (stream, comp_and_its_level) =
                         match streams_held.the_stream_or_the_comp_named(&named) {
-                            Ok((_, stream_id, Some(comp))) => (stream_id, Some((comp, vec![comp]))),
+                            Ok((_, project_id, Some(comp))) => (project_id, Some((comp, vec![comp]))),
                             Ok(_) => (stream, None),
                             Err(_) => match named {
                                 streamlib_project_repository::GraphEditComp::CompAsset(comp) => {
                                     match streams_held
                                         .the_open_project_placing_the_comp_inside_another(comp)
                                     {
-                                        Some((_, stream_id, level)) => {
-                                            (stream_id, Some((comp, level)))
+                                        Some((_, project_id, level)) => {
+                                            (project_id, Some((comp, level)))
                                         }
                                         None => (stream, None),
                                     }
@@ -360,7 +360,7 @@ impl ControlOperationDispatcher {
                 .iter()
                 .map(|stream| {
                     operations_on_the_loaded_streams
-                        .loaded_stream_identity_of_the_stream_a_call_names(stream)
+                        .loaded_project_identity_of_the_stream_a_call_names(stream)
                 })
                 .collect::<streamlib::sdk::error::Result<Vec<_>>>()
                 .map_err(|refusal| {

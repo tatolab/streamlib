@@ -42,15 +42,15 @@ pub(super) fn a_tone() -> PinType {
     a_bundle_named("Tone", &["pitch"])
 }
 
-/// `stream_id` resolving, as its interpreter described them, a `Thermometer` giving a reading,
+/// `project_id` resolving, as its interpreter described them, a `Thermometer` giving a reading,
 /// a `Logbook` taking a List of readings and a `Synth` taking a tone.
 pub(super) fn the_stream_describing_three_node_types_of_two_bundles(
     engine: &AnEngineRecordingItsStreamsInATemporaryStateDirectory,
-    stream_id: &str,
+    project_id: &str,
 ) {
     let loaded = engine
         .engine
-        .loaded_stream_of_the_id(stream_id)
+        .loaded_stream_of_the_id(project_id)
         .expect("the stream is loaded");
     let node_types = loaded.node_types_this_stream_resolves();
     for descriptor in [
@@ -85,8 +85,8 @@ async fn a_stream_holding_a_make_and_a_break_bundle(
     let project = ProjectWithGraphDocuments::holding(json!({
         "comp": "main", "nodes": [], "links": [],
     }));
-    let (stream_id, make, break_) = a_make_and_a_break_bundle_placed_in(engine, &project).await;
-    (stream_id, project, make, break_)
+    let (project_id, make, break_) = a_make_and_a_break_bundle_placed_in(engine, &project).await;
+    (project_id, project, make, break_)
 }
 
 /// `project`'s stream `main`, loaded holding a `make` of `MakeBundle` and a `break` of
@@ -96,7 +96,7 @@ async fn a_make_and_a_break_bundle_placed_in(
     project: &ProjectWithGraphDocuments,
 ) -> (String, String, String) {
     streamlib_media_builtins::register_media_builtin_node_types();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(project, "main");
     let added = engine
         .the_answer_or_the_refusal_of(
             "transact",
@@ -118,17 +118,17 @@ async fn a_make_and_a_break_bundle_placed_in(
             .expect("an added node's UUID")
             .to_owned()
     };
-    (stream_id, the_uuid_of(0), the_uuid_of(1))
+    (project_id, the_uuid_of(0), the_uuid_of(1))
 }
 
-/// The pin type `graph` serves on the `bundle_type` of the node `node_name` of `stream_id`.
+/// The pin type `graph` serves on the `bundle_type` of the node `node_name` of `project_id`.
 async fn the_bundle_type_served_on(
     engine: &AnEngineRecordingItsStreamsInATemporaryStateDirectory,
-    stream_id: &str,
+    project_id: &str,
     node_name: &str,
 ) -> Value {
     let graph = engine
-        .the_answer_or_the_refusal_of("graph", json!({ "comp": stream_id }))
+        .the_answer_or_the_refusal_of("graph", json!({ "comp": project_id }))
         .await
         .unwrap_or_else(|refusal| panic!("graph answers: {refusal:?}"));
     let node = the_node_named(&graph, node_name);
@@ -149,7 +149,7 @@ async fn the_bundle_type_served_on(
 #[tokio::test(flavor = "multi_thread")]
 async fn a_placed_make_or_break_bundle_offers_exactly_the_bundles_its_project_declares() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
-    let (stream_id, _, _, _) = a_stream_holding_a_make_and_a_break_bundle(&engine).await;
+    let (project_id, _, _, _) = a_stream_holding_a_make_and_a_break_bundle(&engine).await;
 
     let none_on_offer = json!({
         "type": "pin_type_choice",
@@ -157,13 +157,13 @@ async fn a_placed_make_or_break_bundle_offers_exactly_the_bundles_its_project_de
     });
     for node in ["make", "break"] {
         assert_eq!(
-            the_bundle_type_served_on(&engine, &stream_id, node).await,
+            the_bundle_type_served_on(&engine, &project_id, node).await,
             none_on_offer,
             "a stream whose node types declare no bundle offers none"
         );
     }
 
-    the_stream_describing_three_node_types_of_two_bundles(&engine, &stream_id);
+    the_stream_describing_three_node_types_of_two_bundles(&engine, &project_id);
 
     let both_on_offer = json!({
         "type": "pin_type_choice",
@@ -171,7 +171,7 @@ async fn a_placed_make_or_break_bundle_offers_exactly_the_bundles_its_project_de
         "among_the_bundles_its_project_declares": true,
     });
     for node in ["make", "break"] {
-        let served = the_bundle_type_served_on(&engine, &stream_id, node).await;
+        let served = the_bundle_type_served_on(&engine, &project_id, node).await;
         assert_eq!(served, both_on_offer, "{node}");
         assert_eq!(served["among"][0]["name"], "Reading", "{served}");
     }
@@ -200,10 +200,10 @@ async fn a_bundle_only_a_class_a_view_shadows_declares_is_not_offered() {
         .to_string(),
     )
     .expect("its manifest");
-    let (stream_id, _, _) = a_make_and_a_break_bundle_placed_in(&engine, &project).await;
+    let (project_id, _, _) = a_make_and_a_break_bundle_placed_in(&engine, &project).await;
     let loaded = engine
         .engine
-        .loaded_stream_of_the_id(&stream_id)
+        .loaded_stream_of_the_id(&project_id)
         .expect("the stream is loaded");
     let node_types = loaded.node_types_this_stream_resolves();
     // The view's type as the stream resolves it: its folder's, or the UUID its manifest is
@@ -230,7 +230,7 @@ async fn a_bundle_only_a_class_a_view_shadows_declares_is_not_offered() {
             .expect("the stream resolves the node type");
     }
 
-    let offered = the_bundle_type_served_on(&engine, &stream_id, "make").await;
+    let offered = the_bundle_type_served_on(&engine, &project_id, "make").await;
     assert_eq!(
         offered,
         json!({
@@ -248,8 +248,8 @@ async fn a_bundle_only_a_class_a_view_shadows_declares_is_not_offered() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_bundle_its_stream_does_not_declare_is_refused_and_one_it_declares_is_set() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
-    let (stream_id, project, make, _) = a_stream_holding_a_make_and_a_break_bundle(&engine).await;
-    the_stream_describing_three_node_types_of_two_bundles(&engine, &stream_id);
+    let (project_id, project, make, _) = a_stream_holding_a_make_and_a_break_bundle(&engine).await;
+    the_stream_describing_three_node_types_of_two_bundles(&engine, &project_id);
     let stream_asset = project.stream_asset_of("main");
 
     let refusal = engine
@@ -283,7 +283,7 @@ async fn a_bundle_its_stream_does_not_declare_is_refused_and_one_it_declares_is_
         )
         .await
         .unwrap_or_else(|refusal| panic!("a bundle on offer is set: {refusal:?}"));
-    let made = the_node_named(&engine.the_live_graph_of(&stream_id), "make");
+    let made = the_node_named(&engine.the_live_graph_of(&project_id), "make");
     let bundle_output = made["ports"]["outputs"]
         .as_array()
         .into_iter()
@@ -321,8 +321,8 @@ async fn a_bundle_saved_unnamed_is_put_back_by_an_undo_of_a_set_over_it() {
         "links": [],
     }));
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
-    the_stream_describing_three_node_types_of_two_bundles(&engine, &stream_id);
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    the_stream_describing_three_node_types_of_two_bundles(&engine, &project_id);
     let alice =
         || json!({ "project_directory": project.path(), "author": an_agent_named("alice") });
 
@@ -420,7 +420,7 @@ async fn a_make_bundle_placed_alone_offers_the_bundles_its_projects_own_code_dec
     );
 
     streamlib_media_builtins::register_media_builtin_node_types();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     engine
         .the_answer_or_the_refusal_of(
             "transact",
@@ -436,7 +436,7 @@ async fn a_make_bundle_placed_alone_offers_the_bundles_its_projects_own_code_dec
         .unwrap_or_else(|refusal| panic!("the Make Bundle is placed: {refusal:?}"));
 
     assert_eq!(
-        the_bundle_type_served_on(&engine, &stream_id, "make").await,
+        the_bundle_type_served_on(&engine, &project_id, "make").await,
         json!({
             "type": "pin_type_choice",
             "among": [a_reading(), a_tone()],

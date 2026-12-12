@@ -281,11 +281,11 @@ def test_islands_no_reader_can_evaluate_run_in_one_function_node_pool_per_stream
     tatolabd = start_tatolabd_running_stream(
         function_nodes_read_by_two_native_converters_into_python_sink
     )
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     levels_read = tatolabd.await_marker("LEVELS_READ")
     sink_pid = levels_read["sink_pid"]
     assert_runs_in_a_process_of_its_own_beneath(sink_pid, tatolabd.pid)
-    graph = tatolabd.local_api_client().graph(stream_id)
+    graph = tatolabd.local_api_client().graph(project_id)
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
     helper_pids = helper_process_ids_started_in(tatolabd.stderr_text)
@@ -350,7 +350,7 @@ def test_a_gate_hands_a_python_classs_messages_on_unread_while_open_and_nothing_
     last count; opened again, it reads counts again.
     """
     tatolabd = start_tatolabd_running_stream(gated_stream)
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     local_api = tatolabd.local_api_client()
     opened, occurrence = the_first_gated_count_batch_read_after(tatolabd, 0, from_occurrence=2)
     counts = opened["counts"]
@@ -359,14 +359,14 @@ def test_a_gate_hands_a_python_classs_messages_on_unread_while_open_and_nothing_
         f"each count is handed on once, in order, and the sink read {counts}"
     )
 
-    graph = local_api.graph(stream_id)
+    graph = local_api.graph(project_id)
     (gate,) = [node for node in graph["nodes"] if node["name"] == "gate"]
 
     def set_open_live(is_open: bool) -> None:
         local_api.call_tool(
             "set_node_input_value",
             {
-                "comp": local_api.the_comp_placed_alone(stream_id),
+                "comp": local_api.the_comp_placed_alone(project_id),
                 "node": gate["id"],
                 "input": "open",
                 "value": is_open,
@@ -416,18 +416,18 @@ def test_a_crash_moves_a_gate_reading_a_python_class_out_of_its_reader_and_the_r
     so it stays inline and the sink's every new helper calls it and dies.
     """
     tatolabd = start_tatolabd_running_stream(python_source_through_a_gate_that_crashes_on_cue_into_python_sink)
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     local_api = tatolabd.local_api_client()
     inline, occurrence = the_first_gated_count_batch_read_after(tatolabd, 0, from_occurrence=2)
     assert inline["counts"], f"the inline gate hands the source's counts on, and the sink read none: {inline}"
 
-    graph = local_api.graph(stream_id)
+    graph = local_api.graph(project_id)
     (gate,) = [node for node in graph["nodes"] if node["name"] == "gate"]
 
     def set_crash_live(crash: bool) -> None:
         local_api.call_tool(
             "set_node_input_value",
-            {"comp": local_api.the_comp_placed_alone(stream_id), "node": gate["id"], "input": "crash", "value": crash, "mode": "live"},
+            {"comp": local_api.the_comp_placed_alone(project_id), "node": gate["id"], "input": "crash", "value": crash, "mode": "live"},
         )
 
     set_crash_live(True)
@@ -442,7 +442,7 @@ def test_a_crash_moves_a_gate_reading_a_python_class_out_of_its_reader_and_the_r
         if first_with_counts["counts"]:
             break
     promoted = tatolabd.await_marker("GATED_COUNT_BATCH_READ", occurrence=occurrence + 1)
-    graph = local_api.graph(stream_id)
+    graph = local_api.graph(project_id)
     sink_pids = {batch["sink_pid"] for batch in tatolabd.marker_payloads("GATED_COUNT_BATCH_READ")}
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
@@ -510,9 +510,9 @@ def test_the_pool_reads_a_python_class_for_a_gate_a_native_converter_reads(
     tatolabd = start_tatolabd_running_stream(
         python_level_source_through_a_gate_into_a_native_converter
     )
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     levels_read = tatolabd.await_marker("LEVELS_READ")
-    graph = tatolabd.local_api_client().graph(stream_id)
+    graph = tatolabd.local_api_client().graph(project_id)
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
 
@@ -538,7 +538,7 @@ def test_remap_added_and_removed_live_between_a_wave_and_a_python_class_changes_
     swings -1..1 again, in the one process the class started in.
     """
     tatolabd = start_tatolabd_running_stream(wave_into_python_sink_reporting_each_batch_it_reads)
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     local_api = tatolabd.local_api_client()
     direct, occurrence = the_first_value_batch_read_after(tatolabd, 0, from_occurrence=1)
     sink_pid = direct["sink_pid"]
@@ -546,7 +546,7 @@ def test_remap_added_and_removed_live_between_a_wave_and_a_python_class_changes_
         f"a second of a 1 Hz `Wave` swings -1..1, and the class read {direct}"
     )
 
-    graph = local_api.graph(stream_id)
+    graph = local_api.graph(project_id)
     uuid_of = {node["name"]: node["id"] for node in graph["nodes"]}
 
     def end_of(node_uuid: str, port: str) -> "dict[str, str]":
@@ -554,13 +554,13 @@ def test_remap_added_and_removed_live_between_a_wave_and_a_python_class_changes_
 
     def edit_live(tool: str, arguments: dict) -> dict:
         return local_api.call_tool(
-            tool, {**arguments, "comp": local_api.the_comp_placed_alone(stream_id), "mode": "live"}
+            tool, {**arguments, "comp": local_api.the_comp_placed_alone(project_id), "mode": "live"}
         )
 
     def the_link_into_the_sink() -> str:
         (link,) = [
             link
-            for link in local_api.graph(stream_id)["links"]
+            for link in local_api.graph(project_id)["links"]
             if link["target"] == {"node": "sink", "port": "brightness"}
         ]
         return link["id"]
@@ -587,11 +587,11 @@ def test_remap_added_and_removed_live_between_a_wave_and_a_python_class_changes_
         },
     )
     assert (
-        local_api.await_link_state(the_link_into_the_sink(), "wired", project=stream_id)
+        local_api.await_link_state(the_link_into_the_sink(), "wired", project=project_id)
         == "wired"
     )
     remapped_from_ns = time.monotonic_ns()
-    graph = local_api.graph(stream_id)
+    graph = local_api.graph(project_id)
     hosts = {
         node["name"]: node["components"].get("host")
         for node in graph["nodes"]
@@ -620,7 +620,7 @@ def test_remap_added_and_removed_live_between_a_wave_and_a_python_class_changes_
         },
     )
     assert (
-        local_api.await_link_state(the_link_into_the_sink(), "wired", project=stream_id)
+        local_api.await_link_state(the_link_into_the_sink(), "wired", project=project_id)
         == "wired"
     )
     direct_again, _ = the_first_value_batch_read_after(
@@ -668,14 +668,14 @@ def test_a_stream_whose_pool_runs_takes_an_edit_and_closes_and_opens_again(
     tatolabd = start_tatolabd_running_stream(
         python_level_source_through_a_gate_into_a_native_converter
     )
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     tatolabd.await_marker("LEVELS_READ")
     local_api = tatolabd.local_api_client()
-    (listed,) = [listed for listed in local_api.list_open_projects() if listed["project_id"] == stream_id]
+    (listed,) = [listed for listed in local_api.list_open_projects() if listed["project_id"] == project_id]
     project_directory = listed["location"]["project_directory"]
-    stream_asset = local_api.the_comp_placed_alone(stream_id)
+    stream_asset = local_api.the_comp_placed_alone(project_id)
 
-    running = local_api.graph(stream_id)
+    running = local_api.graph(project_id)
     assert_graph_shows_the_graph_it_was_given(running, "while the stream runs")
     (carried_link,) = [
         link for link in running["links"] if "carried_through_the_function_node_pool" in link["components"]
@@ -690,7 +690,7 @@ def test_a_stream_whose_pool_runs_takes_an_edit_and_closes_and_opens_again(
             "author": {"kind": "agent", "name": "test"},
         },
     )
-    edited = local_api.graph(stream_id)
+    edited = local_api.graph(project_id)
     assert_graph_shows_the_graph_it_was_given(edited, "after an edit")
     assert [link["id"] for link in edited["links"] if link["id"] == carried_link["id"]], (
         f"the edit keeps the carried link: {edited['links']}"
@@ -705,7 +705,7 @@ def test_a_stream_whose_pool_runs_takes_an_edit_and_closes_and_opens_again(
     open_ended = local_api.project_action_once_ended(opened["action"])
     assert open_ended["state"] == "done", f"opening again failed: {open_ended}"
     levels_read_again = tatolabd.await_marker("LEVELS_READ", occurrence=2)
-    opened_again = local_api.graph(stream_id)
+    opened_again = local_api.graph(project_id)
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
 
@@ -733,9 +733,9 @@ def test_a_function_node_run_as_python_that_a_native_half_reads_runs_in_the_pool
     tatolabd = start_tatolabd_running_stream(
         function_node_run_as_python_into_a_class_lending_it_to_native_code
     )
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     lend = tatolabd.await_marker("LABEL_LEND")
-    graph = tatolabd.local_api_client().graph(stream_id)
+    graph = tatolabd.local_api_client().graph(project_id)
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
     helper_pids = helper_process_ids_started_in(tatolabd.stderr_text)
@@ -762,11 +762,11 @@ def test_a_function_node_that_does_not_compile_runs_as_python_inside_the_read_of
     `graph` shows it ran uncompiled.
     """
     tatolabd = start_tatolabd_running_stream(function_node_run_as_python_into_python_records_sink)
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     records_read = tatolabd.await_marker("RECORDS_READ")
     sink_pid = records_read["sink_pid"]
     assert_runs_in_a_process_of_its_own_beneath(sink_pid, tatolabd.pid)
-    graph = tatolabd.local_api_client().graph(stream_id)
+    graph = tatolabd.local_api_client().graph(project_id)
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
     helper_pids = helper_process_ids_started_in(tatolabd.stderr_text)
@@ -796,11 +796,11 @@ def test_rust_function_nodes_run_inside_the_read_of_the_class_they_feed_beside_p
     `function` / `rust`.
     """
     tatolabd = start_tatolabd_running_stream(rust_function_nodes_in_islands_beside_python_ones)
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     values_read = tatolabd.await_marker("FUNCTION_NODE_VALUES_READ")
     counts_read = tatolabd.await_marker("COUNTS_READ_IN_ORDER")
     local_api = tatolabd.local_api_client()
-    graph = local_api.graph(stream_id)
+    graph = local_api.graph(project_id)
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
     helper_pids = helper_process_ids_started_in(tatolabd.stderr_text)

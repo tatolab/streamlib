@@ -143,10 +143,10 @@ async fn a_link_into_a_setting_of_a_node_type_of_the_graph_itself_is_refused_as_
         }));
     }
     project.write_the_graph_document(graph);
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream_asset = project.stream_asset_of("main");
     let saved_before = project.the_graph_document_of("main");
-    let rendered = engine.the_live_graph_of(&stream_id);
+    let rendered = engine.the_live_graph_of(&project_id);
     for (node, setting) in [
         ("level-out", "port"),
         ("gain-set", "variable"),

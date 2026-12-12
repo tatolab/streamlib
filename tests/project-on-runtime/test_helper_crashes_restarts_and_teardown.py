@@ -97,11 +97,11 @@ def test_a_pooled_function_node_that_overruns_the_pools_frame_interval_three_tim
     tatolabd = start_tatolabd_running_stream(
         function_node_slower_than_the_pools_frame_interval_read_by_a_native_converter
     )
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     overrun_line = tatolabd.await_stderr_containing("frame interval 3 times running")
     tatolabd.await_stderr_containing("promoted out of its islands into a helper process of its own")
     levels_read = tatolabd.await_marker("LEVELS_READ")
-    graph = tatolabd.local_api_client().graph(stream_id)
+    graph = tatolabd.local_api_client().graph(project_id)
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
 
@@ -130,13 +130,13 @@ def test_a_hung_call_in_the_pool_respawns_it_and_the_stateful_node_beside_it_cou
     across the respawn, the count starts again from one.
     """
     tatolabd = start_tatolabd_running_stream(stateful_counter_beside_a_pooled_node_that_hangs)
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     tatolabd.await_marker("COUNTS_READ")
     stall_line = tatolabd.await_stderr_containing("stalled: its call had run for")
     tatolabd.await_stderr_containing("promoted out of its islands into a helper process of its own")
     reports_by_the_promotion = len(tatolabd.marker_payloads("COUNTS_READ"))
     tatolabd.await_marker("COUNTS_READ", occurrence=reports_by_the_promotion + 2)
-    graph = tatolabd.local_api_client().graph(stream_id)
+    graph = tatolabd.local_api_client().graph(project_id)
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
 
@@ -175,7 +175,7 @@ def test_a_function_node_call_that_never_returns_moves_the_node_out_of_its_reade
     node again and stalls, and `graph` shows no promotion.
     """
     tatolabd = start_tatolabd_running_stream(function_node_that_spins_forever_into_python_sink)
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     first_helper_pid = tatolabd.await_marker("FUNCTION_NODE_SINK_STARTED")["pid"]
     stall_line = tatolabd.await_stderr_containing("stalled: its call had run for")
     tatolabd.await_stderr_containing("promoted out of its islands into a helper process of its own")
@@ -183,7 +183,7 @@ def test_a_function_node_call_that_never_returns_moves_the_node_out_of_its_reade
     stall_line_of_the_nodes_own_helper = tatolabd.await_stderr_containing(
         "[spinner] its helper process (pid="
     )
-    graph = tatolabd.local_api_client().graph(stream_id)
+    graph = tatolabd.local_api_client().graph(project_id)
     sink_starts = len(tatolabd.marker_payloads("FUNCTION_NODE_SINK_STARTED"))
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
@@ -229,12 +229,12 @@ def test_a_function_node_run_as_python_that_crashes_its_reader_moves_out_of_it(
     unattributed, so the reader's every new helper calls the node and dies.
     """
     tatolabd = start_tatolabd_running_stream(function_node_run_as_python_that_crashes_into_python_sink)
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     first_helper_pid = tatolabd.await_marker("FUNCTION_NODE_SINK_STARTED")["pid"]
     tatolabd.await_stderr_containing("promoted out of its islands into a helper process of its own")
     restarted_helper_pid = tatolabd.await_marker("FUNCTION_NODE_SINK_STARTED", occurrence=2)["pid"]
     tatolabd.await_stderr_containing("[crasher] its helper process (pid=")
-    graph = tatolabd.local_api_client().graph(stream_id)
+    graph = tatolabd.local_api_client().graph(project_id)
     sink_starts = len(tatolabd.marker_payloads("FUNCTION_NODE_SINK_STARTED"))
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
@@ -290,7 +290,7 @@ def test_a_stateful_function_node_counts_on_through_a_crash_of_its_own_helper_an
     tatolabd = start_tatolabd_running_stream(
         stateful_counter_read_by_one_python_sink_reporting_each_batch
     )
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     first_batch = tatolabd.await_marker("COUNT_BATCH_READ_IN_ORDER")
     readers_pid = first_batch["pid"]
     helpers_before_the_kill = helper_process_ids_started_in(tatolabd.stderr_text)
@@ -313,7 +313,7 @@ def test_a_stateful_function_node_counts_on_through_a_crash_of_its_own_helper_an
         "COUNT_BATCH_READ_IN_ORDER", occurrence=batches_read_by_the_new_helpers_start + 2
     )
     local_api = tatolabd.local_api_client()
-    graph = local_api.graph(stream_id)
+    graph = local_api.graph(project_id)
     counter = next(node for node in graph["nodes"] if node["name"] == "counter")
     count_the_graph_showed = counter["components"]["function_node_state"]["calls"]
     every_count_read = [
@@ -474,11 +474,11 @@ def test_a_helper_that_imported_another_engine_build_is_refused_naming_both_buil
         run_graph_generator(stale_build_labeled_source),
         project_directory=child_startup_directory,
     )
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     tatolabd.await_stderr_containing(HELPER_DIED_SETTING_UP_LOG_LINE_FRAGMENT)
     node_states = {
         node["name"]: node.get("components", {}).get("state")
-        for node in tatolabd.local_api_client().graph(stream_id)["nodes"]
+        for node in tatolabd.local_api_client().graph(project_id)["nodes"]
     }
     tatolabd.interrupt()
     tatolabd.await_exit()

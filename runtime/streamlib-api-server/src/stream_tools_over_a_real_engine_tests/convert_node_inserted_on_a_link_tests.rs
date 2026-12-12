@@ -143,9 +143,9 @@ pub(super) fn link(source: (&str, &str), target: (&str, &str)) -> (String, Strin
 async fn a_link_a_built_in_conversion_bridges_gets_its_convert_node_in_one_edit() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_a_camera_and_a_model();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let saved_before = project.the_graph_document_of("main");
-    let live_before = engine.the_live_graph_of(&stream_id);
+    let live_before = engine.the_live_graph_of(&project_id);
 
     let mut connect = connected_by_alice(&camera_into_model(
         project.stream_asset_of("main"),
@@ -191,7 +191,7 @@ async fn a_link_a_built_in_conversion_bridges_gets_its_convert_node_in_one_edit(
         .expect("connected_links");
     assert_eq!(connected_links.len(), 2, "{applied}");
     assert_eq!(
-        sorted_node_names_in(&engine.the_live_graph_of(&stream_id)).len(),
+        sorted_node_names_in(&engine.the_live_graph_of(&project_id)).len(),
         3,
         "the running graph holds the convert node"
     );
@@ -222,7 +222,7 @@ async fn a_link_a_built_in_conversion_bridges_gets_its_convert_node_in_one_edit(
         sorted_node_names_in(&saved_before)
     );
     assert_eq!(the_links_in(&saved_after), [], "{saved_after}");
-    let live_after = engine.the_live_graph_of(&stream_id);
+    let live_after = engine.the_live_graph_of(&project_id);
     assert_eq!(
         sorted_node_names_in(&live_after),
         sorted_node_names_in(&live_before)
@@ -244,9 +244,9 @@ async fn a_link_a_built_in_conversion_bridges_gets_its_convert_node_in_one_edit(
 async fn a_convert_node_a_refused_transaction_inserted_is_taken_back_with_its_links() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_a_camera_and_a_model();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let saved_before = project.the_graph_document_of("main");
-    let live_before = engine.the_live_graph_of(&stream_id);
+    let live_before = engine.the_live_graph_of(&project_id);
 
     let refusal = engine
         .the_answer_or_the_refusal_of(
@@ -265,7 +265,7 @@ async fn a_convert_node_a_refused_transaction_inserted_is_taken_back_with_its_li
 
     assert_eq!(refusal.refused_operation_index, Some(1), "{refusal:?}");
     assert_eq!(project.the_graph_document_of("main"), saved_before);
-    let live_after = engine.the_live_graph_of(&stream_id);
+    let live_after = engine.the_live_graph_of(&project_id);
     assert_eq!(
         sorted_node_names_in(&live_after),
         sorted_node_names_in(&live_before)
@@ -412,7 +412,7 @@ async fn a_tensor_to_texture_holding_no_format_is_judged_by_the_format_it_writes
 async fn a_tensor_to_texture_format_its_wired_link_no_longer_fits_is_taken_keeping_the_link() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_a_camera_and_a_model();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream_asset = project.stream_asset_of("main");
     engine
         .the_answer_or_the_refusal_of(
@@ -453,7 +453,7 @@ async fn a_tensor_to_texture_format_its_wired_link_no_longer_fits_is_taken_keepi
     );
     assert_the_graph_document_equals_the_running_graph(
         &saved,
-        &engine.the_live_graph_of(&stream_id),
+        &engine.the_live_graph_of(&project_id),
     );
 
     engine

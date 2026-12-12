@@ -24,11 +24,11 @@ use super::{
 };
 
 impl Runner {
-    /// Shut the stream `stream_id` names down and wait until it has ended —
+    /// Shut the stream `project_id` names down and wait until it has ended —
     /// stopped and out of the table, or abandoned by its watchdog — reporting
     /// how it ended.
-    pub fn unload_stream(&self, stream_id: &str) -> Result<()> {
-        let stream = self.loaded_stream_of_the_id(stream_id)?;
+    pub fn unload_stream(&self, project_id: &str) -> Result<()> {
+        let stream = self.loaded_stream_of_the_id(project_id)?;
         request_a_streams_shutdown_and_wait_until_it_has_ended(
             &stream,
             "the stream is being unloaded",

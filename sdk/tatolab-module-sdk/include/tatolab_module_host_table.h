@@ -325,7 +325,7 @@ typedef struct ModuleHostTableSharedNativeServiceLease {
      * The stream the lease was granted to, which the service keys the
      * node's state by.
      */
-    ModuleHostTableUtf8 tenant_stream_id;
+    ModuleHostTableUtf8 tenant_project_id;
 } ModuleHostTableSharedNativeServiceLease;
 
 /**

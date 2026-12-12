@@ -234,7 +234,7 @@ fn open_the_requested_tab(
                     tab.tab_request.url,
                     tab.tab_request.width,
                     tab.tab_request.height,
-                    tab.tab_request.tenant_stream_id,
+                    tab.tab_request.tenant_project_id,
                 ),
             );
             Some((tab, reader))

@@ -62,9 +62,9 @@ def test_a_device_that_was_named_and_cannot_be_opened_is_refused_as_missing(
     source's open device, a computed value, fails its build as the device's refusal: the node
     runs no frame, and the stream's condition shows the device missing and names it."""
     tatolabd = start_tatolabd_running_stream(a_camera_naming_a_device_no_backend_can_open)
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     diagnostic = tatolabd.local_api_client().await_the_diagnostic_of_a_node(
-        project=stream_id,
+        project=project_id,
         node_name=CAMERA_NODE_NAME,
         kind="device_missing",
         timeout=READINESS_TIMEOUT_SECONDS,

@@ -207,8 +207,8 @@ impl RuntimeContext {
     }
 
     /// The id of the stream this context serves.
-    pub fn stream_id(&self) -> &str {
-        &self.loaded_stream.identity.stream_id
+    pub fn project_id(&self) -> &str {
+        &self.loaded_stream.identity.project_id
     }
 
     /// The project directory of the stream this context serves.
@@ -245,7 +245,7 @@ impl RuntimeContext {
     }
 
     /// The runtime id and stream name this context's stream publishes its events under.
-    pub fn loaded_stream_identity(&self) -> &LoadedStreamIdentity {
+    pub fn loaded_project_identity(&self) -> &LoadedStreamIdentity {
         &self.loaded_stream.identity
     }
 
@@ -629,8 +629,8 @@ impl<'a> RuntimeContextFullAccess<'a> {
         self.host_base().runtime_directory()
     }
 
-    pub fn stream_id(&self) -> &str {
-        self.host_base().stream_id()
+    pub fn project_id(&self) -> &str {
+        self.host_base().project_id()
     }
 
     pub fn stream_project_directory(&self) -> &std::path::Path {
@@ -721,8 +721,8 @@ impl<'a> RuntimeContextLimitedAccess<'a> {
 
     // ------------ Engine-internal host accessors ------------
 
-    pub fn stream_id(&self) -> &str {
-        self.host_base().stream_id()
+    pub fn project_id(&self) -> &str {
+        self.host_base().project_id()
     }
 
     pub fn stream_project_directory(&self) -> &std::path::Path {

@@ -70,10 +70,10 @@ STREAM_PY_COMPILE_INVOCATION = (
 STREAM_PY_COMPILE_TIMEOUT_SECONDS = 60.0
 
 #: Longest a stream id is: the exposed-name cast's bound.
-STREAM_ID_MAXIMUM_LENGTH = 63
+PROJECT_ID_MAXIMUM_LENGTH = 63
 
 #: How many hex digits of the stream's SHA-256 a stream id carries.
-STREAM_ID_HASH_HEX_DIGITS = 6
+PROJECT_ID_HASH_HEX_DIGITS = 6
 
 #: Modules a stream function is never run from: a test module imports pytest, the
 #: harness and whatever it skips on.
@@ -325,13 +325,13 @@ def hand_written_stream_name_of(graph: "dict[str, Any] | str") -> str:
     )
 
 
-def stream_id_named(project_name: str, stream_name: str, project: str, stream_asset: str) -> str:
+def project_id_named(project_name: str, stream_name: str, project: str, stream_asset: str) -> str:
     """The stream id the runtime records a stream under at its first load,
     `<project>-<stream>-<hash>`, written out from the plan's rule as the suite's own oracle:
     the project's name and the stream's, each cast, a part casting to nothing left out, both
     cut to fit 63 characters, and six hex digits of SHA-256 over `<project>\\n<stream asset>`."""
     location_hash = hashlib.sha256(f"{project}\n{stream_asset}".encode()).hexdigest()[
-        :STREAM_ID_HASH_HEX_DIGITS
+        :PROJECT_ID_HASH_HEX_DIGITS
     ]
     cast_parts: "list[str]" = []
     for part in (project_name, stream_name):
@@ -339,7 +339,7 @@ def stream_id_named(project_name: str, stream_name: str, project: str, stream_as
             cast_parts.append(cast_exposed_name_to_url_safe(part))
         except ExposedNameCastsToNothingError:
             continue
-    characters_left = STREAM_ID_MAXIMUM_LENGTH - STREAM_ID_HASH_HEX_DIGITS - len(cast_parts)
+    characters_left = PROJECT_ID_MAXIMUM_LENGTH - PROJECT_ID_HASH_HEX_DIGITS - len(cast_parts)
     if sum(map(len, cast_parts)) > characters_left:
         if len(cast_parts) == 1:
             shares = [characters_left]
@@ -361,22 +361,22 @@ def stream_id_named(project_name: str, stream_name: str, project: str, stream_as
     return "-".join([*cast_parts, location_hash])
 
 
-def stream_id_of_the_stream_in(project_directory: Path, stream_name: str = "") -> str:
+def project_id_of_the_stream_in(project_directory: Path, stream_name: str = "") -> str:
     """The id the project at `project_directory` is first recorded under when it opens, from
     its project file: every comp of it, `stream_name` among them, runs in that open project."""
     del stream_name
     project_file = json.loads((project_directory / PROJECT_FILE_NAME).read_text(encoding="utf-8"))
-    return stream_id_named(
+    return project_id_named(
         project_file["name"], OPEN_PROJECT_ROOT_NAME, project_file["project"], project_file["project"]
     )
 
 
-def stream_id_of_a_one_stream_project(
+def project_id_of_a_one_stream_project(
     project_directory: Path, stream_function: "Callable[..., Any]"
 ) -> str:
     """The stream id the one-stream project of `stream_function` at `project_directory` loads
     under."""
-    return stream_id_of_the_stream_in(project_directory, stream_function.__qualname__)
+    return project_id_of_the_stream_in(project_directory, stream_function.__qualname__)
 
 
 @dataclass(frozen=True)
@@ -398,9 +398,9 @@ class HandWrittenGraphProject:
         return TatolabRunOfAProject(working_directory=self.project_directory)
 
     @property
-    def stream_id(self) -> str:
+    def project_id(self) -> str:
         """The stream id the graph's stream is first recorded under."""
-        return stream_id_of_the_stream_in(self.project_directory, self.stream_name)
+        return project_id_of_the_stream_in(self.project_directory, self.stream_name)
 
 
 def write_a_hand_written_graph_project(
@@ -466,7 +466,7 @@ def write_the_graph_documents_the_stream_py_compiles_to(project_directory: Path)
     return stream_names
 
 
-def stream_id_of_a_hand_written_graph(graph: "dict[str, Any] | str", *, project_directory: Path) -> str:
+def project_id_of_a_hand_written_graph(graph: "dict[str, Any] | str", *, project_directory: Path) -> str:
     """The stream id the hand-written `graph` written into the project at `project_directory`
     is first recorded under."""
-    return stream_id_of_the_stream_in(project_directory, hand_written_stream_name_of(graph))
+    return project_id_of_the_stream_in(project_directory, hand_written_stream_name_of(graph))

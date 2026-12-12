@@ -64,7 +64,7 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
     ) -> std::result::Result<Value, Box<ControlOperationRefusalOnTheWire>> {
         self.the_answer_or_the_refusal_of(
             "set_node_input_value",
-            json!({ "comp": project.stream_id_of("main"), "node": DECK_NODE_UUID,
+            json!({ "comp": project.project_id_of("main"), "node": DECK_NODE_UUID,
                     "input": port, "value": value, "mode": "live" }),
         )
         .await
@@ -82,7 +82,7 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
     ) {
         let viewer = self
             .engine
-            .runtime_operations_of_the_stream_a_call_names(&project.stream_id_of("main"))
+            .runtime_operations_of_the_stream_a_call_names(&project.project_id_of("main"))
             .expect("the stream is loaded")
             .open_a_viewer_of_an_output_port(DECK_NODE_UUID.to_owned(), port.to_owned(), None)
             .await
@@ -154,7 +154,7 @@ async fn a_write_onto_a_view_output_is_its_inputs_live_value_and_reaches_a_viewe
         "each write is published, the same as a new one"
     );
 
-    let live_graph = engine.the_live_graph_of(&project.stream_id_of("main"));
+    let live_graph = engine.the_live_graph_of(&project.project_id_of("main"));
     let cue_input = the_input_named(&the_node_named(&live_graph, "deck"), "cue");
     assert_eq!(cue_input["value_comes_from"], "live", "{cue_input}");
     assert_eq!(cue_input["value"], cue, "{cue_input}");
@@ -226,7 +226,7 @@ async fn a_document_saving_a_value_on_a_view_outputs_input_loads_with_the_value_
     ]));
     engine.playing(&project).await;
 
-    let live_graph = engine.the_live_graph_of(&project.stream_id_of("main"));
+    let live_graph = engine.the_live_graph_of(&project.project_id_of("main"));
     let deck = the_node_named(&live_graph, "deck");
     let cue_input = the_input_named(&deck, "cue");
     assert_ne!(cue_input["value_comes_from"], "saved", "{cue_input}");
@@ -248,7 +248,7 @@ async fn a_reload_saving_a_value_on_a_view_outputs_input_reconciles_with_the_val
     let project = a_project_whose_stream_holds_the_deck();
     engine.playing(&project).await;
     let deck_id_before = the_node_named(
-        &engine.the_live_graph_of(&project.stream_id_of("main")),
+        &engine.the_live_graph_of(&project.project_id_of("main")),
         "deck",
     )["id"]
         .clone();
@@ -260,7 +260,7 @@ async fn a_reload_saving_a_value_on_a_view_outputs_input_reconciles_with_the_val
         .the_project_action_done("reload_project", &project)
         .await;
 
-    let live_graph = engine.the_live_graph_of(&project.stream_id_of("main"));
+    let live_graph = engine.the_live_graph_of(&project.project_id_of("main"));
     let deck = the_node_named(&live_graph, "deck");
     assert_eq!(deck["id"], deck_id_before, "the reload reconciles: {deck}");
     let cue_input = the_input_named(&deck, "cue");
@@ -341,7 +341,7 @@ async fn a_live_transaction_setting_one_input_twice_is_refused_before_anything_i
             "{operations}: {refusal:?}"
         );
     }
-    let live_graph = engine.the_live_graph_of(&project.stream_id_of("main"));
+    let live_graph = engine.the_live_graph_of(&project.project_id_of("main"));
     let deck = the_node_named(&live_graph, "deck");
     let cue_input = the_input_named(&deck, "cue");
     assert_ne!(cue_input["value_comes_from"], "live", "{cue_input}");

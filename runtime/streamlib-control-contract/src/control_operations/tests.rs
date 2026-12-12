@@ -113,7 +113,7 @@ fn an_unknown_method_and_unknown_params_are_refused_by_name() {
 }
 
 #[test]
-fn a_graph_edit_names_its_stream_by_its_stream_id_or_by_its_stream_assets_uuid() {
+fn a_graph_edit_names_its_stream_by_its_project_id_or_by_its_stream_assets_uuid() {
     use streamlib_project_repository::GraphEditComp;
 
     let stream_asset = uuid::Uuid::new_v4();

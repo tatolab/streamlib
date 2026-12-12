@@ -307,13 +307,13 @@ run_the_fixture_project() {
         tail -40 "$LOG_FILE" >&2
         fail "the stream of $(basename "$project_directory") never ran — it never answered over the local API socket with every node Running"
     }
-    say "Running:           $FIXTURE_PROJECT_STREAM_ID"
+    say "Running:           $FIXTURE_PROJECT_ID"
 }
 say "Publishing over WHIP and playing back over WHEP..."
 run_the_fixture_project "$SENDER_PROJECT_DIR" "$SENDER_RUN_LOG_FILE"
-SENDER_STREAM_ID="$FIXTURE_PROJECT_STREAM_ID"
+SENDER_PROJECT_ID="$FIXTURE_PROJECT_ID"
 run_the_fixture_project "$RECEIVER_PROJECT_DIR" "$RECEIVER_RUN_LOG_FILE"
-RECEIVER_STREAM_ID="$FIXTURE_PROJECT_STREAM_ID"
+RECEIVER_PROJECT_ID="$FIXTURE_PROJECT_ID"
 
 # A graph that does not answer yet is a frame not decoded yet; the floor is
 # what fails.
@@ -321,7 +321,7 @@ wait_until_the_decoder_has_written() {
     local frame_floor="$1" deadline_seconds="$2"
     for _ in $(seq 1 "$deadline_seconds"); do
         RECEIVER_DECODED_FRAMES="$(written_messages_of_the_output_port \
-            "$RECEIVER_STREAM_ID" video_decoder video)" || RECEIVER_DECODED_FRAMES=0
+            "$RECEIVER_PROJECT_ID" video_decoder video)" || RECEIVER_DECODED_FRAMES=0
         [ "$RECEIVER_DECODED_FRAMES" -ge "$frame_floor" ] 2>/dev/null && return 0
         sleep 1
     done
@@ -367,13 +367,13 @@ say "Receiver decoded:  $RECEIVER_DECODED_FRAMES frames"
 # silent there means the arm cannot run, and only a decoder that stayed empty
 # while the encoder spoke is a failure.
 PUBLISHED_AUDIO_PACKETS="$(written_messages_of_the_output_port \
-    "$SENDER_STREAM_ID" audio_encoder encoded_audio)" \
+    "$SENDER_PROJECT_ID" audio_encoder encoded_audio)" \
     || fail "could not read the audio encoder's written count off the sender's graph"
 if [ "$PUBLISHED_AUDIO_PACKETS" -eq 0 ]; then
     AUDIO_VERDICT="cannot run — this rig's capture device published no Opus packets, so nothing was sent to measure coming back"
 else
     RECEIVED_AUDIO_BLOCKS="$(written_messages_of_the_output_port \
-        "$RECEIVER_STREAM_ID" audio_decoder audio)" \
+        "$RECEIVER_PROJECT_ID" audio_decoder audio)" \
         || fail "could not read the audio decoder's written count off the receiver's graph"
     if [ "$RECEIVED_AUDIO_BLOCKS" -gt 0 ]; then
         AUDIO_VERDICT="pass"

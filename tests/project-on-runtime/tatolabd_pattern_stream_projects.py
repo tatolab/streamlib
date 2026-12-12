@@ -14,7 +14,7 @@ from conftest import TatolabdUnderTest
 from local_api_client import LocalApiClient
 from runtime_unit_under_test import MachineDirectoriesUnderATestRoot
 from stream_runs_on_tatolabd import (
-    stream_id_of_the_stream_in,
+    project_id_of_the_stream_in,
     write_the_project_file_unless_there,
 )
 
@@ -116,9 +116,9 @@ def location_of_the_pattern_project(project_directory: Path, stream_name: str) -
     }
 
 
-def stream_id_of_the_pattern_project(project_directory: Path, stream_name: str) -> str:
+def project_id_of_the_pattern_project(project_directory: Path, stream_name: str) -> str:
     """The stream id the runtime keys and addresses the project's pattern stream by."""
-    return stream_id_of_the_stream_in(project_directory, stream_name)
+    return project_id_of_the_stream_in(project_directory, stream_name)
 
 
 def listed_streams_by_id(local_api: LocalApiClient) -> "dict[str, dict[str, Any]]":
@@ -127,7 +127,7 @@ def listed_streams_by_id(local_api: LocalApiClient) -> "dict[str, dict[str, Any]
 
 
 def listing_of(
-    stream_id: str,
+    project_id: str,
     stream_function_name: str,
     state: str,
     project_directory: Path,
@@ -137,7 +137,7 @@ def listing_of(
     function's name: `running`, its graph loaded of `node_count` nodes, or `closed`, unloaded."""
     running = state == "running"
     return {
-        "project_id": stream_id,
+        "project_id": project_id,
         "display_name": stream_function_name,
         "location": location_of_the_pattern_project(project_directory, stream_function_name),
         "state": state,
@@ -155,9 +155,9 @@ def listing_of(
     }
 
 
-def stream_record_path(machine_directories: MachineDirectoriesUnderATestRoot, stream_id: str) -> Path:
+def stream_record_path(machine_directories: MachineDirectoriesUnderATestRoot, project_id: str) -> Path:
     """`<state>/projects/<stream id>.json`."""
-    return machine_directories.streams_directory / f"{stream_id}.json"
+    return machine_directories.streams_directory / f"{project_id}.json"
 
 
 def restart_tatolabd(

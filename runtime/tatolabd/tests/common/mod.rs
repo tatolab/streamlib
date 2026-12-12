@@ -289,16 +289,16 @@ impl TatolabTestMachineRoot {
             .expect("the streams directory opens")
     }
 
-    /// The record of `stream_id` the runtime wrote under this schema, `None`
+    /// The record of `project_id` the runtime wrote under this schema, `None`
     /// when there is none.
-    pub(crate) fn current_stream_record_of(&self, stream_id: &str) -> Option<StreamRecord> {
+    pub(crate) fn current_stream_record_of(&self, project_id: &str) -> Option<StreamRecord> {
         match self
             .stream_records()
-            .read(stream_id)
+            .read(project_id)
             .expect("the record reads")
         {
             Some(StreamRecordAsRead::Current(record)) => Some(record),
-            Some(earlier) => panic!("`{stream_id}` is an earlier runtime's record: {earlier:?}"),
+            Some(earlier) => panic!("`{project_id}` is an earlier runtime's record: {earlier:?}"),
             None => None,
         }
     }
@@ -340,8 +340,8 @@ impl TatolabTestMachineRoot {
     }
 }
 
-/// A stream of one native numbered message writer.
-pub(crate) fn a_native_only_stream_graph(stream_id: &str) -> serde_json::Value {
+/// A comp of one native numbered message writer.
+pub(crate) fn a_native_comp_graph() -> serde_json::Value {
     serde_json::json!({
         "nodes": [{
             "name": "numbers",
@@ -354,9 +354,9 @@ pub(crate) fn a_native_only_stream_graph(stream_id: &str) -> serde_json::Value {
 pub(crate) const CRASH_ON_DEMAND_TEST_NODE_TYPE: &str =
     "tatolabd::crash_on_demand_test_node::CrashOnDemandTestNode";
 
-/// A stream of one crash-on-demand node, which crashes the runtime on
-/// `SIGSEGV` at the stream's load while `trigger` exists.
-pub(crate) fn a_stream_graph_crashing_while(stream_id: &str, trigger: &Path) -> serde_json::Value {
+/// A comp of one crash-on-demand node, which crashes the runtime on
+/// `SIGSEGV` at its project's load while `trigger` exists.
+pub(crate) fn a_comp_graph_crashing_while(trigger: &Path) -> serde_json::Value {
     serde_json::json!({
         "nodes": [{
             "name": "crasher",
@@ -430,9 +430,9 @@ pub(crate) fn the_listed_location_of_the_project(project_directory: &Path) -> se
 
 /// The stream id a first run records the stream `stream_name` of the project at
 /// `project_directory` under.
-pub(crate) fn the_stream_id_of_the_stream(project_directory: &Path, stream_name: &str) -> String {
+pub(crate) fn the_project_id_of_the_stream(project_directory: &Path, stream_name: &str) -> String {
     the_location_of_the_stream(project_directory, stream_name)
-        .stream_id_named(TEST_PROJECT_NAME, stream_name)
+        .project_id_named(TEST_PROJECT_NAME, stream_name)
 }
 
 /// The record of a recorded stream: the stream `stream_name` of the project at
@@ -472,7 +472,7 @@ pub(crate) fn a_stream_record(
         interpreter: interpreter.to_path_buf(),
     };
     let mut record = StreamRecord::of_a_running_stream(
-        location.stream_id_named(TEST_PROJECT_NAME, stream_name),
+        location.project_id_named(TEST_PROJECT_NAME, stream_name),
         location,
         &stream_environment,
     );

@@ -24,7 +24,7 @@ use crate::core::pubsub::{LoadedStreamIdentity, RuntimeEvent};
 use crate::core::runtime::StreamEnvironment;
 
 pub(crate) struct NodeInterpreterLaunchRecordOfOneStream {
-    stream_identity: LoadedStreamIdentity,
+    project_identity: LoadedStreamIdentity,
     project_directory: Arc<Path>,
     stream_environment: Option<StreamEnvironment>,
     node_types_this_stream_resolves: Arc<NodeTypesOneStreamResolves>,
@@ -34,14 +34,14 @@ pub(crate) struct NodeInterpreterLaunchRecordOfOneStream {
 
 impl NodeInterpreterLaunchRecordOfOneStream {
     pub(crate) fn new(
-        stream_identity: LoadedStreamIdentity,
+        project_identity: LoadedStreamIdentity,
         project_directory: Arc<Path>,
         stream_environment: Option<StreamEnvironment>,
         node_types_this_stream_resolves: Arc<NodeTypesOneStreamResolves>,
         the_stream_its_helpers_belong_to: LoadedStreamAHelperProcessBelongsTo,
     ) -> Self {
         let launch_record = Self {
-            stream_identity,
+            project_identity,
             project_directory,
             stream_environment,
             node_types_this_stream_resolves,
@@ -187,7 +187,7 @@ impl NodeInterpreterLaunchRecordOfOneStream {
             &self.the_stream_its_helpers_belong_to,
         );
         for node_type in registered {
-            self.stream_identity.publish_on_this_streams_topic(
+            self.project_identity.publish_on_this_streams_topic(
                 RuntimeEvent::RuntimeDidRegisterNodeType { node_type },
             );
         }
@@ -328,7 +328,7 @@ impl NodeInterpreterLaunchRecordOfOneStream {
             .collect();
         for node_type in node_types {
             if !not_described.contains(&node_type) {
-                self.stream_identity.publish_on_this_streams_topic(
+                self.project_identity.publish_on_this_streams_topic(
                     RuntimeEvent::RuntimeDidRegisterNodeType {
                         node_type: node_type.clone(),
                     },

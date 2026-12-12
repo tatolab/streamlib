@@ -394,17 +394,17 @@ def test_without_the_permission_the_sink_refuses_naming_the_verb_and_the_runtime
     tatolabd = start_tatolabd_running_stream(
         run_graph_generator(a_test_pattern_into_a_loopback_camera_this_machine_may_refuse)
     )
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     local_api = tatolabd.local_api_client()
 
     refusal = local_api.await_the_diagnostic_of_a_node(
-        project=stream_id,
+        project=project_id,
         node_name=VIRTUAL_CAMERA_SINK_NODE_NAME,
         kind=the_kind_a_refused_loopback_backend_shows(),
         timeout=READINESS_TIMEOUT_SECONDS,
     )
     node_states = local_api.await_every_node_past_setup(
-        project=stream_id, timeout=READINESS_TIMEOUT_SECONDS
+        project=project_id, timeout=READINESS_TIMEOUT_SECONDS
     )
     assert node_states["testpatternsource"] == "Running", (
         f"the source keeps running beside the refused sink: {node_states}"
@@ -445,7 +445,7 @@ def assert_a_pipewiresrc_consumer_reads_frames_from_the_camera() -> None:
 
 
 def the_pipewire_camera_created_or_its_refusal(
-    tatolabd: TatolabdUnderTest, stream_id: str
+    tatolabd: TatolabdUnderTest, project_id: str
 ) -> "tuple[str | None, dict[str, object] | None]":
     """The sink's `camera created` line once its camera opens, or its camera's refusal once that
     fails, whichever comes first; past the timeout raises naming both."""
@@ -457,7 +457,7 @@ def the_pipewire_camera_created_or_its_refusal(
         ]
         if created:
             return created[0], None
-        (listed,) = [listed for listed in local_api.list_open_projects() if listed["project_id"] == stream_id]
+        (listed,) = [listed for listed in local_api.list_open_projects() if listed["project_id"] == project_id]
         for diagnostic in listed["condition"]["diagnostics"]:
             place = diagnostic["place"]
             if (
@@ -486,11 +486,11 @@ def test_the_pipewire_backend_opens_where_a_daemon_answers_and_is_refused_by_nam
     tatolabd = start_tatolabd_running_stream(
         run_graph_generator(a_test_pattern_into_a_camera_on_the_pipewire_backend)
     )
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
 
-    created, refusal = the_pipewire_camera_created_or_its_refusal(tatolabd, stream_id)
+    created, refusal = the_pipewire_camera_created_or_its_refusal(tatolabd, project_id)
     node_states = tatolabd.local_api_client().await_every_node_past_setup(
-        project=stream_id, timeout=READINESS_TIMEOUT_SECONDS
+        project=project_id, timeout=READINESS_TIMEOUT_SECONDS
     )
     assert node_states["testpatternsource"] == "Running", node_states
     if created is not None:

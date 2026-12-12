@@ -141,22 +141,22 @@ def test_a_continuous_node_fires_on_stream_time_and_follows_a_live_rescale(
     start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
 ):
     tatolabd = start_tatolabd_running_stream(continuous_ticks_in_slow_motion)
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
 
     at_the_declared_scale = tatolabd.await_marker(
         "CONTINUOUS_TICKS_AT_SCALE_0", timeout=REPORT_TIMEOUT_SECONDS
     )
     rescaled = tatolabd.local_api_client().call_tool(
-        "set_project_clock_scale", {"project_id": stream_id, "scale": LIVE_RESCALED_SCALE}
+        "set_project_clock_scale", {"project_id": project_id, "scale": LIVE_RESCALED_SCALE}
     )
     at_the_live_scale = tatolabd.await_marker(
         "CONTINUOUS_TICKS_AT_SCALE_1", timeout=REPORT_TIMEOUT_SECONDS
     )
-    graph = tatolabd.local_api_client().graph(stream_id)
+    graph = tatolabd.local_api_client().graph(project_id)
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
 
-    assert rescaled == {"project_id": stream_id, "scale": LIVE_RESCALED_SCALE}
+    assert rescaled == {"project_id": project_id, "scale": LIVE_RESCALED_SCALE}
     assert_ticks_paced_on_stream_time(at_the_declared_scale, SLOW_MOTION_SCALE)
     assert_ticks_paced_on_stream_time(at_the_live_scale, LIVE_RESCALED_SCALE)
     assert at_the_live_scale["stream_time_went_backwards"] is False, at_the_live_scale
@@ -167,15 +167,15 @@ def test_a_real_time_streams_clock_is_not_rescaled(
     start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
 ):
     tatolabd = start_tatolabd_running_stream(stream_times_in_real_time)
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
 
     refusal = tatolabd.local_api_client().call_tool_refusal(
-        "set_project_clock_scale", {"project_id": stream_id, "scale": 0.5}
+        "set_project_clock_scale", {"project_id": project_id, "scale": 0.5}
     )
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
 
-    assert f"`{stream_id}` runs on a real clock" in refusal, refusal
+    assert f"`{project_id}` runs on a real clock" in refusal, refusal
 
 
 def test_a_stepped_stream_runs_each_step_through_helpers_faster_than_real_time(
@@ -239,17 +239,17 @@ def test_a_live_rescale_across_real_time_moves_a_helpers_continuous_node_into_st
     start_tatolabd_running_stream: "Callable[..., TatolabdUnderTest]",
 ):
     tatolabd = start_tatolabd_running_stream(continuous_ticks_crossing_real_time)
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
 
     below_real_time = tatolabd.await_marker(
         "CONTINUOUS_TICKS_AT_SCALE_0", timeout=REPORT_TIMEOUT_SECONDS
     )
     into_steps = tatolabd.local_api_client().call_tool(
-        "set_project_clock_scale", {"project_id": stream_id, "scale": FAST_FORWARD_SCALE}
+        "set_project_clock_scale", {"project_id": project_id, "scale": FAST_FORWARD_SCALE}
     )
     in_steps = tatolabd.await_marker("CONTINUOUS_TICKS_AT_SCALE_1", timeout=REPORT_TIMEOUT_SECONDS)
     out_of_steps = tatolabd.local_api_client().call_tool(
-        "set_project_clock_scale", {"project_id": stream_id, "scale": SLOW_MOTION_SCALE}
+        "set_project_clock_scale", {"project_id": project_id, "scale": SLOW_MOTION_SCALE}
     )
     below_again = tatolabd.await_marker(
         "CONTINUOUS_TICKS_AT_SCALE_2", timeout=REPORT_TIMEOUT_SECONDS
@@ -257,8 +257,8 @@ def test_a_live_rescale_across_real_time_moves_a_helpers_continuous_node_into_st
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
 
-    assert into_steps == {"project_id": stream_id, "scale": FAST_FORWARD_SCALE}
-    assert out_of_steps == {"project_id": stream_id, "scale": SLOW_MOTION_SCALE}
+    assert into_steps == {"project_id": project_id, "scale": FAST_FORWARD_SCALE}
+    assert out_of_steps == {"project_id": project_id, "scale": SLOW_MOTION_SCALE}
     for reported, scale in (
         (below_real_time, SLOW_MOTION_SCALE),
         (in_steps, FAST_FORWARD_SCALE),

@@ -295,16 +295,16 @@ impl StreamStepCoordinatorOfOneStream {
     /// Start the step barrier of `stream`, which runs `stream_clock`.
     pub(crate) fn start(
         stream: Weak<LoadedStreamInThisRuntime>,
-        stream_id: &str,
+        project_id: &str,
         stream_clock: Arc<ProjectClock>,
     ) -> Result<Self> {
         let (stop_requested, stop_request_arrival) = crossbeam_channel::bounded::<()>(1);
         let thread = std::thread::Builder::new()
-            .name(format!("stream-steps-{stream_id}"))
+            .name(format!("stream-steps-{project_id}"))
             .spawn(move || run_the_step_barrier(&stream, &stream_clock, &stop_request_arrival))
             .map_err(|spawn_failure| {
                 Error::Runtime(format!(
-                    "the step coordinator of the stream `{stream_id}` could not start: \
+                    "the step coordinator of the project `{project_id}` could not start: \
                      {spawn_failure}"
                 ))
             })?;

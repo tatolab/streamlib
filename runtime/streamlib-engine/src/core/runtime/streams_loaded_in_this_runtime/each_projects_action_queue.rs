@@ -138,7 +138,7 @@ impl ProjectLifecycleActionStep {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StreamOfAProjectAction {
     /// The stream's id.
-    pub stream_id: String,
+    pub project_id: String,
     /// The label the stream is shown under.
     pub display_name: String,
     /// Where the stream's code lives; `None` for a stream no record of this runtime locates.
@@ -713,11 +713,11 @@ fn give_each_stream_the_state_it_ended_in(
     action: &mut ProjectLifecycleAction,
     streams_once_ended: Vec<(String, OpenProjectListingState)>,
 ) {
-    for (stream_id, state) in streams_once_ended {
+    for (project_id, state) in streams_once_ended {
         if let Some(stream) = action
             .streams
             .iter_mut()
-            .find(|stream| stream.stream_id == stream_id)
+            .find(|stream| stream.project_id == project_id)
         {
             stream.state = Some(state);
         }
@@ -849,9 +849,9 @@ mod tests {
         running.state = ProjectLifecycleActionState::InProgress;
         running.streams = ["camera", "preview"]
             .into_iter()
-            .map(|stream_id| StreamOfAProjectAction {
-                stream_id: stream_id.to_string(),
-                display_name: stream_id.to_string(),
+            .map(|project_id| StreamOfAProjectAction {
+                project_id: project_id.to_string(),
+                display_name: project_id.to_string(),
                 stream_location: None,
                 state: None,
             })

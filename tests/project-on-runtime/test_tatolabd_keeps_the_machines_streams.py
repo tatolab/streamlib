@@ -38,7 +38,7 @@ from conftest import (
 from local_api_client import LocalApiClient
 from stream_runs_on_tatolabd import (
     TatolabRunOfAProject,
-    stream_id_of_the_stream_in,
+    project_id_of_the_stream_in,
 )
 from tatolabd_pattern_stream_projects import (
     ALPHA_STREAM_FUNCTION,
@@ -53,13 +53,13 @@ from tatolabd_pattern_stream_projects import (
     make_project_running_a_pattern_stream,
     restart_tatolabd,
     stop_tatolabd_cleanly,
-    stream_id_of_the_pattern_project,
+    project_id_of_the_pattern_project,
     stream_record_path,
 )
 
 
 STREAM_RECORD_FILE_MODE = 0o600
-STREAM_RECORD_SCHEMA_VERSION = 9
+STREAM_RECORD_SCHEMA_VERSION = 10
 
 
 def follow_every_action_the_verb_queued(
@@ -92,24 +92,24 @@ def follow_the_action_the_verb_queued(
 
 
 def assert_the_pattern_is_wired_to_the_reader_inside_the_stream(
-    local_api: LocalApiClient, stream_id: str
+    local_api: LocalApiClient, project_id: str
 ) -> None:
     """The stream's one link, the pattern into the reader, reaches `wired`: proof it runs,
     read from inside the stream, never by reading a port across its edge."""
-    stream_links = local_api.graph(stream_id)["links"]
+    stream_links = local_api.graph(project_id)["links"]
     assert len(stream_links) == 1, stream_links
-    link_state = local_api.await_link_state(stream_links[0]["id"], "wired", project=stream_id)
-    assert link_state == "wired", f"the pattern-to-reader link of `{stream_id}` is {link_state}"
+    link_state = local_api.await_link_state(stream_links[0]["id"], "wired", project=project_id)
+    assert link_state == "wired", f"the pattern-to-reader link of `{project_id}` is {link_state}"
 
 
-def stream_ids_in_the_machine_graph(local_api: LocalApiClient) -> "list[str]":
+def project_ids_in_the_machine_graph(local_api: LocalApiClient) -> "list[str]":
     """Each loaded stream's id, from `graph` with no stream named."""
     return sorted(stream_graph["project_id"] for stream_graph in local_api.graph()["projects"])
 
 
-def read_stream_record(tatolabd: TatolabdUnderTest, stream_id: str) -> "dict[str, Any]":
+def read_stream_record(tatolabd: TatolabdUnderTest, project_id: str) -> "dict[str, Any]":
     """The stream record the runtime wrote, after checking it is its owner's alone."""
-    record_path = stream_record_path(tatolabd.machine_directories, stream_id)
+    record_path = stream_record_path(tatolabd.machine_directories, project_id)
     assert stat.S_IMODE(os.stat(record_path).st_mode) == STREAM_RECORD_FILE_MODE, record_path
     return json.loads(record_path.read_text(encoding="utf-8"))
 
@@ -143,7 +143,7 @@ def write_the_record_run_leaves(
     stream_name = graph_document_path.name.removesuffix(".comp.json")
     record = {
         "schema_version": STREAM_RECORD_SCHEMA_VERSION,
-        "stream_id": stream_id_of_the_stream_in(project_directory, stream_name),
+        "project_id": project_id_of_the_stream_in(project_directory, stream_name),
         "location": location_of_the_pattern_project(project_directory.resolve(), stream_name),
         "interpreter": str(project_directory / ".venv" / "bin" / "python"),
         "closed": closed,
@@ -152,7 +152,7 @@ def write_the_record_run_leaves(
         "pending_project_actions": [],
     }
     record_path = stream_record_path(
-        private_machine_directories.machine_directories, record["stream_id"]
+        private_machine_directories.machine_directories, record["project_id"]
     )
     record_path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
     record_path.write_text(json.dumps(record), encoding="utf-8")
@@ -167,14 +167,14 @@ def test_a_closed_project_stays_closed_across_restarts_and_rm_forgets_it(
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
 ):
     project_directory = make_project_running_a_pattern_stream(make_tatolab_project, ALPHA_STREAM_FUNCTION)
-    alpha_stream_id = stream_id_of_the_pattern_project(project_directory, ALPHA_STREAM_FUNCTION)
+    alpha_project_id = project_id_of_the_pattern_project(project_directory, ALPHA_STREAM_FUNCTION)
     record = write_the_record_run_leaves(
         private_machine_directories, project_directory, closed=True
     )
-    assert record["stream_id"] == alpha_stream_id, record
+    assert record["project_id"] == alpha_project_id, record
     recorded_project_directory = record["location"]["project_directory"]
     closed_listing = listing_of(
-        alpha_stream_id,
+        alpha_project_id,
         ALPHA_STREAM_FUNCTION,
         "closed",
         Path(recorded_project_directory),
@@ -194,7 +194,7 @@ def test_a_closed_project_stays_closed_across_restarts_and_rm_forgets_it(
         "ASSET",
     ]
     assert listed_table.splitlines()[1].split() == [
-        alpha_stream_id,
+        alpha_project_id,
         ALPHA_STREAM_FUNCTION,
         "closed",
         "-",
@@ -204,7 +204,7 @@ def test_a_closed_project_stays_closed_across_restarts_and_rm_forgets_it(
     tatolabd = restart_tatolabd(tatolabd, start_tatolabd)
     await_the_reloads_queued_at_the_start(tatolabd, 0)
     assert tatolabd.local_api_client().list_open_projects() == [closed_listing]
-    restarted_record = read_stream_record(tatolabd, alpha_stream_id)
+    restarted_record = read_stream_record(tatolabd, alpha_project_id)
     assert restarted_record["closed"] is True
     refused_close = run_tatolab("close", working_directory=project_directory)
     assert refused_close.returncode == 1, refused_close.stderr
@@ -214,7 +214,7 @@ def test_a_closed_project_stays_closed_across_restarts_and_rm_forgets_it(
     assert removed.endswith(f" queued: remove of {recorded_project_directory}\n"), removed
     removal = follow_the_action_the_verb_queued(tatolabd, removed)
     assert (removal["kind"], removal["project_directory"]) == ("remove", recorded_project_directory)
-    assert not stream_record_path(tatolabd.machine_directories, alpha_stream_id).exists()
+    assert not stream_record_path(tatolabd.machine_directories, alpha_project_id).exists()
     assert assert_tatolab_succeeded(
         run_tatolab("projects", working_directory=project_directory)
     ) == "No streams in this runtime.\n"
@@ -235,14 +235,14 @@ def test_two_projects_streams_run_come_back_after_a_restart_and_close_open_rm_ho
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
 ):
     alpha_project = make_project_running_a_pattern_stream(make_tatolab_project, ALPHA_STREAM_FUNCTION)
-    alpha_stream_id = stream_id_of_the_pattern_project(alpha_project, ALPHA_STREAM_FUNCTION)
+    alpha_project_id = project_id_of_the_pattern_project(alpha_project, ALPHA_STREAM_FUNCTION)
     bravo_project = make_project_running_a_pattern_stream(make_tatolab_project, BRAVO_STREAM_FUNCTION)
-    bravo_stream_id = stream_id_of_the_pattern_project(bravo_project, BRAVO_STREAM_FUNCTION)
+    bravo_project_id = project_id_of_the_pattern_project(bravo_project, BRAVO_STREAM_FUNCTION)
     tatolabd = start_tatolabd()
 
-    for stream_id, stream_function_name, project_directory in (
-        (alpha_stream_id, ALPHA_STREAM_FUNCTION, alpha_project),
-        (bravo_stream_id, BRAVO_STREAM_FUNCTION, bravo_project),
+    for project_id, stream_function_name, project_directory in (
+        (alpha_project_id, ALPHA_STREAM_FUNCTION, alpha_project),
+        (bravo_project_id, BRAVO_STREAM_FUNCTION, bravo_project),
     ):
         queued = assert_tatolab_succeeded(
             run_tatolab("open", working_directory=project_directory)
@@ -254,24 +254,24 @@ def test_two_projects_streams_run_come_back_after_a_restart_and_close_open_rm_ho
         )
         assert opened["kind"] == "open"
         assert opened["projects"] == [
-            {"project_id": stream_id, "display_name": stream_function_name, "state": "running"}
+            {"project_id": project_id, "display_name": stream_function_name, "state": "running"}
         ], opened
-    alpha_running = listing_of(alpha_stream_id, ALPHA_STREAM_FUNCTION, "running", alpha_project, PROJECT_STREAM_NODE_COUNT)
-    bravo_running = listing_of(bravo_stream_id, BRAVO_STREAM_FUNCTION, "running", bravo_project, PROJECT_STREAM_NODE_COUNT)
+    alpha_running = listing_of(alpha_project_id, ALPHA_STREAM_FUNCTION, "running", alpha_project, PROJECT_STREAM_NODE_COUNT)
+    bravo_running = listing_of(bravo_project_id, BRAVO_STREAM_FUNCTION, "running", bravo_project, PROJECT_STREAM_NODE_COUNT)
 
     def assert_both_streams_run(tatolabd: TatolabdUnderTest) -> None:
         local_api = tatolabd.local_api_client()
-        for stream_id in (alpha_stream_id, bravo_stream_id):
+        for project_id in (alpha_project_id, bravo_project_id):
             local_api.await_every_node_running(
-                project=stream_id, timeout=STREAM_RUNNING_TIMEOUT_SECONDS
+                project=project_id, timeout=STREAM_RUNNING_TIMEOUT_SECONDS
             )
         assert listed_streams_by_id(local_api) == {
-            alpha_stream_id: alpha_running,
-            bravo_stream_id: bravo_running,
+            alpha_project_id: alpha_running,
+            bravo_project_id: bravo_running,
         }
-        assert stream_ids_in_the_machine_graph(local_api) == [alpha_stream_id, bravo_stream_id]
-        for stream_id in (alpha_stream_id, bravo_stream_id):
-            assert_the_pattern_is_wired_to_the_reader_inside_the_stream(local_api, stream_id)
+        assert project_ids_in_the_machine_graph(local_api) == [alpha_project_id, bravo_project_id]
+        for project_id in (alpha_project_id, bravo_project_id):
+            assert_the_pattern_is_wired_to_the_reader_inside_the_stream(local_api, project_id)
 
     assert_both_streams_run(tatolabd)
     table_rows = [
@@ -282,24 +282,24 @@ def test_two_projects_streams_run_come_back_after_a_restart_and_close_open_rm_ho
     ]
     assert sorted(table_rows) == [
         [
-            alpha_stream_id,
+            alpha_project_id,
             ALPHA_STREAM_FUNCTION,
             "running",
             str(PROJECT_STREAM_NODE_COUNT),
             str(alpha_project),
         ],
         [
-            bravo_stream_id,
+            bravo_project_id,
             BRAVO_STREAM_FUNCTION,
             "running",
             str(PROJECT_STREAM_NODE_COUNT),
             str(bravo_project),
         ],
     ]
-    for stream_id, project_directory in ((alpha_stream_id, alpha_project), (bravo_stream_id, bravo_project)):
-        record = read_stream_record(tatolabd, stream_id)
-        assert (record["stream_id"], record["location"]["project_directory"], record["closed"]) == (
-            stream_id,
+    for project_id, project_directory in ((alpha_project_id, alpha_project), (bravo_project_id, bravo_project)):
+        record = read_stream_record(tatolabd, project_id)
+        assert (record["project_id"], record["location"]["project_directory"], record["closed"]) == (
+            project_id,
             str(project_directory),
             False,
         )
@@ -312,40 +312,40 @@ def test_two_projects_streams_run_come_back_after_a_restart_and_close_open_rm_ho
     assert closed.endswith(f" queued: close of {alpha_project}\n  follow it: tatolab logs -f\n"), closed
     assert follow_the_action_the_verb_queued(tatolabd, closed)["kind"] == "close"
     alpha_closed = listing_of(
-        alpha_stream_id, ALPHA_STREAM_FUNCTION, "closed", alpha_project, PROJECT_STREAM_NODE_COUNT
+        alpha_project_id, ALPHA_STREAM_FUNCTION, "closed", alpha_project, PROJECT_STREAM_NODE_COUNT
     )
     local_api = tatolabd.local_api_client()
-    assert listed_streams_by_id(local_api) == {alpha_stream_id: alpha_closed, bravo_stream_id: bravo_running}
-    assert stream_ids_in_the_machine_graph(local_api) == [bravo_stream_id]
+    assert listed_streams_by_id(local_api) == {alpha_project_id: alpha_closed, bravo_project_id: bravo_running}
+    assert project_ids_in_the_machine_graph(local_api) == [bravo_project_id]
 
     tatolabd = restart_tatolabd(tatolabd, start_tatolabd)
     await_the_reloads_queued_at_the_start(tatolabd, 1)
     local_api = tatolabd.local_api_client()
-    local_api.await_every_node_running(project=bravo_stream_id, timeout=STREAM_RUNNING_TIMEOUT_SECONDS)
-    assert listed_streams_by_id(local_api) == {alpha_stream_id: alpha_closed, bravo_stream_id: bravo_running}
-    assert stream_ids_in_the_machine_graph(local_api) == [bravo_stream_id]
+    local_api.await_every_node_running(project=bravo_project_id, timeout=STREAM_RUNNING_TIMEOUT_SECONDS)
+    assert listed_streams_by_id(local_api) == {alpha_project_id: alpha_closed, bravo_project_id: bravo_running}
+    assert project_ids_in_the_machine_graph(local_api) == [bravo_project_id]
 
     opened = assert_tatolab_succeeded(run_tatolab("open", working_directory=alpha_project))
     assert opened.endswith(f" queued: open of {alpha_project}\n  follow it: tatolab logs -f\n"), opened
     open_action = follow_the_action_the_verb_queued(tatolabd, opened)
     assert [(stream["project_id"], stream["state"]) for stream in open_action["projects"]] == [
-        (alpha_stream_id, "running")
+        (alpha_project_id, "running")
     ], open_action
     assert_both_streams_run(tatolabd)
-    assert read_stream_record(tatolabd, alpha_stream_id)["closed"] is False
+    assert read_stream_record(tatolabd, alpha_project_id)["closed"] is False
 
     removed = assert_tatolab_succeeded(run_tatolab("rm", working_directory=alpha_project))
     assert removed.endswith(f" queued: remove of {alpha_project}\n"), removed
     assert follow_the_action_the_verb_queued(tatolabd, removed)["kind"] == "remove"
-    assert not stream_record_path(tatolabd.machine_directories, alpha_stream_id).exists()
-    assert listed_streams_by_id(local_api) == {bravo_stream_id: bravo_running}
-    assert stream_ids_in_the_machine_graph(local_api) == [bravo_stream_id]
+    assert not stream_record_path(tatolabd.machine_directories, alpha_project_id).exists()
+    assert listed_streams_by_id(local_api) == {bravo_project_id: bravo_running}
+    assert project_ids_in_the_machine_graph(local_api) == [bravo_project_id]
 
     tatolabd = restart_tatolabd(tatolabd, start_tatolabd)
     await_the_reloads_queued_at_the_start(tatolabd, 1)
     local_api = tatolabd.local_api_client()
-    local_api.await_every_node_running(project=bravo_stream_id, timeout=STREAM_RUNNING_TIMEOUT_SECONDS)
-    assert listed_streams_by_id(local_api) == {bravo_stream_id: bravo_running}
+    local_api.await_every_node_running(project=bravo_project_id, timeout=STREAM_RUNNING_TIMEOUT_SECONDS)
+    assert listed_streams_by_id(local_api) == {bravo_project_id: bravo_running}
     stop_tatolabd_cleanly(tatolabd)
 
 
@@ -359,26 +359,26 @@ def test_a_stream_dev_loaded_runs_on_past_a_ctrl_c_and_a_killed_cli(
     killed outright, each leave the stream it loaded running and recorded,
     beside a stream `tatolab open` loaded."""
     alpha_project = make_project_running_a_pattern_stream(make_tatolab_project, ALPHA_STREAM_FUNCTION)
-    alpha_stream_id = stream_id_of_the_pattern_project(alpha_project, ALPHA_STREAM_FUNCTION)
+    alpha_project_id = project_id_of_the_pattern_project(alpha_project, ALPHA_STREAM_FUNCTION)
     bravo_project = make_project_running_a_pattern_stream(make_tatolab_project, BRAVO_STREAM_FUNCTION)
-    bravo_stream_id = stream_id_of_the_pattern_project(bravo_project, BRAVO_STREAM_FUNCTION)
+    bravo_project_id = project_id_of_the_pattern_project(bravo_project, BRAVO_STREAM_FUNCTION)
     tatolabd = start_tatolabd()
     follow_the_action_the_verb_queued(
         tatolabd,
         assert_tatolab_succeeded(run_tatolab("open", working_directory=bravo_project)),
     )
     local_api = tatolabd.local_api_client()
-    bravo_running = listing_of(bravo_stream_id, BRAVO_STREAM_FUNCTION, "running", bravo_project, PROJECT_STREAM_NODE_COUNT)
-    alpha_running = listing_of(alpha_stream_id, ALPHA_STREAM_FUNCTION, "running", alpha_project, PROJECT_STREAM_NODE_COUNT)
+    bravo_running = listing_of(bravo_project_id, BRAVO_STREAM_FUNCTION, "running", bravo_project, PROJECT_STREAM_NODE_COUNT)
+    alpha_running = listing_of(alpha_project_id, ALPHA_STREAM_FUNCTION, "running", alpha_project, PROJECT_STREAM_NODE_COUNT)
 
     def dev_alpha() -> TatolabRunOrDevOnTheRuntime:
         dev = tatolabd.run_stream(TatolabRunOfAProject(working_directory=alpha_project), verb="dev")
         loaded = dev.await_loaded(timeout=STREAM_RUNNING_TIMEOUT_SECONDS)
-        assert (loaded["stream_id"], loaded["display_name"]) == (alpha_stream_id, ALPHA_STREAM_FUNCTION)
-        local_api.await_every_node_running(project=alpha_stream_id, timeout=STREAM_RUNNING_TIMEOUT_SECONDS)
+        assert (loaded["project_id"], loaded["display_name"]) == (alpha_project_id, ALPHA_STREAM_FUNCTION)
+        local_api.await_every_node_running(project=alpha_project_id, timeout=STREAM_RUNNING_TIMEOUT_SECONDS)
         assert listed_streams_by_id(local_api) == {
-            alpha_stream_id: alpha_running,
-            bravo_stream_id: bravo_running,
+            alpha_project_id: alpha_running,
+            bravo_project_id: bravo_running,
         }
         return dev
 
@@ -388,21 +388,21 @@ def test_a_stream_dev_loaded_runs_on_past_a_ctrl_c_and_a_killed_cli(
         dev_ended_by_ctrl_c.recent_stderr()
     )
     assert listed_streams_by_id(local_api) == {
-        alpha_stream_id: alpha_running,
-        bravo_stream_id: bravo_running,
+        alpha_project_id: alpha_running,
+        bravo_project_id: bravo_running,
     }, "a Ctrl-C to `dev` ends the following, never the stream"
 
     dev_ended_by_sigkill = dev_alpha()
     os.kill(dev_ended_by_sigkill.pid, signal.SIGKILL)
     assert dev_ended_by_sigkill.await_exit() == -signal.SIGKILL
-    local_api.await_every_node_running(project=alpha_stream_id, timeout=STREAM_RUNNING_TIMEOUT_SECONDS)
-    local_api.await_every_node_running(project=bravo_stream_id, timeout=STREAM_RUNNING_TIMEOUT_SECONDS)
+    local_api.await_every_node_running(project=alpha_project_id, timeout=STREAM_RUNNING_TIMEOUT_SECONDS)
+    local_api.await_every_node_running(project=bravo_project_id, timeout=STREAM_RUNNING_TIMEOUT_SECONDS)
     assert listed_streams_by_id(local_api) == {
-        alpha_stream_id: alpha_running,
-        bravo_stream_id: bravo_running,
+        alpha_project_id: alpha_running,
+        bravo_project_id: bravo_running,
     }, "a killed `dev` leaves its stream running"
-    assert stream_ids_in_the_machine_graph(local_api) == [alpha_stream_id, bravo_stream_id]
-    assert read_stream_record(tatolabd, alpha_stream_id)["closed"] is False
+    assert project_ids_in_the_machine_graph(local_api) == [alpha_project_id, bravo_project_id]
+    assert read_stream_record(tatolabd, alpha_project_id)["closed"] is False
     stop_tatolabd_cleanly(tatolabd)
 
 
@@ -445,12 +445,12 @@ def test_a_close_or_rm_made_while_tatolabd_re_loads_its_recorded_streams_holds(
         )
         for stream_function_name, project_directory in projects_by_stream_function.items()
     }
-    stream_id_of = {
-        stream_function_name: record["stream_id"]
+    project_id_of = {
+        stream_function_name: record["project_id"]
         for stream_function_name, record in records_by_stream_function.items()
     }
-    closed_stream_id = stream_id_of[CLOSED_WHILE_RE_LOADING_STREAM_FUNCTION]
-    removed_stream_id = stream_id_of[REMOVED_WHILE_RE_LOADING_STREAM_FUNCTION]
+    closed_project_id = project_id_of[CLOSED_WHILE_RE_LOADING_STREAM_FUNCTION]
+    removed_project_id = project_id_of[REMOVED_WHILE_RE_LOADING_STREAM_FUNCTION]
 
     tatolabd = start_tatolabd()
     some_project = projects_by_stream_function[CLOSED_WHILE_RE_LOADING_STREAM_FUNCTION]
@@ -467,7 +467,7 @@ def test_a_close_or_rm_made_while_tatolabd_re_loads_its_recorded_streams_holds(
     )
     local_api = tatolabd.local_api_client()
     re_load_reached_them_first = any(
-        listed["project_id"] in (closed_stream_id, removed_stream_id)
+        listed["project_id"] in (closed_project_id, removed_project_id)
         and listed["state"] == "running"
         for listed in local_api.list_open_projects()
     )
@@ -479,12 +479,12 @@ def test_a_close_or_rm_made_while_tatolabd_re_loads_its_recorded_streams_holds(
             tatolabd, verb_standard_output, timeout=RE_LOAD_OF_SEVEN_STREAMS_TIMEOUT_SECONDS
         )
 
-    assert read_stream_record(tatolabd, closed_stream_id)["closed"] is True
-    assert not stream_record_path(tatolabd.machine_directories, removed_stream_id).exists()
+    assert read_stream_record(tatolabd, closed_project_id)["closed"] is True
+    assert not stream_record_path(tatolabd.machine_directories, removed_project_id).exists()
 
     def listing_of_the_recorded(stream_function_name: str, state: str, node_count: "int | None") -> "dict[str, Any]":
         return listing_of(
-            stream_id_of[stream_function_name],
+            project_id_of[stream_function_name],
             stream_function_name,
             state,
             Path(records_by_stream_function[stream_function_name]["location"]["project_directory"]),
@@ -494,17 +494,17 @@ def test_a_close_or_rm_made_while_tatolabd_re_loads_its_recorded_streams_holds(
     stream_functions_running = STREAM_FUNCTIONS_RE_LOADED_AHEAD
     assert listed_streams_by_id(local_api) == {
         **{
-            stream_id_of[stream_function_name]: listing_of_the_recorded(
+            project_id_of[stream_function_name]: listing_of_the_recorded(
                 stream_function_name, "running", PROJECT_STREAM_NODE_COUNT
             )
             for stream_function_name in stream_functions_running
         },
-        closed_stream_id: listing_of_the_recorded(
+        closed_project_id: listing_of_the_recorded(
             CLOSED_WHILE_RE_LOADING_STREAM_FUNCTION, "closed", PROJECT_STREAM_NODE_COUNT
         ),
     }, f"a re-load had already loaded one of them when the owner acted: {re_load_reached_them_first}"
-    assert stream_ids_in_the_machine_graph(local_api) == sorted(
-        stream_id_of[stream_function_name] for stream_function_name in stream_functions_running
+    assert project_ids_in_the_machine_graph(local_api) == sorted(
+        project_id_of[stream_function_name] for stream_function_name in stream_functions_running
     )
     stop_tatolabd_cleanly(tatolabd)
 
@@ -531,13 +531,13 @@ def test_a_stream_an_apps_runtime_ran_comes_back_on_the_runtime_of_the_apps_next
     """An app that quits for an update, crashes or is killed takes its runtime with it, running
     stream and all, and the runtime the app's next copy starts brings the stream back running."""
     project = make_project_running_a_pattern_stream(make_tatolab_project, ALPHA_STREAM_FUNCTION)
-    stream_id = stream_id_of_the_pattern_project(project, ALPHA_STREAM_FUNCTION)
+    project_id = project_id_of_the_pattern_project(project, ALPHA_STREAM_FUNCTION)
     tatolabd = start_tatolabd(ends_with_its_standard_input=True)
     follow_every_action_the_verb_queued(
         tatolabd, assert_tatolab_succeeded(run_tatolab("open", working_directory=project))
     )
     tatolabd.local_api_client().await_every_node_running(
-        project=stream_id, timeout=STREAM_RUNNING_TIMEOUT_SECONDS
+        project=project_id, timeout=STREAM_RUNNING_TIMEOUT_SECONDS
     )
 
     assert tatolabd.process.stdin is not None
@@ -547,8 +547,8 @@ def test_a_stream_an_apps_runtime_ran_comes_back_on_the_runtime_of_the_apps_next
     next_copys_tatolabd = start_tatolabd(ends_with_its_standard_input=True)
     await_the_reloads_queued_at_the_start(next_copys_tatolabd, 1)
     local_api = next_copys_tatolabd.local_api_client()
-    local_api.await_every_node_running(project=stream_id, timeout=STREAM_RUNNING_TIMEOUT_SECONDS)
+    local_api.await_every_node_running(project=project_id, timeout=STREAM_RUNNING_TIMEOUT_SECONDS)
     assert listed_streams_by_id(local_api) == {
-        stream_id: listing_of(stream_id, ALPHA_STREAM_FUNCTION, "running", project, PROJECT_STREAM_NODE_COUNT)
+        project_id: listing_of(project_id, ALPHA_STREAM_FUNCTION, "running", project, PROJECT_STREAM_NODE_COUNT)
     }
     stop_tatolabd_cleanly(next_copys_tatolabd)

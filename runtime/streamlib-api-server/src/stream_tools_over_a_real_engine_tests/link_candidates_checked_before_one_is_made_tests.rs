@@ -112,10 +112,10 @@ fn the_ports_of_the_live_graph(live_graph: &Value, direction: &str) -> Vec<(Stri
 async fn each_placed_candidate_answers_what_check_link_answers_from_either_direction() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_a_mixer();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream = json!(project.stream_asset_of("main"));
     let saved_before = project.the_graph_document_of("main");
-    let live_graph = engine.the_live_graph_of(&stream_id);
+    let live_graph = engine.the_live_graph_of(&project_id);
 
     for (direction, held, candidate_direction) in [
         ("output", (MIXER_NODE_UUID, "level"), "inputs"),
@@ -203,10 +203,10 @@ async fn a_refused_candidate_is_left_out_unless_the_refused_are_asked_for() {
 async fn a_node_types_port_answers_what_check_link_answers_for_a_placed_node_of_the_type() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_function_nodes();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream = json!(project.stream_asset_of("main"));
     let saved_before = project.the_graph_document_of("main");
-    let nodes_before = engine.the_live_graph_of(&stream_id)["nodes"]
+    let nodes_before = engine.the_live_graph_of(&project_id)["nodes"]
         .as_array()
         .map(Vec::len);
 
@@ -248,7 +248,7 @@ async fn a_node_types_port_answers_what_check_link_answers_for_a_placed_node_of_
         "{answer}"
     );
     assert_eq!(
-        engine.the_live_graph_of(&stream_id)["nodes"]
+        engine.the_live_graph_of(&project_id)["nodes"]
             .as_array()
             .map(Vec::len),
         nodes_before,
@@ -334,14 +334,14 @@ async fn a_node_types_output_is_judged_into_a_placed_input_among_a_list_of_ends(
     assert_eq!(answer["candidates"][1]["check"], placed, "{answer}");
 }
 
-/// The node types `stream_id`'s catalog lists, by import path.
+/// The node types `project_id`'s catalog lists, by import path.
 fn the_node_catalog_of(
     engine: &AnEngineRecordingItsStreamsInATemporaryStateDirectory,
-    stream_id: &str,
+    project_id: &str,
 ) -> Vec<String> {
     engine
         .operations_on_the_loaded_streams()
-        .node_catalog_of_the_stream_a_call_names(stream_id)
+        .node_catalog_of_the_stream_a_call_names(project_id)
         .expect("the stream is loaded")
         .into_iter()
         .map(|node_type| node_type.node_class_import_path.as_str().to_owned())
@@ -426,9 +426,9 @@ async fn a_project_node_type_nothing_placed_is_not_checked_and_leaves_the_catalo
         .expect("the nodes folder is made");
     std::fs::write(nodes.join("__init__.py"), "").expect("the nodes package is written");
     std::fs::write(nodes.join("watcher.py"), WATCHER_SOURCE).expect("the node file is written");
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     assert!(
-        !the_node_catalog_of(&engine, &stream_id)
+        !the_node_catalog_of(&engine, &project_id)
             .iter()
             .any(|node_type| node_type == WATCHER_TYPE)
     );
@@ -462,7 +462,7 @@ async fn a_project_node_type_nothing_placed_is_not_checked_and_leaves_the_catalo
     // Other tests register built-ins in the one process-wide registry as this one runs, so the
     // catalog is checked for the type the check could have described, not compared whole.
     assert!(
-        !the_node_catalog_of(&engine, &stream_id)
+        !the_node_catalog_of(&engine, &project_id)
             .iter()
             .any(|node_type| node_type == WATCHER_TYPE),
         "the check describes no node type"
@@ -609,19 +609,19 @@ async fn a_from_naming_no_node_or_a_port_of_the_other_direction_refuses_the_call
 async fn node_types_candidates_on_a_playing_stream_begin_no_commit_and_leave_it_running() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_a_mixer();
-    let (stream_id, served) = engine
+    let (project_id, served) = engine
         .the_stream_main_of_the_project_started_and_served(&project)
         .await;
     let loaded_stream = engine
         .operations_on_the_loaded_streams()
-        .loaded_stream_identity_of_the_stream_a_call_names(&stream_id)
+        .loaded_project_identity_of_the_stream_a_call_names(&project_id)
         .expect("the stream is loaded");
     let nodes_in = |graph: Value| graph["nodes"].as_array().map(Vec::len);
-    let nodes_before = nodes_in(engine.the_live_graph_of(&stream_id));
+    let nodes_before = nodes_in(engine.the_live_graph_of(&project_id));
     let commits_begun_before = commits_begun_of(&loaded_stream);
     let the_stream = engine
         .engine
-        .loaded_stream_of_the_id(&stream_id)
+        .loaded_stream_of_the_id(&project_id)
         .expect("the stream is loaded");
     let pending_before = the_stream.pending_operations_logged_for_a_test();
 
@@ -655,14 +655,17 @@ async fn node_types_candidates_on_a_playing_stream_begin_no_commit_and_leave_it_
         commits_begun_before,
         "a judgment began a commit"
     );
-    assert_eq!(nodes_in(engine.the_live_graph_of(&stream_id)), nodes_before);
+    assert_eq!(
+        nodes_in(engine.the_live_graph_of(&project_id)),
+        nodes_before
+    );
     let listed = served.control_call("list_open_projects", json!({})).await;
     let main = listed["result"]["projects"]
         .as_array()
         .and_then(|streams| {
             streams
                 .iter()
-                .find(|listed| listed["project_id"] == stream_id)
+                .find(|listed| listed["project_id"] == project_id)
         })
         .unwrap_or_else(|| panic!("the stream is listed: {listed}"));
     assert_eq!(main["state"], "running", "{listed}");

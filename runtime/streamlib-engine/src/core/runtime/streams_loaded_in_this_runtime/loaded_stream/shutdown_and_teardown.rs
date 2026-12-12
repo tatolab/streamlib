@@ -21,8 +21,8 @@ impl LoadedStreamInThisRuntime {
         if self.this_streams_shutdown_escalation().raise_to_graceful() {
             tracing::info!(
                 reason,
-                "the shutdown of the stream `{}` was requested",
-                self.stream_id()
+                "the shutdown of the project `{}` was requested",
+                self.project_id()
             );
             self.publish_on_this_streams_topic(RuntimeEvent::RuntimeShutdown);
         }
@@ -34,8 +34,8 @@ impl LoadedStreamInThisRuntime {
         if self.this_streams_shutdown_escalation().raise_to_forced() {
             tracing::warn!(
                 reason,
-                "the shutdown of the stream `{}` was forced",
-                self.stream_id()
+                "the shutdown of the project `{}` was forced",
+                self.project_id()
             );
         }
         self.start_this_streams_shutdown_thread_once();
@@ -51,15 +51,15 @@ impl LoadedStreamInThisRuntime {
             return;
         };
         let started = std::thread::Builder::new()
-            .name(format!("stream-shutdown-{}", self.stream_id()))
+            .name(format!("stream-shutdown-{}", self.project_id()))
             .spawn(move || this_stream.shut_this_stream_down_under_its_watchdog());
         if let Err(spawn_failure) = started {
             // Released so the next request, or the engine's next walk, retries.
             self.shutdown_thread_started.store(false, Ordering::SeqCst);
             tracing::error!(
-                "the shutdown thread of the stream `{}` could not start; the next request \
+                "the shutdown thread of the project `{}` could not start; the next request \
                  retries it: {spawn_failure}",
-                self.stream_id()
+                self.project_id()
             );
         }
     }
@@ -67,7 +67,7 @@ impl LoadedStreamInThisRuntime {
     fn shut_this_stream_down_under_its_watchdog(self: Arc<Self>) {
         let _entered_this_streams_log_route = self.log_route().enter_on_this_thread();
         let watchdog = ArmedTeardownWatchdogOfOneStream::arm(
-            self.stream_id(),
+            self.project_id(),
             self.teardown_watchdog_budget,
             self.teardown_progress_note().clone(),
             {
@@ -108,8 +108,8 @@ impl LoadedStreamInThisRuntime {
             Ok(()) => HowALoadedStreamEnded::Stopped,
             Err(stop_failure) => {
                 tracing::error!(
-                    "the stream `{}` failed to stop: {stop_failure}",
-                    self.stream_id()
+                    "the project `{}` failed to stop: {stop_failure}",
+                    self.project_id()
                 );
                 HowALoadedStreamEnded::StoppedReportingAFailure(stop_failure.to_string())
             }
@@ -135,17 +135,17 @@ impl LoadedStreamInThisRuntime {
         self.engine_resources_shared_by_every_stream
             .remove_from_the_stream_table(&self);
         tracing::error!(
-            "the teardown of the stream `{}` did not finish within {}s; it was still waiting on \
+            "the teardown of the project `{}` did not finish within {}s; it was still waiting on \
              {what_its_teardown_was_waiting_on}. Its {killed_helper_process_groups} helper \
              process group(s) were killed, its teardown thread was abandoned, and it was \
              unloaded; every other stream keeps running.",
-            self.stream_id(),
+            self.project_id(),
             self.teardown_watchdog_budget.as_secs_f64(),
         );
         crate::core::runtime::count_threads_abandoned_in_this_process(
             1,
-            &format!("the teardown of the stream `{}`", self.stream_id()),
-            self.stream_id(),
+            &format!("the teardown of the project `{}`", self.project_id()),
+            self.project_id(),
         );
         self.let_go_of_this_stream_then_mark_it_ended(
             HowALoadedStreamEnded::AbandonedByItsTeardownWatchdog {
@@ -170,11 +170,11 @@ impl LoadedStreamInThisRuntime {
         match self.holding() {
             LoadedStreamHolding::LivesWithTheHostProcess => {
                 function_node_states_carried_for_every_stream
-                    .forget_every_state_of_the_stream(self.stream_id())
+                    .forget_every_state_of_the_stream(self.project_id())
             }
             LoadedStreamHolding::RecordedByTheRuntime => {
                 function_node_states_carried_for_every_stream
-                    .keep_the_states_of_a_stream_that_ended(self.stream_id())
+                    .keep_the_states_of_a_stream_that_ended(self.project_id())
             }
         }
         let the_end_of_this_stream = Arc::clone(&self.the_end_of_this_stream);
@@ -218,9 +218,9 @@ impl LoadedStreamInThisRuntime {
         }));
         if let Err(freeing_panic) = freeing_outcome {
             tracing::error!(
-                "freeing the shared pool entries of the stream `{}` panicked; they are freed \
+                "freeing the shared pool entries of the project `{}` panicked; they are freed \
                  once idle past the window instead: {}",
-                self.stream_id(),
+                self.project_id(),
                 what_a_panic_said(freeing_panic.as_ref())
             );
         }
@@ -242,16 +242,16 @@ impl LoadedStreamInThisRuntime {
             None | Some(HowALoadedStreamEnded::Stopped) => Ok(()),
             Some(HowALoadedStreamEnded::StoppedReportingAFailure(stop_failure)) => {
                 Err(Error::Runtime(format!(
-                    "the stream `{}` failed to stop: {stop_failure}",
-                    self.stream_id()
+                    "the project `{}` failed to stop: {stop_failure}",
+                    self.project_id()
                 )))
             }
             Some(HowALoadedStreamEnded::AbandonedByItsTeardownWatchdog {
                 what_its_teardown_was_waiting_on,
             }) => Err(Error::Runtime(format!(
-                "the teardown of the stream `{}` outlived its watchdog while waiting on \
+                "the teardown of the project `{}` outlived its watchdog while waiting on \
                  {what_its_teardown_was_waiting_on}; the stream was abandoned and unloaded",
-                self.stream_id()
+                self.project_id()
             ))),
         }
     }

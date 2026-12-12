@@ -219,7 +219,7 @@ impl LoadedStreamInThisRuntime {
         let iceoryx2_node = engine_resources.iceoryx2_node.clone();
         let iceoryx2_domain_root = engine_resources.runtime_directory.iceoryx2_domain_root();
         let compiler = Arc::clone(&self.compiler);
-        let stream_id = self.stream_id().to_string();
+        let project_id = self.project_id().to_string();
         let node_id = node_id.to_string();
         let port_name = port_name.to_string();
         let why_a_node_that_has_not_failed_does_not_run =
@@ -229,7 +229,7 @@ impl LoadedStreamInThisRuntime {
         } else {
             None
         };
-        let stream_identity = self.loaded_stream_identity().clone();
+        let project_identity = self.loaded_project_identity().clone();
         let running_port_a_fragments_output_reads =
             self.the_running_port_a_fragments_output_reads(&node_id, &port_name)?;
         let viewer_held_open = tokio::task::spawn_blocking(
@@ -239,15 +239,15 @@ impl LoadedStreamInThisRuntime {
                         let running_node_id = compiler.scope_reading(|graph| {
                             match &running_port_a_fragments_output_reads {
                                 Some((_, running_port)) => {
-                                    node_named_or_refused(graph, &stream_id, &running_port.node)
+                                    node_named_or_refused(graph, &project_id, &running_port.node)
                                 }
-                                None => the_node_with_the_id(graph, &stream_id, &node_id),
+                                None => the_node_with_the_id(graph, &project_id, &node_id),
                             }
                             .map(|node| node.id.clone())
                         })?;
                         ShaderNodeImageReadByAViewer::began(
                             &compiler,
-                            &stream_identity,
+                            &project_identity,
                             runtime_ctx,
                             &running_node_id,
                         )?
@@ -258,7 +258,7 @@ impl LoadedStreamInThisRuntime {
                     compiler.scope(|graph, _tx| -> Result<_> {
                         let viewed = the_port_a_viewer_reads(
                             graph,
-                            &stream_id,
+                            &project_id,
                             (&node_id, &port_name),
                             running_port_a_fragments_output_reads.as_ref(),
                             why_a_node_that_has_not_failed_does_not_run,
@@ -274,7 +274,7 @@ impl LoadedStreamInThisRuntime {
                     })?;
                 Ok::<_, Error>(OutputPortViewerHeldOpen {
                     hand_off: OutputPortViewerChannelHandOff {
-                        stream: stream_id,
+                        stream: project_id,
                         node_id,
                         node_name,
                         port: port_name,
@@ -336,7 +336,7 @@ impl LoadedStreamInThisRuntime {
                 ))
             })?;
         Err(Error::Link(format!(
-            "port `{}` of node `{}` ({}) of the stream `{}` opens no viewer: {refusal}",
+            "port `{}` of node `{}` ({}) of the project `{}` opens no viewer: {refusal}",
             hand_off.port, hand_off.node_id, hand_off.node_name, hand_off.stream
         )))
     }
@@ -367,7 +367,7 @@ impl LoadedStreamInThisRuntime {
                 fragment_path_of_names,
                 outputs_it_declares,
             }) => Err(Error::NodeInAStreamHasNoOutputPortNamed {
-                stream: self.stream_id().to_string(),
+                stream: self.project_id().to_string(),
                 node: fragment_path_of_names,
                 port: port_name.to_string(),
                 output_ports_the_node_has: port_names_listed_for_a_refusal(
@@ -389,35 +389,35 @@ struct ThePortAViewerReads {
 }
 
 /// The running port output `port_name` of the node `node_id` names in `graph`, of the stream
-/// `stream_id`: the port `running_port_a_fragments_output_reads` names where `node_id` is a
+/// `project_id`: the port `running_port_a_fragments_output_reads` names where `node_id` is a
 /// fragment. Refused for a node the stream does not hold, a port it does not have or does not
 /// run, and a port carrying Bundle frames.
 fn the_port_a_viewer_reads(
     graph: &Graph,
-    stream_id: &str,
+    project_id: &str,
     (node_id, port_name): (&str, &str),
     running_port_a_fragments_output_reads: Option<&(String, LinkPortRefOutput)>,
     why_a_node_that_has_not_failed_does_not_run: WhyANodeOfAStreamIsNotRunning,
 ) -> Result<ThePortAViewerReads> {
     let (node, running_port, node_name) = match running_port_a_fragments_output_reads {
         Some((fragment_path_of_names, running_port)) => (
-            node_named_or_refused(graph, stream_id, &running_port.node)?,
+            node_named_or_refused(graph, project_id, &running_port.node)?,
             running_port.port.as_str(),
             Some(fragment_path_of_names.clone()),
         ),
         None => (
-            the_node_with_the_id(graph, stream_id, node_id)?,
+            the_node_with_the_id(graph, project_id, node_id)?,
             port_name,
             None,
         ),
     };
     refuse_a_viewer_of_a_port_the_node_does_not_run_or_have(
-        stream_id,
+        project_id,
         node,
         running_port,
         why_a_node_that_has_not_failed_does_not_run,
     )?;
-    refuse_a_viewer_of_a_port_writing_bundle_frames(graph, stream_id, node, running_port)?;
+    refuse_a_viewer_of_a_port_writing_bundle_frames(graph, project_id, node, running_port)?;
     Ok(ThePortAViewerReads {
         source: OutputLinkPortRef::new(node.id.clone(), running_port),
         node_name: node_name.unwrap_or_else(|| node.display_name.clone()),
@@ -429,7 +429,7 @@ fn the_port_a_viewer_reads(
 /// when there is none.
 fn the_node_with_the_id<'graph>(
     graph: &'graph Graph,
-    stream_id: &str,
+    project_id: &str,
     node_id: &str,
 ) -> Result<&'graph GraphNode> {
     let Some(node) = graph
@@ -439,8 +439,8 @@ fn the_node_with_the_id<'graph>(
         .find(|node| node.node_uuid.to_string() == node_id)
     else {
         return Err(Error::NodeNotFound(format!(
-            "no node in the stream `{stream_id}` has the id `{node_id}`. The stream \
-             `{stream_id}` holds: {}",
+            "no node in the project `{project_id}` has the id `{node_id}`. The stream \
+             `{project_id}` holds: {}",
             names_listed_for_a_refusal(
                 graph
                     .traversal()
@@ -454,18 +454,18 @@ fn the_node_with_the_id<'graph>(
     Ok(node)
 }
 
-/// Refuse a viewer of output `port_name` of `node`, in the stream `stream_id`, when the node
+/// Refuse a viewer of output `port_name` of `node`, in the stream `project_id`, when the node
 /// has no such output or does not run; a node that does not run is refused for its failure,
 /// or else for `why_a_node_that_has_not_failed_does_not_run`.
 fn refuse_a_viewer_of_a_port_the_node_does_not_run_or_have(
-    stream_id: &str,
+    project_id: &str,
     node: &GraphNode,
     port_name: &str,
     why_a_node_that_has_not_failed_does_not_run: WhyANodeOfAStreamIsNotRunning,
 ) -> Result<()> {
     if !node.has_output(port_name) {
         return Err(Error::NodeInAStreamHasNoOutputPortNamed {
-            stream: stream_id.to_string(),
+            stream: project_id.to_string(),
             node: node.display_name.clone(),
             port: port_name.to_string(),
             output_ports_the_node_has: port_names_listed_for_a_refusal(
@@ -478,7 +478,7 @@ fn refuse_a_viewer_of_a_port_the_node_does_not_run_or_have(
             node,
             why_a_node_that_has_not_failed_does_not_run,
             format!(
-                "node `{}` ({}) of the stream `{stream_id}` is not running, so its port \
+                "node `{}` ({}) of the project `{project_id}` is not running, so its port \
                  `{port_name}` writes nothing yet",
                 node.node_uuid, node.display_name,
             ),
@@ -487,14 +487,14 @@ fn refuse_a_viewer_of_a_port_the_node_does_not_run_or_have(
     Ok(())
 }
 
-/// Refuse a viewer of output `port_name` of `node`, in the stream `stream_id`, when the port
+/// Refuse a viewer of output `port_name` of `node`, in the stream `project_id`, when the port
 /// carries, or may carry as one of its alternatives, a bundle or a List holding a Texture, Audio
 /// or an encoded unit: its messages travel as
 /// Bundle frames, and a viewer reads only a message of one kind. The refusal names each member
 /// that makes it one. A Texture output on its own wire is viewed as before.
 fn refuse_a_viewer_of_a_port_writing_bundle_frames(
     graph: &Graph,
-    stream_id: &str,
+    project_id: &str,
     node: &GraphNode,
     port_name: &str,
 ) -> Result<()> {
@@ -508,7 +508,7 @@ fn refuse_a_viewer_of_a_port_writing_bundle_frames(
         .its_heavy_members_in_words()
         .expect("a type traveling as Bundle frames holds a heavy member");
     Err(Error::Link(format!(
-        "port `{port_name}` of node `{}` ({}) of the stream `{stream_id}` opens no viewer: it \
+        "port `{port_name}` of node `{}` ({}) of the project `{project_id}` opens no viewer: it \
          may carry a {pin_type}, and {heavy_members}, so its messages travel as Bundle frames, \
          which a viewer does not read. To fix: view the port that writes each heavy member on \
          its own",

@@ -151,7 +151,7 @@ fn a_live_removal_abandons_the_thread_removes_the_node_and_fails_naming_it() {
     )));
     PUBSUB
         .subscribe(
-            &topics::loaded_stream(stream.loaded_stream_identity()),
+            &topics::loaded_stream(stream.loaded_project_identity()),
             Arc::clone(&recorder),
         )
         .expect("subscribe to the removal events");

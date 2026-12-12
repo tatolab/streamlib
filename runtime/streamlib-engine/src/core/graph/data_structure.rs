@@ -53,7 +53,7 @@ pub struct Graph {
     digraph: DiGraph<GraphNode, Link>,
 
     /// The id of the stream this graph was loaded as, until then `None`.
-    loaded_stream_id: Option<String>,
+    loaded_project_id: Option<String>,
 
     /// The UUID of the stream asset whose graph document this graph was loaded from.
     stream_asset: Option<uuid::Uuid>,
@@ -226,7 +226,7 @@ impl Graph {
     ) -> Self {
         Self {
             digraph: DiGraph::new(),
-            loaded_stream_id: None,
+            loaded_project_id: None,
             stream_asset: None,
             stream_display_name: None,
             stream_clock_spec: ProjectClockSpec::Real,
@@ -476,13 +476,13 @@ impl Graph {
     }
 
     /// The id of the stream this graph was loaded as, if it was loaded as one.
-    pub fn loaded_stream_id(&self) -> Option<&str> {
-        self.loaded_stream_id.as_deref()
+    pub fn loaded_project_id(&self) -> Option<&str> {
+        self.loaded_project_id.as_deref()
     }
 
     /// Record the id of the stream this graph was loaded as.
-    pub fn set_loaded_stream_id(&mut self, stream_id: String) {
-        self.loaded_stream_id = Some(stream_id);
+    pub fn set_loaded_project_id(&mut self, project_id: String) {
+        self.loaded_project_id = Some(project_id);
     }
 
     /// The UUID of the stream asset whose graph document this graph was loaded from.
@@ -700,7 +700,7 @@ impl Graph {
                 .stream_asset
                 .map(|stream_asset| stream_asset.to_string()),
             display_name: self.stream_display_name.clone(),
-            project_id: self.loaded_stream_id.clone(),
+            project_id: self.loaded_project_id.clone(),
             clock: (!self.stream_clock_spec.is_real()).then_some(self.stream_clock_spec),
             project_root: self.project_root,
             comps_that_do_not_read: self.comps_that_do_not_read.clone(),
@@ -768,11 +768,11 @@ impl Graph {
 }
 
 /// The node `node_name` names once cast in `graph`, the graph of the stream
-/// `stream_id`, refused by name — listing the nodes it holds — when there is
+/// `project_id`, refused by name — listing the nodes it holds — when there is
 /// none.
 pub(crate) fn node_named_or_refused<'graph>(
     graph: &'graph Graph,
-    stream_id: &str,
+    project_id: &str,
     node_name: &str,
 ) -> crate::core::Result<&'graph crate::core::graph::GraphNode> {
     graph
@@ -781,8 +781,8 @@ pub(crate) fn node_named_or_refused<'graph>(
         .first()
         .ok_or_else(|| {
             crate::core::Error::NodeNotFound(format!(
-                "no node in the stream `{stream_id}` is named {node_name:?}. The stream \
-                 `{stream_id}` holds: {}",
+                "no node in the project `{project_id}` is named {node_name:?}. The project \
+                 `{project_id}` holds: {}",
                 node_names_listed_for_a_refusal(
                     graph
                         .traversal()

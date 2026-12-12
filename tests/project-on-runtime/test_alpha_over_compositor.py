@@ -196,14 +196,14 @@ def test_a_layer_added_to_a_playing_compositor_shows_and_removed_drops_with_no_r
     tatolabd = start_tatolabd_running_stream(
         alpha_over_compositor_streams.gray_and_red_into_the_compositor_reporting_until_stopped
     )
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     first_report = tatolabd.await_marker("PROBE_RESULT")
     assert "failure" not in first_report, first_report.get("failure")
     assert channels_off_the_reference(
         composited_pixels(first_report), reference_composite(two_layers)
     ) == 0
     local_api = tatolabd.local_api_client()
-    graph = local_api.graph(project=stream_id)
+    graph = local_api.graph(project=project_id)
     (compositor_id,) = [
         node["id"] for node in graph["nodes"] if node["type"].endswith(":AlphaOverCompositor")
     ]
@@ -218,14 +218,14 @@ def test_a_layer_added_to_a_playing_compositor_shows_and_removed_drops_with_no_r
             "operations": [
                 {
                     "operation": "add_node",
-                    "comp": local_api.the_comp_placed_alone(stream_id),
+                    "comp": local_api.the_comp_placed_alone(project_id),
                     "type": "alpha_over_compositor_probes:SolidPremultipliedColorSource",
                     "name": "blue",
                     "as": "blue",
                 },
                 {
                     "operation": "edit_pin_group",
-                    "comp": local_api.the_comp_placed_alone(stream_id),
+                    "comp": local_api.the_comp_placed_alone(project_id),
                     "node": compositor_id,
                     "group": "layers",
                     "edit": {"kind": "add"},
@@ -233,7 +233,7 @@ def test_a_layer_added_to_a_playing_compositor_shows_and_removed_drops_with_no_r
                 *(
                     {
                         "operation": "set_node_input_value",
-                        "comp": local_api.the_comp_placed_alone(stream_id),
+                        "comp": local_api.the_comp_placed_alone(project_id),
                         "node": "blue",
                         "input": input_name,
                         "value": value,
@@ -246,14 +246,14 @@ def test_a_layer_added_to_a_playing_compositor_shows_and_removed_drops_with_no_r
                 ),
                 {
                     "operation": "connect",
-                    "comp": local_api.the_comp_placed_alone(stream_id),
+                    "comp": local_api.the_comp_placed_alone(project_id),
                     "source": {"node": "blue", "port": "video"},
                     "target": {"node": compositor_id, "port": "layers.2.picture"},
                 },
                 *(
                     {
                         "operation": "set_node_input_value",
-                        "comp": local_api.the_comp_placed_alone(stream_id),
+                        "comp": local_api.the_comp_placed_alone(project_id),
                         "node": compositor_id,
                         "input": f"layers.2.{member}",
                         "value": value,
@@ -271,7 +271,7 @@ def test_a_layer_added_to_a_playing_compositor_shows_and_removed_drops_with_no_r
     with_blue = await_a_composite_after(tatolabd, reports_before_the_edit, three_layers)
     assert with_blue is not None, f"blue never joined the composite:\n{tatolabd.recent_stderr()}"
     assert with_blue[10, 12].tolist() == list(OPAQUE_BLUE)
-    graph = local_api.graph(project=stream_id)
+    graph = local_api.graph(project=project_id)
     assert the_picture_slots_of(graph, compositor_id) == [0, 1, 2], "the added layer and no empty one"
     assert len(helper_process_ids_started_in(tatolabd.stderr_text)) == helpers_before_the_edit + 1, (
         "only the blue source starts a helper; the compositor keeps its own"
@@ -286,7 +286,7 @@ def test_a_layer_added_to_a_playing_compositor_shows_and_removed_drops_with_no_r
             "operations": [
                 {
                     "operation": "edit_pin_group",
-                    "comp": local_api.the_comp_placed_alone(stream_id),
+                    "comp": local_api.the_comp_placed_alone(project_id),
                     "node": compositor_id,
                     "group": "layers",
                     "edit": {"kind": "remove", "element": 2},
@@ -296,9 +296,9 @@ def test_a_layer_added_to_a_playing_compositor_shows_and_removed_drops_with_no_r
     )
 
     without_blue = await_a_composite_after(tatolabd, reports_before_the_unwire, two_layers)
-    graph = local_api.graph(project=stream_id)
+    graph = local_api.graph(project=project_id)
     stderr_text = tatolabd.stderr_text
-    (listed,) = [listed for listed in local_api.list_open_projects() if listed["project_id"] == stream_id]
+    (listed,) = [listed for listed in local_api.list_open_projects() if listed["project_id"] == project_id]
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
     assert without_blue is not None, f"blue was never dropped from the composite:\n{stderr_text}"

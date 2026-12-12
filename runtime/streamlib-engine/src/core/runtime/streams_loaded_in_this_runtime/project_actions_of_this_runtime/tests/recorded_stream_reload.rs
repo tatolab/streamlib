@@ -21,18 +21,18 @@ fn the_reload_at_the_start_reads_each_records_graph_documents_and_leaves_out_a_c
             .write(&a_record_of(holding, stream_name))
             .unwrap();
     }
-    let with_a_broken_comp = project.stream_id_of("broken");
+    let with_a_broken_comp = project.project_id_of("broken");
 
     let reloads = runner.reload_every_recorded_stream_not_closed_at_once();
 
     for reloaded in [
-        camera_project.stream_id_of("camera"),
+        camera_project.project_id_of("camera"),
         with_a_broken_comp.clone(),
     ] {
         assert!(
             reloads.iter().any(|reload| matches!(
                 reload,
-                StreamReloadAtTheStart::Reloaded { stream_id } if *stream_id == reloaded
+                StreamReloadAtTheStart::Reloaded { project_id } if *project_id == reloaded
             )),
             "{reloads:?}"
         );
@@ -79,9 +79,9 @@ fn reloading_holds_each_recorded_stream_whose_venv_cannot_be_made_failed_and_kee
     let mut unreadable_paths = Vec::new();
     for reload in &reloads {
         match reload {
-            StreamReloadAtTheStart::HeldFromItsDocument { stream_id } => {
+            StreamReloadAtTheStart::HeldFromItsDocument { project_id } => {
                 let failed_because = records
-                    .read(stream_id)
+                    .read(project_id)
                     .ok()
                     .flatten()
                     .and_then(|read| match read {
@@ -94,7 +94,7 @@ fn reloading_holds_each_recorded_stream_whose_venv_cannot_be_made_failed_and_kee
                     "{failed_because}"
                 );
                 assert!(failed_because.contains("carries no uv"), "{failed_because}");
-                ids_not_reloaded.push(stream_id.clone());
+                ids_not_reloaded.push(project_id.clone());
             }
             StreamReloadAtTheStart::RecordUnreadable(unreadable) => {
                 unreadable_paths.push(unreadable.path.clone());
@@ -106,8 +106,8 @@ fn reloading_holds_each_recorded_stream_whose_venv_cannot_be_made_failed_and_kee
     }
     ids_not_reloaded.sort();
     let mut expected_ids = vec![
-        project.stream_id_of("a-camera"),
-        microphone_project.stream_id_of("c-microphone"),
+        project.project_id_of("a-camera"),
+        microphone_project.project_id_of("c-microphone"),
     ];
     expected_ids.sort();
     assert_eq!(ids_not_reloaded, expected_ids);
@@ -132,12 +132,13 @@ fn a_recorded_stream_closed_or_removed_between_the_listing_and_its_reload_stays_
         records.write(&a_record_of(holding, function_name)).unwrap();
     }
     let listed = records.read_every();
-    let mut closed_since = the_record_of(state_directory.path(), &project.stream_id_of("a-closed"));
+    let mut closed_since =
+        the_record_of(state_directory.path(), &project.project_id_of("a-closed"));
     closed_since.mark_closed();
     records.write(&closed_since).unwrap();
     assert!(
         records
-            .remove(&removed_project.stream_id_of("b-removed"))
+            .remove(&removed_project.project_id_of("b-removed"))
             .unwrap()
     );
 
@@ -165,7 +166,7 @@ fn a_record_unreadable_by_its_reload_is_reported_unreadable_by_its_path() {
     records.write(&a_record_of(&project, "camera")).unwrap();
     let listed = records.read_every();
     let record_path_malformed_since_the_listing = records
-        .record_path_of(&project.stream_id_of("camera"))
+        .record_path_of(&project.project_id_of("camera"))
         .unwrap();
     std::fs::write(&record_path_malformed_since_the_listing, b"{").unwrap();
 
@@ -207,7 +208,7 @@ fn a_recorded_stream_loaded_between_the_listing_and_its_reload_is_left_as_it_is(
     assert!(reloads.is_empty(), "nothing is reported: {reloads:?}");
     assert_eq!(
         runner
-            .loaded_stream_of_the_id(&record.stream_id)
+            .loaded_stream_of_the_id(&record.project_id)
             .unwrap()
             .stream_tag(),
         loaded_since.stream_tag()
@@ -228,8 +229,8 @@ fn a_recorded_stream_implicated_in_two_crashes_in_a_row_is_failed_naming_the_las
             .write(&a_record_of(holding, function_name))
             .unwrap();
     }
-    let crasher = project.stream_id_of("crasher");
-    let steady = steady_project.stream_id_of("steady");
+    let crasher = project.project_id_of("crasher");
+    let steady = steady_project.project_id_of("steady");
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
 
     let failed_by_the_first = runner
@@ -266,7 +267,7 @@ fn a_recorded_stream_implicated_in_two_crashes_in_a_row_is_failed_naming_the_las
             .list_open_projects()
             .into_iter()
             .map(|listing| (
-                listing.stream_id,
+                listing.project_id,
                 listing.state,
                 listing.failed_because.is_some()
             ))
@@ -290,7 +291,7 @@ fn a_clean_end_or_a_crash_pinned_elsewhere_between_two_crashes_resets_the_count(
     records_in(state_directory.path())
         .write(&a_record_of(&project, "crasher"))
         .unwrap();
-    let crasher = project.stream_id_of("crasher");
+    let crasher = project.project_id_of("crasher");
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let a_crash_pinned_on_no_stream =
         HowThePreviousRuntimeRunEnded::Crashed(CrashOfThePreviousRuntimeRun {
@@ -335,7 +336,7 @@ fn a_stream_failed_for_crashing_the_runtime_is_held_at_the_start_reading_none_of
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
     project.write_the_graph_document(the_graph_of_a_stream_naming_a_type_not_described("crasher"));
-    let crasher = project.stream_id_of("crasher");
+    let crasher = project.project_id_of("crasher");
     let mut failed = a_record_of(&project, "crasher");
     failed.failed_because = Some("it crashed the runtime".to_string());
     failed.runtime_crashes_in_a_row_implicating_it = RUNTIME_CRASHES_IN_A_ROW_THAT_FAIL_A_STREAM;
@@ -351,7 +352,7 @@ fn a_stream_failed_for_crashing_the_runtime_is_held_at_the_start_reading_none_of
     assert!(
         matches!(
             reloads.as_slice(),
-            [StreamReloadAtTheStart::HeldFromItsDocument { stream_id }] if *stream_id == crasher
+            [StreamReloadAtTheStart::HeldFromItsDocument { project_id }] if *project_id == crasher
         ),
         "{reloads:?}"
     );
@@ -374,7 +375,7 @@ fn a_stream_failed_for_crashing_the_runtime_is_held_at_the_start_reading_none_of
     let listed = runner
         .list_open_projects()
         .into_iter()
-        .find(|listed| listed.stream_id == crasher)
+        .find(|listed| listed.project_id == crasher)
         .unwrap();
     assert_eq!(listed.state, OpenProjectListingState::Failed);
     assert_eq!(
@@ -391,7 +392,7 @@ fn a_stream_that_crashed_the_runtime_even_held_from_its_document_is_not_loaded_a
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
     project.write_the_graph_document(the_graph_of_a_stream_named("crasher"));
-    let crasher = project.stream_id_of("crasher");
+    let crasher = project.project_id_of("crasher");
     let mut failed = a_record_of(&project, "crasher");
     failed.failed_because = Some("it crashed the runtime".to_string());
     failed.runtime_crashes_in_a_row_implicating_it = RUNTIME_CRASHES_IN_A_ROW_THAT_FAIL_A_STREAM;
@@ -417,7 +418,7 @@ fn a_stream_that_crashed_the_runtime_even_held_from_its_document_is_not_loaded_a
     assert!(
         matches!(
             reloads.as_slice(),
-            [StreamReloadAtTheStart::SkippedAsFailed { stream_id, .. }] if *stream_id == crasher
+            [StreamReloadAtTheStart::SkippedAsFailed { project_id, .. }] if *project_id == crasher
         ),
         "{reloads:?}"
     );
@@ -434,7 +435,7 @@ fn a_stream_failed_for_a_reason_other_than_crashes_is_held_from_its_document_at_
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
     project.write_the_graph_document(the_graph_of_a_stream_named("refused"));
-    let refused = project.stream_id_of("refused");
+    let refused = project.project_id_of("refused");
     let mut failed = a_record_of(&project, "refused");
     failed.failed_because = Some("its start was refused".to_string());
     records_in(state_directory.path()).write(&failed).unwrap();
@@ -449,7 +450,7 @@ fn a_stream_failed_for_a_reason_other_than_crashes_is_held_from_its_document_at_
     assert!(
         matches!(
             reloads.as_slice(),
-            [StreamReloadAtTheStart::HeldFromItsDocument { stream_id }] if *stream_id == refused
+            [StreamReloadAtTheStart::HeldFromItsDocument { project_id }] if *project_id == refused
         ),
         "{reloads:?}"
     );
@@ -458,7 +459,7 @@ fn a_stream_failed_for_a_reason_other_than_crashes_is_held_from_its_document_at_
     let listed = runner
         .list_open_projects()
         .into_iter()
-        .find(|listed| listed.stream_id == refused)
+        .find(|listed| listed.project_id == refused)
         .unwrap();
     assert_eq!(listed.state, OpenProjectListingState::Failed);
     assert_eq!(
@@ -472,7 +473,7 @@ fn a_stream_failed_for_a_reason_other_than_crashes_is_held_from_its_document_at_
 fn a_stream_failed_for_another_reason_that_keeps_crashing_the_runtime_is_failed_for_its_crashes() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
-    let refused = project.stream_id_of("refused");
+    let refused = project.project_id_of("refused");
     let mut failed = a_record_of(&project, "refused");
     failed.failed_because = Some("its start was refused".to_string());
     failed.runtime_crashes_in_a_row_implicating_it =
@@ -508,7 +509,7 @@ fn a_recorded_stream_whose_venv_is_gone_is_held_failed_at_the_start_naming_its_i
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let project = ProjectWithGraphDocuments::with_no_venv();
     project.write_the_graph_document(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     records_in(state_directory.path())
         .write(&a_record_of(&project, "camera"))
         .unwrap();
@@ -519,7 +520,7 @@ fn a_recorded_stream_whose_venv_is_gone_is_held_failed_at_the_start_naming_its_i
     assert!(
         matches!(
             reloads.as_slice(),
-            [StreamReloadAtTheStart::HeldFromItsDocument { stream_id }] if *stream_id == camera
+            [StreamReloadAtTheStart::HeldFromItsDocument { project_id }] if *project_id == camera
         ),
         "{reloads:?}"
     );
@@ -594,7 +595,7 @@ fn a_record_of_a_stream_whose_node_asks_for_a_capture_device(
 fn the_reload_at_the_start_never_lets_a_node_ask_the_user_and_its_node_refuses_by_name() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     records_in(state_directory.path())
         .write(&a_record_of_a_stream_whose_node_asks_for_a_capture_device(
             &project, "camera",
@@ -618,7 +619,7 @@ fn the_reload_at_the_start_never_lets_a_node_ask_the_user_and_its_node_refuses_b
     let listing = runner
         .list_open_projects()
         .into_iter()
-        .find(|listing| listing.stream_id == camera)
+        .find(|listing| listing.project_id == camera)
         .expect("the re-loaded stream is listed");
     assert_eq!(
         listing.capture_devices_whose_access_was_never_asked_for,
@@ -632,7 +633,7 @@ fn the_reload_at_the_start_never_lets_a_node_ask_the_user_and_its_node_refuses_b
 fn an_open_after_the_reload_lets_the_node_ask_the_user() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     records_in(state_directory.path())
         .write(&a_record_of_a_stream_whose_node_asks_for_a_capture_device(
             &project, "camera",
@@ -656,7 +657,7 @@ fn an_open_after_the_reload_lets_the_node_ask_the_user() {
     let listing = runner
         .list_open_projects()
         .into_iter()
-        .find(|listing| listing.stream_id == camera)
+        .find(|listing| listing.project_id == camera)
         .expect("the started stream is listed");
     assert!(
         listing
@@ -673,7 +674,7 @@ fn the_reload_at_the_start_holds_and_records_failed_in_uvs_words_a_stream_whose_
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let project = ProjectWithGraphDocuments::with_no_venv();
     project.write_the_graph_document(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     records_in(state_directory.path())
         .write(&a_record_of(&project, "camera"))
         .unwrap();
@@ -686,7 +687,7 @@ fn the_reload_at_the_start_holds_and_records_failed_in_uvs_words_a_stream_whose_
     assert!(
         matches!(
             reloads.as_slice(),
-            [StreamReloadAtTheStart::HeldFromItsDocument { stream_id }] if *stream_id == camera
+            [StreamReloadAtTheStart::HeldFromItsDocument { project_id }] if *project_id == camera
         ),
         "{reloads:?}"
     );
@@ -707,7 +708,7 @@ fn the_reload_at_the_start_holds_and_records_failed_in_uvs_words_a_stream_whose_
 fn the_reload_at_the_start_makes_the_venv_of_a_stream_failed_for_it_and_plays_it_once_made() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     let mut failed_for_its_venv = a_record_of(&project, "camera");
     failed_for_its_venv.fail_as(
         ProjectFailureKind::ProjectVenvNotMade,
@@ -726,7 +727,7 @@ fn the_reload_at_the_start_makes_the_venv_of_a_stream_failed_for_it_and_plays_it
     assert!(
         matches!(
             reloads.as_slice(),
-            [StreamReloadAtTheStart::Reloaded { stream_id }] if *stream_id == camera
+            [StreamReloadAtTheStart::Reloaded { project_id }] if *project_id == camera
         ),
         "{reloads:?}"
     );

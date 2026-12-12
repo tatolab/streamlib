@@ -314,9 +314,9 @@ impl LoadedStreamInThisRuntime {
         held.events_held.lock().clear();
         GraphEditBatchRefused {
             refusal: Error::Runtime(format!(
-                "the stream `{}` stopped while these graph edits were open, as its shutdown was \
+                "the project `{}` stopped while these graph edits were open, as its shutdown was \
                  forced, and took them back: none of them was made",
-                self.stream_id()
+                self.project_id()
             )),
             taken_back: HowFarARefusedBatchWasTakenBack::Whole,
         }
@@ -476,10 +476,10 @@ impl LoadedStreamInThisRuntime {
             || GraphEditsHeldForOneCommit::the_ones_this_task_holds().is_some()
         {
             return Err(Error::Runtime(format!(
-                "the stream `{}` was not {change}: its caller holds graph edits of it open, and \
+                "the project `{}` was not {change}: its caller holds graph edits of it open, and \
                  the change waits for them to close. To fix: close the batch of graph edits \
                  first",
-                self.stream_id()
+                self.project_id()
             )));
         }
         let one_writer = &self.one_writer_of_the_graph_at_a_time;
@@ -495,9 +495,9 @@ impl LoadedStreamInThisRuntime {
                 && self.this_streams_shutdown_escalation().is_forced()
             {
                 tracing::warn!(
-                    "the stream `{}` stops with a graph edit still open, taking it back: its \
+                    "the project `{}` stops with a graph edit still open, taking it back: its \
                      shutdown was forced",
-                    self.stream_id()
+                    self.project_id()
                 );
                 // So the stop's teardown compiles past the hold the open edits keep, and their
                 // later close or drop finds it gone and leaves the stopped stream as it is.
@@ -527,10 +527,10 @@ impl LoadedStreamInThisRuntime {
             || GraphEditsHeldForOneCommit::the_ones_this_task_holds().is_some()
         {
             return Err(Error::Runtime(format!(
-                "no batch of graph edits was opened on the stream `{}`: its caller holds graph \
+                "no batch of graph edits was opened on the project `{}`: its caller holds graph \
                  edits of it open, and a second batch waits for them to close. To fix: close \
                  the batch of graph edits first",
-                self.stream_id()
+                self.project_id()
             )));
         }
         let no_other_writer = self.hold_the_one_writer_from_synchronous_code()?;

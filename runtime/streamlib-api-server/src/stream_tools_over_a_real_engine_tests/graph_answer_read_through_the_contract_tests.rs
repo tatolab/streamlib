@@ -42,16 +42,16 @@ fn a_project_whose_mixers_read_their_gain_from_each_place() -> ProjectWithGraphD
     }))
 }
 
-/// What the TypeScript client read from `graph` of `stream_id` and of every loaded stream over
+/// What the TypeScript client read from `graph` of `project_id` and of every loaded stream over
 /// `socket_path`, and each key it found that the contract does not state.
-async fn the_graph_the_typescript_client_reads(socket_path: &Path, stream_id: &str) -> Value {
+async fn the_graph_the_typescript_client_reads(socket_path: &Path, project_id: &str) -> Value {
     let fixture_script = Path::new(env!("CARGO_MANIFEST_DIR")).join(
         "../../sdk/tatolab-runtime-client/integration_fixtures/read_the_graph_and_check_every_key.mjs",
     );
     let mut typescript_client = tokio::process::Command::new("node")
         .arg(&fixture_script)
         .arg(socket_path)
-        .arg(stream_id)
+        .arg(project_id)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .kill_on_drop(true)
@@ -87,7 +87,7 @@ async fn a_real_runtimes_graph_reads_as_the_contract_types_it_and_names_where_ea
  {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_mixers_read_their_gain_from_each_place();
-    let (stream_id, served) = engine
+    let (project_id, served) = engine
         .the_stream_main_of_the_project_started_and_served(&project)
         .await;
     let set_live = served
@@ -111,11 +111,13 @@ async fn a_real_runtimes_graph_reads_as_the_contract_types_it_and_names_where_ea
         "{read}"
     );
     let one_stream = &read["one_stream"];
-    assert_eq!(one_stream["project_id"], stream_id.as_str());
+    assert_eq!(one_stream["project_id"], project_id.as_str());
     assert!(
         read["every_stream"]["projects"]
             .as_array()
-            .is_some_and(|streams| streams.iter().any(|graph| graph["project_id"] == stream_id)),
+            .is_some_and(|streams| streams
+                .iter()
+                .any(|graph| graph["project_id"] == project_id)),
         "{read}"
     );
     let live_mixer = the_node_named(one_stream, "live_mixer");

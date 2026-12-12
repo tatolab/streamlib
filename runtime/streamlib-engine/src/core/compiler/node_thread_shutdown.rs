@@ -158,10 +158,10 @@ pub(crate) fn stop_node_threads_signaling_every_thread_before_joining_any(
     crate::core::runtime::count_threads_abandoned_in_this_process(
         abandoned_nodes.len(),
         &format!(
-            "removing nodes from the stream `{}`",
-            the_stream_the_nodes_belong_to.stream_id
+            "removing nodes from the project `{}`",
+            the_stream_the_nodes_belong_to.project_id
         ),
-        &the_stream_the_nodes_belong_to.stream_id,
+        &the_stream_the_nodes_belong_to.project_id,
     );
     abandoned_nodes
 }
@@ -419,7 +419,7 @@ mod tests {
             &graph_arc,
             &LoadedStreamIdentity {
                 runtime_id: "node-thread-shutdown-test".to_string(),
-                stream_id: "main".to_string(),
+                project_id: "main".to_string(),
                 stream_tag: crate::core::runtime::LoadedStreamTag::numbered_for_a_test(1),
             },
             &node_run_ids

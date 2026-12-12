@@ -114,23 +114,23 @@ fn the_spec_naming_each_get_by_its_variable_in(graph_document: serde_json::Value
     without_node_uuids(graph)
 }
 
-/// Load options for the stream `stream_id` of the project in `project_directory`.
-fn in_the_project(project_directory: &Path, stream_id: &str) -> OptionsForLoadingOneStream {
-    options_loading_a_stream_of_the_test_project_at(project_directory, stream_id)
+/// Load options for the stream `project_id` of the project in `project_directory`.
+fn in_the_project(project_directory: &Path, project_id: &str) -> OptionsForLoadingOneStream {
+    options_loading_a_stream_of_the_test_project_at(project_directory, project_id)
 }
 
 /// The stream id a test graph gives the stream it loads: its `stream`, else `main`.
-fn the_stream_id_a_test_graph_gives(graph: &serde_json::Value) -> String {
+fn the_project_id_a_test_graph_gives(graph: &serde_json::Value) -> String {
     graph["project_id"].as_str().unwrap_or("main").to_owned()
 }
 
 fn an_empty_stream_loaded_into(
     runner: &Runner,
     project_directory: &Path,
-    stream_id: &str,
+    project_id: &str,
 ) -> Arc<LoadedStreamInThisRuntime> {
     runner
-        .load_an_empty_stream(in_the_project(project_directory, stream_id))
+        .load_an_empty_stream(in_the_project(project_directory, project_id))
         .expect("an empty stream loads")
 }
 
@@ -141,10 +141,10 @@ fn load(
     project_directory: &Path,
     graph: serde_json::Value,
 ) -> streamlib::sdk::error::Result<Arc<LoadedStreamInThisRuntime>> {
-    let stream_id = the_stream_id_a_test_graph_gives(&graph);
+    let project_id = the_project_id_a_test_graph_gives(&graph);
     runner.load_stream_from_graph_snapshot(
         &the_spec_in(graph),
-        in_the_project(project_directory, &stream_id),
+        in_the_project(project_directory, &project_id),
     )
 }
 
@@ -154,7 +154,7 @@ fn the_refusal_of(
     why: &str,
 ) -> Error {
     match load {
-        Ok(stream) => panic!("the stream `{}` loaded, and {why}", stream.stream_id()),
+        Ok(stream) => panic!("the project `{}` loaded, and {why}", stream.project_id()),
         Err(refusal) => refusal,
     }
 }

@@ -40,22 +40,22 @@ impl LoadedStreamInThisRuntime {
             return Err(Error::NodeOfAStreamIsNotRunning {
                 not_running_because: WhyANodeOfAStreamIsNotRunning::HeldFromItsDocument,
                 runtime_words: format!(
-                    "the stream `{}` in {} failed and is held from its document, so no node of \
+                    "the project `{}` in {} failed and is held from its document, so no node of \
                      it runs to publish on `{port_name}`; its condition in `list_open_projects` says \
                      what recovers it",
-                    self.stream_id(),
+                    self.project_id(),
                     self.project_directory().display()
                 ),
             });
         }
-        let stream_id = self.stream_id().to_string();
+        let project_id = self.project_id().to_string();
         let compiler = Arc::clone(&self.compiler);
         tokio::task::spawn_blocking(
             crate::core::logging::carrying_this_threads_project_log_route_entry(move || {
                 compiler.scope_reading(|graph| {
                     let (node, pin_type) = the_running_view_node_of_the_id(
                         graph,
-                        &stream_id,
+                        &project_id,
                         &node_id,
                         &port_name,
                         why_a_node_that_has_not_failed_does_not_run,
@@ -81,14 +81,14 @@ impl LoadedStreamInThisRuntime {
 
 fn the_running_view_node_of_the_id<'graph>(
     graph: &'graph Graph,
-    stream_id: &str,
+    project_id: &str,
     node_id: &str,
     port_name: &str,
     why_a_node_that_has_not_failed_does_not_run: WhyANodeOfAStreamIsNotRunning,
 ) -> Result<(&'graph GraphNode, &'graph PinType)> {
     let no_such_node = || {
         Error::NodeNotFound(format!(
-            "no node in the stream `{stream_id}` has the id `{node_id}`"
+            "no node in the project `{project_id}` has the id `{node_id}`"
         ))
     };
     let node_uuid = Uuid::parse_str(node_id).map_err(|_| no_such_node())?;
@@ -98,7 +98,7 @@ fn the_running_view_node_of_the_id<'graph>(
         .is_a_view_type_of_this_streams_project(&node.node_type)
     {
         return Err(Error::Configuration(format!(
-            "node `{node_id}` ({}) of the stream `{stream_id}` is of the type `{}`, which is no \
+            "node `{node_id}` ({}) of the project `{project_id}` is of the type `{}`, which is no \
              view its project brings, so no panel writes its outputs",
             node.display_name, node.node_type
         )));
@@ -108,7 +108,7 @@ fn the_running_view_node_of_the_id<'graph>(
             node,
             why_a_node_that_has_not_failed_does_not_run,
             format!(
-                "view node `{node_id}` ({}) of the stream `{stream_id}` is not running, so its \
+                "view node `{node_id}` ({}) of the project `{project_id}` is not running, so its \
                  output `{port_name}` publishes nothing yet",
                 node.display_name
             ),

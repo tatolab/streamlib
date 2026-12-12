@@ -97,7 +97,7 @@ async fn an_imported_graph_generator_runs_as_a_fragment_and_a_rerun_keeps_each_n
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_one_source()
         .with_a_generator_run_printed_from_generator_run_json();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream_asset = project.stream_asset_of("main");
     let import_the_look = || {
         let operations_on_the_loaded_streams = engine.operations_on_the_loaded_streams();
@@ -127,7 +127,7 @@ async fn an_imported_graph_generator_runs_as_a_fragment_and_a_rerun_keeps_each_n
         "{first_run}"
     );
     assert_eq!(
-        sorted_node_names_in(&engine.the_live_graph_of(&stream_id)),
+        sorted_node_names_in(&engine.the_live_graph_of(&project_id)),
         ["look", "source"],
         "the stream runs the fragment drawn as one node"
     );
@@ -143,7 +143,7 @@ async fn an_imported_graph_generator_runs_as_a_fragment_and_a_rerun_keeps_each_n
     assert_eq!(second_uuids["pass-source"], first_uuids["pass-source"]);
     assert_eq!(second_uuids["pass-sink"], first_uuids["pass-sink"]);
     assert!(second_uuids.contains_key("pass-spare"), "{second_run}");
-    let live = engine.the_live_graph_of(&stream_id);
+    let live = engine.the_live_graph_of(&project_id);
     assert_eq!(
         the_uuid_of_each_node_of_look_in(&live),
         second_uuids,
@@ -174,7 +174,7 @@ async fn an_imported_graph_generator_runs_as_a_fragment_and_a_rerun_keeps_each_n
         first_uuids
     );
     assert_eq!(
-        the_uuid_of_each_node_of_look_in(&engine.the_live_graph_of(&stream_id)),
+        the_uuid_of_each_node_of_look_in(&engine.the_live_graph_of(&project_id)),
         first_uuids,
         "the undo brings the running fragment back as it was"
     );
@@ -280,7 +280,7 @@ async fn refresh_fragments_reruns_the_fragments_a_changed_module_defines() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_one_source()
         .with_a_generator_run_printed_from_generator_run_json();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream_asset = project.stream_asset_of("main");
     project.next_look_run_places(a_source_into_a_sink_fragment(false));
     tool_answer(
@@ -326,7 +326,7 @@ async fn refresh_fragments_reruns_the_fragments_a_changed_module_defines() {
     assert_eq!(refreshed_uuids["pass-source"], first_uuids["pass-source"]);
     assert!(refreshed_uuids.contains_key("pass-spare"));
     assert_eq!(
-        the_uuid_of_each_node_of_look_in(&engine.the_live_graph_of(&stream_id)),
+        the_uuid_of_each_node_of_look_in(&engine.the_live_graph_of(&project_id)),
         refreshed_uuids
     );
 }
@@ -338,7 +338,7 @@ async fn a_link_connected_to_a_fragments_port_feeds_the_nodes_its_input_feeds() 
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_one_source()
         .with_a_generator_run_printed_from_generator_run_json();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream_asset = project.stream_asset_of("main");
     let sink_type = StreamToolsTestSink::node_class_import_path();
     project.next_look_run_places(json!({
@@ -377,7 +377,7 @@ async fn a_link_connected_to_a_fragments_port_feeds_the_nodes_its_input_feeds() 
     )
     .expect("the connect applies");
 
-    let live = engine.the_live_graph_of(&stream_id);
+    let live = engine.the_live_graph_of(&project_id);
     assert_eq!(
         links_by_node_name_in(&live),
         ["source/video -> look/video"],
@@ -456,7 +456,7 @@ async fn a_generators_setting_is_an_input_of_its_node_and_setting_it_runs_the_ge
         &project.interpreter(),
         STUB_VENV_INTERPRETER_RECORDING_EACH_GENERATOR_RUN,
     );
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream_asset = project.stream_asset_of("main");
 
     the_next_look_run_places_holding_passes(&project, 3, false);
@@ -474,7 +474,7 @@ async fn a_generators_setting_is_an_input_of_its_node_and_setting_it_runs_the_ge
         json!({ "passes": 3 })
     );
     let first_uuids = the_uuid_of_each_node_of_look_in(&first_document);
-    let look = the_node_named(&engine.the_live_graph_of(&stream_id), "look");
+    let look = the_node_named(&engine.the_live_graph_of(&project_id), "look");
     let passes = super::input_value_set_tests::the_input_named(&look, "passes");
     assert_eq!(passes["pin_type"], json!({ "type": "integer" }), "{passes}");
     assert_eq!(passes["value"], 3, "{passes}");

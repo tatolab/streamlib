@@ -20,8 +20,8 @@ use std::time::Duration;
 
 use common::{
     AN_INTERRUPTED_RUNTIME_EXITS_WITHIN, SpawnedTatolabd, TatolabTestMachineRoot,
-    TemporaryRuntimeUnit, a_native_only_stream_graph, a_stream_graph_crashing_while,
-    a_stream_record, an_executable_standing_in_for_the_interpreter, call_a_tool_over_the_local_api,
+    TemporaryRuntimeUnit, a_comp_graph_crashing_while, a_native_comp_graph, a_stream_record,
+    an_executable_standing_in_for_the_interpreter, call_a_tool_over_the_local_api,
     expect_the_runtime_to_crash_on_segv, the_listed_location_of_the_project,
     the_local_apis_answer_to, the_project_action_once_ended, the_reloads_queued_at_the_start,
 };
@@ -32,9 +32,9 @@ static ONE_STREAM_ON_THE_GPU_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 const THE_RECORDED_STREAM_STARTS_WITHIN: Duration = Duration::from_secs(60);
 
-/// The line the runtime logs once the stream `stream_id` started.
-fn the_stream_started_log_line(stream_id: &str) -> String {
-    format!("[start] The stream `{stream_id}` started")
+/// The line the runtime logs once the stream `project_id` started.
+fn the_stream_started_log_line(project_id: &str) -> String {
+    format!("[start] The project `{project_id}` started")
 }
 
 /// A `tatolabd` on a fresh machine whose recorded stream, the stream `main`, is
@@ -45,7 +45,7 @@ fn start_tatolabd_re_loading_the_recorded_native_only_stream(
 ) -> (SpawnedTatolabd, String) {
     let main = a_stream_record(
         "main",
-        a_native_only_stream_graph("main"),
+        a_native_comp_graph(),
         &machine_root.project_directory(),
         &an_executable_standing_in_for_the_interpreter(),
         false,
@@ -53,10 +53,10 @@ fn start_tatolabd_re_loading_the_recorded_native_only_stream(
     machine_root.stream_records().write(&main).unwrap();
     let mut runtime = SpawnedTatolabd::spawn(machine_root.tatolabd_command(&runtime_unit.tatolabd));
     runtime.wait_until_standard_error_carries(
-        &the_stream_started_log_line(&main.stream_id),
+        &the_stream_started_log_line(&main.project_id),
         THE_RECORDED_STREAM_STARTS_WITHIN,
     );
-    (runtime, main.stream_id)
+    (runtime, main.project_id)
 }
 
 /// `list_open_projects` once the re-loads `runtime` queued at its start have ended: a
@@ -84,7 +84,7 @@ fn a_recorded_stream_is_re_loaded_and_started_at_the_start_and_stopped_cleanly_b
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let runtime_unit = TemporaryRuntimeUnit::with_its_lend();
     let machine_root = TatolabTestMachineRoot::new();
-    let (mut runtime, main_stream_id) =
+    let (mut runtime, main_project_id) =
         start_tatolabd_re_loading_the_recorded_native_only_stream(&runtime_unit, &machine_root);
 
     let graph = the_local_apis_answer_to(
@@ -98,13 +98,13 @@ fn a_recorded_stream_is_re_loaded_and_started_at_the_start_and_stopped_cleanly_b
 
     assert_eq!(
         graph["projects"][0]["project_id"],
-        main_stream_id.as_str(),
+        main_project_id.as_str(),
         "{graph}"
     );
     assert_eq!(
         listed["projects"],
         serde_json::json!([{
-            "project_id": main_stream_id,
+            "project_id": main_project_id,
             "display_name": "main",
             "location": the_listed_location_of_the_project(&machine_root.project_directory()),
             "state": "running",
@@ -120,13 +120,13 @@ fn a_recorded_stream_is_re_loaded_and_started_at_the_start_and_stopped_cleanly_b
     assert!(
         runtime
             .standard_error()
-            .contains(&format!("[stop] The stream `{main_stream_id}` stopped")),
+            .contains(&format!("[stop] The project `{main_project_id}` stopped")),
         "{}",
         runtime.standard_error()
     );
     assert!(
         !machine_root
-            .current_stream_record_of(&main_stream_id)
+            .current_stream_record_of(&main_project_id)
             .expect("the record stays")
             .closed,
         "a runtime's stop leaves its recorded streams to re-load at the next start"
@@ -143,7 +143,7 @@ fn a_third_interrupt_ends_the_process_with_status_130() {
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let runtime_unit = TemporaryRuntimeUnit::with_its_lend();
     let machine_root = TatolabTestMachineRoot::new();
-    let (mut runtime, _main_stream_id) =
+    let (mut runtime, _main_project_id) =
         start_tatolabd_re_loading_the_recorded_native_only_stream(&runtime_unit, &machine_root);
 
     for _ in 0..3 {
@@ -179,14 +179,14 @@ fn a_stream_crashing_the_runtime_twice_is_failed_every_other_comes_back_and_a_ru
     std::fs::write(&crash_trigger, "").unwrap();
     let crasher = a_stream_record(
         "crasher",
-        a_stream_graph_crashing_while("crasher", &crash_trigger),
+        a_comp_graph_crashing_while(&crash_trigger),
         &machine_root.project_directory(),
         &an_executable_standing_in_for_the_interpreter(),
         false,
     );
     let main = a_stream_record(
         "main",
-        a_native_only_stream_graph("main"),
+        a_native_comp_graph(),
         &machine_root.project_directory(),
         &an_executable_standing_in_for_the_interpreter(),
         false,
@@ -200,7 +200,7 @@ fn a_stream_crashing_the_runtime_twice_is_failed_every_other_comes_back_and_a_ru
     }
     let mut runtime = SpawnedTatolabd::spawn(machine_root.tatolabd_command(&runtime_unit.tatolabd));
     runtime.wait_until_standard_error_carries(
-        &the_stream_started_log_line(&main.stream_id),
+        &the_stream_started_log_line(&main.project_id),
         THE_RECORDED_STREAM_STARTS_WITHIN,
     );
     let listed_after_two_crashes =
@@ -236,7 +236,7 @@ fn a_stream_crashing_the_runtime_twice_is_failed_every_other_comes_back_and_a_ru
     let listed_crasher = &listed_after_two_crashes["projects"][0];
     assert_eq!(
         listed_crasher["project_id"],
-        crasher.stream_id.as_str(),
+        crasher.project_id.as_str(),
         "{listed_after_two_crashes}"
     );
     assert_eq!(
@@ -257,7 +257,7 @@ fn a_stream_crashing_the_runtime_twice_is_failed_every_other_comes_back_and_a_ru
             &listed_main["node_count"]
         ),
         (
-            &main.stream_id.as_str().into(),
+            &main.project_id.as_str().into(),
             &"running".into(),
             &1.into()
         ),
@@ -302,7 +302,7 @@ fn a_clean_restart_between_two_crashes_resets_the_count() {
     std::fs::write(&crash_trigger, "").unwrap();
     let crasher = a_stream_record(
         "crasher",
-        a_stream_graph_crashing_while("crasher", &crash_trigger),
+        a_comp_graph_crashing_while(&crash_trigger),
         &machine_root.project_directory(),
         &an_executable_standing_in_for_the_interpreter(),
         false,
@@ -313,11 +313,11 @@ fn a_clean_restart_between_two_crashes_resets_the_count() {
     std::fs::remove_file(&crash_trigger).unwrap();
     let mut runtime = SpawnedTatolabd::spawn(machine_root.tatolabd_command(&runtime_unit.tatolabd));
     runtime.wait_until_standard_error_carries(
-        &the_stream_started_log_line(&crasher.stream_id),
+        &the_stream_started_log_line(&crasher.project_id),
         THE_RECORDED_STREAM_STARTS_WITHIN,
     );
     let count_after_one_crash = machine_root
-        .current_stream_record_of(&crasher.stream_id)
+        .current_stream_record_of(&crasher.project_id)
         .expect("the crasher's record stays")
         .runtime_crashes_in_a_row_implicating_it;
     runtime.interrupt_and_expect_a_clean_exit();
@@ -328,7 +328,7 @@ fn a_clean_restart_between_two_crashes_resets_the_count() {
 
     assert_eq!(count_after_one_crash, 1);
     let after_the_clean_restart = machine_root
-        .current_stream_record_of(&crasher.stream_id)
+        .current_stream_record_of(&crasher.project_id)
         .expect("the crasher's record stays");
     assert_eq!(
         after_the_clean_restart.runtime_crashes_in_a_row_implicating_it, 1,

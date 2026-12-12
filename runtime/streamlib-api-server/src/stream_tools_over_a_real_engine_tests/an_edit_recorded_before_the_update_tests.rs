@@ -112,7 +112,7 @@ async fn undo_reaches_back_through_recorded_edits_and_stops_at_an_input_the_node
         InputValueTestNode::node_class_import_path().as_str(),
         "the recording names the test node's type"
     );
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let undo = json!({ "project_directory": project.path(), "author": an_agent_named("alice") });
 
     for each_value_undone_to in [
@@ -135,7 +135,7 @@ async fn undo_reaches_back_through_recorded_edits_and_stops_at_an_input_the_node
             the_input_values_of(&project.the_graph_document_of("main"), MIXER_NODE_UUID),
             each_value_undone_to
         );
-        let mixer = the_node_named(&engine.the_live_graph_of(&stream_id), "mixer");
+        let mixer = the_node_named(&engine.the_live_graph_of(&project_id), "mixer");
         assert_eq!(mixer["input_values"], each_value_undone_to, "{mixer}");
     }
 
@@ -152,7 +152,7 @@ async fn undo_reaches_back_through_recorded_edits_and_stops_at_an_input_the_node
         json!({ "gain": 0.25, "frame_width": 640 }),
         "the refused undo changes nothing"
     );
-    let mixer = the_node_named(&engine.the_live_graph_of(&stream_id), "mixer");
+    let mixer = the_node_named(&engine.the_live_graph_of(&project_id), "mixer");
     assert_eq!(
         mixer["input_values"],
         json!({ "gain": 0.25, "frame_width": 640 }),

@@ -13,26 +13,26 @@ mod tests;
 
 impl StreamGraphTransactionExecutor<'_> {
     /// `requests`, each `edit_node_contents` among them made by the running node it names on the
-    /// stream of the same place in `stream_id_of_each_request`, as the `set_node_input_value`
+    /// stream of the same place in `project_id_of_each_request`, as the `set_node_input_value`
     /// its node answers; every other request as it is. Each node is asked before the
     /// transaction takes any lock, so a node making its edit never waits on the graph.
     pub(super) fn with_each_contents_edit_made_by_its_node(
         &self,
         requests: Vec<StreamGraphAction>,
-        stream_id_of_each_request: &[String],
+        project_id_of_each_request: &[String],
     ) -> Result<Vec<StreamGraphAction>, GraphTransactionRefusal> {
         refuse_a_contents_edit_following_another_operation_on_its_node(
             &requests,
-            stream_id_of_each_request,
+            project_id_of_each_request,
         )?;
         requests
             .into_iter()
-            .zip(stream_id_of_each_request)
+            .zip(project_id_of_each_request)
             .enumerate()
-            .map(|(request_index, (request, stream_id))| {
+            .map(|(request_index, (request, project_id))| {
                 the_value_set_a_contents_edit_comes_to(request_index, request, |node, edit| {
                     self.operations_on_the_loaded_streams
-                        .runtime_operations_of_the_stream_a_call_names(stream_id)?
+                        .runtime_operations_of_the_stream_a_call_names(project_id)?
                         .edit_the_contents_of_a_running_node(node, edit)
                 })
             })
@@ -41,26 +41,26 @@ impl StreamGraphTransactionExecutor<'_> {
 }
 
 /// Refuse an `edit_node_contents` that follows another operation on its node, on the stream of
-/// the same place in `stream_id_of_each_request`: its node makes it from what it runs now,
+/// the same place in `project_id_of_each_request`: its node makes it from what it runs now,
 /// before the transaction applies anything, so the edit's answer would undo that operation. A
 /// node named by a UUID is the same node in any spelling of it.
 pub(super) fn refuse_a_contents_edit_following_another_operation_on_its_node(
     requests: &[StreamGraphAction],
-    stream_id_of_each_request: &[String],
+    project_id_of_each_request: &[String],
 ) -> Result<(), GraphTransactionRefusal> {
     let the_node_named_by = |node: &str| {
         Uuid::parse_str(node).map_or_else(|_| node.to_owned(), |uuid| uuid.to_string())
     };
     let mut nodes_named_before: Vec<(&str, String)> = Vec::new();
-    for (request_index, (request, stream_id)) in
-        requests.iter().zip(stream_id_of_each_request).enumerate()
+    for (request_index, (request, project_id)) in
+        requests.iter().zip(project_id_of_each_request).enumerate()
     {
         let names = graph_request_refusals::what_a_graph_action_names(request);
         let Some(node) = names.node.as_deref().map(the_node_named_by) else {
             continue;
         };
         if matches!(request, StreamGraphAction::EditNodeContents { .. })
-            && nodes_named_before.contains(&(stream_id.as_str(), node.clone()))
+            && nodes_named_before.contains(&(project_id.as_str(), node.clone()))
         {
             return Err(GraphTransactionRefusal::of_the_operation(
                 request_index,
@@ -73,7 +73,7 @@ pub(super) fn refuse_a_contents_edit_following_another_operation_on_its_node(
                 ),
             ));
         }
-        nodes_named_before.push((stream_id.as_str(), node));
+        nodes_named_before.push((project_id.as_str(), node));
     }
     Ok(())
 }

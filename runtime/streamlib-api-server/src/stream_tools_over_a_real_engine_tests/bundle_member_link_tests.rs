@@ -212,9 +212,9 @@ async fn a_saved_link_from_a_member_loads_from_that_member() {
         "source": { "node": SENSOR_UUID, "port": "reading", "member": "level" },
         "target": { "node": METER_UUID, "port": "level" },
     }]));
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
 
-    let live_graph = engine.the_live_graph_of(&stream_id);
+    let live_graph = engine.the_live_graph_of(&project_id);
     let links = live_graph["links"].as_array().expect("links");
     assert_eq!(links.len(), 1, "{live_graph}");
     assert_eq!(links[0]["source"]["member"], "level", "{live_graph}");

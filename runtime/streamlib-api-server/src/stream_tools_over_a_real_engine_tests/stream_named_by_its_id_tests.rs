@@ -43,7 +43,7 @@ fn the_actions_recorded_oldest_first(
 async fn every_graph_edit_takes_the_comp_by_its_asset() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_one_source();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream_asset = project.stream_asset_of("main");
     let sink_type = StreamToolsTestSink::node_class_import_path();
 
@@ -181,7 +181,7 @@ async fn every_graph_edit_takes_the_comp_by_its_asset() {
         super::input_value_set_tests::the_input_values_of(&kept, &mixer),
         json!({ "frame_width": 640, "gain": 0.25 })
     );
-    let live = engine.the_live_graph_of(&stream_id);
+    let live = engine.the_live_graph_of(&project_id);
     assert_eq!(
         sorted_node_names_in(&live),
         ["camera", "mixer", "spare"],
@@ -227,9 +227,9 @@ async fn an_edit_sent_twice_records_the_same_action_and_undoes_after_a_reload() 
     assert_eq!(recorded[2][0]["comp"], stream_asset.to_string());
 
     let reloaded = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
-    let reloaded_stream_id = reloaded.a_stream_loaded_from_its_graph_document(&project, "main");
+    let reloaded_project_id = reloaded.a_stream_loaded_from_its_graph_document(&project, "main");
     assert_eq!(
-        sorted_node_names_in(&reloaded.the_live_graph_of(&reloaded_stream_id)),
+        sorted_node_names_in(&reloaded.the_live_graph_of(&reloaded_project_id)),
         ["monitor", "source"]
     );
     the_edit_applied(
@@ -243,7 +243,7 @@ async fn an_edit_sent_twice_records_the_same_action_and_undoes_after_a_reload() 
         ["source"]
     );
     assert_eq!(
-        sorted_node_names_in(&reloaded.the_live_graph_of(&reloaded_stream_id)),
+        sorted_node_names_in(&reloaded.the_live_graph_of(&reloaded_project_id)),
         ["source"]
     );
 }
@@ -251,17 +251,17 @@ async fn an_edit_sent_twice_records_the_same_action_and_undoes_after_a_reload() 
 /// A stream id the runtime holds no stream under is refused with `comp_not_found`, at the
 /// operation that names it, in words naming the streams the runtime holds; nothing is saved.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_stream_id_no_stream_is_held_under_is_refused_naming_the_streams_held() {
+async fn a_project_id_no_stream_is_held_under_is_refused_naming_the_streams_held() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_one_source();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let saved_before = project.the_graph_document_of("main");
 
     let refusal = engine
         .the_answer_or_the_refusal_of(
             "transact",
             json!({ "author": an_agent_named("alice"), "operations": [
-                { "operation": "rename_node", "comp": stream_id,
+                { "operation": "rename_node", "comp": project_id,
                   "node": SOURCE_NODE_UUID, "name": "camera" },
                 { "operation": "rename_node", "comp": "nowhere-0a1b2c",
                   "node": SOURCE_NODE_UUID, "name": "lens" },
@@ -277,7 +277,7 @@ async fn a_stream_id_no_stream_is_held_under_is_refused_naming_the_streams_held(
     assert_eq!(refusal.refused_operation_index, Some(1), "{refusal:?}");
     assert!(
         refusal.runtime_words.contains("`nowhere-0a1b2c`")
-            && refusal.runtime_words.contains(&format!("`{stream_id}`")),
+            && refusal.runtime_words.contains(&format!("`{project_id}`")),
         "{refusal:?}"
     );
     assert_eq!(project.the_graph_document_of("main"), saved_before);

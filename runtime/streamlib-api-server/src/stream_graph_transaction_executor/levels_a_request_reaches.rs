@@ -26,13 +26,13 @@ impl StreamGraphTransactionExecutor<'_> {
         .map_err(GraphTransactionRefusal::of_the_whole_transaction)
     }
 
-    /// Whether the level `request`, an action on the loaded stream `stream_id`, edits holds, as
+    /// Whether the level `request`, an action on the loaded stream `project_id`, edits holds, as
     /// the transaction has staged it, the node at each end of the link the request names, each
     /// named by its UUID and neither by the `as` of a node this transaction adds.
     pub(super) fn the_level_holds_both_ends_of_the_link_the_request_names(
         &self,
         request: &StreamGraphAction,
-        stream_id: &str,
+        project_id: &str,
         staged: &WhatTheTransactionHasStaged<'_>,
     ) -> bool {
         let (StreamGraphAction::Connect { source, target, .. }
@@ -41,7 +41,7 @@ impl StreamGraphTransactionExecutor<'_> {
             return false;
         };
         let Ok(reached) = self.the_level_a_request_reaches(
-            stream_id,
+            project_id,
             request.level(),
             &staged.streams,
             &staged.staged_graph_of_each_stream_not_running,
@@ -55,19 +55,19 @@ impl StreamGraphTransactionExecutor<'_> {
         the_level_holds_both_ends_by_uuid(&level_as_drawn, source, target, &staged.node_by_label)
     }
 
-    /// The level of the loaded stream `stream_id` that `level`, a path of placed streams,
+    /// The level of the loaded stream `project_id` that `level`, a path of placed streams,
     /// reaches, as the transaction has staged each document on the way.
     pub(super) fn the_level_a_request_reaches(
         &self,
-        stream_id: &str,
+        project_id: &str,
         level: &[Uuid],
         streams: &BTreeMap<String, StreamATransactionEdits>,
         staged_graph_of_each_stream_not_running: &BTreeMap<Uuid, StreamGraphDocument>,
         project_repository: Option<&ProjectRepository>,
     ) -> Result<StreamGraphLevelOfAPlacedStream, GraphRequestRefusal> {
         let stream = streams
-            .get(stream_id)
-            .ok_or_else(|| format!("stream `{stream_id}` is not loaded"))?;
+            .get(project_id)
+            .ok_or_else(|| format!("project `{project_id}` is not loaded"))?;
         the_level_reached(
             stream.staged_graph.clone(),
             stream.stream_location.stream_asset,

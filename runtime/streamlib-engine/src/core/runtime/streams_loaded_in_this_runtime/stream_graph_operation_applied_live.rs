@@ -151,8 +151,8 @@ impl LoadedStreamInThisRuntime {
                     None if disconnects_a_port_by_a_name_it_had => {}
                     None => {
                         return Err(Error::GraphError(format!(
-                            "stream `{}` holds no link {}/{} -> {}/{}",
-                            self.stream_id(),
+                            "project `{}` holds no link {}/{} -> {}/{}",
+                            self.project_id(),
                             self.the_name_of_the_node(link.source.node),
                             link.source.port,
                             self.the_name_of_the_node(link.target.node),
@@ -331,7 +331,7 @@ impl LoadedStreamInThisRuntime {
                 .await
             {
                 tracing::error!(
-                    stream = %self.stream_id(),
+                    stream = %self.project_id(),
                     %not_restored,
                     "could not bring the live graph back to what it was drawn as after a \
                      refused change"
@@ -523,8 +523,8 @@ impl LoadedStreamInThisRuntime {
                 .map(|held| format!("{} `{}`", held.node_uuid, held.display_name))
                 .collect();
             Err(Error::GraphError(format!(
-                "stream `{}` holds no node {node}. It holds: {}",
-                self.stream_id(),
+                "project `{}` holds no node {node}. It holds: {}",
+                self.project_id(),
                 if held.is_empty() {
                     "no node".to_string()
                 } else {

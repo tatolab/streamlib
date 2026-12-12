@@ -33,18 +33,18 @@ impl Runner {
                     continue;
                 }
             };
-            match stream_records.change_the_record(&record.stream_id, StreamRecord::mark_closed) {
+            match stream_records.change_the_record(&record.project_id, StreamRecord::mark_closed) {
                 Ok(_) => {
                     tracing::info!(
-                        "the stream `{}` is recorded closed with its project, as the runtime \
+                        "the project `{}` is recorded closed with its project, as the runtime \
                          starts for an app that opens it",
-                        record.stream_id
+                        record.project_id
                     );
-                    closed.push(record.stream_id);
+                    closed.push(record.project_id);
                 }
                 Err(not_written) => tracing::error!(
-                    "the stream `{}` was not recorded closed, so it stays open: {not_written}",
-                    record.stream_id
+                    "the project `{}` was not recorded closed, so it stays open: {not_written}",
+                    record.project_id
                 ),
             }
         }
@@ -65,8 +65,8 @@ impl Runner {
                 Ok(StreamRecordAsRead::Current(record)) => record,
                 Ok(StreamRecordAsRead::RecordedByAnEarlierRuntime(earlier)) => {
                     tracing::warn!(
-                        "the stream `{}` is failed, so it is not re-loaded: {}",
-                        earlier.stream_id,
+                        "the project `{}` is failed, so it is not re-loaded: {}",
+                        earlier.project_id,
                         earlier.failed_because()
                     );
                     continue;
@@ -78,8 +78,8 @@ impl Runner {
             };
             if record.closed {
                 tracing::info!(
-                    "the stream `{}` is closed with its project, so it is not re-loaded",
-                    record.stream_id
+                    "the project `{}` is closed with its project, so it is not re-loaded",
+                    record.project_id
                 );
                 continue;
             }
@@ -88,9 +88,9 @@ impl Runner {
             let stream = StreamOfAProjectAction {
                 display_name: the_display_name_of_the_stream_at(
                     &record.location,
-                    &record.stream_id,
+                    &record.project_id,
                 ),
-                stream_id: record.stream_id,
+                project_id: record.project_id,
                 stream_location: Some(record.location),
                 state: None,
             };
@@ -106,9 +106,9 @@ impl Runner {
             .into_iter()
             .map(|(project_directory, streams)| {
                 let action_id = self.next_project_action_id();
-                let stream_ids: Vec<String> = streams
+                let project_ids: Vec<String> = streams
                     .iter()
-                    .map(|stream| stream.stream_id.clone())
+                    .map(|stream| stream.project_id.clone())
                     .collect();
                 let action = ProjectLifecycleAction {
                     action_id: action_id.clone(),
@@ -125,8 +125,10 @@ impl Runner {
                     .queue_the_project_action(
                         action,
                         Box::new(move |runner: &Runner| {
-                            runner
-                                .reload_the_records_for_its_project_action(&action_id, &stream_ids);
+                            runner.reload_the_records_for_its_project_action(
+                                &action_id,
+                                &project_ids,
+                            );
                         }),
                         &self.tokio_handle(),
                     )
@@ -135,14 +137,14 @@ impl Runner {
     }
 
     /// Run the re-load at the start the project action `action_id` queued of
-    /// the records `stream_ids`, and finish the action done with each
+    /// the records `project_ids`, and finish the action done with each
     /// stream's state; a stream left unloaded but not recorded failed — an
     /// engine refusal or an interrupt, re-loaded at the next start — keeps
     /// no state.
     pub(super) fn reload_the_records_for_its_project_action(
         &self,
         action_id: &str,
-        stream_ids: &[String],
+        project_ids: &[String],
     ) {
         let progress = self.progress_of_the_project_action(action_id);
         progress.is_on(ProjectLifecycleActionStep::Starting);
@@ -150,9 +152,9 @@ impl Runner {
             progress.finish(Ok(Vec::new()));
             return;
         };
-        let listed = stream_ids
+        let listed = project_ids
             .iter()
-            .filter_map(|stream_id| stream_records.read(stream_id).transpose())
+            .filter_map(|project_id| stream_records.read(project_id).transpose())
             .collect();
         let reloads = self.reload_each_recorded_stream_listed(stream_records, listed, &|| {
             progress.is_interrupted()
@@ -160,20 +162,20 @@ impl Runner {
         let states = reloads
             .iter()
             .filter_map(|reload| match reload {
-                StreamReloadAtTheStart::Reloaded { stream_id } => {
-                    Some((stream_id.clone(), OpenProjectListingState::Running))
+                StreamReloadAtTheStart::Reloaded { project_id } => {
+                    Some((project_id.clone(), OpenProjectListingState::Running))
                 }
-                StreamReloadAtTheStart::HeldFromItsDocument { stream_id } => {
-                    Some((stream_id.clone(), OpenProjectListingState::Failed))
+                StreamReloadAtTheStart::HeldFromItsDocument { project_id } => {
+                    Some((project_id.clone(), OpenProjectListingState::Failed))
                 }
-                StreamReloadAtTheStart::NotReloaded { stream_id, .. } => self
-                    .current_stream_record_of_the_id(stream_id)
+                StreamReloadAtTheStart::NotReloaded { project_id, .. } => self
+                    .current_stream_record_of_the_id(project_id)
                     .ok()
                     .flatten()
                     .is_some_and(|record| record.is_failed())
-                    .then(|| (stream_id.clone(), OpenProjectListingState::Failed)),
-                StreamReloadAtTheStart::SkippedAsFailed { stream_id, .. } => {
-                    Some((stream_id.clone(), OpenProjectListingState::Failed))
+                    .then(|| (project_id.clone(), OpenProjectListingState::Failed)),
+                StreamReloadAtTheStart::SkippedAsFailed { project_id, .. } => {
+                    Some((project_id.clone(), OpenProjectListingState::Failed))
                 }
                 StreamReloadAtTheStart::RecordUnreadable(_) => None,
             })
@@ -201,15 +203,15 @@ impl Runner {
             if is_interrupted() {
                 break;
             }
-            let stream_id = match listed_record {
-                Ok(listed_record) => listed_record.stream_id().to_string(),
+            let project_id = match listed_record {
+                Ok(listed_record) => listed_record.project_id().to_string(),
                 Err(unreadable) => {
                     tracing::error!("{unreadable}; it is skipped and left in place");
                     reloads.push(StreamReloadAtTheStart::RecordUnreadable(unreadable));
                     continue;
                 }
             };
-            let venv_made_outside_the_lock = match stream_records.read(&stream_id) {
+            let venv_made_outside_the_lock = match stream_records.read(&project_id) {
                 Ok(Some(StreamRecordAsRead::Current(record)))
                     if !record.closed && record.is_failed_for_crashing_the_runtime() =>
                 {
@@ -222,23 +224,23 @@ impl Runner {
             };
             let one_project_action_at_a_time =
                 self.project_actions.one_project_action_at_a_time.lock();
-            let record = match stream_records.read(&stream_id) {
+            let record = match stream_records.read(&project_id) {
                 Ok(Some(StreamRecordAsRead::Current(record))) => record,
                 Ok(Some(StreamRecordAsRead::RecordedByAnEarlierRuntime(earlier))) => {
                     let failed_because = earlier.failed_because();
                     tracing::warn!(
-                        "the stream `{stream_id}` is failed, so it is not re-loaded: \
+                        "the project `{project_id}` is failed, so it is not re-loaded: \
                          {failed_because}"
                     );
                     reloads.push(StreamReloadAtTheStart::SkippedAsFailed {
-                        stream_id,
+                        project_id,
                         failed_because,
                     });
                     continue;
                 }
                 Ok(None) => {
                     tracing::info!(
-                        "the stream `{stream_id}` was removed before its re-load, so it is not \
+                        "the project `{project_id}` was removed before its re-load, so it is not \
                          re-loaded"
                     );
                     continue;
@@ -253,28 +255,28 @@ impl Runner {
                 && let Some(failed_because) = record.failed_because.clone()
             {
                 tracing::error!(
-                    "the stream `{stream_id}` crashed the runtime even held from its document, \
+                    "the project `{project_id}` crashed the runtime even held from its document, \
                      so it is not loaded at the start: {failed_because}; `tatolab reload` \
                      retries it"
                 );
                 reloads.push(StreamReloadAtTheStart::SkippedAsFailed {
-                    stream_id,
+                    project_id,
                     failed_because,
                 });
                 continue;
             }
             if record.closed {
                 tracing::info!(
-                    "the stream `{stream_id}` is closed with its project, so it is not re-loaded"
+                    "the project `{project_id}` is closed with its project, so it is not re-loaded"
                 );
                 continue;
             }
             if self
-                .loaded_stream_of_the_id_when_loaded(&stream_id)
+                .loaded_stream_of_the_id_when_loaded(&project_id)
                 .is_some()
             {
                 tracing::info!(
-                    "the stream `{stream_id}` was loaded before its re-load reached it, so it \
+                    "the project `{project_id}` was loaded before its re-load reached it, so it \
                      is left as it is"
                 );
                 continue;
@@ -309,7 +311,7 @@ impl Runner {
             let reloaded = venv_made_outside_the_lock.and_then(|()| {
                 let graph = the_graph_the_recorded_stream_holds(&record).map_err(Error::Runtime)?;
                 let display_name =
-                    the_display_name_of_the_stream_at(&record.location, &record.stream_id);
+                    the_display_name_of_the_stream_at(&record.location, &record.project_id);
                 self.load_a_recorded_stream_from_its_record(
                     &record,
                     &display_name,
@@ -332,12 +334,12 @@ impl Runner {
                     let failed_because = format!(
                         "its start at the runtime's start was refused, {then}: {start_refusal}"
                     );
-                    tracing::error!("the stream `{stream_id}` is failed: {failed_because}");
+                    tracing::error!("the project `{project_id}` is failed: {failed_because}");
                     // A start an interruption refused, ending the stream, leaves its record
                     // as it was, and an ended stream already failed keeps its failure.
                     if !(ended && is_interrupted())
                         && let Err(not_written) =
-                            stream_records.change_the_record(&stream_id, |recorded| {
+                            stream_records.change_the_record(&project_id, |recorded| {
                                 recorded.record_its_refused_start(
                                     start_refusal.kind,
                                     failed_because,
@@ -346,16 +348,16 @@ impl Runner {
                             })
                     {
                         tracing::error!(
-                            "the stream `{stream_id}` was not recorded failed: {not_written}"
+                            "the project `{project_id}` was not recorded failed: {not_written}"
                         );
                     }
                     reloads.push(if ended {
                         StreamReloadAtTheStart::NotReloaded {
-                            stream_id,
+                            project_id,
                             refusal: start_refusal.into(),
                         }
                     } else {
-                        StreamReloadAtTheStart::HeldFromItsDocument { stream_id }
+                        StreamReloadAtTheStart::HeldFromItsDocument { project_id }
                     });
                 }
                 Ok((stream, None)) => {
@@ -372,85 +374,85 @@ impl Runner {
                         && !held_by_its_failure
                     {
                         tracing::error!(
-                            "the stream `{stream_id}` re-loaded held from its document, and is \
+                            "the project `{project_id}` re-loaded held from its document, and is \
                              failed: {why_it_cannot_run}"
                         );
                         if let Err(not_written) =
-                            stream_records.change_the_record(&stream_id, |recorded| {
+                            stream_records.change_the_record(&project_id, |recorded| {
                                 recorded.record_the_failure(why_it_cannot_run);
                             })
                         {
                             tracing::error!(
-                                "the stream `{stream_id}` was not recorded failed: {not_written}"
+                                "the project `{project_id}` was not recorded failed: {not_written}"
                             );
                         }
-                        reloads.push(StreamReloadAtTheStart::HeldFromItsDocument { stream_id });
+                        reloads.push(StreamReloadAtTheStart::HeldFromItsDocument { project_id });
                         continue;
                     }
                     if record.starts_again_by_itself() {
                         if let Err(not_written) = stream_records
-                            .change_the_record(&stream_id, StreamRecord::forget_its_refused_start)
+                            .change_the_record(&project_id, StreamRecord::forget_its_refused_start)
                         {
                             tracing::error!(
-                                "the stream `{stream_id}` started, its refused start not forgotten \
+                                "the project `{project_id}` started, its refused start not forgotten \
                                  on its record: {not_written}"
                             );
                         }
                     } else if let Some(failed_because) = &record.failed_because {
                         tracing::warn!(
-                            "the stream `{stream_id}` is failed, so it is re-loaded held from \
+                            "the project `{project_id}` is failed, so it is re-loaded held from \
                              its document: {failed_because}; `tatolab reload` retries it"
                         );
-                        reloads.push(StreamReloadAtTheStart::HeldFromItsDocument { stream_id });
+                        reloads.push(StreamReloadAtTheStart::HeldFromItsDocument { project_id });
                         continue;
                     }
                     tracing::info!(
-                        "the stream `{stream_id}` re-loaded from {} with {} nodes",
+                        "the project `{project_id}` re-loaded from {} with {} nodes",
                         record.location,
                         stream.node_count()
                     );
-                    reloads.push(StreamReloadAtTheStart::Reloaded { stream_id });
+                    reloads.push(StreamReloadAtTheStart::Reloaded { project_id });
                 }
                 Err(reload_refusal @ Error::EngineResourceRefusedAtAStreamsStart(_)) => {
                     tracing::error!(
-                        "the stream `{stream_id}` was not re-loaded, and is re-loaded at the \
+                        "the project `{project_id}` was not re-loaded, and is re-loaded at the \
                          runtime's next start: {reload_refusal}"
                     );
                     reloads.push(StreamReloadAtTheStart::NotReloaded {
-                        stream_id,
+                        project_id,
                         refusal: reload_refusal,
                     });
                 }
                 Err(reload_refusal) if is_interrupted() => {
                     tracing::info!(
-                        "the stream `{stream_id}` was not re-loaded, because {}: \
+                        "the project `{project_id}` was not re-loaded, because {}: \
                          {reload_refusal}",
                         what_interrupted_a_load()
                     );
                     reloads.push(StreamReloadAtTheStart::NotReloaded {
-                        stream_id,
+                        project_id,
                         refusal: reload_refusal,
                     });
                 }
                 Err(reload_refusal) => {
                     let failed_because =
                         format!("it did not re-load at the runtime's start: {reload_refusal}");
-                    match stream_records.change_the_record(&stream_id, |recorded| {
+                    match stream_records.change_the_record(&project_id, |recorded| {
                         if !recorded.is_failed() {
                             recorded.fail_as(ProjectFailureKind::LoadRefused, failed_because);
                         }
                     }) {
                         Ok(_) => tracing::error!(
-                            "the stream `{stream_id}` did not re-load, and is failed: \
+                            "the project `{project_id}` did not re-load, and is failed: \
                              {reload_refusal}; `tatolab reload` retries it"
                         ),
                         Err(not_written) => tracing::error!(
-                            "the stream `{stream_id}` did not re-load: {reload_refusal}; and it \
+                            "the project `{project_id}` did not re-load: {reload_refusal}; and it \
                              was not recorded failed: {not_written}"
                         ),
                     }
                     reloads.push(StreamReloadAtTheStart::NotReloaded {
-                        stream_id,
+                        project_id,
                         refusal: reload_refusal,
                     });
                 }
@@ -459,20 +461,20 @@ impl Runner {
         reloads
     }
 
-    /// Add one to the crash count of the stream `stream_id`, already failed for crashing the
+    /// Add one to the crash count of the stream `project_id`, already failed for crashing the
     /// runtime, which a clean end never resets: past
     /// [`RUNTIME_CRASHES_IN_A_ROW_THAT_FAIL_A_STREAM`] it crashed the runtime even held from
     /// its document, and is not loaded at a start at all.
     pub(super) fn count_a_crash_against_a_stream_already_failed_for_crashing(
         &self,
         stream_records: &StreamRecordsInTheStateDirectory,
-        stream_id: &str,
+        project_id: &str,
     ) {
-        if let Err(not_written) = stream_records.change_the_record(stream_id, |recorded| {
+        if let Err(not_written) = stream_records.change_the_record(project_id, |recorded| {
             recorded.runtime_crashes_in_a_row_implicating_it += 1;
         }) {
             tracing::error!(
-                "the stream `{stream_id}`'s count of the runtime's crashes was not recorded: \
+                "the project `{project_id}`'s count of the runtime's crashes was not recorded: \
                  {not_written}"
             );
         }
@@ -508,17 +510,17 @@ impl Runner {
             if record.is_failed_for_crashing_the_runtime() {
                 if crash
                     .causes_by_implicated_stream
-                    .contains_key(&record.stream_id)
+                    .contains_key(&record.project_id)
                 {
                     self.count_a_crash_against_a_stream_already_failed_for_crashing(
                         stream_records,
-                        &record.stream_id,
+                        &record.project_id,
                     );
                 }
                 continue;
             }
             let crashes_in_a_row_before = record.runtime_crashes_in_a_row_implicating_it;
-            match crash.causes_by_implicated_stream.get(&record.stream_id) {
+            match crash.causes_by_implicated_stream.get(&record.project_id) {
                 Some(cause) => {
                     record.runtime_crashes_in_a_row_implicating_it += 1;
                     let crashes_in_a_row = record.runtime_crashes_in_a_row_implicating_it;
@@ -538,7 +540,7 @@ impl Runner {
             let crashes_in_a_row = record.runtime_crashes_in_a_row_implicating_it;
             let failure = record.failure();
             if let Err(not_written) =
-                stream_records.change_the_record(&record.stream_id, |recorded| {
+                stream_records.change_the_record(&record.project_id, |recorded| {
                     recorded.runtime_crashes_in_a_row_implicating_it = crashes_in_a_row;
                     if let Some(failure) = failure {
                         recorded.record_the_failure(failure);
@@ -546,9 +548,9 @@ impl Runner {
                 })
             {
                 tracing::error!(
-                    "the stream `{}`'s count of the runtime's crashes was not recorded: \
+                    "the project `{}`'s count of the runtime's crashes was not recorded: \
                      {not_written}",
-                    record.stream_id
+                    record.project_id
                 );
                 continue;
             }
@@ -556,11 +558,11 @@ impl Runner {
                 && let Some(failed_because) = &record.failed_because
             {
                 tracing::error!(
-                    "the stream `{}` is failed: {failed_because}; it is held at a start with \
+                    "the project `{}` is failed: {failed_because}; it is held at a start with \
                      none of its node code read until `tatolab reload` tries it",
-                    record.stream_id
+                    record.project_id
                 );
-                streams_failed.push(record.stream_id);
+                streams_failed.push(record.project_id);
             }
         }
         streams_failed
@@ -777,7 +779,7 @@ impl Runner {
         stream_to_load: OneStreamAProjectActionLoads<'_>,
     ) -> Result<Arc<LoadedStreamInThisRuntime>> {
         let OneStreamAProjectActionLoads {
-            stream_id,
+            project_id,
             display_name,
             stream_location,
             graph,
@@ -788,7 +790,7 @@ impl Runner {
             is_interrupted,
         } = stream_to_load;
         let load_options = OptionsForLoadingOneStream::at_stream_location(
-            stream_id.to_string(),
+            project_id.to_string(),
             stream_location.clone(),
         )
         .in_stream_environment(stream_environment)
@@ -815,7 +817,7 @@ impl Runner {
                     "its project action was canceled"
                 };
                 return Err(Error::Runtime(format!(
-                    "the stream `{stream_id}` was not loaded: {why_it_was_abandoned}"
+                    "the project `{project_id}` was not loaded: {why_it_was_abandoned}"
                 )));
             }
         };
@@ -893,15 +895,15 @@ pub(super) fn finish_the_pending_project_actions_a_crash_left_on_the_records(
         if record.pending_project_actions.is_empty() {
             continue;
         }
-        let stream_id = record.stream_id;
-        let finished = stream_records.update(&stream_id, |recorded| {
+        let project_id = record.project_id;
+        let finished = stream_records.update(&project_id, |recorded| {
             let Some(record) = recorded.as_mut() else {
                 return;
             };
             let pending_project_actions = std::mem::take(&mut record.pending_project_actions);
             for pending in &pending_project_actions {
                 tracing::info!(
-                    "the project action {} left the stream `{stream_id}` pending its {:?}; \
+                    "the project action {} left the project `{project_id}` pending its {:?}; \
                      it is finished now",
                     pending.action_id,
                     pending.kind
@@ -923,7 +925,7 @@ pub(super) fn finish_the_pending_project_actions_a_crash_left_on_the_records(
         });
         if let Err(not_finished) = finished {
             tracing::error!(
-                "the pending project actions of the stream `{stream_id}` were not finished: \
+                "the pending project actions of the project `{project_id}` were not finished: \
                  {not_finished}"
             );
         }
@@ -935,9 +937,9 @@ pub(super) fn finish_the_pending_project_actions_a_crash_left_on_the_records(
 /// Log what the runtime's previous run crashed on, a crash no stream owns as
 /// the runtime bug it is.
 pub(super) fn log_the_previous_runtime_runs_crash(crash: &CrashOfThePreviousRuntimeRun) {
-    for (stream_id, cause) in &crash.causes_by_implicated_stream {
+    for (project_id, cause) in &crash.causes_by_implicated_stream {
         tracing::error!(
-            "the runtime's previous run crashed, implicating the stream `{stream_id}`: {cause}"
+            "the runtime's previous run crashed, implicating the project `{project_id}`: {cause}"
         );
     }
     for cause in &crash.causes_on_threads_no_stream_owns {
@@ -962,23 +964,23 @@ fn forget_the_venv_failure_of_a_record_whose_venv_is_now_made(
     record: StreamRecord,
 ) -> StreamRecord {
     match stream_records.change_the_record(
-        &record.stream_id,
+        &record.project_id,
         StreamRecord::forget_a_failure_of_its_venv,
     ) {
         Ok(Some(forgotten)) => {
             tracing::info!(
-                "the stream `{}` was failed because its `.venv` was not made, and the venv is \
+                "the project `{}` was failed because its `.venv` was not made, and the venv is \
                  made now, so it re-loads as it was before it failed",
-                record.stream_id
+                record.project_id
             );
             forgotten
         }
         Ok(None) => record,
         Err(not_written) => {
             tracing::error!(
-                "the stream `{}` has its `.venv` made now, but its venv failure was not \
+                "the project `{}` has its `.venv` made now, but its venv failure was not \
                  forgotten, so it stays failed: {not_written}",
-                record.stream_id
+                record.project_id
             );
             record
         }

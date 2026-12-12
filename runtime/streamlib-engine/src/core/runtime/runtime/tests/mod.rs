@@ -28,17 +28,17 @@ mod runner_construction_and_description_tests;
 mod surface_share_service_tests;
 mod two_streams_sharing_one_engine_tests;
 
-/// An empty stream named `stream_id` loaded into `runner`, its project in
+/// An empty stream named `project_id` loaded into `runner`, its project in
 /// `project_directory`.
 fn an_empty_stream_loaded_into(
     runner: &Runner,
     project_directory: &std::path::Path,
-    stream_id: &str,
+    project_id: &str,
 ) -> Arc<LoadedStreamInThisRuntime> {
     runner
         .load_an_empty_stream(options_loading_a_stream_of_the_test_project_at(
             project_directory,
-            stream_id,
+            project_id,
         ))
         .expect("an empty stream loads")
 }
@@ -83,7 +83,7 @@ fn record_every_event_on_the_topic_of(
     ));
     PUBSUB
         .subscribe(
-            &topics::loaded_stream(stream.loaded_stream_identity()),
+            &topics::loaded_stream(stream.loaded_project_identity()),
             Arc::clone(&listener),
         )
         .expect("subscribe establishes the subscriber");
@@ -100,7 +100,7 @@ fn recorded_before_a_sentinel_on_the_topic_of(
 ) -> Vec<crate::core::pubsub::Event> {
     use crate::core::pubsub::{Event, PUBSUB, topics};
 
-    let topic = topics::loaded_stream(stream.loaded_stream_identity());
+    let topic = topics::loaded_stream(stream.loaded_project_identity());
     let sentinel = Event::custom(&topic, serde_json::json!({"sentinel": true}));
     PUBSUB.publish(&topic, &sentinel);
     let deadline = std::time::Instant::now() + Duration::from_secs(5);

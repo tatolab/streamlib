@@ -93,9 +93,9 @@ fn the_references_in(graph: &Value) -> Vec<String> {
 async fn a_connection_wire_runs_as_its_reference_and_a_live_disconnect_and_connect_follow_it() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_track_is_wired_to_its_relay();
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let stream = json!(project.stream_asset_of("main"));
-    let live = engine.the_live_graph_of(&stream_id);
+    let live = engine.the_live_graph_of(&project_id);
     assert_eq!(links_by_node_name_in(&live), [THE_WIRE], "{live}");
     assert_eq!(
         the_references_in(&live),
@@ -114,7 +114,7 @@ async fn a_connection_wire_runs_as_its_reference_and_a_live_disconnect_and_conne
         .await
         .expect("the disconnect applies");
     assert!(links_by_node_name_in(&project.the_graph_document_of("main")).is_empty());
-    let live = engine.the_live_graph_of(&stream_id);
+    let live = engine.the_live_graph_of(&project_id);
     assert!(links_by_node_name_in(&live).is_empty(), "{live}");
     assert!(the_references_in(&live).is_empty(), "{live}");
 
@@ -126,7 +126,7 @@ async fn a_connection_wire_runs_as_its_reference_and_a_live_disconnect_and_conne
         links_by_node_name_in(&project.the_graph_document_of("main")),
         [THE_WIRE]
     );
-    let live = engine.the_live_graph_of(&stream_id);
+    let live = engine.the_live_graph_of(&project_id);
     assert_eq!(links_by_node_name_in(&live), [THE_WIRE], "{live}");
     assert_eq!(
         the_references_in(&live),

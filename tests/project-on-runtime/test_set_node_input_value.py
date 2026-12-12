@@ -34,13 +34,13 @@ def test_a_python_class_reads_each_input_value_set_live_then_saved(
     tatolabd = start_tatolabd_running_stream(
         python_sink_reading_the_pin_value_of_its_unlinked_input
     )
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     local_api = tatolabd.local_api_client()
     defaulted, occurrence = the_first_value_batch_read_after(tatolabd, 0, from_occurrence=1)
     assert defaulted["lowest"] == defaulted["highest"] == pytest.approx(0.25), defaulted
     (sink,) = [
         node
-        for node in local_api.graph(stream_id)["nodes"]
+        for node in local_api.graph(project_id)["nodes"]
         if node["name"] == "sink"
     ]
 
@@ -48,7 +48,7 @@ def test_a_python_class_reads_each_input_value_set_live_then_saved(
         return local_api.call_tool(
             "set_node_input_value",
             {
-                "comp": local_api.the_comp_placed_alone(stream_id),
+                "comp": local_api.the_comp_placed_alone(project_id),
                 "node": sink["id"],
                 "input": "brightness",
                 "value": value,
@@ -82,19 +82,19 @@ def test_a_setting_a_python_class_holds_is_set_live_and_a_bad_one_refused(
     set of `level` is what it reads next, and text for `level` is refused as a
     value the input does not take, naming the node and the input."""
     tatolabd = start_tatolabd_running_stream(python_class_reporting_its_level)
-    stream_id = tatolabd.await_the_latest_stream_loaded()
+    project_id = tatolabd.await_the_latest_stream_loaded()
     local_api = tatolabd.local_api_client()
     configured, occurrence = the_first_value_batch_read_after(tatolabd, 0, from_occurrence=1)
     assert configured["lowest"] == configured["highest"] == pytest.approx(0.25), configured
     (configured_node,) = [
         node
-        for node in local_api.graph(stream_id)["nodes"]
+        for node in local_api.graph(project_id)["nodes"]
         if node["name"] == "configured"
     ]
 
     def the_set_of_the_level(value: object) -> dict:
         return {
-            "comp": local_api.the_comp_placed_alone(stream_id),
+            "comp": local_api.the_comp_placed_alone(project_id),
             "node": configured_node["id"],
             "input": "level",
             "value": value,

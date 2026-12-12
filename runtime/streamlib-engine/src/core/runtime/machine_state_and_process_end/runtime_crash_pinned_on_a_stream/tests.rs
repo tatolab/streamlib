@@ -18,15 +18,15 @@ const CRASH_RECORD_CHILD_DIRECTORY_ENVIRONMENT_VARIABLE: &str =
 
 const RECORD_FILE_NAME: &str = "runtime-run-in-progress";
 
-/// The route a thread of the stream `stream_id` carries, writing no file.
+/// The route a thread of the stream `project_id` carries, writing no file.
 fn the_log_route_of_the_stream(
-    stream_id: &str,
+    project_id: &str,
     project_directory: &Path,
 ) -> Arc<ProjectLogRouteEntry> {
     ProjectLogRouteEntry::for_a_stream_of_the_project_in(
         project_directory,
         "R-test",
-        stream_id,
+        project_id,
         None,
     )
 }
@@ -74,14 +74,14 @@ fn a_record_names_each_stream_by_its_first_cause_and_keeps_each_cause_no_stream_
 }
 
 #[test]
-fn a_stream_id_past_the_longest_a_thread_carries_is_cut() {
+fn a_project_id_past_the_longest_a_thread_carries_is_cut() {
     let long_name = "s".repeat(80);
 
-    let carried = StreamThisThreadWorksFor::of_the_stream_id(&long_name);
+    let carried = StreamThisThreadWorksFor::of_the_project_id(&long_name);
 
     assert_eq!(
-        carried.stream_id_bytes(),
-        &long_name.as_bytes()[..LONGEST_STREAM_ID_A_THREAD_CARRIES_FOR_ITS_CRASH]
+        carried.project_id_bytes(),
+        &long_name.as_bytes()[..LONGEST_PROJECT_ID_A_THREAD_CARRIES_FOR_ITS_CRASH]
     );
     assert!(StreamThisThreadWorksFor::NONE.is_none());
 }

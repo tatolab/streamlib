@@ -31,8 +31,8 @@ from stream_runs_on_tatolabd import (
     TatolabRunOfAProject,
     graph_document_path_of,
     graph_nodes_holding_a_uuid_each,
-    stream_id_named,
-    stream_id_of_a_one_stream_project,
+    project_id_named,
+    project_id_of_a_one_stream_project,
     write_a_hand_written_graph_project,
     write_a_one_stream_project_of_a_suite_stream_function,
     write_the_graph_documents_the_stream_py_compiles_to,
@@ -71,9 +71,9 @@ def test_a_suite_stream_function_runs_as_a_one_stream_project_holding_its_graph_
     assert graph_document == graph_nodes_holding_a_uuid_each(
         run_graph_generator(named_pattern_into_a_named_sink), stream_asset
     )
-    assert stream_id_of_a_one_stream_project(
+    assert project_id_of_a_one_stream_project(
         project_directory, named_pattern_into_a_named_sink
-    ) == stream_id_named(
+    ) == project_id_named(
         "project", "named_pattern_into_a_named_sink", project_file["project"], stream_asset
     )
 
@@ -120,15 +120,15 @@ def test_a_made_project_not_run_in_the_suite_venv_holds_no_venv_for_the_runtime_
     assert (project_directory / "pyproject.toml").is_file()
 
 
-def test_the_stream_id_oracle_is_the_project_name_the_stream_name_and_six_hex_of_the_two_uuids():
+def test_the_project_id_oracle_is_the_project_name_the_stream_name_and_six_hex_of_the_two_uuids():
     project = "4b2a8c58-9d9f-4f43-9a52-1f1f6b7f2a10"
     stream_asset = "e3c0d9b4-1d55-4b8e-8a8f-0b3a7c7f9a21"
 
-    stream_id = stream_id_named("Robot Cell", "arm control", project, stream_asset)
+    project_id = project_id_named("Robot Cell", "arm control", project, stream_asset)
 
-    assert stream_id.startswith("robot-cell-arm-control-")
-    assert len(stream_id.rsplit("-", 1)[-1]) == 6
-    assert stream_id != stream_id_named("Robot Cell", "arm control", project, str(uuid.uuid4()))
+    assert project_id.startswith("robot-cell-arm-control-")
+    assert len(project_id.rsplit("-", 1)[-1]) == 6
+    assert project_id != project_id_named("Robot Cell", "arm control", project, str(uuid.uuid4()))
 
 
 def test_a_stream_function_in_a_test_module_is_refused_naming_where_to_move_it(tmp_path: Path):
@@ -190,7 +190,7 @@ def test_hand_written_graphs_of_one_reported_project_share_its_project_file(tmp_
 
     assert first.project_directory == second.project_directory == nodes_live_here
     assert (nodes_live_here / PROJECT_FILE_NAME).read_text() == project_file_text
-    assert first.stream_id == second.stream_id
+    assert first.project_id == second.project_id
     assert not (tmp_path / "unused").exists()
 
 

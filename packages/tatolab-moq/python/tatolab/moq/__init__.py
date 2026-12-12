@@ -292,7 +292,7 @@ def MoqGateway(
     del settings, connection
     module_host_table = ctx.open_module_host_table(input_ports=[GATEWAY_SETTINGS_INPUT_PORT])
     settings_input = _native.MoqGatewaySettingsInput(module_host_table)
-    runtime_id, stream_id, gateway_node = ctx.runtime_id, ctx.project_id, ctx.node_name
+    runtime_id, running_project_id, gateway_node = ctx.runtime_id, ctx.project_id, ctx.node_name
     relay_settings = {
         "kind": kind,
         "broadcast": broadcast,
@@ -308,7 +308,7 @@ def MoqGateway(
             module_host_table,
             settings_input,
             runtime_id=runtime_id,
-            stream_id=stream_id,
+            project_id=running_project_id,
             gateway_node=gateway_node,
             config_settings=_gateway_settings_stated(
                 {key: setting.get() for key, setting in relay_settings.items()}
@@ -365,14 +365,14 @@ def MoqTrack(
     """One track of a gateway's broadcast: its declaration is computed from its inputs."""
     del connection
     module_host_table = ctx.open_module_host_table()
-    runtime_id, stream_id, track_node = ctx.runtime_id, ctx.project_id, ctx.node_name
+    runtime_id, running_project_id, track_node = ctx.runtime_id, ctx.project_id, ctx.node_name
 
     def declare_the_track() -> _native.MoqTrackDeclarationThread:
         declared_catalog = catalog.get()
         return _native.MoqTrackDeclarationThread(
             module_host_table,
             runtime_id=runtime_id,
-            stream_id=stream_id,
+            project_id=running_project_id,
             track_node=track_node,
             gateway_node=_set_or_refused("MoqTrack", "gateway", gateway.get(), "a `MoqGateway`'s connection").name,
             track=_track_name_declared(track.get()),
@@ -423,12 +423,12 @@ def MoqTrackSend(
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """A port's messages, out to a track: its publisher is computed from the track it is wired."""
     module_host_table = ctx.open_module_host_table()
-    runtime_id, stream_id = ctx.runtime_id, ctx.project_id
+    runtime_id, running_project_id = ctx.runtime_id, ctx.project_id
     publisher = computed(
         lambda: _native.MoqTrackSendPublisher(
             module_host_table,
             runtime_id=runtime_id,
-            stream_id=stream_id,
+            project_id=running_project_id,
             track_node=_set_or_refused("MoqTrackSend", "track", track.get(), "a `MoqTrack`'s connection").name,
         )
     )
@@ -554,7 +554,7 @@ def MoqTrackReceive(
     """A track at a relay, into the graph: its read is computed from the track it names."""
     del content
     module_host_table = ctx.open_module_host_table(output_ports=[RECEIVE_CONTENT_OUTPUT_PORT])
-    runtime_id, stream_id, receive_node = ctx.runtime_id, ctx.project_id, ctx.node_name
+    runtime_id, running_project_id, receive_node = ctx.runtime_id, ctx.project_id, ctx.node_name
 
     def read_the_track() -> _native.MoqTrackReceiveThread:
         for key, name in (("broadcast", broadcast.get()), ("track", track.get())):
@@ -564,7 +564,7 @@ def MoqTrackReceive(
         return _native.MoqTrackReceiveThread(
             module_host_table,
             runtime_id=runtime_id,
-            stream_id=stream_id,
+            project_id=running_project_id,
             receive_node=receive_node,
             gateway_node=_set_or_refused(
                 "MoqTrackReceive", "gateway", gateway.get(), "a `MoqGateway`'s connection"

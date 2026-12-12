@@ -31,10 +31,10 @@ async fn a_stream_holding_a_sweep_and_a_warmth(
     let project = ProjectWithGraphDocuments::holding(json!({
         "comp": "main", "nodes": [], "links": [],
     }));
-    let stream_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_loaded_from_its_graph_document(&project, "main");
     let loaded = engine
         .engine
-        .loaded_stream_of_the_id(&stream_id)
+        .loaded_stream_of_the_id(&project_id)
         .expect("the stream is loaded");
     let node_types = loaded.node_types_this_stream_resolves();
     for descriptor in [
@@ -85,7 +85,7 @@ async fn a_stream_holding_a_sweep_and_a_warmth(
             .to_owned()
     };
     let (sweep, warmth) = (the_uuid_of(0), the_uuid_of(1));
-    (stream_id, project, sweep, warmth)
+    (project_id, project, sweep, warmth)
 }
 
 /// A link from a `Sweep` into a Float is refused with `link_needs_a_module_conversion`, naming

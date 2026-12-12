@@ -30,7 +30,7 @@ pub struct ModuleHostSharedNativeServiceLease {
     module_host: ModuleHost,
     lease: ModuleHostTableSharedNativeServiceLeaseHandle,
     endpoint_socket_path: PathBuf,
-    tenant_stream_id: String,
+    tenant_project_id: String,
 }
 
 impl ModuleHost {
@@ -43,7 +43,7 @@ impl ModuleHost {
         let mut granted_lease = ModuleHostTableSharedNativeServiceLease {
             lease: ModuleHostTableSharedNativeServiceLeaseHandle { value: 0 },
             endpoint_socket_path: ModuleHostTableUtf8::of(""),
-            tenant_stream_id: ModuleHostTableUtf8::of(""),
+            tenant_project_id: ModuleHostTableUtf8::of(""),
         };
         let mut error_message = ModuleHostTableErrorMessage::empty();
         // SAFETY: `self` retains the node host; every pointer is live for the
@@ -63,27 +63,27 @@ impl ModuleHost {
         )?;
         // SAFETY: the host keeps a granted lease's text alive until it is
         // released, and it is copied out here before anything releases it.
-        let (endpoint_socket_path, tenant_stream_id) = unsafe {
+        let (endpoint_socket_path, tenant_project_id) = unsafe {
             (
                 granted_lease
                     .endpoint_socket_path
                     .as_str()
                     .map(PathBuf::from),
-                granted_lease.tenant_stream_id.as_str().map(str::to_string),
+                granted_lease.tenant_project_id.as_str().map(str::to_string),
             )
         };
         let mut lease = ModuleHostSharedNativeServiceLease {
             module_host: self.clone(),
             lease: granted_lease.lease,
             endpoint_socket_path: PathBuf::new(),
-            tenant_stream_id: String::new(),
+            tenant_project_id: String::new(),
         };
         let not_text = |_| ModuleHostError::VerbRefused {
             verb: "shared_native_service_lease_acquire",
             refusal: "the host granted a lease whose text is not UTF-8".to_string(),
         };
         lease.endpoint_socket_path = endpoint_socket_path.map_err(not_text)?;
-        lease.tenant_stream_id = tenant_stream_id.map_err(not_text)?;
+        lease.tenant_project_id = tenant_project_id.map_err(not_text)?;
         Ok(lease)
     }
 }
@@ -95,8 +95,8 @@ impl ModuleHostSharedNativeServiceLease {
     }
 
     /// The stream the lease was granted to.
-    pub fn tenant_stream_id(&self) -> &str {
-        &self.tenant_stream_id
+    pub fn tenant_project_id(&self) -> &str {
+        &self.tenant_project_id
     }
 
     /// Whether the service is running, starting again, or failed for good.

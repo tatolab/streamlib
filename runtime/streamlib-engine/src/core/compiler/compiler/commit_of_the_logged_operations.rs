@@ -63,7 +63,7 @@ impl Compiler {
     ) -> std::result::Result<WhatTheHeldCommitFound, ACommitFailed> {
         #[cfg(any(test, feature = "test-support"))]
         crate::core::runtime::graph_renders_and_commits_counted_for_a_test::count_a_commit_begun_of(
-            runtime_ctx.loaded_stream_identity(),
+            runtime_ctx.loaded_project_identity(),
         );
         let _one_commit_at_a_time = self.one_commit_at_a_time.lock();
         let held_since = match the_hold {

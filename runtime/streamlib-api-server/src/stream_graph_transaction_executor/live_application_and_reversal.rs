@@ -1,7 +1,9 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use super::placements_reconciled_in_the_batch::PlacementsReconciledInTheirBatches;
+use super::placements_reconciled_in_the_batch::{
+    PlacementsReconciledInTheirBatches, StagedGraphsAPlacementReads,
+};
 use super::*;
 use streamlib::sdk::runtime::{GraphEditBatch, HowFarARefusedBatchWasTakenBack};
 
@@ -48,22 +50,22 @@ impl StreamATransactionEdits {
     }
 }
 
-/// The batch of graph edits open on the stream `stream_id` of `streams`, to apply a graph edit
+/// The batch of graph edits open on the stream `project_id` of `streams`, to apply a graph edit
 /// through.
 pub(super) fn the_open_batch_of<'streams>(
     streams: &'streams BTreeMap<String, StreamATransactionEdits>,
-    stream_id: &str,
+    project_id: &str,
 ) -> Result<&'streams dyn GraphEditBatch, String> {
     match streams
-        .get(stream_id)
+        .get(project_id)
         .map(|stream| &stream.graph_edit_batch)
     {
         Some(GraphEditBatchState::Open(graph_edit_batch)) => Ok(graph_edit_batch.as_ref()),
         Some(_) => Err(format!(
-            "stream `{stream_id}` holds no batch of graph edits open to apply to"
+            "project `{project_id}` holds no batch of graph edits open to apply to"
         )),
         None => Err(format!(
-            "stream `{stream_id}` holds no batch of graph edits"
+            "project `{project_id}` holds no batch of graph edits"
         )),
     }
 }
@@ -105,8 +107,8 @@ impl StreamGraphTransactionExecutor<'_> {
         }
         let reversal = reversal_of(&project_repository, author)?;
         let project = project_repository.project_file().project;
-        let stream_id_of_each_stream_asset =
-            self.the_stream_id_of_each_loaded_stream_asset(project);
+        let project_id_of_each_stream_asset =
+            self.the_project_id_of_each_loaded_stream_asset(project);
         let staged_graph_of_each_stream_asset =
             the_stream_documents_with_the_reversal_applied(&project_repository, &reversal)?;
         let mut streams: BTreeMap<String, StreamATransactionEdits> = BTreeMap::new();
@@ -115,9 +117,9 @@ impl StreamGraphTransactionExecutor<'_> {
             BTreeSet::new();
         self.refuse_an_input_value_set_its_input_no_longer_takes(
             &project_repository,
-            &self.the_stream_id_running_each_comp_and_each_loaded_stream_asset(
+            &self.the_project_id_running_each_comp_and_each_loaded_stream_asset(
                 project,
-                &stream_id_of_each_stream_asset,
+                &project_id_of_each_stream_asset,
                 &project_repository,
             ),
             &reversal.operations,
@@ -129,22 +131,22 @@ impl StreamGraphTransactionExecutor<'_> {
             .iter()
             .filter_map(|operation| match operation {
                 ProjectOperation::StreamGraph(GraphOperationOnAComp { comp: stream, .. }) => {
-                    stream_id_of_each_stream_asset
+                    project_id_of_each_stream_asset
                         .get(stream)
-                        .map(|stream_id| (stream_id, *stream))
+                        .map(|project_id| (project_id, *stream))
                 }
                 _ => None,
             })
             .collect();
-        let mut stream_ids_a_batch_opens_on: Vec<String> = stream_assets_a_batch_opens_on
+        let mut project_ids_a_batch_opens_on: Vec<String> = stream_assets_a_batch_opens_on
             .keys()
-            .map(|stream_id| (*stream_id).clone())
+            .map(|project_id| (*project_id).clone())
             .collect();
         // Each loaded stream the reversal edits, whether its edits reach it one by one or through
         // its staged graph.
-        let stream_ids_named: Vec<String> = staged_graph_of_each_stream_asset
+        let project_ids_named: Vec<String> = staged_graph_of_each_stream_asset
             .keys()
-            .filter_map(|stream_asset| stream_id_of_each_stream_asset.get(stream_asset))
+            .filter_map(|stream_asset| project_id_of_each_stream_asset.get(stream_asset))
             .cloned()
             .collect();
         // A change the reversal makes as a whole file, an import's or a stream document's, is
@@ -163,17 +165,17 @@ impl StreamGraphTransactionExecutor<'_> {
                 self.the_loaded_streams_holding_a_stream_fragment_an_edit_reaches(
                     project_repository.project_directory(),
                 ),
-                &stream_ids_a_batch_opens_on,
+                &project_ids_a_batch_opens_on,
                 staged_graph_of_each_stream_asset.keys().copied(),
                 &project_repository,
             )
             .into_iter()
-            .map(|placement| (placement.stream_id.clone(), placement))
+            .map(|placement| (placement.project_id.clone(), placement))
             .collect();
-        stream_ids_a_batch_opens_on.extend(placements_not_named.keys().cloned());
-        stream_ids_a_batch_opens_on.sort();
-        for stream_id in &stream_ids_a_batch_opens_on {
-            if let Some(placement) = placements_not_named.remove(stream_id) {
+        project_ids_a_batch_opens_on.extend(placements_not_named.keys().cloned());
+        project_ids_a_batch_opens_on.sort();
+        for project_id in &project_ids_a_batch_opens_on {
+            if let Some(placement) = placements_not_named.remove(project_id) {
                 let staged_graph = match staged_graph_of_each_stream_asset
                     .get(&placement.stream_location.stream_asset)
                     .filter(|_| placement.stream_location.project == project)
@@ -188,7 +190,7 @@ impl StreamGraphTransactionExecutor<'_> {
                         .map_err(|refused| refused.refusal)?,
                 };
                 streams.insert(
-                    stream_id.clone(),
+                    project_id.clone(),
                     StreamATransactionEdits::new(
                         placement.stream_operations,
                         placement.stream_location,
@@ -197,16 +199,16 @@ impl StreamGraphTransactionExecutor<'_> {
                 );
                 continue;
             }
-            let stream_asset = stream_assets_a_batch_opens_on[stream_id];
+            let stream_asset = stream_assets_a_batch_opens_on[project_id];
             let stream_operations = self
                 .operations_on_the_loaded_streams
-                .runtime_operations_of_the_stream_a_call_names(stream_id)?;
+                .runtime_operations_of_the_stream_a_call_names(project_id)?;
             let staged_graph = match staged_graph_of_each_stream_asset.get(&stream_asset) {
                 Some(staged_graph) => staged_graph.clone(),
                 None => project_repository.stream_graph_document(stream_asset)?,
             };
             streams.insert(
-                stream_id.clone(),
+                project_id.clone(),
                 StreamATransactionEdits::new(
                     stream_operations,
                     ProjectLocation {
@@ -226,17 +228,17 @@ impl StreamGraphTransactionExecutor<'_> {
             else {
                 continue;
             };
-            let Some(stream_id) = stream_id_of_each_stream_asset.get(stream) else {
+            let Some(project_id) = project_id_of_each_stream_asset.get(stream) else {
                 continue;
             };
             if graph_operation.reaches_a_running_stream_only_through_its_staged_graph()
-                || streams_taking_their_edits_through_their_staged_graph.contains(stream_id)
+                || streams_taking_their_edits_through_their_staged_graph.contains(project_id)
             {
-                streams_taking_their_edits_through_their_staged_graph.insert(stream_id.clone());
+                streams_taking_their_edits_through_their_staged_graph.insert(project_id.clone());
                 continue;
             }
             let applied_to_the_running_stream = || {
-                let graph_edit_batch = the_open_batch_of(&streams, stream_id)?;
+                let graph_edit_batch = the_open_batch_of(&streams, project_id)?;
                 self.async_runtime
                     .block_on(
                         graph_edit_batch
@@ -245,7 +247,7 @@ impl StreamGraphTransactionExecutor<'_> {
                     .map_err(GraphRequestRefusal::from)
                     .map(|applied| {
                         (
-                            stream_id.clone(),
+                            project_id.clone(),
                             OneOperationAppliedLive::replacing_no_live_value(applied),
                         )
                     })
@@ -263,10 +265,12 @@ impl StreamGraphTransactionExecutor<'_> {
         let mut placements_reconciled = PlacementsReconciledInTheirBatches::default();
         if let Err(refused) = self.reconcile_each_placement_in_its_batch(
             &streams,
-            &stream_ids_named,
+            &project_ids_named,
             &streams_taking_their_edits_through_their_staged_graph,
-            &staged_graph_of_each_stream_asset,
-            &BTreeMap::new(),
+            StagedGraphsAPlacementReads {
+                staged_graph_of_each_stream_not_running: &staged_graph_of_each_stream_asset,
+                comps_the_running_project_holds_as_staged: &BTreeMap::new(),
+            },
             &project_repository,
             &mut placements_reconciled,
         ) {
@@ -347,7 +351,7 @@ impl StreamGraphTransactionExecutor<'_> {
     fn refuse_an_input_value_set_its_input_no_longer_takes(
         &self,
         project_repository: &ProjectRepository,
-        stream_id_of_each_stream_asset: &HashMap<Uuid, String>,
+        project_id_of_each_stream_asset: &HashMap<Uuid, String>,
         operations: &[ProjectOperation],
     ) -> Result<(), GraphRequestRefusal> {
         let mut node_as_the_operations_leave_it: HashMap<(Uuid, Uuid), StreamGraphDocumentNode> =
@@ -367,7 +371,7 @@ impl StreamGraphTransactionExecutor<'_> {
             else {
                 continue;
             };
-            let Some(stream_id) = stream_id_of_each_stream_asset.get(stream) else {
+            let Some(project_id) = project_id_of_each_stream_asset.get(stream) else {
                 continue;
             };
             let held = match node_as_the_operations_leave_it.remove(&(*stream, *node)) {
@@ -382,7 +386,7 @@ impl StreamGraphTransactionExecutor<'_> {
             };
             let stream_operations = self
                 .operations_on_the_loaded_streams
-                .runtime_operations_of_the_stream_a_call_names(stream_id)?;
+                .runtime_operations_of_the_stream_a_call_names(project_id)?;
             // A value an older runtime recorded, or saved, in a form its input's type held then
             // is checked in the form the stream applies it in now.
             let ports = stream_operations.the_ports_a_node_type_declares(&set_on.node_type);
@@ -432,8 +436,8 @@ impl StreamGraphTransactionExecutor<'_> {
     ) {
         let applied_live: Vec<(String, OneOperationAppliedLive)> = applied_live
             .into_iter()
-            .filter(|(stream_id, applied)| {
-                streams.get(stream_id).is_some_and(|stream| {
+            .filter(|(project_id, applied)| {
+                streams.get(project_id).is_some_and(|stream| {
                     !matches!(
                         stream.graph_edit_batch,
                         GraphEditBatchState::TakenBack(HowFarARefusedBatchWasTakenBack::Whole)
@@ -443,48 +447,48 @@ impl StreamGraphTransactionExecutor<'_> {
             .collect();
         let streams_to_reverse_in_a_batch_of_their_own: BTreeSet<String> = applied_live
             .iter()
-            .map(|(stream_id, _)| stream_id)
-            .filter(|stream_id| the_open_batch_of(streams, stream_id).is_err())
+            .map(|(project_id, _)| project_id)
+            .filter(|project_id| the_open_batch_of(streams, project_id).is_err())
             .cloned()
             .collect();
         let mut batch_reversing_each_stream: BTreeMap<String, Box<dyn GraphEditBatch>> =
             BTreeMap::new();
-        for stream_id in streams_to_reverse_in_a_batch_of_their_own {
-            let Some(stream) = streams.get(&stream_id) else {
+        for project_id in streams_to_reverse_in_a_batch_of_their_own {
+            let Some(stream) = streams.get(&project_id) else {
                 continue;
             };
             match Arc::clone(&stream.stream_operations).open_a_graph_edit_batch() {
                 Ok(batch) => {
-                    batch_reversing_each_stream.insert(stream_id, batch);
+                    batch_reversing_each_stream.insert(project_id, batch);
                 }
                 Err(not_opened) => tracing::error!(
-                    stream = %stream_id,
+                    stream = %project_id,
                     %not_opened,
                     "no batch of graph edits was opened to reverse a refused graph \
                      transaction; each part of it is reversed on its own"
                 ),
             }
         }
-        for (stream_id, applied) in applied_live.into_iter().rev() {
-            let Some(stream) = streams.get(&stream_id) else {
+        for (project_id, applied) in applied_live.into_iter().rev() {
+            let Some(stream) = streams.get(&project_id) else {
                 continue;
             };
-            let batch = the_open_batch_of(streams, &stream_id).ok().or_else(|| {
+            let batch = the_open_batch_of(streams, &project_id).ok().or_else(|| {
                 batch_reversing_each_stream
-                    .get(&stream_id)
+                    .get(&project_id)
                     .map(|batch| batch.as_ref())
             });
             self.reverse_one_operation_applied_live(
-                &stream_id,
+                &project_id,
                 stream.stream_operations.as_ref(),
                 batch,
                 &applied,
             );
         }
-        for (stream_id, batch) in batch_reversing_each_stream {
+        for (project_id, batch) in batch_reversing_each_stream {
             if let Err(refused) = batch.close() {
                 tracing::error!(
-                    stream = %stream_id,
+                    stream = %project_id,
                     refusal = %refused.refusal,
                     "could not reverse a refused graph transaction on its running stream"
                 );
@@ -497,7 +501,7 @@ impl StreamGraphTransactionExecutor<'_> {
     /// replaced, logging a step the stream refuses.
     pub(super) fn reverse_one_operation_applied_live(
         &self,
-        stream_id: &str,
+        project_id: &str,
         stream_operations: &dyn RuntimeOperations,
         batch: Option<&dyn GraphEditBatch>,
         applied: &OneOperationAppliedLive,
@@ -513,7 +517,7 @@ impl StreamGraphTransactionExecutor<'_> {
         };
         if let Err(not_reversed) = reversed {
             tracing::error!(
-                stream = %stream_id,
+                stream = %project_id,
                 %not_reversed,
                 "could not reverse part of a refused graph transaction on its running stream"
             );
@@ -524,7 +528,7 @@ impl StreamGraphTransactionExecutor<'_> {
                 stream_operations.set_input_values_live(std::slice::from_ref(live_value))
         {
             tracing::error!(
-                stream = %stream_id,
+                stream = %project_id,
                 node = %live_value.node,
                 input = live_value.input,
                 ?not_set_live_again,

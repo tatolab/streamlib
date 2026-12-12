@@ -643,7 +643,7 @@ fn listen_for_the_connects_of(
     ));
     PUBSUB
         .subscribe(
-            &topics::loaded_stream(stream.loaded_stream_identity()),
+            &topics::loaded_stream(stream.loaded_project_identity()),
             Arc::clone(&listener),
         )
         .unwrap();

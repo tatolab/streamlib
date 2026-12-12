@@ -213,7 +213,7 @@ def every_island_glow_reads_answered_or_a_function_node_raised(graph: dict[str, 
 
 
 def await_pictures_through_glow(
-    tatolabd: TatolabdUnderTest, local_api: LocalApiClient, stream_id: str
+    tatolabd: TatolabdUnderTest, local_api: LocalApiClient, project_id: str
 ) -> dict[str, Any]:
     """Poll the live graph until the shader node has written pictures into the node not yet
     typed and every island it reads has answered, or a function node raised; answer that
@@ -221,7 +221,7 @@ def await_pictures_through_glow(
     from the graph this answers."""
     deadline = time.monotonic() + PICTURES_WRITTEN_TIMEOUT_SECONDS
     while True:
-        graph = local_api.graph(project=stream_id)
+        graph = local_api.graph(project=project_id)
         if (
             pictures_glow_wrote(graph) >= PICTURES_SHOWING_THE_STREAM_PLAYS
             and every_island_glow_reads_answered_or_a_function_node_raised(graph)
@@ -245,11 +245,11 @@ def pictures_a_node_wrote_on(graph: dict[str, Any], node_id: str, output_name: s
 
 
 def color_bars_read_back_right(
-    local_api: LocalApiClient, project_directory: str, stream_id: str
+    local_api: LocalApiClient, project_directory: str, project_id: str
 ) -> list[dict[str, Any]]:
     """The records `ColorBarsCheck` logs once it has read every bar back the color written."""
     records = local_api.call_tool(
-        "logs", {"project_directory": project_directory, "project_id": stream_id, "count": 4096}
+        "logs", {"project_directory": project_directory, "project_id": project_id, "count": 4096}
     )["records"]
     return [
         record for record in records if COLOR_BARS_READ_BACK_RIGHT in record.get("message", "")
@@ -260,7 +260,7 @@ def assert_the_color_bars_connect_through_a_texture_format_convert(
     tatolabd: TatolabdUnderTest,
     local_api: LocalApiClient,
     project_directory: str,
-    stream_id: str,
+    project_id: str,
     graph: dict[str, Any],
 ) -> None:
     """`connect` links the `bgra8_unorm` bars into the check that takes only `rgba8_unorm`
@@ -269,7 +269,7 @@ def assert_the_color_bars_connect_through_a_texture_format_convert(
     connected = local_api.call_tool(
         "connect",
         {
-            "comp": local_api.the_comp_placed_alone(stream_id),
+            "comp": local_api.the_comp_placed_alone(project_id),
             "source": {"node": node_named(graph, "bars")["id"], "port": "bars"},
             "target": {"node": node_named(graph, "bars_check")["id"], "port": "bars"},
         },
@@ -281,7 +281,7 @@ def assert_the_color_bars_connect_through_a_texture_format_convert(
 
     deadline = time.monotonic() + PICTURES_WRITTEN_TIMEOUT_SECONDS
     while True:
-        graph_converting = local_api.graph(project=stream_id)
+        graph_converting = local_api.graph(project=project_id)
         converted = pictures_a_node_wrote_on(graph_converting, inserted["node"], "rgba_image")
         if converted >= PICTURES_SHOWING_THE_CONVERSION_RUNS:
             break
@@ -293,8 +293,8 @@ def assert_the_color_bars_connect_through_a_texture_format_convert(
             )
         time.sleep(POLL_INTERVAL_SECONDS)
     deadline = time.monotonic() + PICTURES_WRITTEN_TIMEOUT_SECONDS
-    while not color_bars_read_back_right(local_api, project_directory, stream_id):
-        graph_converting = local_api.graph(project=stream_id)
+    while not color_bars_read_back_right(local_api, project_directory, project_id):
+        graph_converting = local_api.graph(project=project_id)
         raising_because = (
             node_named(graph_converting, "bars_check")
             .get("components", {})
@@ -308,7 +308,7 @@ def assert_the_color_bars_connect_through_a_texture_format_convert(
                 f"{tatolabd.recent_stderr()}"
             )
         time.sleep(POLL_INTERVAL_SECONDS)
-    graph_checked = local_api.graph(project=stream_id)
+    graph_checked = local_api.graph(project=project_id)
     for node_name in ("bars", "bars_check"):
         raising_because = (
             node_named(graph_checked, node_name).get("components", {}).get(
@@ -318,7 +318,7 @@ def assert_the_color_bars_connect_through_a_texture_format_convert(
         assert raising_because is None, (node_name, raising_because)
 
     local_api.call_tool("undo", {"project_directory": project_directory})
-    graph_undone = local_api.graph(project=stream_id)
+    graph_undone = local_api.graph(project=project_id)
     assert inserted["node"] not in {node["id"] for node in graph_undone["nodes"]}, graph_undone
     assert not [
         link
@@ -328,7 +328,7 @@ def assert_the_color_bars_connect_through_a_texture_format_convert(
 
 
 def assert_a_link_only_sweep_position_bridges_is_refused_naming_it(
-    local_api: LocalApiClient, stream_id: str, graph: dict[str, Any]
+    local_api: LocalApiClient, project_id: str, graph: dict[str, Any]
 ) -> None:
     """`check_link` refuses a link from `SweepAt`'s `Sweep` into `Warmth`'s Float `base` with
     `link_needs_a_module_conversion`, naming the sample's `SweepPosition`, and suggests the
@@ -338,7 +338,7 @@ def assert_a_link_only_sweep_position_bridges_is_refused_naming_it(
     checked = local_api.call_tool(
         "check_link",
         {
-            "comp": local_api.the_comp_placed_alone(stream_id),
+            "comp": local_api.the_comp_placed_alone(project_id),
             "source": {"node": sweep, "port": "result"},
             "target": {"node": warmth, "port": "base"},
         },
@@ -356,7 +356,7 @@ def assert_a_link_only_sweep_position_bridges_is_refused_naming_it(
 
 
 def retype_to_a_string(
-    local_api: LocalApiClient, stream_id: str, graph: dict[str, Any], node_name: str
+    local_api: LocalApiClient, project_id: str, graph: dict[str, Any], node_name: str
 ) -> dict[str, Any]:
     """What one `transact` choosing a String on the Graph Input `node_name` answers of its
     saved value."""
@@ -366,7 +366,7 @@ def retype_to_a_string(
             "operations": [
                 {
                     "operation": "set_node_input_value",
-                    "comp": local_api.the_comp_placed_alone(stream_id),
+                    "comp": local_api.the_comp_placed_alone(project_id),
                     "node": node_named(graph, node_name)["id"],
                     "input": "pin_type",
                     "value": {"type": "string"},
@@ -379,7 +379,7 @@ def retype_to_a_string(
 
 
 def assert_a_retype_casts_through_the_samples_own_conversion_or_says_why_not(
-    local_api: LocalApiClient, project_directory: str, stream_id: str, graph: dict[str, Any]
+    local_api: LocalApiClient, project_directory: str, project_id: str, graph: dict[str, Any]
 ) -> None:
     """`level_saved`, saving 0.1, retyped to a String saves `10%`, the cast of the sample's
     `LevelAsPercent`, whose body the stream's interpreter runs once; `accent_saved` retyped to
@@ -388,7 +388,7 @@ def assert_a_retype_casts_through_the_samples_own_conversion_or_says_why_not(
 
     Mental-revert: with no cast provided for a module's function node conversion, the Float's
     0.1 gives way to the String's default, naming `LevelAsPercent`."""
-    cast = retype_to_a_string(local_api, stream_id, graph, "level_saved")
+    cast = retype_to_a_string(local_api, project_id, graph, "level_saved")
     assert (cast["value_before"], cast.get("value"), cast.get("cast_by")) == (
         0.1,
         "10%",
@@ -396,7 +396,7 @@ def assert_a_retype_casts_through_the_samples_own_conversion_or_says_why_not(
     ), cast
     local_api.call_tool("undo", {"project_directory": project_directory})
 
-    not_cast = retype_to_a_string(local_api, stream_id, graph, "accent_saved")
+    not_cast = retype_to_a_string(local_api, project_id, graph, "accent_saved")
     assert "value" not in not_cast, not_cast
     assert not_cast.get("conversions_that_fit") == [
         "nodes.accent_at_the_moment:AccentAtTheMoment"
@@ -404,18 +404,18 @@ def assert_a_retype_casts_through_the_samples_own_conversion_or_says_why_not(
     assert "takes the stream's time as `now`" in not_cast.get("default_because", ""), not_cast
     local_api.call_tool("undo", {"project_directory": project_directory})
 
-    graph_undone = local_api.graph(project=stream_id)
+    graph_undone = local_api.graph(project=project_id)
     for node_name, value in (("level_saved", 0.1), ("accent_saved", True)):
         assert input_port_named(node_named(graph_undone, node_name), "value")["value"] == value, (
             node_named(graph_undone, node_name)
         )
 
 
-def assert_the_open_runs(opened: "dict[str, Any]", stream_id: str) -> None:
-    """The open `opened` ended done with `stream_id` running, as an open runs its project."""
+def assert_the_open_runs(opened: "dict[str, Any]", project_id: str) -> None:
+    """The open `opened` ended done with `project_id` running, as an open runs its project."""
     assert opened["state"] == "done", json.dumps(opened)
     assert {stream["project_id"]: stream["state"] for stream in opened["projects"]} == {
-        stream_id: "running"
+        project_id: "running"
     }, opened
 
 
@@ -458,12 +458,12 @@ def test_the_sample_declaring_each_kind_of_pin_opens_plays_saves_and_reopens(
         {"project_directory": str(tmp_path / "pins"), "sample": SAMPLE_NAME},
     )
     project_directory = created["project_directory"]
-    stream_id = created["project_id"]
+    project_id = created["project_id"]
     opened = local_api.project_action_once_ended(
         created["action"], timeout=PROJECT_LOAD_TIMEOUT_SECONDS
     )
-    assert_the_open_runs(opened, stream_id)
-    graph = await_pictures_through_glow(tatolabd, local_api, stream_id)
+    assert_the_open_runs(opened, project_id)
+    graph = await_pictures_through_glow(tatolabd, local_api, project_id)
     assert {
         node_name: {
             port: pin_type
@@ -491,12 +491,12 @@ def test_the_sample_declaring_each_kind_of_pin_opens_plays_saves_and_reopens(
         pin["name"]: pin.get("annotations", {}).get("control") for pin in caption["inputs"]
     } == CONTROL_NAMED_BY_EACH_CAPTION_INPUT, caption
     assert_the_stream_runs_cleanly_through_its_links(graph)
-    assert_a_link_only_sweep_position_bridges_is_refused_naming_it(local_api, stream_id, graph)
+    assert_a_link_only_sweep_position_bridges_is_refused_naming_it(local_api, project_id, graph)
     assert_the_color_bars_connect_through_a_texture_format_convert(
-        tatolabd, local_api, project_directory, stream_id, graph
+        tatolabd, local_api, project_directory, project_id, graph
     )
     assert_a_retype_casts_through_the_samples_own_conversion_or_says_why_not(
-        local_api, project_directory, stream_id, graph
+        local_api, project_directory, project_id, graph
     )
     beats_per_minute = input_port_named(node_named(graph, "beat"), "beats_per_minute")
     assert beats_per_minute.get("value_comes_from") == "saved", beats_per_minute
@@ -509,7 +509,7 @@ def test_the_sample_declaring_each_kind_of_pin_opens_plays_saves_and_reopens(
         local_api.call_tool(
             "set_node_input_value",
             {
-                "comp": local_api.the_comp_placed_alone(stream_id),
+                "comp": local_api.the_comp_placed_alone(project_id),
                 "node": node_named(graph, node_name)["id"],
                 "input": input_name,
                 "value": value,
@@ -526,8 +526,8 @@ def test_the_sample_declaring_each_kind_of_pin_opens_plays_saves_and_reopens(
     reopened = local_api.project_action_once_ended(
         queued_open["action"], timeout=PROJECT_LOAD_TIMEOUT_SECONDS
     )
-    assert_the_open_runs(reopened, stream_id)
-    graph_after_the_reopen = await_pictures_through_glow(tatolabd, local_api, stream_id)
+    assert_the_open_runs(reopened, project_id)
+    graph_after_the_reopen = await_pictures_through_glow(tatolabd, local_api, project_id)
     assert_the_stream_runs_cleanly_through_its_links(graph_after_the_reopen)
     for (node_name, input_name), value in SAVED_VALUE_BY_NODE_AND_INPUT.items():
         assert (

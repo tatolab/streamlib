@@ -14,7 +14,7 @@
 mod common;
 
 use common::{
-    SpawnedTatolabd, TatolabTestMachineRoot, TemporaryRuntimeUnit, a_stream_graph_crashing_while,
+    SpawnedTatolabd, TatolabTestMachineRoot, TemporaryRuntimeUnit, a_comp_graph_crashing_while,
     a_stream_record, an_executable_standing_in_for_the_interpreter, call_a_tool_over_the_local_api,
     expect_the_runtime_to_crash_on_segv, the_project_action_once_ended,
     the_reloads_queued_at_the_start,
@@ -29,16 +29,16 @@ fn a_stream_crashing_the_runtime_twice_is_failed_named_with_its_reason_and_a_run
     std::fs::write(&crash_trigger, "").unwrap();
     let crasher = a_stream_record(
         "crasher",
-        a_stream_graph_crashing_while("crasher", &crash_trigger),
+        a_comp_graph_crashing_while(&crash_trigger),
         &machine_root.project_directory(),
         &an_executable_standing_in_for_the_interpreter(),
         false,
     );
     machine_root.stream_records().write(&crasher).unwrap();
-    let crasher_stream_id = crasher.stream_id;
+    let crasher_project_id = crasher.project_id;
     let the_crashers_record = || {
         machine_root
-            .current_stream_record_of(&crasher_stream_id)
+            .current_stream_record_of(&crasher_project_id)
             .expect("the crasher's record stays")
     };
     let run_in_progress_record = machine_root.runtime_run_in_progress_record_path();
@@ -48,7 +48,7 @@ fn a_stream_crashing_the_runtime_twice_is_failed_named_with_its_reason_and_a_run
     );
     assert_eq!(
         std::fs::read_to_string(&run_in_progress_record).unwrap(),
-        format!("{crasher_stream_id}\tSIGSEGV\n"),
+        format!("{crasher_project_id}\tSIGSEGV\n"),
         "the crash was not pinned on the id of the stream that was loading"
     );
     expect_the_runtime_to_crash_on_segv(
@@ -73,7 +73,7 @@ fn a_stream_crashing_the_runtime_twice_is_failed_named_with_its_reason_and_a_run
     let after_two_crashes_and_the_start_that_failed_it = the_crashers_record();
     assert_eq!(
         listed["projects"][0]["project_id"],
-        crasher_stream_id.as_str(),
+        crasher_project_id.as_str(),
         "{listed}"
     );
     assert_eq!(listed["projects"][0]["state"], "failed", "{listed}");
@@ -89,7 +89,7 @@ fn a_stream_crashing_the_runtime_twice_is_failed_named_with_its_reason_and_a_run
     let standard_error = runtime.standard_error();
     assert!(
         standard_error.contains(&format!(
-            "the stream `{crasher_stream_id}` is failed, so it is re-loaded held from its document"
+            "the project `{crasher_project_id}` is failed, so it is re-loaded held from its document"
         )),
         "{standard_error}"
     );
@@ -129,7 +129,7 @@ fn a_stream_crashing_the_runtime_twice_is_failed_named_with_its_reason_and_a_run
         .expect("the retry names the project it ran");
     let standard_error = runtime.standard_error();
     assert!(
-        standard_error.contains(&format!("the stream `{retried_project_id}` failed: "))
+        standard_error.contains(&format!("the project `{retried_project_id}` failed: "))
             && standard_error.contains("the engine could not give the stream its GPU context"),
         "the retry did not load the stream past its crash to the GPU this runtime was left \
          without:\n{standard_error}"
@@ -167,7 +167,7 @@ fn a_recorded_stream_whose_venv_was_deleted_comes_back_failed_naming_the_venv() 
         .stream_records()
         .write(&a_stream_record(
             "orphan",
-            common::a_native_only_stream_graph("orphan"),
+            common::a_native_comp_graph(),
             &machine_root.project_directory(),
             &deleted_interpreter,
             false,

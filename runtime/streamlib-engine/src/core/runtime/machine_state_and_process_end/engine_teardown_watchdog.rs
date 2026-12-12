@@ -52,13 +52,13 @@ pub fn note_what_the_engine_teardown_is_waiting_on(what: impl Into<String>) {
 }
 
 /// Count `abandoned_thread_count` threads `whose` teardown abandoned for the
-/// stream `stream_id` into the process-wide total, ending the runtime with
+/// stream `project_id` into the process-wide total, ending the runtime with
 /// status 124 once it passes the engine's bound — a crash pinned on every
 /// stream a thread was abandoned for.
 pub(crate) fn count_threads_abandoned_in_this_process(
     abandoned_thread_count: usize,
     whose: &str,
-    stream_id: &str,
+    project_id: &str,
 ) {
     if abandoned_thread_count == 0 {
         return;
@@ -67,9 +67,9 @@ pub(crate) fn count_threads_abandoned_in_this_process(
         let mut streams_whose_threads_were_abandoned = STREAMS_WHOSE_THREADS_WERE_ABANDONED.lock();
         if !streams_whose_threads_were_abandoned
             .iter()
-            .any(|abandoned_for| abandoned_for == stream_id)
+            .any(|abandoned_for| abandoned_for == project_id)
         {
-            streams_whose_threads_were_abandoned.push(stream_id.to_string());
+            streams_whose_threads_were_abandoned.push(project_id.to_string());
         }
     }
     let abandoned_so_far = THREADS_ABANDONED_IN_THIS_PROCESS
@@ -173,10 +173,10 @@ pub(crate) struct ArmedTeardownWatchdogOfOneStream {
 }
 
 impl ArmedTeardownWatchdogOfOneStream {
-    /// Arm `stream_id`'s watchdog for `budget`; on expiry it hands
+    /// Arm `project_id`'s watchdog for `budget`; on expiry it hands
     /// `abandon_the_stream` what the stream's teardown was still waiting on.
     pub(crate) fn arm(
-        stream_id: &str,
+        project_id: &str,
         budget: Duration,
         teardown_progress_note: TeardownProgressNoteOfOneStream,
         abandon_the_stream: impl FnOnce(String) + Send + 'static,
@@ -184,7 +184,7 @@ impl ArmedTeardownWatchdogOfOneStream {
         teardown_progress_note.note_what_the_teardown_is_waiting_on("nothing it has noted yet");
         Self {
             _disarmed_when_dropped: spawn_a_watchdog_thread(
-                &format!("stream-watchdog-{stream_id}"),
+                &format!("stream-watchdog-{project_id}"),
                 budget,
                 move || {
                     abandon_the_stream(
@@ -419,12 +419,12 @@ mod tests {
             ));
             count_threads_abandoned_in_this_process(
                 THREADS_ABANDONED_IN_ONE_PROCESS_BEFORE_THE_RUNTIME_ENDS,
-                "the stream `at-the-bound`",
+                "the project `at-the-bound`",
                 "at-the-bound",
             );
             count_threads_abandoned_in_this_process(
                 1,
-                "the stream `past-the-bound`",
+                "the project `past-the-bound`",
                 "past-the-bound",
             );
             std::thread::sleep(Duration::from_secs(30));
@@ -448,11 +448,11 @@ mod tests {
             child.status,
         );
         assert!(
-            stderr.contains("the stream `past-the-bound`"),
+            stderr.contains("the project `past-the-bound`"),
             "the end did not name whose abandoned thread crossed the bound:\n{stderr}"
         );
         assert!(
-            !stderr.contains("the stream `at-the-bound`"),
+            !stderr.contains("the project `at-the-bound`"),
             "the process ended at the bound rather than past it:\n{stderr}"
         );
         let helper_process_group: libc::pid_t = std::fs::read_to_string(&record_path)

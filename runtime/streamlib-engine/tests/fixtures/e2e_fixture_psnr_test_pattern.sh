@@ -197,11 +197,11 @@ run_the_fixture_project() {
         tail -30 "$LOG_FILE" >&2
         exit 1
     fi
-    echo "[test-pattern-color] Running:           $FIXTURE_PROJECT_STREAM_ID"
+    echo "[test-pattern-color] Running:           $FIXTURE_PROJECT_ID"
 }
 run_the_fixture_project "$SENDER_PROJECT_DIR" "$SENDER_RUN_LOG_FILE"
 run_the_fixture_project "$RECEIVER_PROJECT_DIR" "$RECEIVER_RUN_LOG_FILE"
-RECEIVER_STREAM_ID="$FIXTURE_PROJECT_STREAM_ID"
+RECEIVER_PROJECT_ID="$FIXTURE_PROJECT_ID"
 
 echo "[test-pattern-color] Reading:           $SENDER_ENCODED_TRACK of $SENDER_BROADCAST"
 
@@ -226,7 +226,7 @@ fi
 RECEIVER_DECODED_FRAMES=0
 for _ in $(seq 1 60); do
     RECEIVER_DECODED_FRAMES="$(written_messages_of_the_output_port \
-        "$RECEIVER_STREAM_ID" decoder video)" || RECEIVER_DECODED_FRAMES=0
+        "$RECEIVER_PROJECT_ID" decoder video)" || RECEIVER_DECODED_FRAMES=0
     [ "$RECEIVER_DECODED_FRAMES" -ge "$DECODED_FRAMES_FLOOR" ] && break
     sleep 0.5
 done

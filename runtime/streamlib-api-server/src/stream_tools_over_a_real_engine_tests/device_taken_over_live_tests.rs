@@ -35,16 +35,16 @@ fn a_project_whose_main_stream_holds_the_stub_device_as_a_computed_value()
 }
 
 async fn wait_until_the_device_of(
-    stream_id: &str,
+    project_id: &str,
     counted: fn(&StubExclusiveDevice) -> usize,
     reaches: usize,
 ) {
     let deadline = std::time::Instant::now() + OPENED_WITHIN;
-    while the_device_held_in(stream_id, |held| counted(held.device())) < reaches {
+    while the_device_held_in(project_id, |held| counted(held.device())) < reaches {
         assert!(
             std::time::Instant::now() < deadline,
             "the device's count reaches {reaches} within {OPENED_WITHIN:?}: {:?}",
-            the_device_held_in(stream_id, |held| held.device().events())
+            the_device_held_in(project_id, |held| held.device().events())
         );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
@@ -57,10 +57,10 @@ async fn wait_until_the_device_of(
 async fn a_device_opened_again_by_an_input_set_while_playing_closes_the_one_it_replaces_first() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_stream_holds_the_stub_device_as_a_computed_value();
-    let (stream_id, _served) = engine
+    let (project_id, _served) = engine
         .the_stream_main_of_the_project_started_and_served(&project)
         .await;
-    wait_until_the_device_of(&stream_id, StubExclusiveDevice::opens, 1).await;
+    wait_until_the_device_of(&project_id, StubExclusiveDevice::opens, 1).await;
 
     engine
         .the_answer_or_the_refusal_of(
@@ -73,9 +73,9 @@ async fn a_device_opened_again_by_an_input_set_while_playing_closes_the_one_it_r
         )
         .await
         .expect("the width is set");
-    wait_until_the_device_of(&stream_id, StubExclusiveDevice::releases, 1).await;
+    wait_until_the_device_of(&project_id, StubExclusiveDevice::releases, 1).await;
 
-    let (bodies_run, events) = the_device_held_in(&stream_id, |held| {
+    let (bodies_run, events) = the_device_held_in(&project_id, |held| {
         (held.bodies_run(), held.device().events())
     });
     assert_eq!(bodies_run, 1, "the node's body ran once");
@@ -89,11 +89,11 @@ async fn a_device_opened_again_by_an_input_set_while_playing_closes_the_one_it_r
         ],
         "the device opened at 640 closes before the one at 1280 opens, and its value is dropped"
     );
-    let listing = the_listing_of(&engine.operations_on_the_loaded_streams(), &stream_id).await;
+    let listing = the_listing_of(&engine.operations_on_the_loaded_streams(), &project_id).await;
     assert_eq!(listing["state"], "running", "{listing}");
     assert_eq!(listing["condition"]["health"], "healthy", "{listing}");
     assert_the_graph_document_equals_the_running_graph(
         &project.the_graph_document_of("main"),
-        &engine.the_live_graph_of(&stream_id),
+        &engine.the_live_graph_of(&project_id),
     );
 }

@@ -36,7 +36,7 @@ from node_interpreter_lend_streams import interpreter_reporting_source_into_coun
 from runtime_unit_under_test import SUITE_VENV_INTERPRETER, SUITE_VENV_PREFIX, RuntimeUnitUnderTest
 from stream_runs_on_tatolabd import (
     TatolabRunOfAProject,
-    stream_id_of_the_stream_in,
+    project_id_of_the_stream_in,
     write_a_graph_document,
     write_the_project_file_unless_there,
 )
@@ -311,7 +311,7 @@ def test_a_relative_dir_names_the_project_from_the_callers_directory(
     )
 
     assert loaded_with(load_outcome) == 1
-    assert load_outcome.loaded_stream_id == stream_id_of_the_stream_in(
+    assert load_outcome.loaded_project_id == project_id_of_the_stream_in(
         project_directory, "relatively_loaded"
     )
 

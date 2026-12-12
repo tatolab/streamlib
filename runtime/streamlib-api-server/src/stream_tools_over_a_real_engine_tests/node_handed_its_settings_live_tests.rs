@@ -29,8 +29,8 @@ fn the_stream_main_running_a_node_reading_its_settings_at_setup(
         ],
         "links": [],
     }));
-    let stream_id = engine.a_stream_started_from_its_graph_document(&project, "main");
-    (project, stream_id)
+    let project_id = engine.a_stream_started_from_its_graph_document(&project, "main");
+    (project, project_id)
 }
 
 fn blur() -> Uuid {
@@ -57,7 +57,7 @@ fn set_on_the_blur(stream_asset: Uuid, input: &str, value: Value) -> Value {
 )]
 async fn a_transaction_setting_three_settings_hands_them_to_their_running_node_with_no_setup() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
-    let (project, stream_id) =
+    let (project, project_id) =
         the_stream_main_running_a_node_reading_its_settings_at_setup(&engine);
     let stream_asset = project.stream_asset_of("main");
 
@@ -79,7 +79,7 @@ async fn a_transaction_setting_three_settings_hands_them_to_their_running_node_w
         the_values_last_handed_to(blur()).map(Value::Object),
         Some(json!({ "kernel_size": 5, "width": 1280, "height": 720 }))
     );
-    let blur_as_running = the_node_named(&engine.the_live_graph_of(&stream_id), "blur");
+    let blur_as_running = the_node_named(&engine.the_live_graph_of(&project_id), "blur");
     assert_eq!(
         blur_as_running["components"]["state"], "Running",
         "{blur_as_running}"
@@ -117,7 +117,7 @@ fn a_retype_refused_after_a_set_answers_and_hands_the_node_back_its_value() {
         ],
         "links": [],
     }));
-    let stream_id = engine.a_stream_started_from_its_graph_document(&project, "main");
+    let project_id = engine.a_stream_started_from_its_graph_document(&project, "main");
     let stream_asset = project.stream_asset_of("main");
     let answered_within_a_minute = |operations: Value| {
         engine.the_answer_or_the_refusal_within(
@@ -142,7 +142,7 @@ fn a_retype_refused_after_a_set_answers_and_hands_the_node_back_its_value() {
         "`blur` is handed back the kernel size it had"
     );
     assert_eq!(the_settings_each_setup_read(blur()).len(), 1);
-    let live = engine.the_live_graph_of(&stream_id);
+    let live = engine.the_live_graph_of(&project_id);
     assert_eq!(
         the_node_named(&live, "blur")["components"]["state"],
         "Running"

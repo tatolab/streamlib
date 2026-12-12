@@ -24,7 +24,7 @@ use crate::core::runtime::{OpenProjectListingState, ProjectLocation, StreamEnvir
 use crate::core::{Error, Result};
 
 /// The schema version of a stream record this runtime writes and reads.
-pub const STREAM_RECORD_SCHEMA_VERSION: u32 = 9;
+pub const STREAM_RECORD_SCHEMA_VERSION: u32 = 10;
 
 /// Fields a record of this schema may carry from an earlier runtime, which held a stream paused
 /// or stopped: each is removed before the record is checked against its fields, so the record
@@ -120,7 +120,7 @@ pub struct StreamRecord {
     /// [`STREAM_RECORD_SCHEMA_VERSION`] for a record this runtime wrote.
     pub schema_version: u32,
     /// The stream id it was first recorded under, which its file is named after.
-    pub stream_id: String,
+    pub project_id: String,
     /// Its project and stream asset, and where the project sat at its last load.
     pub location: ProjectLocation,
     /// The project's venv interpreter, as it was spelled at the load.
@@ -170,16 +170,16 @@ pub enum PendingProjectActionKind {
 }
 
 impl StreamRecord {
-    /// A record of the stream at `location` under `stream_id`, running from
+    /// A record of the stream at `location` under `project_id`, running from
     /// `stream_environment`, neither closed nor failed, and implicated in no crash.
     pub fn of_a_running_stream(
-        stream_id: String,
+        project_id: String,
         location: ProjectLocation,
         stream_environment: &StreamEnvironment,
     ) -> Self {
         Self {
             schema_version: STREAM_RECORD_SCHEMA_VERSION,
-            stream_id,
+            project_id,
             location,
             interpreter: stream_environment.interpreter.clone(),
             closed: false,
@@ -381,7 +381,7 @@ impl StreamRecord {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StreamRecordOfAnEarlierRuntime {
     /// The record's file name without its extension, which names it.
-    pub stream_id: String,
+    pub project_id: String,
     /// The schema version it was written under.
     pub schema_version: u64,
     /// The project directory it records, when it records one.
@@ -403,7 +403,7 @@ impl StreamRecordOfAnEarlierRuntime {
         format!(
             "an earlier runtime recorded it, under record schema {}, and this runtime does not \
              load it; {run_it_again}, and `tatolab rm {}` forgets this record",
-            self.schema_version, self.stream_id
+            self.schema_version, self.project_id
         )
     }
 }
@@ -419,10 +419,10 @@ pub enum StreamRecordAsRead {
 
 impl StreamRecordAsRead {
     /// The id the record is keyed by.
-    pub fn stream_id(&self) -> &str {
+    pub fn project_id(&self) -> &str {
         match self {
-            Self::Current(record) => &record.stream_id,
-            Self::RecordedByAnEarlierRuntime(earlier) => &earlier.stream_id,
+            Self::Current(record) => &record.project_id,
+            Self::RecordedByAnEarlierRuntime(earlier) => &earlier.project_id,
         }
     }
 }
@@ -486,28 +486,28 @@ impl StreamRecordsInTheStateDirectory {
         &self.streams_directory
     }
 
-    /// The file the record of `stream_id` sits at, `<stream id>.json`; `None`
-    /// when `stream_id` is not in the cast form every id takes, so it names
+    /// The file the record of `project_id` sits at, `<stream id>.json`; `None`
+    /// when `project_id` is not in the cast form every id takes, so it names
     /// no record.
-    pub fn record_path_of(&self, stream_id: &str) -> Option<PathBuf> {
-        is_in_exposed_name_cast_form(stream_id).then(|| {
+    pub fn record_path_of(&self, project_id: &str) -> Option<PathBuf> {
+        is_in_exposed_name_cast_form(project_id).then(|| {
             self.streams_directory
-                .join(format!("{stream_id}.{STREAM_RECORD_FILE_EXTENSION}"))
+                .join(format!("{project_id}.{STREAM_RECORD_FILE_EXTENSION}"))
         })
     }
 
-    /// Change the record of `stream_id` with `edit`, read and written under
+    /// Change the record of `project_id` with `edit`, read and written under
     /// one lock so no other change is lost: `edit` is handed the record — `None`
     /// when there is none, or an earlier runtime wrote it — and what it leaves
     /// is written whole, or the record forgotten when it leaves `None`. A
     /// record that cannot be read is refused naming its path.
     pub fn update<EditAnswer>(
         &self,
-        stream_id: &str,
+        project_id: &str,
         edit: impl FnOnce(&mut Option<StreamRecord>) -> EditAnswer,
     ) -> Result<EditAnswer> {
         let _one_record_change_at_a_time = self.one_record_change_at_a_time.lock();
-        let read = self.read(stream_id)?;
+        let read = self.read(project_id)?;
         let a_record_was_there = read.is_some();
         let mut record = match read {
             Some(StreamRecordAsRead::Current(record)) => Some(record),
@@ -519,21 +519,21 @@ impl StreamRecordsInTheStateDirectory {
             Some(record) if Some(&record) != before.as_ref() => self.write_whole(&record)?,
             Some(_) => {}
             None if a_record_was_there && before.is_some() => {
-                self.remove_the_record_file(stream_id)?;
+                self.remove_the_record_file(project_id)?;
             }
             None => {}
         }
         Ok(answer)
     }
 
-    /// Change the record of `stream_id` with `edit` when there is one, and
+    /// Change the record of `project_id` with `edit` when there is one, and
     /// answer it as written; `None` when there is none.
     pub fn change_the_record(
         &self,
-        stream_id: &str,
+        project_id: &str,
         edit: impl FnOnce(&mut StreamRecord),
     ) -> Result<Option<StreamRecord>> {
-        self.update(stream_id, |record| {
+        self.update(project_id, |record| {
             record.as_mut().map(|record| {
                 edit(record);
                 record.clone()
@@ -545,8 +545,8 @@ impl StreamRecordsInTheStateDirectory {
     /// name, rulings and pending actions — kept from the record on disk, and
     /// answer it as written.
     pub fn write_the_record_a_load_made(&self, mut record: StreamRecord) -> Result<StreamRecord> {
-        let stream_id = record.stream_id.clone();
-        self.update(&stream_id, |current| {
+        let project_id = record.project_id.clone();
+        self.update(&project_id, |current| {
             if let Some(current) = current.as_ref() {
                 record.keep_the_attributes_of(current);
             }
@@ -565,15 +565,15 @@ impl StreamRecordsInTheStateDirectory {
     fn write_whole(&self, record: &StreamRecord) -> Result<()> {
         let refuse = |what_failed: String| {
             Error::Runtime(format!(
-                "the record of the stream `{}` was not written to {}: {what_failed}",
-                record.stream_id,
+                "the record of the project `{}` was not written to {}: {what_failed}",
+                record.project_id,
                 self.streams_directory.display()
             ))
         };
-        let record_path = self.record_path_of(&record.stream_id).ok_or_else(|| {
+        let record_path = self.record_path_of(&record.project_id).ok_or_else(|| {
             refuse(format!(
                 "`{}` is not a stream id, so it names no record file",
-                record.stream_id
+                record.project_id
             ))
         })?;
         let mut record_json = serde_json::to_vec_pretty(record)
@@ -585,13 +585,13 @@ impl StreamRecordsInTheStateDirectory {
         Ok(())
     }
 
-    /// The record of `stream_id`, `None` when there is none; a record that
+    /// The record of `project_id`, `None` when there is none; a record that
     /// cannot be read is refused naming its path.
     pub fn read(
         &self,
-        stream_id: &str,
+        project_id: &str,
     ) -> std::result::Result<Option<StreamRecordAsRead>, StreamRecordReadFailure> {
-        let Some(record_path) = self.record_path_of(stream_id) else {
+        let Some(record_path) = self.record_path_of(project_id) else {
             return Ok(None);
         };
         match std::fs::read(&record_path) {
@@ -636,15 +636,15 @@ impl StreamRecordsInTheStateDirectory {
             .collect()
     }
 
-    /// Remove the record of `stream_id` — one an earlier runtime wrote
+    /// Remove the record of `project_id` — one an earlier runtime wrote
     /// included — under the record lock; `false` when there was none.
-    pub fn remove(&self, stream_id: &str) -> Result<bool> {
+    pub fn remove(&self, project_id: &str) -> Result<bool> {
         let _one_record_change_at_a_time = self.one_record_change_at_a_time.lock();
-        self.remove_the_record_file(stream_id)
+        self.remove_the_record_file(project_id)
     }
 
-    fn remove_the_record_file(&self, stream_id: &str) -> Result<bool> {
-        let Some(record_path) = self.record_path_of(stream_id) else {
+    fn remove_the_record_file(&self, project_id: &str) -> Result<bool> {
+        let Some(record_path) = self.record_path_of(project_id) else {
             return Ok(false);
         };
         match std::fs::remove_file(&record_path) {
@@ -730,7 +730,7 @@ fn read_a_stream_record(
         Some(earlier_version) if earlier_version < current_version => {
             return Ok(StreamRecordAsRead::RecordedByAnEarlierRuntime(
                 StreamRecordOfAnEarlierRuntime {
-                    stream_id: record_file_stem,
+                    project_id: record_file_stem,
                     schema_version: earlier_version,
                     project_directory: record_document
                         .pointer("/location/project_directory")
@@ -758,11 +758,11 @@ fn read_a_stream_record(
     let mut record = StreamRecord::deserialize(&record_document)
         .map_err(|not_a_record| failure(format!("it is not a stream record: {not_a_record}")))?;
     record.schema_version = STREAM_RECORD_SCHEMA_VERSION;
-    let recorded_stream_id = &record.stream_id;
-    if *recorded_stream_id != record_file_stem {
+    let recorded_project_id = &record.project_id;
+    if *recorded_project_id != record_file_stem {
         return Err(failure(format!(
-            "it records the stream `{recorded_stream_id}`, whose record is \
-             `{recorded_stream_id}.{STREAM_RECORD_FILE_EXTENSION}` and not this file, so no \
+            "it records the project `{recorded_project_id}`, whose record is \
+             `{recorded_project_id}.{STREAM_RECORD_FILE_EXTENSION}` and not this file, so no \
              project action on `{record_file_stem}` reaches it; rename it or remove it"
         )));
     }

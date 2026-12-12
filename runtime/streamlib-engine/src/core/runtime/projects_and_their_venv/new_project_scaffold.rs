@@ -99,8 +99,8 @@ impl NewProjectScaffold {
     }
 
     /// The id the project it writes is first recorded under.
-    pub(crate) fn stream_id_in(&self, project_directory: &Path) -> String {
-        self.stream_location_in(project_directory).stream_id_named(
+    pub(crate) fn project_id_in(&self, project_directory: &Path) -> String {
+        self.stream_location_in(project_directory).project_id_named(
             &self.project_name,
             streamlib_project_repository::PROJECT_ROOT_GRAPH_DOCUMENT_PATH
                 .trim_end_matches(".comp.json"),

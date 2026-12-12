@@ -27,13 +27,13 @@ fn the_gpu_refused_to_the_first_start_of(runner: &Runner) {
         .expect("a hook installed before any start is queued");
 }
 
-/// The listing of the stream `stream_id` on `runner`.
-fn the_listing_of(runner: &Runner, stream_id: &str) -> OpenProjectListing {
+/// The listing of the stream `project_id` on `runner`.
+fn the_listing_of(runner: &Runner, project_id: &str) -> OpenProjectListing {
     runner
         .list_open_projects()
         .into_iter()
-        .find(|listed| listed.stream_id == stream_id)
-        .unwrap_or_else(|| panic!("`{stream_id}` is listed"))
+        .find(|listed| listed.project_id == project_id)
+        .unwrap_or_else(|| panic!("`{project_id}` is listed"))
 }
 
 /// Whether `stream` runs: started, not held from its document.
@@ -50,11 +50,11 @@ fn the_time_until_it_runs(
     deadline: Duration,
 ) -> Duration {
     let waited_from = Instant::now();
-    while !runs(stream) || the_record_of(streams_directory, stream.stream_id()).is_failed() {
+    while !runs(stream) || the_record_of(streams_directory, stream.project_id()).is_failed() {
         assert!(
             waited_from.elapsed() < deadline,
-            "the stream `{}` was never started again",
-            stream.stream_id()
+            "the project `{}` was never started again",
+            stream.project_id()
         );
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -75,7 +75,7 @@ fn an_open_the_gpu_refused_is_running_once_the_gpu_is_with_nothing_sent() {
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     the_gpu_refused_to_the_first_start_of(&runner);
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
 
     let played = a_project_opened_on(&runner, &project);
     let held = runner.loaded_stream_of_the_id(&camera).unwrap();
@@ -84,7 +84,7 @@ fn an_open_the_gpu_refused_is_running_once_the_gpu_is_with_nothing_sent() {
         played
             .streams
             .iter()
-            .map(|stream| (stream.stream_id.as_str(), stream.state))
+            .map(|stream| (stream.project_id.as_str(), stream.state))
             .collect::<Vec<_>>(),
         [(camera.as_str(), Some(OpenProjectListingState::Failed))],
         "{played:?}"
@@ -136,7 +136,7 @@ fn a_stream_refused_its_start_starts_at_the_runtimes_next_start_and_again_once_t
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
     project.write_the_graph_document(the_graph_of_a_stream_named("refused"));
-    let refused = project.stream_id_of("refused");
+    let refused = project.project_id_of("refused");
     let mut record = a_record_of(&project, "refused");
     record.fail_as(
         ProjectFailureKind::GpuContextNotMade,
@@ -154,7 +154,7 @@ fn a_stream_refused_its_start_starts_at_the_runtimes_next_start_and_again_once_t
     assert!(
         matches!(
             reloads.as_slice(),
-            [StreamReloadAtTheStart::HeldFromItsDocument { stream_id }] if *stream_id == refused
+            [StreamReloadAtTheStart::HeldFromItsDocument { project_id }] if *project_id == refused
         ),
         "the stream refused again is held loaded: {reloads:?}"
     );
@@ -183,7 +183,7 @@ fn a_stream_refused_its_start_is_reloaded_running_at_the_runtimes_next_start() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
     project.write_the_graph_document(the_graph_of_a_stream_named("refused"));
-    let refused = project.stream_id_of("refused");
+    let refused = project.project_id_of("refused");
     let mut record = a_record_of(&project, "refused");
     record.fail_as(
         ProjectFailureKind::GpuContextNotMade,
@@ -197,7 +197,7 @@ fn a_stream_refused_its_start_is_reloaded_running_at_the_runtimes_next_start() {
     assert!(
         matches!(
             reloads.as_slice(),
-            [StreamReloadAtTheStart::Reloaded { stream_id }] if *stream_id == refused
+            [StreamReloadAtTheStart::Reloaded { project_id }] if *project_id == refused
         ),
         "{reloads:?}"
     );
@@ -217,7 +217,7 @@ fn an_edit_that_removes_the_cause_of_a_refused_start_starts_the_stream() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     the_gpu_refused_to_the_first_start_of(&runner);
     a_project_opened_on(&runner, &project);
     let held = runner.loaded_stream_of_the_id(&camera).unwrap();
@@ -314,7 +314,7 @@ fn a_stream_that_keeps_crashing_the_runtime_is_held_and_never_started_by_itself(
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
     project.write_the_graph_document(the_graph_of_a_stream_named("crasher"));
-    let crasher = project.stream_id_of("crasher");
+    let crasher = project.project_id_of("crasher");
     records_in(state_directory.path())
         .write(&a_record_of(&project, "crasher"))
         .unwrap();
@@ -333,7 +333,7 @@ fn a_stream_that_keeps_crashing_the_runtime_is_held_and_never_started_by_itself(
     assert!(
         matches!(
             reloads.as_slice(),
-            [StreamReloadAtTheStart::HeldFromItsDocument { stream_id }] if *stream_id == crasher
+            [StreamReloadAtTheStart::HeldFromItsDocument { project_id }] if *project_id == crasher
         ),
         "{reloads:?}"
     );
@@ -360,7 +360,7 @@ fn a_close_ends_the_starts_again_of_a_stream_whose_start_was_refused() {
     let runner = a_runner_recording_its_streams_in(Some(state_directory.path()));
     the_gpu_refused_to_the_first_start_of(&runner);
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
     a_project_opened_on(&runner, &project);
     let held = runner.loaded_stream_of_the_id(&camera).unwrap();
     assert!(

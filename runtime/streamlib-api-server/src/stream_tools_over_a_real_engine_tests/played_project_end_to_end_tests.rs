@@ -53,7 +53,7 @@ async fn the_run_over_the_connection_once_finished(
 async fn an_open_project_end_to_end_outlives_its_connection_through_close_open_and_remove() {
     let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_stream_named("camera"));
-    let camera_stream_id = project.stream_id_of("camera");
+    let camera_project_id = project.project_id_of("camera");
     let served = LocalApiServedOnAFreshSocket::over(engine.operations_on_the_loaded_streams());
     let client = rmcp_client_over_the_upgraded_stream(&served).await;
 
@@ -68,13 +68,13 @@ async fn an_open_project_end_to_end_outlives_its_connection_through_close_open_a
     assert_eq!(
         opened["projects"],
         json!([{
-            "project_id": camera_stream_id,
+            "project_id": camera_project_id,
             "display_name": "camera",
             "state": "running",
         }])
     );
     assert!(
-        engine.current_record_of(&camera_stream_id).is_some(),
+        engine.current_record_of(&camera_project_id).is_some(),
         "the run is recorded"
     );
 
@@ -82,7 +82,7 @@ async fn an_open_project_end_to_end_outlives_its_connection_through_close_open_a
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(
         engine.engine.ids_of_the_loaded_streams(),
-        std::slice::from_ref(&camera_stream_id)
+        std::slice::from_ref(&camera_project_id)
     );
 
     let call = |tool_name: &'static str, arguments: Value| {
@@ -145,11 +145,11 @@ async fn a_run_of_a_recorded_location_replaces_its_stream_from_any_connection() 
     let first_connection = rmcp_client_over_the_upgraded_stream(&served).await;
     let other_connection = rmcp_client_over_the_upgraded_stream(&served).await;
     let operations_on_the_loaded_streams = engine.operations_on_the_loaded_streams();
-    let camera_stream_id = project.stream_id_of("camera");
+    let camera_project_id = project.project_id_of("camera");
     let stream_tag_loaded_as_camera = || {
         engine
             .engine
-            .loaded_stream_of_the_id(&camera_stream_id)
+            .loaded_stream_of_the_id(&camera_project_id)
             .unwrap()
             .stream_tag()
     };
@@ -177,7 +177,7 @@ async fn a_run_of_a_recorded_location_replaces_its_stream_from_any_connection() 
         "{bad_save}"
     );
     assert!(
-        the_listing_of(&operations_on_the_loaded_streams, &camera_stream_id).await["failed_because"]
+        the_listing_of(&operations_on_the_loaded_streams, &camera_project_id).await["failed_because"]
             .as_str()
             .is_some_and(|why| why.contains("does not load")),
     );
@@ -195,7 +195,7 @@ async fn a_run_of_a_recorded_location_replaces_its_stream_from_any_connection() 
     )
     .await;
     let replaced = the_one_stream_of(&replaced);
-    assert_eq!(replaced["project_id"], camera_stream_id.as_str());
+    assert_eq!(replaced["project_id"], camera_project_id.as_str());
     assert_eq!(replaced["state"], "running");
     assert_ne!(stream_tag_loaded_as_camera(), first_load);
 
@@ -208,24 +208,24 @@ async fn a_run_of_a_recorded_location_replaces_its_stream_from_any_connection() 
         project.path(),
     )
     .await;
-    let studio_stream_id = project.stream_id_of("studio");
+    let studio_project_id = project.project_id_of("studio");
     assert_eq!(
         engine.engine.ids_of_the_loaded_streams(),
-        std::slice::from_ref(&studio_stream_id)
+        std::slice::from_ref(&studio_project_id)
     );
     let listed_ids: Vec<String> = engine
         .engine
         .list_open_projects()
         .into_iter()
-        .map(|listing| listing.stream_id)
+        .map(|listing| listing.project_id)
         .collect();
-    assert_eq!(listed_ids, std::slice::from_ref(&studio_stream_id));
+    assert_eq!(listed_ids, std::slice::from_ref(&studio_project_id));
 
     drop(other_connection);
     drop(first_connection);
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(
         engine.engine.ids_of_the_loaded_streams(),
-        [studio_stream_id]
+        [studio_project_id]
     );
 }

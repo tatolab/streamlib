@@ -77,7 +77,7 @@ fn a_type_its_describe_refuses_holds_only_its_own_node_and_the_rest_is_described
              esac\nexit 0\n"
         ),
     );
-    let camera = project.stream_id_of("camera");
+    let camera = project.project_id_of("camera");
 
     a_project_opened_on(&runner, &project);
 
@@ -123,7 +123,7 @@ fn a_type_its_describe_refuses_holds_only_its_own_node_and_the_rest_is_described
     let listed = runner
         .list_open_projects()
         .into_iter()
-        .find(|listed| listed.stream_id == camera)
+        .find(|listed| listed.project_id == camera)
         .unwrap();
     assert_eq!(listed.state, OpenProjectListingState::Failed);
     let failed_because = listed.failed_because.as_deref().unwrap_or_default();

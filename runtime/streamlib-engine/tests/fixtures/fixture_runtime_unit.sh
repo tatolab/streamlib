@@ -457,9 +457,9 @@ sys.exit(0 if nodes and all(
 # Polls until the stream <stream id> is running, for up to <seconds> (default
 # 60). Returns 1 when the budget runs out first.
 wait_until_the_stream_is_running() {
-    local stream_id="$1" answer_budget_seconds="${2:-60}"
+    local project_id="$1" answer_budget_seconds="${2:-60}"
     for _ in $(seq 1 $(( answer_budget_seconds * 2 ))); do
-        if the_stream_is_running "$stream_id"; then
+        if the_stream_is_running "$project_id"; then
             return 0
         fi
         sleep 0.5
@@ -646,34 +646,34 @@ print(json.loads(graph_documents[0].read_text())["asset"])
 
 # Prints the stream id the runtime gave the stream asset <stream asset>, read
 # off the ID and ASSET columns of `tatolab streams`; fails when it lists none.
-stream_id_the_runtime_gave_the_stream_asset() {
+project_id_the_runtime_gave_the_stream_asset() {
     "$TATOLAB_EXECUTABLE" streams 2>/dev/null \
         | awk -v stream_asset="$1" '$NF == stream_asset { print $1; found = 1; exit } END { exit !found }'
 }
 
 FIXTURE_PROJECT_DIRECTORIES=()
-FIXTURE_PROJECT_STREAM_IDS=()
+FIXTURE_PROJECT_IDS=()
 FIXTURE_PROJECT_REMOVAL_TIMED_OUT=0
 
 # Queues a load of the project at <project directory> with `tatolab open --dir`,
 # its output in <run log>, and returns once the runtime lists its stream and
-# that stream runs, the stream id the runtime gave it in FIXTURE_PROJECT_STREAM_ID;
+# that stream runs, the stream id the runtime gave it in FIXTURE_PROJECT_ID;
 # 1 when the load is refused or the stream has not run within 60 s, with the
 # runtime's stream listing and the project's log appended to <run log>.
 start_the_fixture_project() {
     local project_directory="$1" run_log_file="$2" stream_asset
-    FIXTURE_PROJECT_STREAM_ID=""
+    FIXTURE_PROJECT_ID=""
     FIXTURE_PROJECT_DIRECTORIES+=("$project_directory")
     if stream_asset="$(stream_asset_of_the_fixture_project "$project_directory")" \
         && "$TATOLAB_EXECUTABLE" open --dir "$project_directory" >"$run_log_file" 2>&1; then
         for _ in $(seq 1 120); do
-            FIXTURE_PROJECT_STREAM_ID="$(stream_id_the_runtime_gave_the_stream_asset "$stream_asset")" \
+            FIXTURE_PROJECT_ID="$(project_id_the_runtime_gave_the_stream_asset "$stream_asset")" \
                 && break
             sleep 0.5
         done
-        if [ -n "$FIXTURE_PROJECT_STREAM_ID" ]; then
-            FIXTURE_PROJECT_STREAM_IDS+=("$FIXTURE_PROJECT_STREAM_ID")
-            wait_until_the_stream_is_running "$FIXTURE_PROJECT_STREAM_ID" 60 && return 0
+        if [ -n "$FIXTURE_PROJECT_ID" ]; then
+            FIXTURE_PROJECT_IDS+=("$FIXTURE_PROJECT_ID")
+            wait_until_the_stream_is_running "$FIXTURE_PROJECT_ID" 60 && return 0
         fi
     fi
     {
@@ -689,20 +689,20 @@ start_the_fixture_project() {
 # hung teardown, not a slow unload: FIXTURE_PROJECT_REMOVAL_TIMED_OUT is set to
 # 1, so the runtime's stop taking it down never launders it into a pass.
 remove_the_fixture_projects() {
-    local project_directory stream_id
+    local project_directory project_id
     for project_directory in "${FIXTURE_PROJECT_DIRECTORIES[@]}"; do
         "$TATOLAB_EXECUTABLE" rm --dir "$project_directory" >/dev/null 2>&1 || true
     done
-    for stream_id in "${FIXTURE_PROJECT_STREAM_IDS[@]}"; do
+    for project_id in "${FIXTURE_PROJECT_IDS[@]}"; do
         for _ in $(seq 1 50); do
-            the_stream_is_loaded "$stream_id" || continue 2
+            the_stream_is_loaded "$project_id" || continue 2
             sleep 0.2
         done
         # shellcheck disable=SC2034  # read by the driver that sourced this file
         FIXTURE_PROJECT_REMOVAL_TIMED_OUT=1
     done
     FIXTURE_PROJECT_DIRECTORIES=()
-    FIXTURE_PROJECT_STREAM_IDS=()
+    FIXTURE_PROJECT_IDS=()
 }
 
 # Prints how many messages <node>'s output <port> in <stream> has written, off

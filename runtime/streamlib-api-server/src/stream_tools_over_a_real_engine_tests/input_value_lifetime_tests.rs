@@ -57,11 +57,11 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
         .await
     }
 
-    /// What input `input` of the dimmer of the stream `stream_id` renders: its value and where
+    /// What input `input` of the dimmer of the stream `project_id` renders: its value and where
     /// it comes from.
-    fn what_the_dimmer_reads(&self, stream_id: &str, input: &str) -> (Value, Value) {
+    fn what_the_dimmer_reads(&self, project_id: &str, input: &str) -> (Value, Value) {
         let rendered = the_input_named(
-            &the_node_named(&self.the_live_graph_of(stream_id), "dimmer"),
+            &the_node_named(&self.the_live_graph_of(project_id), "dimmer"),
             input,
         );
         (
@@ -95,7 +95,7 @@ impl AnEngineRecordingItsStreamsInATemporaryStateDirectory {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_kept_live_value_survives_a_close_and_a_restart_and_a_reset_one_is_gone() {
     let project = a_project_whose_main_stream_holds_a_dimmer();
-    let stream_id = project.stream_id_of("main");
+    let project_id = project.project_id_of("main");
     {
         let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
         the_run_of_the_project_once_finished(
@@ -112,7 +112,7 @@ async fn a_kept_live_value_survives_a_close_and_a_restart_and_a_reset_one_is_gon
                 });
         }
         assert_eq!(
-            engine.what_the_dimmer_reads(&stream_id, "flash"),
+            engine.what_the_dimmer_reads(&project_id, "flash"),
             (json!(0.9), json!("live"))
         );
         engine
@@ -127,11 +127,11 @@ async fn a_kept_live_value_survives_a_close_and_a_restart_and_a_reset_one_is_gon
     )
     .await;
     assert_eq!(
-        restarted.what_the_dimmer_reads(&stream_id, "gain"),
+        restarted.what_the_dimmer_reads(&project_id, "gain"),
         (json!(0.7), json!("live"))
     );
     assert_eq!(
-        restarted.what_the_dimmer_reads(&stream_id, "flash"),
+        restarted.what_the_dimmer_reads(&project_id, "flash"),
         (json!(0.1), json!("saved"))
     );
 }
@@ -150,7 +150,7 @@ async fn a_removed_node_takes_its_kept_live_values_with_it() {
 /// runtime opening the project reads no live `gain`.
 async fn the_dimmer_reads_no_live_gain_after_its_removal_is_undone_and_the_project_reopened() {
     let project = a_project_whose_main_stream_holds_a_dimmer();
-    let stream_id = project.stream_id_of("main");
+    let project_id = project.project_id_of("main");
     {
         let engine = AnEngineRecordingItsStreamsInATemporaryStateDirectory::new();
         the_run_of_the_project_once_finished(
@@ -189,7 +189,7 @@ async fn the_dimmer_reads_no_live_gain_after_its_removal_is_undone_and_the_proje
     )
     .await;
     assert_eq!(
-        restarted.what_the_dimmer_reads(&stream_id, "gain"),
+        restarted.what_the_dimmer_reads(&project_id, "gain"),
         (Value::Null, Value::Null)
     );
 }
@@ -222,7 +222,7 @@ async fn a_kept_value_that_no_longer_fits_its_input_is_forgotten_as_the_stream_l
         ],
         "links": [],
     }));
-    let stream_id = project.stream_id_of("main");
+    let project_id = project.project_id_of("main");
     {
         let project_store =
             streamlib_project_repository::ProjectStore::open_in_the_project_at(project.path())
@@ -247,7 +247,7 @@ async fn a_kept_value_that_no_longer_fits_its_input_is_forgotten_as_the_stream_l
             project.path(),
         )
         .await;
-        let graph = engine.the_live_graph_of(&stream_id);
+        let graph = engine.the_live_graph_of(&project_id);
         let reads = |node: &str, input: &str| {
             let rendered = the_input_named(&the_node_named(&graph, node), input);
             (

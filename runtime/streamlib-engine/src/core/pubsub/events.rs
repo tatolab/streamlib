@@ -54,7 +54,7 @@ pub struct LoadedStreamIdentity {
     /// The id of the runtime the stream is loaded in.
     pub runtime_id: String,
     /// The stream's id.
-    pub stream_id: String,
+    pub project_id: String,
     /// The stream's process-unique tag, never reused in one process.
     pub stream_tag: LoadedStreamTag,
 }
@@ -76,7 +76,7 @@ impl std::fmt::Display for LoadedStreamIdentity {
         write!(
             formatter,
             "{}/{}#{}",
-            self.runtime_id, self.stream_id, self.stream_tag
+            self.runtime_id, self.project_id, self.stream_tag
         )
     }
 }
@@ -581,17 +581,17 @@ pub enum WindowEventType {
 mod tests {
     use super::*;
 
-    fn a_loaded_stream_identity() -> LoadedStreamIdentity {
+    fn a_loaded_project_identity() -> LoadedStreamIdentity {
         LoadedStreamIdentity {
             runtime_id: "Rtest".to_string(),
-            stream_id: "main".to_string(),
+            project_id: "main".to_string(),
             stream_tag: LoadedStreamTag::numbered_for_a_test(7),
         }
     }
 
     #[test]
     fn test_event_topic_routing() {
-        let stream = a_loaded_stream_identity();
+        let stream = a_loaded_project_identity();
         let event = Event::OfALoadedStream {
             stream: stream.clone(),
             event: RuntimeEvent::RuntimeStarted,
@@ -651,7 +651,7 @@ mod tests {
     #[test]
     fn each_log_name_names_its_variant_without_its_fields() {
         let of_a_loaded_stream = Event::OfALoadedStream {
-            stream: a_loaded_stream_identity(),
+            stream: a_loaded_project_identity(),
             event: RuntimeEvent::RuntimeStartFailed {
                 error: "no device".to_string(),
             },
@@ -724,11 +724,11 @@ mod tests {
     fn test_event_serialization_roundtrip() {
         let events = vec![
             Event::OfALoadedStream {
-                stream: a_loaded_stream_identity(),
+                stream: a_loaded_project_identity(),
                 event: RuntimeEvent::RuntimeStarted,
             },
             Event::OfALoadedStream {
-                stream: a_loaded_stream_identity(),
+                stream: a_loaded_project_identity(),
                 event: RuntimeEvent::GraphDidChange,
             },
             Event::node("test-proc", NodeEvent::Started),
@@ -740,7 +740,7 @@ mod tests {
                 height: 1080,
             }),
             Event::OfALoadedStream {
-                stream: a_loaded_stream_identity(),
+                stream: a_loaded_project_identity(),
                 event: RuntimeEvent::RuntimeWillConnect {
                     from: OutputLinkPortRef::new("Pcam", "video_out"),
                     to: InputLinkPortRef::new("Pdisplay", "video_in"),

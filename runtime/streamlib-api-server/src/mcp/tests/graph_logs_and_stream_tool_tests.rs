@@ -13,7 +13,7 @@ async fn tools_call_graph_naming_a_stream_returns_that_streams_graph() {
     let body = tool_call_result(
         Arc::new(ControlPlaneMcpDispatchStubRuntime::new()),
         "graph",
-        json!({ "comp": STUB_STREAM_ID }),
+        json!({ "comp": STUB_PROJECT_ID }),
     )
     .await;
     let graph = first_text_block_json(&body);
@@ -53,7 +53,7 @@ async fn tools_call_graph_naming_a_stream_not_loaded_is_refused_naming_the_loade
     assert_eq!(body["isError"], true, "{body}");
     let text = body["content"][0]["text"].as_str().unwrap();
     assert!(
-        text.contains("elsewhere") && text.contains(STUB_STREAM_ID),
+        text.contains("elsewhere") && text.contains(STUB_PROJECT_ID),
         "{text}"
     );
 }
@@ -68,7 +68,7 @@ async fn tools_call_logs_answers_a_project_that_wrote_no_record_with_none() {
         "logs",
         json!({
             "project_directory": project_directory.path(),
-            "project_id": STUB_STREAM_ID,
+            "project_id": STUB_PROJECT_ID,
             "count": 16,
         }),
     )
@@ -89,7 +89,7 @@ async fn tools_call_logs_answers_a_project_that_wrote_no_record_with_none() {
 async fn tools_call_logs_refuses_a_call_naming_no_project_a_relative_one_or_a_malformed_cursor() {
     let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     for (arguments, what_the_refusal_must_name) in [
-        (json!({ "comp": STUB_STREAM_ID }), "project_directory"),
+        (json!({ "comp": STUB_PROJECT_ID }), "project_directory"),
         (json!({ "project_directory": "relative" }), "relative"),
         (
             json!({ "project_directory": project_directory.path(), "since": 3 }),
@@ -168,7 +168,7 @@ async fn every_stream_tool_refuses_malformed_arguments_before_any_project_action
         ("close_project", json!({}), "project_directory"),
         (
             "close_project",
-            json!({ "project_directory": absolute_project_directory, "comp": STUB_STREAM_ID }),
+            json!({ "project_directory": absolute_project_directory, "comp": STUB_PROJECT_ID }),
             "comp",
         ),
         (
@@ -199,12 +199,12 @@ async fn every_stream_tool_refuses_malformed_arguments_before_any_project_action
         ),
         (
             "delete_comp",
-            json!({ "project_directory": absolute_project_directory, "comp": STUB_STREAM_ASSET, "project_id": STUB_STREAM_ID }),
+            json!({ "project_directory": absolute_project_directory, "comp": STUB_STREAM_ASSET, "project_id": STUB_PROJECT_ID }),
             "project_id",
         ),
         (
             "list_open_projects",
-            json!({ "comp": STUB_STREAM_ID }),
+            json!({ "comp": STUB_PROJECT_ID }),
             "comp",
         ),
     ] {
@@ -286,8 +286,8 @@ async fn list_streams_answers_each_streams_id_display_name_location_state_node_c
             first_text_block_json(&body),
             json!({
                 "projects": [{
-                    "project_id": STUB_STREAM_ID,
-                    "display_name": STUB_STREAM_ID,
+                    "project_id": STUB_PROJECT_ID,
+                    "display_name": STUB_PROJECT_ID,
                     "location": {
                         "project_directory": crate::control_plane_stub_support::STUB_PROJECT_DIRECTORY,
                         "project": crate::control_plane_stub_support::STUB_PROJECT,
@@ -329,7 +329,7 @@ async fn tools_call_graph_carries_the_reason_a_helper_refused_a_link_for() {
     let body = tool_call_result(
         Arc::new(runtime),
         "graph",
-        json!({ "comp": STUB_STREAM_ID }),
+        json!({ "comp": STUB_PROJECT_ID }),
     )
     .await;
     let text = body["content"][0]["text"].as_str().unwrap();

@@ -38,21 +38,21 @@ impl DeviceHeldInOneStream {
 static DEVICE_HELD_BY_STREAM: Mutex<BTreeMap<String, DeviceHeldInOneStream>> =
     Mutex::new(BTreeMap::new());
 
-fn held_in<T>(stream_id: &str, read: impl FnOnce(&mut DeviceHeldInOneStream) -> T) -> T {
+fn held_in<T>(project_id: &str, read: impl FnOnce(&mut DeviceHeldInOneStream) -> T) -> T {
     read(
         DEVICE_HELD_BY_STREAM
             .lock()
-            .entry(stream_id.to_owned())
+            .entry(project_id.to_owned())
             .or_default(),
     )
 }
 
-/// Read what the [`NodeHoldingTheStubDevice`] of the stream `stream_id` ran and opened.
+/// Read what the [`NodeHoldingTheStubDevice`] of the stream `project_id` ran and opened.
 pub(super) fn the_device_held_in<T>(
-    stream_id: &str,
+    project_id: &str,
     read: impl FnOnce(&DeviceHeldInOneStream) -> T,
 ) -> T {
-    held_in(stream_id, |held| read(held))
+    held_in(project_id, |held| read(held))
 }
 
 /// The stub device, open at one width.
@@ -67,11 +67,11 @@ struct StubDeviceOpenAtAWidth {
     input("width", description = "The width its device is opened at.", value = i32, default = 640),
 )]
 pub(super) fn node_holding_the_stub_device(width: Input<i32>, ctx: &RuntimeContextFullAccess<'_>) {
-    held_in(ctx.stream_id(), |held| held.bodies_run += 1);
+    held_in(ctx.project_id(), |held| held.bodies_run += 1);
     let open_now: Arc<Mutex<Option<Arc<StubExclusiveDeviceLease>>>> = Arc::default();
     computed(move |build_ctx| {
         let width = *width.get();
-        let device = held_in(build_ctx.stream_id(), |held| Arc::clone(&held.device));
+        let device = held_in(build_ctx.project_id(), |held| Arc::clone(&held.device));
         if let Some(replaced) = open_now.lock().take() {
             replaced.close();
         }

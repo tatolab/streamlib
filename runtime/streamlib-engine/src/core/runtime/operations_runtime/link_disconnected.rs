@@ -106,7 +106,7 @@ impl LoadedStreamInThisRuntime {
         };
         let (from_port, to_port) = take_the_link_out_with_the_next_commit(&self.compiler, link_id)?;
         announce_or_hold_a_disconnect(
-            self.loaded_stream_identity(),
+            self.loaded_project_identity(),
             Some(&held_for_one_commit),
             link_id,
             &from_port,
